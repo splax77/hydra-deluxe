@@ -67,11 +67,13 @@ bool lane_allows_flag(NoteColor c);
 void set_lane_flag(ChordNote& note);
 bool lane_flag(const ChordNote& note);
 // Clone Hero 1.1's drum lane bit for a note: its colour, and for a pad that
-// has both, its cymbal flag. The one home of the game's lane bit values and
-// of their order (every cymbal bit above every tom bit): the note shuffle
+// has both, its cymbal flag. The game's lane bit is the note's pad, so this is
+// also the one answer to whether two notes share a pad (TM-50 on
+// docs/clone-hero/03-timing.md). The one home of the game's lane bit values
+// and of their order (every cymbal bit above every tom bit): the note shuffle
 // (parse/note_shuffle.cpp), a drum lane's lowest and highest pads (lane_pads
-// in parse/song.cpp) and Chord::activation_note all read it. Throws
-// std::logic_error for a note with no lane.
+// in parse/song.cpp), Chord::activation_note and same_pad (core/pad_order.h)
+// all read it. Throws std::logic_error for a note with no lane.
 uint32_t lane_bit(const ChordNote& note);
 std::string color_str(NoteColor c);         // "Kick"/"Red"/...
 std::string dynamic_str(NoteDynamicType t); // "none"/"ghost"/"accent"
