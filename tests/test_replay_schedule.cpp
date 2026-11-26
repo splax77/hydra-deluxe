@@ -2260,13 +2260,13 @@ TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
             INFO("the squeeze on chord " << q["chord"].dump());
             const bool is_in = q["kind"] == "SqIn";
             if (is_in) ++squeeze_ins;
-            const double anchor_aim = q["anchor_aim_ms"].get<double>();
+            const double squeeze_anchor_aim = q["anchor_aim_ms"].get<double>();
             const double anchor_side = sch["chords"][q["anchor_chord"].get<size_t>()]["side_ms"].get<double>();
             const double squeeze_side = sch["chords"][q["chord"].get<size_t>()]["side_ms"].get<double>();
             const double anchor_room = q["anchor_room_ms"].get<double>();
             const double squeeze_room = q["squeeze_room_ms"].get<double>();
-            CHECK((is_in ? anchor_aim > 0.0 : anchor_aim < 0.0));
-            CHECK(anchor_room == doctest::Approx(schedule::press_room_ms(anchor_aim, anchor_side)));
+            CHECK((is_in ? squeeze_anchor_aim > 0.0 : squeeze_anchor_aim < 0.0));
+            CHECK(anchor_room == doctest::Approx(schedule::press_room_ms(squeeze_anchor_aim, anchor_side)));
             const double squeeze_ms = sch["chords"][q["chord"].get<size_t>()]["ms"].get<double>();
             CHECK(squeeze_room == doctest::Approx(schedule::press_room_ms(q["aim_end_ms"].get<double>() - squeeze_ms,
                                                                          squeeze_side)));
