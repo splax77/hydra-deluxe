@@ -3291,3 +3291,81 @@ TEST_CASE("same-pad order: a note moved late whose Star Power pay changes gives 
     CHECK_FALSE(out[0].into_sp);
     CHECK(out[0].points == -value);
 }
+
+TEST_CASE("chain_judge_times: a late chain whose last window closes soon gives that press room inside it") {
+    // F3-B of PF3. The act11 probe's chords 1768 and 1770 (Red and Green
+    // toms) of Hail The Sun - Discography (2025) at 5000%, moved late after
+    // chord 1764's squeeze-out late gem, whose latest judge time is
+    // 7,016.757 ms, with chord 1786's window opening at 7,043.610 ms: the
+    // times and the side chord_times gave for that chart, as the probe's
+    // schedule wrote them. Chord 1770's window closes 24.8 ms after the late
+    // gem's latest time; the old placement put it on that edge, room 0.
+    const double side = 48.146583620535615;
+    const double c1768 = 6986.798137125001;
+    const double c1770 = 6993.427977125001;
+    const double after = 7016.757;
+    const double target = 7043.6100035044665;
+    const std::vector<schedule::ChainSlot> slots = {
+        schedule::ChainSlot{schedule::first_judge_ms(c1768, side), schedule::last_judge_ms(c1768, side)},
+        schedule::ChainSlot{schedule::first_judge_ms(c1770, side), schedule::last_judge_ms(c1770, side)}};
+    const std::optional<std::vector<double>> times = schedule::chain_judge_times(slots, target, after);
+    REQUIRE(times.has_value());
+    REQUIRE(times->size() == 2);
+    // Each press is inside its own window with room on both sides, after the
+    // late gem and before chord 1786's window opens, in chart order.
+    const double room1768 = schedule::press_room_ms((*times)[0] - c1768, side);
+    const double room1770 = schedule::press_room_ms((*times)[1] - c1770, side);
+    CHECK(room1768 > 0.0);
+    CHECK(room1770 > 0.0);
+    CHECK((*times)[0] > after);
+    CHECK((*times)[1] > (*times)[0]);
+    CHECK((*times)[1] < target);
+    // The smallest room is as large as the run allows, so each press's room
+    // inside its window is at least the smallest gap the run leaves.
+    const double gap = std::min({(*times)[0] - after, (*times)[1] - (*times)[0], target - (*times)[1]});
+    CHECK(gap > 0.0);
+    CHECK(room1770 >= gap - 1e-9);
+    CHECK(room1768 >= gap - 1e-9);
+}
+
+TEST_CASE("chain_judge_times: a press tied to nothing aims at the middle of its slot") {
+    // One moved press whose slot ends well before the later press: nothing
+    // ties it, so it aims at its slot's middle, the same room from both edges.
+    const std::vector<schedule::ChainSlot> slot = {schedule::ChainSlot{100.0, 140.0}};
+    const std::optional<std::vector<double>> t = schedule::chain_judge_times(slot, 500.0);
+    REQUIRE(t.has_value());
+    CHECK(t->front() == doctest::Approx(schedule::band_middle_ms(schedule::Band{100.0, 140.0, false})));
+    // A slot of one time has no room on either side, so it is refused.
+    CHECK_FALSE(schedule::chain_judge_times({schedule::ChainSlot{100.0, 100.0}}, 500.0).has_value());
+}
+
+TEST_CASE("schedule: on every corpus path every written press has room inside its window") {
+    // F3-A of PF3: a press row has room_ms above zero, or its chord is
+    // refused and has no row. A banded press (one whose rule aims it at its
+    // band's middle) aims at that middle, and its band holds more than one
+    // judge time.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int rows = 0;
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>&,
+                                      const PathReplay&, const json& s) {
+        for (const json& p : s["presses"]) {
+            ++rows;
+            const std::string rule = p["rule"].get<std::string>();
+            INFO(path << " press of chord " << p["chord"].get<int>() << " " << rule);
+            const json& row = s["chords"][p["chord"].get<size_t>()];
+            const double ms = row["ms"].get<double>();
+            const double side = row["side_ms"].get<double>();
+            CHECK(p["room_ms"].get<double>() ==
+                  doctest::Approx(schedule::press_room_ms(p["aim_ms"].get<double>(), side)));
+            CHECK(p["room_ms"].get<double>() > 0.0);
+            if (rule == "sp_end" || rule == "squeeze_out_inside" || rule == "inside_moved_end" ||
+                rule == "squeeze_in" || rule == "squeeze_out_late") {
+                const schedule::Band band{p["band"]["from_ms"].get<double>(), p["band"]["to_ms"].get<double>(),
+                                          p["band"]["from_strict"].get<bool>()};
+                CHECK(band.to_ms > band.from_ms);
+                CHECK(ms + p["aim_ms"].get<double>() == doctest::Approx(schedule::band_middle_ms(band)));
+            }
+        }
+    });
+    CHECK(rows > 0);
+}

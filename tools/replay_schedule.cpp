@@ -467,10 +467,20 @@ Band floored_band(const Band& band, double after_ms) {
 
 bool band_empty(const Band& band) { return band.from_strict ? band.from_ms >= band.to_ms : band.from_ms > band.to_ms; }
 
+// A press's room in a run is its distance to the nearest thing it must stay
+// clear of: its slot's two edges, the press before it (or `after_ms`) and the
+// press after it (or `target_to_ms`). The user chose that each moved press
+// gets the most room its job allows, aimed at the middle of its stretch, and
+// that a stretch with no room is refused, never pressed at its edge (Stop
+// ST1 of docs/superpowers/plans/2026-11-26-probe-miss-fixes.md, PF3).
+//
 // At a given room `place` puts each press as early as that room lets it, so
 // when it does not fit, no placement with that room does. A larger room only
-// puts every press later, so whether it fits fails once and stays failed, and
-// the largest room that fits is found by halving (last_lead_that_fits).
+// puts every press later and every latest time earlier, so whether it fits
+// fails once and stays failed, and the largest room that fits is found by
+// halving (last_lead_that_fits). At that room each press may go anywhere
+// from its earliest placement to its latest one (the same walk run back from
+// the target), and it takes the point nearest the middle of its stretch.
 // A room too small to show in a double at these times adds nothing to them,
 // so at any room above zero each press is checked to land strictly after the
 // one before it as placed, not only to have been given that room. Room zero
@@ -485,7 +495,7 @@ std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot
         for (size_t m = 0; m < slots.size(); ++m) {
             const double before = m == 0 ? start : t;
             t = (m == 0 ? start : std::max(slots[m].from_ms, t)) + room;
-            if (t > slots[m].to_ms) return false;
+            if (t > slots[m].to_ms - room) return false;
             if ((m > 0 || after_ms) && room > 0.0 && !(t > before)) return false;
             if (out) out->push_back(t);
         }
@@ -495,8 +505,32 @@ std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot
     const double most = std::max(0.0, target_to_ms - start);
     const double room = last_lead_that_fits(0.0, most, [&](double r) { return place(r, nullptr); });
     if (!(room > 0.0)) return std::nullopt;
+    std::vector<double> earliest;
+    place(room, &earliest);
+    // The latest each press may go at that room, walked back from the target.
+    std::vector<double> latest(slots.size(), 0.0);
+    for (size_t m = slots.size(); m-- > 0;) {
+        const double next = m + 1 == slots.size() ? target_to_ms : latest[m + 1];
+        latest[m] = std::min(slots[m].to_ms, next) - room;
+    }
+    // Each press's stretch: its slot, after `after_ms`, before the target.
     std::vector<double> times;
-    place(room, &times);
+    for (size_t m = 0; m < slots.size(); ++m) {
+        const double lo_edge = after_ms ? std::max(slots[m].from_ms, *after_ms) : slots[m].from_ms;
+        const double middle = (lo_edge + std::min(slots[m].to_ms, target_to_ms)) / 2.0;
+        const double lo = m == 0 ? earliest[0] : std::max(earliest[m], times.back() + room);
+        times.push_back(std::max(lo, std::min(middle, latest[m])));
+    }
+    // A rounding that breaks the order or a slot keeps the earliest placement,
+    // which place checked.
+    for (size_t m = 0; m < slots.size(); ++m) {
+        const double before = m == 0 ? start : times[m - 1];
+        const bool strict = m > 0 || after_ms.has_value();
+        if (times[m] < slots[m].from_ms || times[m] > slots[m].to_ms || (strict && !(times[m] > before)) ||
+            (!strict && times[m] < before))
+            return earliest;
+    }
+    if (!(target_to_ms > times.back())) return earliest;
     return times;
 }
 
@@ -1618,11 +1652,16 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             return out;
         };
         // The smallest room a placement leaves: from each press to the next,
-        // the earliest a kept one may be judged, and from the last to the end.
+        // the earliest a kept one may be judged, and from the last to the
+        // end, and each moved press's room inside its own slot, the room
+        // chain_judge_times makes as large as it can.
         auto room_of = [](const Span& s, const std::vector<double>& t, double before_ms) {
             double room = before_ms - t.back();
-            for (size_t k = 1; k < t.size(); ++k)
+            for (size_t k = 1; k < t.size(); ++k) {
                 room = std::min(room, (s.slots[k].kept ? s.slots[k].from_ms : t[k]) - t[k - 1]);
+                if (!s.slots[k].kept)
+                    room = std::min({room, t[k] - s.slots[k].from_ms, s.slots[k].to_ms - t[k]});
+            }
             return room;
         };
         // The chords the run as placed must take in: each later one a run
@@ -1831,6 +1870,30 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     std::stable_sort(presses.begin(), presses.end(), [&](const Press& x, const Press& y) {
         return replay.chords[x.chord].ms + x.aim_ms < replay.chords[y.chord].ms + y.aim_ms;
     });
+
+    // A press with no room is not written: its chord is refused, naming the
+    // stretch and why it is empty (the user's answer to Stop ST1, PF3 of
+    // docs/superpowers/plans/2026-11-26-probe-miss-fixes.md). A banded press's
+    // stretch is its band; any other press's is its chord's window, and its
+    // room there is press_room_ms, the row's room_ms.
+    for (const Press& p : presses) {
+        if (refused.count(p.chord) > 0) continue;
+        const ReplayChord& c = replay.chords[p.chord];
+        const double side = sides[p.chord];
+        const std::string who = "chord " + std::to_string(c.index) + "'s " + p.rule + " press";
+        if (p.banded && (band_empty(p.band) || !(p.band.to_ms > p.band.from_ms))) {
+            refuse_chord(p.chord, who + " has no room: its band runs from " + std::to_string(p.band.from_ms) +
+                                      " to " + std::to_string(p.band.to_ms) + " ms, " +
+                                      (band_empty(p.band) ? "so it holds no judge time" : "a single judge time") +
+                                      ", so no aim is clear of both its edges");
+            continue;
+        }
+        if (!(press_room_ms(p.aim_ms, side) > 0.0))
+            refuse_chord(p.chord, who + " has no room: it is aimed at " + std::to_string(c.ms + p.aim_ms) +
+                                      " ms, and its window runs from " + std::to_string(first_judge_ms(c.ms, side)) +
+                                      " to " + std::to_string(last_judge_ms(c.ms, side)) +
+                                      " ms, so the aim is on or past the window's edge");
+    }
 
     // A refused press drops its whole chord, and a dropped chord no longer
     // hits its own notes, which can leave a later press inside an unhit
