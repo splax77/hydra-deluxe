@@ -654,9 +654,9 @@ Found: 2026-09-25, session 8157f2dc; the overhit path 2026-11-08, session 77057d
 
 ### TM-64 Pausing pauses the song's audio stream
 
-Rule: The pause toggle (IN-98) calls the audio manager's pause, which keeps the stream's position and calls `BASS_ChannelPause` on it. It also sets the time scale from a read-only constant; that constant's value was not checked, so whether the frame clock (TM-12) stops through it is Unknown from code.
+Rule: When the pause toggle (IN-98) runs on a running song, the audio manager's pause keeps the stream's position and calls `BASS_ChannelPause` on it. That call happens only when the `CHNetManager` test the toggle reads is false and the sync object's test is true. The same path sets Unity's time scale to 0.0. Whether TM-12's frame clock stops through that is Unity's own behaviour and was not read in the game's code.
 Label: Proven in the game's code
-Evidence: `code/6142/gm_pause_toggle_B9680.asm` lines 96 to 111 and 123; `code/6142/bass_pause_3681A0.asm` lines 24 to 42 (the stub's entry-point string is read in `bass_pause_3681A0.md`).
+Evidence: `code/6142/gm_pause_toggle_B9680.asm` lines 59, 96 to 111, 122 and 123; `code/6142/bass_pause_3681A0.asm` lines 24 to 42 (the stub's entry-point string is read in `bass_pause_3681A0.md`).
 Game code (6142): the toggle at RVA `0xB9680`; `BassAudioManager`'s pause at RVA `0x3681A0`.
 Hydra: no owner
 Ruling: none needed: no Hydra rule depends on it
@@ -664,9 +664,9 @@ Found: 2026-11-26, session 80607634
 
 ### TM-65 Unpausing rewinds the song 1.5 s and then plays the audio; there is no countdown
 
-Rule: Unpausing starts a coroutine that pulls the song back 1.5 s (fixed in the code, not a setting), seeks the audio there, and walks `GameManager.songTime` back by twice each frame's time until the 1.5 s is used up. A finisher then clears `GameManager.isPaused`, waits for a test that was not read, and plays the stream with `BASS_ChannelPlay`. The rewind is skipped when `GameManager.songTime` is below 0, in practice mode, or when `GameManager.farthestTimeReached` is past the song time; the play is skipped within the song's last second.
+Rule: Unpausing starts a coroutine that pulls the song back 1.5 s (fixed in the code, not a setting), seeks the audio there, and walks `GameManager.songTime` back by twice each frame's time until the 1.5 s is used up. A finisher then clears `GameManager.isPaused`, waits for a test that was not read, and plays the stream with `BASS_ChannelPlay`. The rewind is skipped when `GameManager.songTime` is below 0, in practice mode, when `GameManager.farthestTimeReached` is past the song time, or when the pause stamp minus 1.5 s is below 0. Outside practice mode the play is skipped within the song's last second.
 Label: Proven in the game's code
-Evidence: `code/6142/gm_coroutine_D9B90.asm` lines 30 to 62, 76 to 82, 100 to 126 and 134 to 153, read in `code/6142/gm_pause_toggle_B9680.md`; `code/6142/gm_resume_finish_D1DE0.asm` lines 35 to 57, 79 and 80 to 123; `code/6142/bass_resume_36B440.asm` line 37.
+Evidence: `code/6142/gm_coroutine_D9B90.asm` lines 30 to 62, 74 to 82, 100 to 126 and 134 to 153, read in `code/6142/gm_pause_toggle_B9680.md`; `code/6142/gm_resume_finish_D1DE0.asm` lines 35 to 57, 79 and 80 to 123; `code/6142/bass_resume_36B440.asm` line 37.
 Game code (6142): the rewind step at RVA `0xD9B90`; the finisher at RVA `0xD1DE0`; `BassAudioManager`'s play at RVA `0x36B440`.
 Hydra: no owner
 Ruling: none needed: no Hydra rule depends on it
