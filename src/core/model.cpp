@@ -349,7 +349,8 @@ std::optional<SqueezeKind> squeeze_kind_from_name(std::string_view name) {
 
 bool BackendSqueeze::operator==(const BackendSqueeze& o) const {
     return timecode == o.timecode && chord == o.chord && sp_points == o.sp_points &&
-           sqout_sp_points == o.sqout_sp_points && offset_ms == o.offset_ms;
+           sqout_sp_points == o.sqout_sp_points && offset_ms == o.offset_ms &&
+           forced_sp_points == o.forced_sp_points;
 }
 
 double BackendSqueeze::offset() const {
@@ -362,7 +363,7 @@ double BackendSqueeze::offset() const {
 std::string BackendSqueeze::summarystr(bool squeezed_out, std::optional<double> effective_ms,
                                        double leeway_ms) const {
     const double off = offset();
-    const double needed = backend_row_timing(off, squeezed_out, leeway_ms);
+    const double needed = backend_row_timing(off, squeezed_out, leeway_ms, forced_sp_points);
     // The eff. figure is the same need after the frontend scale (rate_note),
     // so it is banded in place of the raw one. A need of 0 is banded as it
     // stands, so the row reads the first tier whatever its scale (D276 item
@@ -371,7 +372,7 @@ std::string BackendSqueeze::summarystr(bool squeezed_out, std::optional<double> 
     std::string word = tier_for(banded, timing_tiers()).first;
     // A row the engine does not count says so, squeezed out or not
     // (finding 33, D48 Q6): the same test the engine prices with.
-    if (!core::counted_without_squeeze(off, leeway_ms)) word += " (uncounted)";
+    if (!core::counted_without_squeeze(off, leeway_ms, forced_sp_points)) word += " (uncounted)";
     return word;
 }
 

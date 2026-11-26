@@ -1,8 +1,15 @@
 #include "core/scoring.h"
 
+#include <map>
+#include <set>
+#include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include "core/backend_value.h"  // after_sp_end
+#include "core/note_window.h"    // ChordTimes
+#include "core/pad_order.h"      // hit_before, PadOrderNote
 #include "core/timing.h"  // to_multiplier, multiplier_step, kStarPowerMultiplier
 
 namespace hydra {
@@ -159,6 +166,69 @@ ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
         row.note_end = static_cast<uint32_t>(out.notes.size());
         out.rows.push_back(row);
         combo = sg.combo_after;
+    }
+    return out;
+}
+
+int notes_sp_points(const std::vector<CategoryScores>& per_note,
+                    const std::vector<size_t>& places) {
+    int out = 0;
+    for (const size_t place : places) out += per_note.at(place).sp;
+    return out;
+}
+
+namespace {
+
+// The notes the same-pad order forces before squeezed-in chord `place`, as
+// pad_order.h gives them. The one place this file reads a PadOrderNote, so
+// a change to its fields is one edit here.
+void add_hit_before(const ChordTimes& chords, int place, int64_t end_tick,
+                    std::map<int, std::set<size_t>>& forced) {
+    using namespace core;  // pad_order.h's names, wherever they are declared
+    for (const PadOrderNote& n : hit_before(chords, place, end_tick))
+        forced[static_cast<int>(n.chord)].insert(static_cast<size_t>(n.note));
+}
+
+}  // namespace
+
+std::vector<ForcedSpRow> forced_sp_points(const ChordTimes& chords,
+                                          const std::vector<ChordScoreRow>& rows,
+                                          const std::vector<int64_t>& sqin_ticks,
+                                          int64_t end_tick, std::optional<int64_t> sqout_tick,
+                                          core::SqOutRule sqout_rule) {
+    // Chord place -> the places of its forced notes, in note_list(true)
+    // order. A set, so a note two squeeze-ins both force is paid once.
+    std::map<int, std::set<size_t>> forced;
+    for (const int64_t tick : sqin_ticks) {
+        if (!core::after_sp_end(tick, end_tick)) continue;
+        const std::optional<int> place = chords.at(tick);
+        if (!place)
+            throw std::logic_error("forced_sp_points: the squeezed-in tick " +
+                                   std::to_string(tick) + " names no chord");
+        // The squeeze press itself is a hit made while Star Power is on, so
+        // every note of the squeezed chord is paid (SP-29).
+        std::set<size_t>& own = forced[*place];
+        const size_t count = chords.chords[static_cast<size_t>(*place)].note_list(true).size();
+        for (size_t k = 0; k < count; ++k) own.insert(k);
+        add_hit_before(chords, *place, end_tick, forced);
+    }
+
+    std::vector<ForcedSpRow> out;
+    out.reserve(forced.size());
+    std::vector<CategoryScores> per_note;
+    for (const auto& [place, notes] : forced) {
+        const size_t at = static_cast<size_t>(place);
+        const int64_t tick = chords.ticks.at(at);
+        // A squeezed-out chord's pay is the squeeze-out rule's
+        // (sqout_pays_outside). core::offered_phrase never offers a chord
+        // that this rule forces, so meeting one here is a bug, said out loud.
+        if (sqout_tick && *sqout_tick == tick)
+            throw std::logic_error("forced_sp_points: the chord at tick " +
+                                   std::to_string(tick) +
+                                   " is both squeezed out and forced inside by the same-pad order");
+        category_scores(chords.chords.at(at), rows.at(at).combo_before, &per_note, sqout_rule);
+        out.push_back(ForcedSpRow{
+            tick, notes_sp_points(per_note, std::vector<size_t>(notes.begin(), notes.end()))});
     }
     return out;
 }
