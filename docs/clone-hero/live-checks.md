@@ -48,13 +48,21 @@ Pass: no Star Power flip inside the window, although Star Power is ready there w
 
 **NL-19.** `E [mix 3 drums0d]` with spaces in a .chart. Pass: the pads flip in the game (compare lanes in ch_notes). Fail: no flip. A bot run is enough.
 
+**NL-28.** The code gives the filmed result, but no kept run records it. Songs F1 (.mid) and F2 (.chart), 2x kick off and on. Pass: total_notes is 11 with it off and 14 with it on. Fail: any other count. Needs a menu start (2x kick is a modifier); it can share the NL-30 run.
+
 **NL-30.** A 2x kick and a normal kick on one tick in both file orders, 2x off and on. Pass: total_notes and score equal Hydra's for both orders. A bot run is enough.
+
+**NL-31.** Does the kick key score a 2x-kick gem? Synovial's Slipping with 2x kick on, the kicks played with the virtual kit's kick and the per-note hook on. Pass: every 2x-kick gem is hit by a kick press. Fail: a 2x gem is missed or needs another key. A bot run is not enough, because it does not show which key hit the note.
 
 **NL-32.** Two red note-ons on one tick, velocity 127 then 1, under the tag. Pass: one red note with both marks counted (accent and ghost totals). Fail: only the first mark. A bot run is enough.
 
 **NL-34.** A .chart chord written against colour order, Note Shuffle on. Pass: the shuffled pads match the colour-order row. Fail: the file-order row. Needs a menu start (Note Shuffle is a modifier).
 
-**NL-39.** Can the game flam a .chart note? The .mid flam cases of NL-37 and NL-38 are now read in the game's code, so only the .chart case is left. Pass: a .chart with single-pad chords gives the same total_notes as its note count, so no chord gets a copy. Fail: total_notes is higher. A bot run is enough.
+**NL-35.** Does the game store and score a three-pad chord? A chart with three-pad chords, such as Hot Sexy Girls. Pass: total_notes equals the chart's note count and a full combo is possible. Fail: total_notes is lower, or the chord cannot be hit whole. A bot run is enough.
+
+**NL-39.** Can the game flam a .chart note? The .mid flam cases of NL-37 and NL-38 are now read in the game's code, and so is the builder step that copies chart flag 256 into the flam flag, so only a .chart writer of flag 256 is left. Pass: a .chart with single-pad chords gives the same total_notes as its note count, so no chord gets a copy. Fail: total_notes is higher. A bot run is enough.
+
+**NL-52.** The filmed Note Shuffle runs of 2026-10-09 left no result file. Songs A1, A2, C2, D2 and E with Note Shuffle and Pro Drums on. Pass: A1 and A2 show their own resolution's row, C2 and D2 match their predicted chords, and E scores 19,925 with 5 stars on 106 notes. Fail: any other row or score. Needs a menu start (Note Shuffle is a modifier), with the result files kept.
 
 **NL-57.** How the game draws a lane under Note Shuffle (Glide at 1:51.110). Pass or fail is what a human sees: only blue, or both columns. Needs a menu start with the user's song (search to reach it).
 

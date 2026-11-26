@@ -2,7 +2,7 @@
 
 This page covers how Clone Hero turns the chart's drum notes into the note list it scores.
 It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-11-12.
+Last write-back: 2026-11-26.
 
 ## Cymbals and toms
 
@@ -180,13 +180,13 @@ Found: 2026-10-03, session cebf3006; the track reader and its cleanup read 2026-
 
 ### NL-14 A ghost kick scores double in the game
 
-Rule: a velocity-1 kick under the dynamics tag is a ghost, and a ghost kick hit softly enough is paid double by the same code as a ghost pad. "Softly enough" means the kick's lane value is below the threshold at engine +0x2C0. Proven in the game's code: the engine doubles the points for a hit note that carries the ghost flag, kick or pad, when it is hit softly enough. Not shown: that a velocity-1 kick under the dynamics tag gets that flag, because the step that turns the reader's chart flag 512 into the note's 0x40000 was not read.
-Label: Unknown
-Evidence: the pay half is read in the drum engine's hit handler, `code/6142/note_hit_dynamics_20DE770.asm`. For lane mask 1, the kick, it loads the lane value from engine +0x30D (lines 38 and 53). It then asks whether the note is a ghost (lines 64 to 66). For a ghost whose lane value is below the threshold at engine +0x2C0 and not negative, it sets the performed mark, mask 4 of note +0x84, through 0x214B740, and counts a ghost (lines 91 to 101). The handler's only kick test (line 8) guards the out-of-lane hit counter at lines 8 to 23 (NL-59), not the mark. The scorer doubles the points when that mark is set, with no kick test (`code/6142/note_score_add_20DEEC0.asm` lines 17 to 24). The .mid reader gives a kick its ghost bit the same way as a pad (NL-10). Not read: the step that turns the reader's chart flag 512 (Ghost) into the note's 0x40000 when the playable note is built. NL-15's live run shows that step for the accent bit only. A live run gives one total. In run hydra-data/ch-mcp-runs/2026-11-08/ls-m2-run1, outside the repo, the scorestats file for Won't Get Fooled Again (O) gives ghost_notes_total 160. Hydra's score file for that chart, hydra-data/ch-mcp-runs/2026-11-08/kick-prep/who/The Who - Won't Get Fooled Again (O)-score.json, holds 124 pad ghosts and 36 kick ghosts, which sum to 160. The 160 is a total only: it does not show which notes the game flagged, and it does not test the doubling. That run's score does not match Hydra's for other reasons. ADR 0012 lines 14 to 24 call the doubling proven by video (a full combo of 1,142,235), and no video or result file for that run was found.
-Game code (6142): the hit handler, RVA `0x20DE770`, and the scorer, RVA `0x20DEEC0`, the listings above.
-Hydra: `mop_kick` and `op_kick` in src/parse/song.cpp lines 648 and 863 keep the dynamics on the kick, as `mop_note` does for a pad (line 641).
-Ruling: none found.
-Found: ADR 0012; the ghost count and the scorer read 2026-11-08, session 77057df2 (docs-gaps search); the hit handler read 2026-11-08, session 77057df2.
+Rule: a velocity-1 kick under the dynamics tag is a ghost, and a ghost kick hit softly enough is paid double by the same code as a ghost pad. "Softly enough" means the kick's lane value is below the threshold at engine +0x2C0. What lane value a given press produces is a live matter and is not part of this rule.
+Label: Proven in the game's code
+Evidence: the step that gives the kick its ghost flag is read in the note-list builder, `code/6142/note_build_20D4BE0.asm`. For each chart note it first calls the getter 0x214DC90 (line 143), which reads bit 10 (Accent, 1024) of the chart note's +0x24 flag word (docs/audit/note-shuffle/step0/open2/getters.asm lines 19 to 23). When that is set it sets bit 0x13 (0x80000, DrumsAccentHit) at line 153. Only when it is clear does it call the getter 0x214C8B0 (line 147), which reads bit 9 (Ghost, 512; getters.asm lines 25 to 29), and then set bit 0x12 (0x40000, DrumsGhostHit) at line 151. Nothing between those lines tests the note's type, so a kick gets the flag exactly as a pad does. The flag word is stored at [rsp+0x20] (line 262) and passed to the note constructor 0x214BF10 (line 267), which writes it to the note's +0x7C (`code/6142/note_ctor_214BF10.asm` line 17). The flag names are in C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps\6142\dump.cs lines 548215 and 548216. The .mid reader gives a velocity-1 note bit 9, kicks included, once the tag is on (NL-10). The pay half is read in the drum engine's hit handler, `code/6142/note_hit_dynamics_20DE770.asm`. For lane mask 1, the kick, it loads the lane value from engine +0x30D (lines 38 and 53). It then asks whether the note is a ghost (lines 64 to 66). For a ghost whose lane value is below the threshold at engine +0x2C0 and not negative, it sets the performed mark, mask 4 of note +0x84, through 0x214B740, and counts a ghost (lines 91 to 101). The handler's only kick test (line 8) guards the out-of-lane hit counter at lines 8 to 23 (NL-59), not the mark. The scorer doubles the points when that mark is set, with no kick test (`code/6142/note_score_add_20DEEC0.asm` lines 17 to 24). The hit handler's ghost test is the getter 0x214B6C0, one test of note +0x7C against 0x40000 (docs/audit/note-shuffle/scout-flag/note_getters.txt line 8). A live run gives one total. In run hydra-data/ch-mcp-runs/2026-11-08/ls-m2-run1, outside the repo, the scorestats file for Won't Get Fooled Again (O) gives ghost_notes_total 160. Hydra's score file for that chart, hydra-data/ch-mcp-runs/2026-11-08/kick-prep/who/The Who - Won't Get Fooled Again (O)-score.json, holds 124 pad ghosts and 36 kick ghosts, which sum to 160. The 160 is a total only: it does not show which notes the game flagged, and it does not test the doubling. That run's score does not match Hydra's for other reasons. ADR 0012 lines 14 to 24 call the doubling proven by video (a full combo of 1,142,235), and no video or result file for that run was found.
+Game code (6142): the note-list builder, RVA `0x20D4BE0`, the note constructor, RVA `0x214BF10`, the hit handler, RVA `0x20DE770`, and the scorer, RVA `0x20DEEC0`, the listings above.
+Hydra: `mop_kick` and `op_kick` in src/parse/song.cpp lines 729 and 994 keep the dynamics on the kick, as `mop_note` does for a pad (line 721); `add_dynamic_mark` in src/core/model.cpp line 267 keeps an accent ahead of a ghost, the builder's order.
+Ruling: none needed: same rule.
+Found: ADR 0012; the ghost count and the scorer read 2026-11-08, session 77057df2 (docs-gaps search); the hit handler read 2026-11-08, session 77057df2; the builder's ghost step read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ### NL-15 An accent kick scores double in the game
 
@@ -274,11 +274,11 @@ Found: 2026-10-30, session b02ab3e6 (the reference build); the Pro Drums step re
 
 Rule: ADR 0023 says 48 library charts carry the marker. A scan in session 1b0a7cd8 found it in 22 of 19,883 chart files, and in 5 of them the game's reading (NL-21) raises the best score over Hydra's: Periphery Marigold by 29,280, Periphery Lune by 11,520, Vadrum Drum Intro Medley by 12,000, Northlane Corruption by 2,280 and Bearstronaut Shadow by 1,320. The best path is the same under both readings in all five.
 Label: Unknown
-Evidence: the session's card (docs/sessions/2026-09-28-1b0a7cd8.md) names the same five charts in a library of 19,883, and says each has a different best score under the game's reading and the same recommended path. The 22 and the five deltas come from the session's own record, which is not kept. The scan scripts were not kept either, so no repo file holds the result. The two counts (48 and 22) disagree, and settling them needs a whole-library scan, which needs the user's permission.
+Evidence: the session's card (docs/sessions/2026-09-28-1b0a7cd8.md) names the same five charts in a library of 19,883, and says each has a different best score under the game's reading and the same recommended path. The 22 and the five deltas come from the session's own record, which is not kept. The scan scripts were not kept either, so no repo file holds the result. The two counts (48 and 22) disagree, and settling them needs a whole-library scan, which needs the user's permission. The 48 is in docs/adr/0023-chart-rules-follow-clone-hero-code.md line 74. The game's code cannot settle a count of library files. Looked at again on 2026-11-26: no repo file holds either count's scan, and in Hydra's code the marker appears only in src/parse/song.cpp lines 327 to 335.
 Game code (6142): not found: data, not code.
 Hydra: none.
 Ruling: none found.
-Found: 2026-09-27, session 1b0a7cd8.
+Found: 2026-09-27, session 1b0a7cd8; looked at again 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ## 2x kick and the Double Kick setting
 
@@ -326,11 +326,11 @@ Found: 2026-10-09, session 30beeb6e; listed 2026-10-30 in session b02ab3e6 (the 
 
 Rule: on songs F1 (.mid) and F2 (.chart), with 2x kick off the game showed a kick on chords 1 and 9 only and counted 11 notes; with it on, one kick on chords 1, 3, 5, 7 and 9 and 14 notes.
 Label: Unknown
-Evidence: the mechanism is in the game's code. The finalizer merges the two kicks into one that carries the 2x flag (NL-29), and the builder removes every note with that flag when its bit 2 is clear (NL-27). That bit 2 is the Double Kick setting, and the chord and note counts above, are recorded only in prose: docs/audit/note-shuffle/step0/FINDINGS.md line 53, for the run of 2026-10-09. Its recordings, C:\Users\Patrick\Videos\group 1.mp4 and group 2.mp4, are not committed, and no data reading of them is kept, so the live result is not a permanent record. Hydra pins the expected counts in tests/test_kick2x.cpp lines 130 to 136.
-Game code (6142): builder RVA `0x20D2EA0` (NL-27) and the merge, RVA `0x215B8C0` (NL-29).
-Hydra: `Chord::add_kick` in src/core/model.cpp lines 264 to 277; `Chord::apply_2x_bass` line 281.
+Evidence: the mechanism is in the game's code. Both kicks get the same note type, 13 (KickDrum), so the merge applies to them: in a .chart, N 0 and N 32 are both type 13, and N 32 adds the DoubleKick flag 8 (`code/6142/chart_n_handler_213D620.asm` lines 76, 106 and 107); in a .mid, the 2x pitch and the kick pitch are both kicks (NL-25), and the 2x pitch gets flag 8 (`code/6142/mid_drum_reader_2155050.asm` lines 316 to 324). The builder turns chart flag 8 into the playable note's 0x100000 (`code/6142/note_build_20D4BE0.asm` lines 115 to 117). The finalizer merges the two kicks into one that carries the 2x flag (NL-29), and the builder removes every note with that flag when its modifier bit is clear (NL-27). The builder tests that bit as `test bl, 2`, the value 2 (docs/audit/note-shuffle/step0/open2/f20d2ea0_build.asm lines 231 to 236). So the code gives the filmed result: with 2x kick off, chords 3 and 5 lose their only kick. That this bit is the Double Kick setting, and the chord and note counts above, are recorded only in prose: docs/audit/note-shuffle/step0/FINDINGS.md line 53, for the run of 2026-10-09. Its recordings, C:\Users\Patrick\Videos\group 1.mp4 and group 2.mp4, are not committed, and no data reading of them is kept, so the live result is not a permanent record. Hydra pins the expected counts in tests/test_kick2x.cpp lines 151 to 171.
+Game code (6142): builder RVA `0x20D2EA0` (NL-27), the .chart N handler, RVA `0x213D620`, the .mid reader, RVA `0x2155050`, and the merge, RVA `0x215B8C0` (NL-29).
+Hydra: `Chord::add_kick` in src/core/model.cpp lines 275 to 288; `Chord::apply_2x_bass` line 292.
 Ruling: D105: chose "Match the game, test first (Recommended)" (card 2026-10-09-30beeb6e).
-Found: 2026-10-09, session 30beeb6e; relabelled 2026-11-08, session 77057df2 (docs-gaps search), because the video results live only in prose and uncommitted video.
+Found: 2026-10-09, session 30beeb6e; relabelled 2026-11-08, session 77057df2 (docs-gaps search), because the video results live only in prose and uncommitted video; the kick types read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ### NL-29 A 2x kick and a normal kick on one tick merge into one kick with every mark
 
@@ -346,21 +346,21 @@ Found: 2026-10-09, session 30beeb6e; listed 2026-10-30 in session b02ab3e6 (the 
 
 Rule: Hydra merges a 2x kick and a normal kick on one tick in either file order; the game's finalizer or-s flags whatever the order. Songs F1 and F2 hold both orders; no kept run has played them.
 Label: Unknown
-Evidence: the merge is read in full, but no run with both file orders was kept. In `code/6142/kick_merge_215B8C0.asm`, lines 54 to 70 keep the longest note of the tick and type, and a later note replaces it only when strictly longer (the conditional move at line 70), so on a length tie the lower list index is kept. Lines 102 to 123 OR the high flag bits of both notes and keep the highest of the low three, which gives the same flags in either order. Line 128 appends the other note's +0x38 list to the kept one. So the flags do not depend on file order, but which object survives, and the order of its +0x38 list, can. The 2026-10-09 run of songs F1 and F2 (chord 3 with the normal kick first, chord 5 the other way round) is recorded only in prose, docs/audit/note-shuffle/step0/FINDINGS.md line 53, with uncommitted video. The two song files were read on 2026-11-08 (docs/audit/2026-11-08-clone-hero-unknowns/W5.md, section NL-30): C:\Clone Hero\songs\Hydra Note Shuffle tests\NS F2 2x kick shared tick chart\notes.chart and the F1 notes.mid each hold nine chords at 480 ticks per beat. Chord 3 (tick 2880) has the normal kick first (notes.chart lines 25 and 26), and chord 5 (tick 3840) has the 2x kick first (lines 29 and 30); the .mid lists pitches 96 then 95, and 95 then 96, at those ticks. So both orders are in both files, and the live check still has to be run. Hydra's side is src/core/model.cpp lines 273 to 276.
-Game code (6142): RVA `0x215B8C0` (NL-29), the listing above.
-Hydra: `Chord::add_kick` in src/core/model.cpp lines 264 to 277.
+Evidence: the merge is read in full, but no run with both file orders was kept. In `code/6142/kick_merge_215B8C0.asm`, lines 54 to 70 keep the longest note of the tick and type, and a later note replaces it only when strictly longer (the conditional move at line 70), so on a length tie the lower list index is kept. Lines 102 to 123 OR the high flag bits of both notes and keep the highest of the low three, which gives the same flags in either order. Line 128 appends the other note's +0x38 list to the kept one. So the flags do not depend on file order, but which object survives, and the order of its +0x38 list, can. The two objects differ at least in their +0x28 field, which holds the note's place in the track's list when it was added: the note-add routine 0x20CEC60 writes the list's count there right after it makes the note (docs/audit/note-shuffle/step0/open2/f20cec60.asm lines 48 and 49). Not read: whether the builder or the hit code reads anything from the survivor, beyond its flags, that differs between the two kicks. The 2026-10-09 run of songs F1 and F2 (chord 3 with the normal kick first, chord 5 the other way round) is recorded only in prose, docs/audit/note-shuffle/step0/FINDINGS.md line 53, with uncommitted video. The two song files were read on 2026-11-08 (docs/audit/2026-11-08-clone-hero-unknowns/W5.md, section NL-30): C:\Clone Hero\songs\Hydra Note Shuffle tests\NS F2 2x kick shared tick chart\notes.chart and the F1 notes.mid each hold nine chords at 480 ticks per beat. Chord 3 (tick 2880) has the normal kick first (notes.chart lines 25 and 26), and chord 5 (tick 3840) has the 2x kick first (lines 29 and 30); the .mid lists pitches 96 then 95, and 95 then 96, at those ticks. So both orders are in both files, and the live check still has to be run. Hydra's side is src/core/model.cpp lines 275 to 288, which sets the 2x flag and keeps the marks whichever kick comes first.
+Game code (6142): RVA `0x215B8C0` (NL-29), the listing above; the note-add routine, RVA 0x20CEC60.
+Hydra: `Chord::add_kick` in src/core/model.cpp lines 275 to 288.
 Ruling: D105 (as NL-29).
-Found: 2026-10-30, session b02ab3e6 (the reference build); the tie rule read 2026-11-08, session 77057df2 (docs-gaps search).
+Found: 2026-10-30, session b02ab3e6 (the reference build); the tie rule read 2026-11-08, session 77057df2 (docs-gaps search); the list index read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ### NL-31 The kick key scores a 2x-kick gem, and the Slipping layout
 
 Rule: pressing the kick key scores a 2x-kick gem; in Synovial's Slipping `notes.mid` the 2x kick is its own pitch (302 gems on 95 against 915 on 96, never on one tick).
 Label: Unknown
-Evidence: not checked: the 2026-10-29 run's `scorestats.json` (tools/ch_probe/experiments/results/overlay-spike/run1_cal0_scorestats.json) shows DoubleKick on and 1,257 of 1,257 notes hit, but the press log has no kick-type column, and the Slipping counts come from a transcript, not a recount.
-Game code (6142): not found: not read.
-Hydra: `mop_kick` in src/parse/song.cpp line 940.
+Evidence: the Slipping layout is now recounted from the file, but the kick key part is still not shown. The 2026-11-26 recount read C:\Clone Hero\songs\synchotic\Sync Charts\BirdmanExe Drive\Xane60\Synovial\Synovial - Slipping\notes.mid (format 1, 480 ticks per beat) with mido: PART DRUMS holds 915 note-ons on pitch 96 and 302 on pitch 95, and no tick holds both. That is this machine's copy; it was not shown to be the copy the 2026-10-29 run played. In the game's code a 2x kick is an ordinary kick: in a .chart, N 32 is type 13 (KickDrum) with flag 8 (`code/6142/chart_n_handler_213D620.asm` lines 106 and 107), and in a .mid the 2x pitch gets flag 8 on a kick type (`code/6142/mid_drum_reader_2155050.asm` lines 316 to 324, NL-25). The builder turns flag 8 into 0x100000 (DrumsDoubleKick), and the removal step of NL-27 reads that flag. Not read: the hit-matching code, to show that a kick press matches a kick note whatever its 2x flag. The 2026-10-29 run's `scorestats.json` (tools/ch_probe/experiments/results/overlay-spike/run1_cal0_scorestats.json) shows DoubleKick on and 1,257 of 1,257 notes hit, but the press log has no kick-type column.
+Game code (6142): the .chart N handler, RVA `0x213D620`, and the .mid reader, RVA `0x2155050`, the listings above; the hit matching not found: not read (docs/audit/drum-lanes/play/f20de9a0.asm and its neighbours are where to look).
+Hydra: `mop_kick` in src/parse/song.cpp line 729, with the .mid kick pitch at line 1065 and the 2x pitch at line 1075.
 Ruling: none found.
-Found: 2026-09-25, session 8157f2dc.
+Found: 2026-09-25, session 8157f2dc; the Slipping recount and the kick types read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ## Chord order and merged notes
 
@@ -396,13 +396,13 @@ Found: 2026-10-09, session 30beeb6e; the call sites read 2026-11-08, session 770
 
 ### NL-35 Every chord a chart holds is stored and scored, three-pad chords included
 
-Rule: Hydra never decides a chord is unplayable; the game's handling of three pads at once was not read.
+Rule: Hydra never decides a chord is unplayable. In the game's code read so far nothing caps how many pads share a tick, but the hit-matching code was not read, so the game's handling of three pads at once is still not shown.
 Label: Hydra assumes it, never checked
-Evidence: `Chord::code` in src/core/model.cpp line 108; ADR 0015.
-Game code (6142): not found: not read.
-Hydra: `Chord::code` in src/core/model.cpp line 108.
+Evidence: Hydra's side is `Chord::code` in src/core/model.cpp line 119, which builds a code from the chord's own pads with no size limit, and ADR 0015. On the game's side, both readers add one note per chart event with no chord-size test (`code/6142/mid_drum_reader_2155050.asm` lines 341 to 354 and `code/6142/chart_n_handler_213D620.asm` lines 119 to 174, as NL-29 cites). The one chord-size test found in the builder's steps is the flam step's count of a chord's pads, which only skips the flam for a chord of two or more (docs/audit/note-shuffle/step0/open2/drum_pretransforms_20ef450_20eff60_20f0320_20f1420_20f16e0_20efee0.asm lines 61 to 70, NL-37). Not read: the hit-matching code, for any rule over a whole chord. No kept live run played a three-pad chart.
+Game code (6142): the readers, RVAs `0x2155050` and `0x213D620`, and the flam step, RVA `0x20EF450`, the listings above; the hit matching not found: not read.
+Hydra: `Chord::code` in src/core/model.cpp line 119.
 Ruling: "if it exists hydra should score it" (card 9405caaa, 03:07 UTC).
-Found: session 9405caaa (Hot Sexy Girls, 21 three-pad chords).
+Found: session 9405caaa (Hot Sexy Girls, 21 three-pad chords); the readers and the flam count checked 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ### NL-36 The .chart note record and its length field
 
@@ -440,11 +440,11 @@ Found: 2026-10-30, session b02ab3e6 (the reference build); the copy read 2026-11
 
 Rule: Hydra never flams a .chart, which has no flam marker; the game's flam step runs on the builder's note list for any format, and where its trigger flag comes from in a .chart is unread.
 Label: Unknown
-Evidence: the step is called for any format (docs/audit/note-shuffle/step0/open34/builder_20d2ea0.asm lines 228 to 230). Half of the .chart side is read. The .chart modifier decoder, `code/6142/chart_modifier_decode_213D160.asm`, handles only N 5 and 6 (lines 68 to 77), N 34 to 44 through a jump table (lines 13 to 51) and N 66 to 68 (lines 52 to 67); every other value gets kind 0 at line 78. None of its kinds is a flam, so no .chart N number sets the flam flag through it. The marker route is now closed in the game's code. `0x215E280` sets the chart flag 256 (Flam) only from a kind-8 marker: it applies the track's markers (`code/6142/note_flags_from_markers_215E280.asm` lines 21 to 45) and then runs the flag pass 0x214CEE0, which sets 256 only for kind 8 (docs/audit/note-shuffle/step0/open2/f214cee0.asm lines 40, 41 and 60). The .chart N handler's own note flags are 0, 16 or 8, never 256 (`code/6142/chart_n_handler_213D620.asm` lines 63, 85, 99 and 106). Every method that makes or adds a marker is .mid code or the .chart N handler, Five marker methods have no direct caller: 0x20E6F00, 0x20E71A0, 0x215BB20, 0x215CC80 and 0x215E420 (`code/6142/marker_make_from_event_20E6F00.asm`, `code/6142/marker_copy_to_difficulties_20E71A0.asm`, `code/6142/marker_add_215BB20.asm`, `code/6142/marker_add_215CC80.asm` and `code/6142/marker_add_215E420.asm`). None has a route in: no vtable slot in dump.cs, no metadata entry in script.json, no string literal with its name, and its one pointer sits in the runtime's method table. Searched: byte scans of the DLL for calls, jumps, RIP-relative loads and 8-byte pointers to those methods, to the marker constructor 0x213E320, to the marker dictionary's add 0x2160210 and to the marker list's Add (direct callers only, byte scan of il2cpp and .text). The NL-39 sections of docs/audit/2026-11-08-clone-hero-unknowns/W3.md keep the caller lists. Still not read, so the block stays Unknown: every other writer of chart flag 256 (the chart note's flag word at +0x24) and of bit 0x20000 of the playable note's flag word at +0x7C, and the step that copies one into the other.
-Game code (6142): the decoder, RVA `0x213D160`, the listing above; the flam step `0x20EF450`; the marker step `0x215E280` and its flag pass 0x214CEE0.
-Hydra: `emit_chord_timestamp` in src/parse/song.cpp lines 446 to 448 flams only on the .mid path.
+Evidence: the step is called for any format (docs/audit/note-shuffle/step0/open34/builder_20d2ea0.asm lines 228 to 230). Half of the .chart side is read. The .chart modifier decoder, `code/6142/chart_modifier_decode_213D160.asm`, handles only N 5 and 6 (lines 68 to 77), N 34 to 44 through a jump table (lines 13 to 51) and N 66 to 68 (lines 52 to 67); every other value gets kind 0 at line 78. None of its kinds is a flam, so no .chart N number sets the flam flag through it. The marker route is now closed in the game's code. `0x215E280` sets the chart flag 256 (Flam) only from a kind-8 marker: it applies the track's markers (`code/6142/note_flags_from_markers_215E280.asm` lines 21 to 45) and then runs the flag pass 0x214CEE0, which sets 256 only for kind 8 (docs/audit/note-shuffle/step0/open2/f214cee0.asm lines 40, 41 and 60). The .chart N handler's own note flags are 0, 16 or 8, never 256 (`code/6142/chart_n_handler_213D620.asm` lines 63, 85, 99 and 106). Every method that makes or adds a marker is .mid code or the .chart N handler, Five marker methods have no direct caller: 0x20E6F00, 0x20E71A0, 0x215BB20, 0x215CC80 and 0x215E420 (`code/6142/marker_make_from_event_20E6F00.asm`, `code/6142/marker_copy_to_difficulties_20E71A0.asm`, `code/6142/marker_add_215BB20.asm`, `code/6142/marker_add_215CC80.asm` and `code/6142/marker_add_215E420.asm`). None has a route in: no vtable slot in dump.cs, no metadata entry in script.json, no string literal with its name, and its one pointer sits in the runtime's method table. Searched: byte scans of the DLL for calls, jumps, RIP-relative loads and 8-byte pointers to those methods, to the marker constructor 0x213E320, to the marker dictionary's add 0x2160210 and to the marker list's Add (direct callers only, byte scan of il2cpp and .text). The NL-39 sections of docs/audit/2026-11-08-clone-hero-unknowns/W3.md keep the caller lists. The copy step is now read. The note-list builder calls the getter 0x214CDB0 (`code/6142/note_build_20D4BE0.asm` line 136), which reads bit 8 (Flam, 256) of the chart note's +0x24 word (docs/audit/note-shuffle/step0/open2/getters.asm lines 49 to 53), and sets bit 0x11 (0x20000, DrumsFlam) of the playable note's flags at line 138. So the flam step fires on chart flag 256 and nothing else, in any format. The .mid reader's note flags start from 0 (`code/6142/mid_drum_reader_2155050.asm` lines 110 and 324) and on the way to the note add take only 8, 0x10, 0x20 and the dynamics bits 9 and 10, never 256 (lines 322 to 349). Still not read, so the block stays Unknown: every other writer of chart flag 256 in the chart note's +0x24 word, such as other callers of the note-add routines that pass a flags argument.
+Game code (6142): the decoder, RVA `0x213D160`, the listing above; the flam step `0x20EF450`; the marker step `0x215E280` and its flag pass 0x214CEE0; the builder's copy step in `0x20D4BE0`.
+Hydra: `emit_chord_timestamp` in src/parse/song.cpp line 526 flams only on the .mid path: the .mid parser passes `flag_flam_` (line 1213) and the .chart parser passes false (line 2010).
 Ruling: none found.
-Found: 2026-10-30, session b02ab3e6 (the reference build); the decoder cited 2026-11-08, session 77057df2 (docs-gaps search); the marker route traced 2026-11-08, session 77057df2.
+Found: 2026-10-30, session b02ab3e6 (the reference build); the decoder cited 2026-11-08, session 77057df2 (docs-gaps search); the marker route traced 2026-11-08, session 77057df2; the builder's copy step read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ## Note Shuffle
 
@@ -574,11 +574,11 @@ Found: 2026-10-09, session 30beeb6e; the builder's four callers added 2026-11-08
 
 Rule: songs A1 (.chart, 192 ticks per beat) and A2 (.mid, 960) showed their own resolution's row; songs C2 and D2 played and matched; song E scored 19,925 with 5 stars on 106 notes.
 Label: Unknown
-Evidence: not checked: the videos C:\Users\Patrick\Videos\group 3.mp4 and group 4.mp4 exist but were read only through FINDINGS.md lines 55 to 57. No Hydra test pins these runs' predicted rows: tests/test_note_shuffle.cpp checks the shuffle's rules on every corpus chart and on the game-test songs, and checks the 2026-10-08 video's chords (NL-71).
+Evidence: not checked: the videos C:\Users\Patrick\Videos\group 3.mp4 and group 4.mp4 exist but were read only through FINDINGS.md lines 55 to 57. No Hydra test pins these runs' predicted rows: tests/test_note_shuffle.cpp checks the shuffle's rules on every corpus chart and on the game-test songs, and checks the 2026-10-08 video's chords (NL-71). Looked at again on 2026-11-26: the game's code cannot stand in for these filmed results. Hydra's prediction for song E, a full combo of 19,925, is in docs/audit/note-shuffle/game-tests/README.md line 181, and the run's result is still only prose at docs/audit/note-shuffle/step0/FINDINGS.md line 55. A reading of the two videos into a committed result file, or a new run of songs A1, A2, C2, D2 and E with its result file kept, would settle it.
 Game code (6142): not found: live runs, not code.
 Hydra: `apply_note_shuffle` in src/parse/note_shuffle.cpp.
 Ruling: none found.
-Found: 2026-10-09, session 30beeb6e.
+Found: 2026-10-09, session 30beeb6e; looked at again 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ## Lanes
 
@@ -822,7 +822,7 @@ Found: 2026-10-31, session b478542c.
 
 ## Rows waiting on a live run
 
-NL-12, NL-13, NL-16, NL-19, NL-30, NL-32, NL-34, NL-39, NL-57, NL-58, NL-65, NL-69. Each is listed on the live-checks page.
+NL-12, NL-13, NL-16, NL-19, NL-28, NL-30, NL-31, NL-32, NL-34, NL-35, NL-39, NL-52, NL-57, NL-58, NL-65, NL-69. Each is listed on the live-checks page.
 
 ## Open splits
 
