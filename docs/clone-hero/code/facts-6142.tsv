@@ -9,6 +9,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	1048	GlobalVariables	isPracticeEnabled		0x72	GlobalVariables.isPracticeEnabled
 6142	field	1048	GlobalVariables	playerList		0x38	GlobalVariables.playerList
 6142	field	1048	GlobalVariables	scoreDisabled		0x7C	GlobalVariables.scoreDisabled
+6142	field	1048	GlobalVariables	screenshotPath		0xE8	GlobalVariables.screenshotPath
 6142	field	1429	PlayerSelectionMenu	playerIndex		0x130	PlayerSelectionMenu.playerIndex
 6142	field	1429	PlayerSelectionMenu	ʳʲʿˁʵʴʿˁʺʵʾ		0x246	#1429+0x246
 6142	field	1429	PlayerSelectionMenu	ʴʲʷʲʿʽʷʻʻʽʸ		0x230	#1429+0x230
@@ -140,10 +141,12 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	10270	Methods	ZSTD_DCtx_get_bmi2	0x84220		0x84220
 6142	method	10270	Methods	ZSTD_row_matchMaskGroupWidth	0x102040		0x102040
 6142	method	1035	NoteFadeMaterial	ʺʺʷʹʹʵˁˁʲʷʺ	0x102040		0x102040
+6142	method	1037		.ctor	0x254830		0x254830
 6142	method	1037		ʵʲʽʶʲʳʿʸˁʳʲ	0x251A70		0x251A70
 6142	method	1037		ʼʻʺʾʻʹʸʸʺˁʸ	0x252200		0x252200
 6142	method	1037		ʽʻʷʶʸʽʼʽʵˀʵ	0x252630		0x252630
 6142	method	1037		ʾʶʳˀʼʿʳʹʹʶˀ	0x253060		0x253060
+6142	method	1037		ˀˀˀʷʼʿʹʽʿʿʸ	0x253940		0x253940
 6142	method	1037		ˁʺʾʾʵʲʲʻˀʿʵ	0x253EF0		0x253EF0
 6142	method	1043		ʴʿʹʲʴʷʶˁʶˁʺ	0x245C80		0x245C80
 6142	method	1043		ʷʹʻʶˁʻˀʽʴʹʽ	0x247BA0		0x247BA0
@@ -282,6 +285,8 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	113	BaseNoteRenderer<__Il2CppFullySharedGenericStructType, object, object>	ʺʺʷʹʹʵˁˁʲʷʺ	0x102040		0x102040
 6142	method	1136		ʸʲˁʼʽʾʲʴʴʵʼ	0x2847C0		0x2847C0
 6142	method	1136		ʺʹʵˀʵʹʷʶˀˀˁ	0x285AD0		0x285AD0
+6142	method	1142	BuildHyperlink	ʹˀʿʲʻʺʿʵʼʼʻ	0x2AACC0		0x2AACC0
+6142	method	1142	BuildHyperlink	ʼʶʸʺʲʴʷʳˀʸʷ	0x2AB160		0x2AB160
 6142	method	11422	PlayerPrefs	Save	0x28812A0		PlayerPrefs.Save
 6142	method	11422	PlayerPrefs	SetString	0x2881360		PlayerPrefs.SetString
 6142	method	1147		.ctor	0x2B84A0		0x2B84A0
@@ -420,6 +425,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	12972	BaseRaycaster	get_priority	0x84220		0x84220
 6142	method	1302		ʳʸʿʸʿʻʷʴʷʻʽ	0x307590		0x307590
 6142	method	1302		ʴˁʿʸʷˁʷʳʴʻʷ	0x307B40		0x307B40
+6142	method	1302		ʻʹʾˀʳʴʴʵʾʹʷ	0x3081C0		0x3081C0
 6142	method	1310		ʴʳʲʽˀʵʼʲʿʾʹ	0x84220		0x84220
 6142	method	1310		ʴʾʶˀˁʸʷʴʺʲʴ	0x84220		0x84220
 6142	method	1310		ʵʼʲʹʹʷʼʾʻʾˁ	0x102040		0x102040
@@ -525,6 +531,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	1590	RuntimeThread	GetCurrentProcessorId	0x102040		0x102040
 6142	method	1594	String	Contains	0x197F670		0x197F670
 6142	method	1594	String	op_Equality	0x1981570		String.op_Equality
+6142	method	15995	ImageConversion	EncodeToPNG	0x28A0520		ImageConversion.EncodeToPNG
 6142	method	16020	Unsafe	SizeOf<ByteEnum>	0x102040		0x102040
 6142	method	16020	Unsafe	SizeOf<byte>	0x102040		0x102040
 6142	method	16061	__Il2CppComObject	Finalize	0x2BF4C30		0x2BF4C30
@@ -607,6 +614,9 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	2763	SignatureConstructedGenericType	get_ElementType	0x84220		0x84220
 6142	method	2766	SignatureType	get_AssemblyQualifiedName	0x84220		0x84220
 6142	method	2766	SignatureType	get_FullName	0x84220		0x84220
+6142	method	277	GeneralSettingsMenu	ʵˁʺʻʲʹˁʻʹʺʳ	0x39BC30		0x39BC30
+6142	method	277	GeneralSettingsMenu	ʹʵʵʷʾʿʶʵʻʹˁ	0x39C910		0x39C910
+6142	method	277	GeneralSettingsMenu	ʺʴʼʺʷʷʷʾʷˁˀ	0x39CFE0		0x39CFE0
 6142	method	278		ʻʳʸʷʲʺʶʷʹʿʶ	0x3A8520		0x3A8520
 6142	method	2796	RuntimeFieldInfo	get_BindingFlags	0x84220		0x84220
 6142	method	2798	RuntimeMethodInfo	get_BindingFlags	0x84220		0x84220
@@ -619,6 +629,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	282	CliGameLauncher	ʴʾʹʶʺˁʼʳʼʾʹ	0x396110		0x396110
 6142	method	282	CliGameLauncher	ʵˀʾʹʽʶʵʷʲʽʹ	0x3964F0		0x3964F0
 6142	method	282	CliGameLauncher	ʶʷʶʲʽʼʼʾʿʵʵ	0x3968D0		0x3968D0
+6142	method	282	CliGameLauncher	ʷʿʼʷʴʸʿʷʷʷʽ	0x3978E0		0x3978E0
 6142	method	282	CliGameLauncher	ʽʲˀʲʵʾʴʷʴʷʸ	0x398440		0x398440
 6142	method	282	CliGameLauncher	ˀʽʿʵʸʷʲʵʶʸʳ	0x398F00		0x398F00
 6142	method	2875	GregorianCalendar	GetEra	0x102040		0x102040
@@ -633,6 +644,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	3161	TextReader.NullTextReader	ReadLine	0x84220		0x84220
 6142	method	3177	File	Exists	0x1B1AB40		File.Exists
 6142	method	3177	File	OpenWrite	0x1B1B6E0		File.OpenWrite
+6142	method	3177	File	WriteAllBytes	0x1B1C420		File.WriteAllBytes
 6142	method	3187	Stream.NullStream	Read	0x84220		0x84220
 6142	method	3187	Stream.NullStream	Seek	0x84220		0x84220
 6142	method	3187	Stream.NullStream	get_Length	0x84220		0x84220
@@ -796,6 +808,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	5361	prAfIjCvOrNdjIIohGkYEpyjQCrv	GetUnifiedKeyboardSource	0x84220		0x84220
 6142	method	5361	prAfIjCvOrNdjIIohGkYEpyjQCrv	GetUnifiedMouseSource	0x84220		0x84220
 6142	method	5558	BaseVerticalCollectionView	get_contentContainer	0x84220		0x84220
+6142	method	560	NotificationPopups	ʶʸʲʸʸˁʵʻʼʴʽ	0x108660		0x108660
 6142	method	561		ʺʳʾʺʹʶʵʲʾʲʿ	0x112490		0x112490
 6142	method	561		ʽʻʷʶʸʽʼʽʵˀʵ	0x1144C0		0x1144C0
 6142	method	561		ʿʺʾʹʶˁʻʺʲʹʸ	0x116D00		0x116D00
@@ -806,6 +819,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	592	ScoreManager	Update	0x1286B0		0x1286B0
 6142	method	592	ScoreManager	Update	0x1286B0		ScoreManager.Update
 6142	method	592	ScoreManager	ˀʻʹʼʽʳʲʾʷʹʲ	0x1285A0		0x1285A0
+6142	method	594	PlayerStatsBox	ʲˁʵˁˁʸʶˀʲʾʷ	0x122670		0x122670
 6142	method	594	PlayerStatsBox	ʵʿʴʲˀʾʿˁˀʽʶ	0x123240		0x123240
 6142	method	601		ʴʳʲʽˀʵʼʲʿʾʹ	0x84220		0x84220
 6142	method	601		ʷʷʾʽˁʿʸʿʷʺʺ	0x84220		0x84220
@@ -889,13 +903,16 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	708	GameInit	ʵʳʳʻʺʻˀʾʲʵʹ	0x164810		0x164810
 6142	method	7098	XmlSchemaDatatype	get_TypeCode	0x84220		0x84220
 6142	method	7098	XmlSchemaDatatype	get_Variety	0x84220		0x84220
+6142	method	710		MoveNext	0x16EDC0		0x16EDC0
 6142	method	711	EndOfSong	Start	0x15DC20		0x15DC20
 6142	method	711	EndOfSong	Start	0x15DC20		EndOfSong.Start
 6142	method	711	EndOfSong	Update	0x163BB0		0x163BB0
+6142	method	711	EndOfSong	Update	0x163BB0		EndOfSong.Update
 6142	method	711	EndOfSong	ʸʵʵˁʵʶʼʹʺʹʸ	0x160260		0x160260
 6142	method	711	EndOfSong	ʹʵʵʽˀʼʺʽʽʷʹ	0x160650		0x160650
 6142	method	711	EndOfSong	ʽʷʽʿʾʹʶˀʴʷʿ	0x160BA0		0x160BA0
 6142	method	711	EndOfSong	ˀʵʼʳʳʷʹʲˀʼʻ	0x161480		0x161480
+6142	method	711	EndOfSong	ˀʻʹʳʵʳʽʷʵˁˁ	0x161A90		0x161A90
 6142	method	711	EndOfSong	ˀʾʲʾˀʵʳʷʲʸʵ	0x161C70		0x161C70
 6142	method	711	EndOfSong	ˁˀʸʶʶˁʹʿʴʸʾ	0x1637E0		0x1637E0
 6142	method	7132	XmlSchemaObject	get_IdAttribute	0x84220		0x84220
@@ -1160,7 +1177,9 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	8301		ʿʲʿʴʾʼʻʼʿʴˁ	0x20FC5F0		0x20FC5F0
 6142	method	8301		ʿʵʷʻʵʻʷʵʶʺʼ	0x20FC610		0x20FC610
 6142	method	8301		ˁʶʽʲʹʳʹʷʺʿʼ	0x20FC5F0		0x20FC5F0
+6142	method	8305		ʻʴʷʻʻʽˁʽʼʹʾ	0x20FD890		0x20FD890
 6142	method	8305		ʼʽʸʵʻʺʼʶʶʲʹ	0x20FE510		0x20FE510
+6142	method	8308		.ctor	0x210C430		0x210C430
 6142	method	8308		.ctor	0x210C470		0x210C470
 6142	method	8308		ʴˁʺʸʲʶʸʵʹʹʿ	0x210BF30		0x210BF30
 6142	method	8308		ʸʺˀʳˁʽʸʺʲʻˁ	0x210C090		0x210C090
@@ -1180,6 +1199,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	8351		ʽʵʲˁʹʶʻʹʷʼʿ	0x21104F0		0x21104F0
 6142	method	8351		ʾʷʵʶʵˁʿʺʷʷˁ	0x2110920		0x2110920
 6142	method	8354		.ctor	0x2116210		0x2116210
+6142	method	8354		ʵʼˁʴʺʵˀʼʹʺʲ	0x2115D10		0x2115D10
 6142	method	838	PlayerProfileMenu	ʳʳʳʿʽʷʳʺʸʽˁ	0x1E1920		0x1E1920
 6142	method	838	PlayerProfileMenu	ʼʼʿʻʴˁʼʲʳʲʽ	0x1E68D0		0x1E68D0
 6142	method	838	PlayerProfileMenu	ʾʶʵʺʴˀʳʳʳʴʸ	0x1E74C0		0x1E74C0
