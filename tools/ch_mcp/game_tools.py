@@ -214,19 +214,22 @@ def check_held_engine(address: int) -> Optional[str]:
     may not be played on, or None. It must be one of the objects the
     finder's own scan (engine_finder.scan_for_engine) finds holding the
     normal-mode window pattern (engine_finder.normal_pattern), on the game
-    opened read-only. The finder's empty-window test sits inline in
-    engine_finder.find_live_engine and is not called here."""
+    opened read-only, and it must hold a hit window
+    (engine_finder.holds_a_window), as the finder's live engine must."""
     from tools.ch_probe.process import open_process
     proc = open_process(read_only=True)
     try:
         proc.verify_targets()
         hits, _regions, _bytes = engine_finder.scan_for_engine(
             proc, *engine_finder.normal_pattern(proc))
+        if address not in hits:
+            return (f"the engine by path, {address:#x}, is not among the {len(hits)} objects "
+                    "holding the normal-mode window pattern (engine_finder.scan_for_engine)")
+        if not engine_finder.holds_a_window(proc, address):
+            return (f"the engine by path, {address:#x}, holds no hit window, so it is an empty "
+                    "or freed object (engine_finder.holds_a_window)")
     finally:
         proc.close()
-    if address not in hits:
-        return (f"the engine by path, {address:#x}, is not among the {len(hits)} objects "
-                "holding the normal-mode window pattern (engine_finder.scan_for_engine)")
     return None
 
 

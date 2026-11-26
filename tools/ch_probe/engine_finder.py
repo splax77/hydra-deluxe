@@ -166,6 +166,14 @@ def all_patterns(proc) -> List[Pattern]:
 
 # --- whose clock moves ----------------------------------------------------------
 
+def holds_a_window(proc, address: int) -> bool:
+    """Whether the engine-shaped object at `address` holds a hit window: its
+    total window is not below C.ENGINE_EMPTY_WINDOW_S. One that does not is
+    an empty or freed object, not a live engine. Raises OSError when the
+    object cannot be read."""
+    return proc.read_double(address + C.OFF_TOTAL_WINDOW) >= C.ENGINE_EMPTY_WINDOW_S
+
+
 def find_live_engine(
     proc,
     patterns: Sequence[Pattern],
@@ -210,7 +218,7 @@ def find_live_engine(
         first = {}
         for e in candidates:
             try:
-                if proc.read_double(e + C.OFF_TOTAL_WINDOW) < C.ENGINE_EMPTY_WINDOW_S:
+                if not holds_a_window(proc, e):
                     continue
                 first[e] = proc.read_double(e + C.OFF_SONG_CLOCK)
             except OSError:
