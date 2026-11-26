@@ -430,13 +430,17 @@ def unlink_siblings(links):
     So a run folder left behind holds no link a later delete could follow
     into the checkout.
     """
+    left = []
     for link in links:
         if not _is_dir_link(link):
-            raise SystemExit("py_mutate: %s is no longer a link; left in place" % link)
+            left.append(link)
+            continue
         if os.name == "nt":
             os.rmdir(link)
         else:
             os.unlink(link)
+    if left:
+        raise SystemExit("py_mutate: no longer a link, left in place: %s" % ", ".join(left))
 
 
 def read_only_roots(copy_dir):

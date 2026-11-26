@@ -876,7 +876,10 @@ Windows), and each sibling file is copied there. `link_siblings` in
 `py_mutate.py` says which are left out. A write through a link is refused
 with a `PermissionError` in every Python process that holds the switches,
 so a test that writes into a sibling folder in a normal run is red with no
-bug here. The links are gone when the run ends, so a later delete of the run
+bug here. The guard covers only a Python process that holds the switches: a
+program that is not Python, or a Python process that never loads the
+rewritten code, which a test starts, can still write through a link into
+the checkout. The links are gone when the run ends, so a later delete of the run
 folder cannot follow them into the checkout. When the mapping run writes
 nothing, `py_mutate.py` prints the last error line of its log. A bug run whose test
 process ends before it writes a line, such as one that breaks a module as it
