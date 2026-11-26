@@ -186,6 +186,52 @@ class PythonRun(unittest.TestCase):
         self.assertEqual(code, gate.EXIT_NONE_REFUSED)
 
 
+# A module that checks itself as it loads, so a bug in is_ten stops the load:
+# the test process ends before it writes a line.
+TEN = "def is_ten(n):\n    return n == 10\n\n\nif not is_ten(10):\n    raise SystemExit(3)\n"
+# Calls is_ten and requires nothing of it, so only a bug run that counted
+# could refuse it.
+TEST_TEN = ("import unittest\nimport ten\n\n\nclass Ten(unittest.TestCase):\n"
+            "    def test_calls_it(self):\n        ten.is_ten(3)\n")
+
+
+class PythonRunWhoseBugsStopTheLoad(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="gate_load_test_"))
+        cls.repo = cls.tmp / "repo"
+        _new_repo(cls.repo)
+        cls.base = _commit(cls.repo, {"pkg/ten.py": TEN}, "base")
+        cls.head = _commit(cls.repo, {"pkg/test_ten.py": TEST_TEN}, "a new test")
+        cls.run_dir = cls.tmp / "run"
+        with contextlib.redirect_stdout(io.StringIO()):
+            cls.code = py_mutate.main(["--target", str(cls.repo / "pkg"), "--out", str(cls.run_dir),
+                                       "--tests", "test_ten"])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_the_run_finishes_and_each_such_bug_is_an_incomplete_result(self):
+        self.assertEqual(self.code, 0)
+        bugs = json.loads((self.run_dir / "bugs.json").read_text(encoding="utf-8"))
+        mutants = json.loads((self.run_dir / "mutants.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(b["number"] for b in bugs), sorted(m["number"] for m in mutants))
+        for b in bugs:
+            with self.subTest(bug=b["number"]):
+                self.assertEqual(b["state"], "incomplete")
+                self.assertNotEqual(b["exit_code"], 0)
+                self.assertEqual(b["caught_by"], [])
+
+    def test_a_test_whose_bugs_have_only_incomplete_runs_is_not_judged(self):
+        out = self.tmp / "out"
+        code, lines = _gate(["py", str(self.run_dir), "--repo", str(self.repo), "--target", "pkg",
+                             "--range", f"{self.base}..{self.head}", "--out", str(out),
+                             "--files", "pkg/test_ten.py"])
+        self.assertEqual([w for w, _ in _rows(lines)], [gate.NOT_JUDGED])
+        self.assertEqual(code, gate.EXIT_NONE_REFUSED)
+
+
 class AddedLines(unittest.TestCase):
     def test_a_real_diff_gives_each_files_added_lines(self):
         with tempfile.TemporaryDirectory() as tmp:

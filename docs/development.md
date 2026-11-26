@@ -864,7 +864,17 @@ every test of a test module the range added a line to, and its output says
 so. Give it the change's Python test files; a file the range added no line to
 is reported as "unchanged".
 
+`py_mutate.py` names each test module by its path under `--target`, so a
+test in `tools/ch_probe/tests` is `ch_probe.tests.test_watch_window` with
+`--target tools`. Such a test may still import through the package root, as
+`from tools.ch_probe import probe_songs`: the copy keeps the target's folder
+name, so the import finds the copy, not the checkout. A bug run whose test
+process ends before it writes a line, such as one that breaks a module as it
+loads, has no result file. `bug_result` in `run.py` says what that run is,
+and the gate does not count a run it calls incomplete.
+
 ```
+py -I tools/mutate/py_mutate.py --target tools --out <run folder> --mutate ch_probe/experiments/watch_window.py --tests ch_probe.tests.test_watch_window
 py -I tools/mutate/gate.py py <run folder> --range main...<tip> --files tools/test_a.py [more test files...] --target tools
 ```
 

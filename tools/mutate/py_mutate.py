@@ -1,7 +1,7 @@
 """The Python half of hydra_mutate: plant every bug at once, switch each on alone.
 
 It copies a folder of Python code (tools/, or the hooks folder) into a run
-folder, rewrites the copy so that each bug spot sits behind its own numbered
+folder, under the folder's own name (copy_dir_for), rewrites the copy so that each bug spot sits behind its own numbered
 switch, and runs the folder's own unittest files against the copy. One run
 with every switch off records which test reaches which switch. Then each
 reached switch is turned on alone, in a fresh process, and only the test
@@ -339,6 +339,17 @@ def _write(path, text):
         f.write(text.encode("utf-8"))
 
 
+def copy_dir_for(run_dir, target):
+    """Where a run folder holds its copy of `target`: in copy/, under the target's own name.
+
+    The test process puts the copy's parent folder on sys.path as well as the
+    copy, so a test that imports through the target's folder name (`from
+    tools.ch_probe import probe_songs`, with --target tools) finds the copy
+    under that name, and the rest of the checkout is never copied.
+    """
+    return os.path.join(os.path.abspath(run_dir), "copy", os.path.basename(os.path.abspath(target)))
+
+
 def copy_and_rewrite(target, copy_dir, mutate=None):
     """Copy `target` to `copy_dir` and rewrite the copy's non-test .py files.
 
@@ -500,6 +511,7 @@ def child_main(top, names, out_path):
 
     os.chdir(top)
     sys.path.insert(0, top)
+    sys.path.insert(1, os.path.dirname(os.path.abspath(top)))
     loader = unittest.TestLoader()
     t0 = time.perf_counter()
     if names:
@@ -527,7 +539,11 @@ def _kill_tree(p):
 
 
 def run_child(copy_dir, out_path, mutant=0, names=None, timeout=None):
-    """One fresh test process on the copy. Returns (lines, seconds, timed_out)."""
+    """One fresh test process on the copy. Returns (lines, seconds, timed_out, exit_code).
+
+    `lines` is empty when the process ended before it wrote one; the caller
+    decides what that means. exit_code is None when the time limit stopped it.
+    """
     env = dict(os.environ)
     env.pop("HYDRA_MUTANT", None)
     if mutant:
@@ -538,19 +554,18 @@ def run_child(copy_dir, out_path, mutant=0, names=None, timeout=None):
     with open(out_path + ".log", "wb") as log:
         p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=copy_dir)
         try:
-            p.wait(timeout=timeout)
+            exit_code = p.wait(timeout=timeout)
             timed_out = False
         except subprocess.TimeoutExpired:
             _kill_tree(p)
             timed_out = True
+            exit_code = None
     seconds = time.perf_counter() - t0
     lines = []
     if os.path.exists(out_path):
         with open(out_path, encoding="utf-8") as f:
             lines = [json.loads(x) for x in f if x.strip()]
-    if not timed_out and not lines:
-        raise SystemExit("py_mutate: the test process wrote nothing; see %s.log" % out_path)
-    return lines, seconds, timed_out
+    return lines, seconds, timed_out, exit_code
 
 
 def build_map(lines):
@@ -574,11 +589,34 @@ def modules_for(n, tests, reach, edge):
     return mods
 
 
+def bug_map(tests, reach, edge, red):
+    """The mapping run in the shape run.py's bug_result reads; a test's "file" is its module."""
+    by_switch = {}
+    for x in tests:
+        for n in sorted(reach[x["test"]]):
+            by_switch.setdefault(n, []).append(x["test"])
+    return {"tests": {x["test"]: {"file": x["module"]} for x in tests},
+            "order": [x["test"] for x in tests], "reach": by_switch,
+            "outside": sorted(set().union(*edge.values())) if edge else [],
+            "red_with_no_bug": list(red)}
+
+
 def run_bug(run_dir, copy_dir, n, tests, reach, edge, red, load_seconds):
     mods = modules_for(n, tests, reach, edge)
     baseline = load_seconds + sum(x["seconds"] for x in tests if x["module"] in mods)
     out = os.path.join(run_dir, "bugs", "%d.jsonl" % n)
-    lines, seconds, timed_out = run_child(copy_dir, out, n, mods, _runner.test_timeout_seconds(baseline))
+    lines, seconds, timed_out, exit_code = run_child(copy_dir, out, n, mods,
+                                                     _runner.test_timeout_seconds(baseline))
+    if not timed_out and not lines:
+        # The process ended before it wrote a line, so the run has no result
+        # file; run.py's bug_result says what such a run is.
+        with open(out + ".log", "rb") as f:
+            log_text = f.read().decode("utf-8", "replace")
+        res = _runner.bug_result(n, bug_map(tests, reach, edge, red), mods, None, exit_code,
+                                 seconds, False, log_text)
+        return {"number": n, "modules": mods, "seconds": round(seconds, 3), "timed_out": False,
+                "exit_code": exit_code, "state": res["state"], "why": res["why"],
+                "caught_by": [], "red_not_reaching": []}
     reachers = {t for t, s in reach.items() if n in s}
     reds = [x for x in lines if x.get("status") in ("failed", "error") and x["test"] not in red]
     caught = [x for x in reds if x["test"] in reachers or any(n in s for s in edge.values())]
@@ -604,6 +642,8 @@ def write_summary(run_dir, mutants, skipped, tests, reach, edge, red, bugs):
             state = "reached by no test"
         elif b is None:
             state = "not run"
+        elif b.get("state") == "incomplete":
+            state = "incomplete, not counted: " + "; ".join(b["why"])
         elif b["timed_out"]:
             state = "timed out (counted as caught)"
         elif b["caught_by"]:
@@ -645,12 +685,15 @@ def main(argv=None):
     run_dir = os.path.abspath(a.out)
     if os.path.exists(run_dir):
         raise SystemExit("py_mutate: the run folder exists already: %s" % run_dir)
-    copy_dir = os.path.join(run_dir, "copy")
+    copy_dir = copy_dir_for(run_dir, a.target)
     mutants, skipped = copy_and_rewrite(a.target, copy_dir, a.mutate)
     _write(os.path.join(run_dir, "mutants.json"), json.dumps(mutants, indent=1))
     _write(os.path.join(run_dir, "skipped.txt"),
            "".join("%s:%d %s\n" % (s["file"], s["line"], s["reason"]) for s in skipped))
-    lines, seconds, _ = run_child(copy_dir, os.path.join(run_dir, "map.jsonl"), 0, a.tests)
+    map_path = os.path.join(run_dir, "map.jsonl")
+    lines, seconds, _, _ = run_child(copy_dir, map_path, 0, a.tests)
+    if not lines:
+        raise SystemExit("py_mutate: the mapping run wrote nothing; see %s.log" % map_path)
     tests, reach, edge, red = build_map(lines)
     print("py_mutate: %d bugs, %d skipped; mapping run %d tests in %.1f s, %d red with no bug"
           % (len(mutants), len(skipped), len(tests), seconds, len(red)))
