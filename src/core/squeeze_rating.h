@@ -96,6 +96,14 @@ struct SteadySpans {
 };
 SteadySpans steady_spans(int64_t anchor_tick, int64_t end_tick, const SongTiming& timing);
 
+// The same two sides around a moment `at_ms` that need not sit on a tick,
+// such as an end a lead has moved: back to the last change strictly before
+// it and on to the first change strictly after it, each unset when there is
+// none. The schedule's read ranges around a planned end read it
+// (tools/replay_schedule.cpp, end_link).
+std::pair<std::optional<double>, std::optional<double>> steady_spans_at_ms(double at_ms,
+                                                                           const SongTiming& timing);
+
 // ---- rating pieces --------------------------------------------------------
 
 // The identity transfer scale, x1.00: frontend timing that stretches nothing.
@@ -152,6 +160,25 @@ constexpr int kScaleIdentityDigits = [] {
 // (core/note_window.h) says which way each of a squeeze's two notes goes, and
 // transfer_side gives the number on that side of a stored scale.
 enum class Press { Early, Late };
+
+// Where the end at `end_tick` lands, in ms, once the note at `anchor_tick`
+// that moves it is judged `lead_ms` off its own time, early or late as
+// `press` says. Star Power runs a whole number of measures on the continuous
+// count (MeasureCount), so the end stays the same measures past the moved
+// press: the press time turns into a measure position, the end is that many
+// measures on, and that turns back into ms, across every tempo and time
+// signature change between. transfer_scale_between is this rule's slope at a
+// lead of zero, so inside the steady spans the end moves exactly the ratio
+// times the lead. A lead of zero gives the end's own time. Off the scoring
+// surface, like measures_at_tick_f: it never feeds the graph or a record.
+double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double lead_ms,
+                      const SongTiming& timing);
+
+// The same for step `step_index` of act.sp_end_steps, from the note that
+// moves that step's end (Activation::end_anchor_tick) to that end: the pair
+// step_transfer_scale reads. Unset for a step index past the list's end.
+std::optional<double> step_end_at_lead_ms(const Activation& act, size_t step_index, Press press,
+                                          double lead_ms, const SongTiming& timing);
 
 // One stored multiplier, priced: the stored scale with both sides, the side
 // that counts, and the number on that side.

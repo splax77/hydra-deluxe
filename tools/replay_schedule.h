@@ -3,8 +3,9 @@
 // The player reads one file and works no Star Power rule out itself. This
 // module writes that file from the engine's own facts: each activation's
 // SP-end steps and their anchors (Activation, core/model.h), each squeeze's
-// stored end, anchor and ratios, the steady spans (core/squeeze_rating.h),
-// and which windows paid each chord (ReplayChord::paid_by, core/replay.h).
+// stored end, anchor and ratios, the steady spans and the end a press moves
+// at a lead (end_at_lead_ms; both core/squeeze_rating.h), and which windows
+// paid each chord (ReplayChord::paid_by, core/replay.h).
 // The game's per-note hit window is core/note_window.h's. Every time in the
 // file is played time at the song speed the file records as "speed_percent"
 // (TM-43 and TM-56 on docs/clone-hero/03-timing.md). Every press time in the file is the time the press should be judged, with
@@ -55,15 +56,6 @@ KeptGems kept_gems(const Chord& chord, const std::vector<ReplayNote>& notes);
 // plain numbers, so the tests can pin it on the plan's own figures;
 // schedule_json reads the engine's records into these and writes the results.
 
-// The end the player reads after an anchor chord: the end of the SP-end step
-// on that chord (design point 5 of
-// `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`)).
-struct ReadEnd {
-    int64_t tick = 0;     // that step's end tick
-    TransferScale ratio;  // step_transfer_scale of that step
-    SteadySpans steady;   // steady_spans(anchor, read end)
-};
-
 // One squeeze that needs timing, as its two presses see it: the anchor chord
 // (Activation::squeeze_anchor_tick, the overfill chord when the cap clamped,
 // else the activation) and the squeeze chord, each with its window side, and
@@ -81,11 +73,21 @@ struct SqueezeGeometry {
     double squeeze_side_ms = 0.0;
     double end_ms = 0.0;
     TransferScale ratio;  // as stored; the side the anchor moves is read off it
-    SteadySpans steady;   // steady_spans(anchor, end)
-    // The read end, when the activation has a step on the anchor's chord.
-    // Unset, the read after the anchor is not planned and a refusal says so.
-    std::optional<ReadEnd> read_end;
+    // The song's timing and the two ticks the end moves by (the own step's
+    // Activation::end_anchor_tick and end tick, step_transfer_scale's pair):
+    // with them every end moves by the engine's end_at_lead_ms
+    // (core/squeeze_rating.h). A geometry built on plain numbers leaves
+    // `timing` unset and stands for one steady tempo, where the end moves
+    // the ratio times the lead.
+    const SongTiming* timing = nullptr;
+    int64_t anchor_tick = 0;
+    int64_t end_tick = 0;
 };
+
+// The end of `g` once its anchor is judged `lead_ms` off its chord's time,
+// the way its press goes: the one end the split, the equal-room lead and
+// anchor_lead_ms's room check read.
+double squeeze_end_at_lead_ms(const SqueezeGeometry& g, double lead_ms);
 
 // The side of `scale` an anchor pressed `anchor_press` moves an end by:
 // transfer_side (core/note_window.h), the same side the Dynamic Hit Window
@@ -154,10 +156,13 @@ SqueezeSplit split_squeeze(const SqueezeGeometry& g);  // at equal_room_lead_ms
 
 // The one lead an anchor takes for every timed squeeze it moves: the largest
 // any of them needs, so each other one keeps more room than the split gives
-// it. Unset, with a plain-words line in `refusals`, when the squeezes need it
-// pressed both early and late, when the split would press it the other way
-// than its squeeze needs, or when the lead moves the anchor, the own end or
-// a squeeze's read end across a steady span.
+// it, worked out at the end squeeze_end_at_lead_ms gives, so the moved
+// anchor may cross any tempo or time signature change. No steady span caps
+// it: the player converts a read around the planned ends (EndLink below).
+// When that lead is below zero, the lead is zero, kept only while every
+// squeeze on the anchor has room on both presses. Unset, with a plain-words
+// line in `refusals`, when the squeezes need it pressed both early and late,
+// or when lead zero leaves a press no room.
 std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_anchor,
                                      std::vector<std::string>& refusals);
 
@@ -170,32 +175,61 @@ double press_room_ms(double aim_ms, double side_ms);
 // `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`).
 // A press timed from an end has two ends in play: the read end, the one the player
 // reads after the anchor chord, and the own end, the one the press must land
-// before or after. Both move with the same anchor, each by its own step's
-// scale (step_transfer_scale, core/squeeze_rating.h), so an error at the read
-// end converts to the own end by the conversion. The player does the one sum
-// with these numbers (retime_from_end in
-// tools/ch_probe/experiments/play_chart.py); the schedule only runs it
-// backwards, in read_at_own_ms.
+// before or after. Both move with the same anchor press, each by the engine's
+// rule (end_at_lead_ms, core/squeeze_rating.h), so an error at the read end
+// around the planned read converts to an error at the own end around the
+// planned own end by the conversion, the slope of one against the other at
+// the plan. The player does the one sum with these numbers (own_end_now_ms
+// in tools/ch_probe/experiments/play_chart.py); the schedule writes it as
+// own_at_read_ms and runs it backwards in read_at_own_ms.
 struct EndLink {
     double read_stored_end_ms = 0.0;  // the read end as stored
     double aim_end_ms = 0.0;          // the read the press's aim assumed
     double own_stored_end_ms = 0.0;   // the own end as stored
     double own_end_ms = 0.0;          // the own end the press's aim assumed
-    TransferScale conversion;         // end_conversion of the two step scales
-    // The reads over which the conversion holds: the read end as stored, less
-    // its steady span before and plus its span after (steady_spans; design
-    // point 5). A side with no change on it is unset.
+    TransferScale conversion;         // plan_conversion: the own end's slope against the read's at the plan
+    // The reads over which the conversion holds: the planned read end, less
+    // and plus how far a read may stray before the read end or the own end
+    // leaves its steady span around its planned place (steady_spans_at_ms,
+    // the own end's span carried into read terms by the conversion). A side
+    // with no change on it is unset.
     std::optional<double> read_low_ms;
     std::optional<double> read_high_ms;
 };
 
-// The own end's scale over the read end's, each side over the same side.
-// When the two ends are one step the conversion is exactly 1 on both sides.
-TransferScale end_conversion(const TransferScale& own, const TransferScale& read);
+// The step a conversion's slope is measured over, in ms of the anchor's
+// judge offset. Small next to any steady span, so it stays on the one
+// straight piece of the engine's rule beside the plan.
+inline constexpr double kPlanSlopeStepMs = 1e-3;
 
-// The read at which the own end of `link` reaches `own_ms`: the late side of
-// the conversion when `own_ms` is at or after the own stored end, else the
-// early side.
+// Where the end at `end_tick` lands once the note at `anchor_tick` is judged
+// `offset_ms` off its time, a positive offset late and a negative one early:
+// the engine's end_at_lead_ms (core/squeeze_rating.h) on the offset's side.
+double end_at_offset_ms(int64_t anchor_tick, int64_t end_tick, double offset_ms, const SongTiming& timing);
+
+// How far the own end moves for each ms the read end moves, when one press
+// moves both and is planned `offset_ms` off its time: on each side of the
+// plan, the engine rule's move of the own end over its move of the read end.
+// `late` is the side where the read lands after the planned read, `early`
+// the side before it. Unset when the read does not move later as the press
+// does, on either side.
+std::optional<TransferScale> plan_conversion(int64_t read_anchor_tick, int64_t read_tick, int64_t own_anchor_tick,
+                                             int64_t own_tick, double offset_ms, const SongTiming& timing);
+
+// Sets link.read_low_ms and link.read_high_ms from its planned ends and its
+// conversion (see EndLink).
+void read_range_around_plan(EndLink& link, const SongTiming& timing);
+
+// The own end of `link` once the read lands at `read_ms`: the planned own end
+// plus the conversion times the read's error around the planned read, the
+// late side for a read at or after it. The player's own_end_now_ms
+// (tools/ch_probe/experiments/play_chart.py) works the same sum from the
+// file's numbers.
+double own_at_read_ms(const EndLink& link, double read_ms);
+
+// The read at which the own end of `link` reaches `own_ms`: own_at_read_ms
+// solved for the read, the late side when `own_ms` is at or after the planned
+// own end.
 double read_at_own_ms(const EndLink& link, double own_ms);
 
 // The live fallbacks' thresholds, in own-end terms: the own end at or past
@@ -254,8 +288,139 @@ struct PadChord {
 // than this one's `from_ms`. The game gives such a press to the earlier note:
 // TM-50 on docs/clone-hero/03-timing.md, followed as D322 item 1 rules. A
 // later chord's window is no reason to refuse. Unset when the press is safe.
+// With `judge_after_ms` the press is judged strictly after that time, so an
+// earlier chord's press judged no later than it is safe. With
+// `pressed_only` an earlier chord the player sends no press on the pad is no
+// reason to refuse, so the check asks only whether an earlier press is judged
+// too late.
 std::optional<std::string> far_press_refusal(const std::vector<PadChord>& chords, size_t place, double from_ms,
-                                             double to_ms, const std::vector<Pad>& pads);
+                                             double to_ms, const std::vector<Pad>& pads,
+                                             std::optional<double> judge_after_ms = std::nullopt,
+                                             bool pressed_only = false);
+
+// The earlier chord on one of `pads` whose press the band of `chords[place]`
+// must wait for (TM-50): of the earlier chords whose windows meet `band`, the
+// one whose press on that pad may be judged latest at or after the band's
+// start. `after_ms` is that latest judge time and `place` that chord's place.
+// Unset when no earlier press reaches the band.
+struct SamePadFloor {
+    double after_ms = 0.0;
+    size_t place = 0;
+};
+std::optional<SamePadFloor> same_pad_floor(const std::vector<PadChord>& chords, size_t place, const Band& band,
+                                           const std::vector<Pad>& pads);
+
+// `band` judged strictly after `after_ms`: its start moves up to the floor,
+// strict there, when the floor is at or past it.
+Band floored_band(const Band& band, double after_ms);
+
+// Whether `band` holds no judge time.
+bool band_empty(const Band& band);
+
+// ---- moving earlier same-pad notes early, in chart order (TM-50) ----------
+// On one pad the game hits notes in chart order, so a press judged before an
+// earlier same-pad note's planned time needs that note, and every earlier
+// one it would then land on, judged before it, in chart order.
+
+// One earlier chord that moves early: the earliest it may be judged (its
+// window's front edge) and the latest (its window's back edge, or the time
+// it is judged at now when that is sooner, so a move never judges it later).
+struct ChainSlot {
+    double from_ms = 0.0;
+    double to_ms = 0.0;
+};
+
+// The judge times of `slots`, given in chart order, so that each is judged
+// strictly after the one before it, each inside its own slot, and the last
+// before `target_to_ms`, the latest the later press may be judged (its band's
+// end, or its aim for a press aimed at a point). Every press gets the same
+// room: each moved press from its slot's start or the press before it,
+// whichever is later, and the later press from the last moved one to
+// `target_to_ms`: the user's equal split (band_middle_ms), so one moved chord
+// goes halfway from its window's front edge to the later band's end, and a
+// run shares that room out. Where a slot's edge binds, the smallest room is
+// as large as the slots allow. Unset when no room above zero fits.
+// With `after_ms` every slot is also judged strictly after that time, the
+// latest an earlier press that stays put may be judged, and the first moved
+// press's room is measured from it when it is later than the slot's start.
+std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot>& slots, double target_to_ms,
+                                                     std::optional<double> after_ms = std::nullopt);
+
+// ---- a span of same-pad notes placed in chart order (TM-50) ---------------
+// A press aimed late, such as an anchor led late, leaves its note unhit until
+// it is judged, so the same-pad notes after it are judged after it; a press
+// that must be judged early needs the ones before it judged before it. A span
+// holds both: its chords in chart order, from a press that stays put to the
+// press the span must end before.
+
+// One chord of a span. A kept chord's press stays where another rule timed
+// it (its band, or its aim when from and to are equal); a moved chord may be
+// judged anywhere from `from_ms` to `to_ms`.
+struct SpanSlot {
+    double from_ms = 0.0;
+    double to_ms = 0.0;
+    bool kept = false;
+};
+
+// The judge times of a span's chords, given in chart order, so that each is
+// judged strictly after the one before it and the last before `target_to_ms`.
+// Each kept chord splits the span: the moved chords before it go before the
+// earliest it may be judged, and the ones after it after the latest, each run
+// between two kept chords placed by chain_judge_times. A kept chord's time is
+// its own `to_ms`, unchanged. Unset when a run does not fit, or when the last
+// kept chord may be judged no earlier than `target_to_ms`.
+std::optional<std::vector<double>> span_judge_times(const std::vector<SpanSlot>& span, double target_to_ms);
+
+// What stops an earlier chord's press from moving early: each fact by which
+// its time changes Star Power itself, not only what Star Power pays it.
+struct EarlyMoveFacts {
+    int chord = 0;
+    bool pressed = true;          // the schedule sends it a press
+    std::string rule = "plain";   // the first of its presses' rules that is not "plain", else "plain"
+    bool activates = false;       // an activation is on its chord
+    bool end_read = false;        // an SP end read is planned after it
+    bool on_end = false;          // a final SP end is on its chord
+    bool moves_end = false;       // it is the note an SP-end step's end moves with (Activation::end_anchor_tick)
+    bool phrase_changes_side = false;  // it ends an SP phrase and the move takes it across an activation's start or end
+    bool late = false;            // the move asked for is late, not early
+};
+// The reason the press may not move, or unset when it is free. The same facts
+// hold a press in place whichever way it would move.
+std::optional<std::string> early_move_refusal(const EarlyMoveFacts& facts);
+
+// One activation as a moved note's pay is judged against it: its place in
+// path order, its tick, the time its chord is judged at, and its final end
+// as its anchor's lead moved it.
+struct SpSpan {
+    size_t activation = 0;
+    int64_t act_tick = 0;
+    double start_ms = 0.0;
+    double end_ms = 0.0;
+};
+
+// Whether a press judged at `judge_ms` is paid inside `span`: after the
+// activation's own press and no later than its end (SP-29: a hit in a frame
+// whose clock equals the end is paid inside).
+bool judged_inside(const SpSpan& span, double judge_ms);
+
+// One activation whose pay of a moved chord changes: whether the moved press
+// is now paid inside it where Hydra's path paid it outside (`into_sp`), or
+// the reverse, and the points that adds to the run's score (negative when it
+// takes them away).
+struct PayChange {
+    size_t activation = 0;
+    bool into_sp = false;
+    int64_t points = 0;
+};
+
+// The pay changes of `chord`, planned at `planned_ms` and moved to
+// `judge_ms`: one for each span the move takes it across (it is judged on
+// the other side of the span's start or end) where the new side is not the
+// one Hydra's path paid it on (ReplayChord::paid_by). The points are the
+// chord's Star Power value, the sum of its gems' ReplayNote::sp_points: what
+// core::backend_row_value pays a chord that is not the squeezed-out one.
+std::vector<PayChange> pay_changes(double planned_ms, double judge_ms, const std::vector<SpSpan>& spans,
+                                   const ReplayChord& chord);
 
 // ---- the file --------------------------------------------------------------
 
@@ -292,7 +457,9 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
 // activation ("timed_from_end"), the read it is retimed from
 // ("end_read_after") and the EndLink fields ("aim_end_ms", "own_end_ms",
 // "read_stored_end_ms", "own_stored_end_ms", "conversion", and
-// "read_range_ms" as [read_low_ms, read_high_ms], null on an open side); its fallback
+// "read_range_ms" as [read_low_ms, read_high_ms], null on an open side), with
+// "conversion_from": "plan" saying the conversion is taken around the planned
+// ends, not the stored ones; its fallback
 // thresholds are in read terms. Every press row's "aim_ms" is its judge target
 // off its chord's time, "band" (band_json) where it may be judged,
 // "window_from_ms" and "window_to_ms" its chord's window edges, "group" its
@@ -300,6 +467,11 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
 // frame after, or null. Each squeeze carries "safe_ms", Hydra's safe sum, and
 // "feasible" from it. Every chord row carries "refused": true when the
 // schedule writes no press for it, and then a line in "refusals" says why.
+// "overage" lists each chord moved early in chart order (TM-50) whose Star
+// Power pay the move changes (pay_changes): "chord", "planned_judge_ms",
+// "judge_ms", "activation", "pay" ("into_sp" or "out_of_sp") and "points";
+// "overage_points" is their sum, how far the run's score may differ from
+// Hydra's because of those moves.
 // `replay` is replay_path over the same path's windows. `rules` are the
 // rules the path was priced under: a squeeze-out's late press holds the gems
 // they pay outside (sqout_late_notes).

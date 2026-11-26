@@ -120,6 +120,12 @@ FALLBACK_ACTIONS = (FALLBACK_JOIN, FALLBACK_END_BAND, FALLBACK_PLAIN)
 END_FIELDS = ("own_end_ms", "read_stored_end_ms", "own_stored_end_ms", "conversion",
               "read_range_ms")
 
+# The `conversion_from` word of a file whose conversion and read range are
+# taken around the planned ends (tools/replay_schedule.cpp, end_link). A file
+# without the key is older: its conversion is taken around the stored ends,
+# and own_end_now_ms plays it that way.
+CONVERSION_FROM_PLAN = "plan"
+
 # The score is read this long after a press: a dense chart's next chord comes
 # sooner than constants.INPUT_SETTLE_MS. The 5 ms is an engineering choice;
 # no rule or ruling names it.
@@ -169,8 +175,11 @@ class Press:
     a head). `no_frame_in_band` is True on a press retime_from_end found no
     band for: its own end now lies before its window's front edge, so it
     goes down on the window's first frame (design (c) of the squeeze timing
-    plan, "When no frame can land"). The other fields are the entry's own,
-    under the same names."""
+    plan, "When no frame can land"). `judge_after_ms` is the entry's floor:
+    the press must be judged strictly after it, because an earlier chord's
+    press on one of its pads may be judged until then (TM-50); None when the
+    entry has none, and an older file without the key has none. The other
+    fields are the entry's own, under the same names."""
     index: int
     chart_ms: float
     aim_ms: float
@@ -192,11 +201,13 @@ class Press:
     read_stored_end_ms: Optional[float] = None
     own_stored_end_ms: Optional[float] = None
     conversion: Optional[Mapping[str, float]] = None
+    conversion_from: Optional[str] = None
     read_range_ms: Optional[Tuple[Optional[float], Optional[float]]] = None
     fallback: Optional[Mapping] = None
     planned_end_ms: Optional[float] = None
     retimed: Optional[str] = None
     seq: Optional[int] = None
+    judge_after_ms: Optional[float] = None
 
     @property
     def lead_ms(self) -> float:
@@ -361,7 +372,8 @@ def load_schedule(path: str) -> Schedule:
             group=entry["group"], follows=entry["follows"],
             timed_from_end=entry["timed_from_end"],
             end_read_after=entry["end_read_after"], aim_end_ms=entry["aim_end_ms"],
-            fallback=entry.get("fallback"), **_end_fields(entry, path, k)))
+            fallback=entry.get("fallback"), judge_after_ms=entry.get("judge_after_ms"),
+            **_end_fields(entry, path, k)))
     chords = []
     for row in rows:
         presses = presses_of[row["index"]]
@@ -422,18 +434,37 @@ def _end_fields(entry: _Fields, path: str, k: int) -> dict:
     if fields["read_range_ms"] is not None:
         low, high = fields["read_range_ms"]
         fields["read_range_ms"] = (low, high)
+    conversion_from = entry.get("conversion_from")
+    if conversion_from not in (None, CONVERSION_FROM_PLAN):
+        raise ValueError(f"{path}: {where} has `conversion_from` {conversion_from!r}, which this "
+                         f"player does not know; make the file again with hydra_replay schedule")
+    if conversion_from == CONVERSION_FROM_PLAN and entry["aim_end_ms"] is None:
+        raise ValueError(f"{path}: {where} has a null `aim_end_ms`; make the file again "
+                         f"with hydra_replay schedule")
+    fields["conversion_from"] = conversion_from
     return fields
+
+
+def _conversion_base(press: Press) -> Tuple[float, float]:
+    """The read end and the own end `press`'s conversion is taken around: the
+    planned ones (`aim_end_ms`, `own_end_ms`) for a file that says
+    `conversion_from: plan`, else the stored ones, as an older file's
+    conversion was worked out."""
+    if press.conversion_from == CONVERSION_FROM_PLAN:
+        return press.aim_end_ms, press.own_end_ms
+    return press.read_stored_end_ms, press.own_stored_end_ms
 
 
 def own_end_now_ms(press: Press, read_end_ms: float) -> float:
     """Where `press`'s own end is once the game's read end is `read_end_ms`:
-    design point 3 of
-    `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`).
-    Every number in the sum is the file's; the schedule (tools/replay_schedule.cpp)
-    worked out the conversion."""
-    side = "late" if read_end_ms >= press.read_stored_end_ms else "early"
-    return (press.own_stored_end_ms
-            + press.conversion[side] * (read_end_ms - press.read_stored_end_ms))
+    the base own end plus the conversion times the read's error around the
+    base read end, the late side for a read at or after it
+    (_conversion_base names the base). Every number in the sum is the file's;
+    the schedule (tools/replay_schedule.cpp, own_at_read_ms) worked out the
+    conversion."""
+    base_read_ms, base_own_ms = _conversion_base(press)
+    side = "late" if read_end_ms >= base_read_ms else "early"
+    return base_own_ms + press.conversion[side] * (read_end_ms - base_read_ms)
 
 
 def _in_read_range(press: Press, read_end_ms: float) -> bool:
@@ -531,9 +562,12 @@ def retime_from_end(presses: Sequence[Press], read_after: int, read_end_ms: floa
             if block["action"] == FALLBACK_JOIN:
                 joins.append((p, block))
             elif block["action"] == FALLBACK_END_BAND:
-                out.append(replace(p, aim_ms=block["aim_ms"], band=dict(block["band"])))
+                band = _floored(p, dict(block["band"]))
+                out.append(_after_floor(p) if band is None else replace(
+                    p, band=band, aim_ms=(block["aim_ms"] if band == block["band"]
+                                          else band_middle_ms(band) - p.chart_ms)))
             else:
-                out.append(replace(p, aim_ms=block["aim_ms"], band=_window_band(p)))
+                out.append(_plain_at(p, block["aim_ms"]))
         elif block["action"] in (FALLBACK_JOIN, FALLBACK_END_BAND):
             if read_end_ms > block["if_end_after_ms"]:
                 late = replace(p, retimed=block["retimed"])
@@ -544,8 +578,8 @@ def retime_from_end(presses: Sequence[Press], read_after: int, read_end_ms: floa
             else:
                 out.append(replace(p, retimed=RETIMED_LATE))
         elif read_end_ms < block["if_end_before_ms"]:
-            out.append(replace(p, aim_ms=block["aim_ms"], band=_window_band(p),
-                               no_frame_in_band=False, retimed=block["retimed"]))
+            plain = _plain_at(replace(p, no_frame_in_band=False), block["aim_ms"])
+            out.append(replace(plain, retimed=block["retimed"]))
         else:
             out.append(p)
     for late, block in joins:
@@ -568,6 +602,43 @@ def retime_from_end(presses: Sequence[Press], read_after: int, read_end_ms: floa
     return sorted(out, key=lambda p: p.at_ms)
 
 
+def _floored(p: Press, band: dict) -> Optional[dict]:
+    """`band` judged strictly after `p`'s judge_after_ms: its start moves up
+    to the floor, strict there, when the floor is at or past it (floored_band
+    in tools/replay_schedule.cpp). None when that leaves no judge time."""
+    floor = p.judge_after_ms
+    if floor is None or floor < band["from_ms"]:
+        return band
+    if floor >= band["to_ms"]:
+        return None
+    return end_band(floor, band["to_ms"], True)
+
+
+def _after_floor(p: Press) -> Press:
+    """`p` once its floored band holds no judge time: it still may not go
+    at or before its floor, so it goes in the rest of its window after the
+    floor, aimed at the floor so the agent puts it on the first frame after
+    it, and says no_frame_in_band. Raises ValueError when the floor is at or
+    past the window's back edge, which the schedule never writes."""
+    if p.judge_after_ms >= p.window_to_ms:
+        raise ValueError(f"chord {p.index} must be judged after {p.judge_after_ms} ms, at or "
+                         f"past its window's back edge {p.window_to_ms} ms")
+    return replace(p, band=end_band(p.judge_after_ms, p.window_to_ms, True),
+                   aim_ms=p.judge_after_ms - p.chart_ms, no_frame_in_band=True)
+
+
+def _plain_at(p: Press, aim_ms: float) -> Press:
+    """`p` as a plain press at `aim_ms` with its window as its band, the
+    window cut at its floor when it has one. An aim at or before the floor
+    moves to the floor, so the agent takes the first frame after it."""
+    band = _floored(p, _window_band(p))
+    if band is None:
+        return _after_floor(p)
+    if p.judge_after_ms is not None:
+        aim_ms = max(aim_ms, p.judge_after_ms - p.chart_ms)
+    return replace(p, aim_ms=aim_ms, band=band)
+
+
 def _window_band(p: Press) -> dict:
     """`p`'s chord's window as a band: a plain press's band."""
     return end_band(p.window_from_ms, p.window_to_ms, False)
@@ -576,14 +647,19 @@ def _window_band(p: Press) -> dict:
 def _ending_at(p: Press, own_now_ms: float) -> Press:
     """`p` with an end-band from its window's front edge to `own_now_ms`,
     which stops at the window's back edge when the end lies past it (as the
-    schedule's own end-band does), aimed at its middle. When `own_now_ms`
-    is before the front edge the band is empty: the press goes with no
-    band, aimed at the front edge so the agent puts it on the window's
-    first frame, and says no_frame_in_band."""
-    if own_now_ms < p.window_from_ms:
+    schedule's own end-band does), cut at its floor, aimed at its middle.
+    When `own_now_ms` is before the front edge the band is empty: the press
+    goes with no band, aimed at the front edge so the agent puts it on the
+    window's first frame, and says no_frame_in_band. A press with a floor
+    whose band is empty goes as _after_floor says instead."""
+    band = None
+    if own_now_ms >= p.window_from_ms:
+        band = _floored(p, end_band(p.window_from_ms, min(own_now_ms, p.window_to_ms), False))
+    if band is None:
+        if p.judge_after_ms is not None:
+            return _after_floor(p)
         return replace(p, band=None, aim_ms=p.window_from_ms - p.chart_ms,
                        no_frame_in_band=True)
-    band = end_band(p.window_from_ms, min(own_now_ms, p.window_to_ms), False)
     return replace(p, band=band, aim_ms=band_middle_ms(band) - p.chart_ms,
                    no_frame_in_band=False)
 
@@ -594,15 +670,23 @@ def moved_band(p: Press, own_now_ms: float) -> Press:
     the end: a strict lower edge is one (a hit on the end's own frame is
     paid inside, SP-29), so a late gem's band runs from its own end now,
     strict, to its window's back edge; every other band's upper edge is the
-    end, and _ending_at moves it."""
+    end, and _ending_at moves it. Either band is cut at the press's floor
+    (judge_after_ms)."""
     if p.band["from_strict"]:
         if own_now_ms >= p.window_to_ms:
             # A strict band that starts at the back edge holds no judge time:
-            # the press goes with no band, aimed at the back edge so the agent
-            # puts it on the window's last frame, and says no_frame_in_band.
-            return replace(p, band=None, aim_ms=p.window_to_ms - p.chart_ms,
+            # the press goes aimed at the back edge so the agent puts it on
+            # the window's last frame, and says no_frame_in_band. With a
+            # floor its band is the window after the floor, so that frame is
+            # never one at or before it.
+            band = None
+            if p.judge_after_ms is not None:
+                band = end_band(p.judge_after_ms, p.window_to_ms, True)
+            return replace(p, band=band, aim_ms=p.window_to_ms - p.chart_ms,
                            no_frame_in_band=True)
-        band = end_band(own_now_ms, p.window_to_ms, True)
+        band = _floored(p, end_band(own_now_ms, p.window_to_ms, True))
+        if band is None:
+            return _after_floor(p)
         return replace(p, band=band, aim_ms=band_middle_ms(band) - p.chart_ms)
     return _ending_at(p, own_now_ms)
 

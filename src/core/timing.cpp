@@ -232,6 +232,13 @@ double MeasureCount::measures_at(double ticks) const {
     return elapsed_[i] + whole + (rel - whole * tpm) / tpm;
 }
 
+double MeasureCount::ticks_at(double measures) const {
+    // The last span whose count has reached `measures` by its start, then
+    // that span's slope inverted.
+    const int i = index_at(elapsed_, measures, kSelf);
+    return static_cast<double>(starts_[i]) + (measures - elapsed_[i]) * static_cast<double>(tpm_[i]);
+}
+
 int64_t MeasureCount::tick_after(int64_t ticks, int64_t add) const {
     if (add == 0) return ticks;
     // The measures still to walk, as the reduced fraction num / den.

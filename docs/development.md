@@ -527,14 +527,46 @@ which the player reads, and its own end, which the press must land before or
 after. It carries both as stored (`read_stored_end_ms`, `own_stored_end_ms`),
 the read its aim assumed (`aim_end_ms`), its own end as planned
 (`own_end_ms`) and the `conversion` from one to the other, an `early` and a
-`late` side: how many ms the own end moves for each ms the read end moves. It
-also carries `read_range_ms`, a `[low, high]` pair: the reads over which that
-conversion holds, from the read end's `steady_spans` in
-src/core/squeeze_rating.cpp (a side with no tempo or time signature change
-past it is null). A press with no end carries null in each. The schedule
-refuses an anchor lead that would move the read end out of its steady span,
-as it already refuses one that moves the anchor or the own end out of
-theirs. For every squeeze it names the chord whose press moves the end, splits the room equally between the two presses,
+`late` side: how many ms the own end moves for each ms the read end moves.
+The conversion is taken around the planned ends, not the stored ones: it is
+the slope of the own end against the read end at the anchor's planned judge
+offset (`plan_conversion` in tools/replay_schedule.cpp), and the press says
+so with `"conversion_from": "plan"`. It also carries `read_range_ms`, a
+`[low, high]` pair: the reads over which that conversion holds, around the
+read its aim assumed, as far as a read may stray before the read end or the
+own end leaves its steady span around its planned place (`steady_spans_at_ms`
+in src/core/squeeze_rating.cpp; a side with no tempo or time signature change
+past it is null). A file with no `conversion_from` is older: its conversion
+was taken around the stored ends, and the player still converts its reads
+around those. A press with no end carries null in each. Every press also
+carries `judge_after_ms`: the time it must be judged strictly after, because an
+earlier chord's press on one of its pads may be judged until then (TM-50 on
+docs/clone-hero/03-timing.md), or null when it has none. On one pad the
+game hits notes in chart order (TM-50), so when a press must be judged before
+earlier notes on its pads would be, every one of those notes that would still
+be unhit moves early, in chart order, each judged strictly after the one
+before it and inside its own window, with the room shared out equally
+(`chain_judge_times` in tools/replay_schedule.cpp). A press judged after its
+own chord's time, such as an anchor led late, does the same the other way:
+the later notes on its pads that it would take move late, in chart order,
+after it. A chord whose own time changes Star Power stays put inside such a
+run, and the run is placed around it (`span_judge_times`). A moved chord whose Star
+Power pay changes, because the move takes it across an activation's start or
+end, is listed in the file's top-level `overage`: one row per change, with
+its `chord`, `planned_judge_ms`, `judge_ms`, `activation`, `pay` (`into_sp`
+or `out_of_sp`) and `points`, the chord's Star Power value as the engine
+prices it. `overage_points` is their sum: how far the run's score may differ
+from Hydra's because of those moves. For every
+squeeze it names the chord whose press moves the end and splits the room
+equally between the two presses. Every end a lead moves is worked out by
+the engine's rule at that lead (`end_at_lead_ms` in
+src/core/squeeze_rating.cpp): the end stays the same number of measures past
+the moved press, across any tempo or time signature change between, so the
+anchor's lead may pass a change on its own side, and a moved end may pass
+one too, because the conversion is taken at the plan. When that equal split
+would press the anchor the other way, the anchor takes lead zero, and the
+schedule refuses only when a press has no room there (`anchor_lead_ms` in
+tools/replay_schedule.cpp). It
 writes Hydra's safe sum for it (`safe_ms`, from `squeeze_window_ends` in
 src/core/note_window.cpp, the same sum the Dynamic Hit Window row prints) and
 says it is `feasible` exactly when that sum is not short. It also writes what

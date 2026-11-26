@@ -30,6 +30,24 @@ std::optional<TransferScale> step_transfer_scale(const Activation& act,
                                   act.sp_end_steps[step_index].end_tick, timing);
 }
 
+double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double lead_ms,
+                      const SongTiming& timing) {
+    const MsIndex& ms = timing.ms_index();
+    if (lead_ms == 0.0) return ms.at(end_tick);
+    const double press_ms = ms.at(anchor_tick) + (press == Press::Early ? -lead_ms : lead_ms);
+    const double past = timing.measures_at_tick_f(static_cast<double>(end_tick)) -
+                        timing.measures_at_tick_f(static_cast<double>(anchor_tick));
+    const double at = timing.measures_at_tick_f(ms.tick_at_ms(press_ms)) + past;
+    return ms.ms_at_tick_f(timing.measure_count().ticks_at(at));
+}
+
+std::optional<double> step_end_at_lead_ms(const Activation& act, size_t step_index, Press press,
+                                          double lead_ms, const SongTiming& timing) {
+    if (step_index >= act.sp_end_steps.size()) return std::nullopt;
+    return end_at_lead_ms(act.end_anchor_tick(step_index), act.sp_end_steps[step_index].end_tick, press,
+                          lead_ms, timing);
+}
+
 std::optional<ActTransferScales> frontend_transfer_scales(const Activation& act,
                                                           const SongTiming& timing) {
     // D is the last step's end.
@@ -154,6 +172,21 @@ SteadySpans steady_spans(int64_t anchor_tick, int64_t end_tick, const SongTiming
         spans_at(anchor_tick, changes, timing.ms_index());
     std::tie(out.before_end_ms, out.after_end_ms) = spans_at(end_tick, changes, timing.ms_index());
     return out;
+}
+
+std::pair<std::optional<double>, std::optional<double>> steady_spans_at_ms(double at_ms,
+                                                                           const SongTiming& timing) {
+    std::optional<double> before;
+    std::optional<double> after;
+    // The changes are sorted by tick, so by time too: the last one before
+    // the moment is the nearest on that side, the first one after it the
+    // nearest on the other.
+    for (const int64_t k : measure_length_changes(timing)) {
+        const double t = timing.ms_index().at(k);
+        if (t < at_ms) before = at_ms - t;
+        else if (t > at_ms && !after) after = t - at_ms;
+    }
+    return {before, after};
 }
 
 namespace {
