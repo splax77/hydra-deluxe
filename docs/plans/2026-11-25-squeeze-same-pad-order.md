@@ -29,7 +29,7 @@ The case that showed it, as reported and not yet remade (rows P20 to P22): Hail 
 
 ## The fix, in plain words
 
-Hydra gets one new rule, in `src/core`, taken from the game: **on one pad, notes are always hit in chart order.** From it, one new answer: for a squeeze-in whose note sits after the Star Power end, the squeezed note and every earlier note on its pads that also sits after that end are hit while Star Power is on, so Star Power pays them.
+Hydra gets one new rule, in `src/core`, taken from the game: **on one pad, notes are always hit in chart order.** From it, one new answer: for a squeeze-in whose note sits after the Star Power end, the squeezed note and every earlier note on its pads that also sits after that end are hit while Star Power is on, so Star Power pays them. Paying the squeezed note itself is wider than the user's words, so it is Question 3; the earlier same-pad notes are paid either way.
 
 Three places pay notes today and all three call the same owner (`core::backend_row_value`): the path search, the replay that prices each chord, and the Backend timings table. All three get the new pay through one shared function, so no screen can disagree with the engine.
 
@@ -73,7 +73,13 @@ The two sides are the file's own rule ("BUMP IT ... whenever analysis output cha
 
 After the fix, a kick such as chord 2620 is a row of the Backend timings table that the engine pays in full, because the squeeze-in on chord 2621 forces it early. Today that row's Rating cell reads the timing the player would need to win it by hitting it early. After the fix the points are already won. No engine value says what that cell should read for such a row.
 
-What should that row's Rating cell say? LS-G1 captures today's exact text for chords 2617 to 2621 so you see the real row before answering. Until you answer, T2 leaves the Rating cell as it is and changes only the Points cell.
+What should that row's Rating cell say? LS-G2 captures today's exact text for chords 2617 to 2621 so you see the real row before answering. Until you answer, T2 leaves the Rating cell as it is and changes only the Points cell.
+
+### 3. The squeezed note itself is paid single today too
+
+Your words name the earlier notes on the same pad. The code shows the same cause also underpays the squeezed note. On the reported path, chord 2621 is the note activation 10 squeezes in. Its chart time is after the moved end, so Hydra pays it single (row P22, remade by LS-D1b). The game must judge it while Star Power is on, or the squeeze does not happen at all, so the game doubles it (SP-29).
+
+The plan doubles chord 2621 as well as chords 2617 to 2620. That is wider than the four earlier kicks. Is paying the squeezed note itself in?
 
 ## Owner map
 
@@ -91,6 +97,8 @@ Copied unchanged from the scout.
 | O8: Does the path search offer a squeeze at all? | Offered phrase: `core::offered_phrase` (`src/core/sqout_chord.h` line 78), called by `Engine::deactivation_type` (`src/search/engine.cpp` line 1218). The candidates are the phrase chords within 500 ms of the end: `squeeze_window_phrases` (`sqout_chord.h` line 28) and `within_squeeze_window` / `kSqueezeWindowMs` (`src/core/model.h` lines 139-153). The user's limit is applied by `Engine::act_within_limit` (`engine.cpp` line 1376) through `SPSqueeze::within_limit` (`model.h` line 445). The safe-paths option drops a path through `Engine::judge_safe`, `act_is_unsafe` and `has_short_row` (`engine.cpp` lines 482, 1400, 1418), which ask `squeeze_window_ends` (`note_window.cpp` line 116). | `sqout_chord.h` line 55: "The phrase the SP end `sp_end` offers the running window to squeeze in or out (D36)". `model.h` line 135: "The squeeze horizon in ms. The search graph only looks this far from the SP end for a reachable squeeze". `engine.cpp` line 479: "Whether a built activation holds a row that reads short". | found, with three layers (what can be offered, the limit, the safe-paths cut). These are three different questions in one row. |
 | O9: Where does a squeeze's press timing get chosen for a live run (how early or late the squeeze press goes)? | Tool only: `equal_room_lead_ms` (`tools/replay_schedule.cpp` line 118). It splits the room between the anchor press and the squeeze press with the stored ratio (`anchor_end_shift_ms`, line 104). The engine owns only the squeeze's size (O1) and the safe sum (`squeeze_safe_ms`, `note_window.h` line 88). | `replay_schedule.cpp` line 109: "Equal room: both presses of a squeeze keep the same room, the user's 'it can be split equally'." `replay_schedule.h` line 141: "Whether the squeeze fits is not the split's question: the file's 'feasible' is Hydra's safe sum (`squeeze_window_ends` in core/note_window.h)." | found (tool answers it; engine's safe sum answers whether it fits) |
 | O10: Which screens and tools read a squeeze's result (score, paid notes, squeeze labels)? | Engine record: `Activation::sqinouts` (`model.h` line 635). Screens: `src/app/path_view.cpp` (`squeeze_sentences`, `squeeze_windows`, and `core::backend_row_value` at line 446), shown in `src/ui/paths_tab.cpp` lines 547-683. `src/ui/details_panel.cpp` and `src/ui/library_jobs.cpp` match my pattern, and `library_jobs.cpp` line 210 calls `app::fill_saved_hardest`, which I did not read. Badge and label text in `src/core/model.cpp` lines 512-568. Stored: `src/store/record_store.cpp` line 642. Tools: `tools/replay.cpp`, `tools/replay_json.cpp`, `tools/replay_schedule.cpp`, `tools/replay_schedule.h`. Paid-note replay: `src/core/replay.cpp` lines 150-189. | `replay.cpp` line 153: "How many activations pay this chord's doubling, asked of the shared rule core::paid_by_sp (decision D2)." | found |
+| O11: Which pad is a drum note on, so two notes can be said to share one pad? | `lane_bit(const ChordNote&)` at `src/core/model.cpp:108` (declared `src/core/model.h:75`): 0x1 kick (2x or not), 0x2 red, 0x04/0x08/0x10 yellow/blue/green tom, 0x20/0x40/0x80 the same colours as cymbals. Pads are settled before it runs: `cymbal_counts(pad, pro)` (`src/core/song.h:286`) drops the cymbal flag when Pro Drums is off; the parsers apply it at `src/parse/song.cpp:479` and `:988`. | `model.h:69-75`: "Clone Hero 1.1's drum lane bit for a note: its colour, and for a pad that has both, its cymbal flag. The one home of the game's lane bit values and of their order". `song.h:282-285`: "Whether a cymbal marker on `pad` counts, with Pro Drums on (`pro`) or off. The one home of that rule". TM-50: the game tests a note's pads (`+0x80`) against the pressed pads. | found, with a gap: `lane_bit`'s comment names its users (shuffle, lane pads, activation note) and does not claim "two notes share a pad", though it is the game's own pad bit. The press schedule builds its own `{color, cymbal}` pair (`tools/replay_schedule.cpp:515`, compared at 333-335) and never calls `lane_bit`. Double kick and kick share 0x1. Disco flip and Note Shuffle are applied at parse, before it. |
+| O12: How many points, and how many Star Power points, is one note of a chord worth on its own? | `category_scores(chord, combo, &per_note, sqout_rule)` at `src/core/scoring.cpp:42-104`; per-note list kept in `ChordScoreTable::notes[note_begin, note_end)` (`scoring.h:116-136`), already read by `replay.cpp:138-142` (`note.sp_points = own.sp`). 1x price is `ChordNote::basescore()` (`model.cpp:84`). Second owner for the squeeze-out case: `sqout_pays_outside` / `sqout_late_notes` (`scoring.cpp:30-40`). | `scoring.h:3-5`: "Each note is priced once, as ChordNote::basescore ... times its combo multiplier, and every share below is read off that one value." `scoring.h:53-56`: "filled with one CategoryScores per note ... holding each note's own share of the six totals below. This is only for display/tooling use — it does not change the aggregate that gets returned." `scoring.h:63-65`: sqout_pays_outside is "the squeeze-out rule's one body". | split: the per-note value is found, but the choice of which notes pay outside is claimed only for the squeeze-out case. Nothing in `src` sums per-note `sp` over an arbitrary note set. |
 
 ### How this plan uses the rows
 
@@ -102,12 +110,21 @@ O4 is used as it is. Hydra keeps one end and no judge clock. The new rule needs 
 
 O1, O2, O5, O6, O8 and O9 are not changed. O10 is the list rule 11 above starts from.
 
-### Rows this plan needs and the map lacks
+### Rows O11 and O12, and their gaps
 
-The planner may not fill a row itself (`docs/agents/owner-map.md`, "What the planner may do with the map"). Two questions the fix needs have no row. Task T0 is the scout run that returns them. A row that comes back `none` stops the work and goes to the user.
+A second scout returned O11 and O12 after the first draft of this plan. Both are found, and each has a gap between what its owner's comment claims and what this plan uses it for. The plan closes each gap in a named task, so the comment and the use agree. It does not just call them.
 
-- O11: Which pad is a note on, so that two notes can be said to share a pad? In Pro Drums a cymbal and a tom of one colour are different pads in the game. The tool keeps its own pair of colour and cymbal (row P17), and a tool is not an owner.
-- O12: How many Star Power points is one note of a chord worth? `category_scores` in `src/core/scoring.cpp` works a per-note share out (row P14), but O3's words claim only the squeeze-out rule for that file.
+O11, the pad. Two notes share a pad exactly when `lane_bit` gives them the same bit (row P30). That is the game's own pad bit, and TM-50's press handler tests a note's pads against the pressed pads (row P1). But `lane_bit`'s comment lists three users and does not claim the same-pad question. T1 adds `same_pad` in the new owner's header as `lane_bit` equality and nothing more, and rewrites `lane_bit`'s comment in `src/core/model.h` so it claims the question and names the new reader. With Pro Drums off the parsers drop the cymbal flag before `lane_bit` runs, so a yellow cymbal and a yellow tom then share a pad; the scout reports the parser lines and this planner did not open them (row P31), so T1's test checks it on a parsed chart.
+
+O12, one note's Star Power points. The value is `CategoryScores::sp` in the per-note list `category_scores` fills (rows P14 and P32). Its comment says the list is "only for display/tooling use". After this fix the engine's pay reads it. T2 changes those words in `src/core/scoring.h` to say so, and adds the one function that sums `sp` over a set of a chord's notes, in `src/core/scoring.cpp`, because nothing in `src` does that today. The search builds its table without per-note rows for speed (row P32). T2 does not switch that on for every chord. It asks `category_scores` for the per-note list only for the chords of a late squeeze choice whose moved end lands at or before its chord (`sqin_end_by_phrase`, row P9), at the combo the table already holds for that chord.
+
+### How the same-pad rule and the squeeze-out rule meet on one chord
+
+Which notes of a chord the same-pad rule pays inside is the new owner's question (O7). Which notes a squeezed-out chord pays outside is `sqout_pays_outside`'s. The plan never asks one for the other's answer.
+
+They cannot meet on one chord. Read from `core::offered_phrase` (row P33). A dragged note sits after the activation's final end and before a squeezed-in chord that also sits after that end. A squeezed-out chord is offered in one of two ways. On the early side it is the window's newest phrase, at or before the end, so it is not after the final end and is never dragged. On the late side it is the first phrase after the end that the window has not squeezed in. The squeezed-in chord was itself offered that way at an earlier end, so every phrase between that earlier end and it was already squeezed in. So a late squeezed-out chord comes after every squeezed-in chord, and after every dragged note.
+
+So the squeezed-out chord is never the squeezed-in chord and never a dragged chord, and every dragged chord sits before a late squeezed-out chord, where `backend_row_value` prices it by the end and the leeway as usual. T2 does not rest on this argument alone. Its pay function throws when a dragged note's chord is the window's squeezed-out chord, so a wrong argument fails loudly, and a test runs every corpus path and the written chart through it.
 
 ## The rule the new owner states
 
@@ -138,21 +155,23 @@ Each one has a home in a task and a row in the Promise map.
 
 Executors run on Opus. T0 is a read-only scout on Sonnet. Each executor works on its own branch in its own worktree, cut from main by hand.
 
-### T0: scout the two missing rows and the unread facts
+### T0: scout the unread facts
 
-Read-only. Owns no file; it returns a report. It returns owner-map rows O11 and O12 in the map's four columns. It reads what sets the two flag bits of row P4 (note `+0x7c` bits 0x10 and 0x40) from the game's listings under `docs/clone-hero/code/` and `docs/audit/`, and says whether an ordinary drum note can carry either. It opens `replayed_figures` in `src/app/saved_figure_fill.cpp`, `src/ui/details_panel.cpp`, `src/ui/paths_tab.cpp` and `src/app/preview_view.cpp`, and lists each place that shows a chord's Star Power pay, a path's score or a backend row's points (rows P18a and P18b). It names the `hydra` MCP calls or the settings keys that set Song speed 5000% and Safe paths for a window run (row P29).
+Read-only. Owns no file; it returns a report. It fetches no owner row: O11 and O12 are in the map. It reads what sets the two flag bits of row P4 (note `+0x7c` bits 0x10 and 0x40) from the game's listings under `docs/clone-hero/code/` and `docs/audit/`, and says whether an ordinary drum note can carry either. It opens `replayed_figures` in `src/app/saved_figure_fill.cpp`, `src/ui/details_panel.cpp`, `src/ui/paths_tab.cpp` and `src/app/preview_view.cpp`, and lists each place that shows a chord's Star Power pay, a path's score or a backend row's points (rows P18a and P18b). It names the `hydra` MCP calls or the settings keys that set Song speed 5000% and Safe paths for a window run (row P29).
 
-Acceptance: the report holds O11 and O12 with each owner's own words quoted; a yes or no on the flag bits with the listing lines; the list of display places with file and line; and the calls for P29. A `none` row, or a yes on the flag bits, is reported as a stop.
+Acceptance: the report holds a yes or no on the flag bits with the listing lines; the list of display places with file and line; and the calls for P29. A yes on the flag bits is reported as a stop.
 
 Builds needed: none.
 
 ### T1: the chart-order owner in core
 
-Waits for: T0 (rows O11, O12 and P4).
+Waits for: T0 (row P4). Uses rows O7, O11 and O5's chord list.
 
-Owns `src/core/pad_order.h`, `src/core/pad_order.cpp` (new), `tests/test_pad_order.cpp` (new) and the two build lists that name sources and tests. It adds no pay and touches no caller.
+Owns `src/core/pad_order.h`, `src/core/pad_order.cpp` (new), `tests/test_pad_order.cpp` (new), the two build lists that name sources and tests, and the comment above `lane_bit` in `src/core/model.h` (the comment only; the function's body in `model.cpp` is not touched). It adds no pay and touches no caller.
 
-It adds the one statement of the rule, with a comment that points at TM-50 and says why the rule exists, without restating what TM-50 says. It adds one function that answers: for a chord and a tick, which earlier notes share a pad with one of the chord's notes and sit after that tick. Its inputs are the song's chords in chart order, which `chord_times` already builds (row P25). It asks O11's owner whether two notes share a pad and writes no pad test of its own. The signature is fixed here so T2 can be written beside it:
+It adds `bool same_pad(const ChordNote& a, const ChordNote& b)`, which is `lane_bit(a) == lane_bit(b)` and nothing else. It rewrites `lane_bit`'s comment so it claims the same-pad question and names `same_pad` among its readers, without restating the bit values.
+
+It adds the one statement of the rule, with a comment that points at TM-50 and says why the rule exists, without restating what TM-50 says. It adds one function that answers: for a chord and a tick, which earlier notes share a pad with one of the chord's notes and sit after that tick. Its inputs are the song's chords in chart order, which `chord_times` already builds (row P25). It asks `same_pad` whether two notes share a pad and writes no other pad test. The signature is fixed here so T2 can be written beside it:
 
 `std::vector<PadOrderNote> hit_before(const ChordTimes& chords, int chord_place, int64_t after_tick);`
 
@@ -160,7 +179,8 @@ Each `PadOrderNote` names a chord's place in the list and one note's place in th
 
 Tests, each feeding a chart the test writes for the real parser and calling `hit_before`:
 - A chart with five kicks in a row, one of them with a Blue note: for the last kick, every earlier kick after the tick is returned, and the Blue note is not.
-- A yellow cymbal before a yellow tom in Pro Drums: answered as O11's owner answers it, checked by calling that owner, never by a typed table.
+- A yellow cymbal before a yellow tom, parsed with Pro Drums on: the cymbal is not returned for the tom. The same chart parsed with Pro Drums off: it is returned (row P31). Each expected answer is stated as behaviour and checked against `lane_bit` on the parsed notes, never against a typed table of bits.
+- A double kick before a kick: returned, because the two share a pad (row P30).
 - A note at or before `after_tick` is never returned, and a note after the chord is never returned.
 - A chord with two pads returns earlier notes on either pad.
 
@@ -170,11 +190,13 @@ Builds needed: `hydra_tests`.
 
 ### T2: pay the dragged notes, once, in the search, the replay and the table
 
-Waits for: T0 (rows O11 and O12). Written beside T1 against the signature above; merged after it.
+Waits for: T0 (rows P4, P18a and P18b). Uses rows O3, O4, O7, O10 and O12. Written beside T1 against the signature above; merged after it.
 
-Owns `src/core/backend_value.h`, `src/search/graph.h`, `src/search/graph.cpp`, `src/search/engine.cpp`, `src/search/engine.h`, `src/core/replay.cpp`, `src/core/replay.h`, `src/app/path_view.cpp`, `src/store/stored_versions.h` (only if Question 1 says move the stamp) and `tests/test_squeeze_pad_order.cpp` (new).
+It changes the words above `category_scores` in `scoring.h` that call the per-note list "only for display/tooling use", so they say the engine's same-pad pay reads it too. It adds one function in `scoring.cpp` that sums `CategoryScores::sp` over given places of a chord's per-note list. The search asks for a per-note list only for the chords of a late squeeze choice whose moved end lands at or before its chord, as "Rows O11 and O12, and their gaps" says. The pay function throws `std::logic_error` when a dragged note's chord is the window's squeezed-out chord.
 
-What it does, in order. It adds one function in `backend_value.h` that says what a window pays a chord in all: what `backend_row_value` says, plus the dragged notes' Star Power points when `paid_by_sp` pays the chord nothing from that window (G4). The dragged notes come from T1's `hit_before`, asked with the activation's final end tick, for each squeezed-in chord of the activation that sits after that end (`core::after_sp_end`, called as it is). Each note's points come from O12's owner. The search calls the new function where an activation ends (`create_deactivated_path`, row P10), reading the squeezed-in chords from the activation's own end steps. The replay calls it in its pay loop (row P11) and reads the squeezed-in chords from `ReplayWindow::sqin_ticks`, which exists and is not read by `replay_path` today (row P11). The Backend table's Points cell calls it in place of its direct `backend_row_value` call (row P16). No caller adds the two parts itself.
+Owns `src/core/scoring.h`, `src/core/scoring.cpp`, `src/core/backend_value.h`, `src/search/graph.h`, `src/search/graph.cpp`, `src/search/engine.cpp`, `src/search/engine.h`, `src/core/replay.cpp`, `src/core/replay.h`, `src/app/path_view.cpp`, `src/store/stored_versions.h` (only if Question 1 says move the stamp) and `tests/test_squeeze_pad_order.cpp` (new).
+
+What it does, in order. It adds one function in `backend_value.h` that says what a window pays a chord in all: what `backend_row_value` says, plus the dragged notes' Star Power points when `paid_by_sp` pays the chord nothing from that window (G4). The dragged notes come from T1's `hit_before`, asked with the activation's final end tick, for each squeezed-in chord of the activation that sits after that end (`core::after_sp_end`, called as it is). Each note's points are its `CategoryScores::sp`, summed by the new function in `scoring.cpp` (row O12). The search calls the new function where an activation ends (`create_deactivated_path`, row P10), reading the squeezed-in chords from the activation's own end steps. The replay calls it in its pay loop (row P11) and reads the squeezed-in chords from `ReplayWindow::sqin_ticks`, which exists and is not read by `replay_path` today (row P11). The Backend table's Points cell calls it in place of its direct `backend_row_value` call (row P16). No caller adds the two parts itself.
 
 The Rating cell is not changed (Question 2). If Question 1 says move the stamp, the task moves `kResultsStamp` to the value the main session names in the brief, and shrinks `accepted` to it.
 
@@ -184,6 +206,8 @@ Tests, each on a chart the test writes at a tempo fast enough that a squeeze-in'
 - G4: a dragged note that also sits inside the leeway of the final end is paid once. The test builds that case and checks the chord's Star Power points equal one doubling, by calling the scoring owner.
 - A second squeeze-in that moves the end past the dragged notes: the new pay adds nothing, and G3 still holds.
 - G5 and the 100% promise: for every chart in `testdata/input` at 100%, every path's activations, squeezes and total are what the search returns with the new pay switched off inside the test's own call (the test asks the new function for each path's added points and requires zero wherever no squeezed-in chord sits after its final end). No total is typed in.
+- The squeeze-out rule and the same-pad rule never meet: on every path of the written chart and of every chart in `testdata/input`, the pay function runs without throwing, and no chord is both a window's squeezed-out chord and one of its dragged chords.
+- The per-note sum: for a chord with two notes on different pads, the sum over one place equals that note's own `sp` from `category_scores`, and the sum over both equals the chord's `sp`. Both sides come from the production function.
 - The Backend table: for the written chart, each row's Points text equals the new function's answer for that row, read from the engine's record.
 - G1 and G2: the reviewer reads the diff and confirms no body of the six named owners changed and no second end exists; the Promise map names this as a review check, because no test can show a function was not edited.
 
@@ -195,7 +219,7 @@ Waits for: T1 merged, and `claude/schedule-refusal-fixes` merged to main (row P2
 
 Owns `tools/replay_schedule.cpp`, `tools/replay_schedule.h` and `tests/test_replay_schedule.cpp`.
 
-How the two pieces of work meet. The schedule work makes the live run's presses legal: it sends the earlier same-pad notes early and lists each note it moves inside Star Power, so the run's score may beat Hydra's by those notes. After T2, the engine pays those same notes itself, so on a path searched with the fix that list should be empty for this kind of case. `far_press_refusal` stays in the tool, because it answers a different question: whether one press, with a judge range the schedule chose, is safe. The engine has no press times (O4, O9). What moves is its copy of "these two notes share a pad": after T3 it asks O11's owner through `pad_order.h`.
+How the two pieces of work meet. The schedule work makes the live run's presses legal: it sends the earlier same-pad notes early and lists each note it moves inside Star Power, so the run's score may beat Hydra's by those notes. After T2, the engine pays those same notes itself, so on a path searched with the fix that list should be empty for this kind of case. `far_press_refusal` stays in the tool, because it answers a different question: whether one press, with a judge range the schedule chose, is safe. The engine has no press times (O4, O9). What moves is its copy of "these two notes share a pad". Today the tool builds its own pair of colour and cymbal for each note and compares pairs (row P34). After T3 that compare is `same_pad`, so it rests on `lane_bit` like the engine. The pair itself stays, because the tool also uses it to name the pad a press is sent to and to print it, which is not the same-pad question.
 
 Tests: the schedule's existing same-pad tests still pass unchanged; one new test checks, on T2's written chart, that every note the schedule would move inside Star Power for a squeeze-in is a note the replay's `paid_by` already names.
 
@@ -303,7 +327,13 @@ The "after" of rule 11, read from the same places as LS-G2.
 | The squeeze stays offered (G5) | "Global constraints", G5 | T2 | T2's corpus test: every path's activations and squeezes are unchanged at 100%; the written-chart test requires the squeeze-in path to be returned |
 | The squeezed chord and each earlier same-pad note after the final end are paid inside | "The rule the new owner states" | T2 | T2's first test (`paid_by` names the window for each); LS-A1's pass line on the real chart |
 | Pay is per note, not per chord | "The fix, in plain words" | T1, T2 | T1's Blue-note test; T2's first test fails if a note on another pad is paid |
-| A cymbal and a tom are told apart as O11's owner says | T1 | T1 | T1's second test, which calls that owner |
+| Two notes share a pad exactly when `lane_bit` agrees; a cymbal and a tom differ with Pro Drums on and share with it off; kick and double kick share | "Rows O11 and O12, and their gaps" | T1 | T1's cymbal-and-tom test at both settings and its double-kick test |
+| `lane_bit`'s comment claims the same-pad question | "Rows O11 and O12, and their gaps" | T1 | reviewer reads the comment in `model.h`; T1's diff leaves `model.cpp` untouched |
+| The per-note list's comment says the engine's pay reads it | "Rows O11 and O12, and their gaps" | T2 | reviewer reads the comment in `scoring.h` |
+| One function sums per-note Star Power points over a note set | "Rows O11 and O12, and their gaps" | T2 | T2's per-note sum test |
+| The search asks for per-note values only for chords of a late squeeze choice whose moved end lands at or before its chord | "Rows O11 and O12, and their gaps" | T2 | reviewer reads the call site; T2's corpus test at 100% requires zero added points, so a wrong wider call shows as a changed total |
+| A chord is never both squeezed out and dragged; if it ever is, the engine throws | "How the same-pad rule and the squeeze-out rule meet on one chord" | T2 | T2's never-meet test over the written chart and the corpus |
+| Paying the squeezed chord itself is put to the user | Question 3 | T2 | the main session's question; T2's first test covers the squeezed chord only if the answer is yes |
 | Notes at or before the tick, or after the chord, are never returned | T1 | T1 | T1's third test |
 | One window never pays a note twice (G4) | "Global constraints", G4 | T2 | T2's leeway test |
 | A later squeeze-in that moves the end past the notes adds nothing | "The rule the new owner states" | T2 | T2's second-squeeze test |
@@ -314,7 +344,7 @@ The "after" of rule 11, read from the same places as LS-G2.
 | No existing owner gains a condition (G2) | "Global constraints", G2 | T1, T2 | review check: the six named bodies are unchanged in the diff |
 | The rule is stated from TM-50 and the listing, never from the tool | "How this plan uses the rows" | T1 | reviewer reads `pad_order.h`'s comment and source |
 | The flag-bit exception is settled before T1 starts | "The rule the new owner states" | T0 | T0's acceptance: a yes or no with listing lines; T1's `Waits for:` line |
-| Rows O11 and O12 come from a scout, not the planner | "Rows this plan needs" | T0 | T0's acceptance; T1 and T2's `Waits for:` lines |
+| Rows O11 and O12 come from a scout, not the planner | "Owner map" | none: done before the plan | the two rows are the scout's text, copied unchanged; the reviewer opens each owner |
 | The Rating cell is unchanged until Question 2 is answered | Question 2 | T2 | T2's diff leaves `backend_row_timing` and the rating code untouched (reviewer read) |
 | The results stamp moves only as Question 1 is answered | Question 1 | T2 | T2's diff of `stored_versions.h` matches the answer; the file's own `static_assert` holds |
 | The tool's pad test becomes the core owner's | T3 | T3 | T3's existing same-pad tests pass unchanged; reviewer reads that the tool's own pad compare is gone |
@@ -342,7 +372,7 @@ The "after" of rule 11, read from the same places as LS-G2.
 | P11: The replay pays a chord through `paid_by_sp` against the window's end and lists the paying windows; `ReplayWindow` already holds the squeezed-in ticks and `replay_path` does not read them. | code | `src/core/replay.cpp:171-189`, `src/core/replay.h:59-64` | checked 2026-11-25 |
 | P12: The dump writes each activation's `deact_tick`, `sqinouts` and `sqin_ticks`, and each path's `total`; reading a dump adds no pay rule. | code | `tools/replay_json.cpp:154-172`, `tools/replay_json.cpp:182-187`, `tools/replay_json.cpp:44-61` | checked 2026-11-25 |
 | P13: `hydra_replay` has `dump`, `score` and `schedule`, each taking `--speed N` and `--safe-paths`, and `score` and `schedule` take `--path` and `--index`. | code | `tools/replay.cpp:102-121` | checked 2026-11-25 |
-| P14: `category_scores` works out each note's own Star Power share. | code | `src/core/scoring.cpp:55-99` | checked 2026-11-25; whether it is the owner of that question is row O12, T0 |
+| P14: `category_scores` works out each note's own Star Power share. | code | `src/core/scoring.cpp:55-99` | checked 2026-11-25 |
 | P15: The results stamp is one string for all saved results, and its rule says to move it when the engine or scoring would compute a result differently. | code | `src/store/stored_versions.h:42-55` | checked 2026-11-25 |
 | P16: The Backend table's Points cell is `backend_row_value` called from the path view. | code | `src/app/path_view.cpp:443-450` | checked 2026-11-25 |
 | P17: The press schedule's same-pad check works on a press's judge range and the sends, and names a pad by colour and cymbal. | code | `tools/replay_schedule.cpp:314-357` | checked 2026-11-25 |
@@ -360,3 +390,9 @@ The "after" of rule 11, read from the same places as LS-G2.
 | P27: A path is offered at most one phrase per Star Power end. | code | `src/search/engine.cpp:1218-1255` | checked 2026-11-25 |
 | P28: A squeeze-in's squeezed note is pressed early and its anchor late, by the squeeze's kind and whether it needs timing. | code | `src/core/note_window.cpp:82-87` | checked 2026-11-25 |
 | P29: Which `hydra` MCP calls or settings keys set Song speed 5000% and Safe paths for a window run. | unchecked | `docs/agents/premise-map.md` was read for the call-list shape; `docs/agents/ui-testing.md` was not opened | T0; LS-G1 and LS-G2 wait on it |
+| P30: `lane_bit` gives kick and double kick one bit, red one, and each of yellow, blue and green one bit as a tom and another as a cymbal; its comment names three readers and not the same-pad question. | code | `src/core/model.cpp:108-117`, `src/core/model.h:69-75` | checked 2026-11-25 |
+| P31: With Pro Drums off the parsers drop the cymbal flag before `lane_bit` runs. | unchecked | `src/core/song.h` holds `cymbal_counts`, "the one home of that rule" (lines 282 to 286 read); the parser lines that apply it were not opened | T1 (its cymbal-and-tom test at both settings) |
+| P32: The per-note list's comment calls it "only for display/tooling use"; the chord-score table keeps per-note rows only under WithNotes and the default is ChordsOnly; a row holds the combo before its chord. | code | `src/core/scoring.h:50-56`, `src/core/scoring.h:114-137` | checked 2026-11-25 |
+| P33: A squeezed-out chord is offered either as the window's newest phrase when it has not been squeezed in, or as the first phrase after the end that the window has not squeezed in. | code | `src/core/sqout_chord.h:55-94` | checked 2026-11-25 |
+| P34: The press schedule builds each note's pad as its own pair of colour and cymbal and compares pairs. | code | `tools/replay_schedule.cpp:513-516`, `tools/replay_schedule.cpp:333-335`, `tools/replay_schedule.cpp:347` | checked 2026-11-25 |
+| P35: The game doubles the squeezed note of a squeeze-in because it is judged while Star Power is on. | data | `SP-29` | checked 2026-11-25; whether the plan pays it is question 3 |
