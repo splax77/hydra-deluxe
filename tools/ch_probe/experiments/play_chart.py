@@ -12,8 +12,8 @@ window, lead, end or split of its own.
 The auto-player presses each chord's own pads and nothing else. It has no
 Star Power key: on drums the game activates from a press on a fill's last
 note (docs/clone-hero/05-star-power.md, SP-17). So a fill the path passes over
-is declined; the schedule marks its chord `declined` and its press sends the
-gems the schedule's `kept_gems` names.
+is declined; the schedule marks its chord `declined`, and its press, like
+every press, sends the gems the press entry's own `gems` names.
 
 The kit press gives each pad gem the strength its `dynamic` asks for; a key
 has no strength. kit_tools.pad_axis owns the strengths, and with_axes reads the
@@ -133,7 +133,8 @@ SCORE_READ_DELAY_S = 0.005
 
 # A run stops after this much wall time, counted from the first clock read
 # (the overlay spike plan, Task B step 1), when its caller gives no cap. The
-# 240 s is an engineering choice; no ruling sets it.
+# user chose this number: decision D272 item 3 in
+# docs/audit/2026-10-03-fix-decisions.md, which bot_run.run_cap_s carries out.
 RUN_CAP_S = 240.0
 
 # The key for each gem in a chord's "gems" list, by the gem's color (Kick,
@@ -799,7 +800,12 @@ class RunResult:
     it; it is None when the run ended on no stop event, or any log did not
     come or could not be read, and `frame_clock_error` then says why a log
     is missing (None when the run ended on no stop). Neither changes a
-    press or the stop."""
+    press or the stop.
+
+    `jumped_back` counts the times the song clock jumped back during the
+    run, on either route. Each jump throws the result away and starts a new
+    one; the new one carries the count on, so the result a run returns holds
+    every jump. 0 when the clock never jumped back."""
     sent: int = 0
     declined: int = 0
     dropped: int = 0
@@ -811,6 +817,7 @@ class RunResult:
     frame_plays: int = 0
     frame_clock: Optional[list] = None
     frame_clock_error: Optional[str] = None
+    jumped_back: int = 0
 
 
 def start_line(raw_s: float, messages: Sequence[Tuple[Press, List[Press]]],
@@ -999,7 +1006,7 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
                 notes_ms = [head.at_ms for head, _later in presses]
                 cursor = live.first_note_index(notes_ms, C.s_to_ms(raw_s))
                 last_score = read_score()
-                result = RunResult()
+                result = RunResult(jumped_back=result.jumped_back + 1)
                 line, result.skipped = start_line(raw_s, presses, cursor)
                 print(line, file=out)
                 if cursor >= len(presses):
@@ -1323,7 +1330,8 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
                 print("\n  Song clock jumped back. Re-syncing.", file=out)
                 by_seq = start()
                 every_seq.update(by_seq)
-                result, reported, missed, last_score = RunResult(), set(), [], None
+                result, reported, missed, last_score = (
+                    RunResult(jumped_back=result.jumped_back + 1), set(), [], None)
                 refused = []
                 continue
             words = {K.STOP_REASON_DONE: STOP_DONE, K.STOP_REASON_PAST_END: "past_end",
@@ -1378,11 +1386,13 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
         dropped = kind == K.EVENT_DROPPED
         send = DROPPED if dropped else DECLINED if part.declined else SENT
         retime_note = event["agent_note"] or ""
-        # The agent's own no-frame pick, or the player's when a read end left
-        # the press no band (Press.no_frame_in_band), beside retime_missed.
-        no_frame = bool(event["no_frame_in_band"]) or part.no_frame_in_band
-        note = " ".join(n for n in (retime_note, K.NOTE_NO_FRAME_IN_BAND if no_frame else "")
-                        if n)
+        # Each no-frame cause writes its own word, beside retime_missed: the
+        # agent's picker its event flag, the player its Press flag (a read end
+        # that left the press no band). Both are written when both are set.
+        note = " ".join(n for n in (
+            retime_note,
+            K.NOTE_NO_FRAME_IN_BAND if event["no_frame_in_band"] else "",
+            K.NOTE_BAND_EMPTIED_BY_READ if part.no_frame_in_band else "") if n)
         row = {
             "index": part.index, "chart_ms": part.chart_ms,
             "clock_ms_at_press": event["clock_ms_at_press"], "lead_ms": part.lead_ms,
