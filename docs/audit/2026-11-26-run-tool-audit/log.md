@@ -96,3 +96,18 @@ Asked where 50, 100 and 150 come from, the user chose "Leave it as is" for a sep
 
 - 50 (sp_tools.GAP_MS): kept.
 - 100 (sp_compare.EVENT_WINDOW_MS) and 150 (LANDING_WINDOW_MS): the fix plan for family F4 takes the user's criterion. A run passes when its final score matches Hydra's (compare_scorestats / ch_compare). sp_compare's Star Power event lines stop being PASS or FAIL and stop deciding its exit code; they stay as lines that show where a run left the path. Their searches are bounded by chords (from a chord's press to the next chord's press) instead of a fixed ms window, and the landing chord is the latest chord pressed at or before the flag turns on, with no 150 ms cut-off. Rows: L-F4-009, L-F4-010 and the F4 rows that cite EVENT_WINDOW_MS or LANDING_WINDOW_MS.
+
+## T9 owner maps and the pass rule
+
+Five owner maps (owner-map-F1.md to F5.md), read at main f53a515472 and the branch a1f07c97. The F4 map found the user's 2026-11-26 words against D319 Q6 on what decides a pass; the user chose "Score, plus settings guard (Recommended)" (D354 item 6).
+
+Questions with no owner, and what the main session does with each under the user's words in "How T5 and T7 run now":
+- F3 O7, where Star Power starts for a press judged at a moved time: a float-exact edge no chart reaches; no change.
+- F2 O9 (second half), whether the anchor's shift applies when the end as played is a squeezed-out chord: the fix keeps the shift as the branch does today and takes the end from window_end_tick; a chart that reaches a squeeze-out before D comes back to the user before merge.
+- F2 O12, the order a player presses a chord's gems: SC-38 says the game's order is unread; no change.
+- F2 O15 and F4 O21: reply wording; taken as recommended.
+- F5 O2 (keys route judge delay) and O7b (closest same-pad presses): game facts nobody has measured; no change, open list.
+- F4 O9, the last chord an activation pays: read from the carried-out paid_by (F4 O8); the line no longer decides a pass.
+- F4 O14, the game's full meter of 30 times the resolution: the game fact's owner is SP-11 on page 05; the resolution is carried out from Song::tick_resolution.
+- F3 O11 is superseded by F4 O6 (Path::chart_base_score).
+- L-F1-007 has nothing left to fix once the branch's removal (Q3) lands. L-F4-009 and L-F4-010 join the F4 plan (the 100 and 150 ms words).
