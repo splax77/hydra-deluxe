@@ -154,10 +154,12 @@ SqueezeSplit split_squeeze(const SqueezeGeometry& g);  // at equal_room_lead_ms
 
 // The one lead an anchor takes for every timed squeeze it moves: the largest
 // any of them needs, so each other one keeps more room than the split gives
-// it. Unset, with a plain-words line in `refusals`, when the squeezes need it
-// pressed both early and late, when the split would press it the other way
-// than its squeeze needs, or when the lead moves the anchor, the own end or
-// a squeeze's read end across a steady span.
+// it. When that lead is below zero, or moves the anchor, a squeeze's own end
+// or its read end across a steady span, the lead is the one closest to it
+// from zero up to the largest the spans allow, kept only while every squeeze
+// on the anchor has room on both presses. Unset, with a plain-words line in
+// `refusals`, when the squeezes need it pressed both early and late, or when
+// that closest lead leaves a press no room.
 std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_anchor,
                                      std::vector<std::string>& refusals);
 

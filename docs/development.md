@@ -531,10 +531,13 @@ the read its aim assumed (`aim_end_ms`), its own end as planned
 also carries `read_range_ms`, a `[low, high]` pair: the reads over which that
 conversion holds, from the read end's `steady_spans` in
 src/core/squeeze_rating.cpp (a side with no tempo or time signature change
-past it is null). A press with no end carries null in each. The schedule
-refuses an anchor lead that would move the read end out of its steady span,
-as it already refuses one that moves the anchor or the own end out of
-theirs. For every squeeze it names the chord whose press moves the end, splits the room equally between the two presses,
+past it is null). A press with no end carries null in each. For every
+squeeze it names the chord whose press moves the end and splits the room
+equally between the two presses. When that equal split would press the
+anchor the other way, or move the anchor, the own end or the read end out
+of its steady span, the anchor takes the lead closest to it from zero up to
+the largest the spans allow, and the schedule refuses only when a press has
+no room at that lead (`anchor_lead_ms` in tools/replay_schedule.cpp). It
 writes Hydra's safe sum for it (`safe_ms`, from `squeeze_window_ends` in
 src/core/note_window.cpp, the same sum the Dynamic Hit Window row prints) and
 says it is `feasible` exactly when that sum is not short. It also writes what

@@ -183,55 +183,68 @@ std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_
     }
     const bool is_out = anchor_goes_early(need->anchor_press);
     const char* way = is_out ? "early" : "late";
-    // Below zero the split would judge the anchor past its own time the other
-    // way, where the ratio it rests on does not hold. A lead of zero judges
-    // it on its own time, which moves no end on either side, so it is the
-    // plain press and needs no ratio: a squeeze whose end lies on its own
-    // chord, with the anchor's side equal to the squeeze chord's, gives
-    // exactly that.
-    if (lead < 0.0) {
-        refusals.push_back("the equal-room split for chord " + std::to_string(need->squeeze_chord) +
-                           " would press anchor chord " + std::to_string(anchor) + " " +
-                           std::to_string(lead) + " ms " + way +
-                           ", which presses it the other way; no rule times that");
-        return std::nullopt;
-    }
-    // The ratio holds only while the tempo stays steady (steady_spans): on
-    // the anchor's side the press moves into, and on the end's.
-    const double r = moving_ratio(*need);
-    const std::optional<double> at_anchor = is_out ? need->steady.before_anchor_ms : need->steady.after_anchor_ms;
-    const std::optional<double> at_end = is_out ? need->steady.before_end_ms : need->steady.after_end_ms;
     const char* anchor_name = is_out ? "before_anchor_ms" : "after_anchor_ms";
     const char* end_name = is_out ? "before_end_ms" : "after_end_ms";
-    for (const auto& [span, moved, name] : {std::tuple{at_anchor, lead, anchor_name},
-                                            std::tuple{at_end, lead * r, end_name}}) {
-        if (span && moved > *span) {
-            refusals.push_back("anchor chord " + std::to_string(anchor) + " pressed " + std::to_string(lead) +
-                               " ms " + way + " for chord " + std::to_string(need->squeeze_chord) +
-                               " moves past a tempo or time signature change: the steady span " + name + " is " +
-                               std::to_string(*span) + " ms");
-            return std::nullopt;
-        }
-    }
-    // The read end moves with the same lead, at its own step's scale, and
-    // the player converts a read only while that end stays steady too (design
-    // point 5 of
+    // Equal room is a choice, not a requirement: any lead from zero up to the
+    // largest the steady spans allow is a split the ratios time. So the lead
+    // is the one in that range closest to equal room.
+    //
+    // A lead below zero would judge the anchor past its own time the other
+    // way, where the ratio it rests on does not hold, so zero is the floor. A
+    // lead of zero judges it on its own time, which moves no end on either
+    // side, so it is the plain press and needs no ratio.
+    //
+    // The ratio holds only while the tempo stays steady (steady_spans): on
+    // the anchor's side the press moves into, on each squeeze's own end, and
+    // on each read end, which moves with the same lead at its own step's
+    // scale; the player converts a read only while that end stays steady too
+    // (design point 5 of
     // `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`)).
+    // Each span caps the lead at span / (how far the lead moves that point
+    // per ms); `cap_line` names the span that sets the cap.
+    std::optional<double> cap;
+    std::string cap_line;
+    auto limit = [&](const std::optional<double>& span, double per_ms, const std::string& line) {
+        if (!span || per_ms <= 0.0) return;
+        const double most = *span / per_ms;
+        if (!cap || most < *cap) {
+            cap = most;
+            cap_line = line + " is " + std::to_string(*span) + " ms";
+        }
+    };
     for (const SqueezeGeometry& g : on_one_anchor) {
-        if (!g.read_end) continue;
-        const SteadySpans& s = g.read_end->steady;
-        const std::optional<double> span = is_out ? s.before_end_ms : s.after_end_ms;
-        const double moved = lead * moving_side(need->anchor_press, g.read_end->ratio);
-        if (span && moved > *span) {
-            refusals.push_back("anchor chord " + std::to_string(anchor) + " pressed " + std::to_string(lead) +
-                               " ms " + way + " for chord " + std::to_string(g.squeeze_chord) +
-                               " moves the read end at " + tick_text(g.read_end->tick) +
-                               " past a tempo or time signature change: the read end's steady span " + end_name +
-                               " is " + std::to_string(*span) + " ms");
+        const std::string chord = " for chord " + std::to_string(g.squeeze_chord);
+        limit(is_out ? g.steady.before_anchor_ms : g.steady.after_anchor_ms, 1.0,
+              "the steady span " + std::string(anchor_name) + chord);
+        limit(is_out ? g.steady.before_end_ms : g.steady.after_end_ms, moving_ratio(g),
+              "the steady span " + std::string(end_name) + chord);
+        if (g.read_end) {
+            const SteadySpans& s = g.read_end->steady;
+            limit(is_out ? s.before_end_ms : s.after_end_ms, moving_side(g.anchor_press, g.read_end->ratio),
+                  "the read end at " + tick_text(g.read_end->tick) + "'s steady span " + end_name + chord);
+        }
+    }
+    const double chosen = std::max(0.0, cap ? std::min(lead, *cap) : lead);
+    if (chosen == lead) return lead;
+    // Away from equal room one press gains room and the other loses it, so a
+    // moved lead is kept only when every squeeze on the anchor still has
+    // room on both presses (press_room_ms, as split_at_lead measures it).
+    const std::string why = lead < 0.0 ? "the equal-room lead " + std::to_string(lead) +
+                                             " ms would press it the other way, so the lead is 0 ms"
+                                       : "the equal-room lead " + std::to_string(lead) +
+                                             " ms moves past a tempo or time signature change (" + cap_line +
+                                             "), so the lead is at most " + std::to_string(chosen) + " ms";
+    for (const SqueezeGeometry& g : on_one_anchor) {
+        const SqueezeSplit s = split_at_lead(g, chosen);
+        if (s.anchor_room_ms < 0.0 || s.squeeze_room_ms < 0.0) {
+            refusals.push_back("anchor chord " + std::to_string(anchor) + " cannot be timed " + way + " for chord " +
+                               std::to_string(g.squeeze_chord) + ": " + why + ", and at that lead the anchor's room is " +
+                               std::to_string(s.anchor_room_ms) + " ms and the squeeze press's room is " +
+                               std::to_string(s.squeeze_room_ms) + " ms, so one press has none");
             return std::nullopt;
         }
     }
-    return lead;
+    return chosen;
 }
 
 TransferScale end_conversion(const TransferScale& own, const TransferScale& read) {

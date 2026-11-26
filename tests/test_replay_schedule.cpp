@@ -785,16 +785,39 @@ TEST_CASE("schedule: a squeeze the game cannot make is not feasible") {
     CHECK(wider.squeeze_room_ms == doctest::Approx(base.squeeze_room_ms + 1.0));
 }
 
-TEST_CASE("schedule: a split that would press the anchor the other way is refused") {
+TEST_CASE("schedule: a split that would press the anchor the other way takes lead zero") {
     // A lead below zero would judge the anchor past its own time the other
     // way. A squeeze-out whose squeeze side outreaches the anchor side by
-    // more than the gap gives a lead below zero.
+    // more than the gap gives a lead below zero. The closest lead that is
+    // not the other way is zero, the plain press, and both presses have room
+    // there, so that is the lead.
     const schedule::SqueezeGeometry g = sqout(20.0, 1000.0, 60.0, 1010.0, 1.0);
     REQUIRE(schedule::equal_room_lead_ms(g) < 0.0);
+    std::vector<std::string> refusals;
+    const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
+    INFO((refusals.empty() ? std::string() : refusals[0]));
+    REQUIRE(lead.has_value());
+    CHECK(*lead == 0.0);
+    CHECK(refusals.empty());
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *lead);
+    CHECK(s.anchor_aim_ms == 0.0);
+    CHECK(s.planned_end_ms == g.end_ms);  // the plain press moves no end
+    CHECK(s.anchor_room_ms >= 0.0);
+    CHECK(s.squeeze_room_ms >= 0.0);
+}
+
+TEST_CASE("schedule: an other-way split whose lead zero leaves no room is refused") {
+    // The same sides with the end before the squeeze chord's whole window:
+    // at lead zero the end stays there, outside the window the squeeze
+    // press's room is measured in, so that press has none.
+    const schedule::SqueezeGeometry g = sqout(20.0, 1000.0, 60.0, 930.0, 1.0);
+    REQUIRE(schedule::equal_room_lead_ms(g) < 0.0);
+    REQUIRE(schedule::split_at_lead(g, 0.0).squeeze_room_ms < 0.0);
     std::vector<std::string> refusals;
     CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
     REQUIRE(refusals.size() == 1);
     CHECK(refusals[0].find("the other way") != std::string::npos);
+    CHECK(refusals[0].find("so one press has none") != std::string::npos);
 }
 
 TEST_CASE("schedule: the fallback block") {
@@ -972,24 +995,48 @@ TEST_CASE("schedule: an activation that needs both directions is refused naming 
     CHECK(refusals[0].find("late for chord " + std::to_string(in.squeeze_chord)) != std::string::npos);
 }
 
-TEST_CASE("schedule: a lead across a steady span is refused naming the span") {
+TEST_CASE("schedule: a lead across a steady span is cut to the span") {
     // A squeeze-out whose anchor leads early by the equal-room split: a tempo
-    // change nearer the anchor than that lead breaks the ratio, one farther
-    // away does not.
+    // change nearer the anchor than that lead caps the lead at the span, and
+    // both presses still have room there, so the capped lead is the lead.
     schedule::SqueezeGeometry g = sqout(48.15, 60545.26, 53.59, 60573.35, 1.0);
     const double lead = schedule::equal_room_lead_ms(g);
     REQUIRE(lead > 0.0);
     g.steady.before_anchor_ms = lead / 2;
     std::vector<std::string> refusals;
-    CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
-    REQUIRE(refusals.size() == 1);
-    // The line names the span that was crossed and how long it is.
-    CHECK(refusals[0].find("before_anchor_ms") != std::string::npos);
-    CHECK(refusals[0].find(std::to_string(*g.steady.before_anchor_ms)) != std::string::npos);
+    const std::optional<double> cut = schedule::anchor_lead_ms({g}, refusals);
+    INFO((refusals.empty() ? std::string() : refusals[0]));
+    REQUIRE(cut.has_value());
+    CHECK(*cut == *g.steady.before_anchor_ms);
+    CHECK(refusals.empty());
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *cut);
+    CHECK(s.anchor_room_ms >= 0.0);
+    CHECK(s.squeeze_room_ms >= 0.0);
+    // A change farther away than the lead leaves the equal-room lead alone.
     g.steady.before_anchor_ms = lead * 2;
     refusals.clear();
-    CHECK(schedule::anchor_lead_ms({g}, refusals).has_value());
+    const std::optional<double> whole = schedule::anchor_lead_ms({g}, refusals);
+    REQUIRE(whole.has_value());
+    CHECK(*whole == lead);
     CHECK(refusals.empty());
+}
+
+TEST_CASE("schedule: a lead cut by a steady span that leaves a press no room is refused naming the span") {
+    // A squeeze-out 80 ms past its end's chord with 50 ms sides needs the
+    // anchor 40 ms early. A tempo change 10 ms before the anchor caps the
+    // lead at 10 ms, where the end still sits 70 ms past the squeeze chord,
+    // outside its 50 ms side.
+    schedule::SqueezeGeometry g = sqout(50.0, 1000.0, 50.0, 1080.0, 1.0);
+    REQUIRE(schedule::equal_room_lead_ms(g) > 10.0);
+    g.steady.before_anchor_ms = 10.0;
+    REQUIRE(schedule::split_at_lead(g, 10.0).squeeze_room_ms < 0.0);
+    std::vector<std::string> refusals;
+    CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
+    REQUIRE(refusals.size() == 1);
+    // The line names the span that set the cap and how long it is.
+    CHECK(refusals[0].find("before_anchor_ms") != std::string::npos);
+    CHECK(refusals[0].find(std::to_string(*g.steady.before_anchor_ms)) != std::string::npos);
+    CHECK(refusals[0].find("so one press has none") != std::string::npos);
 }
 
 TEST_CASE("schedule: a press that reaches a neighbour on its pad is refused naming both chords") {
@@ -2284,7 +2331,7 @@ TEST_CASE("schedule: Pitch Dark's read range is its read end's steady span") {
     CHECK(timed > 0);  // pitch_dark() chose a path with a timed squeeze-in
 }
 
-TEST_CASE("schedule: a lead that moves the read end past a tempo change is refused naming its span") {
+TEST_CASE("schedule: a lead that moves the read end past a tempo change is cut, or refused naming its span") {
     // The hand-built squeeze-in of the mirror case above. Its read end is a
     // step of its own, with a tempo change 10 ms after it; the read end's
     // ratio sets how far the anchor's lead moves it.
@@ -2294,23 +2341,37 @@ TEST_CASE("schedule: a lead that moves the read end past a tempo change is refus
     read.tick = 900;
     read.steady.after_end_ms = 10.0;
 
-    // A lead that moves the read end 20 ms is refused, naming the read end's
-    // span.
+    // A lead that would move the read end 20 ms is cut to the one that moves
+    // it the span's 10 ms, half the lead, where both presses keep room.
     read.ratio = TransferScale{1.0, 20.0 / lead};
     g.read_end = read;
     std::vector<std::string> refusals;
-    CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
-    REQUIRE(refusals.size() == 1);
-    CHECK(refusals[0].find("anchor chord 1") != std::string::npos);
-    CHECK(refusals[0].find("the read end at tick 900") != std::string::npos);
-    CHECK(refusals[0].find("the read end's steady span after_end_ms") != std::string::npos);
+    const std::optional<double> cut = schedule::anchor_lead_ms({g}, refusals);
+    INFO((refusals.empty() ? std::string() : refusals[0]));
+    REQUIRE(cut.has_value());
+    CHECK(*cut == doctest::Approx(lead / 2));
+    CHECK(refusals.empty());
 
-    // One that moves it 5 ms is not.
+    // One that moves it 5 ms keeps the equal-room lead.
     read.ratio = TransferScale{1.0, 5.0 / lead};
     g.read_end = read;
     refusals.clear();
-    CHECK(schedule::anchor_lead_ms({g}, refusals).has_value());
+    const std::optional<double> whole = schedule::anchor_lead_ms({g}, refusals);
+    REQUIRE(whole.has_value());
+    CHECK(*whole == lead);
     CHECK(refusals.empty());
+
+    // A narrower squeeze side with a read end that moves 1000 ms per lead
+    // caps the lead so near zero that the end stays outside the squeeze
+    // chord's side: refused, naming the read end's span.
+    g.squeeze_side_ms = 30.0;
+    read.ratio = TransferScale{1.0, 1000.0 / schedule::equal_room_lead_ms(g)};
+    g.read_end = read;
+    refusals.clear();
+    CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
+    REQUIRE(refusals.size() == 1);
+    CHECK(refusals[0].find("anchor chord 1") != std::string::npos);
+    CHECK(refusals[0].find("the read end at tick 900's steady span after_end_ms") != std::string::npos);
 }
 
 TEST_CASE("schedule: a tempo change on an end splits the conversion's sides") {
