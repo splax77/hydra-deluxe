@@ -2,7 +2,7 @@
 
 This folder is the one home of what the project knows about how Clone Hero works.
 It describes build 1.1 (v1.1.0.6142) unless a page says otherwise; the fills page also covers 1.0 (v1.0.0.4045).
-Last write-back: 2026-11-23.
+Last write-back: 2026-11-26.
 
 This page is the index. It says what each page holds and how the pages are kept honest. It states no rule of the game; the rules live on the area pages.
 
@@ -50,20 +50,20 @@ A `Found:` line gives the date and the session that found the rule, such as `202
 
 ## How many blocks each page holds
 
-These counts were taken from the pages on 2026-11-25, by counting their `###` headings and `Label:` lines with docs/audit/2026-11-08-clone-hero-unknowns/main/recount_labels.py, after the song-speed write-back of that day added TM-56, TM-57, FL-47, SP-51 and IN-97 and relabelled TM-43, and the 1.0 song-speed read of the same day added FL-48, FL-49 and FL-50. The song-speed code reads of 2026-11-25 added TM-58 to TM-63. The recount_labels_output.txt beside the script holds its 2026-11-11 output.
+These counts were taken from the pages on 2026-11-25, by counting their `###` headings and `Label:` lines with docs/audit/2026-11-08-clone-hero-unknowns/main/recount_labels.py, after the song-speed write-back of that day added TM-56, TM-57, FL-47, SP-51 and IN-97 and relabelled TM-43, and the 1.0 song-speed read of the same day added FL-48, FL-49 and FL-50. The song-speed code reads of 2026-11-25 added TM-58 to TM-63. The pause read of 2026-11-26 added TM-64, TM-65, IN-98 and IN-99, the results screenshot read of the same day added SC-40, and the resume wait read added TM-66 to TM-68; those rows were counted the same way. The recount_labels_output.txt beside the script holds its 2026-11-11 output.
 
 | Page | Blocks | Proven in the game's code | Proven in a live run | Hydra assumes it, never checked | Unknown |
 |---|---|---|---|---|---|
 | 01 reading a chart | 54 | 36 | 4 | 8 | 6 |
 | 02 note list | 77 | 55 | 7 | 2 | 13 |
-| 03 timing | 63 | 42 | 10 | 5 | 6 |
+| 03 timing | 68 | 47 | 10 | 5 | 6 |
 | 04 fills | 50 | 40 | 3 | 4 | 3 |
 | 05 Star Power | 51 | 32 | 7 | 9 | 3 |
-| 06 scoring | 39 | 21 | 14 | 2 | 2 |
-| 07 internals | 97 | 65 | 20 | 0 | 12 |
-| All pages | 431 | 291 | 65 | 30 | 45 |
+| 06 scoring | 40 | 22 | 14 | 2 | 2 |
+| 07 internals | 99 | 66 | 20 | 0 | 13 |
+| All pages | 439 | 298 | 65 | 30 | 46 |
 
-Fourteen of page 4's blocks describe build 1.0. The questions page holds 23 open questions and 4 recorded differences, and the live-checks page holds 58 checks covering 62 rows.
+Fourteen of page 4's blocks describe build 1.0. The questions page holds 23 open questions and 4 recorded differences, and the live-checks page holds 59 checks covering 63 rows.
 
 ## Names in obfuscated code
 
