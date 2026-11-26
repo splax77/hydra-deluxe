@@ -35,7 +35,7 @@ ChordTimes drums_with_pro(const std::string& lines, bool pro) {
 }
 
 // The note a PadOrderNote names.
-const ChordNote& note_at(const ChordTimes& chords, const PadOrderNote& n) {
+ChordNote note_at(const ChordTimes& chords, const PadOrderNote& n) {
     return chords.chords[static_cast<size_t>(n.chord_place)].note_list(true)[n.note_place];
 }
 
