@@ -85,6 +85,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	828		ʻʴʲʳʴʽʹʸʵʸʼ		0x24	#828+0x24
 6142	field	8288		ʲʲˀʳʵʽʼʵʳʷʴ		0xC4	#8288+0xC4
 6142	field	8288		ʲʾʾʸʶʾʺʺʵʳʼ		0x30	#8288+0x30
+6142	field	8288		ʳˁʽʿʴʲʼʿʼˁʼ		0xF0	#8288+0xF0
 6142	field	8288		ʴʾˁʾʼʹʲʳʾʿʺ		0x120	#8288+0x120
 6142	field	8288		ʵʸʹʽʺʾʻʹʲˁˀ		0x190	#8288+0x190
 6142	field	8288		ʵʼʿˁʷʹˀʵˁʼˀ		0x68	#8288+0x68
@@ -100,6 +101,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	8288		ʿʸʳˀʶʽʼʴʷʲʳ		0x1A0	#8288+0x1A0
 6142	field	8288		ʿʹʸʷʸʽʻʿˀʳʴ		0x198	#8288+0x198
 6142	field	8288		ʿʾʸˁʾˁˀˀʻʻʼ		0x38	#8288+0x38
+6142	field	8288		ˀʾʽʳˀʹʵʿʼʼʸ		0x195	#8288+0x195
 6142	field	8288		ˀʾʾʻʴʵʼʼʼʾʴ		0x1B0	#8288+0x1B0
 6142	field	8288		ˁʸʴʵʳʾʽʿʹʷʿ		0x42	#8288+0x42
 6142	field	8526		ʵʽˀˁʿʿʷʿʶˁʺ		0x11	#8526+0x11
@@ -1302,6 +1304,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	8569		ˀʸʽʻʹʹʻʲˁʲʲ	0x214DB20		0x214DB20
 6142	method	8597		.ctor	0x214BF10		0x214BF10
 6142	method	8597		ʳʵˁʽʾʶʲʴʵʾʹ	0x214B600		0x214B600
+6142	method	8597		ʴʲʺʾʽʽʹʳʳʼʹ	0x214B610		0x214B610
 6142	method	8597		ʴʹˀʿʶʵʷʺʿʸʺ	0x214B620		0x214B620
 6142	method	8597		ʴʽʻʻʶˁʼʾˀʽʽ	0x214B630		0x214B630
 6142	method	8597		ʵʶʲʵʹʸʺʼʶʵʷ	0x214B6C0		0x214B6C0
