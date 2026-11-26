@@ -91,7 +91,7 @@ function answer(m) {
             if (play === null) {
                 throw new Error("retime: no play is running");
             }
-            return play.schedule.retime(m.read_after, m.entries);
+            return play.schedule.retime(m.read_after, m.entries, m.remove);
         case "stop_play":
             if (play === null) {
                 return { stopped: false };

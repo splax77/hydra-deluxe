@@ -362,19 +362,19 @@ class PlayInGameTest(unittest.TestCase):
         self.assertEqual(result.rows[0]["end_read_ms"], read_ms)
         (retime,) = [m for m in player.posted if m["type"] == K.RETIME_TYPE]
         self.assertEqual(retime["read_after"], c0.index)
-        # Every entry not yet reported goes, each under the seq it had in the
-        # play message: a press that already fired, whose event is still
-        # unread, is then ignored by the agent, not fired a second time. The
-        # untimed press keeps its judge target; the timed one goes where
+        # The message's shape is kit_tools.retime_message's. The timed press
+        # goes under the seq it had in the play message, where
         # play_chart.retime_from_end, the move's owner, puts it for this read,
-        # which is not where the schedule put it.
+        # which is not where the schedule put it. The untimed press is not
+        # in it, so the agent keeps it as it was.
         (moved,) = P.retime_from_end([timed], c0.index, read_ms)
         self.assertNotEqual(moved.at_ms, timed.at_ms)
         play_seqs = {e["index"]: e["seq"] for e in player.posted[0]["entries"]}
         self.assertEqual([(e["seq"], e["at_ms"]) for e in retime["entries"]],
-                         [(play_seqs[other.index], other.at_ms),
-                          (play_seqs[timed.index], moved.at_ms)])
-        self.assertEqual(retime["entries"][1]["band"], moved.band)
+                         [(play_seqs[timed.index], moved.at_ms)])
+        self.assertNotIn(play_seqs[other.index], [e["seq"] for e in retime["entries"]])
+        self.assertEqual(retime["remove"], [])
+        self.assertEqual(retime["entries"][0]["band"], moved.band)
 
     def test_an_end_read_with_star_power_off_still_posts_a_retime(self):
         # The agent's side is the g3 run's recorded events of its first two
@@ -391,9 +391,12 @@ class PlayInGameTest(unittest.TestCase):
         result = run(chords, player, read_sp_end=lambda: read_s)
         self.assertEqual(result.stop, P.STOP_DONE, result.message)
         (retime,) = [m for m in player.posted if m["type"] == K.RETIME_TYPE]
-        # The timed press goes again under its seq, where the schedule put it.
-        self.assertEqual([(e["seq"], e["at_ms"]) for e in retime["entries"]],
-                         [(player.posted[0]["entries"][1]["seq"], timed.at_ms)])
+        # A read that found no activation moves nothing, so the retime is
+        # still posted (its arrival clears retime_missed) and carries no
+        # entry and no removal; the agent keeps the timed press where the
+        # schedule put it.
+        self.assertEqual(retime["entries"], [])
+        self.assertEqual(retime["remove"], [])
         self.assertEqual(result.rows[0]["end_read_ms"], P.NO_ACTIVATION_READ)
 
     def test_an_event_for_a_seq_no_entry_holds_stops_the_run_as_reply(self):
