@@ -19,8 +19,25 @@
             "signature": "ʹʶʿʹʲʳʲʲʼʵʶ<int>.ʸʾʵʽʳʾʾʻʷʲʽ(int)",
             "returns": "void",
             "args": ["pointer", "int", "pointer"]
+        },
+        {
+            "name": "pause_toggle",
+            "rva": "0xB9680",
+            "dump_line": 25526,
+            "signature": "GameManager.ʷʻʶˀʾʵʸˀʳˀʽ(ˁʻʽʷʽʻʾʵʷˀʶ)",
+            "returns": "void",
+            "args": ["pointer", "pointer", "pointer"]
         }
     ],
+    "hold": {
+        "about": "Where the launch agent holds a human launch's song at its first frame, only when ch_start armed a hold. A hook on GameManager.Update (update_rva) calls pause_toggle above once with the GameManager and two nulls, as Update calls it itself (gm_update_C05A0.asm lines 136 to 139), on the first Update entry after the loader's first run where the ready flag is set (Update skips its body when it is clear, lines 17 and 18), the clock object is not null, and isPaused and isSongOver are clear (dump.cs lines 25309 and 25311). A release message makes the next Update entry call it again, which takes the unpause branch (gm_pause_toggle_B9680.md); the hold reads released once an Update entry finds isPaused clear again. song_time_offset is GameManager.songTime (dump.cs line 25304), read into the status only.",
+        "update_rva": "0xC05A0",
+        "ready_offset": "0x158",
+        "clock_offset": "0xB0",
+        "paused_offset": "0x90",
+        "song_over_offset": "0x91",
+        "song_time_offset": "0x70"
+    },
     "song_speed": {
         "about": "Where the launch agent finds the game's song_speed setting and what it must hold before the one call above sets it, on the loader's first run, only when ch_start armed a speed. The object is static +0x10 of the class whose TypeInfo slot is at typeinfo_rva, with its statics at +0xB8 (docs/clone-hero/code/6142/settings_load_374D50.asm lines 2028 to 2030); the value, minimum and maximum are at +0x10, +0x14 and +0x18 (int_setting_clamp_FE5B10.asm lines 15 to 17); min and max are the limits the setting is built with (settings_load_374D50.asm lines 2020 to 2025, TM-59 on docs/clone-hero/03-timing.md). ch_start refuses a speed outside min and max before anything runs, and the agent refuses an object whose own limits differ. The setter stores the value and clamps it (int_setting_set_FE5F50.asm); its third argument is never read, so the agent passes null.",
         "typeinfo_rva": "0x3C98320",

@@ -171,6 +171,12 @@ def cap_for_end(length_ms: Optional[float]) -> float:
     return play_chart.RUN_CAP_S if length_ms is None else bot_run.run_cap_s(length_ms)
 
 
+def hold_for_launch(hold: bool, human: bool, song_folder: Optional[str]) -> bool:
+    """Whether ch_start arms the launch agent's hold at the song's first
+    frame: only a human launch with a song folder loads that agent."""
+    return hold and human and song_folder is not None
+
+
 def schedule_run_cap_s(schedule_json: str) -> Tuple[float, float]:
     """cap_for_end of the song end the run's schedule holds, read through
     hydra_end.song_length_ms with no new dump, and that end. Raises
@@ -770,7 +776,7 @@ class GameTools:
     def ch_start(self, song_folder: Optional[str] = None, player: str = bot_run.DEFAULT_PLAYER,
                  profile: Optional[str] = None, human: bool = False,
                  frame_multiplier: Optional[int] = None,
-                 song_speed: Optional[int] = None) -> str:
+                 song_speed: Optional[int] = None, hold: bool = True) -> str:
         """Check the machine is quiet (quiet.quiet_report), back up the
         Rewired registry key (game_files.backup; no file is backed up), set
         settings.ini's pause_on_focus_lost line for the run (nothing puts it
@@ -847,7 +853,8 @@ class GameTools:
                     run = bot_run.start_run(song_folder, player=player, profile=profile,
                                             backup_root=scratch, env=env,
                                             before_launch=before_launch, human=human,
-                                            song_end=song_end, song_speed=song_speed)
+                                            song_end=song_end, song_speed=song_speed,
+                                            hold=hold_for_launch(hold, human, song_folder))
                 except BaseException:
                     self._stop_recorder(lines)
                     self._settle_failed_start(lines)
