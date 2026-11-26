@@ -1,8 +1,8 @@
 # Reading a chart [CR]
 
 This page covers how Clone Hero finds and reads a chart: the notes file, the song id, tracks, song.ini keys, sections, solos and the song end.
-It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-11-23.
+It describes build 1.1 (v1.1.0.6142); CR-54 describes build 1.0 (v1.0.0.4045).
+Last write-back: 2026-11-26.
 
 ## Finding the notes file
 
@@ -251,6 +251,16 @@ Game code (6142): the events reader RVA `0x21544E0`, the listings above; the end
 Hydra: `marker_name` in src/parse/section_names.cpp lines 19 to 27 holds the veto, for a .mid `section ` body only (lines 21 and 22, with the text `kMidSectionVeto` at line 13); `is_section_marker` (line 31) asks it, and `section_name_of` in src/parse/song.cpp (line 34) tells it which reader is asking, from the .mid reader at line 1185 and the .chart reader at line 1635. `MidiParser::parse` in src/parse/song.cpp reads the first `coda` or `[coda]` text of the events track before the drum pass and hands its tick to `place_authored_fills`.
 Ruling: D334: the user chose "Match the game" for the _ENDOFSONG veto (2026-11-08, session 77057df2; `docs/sessions/2026-11-08-77057df2.md`). Hydra matches since this change. Two splits found on the way stay open: see questions page Q-83 (two sections on one tick) and Q-84 (a section text with white space round it).
 Found: 2026-10-30, session b02ab3e6 (the reference build); the branches traced 2026-11-08 in session 77057df2 (the Clone Hero unknowns check); Hydra's veto added 2026-11-11, session 428cf079.
+
+### CR-54 In 1.0 a coda is an exact [coda] in a .mid or an exact coda in a .chart, and the last one wins
+
+Rule: Build 1.0 reads the coda more strictly than 1.1. Its .mid events reader takes a coda only from a text event that is exactly `[coda]`, with no trim, so `coda`, `[CODA]` and `[coda]` with a space after it are not a coda. Its .chart `[Events]` reader takes one only from an `E` text that is exactly `coda`, everything between the quotes, so `[coda]` is not a coda there. Both readers store the coda every time they meet one, so when a chart holds several, the last one wins. Build 1.1 trims the text, takes `[coda]` or `coda`, and keeps the first (CR-24 for a .mid, FL-08 on page 4 for both formats). Hydra reads the coda the 1.1 way under both fill rules, so its 1.0 mode differs from the 1.0 game on these texts and on which coda counts; only its skip test follows 1.0 (FL-39 on page 4).
+Label: Proven in the game's code
+Evidence: `code/4045/coda_ending.cs`, explained in `code/4045/coda_ending.md` under K1 to K4. The .mid loader sends a track named `events` to the events reader (line 19); that reader tests Equals("[coda]") on the text as stored (line 87) and stores a new coda record with no test of the old one (line 89). The .chart `E` pattern captures the text between the quotes untrimmed (line 99), the `[Events]` reader tests value == "coda" (line 165) and stores a new record with no test (line 167). A text search of every per-class file of the ilspycmd output finds the coda property assigned only at those two lines, so a track-local `E coda` sets no coda. Hydra's side, read in src/parse/song.cpp: the .mid pass trims the text, takes off one bracket pair and stops at the first coda (lines 1254 to 1268); the .chart pass trims, takes off a leading `[` and a closing `]`, and keeps only the first (lines 1836 to 1842). Neither reads the fill rule.
+Game code (4045): the .mid events reader and the .chart `[Events]` reader (scrambled names), `code/4045/coda_ending.cs` lines 51 to 92 and 116 to 175; the .mid loader's track switch, lines 7 to 21.
+Hydra: `MidiParser::parse` in src/parse/song.cpp lines 1254 to 1268 and `ChartParser::load_sections` lines 1836 to 1842, both asking `is_coda_event` (line 59); the rule mode `fills_rule_` reaches only `place_authored_fills` (line 1305).
+Ruling: open split: see questions page Q-85. The 2026-11-08 ruling "1.0's own rule (Recommended)" (`docs/agents/rulings/clone-hero.md` line 30, under Confirmed) covers only which fills the coda skips in 1.0 mode, not which text is a coda or which coda counts.
+Found: 2026-11-26, session 052a4239.
 
 ### CR-25 Ticks are the file's own ticks; no reader rescales them
 
@@ -570,4 +580,4 @@ CR-01, CR-02, CR-08, CR-16, CR-23, CR-24, CR-29, CR-31, CR-34, CR-44. Each is li
 
 ## Open splits
 
-CR-29 (Q-15), CR-32 (Q-16), CR-34 (Q-11), CR-39 (Q-75), CR-44 (Q-74). Each is written up on the questions page.
+CR-29 (Q-15), CR-32 (Q-16), CR-34 (Q-11), CR-39 (Q-75), CR-44 (Q-74), CR-54 (Q-85). Each is written up on the questions page.

@@ -427,7 +427,7 @@ Found: 2026-10-30, session b02ab3e6 (the reference build).
 
 Rule: A 1.0 written fill that starts on the same tick as the chart's "coda" event is skipped, because that is the big rock ending.
 Label: Proven in the game's code
-Evidence: `code/4045/fill_generator.cs` lines 90 to 93; the coda object is made from an event named "coda" in the 1.0 decompile.
+Evidence: `code/4045/fill_generator.cs` lines 90 to 93. The coda tick it compares with is the last coda the chart's events reader met, from an exact `[coda]` text in a .mid or an exact `coda` in a .chart (page 1, CR-54; `code/4045/coda_ending.cs` lines 87 to 89 and 165 to 167). The fill it skips becomes the big rock ending instead (FL-51).
 Game code (4045): a scrambled method of the 1.0 note builder, `code/4045/fill_generator.cs` lines 90 to 93.
 Hydra: `place_authored_fills` in src/parse/song.cpp. In 1.0 mode (`FillDeadlineRule::Ch10`) it skips a written fill only when it starts exactly on the first coda tick, as here; in 1.1 mode it skips one that starts at or after it (FL-08).
 Ruling: the user, 2026-11-08, answering whether 1.0 mode keeps 1.0's own coda rule: "1.0's own rule (Recommended)". That settled the open split this row used to name; its heading has left the questions page and its id stays retired. The 1.1 rule follows FL-08's ruling, "Match the game".
@@ -522,6 +522,36 @@ Game code (4045): `BasePlayer.AddStarPower`, `code/4045/fill_deadline.cs` lines 
 Hydra: Star Power is sized and drained in measures of the file's ticks, through `SongTiming::plusmeasure` and `sp_bars_to_measures` in src/core/timing.h, which count the file's ticks and read no speed, so a bar lasts the same beats at every speed (`MeasureCount` is built from the file's ticks per measure, src/core/timing.cpp line 323); the 1.1 sizes are on page 5, SP-51.
 Ruling: none needed: same rule
 Found: 2026-11-23, session 46353d99.
+
+### FL-51 A 1.0 written fill on the coda tick becomes the big rock ending
+
+Rule: The big rock ending is the free-play stretch at the end of a song. In 1.0, when a track is built, the game looks through its written fills for the first one whose start tick equals the coda tick, and makes it the track's one ending object. The object holds a lane word of 32768, the fill's start second, its length in seconds, its start tick and its length in ticks, all taken from the fill as the chart wrote it, so it needs no chord. A track with no written fill on the coda tick has no ending, and a generated fill never becomes one. The player takes the object when the song loads. The drums renderer adds it to its draw list once and maps lane word 32768 to column 4, the column of lane word 128, a kick.
+Label: Proven in the game's code
+Evidence: `code/4045/coda_ending.cs`, explained in `code/4045/coda_ending.md` under K6, K7, K8 and K10. The object's fields are lines 190 to 203. The builder returns nothing with no coda (lines 234 and 251), walks the track's written fills (line 236), takes the first whose start tick equals the coda tick (line 238) and fills the object from it (lines 240 to 246). Its result is stored on the play data (line 227), whose field is line 216, and the player copies it at load (line 288). The renderer adds it when its list is empty (lines 539 to 542) and hands the list to a draw method (lines 545 to 548); both lane-word maps send 32768 to column 4 with 128 (lines 501 to 503 and 524 to 526). The build call sits after the drum branch, so it runs for every instrument; whether a guitar track ever holds written fills was not read, and neither was what the draw method draws.
+Game code (4045): the ending builder and the play-data store in the 1.0 note builder (scrambled names), `code/4045/coda_ending.cs` lines 206 to 252; the ending class, lines 190 to 203; the drums renderer's Update and column maps, lines 479 to 548.
+Hydra: no owner: Hydra builds no ending object. A search of src/ and tools/ for coda, "big rock" and "rock ending" finds the coda tick only in the fill skip (`place_authored_fills` and `Song::coda_skipped_fill`), and the ending only as a section name ("Big Rock Ending!" in src/parse/section_names_table.cpp lines 157 and 183).
+Ruling: none filed.
+Found: 2026-11-26, session 052a4239.
+
+### FL-52 Inside the 1.0 ending the drums player skips its leftover-pad methods and changes its drum audio
+
+Rule: Each frame the 1.0 player keeps last frame's value of an in-window flag, then sets the flag while the chart tick is at or past the ending's start tick and before its start tick plus its length. Only the drums player reads it. While it is set, the two methods handed the pads no note took do nothing, the miss and hit handlers skip their second audio call for the note, and the drums player's Update calls the audio manager's stem method for the Drums stem with false and 0.15. On the first frame after the flag clears it makes that call once with true. The second of the two pad methods carries the scrambled name 1.1 gives its overhit method; that in 1.0 it breaks the combo was not read, and neither was what the audio calls do. Build 1.1 keeps its own in-window flag for a flagged fill's window (page 7, IN-88).
+Label: Proven in the game's code
+Evidence: `code/4045/coda_ending.cs`, explained in `code/4045/coda_ending.md` under K8 and K9. The fields are lines 255 to 259; the flag is set at lines 266 to 278, inside `BasePlayer.Update` (head at line 262), which the drums player's Update calls first (line 422). A text search of every per-class file finds the flag's name only in the base player and the drums player. The press handler passes its leftover pad bits at lines 334 and 337 (and line 393); both pad methods wrap their whole body in a test of the clear flag (lines 398 and 457). The miss handler's second audio call is at lines 323 to 326, the hit handler's at lines 386 to 389. The stem calls are lines 431 to 438. The method names match 1.1's in `code/facts-6142.tsv` (the drums miss override, the note-hit handler, the overhit method and the press handler, all on #8255).
+Game code (4045): `BasePlayer.Update`, `code/4045/coda_ending.cs` lines 262 to 278; the drums player's miss handler, hit handler, two pad methods and Update, lines 292 to 476.
+Hydra: no owner: Hydra models neither the ending nor the audio, and a search of src/ for overhit finds nothing, so it models no overhit penalty either.
+Ruling: none filed.
+Found: 2026-11-26, session 052a4239.
+
+### FL-53 Whether 1.0's press route outside the ending differs from 1.1's in play
+
+Rule: The 1.0 drums player's Update ends in a three-way route. When either of two flags is set, or a count is 0 and a third flag is clear, only the input dispatch runs. Otherwise, while the in-window flag is set, the dispatch runs and then the press handler. Otherwise the press handler runs alone. In 1.1 the matching method, 0x20DDC80, reaches the same dispatch and press handler at 0x20DDCF3 only while its in-window flag at +0xF0 is set, and returns without either when it is clear. So on that path a press outside the ending reaches the press handler in 1.0 and not in 1.1. Which 1.1 paths reach 0x20DDCF3 rather than the plain dispatch at 0x20DDCE7 has not been matched against 1.0's three branches, and 1.1 also reaches its press handler from its input poll, so whether this changes play is not known.
+Label: Unknown
+Evidence: where we looked. The 1.0 route is `code/4045/coda_ending.cs` lines 439 to 451 (`code/4045/coda_ending.md`, K9); the meaning of its two flags and its count was not read. The 1.1 method is docs/audit/drum-lanes/play/f20ddc80.asm: the branch to 0x20DDCF3 at lines 17 to 24, the dispatch alone at lines 25 to 28, and at 0x20DDCF3 the +0xF0 test (lines 29 and 30), the dispatch and press handler (lines 32 and 37) and the bare return (lines 38 to 40). The dispatch and the press handler carry the same scrambled names in both builds (the call comments at lines 28 and 37). The 1.1 input poll 0x20DE070 reaches the press handler by its own jump (`code/6142/drums_input_update_100DE20.md` line 11). Not read: which 1.1 caller takes which path, and what the 1.1 bytes at +0x2F2, +0x2F3, +0x154, +0x8C and +0x40 mean against 1.0's flags.
+Game code (4045): the drums player's Update, `code/4045/coda_ending.cs` lines 420 to 452; 1.1's counterpart is 0x20DDC80 (docs/audit/drum-lanes/play/f20ddc80.asm).
+Hydra: no owner: Hydra has no frame-by-frame input route. It models presses per note (for a squeeze, the press direction in src/core/note_window.h), and a search of src/ for coda finds it only in the parser and the fill skip, so nothing in Hydra asks whether a press falls inside the ending.
+Ruling: none filed.
+Found: 2026-11-26, session 052a4239.
 
 ## Rows waiting on a live run
 
