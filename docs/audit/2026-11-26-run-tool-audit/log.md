@@ -46,6 +46,10 @@ Correction: the main session first re-pinned at 743bbddec, reading `git log`'s n
 
 Every scout id appears in some report: W1 (F3-branch, agrees with the withdrawal); C01-C10, N1, N2 (F1-main, F1-branch); C11-C17 (F2-main, F2-branch); C18-C21 (F3-main, F3-branch); C22, C23 (F4-main); C24-C33, N3 (F5-main, F5-branch). No id is unmentioned.
 
+## T3 end and T4 start
+
+T3 ran five second-wave finders, one per family, each on the exact homes in `briefs/second-wave.md`. Finding stopped there by the plan's stop rule. The reports hold 101 candidate ids (counted by id per report file: F1-main 10, F1-branch 11, F1-wave2 9, F2-main 5, F2-branch 6, F2-wave2 6, F3-main 4, F3-branch 7, F3-wave2 4, F4-main 11, F4-wave2 5, F5-main 11, F5-branch 4, F5-wave2 8). T4 verifies them in 13 batches of about eight (`briefs/verify.md`), run four at a time. Homes the second wave still did not reach are in each wave-2 report's "Homes not reached" and go to the user in T7 as "not audited".
+
 ## Scope decisions during the audit
 
 - Red or kick with a cymbal flag (F2-wave2-02's two rows where `lane_bit`, C++ `Pad` and Python `_KEY_FOR_PAD` differ). The user, 2026-11-26: "the lefty flip setting enabled red cymbals. not sure exactly how that works but it doesnt change scoring at all so we can leave it out of scope for now". Out of scope for this audit; not a question. The Clone Hero pages know `lefty_flip` only as a score-submission field, "not traced (a setting getter)" (`docs/clone-hero/06-scoring.md:422`); how it maps a red cymbal is not on any page.
