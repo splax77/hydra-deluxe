@@ -8,23 +8,23 @@ Last write-back: 2026-11-26.
 
 ### CR-01 When a folder or .sng holds both notes files, notes.mid wins
 
-Rule: Hydra takes the first `notes.mid` it finds, else the last `notes.chart`; the game's own choice has never been read.
-Label: Hydra assumes it, never checked
-Evidence: Hydra's rule is `pick_notes_file` in src/parse/chart_files.cpp line 36, the same order public Hydra used (3b49012c, hydra/hysong.py lines 174 to 189). The derivation ledger (docs/audit/2026-10-03-derivation-ledger.md lines 4064 and 4713) says the old tools/ch_probe player preferred `.chart`, the opposite; that was not re-checked.
-Game code (6142): not found: no session read the game's folder scan or its .sng reader.
-Hydra: `pick_notes_file` in src/parse/chart_files.cpp line 36; `notes_file_format` line 29.
-Ruling: none found.
-Found: 2026-10-30, session b02ab3e6 (the reference build).
+Rule: in a .sng, the game tries "notes.mid" and then "notes.chart" and takes the first one the .sng holds, so notes.mid wins. In a loose folder, the game walks the files in the order the operating system lists them, and every notes.mid or notes.chart it meets replaces the one before. So the last of the two in that listing order wins, whichever it is. Hydra takes the first notes.mid, else the last notes.chart, so the two agree only when the listing puts notes.chart before notes.mid. Which order the listing uses comes from the operating system, not the game, and was not read.
+Label: Proven in the game's code
+Evidence: `code/6142/songfolder_scan_282C10.asm` line 373 lists the folder with Directory.EnumerateFiles, lines 478 to 511 test each stem against "notes", lines 721 to 751 test the extension against ".mid" and lines 752 to 782 against ".chart". The two matches, at lines 783 to 790, store the name with no test for an earlier pick, and the loop goes on to the next file (line 385). For a .sng, lines 888 to 901 call `code/6142/sng_name_with_ext_264EA0.asm`, which returns the first of "notes" plus each extension that the .sng's file list holds (lines 19 to 40), with the extensions in the order ".mid", ".chart" (`code/6142/songfolder_cctor_28AEC0.asm` lines 73 to 94). Line 1167 of the scan stores the chosen name as the song's chart name. The old ch_probe note that the player preferred `.chart` (docs/audit/2026-10-03-derivation-ledger.md lines 4064 and 4713) is not borne out by this code. Two other methods, RVAs `0x280C10` and `0x27B7B0`, were not read; whether either one also picks a notes file is not known.
+Game code (6142): the song cache's folder scan, class #1136, RVA `0x282C10`, `code/6142/songfolder_scan_282C10.asm` lines 373 to 1167; the .sng name lookup, class #1068, RVA `0x264EA0`, `code/6142/sng_name_with_ext_264EA0.asm` lines 19 to 48; the extension list in the static constructor RVA `0x28AEC0`, `code/6142/songfolder_cctor_28AEC0.asm` lines 73 to 94.
+Hydra: `pick_notes_file` in src/parse/chart_files.cpp line 36, called for a folder by `scan_folder` in src/app/analysis.cpp line 434 and for a .sng by `sng_read_notes` in src/parse/sng.cpp line 147.
+Ruling: open split: see questions page Q-87.
+Found: 2026-10-30, session b02ab3e6 (the reference build); the game's code read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ### CR-02 The notes files and song.ini are found in any letter case
 
-Rule: Hydra finds `notes.mid`, `notes.chart` and `song.ini` whatever their letter case; whether the game does the same has not been read.
-Label: Hydra assumes it, never checked
-Evidence: `notes_file_format` and `is_song_ini` in src/parse/chart_files.cpp lines 29 and 46. Public Hydra compared the names exactly (3b49012c, hydra/hyutil.py lines 153 to 157), so this is a Hydra Deluxe change.
-Game code (6142): not found: the game's file-name test was never read.
-Hydra: `notes_file_format` and `is_song_ini` in src/parse/chart_files.cpp.
-Ruling: none found.
-Found: 2026-10-30, session b02ab3e6 (the reference build).
+Rule: in a loose folder, the game finds notes.mid, notes.chart and song.ini in any letter case: it compares the stem and the extension with a test that ignores case. Inside a .sng it does not: it looks for the exact names "notes.mid" and "notes.chart", so a .sng whose chart is stored as, say, "Notes.Mid" has no chart for the game. Hydra finds all of them in any letter case, in a folder and in a .sng alike.
+Label: Proven in the game's code
+Evidence: folder: `code/6142/songfolder_scan_282C10.asm` sets the ignore-case flag before each name test, at lines 506 and 509 ("notes"), 536 and 539 ("song"), 567 and 570 (".ini"), 746 and 749 (".mid") and 776 and 779 (".chart"). With the flag set, `code/6142/span_equals_case_20FE510.asm` lines 44 to 92 lower-case both sides before comparing. .sng: `code/6142/sng_open_2636C0.asm` lines 81 to 87 make the .sng's file list as a dictionary with no comparer, which in .NET compares names exactly. `code/6142/sng_file_table_265DA0.asm` lines 41 to 102 add each name as stored, with no change of case. `code/6142/sng_name_with_ext_264EA0.asm` lines 27 and 34 look up "notes" plus ".mid" or ".chart" exactly. Public Hydra compared the names exactly (3b49012c, hydra/hyutil.py lines 153 to 157), so Hydra Deluxe's any-case test is a Hydra Deluxe change. No .sng with a capitalised chart name was looked for in the library.
+Game code (6142): the folder scan RVA `0x282C10` (CR-01); the case test, class #8305, RVA `0x20FE510`, `code/6142/span_equals_case_20FE510.asm` lines 21 to 95; the .sng open RVA `0x2636C0`, `code/6142/sng_open_2636C0.asm` lines 81 to 87; the .sng file table RVA `0x265DA0`, `code/6142/sng_file_table_265DA0.asm` lines 36 to 102; the .sng name lookup RVA `0x264EA0`.
+Hydra: `notes_file_format` and `is_song_ini` in src/parse/chart_files.cpp lines 29 and 46, used for a .sng's entries too by `sng_read_notes` in src/parse/sng.cpp line 147.
+Ruling: open split: see questions page Q-88.
+Found: 2026-10-30, session b02ab3e6 (the reference build); the game's code read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ### CR-03 A .srb is a 16-byte header, two DEFLATE streams, two image blobs, then encrypted audio
 
@@ -70,31 +70,31 @@ Found: 2026-09-29, session 7c71d4dd; listed 2026-10-30 in session b02ab3e6 (the 
 
 Rule: each audio blob is AES-128-CFB with that key, and its IV is the blob's 16-byte header with its two halves swapped. One part of this is proven in the game's code: the block cipher the game's managed code holds has the shape of AES-128 encryption (ten rounds on a 16-byte block, driven by lookup tables), and it only encrypts, which is what CFB needs in both directions. The CFB feedback and where each IV half lands are still unknown, and the table contents were not compared with AES's.
 Label: Unknown
-Evidence: the proven part is `code/6142/srb_cipher_managed_32AA80.asm`: lines 12 to 21 xor the four input words with the first round key, lines 24 to 283 loop four times with the counter stepping by two, lines 285 to 402 run one more round and lines 403 to 491 run the last round from byte lookups, ten rounds in all. `code/6142/srb_cipher_rounds_336E50.asm` line 121 falls back to that managed copy when Unity Burst is off; with Burst on, line 110 jumps to compiled code outside GameAssembly.dll, which was not read. For the mode: the stem entry header holds the two 64-bit IV fields at bytes 8 and 16 (`code/6142/srb_stem_ctor_1F2550.asm`), and the stem's read method xors each stored byte with a byte of a 16-byte block it refills through the cipher (`code/6142/srb_stem_read_1F2260.asm`, `code/6142/srb_stem_iv_1F2060.asm` and `code/6142/srb_stem_iv_setup_1F1D50.asm`). The first refill is built from the field at +0x60 and then +0x58, which fits "halves swapped", and later refills take stored bytes, which fits CFB. Several values in those three listings decode to numbers a 16-byte block would not need, so where each half lands cannot be read from them. Session 450488b5 reached the decryptor by hooking BASS and working back from known plaintext; no address, listing or result file of that is in the repo.
+Evidence: the proven part is `code/6142/srb_cipher_managed_32AA80.asm`: lines 12 to 21 xor the four input words with the first round key, lines 24 to 283 loop four times with the counter stepping by two, lines 285 to 402 run one more round and lines 403 to 491 run the last round from byte lookups, ten rounds in all. `code/6142/srb_cipher_rounds_336E50.asm` line 121 falls back to that managed copy when Unity Burst is off; with Burst on, line 110 jumps to compiled code outside GameAssembly.dll, which was not read. For the mode: the stem entry header holds the two 64-bit IV fields at bytes 8 and 16 (`code/6142/srb_stem_ctor_1F2550.asm`), and the stem's read method xors each stored byte with a byte of a 16-byte block it refills through the cipher (`code/6142/srb_stem_read_1F2260.asm`, `code/6142/srb_stem_iv_1F2060.asm` and `code/6142/srb_stem_iv_setup_1F1D50.asm`). The first refill is built from the field at +0x60 and then +0x58, which fits "halves swapped", and later refills take stored bytes, which fits CFB. Several values in those three listings decode to numbers a 16-byte block would not need, so where each half lands cannot be read from them. Session 450488b5 reached the decryptor by hooking BASS and working back from known plaintext; no address, listing or result file of that is in the repo. Its card (docs/sessions/2026-09-15-450488b5.md) records the user's "it works" for Hydra's preview of .srb audio, which shows Hydra's rule decodes the bundles but is not a read of the game's code. The 2026-11-26 re-read of the three stem listings found nothing more. The compiled Burst code is in the game's Clone Hero_Data\Plugins\x86_64\lib_burst_generated.dll (18,944 bytes), which no session has read. Reading the cipher routine there and matching its IV order would settle this row.
 Game code (6142): the managed block cipher RVA `0x32AA80` and its Burst dispatch RVA `0x336E50`; the stem methods RVAs `0x1F2550`, `0x1F2260`, `0x1F2060` and `0x1F1D50`; the listings above.
 Hydra: the decryptor beside `kSrbAesKey` in src/app/preview_source.cpp (AES-128-CFB). Nothing found in the game's code contradicts it.
 Ruling: none needed.
-Found: 2026-09-15, session 450488b5; the cipher listed 2026-11-08 in session 77057df2 (the Clone Hero unknowns check).
+Found: 2026-09-15, session 450488b5; the cipher listed 2026-11-08 in session 77057df2 (the Clone Hero unknowns check); re-read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
-### CR-08 A .srb whose notes entry is neither .mid nor .chart
+### CR-08 The game tells a MIDI chart from a text chart by the chart name's extension, never by its bytes
 
-Rule: Hydra reads such an entry by sniffing the chart bytes for `MThd` rather than refusing it; the game's handling is unread, and none of the 30 shipped bundles has such a name.
-Label: Hydra assumes it, never checked
-Evidence: `load_songpath_srb` in src/parse/song.cpp line 2101 holds the sniff; docs/audit/2026-10-29-audit-of-audits/questions.md lines 63 to 75 found no real container with an odd name. The audit's Q5 quotes the chat batch behind D27 as saying ".sng and .srb would find their notes file the same way" (D27 itself says "one container-entry rule (61)") and shows the two differ today.
-Game code (6142): not found: not read.
-Hydra: `load_songpath_srb` in src/parse/song.cpp line 2101.
-Ruling: none found.
-Found: 2026-10-30, session b02ab3e6 (the reference build).
+Rule: the game takes a song's chart as MIDI only when its chart name ends in ".mid", in any letter case, and takes any other name as a .chart text file. It never looks at the bytes to decide. For a folder or a .sng the chart name is always notes.mid or notes.chart (CR-01), so the game and Hydra decide the same way there. Whether a .srb's stored notes name reaches this test is CR-55.
+Label: Proven in the game's code
+Evidence: `code/6142/songentry_is_midi_chart_3607D0.asm` line 15 takes the chart name at +0x78, line 21 calls `Path.GetExtension` on it, and lines 25 to 29 compare the result with ".mid" through String.Equals with comparison type 5, which is .NET's OrdinalIgnoreCase. Line 30 stores the answer. The folder scan writes that field from the notes file it picked (`code/6142/songfolder_scan_282C10.asm` line 1167).
+Game code (6142): `SongEntry.get_IsMIDIChart`, RVA `0x3607D0`, `code/6142/songentry_is_midi_chart_3607D0.asm` lines 11 to 32.
+Hydra: `notes_file_format` in src/parse/chart_files.cpp line 29 for a folder and a .sng. For a .srb, `load_container_srb` in src/parse/song.cpp line 2388 uses the same name test and, for any other name, sniffs the bytes with `is_midi_header` (lines 2402 to 2409).
+Ruling: none needed: same rule for every chart name a folder or .sng can give.
+Found: 2026-10-30, session b02ab3e6 (the reference build); the game's code read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ### CR-09 A .sng stores each file XORed with a 16-byte mask
 
-Rule: a .sng is a 10-byte prefix, a 16-byte XOR mask, a metadata block and a file table; byte i of each file is stored XORed with mask[i % 16] ^ (i & 0xff).
-Label: Hydra assumes it, never checked
-Evidence: Hydra's reader, and public Hydra's (3b49012c, hydra/hysong.py lines 163 to 196), read it this way. The game's .sng reader class is #1068; its static constructor uses the literal "SNGPKG" (stringliteral.json), and none of its methods was listed or read.
-Game code (6142): not found: the .sng class's static constructor `0x266340` was located, not read.
-Hydra: `kSngXorMaskOffset` in src/parse/sng.h, `sng_read_notes` in src/parse/sng.cpp line 148.
-Ruling: none found.
-Found: 2026-10-30, session b02ab3e6 (the reference build).
+Rule: a .sng opens with the 6-byte tag "SNGPKG" and a 4-byte version that must be 1, so its 16-byte XOR mask starts at byte 10. Hydra reads a metadata block and then the file table after the mask; the game's read of the metadata block was not followed. Each file-table entry is a one-byte name length, the name, the file's size and its offset. Byte i of each file, counted from the file's own first byte, is stored XORed with mask[i % 16] ^ (i & 0xff).
+Label: Proven in the game's code
+Evidence: `code/6142/sng_cctor_266340.asm` lines 10 to 20 make the tag from the ASCII string "SNGPKG". `code/6142/sng_open_2636C0.asm` lines 162 to 252 read that many bytes and compare them with the tag, lines 273 to 289 read the 4-byte version and leave unless it is 1, and lines 294 to 302 read the 16 mask bytes and build the unmask table from them. `code/6142/sng_xor_table_265CE0.asm` lines 21 to 46 make table[i] = i xor mask[i mod 16] for i from 0 to 255. `code/6142/sng_read_file_262100.asm` lines 194 to 244 read a file's whole size from its offset, and lines 360 to 375 xor byte j, from j = 0, with table[j and 255]. `code/6142/sng_file_table_265DA0.asm` lines 70 to 95 read the size before the offset.
+Game code (6142): the .sng class #1068: its static constructor RVA `0x266340`, the open RVA `0x2636C0`, the table build RVA `0x265CE0`, the file read RVA `0x262100` and the file table RVA `0x265DA0`, the listings above.
+Hydra: `kSngXorMaskOffset` in src/parse/sng.h line 34, `unmask` in src/parse/sng.cpp line 59, `walk_file_table` line 31, `sng_read_notes` line 141.
+Ruling: none needed: same rule.
+Found: 2026-10-30, session b02ab3e6 (the reference build); the game's code read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ## The song id
 
@@ -120,13 +120,13 @@ Found: 2026-09-29, session 7c71d4dd; re-run 2026-10-30 in session b02ab3e6 (the 
 
 ### CR-12 The .sng and folder halves of the id rule
 
-Rule: the checks of 2026-10-09 and 2026-10-10 looked for a chart's 16 id bytes anywhere in the game's song cache, not in a decoded id field. The cache listed 54 .sng songs: the MD5 of the notes file inside was in the cache for all 54, and the whole-file MD5 for none of them. For a sample of 300 folder charts (the first 300 the probe met when walking the user's song folder), the MD5 of the notes file was in the cache for all 300. In the game's code, one part is proven: `SongEntry.checksum` is the MD5 of the first count bytes of a byte array, and that array comes from one function for a folder chart and another for a .sng. Which bytes those two functions return was not read, and neither was the cache writer.
-Label: Unknown
-Evidence: the cache record is ADR 0028 as it stood at commit 5fbe71ae, lines 12 to 45, now cut down to a pointer here; it was not re-run, and no tool or result file for either check is in the repo (a grep of tools/ for `songcache` finds nothing). The code part: `code/6142/song_hash_md5_20FA8F0.asm` line 15 makes an MD5 and lines 24 to 27 call ComputeHash(array, 0, count). `code/6142/songentry_hash_chart_35F6E0.asm` line 21 branches on the song's isSng byte; line 32 calls `0x1313F0` for a folder chart and line 53 calls `0x262100` for a .sng, and line 61 hashes the result. `0x1313F0` works through an ArrayPool and a cache; what it fills was not read. Direct callers of the hash method found (byte scan of il2cpp and .text): `SongEntry` methods at 0x35C110, 0x35F6E0 and 0x35F8B0, the song cache's 0x27EE20, and three tail jumps at 0x282C04, 0x285783 and 0x2EFD42; the tail jumps were not read.
-Game code (6142): the checksum's hash method RVA `0x20FA8F0`, `code/6142/song_hash_md5_20FA8F0.asm` lines 15 to 27; `SongEntry`'s chart hash RVA `0x35F6E0`, `code/6142/songentry_hash_chart_35F6E0.asm` lines 21 to 61; the two byte sources RVAs `0x1313F0` and `0x262100`, not read.
-Hydra: `song_id_read` in src/app/analysis.cpp line 274 hashes a folder chart's notes file whole and, for a .sng, the bytes of the notes file `sng_read_notes` picks. The game hashes the array its two byte sources return. Whether those are the same bytes, and whether Hydra's .sng file pick is the file the game hashes, were not compared. The user chose to record this, and Hydra is unchanged (session 428cf079, 2026-11-11).
+Rule: for a folder chart, the game's id is the MD5 of the whole notes file. For a .sng, it is the MD5 of the whole notes entry after the XOR unmask (CR-09), at its full stored size. The entry is the one CR-01 picks, by its exact name (CR-02). That is Hydra's rule for both. The checks of 2026-10-09 and 2026-10-10 agree: they looked for a chart's 16 id bytes anywhere in the game's song cache. The cache listed 54 .sng songs, and the MD5 of the notes file inside was in it for all 54 and the whole-file MD5 for none. For a sample of 300 folder charts (the first 300 the probe met when walking the user's song folder), the notes file's MD5 was in it for all 300.
+Label: Proven in the game's code
+Evidence: the byte sources, read 2026-11-26. Folder: `code/6142/chart_bytes_cached_1313F0.asm` lines 41 to 46 return a cached (bytes, count) pair for the path, and on a miss line 50 calls `code/6142/file_read_all_3A2E30.asm`, which opens the file (line 43), takes its length (line 64), reads that many bytes (line 89) and checks the count equals the length (lines 93 to 96). What else fills the cache was not read. .sng: `code/6142/sng_read_file_262100.asm` looks the chart name up exactly (lines 56 to 62), reads the entry's whole size (lines 194 to 244), unmasks every byte (lines 360 to 375) and returns the whole array (line 385). The cache record is ADR 0028 as it stood at commit 5fbe71ae, lines 12 to 45, now cut down to a pointer here; it was not re-run, and no tool or result file for either check is in the repo (a grep of tools/ for `songcache` finds nothing). The hash itself: `code/6142/song_hash_md5_20FA8F0.asm` line 15 makes an MD5 and lines 24 to 27 call ComputeHash(array, 0, count). `code/6142/songentry_hash_chart_35F6E0.asm` line 21 branches on the song's isSng byte; line 32 calls `0x1313F0` for a folder chart and line 53 calls `0x262100` for a .sng, and line 61 hashes the result. Direct callers of the hash method found (byte scan of il2cpp and .text): `SongEntry` methods at 0x35C110, 0x35F6E0 and 0x35F8B0, the song cache's 0x27EE20, and three tail jumps at 0x282C04, 0x285783 and 0x2EFD42; the tail jumps were not read.
+Game code (6142): the checksum's hash method RVA `0x20FA8F0`, `code/6142/song_hash_md5_20FA8F0.asm` lines 15 to 27; `SongEntry`'s chart hash RVA `0x35F6E0`, `code/6142/songentry_hash_chart_35F6E0.asm` lines 21 to 61; the folder byte source, class #562, RVA `0x1313F0`, `code/6142/chart_bytes_cached_1313F0.asm` lines 41 to 62, and its file read, class #284, RVA `0x3A2E30`, `code/6142/file_read_all_3A2E30.asm` lines 43 to 96; the .sng byte source, class #1068, RVA `0x262100`, `code/6142/sng_read_file_262100.asm` lines 56 to 385.
+Hydra: `song_id_read` in src/app/analysis.cpp line 274 hashes a folder chart's notes file whole and, for a .sng, the unmasked bytes of the notes entry `sng_read_notes` picks. The bytes are the same as the game's. Which file goes in can still differ, by CR-01's folder listing order and CR-02's letter case inside a .sng (Q-87 and Q-88). Before this read, the user chose to record the open part and leave Hydra unchanged (session 428cf079, 2026-11-11).
 Ruling: D170 (as CR-10).
-Found: 2026-10-10, session bc0144a4 (ADR 0028); the hash method listed 2026-11-08 in session 77057df2 (the Clone Hero unknowns check).
+Found: 2026-10-10, session bc0144a4 (ADR 0028); the hash method listed 2026-11-08 in session 77057df2 (the Clone Hero unknowns check); the byte sources read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ## Track names and track 0
 
@@ -162,13 +162,13 @@ Found: 2026-10-16, session cfb159b5.
 
 ### CR-16 A track named "notes" then "PART DRUMS" at tick 0 is the drum track
 
-Rule: the game plays Hormone's Echo with drums, whose drum track carries two names at tick 0, "notes" then "PART DRUMS"; Hydra's rule is that a track's name is its first recognised name.
-Label: Hydra assumes it, never checked
-Evidence: the user reported the game reads it; no agent checked. The .mid reader listing only consumes each track's finished name (midi_reader_2155C00.asm line 170); the code that builds that name from several name events was not read.
-Game code (6142): not found: the name-building step was not read (mtrk_read_214F6D0.asm exists and was not traced for it).
-Hydra: `TrackNamePick` in src/parse/midi.cpp line 274; `recognized_track_name` line 25.
-Ruling: D78: "clone hero is able to read hormone's echo correctly, hydra should also support it." (card 2026-10-06-d3bdb873, 00:16 UTC). It sets the target, not which name the game picks.
-Found: 2026-10-05, session d3bdb873.
+Rule: the game's .mid reader takes a track's name only from a track-name event at tick 0, and each one it meets there replaces the one before, so the last tick-0 name wins. A track-name event after tick 0 is ignored. Hormone's Echo's drum track carries "notes" then "PART DRUMS" at tick 0, so the game names it PART DRUMS and finds the drums, the same result as Hydra. Hydra's rule differs in two cases. A recognised name followed by another name at tick 0, such as "PART DRUMS" then "Drums", is "Drums" in the game and so not a drum track (CR-13), but PART DRUMS in Hydra. A drum name that first comes after tick 0 is ignored by the game and used by Hydra.
+Label: Proven in the game's code
+Evidence: docs/audit/note-shuffle/step0/open1/mtrk_read_214F6D0.asm line 181 adds each event's delta to the track's running tick at +0x20, and lines 207 and 208 copy it into r9 and the event. An event that is neither a channel message nor a note takes the jumps at lines 219 and 223 to line 329, and lines 333 and 335 to line 393, with no call between, so r9 still holds the tick. Lines 393 and 394 skip the name when the tick is not 0. Lines 396 to 404 test that the event is of the track-name class (class #8651, whose type getter `0x102020` returns 3, the MIDI meta type for a track name) and store its text into the track's name at +0x10, with no test for a name already there. The drum lookup then lower-cases that one name (docs/audit/note-shuffle/step0/open1/midi_reader_2155C00.asm line 218, CR-13). The user reported that the game plays Hormone's Echo with drums (D78), which this rule gives. D78 records that 7 drum tracks in the user's library carry their only "PART DRUMS" name after tick 0; by this code the game finds no drum track in those charts, which no live run has checked.
+Game code (6142): the MTrk reader, class #8559, RVA `0x214F6D0`, docs/audit/note-shuffle/step0/open1/mtrk_read_214F6D0.asm lines 181 to 404; the track-name class's type getter RVA `0x102020`.
+Hydra: `TrackNamePick` in src/parse/midi.cpp line 274 (the first recognised name at any tick wins, else the first name); `recognized_track_name` line 25.
+Ruling: open split: see questions page Q-86. D78 (docs/audit/2026-10-03-fix-decisions.md line 393) chose "any tick, not just the first" and "a recognized name that comes later never displaces an earlier one" from YARG's reader and the library, before the game's own rule was read. The user's words behind D78: "clone hero is able to read hormone's echo correctly, hydra should also support it." (card 2026-10-06-d3bdb873, 00:16 UTC).
+Found: 2026-10-05, session d3bdb873; the game's code read 2026-11-26, session 246b2b4c (the open-blocks code read).
 
 ### CR-17 The .mid reader has a second path behind a thread-local switch
 
@@ -562,6 +562,16 @@ Hydra: none: Hydra's Preview names stems by position and never reads the type.
 Ruling: none needed.
 Found: 2026-09-29, session 7c71d4dd.
 
+### CR-55 Whether a .srb's stored notes name decides how the game reads its chart
+
+Rule: not known. The game tells MIDI from a text chart by the chart name's extension (CR-08), but whether a .srb's stored notes name ever reaches that test was not found. If it does, a .srb whose notes name is not ".mid" is read as a text chart, while Hydra sniffs its bytes. None of the 30 shipped bundles has such a name.
+Label: Unknown
+Evidence: where we looked, 2026-11-26. The folder scan's .srb branch (`code/6142/songfolder_scan_282C10.asm` lines 1244 to 1266) makes the `SongEntry` and calls two of its methods, RVAs `0x35B5D0` and `0x35ACE0`, which were not read; it writes no chart name at +0x78 itself. The .srb reader inflates the chart stream with no name (`code/6142/srb_reader_2B84A0.asm` lines 350 to 404). The `SongEntry` method at RVA `0x35B030` copies a field at +0x10 of the object it is given into +0x78; what that object is was not found, and whether the .srb load path calls `SongEntry.get_IsMIDIChart` at all was not read. docs/audit/2026-10-29-audit-of-audits/questions.md lines 63 to 75 found no real container with an odd name. That audit's Q5 quotes the chat batch behind D27 as saying ".sng and .srb would find their notes file the same way" (D27 itself says "one container-entry rule (61)"). What would settle it: find what calls `0x35B030` with a .srb's song info, or run the game on a copy of a shipped .srb whose notes name has been changed.
+Game code (6142): not found: looked in the folder scan RVA `0x282C10`, the .srb reader RVA `0x2B84A0` and `SongEntry` RVA `0x35B030`.
+Hydra: `load_container_srb` in src/parse/song.cpp line 2388 names the format by `notes_file_format` and, for any other name, sniffs the bytes with `is_midi_header` (lines 2402 to 2409).
+Ruling: none found.
+Found: 2026-10-30, session b02ab3e6 (the reference build, as CR-08); split out 2026-11-26, session 246b2b4c (the open-blocks code read).
+
 ## Duplicate charts
 
 ### CR-53 The game hides a chart whose notes file matches one it already has
@@ -576,8 +586,8 @@ Found: 2026-09-25, session 2a88c065.
 
 ## Rows waiting on a live run
 
-CR-01, CR-02, CR-08, CR-16, CR-23, CR-24, CR-29, CR-31, CR-34, CR-44. Each is listed on the live-checks page.
+CR-01, CR-02, CR-16, CR-23, CR-24, CR-29, CR-31, CR-34, CR-44, CR-55. Each is listed on the live-checks page.
 
 ## Open splits
 
-CR-29 (Q-15), CR-32 (Q-16), CR-34 (Q-11), CR-39 (Q-75), CR-44 (Q-74), CR-54 (Q-85). Each is written up on the questions page.
+CR-01 (Q-87), CR-02 (Q-88), CR-16 (Q-86), CR-29 (Q-15), CR-32 (Q-16), CR-34 (Q-11), CR-39 (Q-75), CR-44 (Q-74), CR-54 (Q-85). Each is written up on the questions page.
