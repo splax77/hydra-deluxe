@@ -1,0 +1,9 @@
+# input_event_time_208F50: the next input event's time, if it is due (build 6142)
+
+Listing: `input_event_time_208F50.asm` beside this file, made 2026-11-26 (session 246b2b4c) with `tools/ch_mcp/chdis.py` from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `protected bool ...(double, out double)` of `BasePlayer` (`dump.cs` line 48922).
+
+Plain version: given a time, the method looks at the player's next stored input event. If that event's own recorded time is not after the given time, it hands the event's time back through the out argument and returns true. Otherwise it returns false. `BasePlayer.Update` calls it with `GameManager.songTime` (TM-36).
+
+Lines 11 to 29: when an event is already held at `+0x130` and the `+0x84` getter `0x214B6D0` is true for it, the index at `+0x128` moves on by what `0x214BA20` returns and the held event is cleared. Lines 30 to 51: when the player's `0x337720` test is true and the byte at `+0x111` is 0, the held event is cleared, the out value is set to 0 and the method returns false. Lines 52 to 63: unless the bot test `0x13F8B0` or `0x337720` is true, it returns false the same way. Lines 71 to 103: the list at `+0x120` (the call the dump names `get_styleSheet` is a scrambled getter that returns the list) must have an item at index `+0x128`; lines 97 to 100 fetch it with the generic list's get_Item. Lines 104 and 105 compare the given time (`xmm6`, from `xmm1` at line 9) with the item's double at `+0x28`, and return false when the given time is earlier. Lines 106 to 112 write the item's `+0x28` to the out argument, keep the item at `+0x130` and return true.
+
+Not read: what writes the items of the list at `+0x120`, so where the time at `+0x28` is stamped; and what the two tests `0x337720` and `0x13F8B0` read (`code/6142/player_kind_11676A0.md` reads `0x13F8B0` as the bot test).

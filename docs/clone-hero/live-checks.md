@@ -72,7 +72,9 @@ Pass: no Star Power flip inside the window, although Star Power is ready there w
 
 **TM-22, TM-27 and TM-70.** Question: where is the hit/miss boundary on notes with gaps of 75 and 120 ms? LS-E run 1 of 2026-11-07 answered the 170 ms case: on notes with an 85.72 ms side, the check holds a press to that side, judged about one frame after the player's clock read (TM-26, TM-27, SP-47). Pass: at half the stored window (48.1 and about 71.0 ms) once that frame is allowed for. Fail: 85 ms for all. A bot run does not measure the two sides: a bot's window opens at the note's own time and runs a whole window late (TM-72). So the run needs a human player on the virtual kit (human=True); no Star Power.
 
-**TM-32.** Question: does the menu's Precision Mode set bit 0x1000, and does the window poll read 50.44 to 84.89 ms? Needs a menu start; bot run; no Star Power.
+**TM-16.** Question: how long after a press does the frame that judges it run? The code shows the on-screen accuracy is the note's time minus that frame's songTime, with no press time stamp in it. Pass: for each press at a known kit time, the stored `+0xC4` and that frame's songTime are logged, and the gap is measured. A human player on the virtual kit (human=True) is needed, because a bot presses from the game's own clock; no Star Power.
+
+**TM-32.** Question: does the menu's Precision Mode set bit 0x1000, and does the window poll read 50.44 to 84.89 ms? The code now shows the leaderboard filter keeps the entry and 4096 is named "Precision Mode"; left open is that the menu's profile is the one the engine is built from, and the live window. Pass: `#8288+0x198` holds 0x1000 and the half-window is 25.22 to 42.44 ms. Fail: the bit is clear. Needs a menu start; bot run; no Star Power.
 
 **TM-36.** Question: does video calibration move anything that judges a hit? Needs a human or an audio and video capture; a bot cannot tell.
 
