@@ -70,7 +70,7 @@ Pass: no Star Power flip inside the window, although Star Power is ready there w
 
 **TM-03.** Question: does `Offset = 0.2504` read as 251 ms? Pass: 251 at `+0x24`. Bot run.
 
-**TM-22 and TM-27.** Question: where is the hit/miss boundary on notes with gaps of 75 and 120 ms? LS-E run 1 of 2026-11-07 answered the 170 ms case: on notes with an 85.72 ms side, the check holds a press to that side, judged about one frame after the player's clock read (TM-26, TM-27, SP-47). Pass: at half the stored window (48.1 and about 71.0 ms) once that frame is allowed for. Fail: 85 ms for all. Bot run with a custom press offset is enough; no Star Power.
+**TM-22, TM-27 and TM-70.** Question: where is the hit/miss boundary on notes with gaps of 75 and 120 ms? LS-E run 1 of 2026-11-07 answered the 170 ms case: on notes with an 85.72 ms side, the check holds a press to that side, judged about one frame after the player's clock read (TM-26, TM-27, SP-47). Pass: at half the stored window (48.1 and about 71.0 ms) once that frame is allowed for. Fail: 85 ms for all. A bot run does not measure the two sides: a bot's window opens at the note's own time and runs a whole window late (TM-72). So the run needs a human player on the virtual kit (human=True); no Star Power.
 
 **TM-32.** Question: does the menu's Precision Mode set bit 0x1000, and does the window poll read 50.44 to 84.89 ms? Needs a menu start; bot run; no Star Power.
 
@@ -147,3 +147,5 @@ FL-27, the Ladies Talk check, is the first entry on this page.
 **IN-80.** Question: does a key sequence through the menus reach a song, with Green and Blue on A and K? Pass: a key-press run from the title screen reaches a loaded song, and its steps are written down. Fail: a step does something else. Needs a menu start with the game in front and the user's typed allow key run; no Star Power. No run presses Space, because the server never opens the control mapper (D272), so the manual's Space line stays unchecked.
 
 **IN-99.** Question: with the pause menu open, does the virtual kit's Start close it and resume the song, and do the pads move the menu's cursor? Pass: Start resumes (the song rewinds about 1.5 s first, TM-65) and a pad press moves the highlighted item without resuming. Fail: Start does nothing, or a pad resumes. Needs one human=True run on the virtual kit with a pause before the first note; no Star Power.
+
+**IN-107.** Question: what does build 6142 show on the highway during a big rock ending, a chart with a coda and a written fill after it? Pass: a screen capture of that stretch, which names what is drawn for the ending window. Fail: none; the row records what is seen. Needs a run that can be watched or captured (ch_snapshot); a bot run is enough; no Star Power.

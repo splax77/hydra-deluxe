@@ -225,6 +225,15 @@ Other end: a text event `[section Intro] ` (one space after the bracket). The ga
 
 What Hydra does today: the .mid pass at src/parse/song.cpp line 1180 skips any text that does not start with "[" and end with "]", with no trim, before it calls `section_name_of` (line 1185). Owner: src/parse/song.cpp. No library count (no library run), so how many charts hold a padded section text is not known. The question: should Hydra's .mid reader trim the text first, as the game does? Page row CR-24.
 
+### Q-85 Which text is a coda, and which coda counts, in Hydra's 1.0 mode: 1.0 is stricter and keeps the last, Hydra keeps 1.1's reading
+
+The game's real rule (page 1, CR-54). Build 1.0's .mid events reader takes a coda only from a text that is exactly `[coda]`, with no trim. Its .chart `[Events]` reader takes one only from an `E` text exactly `coda`. Each stores every coda it meets, so the last one wins (`code/4045/coda_ending.cs` lines 87 to 89 and 165 to 167). Build 1.1 trims, takes `[coda]` or `coda`, and keeps the first (CR-24, FL-08).
+
+One end: a .mid with one `[coda]` text at tick 100,000. Both sides use tick 100,000.
+Other end: a .mid with `coda` (no brackets) at tick 90,000 and `[coda]` at tick 100,000. 1.0 uses 100,000: it ignores `coda` in a .mid, and the later `[coda]` would win anyway. Hydra's 1.0 mode uses 90,000, because it takes either text and keeps the first. So a written fill starting on tick 90,000 is skipped by Hydra and lands in 1.0, and a fill on tick 100,000 lands in Hydra and is skipped in 1.0.
+
+What Hydra does today: the .mid pass (src/parse/song.cpp lines 1254 to 1268) and the .chart pass (lines 1836 to 1842) trim the text, drop brackets and keep the first coda under both fill rules. Only `place_authored_fills` reads the rule (an equal-tick skip in 1.0 mode, FL-39). The only filed ruling is the 2026-11-08 "1.0's own rule (Recommended)" (rulings/clone-hero.md line 30, under Confirmed), which covers the skip test only. No library count (no library run). Not asked yet: before it is, a real chart with a bare `coda` .mid text, a padded `E` text or two codas must be named, with the screens that show the moved fill. The question: should Hydra's 1.0 mode read the coda the way 1.0 does?
+
 ## Recorded differences
 
 Each entry below is a difference between the game and Hydra that the user chose to record, not change. It is closed. It keeps its heading because a block's `Ruling:` line names it. Hydra stays as it is.
