@@ -46,6 +46,10 @@ Correction: the main session first re-pinned at 743bbddec, reading `git log`'s n
 
 Every scout id appears in some report: W1 (F3-branch, agrees with the withdrawal); C01-C10, N1, N2 (F1-main, F1-branch); C11-C17 (F2-main, F2-branch); C18-C21 (F3-main, F3-branch); C22, C23 (F4-main); C24-C33, N3 (F5-main, F5-branch). No id is unmentioned.
 
+## Scope decisions during the audit
+
+- Red or kick with a cymbal flag (F2-wave2-02's two rows where `lane_bit`, C++ `Pad` and Python `_KEY_FOR_PAD` differ). The user, 2026-11-26: "the lefty flip setting enabled red cymbals. not sure exactly how that works but it doesnt change scoring at all so we can leave it out of scope for now". Out of scope for this audit; not a question. The Clone Hero pages know `lefty_flip` only as a score-submission field, "not traced (a setting getter)" (`docs/clone-hero/06-scoring.md:422`); how it maps a red cymbal is not on any page.
+
 ## Open list
 
-(none yet)
+- How Clone Hero's lefty flip setting produces a red cymbal, and whether a pad table needs a row for it. Out of this audit by the user's words above; it would take a read of the game's lefty-flip handling.
