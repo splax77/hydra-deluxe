@@ -92,7 +92,7 @@ function shapeOf(klass: Il2Cpp.Class, s: Settings) {
 // targetsOf, decode and the argument decoders live in hooks_common.ts, which
 // menuhooks.ts shares.
 
-function run(s: Settings, startMs: number) {
+async function run(s: Settings, startMs: number) {
     const engine = findEngine(s);
     if (typeof engine === "string") {
         send({ error: engine });
@@ -113,7 +113,7 @@ function run(s: Settings, startMs: number) {
         return;
     }
 
-    const found = findGameManager();
+    const found = await findGameManager();
     if (typeof found === "string") {
         send({ error: found });
         return;

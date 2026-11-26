@@ -4,8 +4,9 @@
 //
 // It reads fields by name; the only game methods it calls are the ones
 // menu.ts names. The checks in tests/test_frida_attach.py keep it that way.
-// As it loads, it places menu.ts's one hook, which records the player screens
-// the menu read reports (watchPlayerScreens says why).
+// As it loads, it places menu.ts's hooks, which record the menus the menu
+// read reports (watchMenus says why). Each read finds the GameManager
+// through gamemanager.ts's one-shot hook. No read stops the game's world.
 //
 // frida_attach.LiveAgent posts each read with an id and waits for the reply
 // that carries the same id, so a reply that comes after its caller gave up is
@@ -14,7 +15,7 @@
 
 import "frida-il2cpp-bridge";
 import { lookUpGameManager, GAME_MANAGER } from "./gamemanager.js";
-import { playerScreenWatchFailed, readMenu, watchPlayerScreens } from "./menu.js";
+import { menuWatchFailed, readMenu, watchMenus } from "./menu.js";
 
 interface ReadRequest {
     type: "read";
@@ -76,11 +77,12 @@ function menuBlock() {
 // replies carry `destroyed`, the destroyed GameManagers the lookup skipped,
 // so a read shows when the skip decided the answer, and `menu`, menu.ts's
 // block.
-function readState() {
+async function readState() {
     // Found on every read, not once: a new song can build a new GameManager,
     // and one kept from an earlier read would go on reporting the old song.
-    // This walks the whole heap each time; the caller's read cap is the stop.
-    const found = lookUpGameManager();
+    // At a menu the lookup waits out its own cap, which is under the
+    // caller's read cap.
+    const found = await lookUpGameManager();
     const menu = menuBlock();
     const speed = songSpeedBlock();
     if (!("gm" in found)) {
@@ -109,9 +111,9 @@ function readState() {
 function listen() {
     recv("read", (message: ReadRequest) => {
         const id = message.id;
-        Il2Cpp.perform(() => {
+        Il2Cpp.perform(async () => {
             try {
-                send({ ...readState(), id });
+                send({ ...(await readState()), id });
             } catch (e) {
                 send({ error: `reading ${GAME_MANAGER} failed: ${e}`, id });
             }
@@ -123,5 +125,5 @@ function listen() {
 
 // The hook is asked for as the agent loads, ahead of every read.
 // A failure shows in every menu read after it, as the player screen's reason.
-Il2Cpp.perform(watchPlayerScreens).catch(playerScreenWatchFailed);
+Il2Cpp.perform(watchMenus).catch(menuWatchFailed);
 listen();

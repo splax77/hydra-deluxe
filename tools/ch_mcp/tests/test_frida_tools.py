@@ -694,35 +694,47 @@ class MenuFieldsTest(unittest.TestCase):
                 self.assertEqual(field["values"], consts)
 
 
-# The player screen's per-frame method that agent/menu.ts hooks, as its
-# literal there.
-_FRAME_RVA = re.compile(r"PLAYER_SCREEN_FRAME_RVA = (0x[0-9A-Fa-f]+);")
+# The per-frame methods agent/menu.ts hooks, as its FRAME_RVAS literal there:
+# the block, then each `Class: 0x...,` entry in it.
+_FRAME_RVAS_BLOCK = re.compile(r"const FRAME_RVAS[^=]*= \{(.*?)\};", re.S)
+_FRAME_RVA_ENTRY = re.compile(r"(\w+): (0x[0-9A-Fa-f]+),")
+_MENU_CLASSES = re.compile(r"const MENU_CLASSES = \[([^\]]*)\];")
 
 
-class PlayerScreenHookTest(unittest.TestCase):
-    """The method menu.ts hooks to record the player screens is an instance
-    method of PlayerSelectionMenu, in the facts of the build menu_fields.json
+class MenuHookTest(unittest.TestCase):
+    """Each method menu.ts hooks to record a menu class's objects is an
+    instance method of that class, in the facts of the build menu_fields.json
     names, and no other class runs its code (a shared body would record other
-    classes' objects as player screens). Fails without the facts."""
+    classes' objects as that menu). Every menu class the read reports has one.
+    Fails without the facts."""
 
-    def test_the_hooked_method_is_the_player_screens_own(self):
+    def test_each_hooked_method_is_its_menus_own(self):
         with open(os.path.join(FT.AGENT_DIR, "menu.ts"), encoding="utf-8") as f:
-            match = _FRAME_RVA.search(f.read())
-        self.assertIsNotNone(match, "menu.ts names no PLAYER_SCREEN_FRAME_RVA")
-        rva = int(match.group(1), 16)
+            source = f.read()
+        block = _FRAME_RVAS_BLOCK.search(source)
+        self.assertIsNotNone(block, "menu.ts names no FRAME_RVAS")
+        rvas = {name: int(rva, 16) for name, rva in _FRAME_RVA_ENTRY.findall(block.group(1))}
+        screen = re.search(r'const PLAYER_SCREEN = "(\w+)";', source).group(1)
+        listed = [n.strip().strip('"') for n in
+                  _MENU_CLASSES.search(source).group(1).split(",")]
+        listed = [screen if n == "PLAYER_SCREEN" else n for n in listed]
+        self.assertEqual(sorted(rvas), sorted(listed))
         path = os.path.join(B.DUMPS_ROOT, FT.menu_fields()["build"], B.FACTS_FILE)
         self.assertTrue(os.path.isfile(path),
                         f"{path} is not on this machine; this check needs that build's facts")
         with open(path, encoding="utf-8") as f:
             facts = json.load(f)
-        owners = [c for c in facts["classes"]
-                  if any(m["rva"] == rva for m in c["methods"])]
-        self.assertEqual([c["name"] for c in owners], ["PlayerSelectionMenu"])
-        # One method sits at that address, and it is an instance method with
-        # no parameters, the shape of a per-frame call on one player screen.
-        (method,) = [m for m in owners[0]["methods"] if m["rva"] == rva]
-        self.assertFalse(method["static"], method)
-        self.assertEqual(method["params"], [], method)
+        for name, rva in rvas.items():
+            with self.subTest(menu=name):
+                owners = [c for c in facts["classes"]
+                          if any(m["rva"] == rva for m in c["methods"])]
+                self.assertEqual([c["name"] for c in owners], [name])
+                # One method sits at that address, and it is an instance
+                # method with no parameters, the shape of a per-frame call on
+                # one menu.
+                (method,) = [m for m in owners[0]["methods"] if m["rva"] == rva]
+                self.assertFalse(method["static"], method)
+                self.assertEqual(method["params"], [], method)
 
 
 class MenuTest(Rig):
@@ -869,14 +881,16 @@ class MenuTest(Rig):
 
     def test_menu_lines_print_why_the_player_screen_was_not_read(self):
         # Until its hook is placed, menu.ts sends the player screen as not
-        # found with the reason its playerScreenHook holds, read here from
-        # menu.ts itself. In the recorded menu block, that entry stands in for
-        # the read one: menu_lines prints the reason on the class's own line.
+        # found with the reason notWatched starts with for each class, read
+        # here from menu.ts itself and filled in for the player screen. In the
+        # recorded menu block, that entry stands in for the read one:
+        # menu_lines prints the reason on the class's own line.
         with open(os.path.join(FT.AGENT_DIR, "menu.ts"), encoding="utf-8") as f:
             source = f.read()
         screen = re.search(r'const PLAYER_SCREEN = "(\w+)";', source).group(1)
-        reason = re.search(r'let playerScreenHook: string \| null = "([^"]+)";',
-                           source).group(1)
+        start = re.search(r"const notWatched = [^;]*\[name, `([^`]+)`\]", source)
+        self.assertIsNotNone(start, "menu.ts gives notWatched no starting reason")
+        reason = start.group(1).replace("${name}", screen)
         menu = recorded_state()[FT.MENU_BLOCK]
         self.assertIn(screen, menu["classes"])
         menu["classes"][screen] = {"found": False, "reason": reason}
