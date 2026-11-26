@@ -1026,6 +1026,16 @@ Hydra: no owner
 Ruling: none needed: no Hydra rule depends on it
 Found: 2026-11-26, session 80607634
 
+### IN-100 GameManager's static getter finds the GameManager by a scene search when its static is empty
+
+Rule: `GameManager` has a static getter at RVA `0xB9DB0` that returns a GameManager. It reads the GameManager kept in the first word of `GameManager`'s statics (+0x0). When that word is null, or holds a destroyed object (Unity's `op_Equality` with null is true for both), it calls Unity's `FindObjectOfType<GameManager>`, stores the result in that word and returns it. No direct call to `0xB9DB0` was found in the DLL's code (an E8 rel32 scan of `.text`), and `GameManager.Awake` (RVA `0xB41A0`) holds no reference to `GameManager_TypeInfo`, the class record that leads to the statics, so nothing is known to fill the word before the getter's own search does.
+Label: Proven in the game's code
+Evidence: `code/6142/gm_instance_getter_B9DB0.asm` lines 12 to 24 (the read of statics +0x0 and the `op_Equality` test), lines 29 to 37 (the `FindObjectOfType<GameManager>` call and the store) and lines 38 to 43 (the return of the word). The "no direct call" and the `Awake` reads come from the main session's scan of 2026-11-26, not from this listing; a call through a pointer or a virtual slot would not show in that scan.
+Game code (6142): `GameManager`'s static getter, RVA `0xB9DB0` (scrambled name; `code/names-6142.tsv`); `GameManager.Awake`, RVA `0xB41A0`.
+Hydra: no owner. The `ch` server's agents find the GameManager by a one-shot hook on `GameManager.Update` (`nextGameManagerUpdate` in `tools/ch_mcp/agent/gamemanager.ts`), not by this getter.
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
 ## Rows waiting on a live run
 
 IN-19, IN-20, IN-21, IN-27, IN-29, IN-36, IN-44, IN-80, IN-99. See `live-checks.md`.
