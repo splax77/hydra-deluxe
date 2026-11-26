@@ -40,12 +40,14 @@ const std::string kFastSync = "  0 = TS 4\n  0 = B 6000000\n";
 
 // A kick on every beat up to 26112, two phrases that bank two bars, a fill
 // that activates them, and after the activation's end a lone-kick phrase a
-// squeeze-in can reach. One kick chord after the end also holds a Blue.
+// squeeze-in can reach. Every kick from after the fill to just before that
+// phrase also holds a Blue, so wherever the final end lands in that stretch,
+// the kicks a late squeeze-in drags are chords with a note on another pad.
 std::string fast_drums() {
     std::string lines;
     for (int64_t t = 0; t <= 26112; t += 192) {
         lines += testchart::line(t, "N 0 0");
-        if (t == 23808) lines += testchart::line(t, "N 3 0");
+        if (t >= 19584 && t < 24768) lines += testchart::line(t, "N 3 0");
     }
     lines += testchart::line(0, "S 2 384");
     lines += testchart::line(768, "S 2 384");
@@ -136,6 +138,8 @@ TEST_CASE("same-pad pay: the squeezed chord and each earlier kick after the end 
     const Song song = fast_song();
     const ScoreGraph graph(song, kCloneHeroSpCap);
     const ChordTimes chords = chord_times(song);
+    const ChordScoreTable table = chord_score_table(song, graph.rules().sqout_rule);
+    const double lw = graph.rules().backend_leeway_ms;
     const std::vector<Path> paths = every_path(graph);
     REQUIRE_FALSE(paths.empty());
 
@@ -157,21 +161,30 @@ TEST_CASE("same-pad pay: the squeezed chord and each earlier kick after the end 
                 for (const PadOrderNote& n : hit_before(chords, place, end)) {
                     const ReplayChord& c = r.result.chords[(size_t)n.chord_place];
                     CHECK(paid_by_window(c, act));
-                    // Only the kick of the kick-and-Blue chord is forced: its
-                    // pay is that note's own share, not the chord's.
-                    if (c.tick == 23808 && c.paid_by.size() == 1) {
-                        ++kick_blue_forced;
-                        CHECK(c.points.sp == c.notes[n.note_place].sp_points);
-                        CHECK(c.points.sp < song.sequence[(size_t)n.chord_place].chord.count() *
-                                                c.notes[n.note_place].sp_points);
-                    }
+                    // Only the kick of a kick-and-Blue chord is forced: its
+                    // pay is that note's own share, not the chord's. A chord
+                    // the leeway already counts is paid whole by its offset,
+                    // and one past the squeezed-out chord is paid nothing,
+                    // so neither is this check's.
+                    const Chord& chord = song.sequence[(size_t)n.chord_place].chord;
+                    if (chord.count() < 2 || c.paid_by.size() != 1 ||
+                        core::counted_without_squeeze(c.paid_by[0].offset_ms, lw) ||
+                        core::sqout_position(c.tick, act.sqout_tick) == core::SqOutPosition::After)
+                        continue;
+                    ++kick_blue_forced;
+                    std::vector<CategoryScores> per_note;
+                    const CategoryScores whole =
+                        category_scores(chord, table.rows[(size_t)n.chord_place].combo_before,
+                                        &per_note, graph.rules().sqout_rule);
+                    CHECK(c.points.sp == per_note[n.note_place].sp);
+                    CHECK(c.points.sp < whole.sp);
                 }
             }
         }
     }
     // The squeeze stays offered (G5): some path takes it.
     CHECK(squeezes_after_end > 0);
-    // The kick of the kick-and-Blue chord was forced and paid alone.
+    // Some forced kick-and-Blue chord past the leeway was checked.
     CHECK(kick_blue_forced > 0);
 }
 
