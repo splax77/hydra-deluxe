@@ -912,18 +912,26 @@ PATCHED = status("patched", before="BA 01 00 00 00", after="BA 00 00 00 00",
 
 
 class FakeLaunchAgent:
-    """launch.ts behind a LiveAgent: start, arm and status answer from the
-    lists given, recording each call into the rig's `events`. `statuses`
-    replies in turn and repeats its last one."""
+    """launch.ts behind a LiveAgent: start, arm, status and release answer
+    from the lists given, recording each call into the rig's `events`.
+    `statuses` replies in turn and repeats its last one. `release_reply`
+    answers a release (launch_core.ts's requestRelease: taken unless told
+    otherwise); a taken release sets `released` and, with `after_release`,
+    makes that list the statuses from then on. An exception in place of a
+    reply is raised instead."""
 
     def __init__(self, events, *, statuses=(PATCHED,), arm_reply=None, arm_error=None,
-                 start_error=None, start_block=None):
+                 start_error=None, start_block=None, release_reply=None,
+                 after_release=None):
         self.events = events
         self.statuses = list(statuses)
         self.arm_reply = arm_reply or status("waiting", modules=["Clone Hero.exe", "ntdll.dll"])
         self.arm_error = arm_error
         self.start_error = start_error
         self.start_block = start_block
+        self.release_reply = {"released": True} if release_reply is None else release_reply
+        self.after_release = after_release
+        self.released = threading.Event()
         self.armed = False
         self.requests = []
         self.start_caps = []
@@ -945,9 +953,19 @@ class FakeLaunchAgent:
                 raise self.arm_error
             self.armed = True
             return self.arm_reply
+        if message["type"] == "release":
+            if isinstance(self.release_reply, BaseException):
+                raise self.release_reply
+            if self.release_reply.get("released"):
+                self.released.set()
+                if self.after_release is not None:
+                    self.statuses = list(self.after_release)
+            return self.release_reply
         reply = self.statuses[0]
         if len(self.statuses) > 1:
             self.statuses.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
         return reply
 
     def detach(self):
@@ -1355,6 +1373,114 @@ class SpeedPollTest(unittest.TestCase):
         self.assertIn(B.speed_line(waiting["speed"]), said)
         self.assertNotIn(f"still said {B.STATE_WAITING}", said)
         self.assertGreaterEqual(self.r.clock.now(), B.LAUNCH_PATCH_CAP_S)
+
+
+def hold_part(state, *, update_calls=0, held_at=None, song_time_s=None, release_asked=False,
+              released_at=None, reason=None):
+    """The hold part of a launch.ts status, in the fields waitingStatus and
+    updateEntered in agent/launch_core.ts give it."""
+    return {"state": state, "update_calls": update_calls, "held_at_update": held_at,
+            "song_time_s": song_time_s, "release_asked": release_asked,
+            "released_at_update": released_at, "reason": reason}
+
+
+def held_status(hold: dict) -> dict:
+    """A patched status after the loader's run, carrying the hold part
+    `hold`."""
+    return {**PATCHED, "loader_runs": 1, "hold": hold}
+
+
+class HoldTest(unittest.TestCase):
+    """launch_human's hold in the arm, and hold_state, request_release and
+    hold_line on the launch agent's replies. The replies are the PATCHED
+    status with a hold part added, since no real launch has held a song
+    yet."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = self._tmp.name
+        self.r = Rig(self.tmp, exits_at=None)
+        self.events = []
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def launch(self, agent, **kw):
+        wire_human(self.r, agent)
+        log = os.path.join(self.tmp, "launch.jsonl")
+        return B.launch_human(["exe", "--song", "s"], self.r.env, log, **kw)
+
+    def test_a_hold_rides_in_the_arm_and_the_launch_keeps_it(self):
+        agent = FakeLaunchAgent(self.events, statuses=[held_status(hold_part("armed"))])
+        launch = self.launch(agent, hold=True)
+        arms = [m for m, _cap in agent.requests if m["type"] == "arm"]
+        self.assertEqual([m.get("hold") for m in arms], [True])
+        self.assertTrue(launch.hold)
+        # The launch returns at patched: the hold comes later, at the song's
+        # first frame, so nothing waits for it here.
+        self.assertEqual(self.events.count("status"), 1, self.events)
+        self.assertIn(B.hold_line(hold_part("armed")), self.r.lines)
+
+    def test_no_hold_leaves_it_out_of_the_arm(self):
+        agent = FakeLaunchAgent(self.events)
+        launch = self.launch(agent)
+        arms = [m for m, _cap in agent.requests if m["type"] == "arm"]
+        self.assertEqual(len(arms), 1)
+        self.assertNotIn("hold", arms[0])
+        self.assertFalse(launch.hold)
+        self.assertFalse([line for line in self.r.lines if line.startswith("hold:")])
+
+    def human_launch(self, agent, hold=True):
+        return B.HumanLaunch(game=None, agent=agent, patch=PATCH, form=B.LAUNCH_SUSPENDED,
+                             hold=hold)
+
+    def test_hold_state_reads_the_hold_part_and_asks_nothing_with_no_hold(self):
+        held = hold_part("held", update_calls=3, held_at=3, song_time_s=0.0)
+        agent = FakeLaunchAgent(self.events, statuses=[held_status(held)])
+        self.assertEqual(B.hold_state(self.human_launch(agent), 1.5), held)
+        self.assertEqual(agent.requests, [({"type": "status"}, 1.5)])
+        # A launch with no hold, and a run with no human launch, ask nothing.
+        quiet = FakeLaunchAgent([])
+        self.assertIsNone(B.hold_state(self.human_launch(quiet, hold=False), 1.5))
+        self.assertIsNone(B.hold_state(None, 1.5))
+        self.assertEqual(quiet.requests, [])
+
+    def test_hold_state_with_no_hold_part_fails_and_a_failed_read_passes_on(self):
+        agent = FakeLaunchAgent([], statuses=[PATCHED])
+        with self.assertRaises(B.LaunchFailed) as caught:
+            B.hold_state(self.human_launch(agent), 1.0)
+        self.assertIn("no hold part", str(caught.exception))
+        dropped = FakeLaunchAgent([], statuses=[FA.ReadFailed(FA.END_DETACHED, "dropped")])
+        with self.assertRaises(FA.ReadFailed):
+            B.hold_state(self.human_launch(dropped), 1.0)
+
+    def test_request_release_sends_the_release_and_returns_the_agents_reply(self):
+        refused = {"released": False, "reason": "the hold is armed, not held"}
+        for reply in ({"released": True}, refused):
+            with self.subTest(reply=reply):
+                agent = FakeLaunchAgent([], release_reply=reply)
+                self.assertEqual(B.request_release(self.human_launch(agent), 2.0), reply)
+                self.assertEqual(agent.requests, [({"type": "release"}, 2.0)])
+
+    def test_hold_line_names_each_moment_the_status_records(self):
+        self.assertEqual(B.hold_line(hold_part("armed")), "hold: armed")
+        held = B.hold_line(hold_part("held", update_calls=9, held_at=7, song_time_s=0.25))
+        self.assertTrue(held.startswith("hold: held, "), held)
+        self.assertIn("Update call 7", held)
+        self.assertIn("songTime 0.25 s", held)
+        released = B.hold_line(hold_part("released", held_at=7, song_time_s=0.25,
+                                         release_asked=True, released_at=40))
+        self.assertTrue(released.startswith("hold: released, "), released)
+        self.assertIn("released at Update call 40", released)
+        reason = "the pause toggle was called and isPaused (+0x90) still reads clear"
+        refused = B.hold_line(hold_part("refused", reason=reason))
+        self.assertEqual(refused, f"hold: refused; the agent says: {reason}")
+
+    def test_ch_status_lines_carry_the_hold_line_only_with_a_hold_part(self):
+        held = hold_part("held", held_at=2, song_time_s=0.0)
+        self.assertIn(B.hold_line(held), B.launch_status_lines(held_status(held), PATCH))
+        self.assertFalse([line for line in B.launch_status_lines(PATCHED, PATCH)
+                          if line.startswith("hold:")])
 
 
 class LoaderLineTest(unittest.TestCase):
