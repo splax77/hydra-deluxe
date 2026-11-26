@@ -4,7 +4,7 @@ Date: 2026-11-26. Task id: RTA-PLAN. Planner session: 75aa6e2a. This plan change
 
 ## The plain version
 
-The run tool is the set of programs that play a Hydra path in Clone Hero and judge the result. You said it "keeps piling up more and more hand written rules instead of using what hydra already has", and asked "why is the schedule file inventing its own rules instead of using what hydra already knows?" (your words as the brief for this plan quotes them from session aa0ce9ac; P17 says that quote has no card yet).
+The run tool is the set of programs that play a Hydra path in Clone Hero and judge the result. You said it "keeps piling up more and more hand written rules instead of using what hydra already has", and asked "why is the schedule file inventing its own rules instead of using what hydra already knows?" (both verbatim in the session titled "Run tool input speed", which has no card yet; P17).
 
 This audit reads the whole run tool and lists every rule it works out for itself. For each rule it asks one thing: does Hydra's engine already hold this answer, or should the answer live in the engine? It fixes nothing. Each finding ends as a fix to plan, a question to you, a ruling of yours that already covers it, or a one-sentence reason it is not a problem.
 
@@ -22,7 +22,7 @@ Finders read two versions, and every candidate says which one it is from.
 
 The first is `main`, pinned at 89328b718 (the commit this plan's branch was cut from). That is the code you run today.
 
-The second is commit `a1f07c97cc596ffb232a152bdd90465234e348c4`, the tip of the unmerged branch `claude/schedule-refusal-fixes`. The scouts report that many of the newest rules are there, including new engine code in `src/core/squeeze_rating.cpp` (P15, not yet read by me). An audit of main alone would miss the rules you were reacting to. An audit of the branch alone would miss what ships today.
+The second is commit `a1f07c97cc596ffb232a152bdd90465234e348c4`, the tip of the unmerged branch `claude/schedule-refusal-fixes`. The scouts report that many of the newest rules are there, including new engine code in `src/core/squeeze_rating.cpp` (P15). An audit of main alone would miss the rules you were reacting to. An audit of the branch alone would miss what ships today.
 
 The branch's own change is `git diff main...a1f07c97` with three dots. A two-dot diff also shows main's later commits as if the branch had undone them, so finders are told to ignore it. A candidate found only on the branch is marked "B". It cannot leave as "fixed" by a commit on main, because the code is not on main.
 
@@ -96,9 +96,9 @@ Every agent has the same hook budget: a warning at 100 tool calls or 20 minutes,
 
 ### T0: set up
 
-The main session does this itself. It cuts a worktree pinned at a1f07c97 for the finders to read, because the branch's own worktree can move. It writes both pinned hashes at the top of `docs/audit/2026-11-26-run-tool-audit/log.md`. It settles the three unchecked premises, P15, P16 and P17. For P17 it writes the missing session cards, or finds your words in one, so the briefs quote you from a file. For P16 it writes the calibration answer key in its scratchpad, never in the repo.
+The main session does this itself. It cuts a worktree pinned at a1f07c97 for the finders to read, because the branch's own worktree can move. It writes both pinned hashes at the top of `docs/audit/2026-11-26-run-tool-audit/log.md`. For P17 it writes the missing session card, or finds one, so the briefs quote you from a file. For P16 it writes the calibration answer key in its scratchpad, never in the repo, from the diffs of the commits P16 lists, and checks the key holds at least one problem of kinds K1 to K3.
 
-Acceptance: `git -C <pinned worktree> rev-parse HEAD` prints a1f07c97cc596ffb232a152bdd90465234e348c4, and `log.md` holds that hash and 89328b718. `log.md` has one line each for P15, P16 and P17 saying what was read. If any of the three does not hold, the main session stops and tells you before T1.
+Acceptance: `git -C <pinned worktree> rev-parse HEAD` prints a1f07c97cc596ffb232a152bdd90465234e348c4, and `log.md` holds that hash and 89328b718. `log.md` has one line each for P16 and P17 saying what was read. If any of the three does not hold, the main session stops and tells you before T1.
 
 ### T1: calibrate
 
@@ -160,7 +160,7 @@ Acceptance: every answered question has a D-record that names both sides; the ma
 
 ### T9: the fix plan (a sketch only, not approved by this plan)
 
-The fixes are planned after your answers. This is only their likely shape at the size the scouts suggest. The scouts report the tool's main files at about 4,500 lines on main and the branch adding about 1,800 more (P15, P18); those are their numbers, not checked by me.
+The fixes are planned after your answers. This is only their likely shape at the size the scouts suggest. On main, the schedule (`replay_schedule.cpp` and `.h`), `replay.cpp`, `play_chart.py`, `press_schedule.ts` and `sp_compare.py` hold 5,380 non-blank lines between them (the main session's `git show main:<file> | Measure-Object -Line`, which skips blank lines). The branch's `tools` and `src` change adds 1,056 lines and removes 164 (P15).
 
 There would be about one fix plan per family, each built from an Owner map a fresh scout writes. The likely order is engine first: where the engine lacks an owner, or has two, that is settled in core before any tool is touched (agent rule 15). Then the schedule calls the owners. Then the Python player and the TypeScript picker stop re-deriving and read what the schedule file already carries. The compare tools come last, since they judge the rest. Executors run on Opus, one worktree each, with no two owning the same file; `tools/replay_schedule.cpp` and `play_chart.py` are each touched by several families, so those fixes queue per file. Each merge gets one fresh reviewer (D107). Each fix updates its ledger row in the same merge.
 
@@ -227,7 +227,7 @@ None. The plan needs only your yes to start.
 | P12: The player audit closed "the player still plans Star Power itself" by a ruling that names both sides | code | `docs/audit/2026-11-08-player-audit/exits.md:9` | checked 2026-11-26 |
 | P13: The press-schedule plan quotes your words that all Star Power planning goes to Hydra | code | `docs/superpowers/plans/2026-11-08-replay-press-schedule.md:29` | checked 2026-11-26 |
 | P14: The 5000% run has its own plan, from session aa0ce9ac | code | `docs/superpowers/plans/2026-11-25-ch-speed-run.md:1-3` | checked 2026-11-26 |
-| P15: The branch at a1f07c97 adds new rules to the schedule and the player and new code in the core squeeze rating file; its three-dot diff from main is 14 files | unchecked | reported by `docs/audit/2026-11-26-run-tool-audit/scout-candidates.md`; I saw the diff's file list from a shell command only and opened none of the branch's files | T0 |
-| P16: The schedule file at the commit before 7efbe2860 holds problems that later commits on main removed | unchecked | I saw this from a shell listing of that old file only, not a Read; `docs/audit/2026-11-26-run-tool-audit/scout-candidates.md` does not report it | T0 |
-| P17: Your two sentences about the run tool, quoted at the top, are your exact words | unchecked | they reach me only through this plan's brief; `docs/superpowers/plans/2026-11-25-ch-speed-run.md` names session aa0ce9ac but does not hold these words, and a grep of the session index found no card for that session | T0 |
+| P15: The branch at a1f07c97 adds new rules to the schedule and the player and new code in the core squeeze rating file. Its three-dot diff from main (merge base fb3d4936) is 14 files, +1,805/-265; restricted to `tools` and `src` it is 8 files, +1,056/-164, which is the scout file's figure | code | `git diff --shortstat main...a1f07c97` and the same with `-- tools src`; `git grep -n 'double end_at_lead_ms' a1f07c97 -- src/core/squeeze_rating.h` (line 174) | checked 2026-11-26 by the main session |
+| P16: The schedule file at the commit before 7efbe2860 holds problems that later commits on main removed | code | `git log 7efbe2860~1..main -- tools/replay_schedule.cpp` lists 13 later commits, among them 9e9ffd33c "drop the seven fixed ms constants", 28ce77dda "asks the multiplier owner for a squeeze's scale and press" and 2672203f0 "reads each squeeze's direction from the anchor's end" | checked 2026-11-26 by the main session that the fixing commits exist; the answer key itself, and whether it holds enough problems of this audit's kinds, is T0's work |
+| P17: Your two sentences about the run tool, quoted at the top, are your exact words | transcript | both sentences are verbatim in the transcript of the session titled "Run tool input speed" (created 2026-11-26 02:03 UTC), found by the app's transcript search; the second is followed by "yes add it". That session has no card yet | checked 2026-11-26 by the main session; T0 writes or finds its card so briefs cite a file |
 | P18: The scouts' list holds candidates, not findings, and one is withdrawn | code | `docs/audit/2026-11-26-run-tool-audit/scout-candidates.md:1-12` | checked 2026-11-26 |
