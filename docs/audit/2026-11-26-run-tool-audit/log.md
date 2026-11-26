@@ -54,6 +54,12 @@ T3 ran five second-wave finders, one per family, each on the exact homes in `bri
 
 - Red or kick with a cymbal flag (F2-wave2-02's two rows where `lane_bit`, C++ `Pad` and Python `_KEY_FOR_PAD` differ). The user, 2026-11-26: "the lefty flip setting enabled red cymbals. not sure exactly how that works but it doesnt change scoring at all so we can leave it out of scope for now". Out of scope for this audit; not a question. The Clone Hero pages know `lefty_flip` only as a score-submission field, "not traced (a setting getter)" (`docs/clone-hero/06-scoring.md:422`); how it maps a red cymbal is not on any page.
 
+## T4 end
+
+Thirteen verifier reports, `reports/verify-V01.md` to `verify-V13.md`. Each report's own closing count, read from the file: V01 12, V02 13, V03 11, V04 12, V05 12, V06 18, V07 11, V08 18, V09 8, V10 21, V11 8, V12 18, V13 5, which is 167. The candidates are 101 (8 in each of V01 to V12, 5 in V13) and the side notes 66 (V01 4, V02 5, V03 3, V04 4, V05 4, V06 10, V07 3, V08 10, V10 13, V12 10). 101 + 66 = 167, so T4's acceptance holds. No candidate got "does not hold"; one side note did (F3-wave2 side note 2: `pb_files.cpp:70` numbers paths from 1). Rows touching a red or kick pad with a cymbal flag, and one launch-tool side note, were marked out of scope.
+
+T5's rows are drafted by five Haiku writers, one per family, from the finder and verifier reports (`briefs/ledger.md`); they copy facts and pick no exit. The main session picks every exit.
+
 ## Main moved during T4
 
 V07 noticed `forced_sp_points` in `src/core/backend_value.h` on main's tip, which neither pin has. `git log f70b623ac..main -- src tools` lists two merges after the pin: b4dccadcc (T2 of the squeeze same-pad plan: a squeeze-in pays the same-pad notes the game must hit before it, in `backend_value.h`, `scoring`, `replay.cpp`, `src/search`) and 50394cd42 (the song hold, in `bot_run.py`, `game_tools.py`, `kit_tools.py`). `git diff --stat f70b623ac main` is empty for `tools/replay_schedule.*`, `tools/replay.cpp`, `play_chart.py`, `press_schedule.ts`, `sp_tools.py`, `compare_scorestats.py` and `sp_compare.py`. So the tool's own lines are as verified, but the engine they are compared with has new pay code. T5 rechecks, against main's tip, every finding whose engine home is in `backend_value.h`, `scoring`, `replay.cpp` or `model.h` (mostly F1 and F3 pay rows) before it picks an exit, and the song-hold changes are launch-side and out of scope unless a finding names those lines.
