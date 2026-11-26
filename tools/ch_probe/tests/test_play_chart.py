@@ -246,6 +246,54 @@ class LoadScheduleTest(unittest.TestCase):
         self.assertIn("200%", str(caught.exception))
         self.assertNotIn("100%", str(caught.exception))
 
+    def test_the_first_place_reads_1_and_the_second_2(self):
+        # D354 item 5: run-tool text numbers activations and paths from 1,
+        # as the screens do, while files count them from 0.
+        self.assertEqual(play_chart.shown_number(0), 1)
+        self.assertEqual(play_chart.shown_number(1), 2)
+
+    def _two_activation_doc(self):
+        """The infeasible-squeeze case's document, with its first activation
+        made feasible and a second activation, at `index` 1, holding the
+        infeasible squeeze."""
+        doc = _schedule_of(_DUMP)
+        doc["activations"] = [
+            {"index": 0, "chord": 38, "read_end_after": 38, "sp_ready_ms": None,
+             "squeezes": [{"chord": 45, "kind": "SqOut", "feasible": True,
+                           "anchor_room_ms": 1.5, "squeeze_room_ms": 2.5,
+                           "safe_ms": 4.0}]},
+            {"index": 1, "chord": 91, "read_end_after": 91, "sp_ready_ms": None,
+             "squeezes": [{"chord": 95, "kind": "SqIn", "feasible": False,
+                           "anchor_room_ms": -1.5, "squeeze_room_ms": -2.5,
+                           "safe_ms": -4.0}]}]
+        # A hand-picked speed; the refusal reads it but these tests do not.
+        doc["speed_percent"] = 200
+        return doc
+
+    def test_an_infeasible_squeeze_names_its_activation_as_the_screen_does(self):
+        doc = self._two_activation_doc()
+        index = doc["activations"][1]["index"]
+        with self.assertRaises(ValueError) as caught:
+            _write_and_load(doc, play_chart.load_schedule)
+        message = str(caught.exception)
+        self.assertIn("chord 95", message)
+        self.assertIn(f"activation {play_chart.shown_number(index)},", message)
+        # The file's bare index is never printed as the activation's number.
+        self.assertNotIn(f"activation {index},", message)
+        # The feasible squeeze of the first activation is not named.
+        self.assertNotIn("chord 45", message)
+
+    def test_a_squeeze_missing_a_key_names_its_activation_as_the_screen_does(self):
+        doc = self._two_activation_doc()
+        index = doc["activations"][1]["index"]
+        del doc["activations"][1]["squeezes"][0]["feasible"]
+        with self.assertRaises(ValueError) as caught:
+            _write_and_load(doc, play_chart.load_schedule)
+        message = str(caught.exception)
+        self.assertIn("`feasible`", message)
+        self.assertIn(f"of activation {play_chart.shown_number(index)} ", message)
+        self.assertNotIn(f"of activation {index} ", message)
+
     def test_no_timing_constant_is_defined_in_python(self):
         # The schedule file's `constants` block is the list of timing numbers
         # tools/replay_schedule.cpp owns. play_chart defines none of them
