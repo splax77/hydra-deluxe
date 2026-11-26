@@ -78,8 +78,7 @@ to 6 were shelved.
 - `experiments/`: the runners. None of them uses the debugger.
   `live.py` holds what the runners share: the snapshot read, the song clock
   between frames (`SongClock`), the wait for a song time, the "has the song
-  stopped" check, the start note and the hit offset. `milestone1.py`,
-  `pad_flash_test.py` and `key_delivery_test.py` are small setup checks.
+  stopped" check, the start note and the hit offset.
   The two debugger probes and the module that turned their rows into answers
   are gone: `tools/ch_probe/experiments/passive_probe.py` (removed; `git show a081f660:tools/ch_probe/experiments/passive_probe.py`),
   `tools/ch_probe/experiments/active_probe.py` (removed; `git show a081f660:tools/ch_probe/experiments/active_probe.py`)
