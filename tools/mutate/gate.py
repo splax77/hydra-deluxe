@@ -287,7 +287,9 @@ def read_py_run(run_dir: Path) -> dict:
             hit = _PER_BUG.match(line)
             if hit:
                 bug_lines[int(hit.group(1))] = line.strip()
-    run_bugs = {b["number"] for b in bugs}
+    # A run bug_result called incomplete is not counted, as report.py says
+    # of C++ runs.
+    run_bugs = {b["number"] for b in bugs if b.get("state") != "incomplete"}
     out = {}
     for x in tests:
         tid = x["test"]

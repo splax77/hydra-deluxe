@@ -152,7 +152,7 @@ class MappingAndOneBugOnARealModule(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         copy = os.path.join(tmp, "copy")
         mutants, _ = pm.copy_and_rewrite(TOOLS, copy, [target])
-        lines, _, timed_out = pm.run_child(copy, os.path.join(tmp, "map.jsonl"), 0, [test_file[:-3]])
+        lines, _, timed_out, _ = pm.run_child(copy, os.path.join(tmp, "map.jsonl"), 0, [test_file[:-3]])
         self.assertFalse(timed_out)
         tests, reach, edge, red = pm.build_map(lines)
         self.assertTrue(tests)
@@ -174,6 +174,67 @@ class MappingAndOneBugOnARealModule(unittest.TestCase):
             self.assertIn(statuses[c["test"]], ("failed", "error"))
             self.assertIn(n, reach[c["test"]] | set().union(*edge.values()))
         self.assertEqual(bug["red_not_reaching"], [])
+
+
+# A real module whose test imports it through the package root (`from
+# tools.ch_probe.experiments import watch_window`), and whose
+# `if __name__ == "__main__"` guard, flipped, runs main() as the module loads.
+PACKAGE_ROOT_MODULE = "ch_probe/experiments/watch_window.py"
+PACKAGE_ROOT_TESTS = "ch_probe.tests.test_watch_window"
+
+
+@unittest.skipUnless(os.path.isfile(os.path.join(TOOLS, PACKAGE_ROOT_MODULE)), "no " + PACKAGE_ROOT_MODULE)
+class WholeRunOnATestThatImportsThroughToolsDot(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="py_mutate_pkg_")
+        cls.run_dir = os.path.join(cls.tmp, "run")
+        with open(os.devnull, "w") as quiet:
+            old, sys.stdout = sys.stdout, quiet
+            try:
+                cls.code = pm.main(["--target", TOOLS, "--out", cls.run_dir, "--mutate", PACKAGE_ROOT_MODULE,
+                                    "--tests", PACKAGE_ROOT_TESTS])
+            finally:
+                sys.stdout = old
+        with open(os.path.join(cls.run_dir, "map.jsonl"), encoding="utf-8") as f:
+            cls.tests, cls.reach, cls.edge, cls.red = pm.build_map([json.loads(x) for x in f if x.strip()])
+        with open(os.path.join(cls.run_dir, "mutants.json"), encoding="utf-8") as f:
+            cls.mutants = json.load(f)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_the_tests_load_and_pass_with_no_bug(self):
+        self.assertTrue(self.tests)
+        self.assertEqual({x["module"] for x in self.tests}, {PACKAGE_ROOT_TESTS})
+        self.assertEqual(self.red, [])
+
+    def test_the_copy_sits_under_the_targets_own_name(self):
+        copy = pm.copy_dir_for(self.run_dir, TOOLS)
+        self.assertEqual(os.path.basename(copy), os.path.basename(TOOLS))
+        self.assertTrue(os.path.isfile(os.path.join(copy, PACKAGE_ROOT_MODULE)))
+
+    def test_a_bug_that_kills_the_load_is_a_result_and_the_run_finishes(self):
+        self.assertEqual(self.code, 0)
+        self.assertTrue(os.path.isfile(os.path.join(self.run_dir, "summary.txt")))
+        source = pm._read(os.path.join(TOOLS, PACKAGE_ROOT_MODULE)).splitlines()
+        guard = [m for m in self.mutants if "__main__" in source[m["line"] - 1] and m["was"] == "=="]
+        self.assertEqual(len(guard), 1)
+        with open(os.path.join(self.run_dir, "bugs.json"), encoding="utf-8") as f:
+            bugs = {b["number"]: b for b in json.load(f)}
+        bug = bugs[guard[0]["number"]]
+        # bug_result's own verdict for a run with no result file.
+        owner = pm._runner.bug_result(bug["number"], pm.bug_map(self.tests, self.reach, self.edge, self.red),
+                                      bug["modules"], None, bug["exit_code"], 0.0, False)
+        self.assertEqual((bug["state"], bug["why"]), (owner["state"], owner["why"]))
+        self.assertEqual(bug["state"], "incomplete")
+        self.assertNotEqual(bug["exit_code"], 0)
+        self.assertEqual(bug["caught_by"], [])
+        with open(os.path.join(self.run_dir, "summary.txt"), encoding="utf-8") as f:
+            line = [x for x in f if x.startswith("  #%d " % bug["number"])]
+        self.assertEqual(len(line), 1)
+        self.assertIn("incomplete, not counted", line[0])
 
 
 def _absolute_path_imports(folder):
@@ -215,7 +276,7 @@ class AbsolutePathImportsReachNoBug(unittest.TestCase):
             copy = os.path.join(tmp, "copy")
             pm.copy_and_rewrite(folder, copy)
             module = rel[:-3].replace("\\", ".").replace("/", ".")
-            lines, _, _ = pm.run_child(copy, os.path.join(tmp, "map.jsonl"), 0, [module])
+            lines, _, _, _ = pm.run_child(copy, os.path.join(tmp, "map.jsonl"), 0, [module])
             tests, reach, _, _ = pm.build_map(lines)
             for t in tests:
                 self.assertEqual(reach[t["test"]], set(), t["test"])
