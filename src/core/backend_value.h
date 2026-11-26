@@ -36,17 +36,26 @@ inline bool after_sp_end(int64_t chord_tick, int64_t end_tick) { return chord_ti
 // Counted under Star Power with no squeeze: at or before the SP end, or
 // less than the leeway (Rules::backend_leeway_ms) after it. Exactly the
 // leeway after it is not counted; the edge is strict (decision D29).
-inline bool counted_without_squeeze(double offset_ms, double leeway_ms) {
-    return paid_by_sp_walk(offset_ms) || offset_ms < leeway_ms;
+// `forced_sp_points` is what this window pays the row because the same-pad
+// order makes its notes be hit before a squeeze-in's press (forced_sp_points
+// in core/scoring.h); a row with any is counted too, and needs no timing of
+// its own. 0 where nothing is forced.
+inline bool counted_without_squeeze(double offset_ms, double leeway_ms,
+                                    int forced_sp_points = 0) {
+    return paid_by_sp_walk(offset_ms) || offset_ms < leeway_ms || forced_sp_points > 0;
 }
 
 // The SP score this row adds on this path. `sp_points` is the row's full SP
-// value, `sqout_sp_points` what is left when it is the squeezed-out chord.
+// value, `sqout_sp_points` what is left when it is the squeezed-out chord,
+// and `forced_sp_points` the part the same-pad order forces this window to
+// pay (counted_without_squeeze). A row the offset already counts is paid as
+// it was, so one window never pays a note twice.
 inline int backend_row_value(double offset_ms, int sp_points, int sqout_sp_points,
-                             SqOutPosition pos, double leeway_ms) {
+                             SqOutPosition pos, double leeway_ms, int forced_sp_points = 0) {
     if (pos == SqOutPosition::After) return 0;
-    if (!counted_without_squeeze(offset_ms, leeway_ms)) return 0;
-    return pos == SqOutPosition::Exact ? sqout_sp_points : sp_points;
+    if (counted_without_squeeze(offset_ms, leeway_ms))
+        return pos == SqOutPosition::Exact ? sqout_sp_points : sp_points;
+    return forced_sp_points;
 }
 
 // What squeezing this row out costs: its full SP value less what
@@ -61,8 +70,9 @@ inline int sqout_cost(double offset_ms, int sp_points, int sqout_sp_points, doub
 // exactly when it is true (decision D2): a squeezed-out chord whose
 // sqout_sp_points are 0 reads no, a partly paid one reads yes.
 inline bool paid_by_sp(double offset_ms, int sp_points, int sqout_sp_points,
-                       SqOutPosition pos, double leeway_ms) {
-    return backend_row_value(offset_ms, sp_points, sqout_sp_points, pos, leeway_ms) > 0;
+                       SqOutPosition pos, double leeway_ms, int forced_sp_points = 0) {
+    return backend_row_value(offset_ms, sp_points, sqout_sp_points, pos, leeway_ms,
+                             forced_sp_points) > 0;
 }
 
 }  // namespace hydra::core

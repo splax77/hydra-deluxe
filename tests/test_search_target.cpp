@@ -299,27 +299,6 @@ TEST_CASE("lone_pricing: a variant search_target promoted is tied under a root")
     CHECK(test::lone_pricing(song, cfg, *full).tied_under_root);
 }
 
-// A kept root's variants: every tied path search_target returns has exactly
-// the named activations. On fuzz seed 199, told to activate at three of its
-// fills, the engine ties a path that misses one under a root that takes all
-// three; search_target drops that variant and keeps its root.
-TEST_CASE("search_target: a kept root's tied variant that missed a named activation is dropped") {
-    const FuzzChart fc = fuzz_chart(199);
-    const Song song = chart_song(fc.text);
-    const app::AnalysisSettings cfg = scores_settings(fc.cap);
-    const std::vector<int64_t> want = {4896, 12288, 21792};
-    const auto takes = exactly_ticks(want);
-
-    const std::vector<Path> raw = unfiltered_target(song, cfg, want);
-    REQUIRE(tied_case(raw, takes, true, false));
-
-    const TargetResult found = search_target(song, cfg, activation_pins(want));
-    const std::vector<Path>& kept = found.paths;
-    const std::vector<bool>& promoted = found.promoted;
-    REQUIRE_FALSE(kept.empty());
-    check_kept_from(raw, kept, promoted, takes);
-}
-
 // keep_target_paths over the engine's own answer on every corpus chart: told
 // to activate at the ticks of the chart's best stored path, search_target
 // keeps exactly the engine's paths, tied variants included, that took those

@@ -228,7 +228,7 @@ The first column is the function start, read from the listing's own first line. 
 
 ## New listings
 
-The 100 listings below were made for the reference on 2026-10-30, in session b02ab3e6 (the reference build), except nineteen: the cli loader, the player kind, the drums input source, the profile save and the score submit were added on 2026-10-31, in session b15bb484, the lane velocity and the create custom controller were added on 2026-11-06, and the midi register, the midi slot check, the midi pump, the note after lookup and the note before lookup were added on 2026-11-08, in session 6341c618, and the chart loader, the events section, the section loop, the fill init, the two fill skips and the mid events coda were added on 2026-11-08, in session 7b39835b. The ini bool getter, the ini text lookup, the ini parse, the int32 tryparse and the note is kick were added on 2026-11-12, in session c61c1986. There are 288 `.asm` files under `code/6142/` and 4 `.cs` files under `code/4045/` (counted 2026-11-23; the table below does not list every one), and each has a `.md` beside it that explains its branches in plain words.
+The 100 listings below were made for the reference on 2026-10-30, in session b02ab3e6 (the reference build), except nineteen: the cli loader, the player kind, the drums input source, the profile save and the score submit were added on 2026-10-31, in session b15bb484, the lane velocity and the create custom controller were added on 2026-11-06, and the midi register, the midi slot check, the midi pump, the note after lookup and the note before lookup were added on 2026-11-08, in session 6341c618, and the chart loader, the events section, the section loop, the fill init, the two fill skips and the mid events coda were added on 2026-11-08, in session 7b39835b. The ini bool getter, the ini text lookup, the ini parse, the int32 tryparse and the note is kick were added on 2026-11-12, in session c61c1986. The ten screenshot listings (the general settings label, the setting bool ctor, get and ini load, the eos update, the eos screenshot and its task, the screenshot capture, the stats ctor and the gv start) were added on 2026-11-26, in session 80607634. The five resume listings (the gm resume ready test, the clock started test, the net connected test, the gm start movenext and the gm flag158 movenext) were added the same day, in the same session, and so were the gm player slots and the pausemenu resume. There are 321 `.asm` files under `code/6142/` and 4 `.cs` files under `code/4045/` (counted 2026-11-26; the table below does not list every one), and each has a `.md` beside it that explains its branches in plain words.
 
 The `.asm` files are from build 1.1.0.6142 (`GameAssembly.dll`), made with tools/ch_mcp/chdis.py. The start is the RVA in the file name, and for every file it matches the address on the listing's first line (or the `; function` line some listings open with). The role is the file name with the RVA taken off. Three file names carry no RVA (the drums input source, the profile save and the score submit, each named for the question it answers); for those the start is the address on the first line.
 
@@ -240,6 +240,24 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 
 | Start | Role | File | Build | Tool |
 |---|---|---|---|---|
+| 0xB9680 | gm pause toggle | [code/6142/gm_pause_toggle_B9680.asm](6142/gm_pause_toggle_B9680.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0xB9DB0 | gm instance getter | [code/6142/gm_instance_getter_B9DB0.asm](6142/gm_instance_getter_B9DB0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0xB5220 | gm player slots | [code/6142/gm_player_slots_B5220.asm](6142/gm_player_slots_B5220.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x23AC90 | pausemenu resume | [code/6142/pausemenu_resume_23AC90.asm](6142/pausemenu_resume_23AC90.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0xD1DE0 | gm resume finish | [code/6142/gm_resume_finish_D1DE0.asm](6142/gm_resume_finish_D1DE0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x3681A0 | bass pause | [code/6142/bass_pause_3681A0.asm](6142/bass_pause_3681A0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x36B440 | bass resume | [code/6142/bass_resume_36B440.asm](6142/bass_resume_36B440.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x26410 | online settings | [code/6142/online_settings_26410.asm](6142/online_settings_26410.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x142330 | endofsong restore caller | [code/6142/endofsong_restore_caller_142330.asm](6142/endofsong_restore_caller_142330.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x15DF80 | endofsong start speed read | [code/6142/endofsong_start_speed_read_15DF80.asm](6142/endofsong_start_speed_read_15DF80.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x160260 | endofsong speed restore | [code/6142/endofsong_speed_restore_160260.asm](6142/endofsong_speed_restore_160260.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x235340 | ini register caller | [code/6142/ini_register_caller_235340.asm](6142/ini_register_caller_235340.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x252200 | stats song fields | [code/6142/stats_song_fields_252200.asm](6142/stats_song_fields_252200.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x398F00 | cli start | [code/6142/cli_start_398F00.asm](6142/cli_start_398F00.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x3A5A20 | replay header write | [code/6142/replay_header_write_3A5A20.asm](6142/replay_header_write_3A5A20.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0xFE5B10 | int setting clamp | [code/6142/int_setting_clamp_FE5B10.asm](6142/int_setting_clamp_FE5B10.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x2114A80 | ini file load | [code/6142/ini_file_load_2114A80.asm](6142/ini_file_load_2114A80.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x21159A0 | ini class cctor | [code/6142/ini_class_cctor_21159A0.asm](6142/ini_class_cctor_21159A0.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x215BD50 | add fill | [code/6142/add_fill_215BD50.asm](6142/add_fill_215BD50.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x215B7C0 | add fill twin | [code/6142/add_fill_twin_215B7C0.asm](6142/add_fill_twin_215B7C0.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x20F6EB0 | add note score | [code/6142/add_note_score_20F6EB0.asm](6142/add_note_score_20F6EB0.asm) | 6142 | tools/ch_mcp/chdis.py |
@@ -351,6 +369,21 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 | 0x214C320 | star table cctor | [code/6142/star_table_cctor_214C320.asm](6142/star_table_cctor_214C320.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x20CFD40 | track lookup | [code/6142/track_lookup_20CFD40.asm](6142/track_lookup_20CFD40.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x20EFF60 | two x kick drop | [code/6142/two_x_kick_drop_20EFF60.asm](6142/two_x_kick_drop_20EFF60.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x39C910 | general settings label | [code/6142/general_settings_label_39C910.asm](6142/general_settings_label_39C910.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x210C430 | setting bool ctor | [code/6142/setting_bool_ctor_210C430.asm](6142/setting_bool_ctor_210C430.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x210BF30 | setting bool get | [code/6142/setting_bool_get_210BF30.asm](6142/setting_bool_get_210BF30.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x2115D10 | setting ini load | [code/6142/setting_ini_load_2115D10.asm](6142/setting_ini_load_2115D10.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x163BB0 | eos update | [code/6142/eos_update_163BB0.asm](6142/eos_update_163BB0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x161A90 | eos screenshot | [code/6142/eos_screenshot_161A90.asm](6142/eos_screenshot_161A90.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x16EDC0 | eos screenshot task | [code/6142/eos_screenshot_task_16EDC0.asm](6142/eos_screenshot_task_16EDC0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x253940 | screenshot capture | [code/6142/screenshot_capture_253940.asm](6142/screenshot_capture_253940.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x254830 | stats ctor | [code/6142/stats_ctor_254830.asm](6142/stats_ctor_254830.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x232E90 | gv start | [code/6142/gv_start_232E90.asm](6142/gv_start_232E90.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0xBC4B0 | gm resume ready | [code/6142/gm_resume_ready_BC4B0.asm](6142/gm_resume_ready_BC4B0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x16C910 | clock started | [code/6142/clock_started_16C910.asm](6142/clock_started_16C910.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x145FE0 | net connected | [code/6142/net_connected_145FE0.asm](6142/net_connected_145FE0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0xD2190 | gm start movenext | [code/6142/gm_start_movenext_D2190.asm](6142/gm_start_movenext_D2190.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0xD7150 | gm flag158 movenext | [code/6142/gm_flag158_movenext_D7150.asm](6142/gm_flag158_movenext_D7150.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x20F0320 | listed by mistake, not the 2x-kick drop: it rewrites each note's `+0x80` type word (4 becomes 8, or 2 when the chord's lane pattern holds bit 8 or 0x40; 0x40 becomes 0x80, or 0x20 when that pattern holds bit 0x10 or 0x80; the pattern is the OR of the chord's notes' `+0x80` words, read through 0x214BCD0, NL-73). The note builder calls it only when a byte of its second argument equals 3 (`note_builder_20D2EA0.asm` lines 50 and 237 to 242); what that byte means is Unknown. NL-37 cites its note | [code/6142/two_x_kick_drop_20F0320.asm](6142/two_x_kick_drop_20F0320.asm) | 6142 | tools/ch_mcp/chdis.py |
 | first method: the fill generator's caller, lines 823 to 833 of its class's file in the ilspycmd output | the 1.0 fill generator, where written fills land, and the helpers they use | [code/4045/fill_generator.cs](4045/fill_generator.cs) | 4045 | ilspycmd |
 | first method: the Star Power half-meter trigger, lines 870 to 877 of DrumsPlayer.cs in the ilspycmd output | the 1.0 fill deadline, when a fill is thrown away (three methods) | [code/4045/fill_deadline.cs](4045/fill_deadline.cs) | 4045 | ilspycmd |

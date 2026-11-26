@@ -67,11 +67,13 @@ bool lane_allows_flag(NoteColor c);
 void set_lane_flag(ChordNote& note);
 bool lane_flag(const ChordNote& note);
 // Clone Hero 1.1's drum lane bit for a note: its colour, and for a pad that
-// has both, its cymbal flag. The one home of the game's lane bit values and
-// of their order (every cymbal bit above every tom bit): the note shuffle
+// has both, its cymbal flag. The game's lane bit is the note's pad, so this is
+// also the one answer to whether two notes share a pad (TM-50 on
+// docs/clone-hero/03-timing.md). The one home of the game's lane bit values
+// and of their order (every cymbal bit above every tom bit): the note shuffle
 // (parse/note_shuffle.cpp), a drum lane's lowest and highest pads (lane_pads
-// in parse/song.cpp) and Chord::activation_note all read it. Throws
-// std::logic_error for a note with no lane.
+// in parse/song.cpp), Chord::activation_note and same_pad (core/pad_order.h)
+// all read it. Throws std::logic_error for a note with no lane.
 uint32_t lane_bit(const ChordNote& note);
 std::string color_str(NoteColor c);         // "Kick"/"Red"/...
 std::string dynamic_str(NoteDynamicType t); // "none"/"ghost"/"accent"
@@ -315,12 +317,16 @@ inline double squeeze_difficulty(bool is_sqin, double offset_ms) {
 // nothing; one it does not count needs its offset, the early hit that would
 // win it. The leeway only decides which of those two a plain row is. The
 // badges and the search read SPSqueeze::needs_no_timing, not this.
-inline double backend_row_timing(double offset_ms, bool squeezed_out, double leeway_ms) {
+// `forced_sp_points` is the row's BackendSqueeze::forced_sp_points, which
+// counted_without_squeeze reads beside the offset.
+inline double backend_row_timing(double offset_ms, bool squeezed_out, double leeway_ms,
+                                 int forced_sp_points = 0) {
+    const bool counted = core::counted_without_squeeze(offset_ms, leeway_ms, forced_sp_points);
     if (squeezed_out)
         return core::paid_by_sp_walk(offset_ms)
                    ? squeeze_difficulty(/*is_sqin=*/false, offset_ms)
-                   : core::counted_without_squeeze(offset_ms, leeway_ms) ? 0.0 : offset_ms;
-    return core::counted_without_squeeze(offset_ms, leeway_ms) ? 0.0 : offset_ms;
+                   : counted ? 0.0 : offset_ms;
+    return counted ? 0.0 : offset_ms;
 }
 
 // Is one timing (a squeeze's or an early fill's difficulty, in ms) inside a
@@ -472,6 +478,12 @@ struct BackendSqueeze {
     int sp_points = 0;
     int sqout_sp_points = 0;
     std::optional<double> offset_ms;
+    // The SP points this row's activation pays it because the same-pad order
+    // forces its notes before a squeeze-in's press: its row of
+    // forced_sp_points (core/scoring.h), or 0. Set where the engine builds
+    // the activation's rows; the Points cell, the Rating word and the press
+    // side all read it through core::counted_without_squeeze.
+    int forced_sp_points = 0;
 
     // The one reader of offset_ms. The engine always stores one; a row
     // without it (hand-built or corrupt) throws std::logic_error naming its

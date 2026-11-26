@@ -9,6 +9,8 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	1048	GlobalVariables	isPracticeEnabled		0x72	GlobalVariables.isPracticeEnabled
 6142	field	1048	GlobalVariables	playerList		0x38	GlobalVariables.playerList
 6142	field	1048	GlobalVariables	scoreDisabled		0x7C	GlobalVariables.scoreDisabled
+6142	field	1048	GlobalVariables	screenshotPath		0xE8	GlobalVariables.screenshotPath
+6142	field	1048	GlobalVariables	spectatorPlayer		0x40	GlobalVariables.spectatorPlayer
 6142	field	1429	PlayerSelectionMenu	playerIndex		0x130	PlayerSelectionMenu.playerIndex
 6142	field	1429	PlayerSelectionMenu	ʳʲʿˁʵʴʿˁʺʵʾ		0x246	#1429+0x246
 6142	field	1429	PlayerSelectionMenu	ʴʲʷʲʿʽʷʻʻʽʸ		0x230	#1429+0x230
@@ -27,23 +29,35 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	282	CliGameLauncher	ˀʷʾʸʶʺʴʷʼʿʲ		0x60	#282+0x60
 6142	field	3374	Controller	id		0x10	Controller.id
 6142	field	3552	klsJZEbePNFHOElxoemRqoRxlknQ	cwtjUtrzIezHxRjVXouFZmLpzLQK		0xD0	#3552+0xD0
+6142	field	449	GameManager	RestartAfterPause		0xE8	GameManager.RestartAfterPause
 6142	field	449	GameManager	audioCal		0x6C	GameManager.audioCal
+6142	field	449	GameManager	farthestTimeReached		0x88	GameManager.farthestTimeReached
 6142	field	449	GameManager	isPaused		0x90	GameManager.isPaused
 6142	field	449	GameManager	isSongOver		0x91	GameManager.isSongOver
 6142	field	449	GameManager	lastSongTime		0x80	GameManager.lastSongTime
+6142	field	449	GameManager	pauseMenu		0x140	GameManager.pauseMenu
+6142	field	449	GameManager	playerObjects		0x58	GameManager.playerObjects
+6142	field	449	GameManager	practiceSectionMenu		0x148	GameManager.practiceSectionMenu
 6142	field	449	GameManager	practiceSpeed		0xD8	GameManager.practiceSpeed
 6142	field	449	GameManager	songLength		0x50	GameManager.songLength
 6142	field	449	GameManager	songTime		0x70	GameManager.songTime
 6142	field	449	GameManager	songTimeVideoTime		0x78	GameManager.songTimeVideoTime
 6142	field	449	GameManager	sync		0xB0	GameManager.sync
 6142	field	449	GameManager	videoCal		0x68	GameManager.videoCal
+6142	field	449	GameManager	ʻʸʲʼʴʴʾʶʼʴʴ		0x158	#449+0x158
+6142	field	449	GameManager	ʽˁʶˀʽʷʽʳʺʴʾ		0x168	#449+0x168
+6142	field	449	GameManager	ˀˁʸˀˀʵˁʸˀʸʷ		0x60	#449+0x60
+6142	field	672	CHNetManager	instance		0x0	CHNetManager.instance
+6142	field	672	CHNetManager	ʽʲʳʴʶʳʷˁˀʺʶ		0x38	#672+0x38
 6142	field	707		ʲʻʺʹʺʲʷʾʻʺʹ		0x38	#707+0x38
 6142	field	707		ʷʳʲʴʸʺʺʶʸʲʻ		0x18	#707+0x18
 6142	field	707		ʺʲʽʾʻˀʽʶʵʿʾ		0x20	#707+0x20
 6142	field	707		ʾʳʷʶʷʲʿʼʶʸʴ		0x1C	#707+0x1C
+6142	field	707		ʿʻʽʼʹʸˀʶʲʶʲ		0x58	#707+0x58
 6142	field	792		ʹʸʸʻʲʸʽʴʴʽʼ		0x10	#792+0x10
 6142	field	792		ʼˁʻʵʶˀʷʶˀˀʶ		0x18	#792+0x18
 6142	field	824	BaseMenu	ʳʿʻʻʵʷʸʾʷʳʳ		0x40	#824+0x40
+6142	field	824	BaseMenu	ʴʲʳʲʲʴʽʾʸʻʴ		0x20	#824+0x20
 6142	field	824	BaseMenu	ʻʳˀʼʿʽʹʲʼʾʷ		0x3C	#824+0x3C
 6142	field	824	BaseMenu	ˀʸʳʷʳʺʻʴʴʿʵ		0x48	#824+0x48
 6142	field	8255		ʲʳʶʹʶʸʳʾʾʳʶ		0x41	#8255+0x41
@@ -105,6 +119,12 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	987		ʺʶʼʶʳʿʲʽʷˁʶ		0x30	#987+0x30
 6142	field	987		ʾʵʻʳʷʴʼʲʻʶʷ		0x10	#987+0x10
 6142	field	990	MIDIInputManager	ʿʳʶʻʻʵʵʵˁʷˀ		0x38	#990+0x38
+6142	field	998	PauseMenu	WasSettingsChanged		0x1C8	PauseMenu.WasSettingsChanged
+6142	field	998	PauseMenu	fader		0x1B0	PauseMenu.fader
+6142	field	998	PauseMenu	gameManager		0x120	PauseMenu.gameManager
+6142	field	998	PauseMenu	persistantElementsFader		0x1B8	PauseMenu.persistantElementsFader
+6142	field	998	PauseMenu	songDetails		0x140	PauseMenu.songDetails
+6142	field	998	PauseMenu	ʿʶʵʿʴʺˀʷʴʳˀ		0x1D5	#998+0x1D5
 6142	method	10028	AsyncUniTaskVoidMethodBuilder	Create	0x84220		0x84220
 6142	method	10035		Cysharp.Threading.Tasks.IUniTaskSource.GetStatus	0x84220		0x84220
 6142	method	10035		Cysharp.Threading.Tasks.IUniTaskSource.UnsafeGetStatus	0x84220		0x84220
@@ -138,11 +158,17 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	10270	Methods	ZSTD_DCtx_get_bmi2	0x84220		0x84220
 6142	method	10270	Methods	ZSTD_row_matchMaskGroupWidth	0x102040		0x102040
 6142	method	1035	NoteFadeMaterial	ʺʺʷʹʹʵˁˁʲʷʺ	0x102040		0x102040
+6142	method	1037		.ctor	0x254830		0x254830
 6142	method	1037		ʵʲʽʶʲʳʿʸˁʳʲ	0x251A70		0x251A70
 6142	method	1037		ʼʻʺʾʻʹʸʸʺˁʸ	0x252200		0x252200
 6142	method	1037		ʽʻʷʶʸʽʼʽʵˀʵ	0x252630		0x252630
+6142	method	1037		ʾʶʳˀʼʿʳʹʹʶˀ	0x253060		0x253060
+6142	method	1037		ˀˀˀʷʼʿʹʽʿʿʸ	0x253940		0x253940
 6142	method	1037		ˁʺʾʾʵʲʲʻˀʿʵ	0x253EF0		0x253EF0
+6142	method	1043		ʴʿʹʲʴʷʶˁʶˁʺ	0x245C80		0x245C80
+6142	method	1043		ʷʹʻʶˁʻˀʽʴʹʽ	0x247BA0		0x247BA0
 6142	method	1043		ʷʺʽʲʵʵʹˀʹˁʷ	0x247CB0		0x247CB0
+6142	method	1043		ˀʲʿˀʾʽʳʸʾʲʳ	0x24DB20		0x24DB20
 6142	method	1043		ˀʵʺʼʾʷˀˀʿˁʿ	0x24DC30		0x24DC30
 6142	method	1043		ˁʼʿʶʳˀʼʾʳˁʲ	0x24EDF0		0x24EDF0
 6142	method	1048	GlobalVariables	Start	0x232E90		0x232E90
@@ -276,6 +302,8 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	113	BaseNoteRenderer<__Il2CppFullySharedGenericStructType, object, object>	ʺʺʷʹʹʵˁˁʲʷʺ	0x102040		0x102040
 6142	method	1136		ʸʲˁʼʽʾʲʴʴʵʼ	0x2847C0		0x2847C0
 6142	method	1136		ʺʹʵˀʵʹʷʶˀˀˁ	0x285AD0		0x285AD0
+6142	method	1142	BuildHyperlink	ʹˀʿʲʻʺʿʵʼʼʻ	0x2AACC0		0x2AACC0
+6142	method	1142	BuildHyperlink	ʼʶʸʺʲʴʷʳˀʸʷ	0x2AB160		0x2AB160
 6142	method	11422	PlayerPrefs	Save	0x28812A0		PlayerPrefs.Save
 6142	method	11422	PlayerPrefs	SetString	0x2881360		PlayerPrefs.SetString
 6142	method	1147		.ctor	0x2B84A0		0x2B84A0
@@ -408,12 +436,16 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	12855	LayoutGroup	get_layoutPriority	0x84220		0x84220
 6142	method	12891	StencilMaterial	Add	0x84220		0x84220
 6142	method	12892	Text	get_layoutPriority	0x84220		0x84220
+6142	method	1291	SongDetails	ʶʸʻˀʹʳʹʾˀʽʾ	0x301990		0x301990
 6142	method	12925	PanelRaycaster	get_eventCamera	0x84220		0x84220
 6142	method	12954	EventSystem	get_lastSelectedGameObject	0x84220		0x84220
 6142	method	12968	StandaloneInputModule	get_inputMode	0x84220		0x84220
+6142	method	1297	CanvasFader	ʸʾʸʻˁʿʿʴʼʺʼ	0x2FBB70		0x2FBB70
+6142	method	1297	CanvasFader	ʼʷʳʷʲʻʲʹˀʾʷ	0x2FC050		0x2FC050
 6142	method	12972	BaseRaycaster	get_priority	0x84220		0x84220
 6142	method	1302		ʳʸʿʸʿʻʷʴʷʻʽ	0x307590		0x307590
 6142	method	1302		ʴˁʿʸʷˁʷʳʴʻʷ	0x307B40		0x307B40
+6142	method	1302		ʻʹʾˀʳʴʴʵʾʹʷ	0x3081C0		0x3081C0
 6142	method	1310		ʴʳʲʽˀʵʼʲʿʾʹ	0x84220		0x84220
 6142	method	1310		ʴʾʶˀˁʸʷʴʺʲʴ	0x84220		0x84220
 6142	method	1310		ʵʼʲʹʹʷʼʾʻʾˁ	0x102040		0x102040
@@ -435,6 +467,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	13401	SequenceStart	get_NestingIncrease	0x102040		0x102040
 6142	method	13404	StreamStart	get_NestingIncrease	0x102040		0x102040
 6142	method	13404	StreamStart	get_Type	0x102040		0x102040
+6142	method	13467		ʺʷʻʲʴʺʷʺʺʶʴ	0x26410		0x26410
 6142	method	13500		ˀˁʲʼʽʽʸʺʾʹʺ	0x322B0		0x322B0
 6142	method	136		ʵʼʲʹʹʷʼʾʻʾˁ	0x84220		0x84220
 6142	method	136		ʶʸʸʿʻʿʿʹʵˀʲ	0x102040		0x102040
@@ -518,6 +551,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	1590	RuntimeThread	GetCurrentProcessorId	0x102040		0x102040
 6142	method	1594	String	Contains	0x197F670		0x197F670
 6142	method	1594	String	op_Equality	0x1981570		String.op_Equality
+6142	method	15995	ImageConversion	EncodeToPNG	0x28A0520		ImageConversion.EncodeToPNG
 6142	method	16020	Unsafe	SizeOf<ByteEnum>	0x102040		0x102040
 6142	method	16020	Unsafe	SizeOf<byte>	0x102040		0x102040
 6142	method	16061	__Il2CppComObject	Finalize	0x2BF4C30		0x2BF4C30
@@ -547,11 +581,17 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	182		ʷʽʷʵʽʲʾʶʴʵʷ	0x373F30		0x373F30
 6142	method	182		ʿʽʾʹʳʼʸʾʳʻʹ	0x374310		0x374310
 6142	method	1874	AppDomain	InitializeLifetimeService	0x84220		0x84220
+6142	method	190	BassAudioManager	ʲʼʽʿʲʾʺʺʳˁʸ	0x364CD0		0x364CD0
 6142	method	190	BassAudioManager	ʴʴʳʶʺʴʾʲʸʶˀ	0x365F10		0x365F10
 6142	method	190	BassAudioManager	ʵˀʸʼʶʸʶʸʹʷʴ	0x366FC0		0x366FC0
+6142	method	190	BassAudioManager	ʷʻʶˀʾʵʸˀʳˀʽ	0x3681A0		0x3681A0
 6142	method	190	BassAudioManager	ʸʾʼʶʸʺʿʲʶʴʺ	0x368590		0x368590
 6142	method	190	BassAudioManager	ʸˁʸʵʹʼʴʽʳˁʺ	0x3687C0		0x3687C0
+6142	method	190	BassAudioManager	ʹʻˀʳʿʸʾʿʳʼʵ	0x368D10		0x368D10
 6142	method	190	BassAudioManager	ʺʴʻʼʴʿʼʿʳˁʷ	0x369810		0x369810
+6142	method	190	BassAudioManager	ʽʷʲʾʷʽˁʾˁʹʷ	0x36B440		0x36B440
+6142	method	190	BassAudioManager	ʽʻʳʳʳʺʶʶˀʹʳ	0x36B590		0x36B590
+6142	method	190	BassAudioManager	ʽˁʵʵʷˀʾʴʿʷʿ	0x36B6F0		0x36B6F0
 6142	method	190	BassAudioManager	ʾʳʸʴʻʳʾʴʺˀʺ	0x36B700		0x36B700
 6142	method	190	BassAudioManager	ˀʿʷʾʳʶʲʴʷʸʽ	0x36DB60		0x36DB60
 6142	method	190	BassAudioManager	ˁʷˁʲʷʷʿʶʴʼʼ	0x36E100		0x36E100
@@ -595,18 +635,24 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	2763	SignatureConstructedGenericType	get_ElementType	0x84220		0x84220
 6142	method	2766	SignatureType	get_AssemblyQualifiedName	0x84220		0x84220
 6142	method	2766	SignatureType	get_FullName	0x84220		0x84220
+6142	method	277	GeneralSettingsMenu	ʵˁʺʻʲʹˁʻʹʺʳ	0x39BC30		0x39BC30
+6142	method	277	GeneralSettingsMenu	ʹʵʵʷʾʿʶʵʻʹˁ	0x39C910		0x39C910
+6142	method	277	GeneralSettingsMenu	ʺʴʼʺʷʷʷʾʷˁˀ	0x39CFE0		0x39CFE0
 6142	method	278		ʻʳʸʷʲʺʶʷʹʿʶ	0x3A8520		0x3A8520
 6142	method	2796	RuntimeFieldInfo	get_BindingFlags	0x84220		0x84220
 6142	method	2798	RuntimeMethodInfo	get_BindingFlags	0x84220		0x84220
 6142	method	2798	RuntimeMethodInfo	get_core_clr_security_level	0x102040		0x102040
 6142	method	2799	RuntimeConstructorInfo	get_BindingFlags	0x84220		0x84220
 6142	method	2799	RuntimeConstructorInfo	get_core_clr_security_level	0x102040		0x102040
+6142	method	280		MoveNext	0x3A5A20		0x3A5A20
 6142	method	2807	RuntimePropertyInfo	get_BindingFlags	0x84220		0x84220
 6142	method	282	CliGameLauncher	ʴʶʲʻʳʵʳʽʲʳʿ	0x395C10		0x395C10
 6142	method	282	CliGameLauncher	ʴʾʹʶʺˁʼʳʼʾʹ	0x396110		0x396110
 6142	method	282	CliGameLauncher	ʵˀʾʹʽʶʵʷʲʽʹ	0x3964F0		0x3964F0
 6142	method	282	CliGameLauncher	ʶʷʶʲʽʼʼʾʿʵʵ	0x3968D0		0x3968D0
+6142	method	282	CliGameLauncher	ʷʿʼʷʴʸʿʷʷʷʽ	0x3978E0		0x3978E0
 6142	method	282	CliGameLauncher	ʽʲˀʲʵʾʴʷʴʷʸ	0x398440		0x398440
+6142	method	282	CliGameLauncher	ˀʽʿʵʸʷʲʵʶʸʳ	0x398F00		0x398F00
 6142	method	2875	GregorianCalendar	GetEra	0x102040		0x102040
 6142	method	2879	HijriCalendar	GetAdvanceHijriDate	0x84220		0x84220
 6142	method	2880	JapaneseCalendar	GetErasFromRegistry	0x84220		0x84220
@@ -617,7 +663,9 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	3151	StreamReader.NullStreamReader	ReadLine	0x84220		0x84220
 6142	method	3161	TextReader.NullTextReader	Read	0x84220		0x84220
 6142	method	3161	TextReader.NullTextReader	ReadLine	0x84220		0x84220
+6142	method	3177	File	Exists	0x1B1AB40		File.Exists
 6142	method	3177	File	OpenWrite	0x1B1B6E0		File.OpenWrite
+6142	method	3177	File	WriteAllBytes	0x1B1C420		File.WriteAllBytes
 6142	method	3187	Stream.NullStream	Read	0x84220		0x84220
 6142	method	3187	Stream.NullStream	Seek	0x84220		0x84220
 6142	method	3187	Stream.NullStream	get_Length	0x84220		0x84220
@@ -718,20 +766,40 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	4233	DualSenseTriggerEffectFeedback	Rewired.ControllerExtensions.IDualSenseTriggerEffect.get_triggerEffectType	0x102040		0x102040
 6142	method	4351	CustomControllerElementTargetSetForBoolean	get_targetCount	0x102040		0x102040
 6142	method	4412	BjrBKepShzXQJfjllDnNanYNMMrI	vzsFcrdvfbsUXgfonMFQhsOgkqXEb	0x84220		0x84220
+6142	method	442		MoveNext	0xD7150		0xD7150
 6142	method	443		MoveNext	0xD8D80		0xD8D80
+6142	method	445		MoveNext	0xD1DE0		0xD1DE0
 6142	method	446		MoveNext	0xD9B90		0xD9B90
+6142	method	447		MoveNext	0xD2190		0xD2190
 6142	method	4475	UnityTools	DetermineWebplayerPlatformType	0x84220		0x84220
 6142	method	449	GameManager	Awake	0xB41A0		0xB41A0
 6142	method	449	GameManager	Awake	0xB41A0		GameManager.Awake
+6142	method	449	GameManager	OnApplicationFocus	0xB4540		0xB4540
+6142	method	449	GameManager	OnApplicationFocus	0xB4540		GameManager.OnApplicationFocus
+6142	method	449	GameManager	Start	0xB4880		GameManager.Start
 6142	method	449	GameManager	Update	0xC05A0		0xC05A0
 6142	method	449	GameManager	Update	0xC05A0		GameManager.Update
+6142	method	449	GameManager	ʲʷʹʸˀʴʾʿʵʻʽ	0xB4CB0		0xB4CB0
+6142	method	449	GameManager	ʳʷʺʼʺʲˁʳʻʼʾ	0xB5220		0xB5220
+6142	method	449	GameManager	ʴʴˀʼʽʻʷʴʸʴʵ	0xB5D40		0xB5D40
 6142	method	449	GameManager	ʵʿʲʾʺʵʽʾʼˀʽ	0xB5F90		0xB5F90
+6142	method	449	GameManager	ʶʴʸʹʼʵʸʴʳʻʶ	0xB6570		0xB6570
+6142	method	449	GameManager	ʶʿʳʲʵʻʾʶʴˁʲ	0xB8220		0xB8220
 6142	method	449	GameManager	ʷʻʶˀʾʵʸˀʳˀʽ	0xB9680		0xB9680
+6142	method	449	GameManager	ʸʳˁʸʺʳʸʶʻˁʹ	0xB9DB0		0xB9DB0
+6142	method	449	GameManager	ʸʻˀʸʻʹʷʵʽʲʹ	0xBA0C0		0xBA0C0
+6142	method	449	GameManager	ʹʲʸʾʻʶʴʷˀˀʲ	0xBA790		0xBA790
+6142	method	449	GameManager	ʺʵʾˁʵʿʷˁʿʲʼ	0xBC4B0		0xBC4B0
 6142	method	449	GameManager	ʺʹʺʸʽʾʲʽʳʴʺ	0xBC750		0xBC750
+6142	method	449	GameManager	ʻʲʳʸʶʾʷʿʵʸʶ	0xBC870		0xBC870
+6142	method	449	GameManager	ʼʴʹʼʸʶʵʾˀʺʶ	0xBD520		0xBD520
 6142	method	449	GameManager	ʼʼʹʿʿˀˁʵʹʾʻ	0xBD640		0xBD640
 6142	method	449	GameManager	ʽʷʲʾʷʽˁʾˁʹʷ	0xBEA90		0xBEA90
 6142	method	449	GameManager	ʽʷʽʿʾʹʶˀʴʷʿ	0xBEB50		0xBEB50
+6142	method	449	GameManager	ʽʼʴʹˀʾʲʼʼʲʵ	0xBF1F0		0xBF1F0
 6142	method	449	GameManager	ʾʽʽʹʽʿʳʾʽʻʼ	0xBF510		0xBF510
+6142	method	449	GameManager	ʿʾʿʹˀˀˁʾʵʶʵ	0xC00F0		0xC00F0
+6142	method	449	GameManager	ˁʵʽʴʶʺʾʳʺʿʹ	0xC04C0		0xC04C0
 6142	method	451		.ctor	0xD8A90		0xD8A90
 6142	method	451		ʸʴʳʺʿʶʷʾʷʿʿ	0xD7F20		0xD7F20
 6142	method	451		ʽʲʾʸʿʷʲʶʲʻˁ	0xD8470		0xD8470
@@ -770,6 +838,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	5361	prAfIjCvOrNdjIIohGkYEpyjQCrv	GetUnifiedKeyboardSource	0x84220		0x84220
 6142	method	5361	prAfIjCvOrNdjIIohGkYEpyjQCrv	GetUnifiedMouseSource	0x84220		0x84220
 6142	method	5558	BaseVerticalCollectionView	get_contentContainer	0x84220		0x84220
+6142	method	560	NotificationPopups	ʶʸʲʸʸˁʵʻʼʴʽ	0x108660		0x108660
 6142	method	561		ʺʳʾʺʹʶʵʲʾʲʿ	0x112490		0x112490
 6142	method	561		ʽʻʷʶʸʽʼʽʵˀʵ	0x1144C0		0x1144C0
 6142	method	561		ʿʺʾʹʶˁʻʺʲʹʸ	0x116D00		0x116D00
@@ -780,6 +849,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	592	ScoreManager	Update	0x1286B0		0x1286B0
 6142	method	592	ScoreManager	Update	0x1286B0		ScoreManager.Update
 6142	method	592	ScoreManager	ˀʻʹʼʽʳʲʾʷʹʲ	0x1285A0		0x1285A0
+6142	method	594	PlayerStatsBox	ʲˁʵˁˁʸʶˀʲʾʷ	0x122670		0x122670
 6142	method	594	PlayerStatsBox	ʵʿʴʲˀʾʿˁˀʽʶ	0x123240		0x123240
 6142	method	601		ʴʳʲʽˀʵʼʲʿʾʹ	0x84220		0x84220
 6142	method	601		ʷʷʾʽˁʿʸʿʷʺʺ	0x84220		0x84220
@@ -788,6 +858,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	608	LeaderboardsOnlineManager	ʿʲʳˀʶʿʷʻʵˀʳ	0x139AD0		0x139AD0
 6142	method	612		ˀʵʲʲʻʸʸʽʹʽˁ	0x13F8B0		0x13F8B0
 6142	method	612		ˀʾʻʷʿʿʶʵʻʲʷ	0x13F8E0		0x13F8E0
+6142	method	613		ʾʻʿʷˀʾʳʽʳˀʴ	0x142330		0x142330
 6142	method	617	DrumsNoteRenderer	Update	0x1370A0		0x1370A0
 6142	method	617	DrumsNoteRenderer	Update	0x1370A0		DrumsNoteRenderer.Update
 6142	method	649		ʿʺˁʼʿʶʲʻʲˁʶ	0x102040		0x102040
@@ -857,13 +928,23 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	707		ʻʽʻʵʷʼʴʼʵʶʷ	0x16C480		0x16C480
 6142	method	707		ʿʳʶʿʹˁʴʻʺʶʹ	0x16C490		0x16C490
 6142	method	707		ʿʸʶˁʷˁʼʳʶʴʸ	0x16C650		0x16C650
+6142	method	707		ˀʽˁˁʸʵʲʻʺʷʻ	0x16C910		0x16C910
 6142	method	708	GameInit	PreUnityInit	0x1641D0		GameInit.PreUnityInit
 6142	method	708	GameInit	ʵʳʳʻʺʻˀʾʲʵʹ	0x164810		0x164810
 6142	method	7098	XmlSchemaDatatype	get_TypeCode	0x84220		0x84220
 6142	method	7098	XmlSchemaDatatype	get_Variety	0x84220		0x84220
+6142	method	710		MoveNext	0x16EDC0		0x16EDC0
 6142	method	711	EndOfSong	Start	0x15DC20		0x15DC20
 6142	method	711	EndOfSong	Start	0x15DC20		EndOfSong.Start
+6142	method	711	EndOfSong	Update	0x163BB0		0x163BB0
+6142	method	711	EndOfSong	Update	0x163BB0		EndOfSong.Update
+6142	method	711	EndOfSong	ʸʵʵˁʵʶʼʹʺʹʸ	0x160260		0x160260
+6142	method	711	EndOfSong	ʹʵʵʽˀʼʺʽʽʷʹ	0x160650		0x160650
+6142	method	711	EndOfSong	ʽʷʽʿʾʹʶˀʴʷʿ	0x160BA0		0x160BA0
+6142	method	711	EndOfSong	ˀʵʼʳʳʷʹʲˀʼʻ	0x161480		0x161480
+6142	method	711	EndOfSong	ˀʻʹʳʵʳʽʷʵˁˁ	0x161A90		0x161A90
 6142	method	711	EndOfSong	ˀʾʲʾˀʵʳʷʲʸʵ	0x161C70		0x161C70
+6142	method	711	EndOfSong	ˁˀʸʶʶˁʹʿʴʸʾ	0x1637E0		0x1637E0
 6142	method	7132	XmlSchemaObject	get_IdAttribute	0x84220		0x84220
 6142	method	7132	XmlSchemaObject	get_NameAttribute	0x84220		0x84220
 6142	method	7203	Axis	get_Type	0x84220		0x84220
@@ -922,7 +1003,10 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	824	BaseMenu	ʳʺʿʻʾʾʴʷʺʻʶ	0x1D4BC0		0x1D4BC0
 6142	method	824	BaseMenu	ʳʼʺˀˀʸʲʴʳˁʸ	0x1D5250		0x1D5250
 6142	method	824	BaseMenu	ʴʴʳʵʸʲʽʸʻʼʶ	0x1D5290		0x1D5290
+6142	method	824	BaseMenu	ʴʹʾʷʾʻʿʼʳʵʸ	0x1D53F0		0x1D53F0
+6142	method	824	BaseMenu	ʵʶʸʼʿʿʼʵˀʻˀ	0x1D55B0		0x1D55B0
 6142	method	824	BaseMenu	ʵˁʺʻʲʹˁʻʹʺʳ	0x1D5620		0x1D5620
+6142	method	824	BaseMenu	ʷʹʾʲʳˀʿʻʽʿʼ	0x1D57D0		0x1D57D0
 6142	method	824	BaseMenu	ʷʺˀʸʾʺʽʴʻʳʶ	0x1D5290		0x1D5290
 6142	method	824	BaseMenu	ʷˁʺʺʲʵʷʽʼˁʾ	0x1D57F0		0x1D57F0
 6142	method	824	BaseMenu	ʹʴʹˀʲʾʽʲʹˀʴ	0x1D5C00		0x1D5C00
@@ -1126,7 +1210,9 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	8301		ʿʲʿʴʾʼʻʼʿʴˁ	0x20FC5F0		0x20FC5F0
 6142	method	8301		ʿʵʷʻʵʻʷʵʶʺʼ	0x20FC610		0x20FC610
 6142	method	8301		ˁʶʽʲʹʳʹʷʺʿʼ	0x20FC5F0		0x20FC5F0
+6142	method	8305		ʻʴʷʻʻʽˁʽʼʹʾ	0x20FD890		0x20FD890
 6142	method	8305		ʼʽʸʵʻʺʼʶʶʲʹ	0x20FE510		0x20FE510
+6142	method	8308		.ctor	0x210C430		0x210C430
 6142	method	8308		.ctor	0x210C470		0x210C470
 6142	method	8308		ʴˁʺʸʲʶʸʵʹʹʿ	0x210BF30		0x210BF30
 6142	method	8308		ʸʺˀʳˁʽʸʺʲʻˁ	0x210C090		0x210C090
@@ -1138,6 +1224,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	8316		ʼʴʷʽˀʺʻʹʿʺʲ	0x210D9C0		0x210D9C0
 6142	method	8316		ʾʵʺˀʺˀʶʺʵʵʶ	0x210D780		0x210D780
 6142	method	8333		ʾˁʲʻʹʽʶʹʶʲʹ<object>	0x5FAD90		0x5FAD90
+6142	method	8338		ʴˁʿˀʶʸʺʶʴʻʴ	0xFE5B10		0xFE5B10
 6142	method	8338		ʸʾʵʽʳʾʾʻʷʲʽ	0xFE5F50		0xFE5F50
 6142	method	8351		ʳʴʽʲʺʹˁʵʼʶʴ	0x210DD00		0x210DD00
 6142	method	8351		ʴʼʺˀˁʹʼʸʵʹʸ	0x210E2A0		0x210E2A0
@@ -1145,6 +1232,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	8351		ʽʵʲˁʹʶʻʹʷʼʿ	0x21104F0		0x21104F0
 6142	method	8351		ʾʷʵʶʵˁʿʺʷʷˁ	0x2110920		0x2110920
 6142	method	8354		.ctor	0x2116210		0x2116210
+6142	method	8354		ʵʼˁʴʺʵˀʼʹʺʲ	0x2115D10		0x2115D10
 6142	method	838	PlayerProfileMenu	ʳʳʳʿʽʷʳʺʸʽˁ	0x1E1920		0x1E1920
 6142	method	838	PlayerProfileMenu	ʼʼʿʻʴˁʼʲʳʲʽ	0x1E68D0		0x1E68D0
 6142	method	838	PlayerProfileMenu	ʾʶʵʺʴˀʳʳʳʴʸ	0x1E74C0		0x1E74C0
@@ -1158,6 +1246,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	8501		ʲʺʷʼʴˀʳʴʲʵʾ	0x211BAD0		0x211BAD0
 6142	method	8501		ʵʽʼʿʹʹˀʸʻʵʺ	0x211C270		0x211C270
 6142	method	8501		ʼʴˁʼʻʹʾʹʷʹʿ	0x211E4C0		0x211E4C0
+6142	method	8513		.cctor	0x21159A0		0x21159A0
 6142	method	8513		ʴˀʺʳʲʺʴʴʽʷʳ	0x2112BF0		0x2112BF0
 6142	method	8513		ʷʶʿʲʾʽʷʺʳʲʵ	0x2112DB0		0x2112DB0
 6142	method	8513		ʷʿʳʽʺʿʲʸʽˀʽ	0x2113300		0x2113300
@@ -1372,6 +1461,8 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	9400	SqlCharsStorage	Compare	0x84220		0x84220
 6142	method	9400	SqlCharsStorage	CompareValueTo	0x84220		0x84220
 6142	method	9447	AsyncUnit	GetHashCode	0x84220		0x84220
+6142	method	9677	UniTask	Delay	0x272E770		0x272E770
+6142	method	9677	UniTask	WaitUntil	0x2730A40		UniTask.WaitUntil
 6142	method	9725	UniTaskExtensions.ToCoroutineEnumerator	get_Current	0x84220		0x84220
 6142	method	990	MIDIInputManager	ʳʲʾʿʻˀʾʽʹʼʻ	0x21CDE0		0x21CDE0
 6142	method	990	MIDIInputManager	ʸʲˀʸʲʻˀʶʲʲʲ	0x21E420		0x21E420
@@ -1381,3 +1472,6 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	994		ʽʷʳʹʸʾʷʹʻʽʻ	0x84220		0x84220
 6142	method	996		ʷʺʲʿʲʼʽʵʹʳʴ	0x11676A0		0x11676A0
 6142	method	996		ˀʲʹʺˀʹʿˀʳʽˀ	0x1168290		0x1168290
+6142	method	998	PauseMenu	ʵʲʴʼʺʻʺʹˀʷʷ	0x23AC90		0x23AC90
+6142	method	998	PauseMenu	ʷʾʿʻʲʶʾʻʳˁʸ	0x23C790		0x23C790
+6142	method	998	PauseMenu	ʻˀʾʻʽʾʳʷʸʷʲ	0x23D960		0x23D960

@@ -35,7 +35,10 @@
 // other read here stays by name. Play events go to Python with no id.
 
 import "frida-il2cpp-bridge";
-import { GAME_MANAGER } from "./gamemanager.js";
+import { GAME_MANAGER, isDestroyed, nextGameManagerUpdate } from "./gamemanager.js";
+import { MISS_ROW_FIELDS, missTraceCount, missTraceIn, startMissTrace,
+         stopMissTrace } from "./misstrace.js";
+import type { MissBlock } from "./misstrace.js";
 import { PressSchedule } from "./press_schedule.js";
 import type { PlayConfig, Step } from "./press_schedule.js";
 
@@ -70,6 +73,10 @@ const STRIKE = "StrikeCore";
 // The engine's base class, scrambled; docs/clone-hero/code/names-6142.tsv
 // maps it and its frame update to our names.
 const ENGINE_BASE = "ʿʶʴˀʴʾʵʵʶʳʲ";
+// engineByPath reads the engine only when it finds this many live players in
+// playerObjects: a run plays one kit player, and with more the path would
+// have to pick one.
+const LIVE_PLAYERS_BY_PATH = 1;
 
 // How often the press loop wakes to read the frame count and, when the
 // message asks for it, write the values again: the probe's 2 ms (the plan,
@@ -831,6 +838,12 @@ function teardown(m: Message) {
             return p !== null ? "play stopped, its hook out" : "hook out";
         });
     }
+    if (missTraceIn()) {
+        step(checks, "miss trace out", () => {
+            const done = stopMissTrace();
+            return `hook out, ${done.rows === undefined ? 0 : done.rows.length} rows dropped`;
+        });
+    }
     if (kit !== null) {
         step(checks, "elements cleared", () => {
             // Only each value's kind matters here: a release writes the rest value.
@@ -1332,6 +1345,7 @@ function stopPlay() {
     return { stopped: true };
 }
 
+
 // Where the frame probe writes its one press: as GameManager.Update returns,
 // or inside Rewired's InputSourceUpdateEvent. kit_tools.py owns the words.
 const WRITE_AT_UPDATE = "update";
@@ -1531,7 +1545,78 @@ async function frameProbe(m: Message) {
     };
 }
 
+// The engine by the pointer path, for a song held at its first frame, whose
+// still clock the moving-clock search cannot find: on the next
+// GameManager.Update return, on the game's thread, it reads that
+// GameManager's playerObjects through the bridge and replies with the engine
+// field of its one live player. The game makes that array one slot per
+// possible player and fills only the slots of real players, so it skips the
+// entries that are null or destroyed, as the game's own pause toggle skips
+// them. A run plays one kit
+// player, so it refuses unless exactly one entry is left; with more it would
+// have to pick one. The one-shot hook is gamemanager.ts's
+// nextGameManagerUpdate, placed and taken out on the game's main thread; the
+// message's required cap_s bounds the wait for that Update.
+async function engineByPath(m: Message) {
+    const capS = needAbove0(m, "cap_s");
+    if (play !== null) {
+        throw new Error("a play is running: send stop_play first");
+    }
+    if (hook !== null || engineHook !== null) {
+        throw new Error(`a hook on ${GAME_MANAGER}.Update is already in`);
+    }
+    const onFrame = (self: NativePointer): object => {
+        const gm = new Il2Cpp.Object(self);
+        const players = gm.field<Il2Cpp.Array<Il2Cpp.Object>>("playerObjects").value;
+        if (players.isNull()) {
+            throw new Error(`${GAME_MANAGER}.playerObjects is null`);
+        }
+        const live: Il2Cpp.Object[] = [];
+        let nonNull = 0;
+        for (let i = 0; i < players.length; i++) {
+            const entry = players.get(i);
+            if (isNothing(entry)) {
+                continue;
+            }
+            nonNull++;
+            if (!isDestroyed(entry)) {
+                live.push(entry);
+            }
+        }
+        if (live.length !== LIVE_PLAYERS_BY_PATH) {
+            throw new Error(`${GAME_MANAGER}.playerObjects has ${players.length} slots, `
+                + `${nonNull} of them not null and ${live.length} of those not destroyed; `
+                + "the path needs exactly one live player");
+        }
+        const player = live[0];
+        const engine = player.field<Il2Cpp.Object>("engine").value;
+        if (isNothing(engine)) {
+            throw new Error("the player's engine field is null");
+        }
+        return { engine: hex(engine.handle), game_manager: hex(self),
+                 player: hex(player.handle), frame: frameCount() };
+    };
+    const found = await nextGameManagerUpdate(capS * MS_PER_S, onFrame,
+                                              (fn) => settled(fn, "main"));
+    if (found === null) {
+        throw new Error(`no ${GAME_MANAGER}.Update returned within ${capS} s`);
+    }
+    return found;
+}
+
 // ---- end of in-game timing -------------------------------------------------
+
+// The miss trace's start (misstrace.ts): the block is miss_trace.json whole,
+// and the run's engine and clock come as addresses.
+function missTraceStart(m: Message) {
+    const block = m.block as MissBlock;
+    if (typeof block !== "object" || block === null) {
+        throw new Error("miss_trace_start needs a \"block\"");
+    }
+    const at = startMissTrace(block, needAddress(m, "engine_addr"), needAddress(m, "clock_addr"),
+                              frameCount);
+    return { hooked: at, columns: MISS_ROW_FIELDS };
+}
 
 // The first message LiveAgent.start posts is a read; the kit answers it with
 // its status.
@@ -1557,6 +1642,14 @@ function answer(m: Message): Promise<object> {
             return settled(() => stopPlay());
         case "frame_probe":
             return frameProbe(m);
+        case "engine_by_path":
+            return engineByPath(m);
+        case "miss_trace_start":
+            return settled(() => missTraceStart(m));
+        case "miss_trace_count":
+            return settled(() => missTraceCount());
+        case "miss_trace_stop":
+            return settled(() => stopMissTrace());
         default:
             return Promise.reject(new Error(`unknown message type ${m.type}`));
     }

@@ -19,13 +19,76 @@ Run from the repo root with:
 
 from __future__ import annotations
 
+import ctypes
+import mmap
 import os
 import struct
 import unittest
 
 from .. import constants, interfaces, process
 from .fakes import fake_process
-from .test_find_checksum import _REPO_ROOT, _k32, OwnMemoryCase, PAGE
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO_ROOT = os.path.abspath(os.path.join(_HERE, "..", "..", ".."))
+
+# VirtualAlloc commits memory a page at a time, so a page is the smallest
+# region a test can make readable or leave unreadable.
+PAGE = mmap.PAGESIZE
+_MEM_COMMIT = 0x1000
+_MEM_RESERVE = 0x2000
+_MEM_RELEASE = 0x8000
+_PAGE_READWRITE = 0x04
+
+_k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_k32.VirtualAlloc.restype = ctypes.c_void_p
+_k32.VirtualAlloc.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
+                              ctypes.c_uint32, ctypes.c_uint32]
+_k32.VirtualFree.restype = ctypes.c_int
+_k32.VirtualFree.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32]
+_k32.OpenProcess.restype = ctypes.c_void_p
+_k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+
+
+class OwnMemoryCase(unittest.TestCase):
+    """A test that allocates pages in this process and reads them through
+    the real reader on a read-only handle to this same process, opened with
+    the rights process.access_mask gives a read-only open."""
+
+    def setUp(self):
+        handle = _k32.OpenProcess(process.access_mask(True), False,
+                                  os.getpid())
+        if not handle:
+            raise OSError(ctypes.get_last_error(), "OpenProcess on self failed")
+        self.proc = process.Process(0, process.make_reader(handle),
+                                    process.read_only_writer,
+                                    pid=os.getpid(), handle=handle)
+        self.addCleanup(self.proc.close)
+
+    def reserve(self, pages: int) -> int:
+        """Reserve `pages` pages with none committed: reading them fails."""
+        addr = _k32.VirtualAlloc(None, pages * PAGE, _MEM_RESERVE,
+                                 _PAGE_READWRITE)
+        if not addr:
+            raise OSError(ctypes.get_last_error(), "VirtualAlloc failed")
+        self.addCleanup(_k32.VirtualFree, addr, 0, _MEM_RELEASE)
+        return addr
+
+    def commit(self, addr: int, pages: int) -> int:
+        """Commit `pages` zeroed read-write pages at `addr`."""
+        got = _k32.VirtualAlloc(addr, pages * PAGE, _MEM_COMMIT,
+                                _PAGE_READWRITE)
+        if not got:
+            raise OSError(ctypes.get_last_error(), "VirtualAlloc commit failed")
+        return got
+
+    def page(self) -> int:
+        """One committed page of its own, a region of its own."""
+        addr = self.reserve(1)
+        return self.commit(addr, 1)
+
+    @staticmethod
+    def put(addr: int, data: bytes) -> None:
+        ctypes.memmove(addr, data, len(data))
 
 # The .rdata doubles around the normal and precision window constants, one
 # 8-byte slot per line as "<rva> <bytes in hex>". Copied from GameAssembly.dll

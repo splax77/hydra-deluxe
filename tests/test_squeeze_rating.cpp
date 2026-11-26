@@ -1288,7 +1288,10 @@ TEST_CASE("BackendSqueeze::summarystr: a scaled row's word follows its eff. figu
                 br.row.summarystr(br.squeezed_out, br.note.effective_ms, leeway);
             // The same row with no figure: banded on its raw need.
             const std::string raw_word = br.row.summarystr(br.squeezed_out, std::nullopt, leeway);
-            const double need = backend_row_timing(off, br.squeezed_out, leeway);
+            // The row's own forced points, as summarystr reads them: a row
+            // the same-pad order makes this window pay needs no timing.
+            const double need =
+                backend_row_timing(off, br.squeezed_out, leeway, br.row.forced_sp_points);
             if (need > 0.0 && br.note.effective_ms) {
                 ++banded_on_figure;
                 // The band is the figure's; the tag after it is the raw word's.

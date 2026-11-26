@@ -2,7 +2,7 @@
 
 This page covers the game's classes and fields that the tools read, the per-note hooks, the bot, the game's MIDI kit, and how the two builds name things.
 It describes build 1.1 (v1.1.0.6142), and says where 1.0 (v1.0.0.4045) differs.
-Last write-back: 2026-11-23.
+Last write-back: 2026-11-26.
 
 Most rows here are about the game's own layout, which no Hydra rule reads. Their Ruling line says so. The rules these fields feed (timing, Star Power, scoring) live on pages 03, 05 and 06. Paths that start `RUNS` mean `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-10-28\`; `GD` means Ghidra's full decompile `ghidra_decompile_all.txt`, which `code/README.md` describes (it is not in the repo); `dump.cs` is `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps\6142\dump.cs`; `overlay-spike` means `tools/ch_probe/experiments/results/overlay-spike/`, whose result files are in the repo.
 
@@ -87,6 +87,16 @@ Game code (6142): `CalibrationWindow` (no method read); `Calibrator.Update`, RVA
 Hydra: no owner (grep for `calibrat` in src/ finds nothing).
 Ruling: none needed: no Hydra rule reads it.
 Found: 2026-10-30, session b02ab3e6 (the reference build).
+
+### IN-101 GameManager keeps four player slots, and a slot with no player stays null
+
+Rule: A `GameManager` method at RVA `0xB5220` makes three arrays of four slots: `GameManager.playerObjects` (+0x58) as a `BasePlayer[4]`, the array at `#449+0x168` as four of the engine class (the type of `BasePlayer.engine`), and the `GameObject[4]` at `#449+0x60`. It then walks slots 0 to 3 of `GlobalVariables.playerList` and fills slot i only when that slot holds a player. A slot is skipped when it has no Rewired player and its profile is not a remote player (the test `0x337540`). Online, with the setting "only_show_local_players" on, a slot whose profile is a remote player is skipped too (the test `0x337720`, IN-64). For a slot it fills, `#449+0x60`[i] is the player's instantiated game object, `#449+0x168`[i] is that player's `BasePlayer.engine`, and `playerObjects`[i] is the `BasePlayer`. A skipped slot stays null, and the arrays always have four entries. Which slots a one-player game fills was not read: it depends on what `GlobalVariables.playerList` holds, which this listing does not show.
+Label: Proven in the game's code
+Evidence: `code/6142/gm_player_slots_B5220.asm` lines 127 to 133 (`playerObjects`), 134 to 140 (+0x168) and 154 to 160 (+0x60); the loop counter at lines 161 and 467 to 469; the slot read at lines 163 to 177 and the two skip tests at lines 180 to 184 and 185 to 205; the stores at lines 233 (+0x60), 271 to 283 (the engine) and 299 (`playerObjects`). `code/6142/gm_player_slots_B5220.md` explains the lines, the tests `0x337540` and `0x337720` (read with chdis for that note, no listing kept) and the setting, whose name is in `code/6142/settings_load_374D50.asm` lines 2245 to 2255. The field types are `dump.cs` lines 25300, 25301, 25351 and 48770. Other writers of `playerObjects` were not searched.
+Game code (6142): `GameManager` method RVA `0xB5220` (scrambled name, `dump.cs` line 25566); `GameManager.playerObjects`, `#449+0x60`, `#449+0x168`, `BasePlayer.engine`, `GlobalVariables.playerList`; the slot tests of class #1435, RVA `0x337540` and RVA `0x337720` (scrambled names; `code/names-6142.tsv`).
+Hydra: no owner of this rule. `engineByPath` in tools/ch_mcp/agent/kit.ts is the owner that reads `playerObjects`; the array this method makes always has four entries, and a slot with no player is null.
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
 
 ## The drum engine
 
@@ -301,6 +311,16 @@ Game code (6142): not found.
 Hydra: no owner. The tool still has a breakpoint route (tools/ch_probe/debugger.py). The runner that wrote breakpoints into the game's code was tools/ch_probe/experiments/active_probe.py (removed; `git show a081f660:tools/ch_probe/experiments/active_probe.py`), line 215.
 Ruling: none needed: no Hydra rule reads it.
 Found: 2026-09-25, session 8157f2dc.
+
+### IN-104 The drum miss handler runs once per unhit gem, and the note's state word says whether it was missed or granted
+
+Rule: Each frame the engine's update walk goes through the notes whose window has passed, and for each gem of such a chord whose hit and missed bits are both clear it calls the engine's slot 4, the miss handler. The drum engine's override takes the engine first and the note second. It ends one of two ways. It jumps to the base miss, whose first act sets the note's Missed bit, or it jumps through slot 11 to the drum hit, which sets the note's Hit bit before it scores (except on one early return, which sets neither). The fill-end grant of page 04's FL-31 and the lane grants of page 03's TM-45 are the second way. So once the handler has returned, the note's state word tells a real miss from a grant, and a hook on the handler's entry sees every gem the game marked missed, one call each.
+Label: Proven in the game's code
+Evidence: The walk is `docs/audit/drum-lanes/play/f20f5810_base_update.asm`: lines 216 to 228 take each note of the chord, skip it when the getter `0x214B6D0` (the note's +0x84 masked with 0x3, Hit or Missed, IN-89) is true, and otherwise call slot 4 through the class at +0x178 with the engine in rcx and the note in rdx; lines 229 to 233 move to the chord's next note. The note's time is its +0x28 (line 69), which the note build sets to its tick's time in seconds (`code/6142/note_build_20D4BE0.asm` lines 240 to 267 and `code/6142/note_ctor_214BF10.asm` line 27, as page 03 reads them). A byte scan of the il2cpp and .text sections finds no direct call or jump to `0x20DCAD0` and one pointer to it, in .data (its method table entry), so it is reached only through that slot. The override, `docs/audit/drum-lanes/f20dcad0.asm`, keeps the note in rdi and the engine in rbx (lines 4 and 5). Line 87 jumps to the base miss `0x20F3610`; line 65 jumps through the class at +0x1E8, slot 11, the drum hit `0x20DE770` (`docs/audit/drum-lanes/FINDINGS-play-time.md`, "Lane hit versus normal hit"). The base miss, `docs/audit/drum-lanes/play/f20f3610_base_miss.asm` lines 11 to 16, calls the note setter 0x214B680 with true, which ors 0x2 into the note's +0x84 word (read with tools/ch_mcp/chdis.py on the 6142 DLL, 2026-11-26: `or ax, 2` then the store to +0x84). The drum hit, `docs/audit/drum-lanes/f20de770.asm` lines 118 to 121, calls the setter `0x214BB60` with true, which ors 0x1 into the same word (chdis.py, same day), then calls the base hit at line 125; its early return at lines 84 to 90 comes before that and sets neither bit. Bits 0x1 and 0x2 of +0x84 are Hit and Missed by the enum the dump types that field with (IN-89). The note class is #8597 (`dump.cs` line 548368, outside the repo), with the time at +0x28, the pad word at +0x80 and the state word at +0x84 (lines 548374, 548386 and 548388); the pad word's bits are NL-50's on page 02, and its cymbal test `0x214BE30` is SC-02's on page 06. The handler's own branches before the jumps are FL-31's and TM-45's. Who calls the walk was not traced to its end: it is slot 13 of the base engine (`dump.cs` line 530152), with two direct calls at 0xFADB5B and 0xFBCA40 in code the dump names no method for, and no call through slot 13 was found in the engine's code between 0x20DC000 and 0x20F8000 (byte scan for a call through +0x208).
+Game code (6142): the drum miss handler, slot 4 of #8255, RVA `0x20DCAD0`; the base update walk RVA `0x20F5810`; the base miss RVA `0x20F3610`; the drum hit RVA `0x20DE770`; the note's Hit setter RVA `0x214BB60`; the note's hit-or-missed getter RVA `0x214B6D0`
+Hydra: no owner in `src/`: Hydra's paths hit every note. The kit agent's miss trace reads it (tools/ch_mcp/miss_trace.json, tools/ch_mcp/agent/misstrace.ts, `miss_outcome` in tools/ch_mcp/kit_tools.py).
+Ruling: none needed: no Hydra rule reads it.
+Found: 2026-11-26, session 80607634 (task ch-miss-trace).
 
 ## The Star Power fields
 
@@ -540,7 +560,7 @@ Rule: Keys sent with SendInput reach Clone Hero for all eight drum keys, and a p
 Label: Unknown
 Evidence: one part is proven in a live run. In `overlay-spike/run1_cal0_play_chart.txt` lines 83 to 87, a key-press run on a chart of 857 notes reads "Notes: 857, Hits: 857, Misses: 0" and a best streak of 857 (old output: play_chart's summary no longer prints those counts), so the injected keys reached the game for every note of that chart. That file does not say the keys were sent with SendInput, and it does not show which of the eight keys the chart used. The rest stays unchecked: the Notepad test and the 60 fps measurement are in session 8157f2dc's transcript only, and the video was not opened. The eight keys themselves are `DEFAULT_BINDINGS` at tools/ch_probe/input_driver.py line 69, whose comment says they were read off the game's Controller Remap screen on 2026-09-25. The game's own saved map now backs that comment: `testdata/ch_runs/ls-g1-run1/rewired-key/player1-drums-keyboard-map.reg` is Player 1's drums keyboard map from Rewired's registry key, kept from run ls-g1-run1, and `tools/ch_probe/tests/test_input_driver.py` checks that it gives each of the eight lanes the key `DEFAULT_BINDINGS` gives it.
 Game code (6142): none (input arrives through the game's Rewired input system).
-Hydra: no owner. The tool's key map is `DEFAULT_BINDINGS` (tools/ch_probe/input_driver.py line 69, used by tools/ch_probe/experiments/key_delivery_test.py and the ch_mcp tests).
+Hydra: no owner. The tool's key map is `DEFAULT_BINDINGS` (tools/ch_probe/input_driver.py line 69, the default for `InputDriver` in that file, and used by the ch_probe and ch_mcp tests).
 Ruling: none needed: no Hydra rule reads it.
 Found: 2026-09-25, session 8157f2dc; the 857-of-857 run file and the key map's source, 2026-11-08, session 77057df2 (docs-gaps search); the saved key map, 2026-11-20, session 79ad8d0f (test fix chunk C199).
 
@@ -1004,9 +1024,61 @@ Hydra: no owner. The chart hash is Clone Hero's song id (page 01, CR-10); the to
 Ruling: none needed: no Hydra rule reads it.
 Found: 2026-10-10, session c8856afd; 2026-10-09, session e8435f64; the open play-count question, 2026-11-08, session 77057df2 (docs-gaps search); the writer, 2026-11-11, session 428cf079 (unknowns audit).
 
+## Pause
+
+### IN-98 One GameManager method pauses a running song and unpauses a paused one
+
+Rule: The pause toggle reads `GameManager.isPaused`. When it is clear and `GameManager.isSongOver` is clear, it pauses the song's audio, sets `GameManager.isPaused`, sets Unity's time scale to 0.0, and opens the menu held in `GameManager.pauseMenu`. When the game is connected online, it skips the audio pause and the time scale and only sets the flag and opens the menu. The online test is `CHNetManager`'s connected test: it returns true only when the manager's `ConnectionState` (`#672+0x38`) is Connected (2); NotConnected is 0 and Connecting is 1. When `GameManager.isPaused` is set, it starts the resume rewind (TM-65) after setting the time scale to 1.0 (line 258), or, when connected online, clears the flag at once with no rewind. The method's one argument is a player object (class #1435, which holds a Rewired player). The toggle stores it in the pause menu's `#824+0x20`, the `BaseMenu` field of that type, before it opens the menu. `GameManager.Update` passes null in one of its two calls and `GlobalVariables.spectatorPlayer` in the other. The only checks that refuse a pause are those two flags: it reads no song time before pausing, so nothing in it refuses a pause at the song's first frame. Both branches walk `GameManager.playerObjects` by its length and call a method on each entry, but pass over an entry that is null or destroyed (Unity's `op_Inequality` with null). A slot with no player is null (IN-101), so the loops pass over it. The toggle never opens or closes the menu when it unpauses: the unpause branch does not read `GameManager.pauseMenu`. The menu's own Resume calls the toggle after it has faded itself out (IN-102), so a caller that runs the toggle alone unpauses the song and leaves the pause menu on screen.
+Label: Proven in the game's code
+Evidence: `code/6142/gm_pause_toggle_B9680.asm` lines 27 and 33 (the two guards), 60 to 91 and 284 to 312 (the two player loops, with the null test at lines 77 to 82 and 299 to 304), 247 to 312 (the unpause branch, which has no read of +0x140), 111 (audio pause), 121 and 173 (the flag), 122 and 123 (time scale 0.0), 157 to 171 (the menu), 245 to 267 (the unpause branch); its twin `code/6142/gm_score_disabled_4_B5F90.asm` has the same branches (lines 27, 32, 107, 118, 169 and 235 to 255). The online test is called at lines 57 and 253; it is `code/6142/net_connected_145FE0.asm` lines 1 to 3 (compare the byte at `+0x38` with 2, `sete`, return), and `dump.cs` line 36283 types that byte as `ConnectionState`, whose values are at lines 805466 to 805472. The argument: line 5 keeps rdx in r15, and lines 165 to 168 store it at the menu's `+0x20` (`dump.cs` lines 25527, 44730 and 73337 to 73342 give the types); `code/6142/gm_update_C05A0.asm` lines 136 to 139 pass null and lines 224 to 230 pass `GlobalVariables.spectatorPlayer` (`dump.cs` line 55808). Callers inside GameManager, found by disassembling all of its methods: `GameManager.Update` (`code/6142/gm_update_C05A0.asm` lines 139 and 230, the second after a Rewired button-down of action 16, whose name was not checked) and `GameManager.OnApplicationFocus`, among others listed in the toggle's note. Whether a call before the song's audio has started is safe was not read further than these two guards.
+Game code (6142): `GameManager.isPaused`, the toggle at RVA `0xB9680` and its twin at RVA `0xB5F90`; `CHNetManager`'s connected test at RVA `0x145FE0` and its field `#672+0x38`; the menu field `#824+0x20` (scrambled names; `code/names-6142.tsv`).
+Hydra: no owner in Hydra. The `ch` server's launch hold calls this toggle to pause a song and again to unpause it (`updateEntered` in tools/ch_mcp/agent/launch_core.ts).
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634; the online test and the argument read later the same day, session 80607634; the player loops and what the unpause leaves on screen read later the same day, session 80607634
+
+### IN-99 What the pause menu does with drum and Start presses is not read
+
+Rule: Unknown. The pause branch gets the `PauseMenu` component of `GameManager.pauseMenu`, stores its player argument in the menu's `#824+0x20` (IN-98; null when `GameManager.Update`'s first call makes the pause) and calls the menu's method `0x23C790`. How the menu unpauses is now known: its Resume, `0x23AC90`, fades the menu out and calls the toggle (IN-102). Which press or menu item reaches that Resume, whether Start does, and whether pads move the menu's cursor are not known. While paused offline, `GameManager.Update` returns before its own pause-button read (TM-67), so an unpause offline does not come from that read.
+Label: Unknown
+Evidence: looked at `code/6142/gm_pause_toggle_B9680.asm` lines 157 to 171, `code/6142/gm_update_C05A0.asm` lines 68 to 79 and 136 to 139, and `code/6142/pausemenu_resume_23AC90.asm` (IN-102). The method `0x23C790` and the menu's input handling were not disassembled, and no caller of `0x23AC90` was searched for.
+Game code (6142): the toggle's call is to `PauseMenu` RVA `0x23C790` (scrambled name, `dump.cs` line 53595), not read; the Resume is `PauseMenu` RVA `0x23AC90` (IN-102).
+Hydra: no owner
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
+### IN-100 GameManager's static getter finds the GameManager by a scene search when its static is empty
+
+Rule: `GameManager` has a static getter at RVA `0xB9DB0` that returns a GameManager. It reads the GameManager kept in the first word of `GameManager`'s statics (+0x0). When that word is null, or holds a destroyed object (Unity's `op_Equality` with null is true for both), it calls Unity's `FindObjectOfType<GameManager>`, stores the result in that word and returns it. No direct call to `0xB9DB0` was found in the DLL's code (an E8 rel32 scan of `.text`), and `GameManager.Awake` (RVA `0xB41A0`) holds no reference to `GameManager_TypeInfo`, the class record that leads to the statics, so nothing is known to fill the word before the getter's own search does.
+Label: Proven in the game's code
+Evidence: `code/6142/gm_instance_getter_B9DB0.asm` lines 12 to 24 (the read of statics +0x0 and the `op_Equality` test), lines 29 to 37 (the `FindObjectOfType<GameManager>` call and the store) and lines 38 to 43 (the return of the word). The "no direct call" and the `Awake` reads come from the main session's scan of 2026-11-26, not from this listing; a call through a pointer or a virtual slot would not show in that scan.
+Game code (6142): `GameManager`'s static getter, RVA `0xB9DB0` (scrambled name; `code/names-6142.tsv`); `GameManager.Awake`, RVA `0xB41A0`.
+Hydra: no owner. The `ch` server's agents find the GameManager by a one-shot hook on `GameManager.Update` (`nextGameManagerUpdate` in `tools/ch_mcp/agent/gamemanager.ts`), not by this getter.
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
+### IN-102 The pause menu's Resume fades the menu out and then calls the pause toggle; the toggle alone leaves the menu on screen
+
+Rule: `PauseMenu` has a Resume method at RVA `0x23AC90`. When `PauseMenu.WasSettingsChanged` is set and the game is not connected online, it opens the confirmation "You must restart, settings were changed" with the buttons "Restart" and "Quit", and returns with the song still paused. Otherwise it sets Unity's time scale to 1.0 and makes the menu's closing calls: `PauseMenu.persistantElementsFader` and two `BaseMenu` methods, one given the text "Resume". Then, when `GameManager.RestartAfterPause` and the bool `#998+0x1D5` are both clear, it calls a `SongDetails` method on `PauseMenu.songDetails`, fades `PauseMenu.fader` towards 0.0, makes one more `BaseMenu` call and calls the pause toggle (IN-98) on `PauseMenu.gameManager` with a null player, which unpauses. When either is set, it calls `PauseMenu` `0x23D960`, the restart path, instead. The toggle's unpause branch never touches the menu, so code that calls the toggle by itself unpauses the song but leaves the PAUSED menu drawn over the playing song.
+Label: Proven in the game's code
+Evidence: `code/6142/pausemenu_resume_23AC90.asm` lines 23 to 72 (the settings test, the online test at line 34 and the confirmation), 73 to 89 (the time scale and the closing calls), 90 to 117 (the two tests, the fade and the toggle call at line 117) and 119 to 122 (the restart path), explained in `code/6142/pausemenu_resume_23AC90.md`, which also says which callees were not read. The fields are `dump.cs` lines 53397 to 53443 and `GameManager.RestartAfterPause` is line 25329. That the toggle leaves the menu up is `code/6142/gm_pause_toggle_B9680.asm` lines 247 to 312, which have no read of `GameManager.pauseMenu`. It was seen live on 2026-11-26 in session 80607634: in the run `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\speed-run-plain\live-3`, `state-1.jsonl` reads `GameManager.isPaused` true twice and then false, with `GameManager.songTime` moving from 60.29 s to 69.65 s. The user's screenshot of the PAUSED menu over the playing song is not kept in that folder, and the run's files do not record the toggle call itself.
+Game code (6142): `PauseMenu` Resume, RVA `0x23AC90` (scrambled name, `dump.cs` line 53496); the restart path RVA `0x23D960`; `PauseMenu.WasSettingsChanged`, `PauseMenu.gameManager`, `PauseMenu.songDetails`, `PauseMenu.fader`, `PauseMenu.persistantElementsFader`, `#998+0x1D5`; `GameManager.RestartAfterPause`; the toggle RVA `0xB9680`.
+Hydra: no owner in Hydra. The `ch` server's launch hold calls the toggle itself, with a null player, to pause, and lets go by calling this Resume on the menu it caught (IN-103), so the menu is hidden before the song unpauses (`updateEntered` in tools/ch_mcp/agent/launch_core.ts).
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
+### IN-103 The pause menu's per-frame Update takes the menu in rcx and reads its GameManager first
+
+Rule: `PauseMenu` overrides Unity's `Update` at RVA `0x23E550`. It takes the menu as its first argument (`rcx`, kept in `rbx`) and, after a one-time metadata check, its first field read is `PauseMenu.gameManager` at `+0x120`. When that is null it skips the rest. So a hook on this method's entry sees, each frame the menu's Update runs, which menu it is and which GameManager it belongs to.
+Label: Proven in the game's code
+Evidence: `code/6142/pausemenu_update_23E550.asm` lines 1 to 12: `mov rbx, rcx` at `0x23E55D`, the read of `[rbx + 0x120]` at `0x23E575` and the null test at `0x23E581`. The rest of the method was not read, so what it does with the GameManager is not known. That Update runs while the song is paused is not shown in the code; the ch server's next held run is the check.
+Game code (6142): `PauseMenu.Update`, RVA `0x23E550` (`dump.cs` line 53538); `PauseMenu.gameManager` `+0x120` (IN-102).
+Hydra: no owner in Hydra. The `ch` server's launch hold hooks this method to catch the menu its pause opened, because a hook on the menu's open method `0x23C790` cannot fire for the toggle's call to it (docs/agents/clone-hero-mcp.md, the safety rules).
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
 ## Rows waiting on a live run
 
-IN-19, IN-20, IN-21, IN-27, IN-29, IN-36, IN-44, IN-80. See `live-checks.md`.
+IN-19, IN-20, IN-21, IN-27, IN-29, IN-36, IN-44, IN-80, IN-99. See `live-checks.md`.
 
 ## Open splits
 
