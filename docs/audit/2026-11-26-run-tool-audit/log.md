@@ -40,6 +40,11 @@ Correction: the main session first re-pinned at 743bbddec, reading `git log`'s n
 - F3-branch: whether `early_move_refusal` really keeps a squeezed-out chord out of `pay_changes` (by reading only, no run); the branch's tests beyond a grep; SP-29's page text in full; rulings beyond `code-and-engine.md` line 12.
 - F4-main: `sp_tools.py` lines 371-570 (`ch_sp_between` and the other row questions); `edge_probe.py`, `watch_window.py` and `engine.pressed_input_hit`; the session cards beyond a grep for the two window names.
 - F5-branch: whether two chords can be timed from one end read; `kit_tools.py` `entries_for` past the lines its report names, and the kit agent's `retime_message` path; whether later groups keep their order once their aims all move to the floor (C28); the branch's C++ tests.
+- F5-main (it wrote no file; the main session saved its hand-back as `reports/F5-main.md`): `kit_tools.py` 400-835 and 905-1752; `game_tools.py` 540-1225 and 1390-1953; `bot_run.py` beyond the cap; `kit.ts` beyond the play and press handlers; `stall_harness.py`, `edge_probe.py` and `overlay_logs.py`; the history of 150, 5 and 1 beyond ae03930c1; the 2026-11-08 player audit's ledger and exits, for earlier row ids on F5-main-02, -04, -05 and -11.
+
+## Coverage check after T2
+
+Every scout id appears in some report: W1 (F3-branch, agrees with the withdrawal); C01-C10, N1, N2 (F1-main, F1-branch); C11-C17 (F2-main, F2-branch); C18-C21 (F3-main, F3-branch); C22, C23 (F4-main); C24-C33, N3 (F5-main, F5-branch). No id is unmentioned.
 
 ## Open list
 
