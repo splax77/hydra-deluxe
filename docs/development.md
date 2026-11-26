@@ -531,7 +531,10 @@ the read its aim assumed (`aim_end_ms`), its own end as planned
 also carries `read_range_ms`, a `[low, high]` pair: the reads over which that
 conversion holds, from the read end's `steady_spans` in
 src/core/squeeze_rating.cpp (a side with no tempo or time signature change
-past it is null). A press with no end carries null in each. For every
+past it is null). A press with no end carries null in each. Every press also
+carries `judge_after_ms`: the time it must be judged strictly after, because an
+earlier chord's press on one of its pads may be judged until then (TM-50 on
+docs/clone-hero/03-timing.md), or null when it has none. For every
 squeeze it names the chord whose press moves the end and splits the room
 equally between the two presses. When that equal split would press the
 anchor the other way, or move the anchor, the own end or the read end out
