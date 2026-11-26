@@ -172,7 +172,7 @@ None. This audit starts no game and makes no live run.
 
 ## Out of scope
 
-Three of these leave out part of the run tool you asked about. They are marked "Question 1" and are your call, not settled here. The rest narrow nothing you asked for.
+Three of these leave out part of the run tool you asked about. They are marked "Question 1", and your answer to it (below) settles each. The rest narrow nothing you asked for.
 
 - **Fixing anything.** The audit only reads. Fixes are T9's later plans.
 - **The live 5000% run and its schedule fixes.** They are separate work. The audit reads the branch and does not change or block it.
@@ -186,6 +186,8 @@ Three of these leave out part of the run tool you asked about. They are marked "
 ## Questions
 
 1. **Does the audit leave out the launch and menu tools, the probe scripts nothing in scope calls, and the tool's tests?** You asked for the whole run tool. The plan reads the press schedule, the player, the kit agent's frame picker, the kit tools and the compare tools. Leaving out those three narrows that, and the plan does not settle it. Options: (a) leave the three out, as written; (b) put any of them in, and name which. If (b), the families in this plan take their homes too, and T2's scouts read more. What you will see changes in no case, because the audit only reads. The plan has no other question; it needs your yes to start, with this answer.
+
+   Your answer, 2026-11-26, typed in chat: "launch tools are out of scope for this audit. unused scripts are dead weight and should be deleted. tests can be addressed if needed, for now leave the mout." So the launch and menu tools and the tests stay out. The unused probe scripts are not audited; they are deleted as separate work, on their own branch with its own review, from a list the main session shows you first. T0 no longer lists them; it checks the deletion has merged or is still pending, and writes which in `log.md`.
 
 ## Promise map
 
