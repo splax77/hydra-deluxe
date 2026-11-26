@@ -40,7 +40,7 @@ const ChordNote& note_at(const ChordTimes& chords, const PadOrderNote& n) {
 }
 
 // The place of the chord on `tick`; the case's chart puts one there.
-int place_of(const ChordTimes& chords, int64_t tick) {
+int chord_place_on(const ChordTimes& chords, int64_t tick) {
     const std::optional<int> place = chords.at(tick);
     REQUIRE(place.has_value());
     return *place;
@@ -48,14 +48,14 @@ int place_of(const ChordTimes& chords, int64_t tick) {
 
 // The parsed note of `color` in the chord on `tick`.
 ChordNote note_of(const ChordTimes& chords, int64_t tick, NoteColor color) {
-    const std::optional<ChordNote>& note = chords.chords[static_cast<size_t>(place_of(chords, tick))].at(color);
+    const std::optional<ChordNote>& note = chords.chords[static_cast<size_t>(chord_place_on(chords, tick))].at(color);
     REQUIRE(note.has_value());
     return *note;
 }
 
 // Whether `out` names the note of `color` in the chord on `tick`.
 bool returns(const ChordTimes& chords, const std::vector<PadOrderNote>& out, int64_t tick, NoteColor color) {
-    const int place = place_of(chords, tick);
+    const int place = chord_place_on(chords, tick);
     for (const PadOrderNote& n : out)
         if (n.chord_place == place && note_at(chords, n).colortype == color) return true;
     return false;
@@ -74,7 +74,7 @@ TEST_CASE("hit_before: a kick run returns every earlier kick after the tick, and
     REQUIRE_FALSE(same_pad(note_of(chords, 384, NoteColor::Blue), note_of(chords, 960, NoteColor::Kick)));
     REQUIRE(lane_bit(note_of(chords, 384, NoteColor::Blue)) != lane_bit(note_of(chords, 960, NoteColor::Kick)));
 
-    const std::vector<PadOrderNote> out = hit_before(chords, place_of(chords, 960), 0);
+    const std::vector<PadOrderNote> out = hit_before(chords, chord_place_on(chords, 960), 0);
     CHECK(out.size() == 4);
     for (int64_t tick : {192, 384, 576, 768}) {
         CAPTURE(tick);
@@ -101,7 +101,7 @@ TEST_CASE("hit_before: a yellow cymbal before a yellow tom shares its pad only w
     REQUIRE_FALSE(pro_tom.is_cymbal());
     REQUIRE(lane_bit(pro_cymbal) != lane_bit(pro_tom));
     CHECK_FALSE(same_pad(pro_cymbal, pro_tom));
-    CHECK(hit_before(pro, place_of(pro, 384), 0).empty());
+    CHECK(hit_before(pro, chord_place_on(pro, 384), 0).empty());
 
     // Pro Drums off: the parser drops the cymbal flag (cymbal_counts), the two
     // notes get one lane bit, and the cymbal is returned for the tom.
@@ -111,7 +111,7 @@ TEST_CASE("hit_before: a yellow cymbal before a yellow tom shares its pad only w
     REQUIRE_FALSE(plain_cymbal.is_cymbal());
     REQUIRE(lane_bit(plain_cymbal) == lane_bit(plain_tom));
     CHECK(same_pad(plain_cymbal, plain_tom));
-    const std::vector<PadOrderNote> out = hit_before(plain, place_of(plain, 384), 0);
+    const std::vector<PadOrderNote> out = hit_before(plain, chord_place_on(plain, 384), 0);
     CHECK(out.size() == 1);
     CHECK(returns(plain, out, 192, NoteColor::Yellow));
 }
@@ -127,7 +127,7 @@ TEST_CASE("hit_before: a double kick before a kick is returned, because the two 
     REQUIRE(lane_bit(twox) == lane_bit(kick));
     CHECK(same_pad(twox, kick));
 
-    const std::vector<PadOrderNote> out = hit_before(chords, place_of(chords, 384), 0);
+    const std::vector<PadOrderNote> out = hit_before(chords, chord_place_on(chords, 384), 0);
     CHECK(out.size() == 1);
     CHECK(returns(chords, out, 192, NoteColor::Kick));
 }
@@ -140,7 +140,7 @@ TEST_CASE("hit_before: a note at or before the tick, or after the chord, is neve
         "  576 = N 0 0\n"
         "  768 = N 0 0\n");
     // The tick is the second kick's own: that kick is at it, not after it.
-    const std::vector<PadOrderNote> out = hit_before(chords, place_of(chords, 576), 192);
+    const std::vector<PadOrderNote> out = hit_before(chords, chord_place_on(chords, 576), 192);
     CHECK(out.size() == 1);
     CHECK(returns(chords, out, 384, NoteColor::Kick));
     CHECK_FALSE(returns(chords, out, 0, NoteColor::Kick));
@@ -148,7 +148,7 @@ TEST_CASE("hit_before: a note at or before the tick, or after the chord, is neve
     CHECK_FALSE(returns(chords, out, 768, NoteColor::Kick));
 
     // A tick at or past every earlier chord leaves nothing to hit first.
-    CHECK(hit_before(chords, place_of(chords, 576), 384).empty());
+    CHECK(hit_before(chords, chord_place_on(chords, 576), 384).empty());
     // A place that is not in the list is refused.
     CHECK_THROWS_AS(hit_before(chords, static_cast<int>(chords.chords.size()), 0), std::out_of_range);
     CHECK_THROWS_AS(hit_before(chords, -1, 0), std::out_of_range);
@@ -163,7 +163,7 @@ TEST_CASE("hit_before: a chord on two pads returns earlier notes on either pad")
     REQUIRE(lane_bit(note_of(chords, 576, NoteColor::Yellow)) != lane_bit(note_of(chords, 768, NoteColor::Kick)));
     REQUIRE(lane_bit(note_of(chords, 576, NoteColor::Yellow)) != lane_bit(note_of(chords, 768, NoteColor::Red)));
 
-    const std::vector<PadOrderNote> out = hit_before(chords, place_of(chords, 768), 0);
+    const std::vector<PadOrderNote> out = hit_before(chords, chord_place_on(chords, 768), 0);
     CHECK(out.size() == 2);
     CHECK(returns(chords, out, 192, NoteColor::Kick));
     CHECK(returns(chords, out, 384, NoteColor::Red));
