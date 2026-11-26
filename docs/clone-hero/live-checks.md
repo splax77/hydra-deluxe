@@ -130,15 +130,13 @@ FL-27, the Ladies Talk check, is the first entry on this page.
 
 ## Page 7: internals
 
-**IN-19.** Question: does `0x20DEEC0` fire only for hit notes? Pass: on a run with misses its calls equal the game's hit-note count in every section. Fail: calls exceed it. A bot never misses, so it needs a key-press run with misses and a menu start; no Star Power.
-
-**IN-20.** Question: does `0x20DE770` fire for a missed note? Pass (hit-only): its count equals the hit-note count. Fail: it also counts misses. Needs a key-press run with misses and a menu start; no Star Power.
+**IN-108.** Question: does `0x20DEEC0` fire only for hit notes? The code shows one route to it, the drum hit's tail after the Hit bit is set (IN-19); other callers through slot 6 were not ruled out. Pass: on a run with misses its calls equal the game's hit-note count in every section. Fail: calls exceed it. A bot never misses, so it needs a key-press run with misses and a menu start; no Star Power.
 
 **IN-21.** Question: do key presses carry a lane value that fails the dynamics threshold? Pass: the lane byte (+0x309 to +0x310) on a key press stays on the failing side of the threshold, and a bot hit passes it. Fail: key presses register accents or ghosts. Needs one bot run and one key-press run with a menu start; no Star Power.
 
 **IN-27.** Question: with Star Power off, does anything clear the flag at +0x130 after a gain sets it? The per-update method clears it only while Star Power is on (GD line 53572); read the other writers and clearers first (xrefs to +0x130). Pass: the flag turns on at every gain and at a clamp, and off where the clearing code says. Fail: it follows some other pattern. A bot never gains meter, so it needs Star Power gains: a key-press run with a phrase that overfills the meter and an activation, from a menu start.
 
-**IN-29.** Question: does `GlobalVariables.currentSongEntry` hold the playing song for the whole song? The song-load method sets it to the song it loads, in the game's code; ten other stores to it were not read. Pass: read at the start, during a pause and at the end of a song, its checksum equals the song's checksum in `scorestats.json` each time. Fail: null or another song at any read. Needs a menu start, so the pause menu can be opened; no Star Power.
+**IN-29.** Question: does `GlobalVariables.currentSongEntry` hold the playing song for the whole song? The song-load method sets it to the song it loads, in the game's code; of fifteen other stores, a pause-menu one sets it to an entry of a song list and a song-select one clears it, and the other thirteen were not read. Pass: read at the start, during a pause and at the end of a song, its checksum equals the song's checksum in `scorestats.json` each time. Fail: null or another song at any read. Needs a menu start, so the pause menu can be opened; no Star Power.
 
 **IN-36.** Question: does the results screen ignore keys after every command-line bot run, and take them after a menu-started run? Pass: keys work after a menu start and not after a bot run. Fail: keys fail after both, or work after both. Needs one bot run and one menu-started run; no Star Power.
 
