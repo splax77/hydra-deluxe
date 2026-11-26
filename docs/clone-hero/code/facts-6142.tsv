@@ -29,9 +29,11 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	3374	Controller	id		0x10	Controller.id
 6142	field	3552	klsJZEbePNFHOElxoemRqoRxlknQ	cwtjUtrzIezHxRjVXouFZmLpzLQK		0xD0	#3552+0xD0
 6142	field	449	GameManager	audioCal		0x6C	GameManager.audioCal
+6142	field	449	GameManager	farthestTimeReached		0x88	GameManager.farthestTimeReached
 6142	field	449	GameManager	isPaused		0x90	GameManager.isPaused
 6142	field	449	GameManager	isSongOver		0x91	GameManager.isSongOver
 6142	field	449	GameManager	lastSongTime		0x80	GameManager.lastSongTime
+6142	field	449	GameManager	pauseMenu		0x140	GameManager.pauseMenu
 6142	field	449	GameManager	practiceSpeed		0xD8	GameManager.practiceSpeed
 6142	field	449	GameManager	songLength		0x50	GameManager.songLength
 6142	field	449	GameManager	songTime		0x70	GameManager.songTime
@@ -146,7 +148,10 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	1037		ʾʶʳˀʼʿʳʹʹʶˀ	0x253060		0x253060
 6142	method	1037		ˀˀˀʷʼʿʹʽʿʿʸ	0x253940		0x253940
 6142	method	1037		ˁʺʾʾʵʲʲʻˀʿʵ	0x253EF0		0x253EF0
+6142	method	1043		ʴʿʹʲʴʷʶˁʶˁʺ	0x245C80		0x245C80
+6142	method	1043		ʷʹʻʶˁʻˀʽʴʹʽ	0x247BA0		0x247BA0
 6142	method	1043		ʷʺʽʲʵʵʹˀʹˁʷ	0x247CB0		0x247CB0
+6142	method	1043		ˀʲʿˀʾʽʳʸʾʲʳ	0x24DB20		0x24DB20
 6142	method	1043		ˀʵʺʼʾʷˀˀʿˁʿ	0x24DC30		0x24DC30
 6142	method	1043		ˁʼʿʶʳˀʼʾʳˁʲ	0x24EDF0		0x24EDF0
 6142	method	1048	GlobalVariables	Start	0x232E90		0x232E90
@@ -556,11 +561,16 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	182		ʷʽʷʵʽʲʾʶʴʵʷ	0x373F30		0x373F30
 6142	method	182		ʿʽʾʹʳʼʸʾʳʻʹ	0x374310		0x374310
 6142	method	1874	AppDomain	InitializeLifetimeService	0x84220		0x84220
+6142	method	190	BassAudioManager	ʲʼʽʿʲʾʺʺʳˁʸ	0x364CD0		0x364CD0
 6142	method	190	BassAudioManager	ʴʴʳʶʺʴʾʲʸʶˀ	0x365F10		0x365F10
 6142	method	190	BassAudioManager	ʵˀʸʼʶʸʶʸʹʷʴ	0x366FC0		0x366FC0
+6142	method	190	BassAudioManager	ʷʻʶˀʾʵʸˀʳˀʽ	0x3681A0		0x3681A0
 6142	method	190	BassAudioManager	ʸʾʼʶʸʺʿʲʶʴʺ	0x368590		0x368590
 6142	method	190	BassAudioManager	ʸˁʸʵʹʼʴʽʳˁʺ	0x3687C0		0x3687C0
+6142	method	190	BassAudioManager	ʹʻˀʳʿʸʾʿʳʼʵ	0x368D10		0x368D10
 6142	method	190	BassAudioManager	ʺʴʻʼʴʿʼʿʳˁʷ	0x369810		0x369810
+6142	method	190	BassAudioManager	ʽʷʲʾʷʽˁʾˁʹʷ	0x36B440		0x36B440
+6142	method	190	BassAudioManager	ʽʻʳʳʳʺʶʶˀʹʳ	0x36B590		0x36B590
 6142	method	190	BassAudioManager	ʾʳʸʴʻʳʾʴʺˀʺ	0x36B700		0x36B700
 6142	method	190	BassAudioManager	ˀʿʷʾʳʶʲʴʷʸʽ	0x36DB60		0x36DB60
 6142	method	190	BassAudioManager	ˁʷˁʲʷʷʿʶʴʼʼ	0x36E100		0x36E100
@@ -736,19 +746,30 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	4351	CustomControllerElementTargetSetForBoolean	get_targetCount	0x102040		0x102040
 6142	method	4412	BjrBKepShzXQJfjllDnNanYNMMrI	vzsFcrdvfbsUXgfonMFQhsOgkqXEb	0x84220		0x84220
 6142	method	443		MoveNext	0xD8D80		0xD8D80
+6142	method	445		MoveNext	0xD1DE0		0xD1DE0
 6142	method	446		MoveNext	0xD9B90		0xD9B90
 6142	method	4475	UnityTools	DetermineWebplayerPlatformType	0x84220		0x84220
 6142	method	449	GameManager	Awake	0xB41A0		0xB41A0
 6142	method	449	GameManager	Awake	0xB41A0		GameManager.Awake
+6142	method	449	GameManager	OnApplicationFocus	0xB4540		0xB4540
+6142	method	449	GameManager	OnApplicationFocus	0xB4540		GameManager.OnApplicationFocus
 6142	method	449	GameManager	Update	0xC05A0		0xC05A0
 6142	method	449	GameManager	Update	0xC05A0		GameManager.Update
+6142	method	449	GameManager	ʲʷʹʸˀʴʾʿʵʻʽ	0xB4CB0		0xB4CB0
+6142	method	449	GameManager	ʴʴˀʼʽʻʷʴʸʴʵ	0xB5D40		0xB5D40
 6142	method	449	GameManager	ʵʿʲʾʺʵʽʾʼˀʽ	0xB5F90		0xB5F90
+6142	method	449	GameManager	ʶʿʳʲʵʻʾʶʴˁʲ	0xB8220		0xB8220
 6142	method	449	GameManager	ʷʻʶˀʾʵʸˀʳˀʽ	0xB9680		0xB9680
+6142	method	449	GameManager	ʺʵʾˁʵʿʷˁʿʲʼ	0xBC4B0		0xBC4B0
 6142	method	449	GameManager	ʺʹʺʸʽʾʲʽʳʴʺ	0xBC750		0xBC750
+6142	method	449	GameManager	ʻʲʳʸʶʾʷʿʵʸʶ	0xBC870		0xBC870
+6142	method	449	GameManager	ʼʴʹʼʸʶʵʾˀʺʶ	0xBD520		0xBD520
 6142	method	449	GameManager	ʼʼʹʿʿˀˁʵʹʾʻ	0xBD640		0xBD640
 6142	method	449	GameManager	ʽʷʲʾʷʽˁʾˁʹʷ	0xBEA90		0xBEA90
 6142	method	449	GameManager	ʽʷʽʿʾʹʶˀʴʷʿ	0xBEB50		0xBEB50
 6142	method	449	GameManager	ʾʽʽʹʽʿʳʾʽʻʼ	0xBF510		0xBF510
+6142	method	449	GameManager	ʿʾʿʹˀˀˁʾʵʶʵ	0xC00F0		0xC00F0
+6142	method	449	GameManager	ˁʵʽʴʶʺʾʳʺʿʹ	0xC04C0		0xC04C0
 6142	method	451		.ctor	0xD8A90		0xD8A90
 6142	method	451		ʸʴʳʺʿʶʷʾʷʿʿ	0xD7F20		0xD7F20
 6142	method	451		ʽʲʾʸʿʷʲʶʲʻˁ	0xD8470		0xD8470
@@ -876,6 +897,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	707		ʻʽʻʵʷʼʴʼʵʶʷ	0x16C480		0x16C480
 6142	method	707		ʿʳʶʿʹˁʴʻʺʶʹ	0x16C490		0x16C490
 6142	method	707		ʿʸʶˁʷˁʼʳʶʴʸ	0x16C650		0x16C650
+6142	method	707		ˀʽˁˁʸʵʲʻʺʷʻ	0x16C910		0x16C910
 6142	method	708	GameInit	PreUnityInit	0x1641D0		GameInit.PreUnityInit
 6142	method	708	GameInit	ʵʳʳʻʺʻˀʾʲʵʹ	0x164810		0x164810
 6142	method	7098	XmlSchemaDatatype	get_TypeCode	0x84220		0x84220
@@ -1405,6 +1427,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	9400	SqlCharsStorage	Compare	0x84220		0x84220
 6142	method	9400	SqlCharsStorage	CompareValueTo	0x84220		0x84220
 6142	method	9447	AsyncUnit	GetHashCode	0x84220		0x84220
+6142	method	9677	UniTask	WaitUntil	0x2730A40		UniTask.WaitUntil
 6142	method	9725	UniTaskExtensions.ToCoroutineEnumerator	get_Current	0x84220		0x84220
 6142	method	990	MIDIInputManager	ʳʲʾʿʻˀʾʽʹʼʻ	0x21CDE0		0x21CDE0
 6142	method	990	MIDIInputManager	ʸʲˀʸʲʻˀʶʲʲʲ	0x21E420		0x21E420
@@ -1414,3 +1437,4 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	994		ʽʷʳʹʸʾʷʹʻʽʻ	0x84220		0x84220
 6142	method	996		ʷʺʲʿʲʼʽʵʹʳʴ	0x11676A0		0x11676A0
 6142	method	996		ˀʲʹʺˀʹʿˀʳʽˀ	0x1168290		0x1168290
+6142	method	998	PauseMenu	ʷʾʿʻʲʶʾʻʳˁʸ	0x23C790		0x23C790

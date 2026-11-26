@@ -240,6 +240,10 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 
 | Start | Role | File | Build | Tool |
 |---|---|---|---|---|
+| 0xB9680 | gm pause toggle | [code/6142/gm_pause_toggle_B9680.asm](6142/gm_pause_toggle_B9680.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0xD1DE0 | gm resume finish | [code/6142/gm_resume_finish_D1DE0.asm](6142/gm_resume_finish_D1DE0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x3681A0 | bass pause | [code/6142/bass_pause_3681A0.asm](6142/bass_pause_3681A0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x36B440 | bass resume | [code/6142/bass_resume_36B440.asm](6142/bass_resume_36B440.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x26410 | online settings | [code/6142/online_settings_26410.asm](6142/online_settings_26410.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x142330 | endofsong restore caller | [code/6142/endofsong_restore_caller_142330.asm](6142/endofsong_restore_caller_142330.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x15DF80 | endofsong start speed read | [code/6142/endofsong_start_speed_read_15DF80.asm](6142/endofsong_start_speed_read_15DF80.asm) | 6142 | tools/ch_mcp/chdis.py |
