@@ -1,6 +1,8 @@
 # Run-tool audit: the compare tools' fixes
 
-Task id RTA-T9-PLAN-COMPARE. Written 2026-11-26 from `docs/audit/2026-11-26-run-tool-audit/owner-map-F4.md`. The fixes land on main's tip, `f53a515472b8cee336af0e5201a43e1afa9e4e9b`. No row here has ref `branch`, so nothing in this plan waits for `claude/schedule-refusal-fixes`.
+Task id RTA-T9-PLAN-COMPARE. Written 2026-11-26 from `docs/audit/2026-11-26-run-tool-audit/owner-map-F4.md`. It was written at main `f53a515472b8cee336af0e5201a43e1afa9e4e9b`. Task J1 joined it with the schedule plan (`2026-11-26-run-tool-schedule-fixes.md`) and the player plan (`2026-11-26-run-tool-player-fixes.md`) and reread it at `ebc354cd59348991418285a3f3bb5f865c398cf6`, whose `src` and `tools` match main `58811e1b98dcc89ed582f36ef97867b6b9b41035`. No row here has ref `branch`, so nothing in this plan waits for `claude/schedule-refusal-fixes`.
+
+What moved on main since the draft: of the files this plan cites, only `tools/ch_mcp/game_tools.py` changed. `ch_compare` and `anchor_lines` are the same code, eight and three lines lower. No change on main makes a task wrong or unneeded. The order of every task across the three plans, and which task owns which file when, is the table in the schedule plan's "Other plans" section.
 
 ## The plain version
 
@@ -28,8 +30,8 @@ The full rows, with each owner's own words, are in `docs/audit/2026-11-26-run-to
 | Question | Owner | Its own words | Status |
 |---|---|---|---|
 | O1: What decides that a run passed? | The score line of `compare_scorestats.compare` (`tools/ch_mcp/compare_scorestats.py:157-160`), with the settings guard the user added in D354 item 6 (`_check_settings`, `:99-117`) | "score pass or fail. The game's score against Hydra's final.total." | `split` across three tools; merged by CF1, CF2, CF3 |
-| O2: What settings does a run carry, and what if only some are given? | `RunSettings` (`compare_scorestats.py:89-96`); `ch_compare`'s all-or-none rule (`tools/ch_mcp/game_tools.py:1149-1152`) | "some but not all of them is refused before anything is read." | `split`; merged by CF1 |
-| O3: What does a compare tool say when it could not compare? | No single owner: `game_tools.py:1160-1162`, `tools/ch_mcp/sp_tools.py:350-351`, `:356-357`, `:360-361`, `:367-368` | none claims it | `split`; merged by CF1 (the one line) and CF6 (its callers) |
+| O2: What settings does a run carry, and what if only some are given? | `RunSettings` (`compare_scorestats.py:89-96`); `ch_compare`'s all-or-none rule (`tools/ch_mcp/game_tools.py:1157-1160`) | "some but not all of them is refused before anything is read." | `split`; merged by CF1 |
+| O3: What does a compare tool say when it could not compare? | No single owner: `game_tools.py:1168-1170`, `tools/ch_mcp/sp_tools.py:350-351`, `:356-357`, `:360-361`, `:367-368` | none claims it | `split`; merged by CF1 (the one line) and CF6 (its callers) |
 | O4: Which chords have a press time? | `sp_compare.press_reach` and `run_reach` (`tools/ch_probe/experiments/sp_compare.py:107-150`) | "Each chord's PressReach by its `index`" | `found`; CF3 |
 | O5: Gem, phrase-end, accent and ghost counts | `Song::note_count`, `Song::sp_phrase_count`, `count_dynamics` | see the F4 map | `carry out` by the schedule plan; read by CF5 |
 | O6: The chart's base score | `Path::chart_base_score` | "The chart's base score: every note at 1x with no Star Power" | `carry out` by the schedule plan; read by CF5 |
@@ -83,7 +85,7 @@ Every change below is a tool's printed text or exit code. No Hydra screen, score
 
 ## Tasks
 
-Order: CF1, CF2, CF7 and CF9 start together. CF3 follows CF2. CF0 waits for the schedule plan's R1 to merge. CF4 and CF5 follow CF0. CF6 follows CF1, CF4 and CF7. CF8 and CF10 follow CF6.
+Order: CF1, CF2, CF7, CF9 and CF11 start together. CF3 follows CF2. CF0 waits for the schedule plan's R1 to merge, and R1 waits for that plan's E1. CF4 and CF5 follow CF0. CF6 follows CF1, CF4, CF7 and the player plan's PL2, which owns `game_tools.py` before it. CF8 follows CF6 and the player plan's PL5. CF10 follows CF6 and CF8. The table of every task across the three plans is in the schedule plan's "Other plans" section.
 
 ### CF0: Save one real score JSON and write down the carried field names
 
@@ -157,7 +159,7 @@ Uses: O1, O4, O16.
 - The early-rise hint looks in the chord before, not 100 ms back.
 - Doubling and "end time ahead": rows from the flip up to the next chord's first press.
 - Halving: rows from the last active row up to the next chord's first press after the game's end time.
-- Flag clears: the line prints Hydra's `deact_ms`, the game's time and the difference, with no on or off mark. See Stops S1 for which end it prints.
+- Flag clears: the line prints Hydra's `deact_ms`, the game's time and the difference, with no on or off mark. `deact_ms` is the deactivation node, not the end as played, so the line says so. Before: `activation 1 flag clears at Hydra's end: Hydra ..., flag 0 at ...` (P32). After: `activation 1 flag clears, against Hydra's deactivation node: Hydra ..., flag 0 at ...`. The end as played is on the open list (S1): the line cannot print it until the score JSON carries it.
 - Landing chord: no cut-off; the text no longer names 150 ms.
 - Full meter note: its "Not a PASS or FAIL" opening becomes "No mark". What it reports stays.
 
@@ -171,6 +173,7 @@ Acceptance:
 - A rise 300 ms after a phrase-end chord's press and before the next chord's press is that chord's rise. A rise at or after the next chord's first press is not.
 - Two phrase-end chords pressed a few ms apart each get their own rise whichever comes first in the loop.
 - A score JSON with a chord the schedule does not press raises the `ValueError` that names the chord.
+- No flag-clear line holds the words "Hydra's end", on a watch file with an activation the path has and on one with an activation it lacks.
 
 Closes: L-F4-009, L-F4-010, L-F4-014, L-F4-031, L-F4-013 (the verdict half), L-F4-018 (this tool's half).
 
@@ -209,7 +212,7 @@ Closes: L-F4-001, L-F3-041.
 
 ### CF6: The MCP callers
 
-Blocked by: CF1, CF4, CF7.
+Blocked by: CF1, CF4, CF7, and PL2 of the player plan, which owns `game_tools.py` and `test_game_tools.py` before this task.
 
 Owns: `tools/ch_mcp/game_tools.py` (only `ch_compare` and `anchor_lines`), `tools/ch_mcp/sp_tools.py` (only `ch_sp_compare`), `tools/ch_mcp/server.py` (only the `ch_compare` and `ch_sp_compare` wrappers), `tools/ch_mcp/tests/test_game_tools.py`, `tools/ch_mcp/tests/test_sp_tools.py`.
 
@@ -226,7 +229,7 @@ Acceptance:
 
 Closes: L-F4-028, L-F4-027 (`ch_compare`'s side), L-F4-024 and L-F4-025 (the anchor side).
 
-Note for the main session: `game_tools.py`, `sp_tools.py` and `server.py` are likely owned by tasks in the other four fix plans too. This task touches only the functions named.
+Across the three plans, `game_tools.py` is owned by PL2 and then by this task; `sp_tools.py` by this task and then CF8; `server.py` by this task alone. `edge_probe.py` is CF7's alone: the player plan's draft changed the same probe line, and J1 gave that fix to CF7.
 
 ### CF7: The probe's judged time and the on-time word
 
@@ -242,15 +245,15 @@ Closes: L-F5-043, L-F5-044, L-F4-024 and L-F4-025 (the probe side).
 
 ### CF8: The ready lines number activations from 1
 
-Blocked by: CF6 (same file).
+Blocked by: CF6 (same file), and PL5 of the player plan (it calls PL5's function). Uses premise row U3.
 
 Owns: `tools/ch_mcp/sp_tools.py` (only `ready_lines`), `tools/ch_mcp/tests/test_sp_tools.py`.
 
-Uses: F3 O1. See Stops S3 before dispatch.
+Uses: F3 O1.
 
-`ready_lines` prints the activation's place in path order counted from 1, so the first activation reads 1 (D354 item 5: "run-tool text numbers activations and paths from 1, as the screens do"). The schedule file's `index` field is not changed; the schedule plan leaves it and hands these text lines to this plan.
+`ready_lines` prints the activation's place in path order counted from 1, so the first activation reads 1 (D354 item 5: "run-tool text numbers activations and paths from 1, as the screens do"). The schedule file's `index` field is not changed. It does not add one itself. The player plan's PL5 puts one function in `play_chart.py` that gives the number text shows for a place counted from 0, and `ready_lines` calls it, as PL5's refusal and PL2's path refusal do. So the Python tools count for text in one place.
 
-Acceptance: on a schedule with two activations the lines read `ready for activation 1` and `ready for activation 2`, in path order, and no line reads `activation 0`.
+Acceptance: on a schedule with two activations the lines read `ready for activation 1` and `ready for activation 2`, in path order, and no line reads `activation 0`. The test calls PL5's function for the two expected numbers. The reviewer confirms `ready_lines` holds no `+ 1` of its own.
 
 Closes: L-F3-027, L-F3-034, L-F3-035, L-F3-036, L-F3-002, and the `sp_tools.py` part of L-F3-001.
 
@@ -278,14 +281,35 @@ Acceptance: a search of the page for `resolution` near `ch_sp_compare`, and for 
 
 Closes: nothing in the ledger; it keeps the page true.
 
+### CF11: D332 points at the function's one caller
+
+Who: the main session, because the decision log is its file. Blocked by: nothing.
+
+Owns: `docs/audit/2026-10-03-fix-decisions.md` (one pointer sentence on D332). No other task in the three plans owns that file.
+
+D332 says `engine.pressed_input_hit` "stays for `watch_window.py`, which counts score rises with it" (P33). The audit's ledger says `watch_window.py` stopped calling it at commit 51b39ed69, ten days after D332 was written, and that its one live caller is `sp_compare._points_landed_row` (P34; U2 for the `watch_window.py` half). The code is right and does not change. D332's recorded choice does not change either. D332 gains one pointer sentence, in the log's own style, saying which function calls it now and since which commit.
+
+The first step searches `tools` for every caller of `pressed_input_hit`, widening past the two files named here. If it finds a live caller other than `_points_landed_row`, the sentence names that one too.
+
+Acceptance: D332's paragraph names `sp_compare._points_landed_row` as the caller; the reviewer runs the first step's search and confirms the callers the sentence names are the callers the search finds. A sentence that still reads as if `watch_window.py` calls the function fails it.
+
+Closes: L-F4-023, L-F4-030.
+
 ## The live steps
 
 None. No task starts the game.
 
 ## Stops
 
-- S1, O10. The flag-clear line prints the score JSON's `deact_ms`, which is the deactivation node. The engine's end as played is `Activation::window_end_tick`. The map marks this `split` and does not settle it, and the dispatch's list of values the schedule plan carries does not include an end from `window_end_tick` for the score JSON. CF3 therefore leaves the printed value as it is and only removes its verdict. To print the end as played, the main session needs to add a carry-out row to the schedule plan; this plan invents none.
-- S3, F3 O1. The map marks the activation's number `split`: three screen sites each count place in the list plus one, and no function returns it. The schedule plan has no task that merges them and hands the `sp_tools.py` lines here. CF8 as written makes `ready_lines` a fourth place that counts from 1. That meets D354 item 5 but does not merge the split, and the merge is in `src/app` and `src/pathbuilder`, outside this plan's files. The main session decides whether CF8 goes as written or waits for a merge task in another plan.
+None left. Task J1 settled S1 and S3 from the user's recorded words; `docs/audit/2026-11-26-run-tool-audit/log.md`, section "J1", holds each. S4 was never a question for the user and is on the open list. The ids are kept so other lines that name them still read.
+
+- S3, F3 O1. Settled: the file's fields stay counted from 0 and only text counts from 1 (D354 item 5 says "text"). CF8 goes, and it calls the player plan's one number function instead of adding one itself. The three C++ screen sites stay three; no run-tool row needs them merged, and J1's report names it for the main session.
+
+## Open list
+
+Clue lines the compare cannot fill yet. Neither decides a pass (D354 item 6), so neither changes a run's outcome or a Hydra screen, and neither is a question.
+
+- S1, O10. The flag-clear line prints the score JSON's `deact_ms`, which is the deactivation node. The engine's end as played is `Activation::window_end_tick`, and the one-end ruling says there is one answer to where Star Power ends (P35). So the line must not call the node "Hydra's end": CF3 rewords it to say "deactivation node". The schedule plan's R1 now writes `window_end_tick` into the path dump, where an `Activation` is in hand. The score JSON does not carry it, because `hydra_replay score` replays typed windows and holds no `Activation`. The line stays a clue about the node until a row says where `sp_compare` reads the end as played from.
 - S4, O13. The schedule plan's R1 writes `bank_rise_ticks` into the path dump, not the score JSON, and only per activation. `sp_compare` reads no dump, and the bars that arrive after the last activation (the engine's trailing bars) are not carried at all. So a phrase end missing from the carried lists could be at the cap or could be a trailing bar, and this plan cannot say which without inventing a rule. CF3 keeps the full-meter note's facts as they are. The meter half of L-F4-013 stays open until a row says where `sp_compare` reads the whole record from.
 
 ## Questions
@@ -297,9 +321,9 @@ None. Every visible change above is a tool message or exit code, which the user'
 - L-F4-003, -008, -015, -016, -020, -026, -029, -032, -034, -035, -037: `exits.md` says `no change`. L-F4-032's `--resolution` goes away in CF4 as a side of L-F4-019; its "single home" stays true.
 - L-F4-004: exit 4, does not hold.
 - L-F4-021: the ready line gives no verdict today, and D354 item 6 says clue lines decide nothing, so there is nothing to change.
-- L-F4-022 and L-F4-033: their fixes land in `tools/ch_probe/constants.py`, `tools/ch_mcp/frida_tools.py` and `tools/ch_mcp/trace_hits.py`, which are outside this plan's files. They need a home in another plan.
-- L-F4-023 and L-F4-030: `fix doc`. The code is right to call `pressed_input_hit`; D332's sentence is what is wrong. That is a decision-log edit for the main session.
-- L-F4-038: `fix doc` on `docs/clone-hero/03-timing.md`, outside this plan's files.
+- L-F4-022 and L-F4-033: no task. Their files are `tools/ch_probe/constants.py`, `tools/ch_mcp/frida_tools.py` and `tools/ch_mcp/trace_hits.py`, which no task in the three plans owns. `exits.md` asks them to read the engine's `whole_window_ms` values and `kWindowBackMs` instead of typed copies. Python cannot call either, and the F4 map has no row saying where the engine would write them for Python to read. Neither changes a value a user sees or a run's outcome: the ledger shows no input where they differ, the window probe's 0.01 ms tolerance covers the typed cap and floor, and the 85 ms count line gives no verdict (P36). J1 recorded that reason in `log.md`. They stay open until a map row names the carry-out.
+- L-F4-023 and L-F4-030: CF11.
+- L-F4-038: task DOC1 of the schedule plan, which owns `docs/clone-hero/03-timing.md`.
 - L-F1-017, the game's side: no engine function answers what the game pays (the F1 map). The line no longer decides.
 - L-F3-003, -004, -025, -026 and the rest of L-F3-001: their text is in `play_chart.py`, the schedule file and the branch. The schedule plan gives the `play_chart.py` lines to the player-and-kit plan.
 - L-F4-013, the meter half: Stops S4.
@@ -336,8 +360,15 @@ None. Every visible change above is a tool message or exit code, which the user'
 | Executors build nothing and run only their own test file | G6 | every task | Each task's Owns line names one Python test file; CF0, the one step that needs a build, is the main session's |
 | CF4 and CF5 do not start on a missing field | CF0 | CF0 | CF0's acceptance stops and reports the missing value |
 | The MCP page matches the tools | CF10 | CF10 | The search named in CF10's acceptance |
+| The flag-clear clue never calls the deactivation node "Hydra's end" | CF3; open list S1 | CF3 | Test: no flag-clear line holds "Hydra's end", with and without a path activation |
+| `ready_lines` adds no one of its own; the number comes from the player plan's one function | CF8 | CF8 | Test calls that function for the expected numbers; the reviewer reads `ready_lines` for a `+ 1` |
+| CF6 does not start while PL2 owns `game_tools.py`; CF8 does not start before PL5 | CF6, CF8 | CF6, CF8 | Each task's "Blocked by" line; the table in the schedule plan |
+| D332 names the function's real caller, and every caller is searched for first | CF11 | CF11 | CF11's acceptance: the reviewer reruns the search and matches it to the sentence |
+| L-F4-022 and -033 stay open and are in no task | Rows this plan leaves | none (left, with the reason in `log.md`) | The reviewer checks no task here owns `constants.py`, `frida_tools.py` or `trace_hits.py` |
 
 ## Premise map
+
+Reread by task J1 at `ebc354cd59348991418285a3f3bb5f865c398cf6`. Of the files these rows cite, only `tools/ch_mcp/game_tools.py` changed between `f53a5154` and that tip. Rows P7 and P19 cite it; J1 opened their lines at that tip, in the plan's own worktree, and fixed the numbers. Rows P32 to P36, U2 and U3 are J1's. The other rows stand as their writer left them; several cite the earlier plan worktree by absolute path, and P30 and P31 describe the schedule plan as a draft, which it was when they were written.
 
 | Premise | Kind | Source | Status |
 |---|---|---|---|
@@ -347,7 +378,7 @@ None. Every visible change above is a tool message or exit code, which the user'
 | P4: O9 is read from the carried `paid_by`; O14's 30 stays with SP-11; O21 is wording; L-F4-009 and -010 join this plan. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\run-tool-audit-plan\docs\audit\2026-11-26-run-tool-audit\log.md:100-113` | checked 2026-11-26 |
 | P5: `compare_scorestats.compare` returns true only when eight checks pass, and `main` builds settings from three of four values and does not catch the player-index error. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_mcp\compare_scorestats.py:120-206` | checked 2026-11-26 |
 | P6: `compare_scorestats` recounts gems, phrase ends and dynamics from chord rows and sums notes, accent and ghost itself. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_mcp\compare_scorestats.py:67-81` | checked 2026-11-26 |
-| P7: `ch_compare` refuses some-but-not-all settings, prints `compare failed:` with no verdict, and adds pass or fail only on success. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_mcp\game_tools.py:1137-1164` | checked 2026-11-26 |
+| P7: `ch_compare` refuses some-but-not-all settings, prints `compare failed:` with no verdict, and adds pass or fail only on success. | code | `tools/ch_mcp/game_tools.py:1145-1172` | checked 2026-11-26 at ebc354cd, in the plan's own worktree; the refusal's text reads "give all four of the run's settings, or none" |
 | P8: `ch_sp_compare` refuses without a resolution and has four failure sites in two wordings. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_mcp\sp_tools.py:334-369` | checked 2026-11-26 |
 | P9: `ready_lines` prints `act.index` with no verdict. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_mcp\sp_tools.py:530-553` | checked 2026-11-26; that the index is 0-based is P29 |
 | P10: `sp_compare` counts PASS and FAIL lines, prints the Summary line and exits 1 on any FAIL. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_probe\experiments\sp_compare.py:243-260` and `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_probe\experiments\sp_compare.py:761-823` | checked 2026-11-26 |
@@ -359,7 +390,7 @@ None. Every visible change above is a tool message or exit code, which the user'
 | P16: `score_compare` takes a chord's points from `cum.total` and returns a pass from the stop, the steps and the unplayed chords. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_probe\experiments\score_compare.py:134-138` and `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_probe\experiments\score_compare.py:225-297` | checked 2026-11-26 |
 | P17: The score JSON already writes `cum_onscreen_total`, `chartmode` and `speed_percent`, and does not write `multiplier_shown`, `paid_by`, a base score, counts, a resolution or a meter record. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\replay.cpp:458-518` | checked 2026-11-26 |
 | P18: The engine keeps `multiplier_shown`, `cum_onscreen_total` and `paid_by` on each replay chord. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\src\core\replay.h:198-219` | checked 2026-11-26 |
-| P19: The probe says `early` at a lead of 0 and reads "pressed" from `clock_ms_at_press`; the anchor line says `late` at an aim of 0. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_probe\experiments\edge_probe.py:175-202` and `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_mcp\game_tools.py:306-321` | checked 2026-11-26 |
+| P19: The probe says `early` at a lead of 0 and reads "pressed" from `clock_ms_at_press`; the anchor line says `late` at an aim of 0. | code | `tools/ch_probe/experiments/edge_probe.py:175-202` and `tools/ch_mcp/game_tools.py:309-324` | checked 2026-11-26 at ebc354cd, in the plan's own worktree |
 | P20: A press row carries `judged_ms`. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_probe\experiments\score_compare.py:63-98` | checked 2026-11-26 |
 | P21: The marker label types 100 and the constant is `MARKER_GAP_MS = 100`. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_probe\experiments\watch_window.py:171-175` and `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_probe\probe_songs.py:74-77` | checked 2026-11-26 |
 | P22: The server wrappers carry `resolution` and say "one PASS or FAIL line per check" and "then pass or fail". | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_mcp\server.py:249-258` and `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_mcp\server.py:573-594` | checked 2026-11-26 |
@@ -373,3 +404,10 @@ None. Every visible change above is a tool message or exit code, which the user'
 | P27: The engine's meter record lists the tick each bar arrived at, per activation and for the trailing bars, and a phrase hit at the cap is not in it. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\src\core\model.h:681-686` and `C:\Users\Patrick\Downloads\Hydra\hydra-test\src\core\model.h:920-924` | checked 2026-11-26 |
 | P28: The engine owns the chart's note count, phrase count, per-dynamic counts and base score, each claimed in its own comment. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\src\core\song.h:235-244` and `C:\Users\Patrick\Downloads\Hydra\hydra-test\src\core\model.h:971-975` and `C:\Users\Patrick\Downloads\Hydra\hydra-test\src\app\dynamics_breakdown.h:1-5` | checked 2026-11-26 |
 | P29: The schedule file's activation `index` is the 0-based place in path order. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\replay_schedule.cpp:476-490` | checked 2026-11-26 |
+| P32: The flag-clear line's text is "flag clears at Hydra's end", and it compares the game's time with Hydra's `deact_ms` inside `EVENT_WINDOW_MS`. | code | `tools/ch_probe/experiments/sp_compare.py:549-556` | checked 2026-11-26 at ebc354cd |
+| P33: D332 says `pressed_input_hit` "stays for `watch_window.py`, which counts score rises with it". | code | `docs/audit/2026-10-03-fix-decisions.md:1898` | checked 2026-11-26 at ebc354cd |
+| P34: `sp_compare._points_landed_row` calls `pressed_input_hit`. | code | `tools/ch_probe/experiments/sp_compare.py:652-661` | checked 2026-11-26 at ebc354cd |
+| U2: `watch_window.py` no longer calls `pressed_input_hit`, and `_points_landed_row` is its one live caller. | unchecked | reported by `docs/audit/2026-11-26-run-tool-audit/ledger-F4.md` (row L-F4-023); J1's own search of the two tool folders is a search, not a read of every file | CF11 (its first step searches for every caller) |
+| P35: The user ruled "there should never be two different answers for where star power ends. ever." | ruling | `docs/agents/rulings/code-and-engine.md` (line 12, under Confirmed) | checked 2026-11-26 |
+| U3: The player plan's PL5 leaves one function in `play_chart.py` that `sp_tools.py` can import and call. | unchecked | it is only a plan's text so far, `docs/superpowers/plans/2026-11-26-run-tool-player-fixes.md` | CF8 (blocked by PL5; its first step reads the function's name in the merged code) |
+| P36: The ledger shows no input where the window probe's typed cap and floor, or the 85 ms count, differ from the engine's values; the probe's 0.01 ms tolerance covers the gap, and the count line gives no verdict. | code | `docs/audit/2026-11-26-run-tool-audit/ledger-F4.md:276-287`, `docs/audit/2026-11-26-run-tool-audit/ledger-F4.md:419-430` | checked 2026-11-26; these are the ledger's rows, read as the audit's record, not a reread of the three tool files |
