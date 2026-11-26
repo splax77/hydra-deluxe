@@ -38,6 +38,11 @@ namespace {
 // inside the squeeze horizon (kSqueezeWindowMs).
 const std::string kFastSync = "  0 = TS 4\n  0 = B 6000000\n";
 
+// Positions in the written chart: the first kick after the fill, and the
+// lone-kick phrase a squeeze-in can reach.
+constexpr int64_t kAfterFillTick = 19584;
+constexpr int64_t kLoneKickTick = 24768;
+
 // A kick on every beat up to 26112, two phrases that bank two bars, a fill
 // that activates them, and after the activation's end a lone-kick phrase a
 // squeeze-in can reach. Every kick from after the fill to just before that
@@ -47,12 +52,12 @@ std::string fast_drums() {
     std::string lines;
     for (int64_t t = 0; t <= 26112; t += 192) {
         lines += testchart::line(t, "N 0 0");
-        if (t >= 19584 && t < 24768) lines += testchart::line(t, "N 3 0");
+        if (t >= kAfterFillTick && t < kLoneKickTick) lines += testchart::line(t, "N 3 0");
     }
     lines += testchart::line(0, "S 2 384");
     lines += testchart::line(768, "S 2 384");
     lines += testchart::line(19200, "S 64 192");
-    lines += testchart::line(24768, "S 2 1");
+    lines += testchart::line(kLoneKickTick, "S 2 1");
     return lines;
 }
 
@@ -71,7 +76,7 @@ Song fast_song() { return fast_drum_song(fast_drums()); }
 // on the kick pad drags it.
 Song dense_song() {
     std::string extra;
-    for (int64_t t = 19584; t < 24768; t += 32)
+    for (int64_t t = kAfterFillTick; t < kLoneKickTick; t += 32)
         if (t % 192 != 0) extra += testchart::line(t, "N 0 0");
     return fast_drum_song(fast_drums() + extra);
 }
@@ -357,17 +362,18 @@ TEST_CASE("same-pad pay: no chord is both a window's squeezed-out chord and one 
 
 // The two loud failures of the forced-points owner: a forced chord that is
 // the window's squeezed-out chord, and a squeezed-in tick that names no chord.
-// The squeeze-in at 24768 is after an end at 19584 and forces its own chord.
+// The squeeze-in at the lone-kick phrase is after an end at the first kick
+// after the fill, and forces its own chord.
 TEST_CASE("forced_sp_points: a forced squeezed-out chord, or a tick that is no chord, throws") {
     const Song song = fast_song();
     const core::SqOutRule rule = core::SqOutRule::FirstNote;
     const ChordTimes chords = chord_times(song);
     const ChordScoreTable table = chord_score_table(song, rule);
-    const int64_t end = 19584;
-    CHECK_FALSE(forced_sp_points(chords, table.rows, {24768}, end, std::nullopt, rule).empty());
+    const int64_t end = kAfterFillTick;
+    CHECK_FALSE(forced_sp_points(chords, table.rows, {kLoneKickTick}, end, std::nullopt, rule).empty());
     CHECK_THROWS_AS(
-        forced_sp_points(chords, table.rows, {24768}, end, std::optional<int64_t>(24768), rule),
+        forced_sp_points(chords, table.rows, {kLoneKickTick}, end, std::optional<int64_t>(kLoneKickTick), rule),
         std::logic_error);
-    CHECK_THROWS_AS(forced_sp_points(chords, table.rows, {24769}, end, std::nullopt, rule),
+    CHECK_THROWS_AS(forced_sp_points(chords, table.rows, {kLoneKickTick + 1}, end, std::nullopt, rule),
                     std::logic_error);
 }
