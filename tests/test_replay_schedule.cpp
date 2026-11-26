@@ -3086,23 +3086,28 @@ TEST_CASE("same-pad order: a press with a fixed band inside a span is kept and t
     const std::optional<std::vector<double>> times = schedule::span_judge_times(span, 1030.0);
     REQUIRE(times.has_value());
     check_span(span, 1030.0, *times);
-    CHECK((*times)[1] > 1012.0);
-    CHECK((*times)[1] < 1015.0);  // before the band's start
-    CHECK((*times)[2] == 1018.0);  // the band is kept
-    CHECK((*times)[3] > 1018.0);  // after the band's end
-    // chain_judge_times on its own: one slot judged strictly after a kept
-    // press's latest time.
+    const schedule::SpanSlot& anchor = span[0];
+    const schedule::SpanSlot& sp_end = span[2];
+    CHECK((*times)[1] > anchor.to_ms);
+    CHECK((*times)[1] < sp_end.from_ms);  // before the band's start
+    CHECK((*times)[2] == sp_end.to_ms);   // the band is kept
+    CHECK((*times)[3] > sp_end.to_ms);    // after the band's end
+    // chain_judge_times on its own: the kick at 1,016 ms judged strictly
+    // after the band's latest time and before the span's end.
+    const schedule::SpanSlot kick = moved_slot(run[1]);
     const std::optional<std::vector<double>> one =
-        schedule::chain_judge_times({schedule::ChainSlot{1000.0, 1040.0}}, 1030.0, 1018.0);
+        schedule::chain_judge_times({schedule::ChainSlot{kick.from_ms, kick.to_ms}}, 1030.0, sp_end.to_ms);
     REQUIRE(one.has_value());
-    CHECK(one->front() > 1018.0);
-    CHECK(one->front() < 1030.0);
+    CHECK(one->front() > sp_end.to_ms);
+    CHECK(one->front() == (*times)[3]);  // the span placed it the same way
 }
 
 TEST_CASE("same-pad order: a span that cannot fit is refused") {
     const std::vector<schedule::PadChord> run = kicks_at({1004.0}, 30);
-    // A kept press judged no earlier than the end the span must come before.
-    CHECK_FALSE(schedule::span_judge_times({schedule::SpanSlot{1012.0, 1012.0, true}}, 1012.0).has_value());
+    // A kept press judged no earlier than the end the span must come before:
+    // the next press due at the very time the anchor led late is judged.
+    const schedule::SpanSlot late_anchor{1012.0, 1012.0, true};
+    CHECK_FALSE(schedule::span_judge_times({late_anchor}, late_anchor.to_ms).has_value());
     // A later kick whose window closes before the late press is judged.
     CHECK_FALSE(schedule::span_judge_times(
                     {schedule::SpanSlot{1040.0, 1040.0, true}, moved_slot(run[0])}, 1100.0)
@@ -3113,9 +3118,8 @@ TEST_CASE("same-pad order: a span that cannot fit is refused") {
                     .has_value());
     // A kick that must go after a kept band's end but before an end that
     // comes first.
-    CHECK_FALSE(schedule::span_judge_times(
-                    {schedule::SpanSlot{1000.0, 1020.0, true}, moved_slot(run[0])}, 1020.0)
-                    .has_value());
+    const schedule::SpanSlot sp_end{1000.0, 1020.0, true};
+    CHECK_FALSE(schedule::span_judge_times({sp_end, moved_slot(run[0])}, sp_end.to_ms).has_value());
     // A slot that may be judged only at the kept press's own time.
     CHECK_FALSE(
         schedule::chain_judge_times({schedule::ChainSlot{1018.0, 1018.0}}, 1030.0, 1018.0).has_value());
