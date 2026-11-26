@@ -270,11 +270,24 @@ def declined_line(chords: Sequence[play_chart.Chord], doc: dict) -> str:
     return f"declined: chords {', '.join(items) or 'none'}"
 
 
+# What dropped_line adds after a chord whose first row went out and a later
+# order group of which was dropped: the sent line counts that chord as sent.
+LATER_GROUP_ONLY = "(later group only)"
+
+
 def dropped_line(rows: Sequence[dict]) -> str:
     """Which chords play_chart dropped (a row saying DROPPED in the send
-    column), each once, in the order the rows hold them."""
-    items = list(dict.fromkeys(str(r["index"]) for r in rows
-                               if r.get(SEND_COLUMN) == play_chart.DROPPED))
+    column), each once, in the order the rows hold them. A chord whose first
+    row is not DROPPED is marked LATER_GROUP_ONLY. Only the send column is
+    read."""
+    first_send: dict = {}
+    dropped: List[int] = []
+    for r in rows:
+        first_send.setdefault(r["index"], r.get(SEND_COLUMN))
+        if r.get(SEND_COLUMN) == play_chart.DROPPED and r["index"] not in dropped:
+            dropped.append(r["index"])
+    items = [f"{index}" if first_send[index] == play_chart.DROPPED
+             else f"{index} {LATER_GROUP_ONLY}" for index in dropped]
     return f"dropped: chords {', '.join(items)}" if items else "dropped: none"
 
 
@@ -419,13 +432,19 @@ def squeeze_lines(chords: Sequence[play_chart.Chord], doc: dict) -> List[str]:
     return ["squeezes: " + ", ".join(items)] + anchor_lines(doc)
 
 
-def order_lines(chords: Sequence[play_chart.Chord], doc: dict) -> List[str]:
+# When each route puts a later order group down, in its own words: the kit
+# agent's scheduler (press_schedule.ts) and the keys route's play_chords.
+_LATER_GROUP_WHEN = {ROUTE_KIT: "the frame after", ROUTE_KEYS: "on the next clock read"}
+
+
+def order_lines(chords: Sequence[play_chart.Chord], doc: dict, route: str) -> List[str]:
     """What the reply says about the chords the schedule `doc` presses in
     order groups (presses that follow another group): one line naming each
     such chord, its first press's gems, then each later press's gems, each
-    going down the frame after the group before it (press_schedule.ts).
-    A timed squeeze-out's presses are the squeeze line's, not this one's.
-    Empty when no chord is split."""
+    with when `route` (ROUTE_KIT or ROUTE_KEYS) puts it down after the group
+    before it. A timed squeeze-out's presses are the squeeze line's, not this
+    one's. Empty when no chord is split."""
+    when = _LATER_GROUP_WHEN[route]
     by_index = _presses_by_index(play_chart.press_plan(chords))
     squeeze_outs = {q["chord"] for q in _squeezes(doc)
                     if q["kind"] == "SqOut" and not q["needs_no_timing"]}
@@ -435,7 +454,7 @@ def order_lines(chords: Sequence[play_chart.Chord], doc: dict) -> List[str]:
         if len(presses) < 2 or chord.index in squeeze_outs:
             continue
         first = presses[0]
-        later = [f"then {_gem_words(p.lanes)} the frame after" for p in presses[1:]]
+        later = [f"then {_gem_words(p.lanes)} {when}" for p in presses[1:]]
         items.append(f"{chord.index} ({', '.join([_gem_words(first.lanes)] + later)})")
     if not items:
         return []
@@ -455,14 +474,16 @@ class ChordsRefused(Exception):
     """A schedule file no run can start from; the text says why."""
 
 
-def chords_to_play(schedule_json: str) -> Tuple[List[play_chart.Chord], List[str]]:
+def chords_to_play(schedule_json: str,
+                   route: str = ROUTE_KIT) -> Tuple[List[play_chart.Chord], List[str]]:
     """The chords of the hydra_replay schedule `schedule_json`, as
     play_chart.load_schedule reads them, and the reply's lines about them:
-    declined_line, then squeeze_lines, then order_lines. ch_play_chart,
-    ch_run_chart, ch_edge_probe and tools/ch_probe/prep_inputs.py all load
-    through here. Raises ChordsRefused saying why no run can start from the
-    file: load_schedule's refusal in its own words, or a file that cannot
-    be read."""
+    declined_line, then squeeze_lines, then order_lines for `route`.
+    ch_play_chart, ch_run_chart, ch_edge_probe and
+    tools/ch_probe/prep_inputs.py all load through here; prep_inputs plays
+    nothing and passes no route, so its order line is the kit's. Raises
+    ChordsRefused saying why no run can start from the file: load_schedule's
+    refusal in its own words, or a file that cannot be read."""
     doc = schedule_doc(schedule_json)
     try:
         chords = play_chart.load_schedule(schedule_json).chords
@@ -473,7 +494,7 @@ def chords_to_play(schedule_json: str) -> Tuple[List[play_chart.Chord], List[str
     try:
         lines = [declined_line(chords, doc)]
         lines.extend(squeeze_lines(chords, doc))
-        lines.extend(order_lines(chords, doc))
+        lines.extend(order_lines(chords, doc, route))
     except (KeyError, IndexError, TypeError) as e:
         raise ChordsRefused(f"could not read {schedule_json}: {type(e).__name__}: {e}") from e
     return chords, lines
@@ -497,7 +518,10 @@ def path_index_refusal(doc: dict, schedule_json: str, path_index: object) -> Opt
     (read from `schedule_json`), or None when the schedule says it was made
     from that path. The schedule's `path_source` is the one record of its
     path (tools/replay.cpp, cmd_schedule writes it); a schedule without one
-    is refused, because its path is unknown (D318 item 4)."""
+    is refused, because its path is unknown (D318 item 4). The text names
+    each path by play_chart.shown_number (D354 item 5), and beside it the
+    `path_index` that path has, which counts from 0 as the argument and the
+    file do."""
     if not isinstance(path_index, int) or isinstance(path_index, bool):
         return f"refused: path_index is {path_index!r}, not a whole number; nothing started"
     source = doc.get("path_source")
@@ -506,8 +530,11 @@ def path_index_refusal(doc: dict, schedule_json: str, path_index: object) -> Opt
         return (f"refused: {schedule_json} has no path_source index, so the path it plays "
                 "is unknown; make it again with hydra_replay schedule; nothing started")
     if index != path_index:
-        return (f"refused: {schedule_json} was made from path {index} of "
-                f"{source.get('file')}, but path_index is {path_index}; nothing started")
+        return (f"refused: {schedule_json} was made from path "
+                f"{play_chart.shown_number(index)} of {source.get('file')} "
+                f"(path_index {index}), but this run asked for path "
+                f"{play_chart.shown_number(path_index)} (path_index {path_index}); "
+                "nothing started")
     return None
 
 
@@ -1319,7 +1346,7 @@ class GameTools:
                                                      self.started_song_speed()))
                     if refusal is not None:
                         return refusal
-                    chords, plan_lines = chords_to_play(schedule_json)
+                    chords, plan_lines = chords_to_play(schedule_json, route)
                     cap_s = None if song_folder is None else schedule_run_cap_s(schedule_json)[0]
                 except (ChordsRefused, hydra_end.SongEndMissing) as e:
                     return str(e)
@@ -1405,7 +1432,7 @@ class GameTools:
                 if not same_folder(song_folder, chart_folder):
                     return (f"refused: song_folder {song_folder} is not the folder of the "
                             f"schedule's chart, {chart_folder}; nothing started")
-                chords, plan_lines = chords_to_play(schedule_json)
+                chords, plan_lines = chords_to_play(schedule_json, ROUTE_KIT)
                 cap_s, song_end_ms = schedule_run_cap_s(schedule_json)
             except ChordsRefused as e:
                 return str(e)
@@ -1574,7 +1601,7 @@ class GameTools:
                 if refusal is not None:
                     player.close()
                     return refusal
-                chords, plan_lines = chords_to_play(schedule_json)
+                chords, plan_lines = chords_to_play(schedule_json, ROUTE_KIT)
                 cap_s = schedule_run_cap_s(schedule_json)[0]
             except ChordsRefused as e:
                 player.close()
@@ -2180,14 +2207,9 @@ class GameTools:
                     lines.append(f"dynamics threshold: {result.dyn_threshold}")
                 if result.message:
                     lines.append(result.message)
-                # play_chords counts a message per chord (a split chord's order
-                # groups go in one) and logs a row per press, so the rows it
-                # logged this run, not the counts, say whether the song clock
-                # jumped back and the earlier rows are not in the counts. A
-                # result with no rows of its own counts one row per message.
-                logged = (len(result.rows) if result.rows
-                          else result.sent + result.declined + result.dropped)
-                jumped = logged != len(rows)
+                # The play records each jump back (RunResult.jumped_back); after
+                # one, the counts are the new result's and the rows keep all.
+                jumped = result.jumped_back > 0
                 sent_rows = [r for r in rows if r[SEND_COLUMN] == play_chart.SENT]
                 presses_sent = len(sent_rows)
                 chords_sent = len({r["index"] for r in sent_rows})
