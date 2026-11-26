@@ -1708,6 +1708,30 @@ TEST_CASE("schedule: an anchor that is also an end is refused by name") {
     }
 }
 
+TEST_CASE("schedule: a squeeze whose anchor is refused is refused with it") {
+    // The overfill's squeeze chord 4 is timed from the end read after its
+    // anchor, chord 2. With chord 2 refused (it is also where a second
+    // activation ends), chord 2 is not pressed and that read never happens,
+    // so chord 4 is not pressed either, and a line says why.
+    const Overfill o = overfill();
+    Activation early;
+    early.timecode = o.song.timecode(0);
+    early.bank_rise_ticks = {0, 0};
+    early.sp_end_steps = {{0, 1536, SpEndKind::Activation}};
+    early.transfer_post = TransferScale{1.0, 1.0};
+    const json s =
+        schedule::schedule_json(o.song, {&early, &o.act}, replay_path(o.song, {}), core::default_rules());
+    INFO(s["refusals"].dump());
+    REQUIRE(s["chords"][2]["refused"].get<bool>());
+    CHECK(s["chords"][4]["refused"].get<bool>());
+    CHECK_FALSE(has_press(s, 4));
+    CHECK(refusal_says(s, {"chord 4", "read after chord 2", "that chord is refused"}));
+    // No written press is timed from a read after a refused chord.
+    for (const json& p : s["presses"])
+        if (!p["end_read_after"].is_null())
+            CHECK_FALSE(s["chords"][p["end_read_after"].get<size_t>()]["refused"].get<bool>());
+}
+
 TEST_CASE("schedule: a squeeze with no stored ratio is refused by name") {
     // A squeeze with no stored ratio cannot be split: refused, not pressed.
     {
@@ -3358,6 +3382,9 @@ TEST_CASE("schedule: on every corpus path every written press has room inside it
             CHECK(p["room_ms"].get<double>() ==
                   doctest::Approx(schedule::press_room_ms(p["aim_ms"].get<double>(), side)));
             CHECK(p["room_ms"].get<double>() > 0.0);
+            // A press timed from a read after a chord needs that chord pressed.
+            if (!p["end_read_after"].is_null())
+                CHECK_FALSE(s["chords"][p["end_read_after"].get<size_t>()]["refused"].get<bool>());
             if (rule == "sp_end" || rule == "squeeze_out_inside" || rule == "inside_moved_end" ||
                 rule == "squeeze_in" || rule == "squeeze_out_late") {
                 const schedule::Band band{p["band"]["from_ms"].get<double>(), p["band"]["to_ms"].get<double>(),

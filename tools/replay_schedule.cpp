@@ -482,9 +482,11 @@ bool band_empty(const Band& band) { return band.from_strict ? band.from_ms >= ba
 // from its earliest placement to its latest one (the same walk run back from
 // the target), and it takes the point nearest the middle of its stretch.
 // A room too small to show in a double at these times adds nothing to them,
-// so at any room above zero each press is checked to land strictly after the
-// one before it as placed, not only to have been given that room. Room zero
-// is only the halving's lower bound, which is never returned.
+// so at any room above zero each press is checked, as placed, to land
+// strictly after what its room is measured from, strictly before its slot's
+// end and strictly before the target, not only to have been given that room.
+// Otherwise a slot whose two edges are equal would fit a room that rounds
+// away. Room zero is only the halving's lower bound, which is never returned.
 std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot>& slots, double target_to_ms,
                                                      std::optional<double> after_ms) {
     if (slots.empty()) return std::vector<double>{};
@@ -493,13 +495,15 @@ std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot
     auto place = [&](double room, std::vector<double>* out) {
         double t = 0.0;
         for (size_t m = 0; m < slots.size(); ++m) {
-            const double before = m == 0 ? start : t;
-            t = (m == 0 ? start : std::max(slots[m].from_ms, t)) + room;
+            // What this press's room is measured from: its slot's start or
+            // the press before it, whichever is later.
+            const double base = m == 0 ? start : std::max(slots[m].from_ms, t);
+            t = base + room;
             if (t > slots[m].to_ms - room) return false;
-            if ((m > 0 || after_ms) && room > 0.0 && !(t > before)) return false;
+            if (room > 0.0 && !(t > base && t < slots[m].to_ms)) return false;
             if (out) out->push_back(t);
         }
-        return target_to_ms - t >= room;
+        return target_to_ms - t >= room && (room == 0.0 || target_to_ms > t);
     };
     if (!place(0.0, nullptr)) return std::nullopt;
     const double most = std::max(0.0, target_to_ms - start);
@@ -524,11 +528,8 @@ std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot
     // A rounding that breaks the order or a slot keeps the earliest placement,
     // which place checked.
     for (size_t m = 0; m < slots.size(); ++m) {
-        const double before = m == 0 ? start : times[m - 1];
-        const bool strict = m > 0 || after_ms.has_value();
-        if (times[m] < slots[m].from_ms || times[m] > slots[m].to_ms || (strict && !(times[m] > before)) ||
-            (!strict && times[m] < before))
-            return earliest;
+        const double before = m == 0 ? start : std::max(slots[m].from_ms, times[m - 1]);
+        if (!(times[m] > before && times[m] < slots[m].to_ms)) return earliest;
     }
     if (!(target_to_ms > times.back())) return earliest;
     return times;
@@ -1900,8 +1901,21 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // window. So the check runs again on what is left until it refuses
     // nothing more: each pass that refuses drops at least one chord, so it
     // runs at most once per chord, plus one.
+    // A press timed from the end read after a chord, such as a squeeze timed
+    // from its anchor's lead, loses that timing when the chord is refused:
+    // the chord is not pressed, so the read it was planned on never happens.
+    // Its own chord is refused with it, in the same passes.
     for (bool more = true; more;) {
         more = false;
+        for (const Press& p : presses) {
+            if (refused.count(p.chord) > 0 || !p.read_after) continue;
+            if (*p.read_after < 0 || refused.count(static_cast<size_t>(*p.read_after)) == 0) continue;
+            refuse_chord(p.chord, "chord " + std::to_string(replay.chords[p.chord].index) + "'s " + p.rule +
+                                      " press is timed from the end read after chord " +
+                                      std::to_string(*p.read_after) +
+                                      ", and that chord is refused, so it is not pressed");
+            more = true;
+        }
         for (PadChord& pc : pad_chords) pc.sends.clear();
         for (const Press& p : presses) {
             if (refused.count(p.chord) > 0) continue;
