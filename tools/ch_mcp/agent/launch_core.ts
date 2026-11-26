@@ -83,6 +83,9 @@ export interface HoldPlan {
     settings_changed_offset: string;
     restart_after_pause_offset: string;
     resume_restarts_offset: string;
+    menu_fader_offset: string;
+    menu_persistent_fader_offset: string;
+    menu_song_details_offset: string;
     toggle: GameCall;
     resume: GameCall;
 }
@@ -294,6 +297,9 @@ export function readHold(raw: unknown, armed: unknown): HoldPlan | null {
         settings_changed_offset: needRva(b, "settings_changed_offset"),
         restart_after_pause_offset: needRva(b, "restart_after_pause_offset"),
         resume_restarts_offset: needRva(b, "resume_restarts_offset"),
+        menu_fader_offset: needRva(b, "menu_fader_offset"),
+        menu_persistent_fader_offset: needRva(b, "menu_persistent_fader_offset"),
+        menu_song_details_offset: needRva(b, "menu_song_details_offset"),
         toggle,
         resume,
     };
@@ -497,6 +503,17 @@ function resumeRefusal(plan: HoldPlan, io: Io, self: string, menu: string | null
     if (io.readByte(menu, plan.resume_restarts_offset) !== 0) {
         return `the PauseMenu's flag at +${plan.resume_restarts_offset} is set, so its Resume ` +
                `would restart the song`;
+    }
+    // Resume throws when one of these object fields is null.
+    const objects: [string, string][] = [
+        ["persistantElementsFader", plan.menu_persistent_fader_offset],
+        ["songDetails", plan.menu_song_details_offset],
+        ["fader", plan.menu_fader_offset],
+    ];
+    for (const [name, offset] of objects) {
+        if (isNull(io.readPointer(menu, offset))) {
+            return `the PauseMenu's ${name} (+${offset}) is null, so its Resume would throw`;
+        }
     }
     return null;
 }

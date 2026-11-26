@@ -400,7 +400,8 @@ GM, CLOCK, MENU = "0x5000", "0x6000", "0x7000"
 # The songTime the hold reads; any value, carried into the status.
 SONG_TIME_S = 0.125
 # The PauseMenu's fields the release reads.
-MENU_FIELDS = ("menu_game_manager_offset", "settings_changed_offset", "resume_restarts_offset")
+MENU_FIELDS = ("menu_game_manager_offset", "settings_changed_offset", "resume_restarts_offset",
+               "menu_fader_offset", "menu_persistent_fader_offset", "menu_song_details_offset")
 
 
 def gm_key(offset_name: str) -> str:
@@ -420,7 +421,10 @@ def ready_words(**override) -> dict:
              gm_key("song_time_offset"): SONG_TIME_S,
              gm_key("restart_after_pause_offset"): 0,
              gm_key("menu_game_manager_offset"): GM,
-             gm_key("settings_changed_offset"): 0, gm_key("resume_restarts_offset"): 0}
+             gm_key("settings_changed_offset"): 0, gm_key("resume_restarts_offset"): 0,
+             gm_key("menu_fader_offset"): "0x7100",
+             gm_key("menu_persistent_fader_offset"): "0x7200",
+             gm_key("menu_song_details_offset"): "0x7300"}
     words.update({gm_key(k): v for k, v in override.items()})
     return words
 
@@ -570,11 +574,16 @@ class HoldTest(unittest.TestCase):
             "the GameManager restarts after the pause": "restart_after_pause_offset",
             "the menu's restart flag": "resume_restarts_offset",
             "the menu holds another GameManager": "menu_game_manager_offset",
+            "the menu's fader is null": "menu_fader_offset",
+            "the menu's persistent fader is null": "menu_persistent_fader_offset",
+            "the menu's song details are null": "menu_song_details_offset",
         }
+        nulls = ("menu_fader_offset", "menu_persistent_fader_offset", "menu_song_details_offset")
         other_gm = "0x8000"
         for what, name in cases.items():
             with self.subTest(case=what):
-                value = other_gm if name == "menu_game_manager_offset" else 1
+                value = (other_gm if name == "menu_game_manager_offset"
+                         else "0" if name in nulls else 1)
                 out = hold_apply([["update"], ["set", gm_key(name), value], ["release"],
                                   ["update"], ["update"]])
                 hold = out["status"]["hold"]
@@ -629,7 +638,8 @@ class HoldTest(unittest.TestCase):
         for key in ("update_rva", "ready_offset", "clock_offset", "paused_offset",
                     "song_over_offset", "song_time_offset", "menu_open_rva",
                     "menu_game_manager_offset", "settings_changed_offset",
-                    "restart_after_pause_offset", "resume_restarts_offset"):
+                    "restart_after_pause_offset", "resume_restarts_offset", "menu_fader_offset",
+                    "menu_persistent_fader_offset", "menu_song_details_offset"):
             with self.subTest(field=key):
                 block = {k: v for k, v in HOLD.items() if k != key}
                 out = run({"op": "read_hold", "patch": {**PATCH, "hold": block}, "hold": True})
