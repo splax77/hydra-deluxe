@@ -70,6 +70,8 @@ Pass: no Star Power flip inside the window, although Star Power is ready there w
 
 **NL-69.** What modifier bits 0x20, 4 and 8 do to the notes. Compare the note list with the modifier on and off. Needs a menu start (modifier selection).
 
+**NL-71.** Does the game's Note Shuffle put each note where `apply_note_shuffle` puts it? Play a chart with Note Shuffle on and log each note's pads from the game with the run tool (ch_notes), not from a video, and keep the log in hydra-data. Pass: every logged chord matches Hydra's shuffled chord at its tick. Fail: any chord differs. Needs a menu start (Note Shuffle is a modifier).
+
 ## Page 3: timing
 
 **TM-02.** Question: does `delay = 0.5` read as 500 ms? Pass: `+0x24` of the song metadata reads 500. Bot run, menu start only.
