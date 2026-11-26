@@ -65,6 +65,7 @@ from tools.ch_probe import probe_songs  # noqa: E402
 from tools.ch_probe import input_driver  # noqa: E402
 from tools.ch_probe.process import ProcessNotFoundError, _find_pid_by_name  # noqa: E402
 from tools.ch_probe.experiments import edge_probe, play_chart  # noqa: E402
+from tools.ch_probe.tests import test_play_in_game as TPIG  # noqa: E402
 from tools.ch_probe.experiments.overlay_logs import (  # noqa: E402
     KIT_PRESS_COLUMNS, PRESS_LOG_COLUMNS, TIMING_PRESS_COLUMNS)
 from tools.ch_probe.tests.test_play_chart import (  # noqa: E402
@@ -1376,7 +1377,10 @@ class GameToolsTest(unittest.TestCase):
         self._assert_squeezes_named(doc, chords, lines)
         timed = [q for act in doc["activations"] for q in act["squeezes"]
                  if not q["needs_no_timing"]]
-        self._assert_order_names_split_chords(doc, lines[2 + len(timed)])
+        order = lines[2 + len(timed)]
+        self._assert_order_names_split_chords(doc, order)
+        # The run is on the keys route, so the line is the keys route's.
+        self.assertEqual(order, GT.order_lines(chords, doc, GT.ROUTE_KEYS)[0])
 
     def test_the_mouths_order_line_follows_the_anchor_lines(self):
         self._assert_order_line_after_the_anchors("mouths_refine")
@@ -1387,11 +1391,30 @@ class GameToolsTest(unittest.TestCase):
     def test_a_long_order_line_names_every_split_chord(self):
         with open(self.SENRI_SCHEDULE, encoding="utf-8") as f:
             doc = json.load(f)
-        chords, lines = GT.chords_to_play(self.SENRI_SCHEDULE)
-        order = GT.order_lines(chords, doc)
+        chords, lines = GT.chords_to_play(self.SENRI_SCHEDULE, GT.ROUTE_KIT)
+        order = GT.order_lines(chords, doc, GT.ROUTE_KIT)
         self.assertEqual(len(order), 1, order)
         self.assertIn(order[0], lines)
         self._assert_order_names_split_chords(doc, order[0])
+
+    def test_each_route_says_when_it_puts_a_later_group_down_in_its_own_words(self):
+        # The kit agent puts a later group down the frame after the group
+        # before it (press_schedule.ts); the keys route has no frame and sends
+        # it on its next clock read (play_chart.play_chords).
+        with open(self.SENRI_SCHEDULE, encoding="utf-8") as f:
+            doc = json.load(f)
+        words = {GT.ROUTE_KIT: "the frame after", GT.ROUTE_KEYS: "on the next clock read"}
+        for route, own in words.items():
+            with self.subTest(route=route):
+                chords, lines = GT.chords_to_play(self.SENRI_SCHEDULE, route)
+                (order,) = GT.order_lines(chords, doc, route)
+                self.assertIn(order, lines)
+                laters = order.count("then ")
+                self.assertGreater(laters, 0, order)
+                # Every later group carries this route's words, never the other's.
+                self.assertEqual(order.count(f" {own}"), laters, order[:200])
+                (other,) = [w for r, w in words.items() if r != route]
+                self.assertNotIn(other, order)
 
     def test_a_chart_with_no_split_chord_gives_no_order_line(self):
         with open(self.EDGE_WALK_SCHEDULE, encoding="utf-8") as f:
@@ -1399,7 +1422,8 @@ class GameToolsTest(unittest.TestCase):
         self.assertFalse([press["chord"] for press in doc["presses"]
                           if press["follows"] is not None])
         chords, lines = GT.chords_to_play(self.EDGE_WALK_SCHEDULE)
-        self.assertEqual(GT.order_lines(chords, doc), [])
+        for route in GT.ROUTES:
+            self.assertEqual(GT.order_lines(chords, doc, route), [])
         self.assertEqual(lines, [GT.declined_line(chords, doc)])
 
     def test_the_status_of_a_chord_sent_as_one_message_is_no_clock_jump(self):
@@ -2424,15 +2448,18 @@ class GameToolsTest(unittest.TestCase):
         tools = self._server_tools()
         song = os.path.join(self.tmp, "another song")
         # Asked for another path, both tools refuse, naming the schedule's
-        # own path and the one asked for, and start nothing.
+        # own path and the one asked for, and start nothing. Each path is
+        # named by the number text gives it (play_chart.shown_number, D354
+        # item 5), with its path_index beside it.
+        shown = play_chart.shown_number
         for reply in (tools.ch_run_chart(song, self.EFL_SCORE, self.EFL_SCHEDULE, "System",
                                          path_index=other),
                       tools.ch_play_chart(self.EFL_SCORE, self.EFL_SCHEDULE, route="keys",
                                           path_index=other)):
             with self.subTest(reply=reply):
                 self.assertTrue(reply.startswith(f"refused: {self.EFL_SCHEDULE} "), reply)
-                self.assertIn(f"path {index} of {dump}", reply)
-                self.assertIn(f"path_index is {other}", reply)
+                self.assertIn(f"path {shown(index)} of {dump} (path_index {index})", reply)
+                self.assertIn(f"asked for path {shown(other)} (path_index {other})", reply)
                 self.assertTrue(reply.endswith("nothing started"), reply)
                 self._assert_started_nothing(tools)
         # Asked for its own path, the path check passes: the next check, the
@@ -2442,6 +2469,33 @@ class GameToolsTest(unittest.TestCase):
         self.assertNotIn("path_index", reply)
         self.assertTrue(reply.startswith(f"refused: song_folder {song} "), reply)
         self._assert_started_nothing(tools)
+
+    def _efl_doc_from_path(self, index):
+        """The early-fill prep's schedule as JSON, its path_source moved to
+        the path at `index` (counted from 0, as the file counts it)."""
+        doc = GT.schedule_doc(self.EFL_SCHEDULE)
+        doc["path_source"] = {**doc["path_source"], "index": index}
+        return doc
+
+    def test_the_path_refusal_names_each_path_as_text_counts_it(self):
+        # A schedule made from the first path, asked for the second: the text
+        # names the two by the number text gives a place (shown_number), and
+        # each path_index by its own name with its own value, from 0.
+        shown = play_chart.shown_number
+        dump = GT.schedule_doc(self.EFL_SCHEDULE)["path_source"]["file"]
+        refusal = GT.path_index_refusal(self._efl_doc_from_path(0), self.EFL_SCHEDULE, 1)
+        self.assertIsNotNone(refusal)
+        self.assertIn(f"made from path {shown(0)} of {dump} (path_index 0)", refusal)
+        self.assertIn(f"asked for path {shown(1)} (path_index 1)", refusal)
+        # The bare index from 0 is never printed as a path's number.
+        self.assertNotIn("path 0", refusal)
+
+    def test_the_path_index_matching_the_files_passes_for_the_first_and_second_path(self):
+        # The argument counts from 0 as the file does, so the same value passes.
+        for index in (0, 1):
+            with self.subTest(index=index):
+                self.assertIsNone(GT.path_index_refusal(self._efl_doc_from_path(index),
+                                                        self.EFL_SCHEDULE, index))
 
     # -- the song speed ----
 
@@ -4408,6 +4462,51 @@ class DroppedStatusTest(unittest.TestCase):
         # The no-drop wording comes from its owner, dropped_line, given no rows.
         counts = lines.index(f"sent {len(rows)}")
         self.assertEqual(lines[counts + 1], GT.dropped_line([]))
+
+    def _ended(self, rows, result):
+        """ch_play_status's lines for a play that ended with `result` and
+        logged `rows`."""
+        tools = GT.GameTools(None, threading.RLock(), os.path.join(self.tmp, "scratch"))
+        tools._play = GT._PlaySession(score_json="score.json", chord_count=len(rows),
+                                      log_path=None, rows=rows, result=result)
+        return tools.ch_play_status().splitlines()
+
+    def test_the_jumped_back_line_follows_the_recorded_jump_not_the_row_counts(self):
+        # ls-p3-run1's first three rows (as test_no_dropped_row_says_none).
+        rows = _press_rows("ls-p3-run1", "press-1-rows-1-3.csv")
+        jumped = [line for line in self._ended(rows, play_chart.RunResult(
+            stop="done", sent=len(rows), rows=list(rows), jumped_back=1))
+            if "jumped back" in line]
+        # The result's rows and the logged rows agree, and the play recorded
+        # a jump: the line is shown.
+        self.assertEqual(len(jumped), 1, jumped)
+        # The result holds fewer rows than were logged, and the play recorded
+        # no jump: no line.
+        lines = self._ended(rows, play_chart.RunResult(
+            stop="done", sent=1, rows=list(rows[-1:]), jumped_back=0))
+        self.assertFalse([line for line in lines if "jumped back" in line], lines)
+
+    def test_a_chord_whose_later_group_alone_was_dropped_is_marked(self):
+        # The real kit-route play (play_chart.play_in_game) on a fake kit
+        # agent, as test_play_in_game drives it: chord 0 is split in two order
+        # groups, its head sent and its later group dropped; chord 1 is one
+        # press, dropped.
+        K = TPIG.K
+        head = TPIG.press(0, 1000.0, [Lane.RED])
+        later = TPIG.press(0, 1000.0, [Lane.BLUE], group=1, follows=0)
+        lone = TPIG.press(1, 2000.0, [Lane.YELLOW])
+        chords = [TPIG.chord(0, 1000.0, head, later), TPIG.chord(1, 2000.0, lone)]
+        events = [TPIG.started(), TPIG.sent_event(0, 0, 1000.0, 0, 50),
+                  {**TPIG.sent_event(1, 0, 1001.0, 50, 50), "kind": K.EVENT_DROPPED},
+                  {**TPIG.sent_event(2, 1, 2000.0, 50, 50), "kind": K.EVENT_DROPPED},
+                  TPIG.stopped(K.STOP_REASON_DONE)]
+        result = TPIG.run(chords, TPIG.FakePlayer({K.PLAY_TYPE: [events]}))
+        self.assertEqual(result.stop, play_chart.STOP_DONE, result.message)
+        line = GT.dropped_line(result.rows)
+        self.assertEqual(line, f"dropped: chords 0 {GT.LATER_GROUP_ONLY}, 1")
+        # The marked chord counts as sent and the other as dropped, as before.
+        self.assertEqual((result.sent, result.dropped), (1, 1))
+        self.assertIn(line, self._ended(result.rows, result))
 
 
 class SongSpeedStateTest(TFT.Rig):
