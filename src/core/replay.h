@@ -12,7 +12,8 @@
 //     sums its edges from.
 //   - Whether a window pays a chord's doubling, and how much, is
 //     core::paid_by_sp and core::backend_row_value (core/backend_value.h),
-//     the functions the search calls.
+//     the functions the search calls, fed the points forced_sp_points
+//     (core/scoring.h) says the same-pad order forces.
 //   - Which side of the SP end and of a squeeze-out a chord sits on is
 //     core::after_sp_end and core::sqout_position, in the same header.
 //
@@ -60,7 +61,8 @@ struct ReplayWindow {
     // SqIn steps (windows_for_path). A typed window carries none. A phrase
     // is squeezed in only once (D34), so resolve_sqout_note and
     // ambiguous_window_warnings skip these when they name the engine's chord.
-    // replay_path does not read it.
+    // replay_path reads it for the notes the same-pad order forces the
+    // window to pay (forced_sp_points, core/scoring.h), the search's answer.
     std::vector<int64_t> sqin_ticks;
 
     // The window comes off a stored record (windows_for_path, or a dump of

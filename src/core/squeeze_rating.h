@@ -178,8 +178,9 @@ std::optional<PricedScale> squeeze_multiplier(const Activation& act, size_t k);
 // (Activation::is_sqout_backend) is its squeeze out's note, so it is that
 // squeeze's squeeze_multiplier. A plain row is priced on
 // Activation::transfer_post, on the early side when the engine counts it
-// without a squeeze (core::counted_without_squeeze, with `leeway_ms`) and on
-// the late side when it does not. Unset when the row has no offset or the
+// without a squeeze (core::counted_without_squeeze, with `leeway_ms` and the
+// row's forced_sp_points) and on the late side when it does not. Unset when
+// the row has no offset or the
 // scale it reads is unset.
 std::optional<PricedScale> row_multiplier(const Activation& act, const BackendSqueeze& row,
                                           double leeway_ms);
@@ -213,7 +214,8 @@ struct BackendRating {
 };
 
 // Whether the frontend decides this row: it was squeezed out, or the engine
-// does not count it without a squeeze (at or past the leeway). The overfill
+// does not count it without a squeeze (core::counted_without_squeeze, the
+// row's forced_sp_points included). The overfill
 // warning fires only for an activation that has such a row or a SqIn/SqOut.
 bool is_frontend_decided(const BackendRating& row, double backend_leeway_ms);
 

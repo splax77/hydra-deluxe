@@ -244,6 +244,9 @@ void ScoreGraph::build() {
         e->backend_end = static_cast<int32_t>(all_backends_.size());
     tail_backends_.assign(all_backends_.begin() + static_cast<std::ptrdiff_t>(recent_lo_),
                           all_backends_.end());
+
+    // The same-pad pay reads the same rows the edges were summed from.
+    if (sqin_end_by_phrase_seen_) same_pad_inputs_ = SamePadInputs{chord_times(song_), table.rows};
 }
 
 void ScoreGraph::store_soloscore(int64_t points) {
@@ -449,8 +452,9 @@ void ScoreGraph::add_deact_edge() {
         // A late SqIn's end can come before its own phrase: add its node
         // now, while it is still ahead (sqin_end_by_phrase). Any late
         // chord in the window can be the one offered.
-        if (sqin_end_by_phrase(moved.to.ticks(), c->timecode.ticks()) &&
-            pending_deacts_.find(moved.to.ticks()) == pending_deacts_.end()) {
+        const bool by_phrase = sqin_end_by_phrase(moved.to.ticks(), c->timecode.ticks());
+        sqin_end_by_phrase_seen_ = sqin_end_by_phrase_seen_ || by_phrase;
+        if (by_phrase && pending_deacts_.find(moved.to.ticks()) == pending_deacts_.end()) {
             pending_deacts_[moved.to.ticks()] = moved.to;
             deact_heap_.push_back(moved.to);
             std::push_heap(deact_heap_.begin(), deact_heap_.end(), TickGreater{});

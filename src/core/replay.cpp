@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "core/backend_value.h"
+#include "core/note_window.h"  // chord_times, the same-pad pay's chord list
 #include "core/scoring.h"
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
@@ -21,6 +22,12 @@ struct Window {
     int64_t deact_tick = 0;
     double deact_ms = 0.0;
     std::optional<int64_t> sqout_tick;
+    // The caller's ReplayWindow::sqin_ticks for this window, read in place.
+    const std::vector<int64_t>* source_sqins = nullptr;
+    // What the same-pad order forces this window to pay (forced_sp_points),
+    // and the last such chord's tick, which keeps the window open past D.
+    std::vector<ForcedSpRow> forced;
+    std::optional<int64_t> last_forced_tick;
 };
 
 // Every phrase chord strictly within kSqueezeWindowMs of deactivation node D,
@@ -53,6 +60,7 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
                 " has a SqOut offset but no SqOut chord; resolve it with "
                 "resolve_window_sqout first");
         win.sqout_tick = w.sqout_tick;
+        win.source_sqins = &w.sqin_ticks;
         wins.push_back(win);
     }
     // Windows that share an activation tick are put in a fixed order too, so
@@ -72,6 +80,22 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
     const ChordScoreDetail detail =
         options.scores_only ? ChordScoreDetail::ChordsOnly : ChordScoreDetail::WithNotes;
     const ChordScoreTable table = chord_score_table(song, rules.sqout_rule, detail);
+
+    // The notes each window's squeeze-ins force inside, from the one owner
+    // the search asks too (forced_sp_points). The chord list is built only
+    // when some squeezed-in chord sits after its window's end.
+    std::optional<ChordTimes> chord_list;
+    for (Window& win : wins) {
+        const std::vector<int64_t>& sqins = *win.source_sqins;
+        const bool any_after = std::any_of(sqins.begin(), sqins.end(), [&](int64_t t) {
+            return core::after_sp_end(t, win.deact_tick);
+        });
+        if (!any_after) continue;
+        if (!chord_list) chord_list = chord_times(song);
+        win.forced = forced_sp_points(*chord_list, table.rows, sqins, win.deact_tick,
+                                      win.sqout_tick, rules.sqout_rule);
+        if (!win.forced.empty()) win.last_forced_tick = win.forced.back().tick;
+    }
 
     ReplayScore cum;
     // Each solo's running bonus comes from solo_figures, the one walk over a
@@ -101,6 +125,9 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
     //   - The chord is the squeezed-out chord and its sqout_sp_points are 0 (a
     //     one-note chord under the first-note rule). Every later chord is
     //     past it, so sqout_position(...) == After from then on.
+    // The one exception is a chord the same-pad order forces the window to
+    // pay (Window::forced): it is paid past the offset's threshold, so the
+    // window stays open until its last such chord.
     // So the sum below visits every window that pays the chord, and the order
     // it visits them in does not change an int sum.
     std::vector<size_t> open;
@@ -172,17 +199,20 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
             const double offset = offset_from_sp_end(row.ms, w.deact_ms);
             const core::SqOutPosition pos =
                 core::sqout_position(row.tick, w.sqout_tick);
+            const int forced_sp = forced_on(w.forced, row.tick);
             const bool paid = core::paid_by_sp(offset, sg.sp, sg.sqout_sp, pos,
-                                               rules.backend_leeway_ms);
+                                               rules.backend_leeway_ms, forced_sp);
             if (paid) {
                 ++sp_paid;
                 sp_points += core::backend_row_value(offset, sg.sp, sg.sqout_sp, pos,
-                                                     rules.backend_leeway_ms);
+                                                     rules.backend_leeway_ms, forced_sp);
                 row.paid_by.push_back(ReplayPayment{w.act_tick, w.deact_tick, offset});
             }
             // Erase-remove in place: keep the window unless it is past its
-            // deactivation node and paid nothing here (see `open` above).
-            if (paid || !past_deact) open[kept++] = open[k];
+            // deactivation node and paid nothing here (see `open` above), and
+            // no chord it is forced to pay is still ahead.
+            const bool forced_ahead = w.last_forced_tick && row.tick < *w.last_forced_tick;
+            if (paid || !past_deact || forced_ahead) open[kept++] = open[k];
         }
         open.resize(kept);
         row.in_sp = sp_paid > 0;

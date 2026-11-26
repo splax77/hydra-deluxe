@@ -317,12 +317,16 @@ inline double squeeze_difficulty(bool is_sqin, double offset_ms) {
 // nothing; one it does not count needs its offset, the early hit that would
 // win it. The leeway only decides which of those two a plain row is. The
 // badges and the search read SPSqueeze::needs_no_timing, not this.
-inline double backend_row_timing(double offset_ms, bool squeezed_out, double leeway_ms) {
+// `forced_sp_points` is the row's BackendSqueeze::forced_sp_points, which
+// counted_without_squeeze reads beside the offset.
+inline double backend_row_timing(double offset_ms, bool squeezed_out, double leeway_ms,
+                                 int forced_sp_points = 0) {
+    const bool counted = core::counted_without_squeeze(offset_ms, leeway_ms, forced_sp_points);
     if (squeezed_out)
         return core::paid_by_sp_walk(offset_ms)
                    ? squeeze_difficulty(/*is_sqin=*/false, offset_ms)
-                   : core::counted_without_squeeze(offset_ms, leeway_ms) ? 0.0 : offset_ms;
-    return core::counted_without_squeeze(offset_ms, leeway_ms) ? 0.0 : offset_ms;
+                   : counted ? 0.0 : offset_ms;
+    return counted ? 0.0 : offset_ms;
 }
 
 // Is one timing (a squeeze's or an early fill's difficulty, in ms) inside a
@@ -474,6 +478,12 @@ struct BackendSqueeze {
     int sp_points = 0;
     int sqout_sp_points = 0;
     std::optional<double> offset_ms;
+    // The SP points this row's activation pays it because the same-pad order
+    // forces its notes before a squeeze-in's press: its row of
+    // forced_sp_points (core/scoring.h), or 0. Set where the engine builds
+    // the activation's rows; the Points cell, the Rating word and the press
+    // side all read it through core::counted_without_squeeze.
+    int forced_sp_points = 0;
 
     // The one reader of offset_ms. The engine always stores one; a row
     // without it (hand-built or corrupt) throws std::logic_error naming its
