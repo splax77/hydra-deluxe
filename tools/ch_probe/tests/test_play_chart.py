@@ -2879,6 +2879,47 @@ class KeysRouteJudgeTargetTest(unittest.TestCase):
                 self.assertNotIn([Lane.GREEN], [c[0] for c in calls])
 
 
+class _FallingClock(_GridClock):
+    """A _GridClock whose reads fall back by `fall_ms` from the first read
+    at or past `fall_at_ms`, as a restart or seek moves the song clock."""
+
+    def __init__(self, start_ms, step_ms, fall_at_ms, fall_ms):
+        super().__init__(start_ms, step_ms)
+        self.fall_at_ms, self.fall_ms = fall_at_ms, fall_ms
+
+    def value_s(self, k):
+        ms = self.start_ms + k * self.step_ms
+        return self._s(ms - self.fall_ms if ms >= self.fall_at_ms else ms)
+
+
+class KeysRouteJumpBackTest(unittest.TestCase):
+    """The keys route records each time the song clock jumped back on the
+    result it returns (RunResult.jumped_back)."""
+
+    def _run(self, clock):
+        chords = KeysRouteJudgeTargetTest._chords(self)
+        return play_chart.play_chords(chords, clock, lambda: 0,
+                                      lambda lanes, _axes=None, then=(): None,
+                                      now=clock.now, sleep=lambda _s: None,
+                                      out=io.StringIO())
+
+    def test_a_clock_that_falls_back_past_the_limit_is_one_jump(self):
+        # The clock falls once, at 1800 ms (after chords 0 and 1 went down,
+        # before chord 2), by 600 ms more than live.JUMP_BACK_S, so the run
+        # starts over from 200 ms and plays every chord again.
+        from tools.ch_probe import constants as C
+        from tools.ch_probe.experiments import live
+        fall_ms = C.s_to_ms(live.JUMP_BACK_S) + 600.0
+        result = self._run(_FallingClock(500.0, 3.0, 1800.0, fall_ms))
+        self.assertEqual(result.stop, play_chart.STOP_DONE, result.message)
+        self.assertEqual(result.jumped_back, 1)
+
+    def test_a_clock_that_never_falls_is_no_jump(self):
+        result = self._run(_GridClock(500.0, 3.0))
+        self.assertEqual(result.stop, play_chart.STOP_DONE, result.message)
+        self.assertEqual(result.jumped_back, 0)
+
+
 class EdgeProbeTargetTest(unittest.TestCase):
     """An edge probe's asked lead is the judge time the probe wants, counted
     from the chord's own time, and goes to the agent as a target with no
@@ -3040,11 +3081,14 @@ class KitEntryTest(unittest.TestCase):
         self.assertEqual(notes[431], f"{K.NOTE_RETIME_MISSED} {K.NOTE_NO_FRAME_IN_BAND}")
         self.assertEqual(notes[465], K.NOTE_NO_FRAME_IN_BAND)
         self.assertEqual(notes[plan[plain].index], "")
+        # None of these presses had its band emptied by a read, so no row
+        # carries the player's word.
+        self.assertFalse(any(K.NOTE_BAND_EMPTIED_BY_READ in n for n in notes.values()))
 
     def test_a_press_the_read_left_no_band_says_so_on_its_row(self):
         # Chord 465 as retime_from_end leaves it when the read puts its own
         # end before its window: the agent's event says nothing, and the row
-        # still says no_frame_in_band.
+        # says the player's word for it, never the picker's.
         from tools.ch_mcp import kit_tools as K
         chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
         marked = [replace_press(c, 465) for c in chords]
@@ -3052,7 +3096,7 @@ class KitEntryTest(unittest.TestCase):
         seq = next(k for k, p in enumerate(plan) if p.index == 465)
         _player, result = self._run(marked, [_press_event(seq, 465), _stop_event()])
         (row,) = result.rows
-        self.assertEqual(row["agent_note"], K.NOTE_NO_FRAME_IN_BAND)
+        self.assertEqual(row["agent_note"], K.NOTE_BAND_EMPTIED_BY_READ)
 
 
 def replace_press(chord, index):

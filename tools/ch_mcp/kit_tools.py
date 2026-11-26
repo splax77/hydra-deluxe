@@ -808,10 +808,12 @@ def frame_clock_rows(message: dict) -> List[Tuple[int, Any]]:
             for frame, clock in zip(frames, clocks)]
 
 
-# What a press row's agent_note says when no frame could land in its band:
-# the event's no_frame_in_band, or the player's own when a read end left the
-# band empty (play_chart.retime_from_end).
+# What a press row's agent_note says when the kit agent's picker found no
+# frame that could land in the press's band: the event's no_frame_in_band.
 NOTE_NO_FRAME_IN_BAND = "no_frame_in_band"
+# What a press row's agent_note says when the game's read end left the press
+# no band: the player's own Press.no_frame_in_band (play_chart.retime_from_end).
+NOTE_BAND_EMPTIED_BY_READ = "band_emptied_by_read"
 # The pad the frame probe presses once (design point 2's probe, task IG2).
 FRAME_PROBE_ITEM = "green"
 # The longest frame probe ch_kit_frame_probe accepts: the 5 s the user

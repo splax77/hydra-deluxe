@@ -1845,6 +1845,15 @@ class PressEventFieldsTest(unittest.TestCase):
         self.assertEqual(K.NOTE_NO_FRAME_IN_BAND, "no_frame_in_band")
         self.assertNotEqual(K.NOTE_NO_FRAME_IN_BAND, K.NOTE_RETIME_MISSED)
 
+    def test_each_note_word_is_its_own(self):
+        # A row's agent_note joins its words with spaces and a reader tells
+        # the causes apart by word, so no word may equal another or hold a
+        # space.
+        words = (K.NOTE_RETIME_MISSED, K.NOTE_NO_FRAME_IN_BAND, K.NOTE_BAND_EMPTIED_BY_READ)
+        self.assertEqual(len(set(words)), len(words))
+        for word in words:
+            self.assertNotIn(" ", word)
+
 
 class StatusTest(Rig):
     def test_the_frame_rate_comes_from_two_reads_one_second_apart(self):

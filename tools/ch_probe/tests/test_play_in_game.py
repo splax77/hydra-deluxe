@@ -458,6 +458,91 @@ class PlayInGameTest(unittest.TestCase):
             assert_rows_are_the_runs(self, f.read().splitlines(), lines)
 
 
+class JumpedBackTest(unittest.TestCase):
+    """The kit route records each time the agent's play stopped because the
+    song clock jumped back (RunResult.jumped_back). The agent's side is
+    typed here: no recorded run jumped back."""
+
+    def test_the_result_counts_every_jump_back(self):
+        for jumps in (0, 1, 2):
+            with self.subTest(jumps=jumps):
+                chords = [chord(0, 1000.0, press(0, 1000.0, [Lane.RED]))]
+                batches = ([[started(), stopped(K.STOP_REASON_JUMPED_BACK)]] * jumps
+                           + [[started(), sent_event(0, 0, 1001.0, 0, 50),
+                               stopped(K.STOP_REASON_DONE)]])
+                result = run(chords, FakePlayer({K.PLAY_TYPE: batches}))
+                self.assertEqual(result.stop, P.STOP_DONE, result.message)
+                self.assertEqual(result.jumped_back, jumps)
+
+
+class NoFrameWordTest(unittest.TestCase):
+    """Each "no frame" cause writes its own word on a press row: the
+    picker's event flag K.NOTE_NO_FRAME_IN_BAND, the player's own
+    Press.no_frame_in_band K.NOTE_BAND_EMPTIED_BY_READ, and both when both
+    are set."""
+
+    # Hand-picked schedule inputs: the planned end of an activation read
+    # after chord 0, and chord 1 timed from that read, its window SIDE_MS
+    # either side of its chart time and its own end OWN_OFFSET_MS into it,
+    # with an end-band from the window's front edge to that end. The
+    # conversion is 1, so the own end moves as far as the read does.
+    PLANNED_END_MS, CHART_MS, SIDE_MS, OWN_OFFSET_MS = 104_800.0, 2000.0, 50.0, 10.0
+
+    def _chords(self):
+        planned, chart_ms = self.PLANNED_END_MS, self.CHART_MS
+        window_from, window_to = chart_ms - self.SIDE_MS, chart_ms + self.SIDE_MS
+        own_end_ms = chart_ms + self.OWN_OFFSET_MS
+        band = P.end_band(window_from, own_end_ms, False)
+        reader = chord(0, 1000.0, press(0, 1000.0, [Lane.RED], planned_end_ms=planned))
+        timed = press(1, chart_ms, [Lane.BLUE], end_read_after=0, aim_end_ms=planned,
+                      aim_ms=P.band_middle_ms(band) - chart_ms, band=band,
+                      window_from_ms=window_from, window_to_ms=window_to,
+                      own_end_ms=own_end_ms, read_stored_end_ms=planned,
+                      own_stored_end_ms=own_end_ms, conversion={"early": 1.0, "late": 1.0},
+                      read_range_ms=None)
+        return [reader, chord(1, chart_ms, timed)], timed
+
+    def _note(self, read_ms, picker_flag):
+        """The agent_note of chord 1's row, once the end read after chord 0
+        is `read_ms` and the agent's event for chord 1 says `picker_flag`."""
+        chords, _timed = self._chords()
+        event = dict(sent_event(1, 1, 2000.0, 50, 100), no_frame_in_band=picker_flag)
+        player = FakePlayer({K.PLAY_TYPE: [[started(), sent_event(0, 0, 1001.0, 0, 50)]],
+                             K.RETIME_TYPE: [[event, stopped(K.STOP_REASON_DONE)]]})
+        result = run(chords, player, read_sp_end=lambda: C.ms_to_s(read_ms))
+        self.assertEqual(result.stop, P.STOP_DONE, result.message)
+        (row,) = [r for r in result.rows if r["index"] == 1]
+        return row["agent_note"].split()
+
+    def _read_ms(self, empties_band):
+        """A read end that leaves chord 1 its band (the planned end), or one
+        that moves its own end before its window's front edge, checked
+        through the real retime_from_end."""
+        _chords, timed = self._chords()
+        read_ms = (self.PLANNED_END_MS - (self.SIDE_MS + self.OWN_OFFSET_MS) - 20.0
+                   if empties_band else self.PLANNED_END_MS)
+        read_ms = C.s_to_ms(C.ms_to_s(read_ms))
+        (moved,) = P.retime_from_end([timed], 0, read_ms)
+        self.assertEqual(moved.no_frame_in_band, empties_band)
+        return read_ms
+
+    def test_the_pickers_cause_writes_only_the_pickers_word(self):
+        note = self._note(self._read_ms(empties_band=False), picker_flag=True)
+        self.assertEqual(note, [K.NOTE_NO_FRAME_IN_BAND])
+
+    def test_a_read_that_empties_the_band_writes_only_the_players_word(self):
+        note = self._note(self._read_ms(empties_band=True), picker_flag=False)
+        self.assertEqual(note, [K.NOTE_BAND_EMPTIED_BY_READ])
+
+    def test_both_causes_write_both_words(self):
+        note = self._note(self._read_ms(empties_band=True), picker_flag=True)
+        self.assertEqual(sorted(note),
+                         sorted([K.NOTE_NO_FRAME_IN_BAND, K.NOTE_BAND_EMPTIED_BY_READ]))
+
+    def test_neither_cause_writes_no_word(self):
+        self.assertEqual(self._note(self._read_ms(empties_band=False), picker_flag=False), [])
+
+
 def frame_clock_message(frames, *, count=None, layout=K.FRAME_CLOCK_LAYOUT):
     """A frame_clock message for the log `frames`, (frame, clock_ms) pairs,
     as GamePlayer hands it on: the payload kit.ts's sendFrameClock sends,
