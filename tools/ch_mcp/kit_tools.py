@@ -884,6 +884,15 @@ def stop_play_message() -> dict:
     return {"type": STOP_PLAY_TYPE}
 
 
+ENGINE_BY_PATH_TYPE = "engine_by_path"
+
+
+def engine_by_path_message() -> dict:
+    """The `engine_by_path` message (kit.ts's engineByPath), whose agent
+    waits at most KIT_PRESS_CAP_S for the next GameManager.Update."""
+    return {"type": ENGINE_BY_PATH_TYPE, "cap_s": KIT_PRESS_CAP_S}
+
+
 def frame_probe_action() -> str:
     """The game action FRAME_PROBE_ITEM's pad is bound to (KIT_BINDINGS):
     the one the probe reads back each frame."""
@@ -907,17 +916,26 @@ class GamePlayer:
     """The kit agent as play_chart.play_in_game uses it: post the play
     messages, and take the agent's events from a queue that Frida's thread
     fills, so a slow reader loses none. `events` holds each event in the
-    order the agent sent it."""
+    order the agent sent it.
+
+    `play_cap_s` is how long post waits for the reply to a play message: the
+    run's own cap (game_tools.schedule_run_cap_s) when the run gives one,
+    because the agent takes the whole schedule before it replies. Every other
+    message, and a player built with none, waits KIT_PRESS_CAP_S."""
 
     def __init__(self, agent: FA.LiveAgent,
-                 request_lock: Optional[threading.Lock] = None) -> None:
+                 request_lock: Optional[threading.Lock] = None,
+                 play_cap_s: Optional[float] = None) -> None:
         import queue
         self._agent = agent
+        self._play_cap_s = play_cap_s
         self._lock = request_lock if request_lock is not None else threading.Lock()
         self.events: "queue.Queue[dict]" = queue.Queue()
         # Each frame_clock message, with its binary data, in the order the
         # agent sent them: one follows each play's stop event.
         self.frame_clocks: "queue.Queue[dict]" = queue.Queue()
+        # Set once the agent has replied to a play message (post).
+        self.play_replied = threading.Event()
         agent.listen(self._take)
 
     def _take(self, payload: dict) -> None:
@@ -949,10 +967,33 @@ class GamePlayer:
 
     def post(self, message: dict) -> dict:
         """Post one play message and return the agent's reply, waiting at
-        most KIT_PRESS_CAP_S. Raises frida_attach.ReadFailed as kit_press
-        does."""
+        most the cap the class's docstring names for it. Raises
+        frida_attach.ReadFailed as kit_press does. The reply to a play
+        message sets `play_replied`, so a caller holding the song at its
+        first frame knows the agent has the whole schedule."""
+        cap_s = KIT_PRESS_CAP_S
+        if message.get("type") == PLAY_TYPE and self._play_cap_s is not None:
+            cap_s = self._play_cap_s
         with self._lock:
-            return self._agent.request(message, KIT_PRESS_CAP_S)
+            reply = self._agent.request(message, cap_s)
+        if message.get("type") == PLAY_TYPE:
+            self.play_replied.set()
+        return reply
+
+    def engine_by_path(self) -> int:
+        """The engine's address through the pointer path (kit.ts's
+        engineByPath), read on the next GameManager.Update return. The agent
+        waits at most KIT_PRESS_CAP_S for that Update, and this call
+        watch_cap_s of it. Raises frida_attach.ReadFailed as the request
+        does, and ValueError when the reply holds no address."""
+        with self._lock:
+            reply = self._agent.request(engine_by_path_message(),
+                                        watch_cap_s(KIT_PRESS_CAP_S))
+        try:
+            return int(str(reply["engine"]), 16)
+        except (KeyError, ValueError) as e:
+            raise ValueError(f"the kit agent's engine_by_path reply holds no address: "
+                             f"{reply!r}") from e
 
     def close(self) -> None:
         self._agent.listen(None)
@@ -1608,14 +1649,14 @@ class KitTools:
                 return "no kit agent attached; nothing to tear down"
             return self._reply(self._teardown_and_detach())
 
-    def game_player(self) -> Optional[GamePlayer]:
+    def game_player(self, play_cap_s: Optional[float] = None) -> Optional[GamePlayer]:
         """The kit agent for play_chart.play_in_game, or None when the kit
-        is not set up."""
+        is not set up. `play_cap_s` is GamePlayer's."""
         with self._lock:
             agent = self._ready_agent()
             if agent is None:
                 return None
-            return GamePlayer(agent, self._request_lock)
+            return GamePlayer(agent, self._request_lock, play_cap_s)
 
     def ch_kit_frame_probe(self, seconds: float = FRAME_PROBE_SECONDS,
                            write_at: Optional[str] = None) -> str:
@@ -1740,13 +1781,14 @@ class KitTools:
         self._said.clear()
         return "\n".join(lines)
 
-    def setup_for_run(self, player: Optional[str] = None) -> Tuple[Optional[GamePlayer], str]:
+    def setup_for_run(self, player: Optional[str] = None,
+                      play_cap_s: Optional[float] = None) -> Tuple[Optional[GamePlayer], str]:
         """ch_kit_setup for another tool (game_tools' ch_run_chart): the kit
-        agent's GamePlayer (game_player) and the setup's reply. The player is
-        None when this call built no kit, which covers a kit already set up:
-        its refusal leaves that kit as it is, and a failed setup has torn its
-        own kit down."""
+        agent's GamePlayer (game_player, with `play_cap_s`) and the setup's
+        reply. The player is None when this call built no kit, which covers a
+        kit already set up: its refusal leaves that kit as it is, and a failed
+        setup has torn its own kit down."""
         with self._lock:
             was_ready = self._ready_agent() is not None
             text = self.ch_kit_setup(player)
-            return (None if was_ready else self.game_player()), text
+            return (None if was_ready else self.game_player(play_cap_s)), text

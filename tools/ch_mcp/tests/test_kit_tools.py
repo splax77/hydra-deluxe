@@ -27,6 +27,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from tools.ch_mcp import build_stamp as BS  # noqa: E402
+from tools.ch_mcp import frida_attach as FA  # noqa: E402
 from tools.ch_mcp import frida_tools as FT  # noqa: E402
 from tools.ch_mcp import game_files as G  # noqa: E402
 from tools.ch_mcp import kit_tools as K  # noqa: E402
@@ -1561,11 +1562,13 @@ class FakeListenAgent:
     """The frida_attach.LiveAgent parts GamePlayer uses: listen, alive and
     request."""
 
-    def __init__(self):
+    def __init__(self, reply=None):
         self.listener = None
         self.listened = []
         self.alive = True
         self.requests = []
+        # What request answers: a reply, or an exception it raises.
+        self.reply = {"ok": True} if reply is None else reply
 
     def listen(self, listener):
         self.listened.append(listener)
@@ -1573,7 +1576,9 @@ class FakeListenAgent:
 
     def request(self, message, cap_s):
         self.requests.append((message, cap_s))
-        return {"ok": True}
+        if isinstance(self.reply, BaseException):
+            raise self.reply
+        return self.reply
 
 
 class GamePlayerTest(unittest.TestCase):
@@ -1639,6 +1644,76 @@ class GamePlayerTest(unittest.TestCase):
         self.assertFalse(player.alive())
         player.close()
         self.assertIsNone(agent.listened[-1])
+
+    def test_a_play_message_waits_the_run_cap_and_a_stop_still_the_press_cap(self):
+        # The run's cap is a number the run hands in; the kit agent takes the
+        # whole schedule before it answers the play, so that reply waits it.
+        run_cap_s = K.KIT_PRESS_CAP_S * 40
+        agent = FakeListenAgent()
+        player = K.GamePlayer(agent, play_cap_s=run_cap_s)
+        play = K.play_message([], clock_addr=1, score_addr=2, score_delay_ms=0.0,
+                              start_lead_ms=0.0, cap_ms=0.0, stall_ms=0.0, jump_back_ms=0.0)
+        stop = K.stop_play_message()
+        player.post(play)
+        player.post(stop)
+        self.assertEqual(agent.requests, [(play, run_cap_s), (stop, K.KIT_PRESS_CAP_S)])
+
+    def test_a_player_built_with_no_run_cap_waits_the_press_cap_for_a_play(self):
+        agent = FakeListenAgent()
+        player = K.GamePlayer(agent)
+        play = K.play_message([], clock_addr=1, score_addr=2, score_delay_ms=0.0,
+                              start_lead_ms=0.0, cap_ms=0.0, stall_ms=0.0, jump_back_ms=0.0)
+        player.post(play)
+        self.assertEqual(agent.requests, [(play, K.KIT_PRESS_CAP_S)])
+
+    @staticmethod
+    def _play():
+        return K.play_message([], clock_addr=1, score_addr=2, score_delay_ms=0.0,
+                              start_lead_ms=0.0, cap_ms=0.0, stall_ms=0.0, jump_back_ms=0.0)
+
+    def test_play_replied_is_set_by_the_play_reply_and_by_no_other(self):
+        # A held run releases the song on this event, so only the kit
+        # agent's answer to the play message may set it.
+        agent = FakeListenAgent()
+        player = K.GamePlayer(agent)
+        player.post(K.stop_play_message())
+        self.assertFalse(player.play_replied.is_set())
+        player.post(self._play())
+        self.assertTrue(player.play_replied.is_set())
+
+    def test_a_play_that_gets_no_reply_does_not_set_play_replied(self):
+        agent = FakeListenAgent(reply=FA.ReadFailed(FA.END_CAP, "no reply"))
+        player = K.GamePlayer(agent)
+        with self.assertRaises(FA.ReadFailed):
+            player.post(self._play())
+        self.assertFalse(player.play_replied.is_set())
+
+    def test_engine_by_path_asks_the_agent_and_reads_its_address(self):
+        engine = 0x1F2E3D4C5B0
+        agent = FakeListenAgent(reply={"engine": f"{engine:#x}", "game_manager": "0x10",
+                                       "player": "0x20", "frame": 7})
+        player = K.GamePlayer(agent)
+        self.assertEqual(player.engine_by_path(), engine)
+        # The message carries the agent's own wait for the next Update, and
+        # the request waits that plus the press cap for the reply.
+        self.assertEqual(agent.requests, [(K.engine_by_path_message(),
+                                           K.watch_cap_s(K.KIT_PRESS_CAP_S))])
+        message = K.engine_by_path_message()
+        self.assertEqual(message["type"], K.ENGINE_BY_PATH_TYPE)
+        self.assertGreater(K.watch_cap_s(K.KIT_PRESS_CAP_S), message["cap_s"])
+
+    def test_engine_by_path_with_no_address_in_the_reply_raises_valueerror(self):
+        for reply in ({"ok": True}, {"engine": "not hex"}):
+            with self.subTest(reply=reply):
+                player = K.GamePlayer(FakeListenAgent(reply=reply))
+                with self.assertRaises(ValueError) as caught:
+                    player.engine_by_path()
+                self.assertIn("engine_by_path", str(caught.exception))
+
+    def test_engine_by_path_passes_a_failed_request_on(self):
+        player = K.GamePlayer(FakeListenAgent(reply=FA.ReadFailed(FA.END_CAP, "no reply")))
+        with self.assertRaises(FA.ReadFailed):
+            player.engine_by_path()
 
 
 class GamePlayerFromKitTest(Rig):

@@ -57,9 +57,46 @@ export interface Io {
     // The pointer, or the 32-bit integer, stored at `offset` from `at`.
     readPointer(at: string, offset: string): string;
     readInt(at: string, offset: string): number;
+    // The byte, or the double, stored at `offset` from `at`.
+    readByte(at: string, offset: string): number;
+    readDouble(at: string, offset: string): number;
+    // A hook on a function's entry that hands over its first argument (an
+    // instance method's object) as its hex text.
+    hookSelfEntry(rva: string, onEnter: (self: string) => void): void;
     // Calls one game function with arguments in its `args` order: a pointer
     // as its hex text, an int as a number.
     call(fn: GameCall, args: (string | number)[]): void;
+}
+
+// The hold at the song's first frame: launch_patch.json's `hold` block with
+// the toggle from `calls`. Only when ch_start armed a hold.
+export interface HoldPlan {
+    update_rva: string;
+    ready_offset: string;
+    clock_offset: string;
+    paused_offset: string;
+    song_over_offset: string;
+    song_time_offset: string;
+    toggle: GameCall;
+}
+
+// The hold's part of the status. `state` is "armed" until the toggle call
+// that holds, then "held"; a release message makes it "releasing" until the
+// toggle call that lets go, and "released" once a later Update entry reads
+// isPaused clear. "refused" says why in `reason`, and no later call is made.
+// "cancelled" is an armed hold that a release message ended before the song
+// held: no call is made, now or later.
+// `update_calls` counts the GameManager.Update entries the hook saw;
+// `held_at_update` and `released_at_update` are that count at the two
+// moments, and `song_time_s` is GameManager.songTime read at the hold.
+export interface HoldStatus {
+    state: "armed" | "held" | "releasing" | "released" | "refused" | "cancelled";
+    update_calls: number;
+    held_at_update: number | null;
+    song_time_s: number | null;
+    release_asked: boolean;
+    released_at_update: number | null;
+    reason: string | null;
 }
 
 export interface ModuleSeen {
@@ -85,6 +122,8 @@ export interface Status {
     reason: string | null;
     // Only when a speed was armed, so a launch with none replies as before.
     speed?: SpeedStatus;
+    // Only when a hold was armed, the same way.
+    hold?: HoldStatus;
 }
 
 // The song speed's part of the status. `state` is "armed" until the
@@ -183,6 +222,57 @@ function needInt(p: Record<string, unknown>, key: string): number {
     return v;
 }
 
+// The call named `name` in the patch's `calls`, checked: listed once, with
+// an RVA, a return type and "args" of "pointer" and "int" only.
+function findCall(p: Record<string, unknown>, name: string): GameCall {
+    const calls = Array.isArray(p.calls) ? p.calls as Record<string, unknown>[] : [];
+    const found = calls.filter((c) => typeof c === "object" && c !== null && c.name === name);
+    if (found.length !== 1) {
+        throw new Error(`the patch's "calls" must list "${name}" once, found ${found.length}`);
+    }
+    const c = found[0];
+    const args = c.args;
+    if (!Array.isArray(args) || !args.every((a) => a === "pointer" || a === "int")) {
+        throw new Error(`the call "${name}" needs "args" of "pointer" and "int" only`);
+    }
+    return { name, rva: needRva(c, "rva"), returns: needText(c, "returns"), args: args as string[] };
+}
+
+// The one name of launch_patch.json's `calls` the hold uses.
+const TOGGLE_CALL = "pause_toggle";
+
+// The armed hold with launch_patch.json's `hold` block and its toggle from
+// `calls`, checked field by field; null when no hold was armed (`armed`
+// false or absent). Throws naming the first field that is missing or
+// malformed.
+export function readHold(raw: unknown, armed: unknown): HoldPlan | null {
+    if (armed === false || armed === null || armed === undefined) {
+        return null;
+    }
+    if (armed !== true) {
+        throw new Error(`arm's "hold" must be true or false, got ${JSON.stringify(armed)}`);
+    }
+    const p = raw as Record<string, unknown>;
+    const block = p.hold;
+    if (typeof block !== "object" || block === null || Array.isArray(block)) {
+        throw new Error(`a hold was armed, but the patch has no "hold" object`);
+    }
+    const b = block as Record<string, unknown>;
+    const toggle = findCall(p, TOGGLE_CALL);
+    if (toggle.args.length !== 3 || !toggle.args.every((a) => a === "pointer")) {
+        throw new Error(`the call "${TOGGLE_CALL}" needs three "pointer" args`);
+    }
+    return {
+        update_rva: needRva(b, "update_rva"),
+        ready_offset: needRva(b, "ready_offset"),
+        clock_offset: needRva(b, "clock_offset"),
+        paused_offset: needRva(b, "paused_offset"),
+        song_over_offset: needRva(b, "song_over_offset"),
+        song_time_offset: needRva(b, "song_time_offset"),
+        toggle,
+    };
+}
+
 // The armed song speed with launch_patch.json's `song_speed` block and its
 // setter from `calls`, checked field by field; null when no speed was armed
 // (`value` null or absent). Throws naming the first field that is missing or
@@ -197,22 +287,7 @@ export function readSpeed(raw: unknown, value: unknown): SpeedPlan | null {
         throw new Error(`a song speed was armed, but the patch has no "song_speed" object`);
     }
     const b = block as Record<string, unknown>;
-    const calls = Array.isArray(p.calls) ? p.calls as Record<string, unknown>[] : [];
-    const found = calls.filter((c) => typeof c === "object" && c !== null && c.name === SETTER_CALL);
-    if (found.length !== 1) {
-        throw new Error(`the patch's "calls" must list "${SETTER_CALL}" once, found ${found.length}`);
-    }
-    const c = found[0];
-    const args = c.args;
-    if (!Array.isArray(args) || !args.every((a) => a === "pointer" || a === "int")) {
-        throw new Error(`the call "${SETTER_CALL}" needs "args" of "pointer" and "int" only`);
-    }
-    const setter: GameCall = {
-        name: SETTER_CALL,
-        rva: needRva(c, "rva"),
-        returns: needText(c, "returns"),
-        args: args as string[],
-    };
+    const setter = findCall(p, SETTER_CALL);
     const plan: SpeedPlan = {
         value: 0,
         typeinfo_rva: needRva(b, "typeinfo_rva"),
@@ -236,7 +311,8 @@ export function readSpeed(raw: unknown, value: unknown): SpeedPlan | null {
 
 // The status from the arm until the module appears, with the speed part
 // when a speed was armed.
-export function waitingStatus(speed: SpeedPlan | null = null): Status {
+export function waitingStatus(speed: SpeedPlan | null = null,
+                              hold: HoldPlan | null = null): Status {
     const status: Status = {
         state: "waiting",
         before: null,
@@ -252,6 +328,12 @@ export function waitingStatus(speed: SpeedPlan | null = null): Status {
         status.speed = {
             value: speed.value, state: "armed", object: null,
             min: null, max: null, before: null, after: null,
+        };
+    }
+    if (hold !== null) {
+        status.hold = {
+            state: "armed", update_calls: 0, held_at_update: null, song_time_s: null,
+            release_asked: false, released_at_update: null, reason: null,
         };
     }
     return status;
@@ -332,6 +414,91 @@ function loaderRan(status: Status, patch: Patch, io: Io, speed: SpeedPlan | null
     }
 }
 
+// The one place the hold calls the toggle, with the GameManager and two
+// nulls, as GameManager.Update calls it.
+function toggle(plan: HoldPlan, io: Io, self: string): void {
+    io.call(plan.toggle, [self, NULL_POINTER, NULL_POINTER]);
+}
+
+function refuseHold(hold: HoldStatus, why: string): void {
+    hold.state = "refused";
+    hold.reason = why;
+}
+
+// Called by the Update hook each time GameManager.Update is entered, on the
+// game's thread, with the GameManager. Armed: after the loader's first run,
+// on the first entry whose GameManager is ready to play the song (the
+// checks HoldPlan's block names), call the toggle once, which pauses; held
+// when isPaused reads set after it. Releasing: the first entry after the
+// release message calls the toggle again, which unpauses, and a later entry
+// that reads isPaused clear makes it released. A failure refuses the hold
+// and no later call is made.
+function updateEntered(status: Status, plan: HoldPlan, io: Io, self: string): void {
+    const hold = status.hold!;
+    hold.update_calls += 1;
+    if (hold.state === "refused" || hold.state === "released" || hold.state === "cancelled") {
+        return;
+    }
+    try {
+        const paused = io.readByte(self, plan.paused_offset) !== 0;
+        if (hold.state === "armed") {
+            if (status.loader_runs < 1 || io.readByte(self, plan.ready_offset) === 0
+                || isNull(io.readPointer(self, plan.clock_offset)) || paused
+                || io.readByte(self, plan.song_over_offset) !== 0) {
+                return;
+            }
+            toggle(plan, io, self);
+            if (io.readByte(self, plan.paused_offset) === 0) {
+                return refuseHold(hold, `the pause toggle was called and isPaused ` +
+                                  `(+${plan.paused_offset}) still reads clear`);
+            }
+            hold.state = "held";
+            hold.held_at_update = hold.update_calls;
+            hold.song_time_s = io.readDouble(self, plan.song_time_offset);
+            return;
+        }
+        if (hold.state === "held" && hold.release_asked) {
+            if (!paused) {
+                return refuseHold(hold, `a release was asked, and isPaused ` +
+                                  `(+${plan.paused_offset}) already reads clear, so the toggle ` +
+                                  `would pause the song again; it was not called`);
+            }
+            toggle(plan, io, self);
+            hold.state = "releasing";
+            return;
+        }
+        if (hold.state === "releasing" && !paused) {
+            hold.state = "released";
+            hold.released_at_update = hold.update_calls;
+        }
+    } catch (e) {
+        refuseHold(hold, `${e}`);
+    }
+}
+
+// The release message. On a held hold it records the request, which the next
+// Update entry acts on. On an armed hold, which the song has not reached yet,
+// it cancels the hold at once with no game call, so a song that becomes ready
+// later is never held; the reply says `cancelled`. Any other state, or no
+// hold, is a refusal.
+export function requestRelease(status: Status | null): object {
+    const hold = status === null ? undefined : status.hold;
+    if (hold === undefined) {
+        return { released: false, reason: "no hold was armed" };
+    }
+    if (hold.state === "armed") {
+        hold.state = "cancelled";
+        hold.reason = "a release was asked before the song was ready to hold, so the hold " +
+                      "was cancelled and the toggle will not be called";
+        return { released: true, cancelled: true, hold: { ...hold } };
+    }
+    if (hold.state !== "held") {
+        return { released: false, reason: `the hold is ${hold.state}, not held`, hold: { ...hold } };
+    }
+    hold.release_asked = true;
+    return { released: true, hold: { ...hold } };
+}
+
 // The whole decision, made once when the module appears. Both byte checks
 // must pass before anything is written; then the write, its read-back, and
 // only after those the hook on the loader's entry. Any difference
@@ -339,8 +506,9 @@ function loaderRan(status: Status, patch: Patch, io: Io, speed: SpeedPlan | null
 // kills the game on a refusal (bot_run.launch_human). With a `speed`, the
 // hook also sets it at the loader's first run (setSpeed).
 export function applyPatch(patch: Patch, io: Io, module: ModuleSeen,
-                           now: () => number, speed: SpeedPlan | null = null): Status {
-    const status = waitingStatus(speed);
+                           now: () => number, speed: SpeedPlan | null = null,
+                           hold: HoldPlan | null = null): Status {
+    const status = waitingStatus(speed, hold);
     status.module = module;
     const entryExpect = parseBytes(patch.entry_expect)!;
     const expect = parseBytes(patch.expect)!;
@@ -369,6 +537,9 @@ export function applyPatch(patch: Patch, io: Io, module: ModuleSeen,
         }
         status.patched_at_ms = now();
         io.hookEntry(patch.loader_rva, () => loaderRan(status, patch, io, speed));
+        if (hold !== null) {
+            io.hookSelfEntry(hold.update_rva, (self) => updateEntered(status, hold, io, self));
+        }
         status.state = "patched";
     } catch (e) {
         status.state = "refused";

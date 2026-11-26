@@ -31,7 +31,9 @@ from typing import Any, Callable, List, Optional, Sequence, Tuple, Union
 from tools.ch_mcp import (
     bot_run, build_stamp, compare_scorestats, foreground, game_files, hydra_end, install_chart,
     quiet, recorder_link)
+from tools.ch_mcp import frida_attach as FA
 from tools.ch_mcp.frida_tools import AGENT_DIR, READ_CAP_S, STATE_AGENT_FILE, StateUnread
+from tools.ch_probe.experiments import live
 from tools.ch_probe import constants as C
 from tools.ch_probe import engine_finder
 from tools.ch_probe.experiments import edge_probe, play_chart
@@ -171,6 +173,17 @@ def cap_for_end(length_ms: Optional[float]) -> float:
     return play_chart.RUN_CAP_S if length_ms is None else bot_run.run_cap_s(length_ms)
 
 
+HELD_GAME_REFUSED = ("refused: this game was launched with its song held at the first frame "
+                     "(ch_start's hold), which only ch_run_chart releases; use ch_run_chart, "
+                     "or ch_start with hold=False; nothing started")
+
+
+def hold_for_launch(hold: bool, human: bool, song_folder: Optional[str]) -> bool:
+    """Whether ch_start arms the launch agent's hold at the song's first
+    frame: only a human launch with a song folder loads that agent."""
+    return hold and human and song_folder is not None
+
+
 def schedule_run_cap_s(schedule_json: str) -> Tuple[float, float]:
     """cap_for_end of the song end the run's schedule holds, read through
     hydra_end.song_length_ms with no new dump, and that end. Raises
@@ -194,6 +207,30 @@ def find_run_engine(proc) -> int:
         raise engine_finder.EngineSearchTimeout(
             f"{e} (ch_run_chart searched normal-mode engines only, as ch_play_chart does; "
             "a precision-mode engine is not found here)") from e
+
+
+def check_held_engine(address: int) -> Optional[str]:
+    """LIVE-ONLY: why the engine address a held run read by the pointer path
+    may not be played on, or None. It must be one of the objects the
+    finder's own scan (engine_finder.scan_for_engine) finds holding the
+    normal-mode window pattern (engine_finder.normal_pattern), on the game
+    opened read-only, and it must hold a hit window
+    (engine_finder.holds_a_window), as the finder's live engine must."""
+    from tools.ch_probe.process import open_process
+    proc = open_process(read_only=True)
+    try:
+        proc.verify_targets()
+        hits, _regions, _bytes = engine_finder.scan_for_engine(
+            proc, *engine_finder.normal_pattern(proc))
+        if address not in hits:
+            return (f"the engine by path, {address:#x}, is not among the {len(hits)} objects "
+                    "holding the normal-mode window pattern (engine_finder.scan_for_engine)")
+        if not engine_finder.holds_a_window(proc, address):
+            return (f"the engine by path, {address:#x}, holds no hit window, so it is an empty "
+                    "or freed object (engine_finder.holds_a_window)")
+    finally:
+        proc.close()
+    return None
 
 
 def first_press_line(rows: Sequence[dict]) -> str:
@@ -645,6 +682,9 @@ class GameTools:
         self._driver = driver if driver is not None else InputDriver()
         self._live_play = live_play
         self._live_in_game = live_in_game
+        # The held run's engine check; tests put a stand-in here, since the
+        # real one scans the game's memory.
+        self._check_held_engine: Callable[[int], Optional[str]] = check_held_engine
         self._live_press = live_press
         self._install = install
         self._find_window = find_window
@@ -770,7 +810,7 @@ class GameTools:
     def ch_start(self, song_folder: Optional[str] = None, player: str = bot_run.DEFAULT_PLAYER,
                  profile: Optional[str] = None, human: bool = False,
                  frame_multiplier: Optional[int] = None,
-                 song_speed: Optional[int] = None) -> str:
+                 song_speed: Optional[int] = None, hold: bool = True) -> str:
         """Check the machine is quiet (quiet.quiet_report), back up the
         Rewired registry key (game_files.backup; no file is backed up), set
         settings.ini's pause_on_focus_lost line for the run (nothing puts it
@@ -847,7 +887,8 @@ class GameTools:
                     run = bot_run.start_run(song_folder, player=player, profile=profile,
                                             backup_root=scratch, env=env,
                                             before_launch=before_launch, human=human,
-                                            song_end=song_end, song_speed=song_speed)
+                                            song_end=song_end, song_speed=song_speed,
+                                            hold=hold_for_launch(hold, human, song_folder))
                 except BaseException:
                     self._stop_recorder(lines)
                     self._settle_failed_start(lines)
@@ -1260,6 +1301,9 @@ class GameTools:
                 if route == ROUTE_KIT and kit_player is None:
                     return (f"route {ROUTE_KIT}: the kit is not set up; call ch_kit_setup first, "
                             f'or pass route="{ROUTE_KEYS}"')
+                if self._run is not None and self._run.launch is not None \
+                        and self._run.launch.hold:
+                    return HELD_GAME_REFUSED
                 try:
                     doc = schedule_doc(schedule_json)
                     refusal = (path_index_refusal(doc, schedule_json, path_index)
@@ -1399,27 +1443,63 @@ class GameTools:
             lines.append(f"song check: ok, {self._seconds_since(began)}, {loaded} is loaded")
 
             began = self._env.now()
-            player, text = parts.kit.setup_for_run(kit_player)
+            player, text = parts.kit.setup_for_run(kit_player, play_cap_s=cap_s)
             if player is None:
                 return self._run_stopped(lines, "kit setup", began, text)
             lines.append(f"kit setup: ok, {self._seconds_since(began)}")
 
-            began = self._env.now()
-            engine, text = parts.sp.watch_for_run(cap_s, find_run_engine, song_end_ms)
-            if engine is None:
-                return self._run_stopped(lines, "watch", began, text,
-                                         parts.kit.ch_kit_teardown())
-            lines.append(f"watch: ok, {self._seconds_since(began)}, engine {engine:#x}, {text}")
-            self._tell_recorder(f"engine {engine:#x}", lines)
-            lines.append(self._recorder.samples_line())
+            # A held song's clock stands still, so the moving-clock search
+            # cannot find its engine: the kit agent reads it by the pointer
+            # path instead, and the play below releases the hold.
+            held = launch is not None and launch.hold
+            search = find_run_engine
+            # From here to the release, an error that ends the call still
+            # asks for the release, so no exit leaves the song held.
+            try:
+                if held:
+                    began = self._env.now()
+                    found, text = self._held_engine(launch, player)
+                    if found is None:
+                        player.close()
+                        text += "\n" + self._let_go(launch)[1]
+                        return self._run_stopped(lines, "engine by path", began, text,
+                                                 parts.kit.ch_kit_teardown())
+                    lines.append(f"engine by path: ok, {self._seconds_since(began)}, {text}")
+                    search = lambda _proc: found  # noqa: E731
 
-            began = self._env.now()
-            play = _PlaySession(score_json=score_json, chord_count=len(chords),
-                                log_path=self._run_file(PRESS_LOG_PREFIX, ".csv"),
-                                cap_s=cap_s, find_engine=lambda _proc: engine,
-                                player=player, mark_row=mark_row,
-                                frame_clock_path=self._run_file(FRAME_CLOCK_PREFIX, ".csv"))
-            self._start_play(play, played_chords)
+                began = self._env.now()
+                engine, text = parts.sp.watch_for_run(cap_s, search, song_end_ms)
+                if engine is None:
+                    if held:
+                        text += "\n" + self._let_go(launch)[1]
+                    return self._run_stopped(lines, "watch", began, text,
+                                             parts.kit.ch_kit_teardown())
+                lines.append(f"watch: ok, {self._seconds_since(began)}, engine {engine:#x}, "
+                             f"{text}")
+                self._tell_recorder(f"engine {engine:#x}", lines)
+                lines.append(self._recorder.samples_line())
+
+                began = self._env.now()
+                play = _PlaySession(score_json=score_json, chord_count=len(chords),
+                                    log_path=self._run_file(PRESS_LOG_PREFIX, ".csv"),
+                                    cap_s=cap_s, find_engine=lambda _proc: engine,
+                                    player=player, mark_row=mark_row,
+                                    frame_clock_path=self._run_file(FRAME_CLOCK_PREFIX, ".csv"))
+                self._start_play(play, played_chords)
+                if held:
+                    released = self._release_after_play(launch, player, play, cap_s)
+                    if released is not None:
+                        play.stop.set()
+                        self._wait_thread(play.thread, READ_CAP_S)
+                        return self._run_stopped(lines, "release", began, released,
+                                                 parts.kit.ch_kit_teardown() + "\n"
+                                                 + parts.sp.ch_sp_watch_stop())
+                    lines.append(f"release: ok, {self._seconds_since(began)} after the play "
+                                 "started")
+            except BaseException:
+                if held:
+                    self._let_go(launch)
+                raise
             first_press_in_time = play.pressed.wait(cap_s)
             rows = list(play.rows)
             if not rows:
@@ -1555,6 +1635,94 @@ class GameTools:
         if teardown is not None:
             lines.append(teardown)
         return "\n".join(lines)
+
+    def _held_engine(self, launch: bot_run.HumanLaunch,
+                     player: Any) -> Tuple[Optional[int], str]:
+        """A held run's engine: wait for the launch agent's hold to say held
+        (asked every bot_run.LAUNCH_POLL_S, within
+        engine_finder.ENGINE_SEARCH_CAP_S, the wait a song gets to start),
+        then the kit agent's engine_by_path, then check_held_engine on it.
+        Returns the address and its line, or None and why."""
+        began = self._env.now()
+        while True:
+            try:
+                hold = bot_run.hold_state(launch, bot_run.LAUNCH_POLL_S + READ_CAP_S)
+            except (FA.ReadFailed, bot_run.LaunchFailed) as e:
+                return None, f"the launch agent's status failed: {e}"
+            state = hold.get("state") if hold is not None else None
+            if state == bot_run.HOLD_HELD:
+                break
+            if state != bot_run.HOLD_ARMED:
+                return None, bot_run.hold_line(hold) if hold is not None else "no hold"
+            if self._env.now() - began >= engine_finder.ENGINE_SEARCH_CAP_S:
+                return None, (f"the song was not held within {engine_finder.ENGINE_SEARCH_CAP_S:g} "
+                              "s (engine_finder.ENGINE_SEARCH_CAP_S); " + bot_run.hold_line(hold))
+            self._env.sleep(bot_run.LAUNCH_POLL_S)
+        try:
+            address = player.engine_by_path()
+        except (FA.ReadFailed, ValueError) as e:
+            return None, f"the kit agent's engine_by_path failed: {e}"
+        from tools.ch_probe.process import BuildMismatchError, ProcessNotFoundError
+        try:
+            refusal = self._check_held_engine(address)
+        except (OSError, BuildMismatchError, ProcessNotFoundError) as e:
+            return None, f"checking the engine by path failed: {type(e).__name__}: {e}"
+        if refusal is not None:
+            return None, refusal
+        return address, f"engine {address:#x}; {bot_run.hold_line(hold)}"
+
+    def _let_go(self, launch: bot_run.HumanLaunch) -> Tuple[bool, str]:
+        """Release a held song and wait for the launch agent to say released,
+        within live.STALL_S: the play's frozen stop ends a play whose clock
+        stands still longer than that, so a later release would come too
+        late. Returns whether it was released and the line saying what
+        became of it; a release that was refused or missed says so."""
+        try:
+            reply = bot_run.request_release(launch, READ_CAP_S)
+        except FA.ReadFailed as e:
+            return False, f"release: FAILED, the request failed: {e}"
+        if not reply.get("released"):
+            return False, f"release: REFUSED, the launch agent says: {reply.get('reason')}"
+        if reply.get("cancelled"):
+            # The song never reached its first frame, so nothing was held and
+            # nothing needs releasing; the agent will not hold it later.
+            return True, ("release: done, the hold was cancelled before the song was ready; "
+                          f"{bot_run.hold_line(reply.get('hold') or {})}")
+        began = self._env.now()
+        while True:
+            try:
+                hold = bot_run.hold_state(launch, READ_CAP_S)
+            except (FA.ReadFailed, bot_run.LaunchFailed) as e:
+                return False, f"release: FAILED, the status failed: {e}"
+            state = hold.get("state") if hold is not None else None
+            if state == bot_run.HOLD_RELEASED:
+                return True, f"release: done; {bot_run.hold_line(hold)}"
+            if state not in (bot_run.HOLD_HELD, bot_run.HOLD_RELEASING):
+                return False, f"release: FAILED; {bot_run.hold_line(hold) if hold else 'no hold'}"
+            if self._env.now() - began >= live.STALL_S:
+                return False, (f"release: MISSED, not released within {live.STALL_S:g} s "
+                               f"(live.STALL_S); {bot_run.hold_line(hold)}")
+            self._env.sleep(bot_run.LAUNCH_POLL_S)
+
+    def _release_after_play(self, launch: bot_run.HumanLaunch, player: Any,
+                            play: _PlaySession, cap_s: float) -> Optional[str]:
+        """Wait for the kit agent's reply to the play message, which comes
+        once it holds the whole schedule (GamePlayer.play_replied), then
+        release the hold at once (_let_go). Returns None when released, or
+        the text that stops the run: a play that ended before its reply, or a
+        release that was refused or missed. `play.pressed` is set when the
+        play thread ends, so the wait ends then too; cap_s, the play reply's
+        own cap, bounds it."""
+        began = self._env.now()
+        while not player.play_replied.is_set():
+            if play.pressed.is_set() or self._env.now() - began >= cap_s:
+                said = self._play_lines(play)
+                return "\n".join(["the play ended before the kit agent replied to it; the "
+                                  "song was not released by the play", *said,
+                                  self._let_go(launch)[1]])
+            player.play_replied.wait(bot_run.LAUNCH_POLL_S)
+        released, line = self._let_go(launch)
+        return None if released else line
 
     def _new_scratch(self) -> str:
         """A new session folder under the temp root. It is never deleted: it

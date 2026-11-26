@@ -1,5 +1,6 @@
-"""Tests for engine_finder that need no game: the scan pattern's layout and
-the finder's give-up cap.
+"""Tests for engine_finder that need no game: the scan pattern's layout, the
+empty-window test on an object in this process's own memory, and the
+finder's give-up cap.
 
 The finder's choice of the live engine (whose clock moves, which decoys it
 skips, which constants it scans for) is checked only against a running Clone
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import ctypes
 import io
+import math
 import os
 import struct
 import sys
@@ -62,6 +64,37 @@ def _own_process() -> P.Process:
     handle = ctypes.WinDLL("kernel32").GetCurrentProcess()
     return P.Process(0, P.make_reader(handle), P.make_writer(handle),
                      pid=os.getpid(), handle=handle)
+
+
+def _object_with_total_window(seconds: float):
+    """An engine-shaped object in this process's own memory, holding
+    `seconds` as its total window at the engine's own offset. Returns the
+    buffer, which must stay alive while it is read, and its address."""
+    buf = ctypes.create_string_buffer(C.OFF_TOTAL_WINDOW + 8)
+    buf[C.OFF_TOTAL_WINDOW:C.OFF_TOTAL_WINDOW + 8] = _window_bytes(seconds)
+    return buf, ctypes.addressof(buf)
+
+
+class HoldsAWindowTest(unittest.TestCase):
+    def test_a_window_at_or_above_the_empty_cut_off_holds_one(self):
+        for seconds in (C.ENGINE_EMPTY_WINDOW_S, C.EXPECT_NORMAL_BACK_S):
+            with self.subTest(seconds=seconds):
+                buf, address = _object_with_total_window(seconds)
+                self.assertTrue(F.holds_a_window(_own_process(), address))
+                del buf
+
+    def test_a_window_below_the_empty_cut_off_holds_none(self):
+        below = math.nextafter(C.ENGINE_EMPTY_WINDOW_S, 0.0)
+        for seconds in (0.0, below):
+            with self.subTest(seconds=seconds):
+                buf, address = _object_with_total_window(seconds)
+                self.assertFalse(F.holds_a_window(_own_process(), address))
+                del buf
+
+    def test_an_unreadable_object_raises_oserror(self):
+        # Address zero is never mapped in a Windows process.
+        with self.assertRaises(OSError):
+            F.holds_a_window(_own_process(), 0)
 
 
 class FindLiveEngineCapTest(unittest.TestCase):

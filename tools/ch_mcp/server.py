@@ -157,7 +157,7 @@ def build_server(helper: Optional[Helper] = None):
     def ch_start(song_folder: str | None = None, player: str = bot_run.DEFAULT_PLAYER,
                  profile: str | None = None, human: bool = False,
                  frame_multiplier: int | None = None,
-                 song_speed: int | None = None) -> str:
+                 song_speed: int | None = None, hold: bool = True) -> str:
         """Check the machine is quiet (about 6 s; a machine that is not quiet
         refuses the launch and the reply says why). Back up the Rewired
         registry key, set settings.ini's pause_on_focus_lost line for the run
@@ -187,10 +187,14 @@ def build_server(helper: Optional[Helper] = None):
         pid and folder, the worker's pid and its parent's, the backup folder,
         the settings lines, the frame settings it recorded in the session
         folder (framerate, vsync and the multiplier before and after), the
-        command line, the pid and the song length."""
+        command line, the pid and the song length. hold (on unless set
+        false) matters only on a human launch with a song folder: the launch
+        agent pauses the song at its first frame, and ch_run_chart lets it go
+        once the kit has the whole schedule. ch_stop closes a held game as it
+        closes any other, and ch_play_chart refuses to play on one."""
         return capped(h.game.ch_start(song_folder, player, profile, human=human,
                                       frame_multiplier=frame_multiplier,
-                                      song_speed=song_speed))
+                                      song_speed=song_speed, hold=hold))
 
     @server.tool()
     def ch_stop() -> str:
