@@ -1640,6 +1640,27 @@ class GamePlayerTest(unittest.TestCase):
         player.close()
         self.assertIsNone(agent.listened[-1])
 
+    def test_a_play_message_waits_the_run_cap_and_a_stop_still_the_press_cap(self):
+        # The run's cap is a number the run hands in; the kit agent takes the
+        # whole schedule before it answers the play, so that reply waits it.
+        run_cap_s = K.KIT_PRESS_CAP_S * 40
+        agent = FakeListenAgent()
+        player = K.GamePlayer(agent, play_cap_s=run_cap_s)
+        play = K.play_message([], clock_addr=1, score_addr=2, score_delay_ms=0.0,
+                              start_lead_ms=0.0, cap_ms=0.0, stall_ms=0.0, jump_back_ms=0.0)
+        stop = K.stop_play_message()
+        player.post(play)
+        player.post(stop)
+        self.assertEqual(agent.requests, [(play, run_cap_s), (stop, K.KIT_PRESS_CAP_S)])
+
+    def test_a_player_built_with_no_run_cap_waits_the_press_cap_for_a_play(self):
+        agent = FakeListenAgent()
+        player = K.GamePlayer(agent)
+        play = K.play_message([], clock_addr=1, score_addr=2, score_delay_ms=0.0,
+                              start_lead_ms=0.0, cap_ms=0.0, stall_ms=0.0, jump_back_ms=0.0)
+        player.post(play)
+        self.assertEqual(agent.requests, [(play, K.KIT_PRESS_CAP_S)])
+
 
 class GamePlayerFromKitTest(Rig):
     def test_the_kit_tools_player_is_none_until_setup_and_then_listens(self):

@@ -1399,7 +1399,7 @@ class GameTools:
             lines.append(f"song check: ok, {self._seconds_since(began)}, {loaded} is loaded")
 
             began = self._env.now()
-            player, text = parts.kit.setup_for_run(kit_player)
+            player, text = parts.kit.setup_for_run(kit_player, play_cap_s=cap_s)
             if player is None:
                 return self._run_stopped(lines, "kit setup", began, text)
             lines.append(f"kit setup: ok, {self._seconds_since(began)}")

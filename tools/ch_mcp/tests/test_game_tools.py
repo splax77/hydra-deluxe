@@ -1520,8 +1520,9 @@ class GameToolsTest(unittest.TestCase):
             self.events, self.press = events, press
             self.player = GameToolsTest.ChainPlayer()
 
-        def setup_for_run(self, player):
+        def setup_for_run(self, player, play_cap_s=None):
             self.events.append(("setup", player))
+            self.play_cap_s = play_cap_s
             return (self.player if self.press is not None else None), "setup reply"
 
         def game_player(self):
@@ -2017,6 +2018,18 @@ class GameToolsTest(unittest.TestCase):
         self.assertEqual(notes.count(kit_tools.NOTE_NO_FRAME_IN_BAND), 1)
 
     # -- the right song and path (D318 item 4) --------------------------------------------
+
+    def test_run_chart_hands_the_kit_player_the_runs_own_cap_for_the_play_reply(self):
+        # The cap the watch is given is the one ch_run_chart worked out from
+        # the schedule; the kit's player must wait that long for the play's
+        # reply, not the one-press cap.
+        t, events, _seen = self._chain_rig()
+        self._run(t)
+        watch_caps = [e[1] for e in events if isinstance(e, tuple) and e[0] == "watch"]
+        self.assertEqual(len(watch_caps), 1, events)
+        self.assertEqual(t.tools._run_parts.kit.play_cap_s, watch_caps[0])
+        from tools.ch_mcp import kit_tools as KT
+        self.assertNotEqual(watch_caps[0], KT.KIT_PRESS_CAP_S)
 
     def test_run_chart_refuses_when_the_loaded_folder_is_not_the_schedules_chart(self):
         # The game's read is a real one: the first state read of a run
