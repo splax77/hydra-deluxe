@@ -613,6 +613,8 @@
 - 2026-11-25 47ceccb1 Token burn session (2026-11-25) | path, fill-rule, scan, planning, review | The path sheet (`hydra_sheet`) and the fill map (`hydra_fillmap`) were built and reviewed on their own branches, and nothing new was merged to main except session cards. [stale]
 - 2026-11-25 a6066f45 Token burn session (2026-11-25) | path, squeeze, record, planning, review | Three features were built as engine slices and mockups on their own branches, each with a fresh reviewer's sign-off, and one feature was dropped; nothing was merged to main. [stale]
 - 2026-11-26 c9ae3983 Previous sessions output review (2026-11-26) | agents, memory, clone-hero | Ended with all 24 leftover branches and their worktrees from the two earlier sessions deleted, on the user's order, and none of their features kept. [write-back]
+- 2026-11-26 c6e627be Release 3.4.0 (2026-11-26) | release, installer, hooks, tests, review | Hydra Deluxe 3.4.0 was published as GitHub's latest release, and the release exception and the worktree hook were merged.
+- 2026-11-26 8a2c795e Plan sign-off read validation hook (2026-11-26) | hooks, planning, review, docs | The premise check now judges every Premise map row in one hook. It was merged into the hooks repo and the rules pages were merged into Hydra, and nothing was pushed in either repo.
 
 ## Proposed tags
 
