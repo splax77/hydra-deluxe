@@ -661,6 +661,128 @@ class SlipNoteTest(unittest.TestCase):
         self.assertEqual(without.lines, [ln for ln in report.lines if ln not in note])
 
 
+def _reach_of(score):
+    """press_reach over test_play_chart._schedule_of(score), written to a
+    temporary file."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "schedule.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(_schedule_of(score), f)
+        return sp_compare.press_reach(path)
+
+
+def _with_time(at_ms):
+    """DEFAULT_TIMES with `at_ms` added, in order and without a repeat."""
+    return sorted(set(DEFAULT_TIMES) | {at_ms})
+
+
+class EventOwnerTest(unittest.TestCase):
+    """Every game event belongs to the latest chord pressed at or before it,
+    and no typed window bounds a search (D354 item 4). The hand-written run's
+    reach is _score_reach, so each chord's press is read from its schedule."""
+
+    def setUp(self):
+        self.reach = _score_reach()
+        self.chords = SCORE["chords"]
+
+    def press(self, index):
+        return self.reach[index].earliest_ms
+
+    def test_the_two_windows_are_gone(self):
+        self.assertFalse(hasattr(sp_compare, "EVENT_WINDOW_MS"))
+        self.assertFalse(hasattr(sp_compare, "LANDING_WINDOW_MS"))
+        numbers = {name for name, value in vars(sp_compare).items()
+                   if name.isupper() and isinstance(value, (int, float))
+                   and not isinstance(value, bool)}
+        self.assertLessEqual(numbers, {"GAME_FULL_METER_PER_RESOLUTION",
+                                       "PHRASES_PER_FULL_METER", "DEFAULT_WIDTH"})
+
+    def test_a_flip_400_ms_after_its_chords_press_lands_on_that_chord(self):
+        flip = self.press(4) + 400
+        self.assertLess(flip, self.press(5), "no later chord is pressed before the flip")
+        report = run(build_rows(_with_time(flip), act=(flip, 4100)))
+        self.assertIn("on     activation 1 on the path's chord: "
+                      + sp_compare._chord_label(self.chords[4]), report.lines)
+        self.assertEqual(report.off_path, 0, report.text())
+
+    def test_a_rise_300_ms_after_a_phrase_ends_press_is_its_rise(self):
+        chord = self.chords[2]
+        self.assertTrue(chord["is_sp_phrase_end"])
+        at = self.press(2) + 300
+        self.assertLess(at, self.press(3))
+        report = run(build_rows(_with_time(at), rise_at={2: at}))
+        label = f"phrase rise after {sp_compare._chord_label(chord)}: "
+        line = _starting(report, "on   " + label)
+        self.assertEqual(len(line), 1, report.text())
+        self.assertIn(f"at {sp_compare.format_ms(at)}, full", line[0])
+
+    def test_a_rise_at_the_next_chords_press_is_not_the_phrase_ends(self):
+        chord, nxt = self.chords[2], self.chords[3]
+        self.assertFalse(nxt["is_sp_phrase_end"])
+        at = self.press(3)
+        report = run(build_rows(_with_time(at), rise_at={2: at}))
+        label = f"phrase rise after {sp_compare._chord_label(chord)}: "
+        self.assertEqual(_starting(report, "on   " + label), [], report.text())
+        self.assertEqual(_starting(report, "OFF  " + label), [
+            f"OFF  {label}missing (no rise from {sp_compare.format_ms(self.press(2))} "
+            f"up to chord 3's first press at {sp_compare.format_ms(at)})"], report.text())
+
+    def _close_phrase_ends(self):
+        """A score of two phrase-end chords 3 ms apart and one more chord, and
+        its reach."""
+        score = {"chords": [_chord(0, 0, 1000.0, 1, phrase_end=True),
+                            _chord(1, 2, 1003.0, 1, phrase_end=True),
+                            _chord(2, 192, 1500.0, 1)],
+                 "activations": []}
+        return score, _reach_of(score)
+
+    def _rise_lines(self, score, reach, rise_clocks_ms):
+        rows = [_row(0.9, 0)]
+        for k, at in enumerate(rise_clocks_ms, start=1):
+            rows.append(_row(at / 1000, PHRASE * k))
+        report = sp_compare.Report()
+        sp_compare._check_phrase_rises(report, rows, score["chords"], AMOUNT, MAX, reach)
+        return report.lines, rows
+
+    def test_two_close_phrase_ends_each_keep_their_own_rise(self):
+        score, reach = self._close_phrase_ends()
+        first, second = (reach[i].earliest_ms for i in (0, 1))
+        self.assertLess(first, second)
+        # One rise in each chord's stretch: each chord gets its own.
+        lines, rows = self._rise_lines(score, reach, [first + 1, second + 1])
+        for index, row in ((0, rows[1]), (1, rows[2])):
+            label = sp_compare._chord_label(score["chords"][index])
+            self.assertEqual(len([ln for ln in lines if ln.startswith(
+                f"on   phrase rise after {label}: ") and ln.endswith(
+                f"at {sp_compare.format_ms(sp_compare._ms(row))}, full")]), 1, lines)
+        # Only the second chord's rise: the first chord cannot take it.
+        lines, rows = self._rise_lines(score, reach, [second + 1])
+        first_label = sp_compare._chord_label(score["chords"][0])
+        second_label = sp_compare._chord_label(score["chords"][1])
+        self.assertEqual(len([ln for ln in lines if ln.startswith(
+            f"OFF  phrase rise after {first_label}: missing")]), 1, lines)
+        self.assertEqual(len([ln for ln in lines if ln.startswith(
+            f"on   phrase rise after {second_label}: ")]), 1, lines)
+
+    def test_no_flag_clear_line_says_hydras_end(self):
+        # With the path's activation, and with a score whose path has none.
+        on_path = run(build_rows())
+        no_path = sp_compare.compare(build_rows(), dict(SCORE, activations=[]),
+                                     resolution=RESOLUTION, reach=self.reach,
+                                     stop=play_chart.STOP_DONE)
+        for report in (on_path, no_path):
+            clears = [ln for ln in report.lines if "flag clears" in ln]
+            self.assertTrue(clears, report.text())
+            for line in clears:
+                self.assertNotIn("Hydra's end", line)
+                self.assertTrue(line.startswith(
+                    "  activation 1 flag clears, against Hydra's deactivation node: "),
+                    line)
+        self.assertIn("  activation 1 flag clears, against Hydra's deactivation node: "
+                      "no path activation to compare with; flag 0 at "
+                      + sp_compare.format_ms(4100), no_path.lines)
+
+
 class FilesTest(unittest.TestCase):
     # The first three rows of hydra-data/ch-mcp-runs/2026-11-06/ls-d2b-run1's
     # sp_watch-1.csv, copied unchanged. The watcher that wrote it logged no
