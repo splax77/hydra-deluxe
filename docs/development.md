@@ -541,7 +541,18 @@ was taken around the stored ends, and the player still converts its reads
 around those. A press with no end carries null in each. Every press also
 carries `judge_after_ms`: the time it must be judged strictly after, because an
 earlier chord's press on one of its pads may be judged until then (TM-50 on
-docs/clone-hero/03-timing.md), or null when it has none. For every
+docs/clone-hero/03-timing.md), or null when it has none. On one pad the
+game hits notes in chart order (TM-50), so when a press must be judged before
+earlier notes on its pads would be, every one of those notes that would still
+be unhit moves early, in chart order, each judged strictly after the one
+before it and inside its own window, with the room shared out equally
+(`chain_judge_times` in tools/replay_schedule.cpp). A moved chord whose Star
+Power pay changes, because the move takes it across an activation's start or
+end, is listed in the file's top-level `overage`: one row per change, with
+its `chord`, `planned_judge_ms`, `judge_ms`, `activation`, `pay` (`into_sp`
+or `out_of_sp`) and `points`, the chord's Star Power value as the engine
+prices it. `overage_points` is their sum: how far the run's score may differ
+from Hydra's because of those moves. For every
 squeeze it names the chord whose press moves the end and splits the room
 equally between the two presses. Every end a lead moves is worked out by
 the engine's rule at that lead (`end_at_lead_ms` in
