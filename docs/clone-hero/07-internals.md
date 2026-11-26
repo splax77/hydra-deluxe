@@ -1100,7 +1100,7 @@ Found: 2026-11-26, session 80607634
 
 Rule: `PauseMenu` overrides Unity's `Update` at RVA `0x23E550`. It takes the menu as its first argument (`rcx`, kept in `rbx`) and, after a one-time metadata check, its first field read is `PauseMenu.gameManager` at `+0x120`. When that is null it skips the rest. So a hook on this method's entry sees, each frame the menu's Update runs, which menu it is and which GameManager it belongs to.
 Label: Proven in the game's code
-Evidence: `code/6142/pausemenu_update_23E550.asm` lines 1 to 12: `mov rbx, rcx` at `0x23E55D`, the read of `[rbx + 0x120]` at `0x23E575` and the null test at `0x23E581`. The rest of the method was not read, so what it does with the GameManager is not known. That Update runs while the song is paused is not shown in the code; the ch server's next held run is the check.
+Evidence: `code/6142/pausemenu_update_23E550.asm` lines 1 to 12: `mov rbx, rcx` at 0x23E55D, the read of `[rbx + 0x120]` at 0x23E575 and the null test at 0x23E581. The rest of the method was not read, so what it does with the GameManager is not known. That Update runs while the song is paused is not shown in the code; the ch server's next held run is the check.
 Game code (6142): `PauseMenu.Update`, RVA `0x23E550` (`dump.cs` line 53538); `PauseMenu.gameManager` `+0x120` (IN-102).
 Hydra: no owner in Hydra. The `ch` server's launch hold hooks this method to catch the menu its pause opened, because a hook on the menu's open method `0x23C790` cannot fire for the toggle's call to it (docs/agents/clone-hero-mcp.md, the safety rules).
 Ruling: none needed: no Hydra rule depends on it

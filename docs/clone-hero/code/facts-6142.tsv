@@ -545,7 +545,11 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	15330	XElement	System.Xml.Serialization.IXmlSerializable.GetSchema	0x84220		0x84220
 6142	method	15330	XElement	get_NodeType	0x102040		0x102040
 6142	method	15438	LoggerMessage.LogValues	get_Count	0x102040		0x102040
+6142	method	156	DrumsPlayer	Update	0x33CC90		0x33CC90
+6142	method	156	DrumsPlayer	Update	0x33CC90		DrumsPlayer.Update
+6142	method	156	DrumsPlayer	ʵˀʼʼʴʻˀʻʹˀʳ	0x33A160		0x33A160
 6142	method	156	DrumsPlayer	ʶʻʻʸʿˀʽˀʾʿʻ	0x33A880		0x33A880
+6142	method	156	DrumsPlayer	ʷʲʽʳʸʷʳʸʸʴʹ	0x33B040		0x33B040
 6142	method	156	DrumsPlayer	ˀʿʸʺʿʲʻʹʼʳʿ	0x33C560		0x33C560
 6142	method	15686	Index	get_Start	0x84220		0x84220
 6142	method	1590	RuntimeThread	GetCurrentProcessorId	0x102040		0x102040
@@ -584,6 +588,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	190	BassAudioManager	ʲʼʽʿʲʾʺʺʳˁʸ	0x364CD0		0x364CD0
 6142	method	190	BassAudioManager	ʴʴʳʶʺʴʾʲʸʶˀ	0x365F10		0x365F10
 6142	method	190	BassAudioManager	ʵˀʸʼʶʸʶʸʹʷʴ	0x366FC0		0x366FC0
+6142	method	190	BassAudioManager	ʷʵʸʳʿˀˀʵʷʹˁ	0x367F60		0x367F60
 6142	method	190	BassAudioManager	ʷʻʶˀʾʵʸˀʳˀʽ	0x3681A0		0x3681A0
 6142	method	190	BassAudioManager	ʸʾʼʶʸʺʿʲʶʴʺ	0x368590		0x368590
 6142	method	190	BassAudioManager	ʸˁʸʵʹʼʴʽʳˁʺ	0x3687C0		0x3687C0
@@ -596,6 +601,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	190	BassAudioManager	ˀʿʷʾʳʶʲʴʷʸʽ	0x36DB60		0x36DB60
 6142	method	190	BassAudioManager	ˁʷˁʲʷʷʿʶʴʼʼ	0x36E100		0x36E100
 6142	method	190	BassAudioManager	ˁʸʹˁʾʽʲʴʶʹʿ	0x36E2A0		0x36E2A0
+6142	method	190	BassAudioManager	ˁʺʳʴʷʳʴʵʽˁʿ	0x36E7A0		0x36E7A0
 6142	method	193		ʺʷʻʲʴʺʷʺʺʶʴ	0x374D50		0x374D50
 6142	method	193		ʾʿʾʻʳʸʹʽʹʴʼ	0x377FC0		0x377FC0
 6142	method	1977	CancellationToken	get_None	0x84220		0x84220
@@ -1149,6 +1155,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	8288		ʶʴˀʴʿʷʵʺʺʽʿ	0x20F4680		0x20F4680
 6142	method	8288		ʶʸʻˁʶˁʹʳʳʻʶ	0x20F4950		0x20F4950
 6142	method	8288		ʶʹʼˀʶʾʴʺʼʻˁ	0x20F4B60		0x20F4B60
+6142	method	8288		ʷʴʺʽʲʾʽʳʴʾʺ	0x20F4CE0		0x20F4CE0
 6142	method	8288		ʸʲʾʵʸʹʻʿʽʸʲ	0x20F4F90		0x20F4F90
 6142	method	8288		ʸʸʳʽʲʻʿʸʳʸʽ	0x20F4FA0		#8288.AddStarPower
 6142	method	8288		ʸʸʳʽʲʻʿʸʳʸʽ	0x20F4FA0		0x20F4FA0
@@ -1472,6 +1479,8 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	994		ʽʷʳʹʸʾʷʹʻʽʻ	0x84220		0x84220
 6142	method	996		ʷʺʲʿʲʼʽʵʹʳʴ	0x11676A0		0x11676A0
 6142	method	996		ˀʲʹʺˀʹʿˀʳʽˀ	0x1168290		0x1168290
+6142	method	998	PauseMenu	Update	0x23E550		0x23E550
+6142	method	998	PauseMenu	Update	0x23E550		PauseMenu.Update
 6142	method	998	PauseMenu	ʵʲʴʼʺʻʺʹˀʷʷ	0x23AC90		0x23AC90
 6142	method	998	PauseMenu	ʷʾʿʻʲʶʾʻʳˁʸ	0x23C790		0x23C790
 6142	method	998	PauseMenu	ʻˀʾʻʽʾʳʷʸʷʲ	0x23D960		0x23D960

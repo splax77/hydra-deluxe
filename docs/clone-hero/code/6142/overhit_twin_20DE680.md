@@ -8,4 +8,4 @@ Listing: `overhit_twin_20DE680.asm`, build 6142, made 2026-11-26 with `tools/ch_
 - Lines 21 to 32: a skip tied to +0x308 and the pressed word at +0x152, the same shape as the overhit method's; it returns when it matches.
 - Lines 33 to 43: otherwise zero the lane fields (+0x2EC, +0x2C4, +0x2C8, +0x2F0 and +0x2F1) and jump through the engine's class slot at +0x278.
 
-Direct callers (byte scan of the code section, not re-run here): `0x20DD04B`, `0x20DD554` and `0x20DDABE`.
+Its callers are not on record: no committed scan lists them.
