@@ -402,7 +402,7 @@ struct SpSpan {
     double start_ms = 0.0;
     double end_ms = 0.0;
     double end_shift_ms = 0.0;
-    std::optional<int64_t> sqout_tick;
+    std::optional<int64_t> squeezed_out_chord_tick;
     std::vector<ForcedSpRow> forced;
 };
 
