@@ -808,6 +808,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	5361	prAfIjCvOrNdjIIohGkYEpyjQCrv	GetUnifiedKeyboardSource	0x84220		0x84220
 6142	method	5361	prAfIjCvOrNdjIIohGkYEpyjQCrv	GetUnifiedMouseSource	0x84220		0x84220
 6142	method	5558	BaseVerticalCollectionView	get_contentContainer	0x84220		0x84220
+6142	method	560	NotificationPopups	ʶʸʲʸʸˁʵʻʼʴʽ	0x108660		0x108660
 6142	method	561		ʺʳʾʺʹʶʵʲʾʲʿ	0x112490		0x112490
 6142	method	561		ʽʻʷʶʸʽʼʽʵˀʵ	0x1144C0		0x1144C0
 6142	method	561		ʿʺʾʹʶˁʻʺʲʹʸ	0x116D00		0x116D00
