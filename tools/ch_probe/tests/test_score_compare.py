@@ -10,6 +10,7 @@ wrote, which it must refuse.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import dataclasses
 import json
@@ -91,9 +92,24 @@ def _load_score(path):
 
 
 def _real_report(presses, score, route=KIT, stop=play_chart.STOP_DONE):
+    """The report's lines for these presses and score."""
     out = io.StringIO()
-    passed = score_compare.report(presses, score, out, route=route, stop=stop)
-    return passed, out.getvalue().splitlines()
+    score_compare.report(presses, score, out, route=route, stop=stop)
+    return out.getvalue().splitlines()
+
+
+def _verdict_lines(lines):
+    """The lines that start with a verdict word; G1 of the compare-fixes plan
+    allows none here."""
+    return [l for l in lines if l.startswith(("PASS", "FAIL"))]
+
+
+def _main(argv):
+    """(score_compare.main's exit code, its printed lines)."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = score_compare.main(argv)
+    return code, out.getvalue().splitlines()
 
 
 def _steps(presses):
@@ -107,10 +123,12 @@ def _steps(presses):
 
 
 def _hydra_points(score):
-    """{chord index: Hydra's points}, read straight from the score JSON: a
-    chord's cum.total minus the chord's before it."""
+    """{chord index: the change in the game counter's total as Hydra works
+    it out}, read straight from the score JSON: a chord's cum_onscreen_total
+    minus the chord's before it."""
     chords = score["chords"]
-    return {c["index"]: c["cum"]["total"] - (chords[k - 1]["cum"]["total"] if k else 0)
+    return {c["index"]: c["cum_onscreen_total"]
+            - (chords[k - 1]["cum_onscreen_total"] if k else 0)
             for k, c in enumerate(chords)}
 
 
@@ -132,16 +150,19 @@ def _rewritten(path):
 
 
 class ScoreStepTest(unittest.TestCase):
-    def test_a_matching_log_passes(self):
+    def test_a_matching_log_reports_every_step_equal(self):
         presses = score_compare.load_press_log(_FULL_RUN_LOG)
         score = _load_score(_WINDOW_MAP_SCORE)
         # The run's every step equals Hydra's points, read from the two files.
         steps, points = _steps(presses), _hydra_points(score)
         self.assertEqual(sorted(steps), sorted(points))
         self.assertEqual(steps, points)
-        passed, lines = _real_report(presses, score)
-        self.assertTrue(passed)
-        self.assertEqual([l for l in lines if l.startswith("FAIL")], [])
+        lines = _real_report(presses, score)
+        self.assertEqual(lines[0], score_compare.DECIDES_NOTHING)
+        self.assertEqual(_verdict_lines(lines), [])
+        self.assertIn("score step: every chord's step equals Hydra's points", lines)
+        self.assertIn(f"every chord has a press-log row ({len(score['chords'])} chords)",
+                      lines)
         # The final line sets the game's last score beside Hydra's total.
         final = [l for l in lines if l.startswith("Final:")]
         self.assertEqual(len(final), 1)
@@ -149,7 +170,7 @@ class ScoreStepTest(unittest.TestCase):
                       final[0])
         self.assertIn(str(score["final"]["total"]), final[0])
 
-    def test_a_chord_passes_only_when_the_step_equals_hydras_points(self):
+    def test_a_chord_is_equal_only_when_the_step_equals_hydras_points(self):
         _, rows = _log_table(_DROPPED_LOG)
         self.assertEqual([(int(r["index"]), r["send"]) for r in rows],
                          [(194, play_chart.SENT), (195, play_chart.SENT),
@@ -159,21 +180,21 @@ class ScoreStepTest(unittest.TestCase):
         steps, points = _steps(presses), _hydra_points(score)
         verdicts = score_compare.compare_scores(
             presses, score_compare.chords_from_score(score), KIT)
-        # Each chord's verdict follows from its step and Hydra's points
-        # alone: equal where they match, FAIL where they do not.
+        # Each chord's status follows from its step and Hydra's points
+        # alone: equal where they match, differs where they do not.
         self.assertEqual({v.index: v.status for v in verdicts},
-                         {i: "equal" if steps[i] == points[i] else "FAIL" for i in steps})
+                         {i: "equal" if steps[i] == points[i] else "differs" for i in steps})
         self.assertEqual({v.index: v.status for v in verdicts},
-                         {194: "equal", 195: "equal", 196: "FAIL"})
-        passed, lines = _real_report(presses, score)
-        self.assertFalse(passed)
-        # The one score-step FAIL line names chord 196 and both steps.
-        fails = [l for l in lines if l.startswith("FAIL score step")]
-        self.assertEqual(len(fails), 1)
+                         {194: "equal", 195: "equal", 196: "differs"})
+        lines = _real_report(presses, score)
+        self.assertEqual(_verdict_lines(lines), [])
+        # The one first-difference line names chord 196 and both steps.
+        first = [l for l in lines if l.startswith("first difference: score step")]
+        self.assertEqual(len(first), 1)
         self.assertIn(f"chord index 196: game {steps[196]:+d}, Hydra {points[196]:+d}",
-                      fails[0])
+                      first[0])
 
-    def test_a_short_step_and_a_read_with_no_step_fail(self):
+    def test_a_short_step_and_a_read_with_no_step_differ(self):
         presses = score_compare.load_press_log(_BEHIND_LOG)
         score = _load_score(_WINDOW_MAP_SCORE)
         steps, points = _steps(presses), _hydra_points(score)
@@ -186,11 +207,11 @@ class ScoreStepTest(unittest.TestCase):
         verdicts = {v.index: v for v in score_compare.compare_scores(
             presses, score_compare.chords_from_score(score), KIT)}
         self.assertEqual({i: v.status for i, v in verdicts.items()},
-                         {38: "equal", 39: "FAIL", 40: "FAIL"})
+                         {38: "equal", 39: "differs", 40: "differs"})
         self.assertEqual({i: (v.game, v.hydra) for i, v in verdicts.items()},
                          {i: (steps[i], points[i]) for i in verdicts})
 
-    def test_ghost_accent_forgiveness_applies_only_on_the_keys_route(self):
+    def test_the_ghost_accent_mark_applies_only_on_the_keys_route(self):
         presses = score_compare.load_press_log(_GHOST_LOG)
         score = _load_score(_GHOST_SCORE)
         steps, points = _steps(presses), _hydra_points(score)
@@ -201,13 +222,14 @@ class ScoreStepTest(unittest.TestCase):
         keys = {v.index: v.status for v in score_compare.compare_scores(presses, chords, KEYS)}
         kit = {v.index: v.status for v in score_compare.compare_scores(presses, chords, KIT)}
         self.assertEqual(keys[137], "ghost_accent")
-        self.assertEqual(kit[137], "FAIL")
-        # The kit route forgives nothing, and the keys route forgives only
-        # a chord the kit route fails.
+        self.assertEqual(kit[137], "differs")
+        # The kit route marks nothing apart, and the keys route marks apart
+        # only a chord the kit route finds different.
         self.assertNotIn("ghost_accent", kit.values())
         self.assertEqual({i: s for i, s in keys.items() if s != "ghost_accent"},
                          {i: kit[i] for i, s in keys.items() if s != "ghost_accent"})
-        self.assertEqual({kit[i] for i, s in keys.items() if s == "ghost_accent"}, {"FAIL"})
+        self.assertEqual({kit[i] for i, s in keys.items() if s == "ghost_accent"},
+                         {"differs"})
 
     def test_a_split_chord_is_one_step(self):
         presses = score_compare.load_press_log(_SPLIT_LOG)
@@ -222,17 +244,45 @@ class ScoreStepTest(unittest.TestCase):
         self.assertEqual(split.hydra, _hydra_points(score)[144])
         self.assertEqual(split.status, "equal")
 
-    def test_a_chord_with_no_row_fails(self):
+    def test_a_chord_with_no_row_is_named(self):
         # The full run's log without its last chord's row.
         presses = score_compare.load_press_log(_FULL_RUN_LOG)
         score = _load_score(_WINDOW_MAP_SCORE)
         missing = presses[-1].index
         self.assertEqual(missing, score["chords"][-1]["index"])
-        passed, lines = _real_report(presses[:-1], score)
-        self.assertFalse(passed)
-        fails = [l for l in lines if l.startswith("FAIL")]
-        self.assertEqual(len(fails), 1)
-        self.assertIn(f"1 of {len(score['chords'])} (chord index {missing})", fails[0])
+        lines = _real_report(presses[:-1], score)
+        self.assertEqual(_verdict_lines(lines), [])
+        self.assertIn(f"chords with no press-log row: 1 of {len(score['chords'])} "
+                      f"(chord index {missing})", lines)
+
+    def test_a_solos_bonus_lands_on_its_last_chord(self):
+        # Pitch Dark's score JSON holds a solo. Hydra's points for a chord
+        # follow the game counter's total, so inside the solo they step by
+        # the change in cum_onscreen_total, and the solo's last chord carries
+        # the bonus the counter held back until then.
+        score = _load_score(_PITCH_DARK_SCORE)
+        chords = score["chords"]
+        solo = [k for k, c in enumerate(chords) if c["is_solo"]]
+        self.assertTrue(solo, "the Pitch Dark score JSON should hold a solo")
+        first, last = solo[0], solo[-1]
+        self.assertEqual(solo, list(range(first, last + 1)),
+                         "the test reads one solo run of consecutive chords")
+        points = score_compare.chord_points(score_compare.chords_from_score(score))
+        for k in (first, last - 1, last):
+            c, before = chords[k], chords[k - 1]
+            with self.subTest(chord=c["index"]):
+                self.assertEqual(points[c["index"]],
+                                 c["cum_onscreen_total"] - before["cum_onscreen_total"])
+        # Before the last chord the counter is short of cum.total by the
+        # bonus held back; the last chord pays it, so the counter meets
+        # cum.total there and the chord's points exceed its cum.total step
+        # by exactly that bonus.
+        before_last, at_last = chords[last - 1], chords[last]
+        held_back = before_last["cum"]["total"] - before_last["cum_onscreen_total"]
+        self.assertGreater(held_back, 0)
+        self.assertEqual(at_last["cum_onscreen_total"], at_last["cum"]["total"])
+        self.assertEqual(points[at_last["index"]],
+                         at_last["cum"]["total"] - before_last["cum"]["total"] + held_back)
 
     def test_an_unknown_route_is_refused(self):
         # The full run's log and its score, which the kit route judges
@@ -258,22 +308,67 @@ class ScoreStepTest(unittest.TestCase):
 
 
 class RunEndTest(unittest.TestCase):
-    def test_a_run_that_stopped_before_the_song_end_fails(self):
-        # The full run's log, whose every chord passes, under each stop.
+    def test_the_run_end_line_follows_the_decides_nothing_line(self):
+        # The full run's log, whose every chord's step is equal, under each stop.
         presses = score_compare.load_press_log(_FULL_RUN_LOG)
         score = _load_score(_WINDOW_MAP_SCORE)
-        passed, lines = _real_report(presses, score, stop=play_chart.STOP_DONE)
-        self.assertTrue(passed)
-        self.assertEqual(lines[0], score_compare.stop_check(play_chart.STOP_DONE)[1])
+        ended, line = score_compare.stop_check(play_chart.STOP_DONE)
+        self.assertTrue(ended)
+        lines = _real_report(presses, score, stop=play_chart.STOP_DONE)
+        self.assertEqual(lines[:2], [score_compare.DECIDES_NOTHING, line])
         for stop in (play_chart.STOP_NO_ENGINE, None):
             with self.subTest(stop=stop):
-                passed, lines = _real_report(presses, score, stop=stop)
-                self.assertFalse(passed)
-                # The run-end verdict is the report's first line and fails it.
-                self.assertTrue(lines[0].startswith("FAIL"))
-                self.assertEqual(lines[0], score_compare.stop_check(stop)[1])
+                ended, line = score_compare.stop_check(stop)
+                self.assertFalse(ended)
+                lines = _real_report(presses, score, stop=stop)
+                # The run-end line is the second line, with no verdict word.
+                self.assertEqual(lines[:2], [score_compare.DECIDES_NOTHING, line])
+                self.assertEqual(_verdict_lines(lines), [])
                 if stop is not None:
-                    self.assertIn(f"({stop})", lines[0])
+                    self.assertIn(f"({stop})", line)
+
+
+class MainExitTest(unittest.TestCase):
+    """main exits 0 once the report printed, whatever its lines say."""
+
+    def assert_prints_and_exits_0(self, argv, wanted):
+        code, lines = _main(argv)
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], score_compare.DECIDES_NOTHING)
+        self.assertIn(wanted, lines)
+        self.assertEqual(_verdict_lines(lines), [])
+
+    def test_a_wrong_step(self):
+        # LS-A2's chords 194 to 196, whose chord 196 the game did not score.
+        presses = score_compare.load_press_log(_DROPPED_LOG)
+        steps, points = _steps(presses), _hydra_points(_load_score(_DROPPED_SCORE))
+        self.assertNotEqual(steps[196], points[196])
+        self.assert_prints_and_exits_0(
+            [_DROPPED_LOG, _data_file(_DROPPED_SCORE), "--route", KIT,
+             "--stop", play_chart.STOP_DONE],
+            f"first difference: score step at chord index 196: game {steps[196]:+d}, "
+            f"Hydra {points[196]:+d}")
+
+    def test_a_chord_missing(self):
+        # The full run's log without its last chord's row, written again by
+        # play_chart.
+        _, rows = _log_table(_FULL_RUN_LOG)
+        score = _load_score(_WINDOW_MAP_SCORE)
+        missing = int(rows[-1]["index"])
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "press.csv")
+            play_chart.write_press_log(log, rows[:-1])
+            self.assert_prints_and_exits_0(
+                [log, _WINDOW_MAP_SCORE, "--route", KIT, "--stop", play_chart.STOP_DONE],
+                f"chords with no press-log row: 1 of {len(score['chords'])} "
+                f"(chord index {missing})")
+
+    def test_a_run_that_stopped_early(self):
+        message = "the engine was not found"
+        self.assert_prints_and_exits_0(
+            [_FULL_RUN_LOG, _data_file(_WINDOW_MAP_SCORE), "--route", KIT,
+             "--stop", play_chart.STOP_NO_ENGINE, "--stop-message", message],
+            score_compare.stop_check(play_chart.STOP_NO_ENGINE, message)[1])
 
 
 class ClockLineTest(unittest.TestCase):
@@ -281,7 +376,7 @@ class ClockLineTest(unittest.TestCase):
         # The full run's report: its clock line carries the spread of the
         # run's press offsets and the number of presses.
         presses = score_compare.load_press_log(_FULL_RUN_LOG)
-        _, lines = _real_report(presses, _load_score(_WINDOW_MAP_SCORE))
+        lines = _real_report(presses, _load_score(_WINDOW_MAP_SCORE))
         clock = [l for l in lines if l.startswith("Clock at")]
         self.assertEqual(len(clock), 1)
         median, p5, p95 = score_compare.spread(score_compare.press_offsets_ms(presses))
