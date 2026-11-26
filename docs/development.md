@@ -868,7 +868,17 @@ is reported as "unchanged".
 test in `tools/ch_probe/tests` is `ch_probe.tests.test_watch_window` with
 `--target tools`. Such a test may still import through the package root, as
 `from tools.ch_probe import probe_songs`: the copy keeps the target's folder
-name, so the import finds the copy, not the checkout. A bug run whose test
+name, so the import finds the copy, not the checkout. A test may also read
+files beside the target, found from its own `__file__`, such as
+`testdata/`. For the length of the run, each of the target's sibling folders
+is reachable beside the copy through a link (a directory junction on
+Windows), and each sibling file is copied there. `link_siblings` in
+`py_mutate.py` says which are left out. A write through a link is refused
+with a `PermissionError` in every Python process that holds the switches,
+so a test that writes into a sibling folder in a normal run is red with no
+bug here. The links are gone when the run ends, so a later delete of the run
+folder cannot follow them into the checkout. When the mapping run writes
+nothing, `py_mutate.py` prints the last error line of its log. A bug run whose test
 process ends before it writes a line, such as one that breaks a module as it
 loads, has no result file. `bug_result` in `run.py` says what that run is,
 and the gate does not count a run it calls incomplete.

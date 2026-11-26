@@ -6,7 +6,8 @@ switch, and runs the folder's own unittest files against the copy. One run
 with every switch off records which test reaches which switch. Then each
 reached switch is turned on alone, in a fresh process, and only the test
 modules holding a test that reaches it are run. The real folder is only
-read, never written.
+read, never written. The folder's siblings in the checkout are reachable
+beside the copy, read-only, for the length of the run (link_siblings).
 
     py -I tools/mutate/py_mutate.py --target C:/Users/Patrick/.claude/gates --out <run folder>
     py -I tools/mutate/py_mutate.py --target tools --out <run folder> --mutate agent_cost.py --tests test_agent_cost
@@ -56,7 +57,10 @@ RUNTIME_MODULE = "hydra_mutant"
 # one live switch (none when unset), as in tools/mutate/hydra_mutant.h. A
 # process started by a test (a script run through subprocess) writes the
 # switches it reached to the file HYDRA_MUTANT_REACH names when it exits, so
-# the runner can count them for the test that started it.
+# the runner can count them for the test that started it. HYDRA_MUTANT_READONLY
+# names the folders a write may not reach (run_child sets it from link_siblings'
+# links); any process holding the runtime refuses such a write with a
+# PermissionError, through an audit hook.
 RUNTIME_SRC = """
 import atexit, os, sys, types
 m = types.ModuleType('hydra_mutant')
@@ -73,6 +77,26 @@ def _write(_m=m):
         with open(p, 'a', encoding='utf-8') as f:
             f.write(' '.join(str(n) for n in sorted(_m.reached)) + '\\n')
 atexit.register(_write)
+_ro = [r for r in (os.environ.get('HYDRA_MUTANT_READONLY') or '').split(os.pathsep) if r]
+def _under(p, _ro=_ro):
+    try:
+        p = os.path.normcase(os.path.abspath(os.fsdecode(p)))
+    except (TypeError, ValueError):
+        return False
+    return any(p == r or p.startswith(r.rstrip(os.sep) + os.sep) for r in _ro)
+_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+_PATH_ARGS = {'os.remove': (0,), 'os.rmdir': (0,), 'os.mkdir': (0,), 'os.rename': (0, 1),
+              'os.link': (0, 1), 'os.symlink': (1,), 'os.chmod': (0,), 'os.utime': (0,),
+              'os.truncate': (0,), 'shutil.rmtree': (0,)}
+def _guard(event, args, _under=_under):
+    if event == 'open':
+        hit = isinstance(args[2], int) and args[2] & _WRITE_FLAGS and _under(args[0])
+    else:
+        hit = any(_under(args[i]) for i in _PATH_ARGS.get(event, ()) if i < len(args))
+    if hit:
+        raise PermissionError(13, 'hydra_mutate: read-only in a mutation run', str(args[0]))
+if _ro:
+    sys.addaudithook(_guard)
 sys.modules['hydra_mutant'] = m
 """
 
@@ -345,9 +369,87 @@ def copy_dir_for(run_dir, target):
     The test process puts the copy's parent folder on sys.path as well as the
     copy, so a test that imports through the target's folder name (`from
     tools.ch_probe import probe_songs`, with --target tools) finds the copy
-    under that name, and the rest of the checkout is never copied.
+    under that name. The rest of the checkout is never copied: link_siblings
+    makes it reachable beside the copy.
     """
     return os.path.join(os.path.abspath(run_dir), "copy", os.path.basename(os.path.abspath(target)))
+
+
+def _same_or_inside(inner, outer):
+    inner, outer = os.path.normcase(os.path.abspath(inner)), os.path.normcase(os.path.abspath(outer))
+    return os.path.commonpath([inner, outer]) == outer
+
+
+def _is_dir_link(path):
+    return os.path.isjunction(path) or os.path.islink(path)
+
+
+def link_siblings(target, copy_dir):
+    """Make the target's siblings reachable beside the copy, at the same relative place.
+
+    A test that finds a file outside the target from its own __file__ (such
+    as ../testdata/...) then finds the real one. Each sibling folder gets a
+    link in the copy's parent (a directory junction on Windows, which needs
+    no admin rights; a symlink elsewhere), and run_child makes every link
+    read-only for the test process. Each sibling file is copied, so a write
+    to it stays in the run folder. `.git` is left out, as copy_and_rewrite
+    leaves it out, and so is a sibling folder holding the run folder.
+    Returns the links made; unlink_siblings takes them away.
+    """
+    target = os.path.abspath(target)
+    copy_dir = os.path.abspath(copy_dir)
+    root = os.path.dirname(target)
+    home = os.path.dirname(copy_dir)
+    links = []
+    try:
+        for name in sorted(os.listdir(root)):
+            src = os.path.join(root, name)
+            if name == ".git" or os.path.normcase(src) == os.path.normcase(target):
+                continue
+            dst = os.path.join(home, name)
+            if os.path.isdir(src):
+                if _same_or_inside(copy_dir, src):
+                    continue
+                if os.name == "nt":
+                    import _winapi
+                    _winapi.CreateJunction(src, dst)
+                else:
+                    os.symlink(src, dst, target_is_directory=True)
+                links.append(dst)
+            else:
+                shutil.copy2(src, dst)
+    except BaseException:
+        unlink_siblings(links)
+        raise
+    return links
+
+
+def unlink_siblings(links):
+    """Take away link_siblings' links, never what they point to.
+
+    So a run folder left behind holds no link a later delete could follow
+    into the checkout.
+    """
+    for link in links:
+        if not _is_dir_link(link):
+            raise SystemExit("py_mutate: %s is no longer a link; left in place" % link)
+        if os.name == "nt":
+            os.rmdir(link)
+        else:
+            os.unlink(link)
+
+
+def read_only_roots(copy_dir):
+    """The folders a test process on this copy may not write: each link beside
+    the copy, by its own path and by the real folder it points to."""
+    home = os.path.dirname(os.path.abspath(copy_dir))
+    roots = []
+    if os.path.isdir(home):
+        for name in sorted(os.listdir(home)):
+            link = os.path.join(home, name)
+            if _is_dir_link(link):
+                roots += [os.path.normcase(os.path.abspath(link)), os.path.normcase(os.path.realpath(link))]
+    return roots
 
 
 def copy_and_rewrite(target, copy_dir, mutate=None):
@@ -546,6 +648,10 @@ def run_child(copy_dir, out_path, mutant=0, names=None, timeout=None):
     """
     env = dict(os.environ)
     env.pop("HYDRA_MUTANT", None)
+    env.pop("HYDRA_MUTANT_READONLY", None)
+    roots = read_only_roots(copy_dir)
+    if roots:
+        env["HYDRA_MUTANT_READONLY"] = os.pathsep.join(roots)
     if mutant:
         env["HYDRA_MUTANT"] = str(mutant)
     cmd = [sys.executable, "-I", os.path.abspath(__file__), "--child", copy_dir, out_path]
@@ -687,13 +793,35 @@ def main(argv=None):
         raise SystemExit("py_mutate: the run folder exists already: %s" % run_dir)
     copy_dir = copy_dir_for(run_dir, a.target)
     mutants, skipped = copy_and_rewrite(a.target, copy_dir, a.mutate)
+    links = link_siblings(a.target, copy_dir)
+    try:
+        return _run(a, run_dir, copy_dir, mutants, skipped)
+    finally:
+        unlink_siblings(links)
+
+
+def last_error_line(log_text):
+    """The line a dead process's log ends its last traceback with, or its last line."""
+    lines = [x.rstrip() for x in log_text.splitlines() if x.strip()]
+    starts = [i for i, x in enumerate(lines) if x.startswith("Traceback (most recent call last)")]
+    tail = lines[starts[-1] + 1:] if starts else lines
+    unindented = [x for x in tail if not x[:1].isspace()]
+    if unindented:
+        return unindented[-1]
+    return lines[-1] if lines else "(the log is empty)"
+
+
+def _run(a, run_dir, copy_dir, mutants, skipped):
     _write(os.path.join(run_dir, "mutants.json"), json.dumps(mutants, indent=1))
     _write(os.path.join(run_dir, "skipped.txt"),
            "".join("%s:%d %s\n" % (s["file"], s["line"], s["reason"]) for s in skipped))
     map_path = os.path.join(run_dir, "map.jsonl")
     lines, seconds, _, _ = run_child(copy_dir, map_path, 0, a.tests)
     if not lines:
-        raise SystemExit("py_mutate: the mapping run wrote nothing; see %s.log" % map_path)
+        with open(map_path + ".log", "rb") as f:
+            last = last_error_line(f.read().decode("utf-8", "replace"))
+        raise SystemExit("py_mutate: the mapping run wrote nothing; its last error: %s\n  see %s.log"
+                         % (last, map_path))
     tests, reach, edge, red = build_map(lines)
     print("py_mutate: %d bugs, %d skipped; mapping run %d tests in %.1f s, %d red with no bug"
           % (len(mutants), len(skipped), len(tests), seconds, len(red)))
