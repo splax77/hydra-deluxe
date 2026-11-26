@@ -36,6 +36,9 @@
 
 import "frida-il2cpp-bridge";
 import { GAME_MANAGER, isDestroyed, nextGameManagerUpdate } from "./gamemanager.js";
+import { MISS_ROW_FIELDS, missTraceCount, missTraceIn, startMissTrace,
+         stopMissTrace } from "./misstrace.js";
+import type { MissBlock } from "./misstrace.js";
 import { PressSchedule } from "./press_schedule.js";
 import type { PlayConfig, Step } from "./press_schedule.js";
 
@@ -835,6 +838,12 @@ function teardown(m: Message) {
             return p !== null ? "play stopped, its hook out" : "hook out";
         });
     }
+    if (missTraceIn()) {
+        step(checks, "miss trace out", () => {
+            const done = stopMissTrace();
+            return `hook out, ${done.rows === undefined ? 0 : done.rows.length} rows dropped`;
+        });
+    }
     if (kit !== null) {
         step(checks, "elements cleared", () => {
             // Only each value's kind matters here: a release writes the rest value.
@@ -1336,6 +1345,7 @@ function stopPlay() {
     return { stopped: true };
 }
 
+
 // Where the frame probe writes its one press: as GameManager.Update returns,
 // or inside Rewired's InputSourceUpdateEvent. kit_tools.py owns the words.
 const WRITE_AT_UPDATE = "update";
@@ -1596,6 +1606,18 @@ async function engineByPath(m: Message) {
 
 // ---- end of in-game timing -------------------------------------------------
 
+// The miss trace's start (misstrace.ts): the block is miss_trace.json whole,
+// and the run's engine and clock come as addresses.
+function missTraceStart(m: Message) {
+    const block = m.block as MissBlock;
+    if (typeof block !== "object" || block === null) {
+        throw new Error("miss_trace_start needs a \"block\"");
+    }
+    const at = startMissTrace(block, needAddress(m, "engine_addr"), needAddress(m, "clock_addr"),
+                              frameCount);
+    return { hooked: at, columns: MISS_ROW_FIELDS };
+}
+
 // The first message LiveAgent.start posts is a read; the kit answers it with
 // its status.
 function answer(m: Message): Promise<object> {
@@ -1622,6 +1644,12 @@ function answer(m: Message): Promise<object> {
             return frameProbe(m);
         case "engine_by_path":
             return engineByPath(m);
+        case "miss_trace_start":
+            return settled(() => missTraceStart(m));
+        case "miss_trace_count":
+            return settled(() => missTraceCount());
+        case "miss_trace_stop":
+            return settled(() => stopMissTrace());
         default:
             return Promise.reject(new Error(`unknown message type ${m.type}`));
     }
