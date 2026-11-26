@@ -36,6 +36,7 @@ Correction: the main session first re-pinned at 743bbddec, reading `git log`'s n
 
 - F2-main: `bot_run.py` and `game_tools.py` matches for window, band and refusal (grepped, not opened); the body of `lane_bit`, to compare with C++ `Pad` and Python `_KEY_FOR_PAD`; whether page 03's TM-50 "no owner in `src/`" line changed after f70b623ac; ADRs 0011, 0013, 0014, 0021, 0023; the replay-press-schedule plan line 33 and the player-limits plan design point 5.
 - F1-main: the ADRs, session cards and older plans; `replay_schedule.cpp` at f70b623ac lines 270-365, 454-560 and after 1050; `play_chart.py` outside the lines its report names; the live and stall code.
+- F3-main: `kit_tools.py`, `bot_run.py`, `game_tools.py` and `press_schedule.ts` read whole for numbering; `sqout_late_notes`; D318 to D339, the ADRs and the session cards for a ruling on activation numbering; the commits behind the numbering lines. F3-main also noted another agent overwrote its scratchpad copy of `replay_schedule.cpp`; it re-extracted every file and rechecked its line numbers against `git show f70b623ac:<path>`.
 
 ## Open list
 
