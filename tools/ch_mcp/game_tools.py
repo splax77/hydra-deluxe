@@ -55,6 +55,9 @@ BUILDS_PREFIX = "builds-"
 # The kit route's frame clock log (play_chart.write_frame_clock_log), with the
 # number of the run's press log.
 FRAME_CLOCK_PREFIX = "frame_clock-"
+# ch_run_chart's miss trace (kit_tools.write_miss_log), with the number of the
+# run's press log.
+MISS_LOG_PREFIX = "misses-"
 # ch_start's record of the frame settings its run started with, in the session
 # folder (_record_frame_settings writes it).
 FRAME_SETTINGS_FILE = "frame-settings.json"
@@ -640,6 +643,11 @@ class _PlaySession:
     # what became of it once the run ends; None writes none.
     frame_clock_path: Optional[str] = None
     frame_clock_note: Optional[str] = None
+    # Where ch_run_chart's miss trace goes, the miss_trace.json it was
+    # started with, and what became of it once the run ends; None writes none.
+    miss_path: Optional[str] = None
+    miss_block: Optional[dict] = None
+    miss_note: Optional[str] = None
 
     def running(self) -> bool:
         return self.thread is not None and self.thread.is_alive()
@@ -1480,11 +1488,24 @@ class GameTools:
                 lines.append(self._recorder.samples_line())
 
                 began = self._env.now()
+                miss_block, text = self._start_miss_trace(player, engine)
+                if miss_block is None:
+                    player.close()
+                    if held:
+                        text += "\n" + self._let_go(launch)[1]
+                    return self._run_stopped(lines, "miss trace", began, text,
+                                             parts.kit.ch_kit_teardown() + "\n"
+                                             + parts.sp.ch_sp_watch_stop())
+                lines.append(f"miss trace: ok, {self._seconds_since(began)}, {text}")
+
+                began = self._env.now()
                 play = _PlaySession(score_json=score_json, chord_count=len(chords),
                                     log_path=self._run_file(PRESS_LOG_PREFIX, ".csv"),
                                     cap_s=cap_s, find_engine=lambda _proc: engine,
                                     player=player, mark_row=mark_row,
-                                    frame_clock_path=self._run_file(FRAME_CLOCK_PREFIX, ".csv"))
+                                    frame_clock_path=self._run_file(FRAME_CLOCK_PREFIX, ".csv"),
+                                    miss_path=self._run_file(MISS_LOG_PREFIX, ".csv"),
+                                    miss_block=miss_block)
                 self._start_play(play, played_chords)
                 if held:
                     released = self._release_after_play(launch, player, play, cap_s)
@@ -1521,6 +1542,7 @@ class GameTools:
             lines.extend(plan_lines)
             lines.append(f"builds record: {builds_path}")
             lines.append(self._press_log_line(play))
+            lines.append(self._miss_line(play))
             lines.append(first_press_line(rows))
             return "\n".join(lines)
 
@@ -1987,6 +2009,8 @@ class GameTools:
                                                      should_stop=play.stop.is_set,
                                                      out=io.StringIO(), **cap, **search)
                 finally:
+                    if play.miss_path is not None:
+                        play.miss_note = self._end_miss_trace(play)
                     play.player.close()
             else:
                 play.result = self._live_play(chords, driver=self._driver,
@@ -2029,6 +2053,73 @@ class GameTools:
                 f"({len(frames)} frame{'' if len(frames) == 1 else 's'})")
 
     @staticmethod
+    def _start_miss_trace(player: Any, engine: int) -> Tuple[Optional[dict], str]:
+        """Hook the drum engine's miss handler on the kit agent for the run
+        on `engine` (kit_tools' miss trace contract), with miss_trace.json
+        whole. Returns the file's block and the agent's line, or None and
+        why it was not hooked."""
+        from tools.ch_mcp import kit_tools as KT
+        try:
+            block = KT.load_miss_trace()
+        except (OSError, ValueError) as e:
+            return None, f"could not read {KT.MISS_TRACE_FILE}: {type(e).__name__}: {e}"
+        try:
+            reply = player.miss_trace(KT.miss_trace_start_message(
+                block, engine, engine + C.OFF_SONG_CLOCK))
+        except FA.ReadFailed as e:
+            return None, f"the kit agent did not hook the miss handler: {e}"
+        if tuple(reply.get("columns") or ()) != KT.MISS_ROW_FIELDS:
+            return None, (f"the kit agent's miss trace columns are {reply.get('columns')}, "
+                          f"not {list(KT.MISS_ROW_FIELDS)}")
+        return block, f"handler hooked at {reply.get('hooked')}"
+
+    @staticmethod
+    def _end_miss_trace(play: _PlaySession) -> str:
+        """Take the miss trace's hook out, write its rows to the run's
+        misses-<n>.csv, and say what became of it. A trace the agent could
+        not hand back writes no file, so a missing log is never read as a
+        run with no misses."""
+        from tools.ch_mcp import kit_tools as KT
+        try:
+            reply = play.player.miss_trace({"type": KT.MISS_TRACE_STOP_TYPE})
+        except FA.ReadFailed as e:
+            return f"miss trace missing, not written to {play.miss_path}: {e}"
+        if not reply.get("stopped"):
+            return (f"miss trace missing, not written to {play.miss_path}: the kit agent "
+                    "had no trace in (a kit teardown takes it out with the kit)")
+        try:
+            rows = KT.miss_csv_rows(reply, play.miss_block)
+        except (ValueError, KeyError, TypeError) as e:
+            return f"miss trace not written to {play.miss_path}: {type(e).__name__}: {e}"
+        try:
+            KT.write_miss_log(play.miss_path, rows)
+        except OSError as e:
+            return f"miss trace not written to {play.miss_path}: {e}"
+        extra = ""
+        if reply.get("other_engine"):
+            extra += f"; {reply['other_engine']} calls on another engine left out"
+        if reply.get("errors"):
+            extra += f"; {reply['errors']} reads failed, the first: {reply.get('first_error')}"
+        return (f"miss trace: {play.miss_path} ({len(rows)} call{'' if len(rows) == 1 else 's'}: "
+                f"{KT.miss_counts_text(rows)}{extra})")
+
+    @staticmethod
+    def _miss_line(play: _PlaySession) -> str:
+        """The miss trace's line: what became of it once the run ended, else
+        how many calls the agent has seen so far and where they will go."""
+        if play.miss_note is not None:
+            return play.miss_note
+        from tools.ch_mcp import kit_tools as KT
+        try:
+            reply = play.player.miss_trace({"type": KT.MISS_TRACE_COUNT_TYPE})
+        except FA.ReadFailed as e:
+            return f"miss trace: count unread ({e}); rows go to {play.miss_path} when the play ends"
+        if not reply.get("hooked"):
+            return f"miss trace: no hook in; nothing will be written to {play.miss_path}"
+        return (f"miss trace: {reply.get('count')} calls so far; rows go to {play.miss_path} "
+                "when the play ends")
+
+    @staticmethod
     def _end_press_log(play: _PlaySession) -> str:
         """Stop the run's press-log writer, waiting up to
         C.LOG_WRITER_CAP_S, and say what became of the log. A
@@ -2069,6 +2160,8 @@ class GameTools:
         lines = [self._press_log_line(play)] if play.log_path else []
         if play.frame_clock_note is not None:
             lines.append(play.frame_clock_note)
+        if play.miss_path is not None:
+            lines.append(self._miss_line(play))
         lines.append(f"play session: {play.chord_count} chords from {play.score_json}")
         if play.running():
             lines.append(f"running: {len(rows)} presses so far")

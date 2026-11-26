@@ -32,6 +32,7 @@ thread takes too (the play thread never takes the server's lock).
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 import os
 import threading
@@ -893,6 +894,103 @@ def engine_by_path_message() -> dict:
     return {"type": ENGINE_BY_PATH_TYPE, "cap_s": KIT_PRESS_CAP_S}
 
 
+# --- the miss trace: the contract with the kit agent ---------------------------
+# ch_run_chart hooks the drum engine's miss handler for its play
+# (docs/clone-hero/07-internals.md, IN-104). Messages Python posts:
+#   miss_trace_start  block (miss_trace.json whole), engine_addr, clock_addr
+#   miss_trace_count  (no fields): hooked, count, other_engine, errors
+#   miss_trace_stop   (no fields): stopped, columns, rows, other_engine,
+#                     errors, first_error
+# Each row holds MISS_ROW_FIELDS in order; kit.ts's MISS_ROW_FIELDS must match,
+# and a reply naming other columns is refused.
+MISS_TRACE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "miss_trace.json")
+MISS_TRACE_START_TYPE = "miss_trace_start"
+MISS_TRACE_COUNT_TYPE = "miss_trace_count"
+MISS_TRACE_STOP_TYPE = "miss_trace_stop"
+MISS_ROW_FIELDS = ("note_time_s", "pad", "state_at_entry", "state_after",
+                   "engine_clock_s", "frame")
+# The CSV's columns: the agent's fields, then what miss_csv_rows works out
+# from them with miss_trace.json's words.
+MISS_OUTCOME_MISSED = "missed"
+MISS_OUTCOME_GRANTED = "granted"
+# Neither bit set once the handler returned: the drum hit's early return
+# (IN-104), or a state that could not be read.
+MISS_OUTCOME_NEITHER = "neither"
+MISS_CSV_COLUMNS = ("note_time_ms", "pad", "pad_word", "cymbal", "outcome",
+                    "state_at_entry", "state_after", "engine_clock_ms", "frame")
+
+
+def load_miss_trace(path: str = MISS_TRACE_FILE) -> dict:
+    """miss_trace.json, as the start message carries it."""
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def miss_trace_start_message(block: dict, engine_addr: int, clock_addr: int) -> dict:
+    return {"type": MISS_TRACE_START_TYPE, "block": block, "engine_addr": engine_addr,
+            "clock_addr": clock_addr}
+
+
+def miss_outcome(state_after: Optional[int], block: dict) -> str:
+    """What became of one call, from the note's state word once the handler
+    returned: the base miss sets the block's state_missed bit, the drum hit
+    its state_hit bit (IN-104)."""
+    if state_after is None:
+        return MISS_OUTCOME_NEITHER
+    if state_after & int(block["state_missed"], 16):
+        return MISS_OUTCOME_MISSED
+    if state_after & int(block["state_hit"], 16):
+        return MISS_OUTCOME_GRANTED
+    return MISS_OUTCOME_NEITHER
+
+
+def miss_csv_rows(reply: dict, block: dict) -> List[dict]:
+    """The CSV rows of a miss_trace_stop reply, one per call, in the order
+    the agent saw them. Raises ValueError when the reply's columns are not
+    MISS_ROW_FIELDS or a row is not that long."""
+    columns = tuple(reply.get("columns") or ())
+    if columns != MISS_ROW_FIELDS:
+        raise ValueError(f"the miss trace's columns are {list(columns)}, not "
+                         f"{list(MISS_ROW_FIELDS)}")
+    pads = {int(k, 16): v for k, v in block["pads"].items()}
+    cymbal = int(block["cymbal_mask"], 16)
+    out = []
+    for row in reply.get("rows") or []:
+        if len(row) != len(MISS_ROW_FIELDS):
+            raise ValueError(f"a miss trace row holds {len(row)} values, not "
+                             f"{len(MISS_ROW_FIELDS)}: {row!r}")
+        v = dict(zip(MISS_ROW_FIELDS, row))
+        pad = v["pad"]
+        out.append({
+            "note_time_ms": s_to_ms(v["note_time_s"]),
+            "pad": " + ".join(name for bit, name in sorted(pads.items()) if pad & bit) or "",
+            "pad_word": f"0x{pad:X}",
+            "cymbal": 1 if pad & cymbal else 0,
+            "outcome": miss_outcome(v["state_after"], block),
+            "state_at_entry": f"0x{v['state_at_entry']:X}",
+            "state_after": "" if v["state_after"] is None else f"0x{v['state_after']:X}",
+            "engine_clock_ms": s_to_ms(v["engine_clock_s"]),
+            "frame": v["frame"],
+        })
+    return out
+
+
+def write_miss_log(path: str, rows: Sequence[dict]) -> None:
+    """Write the miss trace's rows to `path` with MISS_CSV_COLUMNS."""
+    import csv
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=MISS_CSV_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def miss_counts_text(rows: Sequence[dict]) -> str:
+    """The outcome counts of the CSV rows, as one phrase."""
+    counts = {k: sum(1 for r in rows if r["outcome"] == k)
+              for k in (MISS_OUTCOME_MISSED, MISS_OUTCOME_GRANTED, MISS_OUTCOME_NEITHER)}
+    return ", ".join(f"{n} {k}" for k, n in counts.items())
+
+
 def frame_probe_action() -> str:
     """The game action FRAME_PROBE_ITEM's pad is bound to (KIT_BINDINGS):
     the one the probe reads back each frame."""
@@ -994,6 +1092,14 @@ class GamePlayer:
         except (KeyError, ValueError) as e:
             raise ValueError(f"the kit agent's engine_by_path reply holds no address: "
                              f"{reply!r}") from e
+
+    def miss_trace(self, message: dict) -> dict:
+        """Post one miss trace message (miss_trace_start_message, or
+        {"type": MISS_TRACE_COUNT_TYPE} or {"type": MISS_TRACE_STOP_TYPE})
+        and return the agent's reply, waiting at most KIT_PRESS_CAP_S.
+        Raises frida_attach.ReadFailed as the request does."""
+        with self._lock:
+            return self._agent.request(message, KIT_PRESS_CAP_S)
 
     def close(self) -> None:
         self._agent.listen(None)
