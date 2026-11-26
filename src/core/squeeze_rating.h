@@ -153,6 +153,25 @@ constexpr int kScaleIdentityDigits = [] {
 // transfer_side gives the number on that side of a stored scale.
 enum class Press { Early, Late };
 
+// Where the end at `end_tick` lands, in ms, once the note at `anchor_tick`
+// that moves it is judged `lead_ms` off its own time, early or late as
+// `press` says. Star Power runs a whole number of measures on the continuous
+// count (MeasureCount), so the end stays the same measures past the moved
+// press: the press time turns into a measure position, the end is that many
+// measures on, and that turns back into ms, across every tempo and time
+// signature change between. transfer_scale_between is this rule's slope at a
+// lead of zero, so inside the steady spans the end moves exactly the ratio
+// times the lead. A lead of zero gives the end's own time. Off the scoring
+// surface, like measures_at_tick_f: it never feeds the graph or a record.
+double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double lead_ms,
+                      const SongTiming& timing);
+
+// The same for step `step_index` of act.sp_end_steps, from the note that
+// moves that step's end (Activation::end_anchor_tick) to that end: the pair
+// step_transfer_scale reads. Unset for a step index past the list's end.
+std::optional<double> step_end_at_lead_ms(const Activation& act, size_t step_index, Press press,
+                                          double lead_ms, const SongTiming& timing);
+
 // One stored multiplier, priced: the stored scale with both sides, the side
 // that counts, and the number on that side.
 struct PricedScale {

@@ -536,11 +536,16 @@ carries `judge_after_ms`: the time it must be judged strictly after, because an
 earlier chord's press on one of its pads may be judged until then (TM-50 on
 docs/clone-hero/03-timing.md), or null when it has none. For every
 squeeze it names the chord whose press moves the end and splits the room
-equally between the two presses. When that equal split would press the
-anchor the other way, or move the anchor, the own end or the read end out
-of its steady span, the anchor takes the lead closest to it from zero up to
-the largest the spans allow, and the schedule refuses only when a press has
-no room at that lead (`anchor_lead_ms` in tools/replay_schedule.cpp). It
+equally between the two presses. Every end a lead moves is worked out by
+the engine's rule at that lead (`end_at_lead_ms` in
+src/core/squeeze_rating.cpp): the end stays the same number of measures past
+the moved press, across any tempo or time signature change between, so the
+anchor's lead may pass a change on its own side. When that equal split would
+press the anchor the other way, or move the own end or the read end out of
+its steady span, where the player's `conversion` stops holding, the anchor
+takes the lead closest to it from zero up to the largest the spans allow,
+and the schedule refuses only when a press has no room at that lead
+(`anchor_lead_ms` in tools/replay_schedule.cpp). It
 writes Hydra's safe sum for it (`safe_ms`, from `squeeze_window_ends` in
 src/core/note_window.cpp, the same sum the Dynamic Hit Window row prints) and
 says it is `feasible` exactly when that sum is not short. It also writes what

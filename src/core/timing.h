@@ -224,6 +224,11 @@ public:
     // Continuous measure position at a tick.
     double measures_at(double ticks) const;
 
+    // The inverse of measures_at: the sub-tick position the count reaches
+    // `measures` at. Like measures_at it is in doubles, off the scoring
+    // surface; end_at_lead_ms (core/squeeze_rating.h) reads it.
+    double ticks_at(double measures) const;
+
     // The tick `add` whole measures after (or, negative, before) `ticks`,
     // walked span by span in exact fractions and floored to a whole tick
     // once, at the end.
