@@ -24,13 +24,13 @@ function readSample(gm: Il2Cpp.Object, instances: number) {
     };
 }
 
-function run(capS: number) {
-    // Found once, not per tick: the lookup walks the whole heap. If the game
+async function run(capS: number) {
+    // Found once, not per tick: the lookup hooks GameManager.Update. If the game
     // builds a new GameManager for a restarted song, this one keeps reporting
     // its last values and `instances` stays at the count seen here.
     // frida_attach.summarize_clock counts a restart that reuses this
     // GameManager as songTime going backwards.
-    const found = findGameManager();
+    const found = await findGameManager();
     if (typeof found === "string") {
         send({ error: found });
         return;

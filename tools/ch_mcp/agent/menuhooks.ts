@@ -152,10 +152,11 @@ function watchClass(c: WatchClass, byAddress: Map<string, Target>, noCode: strin
 }
 
 // The song clock, when a GameManager is live as the watch starts. It is
-// looked up once, here: each lookup walks the whole heap, so the hooks never
-// do it. A watch started in the menu sends null; t_ms orders the calls.
-function songClock(): (() => Arg) {
-    const found = lookUpGameManager();
+// looked up once, here (lookUpGameManager waits on a GameManager.Update), so
+// the hooks never do it. A watch started in the menu sends null; t_ms orders
+// the calls.
+async function songClock(): Promise<() => Arg> {
+    const found = await lookUpGameManager();
     if (!("gm" in found)) {
         return () => null;
     }
@@ -169,7 +170,7 @@ function songClock(): (() => Arg) {
     };
 }
 
-function run(s: Settings, startMs: number) {
+async function run(s: Settings, startMs: number): Promise<void> {
     const byAddress = new Map<string, Target>();
     const noCode: string[] = [];
     const missing: string[] = [];
@@ -186,7 +187,7 @@ function run(s: Settings, startMs: number) {
                classes, missing, no_code: noCode, skipped });
         return;
     }
-    const songTime = songClock();
+    const songTime = await songClock();
 
     const notHooked: string[] = [];
     let hooked = 0;

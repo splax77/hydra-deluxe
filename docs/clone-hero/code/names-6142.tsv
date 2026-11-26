@@ -57,3 +57,4 @@ build	typedef_index	class	member	name	what
 6142	447	GameManager.ʴʾʺʴʼʿʷʻʼʺʴ	MoveNext	StartBody	The body of GameManager.Start; sets +0x158 in practice or starts the song-start task offline; read from gm_start_movenext_D2190.asm lines 443 to 497.
 6142	449	GameManager	ʽʼʴʹˀʾʲʼʼʲʵ	SongStartTask	Waits for a fade and 250 ms, sets +0x158 and starts the resume finisher; read from gm_flag158_movenext_D7150.asm lines 44 to 225.
 6142	442	GameManager.ʸʴʻʿʵʴʹʳˀʴʿ	MoveNext	SongStartTaskStep	The state machine step of SongStartTask; read from gm_flag158_movenext_D7150.asm lines 1 to 268.
+6142	449	GameManager	ʸʳˁʸʺʳʸʶʻˁʹ	InstanceGetter	Returns the GameManager in the statics' first word, searching the scene for one when the word is empty or destroyed; read from gm_instance_getter_B9DB0.asm lines 1 to 43.

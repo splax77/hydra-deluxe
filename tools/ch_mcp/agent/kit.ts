@@ -35,7 +35,7 @@
 // other read here stays by name. Play events go to Python with no id.
 
 import "frida-il2cpp-bridge";
-import { GAME_MANAGER } from "./gamemanager.js";
+import { GAME_MANAGER, nextGameManagerUpdate } from "./gamemanager.js";
 import { PressSchedule } from "./press_schedule.js";
 import type { PlayConfig, Step } from "./press_schedule.js";
 
@@ -1539,60 +1539,44 @@ async function frameProbe(m: Message) {
 // GameManager.Update return, on the game's thread, it reads that
 // GameManager's playerObjects through the bridge, refuses unless the array
 // holds exactly one player, and replies with that player's engine field.
-// The one-shot hook goes in and comes out through placeHook and unhook; the
-// message's required cap_s bounds the wait for that Update.
+// The one-shot hook is gamemanager.ts's nextGameManagerUpdate, placed and
+// taken out on the game's main thread; the message's required cap_s bounds
+// the wait for that Update.
 async function engineByPath(m: Message) {
     const capS = needAbove0(m, "cap_s");
     if (play !== null) {
         throw new Error("a play is running: send stop_play first");
     }
-    let done: (r: object) => void = () => {};
-    let failed: (e: unknown) => void = () => {};
-    const found = new Promise<object>((resolve, reject) => { done = resolve; failed = reject; });
-    let taken = false;
-    const onFrame = (self: NativePointer) => {
-        if (taken) {
-            return;
-        }
-        taken = true;
-        try {
-            const gm = new Il2Cpp.Object(self);
-            const players = gm.field<Il2Cpp.Array<Il2Cpp.Object>>("playerObjects").value;
-            if (players.isNull()) {
-                throw new Error(`${GAME_MANAGER}.playerObjects is null`);
-            }
-            if (players.length !== PLAYERS_BY_PATH) {
-                throw new Error(`${GAME_MANAGER}.playerObjects holds ${players.length} players, `
-                    + "not exactly one");
-            }
-            const player = players.get(0);
-            if (isNothing(player)) {
-                throw new Error(`${GAME_MANAGER}.playerObjects[0] is null`);
-            }
-            const engine = player.field<Il2Cpp.Object>("engine").value;
-            if (isNothing(engine)) {
-                throw new Error("the player's engine field is null");
-            }
-            done({ engine: hex(engine.handle), game_manager: hex(self),
-                   player: hex(player.handle), frame: frameCount() });
-        } catch (e) {
-            failed(e);
-        }
-    };
-    await settled(() => placeHook(onFrame), "main");
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const cap = new Promise<object>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error(
-            `no ${GAME_MANAGER}.Update returned within ${capS} s`)), capS * MS_PER_S);
-    });
-    try {
-        return await Promise.race([found, cap]);
-    } finally {
-        if (timer !== null) {
-            clearTimeout(timer);
-        }
-        await settled(() => unhook(null), "main");
+    if (hook !== null || engineHook !== null) {
+        throw new Error(`a hook on ${GAME_MANAGER}.Update is already in`);
     }
+    const onFrame = (self: NativePointer): object => {
+        const gm = new Il2Cpp.Object(self);
+        const players = gm.field<Il2Cpp.Array<Il2Cpp.Object>>("playerObjects").value;
+        if (players.isNull()) {
+            throw new Error(`${GAME_MANAGER}.playerObjects is null`);
+        }
+        if (players.length !== PLAYERS_BY_PATH) {
+            throw new Error(`${GAME_MANAGER}.playerObjects holds ${players.length} players, `
+                + "not exactly one");
+        }
+        const player = players.get(0);
+        if (isNothing(player)) {
+            throw new Error(`${GAME_MANAGER}.playerObjects[0] is null`);
+        }
+        const engine = player.field<Il2Cpp.Object>("engine").value;
+        if (isNothing(engine)) {
+            throw new Error("the player's engine field is null");
+        }
+        return { engine: hex(engine.handle), game_manager: hex(self),
+                 player: hex(player.handle), frame: frameCount() };
+    };
+    const found = await nextGameManagerUpdate(capS * MS_PER_S, onFrame,
+                                              (fn) => settled(fn, "main"));
+    if (found === null) {
+        throw new Error(`no ${GAME_MANAGER}.Update returned within ${capS} s`);
+    }
+    return found;
 }
 
 // ---- end of in-game timing -------------------------------------------------
