@@ -128,7 +128,7 @@ FL-27, the Ladies Talk check, is the first entry on this page.
 
 **SC-07 and SC-08.** Question: on a run that activates Star Power, do sp_score and combo_score equal Hydra's for the same activation path? Pass: equal; fail: they differ. Needs Star Power activation and a menu start (the bot never gains Star Power).
 
-**SC-10.** Question: does the press order inside a chord that crosses a multiplier step change the score by Hydra's hit-order gain? Pass: the score gap equals it; fail: no gap. A key-press run with a chosen order; no Star Power.
+**SC-41.** Question: when the gems of a chord that crosses a multiplier step are pressed in separate frames, are they scored in press order, so the order changes the score by Hydra's hit-order gain? The per-gem multiplier is read in the game's code (SC-10); the press order is not. Pass: the score gap equals the gain; fail: no gap. A key-press run with a chosen order; no Star Power.
 
 **SC-11.** Question: does the combo carry into the next song of a setlist? Pass: the streak carries; fail: it resets. Needs a menu start and two songs; no Star Power.
 
