@@ -244,7 +244,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = ap.parse_args(argv)
     no_fail = None if args.no_fail is None else args.no_fail == "on"
     try:
-        run = run_settings(args.checksum, args.speed, no_fail, args.modifier)
+        # No settings flag at all is "none given"; an absent --modifier
+        # beside other flags is an empty list, which counts as given.
+        none_given = (args.checksum is None and args.speed is None
+                      and no_fail is None and not args.modifier)
+        run = run_settings(args.checksum, args.speed, no_fail,
+                           None if none_given else args.modifier)
     except SettingsRefused as e:
         print(e)
         return 2

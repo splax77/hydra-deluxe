@@ -182,6 +182,11 @@ class CompareTest(unittest.TestCase):
 
     # -- what decides --------------------------------------------------------
 
+    def test_main_with_no_settings_flags_prints_the_fail_line_and_exits_1(self):
+        code, lines = self._main(_load(LADIES_TALK_STATS), extra=[])
+        self.assertEqual(code, 1)
+        self.assertTrue(any("settings were not given" in l for l in lines))
+
     def test_the_full_combo_run_passes_with_every_line_printed(self):
         score = self._real_score()
         h = S.hydra_counts(_load(score))
