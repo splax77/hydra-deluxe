@@ -107,7 +107,9 @@ public:
     // generator (core/song.cpp's ch10_tick_at_second), which turns the game's
     // float seconds back into ticks as the game does and so is off the
     // bit-for-bit surface on purpose. ms_at_tick_f serves the end of a
-    // shaded span (render/track_state.cpp).
+    // shaded span (render/track_state.cpp). Both serve end_at_lead_ms
+    // (core/squeeze_rating.cpp), where the press schedule's SP end lands
+    // when a press is moved off its note; no score reads it.
     double ms_at_tick_f(double ticks) const;
     double tick_at_ms(double ms) const;
 
