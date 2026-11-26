@@ -590,7 +590,7 @@ std::vector<PayChange> pay_changes(double planned_ms, double judge_ms, const std
                                    const ReplayChord& chord, double leeway_ms) {
     std::vector<PayChange> out;
     for (const SpSpan& s : spans) {
-        const core::SqOutPosition pos = core::sqout_position(chord.tick, s.sqout_tick);
+        const core::SqOutPosition pos = core::sqout_position(chord.tick, s.squeezed_out_chord_tick);
         const int forced = forced_on(s.forced, chord.tick);
         auto price = [&](double offset_ms) -> int64_t {
             return core::backend_row_value(offset_ms, chord.sp_value, chord.sqout_sp_value, pos, leeway_ms, forced);
@@ -1368,7 +1368,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         const auto w = std::find_if(replay.windows.begin(), replay.windows.end(),
                                     [&](const ReplayWindowPrice& x) { return x.act_tick == act_tick; });
         if (w != replay.windows.end()) {
-            span.sqout_tick = w->sqout_tick;
+            span.squeezed_out_chord_tick = w->sqout_tick;
             span.forced = w->forced;
         }
         spans.push_back(std::move(span));

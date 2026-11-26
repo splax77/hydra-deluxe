@@ -3081,7 +3081,7 @@ TEST_CASE("same-pad order: a moved note is priced by the engine, leeway and sque
     // Moved into a span whose squeezed-out chord it is: it gains what the
     // engine pays a squeezed-out chord, its sqout value, not its full value.
     schedule::SpSpan sqout{0, 96, c.ms + 5.0, c.ms + 400.0};
-    sqout.sqout_tick = c.tick;
+    sqout.squeezed_out_chord_tick = c.tick;
     int64_t gained = 0;
     for (const schedule::PayChange& pc : schedule::pay_changes(c.ms, c.ms + 10.0, {sqout}, c, leeway))
         gained += pc.points;
@@ -3090,7 +3090,7 @@ TEST_CASE("same-pad order: a moved note is priced by the engine, leeway and sque
     // pays a chord past the squeezed-out one nothing, so the move changes
     // nothing.
     schedule::SpSpan after_sqout = sqout;
-    after_sqout.sqout_tick = c.tick - 1;
+    after_sqout.squeezed_out_chord_tick = c.tick - 1;
     REQUIRE(schedule::judged_inside(after_sqout, c.ms + 10.0));
     CHECK(schedule::pay_changes(c.ms, c.ms + 10.0, {after_sqout}, c, leeway).empty());
 }
