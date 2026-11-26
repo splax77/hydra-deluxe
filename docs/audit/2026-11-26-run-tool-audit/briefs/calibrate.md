@@ -6,6 +6,15 @@ Read one file as it stood at one commit: `git show 93754cc1add0c83cdd725c5ead49e
 
 Report every place where the file breaks Hydra's own rules. For each one, give the lines, the question the code answers, every other place that answers the same question, and a table of inputs and answers with the edges in. Do not grade what you find and do not suggest fixes.
 
+Look for every place of these six kinds, the same kinds the audit's finders look for, and name the kind of each place you report:
+
+- **K1, a copy.** The file works out an answer the engine already has, and gets the same answer.
+- **K2, a split.** Two places answer one question differently: the file and the engine, two parts of the file, or two engine functions.
+- **K3, a number nobody chose.** A threshold, cap, margin, gap or tolerance with no ruling of the user's behind it. A comment that cites a plan, a document or "the user set it" is a claim; say what it cites and whether you could find the user's own words for that number in `docs/agents/rulings/` (only `## Confirmed` lines) or `docs/audit/2026-10-03-fix-decisions.md`.
+- **K4, a game fact the engine lacks.** The file holds a fact about Clone Hero that Hydra's engine has no owner for. Name its block on a `docs/clone-hero/` page.
+- **K5, a second owner inside the engine.** Engine code that answers a question another engine function already answers.
+- **K6, a pointer to nothing.** A comment or doc line naming an owner or function that does not exist.
+
 Two rules for how you judge.
 
 First, the user's ruling, `docs/agents/rulings/code-and-engine.md` line 12: "there should never be two different answers for where star power ends. ever. the 3ms rule is for whether a backend is included in the optimal score or uncounted." The Star Power end is one point everywhere; the 3 ms backend leeway only decides whether a backend row is counted. Before you call two values a split, find what question each one answers, from the code's comments, not from the value.
