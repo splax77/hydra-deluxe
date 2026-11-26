@@ -35,6 +35,7 @@ Correction: the main session first re-pinned at 743bbddec, reading `git log`'s n
 - F1-branch: decision log D318 to D353 and the ADRs; `git log -L` of the changed lines; a wider search of `src/search` and `src/app` for other end-placing code; the tests' check that `end_at_lead_ms` has `transfer_scale_between`'s slope at lead 0; callers of `step_end_at_lead_ms` in `tools` and `tests`; `MsIndex::tick_at_ms` and `MeasureCount::ticks_at` for a negative time.
 
 - F2-main: `bot_run.py` and `game_tools.py` matches for window, band and refusal (grepped, not opened); the body of `lane_bit`, to compare with C++ `Pad` and Python `_KEY_FOR_PAD`; whether page 03's TM-50 "no owner in `src/`" line changed after f70b623ac; ADRs 0011, 0013, 0014, 0021, 0023; the replay-press-schedule plan line 33 and the player-limits plan design point 5.
+- F1-main: the ADRs, session cards and older plans; `replay_schedule.cpp` at f70b623ac lines 270-365, 454-560 and after 1050; `play_chart.py` outside the lines its report names; the live and stall code.
 
 ## Open list
 
