@@ -59,6 +59,9 @@ _TESTDATA = os.path.join(_REPO_ROOT, "testdata")
 # A corpus chart folder: notes.mid, and a song.ini that says pro_drums = True
 # and has its own song_length.
 PITCH_DARK = os.path.join(_TESTDATA, "input", "test_pitch_dark_ratio")
+# The player a launch of PITCH_DARK passes, so pro_drums_refusal lets it
+# through: the Pro Drums instrument at the default player's difficulty.
+PITCH_DARK_PLAYER = f"{B.PRO_DRUMS_INSTRUMENT},{B.DEFAULT_PLAYER.partition(',')[2]}"
 # hydra_replay's dump of PITCH_DARK's chart, for its song end. The main session
 # makes it with prep_inputs.dump_command's line (see _pitch_dark_dump).
 PITCH_DARK_DUMP = os.path.join(_TESTDATA, "replay", "test_pitch_dark_ratio-dump.json")
@@ -174,7 +177,7 @@ def _assert_one_restore_after_the_launch(test: unittest.TestCase, lines: list,
     backup_dir = os.path.join(backup_root, os.listdir(backup_root)[0])
     launch_line = next(i for i, line in enumerate(lines)
                        if line.endswith(subprocess.list2cmdline(
-                           B.launch_command(exe, PITCH_DARK, B.DEFAULT_PLAYER))))
+                           B.launch_command(exe, PITCH_DARK, PITCH_DARK_PLAYER))))
     restores = [i for i, line in enumerate(lines) if backup_dir in line][1:]
     test.assertEqual(len(restores), 1, lines)
     test.assertGreater(restores[0], launch_line, lines)
@@ -335,14 +338,14 @@ class BotRunTest(unittest.TestCase):
         os.chdir(os.path.dirname(PITCH_DARK))
         try:
             with self.assertRaises(OSError):
-                B.start_run(os.path.basename(PITCH_DARK), env=env, song_end=song_end,
-                            backup_root=os.path.join(self.tmp, "backups"))
+                B.start_run(os.path.basename(PITCH_DARK), player=PITCH_DARK_PLAYER, env=env,
+                            song_end=song_end, backup_root=os.path.join(self.tmp, "backups"))
         finally:
             os.chdir(old)
         absolute = subprocess.list2cmdline(
-            B.launch_command(env.exe, os.path.abspath(PITCH_DARK), B.DEFAULT_PLAYER))
+            B.launch_command(env.exe, os.path.abspath(PITCH_DARK), PITCH_DARK_PLAYER))
         relative = subprocess.list2cmdline(
-            B.launch_command(env.exe, os.path.basename(PITCH_DARK), B.DEFAULT_PLAYER))
+            B.launch_command(env.exe, os.path.basename(PITCH_DARK), PITCH_DARK_PLAYER))
         self.assertTrue(any(line.endswith(absolute) for line in lines), lines)
         self.assertFalse(any(line.endswith(relative) for line in lines), lines)
 
@@ -417,7 +420,8 @@ class BotRunTest(unittest.TestCase):
         shutil.copyfile(STATS_BEFORE_A_RUN, stats)
         settings = os.path.join(env.documents_dir, G.SETTINGS)
         shutil.copyfile(os.path.join(REAL_BACKUP, G.SETTINGS), settings)
-        run = B.start_run(PITCH_DARK, env=env, song_end=_pitch_dark_end(self),
+        run = B.start_run(PITCH_DARK, player=PITCH_DARK_PLAYER, env=env,
+                          song_end=_pitch_dark_end(self),
                           backup_root=os.path.join(self.tmp, "backups"))
         self.addCleanup(_reap, self, run.game)
         G.set_game_setting(settings, G.PAUSE_ON_FOCUS_LOST, G.PAUSE_ON_FOCUS_LOST_RUN_VALUE)
@@ -517,7 +521,7 @@ class BotRunTest(unittest.TestCase):
         env = _real_env(self.tmp, lines)
         out_dir = os.path.join(self.tmp, "out")
         with self.assertRaises(B.SongLengthMissing) as caught:
-            B.run_bot(song, out_dir, env=env)
+            B.run_bot(song, out_dir, player=PITCH_DARK_PLAYER, env=env)
         # The message names the folder and every chart file it looked for.
         self.assertIn(song, str(caught.exception))
         for name in I.CHART_FILES:
@@ -526,37 +530,58 @@ class BotRunTest(unittest.TestCase):
         self.assertEqual(lines, [])
         self.assertFalse(os.path.exists(out_dir))
 
-    def test_pro_drums_chart_with_a_drums_player_prints_a_note(self):
-        # The corpus folder's song.ini says pro_drums = True. A drums player
-        # gets one line before the backup's line, naming the player given
-        # and the instrument to pass instead; a pro drums player gets none.
-        # The real launch fails after both (_real_env).
-        self.assertTrue(G.song_ini_pro_drums(PITCH_DARK))
-        song_end = _pitch_dark_end(self)
-        difficulty = B.DEFAULT_PLAYER.split(",", 1)[1]
-        self.assertNotEqual(B.DEFAULT_PLAYER.split(",")[0], B.PRO_DRUMS_INSTRUMENT)
-        for player, notes in ((B.DEFAULT_PLAYER, 1),
-                              (f"{B.PRO_DRUMS_INSTRUMENT},{difficulty}", 0)):
-            with self.subTest(player=player):
-                tmp = os.path.join(self.tmp, str(notes))
-                lines = []
-                backup_root = os.path.join(tmp, "backups")
-                with self.assertRaises(OSError):
-                    B.start_run(PITCH_DARK, player=player, backup_root=backup_root,
-                                env=_real_env(tmp, lines), song_end=song_end)
-                backup_dir = os.path.join(backup_root, os.listdir(backup_root)[0])
-                first_backup_line = next(i for i, line in enumerate(lines) if backup_dir in line)
-                before_backup = lines[:first_backup_line]
-                self.assertEqual(len(before_backup), notes, lines)
-                for line in before_backup:
-                    self.assertIn(player, line)
-                    self.assertIn(B.PRO_DRUMS_INSTRUMENT, line)
+    # A song.ini that says the chart is Pro Drums.
+    PRO_DRUMS_INI = "[song]\nname = x\npro_drums = True\n"
 
-    def test_a_drums_chart_with_a_drums_player_prints_no_note(self):
-        r = Rig(self.tmp, exits_at=10)
-        r.game_writes_stats_at(5)
-        B.run_bot(r.song, r.out_dir, env=r.env)
-        self.assertFalse(any(line.startswith("note: ") for line in r.lines), r.lines)
+    def _start_on(self, r: Rig, player: str) -> int:
+        """start_run of the rig's song folder with `player`, and how many
+        times it backed up. The backup is game_files.backup itself, watched
+        by a mock that calls through, so a refusal shows as a backup never
+        called. An error from start_run goes on after the count is kept in
+        self.backups."""
+        with mock.patch.object(B.game_files, "backup", wraps=G.backup) as backup:
+            try:
+                B.start_run(r.song, player=player, env=r.env,
+                            backup_root=os.path.join(r.out_dir, "backups"))
+            finally:
+                self.backups = backup.call_count
+        return self.backups
+
+    def test_a_pro_drums_chart_with_a_drums_player_is_refused_before_anything(self):
+        # F2-A: song.ini says pro_drums = True and the player is the default
+        # one, whose instrument is not Pro Drums.
+        self.assertNotEqual(B.DEFAULT_PLAYER.partition(",")[0], B.PRO_DRUMS_INSTRUMENT)
+        r = Rig(self.tmp, song_ini=self.PRO_DRUMS_INI)
+        with self.assertRaises(B.LaunchFailed) as caught:
+            self._start_on(r, B.DEFAULT_PLAYER)
+        message = str(caught.exception)
+        self.assertIn(B.PRO_DRUMS_INSTRUMENT, message)
+        self.assertIn(B.DEFAULT_PLAYER, message)
+        # Nothing was backed up or launched, and no line was printed.
+        self.assertEqual(self.backups, 0)
+        self.assertEqual(r.launch.commands, [])
+        self.assertEqual(r.lines, [])
+
+    def test_a_pro_drums_chart_with_a_pro_drums_player_starts(self):
+        # F2-B: the same folder with a Pro Drums player is backed up and
+        # launched with that player.
+        player = f"{B.PRO_DRUMS_INSTRUMENT},Expert"
+        r = Rig(self.tmp, song_ini=self.PRO_DRUMS_INI)
+        self.assertEqual(self._start_on(r, player), 1)
+        self.assertEqual(r.launch.commands,
+                         [B.launch_command(r.env.exe, os.path.abspath(r.song), player)])
+
+    def test_a_chart_with_no_pro_drums_key_starts_with_the_default_player(self):
+        # F2-C: a song.ini with no pro_drums key, and the default player.
+        r = Rig(self.tmp)
+        self.assertFalse(G.song_ini_pro_drums(r.song))
+        self.assertEqual(self._start_on(r, B.DEFAULT_PLAYER), 1)
+        self.assertEqual(r.launch.commands,
+                         [B.launch_command(r.env.exe, os.path.abspath(r.song), B.DEFAULT_PLAYER)])
+
+    def test_a_menu_start_is_never_refused_for_its_player(self):
+        # With no song folder the game opens at its menu: no song.ini to read.
+        self.assertIsNone(B.pro_drums_refusal(None, B.DEFAULT_PLAYER))
 
 
 class RunStepsTest(unittest.TestCase):
@@ -577,7 +602,8 @@ class RunStepsTest(unittest.TestCase):
         env = self.env = _launching_env(self.tmp, lines)
         if before is not None:
             shutil.copyfile(before, os.path.join(env.documents_dir, G.SCORESTATS))
-        run = B.start_run(PITCH_DARK, env=env, song_end=_pitch_dark_end(self),
+        run = B.start_run(PITCH_DARK, player=PITCH_DARK_PLAYER, env=env,
+                          song_end=_pitch_dark_end(self),
                           backup_root=os.path.join(self.tmp, "backups"))
         self.addCleanup(_reap, self, run.game)
         return run
@@ -607,7 +633,7 @@ class RunStepsTest(unittest.TestCase):
         run = self.start_real(lines)
         given_ms, given_source = _pitch_dark_end(self)
         self.assertEqual(run.command, B.launch_command(_WHOAMI, os.path.abspath(PITCH_DARK),
-                                                       B.DEFAULT_PLAYER))
+                                                       PITCH_DARK_PLAYER))
         # The game is the process the launch started.
         self.assertIsInstance(run.game.pid, int)
         self.assertEqual(run.game._p.args, run.command)
@@ -649,7 +675,7 @@ class RunStepsTest(unittest.TestCase):
             B.song_length_ms(song)
         given_ms, given_source = _pitch_dark_end(self)
         lines = []
-        run = B.start_run(song, env=_launching_env(self.tmp, lines),
+        run = B.start_run(song, player=PITCH_DARK_PLAYER, env=_launching_env(self.tmp, lines),
                           song_end=(given_ms, given_source),
                           backup_root=os.path.join(self.tmp, "backups"))
         self.addCleanup(_reap, self, run.game)
@@ -707,7 +733,8 @@ class RunStepsTest(unittest.TestCase):
         env = _launching_env(self.tmp, lines)
         stats = os.path.join(env.documents_dir, G.SCORESTATS)
         shutil.copyfile(STATS_BEFORE_A_RUN, stats)
-        run = B.start_run(PITCH_DARK, env=env, song_end=_pitch_dark_end(self),
+        run = B.start_run(PITCH_DARK, player=PITCH_DARK_PLAYER, env=env,
+                          song_end=_pitch_dark_end(self),
                           backup_root=os.path.join(self.tmp, "backups"))
         self.addCleanup(_reap, self, run.game)
         shutil.copyfile(STATS_AFTER_A_RUN, stats)
@@ -754,8 +781,9 @@ class LaunchStepsTest(unittest.TestCase):
             seen.append([os.path.join(backup_root, name) for name in os.listdir(backup_root)])
 
         with self.assertRaises(OSError):
-            B.start_run(PITCH_DARK, env=_real_env(self.tmp, lines), backup_root=backup_root,
-                        song_end=_pitch_dark_end(self), before_launch=before_launch)
+            B.start_run(PITCH_DARK, player=PITCH_DARK_PLAYER, env=_real_env(self.tmp, lines),
+                        backup_root=backup_root, song_end=_pitch_dark_end(self),
+                        before_launch=before_launch)
         # It ran once, with the backup folder already made and named.
         self.assertEqual(len(seen), 1, seen)
         self.assertEqual(len(seen[0]), 1, seen)
@@ -776,7 +804,7 @@ class LaunchStepsTest(unittest.TestCase):
             G.set_game_setting(settings, G.PAUSE_ON_FOCUS_LOST, G.PAUSE_ON_FOCUS_LOST_RUN_VALUE)
 
         with self.assertRaises(OSError):
-            B.start_run(PITCH_DARK, env=env, backup_root=backup_root,
+            B.start_run(PITCH_DARK, player=PITCH_DARK_PLAYER, env=env, backup_root=backup_root,
                         song_end=_pitch_dark_end(self), before_launch=before_launch)
         # The restore ran on the run's backup, after the launch's line...
         _assert_one_restore_after_the_launch(self, lines, backup_root, env.exe)
@@ -1571,8 +1599,8 @@ class HumanStartRunTest(unittest.TestCase):
         env.start_process = start
         env.attach_agent = attach
         try:
-            run = B.start_run(PITCH_DARK, backup_root=self.backup_root, env=env, human=True,
-                              song_end=_pitch_dark_end(self))
+            run = B.start_run(PITCH_DARK, player=PITCH_DARK_PLAYER, backup_root=self.backup_root,
+                              env=env, human=True, song_end=_pitch_dark_end(self))
         except BaseException:
             for game in games:
                 game._p.kill()
@@ -1584,7 +1612,7 @@ class HumanStartRunTest(unittest.TestCase):
         self.assertIs(run.launch.agent, agent)
         self.assertIs(run.game, games[0])
         self.assertEqual(run.command, B.launch_command(_WHOAMI, os.path.abspath(PITCH_DARK),
-                                                       B.DEFAULT_PLAYER))
+                                                       PITCH_DARK_PLAYER))
         # The agent's log goes beside the backup folder, and a line names it.
         log = attaches[0][2]
         self.assertEqual(os.path.dirname(log), os.path.dirname(run.backup_dir))
@@ -1599,8 +1627,8 @@ class HumanStartRunTest(unittest.TestCase):
         shutil.copyfile(os.path.join(REAL_BACKUP, G.SETTINGS), settings)
         before = _read(settings)
         with self.assertRaises(OSError):
-            B.start_run(PITCH_DARK, backup_root=self.backup_root, env=env, human=True,
-                        song_end=_pitch_dark_end(self))
+            B.start_run(PITCH_DARK, player=PITCH_DARK_PLAYER, backup_root=self.backup_root,
+                        env=env, human=True, song_end=_pitch_dark_end(self))
         # The restore ran on the run's backup, after the launch's line.
         _assert_one_restore_after_the_launch(self, self.lines, self.backup_root, env.exe)
         self.assertEqual(_read(settings), before)

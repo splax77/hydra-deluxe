@@ -148,6 +148,24 @@ def human_refusal(human: bool, song_dir: Optional[str]) -> Optional[str]:
     return HUMAN_NEEDS_SONG if human and song_dir is None else None
 
 
+def pro_drums_refusal(song_dir: Optional[str], player: str) -> Optional[str]:
+    """The line that refuses a launch whose song.ini says the chart is Pro
+    Drums (game_files.song_ini_pro_drums) while the player's instrument is
+    not PRO_DRUMS_INSTRUMENT, or None when the launch may go on. With no song
+    folder the game opens at its menu and nothing is refused. start_run
+    raises it as LaunchFailed before anything is backed up. It reads only
+    song.ini, so a chart whose Pro marks are only in its track is not
+    refused."""
+    if song_dir is None or not game_files.song_ini_pro_drums(song_dir):
+        return None
+    instrument, _, difficulty = player.partition(",")
+    if instrument.strip() == PRO_DRUMS_INSTRUMENT:
+        return None
+    wanted = f"{PRO_DRUMS_INSTRUMENT},{difficulty.strip() or '<difficulty>'}"
+    return (f"refused: song.ini says pro_drums = True but the player is {player}; pass the "
+            f"player {wanted} to play pro drums; nothing was started and no file was changed")
+
+
 class SongLengthMissing(Exception):
     pass
 
@@ -873,10 +891,12 @@ def start_run(song_dir: Optional[str], *, player: str = DEFAULT_PLAYER,
     since no run comes back to finish. `song_end`, when given, is song_length_ms's answer for the
     folder, already read by the caller, so the chart is not dumped twice.
     `song_speed` goes to launch_human; song_speed_refusal refuses it before
-    anything is backed up."""
+    anything is backed up, and pro_drums_refusal refuses a Pro Drums chart
+    with another player the same way."""
     env = env or Env()
     refusal = (human_refusal(human, song_dir)
-               or song_speed_refusal(song_speed, human, song_dir, env.launch_patch_path))
+               or song_speed_refusal(song_speed, human, song_dir, env.launch_patch_path)
+               or pro_drums_refusal(song_dir, player))
     if refusal is not None:
         raise LaunchFailed(refusal)
     length_ms = source = cap_s = None
@@ -886,10 +906,6 @@ def start_run(song_dir: Optional[str], *, player: str = DEFAULT_PLAYER,
         song_dir = os.path.abspath(song_dir)
         length_ms, source = song_end if song_end is not None else song_length_ms(song_dir)
         cap_s = run_cap_s(length_ms)
-        if (game_files.song_ini_pro_drums(song_dir)
-                and player.split(",")[0].strip() != PRO_DRUMS_INSTRUMENT):
-            env.out(f"note: song.ini says pro_drums = True but the player is {player}; "
-                    f"pass --player {PRO_DRUMS_INSTRUMENT},<difficulty> to play pro drums")
 
     backup_dir = game_files.backup(backup_root, stamp=env.stamp, run_reg=env.run_reg)
     env.out(f"backup folder: {backup_dir}")
@@ -1058,7 +1074,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         return run_bot(args.song, args.out, player=args.player, profile=args.profile,
                        stop=args.stop, no_wait=args.no_wait, backup_root=args.backup_root)
-    except SongLengthMissing as e:
+    except (SongLengthMissing, LaunchFailed) as e:
         print(e)
         return 2
 
