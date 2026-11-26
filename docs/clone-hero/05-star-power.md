@@ -432,7 +432,7 @@ Found: 2026-10-30, session b02ab3e6 (the reference build); the two worked squeez
 
 ### SP-38 Hydra looks for squeezes only within 500 ms of the end
 
-Rule: Hydra's search and its stored backends reach strictly less than 500 ms either side of the SP end, so a note exactly 500 ms away is out. Public Hydra stopped at 140 ms. The game's end check has no such horizon: it compares only the song clock with the stored end, however far a note lies from it. Whether 500 ms reaches every squeeze the game allows is SP-52.
+Rule: Hydra's search and its stored backends reach strictly less than 500 ms either side of the SP end, so a note exactly 500 ms away is out. Public Hydra stopped at 140 ms. The game's end check has no such horizon: it compares only the song clock with the stored end, however far a note lies from it. Whether 500 ms reaches every squeeze the game allows is SP-53.
 Label: Hydra assumes it, never checked
 Evidence: `kSqueezeWindowMs = 500.0` in src/core/model.h line 141 and `within_squeeze_window` (strict) at line 153. Its comment names its users: the search graph, the engine's tail rows, the stored rows (`Activation::display_backends`) and hydra_replay; src/search/engine.cpp line 429 and src/core/model.cpp line 874 call it. Public `3b49012c:hydra/hypath.py` lines 87 and 177 (`< 140`). docs/differences-from-public-hydra.md lines 29 and 83 describe the widening. The game's end check, `code/6142/sp_end_check_20F63B0.asm` lines 1 to 5, compares the clock at +0x100 with the end at +0x120 and tests the active flag at +0x42, with no distance test. The 2026-11-26 read also found no horizon constant in `code/6142/sp_update_20F6800.asm`, `code/6142/sp_activate_20F5640.asm` or `code/6142/sp_end_time_20F37E0.asm`. Ghidra's decompile was not searched for a 0.5 s or 500 ms constant.
 Game code (6142): none (a search horizon, not a game rule); the end check, RVA `0x20F63B0`, `code/6142/sp_end_check_20F63B0.asm` lines 1 to 5, holds no horizon
@@ -440,7 +440,7 @@ Hydra: `kSqueezeWindowMs` in src/core/model.h line 141; `within_squeeze_window` 
 Ruling: card 6e7764db: "timing and backend limit should not be limited to 200ms. they should reach the full 500 ms hydra supports" (2026-08-29 02:45 UTC)
 Found: 2026-10-30, session b02ab3e6 (the reference build); the end check's lack of a horizon 2026-11-26, session 246b2b4c (the open-blocks code read)
 
-### SP-52 Whether 500 ms reaches every squeeze the game allows
+### SP-53 Whether 500 ms reaches every squeeze the game allows
 
 Rule: Not known. The game limits a squeeze only through what decides whether a note is hit before or after the stored end: the note's hit window (TM-18 to TM-22) and the end's shift by r times the activation error (SP-39). Hydra looks only strictly within 500 ms (SP-38). Whether a chart can give an r large enough that a squeeze the game allows lies 500 ms or more from the end has not been worked out.
 Label: Unknown
