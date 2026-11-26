@@ -151,9 +151,20 @@ export function missTraceIn(): boolean {
     return trace !== null;
 }
 
+// The miss_trace_stop reply; kit_tools.py's miss_csv_rows reads it. With no
+// trace in, only `stopped` (false) is sent.
+export interface MissTraceStop {
+    stopped: boolean;
+    columns?: string[];
+    rows?: (number | null)[][];
+    other_engine?: number;
+    errors?: number;
+    first_error?: string | null;
+}
+
 // Takes the hook out, reads the last call's state, and replies with every
 // row. A state_after that could not be read goes as null.
-export function stopMissTrace(): { stopped: boolean; rows?: (number | null)[][] } & object {
+export function stopMissTrace(): MissTraceStop {
     const t = trace;
     if (t === null) {
         return { stopped: false };

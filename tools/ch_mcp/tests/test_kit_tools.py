@@ -2102,19 +2102,21 @@ NODE_CAP_S = 30
 # The built kit agent the game loads; the Node tests run this file, so they
 # test what a run would load.
 KIT_JS = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "agent", K.KIT_AGENT_FILE)
-# esbuild's comment line that opens kit.ts's own code in the bundle. What
-# comes before it is the il2cpp bridge, which needs a real Frida; the driver
-# sets the global the bridge defines.
-KIT_CODE_MARKER = "// kit.ts\n"
+# esbuild opens each bundled module with a comment line naming its path. The
+# first one outside node_modules opens the agent's own code: kit.ts and the
+# agent modules it imports, which esbuild places ahead of it. What comes
+# before is the il2cpp bridge, which needs a real Frida; the driver sets the
+# global the bridge defines.
+AGENT_CODE_MARKER = re.compile(r"^// (?!node_modules/)\S+\.ts$", re.M)
 
 
 def built_kit_module(js_path):
-    """kit.ts's code as the built bundle holds it, the bridge left out."""
+    """The agent's own code as the built bundle holds it, the bridge left out."""
     text = BS.bundle_module(js_path)
-    at = text.find(KIT_CODE_MARKER)
-    if at < 0:
-        raise BS.StampError(f"{js_path}: no {KIT_CODE_MARKER.strip()!r} line in the bundle")
-    return text[at:]
+    found = AGENT_CODE_MARKER.search(text)
+    if found is None:
+        raise BS.StampError(f"{js_path}: no agent module line in the bundle")
+    return text[found.start():]
 
 
 def kit_skip_reason(js_path):
@@ -2137,9 +2139,10 @@ class KitBuiltFileTest(unittest.TestCase):
         self.assertEqual(os.path.basename(KIT_JS), "kit.js")
         with tempfile.TemporaryDirectory() as d:
             folder = os.path.join(d, "agent")
-            js = make_built_agent(folder, "kit", module_text="var bridge = 1;\n"
-                                  "// kit.ts\nvar ALLOWED_CALLS = [];\n")
-            self.assertEqual(built_kit_module(js), "// kit.ts\nvar ALLOWED_CALLS = [];\n")
+            own = "// misstrace.ts\nvar ROWS = [];\n\n// kit.ts\nvar ALLOWED_CALLS = [];\n"
+            js = make_built_agent(folder, "kit", module_text="// node_modules/bridge/index.js\n"
+                                  "var bridge = 1;\n\n" + own)
+            self.assertEqual(built_kit_module(js), own)
             if NODE is not None:
                 self.assertIsNone(kit_skip_reason(js))
             with open(os.path.join(folder, "kit.ts"), "a", encoding="utf-8") as f:
