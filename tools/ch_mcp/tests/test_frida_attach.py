@@ -1821,7 +1821,8 @@ class DestroyedSkipTest(unittest.TestCase):
 
     def test_only_gamemanager_ts_names_the_native_object_field(self):
         # One owner for "is this Unity object destroyed": gamemanager.ts. The
-        # other agents never name the field; menu.ts imports isDestroyed.
+        # other agents never name the field; menu.ts and kit.ts import
+        # isDestroyed.
         for path in agent_sources():
             name = os.path.basename(path)
             if name == "gamemanager.ts":
@@ -1829,8 +1830,18 @@ class DestroyedSkipTest(unittest.TestCase):
             with self.subTest(agent=name):
                 self.assertNotIn("m_CachedPtr", self.read(name))
         self.assertIn("export function isDestroyed(", self.read("gamemanager.ts"))
-        self.assertRegex(self.read("menu.ts"),
-                         r'(?m)^import\s*\{[^}]*\bisDestroyed\b[^}]*\}\s*from\s*"\./gamemanager\.js"')
+        for name in ("menu.ts", "kit.ts"):
+            with self.subTest(importer=name):
+                self.assertRegex(
+                    self.read(name),
+                    r'(?m)^import\s*\{[^}]*\bisDestroyed\b[^}]*\}\s*from\s*"\./gamemanager\.js"')
+
+    def test_the_engine_by_path_skips_destroyed_players(self):
+        # The game leaves a player slot it does not use null, and a destroyed
+        # player can stay in its slot, so engineByPath tests the entries with
+        # the one owner of "destroyed".
+        body = top_functions(self.read("kit.ts"))["engineByPath"]
+        self.assertIn("isDestroyed(", body)
 
     def test_the_state_agent_sends_the_destroyed_count_in_both_replies(self):
         # Every object readState returns, found or not, holds a `destroyed`

@@ -35,7 +35,7 @@
 // other read here stays by name. Play events go to Python with no id.
 
 import "frida-il2cpp-bridge";
-import { GAME_MANAGER, nextGameManagerUpdate } from "./gamemanager.js";
+import { GAME_MANAGER, isDestroyed, nextGameManagerUpdate } from "./gamemanager.js";
 import { PressSchedule } from "./press_schedule.js";
 import type { PlayConfig, Step } from "./press_schedule.js";
 
@@ -70,9 +70,10 @@ const STRIKE = "StrikeCore";
 // The engine's base class, scrambled; docs/clone-hero/code/names-6142.tsv
 // maps it and its frame update to our names.
 const ENGINE_BASE = "ʿʶʴˀʴʾʵʵʶʳʲ";
-// engineByPath reads the engine only from a game with this many players: a
-// run plays one kit player, and with more the path would have to pick one.
-const PLAYERS_BY_PATH = 1;
+// engineByPath reads the engine only when it finds this many live players in
+// playerObjects: a run plays one kit player, and with more the path would
+// have to pick one.
+const LIVE_PLAYERS_BY_PATH = 1;
 
 // How often the press loop wakes to read the frame count and, when the
 // message asks for it, write the values again: the probe's 2 ms (the plan,
@@ -1537,11 +1538,15 @@ async function frameProbe(m: Message) {
 // The engine by the pointer path, for a song held at its first frame, whose
 // still clock the moving-clock search cannot find: on the next
 // GameManager.Update return, on the game's thread, it reads that
-// GameManager's playerObjects through the bridge, refuses unless the array
-// holds exactly one player, and replies with that player's engine field.
-// The one-shot hook is gamemanager.ts's nextGameManagerUpdate, placed and
-// taken out on the game's main thread; the message's required cap_s bounds
-// the wait for that Update.
+// GameManager's playerObjects through the bridge and replies with the engine
+// field of its one live player. The game makes that array one slot per
+// possible player and fills only the slots of real players, so it skips the
+// entries that are null or destroyed, as the game's own pause toggle skips
+// them. A run plays one kit
+// player, so it refuses unless exactly one entry is left; with more it would
+// have to pick one. The one-shot hook is gamemanager.ts's
+// nextGameManagerUpdate, placed and taken out on the game's main thread; the
+// message's required cap_s bounds the wait for that Update.
 async function engineByPath(m: Message) {
     const capS = needAbove0(m, "cap_s");
     if (play !== null) {
@@ -1556,14 +1561,24 @@ async function engineByPath(m: Message) {
         if (players.isNull()) {
             throw new Error(`${GAME_MANAGER}.playerObjects is null`);
         }
-        if (players.length !== PLAYERS_BY_PATH) {
-            throw new Error(`${GAME_MANAGER}.playerObjects holds ${players.length} players, `
-                + "not exactly one");
+        const live: Il2Cpp.Object[] = [];
+        let nonNull = 0;
+        for (let i = 0; i < players.length; i++) {
+            const entry = players.get(i);
+            if (isNothing(entry)) {
+                continue;
+            }
+            nonNull++;
+            if (!isDestroyed(entry)) {
+                live.push(entry);
+            }
         }
-        const player = players.get(0);
-        if (isNothing(player)) {
-            throw new Error(`${GAME_MANAGER}.playerObjects[0] is null`);
+        if (live.length !== LIVE_PLAYERS_BY_PATH) {
+            throw new Error(`${GAME_MANAGER}.playerObjects has ${players.length} slots, `
+                + `${nonNull} of them not null and ${live.length} of those not destroyed; `
+                + "the path needs exactly one live player");
         }
+        const player = live[0];
         const engine = player.field<Il2Cpp.Object>("engine").value;
         if (isNothing(engine)) {
             throw new Error("the player's engine field is null");
