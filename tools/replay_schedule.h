@@ -318,10 +318,10 @@ struct ChainSlot {
 // end, or its aim for a press aimed at a point). Every press gets the same
 // room: each moved press from its slot's start or the press before it,
 // whichever is later, and the later press from the last moved one to
-// `target_to_ms`. That is the one-chord move's equal split (halfway from the
-// earlier chord's window front edge to the later band's end) shared out over
-// the run; where a slot's edge binds, the smallest room is as large as the
-// slots allow. Unset when no room above zero fits.
+// `target_to_ms`: the user's equal split (band_middle_ms), so one moved chord
+// goes halfway from its window's front edge to the later band's end, and a
+// run shares that room out. Where a slot's edge binds, the smallest room is
+// as large as the slots allow. Unset when no room above zero fits.
 std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot>& slots, double target_to_ms);
 
 // What stops an earlier chord's press from moving early: each fact by which
