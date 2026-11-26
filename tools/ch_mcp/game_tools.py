@@ -1453,44 +1453,53 @@ class GameTools:
             # path instead, and the play below releases the hold.
             held = launch is not None and launch.hold
             search = find_run_engine
-            if held:
-                began = self._env.now()
-                found, text = self._held_engine(launch, player)
-                if found is None:
-                    player.close()
-                    text += "\n" + self._let_go(launch)[1]
-                    return self._run_stopped(lines, "engine by path", began, text,
-                                             parts.kit.ch_kit_teardown())
-                lines.append(f"engine by path: ok, {self._seconds_since(began)}, {text}")
-                search = lambda _proc: found  # noqa: E731
-
-            began = self._env.now()
-            engine, text = parts.sp.watch_for_run(cap_s, search, song_end_ms)
-            if engine is None:
+            # From here to the release, an error that ends the call still
+            # asks for the release, so no exit leaves the song held.
+            try:
                 if held:
-                    text += "\n" + self._let_go(launch)[1]
-                return self._run_stopped(lines, "watch", began, text,
-                                         parts.kit.ch_kit_teardown())
-            lines.append(f"watch: ok, {self._seconds_since(began)}, engine {engine:#x}, {text}")
-            self._tell_recorder(f"engine {engine:#x}", lines)
-            lines.append(self._recorder.samples_line())
+                    began = self._env.now()
+                    found, text = self._held_engine(launch, player)
+                    if found is None:
+                        player.close()
+                        text += "\n" + self._let_go(launch)[1]
+                        return self._run_stopped(lines, "engine by path", began, text,
+                                                 parts.kit.ch_kit_teardown())
+                    lines.append(f"engine by path: ok, {self._seconds_since(began)}, {text}")
+                    search = lambda _proc: found  # noqa: E731
 
-            began = self._env.now()
-            play = _PlaySession(score_json=score_json, chord_count=len(chords),
-                                log_path=self._run_file(PRESS_LOG_PREFIX, ".csv"),
-                                cap_s=cap_s, find_engine=lambda _proc: engine,
-                                player=player, mark_row=mark_row,
-                                frame_clock_path=self._run_file(FRAME_CLOCK_PREFIX, ".csv"))
-            self._start_play(play, played_chords)
-            if held:
-                released = self._release_after_play(launch, player, play, cap_s)
-                if released is not None:
-                    play.stop.set()
-                    self._wait_thread(play.thread, READ_CAP_S)
-                    return self._run_stopped(lines, "release", began, released,
-                                             parts.kit.ch_kit_teardown() + "\n"
-                                             + parts.sp.ch_sp_watch_stop())
-                lines.append(f"release: ok, {self._seconds_since(began)} after the play started")
+                began = self._env.now()
+                engine, text = parts.sp.watch_for_run(cap_s, search, song_end_ms)
+                if engine is None:
+                    if held:
+                        text += "\n" + self._let_go(launch)[1]
+                    return self._run_stopped(lines, "watch", began, text,
+                                             parts.kit.ch_kit_teardown())
+                lines.append(f"watch: ok, {self._seconds_since(began)}, engine {engine:#x}, "
+                             f"{text}")
+                self._tell_recorder(f"engine {engine:#x}", lines)
+                lines.append(self._recorder.samples_line())
+
+                began = self._env.now()
+                play = _PlaySession(score_json=score_json, chord_count=len(chords),
+                                    log_path=self._run_file(PRESS_LOG_PREFIX, ".csv"),
+                                    cap_s=cap_s, find_engine=lambda _proc: engine,
+                                    player=player, mark_row=mark_row,
+                                    frame_clock_path=self._run_file(FRAME_CLOCK_PREFIX, ".csv"))
+                self._start_play(play, played_chords)
+                if held:
+                    released = self._release_after_play(launch, player, play, cap_s)
+                    if released is not None:
+                        play.stop.set()
+                        self._wait_thread(play.thread, READ_CAP_S)
+                        return self._run_stopped(lines, "release", began, released,
+                                                 parts.kit.ch_kit_teardown() + "\n"
+                                                 + parts.sp.ch_sp_watch_stop())
+                    lines.append(f"release: ok, {self._seconds_since(began)} after the play "
+                                 "started")
+            except BaseException:
+                if held:
+                    self._let_go(launch)
+                raise
             first_press_in_time = play.pressed.wait(cap_s)
             rows = list(play.rows)
             if not rows:
@@ -1653,9 +1662,10 @@ class GameTools:
             address = player.engine_by_path()
         except (FA.ReadFailed, ValueError) as e:
             return None, f"the kit agent's engine_by_path failed: {e}"
+        from tools.ch_probe.process import BuildMismatchError, ProcessNotFoundError
         try:
             refusal = self._check_held_engine(address)
-        except OSError as e:
+        except (OSError, BuildMismatchError, ProcessNotFoundError) as e:
             return None, f"checking the engine by path failed: {type(e).__name__}: {e}"
         if refusal is not None:
             return None, refusal
