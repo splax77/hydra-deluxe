@@ -1215,7 +1215,8 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
 
     After the event of a press carrying Press.planned_end_ms, `read_sp_end`
     is read once, and retime_from_end moves the presses not yet reported;
-    the moved ones go to the agent in one `retime` message, each under the
+    what that changed goes to the agent in one `retime` message
+    (kit_tools.retime_message says what it carries), each press under the
     seq it already had (Press.seq).
 
     The agent's stop reasons map onto play_chords' stop words: done is
@@ -1440,10 +1441,11 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
             missed.append(seq)
         post_failure: Optional[str] = None
         if part.planned_end_ms is not None and read_sp_end is not None and not dropped:
-            # Every end read posts a retime of every entry not yet reported,
-            # even one that moves nothing: the agent replaces its whole set
-            # of unfired entries, and the retime's arrival is what clears
-            # retime_missed for this read (IG1's contract).
+            # Every end read posts one retime, even one that changes nothing,
+            # because the retime's arrival is what clears retime_missed for
+            # this read (IG1's contract). K.retime_message says what it
+            # carries: only what this read changed, as the agent keeps the
+            # rest of what the play message gave it.
             end_s = read_sp_end()
             rest = sorted((p for s, p in by_seq.items() if s not in reported),
                           key=lambda p: p.at_ms)
@@ -1453,13 +1455,24 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
             else:
                 row["end_read_ms"] = C.s_to_ms(end_s)
                 moved = retime_from_end(rest, part.index, row["end_read_ms"], chord_lanes)
-            entries = entries_for(moved, [p for s, p in by_seq.items() if s in reported])
+            changed = [p for p in moved if p is not by_seq[p.seq] and p != by_seq[p.seq]]
+            kept = {p.seq for p in moved}
+            removed = [p.seq for p in rest if p.seq not in kept]
+            changed_seqs = {p.seq for p in changed}
+            # A later group's head is a press of its own chord, so the presses
+            # of the chords this read touched are all entries_for needs to
+            # find each changed group's head, and to refuse a removed press
+            # another group follows.
+            touched = {p.index for p in changed} | {by_seq[s].index for s in removed}
+            entries = entries_for(changed, [p for s, p in by_seq.items()
+                                            if p.index in touched and s not in changed_seqs
+                                            and (s in kept or s in reported)])
             played_by_seq, played_every_seq = by_seq, dict(every_seq)
-            by_seq = {s: p for s, p in by_seq.items() if s in reported}
-            by_seq.update({p.seq: p for p in moved})
-            every_seq.update({p.seq: p for p in moved})
+            by_seq = {s: p for s, p in by_seq.items() if s in reported or s in kept}
+            by_seq.update({p.seq: p for p in changed})
+            every_seq.update({p.seq: p for p in changed})
             try:
-                player.post(K.retime_message(part.index, entries))
+                player.post(K.retime_message(part.index, entries, removed))
             except Exception as e:  # each failure is said in the run's message
                 if (isinstance(e, FA.ReadFailed) and e.reason == FA.END_AGENT_ERROR
                         and play_ended()):
