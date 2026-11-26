@@ -79,3 +79,9 @@ V07 noticed `forced_sp_points` in `src/core/backend_value.h` on main's tip, whic
 ## Open list
 
 - How Clone Hero's lefty flip setting produces a red cymbal, and whether a pad table needs a row for it. Out of this audit by the user's words above; it would take a read of the game's lefty-flip handling.
+
+## T7 answers
+
+Three groups went to the user (questions.md). Q1 was first asked on a test chart; the user asked for a real one ("give me a real example on a real chart and ill decide"), and on the Hail The Sun 5000% schedule chose "Stop writing it (Recommended)". Q2: the user asked what the game's code says; IN-93 and IN-95 settle it, so the kit pick stays (exit 5). Q3: "Accept (Recommended)".
+
+Next: T6 checks rows that close with no fix (exit 3, exit 4, and exit 5 rows marked `no change`, 96 in all). Rows going to a fix plan (call, carry out, owner map, fix doc) are reread by each fix plan's Owner map scout.

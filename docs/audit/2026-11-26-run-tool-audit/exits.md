@@ -29,7 +29,7 @@ One line per ledger row, in `groups.md` order. Exits: 2 a question to the user (
 - L-F1-025 | exit 5 | owner map | across a tempo change the planned room can be negative while feasible (from squeeze_window_ends, one ratio) is true, or the reverse; the two answer neighbouring questions and the row is not run on a chart.
 - L-F1-026 | exit 5 | owner map | the branch finds the equal-room lead by up to 200 halvings and keeps a closed steady-tempo form; inside a tempo change they give different leads, and no user words name the halving or the 200.
 - L-F1-027 | exit 5 | no change | the closed form for a room at zero not above zero is never placed as a press because anchor_lead_ms clamps a negative lead to 0, so it is not a second answer to a placed lead.
-- L-F1-028 | exit 2 | Q3
+- L-F1-028 | exit 2 | Q3, answered: "Accept (Recommended)"; the branch keeps the removal, and the fix plan makes feasible ask the rooms' owner (questions.md)
 - L-F1-029 | exit 5 | owner map | the branch's read-to-own-end conversion is measured from planned ends in C++ and in Python, with a stored-end fallback and a 1e-3 ms step that no ruling names; no engine owner.
 - L-F1-030 | exit 5 | owner map | a file with no conversion_from key uses the stored-end base in Python; only a file made by main's tool played by the branch's player reaches it.
 - L-F1-031 | exit 5 | no change | the tool already calls the engine's steady_spans_at_ms and owns only the combination of the two ends' ranges.
@@ -41,7 +41,7 @@ One line per ledger row, in `groups.md` order. Exits: 2 a question to the user (
 - L-F1-037 | exit 3 | ruling applies docs/agents/rulings/code-and-engine.md:12 ("there should never be two different answers for where star power ends. ever.") | the schedule uses deact_tick() for press timing and the end band and window_end_tick() for the chord row's ends_sp, so for a squeeze-out chord X before D the file names two ends; the engine itself holds both functions with comments for two questions, so the main session must check how the ruling applies.
 - L-F1-038 | exit 3 | ruling applies docs/agents/rulings/code-and-engine.md:12 ("there should never be two different answers for where star power ends. ever.") | for a squeeze-out before D the chord row says Star Power ends on X while the end judgement measures from D; same case as F1-037.
 - L-F1-039 | exit 5 | owner map | with several squeezes on one anchor the tool applies the largest equal-room lead to all of them and does not check each squeeze's own rooms (two squeezes at 20 and 35 ms both use 35).
-- L-F1-040 | exit 2 | Q3
+- L-F1-040 | exit 2 | Q3, answered: "Accept (Recommended)"; the branch keeps the removal, and the fix plan makes feasible ask the rooms' owner (questions.md)
 - L-F1-041 | exit 5 | call step_end_at_lead_ms (src/core/squeeze_rating.cpp:44) | the step form of the end-at-lead function has no caller; every reader uses the tick form.
 - L-F1-042 | exit 5 | no change | a test checks the end at a lead equals ratio times lead inside a steady span; test coverage only.
 - L-F1-043 | exit 5 | no change | for a press time below 0 ms end_at_lead_ms runs the opening tempo backwards (the clock is below zero through the lead-in, D325) while display_tick_at_ms draws tick 0; they answer where the game's clock is versus which tick to draw.
@@ -202,9 +202,9 @@ One line per ledger row, in `groups.md` order. Exits: 2 a question to the user (
 - L-F4-038 | exit 5 | fix doc | the timing page's TM-23 says no owner in src/ for the game's stored window fields while whole_window_ms (TM-21) computes the whole-window values.
 - L-F5-001 | exit 5 | owner map | the kit route judges a press two frame steps after its write (JUDGE_FRAMES = 2) and the keys route adds no delay; no engine owner or ruling sets the 2.
 - L-F5-002 | exit 5 | owner map | how long after a write a press is judged is two frame steps on the kit route and zero on the keys route.
-- L-F5-003 | exit 2 | Q2
-- L-F5-004 | exit 2 | Q2
-- L-F5-005 | exit 2 | Q2
+- L-F5-003 | exit 5 | no change | Q2: the game judges a hook-written press on the next frame, about two steps after the clock read (IN-93, IN-95, proven live), so the kit pick by clock plus two steps is kept; the user: "i care that runs are working" (questions.md)
+- L-F5-004 | exit 5 | no change | Q2: the game judges a hook-written press on the next frame, about two steps after the clock read (IN-93, IN-95, proven live), so the kit pick by clock plus two steps is kept; the user: "i care that runs are working" (questions.md)
+- L-F5-005 | exit 5 | no change | Q2: the game judges a hook-written press on the next frame, about two steps after the clock read (IN-93, IN-95, proven live), so the kit pick by clock plus two steps is kept; the user: "i care that runs are working" (questions.md)
 - L-F5-006 | exit 5 | owner map | the row-note word no_frame_in_band is written for two events, the picker finding no frame in the band and the player sending the press with no band after a read end emptied it.
 - L-F5-007 | exit 5 | owner map | the one word covers the picker's flag and the player's flag, which are different causes.
 - L-F5-008 | exit 5 | owner map | the kit route tests a predicted judge time against the head's and each later group's window and the keys route tests the raw clock against the head's window only; a time exactly on the back edge is inside on both.
@@ -226,8 +226,8 @@ One line per ledger row, in `groups.md` order. Exits: 2 a question to the user (
 - L-F5-024 | exit 5 | owner map | a chord that is the read chord for two activations gets two reads from the engine and a refusal from Python; no chart shown.
 - L-F5-025 | exit 5 | owner map | song_speed_refusal reads speed_percent with a default of 100 and load_schedule reads it with none, so a file without it plays in one and refuses in the other; decision-log D318 item 2 chose "Stop the run" for a missing key.
 - L-F5-026 | exit 5 | carry out kNormalSpeedPercent (src/core/model.h:133) | the 100 default is a second copy of the engine's kNormalSpeedPercent and the same file holds a third copy as GAME_DEFAULT_SONG_SPEED.
-- L-F5-027 | exit 2 | Q1
-- L-F5-028 | exit 2 | Q1
+- L-F5-027 | exit 2 | Q1, answered: "Stop writing it (Recommended)"; hydra_replay writes no press for a skipped fill with no gem left (questions.md)
+- L-F5-028 | exit 2 | Q1, answered: "Stop writing it (Recommended)"; hydra_replay writes no press for a skipped fill with no gem left (questions.md)
 - L-F5-029 | exit 5 | owner map | the file refuses a chord whose floor is at or past the band's end and the player plays the same press strictly after the floor with no_frame_in_band, or raises ValueError at the window's back edge.
 - L-F5-030 | exit 5 | owner map | the file refuses a chord whose floor is at or past its band's end and the player plays the band strictly after the floor.
 - L-F5-031 | exit 5 | owner map | inside the player a floor at or past the back edge raises in _after_floor but the strict branch of moved_band builds an empty band with no raise.
@@ -247,8 +247,8 @@ One line per ledger row, in `groups.md` order. Exits: 2 a question to the user (
 - L-F5-045 | exit 5 | no change | single home: a 10-second cap on waiting for the frame clock log, with no user decision naming the value.
 - L-F5-046 | exit 5 | owner map | two squeeze chords on one anchor move together on one end read but the later chord's floor stays at the plan-time end, so the later press can be aimed at or before the earlier press's moved latest time.
 - L-F5-047 | exit 5 | owner map | when the later press may be judged is answered at plan time from the earlier planned band and the earlier press's range again at play time from its moved band.
-- L-F5-048 | exit 2 | Q1
-- L-F5-049 | exit 2 | Q1
+- L-F5-048 | exit 2 | Q1, answered: "Stop writing it (Recommended)"; hydra_replay writes no press for a skipped fill with no gem left (questions.md)
+- L-F5-049 | exit 2 | Q1, answered: "Stop writing it (Recommended)"; hydra_replay writes no press for a skipped fill with no gem left (questions.md)
 - L-F5-050 | exit 5 | no change | kit.ts stops at exactly stall_ms of no frame (>=) and the clock-held checks stop only past it (>); two different questions.
 - L-F5-051 | exit 5 | no change | a held clock stops only past the limit and a silent game stops at the limit; the two answer different questions by their own comments.
 - L-F5-052 | exit 5 | no change | the 5 s stall and 1.0 s jump-back numbers have one home and the TypeScript side reads them from the play message.
