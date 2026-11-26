@@ -8,7 +8,7 @@ Your dispatch names your task id, the session id, your family, your ref and the 
 
 The run tool: the press schedule (`tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tools/replay.cpp`), the player (`tools/ch_probe/experiments/play_chart.py` and what it imports from `tools/ch_probe/` and `tools/ch_probe/experiments/`), the kit agent's frame picker (`tools/ch_mcp/agent/press_schedule.ts`) and the kit tools (`tools/ch_mcp/kit_tools.py`, `bot_run.py`, `game_tools.py`), and the compare tools (`tools/ch_mcp/compare_scorestats.py`, `tools/ch_mcp/sp_tools.py`, `tools/ch_probe/experiments/sp_compare.py`). The engine (`src/core`, `src/app`) is your reference for each question's owner. Out of scope: the launch and menu tools, and grading the tool's tests (read tests only as evidence of what a home answers).
 
-On ref `main`, read the whole tool for your family's questions. On ref `branch`, read only what the branch's own change adds or changes (`git diff 743bbddec...a1f07c97 -- tools src`, three dots), in the pinned worktree `C:\Users\Patrick\Downloads\Hydra\hydra-test\worktrees\run-tool-audit-branch-pin` or with `git show a1f07c97:<path>`.
+On ref `main`, read the whole tool for your family's questions. On ref `branch`, read only what the branch's own change adds or changes (`git diff f70b623ac...a1f07c97 -- tools src`, three dots), in the pinned worktree `C:\Users\Patrick\Downloads\Hydra\hydra-test\worktrees\run-tool-audit-branch-pin` or with `git show a1f07c97:<path>`.
 
 ## What you report
 

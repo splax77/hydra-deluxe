@@ -20,9 +20,14 @@ The audit's running record: pins, T0's checks, each task's runs, and the open li
 - The user chose "Fix brief, run 3" (2026-11-26), allowing a third run past T1's two-run cap. The fix: `briefs/calibrate.md` now lists the six kinds K1 to K6 in the plan's own words, as the finders get them, and says how to check a cited number against the rulings and the decision log. No key item is named.
 - T1 run 3 (RTA-CAL-3, fresh Sonnet scout), 2026-11-26. Found K-01, K-02, K-03, K-05 and K-07 (the 15 ms `kSpEndLeadMs`, with no user words found for it), with owners and tables. Partial on K-04: it named the engine's safe sum and the 3 ms room margin, but did not call them a split on "can this squeeze be hit". Partial on K-06: it flagged line 689's fixed late side, not the per-step scale (`step_transfer_scale`). K-06 was missed in all three runs; K-04 was found in runs 1 and 2. It also found real items outside the key: the header's "TM-27: equal is inside" points at the wrong block (TM-25 holds that rule), SP-47's line numbers for `kFrameMs` are stale, and the open window-width split with `kTimingStepMs` (Q-32). Reported to the user.
 
+- The user, after run 3 (2026-11-26): "the brief is never going to be perfect. just start the real looking". T1 ends there; T2 starts. The one class no run fully found (a value taken from one instance and used for many, K-06) is added to `briefs/common.md` as a general rule.
+- T2 runs nine finders, not ten: `git diff --stat 743bbddec...a1f07c97 -- tools src` lists no compare tool, so family F4 has nothing on the branch to read. Wave 1: F1-main, F1-branch, F2-main, F2-branch. Wave 2: F3-main, F3-branch, F4-main. Wave 3: F5-main, F5-branch.
+
 ## Re-pin of main
 
-Run 3 noticed `src/core/pad_order.h` (`same_pad`, `hit_before`), the TM-50 owner merged to main at f70b623ac after this plan's pin. `git log 89328b718..main -- src tools` lists it (58c427443, aa1f29fe1, f70b623ac) and the probe-script deletion. So finders read `main` at 743bbddec, not 89328b718, so that the tool is compared against the engine it can call today.
+Run 3 noticed `src/core/pad_order.h` (`same_pad`, `hit_before`), the TM-50 owner merged to main at f70b623ac after this plan's pin. `git log 89328b718..main -- src tools` lists it (58c427443, aa1f29fe1, f70b623ac) and the probe-script deletion. So finders read `main` at f70b623ac, not 89328b718, so that the tool is compared against the engine it can call today.
+
+Correction: the main session first re-pinned at 743bbddec, reading `git log`'s newest-first order backwards. F2-branch's finder found `git show 743bbddec:src/core/pad_order.h` fails, and `git merge-base --is-ancestor f70b623ac 743bbddec` confirms f70b623ac is not in it. The pin moved to f70b623ac, where `pad_order.h` exists. `git diff --stat f70b623ac 629b56975 -- src tools` (629b56975 being main's tip then) is empty, so nothing in the tool or engine differs after it. Wave 1's main finders started on 743bbddec, and they differ from f70b623ac only by `src/core/pad_order.h`; each was told.
 
 ## Open list
 

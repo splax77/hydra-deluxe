@@ -36,7 +36,7 @@ When the file takes a value from one instance (one squeeze, one step, one chord,
 
 ## The two refs
 
-`main` is pinned at 743bbddec (re-pinned from 89328b718 because `src/core/pad_order.h` landed in between; see `log.md`). Read it with `git show 743bbddec:<path>` and `git grep <pattern> 743bbddec -- <paths>`, never from the working tree, which moves. The branch is pinned at a1f07c97cc596ffb232a152bdd90465234e348c4. The branch's own change is `git diff main...a1f07c97` with three dots. Ignore a two-dot diff: it shows main's later commits as undone. Mark every candidate with its ref.
+`main` is pinned at f70b623ac (re-pinned from 89328b718 because `src/core/pad_order.h` landed in between; see `log.md`). Read it with `git show f70b623ac:<path>` and `git grep <pattern> f70b623ac -- <paths>`, never from the working tree, which moves. The branch is pinned at a1f07c97cc596ffb232a152bdd90465234e348c4. The branch's own change is `git diff main...a1f07c97` with three dots. Ignore a two-dot diff: it shows main's later commits as undone. Mark every candidate with its ref.
 
 ## Where the user's words can be
 
