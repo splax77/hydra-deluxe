@@ -554,8 +554,8 @@ Found: 2026-10-03, session cebf3006; the game's adders and readers 2026-11-26, s
 
 Rule: unknown. A chart with `B 0` or a time signature with a 0 makes the game's adder throw (CR-50). Whether the game then hides the song, fails the load or plays it on what it had read is not known.
 Label: Unknown
-Evidence: where we looked: the two adders (CR-50). Not read: the code that catches the throw, such as the song-load coroutine's MoveNext at 0xD8D80 and the .chart loader's caller. The chart reset `0x212E990` clears the tempo and time-signature lists and adds a tempo and a time signature at tick 0 (decompile lines 16222 and 16223); whether a chart with no tempo of its own plays on that default was not traced. A live run that loads a .chart with `B 0` and one with a time signature of 0 would settle it (live-checks page).
-Game code (6142): not found: the catch was not read; the chart reset RVA `0x212E990`, decompile lines 16222 and 16223.
+Evidence: where we looked: the two adders (CR-50). Not read: the code that catches the throw, such as the song-load coroutine's MoveNext at 0xD8D80 and the .chart loader's caller. The chart class's constructor `0x212E990` (#8538..ctor in dump.cs) sets up its lists and adds a tempo and a time signature at tick 0 (decompile lines 16222 and 16223); whether a chart with no tempo of its own plays on that default was not traced. A live run that loads a .chart with `B 0` and one with a time signature of 0 would settle it (live-checks page).
+Game code (6142): not found: the catch was not read; the chart constructor RVA `0x212E990`, decompile lines 16222 and 16223.
 Hydra: `check_timing_maps` and `apply_timesig` in src/core/song.cpp lines 19 and 59.
 Ruling: D6: chose "Refuse with error (Recommended)" (card cebf3006, 21:45 UTC); D6 also ignores a time signature with a top number of 0.
 Found: 2026-11-26, session 246b2b4c (the open-blocks code read).
