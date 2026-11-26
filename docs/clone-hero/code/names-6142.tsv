@@ -58,3 +58,9 @@ build	typedef_index	class	member	name	what
 6142	449	GameManager	ʽʼʴʹˀʾʲʼʼʲʵ	SongStartTask	Waits for a fade and 250 ms, sets +0x158 and starts the resume finisher; read from gm_flag158_movenext_D7150.asm lines 44 to 225.
 6142	442	GameManager.ʸʴʻʿʵʴʹʳˀʴʿ	MoveNext	SongStartTaskStep	The state machine step of SongStartTask; read from gm_flag158_movenext_D7150.asm lines 1 to 268.
 6142	449	GameManager	ʸʳˁʸʺʳʸʶʻˁʹ	InstanceGetter	Returns the GameManager in the statics' first word, searching the scene for one when the word is empty or destroyed; read from gm_instance_getter_B9DB0.asm lines 1 to 43.
+6142	449	GameManager	ʳʷʺʼʺʲˁʳʻʼʾ	BuildPlayerSlots	Makes the four-slot player arrays and fills a slot only for a slot of GlobalVariables.playerList that holds a player; read from gm_player_slots_B5220.asm lines 127 to 469.
+6142	449	GameManager	ˀˁʸˀˀʵˁʸˀʸʷ	playerGameObjects	The GameObject[4] at +0x60 holding each player's instantiated game object; read from gm_player_slots_B5220.asm lines 154 to 160 and 233.
+6142	449	GameManager	ʽˁʶˀʽʷʽʳʺʴʾ	playerEngines	The array of four engines at +0x168, slot i holding that player's BasePlayer.engine; read from gm_player_slots_B5220.asm lines 134 to 140 and 271 to 283.
+6142	1435	ˁʻʽʷʽʻʾʵʷˀʶ	ʳʷʻʿʻʲʿʾʵʷʶ	HasPlayer	True when the slot has a Rewired player at +0x18, else its profile's remote byte +0xB1; the slot builder's first skip test; read from gm_player_slots_B5220.asm lines 180 to 184.
+6142	1435	ˁʻʽʷʽʻʾʵʷˀʶ	ʿʹʲʸʻʻʼʵʸʵˀ	IsRemote	Returns the slot's profile's byte +0xB1, the remote-player test (IN-64); the slot builder's online skip test; read from gm_player_slots_B5220.asm lines 201 to 205.
+6142	998	PauseMenu	ʵʲʴʼʺʻʺʹˀʷʷ	Resume	The pause menu's Resume: the settings-changed confirmation, or the fade-out and the pause toggle, or the restart path; read from pausemenu_resume_23AC90.asm lines 1 to 125.

@@ -29,12 +29,14 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	282	CliGameLauncher	ˀʷʾʸʶʺʴʷʼʿʲ		0x60	#282+0x60
 6142	field	3374	Controller	id		0x10	Controller.id
 6142	field	3552	klsJZEbePNFHOElxoemRqoRxlknQ	cwtjUtrzIezHxRjVXouFZmLpzLQK		0xD0	#3552+0xD0
+6142	field	449	GameManager	RestartAfterPause		0xE8	GameManager.RestartAfterPause
 6142	field	449	GameManager	audioCal		0x6C	GameManager.audioCal
 6142	field	449	GameManager	farthestTimeReached		0x88	GameManager.farthestTimeReached
 6142	field	449	GameManager	isPaused		0x90	GameManager.isPaused
 6142	field	449	GameManager	isSongOver		0x91	GameManager.isSongOver
 6142	field	449	GameManager	lastSongTime		0x80	GameManager.lastSongTime
 6142	field	449	GameManager	pauseMenu		0x140	GameManager.pauseMenu
+6142	field	449	GameManager	playerObjects		0x58	GameManager.playerObjects
 6142	field	449	GameManager	practiceSectionMenu		0x148	GameManager.practiceSectionMenu
 6142	field	449	GameManager	practiceSpeed		0xD8	GameManager.practiceSpeed
 6142	field	449	GameManager	songLength		0x50	GameManager.songLength
@@ -43,6 +45,8 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	449	GameManager	sync		0xB0	GameManager.sync
 6142	field	449	GameManager	videoCal		0x68	GameManager.videoCal
 6142	field	449	GameManager	ʻʸʲʼʴʴʾʶʼʴʴ		0x158	#449+0x158
+6142	field	449	GameManager	ʽˁʶˀʽʷʽʳʺʴʾ		0x168	#449+0x168
+6142	field	449	GameManager	ˀˁʸˀˀʵˁʸˀʸʷ		0x60	#449+0x60
 6142	field	672	CHNetManager	instance		0x0	CHNetManager.instance
 6142	field	672	CHNetManager	ʽʲʳʴʶʳʷˁˀʺʶ		0x38	#672+0x38
 6142	field	707		ʲʻʺʹʺʲʷʾʻʺʹ		0x38	#707+0x38
@@ -115,6 +119,12 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	987		ʺʶʼʶʳʿʲʽʷˁʶ		0x30	#987+0x30
 6142	field	987		ʾʵʻʳʷʴʼʲʻʶʷ		0x10	#987+0x10
 6142	field	990	MIDIInputManager	ʿʳʶʻʻʵʵʵˁʷˀ		0x38	#990+0x38
+6142	field	998	PauseMenu	WasSettingsChanged		0x1C8	PauseMenu.WasSettingsChanged
+6142	field	998	PauseMenu	fader		0x1B0	PauseMenu.fader
+6142	field	998	PauseMenu	gameManager		0x120	PauseMenu.gameManager
+6142	field	998	PauseMenu	persistantElementsFader		0x1B8	PauseMenu.persistantElementsFader
+6142	field	998	PauseMenu	songDetails		0x140	PauseMenu.songDetails
+6142	field	998	PauseMenu	ʿʶʵʿʴʺˀʷʴʳˀ		0x1D5	#998+0x1D5
 6142	method	10028	AsyncUniTaskVoidMethodBuilder	Create	0x84220		0x84220
 6142	method	10035		Cysharp.Threading.Tasks.IUniTaskSource.GetStatus	0x84220		0x84220
 6142	method	10035		Cysharp.Threading.Tasks.IUniTaskSource.UnsafeGetStatus	0x84220		0x84220
@@ -426,9 +436,12 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	12855	LayoutGroup	get_layoutPriority	0x84220		0x84220
 6142	method	12891	StencilMaterial	Add	0x84220		0x84220
 6142	method	12892	Text	get_layoutPriority	0x84220		0x84220
+6142	method	1291	SongDetails	ʶʸʻˀʹʳʹʾˀʽʾ	0x301990		0x301990
 6142	method	12925	PanelRaycaster	get_eventCamera	0x84220		0x84220
 6142	method	12954	EventSystem	get_lastSelectedGameObject	0x84220		0x84220
 6142	method	12968	StandaloneInputModule	get_inputMode	0x84220		0x84220
+6142	method	1297	CanvasFader	ʸʾʸʻˁʿʿʴʼʺʼ	0x2FBB70		0x2FBB70
+6142	method	1297	CanvasFader	ʼʷʳʷʲʻʲʹˀʾʷ	0x2FC050		0x2FC050
 6142	method	12972	BaseRaycaster	get_priority	0x84220		0x84220
 6142	method	1302		ʳʸʿʸʿʻʷʴʷʻʽ	0x307590		0x307590
 6142	method	1302		ʴˁʿʸʷˁʷʳʴʻʷ	0x307B40		0x307B40
@@ -767,6 +780,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	449	GameManager	Update	0xC05A0		0xC05A0
 6142	method	449	GameManager	Update	0xC05A0		GameManager.Update
 6142	method	449	GameManager	ʲʷʹʸˀʴʾʿʵʻʽ	0xB4CB0		0xB4CB0
+6142	method	449	GameManager	ʳʷʺʼʺʲˁʳʻʼʾ	0xB5220		0xB5220
 6142	method	449	GameManager	ʴʴˀʼʽʻʷʴʸʴʵ	0xB5D40		0xB5D40
 6142	method	449	GameManager	ʵʿʲʾʺʵʽʾʼˀʽ	0xB5F90		0xB5F90
 6142	method	449	GameManager	ʶʴʸʹʼʵʸʴʳʻʶ	0xB6570		0xB6570
@@ -774,6 +788,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	449	GameManager	ʷʻʶˀʾʵʸˀʳˀʽ	0xB9680		0xB9680
 6142	method	449	GameManager	ʸʳˁʸʺʳʸʶʻˁʹ	0xB9DB0		0xB9DB0
 6142	method	449	GameManager	ʸʻˀʸʻʹʷʵʽʲʹ	0xBA0C0		0xBA0C0
+6142	method	449	GameManager	ʹʲʸʾʻʶʴʷˀˀʲ	0xBA790		0xBA790
 6142	method	449	GameManager	ʺʵʾˁʵʿʷˁʿʲʼ	0xBC4B0		0xBC4B0
 6142	method	449	GameManager	ʺʹʺʸʽʾʲʽʳʴʺ	0xBC750		0xBC750
 6142	method	449	GameManager	ʻʲʳʸʶʾʷʿʵʸʶ	0xBC870		0xBC870
@@ -988,7 +1003,10 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	824	BaseMenu	ʳʺʿʻʾʾʴʷʺʻʶ	0x1D4BC0		0x1D4BC0
 6142	method	824	BaseMenu	ʳʼʺˀˀʸʲʴʳˁʸ	0x1D5250		0x1D5250
 6142	method	824	BaseMenu	ʴʴʳʵʸʲʽʸʻʼʶ	0x1D5290		0x1D5290
+6142	method	824	BaseMenu	ʴʹʾʷʾʻʿʼʳʵʸ	0x1D53F0		0x1D53F0
+6142	method	824	BaseMenu	ʵʶʸʼʿʿʼʵˀʻˀ	0x1D55B0		0x1D55B0
 6142	method	824	BaseMenu	ʵˁʺʻʲʹˁʻʹʺʳ	0x1D5620		0x1D5620
+6142	method	824	BaseMenu	ʷʹʾʲʳˀʿʻʽʿʼ	0x1D57D0		0x1D57D0
 6142	method	824	BaseMenu	ʷʺˀʸʾʺʽʴʻʳʶ	0x1D5290		0x1D5290
 6142	method	824	BaseMenu	ʷˁʺʺʲʵʷʽʼˁʾ	0x1D57F0		0x1D57F0
 6142	method	824	BaseMenu	ʹʴʹˀʲʾʽʲʹˀʴ	0x1D5C00		0x1D5C00
@@ -1454,4 +1472,6 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	994		ʽʷʳʹʸʾʷʹʻʽʻ	0x84220		0x84220
 6142	method	996		ʷʺʲʿʲʼʽʵʹʳʴ	0x11676A0		0x11676A0
 6142	method	996		ˀʲʹʺˀʹʿˀʳʽˀ	0x1168290		0x1168290
+6142	method	998	PauseMenu	ʵʲʴʼʺʻʺʹˀʷʷ	0x23AC90		0x23AC90
 6142	method	998	PauseMenu	ʷʾʿʻʲʶʾʻʳˁʸ	0x23C790		0x23C790
+6142	method	998	PauseMenu	ʻˀʾʻʽʾʳʷʸʷʲ	0x23D960		0x23D960
