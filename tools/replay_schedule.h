@@ -389,24 +389,31 @@ struct EarlyMoveFacts {
 std::optional<std::string> early_move_refusal(const EarlyMoveFacts& facts);
 
 // One activation as a moved note's pay is judged against it: its place in
-// path order, its tick, the time its chord is judged at, and its final end
-// as its anchor's lead moved it.
+// path order, its tick, the time its chord is judged at, and where its Star
+// Power is over as played (Activation::window_end_tick) moved by its anchor's
+// lead, with that move in `end_shift_ms` (0 when no lead moves it). The
+// squeezed-out chord and the forced points are the ones replay_path priced
+// this window with (ReplayWindowPrice); a replay that has no window for this
+// activation priced none, so it gives neither.
 struct SpSpan {
     size_t activation = 0;
     int64_t act_tick = 0;
     double start_ms = 0.0;
     double end_ms = 0.0;
+    double end_shift_ms = 0.0;
+    std::optional<int64_t> sqout_tick;
+    std::vector<ForcedSpRow> forced;
 };
 
-// Whether a press judged at `judge_ms` is paid inside `span`: after the
-// activation's own press and no later than its end (SP-29: a hit in a frame
-// whose clock equals the end is paid inside).
+// Whether a press judged at `judge_ms` is inside `span`: after the
+// activation's own press, and at or before its end as the engine's SP walk
+// asks it (core::paid_by_sp_walk; SP-29: a hit in a frame whose clock equals
+// the end is paid inside).
 bool judged_inside(const SpSpan& span, double judge_ms);
 
-// One activation whose pay of a moved chord changes: whether the moved press
-// is now paid inside it where Hydra's path paid it outside (`into_sp`), or
-// the reverse, and the points that adds to the run's score (negative when it
-// takes them away).
+// One activation whose pay of a moved chord changes: whether the move adds
+// Star Power points to the run's score (`into_sp`) or takes them away, and
+// how many (negative when it takes them away).
 struct PayChange {
     size_t activation = 0;
     bool into_sp = false;
@@ -414,13 +421,15 @@ struct PayChange {
 };
 
 // The pay changes of `chord`, planned at `planned_ms` and moved to
-// `judge_ms`: one for each span the move takes it across (it is judged on
-// the other side of the span's start or end) where the new side is not the
-// one Hydra's path paid it on (ReplayChord::paid_by). The points are the
-// chord's Star Power value, the sum of its gems' ReplayNote::sp_points: what
-// core::backend_row_value pays a chord that is not the squeezed-out one.
+// `judge_ms`. For each span, the chord is priced by core::backend_row_value
+// at each time from its offset to the span's end, the span's squeezed-out
+// chord and forced points, and `leeway_ms` (Rules::backend_leeway_ms); a time
+// not after the span's start is paid nothing by it. A span gives a change
+// when the two prices differ and the judged one is not what Hydra's path
+// paid there, which is backend_row_value at the offset of the chord's
+// ReplayChord::paid_by entry for that span (nothing when it has none).
 std::vector<PayChange> pay_changes(double planned_ms, double judge_ms, const std::vector<SpSpan>& spans,
-                                   const ReplayChord& chord);
+                                   const ReplayChord& chord, double leeway_ms);
 
 // ---- the file --------------------------------------------------------------
 
@@ -477,9 +486,12 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
 // Hydra's because of those moves.
 // `replay` is replay_path over the same path's windows. `rules` are the
 // rules the path was priced under: a squeeze-out's late press holds the gems
-// they pay outside (sqout_late_notes).
+// they pay outside (sqout_late_notes). When `spans_out` is set it receives
+// the spans the overage is judged against, one per activation that has an
+// end, in path order.
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
-                             const ReplayResult& replay, const core::Rules& rules);
+                             const ReplayResult& replay, const core::Rules& rules,
+                             std::vector<SpSpan>* spans_out = nullptr);
 
 // ---- the command's refusals ------------------------------------------------
 

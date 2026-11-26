@@ -86,12 +86,13 @@ using ScheduleCheck = std::function<void(const std::string& path, const Song& so
                                          const PathReplay& pr, const json& sch)>;
 
 // One stored path of a corpus chart: its activations in walk order, its
-// replay and its schedule. The activation pointers point into the record
-// corpus::analyzed caches for the run; the replay and the schedule are
-// plain values.
+// replay, its schedule and the spans that schedule judged moved presses
+// against. The activation pointers point into the record corpus::analyzed
+// caches for the run; the rest are plain values.
 struct StoredPathSchedule {
     std::vector<const Activation*> acts;
     PathReplay replay;
+    std::vector<schedule::SpSpan> spans;
     json schedule;
 };
 
@@ -116,7 +117,7 @@ const std::vector<StoredPathSchedule>& stored_path_schedules(const std::string& 
                 StoredPathSchedule s;
                 for (const Activation& a : p->walk_activations()) s.acts.push_back(&a);
                 s.replay = replay_stored_path(song, *p, cfg.rules);
-                s.schedule = schedule::schedule_json(song, s.acts, s.replay.result, cfg.rules);
+                s.schedule = schedule::schedule_json(song, s.acts, s.replay.result, cfg.rules, &s.spans);
                 out.push_back(std::move(s));
             }
             o.value.emplace(std::move(out));
@@ -364,6 +365,48 @@ TEST_CASE("schedule: ends_sp marks the chord where each window's Star Power is o
         INFO(path);
         CHECK(marked == want);
     });
+    CHECK(early_sqouts > 0);
+}
+
+TEST_CASE("schedule: each span ends where its window's Star Power is over as played") {
+    // On every corpus path: the schedule judges moved presses against one
+    // span per activation that has an end, and a span no anchor's lead moves
+    // ends at the chart time of Activation::window_end_tick(). An early
+    // squeeze-out is where that tick is not the deactivation node, so the
+    // sweep must meet one, or a span built from deact_tick() would pass.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int unshifted = 0;
+    int early_sqouts = 0;
+    for (const std::string& path : corpus::chart_paths()) {
+        const Song& song = corpus::song(path, cfg.reading());
+        if (song.is_empty()) continue;  // no notes to read under cfg, so no path to schedule
+        INFO(path);
+        for (const StoredPathSchedule& s : stored_path_schedules(path, cfg)) {
+            const size_t with_end = static_cast<size_t>(std::count_if(
+                s.acts.begin(), s.acts.end(), [](const Activation* a) { return a->window_end_tick().has_value(); }));
+            CHECK(s.spans.size() == with_end);
+            for (const schedule::SpSpan& span : s.spans) {
+                REQUIRE(span.activation < s.acts.size());
+                const Activation& act = *s.acts[span.activation];
+                INFO("the activation at tick " << act.timecode.ticks());
+                CHECK(span.act_tick == act.timecode.ticks());
+                const std::optional<int64_t> end = act.window_end_tick();
+                REQUIRE(end.has_value());
+                const bool early = act.deact_tick() != end;
+                // SB1's stop (plan ST6): whether an anchor's shift applies when
+                // Star Power ends on a squeezed-out chord before the
+                // deactivation node is the user's question. A chart that has
+                // one fails here so it goes to the user before merge.
+                CHECK_MESSAGE(!(early && span.end_shift_ms != 0.0),
+                              "an early squeeze-out whose end an anchor's lead moves: ask the user (ST6)");
+                if (span.end_shift_ms != 0.0) continue;
+                ++unshifted;
+                CHECK(span.end_ms == song.timing().timecode(*end).ms());
+                if (early) ++early_sqouts;
+            }
+        }
+    }
+    CHECK(unshifted > 0);
     CHECK(early_sqouts > 0);
 }
 
@@ -2971,28 +3014,34 @@ TEST_CASE("same-pad order: a moved note whose Star Power pay does not change giv
     const Song song = plain_song({0, 192, 384});
     const ReplayResult r = replay_path(song, {});
     const ReplayChord& c = r.chords[1];
+    const double leeway = core::default_rules().backend_leeway_ms;
+    // The ends below sit 5 ms from the chord, so they must be past the leeway.
+    REQUIRE(leeway < 5.0);
     // Inside an activation both at its own time and 10 ms early.
     const schedule::SpSpan around{0, 0, c.ms - 400.0, c.ms + 400.0};
     REQUIRE(schedule::judged_inside(around, c.ms));
-    CHECK(schedule::pay_changes(c.ms, c.ms - 10.0, {around}, c).empty());
+    CHECK(schedule::pay_changes(c.ms, c.ms - 10.0, {around}, c, leeway).empty());
     // Outside one both times.
     const schedule::SpSpan later{0, 0, c.ms + 100.0, c.ms + 400.0};
-    CHECK(schedule::pay_changes(c.ms, c.ms - 10.0, {later}, c).empty());
-    // Across an end Hydra's path already paid it inside of: the move gives
-    // the pay Hydra counted, so nothing changes.
+    CHECK(schedule::pay_changes(c.ms, c.ms - 10.0, {later}, c, leeway).empty());
+    // Across an end a lead moved earlier, where Hydra's path paid it inside
+    // of the stored end: the move gives the pay Hydra counted, so nothing
+    // changes.
     ReplayChord paid = c;
     const int64_t act_tick = 96;
-    paid.paid_by = {ReplayPayment{act_tick, 0, 5.0}};
+    paid.paid_by = {ReplayPayment{act_tick, 0, -5.0}};
     const schedule::SpSpan ending{0, act_tick, c.ms - 400.0, c.ms - 5.0};
     REQUIRE_FALSE(schedule::judged_inside(ending, c.ms));
     REQUIRE(schedule::judged_inside(ending, c.ms - 10.0));
-    CHECK(schedule::pay_changes(c.ms, c.ms - 10.0, {ending}, paid).empty());
+    CHECK(schedule::pay_changes(c.ms, c.ms - 10.0, {ending}, paid, leeway).empty());
 }
 
 TEST_CASE("same-pad order: a moved note whose Star Power pay changes gives a row with the engine's points") {
     const Song song = plain_song({0, 192, 384});
     const ReplayResult r = replay_path(song, {});
     const ReplayChord& c = r.chords[1];
+    const double leeway = core::default_rules().backend_leeway_ms;
+    REQUIRE(leeway < 5.0);
     // The engine's price of this chord's Star Power doubling: its row of the
     // chord-score table.
     const ChordScoreTable table = chord_score_table(song, core::default_rules().sqout_rule);
@@ -3001,7 +3050,7 @@ TEST_CASE("same-pad order: a moved note whose Star Power pay changes gives a row
     // Hydra's path paid it outside an end 5 ms before it; judged 10 ms early
     // it is now paid inside.
     const schedule::SpSpan ending{2, 96, c.ms - 400.0, c.ms - 5.0};
-    const std::vector<schedule::PayChange> into = schedule::pay_changes(c.ms, c.ms - 10.0, {ending}, c);
+    const std::vector<schedule::PayChange> into = schedule::pay_changes(c.ms, c.ms - 10.0, {ending}, c, leeway);
     REQUIRE(into.size() == 1);
     CHECK(into[0].activation == 2);
     CHECK(into[0].into_sp);
@@ -3011,11 +3060,44 @@ TEST_CASE("same-pad order: a moved note whose Star Power pay changes gives a row
     ReplayChord paid = c;
     paid.paid_by = {ReplayPayment{96, 0, -100.0}};
     const schedule::SpSpan starting{1, 96, c.ms - 5.0, c.ms + 400.0};
-    const std::vector<schedule::PayChange> out = schedule::pay_changes(c.ms, c.ms - 10.0, {starting}, paid);
+    const std::vector<schedule::PayChange> out =
+        schedule::pay_changes(c.ms, c.ms - 10.0, {starting}, paid, leeway);
     REQUIRE(out.size() == 1);
     CHECK(out[0].activation == 1);
     CHECK_FALSE(out[0].into_sp);
     CHECK(out[0].points == -value);
+}
+
+TEST_CASE("same-pad order: a moved note is priced by the engine, leeway and squeezed-out chord included") {
+    const Song song = plain_song({0, 192, 384});
+    const ReplayResult r = replay_path(song, {});
+    const ReplayChord& c = r.chords[1];
+    const double leeway = core::default_rules().backend_leeway_ms;
+    REQUIRE(leeway > 0.0);
+    ReplayChord paid = c;
+    paid.paid_by = {ReplayPayment{96, 0, -100.0}};
+    // Moved late past an end it was paid inside of, but by less than the
+    // leeway: the engine still counts it (core::counted_without_squeeze), so
+    // the pay does not change, though judged_inside says it is past the end.
+    const schedule::SpSpan ending{0, 96, c.ms - 400.0, c.ms + 5.0};
+    const double in_leeway = ending.end_ms + leeway / 2.0;
+    REQUIRE_FALSE(schedule::judged_inside(ending, in_leeway));
+    CHECK(schedule::pay_changes(c.ms, in_leeway, {ending}, paid, leeway).empty());
+    // Moved into a span whose squeezed-out chord it is: it gains what the
+    // engine pays a squeezed-out chord, its sqout value, not its full value.
+    schedule::SpSpan sqout{0, 96, c.ms + 5.0, c.ms + 400.0};
+    sqout.sqout_tick = c.tick;
+    int64_t gained = 0;
+    for (const schedule::PayChange& pc : schedule::pay_changes(c.ms, c.ms + 10.0, {sqout}, c, leeway))
+        gained += pc.points;
+    CHECK(gained == c.sqout_sp_value);
+    // Moved into a span whose squeezed-out chord is before it: the engine
+    // pays a chord past the squeezed-out one nothing, so the move changes
+    // nothing.
+    schedule::SpSpan after_sqout = sqout;
+    after_sqout.sqout_tick = c.tick - 1;
+    REQUIRE(schedule::judged_inside(after_sqout, c.ms + 10.0));
+    CHECK(schedule::pay_changes(c.ms, c.ms + 10.0, {after_sqout}, c, leeway).empty());
 }
 
 // ---- same-pad notes after a late press, placed in chart order (TM-50) ------
@@ -3190,10 +3272,15 @@ TEST_CASE("same-pad order: a note moved late whose Star Power pay changes gives 
     const ChordScoreTable table = chord_score_table(song, core::default_rules().sqout_rule);
     const int64_t value = table.rows[1].sp;
     REQUIRE(value > 0);
+    const double leeway = core::default_rules().backend_leeway_ms;
+    // The end below is 5 ms before the judged time, so it must be past the
+    // leeway.
+    REQUIRE(leeway < 5.0);
     // Hydra's path paid it outside an activation whose press is judged 5 ms
     // after it; judged 10 ms late it is now inside.
     const schedule::SpSpan starting{3, 96, c.ms + 5.0, c.ms + 400.0};
-    const std::vector<schedule::PayChange> into = schedule::pay_changes(c.ms, c.ms + 10.0, {starting}, c);
+    const std::vector<schedule::PayChange> into =
+        schedule::pay_changes(c.ms, c.ms + 10.0, {starting}, c, leeway);
     REQUIRE(into.size() == 1);
     CHECK(into[0].activation == 3);
     CHECK(into[0].into_sp);
@@ -3203,7 +3290,7 @@ TEST_CASE("same-pad order: a note moved late whose Star Power pay changes gives 
     ReplayChord paid = c;
     paid.paid_by = {ReplayPayment{96, 0, -100.0}};
     const schedule::SpSpan ending{4, 96, c.ms - 400.0, c.ms + 5.0};
-    const std::vector<schedule::PayChange> out = schedule::pay_changes(c.ms, c.ms + 10.0, {ending}, paid);
+    const std::vector<schedule::PayChange> out = schedule::pay_changes(c.ms, c.ms + 10.0, {ending}, paid, leeway);
     REQUIRE(out.size() == 1);
     CHECK(out[0].activation == 4);
     CHECK_FALSE(out[0].into_sp);

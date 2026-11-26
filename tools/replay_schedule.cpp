@@ -10,9 +10,9 @@
 #include <tuple>
 
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
-#include "core/backend_value.h"   // paid_by_sp_walk, the SP walk's edge at an end
+#include "core/backend_value.h"   // paid_by_sp_walk and backend_row_value, the SP edge and price at an end
 #include "core/pad_order.h"       // same_pad, the one test of whether two notes share a pad (TM-50)
-#include "core/scoring.h"         // sqout_late_notes
+#include "core/scoring.h"         // sqout_late_notes, forced_on
 #include "core/squeeze_rating.h"  // steady_spans
 
 namespace hydra::schedule {
@@ -548,20 +548,33 @@ std::optional<std::string> early_move_refusal(const EarlyMoveFacts& f) {
     return std::nullopt;
 }
 
-bool judged_inside(const SpSpan& span, double judge_ms) { return judge_ms > span.start_ms && judge_ms <= span.end_ms; }
+bool judged_inside(const SpSpan& span, double judge_ms) {
+    return judge_ms > span.start_ms && core::paid_by_sp_walk(offset_from_sp_end(judge_ms, span.end_ms));
+}
 
 std::vector<PayChange> pay_changes(double planned_ms, double judge_ms, const std::vector<SpSpan>& spans,
-                                   const ReplayChord& chord) {
-    int64_t value = 0;
-    for (const ReplayNote& note : chord.notes) value += note.sp_points;
+                                   const ReplayChord& chord, double leeway_ms) {
     std::vector<PayChange> out;
     for (const SpSpan& s : spans) {
-        const bool now = judged_inside(s, judge_ms);
-        if (now == judged_inside(s, planned_ms)) continue;
-        const bool paid = std::any_of(chord.paid_by.begin(), chord.paid_by.end(),
-                                      [&](const ReplayPayment& p) { return p.act_tick == s.act_tick; });
+        const core::SqOutPosition pos = core::sqout_position(chord.tick, s.sqout_tick);
+        const int forced = forced_on(s.forced, chord.tick);
+        auto price = [&](double offset_ms) -> int64_t {
+            return core::backend_row_value(offset_ms, chord.sp_value, chord.sqout_sp_value, pos, leeway_ms, forced);
+        };
+        // The start edge is the span's own; the end is the engine's price.
+        auto priced_at = [&](double ms) -> int64_t {
+            return ms > s.start_ms ? price(offset_from_sp_end(ms, s.end_ms)) : 0;
+        };
+        const int64_t now = priced_at(judge_ms);
+        if (now == priced_at(planned_ms)) continue;
+        int64_t paid = 0;
+        for (const ReplayPayment& p : chord.paid_by)
+            if (p.act_tick == s.act_tick) {
+                paid = price(p.offset_ms);
+                break;
+            }
         if (now == paid) continue;
-        out.push_back(PayChange{s.activation, now, now ? value : -value});
+        out.push_back(PayChange{s.activation, now > paid, now - paid});
     }
     return out;
 }
@@ -667,7 +680,8 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 }
 
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
-                             const ReplayResult& replay, const core::Rules& rules) {
+                             const ReplayResult& replay, const core::Rules& rules,
+                             std::vector<SpSpan>* spans_out) {
     const ChordTimes chords = chord_times(song);
     std::vector<std::string> refusals;
     // The chords the schedule drops and says why. Every branch that drops one
@@ -1301,19 +1315,29 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             for (size_t g : presses[k].gems) pads.push_back(pad_chords[j].chart_pads[g]);
         return pads;
     };
-    // Each activation as the presses play it: from its chord's press to its
-    // final end as its anchor's lead moved it. An activation with no end has
-    // a refusal line already.
+    // Each activation as the presses play it: from its chord's press to where
+    // its Star Power is over as played, moved as its anchor's lead moves the
+    // final end, priced with the squeezed-out chord and forced points the
+    // replay used for its window. An activation with no end has a refusal
+    // line already.
     std::vector<SpSpan> spans;
     for (size_t a = 0; a < acts.size(); ++a) {
-        const std::optional<int64_t> d = acts[a]->deact_tick();
-        if (!d) continue;
+        const std::optional<int64_t> end = acts[a]->window_end_tick();
+        if (!end) continue;
         const int64_t act_tick = acts[a]->timecode.ticks();
         double start = ms_of(act_tick);
         if (const std::optional<int> x = chords.at(act_tick); x && presses_of.count(static_cast<size_t>(*x)) > 0)
             start = judged_ms(static_cast<size_t>(*x));
-        spans.push_back(SpSpan{a, act_tick, start, ms_of(*d) + final_shift[a]});
+        SpSpan span{a, act_tick, start, ms_of(*end) + final_shift[a], final_shift[a]};
+        const auto w = std::find_if(replay.windows.begin(), replay.windows.end(),
+                                    [&](const ReplayWindowPrice& x) { return x.act_tick == act_tick; });
+        if (w != replay.windows.end()) {
+            span.sqout_tick = w->sqout_tick;
+            span.forced = w->forced;
+        }
+        spans.push_back(std::move(span));
     }
+    if (spans_out) *spans_out = spans;
     auto changes_side = [&](double planned, double judge) {
         return std::any_of(spans.begin(), spans.end(), [&](const SpSpan& s) {
             return judged_inside(s, planned) != judged_inside(s, judge);
@@ -1878,7 +1902,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     for (const auto& [j, judge] : moved_to) {
         if (refused.count(j) > 0) continue;
         const ReplayChord& e = replay.chords[j];
-        for (const PayChange& pc : pay_changes(e.ms, judge, spans, e)) {
+        for (const PayChange& pc : pay_changes(e.ms, judge, spans, e, rules.backend_leeway_ms)) {
             overage.push_back(nlohmann::json{{"chord", e.index},
                                              {"planned_judge_ms", e.ms},
                                              {"judge_ms", judge},
