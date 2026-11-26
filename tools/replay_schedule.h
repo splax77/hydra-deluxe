@@ -85,8 +85,8 @@ struct SqueezeGeometry {
 };
 
 // The end of `g` once its anchor is judged `lead_ms` off its chord's time,
-// the way its press goes: the one end the split, the equal-room lead and the
-// caps read.
+// the way its press goes: the one end the split, the equal-room lead and
+// anchor_lead_ms's room check read.
 double squeeze_end_at_lead_ms(const SqueezeGeometry& g, double lead_ms);
 
 // The side of `scale` an anchor pressed `anchor_press` moves an end by:

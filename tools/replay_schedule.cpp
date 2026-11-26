@@ -105,7 +105,7 @@ bool anchor_goes_early(Press anchor_press) { return anchor_press == Press::Early
 // stands for one steady tempo, where that rule moves the end exactly `ratio`
 // times the lead, earlier for an anchor pressed early and later for one
 // pressed late. The one place the end's shift is worked out; the splits, the
-// equal-room lead, the caps, the reads and the final-end chord's band all
+// equal-room lead, the reads and the final-end chord's band all
 // call it.
 double end_shift_ms(Press anchor_press, double ratio, const SongTiming* timing, int64_t anchor_tick,
                     int64_t end_tick, double lead_ms) {
