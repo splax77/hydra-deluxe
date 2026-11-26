@@ -20,7 +20,8 @@ window away, so the press is a judge target alone and play_chords never drops
 it: pressing past the window is the point.
 
 The probes file is a JSON list of {"index": <chord index>, "lead_ms": <ms>}.
-A positive lead presses early, a negative one late, as play_chart's leads do.
+A positive lead presses early, a negative one late, as play_chart's leads do;
+lead_word names the side in text.
 """
 
 from __future__ import annotations
@@ -172,31 +173,59 @@ def _timed_by_another_rule(indexes: Sequence[int]) -> str:
             f"Star Power end), so no probe lead can be given to them")
 
 
+ON_TIME = "on time"
+
+
+def lead_word(lead_ms: float) -> str:
+    """The word run-tool text uses for a press `lead_ms` ahead of its chart
+    time: early, late or ON_TIME. This is the one home of that word, so a
+    tool that names a lead's side calls it rather than choosing its own."""
+    if lead_ms > 0:
+        return "early"
+    if lead_ms < 0:
+        return "late"
+    return ON_TIME
+
+
+def _said(lead_ms: float, amount: str) -> str:
+    """A lead as text: `amount` ms and lead_word's word, or the word alone
+    when the press is on time, since an amount of 0 says nothing more."""
+    word = lead_word(lead_ms)
+    return word if word == ON_TIME else f"{amount} ms {word}"
+
+
 def probe_lines(probes: Sequence[Probe]) -> List[str]:
     """The reply's line naming each probe and its lead, in the file's order."""
-    items = [f"chord {p.index} {abs(p.lead_ms):g} ms {'early' if p.lead_ms >= 0 else 'late'}"
-             for p in probes]
+    items = [f"chord {p.index} {_said(p.lead_ms, f'{abs(p.lead_ms):g}')}" for p in probes]
     return ["probes: " + ", ".join(items)]
 
 
 def probe_row_lines(rows: Sequence[dict]) -> List[str]:
     """What a probe run's rows say about its probes: one line per probe row,
-    with the asked lead, the lead read off the row (chart_ms minus
-    clock_ms_at_press) and the game's score step across the press
-    (score_after minus score_before). The line gives no hit or miss verdict:
-    score_compare judges a chord by its score step against Hydra's points
-    (D319 item 1). Empty when no row is a probe's."""
+    with the asked lead, the lead the game judged the press at (chart_ms
+    minus the row's judged_ms) and the game's score step across the press
+    (score_after minus score_before). A row with no judged_ms gives the lead
+    by the clock read at the write (clock_ms_at_press) and says that is not
+    a judged time. The line gives no hit or miss verdict: score_compare
+    judges a chord by its score step against Hydra's points (D319 item 1).
+    Empty when no row is a probe's."""
     lines = []
     for row in rows:
         if row.get(PROBE_COLUMN) in (None, ""):
             continue
         asked = float(row[PROBE_COLUMN])
-        read = float(row["chart_ms"]) - float(row["clock_ms_at_press"])
+        judged = row.get("judged_ms")
+        if judged in (None, ""):
+            read = float(row["chart_ms"]) - float(row["clock_ms_at_press"])
+            pressed = (f"no judged time recorded; by the write clock "
+                       f"{_lead_words(read)}, not a judged time")
+        else:
+            pressed = f"pressed {_lead_words(float(row['chart_ms']) - float(judged))}"
         step = float(row["score_after"]) - float(row["score_before"])
         lines.append(f"probe chord {row['index']}: asked {_lead_words(asked)}, "
-                     f"pressed {_lead_words(read)}, score step {step:g}")
+                     f"{pressed}, score step {step:g}")
     return lines
 
 
 def _lead_words(lead_ms: float) -> str:
-    return f"{abs(lead_ms):.2f} ms {'early' if lead_ms >= 0 else 'late'}"
+    return _said(lead_ms, f"{abs(lead_ms):.2f}")
