@@ -237,6 +237,112 @@ class WholeRunOnATestThatImportsThroughToolsDot(unittest.TestCase):
         self.assertIn("incomplete, not counted", line[0])
 
 
+def _quiet_main(argv):
+    with open(os.devnull, "w") as quiet:
+        old, sys.stdout = sys.stdout, quiet
+        try:
+            return pm.main(argv)
+        finally:
+            sys.stdout = old
+
+
+def _links_left(run_dir):
+    home = os.path.join(run_dir, "copy")
+    return [n for n in os.listdir(home) if pm._is_dir_link(os.path.join(home, n))]
+
+
+# A target whose test finds files beside the target from its own __file__,
+# reads them, and tries to write through them.
+SIBLING_TEST = '''
+import os, unittest
+import mod
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "..", "data")
+with open(os.path.join(DATA, "in.txt"), encoding="utf-8") as f:
+    LOADED = f.read()
+
+class Siblings(unittest.TestCase):
+    def test_reads_the_sibling_folder(self):
+        self.assertEqual(LOADED, "real data")
+        self.assertTrue(mod.big(2))
+
+    def test_a_write_through_the_sibling_folder_is_refused(self):
+        with self.assertRaises(PermissionError):
+            with open(os.path.join(DATA, "out.txt"), "w") as f:
+                f.write("x")
+        with self.assertRaises(PermissionError):
+            os.remove(os.path.join(DATA, "in.txt"))
+        with self.assertRaises(PermissionError):
+            with open(os.path.join(os.path.realpath(DATA), "out.txt"), "w") as f:
+                f.write("x")
+
+    def test_a_sibling_file_is_a_copy(self):
+        top = os.path.join(HERE, "..", "top.txt")
+        with open(top, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "real top")
+        with open(top, "w", encoding="utf-8") as f:
+            f.write("changed in the run")
+'''
+
+
+class SiblingsOfTheTargetAreReachableReadOnly(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="py_mutate_sib_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(self.repo, "tools"))
+        os.makedirs(os.path.join(self.repo, "data"))
+        pm._write(os.path.join(self.repo, "data", "in.txt"), "real data")
+        pm._write(os.path.join(self.repo, "top.txt"), "real top")
+        pm._write(os.path.join(self.repo, "tools", "mod.py"), "def big(x):\n    return x > 1\n")
+        pm._write(os.path.join(self.repo, "tools", "test_mod.py"), SIBLING_TEST)
+        self.run_dir = os.path.join(self.tmp, "run")
+
+    def test_a_test_reading_testdata_beside_the_target_loads_and_passes(self):
+        code = _quiet_main(["--target", os.path.join(self.repo, "tools"), "--out", self.run_dir,
+                            "--tests", "test_mod"])
+        self.assertEqual(code, 0)
+        with open(os.path.join(self.run_dir, "map.jsonl"), encoding="utf-8") as f:
+            tests, reach, _, red = pm.build_map([json.loads(x) for x in f if x.strip()])
+        self.assertEqual(len(tests), 3)
+        self.assertEqual(red, [])
+        self.assertTrue(set().union(*reach.values()), "the test reached none of mod.py's switches")
+        self.assertEqual(sorted(os.listdir(os.path.join(self.repo, "data"))), ["in.txt"])
+        self.assertEqual(pm._read(os.path.join(self.repo, "data", "in.txt")), "real data")
+        self.assertEqual(pm._read(os.path.join(self.repo, "top.txt")), "real top")
+        self.assertEqual(_links_left(self.run_dir), [])
+
+    def test_a_dead_mapping_run_names_its_last_error_and_leaves_no_link(self):
+        pm._write(os.path.join(self.repo, "tools", "test_boom.py"),
+                  "raise RuntimeError('planted load failure')\n")
+        with self.assertRaises(SystemExit) as caught:
+            _quiet_main(["--target", os.path.join(self.repo, "tools"), "--out", self.run_dir,
+                         "--tests", "test_boom"])
+        self.assertIn("RuntimeError: planted load failure", str(caught.exception))
+        self.assertEqual(_links_left(self.run_dir), [])
+
+
+# A real test module that reads testdata/ch_runs from its own __file__ as it loads.
+TESTDATA_MODULE = "ch_mcp/compare_scorestats.py"
+TESTDATA_TESTS = "ch_mcp.tests.test_compare_scorestats"
+
+
+@unittest.skipUnless(os.path.isfile(os.path.join(TOOLS, TESTDATA_MODULE)), "no " + TESTDATA_MODULE)
+class RealTestThatReadsTestdata(unittest.TestCase):
+    def test_its_mapping_run_loads_and_passes_with_no_bug(self):
+        tmp = tempfile.mkdtemp(prefix="py_mutate_td_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        run_dir = os.path.join(tmp, "run")
+        code = _quiet_main(["--target", TOOLS, "--out", run_dir, "--mutate", TESTDATA_MODULE,
+                            "--tests", TESTDATA_TESTS, "--map-only"])
+        self.assertEqual(code, 0)
+        with open(os.path.join(run_dir, "map.jsonl"), encoding="utf-8") as f:
+            tests, _, _, red = pm.build_map([json.loads(x) for x in f if x.strip()])
+        self.assertTrue(tests)
+        self.assertEqual(red, [])
+        self.assertEqual(_links_left(run_dir), [])
+
+
 def _absolute_path_imports(folder):
     """Test files that put a literal absolute path on sys.path or load a module from one."""
     found = []
