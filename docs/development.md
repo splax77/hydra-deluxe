@@ -546,7 +546,11 @@ game hits notes in chart order (TM-50), so when a press must be judged before
 earlier notes on its pads would be, every one of those notes that would still
 be unhit moves early, in chart order, each judged strictly after the one
 before it and inside its own window, with the room shared out equally
-(`chain_judge_times` in tools/replay_schedule.cpp). A moved chord whose Star
+(`chain_judge_times` in tools/replay_schedule.cpp). A press judged after its
+own chord's time, such as an anchor led late, does the same the other way:
+the later notes on its pads that it would take move late, in chart order,
+after it. A chord whose own time changes Star Power stays put inside such a
+run, and the run is placed around it (`span_judge_times`). A moved chord whose Star
 Power pay changes, because the move takes it across an activation's start or
 end, is listed in the file's top-level `overage`: one row per change, with
 its `chord`, `planned_judge_ms`, `judge_ms`, `activation`, `pay` (`into_sp`

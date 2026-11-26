@@ -289,10 +289,14 @@ struct PadChord {
 // TM-50 on docs/clone-hero/03-timing.md, followed as D322 item 1 rules. A
 // later chord's window is no reason to refuse. Unset when the press is safe.
 // With `judge_after_ms` the press is judged strictly after that time, so an
-// earlier chord's press judged no later than it is safe.
+// earlier chord's press judged no later than it is safe. With
+// `pressed_only` an earlier chord the player sends no press on the pad is no
+// reason to refuse, so the check asks only whether an earlier press is judged
+// too late.
 std::optional<std::string> far_press_refusal(const std::vector<PadChord>& chords, size_t place, double from_ms,
                                              double to_ms, const std::vector<Pad>& pads,
-                                             std::optional<double> judge_after_ms = std::nullopt);
+                                             std::optional<double> judge_after_ms = std::nullopt,
+                                             bool pressed_only = false);
 
 // The earlier chord on one of `pads` whose press the band of `chords[place]`
 // must wait for (TM-50): of the earlier chords whose windows meet `band`, the
@@ -336,7 +340,36 @@ struct ChainSlot {
 // goes halfway from its window's front edge to the later band's end, and a
 // run shares that room out. Where a slot's edge binds, the smallest room is
 // as large as the slots allow. Unset when no room above zero fits.
-std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot>& slots, double target_to_ms);
+// With `after_ms` every slot is also judged strictly after that time, the
+// latest an earlier press that stays put may be judged, and the first moved
+// press's room is measured from it when it is later than the slot's start.
+std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot>& slots, double target_to_ms,
+                                                     std::optional<double> after_ms = std::nullopt);
+
+// ---- a span of same-pad notes placed in chart order (TM-50) ---------------
+// A press aimed late, such as an anchor led late, leaves its note unhit until
+// it is judged, so the same-pad notes after it are judged after it; a press
+// that must be judged early needs the ones before it judged before it. A span
+// holds both: its chords in chart order, from a press that stays put to the
+// press the span must end before.
+
+// One chord of a span. A kept chord's press stays where another rule timed
+// it (its band, or its aim when from and to are equal); a moved chord may be
+// judged anywhere from `from_ms` to `to_ms`.
+struct SpanSlot {
+    double from_ms = 0.0;
+    double to_ms = 0.0;
+    bool kept = false;
+};
+
+// The judge times of a span's chords, given in chart order, so that each is
+// judged strictly after the one before it and the last before `target_to_ms`.
+// Each kept chord splits the span: the moved chords before it go before the
+// earliest it may be judged, and the ones after it after the latest, each run
+// between two kept chords placed by chain_judge_times. A kept chord's time is
+// its own `to_ms`, unchanged. Unset when a run does not fit, or when the last
+// kept chord may be judged no earlier than `target_to_ms`.
+std::optional<std::vector<double>> span_judge_times(const std::vector<SpanSlot>& span, double target_to_ms);
 
 // What stops an earlier chord's press from moving early: each fact by which
 // its time changes Star Power itself, not only what Star Power pays it.
@@ -349,8 +382,10 @@ struct EarlyMoveFacts {
     bool on_end = false;          // a final SP end is on its chord
     bool moves_end = false;       // it is the note an SP-end step's end moves with (Activation::end_anchor_tick)
     bool phrase_changes_side = false;  // it ends an SP phrase and the move takes it across an activation's start or end
+    bool late = false;            // the move asked for is late, not early
 };
-// The reason the press may not move, or unset when it is free.
+// The reason the press may not move, or unset when it is free. The same facts
+// hold a press in place whichever way it would move.
 std::optional<std::string> early_move_refusal(const EarlyMoveFacts& facts);
 
 // One activation as a moved note's pay is judged against it: its place in

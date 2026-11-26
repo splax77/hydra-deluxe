@@ -2959,3 +2959,191 @@ TEST_CASE("same-pad order: a moved note whose Star Power pay changes gives a row
     CHECK_FALSE(out[0].into_sp);
     CHECK(out[0].points == -value);
 }
+
+// ---- same-pad notes after a late press, placed in chart order (TM-50) ------
+// A press judged after its chord's own time, such as an anchor led late,
+// leaves its note unhit until then, so the later same-pad notes go after it.
+// The times below are hand-picked test inputs, each side 30 ms, except where a
+// comment names the chart they come from.
+namespace {
+
+// Kicks at `ms`, each pressed at its own time, indexed from `first_index`.
+std::vector<schedule::PadChord> kicks_at(const std::vector<double>& ms, int first_index) {
+    std::vector<schedule::PadChord> run(ms.size());
+    for (size_t i = 0; i < ms.size(); ++i) {
+        run[i].index = first_index + static_cast<int>(i);
+        run[i].ms = ms[i];
+        run[i].side_ms = 30.0;
+        run[i].chart_pads = {kKickPad};
+        run[i].sends = {schedule::PadSend{kKickPad, ms[i], ms[i]}};
+    }
+    return run;
+}
+
+// A moved slot: the chord's whole window.
+schedule::SpanSlot moved_slot(const schedule::PadChord& c) {
+    return schedule::SpanSlot{schedule::first_judge_ms(c.ms, c.side_ms), schedule::last_judge_ms(c.ms, c.side_ms),
+                              false};
+}
+
+// Checks a span's times: one a slot, each moved one inside its slot, each
+// strictly after the one before (after a kept one's latest, before a kept
+// one's earliest), a kept one left at its latest, and the last moved one
+// strictly before `target_to_ms`.
+void check_span(const std::vector<schedule::SpanSlot>& span, double target_to_ms, const std::vector<double>& times) {
+    REQUIRE(times.size() == span.size());
+    for (size_t k = 0; k < span.size(); ++k) {
+        if (span[k].kept) {
+            CHECK(times[k] == span[k].to_ms);
+            if (k > 0) {
+                CHECK(span[k].from_ms > times[k - 1]);
+            }
+            continue;
+        }
+        CHECK(times[k] >= span[k].from_ms);
+        CHECK(times[k] <= span[k].to_ms);
+        if (k > 0) {
+            CHECK(times[k] > times[k - 1]);
+        }
+    }
+    CHECK(times.back() < target_to_ms);
+}
+
+}  // namespace
+
+TEST_CASE("same-pad order: a late anchor pushes the later same-pad notes after it, in chart order") {
+    // An anchor kick at 1,000 ms led 12 ms late, then kicks at 1,004, 1,008
+    // and 1,020 ms.
+    std::vector<schedule::PadChord> run = kicks_at({1000.0, 1004.0, 1008.0, 1020.0}, 10);
+    const std::vector<schedule::Pad> kick = {kKickPad};
+    const double late = 1012.0;
+    run[0].sends = {schedule::PadSend{kKickPad, late, late}};
+    // Pressed at their own times, the kicks at 1,004 and 1,008 ms are judged
+    // while the anchor's note is still unhit, inside its window: the final
+    // check refuses them even though the schedule only presses them plain.
+    CHECK(schedule::far_press_refusal(run, 1, 1004.0, 1004.0, kick, std::nullopt, true).has_value());
+    CHECK(schedule::far_press_refusal(run, 2, 1008.0, 1008.0, kick, std::nullopt, true).has_value());
+    // The kick at 1,020 ms is judged after the anchor, so it stays.
+    CHECK_FALSE(schedule::far_press_refusal(run, 3, 1020.0, 1020.0, kick, std::nullopt, true).has_value());
+
+    // The two move after the anchor, before the kick at 1,020 ms.
+    const std::vector<schedule::SpanSlot> span = {schedule::SpanSlot{late, late, true}, moved_slot(run[1]),
+                                                  moved_slot(run[2])};
+    const std::optional<std::vector<double>> times = schedule::span_judge_times(span, run[3].ms);
+    REQUIRE(times.has_value());
+    check_span(span, run[3].ms, *times);
+    CHECK((*times)[1] > late);
+    for (size_t k = 1; k <= 2; ++k) run[k].sends = {schedule::PadSend{kKickPad, (*times)[k], (*times)[k]}};
+    // Now every kick finds the ones before it already hit.
+    for (size_t k = 1; k <= 2; ++k)
+        CHECK_FALSE(schedule::far_press_refusal(run, k, (*times)[k], (*times)[k], kick).has_value());
+    CHECK_FALSE(schedule::far_press_refusal(run, 3, 1020.0, 1020.0, kick, std::nullopt, true).has_value());
+}
+
+TEST_CASE("same-pad order: a late anchor and an early squeeze-in place the dense run between them together") {
+    // The five kicks of Hail The Sun - Discography (2025) at 5000% (chords
+    // 2617 to 2621, 1.65 ms apart), after an anchor kick 1.65 ms before them
+    // led 5 ms late, with the squeeze-in's band ending at 9,503.0 ms: before
+    // the last kick's own time, so that kick must move early while the ones
+    // the anchor would take move late.
+    std::vector<schedule::PadChord> run = kicks_at({9497.22, 9498.87, 9500.52, 9502.17, 9503.82, 9505.46}, 2616);
+    const std::vector<schedule::Pad> kick = {kKickPad};
+    const double late = 9502.22;
+    run[0].sends = {schedule::PadSend{kKickPad, late, late}};
+    const size_t last = run.size() - 1;
+    const schedule::Band band = schedule::end_band(run[last].ms, run[last].side_ms, 9503.0);
+    REQUIRE_FALSE(schedule::band_empty(band));
+    REQUIRE(run[last - 1].ms > band.to_ms);
+    REQUIRE(run[1].ms < late);
+
+    std::vector<schedule::SpanSlot> span = {schedule::SpanSlot{late, late, true}};
+    for (size_t k = 1; k < last; ++k) span.push_back(moved_slot(run[k]));
+    const std::optional<std::vector<double>> times = schedule::span_judge_times(span, band.to_ms);
+    REQUIRE(times.has_value());
+    check_span(span, band.to_ms, *times);
+    CHECK((*times)[1] > late);                  // a kick the anchor would take moves late
+    CHECK((*times)[last - 1] < run[last - 1].ms);  // the kick past the band's end moves early
+    for (size_t k = 1; k < last; ++k) run[k].sends = {schedule::PadSend{kKickPad, (*times)[k], (*times)[k]}};
+    for (size_t k = 1; k < last; ++k)
+        CHECK_FALSE(schedule::far_press_refusal(run, k, (*times)[k], (*times)[k], kick).has_value());
+    // The squeeze-in has room after the last of them.
+    const std::optional<schedule::SamePadFloor> floor = schedule::same_pad_floor(run, last, band, kick);
+    REQUIRE(floor.has_value());
+    CHECK(floor->place == last - 1);
+    const schedule::Band floored = schedule::floored_band(band, floor->after_ms);
+    CHECK_FALSE(schedule::band_empty(floored));
+    CHECK_FALSE(
+        schedule::far_press_refusal(run, last, floored.from_ms, floored.to_ms, kick, floor->after_ms).has_value());
+}
+
+TEST_CASE("same-pad order: a press with a fixed band inside a span is kept and the run placed around it") {
+    // After an anchor led late to 1,012 ms: a kick at 1,004 ms, an SP-end
+    // press judged by its band from 1,015 to 1,018 ms, and a kick at 1,016 ms,
+    // the span ending before 1,030 ms.
+    const std::vector<schedule::PadChord> run = kicks_at({1004.0, 1016.0}, 20);
+    const std::vector<schedule::SpanSlot> span = {schedule::SpanSlot{1012.0, 1012.0, true}, moved_slot(run[0]),
+                                                  schedule::SpanSlot{1015.0, 1018.0, true}, moved_slot(run[1])};
+    const std::optional<std::vector<double>> times = schedule::span_judge_times(span, 1030.0);
+    REQUIRE(times.has_value());
+    check_span(span, 1030.0, *times);
+    CHECK((*times)[1] > 1012.0);
+    CHECK((*times)[1] < 1015.0);  // before the band's start
+    CHECK((*times)[2] == 1018.0);  // the band is kept
+    CHECK((*times)[3] > 1018.0);  // after the band's end
+    // chain_judge_times on its own: one slot judged strictly after a kept
+    // press's latest time.
+    const std::optional<std::vector<double>> one =
+        schedule::chain_judge_times({schedule::ChainSlot{1000.0, 1040.0}}, 1030.0, 1018.0);
+    REQUIRE(one.has_value());
+    CHECK(one->front() > 1018.0);
+    CHECK(one->front() < 1030.0);
+}
+
+TEST_CASE("same-pad order: a span that cannot fit is refused") {
+    const std::vector<schedule::PadChord> run = kicks_at({1004.0}, 30);
+    // A kept press judged no earlier than the end the span must come before.
+    CHECK_FALSE(schedule::span_judge_times({schedule::SpanSlot{1012.0, 1012.0, true}}, 1012.0).has_value());
+    // A later kick whose window closes before the late press is judged.
+    CHECK_FALSE(schedule::span_judge_times(
+                    {schedule::SpanSlot{1040.0, 1040.0, true}, moved_slot(run[0])}, 1100.0)
+                    .has_value());
+    // A kick that must go before a kept band that starts before its window.
+    CHECK_FALSE(schedule::span_judge_times(
+                    {moved_slot(run[0]), schedule::SpanSlot{970.0, 980.0, true}}, 1100.0)
+                    .has_value());
+    // A kick that must go after a kept band's end but before an end that
+    // comes first.
+    CHECK_FALSE(schedule::span_judge_times(
+                    {schedule::SpanSlot{1000.0, 1020.0, true}, moved_slot(run[0])}, 1020.0)
+                    .has_value());
+    // A slot that may be judged only at the kept press's own time.
+    CHECK_FALSE(
+        schedule::chain_judge_times({schedule::ChainSlot{1018.0, 1018.0}}, 1030.0, 1018.0).has_value());
+}
+
+TEST_CASE("same-pad order: a note moved late whose Star Power pay changes gives a row with the engine's points") {
+    const Song song = plain_song({0, 192, 384});
+    const ReplayResult r = replay_path(song, {});
+    const ReplayChord& c = r.chords[1];
+    const ChordScoreTable table = chord_score_table(song, core::default_rules().sqout_rule);
+    const int64_t value = table.rows[1].sp;
+    REQUIRE(value > 0);
+    // Hydra's path paid it outside an activation whose press is judged 5 ms
+    // after it; judged 10 ms late it is now inside.
+    const schedule::SpSpan starting{3, 96, c.ms + 5.0, c.ms + 400.0};
+    const std::vector<schedule::PayChange> into = schedule::pay_changes(c.ms, c.ms + 10.0, {starting}, c);
+    REQUIRE(into.size() == 1);
+    CHECK(into[0].activation == 3);
+    CHECK(into[0].into_sp);
+    CHECK(into[0].points == value);
+    // Hydra's path paid it inside an activation that ends 5 ms after it;
+    // judged 10 ms late it is now past the end, outside.
+    ReplayChord paid = c;
+    paid.paid_by = {ReplayPayment{96, 0, -100.0}};
+    const schedule::SpSpan ending{4, 96, c.ms - 400.0, c.ms + 5.0};
+    const std::vector<schedule::PayChange> out = schedule::pay_changes(c.ms, c.ms + 10.0, {ending}, paid);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].activation == 4);
+    CHECK_FALSE(out[0].into_sp);
+    CHECK(out[0].points == -value);
+}
