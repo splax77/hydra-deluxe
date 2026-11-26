@@ -69,7 +69,8 @@ export interface Io {
 }
 
 // The hold at the song's first frame: launch_patch.json's `hold` block with
-// the toggle from `calls`. Only when ch_start armed a hold.
+// the toggle and the pause menu's Resume from `calls`. Only when ch_start
+// armed a hold.
 export interface HoldPlan {
     update_rva: string;
     ready_offset: string;
@@ -77,13 +78,23 @@ export interface HoldPlan {
     paused_offset: string;
     song_over_offset: string;
     song_time_offset: string;
+    menu_open_rva: string;
+    menu_game_manager_offset: string;
+    settings_changed_offset: string;
+    restart_after_pause_offset: string;
+    resume_restarts_offset: string;
+    menu_fader_offset: string;
+    menu_persistent_fader_offset: string;
+    menu_song_details_offset: string;
     toggle: GameCall;
+    resume: GameCall;
 }
 
 // The hold's part of the status. `state` is "armed" until the toggle call
 // that holds, then "held"; a release message makes it "releasing" until the
-// toggle call that lets go, and "released" once a later Update entry reads
-// isPaused clear. "refused" says why in `reason`, and no later call is made.
+// pause menu's Resume call that lets go, and "released" once a later Update
+// entry reads isPaused clear. "refused" says why in `reason`, and no later
+// call is made.
 // "cancelled" is an armed hold that a release message ended before the song
 // held: no call is made, now or later.
 // `update_calls` counts the GameManager.Update entries the hook saw;
@@ -238,11 +249,23 @@ function findCall(p: Record<string, unknown>, name: string): GameCall {
     return { name, rva: needRva(c, "rva"), returns: needText(c, "returns"), args: args as string[] };
 }
 
-// The one name of launch_patch.json's `calls` the hold uses.
+// The names of launch_patch.json's `calls` the hold uses: the toggle that
+// pauses, and the pause menu's Resume that lets go.
 const TOGGLE_CALL = "pause_toggle";
+const RESUME_CALL = "pause_menu_resume";
 
-// The armed hold with launch_patch.json's `hold` block and its toggle from
-// `calls`, checked field by field; null when no hold was armed (`armed`
+// The call `name` of the patch, refused unless it takes `count` pointers.
+function pointerCall(p: Record<string, unknown>, name: string, count: number,
+                     words: string): GameCall {
+    const call = findCall(p, name);
+    if (call.args.length !== count || !call.args.every((a) => a === "pointer")) {
+        throw new Error(`the call "${name}" needs ${words} "pointer" args`);
+    }
+    return call;
+}
+
+// The armed hold with launch_patch.json's `hold` block and its two calls
+// from `calls`, checked field by field; null when no hold was armed (`armed`
 // false or absent). Throws naming the first field that is missing or
 // malformed.
 export function readHold(raw: unknown, armed: unknown): HoldPlan | null {
@@ -258,10 +281,10 @@ export function readHold(raw: unknown, armed: unknown): HoldPlan | null {
         throw new Error(`a hold was armed, but the patch has no "hold" object`);
     }
     const b = block as Record<string, unknown>;
-    const toggle = findCall(p, TOGGLE_CALL);
-    if (toggle.args.length !== 3 || !toggle.args.every((a) => a === "pointer")) {
-        throw new Error(`the call "${TOGGLE_CALL}" needs three "pointer" args`);
-    }
+    // The toggle takes the GameManager and two nulls, as Update calls it;
+    // the Resume takes the PauseMenu and the method info, which is null.
+    const toggle = pointerCall(p, TOGGLE_CALL, 3, "three");
+    const resume = pointerCall(p, RESUME_CALL, 2, "two");
     return {
         update_rva: needRva(b, "update_rva"),
         ready_offset: needRva(b, "ready_offset"),
@@ -269,7 +292,16 @@ export function readHold(raw: unknown, armed: unknown): HoldPlan | null {
         paused_offset: needRva(b, "paused_offset"),
         song_over_offset: needRva(b, "song_over_offset"),
         song_time_offset: needRva(b, "song_time_offset"),
+        menu_open_rva: needRva(b, "menu_open_rva"),
+        menu_game_manager_offset: needRva(b, "menu_game_manager_offset"),
+        settings_changed_offset: needRva(b, "settings_changed_offset"),
+        restart_after_pause_offset: needRva(b, "restart_after_pause_offset"),
+        resume_restarts_offset: needRva(b, "resume_restarts_offset"),
+        menu_fader_offset: needRva(b, "menu_fader_offset"),
+        menu_persistent_fader_offset: needRva(b, "menu_persistent_fader_offset"),
+        menu_song_details_offset: needRva(b, "menu_song_details_offset"),
         toggle,
+        resume,
     };
 }
 
@@ -425,15 +457,78 @@ function refuseHold(hold: HoldStatus, why: string): void {
     hold.reason = why;
 }
 
+// What the hold keeps between its two hooks: whether the hold's own toggle
+// call is running, and the PauseMenu that call opened. The toggle's pause
+// branch opens the pause menu, so the menu hook fires inside that call.
+interface MenuCatch {
+    catching: boolean;
+    menu: string | null;
+}
+
+// Called by the hook on the pause menu's open method, with the PauseMenu.
+// The game opens the menu on every pause, so only the one inside the hold's
+// own toggle call is kept.
+function menuOpened(caught: MenuCatch, menu: string): void {
+    if (caught.catching) {
+        caught.menu = menu;
+    }
+}
+
+function samePointer(a: string, b: string): boolean {
+    return Number.parseInt(a, 16) === Number.parseInt(b, 16);
+}
+
+// Why the pause menu's Resume must not be called on this release, or null
+// when it may. Resume does what the menu's Resume button does only when
+// these reads pass; otherwise it opens a confirmation or restarts the song
+// (launch_patch.json's `hold` block names where each branch is).
+function resumeRefusal(plan: HoldPlan, io: Io, self: string, menu: string | null): string | null {
+    if (menu === null) {
+        return `no PauseMenu was caught when the hold paused (PauseMenu ${plan.menu_open_rva} ` +
+               `was not entered during the hold's toggle call), so there is no menu to resume`;
+    }
+    const owner = io.readPointer(menu, plan.menu_game_manager_offset);
+    if (!samePointer(owner, self)) {
+        return `the PauseMenu at ${menu} holds gameManager ${owner} ` +
+               `(+${plan.menu_game_manager_offset}), not the GameManager ${self} Update runs on`;
+    }
+    if (io.readByte(menu, plan.settings_changed_offset) !== 0) {
+        return `the PauseMenu's WasSettingsChanged (+${plan.settings_changed_offset}) is set, ` +
+               `so its Resume would open the restart confirmation`;
+    }
+    if (io.readByte(self, plan.restart_after_pause_offset) !== 0) {
+        return `GameManager.RestartAfterPause (+${plan.restart_after_pause_offset}) is set, ` +
+               `so the menu's Resume would restart the song`;
+    }
+    if (io.readByte(menu, plan.resume_restarts_offset) !== 0) {
+        return `the PauseMenu's flag at +${plan.resume_restarts_offset} is set, so its Resume ` +
+               `would restart the song`;
+    }
+    // Resume throws when one of these object fields is null.
+    const objects: [string, string][] = [
+        ["persistantElementsFader", plan.menu_persistent_fader_offset],
+        ["songDetails", plan.menu_song_details_offset],
+        ["fader", plan.menu_fader_offset],
+    ];
+    for (const [name, offset] of objects) {
+        if (isNull(io.readPointer(menu, offset))) {
+            return `the PauseMenu's ${name} (+${offset}) is null, so its Resume would throw`;
+        }
+    }
+    return null;
+}
+
 // Called by the Update hook each time GameManager.Update is entered, on the
 // game's thread, with the GameManager. Armed: after the loader's first run,
 // on the first entry whose GameManager is ready to play the song (the
-// checks HoldPlan's block names), call the toggle once, which pauses; held
-// when isPaused reads set after it. Releasing: the first entry after the
-// release message calls the toggle again, which unpauses, and a later entry
-// that reads isPaused clear makes it released. A failure refuses the hold
-// and no later call is made.
-function updateEntered(status: Status, plan: HoldPlan, io: Io, self: string): void {
+// checks HoldPlan's block names), call the toggle once, which pauses and
+// opens the pause menu; held when isPaused reads set after it. Releasing:
+// the first entry after the release message calls the pause menu's Resume,
+// which hides the menu and unpauses, unless resumeRefusal names a reason;
+// a later entry that reads isPaused clear makes it released. A failure
+// refuses the hold and no later call is made.
+function updateEntered(status: Status, plan: HoldPlan, io: Io, caught: MenuCatch,
+                       self: string): void {
     const hold = status.hold!;
     hold.update_calls += 1;
     if (hold.state === "refused" || hold.state === "released" || hold.state === "cancelled") {
@@ -447,7 +542,12 @@ function updateEntered(status: Status, plan: HoldPlan, io: Io, self: string): vo
                 || io.readByte(self, plan.song_over_offset) !== 0) {
                 return;
             }
-            toggle(plan, io, self);
+            caught.catching = true;
+            try {
+                toggle(plan, io, self);
+            } finally {
+                caught.catching = false;
+            }
             if (io.readByte(self, plan.paused_offset) === 0) {
                 return refuseHold(hold, `the pause toggle was called and isPaused ` +
                                   `(+${plan.paused_offset}) still reads clear`);
@@ -460,10 +560,14 @@ function updateEntered(status: Status, plan: HoldPlan, io: Io, self: string): vo
         if (hold.state === "held" && hold.release_asked) {
             if (!paused) {
                 return refuseHold(hold, `a release was asked, and isPaused ` +
-                                  `(+${plan.paused_offset}) already reads clear, so the toggle ` +
-                                  `would pause the song again; it was not called`);
+                                  `(+${plan.paused_offset}) already reads clear, so the menu's ` +
+                                  `Resume would pause the song again; nothing was called`);
             }
-            toggle(plan, io, self);
+            const why = resumeRefusal(plan, io, self, caught.menu);
+            if (why !== null) {
+                return refuseHold(hold, `the release was refused: ${why}; nothing was called`);
+            }
+            io.call(plan.resume, [caught.menu!, NULL_POINTER]);
             hold.state = "releasing";
             return;
         }
@@ -538,7 +642,10 @@ export function applyPatch(patch: Patch, io: Io, module: ModuleSeen,
         status.patched_at_ms = now();
         io.hookEntry(patch.loader_rva, () => loaderRan(status, patch, io, speed));
         if (hold !== null) {
-            io.hookSelfEntry(hold.update_rva, (self) => updateEntered(status, hold, io, self));
+            const caught: MenuCatch = { catching: false, menu: null };
+            io.hookSelfEntry(hold.update_rva,
+                             (self) => updateEntered(status, hold, io, caught, self));
+            io.hookSelfEntry(hold.menu_open_rva, (menu) => menuOpened(caught, menu));
         }
         status.state = "patched";
     } catch (e) {
