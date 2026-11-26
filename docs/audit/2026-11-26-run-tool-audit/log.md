@@ -16,6 +16,7 @@ The audit's running record: pins, T0's checks, each task's runs, and the open li
 ## Runs
 
 - T1 run 1 (RTA-CAL, Sonnet scout), 2026-11-26. Against the 7 firm key items: found K-01 and K-04; partial on K-02 (named the owner, not every decision site) and K-07 (flagged the 15 ms constant but framed it as a split with the 3 ms backend leeway, the withdrawn error); missed K-03, K-05 and K-06. Cause, from the report: it listed engine fields the file reads (`deact_tick`, `transfer_post`, `SPSqueeze::transfer`) as correct uses without asking whether a function answers the question; and the calibration brief did not carry the one-end ruling. Reported to the user. Fix: both rules added to `briefs/calibrate.md` and the second to `briefs/common.md` ("Reading an engine value is not asking the engine"). Neither names a key item. Run 2 is the last allowed.
+- T1 run 2 (RTA-CAL-2, fresh Sonnet scout), 2026-11-26. Found K-01, K-02, K-03, K-04 and K-05 with owners and tables; partial on K-06 (flagged line 689's fixed `transfer_post->late` with no owner, but not the per-step scale, `step_transfer_scale`); missed K-07 (the 15 ms `kSpEndLeadMs` is not in the report). The leeway was kept apart from the frame correctly. Second miss: by T1's cap the audit stops here and goes to the user. Likely cause of the K-07 miss: the calibration brief asks for "places where the file breaks Hydra's own rules" and never names the audit's kinds, so a number nobody chose (K3) was never asked for.
 
 ## Open list
 
