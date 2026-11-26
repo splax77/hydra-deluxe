@@ -17,8 +17,9 @@ watch_checks.py and sp_compare.py read the log.
 `wall_s` is the computer's clock in seconds since 1970 (time.time), so a row
 can be lined up with log_tail.py's wall-clock lines.
 
-The run ends when the song clock stops (live.StoppedCheck: frozen too long,
-or jumped back), when the engine can no longer be read, on Ctrl-C, at
+The run ends when the song clock stops (live.StoppedCheck: frozen too long
+after it first moved, or jumped back), when the engine can no longer be
+read, on Ctrl-C, at
 RUN_CAP_S of wall time, or when the caller's should_stop says so (the `ch`
 MCP server's ch_sp_watch_stop).
 
@@ -116,11 +117,18 @@ def watch(
     clock stopping (live.StoppedCheck raises), a failed read (OSError),
     Ctrl-C, `cap_s` seconds of `now()` since the start, or `should_stop`
     returning True (reason STOPPED_REASON). `should_stop` is asked before
-    each poll, beside the cap."""
+    each poll, beside the cap.
+
+    The frozen check waits for the clock's first move (StoppedCheck's
+    wait_for_move). ch_run_chart starts the watch on a held song, whose clock
+    stands still until the play releases it, so the hold must not end the
+    watch. Every other caller starts the watch after the engine search saw
+    the clock move, so its clock moves at the next read and the check counts
+    from there as before. The cap counts from the start either way."""
     start = now()
     first = snapshot()
     t = now()
-    stopped = live.StoppedCheck(first.clock_s, t)
+    stopped = live.StoppedCheck(first.clock_s, t, wait_for_move=True)
     write_row(watch_row(t, first))
     rows = 1
     last_written = logged_values(first)

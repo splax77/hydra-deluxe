@@ -196,6 +196,59 @@ class WatchTest(unittest.TestCase):
         self.assert_one_row_per_read(rows, served)
         self.assertEqual(summary.rows, 3)
 
+    def held_watch(self, after_release):
+        """A watch on a song held still for twice live.STALL_S, as
+        ch_run_chart starts one, on a fake wall clock that each sleep moves
+        on. The held reads stand at the clock of the live run of 2026-11-26
+        (speed-run-plain/live-5, sp_watch-1.csv), then `after_release`
+        follows. Returns the summary, the rows and each row's fake time."""
+        fake = [0.0]
+
+        def sleep(seconds):
+            fake[0] += seconds
+
+        poll_s = live.STALL_S / 4
+        held = [snap_at(-2.0)] * (int(2 * live.STALL_S / poll_s) + 1)
+        rows = []
+        summary = sp_watch.watch(snapshots(held + after_release), rows.append,
+                                 now=lambda: fake[0], sleep=sleep, poll_s=poll_s)
+        return summary, [dict(zip(WATCH_COLUMNS, r)) for r in rows], poll_s
+
+    def test_a_watch_started_on_a_held_clock_outlasts_the_stall_and_records_the_song(self):
+        summary, written, _ = self.held_watch(
+            [snap_at(-1.0), snap_at(-0.99, sp_amount_u32=96), snap_at(-0.98), OSError("gone")])
+        # The hold did not end it: the failed read after the release did.
+        self.assertEqual(summary.reason, "lost the engine (gone)")
+        # The first row is the held clock, and every read after the release
+        # is a row, written after more than STALL_S of holding.
+        self.assertEqual([r["clock_s"] for r in written], [-2.0, -1.0, -0.99, -0.98])
+        self.assertGreater(written[1][sp_watch.WALL_COLUMN] - written[0][sp_watch.WALL_COLUMN],
+                           live.STALL_S)
+        self.assertEqual(written[2]["sp_amount_u32"], 96)
+
+    def test_after_a_held_start_a_clock_that_stops_still_ends_the_watch(self):
+        # After the release the clock moves once, then holds again for twice
+        # the stall, as a song that ended.
+        stopped_reads = [snap_at(-1.0)] * 9
+        summary, _, _ = self.held_watch([snap_at(-1.0)] + stopped_reads)
+        with self.assertRaises(live.ClockFrozen) as frozen:
+            live.StoppedCheck(-1.0, 0.0).check(-1.0, 2 * live.STALL_S)
+        self.assertEqual(summary.reason, str(frozen.exception))
+        self.assertEqual(summary.last_clock_s, -1.0)
+
+    def test_the_cap_still_ends_a_watch_held_past_it(self):
+        fake = [0.0]
+
+        def sleep(seconds):
+            fake[0] += seconds
+
+        cap_s = 3 * live.STALL_S
+        poll_s = live.STALL_S / 4
+        summary = sp_watch.watch(snapshots([snap_at(-2.0)] * 100), lambda row: None,
+                                 now=lambda: fake[0], sleep=sleep, poll_s=poll_s, cap_s=cap_s)
+        self.assertIn(f"{cap_s:g} s", summary.reason)
+        self.assertGreaterEqual(fake[0], cap_s)
+
     def assert_one_row_per_read(self, rows, served):
         """Each written row is sp_watch.watch_row of the read it was written
         from, at the wall time the row holds, one row per read in order."""
