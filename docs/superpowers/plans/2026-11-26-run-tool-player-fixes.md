@@ -20,7 +20,7 @@ Two more tasks wait. PL5 follows PL1, because both edit `play_chart.py`; it make
 
 The kit agent's frame pick does not change (Q2, IN-93 and IN-95). No task edits a rule in `press_schedule.ts` or `kit.ts`.
 
-One change would alter what a keys-route run sends, and the user's words do not name it. It is Question 1, and it is item 1 of "For the user" at the top of the schedule plan. Nothing is left under Stops: task J1 settled each from the user's recorded words, and `docs/audit/2026-11-26-run-tool-audit/log.md`, section "J1", holds each settlement.
+One change would have altered what a keys-route run sends, and the user's words do not name it. It was Question 1, item 1 of "For the user" at the top of the schedule plan. No kept run shows a later press sent past its window, so it is decided: no change, no task PL6. Nothing is left under Stops: task J1 settled each from the user's recorded words, and `docs/audit/2026-11-26-run-tool-audit/log.md`, section "J1", holds each settlement.
 
 The order of every task across the three plans, and which task owns which file when, is the table in the schedule plan's "Other plans" section.
 
@@ -119,7 +119,7 @@ Files owned: `tools/ch_mcp/agent/press_schedule.ts` (one comment line).
 
 Blocked by: nothing. Rows closed: the kit half of L-F2-002, L-F2-035 and L-F2-036 (F2-O5).
 
-The picker's header says a window's edges are "both inside (TM-27)" (P23). TM-25 is the block that holds that rule (P22). The comment is changed to name TM-25. No code line changes, so the compiled agent does not change. Whether a comment edit needs the compiled agent rebuilt is unchecked (P36): the executor reads the stamp check before it edits, and if a rebuild is needed it says so in its report and the main session does it.
+The picker's header says a window's edges are "both inside (TM-27)" (P23). TM-25 is the block that holds that rule (P22). The comment is changed to name TM-25. No code line changes, so the compiled agent's behaviour does not change. The compiled agent does need a rebuild after it (P36: the stamp hashes each source file's whole text, comments included), and the executor says so in its report; the main session does the build.
 
 Acceptance criteria.
 
@@ -133,14 +133,14 @@ Blocked by: PL1 (same file). It blocks PL2 and the compare plan's CF8, which cal
 
 The draft made this task wait for a schedule-plan task that would write each activation's screen number into the schedule file. The schedule plan has no such task and will not get one: J1 settled that the file's fields stay counted from 0 and only text counts from 1 (`log.md`, "J1", resting on D354 item 5's word "text"). So this task no longer waits on the schedule plan.
 
-`load_schedule`'s refusal for a squeeze the game cannot make prints `activation {index}` from the file's 0-based `index`, in the refusal and in the label it gives a squeeze's fields (P24). D354 item 5 says run-tool text numbers activations from 1, as the screens do. The screens count it in C++, at three sites with no shared function (F3-O1), and Python cannot call them. So the Python tools get one home for it: one small function in `play_chart.py` that gives the number text shows for a place counted from 0. This task's two text lines call it. PL2's path refusal and CF8's ready lines call it too. No other Python line adds one to an index for text. The file's `index` is read exactly as before.
+`load_schedule`'s refusal for a squeeze the game cannot make prints `activation {index}` from the file's 0-based `index`, in the refusal and in the label it gives a squeeze's fields (P24). D354 item 5 says run-tool text numbers activations from 1, as the screens do. The screens count it in C++, at three sites with no shared function (F3-O1), and Python cannot call them. So the Python tools get one home for it: one small function in `play_chart.py` that gives the number text shows for a place counted from 0. This task's two text lines call it. PL2's path refusal and CF8's ready lines call it too. Two more Python sites already count a path place for text: `sp_compare.py:616` (`path activation {k + 1}`), which the compare plan's CF4 changes to call this function, and `_Activation.number` at `sp_compare.py:301`, which is the order the game made its activations in, not a path place, and stays. No other Python line adds one to an index for text (searched `tools/ch_mcp/*.py` and `tools/ch_probe/experiments/*.py` for `+ 1` on an activation or path index). The file's `index` is read exactly as before.
 
 The three C++ screen sites stay three. Merging them is in `src/app` and `src/pathbuilder`, no run-tool row needs it, and no plan here holds it; J1's report names it for the main session.
 
 Acceptance criteria.
 
 - E1. The function gives 1 for the first place and 2 for the second. The test says so directly, because "the first reads 1" is the behaviour D354 item 5 asks for.
-- E2. A schedule file with an infeasible squeeze in its second activation is refused with text that holds the function's number for that activation's `index` and does not hold the bare index as the activation's number. The test calls the function for the expected number. Its file is the test file's existing infeasible-squeeze case (P35, unchecked): the executor finds it by the refusal's text, and if there is none, or none has the squeeze past the first activation, it stops and reports, and the main session makes one with `hydra_replay schedule`, because that needs a build.
+- E2. A schedule file with an infeasible squeeze in its second activation is refused with text that holds the function's number for that activation's `index` and does not hold the bare index as the activation's number. The test calls the function for the expected number. Its file is built in the test from the existing case `test_an_infeasible_squeeze_stops_the_load_naming_it` (`tools/ch_probe/tests/test_play_chart.py:231`, P35), which holds one activation at `index` 0: the new test copies that document, gives it a second activation with `index` 1 that holds the infeasible squeeze, and asks the loader. No built `hydra_replay` is needed.
 - E3. The diff changes no read of the file's `index` and no key the loader requires. The reviewer reads the diff for that; the existing loader tests pass unchanged.
 
 ### PB1: one conversion base, and the docstring that matches
@@ -151,7 +151,7 @@ Blocked by: `claude/schedule-refusal-fixes` landing on main (not planned here), 
 
 On the branch the player keeps two bases for the read-end sum and picks one by the file's `conversion_from` key (P26). The file writes only "plan" (F5-O21). So the second base answers for a file nobody writes. The stored base goes. A press timed from an end read whose file lacks `conversion_from` is refused naming the key, the way the loader refuses every other missing key (P25). The `retime_from_end` docstring is rewritten to say what the function does on the branch: the plan base, and the floor (F5-O27c). The TM-50 comment in this file points at `src/core/pad_order.h`, which exists once the branch sits on main (F2-O13).
 
-P27 is unchecked: the executor reads how the branch's loader reads `conversion_from` before it edits, and stops if a value other than "plan" is accepted anywhere else.
+P27 is checked at the pin `a1f07c97c`. Main has since merged the branch, so the executor rereads how the loader reads `conversion_from` on main's tip before it edits, and stops if a value other than "plan" is accepted anywhere else.
 
 Acceptance criteria.
 
@@ -181,7 +181,7 @@ All of these are message wording, a carried-out value, or a refusal the recorded
 
 ## Questions
 
-Question 1 is open. It is item 1 of "For the user" at the top of the schedule plan, with what was searched for a real chart. A yes adds task PL6, on `play_chart.py` after PL5 and before PB1. Question 2 was settled by J1 and is kept below as a record.
+Question 1 is decided: no change and no task PL6, because no kept run shows the case (item 1 of "For the user" at the top of the schedule plan holds the search). It is kept below as a record, and it comes back as a question if a real run shows a later press sent past its window. Question 2 was settled by J1 and is kept below as a record.
 
 1. **A later press of a split chord, on the keys route, after its window has closed.** The kit route drops a later group once its judge time is past its window's back edge (`press_schedule.ts:848-851`). The keys route tests only the chord's first press (`play_chart.py:939-940`) and then sends every later group whatever the clock says (`:959-962`). The game's rule is TM-25: a note is missed once the clock is strictly past its window end. So today the keys route can send a press the game can only count as a miss. Should the keys route test each later group against its own back edge, with the clock read it already takes for that group, and drop it when past? A yes adds one small task on `play_chart.py` after PL1. Rows: L-F5-009. It changes what a keys-route run sends, which is why it is asked.
 
@@ -202,6 +202,7 @@ None left. The draft stopped on five groups of rows. J1 settled each as below; `
 - L-F5-001, -002 (kit side, F5-O1): `found`. `JUDGE_FRAMES` already cites IN-93. Nothing to build. Keys side (F5-O2): `none`; `log.md` says no change, open list.
 - L-F5-003, -004, -005: Q2, no change.
 - L-F5-010, and the frame part of L-F5-018: the two routes differ because the keys route has no judge time to predict (F5-O2, `none`). No change, by `log.md`.
+- L-F5-009 (F5-O28, Question 1): no change. No kept run sends a later group past its window (the schedule plan's "For the user", item 1). It comes back as a question if one does.
 - L-F5-011, -012, -013 (F5-O5, F5-O6): the keys side waits on F5-O2 and Question 1. The older `kit.ts` press handler takes no chart window and no schedule; its own comment says it follows the play route's frame rule. The pad wait in the picker has no sentence of its own to merge onto. Left as they are.
 - L-F5-014: the hold (F5-O7a) is `found`, no change. The gap (F5-O7b) is `none`; `log.md` says no change, open list.
 - L-F5-020, -021 (F5-O11, F5-O12): the pad tables agree for every in-scope pad. The one case that differs, red or kick with a cymbal flag, is out of scope by the user's words (`log.md`, "Scope decisions").
@@ -282,18 +283,18 @@ Reread by task J1 at `ebc354cd59348991418285a3f3bb5f865c398cf6`. A row whose Sta
 | P23: The picker's header cites TM-27 for "both inside"; the picker drops a press only when its prediction is strictly past the back edge | code | `tools/ch_mcp/agent/press_schedule.ts:61-62`, `tools/ch_mcp/agent/press_schedule.ts:848-865` | checked 2026-11-26 at ebc354cd |
 | P24: The infeasible-squeeze refusal prints the file's activation `index` as it is | code | `tools/ch_probe/experiments/play_chart.py:318-332` | checked 2026-11-26 |
 | P25: A missing key in a schedule file is refused naming the key | code | `tools/ch_probe/experiments/play_chart.py:263-279` | checked 2026-11-26 |
-| P26: On the branch the player picks the plan base or the stored base by `conversion_from` | code | `C:/Users/Patrick/Downloads/Hydra/hydra-test/worktrees/run-tool-audit-branch-pin/tools/ch_probe/experiments/play_chart.py:448-467` | checked 2026-11-26, at the branch pin a1f07c97 |
-| P27: On the branch the loader accepts no `conversion_from` value but "plan" or a missing key | unchecked | `C:/Users/Patrick/Downloads/Hydra/hydra-test/worktrees/run-tool-audit-branch-pin/tools/ch_probe/experiments/play_chart.py` (lines 444-445 only were read; the loader's read of the key was not) | PB1 |
-| P28: On the branch the player holds `_floored`, `_after_floor` and `_plain_at` | code | `C:/Users/Patrick/Downloads/Hydra/hydra-test/worktrees/run-tool-audit-branch-pin/tools/ch_probe/experiments/play_chart.py:605-639` | checked 2026-11-26, at the branch pin |
+| P26: On the branch the player picks the plan base or the stored base by `conversion_from` | code | `a1f07c97c:tools/ch_probe/experiments/play_chart.py:448-467` | checked 2026-11-26, at the branch pin a1f07c97 |
+| P27: On the branch the loader accepts no `conversion_from` value but "plan" or a missing key (read as none), and the writer writes the key on every press, `null` for a press with no link. | code | `a1f07c97c:tools/ch_probe/experiments/play_chart.py:437-444`, `a1f07c97c:tools/replay_schedule.cpp:1518` | checked 2026-11-26 by J1-review at the pin; the same lines are in main's merge `ddbd0a921` and were not reread there |
+| P28: On the branch the player holds `_floored`, `_after_floor` and `_plain_at` | code | `a1f07c97c:tools/ch_probe/experiments/play_chart.py:605-639` | checked 2026-11-26, at the branch pin |
 | P29: The keys route tests only the head against its back edge and sends later groups unchecked | code | `tools/ch_probe/experiments/play_chart.py:937-962` | checked 2026-11-26 |
 | P30: `song_speed_refusal` reads a missing `speed_percent` as 100 | code | `tools/ch_mcp/game_tools.py:514-548` | checked 2026-11-26 at ebc354cd; the comment on the default says such files were made before `hydra_replay` took a speed |
 | P31: D318 item 2 records "Stop the run (Recommended)" for a score file that lacks a key the play depends on | code | `docs/audit/2026-10-03-fix-decisions.md:1833` | checked 2026-11-26 |
 | P32: D354 item 5 says run-tool text numbers activations and paths from 1 | code | `docs/audit/2026-10-03-fix-decisions.md:2051` | checked 2026-11-26 |
 | P33: F5-O2 and F5-O7b take no change and go on the open list | code | `docs/audit/2026-11-26-run-tool-audit/log.md:104-109` | checked 2026-11-26 |
 | P34: The older `kit.ts` press handler's comment says it follows the play route's frame rule | code | `tools/ch_mcp/agent/kit.ts:527-563` | checked 2026-11-26 at ebc354cd |
-| P35: The player's test file already holds a schedule with an infeasible squeeze past the first activation | unchecked | the test file was not opened; the refusal it would test is at `tools/ch_probe/experiments/play_chart.py:318-332` | PL5 (E2: the executor finds the case by the refusal's text and stops if there is none) |
+| P35: The player's test file holds one infeasible-squeeze case, with one activation at `index` 0 and no second one; it builds its document by dict, so a variant with a second activation needs no build. | code | `tools/ch_probe/tests/test_play_chart.py:231-246`, `tools/ch_probe/experiments/play_chart.py:318-332` | checked 2026-11-26 by J1-review; the earlier text said the case might hold a second activation, and it does not |
 | P37: `path_index_refusal` prints the file's path index and the caller's `path_index` as they are, both from 0 | code | `tools/ch_mcp/game_tools.py:495-511` | checked 2026-11-26 at ebc354cd |
-| P38: The screens count an activation's number as its place plus one at three sites, with no shared function, and the file's `index` is the place from 0 | unchecked | reported by `docs/audit/2026-11-26-run-tool-audit/owner-map-F3.md` (row O1); J1 did not open the three screen files | PL5 (it builds one Python function and changes no C++; its reviewer opens the three sites the row names) |
-| P36: A comment-only edit to `press_schedule.ts` needs no rebuild of the compiled agent | unchecked | `tools/ch_mcp/agent/press_schedule.ts` (the stamp files beside it were listed, not read) | PL4 |
+| P38: The screens count an activation's number as its place plus one at three sites, with no shared function, and the file's `index` is the place from 0. | code | `src/app/path_view.cpp:292` (`view.acts.size() + 1`; `src/app/path_view.h:165` says 1-based), `src/app/preview_view.cpp:803` (`std::to_string(i + 1)`), `src/pathbuilder/pb_text.cpp:84` (`std::to_string(i + 1)`) | checked 2026-11-26 by J1-review; a search of `src` for a shared activation-number function (`act_number`, `activation_number`, `activation_label`) found none |
+| P36: A comment-only edit to `press_schedule.ts` makes the compiled agent's stamp read stale, so the agent must be rebuilt before a run loads it. | code | `tools/ch_mcp/build_stamp.py:76-81,154-159,198-205` (the stamp holds a SHA-256 of each source file's whole text, and `check` refuses the agent when one differs), `tools/ch_mcp/bot_run.py:733` | checked 2026-11-26 by J1-review; the earlier text had this as unchecked and as "needs no rebuild", which is wrong |
 
 This plan has no live steps: every check is a Python test that needs no game.
