@@ -6,23 +6,26 @@ overlay_logs names), the `hydra_replay score --path` JSON the run played, the
 route the run pressed through and the run's stop reason. Pure logic: no
 process, no game.
 
-The score check (D319 item 1) is compare_scores: a chord passes when the
-game's score step for it equals Hydra's points for it. A keyboard press
-carries no strike velocity, so the keys route forgives a ghost or accent
-chord and the kit route does not. A chord of the score JSON with no row in
-the log fails, and so does a run whose stop reason is not the song's end
-(stop_check). The log's send column, and an older log's `hit` column, are
-not read here.
+Nothing here decides whether a run passed: compare_scorestats.compare is
+the one place that does (D354 item 6). Every line this tool prints is a
+clue to where a run went off.
 
-The report prints the first FAIL with the two numbers, the counts, the final
-totals side by side and the spread of the press times against the chart (the
-clock at the read before the send minus the chord's ms).
+compare_scores sets the game's score step at each chord beside Hydra's
+points for it (chord_points). A keyboard press carries no strike velocity,
+so on the keys route a ghost or accent chord whose step differs is marked
+apart from the other differences. The report also names the chords the log
+has no row for and how the run ended (stop_check). The log's send column,
+and an older log's `hit` column, are not read here.
+
+The report prints the first difference with the two numbers, the counts,
+the final totals side by side and the spread of the press times against the
+chart (the clock at the read before the send minus the chord's ms).
 
 Usage:
     python tools\\ch_probe\\experiments\\score_compare.py <press.csv> <score.json>
         --route kit|keys --stop <RunResult.stop> [--stop-message <text>]
 
-Exits 0 when every check passes, 1 otherwise.
+Exits 0 once the report has printed.
 """
 
 from __future__ import annotations
@@ -100,8 +103,11 @@ class Press:
 
 @dataclass(frozen=True)
 class HydraChord:
-    """One chord of the score JSON: its `index`, Hydra's `cum.total` after it,
-    and whether any of its notes is a ghost or an accent."""
+    """One chord of the score JSON: its `index`, Hydra's running total after
+    it as the game's counter shows it (`cum_onscreen_total`;
+    ReplayChord::cum_onscreen_total in src/core/replay.h says how a solo's
+    bonus lands in it), and whether any of its notes is a ghost or an
+    accent."""
     index: int
     total: int
     ghost_or_accent: bool
@@ -133,18 +139,25 @@ def load_press_log(path: str) -> List[Press]:
 
 def chords_from_score(score: dict) -> List[HydraChord]:
     """The chords of a parsed score JSON, in its order."""
-    return [HydraChord(c["index"], c["cum"]["total"],
+    return [HydraChord(c["index"], c["cum_onscreen_total"],
                        any(n["dynamic"] in _DYNAMIC_WORDS for n in c["notes"]))
             for c in score["chords"]]
 
 
-# --- the score check ------------------------------------------------------------
+def chord_points(chords: Sequence[HydraChord]) -> dict:
+    """{chord index: Hydra's points for it}: the chord's `total` minus the
+    chord's before it in the score JSON (0 before the first)."""
+    return {c.index: c.total - (chords[i - 1].total if i > 0 else 0)
+            for i, c in enumerate(chords)}
+
+
+# --- the score step -------------------------------------------------------------
 
 @dataclass(frozen=True)
-class ChordVerdict:
-    """The score check at one chord. `status` is "equal" (the step equals
+class ChordStep:
+    """The score step at one chord. `status` is "equal" (the step equals
     Hydra's points), "ghost_accent" (it does not, on a keys-route chord with a
-    ghost or accent note) or "FAIL". `game` is the game's step and `hydra`
+    ghost or accent note) or "differs". `game` is the game's step and `hydra`
     Hydra's points; `score_after` is the game's score after the chord."""
     index: int
     game: int
@@ -155,53 +168,54 @@ class ChordVerdict:
 
 
 def compare_scores(presses: Sequence[Press], chords: Sequence[HydraChord],
-                   route: str) -> List[ChordVerdict]:
-    """One verdict per chord the log has rows for, in log order. Consecutive
+                   route: str) -> List[ChordStep]:
+    """One step per chord the log has rows for, in log order. Consecutive
     rows with one index are one chord (a split chord has a row per press):
     the game's step is the score after its last row minus the score before
-    its first, and Hydra's points are its `cum.total` minus the chord's
-    before it in the score JSON. Raises ValueError for a press whose index is
-    not in the score JSON and for a route that is neither ROUTE_KEYS nor
-    ROUTE_KIT."""
+    its first, and Hydra's points are chord_points'. Raises ValueError for a
+    press whose index is not in the score JSON and for a route that is
+    neither ROUTE_KEYS nor ROUTE_KIT."""
     if route not in (ROUTE_KEYS, ROUTE_KIT):
         raise ValueError(f"route {route!r} is neither {ROUTE_KEYS!r} nor {ROUTE_KIT!r}")
-    position = {c.index: i for i, c in enumerate(chords)}
-    verdicts: List[ChordVerdict] = []
+    by_index = {c.index: c for c in chords}
+    hydra = chord_points(chords)
+    steps: List[ChordStep] = []
     k = 0
     while k < len(presses):
         first = presses[k]
-        if first.index not in position:
+        if first.index not in by_index:
             raise ValueError(f"press for chord index {first.index} is not in the score JSON")
         last = k
         while last + 1 < len(presses) and presses[last + 1].index == first.index:
             last += 1
-        i = position[first.index]
-        chord = chords[i]
-        points = chord.total - (chords[i - 1].total if i > 0 else 0)
+        chord = by_index[first.index]
+        points = hydra[first.index]
         step = presses[last].score_after - first.score_before
         if step == points:
             status = "equal"
         elif route == ROUTE_KEYS and chord.ghost_or_accent:
             status = "ghost_accent"
         else:
-            status = "FAIL"
-        verdicts.append(ChordVerdict(first.index, step, points, presses[last].score_after,
-                                     status, chord.ghost_or_accent))
+            status = "differs"
+        steps.append(ChordStep(first.index, step, points, presses[last].score_after,
+                               status, chord.ghost_or_accent))
         k = last + 1
-    return verdicts
+    return steps
 
 
 def stop_check(stop: Optional[str], message: str = "") -> tuple:
-    """(passed, the PASS or FAIL line for how the run ended). Only STOP_DONE,
-    play_chart's stop for a run that reached the song's end, passes (D319
-    item 1); a stop that was not given fails too. `message` is the run's
-    RunResult.message, printed beside a failing stop."""
+    """(whether the run reached the song's end, the line saying how it
+    ended). Only STOP_DONE, play_chart's stop for a run that reached the
+    song's end, gives true; a stop that was not given gives false. The line
+    carries no verdict word: sp_compare counts the true or false as a clue.
+    `message` is the run's RunResult.message, printed beside a stop that is
+    not STOP_DONE."""
     if stop is None:
-        return False, "FAIL run end: the run's stop reason was not given"
+        return False, "run end: the run's stop reason was not given"
     if stop == STOP_DONE:
-        return True, "PASS run end: the run reached the song's end"
+        return True, "run end: the run reached the song's end"
     why = f": {message}" if message else ""
-    return False, f"FAIL run end: the run stopped before the song's end ({stop}){why}"
+    return False, f"run end: the run stopped before the song's end ({stop}){why}"
 
 
 # --- the press-time spread ----------------------------------------------------------
@@ -222,50 +236,55 @@ def spread(values: Sequence[float]) -> tuple:
 
 # --- the report ---------------------------------------------------------------------
 
+# The report's first line.
+DECIDES_NOTHING = ("Clues: these lines decide nothing "
+                   "(ch_compare gives the pass)")
+
 def report(presses: Sequence[Press], score: dict, out: Optional[TextIO] = None, *,
-           route: str, stop: Optional[str], stop_message: str = "") -> bool:
-    """Print every check, the run's end first. True when all pass."""
+           route: str, stop: Optional[str], stop_message: str = "") -> None:
+    """Print every clue, under a first line saying they decide nothing, the
+    run's end next."""
     out = sys.stdout if out is None else out
-    stop_ok, stop_line = stop_check(stop, stop_message)
-    print(stop_line, file=out)
+    print(DECIDES_NOTHING, file=out)
+    print(stop_check(stop, stop_message)[1], file=out)
     if not presses:
-        print("FAIL the press log has no rows", file=out)
-        return False
+        print("the press log has no rows", file=out)
+        return
     chords = chords_from_score(score)
-    verdicts = compare_scores(presses, chords, route)
+    steps = compare_scores(presses, chords, route)
 
     if route == ROUTE_KEYS:
         print("Step at each ghost or accent chord (keys route: these may differ):",
               file=out)
-        for v in verdicts:
-            if v.ghost_or_accent:
-                print(f"  chord index {v.index}: game {v.game:+d}, Hydra {v.hydra:+d}",
+        for s in steps:
+            if s.ghost_or_accent:
+                print(f"  chord index {s.index}: game {s.game:+d}, Hydra {s.hydra:+d}",
                       file=out)
 
-    fails = [v for v in verdicts if v.status == "FAIL"]
-    counts = {s: sum(1 for v in verdicts if v.status == s)
-              for s in ("equal", "ghost_accent", "FAIL")}
-    print(f"\nScore step at {len(verdicts)} chords: {counts['equal']} equal to Hydra's "
+    differs = [s for s in steps if s.status == "differs"]
+    counts = {status: sum(1 for s in steps if s.status == status)
+              for status in ("equal", "ghost_accent", "differs")}
+    print(f"\nScore step at {len(steps)} chords: {counts['equal']} equal to Hydra's "
           f"points, {counts['ghost_accent']} different at a ghost or accent chord on "
-          f"the keys route, {counts['FAIL']} failed", file=out)
-    if fails:
-        f = fails[0]
-        print(f"FAIL score step at chord index {f.index}: game {f.game:+d}, "
-              f"Hydra {f.hydra:+d}", file=out)
+          f"the keys route, {counts['differs']} different elsewhere", file=out)
+    if differs:
+        d = differs[0]
+        print(f"first difference: score step at chord index {d.index}: game {d.game:+d}, "
+              f"Hydra {d.hydra:+d}", file=out)
     else:
-        print("PASS score step: every chord's step equals Hydra's points", file=out)
+        print("score step: every chord's step equals Hydra's points", file=out)
 
-    pressed = {v.index for v in verdicts}
+    pressed = {s.index for s in steps}
     unplayed = [c.index for c in chords if c.index not in pressed]
     if unplayed:
         shown = ", ".join(str(i) for i in unplayed[:10])
         more = f" and {len(unplayed) - 10} more" if len(unplayed) > 10 else ""
-        print(f"FAIL chords with no press-log row: {len(unplayed)} of {len(chords)} "
+        print(f"chords with no press-log row: {len(unplayed)} of {len(chords)} "
               f"(chord index {shown}{more})", file=out)
     else:
-        print(f"PASS every chord has a press-log row ({len(chords)} chords)", file=out)
+        print(f"every chord has a press-log row ({len(chords)} chords)", file=out)
 
-    last = verdicts[-1]
+    last = steps[-1]
     print(f"Final: game {last.score_after} after chord index {last.index}; "
           f"Hydra's whole-chart total {score['final']['total']}", file=out)
 
@@ -273,7 +292,6 @@ def report(presses: Sequence[Press], score: dict, out: Optional[TextIO] = None, 
     print(f"\nClock at the read before the send minus chart ms: median {median:+.2f}, "
           f"5th percentile {p5:+.2f}, 95th percentile {p95:+.2f} "
           f"({len(presses)} presses)", file=out)
-    return stop_ok and not fails and not unplayed
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -285,16 +303,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="the route the run pressed through")
     parser.add_argument("--stop", default=None,
                         help="the run's stop reason (play_chart's RunResult.stop); "
-                             "without it the run fails")
+                             "without it the run-end line says it was not given")
     parser.add_argument("--stop-message", default="",
                         help="the run's RunResult.message, printed beside the stop")
     args = parser.parse_args(argv)
     presses = load_press_log(args.press_log)
     with open(args.score_json, encoding="utf-8") as f:
         score = json.load(f)
-    ok = report(presses, score, route=args.route, stop=args.stop,
-                stop_message=args.stop_message)
-    return 0 if ok else 1
+    report(presses, score, route=args.route, stop=args.stop,
+           stop_message=args.stop_message)
+    return 0
 
 
 if __name__ == "__main__":
