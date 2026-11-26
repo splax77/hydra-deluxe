@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "app/analysis.h"
+#include "app/config.h"
 #include "chart_text.h"
 #include "core/backend_value.h"
 #include "core/model.h"
@@ -51,17 +53,64 @@ std::string fast_drums() {
     return lines;
 }
 
-Song fast_song() {
+Song song_of(const std::string& drums) {
     return load_songbytes_chart(
-        testchart::chart_bytes(testchart::section("ExpertDrums", fast_drums()), 192, "", kFastSync),
+        testchart::chart_bytes(testchart::section("ExpertDrums", drums), 192, "", kFastSync),
         ChartReading{});
 }
 
-std::vector<Path> every_path(const ScoreGraph& graph) {
-    EngineOptions o;
-    o.depth_mode = DepthMode::Points;
-    o.depth_value = kKeepEveryPathBand;
-    return run_search(graph, o);
+Song fast_song() { return song_of(fast_drums()); }
+
+// The same chart with a kick every 32 ticks (under 2 ms here, so less than
+// the leeway, Rules::backend_leeway_ms) from after the fill to just before
+// the lone-kick phrase. Wherever the final end lands in that stretch, one of
+// these kicks sits after it and inside the leeway, and the late squeeze-in
+// on the kick pad drags it.
+Song dense_song() {
+    std::string extra;
+    for (int64_t t = 19584; t < 24768; t += 32)
+        if (t % 192 != 0) extra += testchart::line(t, "N 0 0");
+    return song_of(fast_drums() + extra);
+}
+
+// The same chart with a second lone-kick phrase after the first. Squeezing
+// both in moves the end past the first one and the kicks it dragged.
+Song two_sqin_song() { return song_of(fast_drums() + testchart::line(25344, "S 2 1")); }
+
+std::vector<Path> every_path(const ScoreGraph& graph) { return run_search(graph, test::wide_search()); }
+
+// One doubling of the chord at `place`: the whole chord's Star Power points
+// from the scoring owner, at the combo the chart's table holds before it.
+int one_doubling(const Song& song, const ChordScoreTable& table, int place) {
+    return category_scores(song.sequence[(size_t)place].chord, table.rows[(size_t)place].combo_before)
+        .sp;
+}
+
+// The squeeze-out rule and the same-pad rule never meet: for each window of
+// each path, the forced-points owner runs without throwing (it throws when a
+// forced chord is the squeezed-out one), no forced chord is the window's
+// squeezed-out chord, and the replay runs. Returns how many windows had any
+// forced chord, so a caller can require the check was not empty.
+int check_rules_apart(const Song& song, const std::vector<const Path*>& paths,
+                      core::SqOutRule rule) {
+    const ChordTimes chords = chord_times(song);
+    const ChordScoreTable table = chord_score_table(song, rule);
+    int forcing = 0;
+    for (const Path* path : paths) {
+        const std::string text = path->pathstring();
+        CAPTURE(text);
+        for (const Activation& act : path->walk_activations()) {
+            const std::optional<int64_t> end = act.deact_tick();
+            if (!end) continue;
+            std::vector<ForcedSpRow> forced;
+            CHECK_NOTHROW(forced = forced_sp_points(chords, table.rows, sqin_phrase_ticks(act), *end,
+                                                    act.sqout_tick, rule));
+            if (!forced.empty()) ++forcing;
+            for (const ForcedSpRow& f : forced) CHECK(act.sqout_tick != std::optional<int64_t>(f.tick));
+        }
+        CHECK_NOTHROW(replay_stored_path(song, *path));
+    }
+    return forcing;
 }
 
 // The squeezed-in ticks of `act` that sit after its end (core::after_sp_end).
@@ -156,18 +205,134 @@ TEST_CASE("notes_sp_points: one place is that note's share, every place is the c
     }
 }
 
+// Every path the app's default analysis stores for each corpus chart, the
+// record test_replay's corpus walk reads too (corpus::analyzed caches it).
 TEST_CASE("same-pad pay: on every corpus path nothing is forced without a late squeeze-in, and totals hold") {
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int paths = 0;
     for (const std::string& file : corpus::chart_paths()) {
-        const Song& song = corpus::song(file, ChartReading{});
+        const Song& song = corpus::song(file, cfg.reading());
         if (song.sequence.empty()) continue;
         CAPTURE(file);
-        const ScoreGraph graph(song, kCloneHeroSpCap);
-        for (const Path& path : run_search(graph, EngineOptions{})) {
-            CHECK(replay_stored_path(song, path).faithful());
-            for (const Activation& act : path.walk_activations()) {
+        for (const Path* path : corpus::analyzed(file, cfg).all_paths()) {
+            ++paths;
+            CHECK(replay_stored_path(song, *path).faithful());
+            for (const Activation& act : path->walk_activations()) {
                 if (!late_sqins(act).empty()) continue;
                 for (const BackendSqueeze& row : act.backends) CHECK(row.forced_sp_points == 0);
             }
         }
+    }
+    CHECK(paths > 0);
+}
+
+// G4: a kick dragged by a late squeeze-in that also sits inside the leeway
+// after the final end is counted by its offset already, so the forced points
+// add nothing and the chord's Star Power points are one doubling.
+TEST_CASE("same-pad pay: a dragged note inside the leeway of the final end is paid once") {
+    const Song song = dense_song();
+    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const ChordTimes chords = chord_times(song);
+    const ChordScoreTable table = chord_score_table(song, graph.rules().sqout_rule);
+    const double lw = graph.rules().backend_leeway_ms;
+    const std::vector<Path> roots = every_path(graph);
+    int in_leeway = 0;
+    for (const Path* path : flatten_paths(roots)) {
+        const std::string text = path->pathstring();
+        CAPTURE(text);
+        const PathReplay r = replay_stored_path(song, *path);
+        CHECK(r.faithful());
+        for (const Activation& act : path->walk_activations()) {
+            if (late_sqins(act).empty()) continue;
+            for (const BackendSqueeze& row : act.backends) {
+                const double off = row.offset();
+                // Forced, after the end, and counted by the offset alone.
+                if (row.forced_sp_points == 0 || core::paid_by_sp_walk(off) ||
+                    !core::counted_without_squeeze(off, lw))
+                    continue;
+                ++in_leeway;
+                const core::SqOutPosition pos =
+                    core::sqout_position(row.timecode.ticks(), act.sqout_tick);
+                CHECK(core::backend_row_value(off, row.sp_points, row.sqout_sp_points, pos, lw,
+                                              row.forced_sp_points) ==
+                      core::backend_row_value(off, row.sp_points, row.sqout_sp_points, pos, lw));
+                const int place = *chords.at(row.timecode.ticks());
+                const ReplayChord& c = r.result.chords[(size_t)place];
+                REQUIRE(c.paid_by.size() == 1);
+                CHECK(paid_by_window(c, act));
+                CHECK(c.points.sp == one_doubling(song, table, place));
+            }
+        }
+    }
+    CHECK(in_leeway > 0);
+}
+
+// A late squeeze-in whose moved end lands before its chord drags the kicks
+// before it; a second squeeze-in then moves the final end past them all.
+// The final end's walk pays them, so the forced-points owner returns nothing
+// for them, each is paid one doubling, and the search's total is the
+// replay's (G3).
+TEST_CASE("same-pad pay: a second squeeze-in that moves the end past the dragged notes adds nothing") {
+    const Song song = two_sqin_song();
+    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const core::SqOutRule rule = graph.rules().sqout_rule;
+    const ChordTimes chords = chord_times(song);
+    const ChordScoreTable table = chord_score_table(song, rule);
+    const std::vector<Path> roots = every_path(graph);
+    int covered = 0;
+    for (const Path* path : flatten_paths(roots)) {
+        const std::string text = path->pathstring();
+        CAPTURE(text);
+        const PathReplay r = replay_stored_path(song, *path);
+        CHECK(r.faithful());
+        for (const Activation& act : path->walk_activations()) {
+            const std::optional<int64_t> end = act.deact_tick();
+            if (!end) continue;
+            const std::vector<ForcedSpRow> forced = forced_sp_points(
+                chords, table.rows, sqin_phrase_ticks(act), *end, act.sqout_tick, rule);
+            for (const SpEndStep& step : act.sp_end_steps) {
+                // A squeeze-in that was late where it was taken (its own
+                // moved end is before its chord) but that the final end
+                // reaches.
+                if (!is_sqin_kind(step.kind) || !core::after_sp_end(step.tick, step.end_tick) ||
+                    core::after_sp_end(step.tick, *end))
+                    continue;
+                ++covered;
+                const int place = *chords.at(step.tick);
+                std::vector<int> dragged{place};
+                for (const PadOrderNote& n : hit_before(chords, place, step.end_tick))
+                    dragged.push_back(n.chord_place);
+                for (const int d : dragged) {
+                    const ReplayChord& c = r.result.chords[(size_t)d];
+                    CAPTURE(c.tick);
+                    CHECK(forced_on(forced, c.tick) == 0);
+                    REQUIRE(c.paid_by.size() == 1);
+                    CHECK(paid_by_window(c, act));
+                    CHECK(c.points.sp == one_doubling(song, table, d));
+                }
+            }
+        }
+    }
+    CHECK(covered > 0);
+}
+
+// The squeeze-out rule and the same-pad rule never meet (check_rules_apart),
+// on every path of the written charts, where some window forces a chord, and
+// on every stored path of every corpus chart at the app's default settings.
+TEST_CASE("same-pad pay: no chord is both a window's squeezed-out chord and one it forces") {
+    using MakeSong = Song (*)();
+    const MakeSong written[] = {fast_song, dense_song, two_sqin_song};
+    for (const MakeSong make : written) {
+        const Song song = make();
+        const ScoreGraph graph(song, kCloneHeroSpCap);
+        const std::vector<Path> roots = every_path(graph);
+        CHECK(check_rules_apart(song, flatten_paths(roots), graph.rules().sqout_rule) > 0);
+    }
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    for (const std::string& file : corpus::chart_paths()) {
+        const Song& song = corpus::song(file, cfg.reading());
+        if (song.sequence.empty()) continue;
+        CAPTURE(file);
+        check_rules_apart(song, corpus::analyzed(file, cfg).all_paths(), cfg.rules.sqout_rule);
     }
 }
