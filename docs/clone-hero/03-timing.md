@@ -306,7 +306,7 @@ Rule: In a normal-mode song the stored whole window at `#8288+0x20` took 126 dis
 Label: Proven in a live run
 Evidence: `tools/ch_probe/experiments/results/poll_windows.csv` (tracked): 126 rows, maximum 171.431308 on 6 rows, minimum 96.293167 on 22 rows. The user ran `poll_windows.py` while playing on 2026-09-25 at 22:27 UTC. The file has no date or song name inside it.
 Game code (6142): the per-frame routine at `0x20F5810` stores twice the per-note result at `+0x20` (decompile lines 52946 to 52950).
-Hydra: no owner in `src/`; the tool names are `OFF_TOTAL_WINDOW`, `OFF_BACK_WINDOW` and `OFF_FRONT_WINDOW` in tools/ch_probe/constants.py.
+Hydra: no owner in `src/` for the stored fields; the tool names are `OFF_TOTAL_WINDOW`, `OFF_BACK_WINDOW` and `OFF_FRONT_WINDOW` in tools/ch_probe/constants.py. The whole-window values they hold are what `whole_window_ms` in src/core/note_window.h works out (TM-21).
 Ruling: open split: see questions page Q-32
 Found: 2026-09-25, session 8157f2dc.
 
