@@ -662,6 +662,8 @@ def launch_status_lines(status: dict, patch: dict) -> List[str]:
                  f"run: {_bytes_text(status.get('bytes_at_first_run'))}")
     if isinstance(status.get("speed"), dict):
         lines.append(speed_line(status["speed"]))
+    if isinstance(status.get("hold"), dict):
+        lines.append(hold_line(status["hold"]))
     if status.get("reason"):
         lines.append(f"launch agent reason: {status.get('reason')}")
     lines.append(LOADER_LINE + loader_ran(status, patch))
