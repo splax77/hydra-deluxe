@@ -91,38 +91,57 @@ if (c.op === "apply") {
         },
         hookSelfEntry(rva, onEnter) {
             calls.push(["hook self", rva]);
-            update = onEnter;
+            selfHooks[rva] = onEnter;
         },
         // The pause toggle flips the GameManager's isPaused byte, as the
-        // game's own does, unless the case says it does not take; the
-        // setter stores into `set_result ?? value` at the object's value.
+        // game's own does, unless the case says it does not take, and a
+        // pause enters the pause menu's open method with the case's
+        // PauseMenu, as the game's pause branch does, unless the case says
+        // it opens none. The menu's Resume clears isPaused on the
+        // GameManager the menu holds, again unless the toggle does not take.
+        // The setter stores into `set_result ?? value` at the object's value.
         call(fn, args) {
             calls.push(["call", fn.name, fn.rva, args]);
+            const hold = c.patch.hold;
             if (fn.name === "pause_toggle") {
-                const key = `${args[0]}+${c.patch.hold.paused_offset}`;
+                const key = `${args[0]}+${hold.paused_offset}`;
                 if (c.toggle_takes !== false) {
                     c.words[key] = c.words[key] ? 0 : 1;
+                }
+                if (c.words[key] && c.menu_opens !== false) {
+                    selfHooks[hold.menu_open_rva](c.menu);
+                }
+                return;
+            }
+            if (fn.name === "pause_menu_resume") {
+                const gm = c.words[`${args[0]}+${hold.menu_game_manager_offset}`];
+                if (c.toggle_takes !== false) {
+                    c.words[`${gm}+${hold.paused_offset}`] = 0;
                 }
                 return;
             }
             c.words[`${args[0]}+${c.value_at}`] = c.set_result ?? args[1];
         },
     };
-    let update = null;
+    const selfHooks = {};
+    const update = (self) => selfHooks[c.patch.hold.update_rva](self);
     const speed = core.readSpeed(c.patch, c.song_speed);
     const hold = core.readHold(c.patch, c.hold);
     const status = core.applyPatch(core.readPatch(c.patch), io, c.module,
                                    () => c.now, speed, hold);
     for (let i = 0; i < (c.loader_runs ?? 0); i++) { hook(); }
     // Each step: ["loader"] runs the loader's hook, ["update"] enters
-    // GameManager.Update with the case's GameManager, ["release"] sends the
-    // release message, and ["set", key, value] changes the game's memory.
-    // After each, the calls made so far and the hold part are kept.
+    // GameManager.Update with the case's GameManager, ["menu_open"] enters
+    // the pause menu's open method with the case's PauseMenu outside any
+    // call of the agent's, ["release"] sends the release message, and
+    // ["set", key, value] changes the game's memory. After each, the calls
+    // made so far and the hold part are kept.
     out.steps = [];
     for (const step of (c.steps ?? [])) {
         let reply = null;
         if (step[0] === "loader") { hook(); }
         else if (step[0] === "update") { update(c.self); }
+        else if (step[0] === "menu_open") { selfHooks[c.patch.hold.menu_open_rva](c.menu); }
         else if (step[0] === "release") { reply = core.requestRelease(status); }
         else if (step[0] === "set") { c.words[step[1]] = step[2]; }
         out.steps.push({ reply, calls: calls.length,
@@ -375,30 +394,40 @@ class SpeedTest(unittest.TestCase):
 
 HOLD = PATCH["hold"]
 TOGGLE = next(c for c in PATCH["calls"] if c["name"] == "pause_toggle")
-# Made-up pointers for the GameManager and its clock object.
-GM, CLOCK = "0x5000", "0x6000"
+RESUME = next(c for c in PATCH["calls"] if c["name"] == "pause_menu_resume")
+# Made-up pointers for the GameManager, its clock object and its PauseMenu.
+GM, CLOCK, MENU = "0x5000", "0x6000", "0x7000"
 # The songTime the hold reads; any value, carried into the status.
 SONG_TIME_S = 0.125
+# The PauseMenu's fields the release reads.
+MENU_FIELDS = ("menu_game_manager_offset", "settings_changed_offset", "resume_restarts_offset")
 
 
 def gm_key(offset_name: str) -> str:
-    """The memory key of one of the hold block's GameManager fields."""
-    return f"{GM}+{HOLD[offset_name]}"
+    """The memory key of one of the hold block's GameManager fields, or of a
+    PauseMenu field for a name in MENU_FIELDS."""
+    owner = MENU if offset_name in MENU_FIELDS else GM
+    return f"{owner}+{HOLD[offset_name]}"
 
 
 def ready_words(**override) -> dict:
     """A GameManager ready to play its song: the ready flag set, a clock
-    object, isPaused and isSongOver clear. `override` maps an offset's name
+    object, isPaused, isSongOver and RestartAfterPause clear, and a PauseMenu
+    that holds it with both its flags clear. `override` maps an offset's name
     in the hold block to another value."""
     words = {gm_key("ready_offset"): 1, gm_key("clock_offset"): CLOCK,
              gm_key("paused_offset"): 0, gm_key("song_over_offset"): 0,
-             gm_key("song_time_offset"): SONG_TIME_S}
+             gm_key("song_time_offset"): SONG_TIME_S,
+             gm_key("restart_after_pause_offset"): 0,
+             gm_key("menu_game_manager_offset"): GM,
+             gm_key("settings_changed_offset"): 0, gm_key("resume_restarts_offset"): 0}
     words.update({gm_key(k): v for k, v in override.items()})
     return words
 
 
 def hold_apply(steps, words=None, loader_runs=1, **extra) -> dict:
-    return apply(hold=True, self=GM, words=words if words is not None else ready_words(),
+    return apply(hold=True, self=GM, menu=MENU,
+                 words=words if words is not None else ready_words(),
                  slots={}, loader_runs=loader_runs, steps=steps, **extra)
 
 
@@ -406,14 +435,20 @@ def toggle_calls(calls: list) -> list:
     return [c for c in calls if c[0] == "call" and c[1] == TOGGLE["name"]]
 
 
+def resume_calls(calls: list) -> list:
+    return [c for c in calls if c[0] == "call" and c[1] == RESUME["name"]]
+
+
 @unittest.skipIf(NODE is None, "node is not on PATH, so launch_core.ts cannot run")
 class HoldTest(unittest.TestCase):
     def test_the_update_hook_is_placed_only_when_a_hold_is_armed(self):
         held = hold_apply([])
-        self.assertIn(["hook self", HOLD["update_rva"]], held["calls"])
-        # It goes in after the loader's hook, which comes after the write.
-        hooks = [c[0] for c in held["calls"] if c[0] in ("write", "hook", "hook self")]
-        self.assertEqual(hooks, ["write", "hook", "hook self"])
+        # Update's hook and the pause menu's go in after the loader's hook,
+        # which comes after the write.
+        hooks = [c for c in held["calls"] if c[0] in ("write", "hook", "hook self")]
+        self.assertEqual([c[0] for c in hooks], ["write", "hook", "hook self", "hook self"])
+        self.assertEqual(hooks[2:], [["hook self", HOLD["update_rva"]],
+                                     ["hook self", HOLD["menu_open_rva"]]])
         self.assertEqual(held["status"]["hold"]["state"], "armed")
         plain = apply(loader_runs=1)
         self.assertNotIn("hook self", kinds(plain["calls"]))
@@ -491,9 +526,12 @@ class HoldTest(unittest.TestCase):
         self.assertEqual(asked["reply"]["released"], True)
         self.assertTrue(asked["reply"]["hold"]["release_asked"])
         self.assertEqual(asked["hold"]["state"], "held")
-        # The next update calls the toggle once more, which unpauses.
+        # The next update calls the pause menu's Resume once, on the menu the
+        # hold's toggle opened and a null, and never the toggle again.
         self.assertEqual(releasing["hold"]["state"], "releasing")
-        self.assertEqual(len(toggle_calls(out["calls"])), 2)
+        self.assertEqual(resume_calls(out["calls"]),
+                         [["call", RESUME["name"], RESUME["rva"], [MENU, "0"]]])
+        self.assertEqual(len(toggle_calls(out["calls"])), 1)
         # The update after reads isPaused clear: released, on that update.
         self.assertEqual(released["hold"]["state"], "released")
         self.assertEqual(released["hold"]["released_at_update"], 3)
@@ -507,6 +545,45 @@ class HoldTest(unittest.TestCase):
         self.assertEqual(hold["state"], "refused")
         self.assertIn("already reads clear", hold["reason"])
         self.assertEqual(len(toggle_calls(out["calls"])), 1)
+        self.assertEqual(resume_calls(out["calls"]), [])
+
+    def test_the_menu_is_caught_only_inside_the_holds_own_toggle_call(self):
+        # The hold's toggle opens no menu here; the game then opens one by
+        # itself after the hold. That menu is not the hold's, so the release
+        # has none to resume and calls nothing.
+        out = hold_apply([["update"], ["menu_open"], ["release"], ["update"]],
+                         menu_opens=False)
+        self.assertEqual(out["steps"][0]["hold"]["state"], "held")
+        hold = out["status"]["hold"]
+        self.assertEqual(hold["state"], "refused")
+        self.assertIn("no PauseMenu was caught", hold["reason"])
+        self.assertIn(HOLD["menu_open_rva"], hold["reason"])
+        self.assertEqual(resume_calls(out["calls"]), [])
+        self.assertEqual(len(toggle_calls(out["calls"])), 1)
+
+    def test_each_reason_the_resume_would_not_resume_refuses_with_no_call(self):
+        # Each read the release makes before the menu's Resume, set so that
+        # Resume would open a confirmation, restart the song or run on
+        # another GameManager's menu.
+        cases = {
+            "settings were changed": "settings_changed_offset",
+            "the GameManager restarts after the pause": "restart_after_pause_offset",
+            "the menu's restart flag": "resume_restarts_offset",
+            "the menu holds another GameManager": "menu_game_manager_offset",
+        }
+        other_gm = "0x8000"
+        for what, name in cases.items():
+            with self.subTest(case=what):
+                value = other_gm if name == "menu_game_manager_offset" else 1
+                out = hold_apply([["update"], ["set", gm_key(name), value], ["release"],
+                                  ["update"], ["update"]])
+                hold = out["status"]["hold"]
+                self.assertEqual(hold["state"], "refused")
+                self.assertIn(HOLD[name], hold["reason"])
+                self.assertIn("nothing was called", hold["reason"])
+                self.assertIsNone(hold["released_at_update"])
+                self.assertEqual(resume_calls(out["calls"]), [])
+                self.assertEqual(len(toggle_calls(out["calls"])), 1)
 
     def test_a_release_on_an_armed_hold_cancels_it_and_a_later_ready_song_is_not_held(self):
         # The song is not ready at the first Update; the release comes; the
@@ -550,7 +627,9 @@ class HoldTest(unittest.TestCase):
         self.assertIn('"hold" object',
                       run({"op": "read_hold", "patch": no_block, "hold": True})["error"])
         for key in ("update_rva", "ready_offset", "clock_offset", "paused_offset",
-                    "song_over_offset", "song_time_offset"):
+                    "song_over_offset", "song_time_offset", "menu_open_rva",
+                    "menu_game_manager_offset", "settings_changed_offset",
+                    "restart_after_pause_offset", "resume_restarts_offset"):
             with self.subTest(field=key):
                 block = {k: v for k, v in HOLD.items() if k != key}
                 out = run({"op": "read_hold", "patch": {**PATCH, "hold": block}, "hold": True})
@@ -564,6 +643,16 @@ class HoldTest(unittest.TestCase):
         out = run({"op": "read_hold", "patch": {**PATCH, "calls": [*others, wrong]},
                    "hold": True})
         self.assertIn("three", out["error"])
+
+    def test_read_hold_refuses_a_resume_that_is_missing_or_takes_other_args(self):
+        others = [c for c in PATCH["calls"] if c["name"] != RESUME["name"]]
+        out = run({"op": "read_hold", "patch": {**PATCH, "calls": others}, "hold": True})
+        self.assertIn(RESUME["name"], out["error"])
+        wrong = {**RESUME, "args": ["pointer"]}
+        out = run({"op": "read_hold", "patch": {**PATCH, "calls": [*others, wrong]},
+                   "hold": True})
+        self.assertIn("two", out["error"])
+        self.assertIn(RESUME["name"], out["error"])
 
 
 @unittest.skipIf(NODE is None, "node is not on PATH, so launch_core.ts cannot run")

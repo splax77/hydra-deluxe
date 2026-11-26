@@ -32,11 +32,12 @@ import type { GameCall, HoldPlan, Io, Patch, SpeedPlan, Status } from "./launch_
 // The game functions this agent may call, by their names in
 // launch_patch.json's `calls` (tests/test_frida_attach.py pins the two to
 // each other). callGame refuses any other.
-const ALLOWED_CALLS = ["int_setting_set", "pause_toggle"];
+const ALLOWED_CALLS = ["int_setting_set", "pause_toggle", "pause_menu_resume"];
 
 // The one place this agent calls a game function: the setter launch_core.ts
-// asks for at the loader's first run, when a speed was armed, and the pause
-// toggle its Update hook calls, when a hold was armed.
+// asks for at the loader's first run, when a speed was armed, and, when a
+// hold was armed, the pause toggle its Update hook calls to hold and the
+// pause menu's Resume it calls to let go.
 function callGame(base: NativePointer, fn: GameCall, args: (string | number)[]): void {
     if (!ALLOWED_CALLS.includes(fn.name)) {
         throw new Error(`${fn.name} is not on launch.ts's list of calls`);
@@ -170,7 +171,8 @@ function answer(m: Message): object {
         case "arm":
             return arm(m);
         // Records the release; the next GameManager.Update entry lets go
-        // (launch_core.ts, updateEntered). `status` then says released.
+        // through the pause menu's Resume (launch_core.ts, updateEntered).
+        // `status` then says released.
         case "release":
             return requestRelease(status);
         default:

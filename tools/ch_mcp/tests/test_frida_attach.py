@@ -1931,9 +1931,10 @@ class LaunchAgentTest(unittest.TestCase):
         self.assertEqual(call_findings({LAUNCH_AGENT: launch}), [])
         self.assertEqual(len(re.findall(rf"\b{LAUNCH_CALLER}\(", launch)), 2)
         # launch_core.ts asks for each call at one place only, by a listed
-        # name: the setter and the hold's toggle.
+        # name: the setter, the hold's toggle and the pause menu's Resume.
         self.assertEqual(len(re.findall(r"\bio\.call\(", core)), len(listed))
-        self.assertEqual(re.findall(r'(?:SETTER|TOGGLE)_CALL\s*=\s*"(\w+)"', core), listed)
+        self.assertEqual(re.findall(r'(?:SETTER|TOGGLE|RESUME)_CALL\s*=\s*"(\w+)"', core),
+                         listed)
 
     def test_a_native_function_outside_the_caller_fails(self):
         good = self.read(LAUNCH_AGENT)
