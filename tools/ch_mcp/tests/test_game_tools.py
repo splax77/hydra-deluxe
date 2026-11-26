@@ -2189,6 +2189,22 @@ class GameToolsTest(unittest.TestCase):
         self.assertIn("release: REFUSED, the launch agent says: the hold is refused, not held",
                       lines)
 
+    def test_a_song_never_ready_stops_and_its_release_cancels_the_armed_hold(self):
+        cancelled = self._held("cancelled", reason="a release was asked before the song was "
+                                                    "ready to hold")
+        rig = self._held_rig([self._held("armed")],
+                             release_reply={"released": True, "cancelled": True,
+                                            "hold": cancelled["hold"]})
+        lines = self._run(rig.t).splitlines()
+        self._assert_stopped_before_the_play(rig, "engine by path", lines)
+        self.assertTrue([line for line in lines if "was not held within" in line], lines)
+        # The wait ran to the engine search's cap, then one release ended it.
+        self.assertGreaterEqual(rig.t.r.clock.now(), GT.engine_finder.ENGINE_SEARCH_CAP_S)
+        self.assertEqual(rig.order.count("release"), 1, rig.order)
+        self.assertNotIn("engine by path", rig.order)
+        self.assertTrue([line for line in lines if line.startswith("release: done")], lines)
+        self.assertFalse([line for line in lines if "release: REFUSED" in line], lines)
+
     def test_each_failure_of_the_engine_by_path_stops_and_releases(self):
         cases = {
             "the agent's request": (dict(by_path_error=FA.ReadFailed(FA.END_CAP, "no Update")),

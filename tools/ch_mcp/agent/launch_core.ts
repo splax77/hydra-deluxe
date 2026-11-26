@@ -84,11 +84,13 @@ export interface HoldPlan {
 // that holds, then "held"; a release message makes it "releasing" until the
 // toggle call that lets go, and "released" once a later Update entry reads
 // isPaused clear. "refused" says why in `reason`, and no later call is made.
+// "cancelled" is an armed hold that a release message ended before the song
+// held: no call is made, now or later.
 // `update_calls` counts the GameManager.Update entries the hook saw;
 // `held_at_update` and `released_at_update` are that count at the two
 // moments, and `song_time_s` is GameManager.songTime read at the hold.
 export interface HoldStatus {
-    state: "armed" | "held" | "releasing" | "released" | "refused";
+    state: "armed" | "held" | "releasing" | "released" | "refused" | "cancelled";
     update_calls: number;
     held_at_update: number | null;
     song_time_s: number | null;
@@ -434,7 +436,7 @@ function refuseHold(hold: HoldStatus, why: string): void {
 function updateEntered(status: Status, plan: HoldPlan, io: Io, self: string): void {
     const hold = status.hold!;
     hold.update_calls += 1;
-    if (hold.state === "refused" || hold.state === "released") {
+    if (hold.state === "refused" || hold.state === "released" || hold.state === "cancelled") {
         return;
     }
     try {
@@ -474,12 +476,21 @@ function updateEntered(status: Status, plan: HoldPlan, io: Io, self: string): vo
     }
 }
 
-// The release message: records the request, which the next Update entry
-// acts on. Returns the hold's status, or a refusal when no hold is held.
+// The release message. On a held hold it records the request, which the next
+// Update entry acts on. On an armed hold, which the song has not reached yet,
+// it cancels the hold at once with no game call, so a song that becomes ready
+// later is never held; the reply says `cancelled`. Any other state, or no
+// hold, is a refusal.
 export function requestRelease(status: Status | null): object {
     const hold = status === null ? undefined : status.hold;
     if (hold === undefined) {
         return { released: false, reason: "no hold was armed" };
+    }
+    if (hold.state === "armed") {
+        hold.state = "cancelled";
+        hold.reason = "a release was asked before the song was ready to hold, so the hold " +
+                      "was cancelled and the toggle will not be called";
+        return { released: true, cancelled: true, hold: { ...hold } };
     }
     if (hold.state !== "held") {
         return { released: false, reason: `the hold is ${hold.state}, not held`, hold: { ...hold } };

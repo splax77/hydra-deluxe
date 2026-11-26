@@ -508,12 +508,27 @@ class HoldTest(unittest.TestCase):
         self.assertIn("already reads clear", hold["reason"])
         self.assertEqual(len(toggle_calls(out["calls"])), 1)
 
-    def test_a_release_with_no_hold_held_is_refused(self):
-        armed = hold_apply([["release"]], loader_runs=0)
-        reply = armed["steps"][0]["reply"]
+    def test_a_release_on_an_armed_hold_cancels_it_and_a_later_ready_song_is_not_held(self):
+        # The song is not ready at the first Update; the release comes; the
+        # song then becomes ready, and no toggle is ever called.
+        ready = hold_apply([["update"], ["release"], ["set", gm_key("ready_offset"), 1],
+                            ["update"], ["update"]], words=ready_words(ready_offset=0))
+        asked = ready["steps"][1]
+        self.assertTrue(asked["reply"]["released"])
+        self.assertTrue(asked["reply"]["cancelled"])
+        self.assertEqual(asked["hold"]["state"], "cancelled")
+        self.assertEqual(asked["calls"], ready["steps"][0]["calls"])
+        self.assertEqual(ready["status"]["hold"]["state"], "cancelled")
+        self.assertEqual(toggle_calls(ready["calls"]), [])
+        self.assertEqual(ready["status"]["hold"]["update_calls"], 3)
+        self.assertIsNone(ready["status"]["hold"]["held_at_update"])
+
+    def test_a_release_with_no_hold_held_or_armed_is_refused(self):
+        refused = hold_apply([["update"], ["update"], ["release"]], toggle_takes=False)
+        reply = refused["steps"][2]["reply"]
         self.assertFalse(reply["released"])
-        self.assertIn("armed", reply["reason"])
-        self.assertFalse(armed["status"]["hold"]["release_asked"])
+        self.assertIn("refused", reply["reason"])
+        self.assertFalse(refused["status"]["hold"]["release_asked"])
         for status in (None, run({"op": "waiting"})["status"]):
             with self.subTest(status=status):
                 reply = run({"op": "release_unarmed", "status": status})["reply"]

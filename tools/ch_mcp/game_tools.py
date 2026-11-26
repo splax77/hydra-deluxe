@@ -1683,6 +1683,11 @@ class GameTools:
             return False, f"release: FAILED, the request failed: {e}"
         if not reply.get("released"):
             return False, f"release: REFUSED, the launch agent says: {reply.get('reason')}"
+        if reply.get("cancelled"):
+            # The song never reached its first frame, so nothing was held and
+            # nothing needs releasing; the agent will not hold it later.
+            return True, ("release: done, the hold was cancelled before the song was ready; "
+                          f"{bot_run.hold_line(reply.get('hold') or {})}")
         began = self._env.now()
         while True:
             try:
