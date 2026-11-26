@@ -100,13 +100,13 @@ Found: 2026-10-28, session f756d547; listed 2026-10-30, session b02ab3e6 (the re
 
 ### TM-10 GameManager stores both clocks on each Update
 
-Rule: Each `GameManager.Update` call ticks the clock, copies the old `GameManager.songTime` into `GameManager.lastSongTime` (+0x80), then stores the first getter's result as `GameManager.songTime` (+0x70) and the second as `GameManager.songTimeVideoTime` (+0x78). Two cases skip this: the whole body is skipped when the manager's byte at `+0x158` is 0, and the clock block is skipped while paused when a CHNetManager test returns false. How the player hands `songTime` on to the engine is not covered by this block.
+Rule: Each `GameManager.Update` call ticks the clock, copies the old `GameManager.songTime` into `GameManager.lastSongTime` (+0x80), then stores the first getter's result as `GameManager.songTime` (+0x70) and the second as `GameManager.songTimeVideoTime` (+0x78). Two cases skip this: the whole body is skipped when the manager's byte at `#449+0x158` is 0 (TM-68 says who sets it), and while paused offline the method returns before the clock block (TM-67). How the player hands `songTime` on to the engine is not covered by this block.
 Label: Proven in the game's code
-Evidence: `code/6142/gm_update_C05A0.asm` line 144 calls the clock tick `0x16C650`, lines 146 and 147 copy `+0x70` to `+0x80`, lines 151 and 153 call `0x16C480` and store the result at `+0x70`, and lines 157 and 159 call `0x16C490` and store it at `+0x78`. Lines 17 and 18 are the `+0x158` skip, and lines 68 to 79 are the pause test (`GameManager.isPaused` at `+0x90`, then CHNetManager's test at line 77, jumping past the block at line 79). The load coroutine makes the same two calls once at song start (`code/6142/gm_load_coroutine_D8D80.asm` lines 483 to 491). The player-to-engine hop was not read in this listing; TM-36 says what is known of it.
+Evidence: `code/6142/gm_update_C05A0.asm` line 144 calls the clock tick `0x16C650`, lines 146 and 147 copy `+0x70` to `+0x80`, lines 151 and 153 call `0x16C480` and store the result at `+0x70`, and lines 157 and 159 call `0x16C490` and store it at `+0x78`. Lines 17 and 18 are the `+0x158` skip, and lines 68 to 79 are the pause test (`GameManager.isPaused` at `+0x90`, then CHNetManager's connected test at line 77, jumping to the epilogue at line 79). The load coroutine makes the same two calls once at song start (`code/6142/gm_load_coroutine_D8D80.asm` lines 483 to 491). The player-to-engine hop was not read in this listing; TM-36 says what is known of it.
 Game code (6142): `GameManager.Update`, RVA `0xC05A0`, `code/6142/gm_update_C05A0.asm` lines 17 to 159; the load coroutine, RVA `0xD8D80`, lines 483 to 491; fields from `dump.cs` lines 25298 to 25311.
 Hydra: no owner: the Preview and Paths use chart time and never read the game clock.
 Ruling: none needed: no Hydra rule depends on it
-Found: 2026-10-28, session f756d547; 2026-11-08, session 77057df2 (docs-gaps search, and the listing); checked 2026-11-11, session 428cf079.
+Found: 2026-10-28, session f756d547; 2026-11-08, session 77057df2 (docs-gaps search, and the listing); checked 2026-11-11, session 428cf079; the two skips 2026-11-26, session 80607634.
 
 ### TM-11 The raw clock starts at least one second before chart time 0
 
@@ -654,20 +654,50 @@ Found: 2026-09-25, session 8157f2dc; the overhit path 2026-11-08, session 77057d
 
 ### TM-64 Pausing pauses the song's audio stream
 
-Rule: When the pause toggle (IN-98) runs on a running song, the audio manager's pause keeps the stream's position and calls `BASS_ChannelPause` on it. That call happens only when the `CHNetManager` test the toggle reads is false and the sync object's test is true. The same path sets Unity's time scale to 0.0. Whether TM-12's frame clock stops through that is Unity's own behaviour and was not read in the game's code.
+Rule: When the pause toggle (IN-98) runs on a running song, the audio manager's pause keeps the stream's position and calls `BASS_ChannelPause` on it. That call happens only when the game is not connected online (IN-98) and the clock-started test is true, that is once the raw clock has reached the start of the audio (TM-66). The same path sets Unity's time scale to 0.0. Whether TM-12's frame clock stops through that is Unity's own behaviour and was not read in the game's code.
 Label: Proven in the game's code
-Evidence: `code/6142/gm_pause_toggle_B9680.asm` lines 59, 96 to 111, 122 and 123; `code/6142/bass_pause_3681A0.asm` lines 24 to 42 (the stub's entry-point string is read in `bass_pause_3681A0.md`).
-Game code (6142): the toggle at RVA `0xB9680`; `BassAudioManager`'s pause at RVA `0x3681A0`.
+Evidence: `code/6142/gm_pause_toggle_B9680.asm` lines 59, 96 to 111, 122 and 123; `code/6142/bass_pause_3681A0.asm` lines 24 to 42 (the stub's entry-point string is read in `bass_pause_3681A0.md`); the clock-started test is `code/6142/clock_started_16C910.asm` lines 1 to 4.
+Game code (6142): the toggle at RVA `0xB9680`; `BassAudioManager`'s pause at RVA `0x3681A0`; the clock-started test at RVA `0x16C910`.
 Hydra: no owner
 Ruling: none needed: no Hydra rule depends on it
 Found: 2026-11-26, session 80607634
 
 ### TM-65 Unpausing rewinds the song 1.5 s and then plays the audio; there is no countdown
 
-Rule: Unpausing starts a coroutine that pulls the song back 1.5 s (fixed in the code, not a setting), seeks the audio there, and walks `GameManager.songTime` back by twice each frame's time until the 1.5 s is used up. A finisher then clears `GameManager.isPaused`, waits for a test that was not read, and plays the stream with `BASS_ChannelPlay`. The rewind is skipped when `GameManager.songTime` is below 0, in practice mode, when `GameManager.farthestTimeReached` is past the song time, or when the pause stamp minus 1.5 s is below 0. Outside practice mode the play is skipped within the song's last second.
+Rule: Unpausing starts a coroutine that pulls the song back 1.5 s (fixed in the code, not a setting), seeks the audio there, and walks `GameManager.songTime` back by twice each frame's time until the 1.5 s is used up. A finisher then clears `GameManager.isPaused`, waits until the raw clock has reached the clock time of audio position 0 (the clock-started test, TM-66), and plays the stream with `BASS_ChannelPlay`. The finisher clears the flag before it waits, so `GameManager.Update` ticks the clock again during the wait (TM-67). How the rewind's two clock calls set the raw clock was not read, so how long the wait lasts after a rewind is not known. The rewind is skipped when `GameManager.songTime` is below 0, in practice mode, when `GameManager.farthestTimeReached` is past the song time, or when the pause stamp minus 1.5 s is below 0. Outside practice mode the play is skipped within the song's last second.
 Label: Proven in the game's code
-Evidence: `code/6142/gm_coroutine_D9B90.asm` lines 30 to 62, 74 to 82, 100 to 126 and 134 to 153, read in `code/6142/gm_pause_toggle_B9680.md`; `code/6142/gm_resume_finish_D1DE0.asm` lines 35 to 57, 79 and 80 to 123; `code/6142/bass_resume_36B440.asm` line 37.
-Game code (6142): the rewind step at RVA `0xD9B90`; the finisher at RVA `0xD1DE0`; `BassAudioManager`'s play at RVA `0x36B440`.
+Evidence: `code/6142/gm_coroutine_D9B90.asm` lines 30 to 62, 74 to 82, 100 to 126 and 134 to 153, read in `code/6142/gm_pause_toggle_B9680.md`; `code/6142/gm_resume_finish_D1DE0.asm` lines 35 to 57, 79 and 80 to 123 (line 102 names the waited test, line 116 is `UniTask.WaitUntil`); the waited test is `code/6142/gm_resume_ready_BC4B0.asm` lines 2 to 7, which hands `GameManager.sync` to `code/6142/clock_started_16C910.asm`; `code/6142/bass_resume_36B440.asm` line 37. The rewind's clock calls are `code/6142/gm_coroutine_D9B90.asm` lines 76 and 143, not followed.
+Game code (6142): the rewind step at RVA `0xD9B90`; the finisher at RVA `0xD1DE0`; the resume-ready test `GameManager` RVA `0xBC4B0`; the clock-started test RVA `0x16C910`; `BassAudioManager`'s play at RVA `0x36B440`.
+Hydra: no owner
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
+### TM-66 The clock-started test is true once the raw clock reaches the start of the audio
+
+Rule: The song clock has a test that is true when the raw clock (`#707+0x38`) is at or above `#707+0x58`. The constructor stores -(delay / ratio) there, the clock time at which the audio file's position is 0 (TM-05). So the test says "the raw clock has reached the start of the audio". The raw clock starts below that point (TM-11), unless `#707+0x58` is exactly -1.0, so at song start the test is false until the clock rises to it. Three pause steps read it: the pause toggle pauses the audio only when it is true (TM-64), the resume finisher waits for it before it plays the audio (TM-65), and `GameManager.Update`'s online branch reads it before the pause call at its line 139.
+Label: Proven in the game's code
+Evidence: `code/6142/clock_started_16C910.asm` lines 1 to 4 (the load of `+0x38`, the compare with `+0x58`, `setae` and the return); `code/6142/clock_ctor_16C9A0.asm` lines 21 to 32 (the store of -(b / c) at `+0x58`). Callers: `code/6142/gm_pause_toggle_B9680.asm` line 96, `code/6142/gm_resume_ready_BC4B0.asm` line 7 and `code/6142/gm_update_C05A0.asm` line 114, read in `code/6142/clock_started_16C910.md`.
+Game code (6142): the clock-started test of class #707 (scrambled name), RVA `0x16C910`; fields `#707+0x38` and `#707+0x58`.
+Hydra: no owner
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
+### TM-67 While the game is paused offline, GameManager.Update returns before the clock tick
+
+Rule: When `GameManager.isPaused` is set and the game is not connected online (IN-98), `GameManager.Update` jumps straight to its return. So in a paused game offline it does nothing past that test: it does not tick the clock, store `GameManager.songTime`, run the song-end test or read the pause button. Online, a paused Update carries on as if not paused. The resume finisher clears `GameManager.isPaused` before it waits (TM-65), so the clock ticks again from then on.
+Label: Proven in the game's code
+Evidence: `code/6142/gm_update_C05A0.asm` lines 68 to 79 (the flag test, the connected test at line 77 and the jump to 0xC0B89 at line 79); lines 337 to 346 are the epilogue at 0xC0B89 (they restore the saved registers and return). The skipped work is the clock tick (line 144), the `GameManager.songTime` store (line 153), the song-end test (line 178) and the pause-button read (lines 210 to 230). The finisher's clear is `code/6142/gm_resume_finish_D1DE0.asm` line 79. Read in `code/6142/gm_update_C05A0.md`.
+Game code (6142): `GameManager.Update`, RVA `0xC05A0`; the connected test `CHNetManager` RVA `0x145FE0`.
+Hydra: no owner
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
+### TM-68 Offline, outside practice, the song starts through the resume finisher after a fade and a 250 ms wait
+
+Rule: `GameManager.Update` does nothing until the byte `#449+0x158` is set (TM-10). Two places in the game set it, both to 1. In practice mode, `GameManager.Start`'s body sets it right after it turns on the practice section menu. Offline and outside practice, that body starts a song-start task instead. The task waits for a fade, then waits 250 ms that do not slow with the time scale, sets the byte, and starts the resume finisher that an unpause also uses (TM-65). So the song's audio is played by that finisher once the raw clock reaches the start of the audio (TM-66). Online and outside practice, neither place runs, and no other write of the byte was found. Whether anything plays the audio before the finisher does was not read.
+Label: Proven in the game's code
+Evidence: `code/6142/gm_start_movenext_D2190.asm` lines 443 to 453 (the practice test, `GlobalVariables.isPracticeEnabled`), 486 to 497 (practice: the menu's game object on, the write at line 497) and 454 to 485 (not practice: the connected test at line 460, the call to `0xBF1F0` at line 466, and the jump past the write at line 485). `code/6142/gm_flag158_movenext_D7150.asm` lines 44 to 102 (the fade wait at line 56), 103 to 159 (UniTask's Delay of 250 ms, RVA `0x272E770`, with `ignoreTimeScale` true, lines 110 to 117), 165 (the write) and 208 to 225 (the call to `0xBEA90`, which starts the resume finisher, kept at `GameManager+0x150`). The search for writers: every `GameManager` method and nested state machine in `script.json` (84 methods) disassembled with capstone, looking for any store that covers `+0x158`, found these two. A byte scan of the DLL's code for byte stores at offset 0x158 found 55, and the other 53 are in methods of other classes (menus, Rewired, TextMeshPro, System and others); whether any of those writes into a `GameManager` was not followed. Ghidra's decompile holds 987 function entries (961 distinct addresses; counted by its `FUNC @ RVA` lines), none named for a `GameManager` method and none at the five addresses this block names. The scan script was not kept.
+Game code (6142): the `MoveNext` of `GameManager.Start`'s state machine, RVA `0xD2190`; the `GameManager` method at RVA `0xBF1F0` and its state machine's `MoveNext`, RVA `0xD7150`; the finisher's starter, RVA `0xBEA90`; field `#449+0x158` (scrambled name, `dump.cs` line 25346).
 Hydra: no owner
 Ruling: none needed: no Hydra rule depends on it
 Found: 2026-11-26, session 80607634
