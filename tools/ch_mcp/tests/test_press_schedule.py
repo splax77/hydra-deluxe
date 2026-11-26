@@ -56,7 +56,12 @@ try {
             if (op.score !== undefined) { score = op.score; }
             out.push(sched.step(op.frame, op.clock_ms, op.wall_ms));
         } else if (op.op === "retime") {
-            out.push(sched.retime(op.read_after, op.entries));
+            // A refused retime is the op's result, and play goes on.
+            try {
+                out.push(sched.retime(op.read_after, op.entries, op.remove));
+            } catch (e) {
+                out.push({ refused: e.message });
+            }
         } else if (op.op === "stop") {
             out.push(sched.stop(op.wall_ms));
         }
@@ -538,29 +543,115 @@ class PressScheduleTest(unittest.TestCase):
 
     def test_a_retime_replaces_only_entries_not_yet_fired(self):
         # Entry 1 goes down on clock 1000.0, judged 1006.0. The retime moves
-        # entry 2 to 1156.0, which a press on clock 1150.0 meets, and drops 3.
+        # entry 2 to 1156.0, which a press on clock 1150.0 meets, and removes 3.
         ops = [step(9, 994.0, 4997.0), step(10, 997.0, 5000.0), step(11, 1000.0, 5003.0)]
         later = ticks(1003.0, 3.0, 70, first_frame=12, wall0=5006.0)
         out = run(play([entry(1, 1006.0, SNARE), entry(2, 1106.0, TOM),
                         entry(3, 1206.0, KICK)], start_lead_ms=1.0),
                   ops + [{"op": "retime", "read_after": 9,
-                          "entries": [entry(1, 2000.0, SNARE), entry(2, 1156.0, TOM)]}] + later)
+                          "entries": [entry(1, 2000.0, SNARE), entry(2, 1156.0, TOM)],
+                          "remove": [3]}] + later)
         self.assertEqual(out[3], {"removed": [3], "ignored": [1]})
         self.assertEqual(down_op(out, 1), 2)
         self.assertEqual(later[down_op(out, 2) - 4]["clock_ms"], 1150.0)
         self.assertEqual(sorted(e["seq"] for e in press_events(out)), [1, 2])
 
+    def test_a_retime_naming_one_entry_leaves_every_other_where_it_was(self):
+        # Four heads, about 50 ms apart from 1057.0. The retime moves entry 3
+        # to 1081.0, between entries 1 and 2, and names no other. Every time
+        # is a judge time of the frames' clock, so each entry goes down on
+        # the frame judged at its own time, in time order. It fails if a
+        # retime removes the entries it does not name, or reorders them.
+        times = {1: 1057.0, 2: 1105.0, 3: 1156.0, 4: 1207.0}
+        pads = {1: SNARE, 2: TOM, 3: KICK, 4: CYMBAL}
+        ops = [step(9, 994.0, 4997.0), step(10, 997.0, 5000.0), step(11, 1000.0, 5003.0)]
+        later = ticks(1003.0, 3.0, 90, first_frame=12, wall0=5006.0)
+        out = run(play([entry(s, times[s], pads[s]) for s in times], start_lead_ms=1.0),
+                  ops + [{"op": "retime", "read_after": 9,
+                          "entries": [entry(3, 1081.0, KICK)], "remove": []}] + later,
+                  stop_after=True)
+        self.assertEqual(out[3], {"removed": [], "ignored": []})
+        now = {**times, 3: 1081.0}
+        self.assertEqual([s for r in out for s in written(r)], sorted(now, key=now.get))
+        for seq, at_ms in now.items():
+            self.assertEqual(press_event(out, seq)["predicted_judge_ms"], at_ms, seq)
+
+    def test_a_retime_with_no_entries_still_clears_retime_missed_for_its_read(self):
+        # Entry 1 waits on the read after chord 5, whose retime never comes;
+        # entry 2 waits on the read after chord 6, whose retime arrives naming
+        # nothing, as a read that moved nothing posts it. It fails if an
+        # empty retime is skipped.
+        out = run(play([entry(1, 1006.0, SNARE, end_read_after=5),
+                        entry(2, 1006.0, TOM, end_read_after=6)], start_lead_ms=1.0), [
+            step(9, 994.0, 4997.0),
+            step(10, 997.0, 5000.0),
+            {"op": "retime", "read_after": 6, "entries": [], "remove": []},
+            step(11, 1000.0, 5003.0),
+            step(12, 1003.0, 5006.0),
+            step(13, 1006.0, 5009.0),
+            step(14, 1009.0, 5014.0),
+        ])
+        self.assertEqual(out[2], {"removed": [], "ignored": []})
+        self.assertEqual(written(out[3]), [1, 2])
+        notes = {e["seq"]: e["agent_note"] for e in out[6]["events"] if e["kind"] == "sent"}
+        self.assertEqual(notes, {1: "retime_missed", 2: ""})
+
+    def test_a_late_gem_the_read_joins_into_its_group_never_fires_on_its_own(self):
+        # Chord 7's snare and tom go down as one press (entry 1, judged
+        # 1106.0) and its kick as a press of its own (entry 2, 1126.0), with
+        # entries 3 and 4 before and after. The read joins the kick into the
+        # snare and tom's press, as play_chart.retime_from_end's join_group
+        # does: the retime lists that press with all three pads and removes
+        # the kick's own. It fails if the removal is dropped, as the kick
+        # would then go down twice.
+        group = entry(1, 1106.0, SNARE, index=7)
+        group["elements"] = [{"id": SNARE, "value": True}, {"id": TOM, "value": True}]
+        joined = dict(group, elements=group["elements"] + [{"id": KICK, "value": True}])
+        ops = [step(9, 994.0, 4997.0), step(10, 997.0, 5000.0), step(11, 1000.0, 5003.0)]
+        later = ticks(1003.0, 3.0, 90, first_frame=12, wall0=5006.0)
+        out = run(play([entry(3, 1056.0, CYMBAL), group, entry(2, 1126.0, KICK, index=7),
+                        entry(4, 1206.0, CYMBAL)], start_lead_ms=1.0),
+                  ops + [{"op": "retime", "read_after": 6, "entries": [joined],
+                          "remove": [2]}] + later,
+                  stop_after=True)
+        self.assertEqual(out[3], {"removed": [2], "ignored": []})
+        writes = [w for r in out for w in r.get("write", [])]
+        self.assertEqual([w["seq"] for w in writes], [3, 1, 4])
+        (group_write,) = [w for w in writes if w["seq"] == 1]
+        self.assertEqual(sorted(e["id"] for e in group_write["elements"]), [SNARE, TOM, KICK])
+        self.assertEqual(sorted(e["seq"] for e in press_events(out)), [1, 3, 4])
+
+    def test_a_retime_whose_head_check_fails_changes_nothing(self):
+        # Entry 2 is a later group of entry 1. A retime that removes entry 1
+        # and moves entry 3 to 1156.0 (each time a judge time of the frames'
+        # clock) would leave entry 2 following a head
+        # the schedule no longer holds, so it is refused whole: every entry
+        # still goes down at its planned time. It fails if a refused retime
+        # applies any part of itself.
+        ops = [step(9, 994.0, 4997.0), step(10, 997.0, 5000.0), step(11, 1000.0, 5003.0)]
+        later = ticks(1003.0, 3.0, 90, first_frame=12, wall0=5006.0)
+        out = run(play([entry(1, 1105.0, SNARE), entry(2, 1105.0, KICK, index=1, after_seq=1),
+                        entry(3, 1207.0, TOM)], start_lead_ms=1.0),
+                  ops + [{"op": "retime", "read_after": 9, "entries": [entry(3, 1156.0, TOM)],
+                          "remove": [1]}] + later,
+                  stop_after=True)
+        self.assertIn("follows seq 1", out[3]["refused"])
+        self.assertEqual(sorted(e["seq"] for e in press_events(out)), [1, 2, 3])
+        self.assertEqual(press_event(out, 1)["predicted_judge_ms"], 1105.0)
+        self.assertEqual(press_event(out, 3)["predicted_judge_ms"], 1207.0)
+        self.assertEqual(press_event(out, 2)["down_frame"], press_event(out, 1)["down_frame"] + 1)
+
     def test_an_end_read_after_entry_with_no_retime_fires_at_its_planned_time_as_retime_missed(self):
         # Entry 1 waits on the read after chord 5, whose retime never comes;
         # entry 2 waits on the read after chord 6, whose retime arrives with
-        # it unmoved. A retime lists every entry not yet reported, so it lists
-        # entry 1 too.
+        # it unmoved. What a retime names is kit_tools.retime_message's to
+        # say; this one names entry 2.
         one = entry(1, 1006.0, SNARE, end_read_after=5)
         two = entry(2, 1006.0, TOM, end_read_after=6)
         out = run(play([one, two], start_lead_ms=1.0), [
             step(9, 994.0, 4997.0),
             step(10, 997.0, 5000.0),
-            {"op": "retime", "read_after": 6, "entries": [one, two]},
+            {"op": "retime", "read_after": 6, "entries": [two], "remove": []},
             step(11, 1000.0, 5003.0),
             step(12, 1003.0, 5006.0),
             step(13, 1006.0, 5009.0),
@@ -889,7 +980,7 @@ try {
                     (e) => Object.fromEntries(keys.filter((k) => k in e).map((k) => [k, e[k]]))),
             });
         } else if (op.op === "retime") {
-            out.push(sched.retime(op.read_after, op.entries));
+            out.push(sched.retime(op.read_after, op.entries, op.remove));
         }
     }
 } catch (e) {
@@ -1029,9 +1120,9 @@ class FrameCostTest(unittest.TestCase):
                 self.assertEqual(sent[later["seq"]]["down_frame"], head["down_frame"] + 1, later)
 
     def test_a_retime_on_the_long_schedule_keeps_the_queue_in_plan_order(self):
-        # Just after chord c's presses are down, a retime drops chords c+1
-        # and c+2, moves chord c+3 to 51.0 ms after chord c+4 (between c+5
-        # and c+6), and lists every later chord unmoved.
+        # Just after chord c's presses are down, a retime removes chords c+1
+        # and c+2 and moves chord c+3 to 51.0 ms after chord c+4 (between c+5
+        # and c+6). It names no later chord, so each stays as it was.
         c = next(g for g, ch in enumerate(self.chords)
                  if any(e["seq"] == LS_P2_PRESSES // 2 for e in ch))
         moved = 3
@@ -1045,25 +1136,29 @@ class FrameCostTest(unittest.TestCase):
                 out["band"] = band(e["band"]["from_ms"] + shift, e["band"]["to_ms"] + shift, True)
             return out
 
-        listed = ([shifted(e) for e in self.chords[c + moved]]
-                  + flat(self.chords[c + 4:]))
+        listed = [shifted(e) for e in self.chords[c + moved]]
+        removed = [e["seq"] for e in flat(self.chords[c + 1:c + 3])]
+        # Every entry still pending after the retime: the moved chord and
+        # the later chords, as they were.
+        pending = listed + flat(self.chords[c + 4:])
         before = grid_ops(GRID_FIRST_CLOCK_MS, self.at(c) + GRID_STEP_MS)
         after = grid_ops(self.at(c) + 2 * GRID_STEP_MS, self.end_clock)
         out = run_cost(grid_play(flat(self.chords)),
-                       before + [{"op": "retime", "read_after": c, "entries": listed}] + after)
+                       before + [{"op": "retime", "read_after": c, "entries": listed,
+                                  "remove": removed}] + after)
         retimed = out[len(before)]
-        self.assertEqual(retimed, {"removed": [e["seq"] for e in flat(self.chords[c + 1:c + 3])],
-                                   "ignored": []})
+        self.assertEqual(retimed, {"removed": removed, "ignored": []})
         later_writes = [s for r in out[len(before) + 1:] for s in r["write"]]
-        heads = {e["seq"] for e in listed if e["after_seq"] is None}
-        by_plan = sorted((e for e in listed if e["after_seq"] is None),
+        self.assertFalse(set(removed) & set(later_writes))
+        heads = {e["seq"] for e in pending if e["after_seq"] is None}
+        by_plan = sorted((e for e in pending if e["after_seq"] is None),
                          key=lambda e: (e["at_ms"], e["seq"]))
         # The next press out is the earliest by plan, chord c+4, not the
         # first listed; every head after goes down in plan order.
         self.assertEqual(later_writes[0], self.chords[c + 4][0]["seq"])
         self.assertEqual([s for s in later_writes if s in heads], [e["seq"] for e in by_plan])
         sent = {e["seq"]: e for r in out for e in r.get("events", []) if e["kind"] == "sent"}
-        for e in listed:
+        for e in pending:
             if e["after_seq"] is None:
                 self.assertEqual(sent[e["seq"]]["predicted_judge_ms"], e["at_ms"], e)
 

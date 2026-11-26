@@ -681,8 +681,8 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 #   play        entries, hold_frames, start_lead_ms, score_delay_ms, cap_ms,
 #               stall_ms, jump_back_ms, and clock_addr and score_addr for
 #               kit.ts alone
-#   retime      read_after, entries   (REPLACES the whole set of entries not
-#               yet fired; one goes after every end read, even one that moves
+#   retime      read_after, entries, remove (retime_message says what each
+#               holds; one goes after every end read, even one that moves
 #               nothing, because its arrival clears retime_missed for it)
 #   stop_play   (no fields)
 #   frame_probe seconds, clock_addr, elements, read, hold_frames, cap_s,
@@ -876,11 +876,18 @@ def play_message(entries: Sequence[dict], *, clock_addr: int, score_addr: int,
             "cap_ms": cap_ms, "stall_ms": stall_ms, "jump_back_ms": jump_back_ms}
 
 
-def retime_message(read_after: int, entries: Sequence[dict]) -> dict:
-    """The `retime` message after the end read after chord `read_after`:
-    every entry not yet reported, as retime_from_end left them, which the
-    agent puts in place of every entry it has not fired."""
-    return {"type": RETIME_TYPE, "read_after": read_after, "entries": list(entries)}
+def retime_message(read_after: int, entries: Sequence[dict],
+                   remove: Sequence[int]) -> dict:
+    """The `retime` message after the end read after chord `read_after`, the
+    one home of what a retime carries. `entries` are the entries that read
+    changed, each under the seq the agent already holds it by; `remove` is
+    the seqs of the entries that read took out of the schedule (a late gem
+    that joined its chord's group, play_chart.retime_from_end). The agent
+    keeps every entry neither names exactly as it holds it, and ignores a
+    named one it has already fired, dropped or skipped. A read that changes
+    nothing still gives a message, with both lists empty."""
+    return {"type": RETIME_TYPE, "read_after": read_after, "entries": list(entries),
+            "remove": list(remove)}
 
 
 def stop_play_message() -> dict:

@@ -3084,6 +3084,45 @@ class KitEntryTest(unittest.TestCase):
                                    delta=1e-9)
         self.assertTrue(moved)
 
+    def test_each_retime_carries_only_the_presses_its_read_changed(self):
+        # The Mouths plan, with the events of the presses its first two ends
+        # are read after, and each end read late by a hand-picked amount: 3 ms
+        # for the first, and for the second far enough to pass its late
+        # gem's join threshold (the schedule's fallback block), so that read
+        # also takes a press out. It fails if a retime carries a press its
+        # read did not change, as when it carried every unreported press.
+        from tools.ch_mcp import kit_tools as K
+        from tools.ch_probe import constants as C
+        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
+        plan = play_chart.press_plan(chords)
+        readers = [(k, p) for k, p in enumerate(plan) if p.planned_end_ms is not None][:2]
+        timed = {r.index: sorted(k for k, p in enumerate(plan) if p.end_read_after == r.index)
+                 for _, r in readers}
+        (join_seq,) = [k for k in timed[readers[1][1].index]
+                       if (plan[k].fallback or {}).get("action") == play_chart.FALLBACK_JOIN]
+        late_ms = {readers[0][1].index: 3.0,
+                   readers[1][1].index: plan[join_seq].fallback["if_end_after_ms"]
+                   - readers[1][1].planned_end_ms + 10.0}
+        reads = iter([C.ms_to_s(r.planned_end_ms + late_ms[r.index]) for _, r in readers])
+        events = [_press_event(k, r.index) for k, r in readers] + [_stop_event()]
+        player, result = self._run(chords, events, read_sp_end=lambda: next(reads))
+        self.assertEqual(result.stop, "stopped", result.message)
+        retimes = [m for m in player.posts if m["type"] == K.RETIME_TYPE]
+        self.assertEqual([m["read_after"] for m in retimes], [r.index for _, r in readers])
+        first, second = retimes
+        # The first read takes nothing out, so it carries every press timed
+        # from it; the second takes out the late gem's press, which joins its
+        # group, and carries the rest of its presses.
+        self.assertEqual(first["remove"], [])
+        self.assertEqual(sorted(e["seq"] for e in first["entries"]), timed[readers[0][1].index])
+        self.assertEqual(second["remove"], [join_seq])
+        self.assertEqual(sorted(e["seq"] for e in second["entries"]),
+                         [k for k in timed[readers[1][1].index] if k != join_seq])
+        # The group the late gem joined carries its gems too.
+        (group,) = [e for e in second["entries"] if e["index"] == plan[join_seq].index]
+        self.assertEqual(len(group["elements"]),
+                         len(plan[group["seq"]].lanes) + len(plan[join_seq].lanes))
+
     def test_a_row_holds_the_events_step_and_judge_times(self):
         # It fails if the row left out the frame step, the predicted judge
         # time or the judge time that really followed.
