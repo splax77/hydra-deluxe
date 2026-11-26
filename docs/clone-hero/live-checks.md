@@ -102,9 +102,7 @@ FL-27, the Ladies Talk check, is the first entry on this page.
 
 **FL-28.** Question: does a chart whose only written fill lands on no chord get generated fills? Pass: none appear (the listing). Fail: generated fills appear. A probe chart, a chart load and a snapshot of the 0x800 flags are enough; no Star Power activation.
 
-**FL-29.** Question: does a fill written on Expert only stop generated fills on Hard in a `.mid`? Pass/fail: read the 0x800 flags on Hard. Chart load and a snapshot; no activation.
-
-**FL-32.** Question: when does a fill appear on screen? Pass: a recorded frame time for the fill's first drawn frame against its record's tick. Bot run with a capture.
+**FL-54.** Question: what does the game draw for a fill while Star Power can be activated, besides the fill-end note's colour change (FL-32), and how does that note look? Pass: a capture shows the fill-end note's look, with its frame time against the note's tick, and shows whether any lane or span effect appears. Bot run with a capture, Star Power at half or more and off.
 
 ## Page 5: Star Power
 
