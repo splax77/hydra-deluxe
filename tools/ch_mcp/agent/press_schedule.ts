@@ -59,7 +59,7 @@
 //                   to_ms is inside, from_ms is inside unless from_strict.
 //                   Optional; with none, the band is the window
 //   window_from_ms  the front and back edge of its chord's hit window, both
-//   window_to_ms    inside (TM-27). Optional, both or neither: a probe entry
+//   window_to_ms    inside (TM-25). Optional, both or neither: a probe entry
 //                   gives neither, and then fires on the frame nearest at_ms
 //                   with no edge at all
 //   no_frame_aim_ms when no frame can land in the band, the time the frame
