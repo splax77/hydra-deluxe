@@ -1,7 +1,9 @@
 """Tests for agent/launch_core.ts, the launch agent's decision: both byte
 checks pass before anything is written, the write is read back, the loader's
 entry is hooked only after the write, and a difference writes nothing and
-hooks nothing.
+hooks nothing. The hold's cases (HoldTest) drive GameManager.Update's hook
+and the release message on a made-up GameManager, since no real launch has
+held a song yet.
 
 No game and no Frida. Plain Node runs launch_core.ts (Node erases its type
 annotations). Each case goes to a small driver on stdin, and the driver prints
@@ -77,17 +79,62 @@ if (c.op === "apply") {
             calls.push(["int", at, offset]);
             return c.words[`${at}+${offset}`];
         },
+        // The hold's memory: the byte or the double stored at
+        // "pointer+offset" in `words`.
+        readByte(at, offset) {
+            calls.push(["byte", at, offset]);
+            return c.words[`${at}+${offset}`] ?? 0;
+        },
+        readDouble(at, offset) {
+            calls.push(["double", at, offset]);
+            return c.words[`${at}+${offset}`] ?? 0;
+        },
+        hookSelfEntry(rva, onEnter) {
+            calls.push(["hook self", rva]);
+            update = onEnter;
+        },
+        // The pause toggle flips the GameManager's isPaused byte, as the
+        // game's own does, unless the case says it does not take; the
+        // setter stores into `set_result ?? value` at the object's value.
         call(fn, args) {
             calls.push(["call", fn.name, fn.rva, args]);
+            if (fn.name === "pause_toggle") {
+                const key = `${args[0]}+${c.patch.hold.paused_offset}`;
+                if (c.toggle_takes !== false) {
+                    c.words[key] = c.words[key] ? 0 : 1;
+                }
+                return;
+            }
             c.words[`${args[0]}+${c.value_at}`] = c.set_result ?? args[1];
         },
     };
+    let update = null;
     const speed = core.readSpeed(c.patch, c.song_speed);
+    const hold = core.readHold(c.patch, c.hold);
     const status = core.applyPatch(core.readPatch(c.patch), io, c.module,
-                                   () => c.now, speed);
+                                   () => c.now, speed, hold);
     for (let i = 0; i < (c.loader_runs ?? 0); i++) { hook(); }
+    // Each step: ["loader"] runs the loader's hook, ["update"] enters
+    // GameManager.Update with the case's GameManager, ["release"] sends the
+    // release message, and ["set", key, value] changes the game's memory.
+    // After each, the calls made so far and the hold part are kept.
+    out.steps = [];
+    for (const step of (c.steps ?? [])) {
+        let reply = null;
+        if (step[0] === "loader") { hook(); }
+        else if (step[0] === "update") { update(c.self); }
+        else if (step[0] === "release") { reply = core.requestRelease(status); }
+        else if (step[0] === "set") { c.words[step[1]] = step[2]; }
+        out.steps.push({ reply, calls: calls.length,
+                         hold: status.hold === undefined ? null : { ...status.hold } });
+    }
     out.status = status;
     out.calls = calls;
+} else if (c.op === "read_hold") {
+    try { out.hold = core.readHold(c.patch, c.hold); }
+    catch (e) { out.error = e.message; }
+} else if (c.op === "release_unarmed") {
+    out.reply = core.requestRelease(c.status ?? null);
 } else if (c.op === "read_speed") {
     try { out.speed = core.readSpeed(c.patch, c.song_speed); }
     catch (e) { out.error = e.message; }
@@ -324,6 +371,184 @@ class SpeedTest(unittest.TestCase):
                 self.assertIn(f'"{key}"', out["error"])
         out = run({"op": "read_speed", "patch": {**PATCH, "calls": []}, "song_speed": ARMED})
         self.assertIn(SETTER["name"], out["error"])
+
+
+HOLD = PATCH["hold"]
+TOGGLE = next(c for c in PATCH["calls"] if c["name"] == "pause_toggle")
+# Made-up pointers for the GameManager and its clock object.
+GM, CLOCK = "0x5000", "0x6000"
+# The songTime the hold reads; any value, carried into the status.
+SONG_TIME_S = 0.125
+
+
+def gm_key(offset_name: str) -> str:
+    """The memory key of one of the hold block's GameManager fields."""
+    return f"{GM}+{HOLD[offset_name]}"
+
+
+def ready_words(**override) -> dict:
+    """A GameManager ready to play its song: the ready flag set, a clock
+    object, isPaused and isSongOver clear. `override` maps an offset's name
+    in the hold block to another value."""
+    words = {gm_key("ready_offset"): 1, gm_key("clock_offset"): CLOCK,
+             gm_key("paused_offset"): 0, gm_key("song_over_offset"): 0,
+             gm_key("song_time_offset"): SONG_TIME_S}
+    words.update({gm_key(k): v for k, v in override.items()})
+    return words
+
+
+def hold_apply(steps, words=None, loader_runs=1, **extra) -> dict:
+    return apply(hold=True, self=GM, words=words if words is not None else ready_words(),
+                 slots={}, loader_runs=loader_runs, steps=steps, **extra)
+
+
+def toggle_calls(calls: list) -> list:
+    return [c for c in calls if c[0] == "call" and c[1] == TOGGLE["name"]]
+
+
+@unittest.skipIf(NODE is None, "node is not on PATH, so launch_core.ts cannot run")
+class HoldTest(unittest.TestCase):
+    def test_the_update_hook_is_placed_only_when_a_hold_is_armed(self):
+        held = hold_apply([])
+        self.assertIn(["hook self", HOLD["update_rva"]], held["calls"])
+        # It goes in after the loader's hook, which comes after the write.
+        hooks = [c[0] for c in held["calls"] if c[0] in ("write", "hook", "hook self")]
+        self.assertEqual(hooks, ["write", "hook", "hook self"])
+        self.assertEqual(held["status"]["hold"]["state"], "armed")
+        plain = apply(loader_runs=1)
+        self.assertNotIn("hook self", kinds(plain["calls"]))
+        self.assertNotIn("hold", plain["status"])
+
+    def test_the_first_ready_update_after_the_loader_holds_once(self):
+        out = hold_apply([["update"], ["update"], ["update"]])
+        first, second, third = out["steps"]
+        self.assertEqual(first["hold"]["state"], "held")
+        self.assertEqual(first["hold"]["held_at_update"], 1)
+        self.assertEqual(first["hold"]["song_time_s"], SONG_TIME_S)
+        # The toggle is called once, with the GameManager and two nulls,
+        # and the later updates do not call it again.
+        self.assertEqual(toggle_calls(out["calls"]),
+                         [["call", TOGGLE["name"], TOGGLE["rva"], [GM, "0", "0"]]])
+        self.assertEqual(second["hold"]["state"], "held")
+        self.assertEqual(third["hold"]["state"], "held")
+        self.assertEqual(third["hold"]["update_calls"], 3)
+        # A hold is not the launch's state.
+        self.assertEqual(out["status"]["state"], "patched")
+
+    def test_no_hold_until_every_check_passes(self):
+        cases = {
+            "before the loader's first run": (ready_words(), 0, ["loader"]),
+            "the ready flag clear": (ready_words(ready_offset=0),
+                                     1, ["set", gm_key("ready_offset"), 1]),
+            "a null clock object": (ready_words(clock_offset="0"),
+                                    1, ["set", gm_key("clock_offset"), CLOCK]),
+            "isPaused already set": (ready_words(paused_offset=1),
+                                     1, ["set", gm_key("paused_offset"), 0]),
+            "isSongOver set": (ready_words(song_over_offset=1),
+                               1, ["set", gm_key("song_over_offset"), 0]),
+        }
+        for name, (words, loader_runs, fix) in cases.items():
+            with self.subTest(case=name):
+                out = hold_apply([["update"], ["update"], fix, ["update"]], words=words,
+                                 loader_runs=loader_runs)
+                waited = out["steps"][1]["hold"]
+                self.assertEqual(waited["state"], "armed")
+                self.assertEqual(waited["update_calls"], 2)
+                held = out["steps"][3]["hold"]
+                self.assertEqual(held["state"], "held")
+                self.assertEqual(held["held_at_update"], 3)
+                self.assertEqual(len(toggle_calls(out["calls"])), 1)
+
+    def test_a_toggle_that_leaves_ispaused_clear_refuses_the_hold_not_the_launch(self):
+        out = hold_apply([["update"], ["update"], ["release"]], toggle_takes=False)
+        hold = out["status"]["hold"]
+        self.assertEqual(hold["state"], "refused")
+        self.assertIn(HOLD["paused_offset"], hold["reason"])
+        self.assertIsNone(hold["held_at_update"])
+        self.assertEqual(out["status"]["state"], "patched")
+        self.assertIsNone(out["status"]["reason"])
+        # No call after the refusal, and the release is refused.
+        self.assertEqual(len(toggle_calls(out["calls"])), 1)
+        reply = out["steps"][2]["reply"]
+        self.assertFalse(reply["released"])
+        self.assertIn("refused", reply["reason"])
+
+    def test_a_hold_whose_memory_cannot_be_read_is_refused_without_refusing_the_launch(self):
+        # A game memory with nothing readable in it: each read throws, as a
+        # read of a bad address does.
+        broken = apply(hold=True, self=GM, words=None, slots={}, loader_runs=1,
+                       steps=[["update"]])
+        self.assertEqual(broken["status"]["hold"]["state"], "refused")
+        self.assertTrue(broken["status"]["hold"]["reason"])
+        self.assertEqual(broken["status"]["state"], "patched")
+        self.assertEqual(toggle_calls(broken["calls"]), [])
+
+    def test_the_release_is_acted_on_by_the_next_update_and_never_by_the_message(self):
+        out = hold_apply([["update"], ["release"], ["update"], ["update"], ["update"]])
+        held, asked, releasing, released, after = out["steps"]
+        # The message only records the request: no call, no read.
+        self.assertEqual(asked["calls"], held["calls"])
+        self.assertEqual(asked["reply"]["released"], True)
+        self.assertTrue(asked["reply"]["hold"]["release_asked"])
+        self.assertEqual(asked["hold"]["state"], "held")
+        # The next update calls the toggle once more, which unpauses.
+        self.assertEqual(releasing["hold"]["state"], "releasing")
+        self.assertEqual(len(toggle_calls(out["calls"])), 2)
+        # The update after reads isPaused clear: released, on that update.
+        self.assertEqual(released["hold"]["state"], "released")
+        self.assertEqual(released["hold"]["released_at_update"], 3)
+        self.assertEqual(after["calls"], released["calls"])
+        self.assertEqual(out["status"]["hold"]["update_calls"], 4)
+
+    def test_a_release_on_a_song_already_unpaused_calls_nothing(self):
+        out = hold_apply([["update"], ["release"], ["set", gm_key("paused_offset"), 0],
+                          ["update"]])
+        hold = out["status"]["hold"]
+        self.assertEqual(hold["state"], "refused")
+        self.assertIn("already reads clear", hold["reason"])
+        self.assertEqual(len(toggle_calls(out["calls"])), 1)
+
+    def test_a_release_with_no_hold_held_is_refused(self):
+        armed = hold_apply([["release"]], loader_runs=0)
+        reply = armed["steps"][0]["reply"]
+        self.assertFalse(reply["released"])
+        self.assertIn("armed", reply["reason"])
+        self.assertFalse(armed["status"]["hold"]["release_asked"])
+        for status in (None, run({"op": "waiting"})["status"]):
+            with self.subTest(status=status):
+                reply = run({"op": "release_unarmed", "status": status})["reply"]
+                self.assertEqual(reply, {"released": False, "reason": "no hold was armed"})
+
+    def test_read_hold_takes_true_or_nothing_and_names_a_missing_field(self):
+        for armed in (False, None):
+            with self.subTest(armed=armed):
+                self.assertIsNone(run({"op": "read_hold", "patch": PATCH, "hold": armed})["hold"])
+        self.assertIsNone(run({"op": "read_hold", "patch": PATCH})["hold"])
+        plan = run({"op": "read_hold", "patch": PATCH, "hold": True})["hold"]
+        self.assertEqual(plan["toggle"]["name"], TOGGLE["name"])
+        self.assertEqual(plan["update_rva"], HOLD["update_rva"])
+        for armed in ("yes", 1):
+            with self.subTest(armed=armed):
+                out = run({"op": "read_hold", "patch": PATCH, "hold": armed})
+                self.assertIn('"hold"', out["error"])
+        no_block = {k: v for k, v in PATCH.items() if k != "hold"}
+        self.assertIn('"hold" object',
+                      run({"op": "read_hold", "patch": no_block, "hold": True})["error"])
+        for key in ("update_rva", "ready_offset", "clock_offset", "paused_offset",
+                    "song_over_offset", "song_time_offset"):
+            with self.subTest(field=key):
+                block = {k: v for k, v in HOLD.items() if k != key}
+                out = run({"op": "read_hold", "patch": {**PATCH, "hold": block}, "hold": True})
+                self.assertIn(f'"{key}"', out["error"])
+
+    def test_read_hold_refuses_a_toggle_that_is_missing_or_takes_other_args(self):
+        others = [c for c in PATCH["calls"] if c["name"] != TOGGLE["name"]]
+        out = run({"op": "read_hold", "patch": {**PATCH, "calls": others}, "hold": True})
+        self.assertIn(TOGGLE["name"], out["error"])
+        wrong = {**TOGGLE, "args": ["pointer", "int", "pointer"]}
+        out = run({"op": "read_hold", "patch": {**PATCH, "calls": [*others, wrong]},
+                   "hold": True})
+        self.assertIn("three", out["error"])
 
 
 @unittest.skipIf(NODE is None, "node is not on PATH, so launch_core.ts cannot run")
