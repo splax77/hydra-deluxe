@@ -2,7 +2,7 @@
 
 This page covers the game's classes and fields that the tools read, the per-note hooks, the bot, the game's MIDI kit, and how the two builds name things.
 It describes build 1.1 (v1.1.0.6142), and says where 1.0 (v1.0.0.4045) differs.
-Last write-back: 2026-11-23.
+Last write-back: 2026-11-26.
 
 Most rows here are about the game's own layout, which no Hydra rule reads. Their Ruling line says so. The rules these fields feed (timing, Star Power, scoring) live on pages 03, 05 and 06. Paths that start `RUNS` mean `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-10-28\`; `GD` means Ghidra's full decompile `ghidra_decompile_all.txt`, which `code/README.md` describes (it is not in the repo); `dump.cs` is `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps\6142\dump.cs`; `overlay-spike` means `tools/ch_probe/experiments/results/overlay-spike/`, whose result files are in the repo.
 
@@ -1004,9 +1004,31 @@ Hydra: no owner. The chart hash is Clone Hero's song id (page 01, CR-10); the to
 Ruling: none needed: no Hydra rule reads it.
 Found: 2026-10-10, session c8856afd; 2026-10-09, session e8435f64; the open play-count question, 2026-11-08, session 77057df2 (docs-gaps search); the writer, 2026-11-11, session 428cf079 (unknowns audit).
 
+## Pause
+
+### IN-98 One GameManager method pauses a running song and unpauses a paused one
+
+Rule: The pause toggle reads `GameManager.isPaused`. When it is clear and `GameManager.isSongOver` is clear, it pauses the song's audio, sets `GameManager.isPaused`, sets the time scale, and opens the menu held in `GameManager.pauseMenu`. When it is set, it starts the resume rewind (TM-65), or clears the flag at once when a `CHNetManager` test is true. Its only guards are those two flags: it reads no song time before pausing, so nothing in it refuses a pause at the song's first frame.
+Label: Proven in the game's code
+Evidence: `code/6142/gm_pause_toggle_B9680.asm` lines 27 and 33 (the two guards), 111 (audio pause), 121 and 173 (the flag), 123 (time scale), 157 to 171 (the menu), 245 to 267 (the unpause branch); its twin `code/6142/gm_score_disabled_4_B5F90.asm` has the same branches (lines 27, 32, 107, 118, 169 and 235 to 255). Callers inside GameManager, found by disassembling all of its methods: `GameManager.Update` (`code/6142/gm_update_C05A0.asm` lines 139 and 230, the second after a Rewired button-down of action 16, whose name was not checked) and `GameManager.OnApplicationFocus`, among others listed in the toggle's note. Whether a call before the song's audio has started is safe was not read further than these two guards.
+Game code (6142): `GameManager.isPaused`, the toggle at RVA `0xB9680` and its twin at RVA `0xB5F90` (scrambled names; `code/names-6142.tsv`).
+Hydra: no owner. No Hydra code or tool pauses the game.
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
+### IN-99 What the pause menu does with drum and Start presses is not read
+
+Rule: Unknown. The toggle hands the menu a player and calls the menu's method `0x23C790`; whether Start unpauses from the menu and pads move its cursor is not known.
+Label: Unknown
+Evidence: looked at `code/6142/gm_pause_toggle_B9680.asm` lines 157 to 171 only. The `PauseMenu` class's own methods were not disassembled.
+Game code (6142): not found: looked in GameManager's methods; `PauseMenu` not read.
+Hydra: no owner
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
 ## Rows waiting on a live run
 
-IN-19, IN-20, IN-21, IN-27, IN-29, IN-36, IN-44, IN-80. See `live-checks.md`.
+IN-19, IN-20, IN-21, IN-27, IN-29, IN-36, IN-44, IN-80, IN-99. See `live-checks.md`.
 
 ## Open splits
 

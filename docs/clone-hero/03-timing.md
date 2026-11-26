@@ -2,7 +2,7 @@
 
 This page covers chart Offset and song.ini delay, the song clock, the hit window, calibration and playback speed.
 It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-11-23.
+Last write-back: 2026-11-26.
 
 ## Offset and delay
 
@@ -649,6 +649,28 @@ Game code (6142): the press handler, RVA `0x20DEAA0`, `docs/audit/drum-lanes/pla
 Hydra: none: Hydra's paths press only the notes in the chart.
 Ruling: none needed.
 Found: 2026-09-25, session 8157f2dc; the overhit path 2026-11-08, session 77057df2 (docs-gaps search); the pad setters 2026-11-08, session 77057df2; checked 2026-11-11, session 428cf079.
+
+## Pause and resume
+
+### TM-64 Pausing pauses the song's audio stream
+
+Rule: The pause toggle (IN-98) calls the audio manager's pause, which keeps the stream's position and calls `BASS_ChannelPause` on it. It also sets the time scale from a read-only constant; that constant's value was not checked, so whether the frame clock (TM-12) stops through it is Unknown from code.
+Label: Proven in the game's code
+Evidence: `code/6142/gm_pause_toggle_B9680.asm` lines 96 to 111 and 123; `code/6142/bass_pause_3681A0.asm` lines 24 to 42 (the stub's entry-point string is read in `bass_pause_3681A0.md`).
+Game code (6142): the toggle at RVA `0xB9680`; `BassAudioManager`'s pause at RVA `0x3681A0`.
+Hydra: no owner
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
+### TM-65 Unpausing rewinds the song 1.5 s and then plays the audio; there is no countdown
+
+Rule: Unpausing starts a coroutine that pulls the song back 1.5 s (fixed in the code, not a setting), seeks the audio there, and walks `GameManager.songTime` back by twice each frame's time until the 1.5 s is used up. A finisher then clears `GameManager.isPaused`, waits for a test that was not read, and plays the stream with `BASS_ChannelPlay`. The rewind is skipped when `GameManager.songTime` is below 0, in practice mode, or when `GameManager.farthestTimeReached` is past the song time; the play is skipped within the song's last second.
+Label: Proven in the game's code
+Evidence: `code/6142/gm_coroutine_D9B90.asm` lines 30 to 62, 76 to 82, 100 to 126 and 134 to 153, read in `code/6142/gm_pause_toggle_B9680.md`; `code/6142/gm_resume_finish_D1DE0.asm` lines 35 to 57, 79 and 80 to 123; `code/6142/bass_resume_36B440.asm` line 37.
+Game code (6142): the rewind step at RVA `0xD9B90`; the finisher at RVA `0xD1DE0`; `BassAudioManager`'s play at RVA `0x36B440`.
+Hydra: no owner
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
 
 ## Rows waiting on a live run
 

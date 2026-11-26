@@ -42,3 +42,8 @@ build	typedef_index	class	member	name	what
 6142	8670	ʽʹʽʽˁʹʷʺˀʺˁ	ʷʾˀʼˀʵʹˁʻʻʷ<T>	NearestChordInRange	Returns the chord nearest a target tick that lies between a low and a high tick, or nothing; read from nearest_chord_5DE030.asm lines 1 to 122.
 6142	8670	ʽʹʽʽˁʹʷʺˀʺˁ	ʵʵʹʶʿˀʹʸʸʸˀ<T>	NoteAfter	Returns the first element of a list whose tick is later than a target tick, walking up from a start index, or nothing; read from note_after_lookup_5DD8D0.asm lines 1 to 82.
 6142	8670	ʽʹʽʽˁʹʷʺˀʺˁ	ʷʹʲʿʷʿʲˁʴʷʲ<T>	NoteBefore	Returns the first element of a list, walking down from a start index, whose tick is earlier than a target tick (or equal to it when its bool is true), or nothing; read from note_before_lookup_5DDED0.asm lines 1 to 95.
+6142	449	GameManager	ʷʻʶˀʾʵʸˀʳˀʽ	PauseToggle	Pauses a running song or unpauses a paused one; read from gm_pause_toggle_B9680.asm lines 1 to 317.
+6142	449	GameManager	ʵʿʲʾʺʵʽʾʼˀʽ	PauseToggleTwin	The toggle's twin with the same branches; read from gm_score_disabled_4_B5F90.asm lines 27 to 255.
+6142	445	GameManager.ʴʴʾʵʿʻʶʳʳʻʾ	MoveNext	ResumeFinisher	Clears isPaused, waits, then plays the audio; read from gm_resume_finish_D1DE0.asm lines 23 to 123.
+6142	190	BassAudioManager	ʷʻʶˀʾʵʸˀʳˀʽ	PauseAudio	Pauses the song stream with BASS_ChannelPause; read from bass_pause_3681A0.asm lines 1 to 64.
+6142	190	BassAudioManager	ʽʷʲʾʷʽˁʾˁʹʷ	PlayAudio	Plays the song stream with BASS_ChannelPlay; read from bass_resume_36B440.asm lines 1 to 53.
