@@ -2569,6 +2569,8 @@ TEST_CASE("early_move_refusal: an earlier press whose scoring rests on its time 
     f = free;
     f.sp_point_in_window_ms = 990.0;
     says(f, "inside its window");
+}
+
 // ---- the end at a lead, across tempo changes --------------------------------
 
 namespace {
