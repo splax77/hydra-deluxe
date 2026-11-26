@@ -49,6 +49,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
+#include "app/dynamics_breakdown.h"
 #include "app/ini_errors.h"
 #include "app/rules_file.h"
 #include "core/replay.h"
@@ -475,6 +476,13 @@ int cmd_score(const Args& a, const app::Settings& s) {
         for (const ReplayNote& n : c.notes) notes.push_back(schedule::replay_note_json(n));
         json cum = score_json(c.cum);
         cum["total"] = c.cum.total();
+        // The windows that paid this chord, as the replay recorded them
+        // (ReplayChord::paid_by).
+        json paid_by = json::array();
+        for (const ReplayPayment& p : c.paid_by)
+            paid_by.push_back(json{{"act_tick", p.act_tick},
+                                   {"deact_tick", p.deact_tick},
+                                   {"offset_ms", p.offset_ms}});
         json chord{
             {"index", c.index},
             {"tick", c.tick},
@@ -492,6 +500,8 @@ int cmd_score(const Args& a, const app::Settings& s) {
             {"points", score_json(c.points)},
             {"cum", cum},
             {"cum_onscreen_total", c.cum_onscreen_total},
+            {"multiplier_shown", c.multiplier_shown},
+            {"paid_by", paid_by},
         };
         const SongTimestamp& ts = song.sequence[static_cast<size_t>(c.index)];
         if (ts.activation_length) chord["fill_start"] = fill_start_tick(c.tick, *ts.activation_length);
@@ -507,9 +517,19 @@ int cmd_score(const Args& a, const app::Settings& s) {
                                 {"ms", song.timing().timecode(sec.tick).ms()},
                                 {"name", sec.name}});
 
+    // The chart's accents and ghosts: every note that counts under this run's
+    // 2x Bass setting, as the Dynamics tab's Totals read them.
+    const app::DynamicsCounts played = app::count_dynamics(song).played_total(s.effective_bass2x());
+
     json out{{"chart", a.chart},
              {"chartmode", s.chartmode_key()},
              {"speed_percent", song.speed_percent()},
+             {"resolution", song.tick_resolution()},
+             {"base_score", r.final.chart_base_score()},
+             {"counts", json{{"notes", song.note_count()},
+                             {"sp_phrases", song.sp_phrase_count()},
+                             {"accents", played.accent},
+                             {"ghosts", played.ghost}}},
              {"safe_paths", s.safe_paths},
              {"activations", acts},
              {"chords", chords},

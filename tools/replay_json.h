@@ -41,8 +41,8 @@ std::vector<ReplayWindow> windows_from_json(const nlohmann::json& path);
 nlohmann::json score_json(const ReplayScore& s);
 
 // The "paths" array of a hydra_replay dump: one object per path in `all`, in
-// order, with the score split and every activation's ticks, SP meter, skips,
-// chord and squeezes. windows_from_json reads one element of it back, and
+// order, with the score split and every activation's ticks, SP end as played,
+// SP meter and bar arrivals, skips, chord and squeezes. windows_from_json reads one element of it back, and
 // fcvideo reads the rest.
 nlohmann::json paths_json(const std::vector<const Path*>& all, const SongTiming& timing);
 

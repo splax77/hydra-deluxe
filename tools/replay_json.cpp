@@ -106,8 +106,9 @@ nlohmann::json or_null(const std::optional<double>& v) {
 
 // The path list `dump` and `target` both print. One shape, so anything that
 // reads dump's JSON reads target's too. nominal_deact_tick comes off the
-// stored history (nominal_end()). The end fields, each null when the
-// activation has no deact tick:
+// stored history (nominal_end()). window_end_tick is
+// Activation::window_end_tick(), -1 like deact_tick when there is none. The
+// end fields, each null when the activation has no deact tick:
 //   end_anchor_tick         - the note whose timing moves the end
 //                             (Activation::deact_anchor_tick).
 //   end_scale_early / _late - how far the end moves per ms of early or late
@@ -131,6 +132,9 @@ nlohmann::json paths_json(const std::vector<const Path*>& all, const SongTiming&
 
             const int64_t act_tick = act.timecode.ticks();
             const std::optional<int64_t> d = act.deact_tick();
+            // Where Star Power ends as played, from its one owner, so no
+            // reader works it out from deact_tick and sqout_tick.
+            const std::optional<int64_t> end = act.window_end_tick();
             // The plain end the activation's bars gave, read off the history.
             const int64_t nominal = act.nominal_end().value_or(-1);
             // The phrases it squeezed in, so `score --path` skips them as the
@@ -155,8 +159,12 @@ nlohmann::json paths_json(const std::vector<const Path*>& all, const SongTiming&
                 {"act_tick", act_tick},
                 {"deact_tick", d ? *d : -1},
                 {"sqout_tick", act.sqout_tick ? *act.sqout_tick : -1},
+                {"window_end_tick", end ? *end : -1},
                 {"nominal_deact_tick", nominal},
                 {"sp_meter", act.sp_meter()},
+                // Where each bar this activation spends arrived: the stored
+                // list as the search stamped it.
+                {"bank_rise_ticks", act.bank_rise_ticks},
                 // Activation::sp_ready_tick; null when too few bars are
                 // stored to reach the activation level.
                 {"sp_ready_tick", ready ? nlohmann::json(*ready) : nlohmann::json(nullptr)},

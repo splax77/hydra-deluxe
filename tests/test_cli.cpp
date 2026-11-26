@@ -30,11 +30,13 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
+#include "app/dynamics_breakdown.h"  // count_dynamics, played_total
 #include "app/fill_report.h"  // generate_fill_report, FillCompareStats
 #include "app/report.h"  // nothing_under_settings
 #include "app/rules_file.h"  // load_rules_file, RulesFileError, kRulesFileName
 #include "app/user_messages.h"  // kDatabaseOpenSentence, ini_file_tool_text
 #include "cli/batch_scope.h"
+#include "core/replay.h"  // replay_path
 #include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "corpus_util.h"
@@ -42,6 +44,7 @@
 #include "display_fixtures.h"  // kTagOnlyTitle, name_chart, save_batch_record
 #include "parse/chart_files.h"
 #include "parse/song.h"
+#include "replay_json.h"  // windows_from_json
 #include "search/graph.h"
 #include "store/record_store.h"
 #include "store/upgrade_files.h"  // set_aside_path
@@ -1123,6 +1126,124 @@ TEST_CASE("hydra_replay score writes act_ms and deact_ms for each window") {
     CHECK(a["act_ms"].get<double>() == doctest::Approx(ms_at(act_tick)));
     CHECK(a["deact_ms"].get<double>() == doctest::Approx(ms_at(deact_tick)));
     CHECK(a["deact_ms"].get<double>() != doctest::Approx(flat_deact_ms));
+}
+
+// The dump writes each activation's bar arrivals and its Star Power end as
+// played straight off the stored path, and the score file writes each chord's
+// shown multiplier and paying windows, the base score, the resolution and the
+// chart's counts straight off their owners. Each value is checked against the
+// owner run in this process on the same chart at the same settings: the stored
+// path of an analysis with the same settings the dump ran, replay_path over
+// the windows the score run read, and a Song loaded the way score loads it.
+// The score runs go once with 2x Bass off and once on, since the accent and
+// ghost counts depend on it.
+TEST_CASE("hydra_replay dump and score write the engine's values") {
+    CliSandbox box("replay_engine_values");
+    const fs::path replay = box.copy_tool(HYDRA_REPLAY_EXE);
+    const std::string chart = (box.songs / "fixture" / "notes.chart").u8string();
+    const std::string dump_out = (box.dir / "dump.json").u8string();
+    const std::string score_out = (box.dir / "score.json").u8string();
+
+    // The dump, with the path limit off so it keeps every path the search found.
+    hydra::app::Settings dump_settings{};
+    dump_settings.mslimit_enabled = false;
+    const RunResult dumped = run_exe(replay, {"dump", "--chart", chart, "--ms", "off", "--out", dump_out});
+    INFO("dump printed: " << dumped.output);
+    REQUIRE(dumped.exit_code == 0);
+    const nlohmann::json dump_doc = read_json_file(dump_out);
+    const nlohmann::json& dumped_paths = dump_doc["paths"];
+
+    const hydra::app::AnalysisResult analysis =
+        hydra::app::analyze_chart_file(chart, dump_settings.to_analysis_settings());
+    const std::vector<const hydra::Path*> stored = analysis.record.all_paths();
+    REQUIRE(!stored.empty());
+    REQUIRE(dumped_paths.size() == stored.size());
+
+    // B3 and B5: each dumped activation against the stored one at its place.
+    size_t with_arrivals = 0, activations = 0, end_moved = 0;
+    for (size_t p = 0; p < stored.size(); ++p) {
+        const nlohmann::json& acts = dumped_paths[p]["activations"];
+        size_t i = 0;
+        for (const hydra::Activation& act : stored[p]->walk_activations()) {
+            INFO("path " << p << " activation " << i);
+            REQUIRE(i < acts.size());
+            const nlohmann::json& a = acts[i];
+            // The same activation: its start is the stored one's.
+            REQUIRE(a["act_tick"].get<int64_t>() == act.timecode.ticks());
+            CHECK(a["bank_rise_ticks"].get<std::vector<int64_t>>() == act.bank_rise_ticks);
+            if (!act.bank_rise_ticks.empty()) ++with_arrivals;
+            // The dump writes -1 for an activation with no end, as it does for
+            // deact_tick.
+            const std::optional<int64_t> end = act.window_end_tick();
+            CHECK(a["window_end_tick"].get<int64_t>() == (end ? *end : -1));
+            if (end != act.deact_tick()) ++end_moved;
+            ++activations;
+            ++i;
+        }
+        CHECK(i == acts.size());
+    }
+    MESSAGE("window_end_tick covered " << activations << " activations; on " << end_moved
+                                       << " of them the end as played is not the deactivation node");
+    CHECK(with_arrivals > 0);
+
+    for (const bool bass2x : {false, true}) {
+        hydra::app::Settings s{};
+        s.view_bass2x = bass2x;
+        INFO("2x Bass " << (bass2x ? "on" : "off"));
+        const RunResult scored = run_exe(replay, {"score", "--chart", chart, "--path", dump_out, "--index",
+                                                  "0", "--bass2x", bass2x ? "1" : "0", "--out", score_out});
+        INFO("score printed: " << scored.output);
+        REQUIRE(scored.exit_code == 0);
+        const nlohmann::json doc = read_json_file(score_out);
+
+        // The owners, at the settings the score run built.
+        const hydra::Song song =
+            hydra::load_songpath(chart, s.reading(), s.rules, hydra::fill_rule_for(s.legacy_fills));
+        const hydra::ReplayResult r =
+            hydra::replay_path(song, hydra::windows_from_json(dumped_paths[0]), s.rules);
+        const hydra::app::DynamicsCounts played =
+            hydra::app::count_dynamics(song).played_total(s.effective_bass2x());
+
+        // B1: every chord's shown multiplier and paying windows.
+        const nlohmann::json& chords = doc["chords"];
+        REQUIRE(chords.size() == r.chords.size());
+        size_t paid = 0;
+        for (size_t i = 0; i < r.chords.size(); ++i) {
+            const hydra::ReplayChord& c = r.chords[i];
+            const nlohmann::json& j = chords[i];
+            INFO("chord " << i);
+            REQUIRE(j["index"].get<int>() == c.index);
+            CHECK(j["multiplier_shown"].get<int>() == c.multiplier_shown);
+            const nlohmann::json& by = j["paid_by"];
+            REQUIRE(by.size() == c.paid_by.size());
+            for (size_t k = 0; k < c.paid_by.size(); ++k) {
+                CHECK(by[k]["act_tick"].get<int64_t>() == c.paid_by[k].act_tick);
+                CHECK(by[k]["deact_tick"].get<int64_t>() == c.paid_by[k].deact_tick);
+                CHECK(by[k]["offset_ms"].get<double>() == c.paid_by[k].offset_ms);
+            }
+            if (!c.paid_by.empty()) ++paid;
+            // B4: a key the file wrote before keeps its value.
+            CHECK(j["in_sp"].get<bool>() == c.in_sp);
+        }
+        CHECK(paid > 0);
+
+        // B2: the top-level values.
+        CHECK(doc["base_score"].get<int64_t>() == r.final.chart_base_score());
+        CHECK(doc["resolution"].get<int64_t>() == song.tick_resolution());
+        const nlohmann::json& counts = doc["counts"];
+        CHECK(counts["notes"].get<int>() == song.note_count());
+        CHECK(counts["sp_phrases"].get<int>() == song.sp_phrase_count());
+        CHECK(counts["accents"].get<int>() == played.accent);
+        CHECK(counts["ghosts"].get<int>() == played.ghost);
+
+        // B4: the keys the file wrote before keep their values.
+        CHECK(doc["chartmode"].get<std::string>() == s.chartmode_key());
+        CHECK(doc["speed_percent"].get<int>() == song.speed_percent());
+        CHECK(doc["final"]["total"].get<int64_t>() == r.final.total());
+
+        std::error_code ec;
+        fs::remove(fs::u8path(score_out), ec);
+    }
 }
 
 // The network code lives in hydra_dm, which only the GUI links (CMakeLists.txt),
