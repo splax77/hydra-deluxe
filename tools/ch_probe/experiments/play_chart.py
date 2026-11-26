@@ -294,6 +294,15 @@ class _Fields:
         return self._raw.get(key)
 
 
+def shown_number(place: int) -> int:
+    """The number text a person reads gives the activation or path at
+    `place`, which files and arguments count from 0. D354 item 5 says run-tool
+    text numbers activations and paths the way the screens do; the screens
+    count theirs in C++ (path_view.cpp, preview_view.cpp, pb_text.cpp), which
+    Python cannot call, so this is the Python tools' one home for it."""
+    return place + 1
+
+
 def no_chords_refusal(path: str) -> str:
     """load_schedule's refusal of the schedule file at `path` when its chord
     list is empty."""
@@ -331,10 +340,11 @@ def load_schedule(path: str) -> Schedule:
             for k, act in enumerate(doc["activations"])]
     infeasible = []
     for act in acts:
+        shown = shown_number(act["index"])
         for k, raw in enumerate(act["squeezes"]):
-            q = _Fields(raw, path, f"squeeze {k} of activation {act['index']}")
+            q = _Fields(raw, path, f"squeeze {k} of activation {shown}")
             if not q["feasible"]:
-                infeasible.append(f"chord {q['chord']} (activation {act['index']}, {q['kind']}, "
+                infeasible.append(f"chord {q['chord']} (activation {shown}, {q['kind']}, "
                                   f"anchor room {q['anchor_room_ms']:g} ms, squeeze room "
                                   f"{q['squeeze_room_ms']:g} ms, safe sum {q['safe_ms']:g} ms)")
     if infeasible:
