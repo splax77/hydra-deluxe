@@ -466,7 +466,9 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
 // place among its chord's groups and "follows" the group it goes down the
 // frame after, or null. Each squeeze carries "safe_ms", Hydra's safe sum, and
 // "feasible" from it. Every chord row carries "refused": true when the
-// schedule writes no press for it, and then a line in "refusals" says why.
+// schedule drops a chord it could press, and then a line in "refusals" says
+// why. A declined chord whose "kept_gems" is empty has nothing to send, so it
+// gets no press and is not refused (D354 item 1).
 // "overage" lists each chord moved early in chart order (TM-50) whose Star
 // Power pay the move changes (pay_changes): "chord", "planned_judge_ms",
 // "judge_ms", "activation", "pay" ("into_sp" or "out_of_sp") and "points";

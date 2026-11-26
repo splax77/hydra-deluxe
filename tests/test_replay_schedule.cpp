@@ -1734,15 +1734,29 @@ TEST_CASE("schedule: a refused far press is not written as a press row") {
     }
 }
 
-TEST_CASE("schedule: on every corpus path a chord is refused exactly when it has no press") {
-    // On every corpus path: a row flagged refused has no press, a row with
-    // no press is flagged refused, and a flag always comes with a line.
+// Whether chord row `row` is a skipped fill with no gem left to send: declined,
+// with an empty "kept_gems". Only a declined row carries "kept_gems".
+namespace {
+bool nothing_to_send(const json& row) {
+    return row["declined"].get<bool>() && row["kept_gems"].empty();
+}
+}  // namespace
+
+TEST_CASE("schedule: on every corpus path a chord has no press exactly when it is refused or has nothing to send") {
+    // On every corpus path: a row flagged refused has no press, a declined
+    // row with no kept gem has no press (D354 item 1), every other row has at
+    // least one press, and a flag always comes with a line. No press row
+    // sends an empty list of gems, by this route or any other.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int rows = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>&,
                                       const PathReplay&, const json& s) {
         std::set<int> pressed;
-        for (const json& press : s["presses"]) pressed.insert(press["chord"].get<int>());
+        for (const json& press : s["presses"]) {
+            INFO(path << " press of chord " << press["chord"].get<int>());
+            CHECK_FALSE(press["gems"].empty());
+            pressed.insert(press["chord"].get<int>());
+        }
         bool any_refused = false;
         for (const json& row : s["chords"]) {
             ++rows;
@@ -1750,9 +1764,51 @@ TEST_CASE("schedule: on every corpus path a chord is refused exactly when it has
             INFO(path << " chord " << idx);
             const bool refused = row["refused"].get<bool>();
             any_refused = any_refused || refused;
-            CHECK(refused == (pressed.count(idx) == 0));
+            CHECK((refused || nothing_to_send(row)) == (pressed.count(idx) == 0));
         }
         if (any_refused) CHECK_FALSE(s["refusals"].empty());
+    });
+    CHECK(rows > 0);
+}
+
+TEST_CASE("schedule: a skipped fill with no gem left gets no press and stays declined") {
+    // test_path_reduction declines a fill on a chord whose only gem is its
+    // activation note, so the fill keeps nothing (kept_gems). That chord gets
+    // no press row, and its row still says declined and not refused.
+    const std::string chart = corpus::chart_named("test_path_reduction");
+    REQUIRE_FALSE(chart.empty());
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int found = 0;
+    for (const StoredPathSchedule& sp : stored_path_schedules(chart, cfg)) {
+        const json& s = sp.schedule;
+        for (const json& row : s["chords"]) {
+            if (!nothing_to_send(row)) continue;
+            ++found;
+            const int idx = row["index"].get<int>();
+            INFO("chord " << idx);
+            CHECK(row["declined"].get<bool>());
+            CHECK_FALSE(row["refused"].get<bool>());
+            CHECK_FALSE(has_press(s, idx));
+        }
+    }
+    // The case's premise: some stored path of the chart declines such a fill.
+    REQUIRE(found > 0);
+}
+
+TEST_CASE("schedule: each chord's side is the song's one list") {
+    // On every corpus path: each chord row's side_ms is chord_times(song)'s
+    // side at that chord's place.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int rows = 0;
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song& song,
+                                      const std::vector<const Activation*>&, const PathReplay&, const json& s) {
+        const ChordTimes chords = chord_times(song);
+        REQUIRE(s["chords"].size() == chords.sides_ms.size());
+        for (size_t i = 0; i < s["chords"].size(); ++i) {
+            ++rows;
+            INFO(path << " chord " << i);
+            CHECK(s["chords"][i]["side_ms"].get<double>() == chords.sides_ms[i]);
+        }
     });
     CHECK(rows > 0);
 }

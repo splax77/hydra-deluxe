@@ -10,6 +10,7 @@
 #include <tuple>
 
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
+#include "core/backend_value.h"   // paid_by_sp_walk, the SP walk's edge at an end
 #include "core/pad_order.h"       // same_pad, the one test of whether two notes share a pad (TM-50)
 #include "core/scoring.h"         // sqout_late_notes
 #include "core/squeeze_rating.h"  // steady_spans
@@ -669,9 +670,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                              const ReplayResult& replay, const core::Rules& rules) {
     const ChordTimes chords = chord_times(song);
     std::vector<std::string> refusals;
-    // The chords the schedule writes no press for. Every branch that drops
-    // one goes through refuse_chord, so its row says refused and a line
-    // says why.
+    // The chords the schedule drops though they have gems to send. Every
+    // branch that drops one goes through refuse_chord, so its row says
+    // refused and a line says why. A declined chord with nothing to send gets
+    // no press and is not one of these.
     std::set<size_t> refused;
     auto refuse_chord = [&](size_t chord, std::string line) {
         refusals.push_back(std::move(line));
@@ -698,11 +700,13 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         if (const std::optional<int64_t> e = act.window_end_tick()) sp_ends.insert(*e);
     }
 
-    std::vector<double> chord_ms;
-    chord_ms.reserve(replay.chords.size());
-    for (const ReplayChord& c : replay.chords) chord_ms.push_back(c.ms);
-    const std::vector<double> sides = chord_sides_ms(chord_ms);
+    // Each chord's window side is the song's one list (chord_times). A replay
+    // with more chords than the song has no side to read for the extra ones.
+    const std::vector<double>& sides = chords.sides_ms;
     const size_t n = replay.chords.size();
+    if (n > sides.size())
+        throw std::runtime_error("the replay has " + std::to_string(n) + " chords and the song " +
+                                 std::to_string(sides.size()) + ", so the two inputs are not of one chart");
 
     // Each chord's gem multipliers, its pads, and the gems the player sends:
     // every gem, or a declined chord's kept gems.
@@ -1080,6 +1084,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     for (size_t i = 0; i < n; ++i) {
         if (refused.count(i) > 0) continue;  // its line is written already
         const ReplayChord& c = replay.chords[i];
+        // A skipped fill with no gem left to send gets no press (D354 item
+        // 1); its chord row already says it is declined.
+        if (declined.count(c.tick) > 0 && sent[i].empty()) continue;
         const int ci = static_cast<int>(i);
         const double side = sides[i];
         const std::vector<std::vector<size_t>> groups = press_groups(mults[i], sent[i], flagged(i));
@@ -1167,11 +1174,11 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 late.read_after = anchor;
                 late.link = link;
                 late.checked = true;
-                // The freak-fixes plan's question 3 (a): once the own end
-                // reaches the window's back edge the late gem's band is empty,
-                // so it is paid inside and the row says retimed=inside. It
-                // joins the last inside group; with none, it takes an end-band
-                // of its own, from the window's front edge to its own end.
+                // Once the own end reaches the window's back edge the late
+                // gem's band is empty, so it is paid inside and the row says
+                // retimed=inside. It joins the last inside group; with none,
+                // it takes an end-band of its own, from the window's front
+                // edge to its own end.
                 late.fallback = nlohmann::json{
                     {"if_end_after_ms", read_at_own_ms(*link, sqout_fallback_after_ms(c.ms, side))},
                     {"retimed", "inside"}};
@@ -1188,9 +1195,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 const size_t first = presses.size();
                 add_groups(i, press_groups(mults[i], sent[i], std::nullopt), s.squeeze_aim_ms, s.squeeze_band,
                            true, "squeeze_in", a, anchor, link);
-                // Question 3 (a): once the own end is before the window's
-                // front edge the band is empty, so the chord is pressed plain
-                // at its own time, so it scores and the combo holds.
+                // Once the own end is before the window's front edge the
+                // band is empty, so the chord is pressed plain at its own
+                // time, where it scores and the combo holds.
                 for (size_t p = first; p < presses.size(); ++p)
                     presses[p].fallback = nlohmann::json{
                         {"if_end_before_ms", read_at_own_ms(*link, sqin_fallback_before_ms(c.ms, side))},
@@ -1225,7 +1232,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             const std::optional<int64_t> d = acts[a]->deact_tick();
             if (!d) continue;
             const double moved_end = ms_of(*d) + final_shift[a];
-            if (c.ms <= moved_end) continue;
+            if (core::paid_by_sp_walk(offset_from_sp_end(c.ms, moved_end))) continue;
             const std::optional<EndLink> link = final_link(a);
             if (!link) continue;
             const Band band = end_band(c.ms, side, moved_end);
