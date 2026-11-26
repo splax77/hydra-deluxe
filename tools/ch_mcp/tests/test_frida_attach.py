@@ -1831,14 +1831,13 @@ class LaunchAgentTest(unittest.TestCase):
         self.assertIn(LAUNCH_CORE, names)
         self.assertEqual(allowed_calls(self.read(LAUNCH_CORE)), [])
 
-    def test_the_one_call_is_on_launch_ts_own_list(self):
-        # launch.ts's list is launch_patch.json's `calls`, one name, each way.
+    def test_the_calls_are_on_launch_ts_own_list(self):
+        # launch.ts's list is launch_patch.json's `calls`, each way.
         with open(os.path.join(_REPO_ROOT, "tools", "ch_mcp", "launch_patch.json"),
                   encoding="utf-8") as fh:
             data = json.load(fh)
         listed = allowed_calls(self.read(LAUNCH_AGENT))
         self.assertEqual(listed, [c["name"] for c in data["calls"]])
-        self.assertEqual(len(listed), 1)
         # One NativeFunction in the two files, in the caller that checks the
         # list, and one call of that caller besides its definition.
         launch, core = self.read(LAUNCH_AGENT), self.read(LAUNCH_CORE)
@@ -1846,9 +1845,10 @@ class LaunchAgentTest(unittest.TestCase):
         self.assertEqual(len(_NATIVE_FUNCTION.findall(core)), 0)
         self.assertEqual(call_findings({LAUNCH_AGENT: launch}), [])
         self.assertEqual(len(re.findall(rf"\b{LAUNCH_CALLER}\(", launch)), 2)
-        # launch_core.ts asks for a call at one place only, by a listed name.
-        self.assertEqual(len(re.findall(r"\bio\.call\(", core)), 1)
-        self.assertEqual(re.findall(r'SETTER_CALL\s*=\s*"(\w+)"', core), listed)
+        # launch_core.ts asks for each call at one place only, by a listed
+        # name: the setter and the hold's toggle.
+        self.assertEqual(len(re.findall(r"\bio\.call\(", core)), len(listed))
+        self.assertEqual(re.findall(r'(?:SETTER|TOGGLE)_CALL\s*=\s*"(\w+)"', core), listed)
 
     def test_a_native_function_outside_the_caller_fails(self):
         good = self.read(LAUNCH_AGENT)
@@ -1868,7 +1868,7 @@ class LaunchAgentTest(unittest.TestCase):
     def test_the_check_catches_a_patch_outside_the_observer(self):
         good = self.read(LAUNCH_AGENT)
         self.assertEqual(patch_findings(good), [])
-        deferred = "setImmediate(() => patchModule(patch, module, speed));"
+        deferred = "setImmediate(() => patchModule(patch, module, speed, hold));"
         self.assertEqual(good.count(deferred), 1, deferred)
         calls = "patchModule( appears {} times, expected its definition and the observer's two calls"
         observer = ("the observer's callback does not call patchModule once "

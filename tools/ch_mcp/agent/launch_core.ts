@@ -412,6 +412,12 @@ function loaderRan(status: Status, patch: Patch, io: Io, speed: SpeedPlan | null
     }
 }
 
+// The one place the hold calls the toggle, with the GameManager and two
+// nulls, as GameManager.Update calls it.
+function toggle(plan: HoldPlan, io: Io, self: string): void {
+    io.call(plan.toggle, [self, NULL_POINTER, NULL_POINTER]);
+}
+
 function refuseHold(hold: HoldStatus, why: string): void {
     hold.state = "refused";
     hold.reason = why;
@@ -439,7 +445,7 @@ function updateEntered(status: Status, plan: HoldPlan, io: Io, self: string): vo
                 || io.readByte(self, plan.song_over_offset) !== 0) {
                 return;
             }
-            io.call(plan.toggle, [self, NULL_POINTER, NULL_POINTER]);
+            toggle(plan, io, self);
             if (io.readByte(self, plan.paused_offset) === 0) {
                 return refuseHold(hold, `the pause toggle was called and isPaused ` +
                                   `(+${plan.paused_offset}) still reads clear`);
@@ -455,7 +461,7 @@ function updateEntered(status: Status, plan: HoldPlan, io: Io, self: string): vo
                                   `(+${plan.paused_offset}) already reads clear, so the toggle ` +
                                   `would pause the song again; it was not called`);
             }
-            io.call(plan.toggle, [self, NULL_POINTER, NULL_POINTER]);
+            toggle(plan, io, self);
             hold.state = "releasing";
             return;
         }

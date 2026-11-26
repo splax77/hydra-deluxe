@@ -70,6 +70,9 @@ const STRIKE = "StrikeCore";
 // The engine's base class, scrambled; docs/clone-hero/code/names-6142.tsv
 // maps it and its frame update to our names.
 const ENGINE_BASE = "ʿʶʴˀʴʾʵʵʶʳʲ";
+// engineByPath reads the engine only from a game with this many players: a
+// run plays one kit player, and with more the path would have to pick one.
+const PLAYERS_BY_PATH = 1;
 
 // How often the press loop wakes to read the frame count and, when the
 // message asks for it, write the values again: the probe's 2 ms (the plan,
@@ -1558,7 +1561,7 @@ async function engineByPath(m: Message) {
             if (players.isNull()) {
                 throw new Error(`${GAME_MANAGER}.playerObjects is null`);
             }
-            if (players.length !== 1) {
+            if (players.length !== PLAYERS_BY_PATH) {
                 throw new Error(`${GAME_MANAGER}.playerObjects holds ${players.length} players, `
                     + "not exactly one");
             }
