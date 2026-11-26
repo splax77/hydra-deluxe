@@ -1,15 +1,10 @@
-// Chart order on one pad: which earlier notes a press on a chord's pads has
-// to hit first.
+// Chart order on one pad: which earlier notes a press on a chord's pads has to
+// hit first.
 //
-// The game never hits a later note on a pad while an earlier note on that pad
-// is still unjudged. Two of its rules give that. TM-50 on
-// docs/clone-hero/03-timing.md says where a press goes when two same-pad
-// windows hold it. The base update's walk, in
-// docs/audit/drum-lanes/play/f20f5810_base_update.asm, says why a later chord
-// cannot take a press before an earlier chord's window opens. This file is the
-// one home of the rule in Hydra. The rule exists so that a press made early,
-// such as a squeeze-in's, is known to hit the notes before it on its pads
-// first.
+// This file is the one home of TM-50 (docs/clone-hero/03-timing.md) in Hydra;
+// read the rule there. It exists so that a press made early, such as a
+// squeeze-in's, is known to hit the earlier same-pad notes before the chord it
+// is made for.
 
 #ifndef HYDRA_CORE_PAD_ORDER_H
 #define HYDRA_CORE_PAD_ORDER_H
