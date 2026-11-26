@@ -2069,8 +2069,15 @@ class GameTools:
         except FA.ReadFailed as e:
             return None, f"the kit agent did not hook the miss handler: {e}"
         if tuple(reply.get("columns") or ()) != KT.MISS_ROW_FIELDS:
+            # The hook is in, and the run will not use it: take it out now,
+            # not at the kit's teardown.
+            taken = "its hook is out"
+            try:
+                player.miss_trace({"type": KT.MISS_TRACE_STOP_TYPE})
+            except FA.ReadFailed as e:
+                taken = f"its hook may still be in until the kit's teardown: {e}"
             return None, (f"the kit agent's miss trace columns are {reply.get('columns')}, "
-                          f"not {list(KT.MISS_ROW_FIELDS)}")
+                          f"not {list(KT.MISS_ROW_FIELDS)}; {taken}")
         return block, f"handler hooked at {reply.get('hooked')}"
 
     @staticmethod

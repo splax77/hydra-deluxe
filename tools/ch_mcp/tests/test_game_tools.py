@@ -2597,6 +2597,63 @@ class GameToolsTest(unittest.TestCase):
     # hook did not run on would be, and the clock steps unevenly.
     FRAME_CLOCK = [(5, 1000.0), (6, 1000.758), (8, 1002.274), (9, 1003.5)]
 
+    def _miss_trace_rig(self, replies):
+        """A chained-start rig whose kit player answers each miss trace
+        message from `replies`, a dict of message type to a reply (a type it
+        lacks gets miss_trace_reply). Returns the rig and the messages the
+        player was sent."""
+        sent = []
+
+        def answer(_player, message):
+            sent.append(message["type"])
+            return replies.get(message["type"], miss_trace_reply(message))
+        patch = mock.patch.object(self.ChainPlayer, "miss_trace", answer)
+        patch.start()
+        self.addCleanup(patch.stop)
+        t, _events, _seen = self._chain_rig()
+        return t, sent
+
+    def test_a_miss_trace_started_with_other_columns_is_stopped_at_once(self):
+        from tools.ch_mcp import kit_tools as KT
+        t, sent = self._miss_trace_rig({KT.MISS_TRACE_START_TYPE:
+                                        {"hooked": "0x1", "columns": ["frame"]}})
+        reply = t.tools.ch_run_chart(t.r.song, self._score_json(), self._schedule_json(),
+                                     "System")
+        self.assertEqual(sent, [KT.MISS_TRACE_START_TYPE, KT.MISS_TRACE_STOP_TYPE])
+        self.assertTrue([line for line in reply.splitlines()
+                         if line.startswith("miss trace: FAILED")], reply)
+        self.assertIn("its hook is out", reply)
+        self.assertIsNone(t.tools._play)
+
+    def test_a_run_writes_the_misses_the_agent_handed_back(self):
+        from tools.ch_mcp import kit_tools as KT
+        block = KT.load_miss_trace()
+        hit = int(block["state_hit"], 16)
+        missed = int(block["state_missed"], 16)
+        stop = {"stopped": True, "columns": list(KT.MISS_ROW_FIELDS),
+                "rows": [[1.5, 2, 0, missed, 1.6, 10], [2.0, 4, 0, hit, 2.1, 20]],
+                "other_engine": 0, "errors": 0, "first_error": None}
+        t, sent = self._miss_trace_rig({KT.MISS_TRACE_STOP_TYPE: stop})
+        reply = self._run(t)
+        path = self._session_file(t, GT.MISS_LOG_PREFIX, 1)
+        self.assertEqual(t.tools._play.miss_path, path)
+        self.assertEqual(sent.count(KT.MISS_TRACE_STOP_TYPE), 1)
+        with open(path, newline="", encoding="utf-8") as f:
+            table = list(csv.DictReader(f))
+        self.assertEqual([r["outcome"] for r in table],
+                         [KT.MISS_OUTCOME_MISSED, KT.MISS_OUTCOME_GRANTED])
+        self.assertIn(f"miss trace: {path} (2 calls: 1 missed, 1 granted, 0 neither)",
+                      t.tools.ch_play_status())
+        self.assertNotIn("FAILED", reply)
+
+    def test_a_trace_the_agent_has_none_of_writes_no_file(self):
+        from tools.ch_mcp import kit_tools as KT
+        t, _sent = self._miss_trace_rig({KT.MISS_TRACE_STOP_TYPE: {"stopped": False}})
+        self._run(t)
+        path = self._session_file(t, GT.MISS_LOG_PREFIX, 1)
+        self.assertFalse(os.path.exists(path))
+        self.assertIn(f"miss trace missing, not written to {path}", t.tools.ch_play_status())
+
     def _frame_clock_rig(self, *results):
         """A chained-start rig whose plays, one per ch_run_chart, end with
         `results`' frame clocks and errors, each after one press row."""
