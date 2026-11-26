@@ -39,6 +39,7 @@ Correction: the main session first re-pinned at 743bbddec, reading `git log`'s n
 - F3-main: `kit_tools.py`, `bot_run.py`, `game_tools.py` and `press_schedule.ts` read whole for numbering; `sqout_late_notes`; D318 to D339, the ADRs and the session cards for a ruling on activation numbering; the commits behind the numbering lines. F3-main also noted another agent overwrote its scratchpad copy of `replay_schedule.cpp`; it re-extracted every file and rechecked its line numbers against `git show f70b623ac:<path>`.
 - F3-branch: whether `early_move_refusal` really keeps a squeezed-out chord out of `pay_changes` (by reading only, no run); the branch's tests beyond a grep; SP-29's page text in full; rulings beyond `code-and-engine.md` line 12.
 - F4-main: `sp_tools.py` lines 371-570 (`ch_sp_between` and the other row questions); `edge_probe.py`, `watch_window.py` and `engine.pressed_input_hit`; the session cards beyond a grep for the two window names.
+- F5-branch: whether two chords can be timed from one end read; `kit_tools.py` `entries_for` past the lines its report names, and the kit agent's `retime_message` path; whether later groups keep their order once their aims all move to the floor (C28); the branch's C++ tests.
 
 ## Open list
 
