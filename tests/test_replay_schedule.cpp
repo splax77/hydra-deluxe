@@ -995,26 +995,20 @@ TEST_CASE("schedule: an activation that needs both directions is refused naming 
     CHECK(refusals[0].find("late for chord " + std::to_string(in.squeeze_chord)) != std::string::npos);
 }
 
-TEST_CASE("schedule: a lead that moves the own end across a steady span is cut to the span") {
+TEST_CASE("schedule: a steady span near an end does not cut the lead") {
     // A squeeze-out whose anchor leads early by the equal-room split, ratio
-    // 1: a tempo change nearer its end than the end moves caps the lead where
-    // the end reaches it, and both presses still have room there, so the
-    // capped lead is the lead.
+    // 1, with a tempo change nearer its end than the end moves: the player
+    // converts a read around the planned ends, so the lead stays at equal room.
     schedule::SqueezeGeometry g = sqout(48.15, 60545.26, 53.59, 60573.35, 1.0);
     const double lead = schedule::equal_room_lead_ms(g);
     REQUIRE(lead > 0.0);
     g.steady.before_end_ms = lead / 2;
     std::vector<std::string> refusals;
-    const std::optional<double> cut = schedule::anchor_lead_ms({g}, refusals);
-    INFO((refusals.empty() ? std::string() : refusals[0]));
-    REQUIRE(cut.has_value());
-    CHECK(g.end_ms - schedule::squeeze_end_at_lead_ms(g, *cut) == doctest::Approx(*g.steady.before_end_ms));
+    const std::optional<double> near_end = schedule::anchor_lead_ms({g}, refusals);
+    REQUIRE(near_end.has_value());
+    CHECK(*near_end == lead);
     CHECK(refusals.empty());
-    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *cut);
-    CHECK(s.anchor_room_ms >= 0.0);
-    CHECK(s.squeeze_room_ms >= 0.0);
-    // A change on the anchor's own side sets no cap: the end moves by the
-    // engine's rule across it.
+    // A change on the anchor's own side sets no cap either.
     g.steady.before_end_ms.reset();
     g.steady.before_anchor_ms = lead / 2;
     refusals.clear();
@@ -1032,22 +1026,21 @@ TEST_CASE("schedule: a lead that moves the own end across a steady span is cut t
     CHECK(refusals.empty());
 }
 
-TEST_CASE("schedule: a lead cut by a steady span that leaves a press no room is refused naming the span") {
+TEST_CASE("schedule: a lead whose own end crosses a steady span plans when both presses have room") {
     // A squeeze-out 80 ms past its end's chord with 50 ms sides needs the
-    // anchor 40 ms early. A tempo change 10 ms before the end caps the lead
-    // where the end has moved 10 ms (ratio 1), where it still sits 70 ms past
-    // the squeeze chord, outside its 50 ms side.
+    // anchor 40 ms early (ratio 1). A tempo change 10 ms before the end once
+    // cut the lead to 10 ms, where the squeeze press had none; now the lead
+    // is the equal-room 40 ms and each press keeps 10 ms.
     schedule::SqueezeGeometry g = sqout(50.0, 1000.0, 50.0, 1080.0, 1.0);
-    REQUIRE(schedule::equal_room_lead_ms(g) > 10.0);
     g.steady.before_end_ms = 10.0;
-    REQUIRE(schedule::split_at_lead(g, 10.0).squeeze_room_ms < 0.0);
     std::vector<std::string> refusals;
-    CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
-    REQUIRE(refusals.size() == 1);
-    // The line names the span that set the cap and how long it is.
-    CHECK(refusals[0].find("before_end_ms") != std::string::npos);
-    CHECK(refusals[0].find(std::to_string(*g.steady.before_end_ms)) != std::string::npos);
-    CHECK(refusals[0].find("so one press has none") != std::string::npos);
+    const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
+    REQUIRE(lead.has_value());
+    CHECK(*lead == doctest::Approx(40.0));
+    CHECK(refusals.empty());
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *lead);
+    CHECK(s.anchor_room_ms == doctest::Approx(10.0));
+    CHECK(s.squeeze_room_ms == doctest::Approx(10.0));
 }
 
 TEST_CASE("schedule: a press that reaches a neighbour on its pad is refused naming both chords") {
@@ -2045,9 +2038,9 @@ const json& read_after(const json& sch, int chord) {
 // The own end the player's sum gives for a read of `read_ms` on press `p`
 // (retime_from_end in tools/ch_probe/experiments/play_chart.py does it live).
 double own_end_at_read(const json& p, double read_ms) {
-    const double stored = p["read_stored_end_ms"].get<double>();
-    const double c = p["conversion"][read_ms >= stored ? "late" : "early"].get<double>();
-    return p["own_stored_end_ms"].get<double>() + c * (read_ms - stored);
+    const double aim = p["aim_end_ms"].get<double>();
+    const double c = p["conversion"][read_ms >= aim ? "late" : "early"].get<double>();
+    return p["own_end_ms"].get<double>() + c * (read_ms - aim);
 }
 
 // The overfill shape with a third step: the clamp on chord 2 sets an end at
@@ -2411,9 +2404,8 @@ TEST_CASE("schedule: a tempo change on an end splits the conversion's sides") {
         REQUIRE(own->early != own->late);
         const json& conv = late[0]["conversion"];
         CHECK(conv["early"].get<double>() != conv["late"].get<double>());
-        const TransferScale want = schedule::end_conversion(*own, *read);
-        CHECK(conv["early"].get<double>() == want.early);
-        CHECK(conv["late"].get<double>() == want.late);
+        CHECK(conv["early"].get<double>() == doctest::Approx(own->early / read->early));
+        CHECK(conv["late"].get<double>() == doctest::Approx(own->late / read->late));
         CHECK(late[0]["end_read_after"].get<int>() == 2);
         CHECK(read_after(s, 2)["step"].get<size_t>() == 1);
     }
@@ -2438,8 +2430,8 @@ TEST_CASE("schedule: read_at_own_ms runs the conversion backwards on its own sid
     const double read_stored = 1000.0;
     const double own_stored = 2000.0;
     const TransferScale sides{0.5, 2.0};
-    l.read_stored_end_ms = read_stored;
-    l.own_stored_end_ms = own_stored;
+    l.aim_end_ms = read_stored;
+    l.own_end_ms = own_stored;
     l.conversion = sides;
     // At or after the own stored end: the late side.
     const double after = own_stored + 10.0;
@@ -2450,7 +2442,7 @@ TEST_CASE("schedule: read_at_own_ms runs the conversion backwards on its own sid
     CHECK(schedule::read_at_own_ms(l, before) == doctest::Approx(read_stored + (before - own_stored) / sides.early));
     // Two ends of one step: the conversion moves the read one for one, on
     // both sides.
-    l.conversion = schedule::end_conversion(TransferScale{1.3, 1.1}, TransferScale{1.3, 1.1});
+    l.conversion = TransferScale{1.0, 1.0};
     CHECK(schedule::read_at_own_ms(l, after) == doctest::Approx(read_stored + (after - own_stored)));
     CHECK(schedule::read_at_own_ms(l, before) == doctest::Approx(read_stored + (before - own_stored)));
 }
