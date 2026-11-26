@@ -1329,9 +1329,14 @@ function retimePlay(m: Message) {
     if (p === null) {
         throw new Error("retime: no play is running");
     }
-    const done = p.schedule.retime(m.read_after as number, m.entries);
-    for (const s of p.schedule.slots.values()) {
-        addPads(s.entry.elements);
+    const done = p.schedule.retime(m.read_after as number, m.entries, m.remove);
+    // Only a listed entry can bring a pad the play message's entries lacked;
+    // the retime checked that each is an entry with a seq.
+    for (const e of m.entries as { seq: number }[]) {
+        const s = p.schedule.slots.get(e.seq);
+        if (s !== undefined) {
+            addPads(s.entry.elements);
+        }
     }
     return done;
 }
