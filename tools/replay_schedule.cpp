@@ -457,13 +457,19 @@ bool band_empty(const Band& band) { return band.from_strict ? band.from_ms >= ba
 // when it does not fit, no placement with that room does. A larger room only
 // puts every press later, so whether it fits fails once and stays failed, and
 // the largest room that fits is found by halving (last_lead_that_fits).
+// A room too small to show in a double at these times adds nothing to them,
+// so at any room above zero each press is checked to land strictly after the
+// one before it as placed, not only to have been given that room. Room zero
+// is only the halving's lower bound, which is never returned.
 std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot>& slots, double target_to_ms) {
     if (slots.empty()) return std::vector<double>{};
     auto place = [&](double room, std::vector<double>* out) {
         double t = 0.0;
         for (size_t m = 0; m < slots.size(); ++m) {
+            const double before = t;
             t = (m == 0 ? slots[m].from_ms : std::max(slots[m].from_ms, t)) + room;
             if (t > slots[m].to_ms) return false;
+            if (m > 0 && room > 0.0 && !(t > before)) return false;
             if (out) out->push_back(t);
         }
         return target_to_ms - t >= room;

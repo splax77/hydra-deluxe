@@ -2591,6 +2591,27 @@ schedule::SqueezeGeometry squeeze_in_across_change(const SongTiming& timing, dou
     return g;
 }
 
+// The lead anchor_lead_ms plans for `g` alone, checked to be the equal-room
+// lead with no refusal, and the split at that lead, checked to give both
+// presses the same room, at or above zero.
+struct PlannedSplit {
+    double lead_ms = 0.0;
+    schedule::SqueezeSplit split;
+};
+PlannedSplit plan_equal_split(const schedule::SqueezeGeometry& g, double lead_needed) {
+    std::vector<std::string> refusals;
+    const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
+    INFO((refusals.empty() ? std::string() : refusals[0]));
+    REQUIRE(lead.has_value());
+    CHECK(refusals.empty());
+    CHECK(*lead == lead_needed);
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *lead);
+    CHECK(s.anchor_room_ms >= 0.0);
+    CHECK(s.squeeze_room_ms >= 0.0);
+    CHECK(s.anchor_room_ms == doctest::Approx(s.squeeze_room_ms));
+    return PlannedSplit{*lead, s};
+}
+
 }  // namespace
 
 TEST_CASE("schedule: inside a steady span the engine's end at a lead is the ratio times the lead") {
@@ -2648,20 +2669,12 @@ TEST_CASE("schedule: a lead that crosses a tempo change after the anchor fits at
     ratio_only.timing = nullptr;
     REQUIRE(schedule::split_at_lead(ratio_only, *spans.after_anchor_ms).squeeze_room_ms < 0.0);
 
-    std::vector<std::string> refusals;
-    const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
-    INFO((refusals.empty() ? std::string() : refusals[0]));
-    REQUIRE(lead.has_value());
-    CHECK(refusals.empty());
-    CHECK(*lead == lead_needed);
-    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *lead);
-    CHECK(s.anchor_room_ms >= 0.0);
-    CHECK(s.squeeze_room_ms >= 0.0);
-    CHECK(s.anchor_room_ms == doctest::Approx(s.squeeze_room_ms));
+    const PlannedSplit planned = plan_equal_split(g, lead_needed);
+    const schedule::SqueezeSplit& s = planned.split;
     // The planned end is the engine's, which moves farther than the ratio
     // says once the press is past the change.
-    CHECK(s.planned_end_ms == doctest::Approx(end_at_lead_ms(768, 3072, Press::Late, *lead, timing)));
-    CHECK(s.planned_end_ms - g.end_ms > g.ratio.late * *lead);
+    CHECK(s.planned_end_ms == doctest::Approx(end_at_lead_ms(768, 3072, Press::Late, planned.lead_ms, timing)));
+    CHECK(s.planned_end_ms - g.end_ms > g.ratio.late * planned.lead_ms);
 }
 
 // ---- the conversion taken at the plan ---------------------------------------
@@ -2695,22 +2708,13 @@ TEST_CASE("schedule: a lead that moves the own end past a tempo change plans, co
     const double lead_needed = schedule::equal_room_lead_ms(g);
     // The planned own end sits past the change after it.
     REQUIRE(own_end_at(lead_needed, timing) > timing.timecode(kSlowAgainTick).ms());
-    std::vector<std::string> refusals;
-    const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
-    INFO((refusals.empty() ? std::string() : refusals[0]));
-    REQUIRE(lead.has_value());
-    CHECK(refusals.empty());
-    CHECK(*lead == lead_needed);
-    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *lead);
-    CHECK(s.anchor_room_ms >= 0.0);
-    CHECK(s.squeeze_room_ms >= 0.0);
-    CHECK(s.anchor_room_ms == doctest::Approx(s.squeeze_room_ms));
+    const double lead = plan_equal_split(g, lead_needed).lead_ms;
 
     // The conversion from the read end to the own end, taken at the plan:
     // 2 ms of own end per ms of read on both sides. At offset 0 both ends
     // move alike, so there it is 1; a conversion taken there would be wrong
     // here by half.
-    const std::optional<TransferScale> at_plan = schedule::plan_conversion(768, kReadTick, 768, 3072, *lead, timing);
+    const std::optional<TransferScale> at_plan = schedule::plan_conversion(768, kReadTick, 768, 3072, lead, timing);
     REQUIRE(at_plan.has_value());
     CHECK(at_plan->early == doctest::Approx(2.0));
     CHECK(at_plan->late == doctest::Approx(2.0));
@@ -2791,6 +2795,24 @@ std::vector<schedule::PadChord> five_kicks() {
     return run;
 }
 
+// Checks that `times`, a run chain_judge_times returned for `slots`, is one
+// time a slot, strictly increasing, each inside its own slot, and the last
+// strictly before `target_to_ms`.
+void check_chain_run(const std::vector<schedule::ChainSlot>& slots, double target_to_ms,
+                     const std::vector<double>& times) {
+    REQUIRE(times.size() == slots.size());
+    for (size_t m = 0; m < slots.size(); ++m) {
+        CHECK(times[m] >= slots[m].from_ms);
+        CHECK(times[m] <= slots[m].to_ms);
+        if (m > 0) {
+            CHECK(times[m] > times[m - 1]);
+        }
+    }
+    if (!times.empty()) {
+        CHECK(times.back() < target_to_ms);
+    }
+}
+
 }  // namespace
 
 TEST_CASE("same-pad order: a five-note same-pad run moves early in chart order") {
@@ -2823,16 +2845,8 @@ TEST_CASE("same-pad order: a five-note same-pad run moves early in chart order")
         slots.push_back(schedule::ChainSlot{schedule::first_judge_ms(run[m].ms, run[m].side_ms), run[m].ms});
     const std::optional<std::vector<double>> times = schedule::chain_judge_times(slots, band.to_ms);
     REQUIRE(times.has_value());
-    REQUIRE(times->size() == last);
-    for (size_t m = 0; m < last; ++m) {
-        CHECK((*times)[m] >= slots[m].from_ms);
-        CHECK((*times)[m] <= slots[m].to_ms);
-        if (m > 0) {
-            CHECK((*times)[m] > (*times)[m - 1]);
-        }
-        run[m].sends = {schedule::PadSend{kKickPad, (*times)[m], (*times)[m]}};
-    }
-    CHECK(times->back() < band.to_ms);
+    check_chain_run(slots, band.to_ms, *times);
+    for (size_t m = 0; m < last; ++m) run[m].sends = {schedule::PadSend{kKickPad, (*times)[m], (*times)[m]}};
     // Each moved kick finds every earlier one already hit.
     for (size_t m = 0; m < last; ++m)
         CHECK_FALSE(schedule::far_press_refusal(run, m, (*times)[m], (*times)[m], kick).has_value());
@@ -2863,6 +2877,26 @@ TEST_CASE("same-pad order: a run that does not fit inside its windows in order i
     // A later press due at the very time the moved chord may be judged
     // leaves neither any room.
     CHECK_FALSE(schedule::chain_judge_times({schedule::ChainSlot{100.0, 100.0}}, 100.0).has_value());
+
+    // Runs at the edge of fitting, down to a room too small for a double at
+    // 100 ms to show: whatever comes back keeps every press strictly after
+    // the one before it, inside its slot, and before the later press's end.
+    const double next = std::nextafter(100.0, 200.0);
+    const std::vector<std::pair<std::vector<schedule::ChainSlot>, double>> edges = {
+        {{schedule::ChainSlot{100.0, 100.0}, schedule::ChainSlot{100.0, 100.0}}, 200.0},
+        {{schedule::ChainSlot{100.0, 100.0}, schedule::ChainSlot{100.0, next}}, 200.0},
+        {{schedule::ChainSlot{100.0, 100.0}, schedule::ChainSlot{100.0, 101.0}}, 101.0},
+        {{schedule::ChainSlot{100.0, 100.0}}, next},
+        {{schedule::ChainSlot{100.0, 101.0}, schedule::ChainSlot{100.0, 101.0}, schedule::ChainSlot{100.0, 101.0}},
+         101.0},
+    };
+    for (const auto& [edge_slots, target] : edges) {
+        const std::optional<std::vector<double>> t = schedule::chain_judge_times(edge_slots, target);
+        if (t) check_chain_run(edge_slots, target, *t);
+    }
+    // Three chords sharing a millisecond-wide window still come back, a
+    // quarter millisecond apart.
+    REQUIRE(schedule::chain_judge_times(edges[4].first, edges[4].second).has_value());
 }
 
 TEST_CASE("same-pad order: a moved anchor is refused, naming the chord and why") {
