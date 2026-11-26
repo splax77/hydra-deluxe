@@ -1774,9 +1774,11 @@ TEST_CASE("schedule: on every corpus path a chord has no press exactly when it i
 TEST_CASE("schedule: a skipped fill with no gem left gets no press and stays declined") {
     // test_path_reduction declines a fill on a chord whose only gem is its
     // activation note, so the fill keeps nothing (kept_gems). That chord gets
-    // no press row, and its row still says declined and not refused.
-    const std::string chart = corpus::chart_named("test_path_reduction");
-    REQUIRE_FALSE(chart.empty());
+    // no press row, and its row still says declined and not refused. The
+    // fixture's file is not named notes.chart, so the corpus scan
+    // (chart_paths) does not list it; the test opens it by its path.
+    const std::string chart = corpus::root() + "/test_path_reduction/test0.chart";
+    REQUIRE(std::filesystem::exists(std::filesystem::u8path(chart)));
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int found = 0;
     for (const StoredPathSchedule& sp : stored_path_schedules(chart, cfg)) {

@@ -468,7 +468,8 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
 // "feasible" from it. Every chord row carries "refused": true when the
 // schedule drops a chord it could press, and then a line in "refusals" says
 // why. A declined chord whose "kept_gems" is empty has nothing to send, so it
-// gets no press and is not refused (D354 item 1).
+// gets no press and is not refused (D354 item 1), unless it is a timed
+// squeeze-out: then it is refused, because the fill leaves out its late gem.
 // "overage" lists each chord moved early in chart order (TM-50) whose Star
 // Power pay the move changes (pay_changes): "chord", "planned_judge_ms",
 // "judge_ms", "activation", "pay" ("into_sp" or "out_of_sp") and "points";

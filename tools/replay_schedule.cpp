@@ -670,10 +670,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                              const ReplayResult& replay, const core::Rules& rules) {
     const ChordTimes chords = chord_times(song);
     std::vector<std::string> refusals;
-    // The chords the schedule drops though they have gems to send. Every
-    // branch that drops one goes through refuse_chord, so its row says
-    // refused and a line says why. A declined chord with nothing to send gets
-    // no press and is not one of these.
+    // The chords the schedule drops and says why. Every branch that drops one
+    // goes through refuse_chord, so its row says refused and a line says why.
+    // A declined chord with nothing to send gets no press and is not one of
+    // these, unless it is a timed squeeze-out (see the press loop).
     std::set<size_t> refused;
     auto refuse_chord = [&](size_t chord, std::string line) {
         refusals.push_back(std::move(line));
@@ -1084,10 +1084,20 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     for (size_t i = 0; i < n; ++i) {
         if (refused.count(i) > 0) continue;  // its line is written already
         const ReplayChord& c = replay.chords[i];
-        // A skipped fill with no gem left to send gets no press (D354 item
-        // 1); its chord row already says it is declined.
-        if (declined.count(c.tick) > 0 && sent[i].empty()) continue;
         const int ci = static_cast<int>(i);
+        // A skipped fill with no gem left to send gets no press (D354 item
+        // 1); its chord row already says it is declined. A timed squeeze-out
+        // is the one exception: it goes on to the squeeze branch, whose
+        // refusals name why it is not pressed (the fill leaves out its late
+        // gem), and a refused chord gets no press either.
+        const bool nothing_to_send = declined.count(c.tick) > 0 && sent[i].empty();
+        const bool timed_squeeze_out = [&] {
+            const auto sq = squeeze_at.find(ci);
+            if (sq == squeeze_at.end()) return false;
+            const SPSqueeze& q = acts[sq->second.first]->sqinouts[sq->second.second];
+            return q.kind == SqueezeKind::SqOut && !q.needs_no_timing();
+        }();
+        if (nothing_to_send && !timed_squeeze_out) continue;
         const double side = sides[i];
         const std::vector<std::vector<size_t>> groups = press_groups(mults[i], sent[i], flagged(i));
         const bool on_end = final_ends.count(c.tick) > 0;
