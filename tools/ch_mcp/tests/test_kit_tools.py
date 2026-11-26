@@ -2345,5 +2345,71 @@ class ReadPauseSettingTest(unittest.TestCase):
             self.assertEqual(K.read_pause_setting(d), "0")
 
 
+class MissTraceTest(unittest.TestCase):
+    """The miss trace's rows and file, from miss_trace.json as it ships. The
+    rows are the shape the kit agent replies with (misstrace.ts)."""
+
+    @staticmethod
+    def block():
+        return K.load_miss_trace()
+
+    def test_the_agent_and_python_name_the_same_row_fields(self):
+        path = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "agent", "misstrace.ts")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        m = re.search(r"MISS_ROW_FIELDS = \[([^\]]*)\]", text)
+        self.assertIsNotNone(m)
+        self.assertEqual(tuple(re.findall(r'"(\w+)"', m.group(1))), K.MISS_ROW_FIELDS)
+
+    def test_each_outcome_follows_the_state_bits_the_file_names(self):
+        block = self.block()
+        missed = int(block["state_missed"], 16)
+        hit = int(block["state_hit"], 16)
+        self.assertEqual(K.miss_outcome(missed, block), K.MISS_OUTCOME_MISSED)
+        self.assertEqual(K.miss_outcome(hit, block), K.MISS_OUTCOME_GRANTED)
+        self.assertEqual(K.miss_outcome(0, block), K.MISS_OUTCOME_NEITHER)
+        self.assertEqual(K.miss_outcome(None, block), K.MISS_OUTCOME_NEITHER)
+
+    def test_a_row_names_its_pads_and_cymbal_from_the_file(self):
+        block = self.block()
+        cymbal_bits = [int(k, 16) for k in block["pads"] if int(k, 16) & int(block["cymbal_mask"], 16)]
+        tom_bits = [int(k, 16) for k in block["pads"] if not int(k, 16) & int(block["cymbal_mask"], 16)]
+        self.assertTrue(cymbal_bits and tom_bits)
+        state = int(block["state_missed"], 16)
+        reply = {"columns": list(K.MISS_ROW_FIELDS),
+                 "rows": [[1.5, cymbal_bits[0], 0, state, 1.6, 10],
+                          [2.0, tom_bits[0], 0, None, 2.1, 11]]}
+        rows = K.miss_csv_rows(reply, block)
+        self.assertEqual([r["pad"] for r in rows],
+                         [block["pads"][f"0x{cymbal_bits[0]:X}"], block["pads"][f"0x{tom_bits[0]:X}"]])
+        self.assertEqual([r["cymbal"] for r in rows], [1, 0])
+        self.assertEqual([r["note_time_ms"] for r in rows], [s_to_ms(1.5), s_to_ms(2.0)])
+        self.assertEqual([r["outcome"] for r in rows],
+                         [K.MISS_OUTCOME_MISSED, K.MISS_OUTCOME_NEITHER])
+        self.assertEqual(rows[1]["state_after"], "")
+        self.assertEqual(set(rows[0]), set(K.MISS_CSV_COLUMNS))
+
+    def test_a_reply_with_other_columns_or_a_short_row_is_refused(self):
+        block = self.block()
+        with self.assertRaises(ValueError):
+            K.miss_csv_rows({"columns": ["frame"], "rows": []}, block)
+        with self.assertRaises(ValueError):
+            K.miss_csv_rows({"columns": list(K.MISS_ROW_FIELDS), "rows": [[1.0]]}, block)
+
+    def test_the_log_holds_a_header_and_every_row(self):
+        block = self.block()
+        reply = {"columns": list(K.MISS_ROW_FIELDS),
+                 "rows": [[1.5, 1, 0, int(block["state_hit"], 16), 1.6, 10]]}
+        rows = K.miss_csv_rows(reply, block)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "misses-1.csv")
+            K.write_miss_log(path, rows)
+            with open(path, newline="", encoding="utf-8") as f:
+                read = list(csv.reader(f))
+        self.assertEqual(tuple(read[0]), K.MISS_CSV_COLUMNS)
+        self.assertEqual(len(read), 2)
+        self.assertEqual(read[1][K.MISS_CSV_COLUMNS.index("outcome")], K.MISS_OUTCOME_GRANTED)
+
+
 if __name__ == "__main__":
     unittest.main()

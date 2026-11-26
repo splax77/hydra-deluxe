@@ -36,6 +36,9 @@
 
 import "frida-il2cpp-bridge";
 import { GAME_MANAGER, isDestroyed, nextGameManagerUpdate } from "./gamemanager.js";
+import { MISS_ROW_FIELDS, missTraceCount, missTraceIn, startMissTrace,
+         stopMissTrace } from "./misstrace.js";
+import type { MissBlock } from "./misstrace.js";
 import { PressSchedule } from "./press_schedule.js";
 import type { PlayConfig, Step } from "./press_schedule.js";
 
@@ -835,9 +838,9 @@ function teardown(m: Message) {
             return p !== null ? "play stopped, its hook out" : "hook out";
         });
     }
-    if (missTrace !== null) {
+    if (missTraceIn()) {
         step(checks, "miss trace out", () => {
-            const done = missTraceStop() as { rows?: unknown[] };
+            const done = stopMissTrace();
             return `hook out, ${done.rows === undefined ? 0 : done.rows.length} rows dropped`;
         });
     }
@@ -1342,168 +1345,6 @@ function stopPlay() {
     return { stopped: true };
 }
 
-// ---- the miss trace ----------------------------------------------------------
-// miss_trace_start hooks the drum engine's miss handler for one ch_run_chart
-// play, and miss_trace_stop takes the hook out and replies with every call it
-// saw. Every address, name and offset comes in the start message, which
-// carries tools/ch_mcp/miss_trace.json whole; docs/clone-hero/07-internals.md,
-// IN-104, says what the handler does. The hook is on entry only, so no return
-// address is replaced: a call's outcome is the note's state word, read when the
-// next call enters, or at the stop for the last one, because the handler has
-// returned by then. The engine clock is read at the address the message
-// gives, as the play reads it (D339 item 4); the note's fields are read at the
-// offsets their names resolve to, and the start refuses when a name resolves
-// to another offset than the file lists.
-
-// One row's values, in this order; kit_tools.py's MISS_ROW_FIELDS must match.
-const MISS_ROW_FIELDS = ["note_time_s", "pad", "state_at_entry", "state_after",
-                         "engine_clock_s", "frame"];
-
-interface MissTrace {
-    listener: InvocationListener;
-    engine: NativePointer;
-    clock: NativePointer;
-    timeOffset: number;
-    padOffset: number;
-    stateOffset: number;
-    rows: number[][];
-    // The note of the newest row, whose state_after is still to read.
-    pending: NativePointer | null;
-    otherEngine: number;
-    errors: number;
-    firstError: string | null;
-}
-
-let missTrace: MissTrace | null = null;
-
-interface MissBlock {
-    module: string;
-    handler_rva: string;
-    entry_expect: string;
-    note_image: string;
-    note_class: string;
-    note_fields: { [key: string]: { name: string; offset: string } };
-}
-
-function hexOf(text: unknown, what: string): number {
-    if (typeof text !== "string" || !/^0x[0-9A-Fa-f]+$/.test(text)) {
-        throw new Error(`miss_trace_start: ${what} is not a hex number: ${JSON.stringify(text)}`);
-    }
-    return parseInt(text, 16);
-}
-
-// The offset the note field `key` of the block resolves to by name, refused
-// unless it is the offset the block lists.
-function noteOffset(cls: Il2Cpp.Class, block: MissBlock, key: string): number {
-    const spec = block.note_fields[key];
-    if (spec === undefined) {
-        throw new Error(`miss_trace_start: the block names no note field "${key}"`);
-    }
-    const listed = hexOf(spec.offset, `note field ${key}'s offset`);
-    const found = cls.field(spec.name).offset;
-    if (found !== listed) {
-        throw new Error(`miss_trace_start: note field ${key} (${spec.name}) is at +0x${found.toString(16)}, `
-                        + `not the listed ${spec.offset}`);
-    }
-    return found;
-}
-
-// Reads the pending note's state word into the newest row. A read that fails
-// leaves the row's state_after null and counts as an error.
-function settlePending(t: MissTrace): void {
-    const note = t.pending;
-    if (note === null) {
-        return;
-    }
-    t.pending = null;
-    const row = t.rows[t.rows.length - 1];
-    try {
-        row[3] = note.add(t.stateOffset).readU16();
-    } catch (e) {
-        missError(t, e);
-    }
-}
-
-function missError(t: MissTrace, e: unknown): void {
-    t.errors++;
-    if (t.firstError === null) {
-        t.firstError = `${e}`;
-    }
-}
-
-function missTraceStart(m: Message) {
-    if (missTrace !== null) {
-        throw new Error("a miss trace is already in: send miss_trace_stop first");
-    }
-    const block = m.block as MissBlock;
-    if (typeof block !== "object" || block === null) {
-        throw new Error("miss_trace_start needs a \"block\"");
-    }
-    const engine = needAddress(m, "engine_addr");
-    const clock = needAddress(m, "clock_addr");
-    const at = Process.getModuleByName(block.module).base.add(hexOf(block.handler_rva, "handler_rva"));
-    const expect = block.entry_expect.split(" ").map((b) => parseInt(b, 16));
-    const found = Array.from(new Uint8Array(at.readByteArray(expect.length) as ArrayBuffer));
-    if (found.some((b, i) => b !== expect[i])) {
-        const shown = found.map((b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
-        throw new Error(`miss_trace_start: the handler at ${hex(at)} starts ${shown}, not `
-                        + `${block.entry_expect}; nothing hooked`);
-    }
-    const cls = Il2Cpp.domain.assembly(block.note_image).image.class(block.note_class);
-    const timeOffset = noteOffset(cls, block, "time_s");
-    const padOffset = noteOffset(cls, block, "pad");
-    const stateOffset = noteOffset(cls, block, "state");
-    const t: MissTrace = {
-        listener: null as unknown as InvocationListener, engine, clock,
-        timeOffset, padOffset, stateOffset, rows: [], pending: null,
-        otherEngine: 0, errors: 0, firstError: null,
-    };
-    t.listener = Interceptor.attach(at, {
-        onEnter(args) {
-            try {
-                settlePending(t);
-                // The engine comes first and the note second (IN-104).
-                if (!args[0].equals(t.engine)) {
-                    t.otherEngine++;
-                    return;
-                }
-                const note = args[1];
-                t.rows.push([note.add(t.timeOffset).readDouble(), note.add(t.padOffset).readU16(),
-                             note.add(t.stateOffset).readU16(), NaN, t.clock.readDouble(),
-                             frameCount()]);
-                t.pending = note;
-            } catch (e) {
-                missError(t, e);
-            }
-        },
-    });
-    missTrace = t;
-    return { hooked: hex(at), columns: MISS_ROW_FIELDS };
-}
-
-// How many calls the trace has seen so far; null when none is in.
-function missTraceCount() {
-    const t = missTrace;
-    return t === null ? { hooked: false } : { hooked: true, count: t.rows.length,
-                                              other_engine: t.otherEngine, errors: t.errors };
-}
-
-// Takes the hook out, reads the last call's state, and replies with every
-// row. A state_after that could not be read goes as null.
-function missTraceStop() {
-    const t = missTrace;
-    if (t === null) {
-        return { stopped: false };
-    }
-    missTrace = null;
-    t.listener.detach();
-    settlePending(t);
-    return {
-        stopped: true, columns: MISS_ROW_FIELDS,
-        rows: t.rows.map((r) => r.map((v) => (Number.isNaN(v) ? null : v))),
-        other_engine: t.otherEngine, errors: t.errors, first_error: t.firstError,
-    };
-}
 
 // Where the frame probe writes its one press: as GameManager.Update returns,
 // or inside Rewired's InputSourceUpdateEvent. kit_tools.py owns the words.
@@ -1765,6 +1606,18 @@ async function engineByPath(m: Message) {
 
 // ---- end of in-game timing -------------------------------------------------
 
+// The miss trace's start (misstrace.ts): the block is miss_trace.json whole,
+// and the run's engine and clock come as addresses.
+function missTraceStart(m: Message) {
+    const block = m.block as MissBlock;
+    if (typeof block !== "object" || block === null) {
+        throw new Error("miss_trace_start needs a \"block\"");
+    }
+    const at = startMissTrace(block, needAddress(m, "engine_addr"), needAddress(m, "clock_addr"),
+                              frameCount);
+    return { hooked: at, columns: MISS_ROW_FIELDS };
+}
+
 // The first message LiveAgent.start posts is a read; the kit answers it with
 // its status.
 function answer(m: Message): Promise<object> {
@@ -1796,7 +1649,7 @@ function answer(m: Message): Promise<object> {
         case "miss_trace_count":
             return settled(() => missTraceCount());
         case "miss_trace_stop":
-            return settled(() => missTraceStop());
+            return settled(() => stopMissTrace());
         default:
             return Promise.reject(new Error(`unknown message type ${m.type}`));
     }

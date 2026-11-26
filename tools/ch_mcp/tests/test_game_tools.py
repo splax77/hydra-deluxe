@@ -238,6 +238,21 @@ class FakeGamePlayer:
     def close(self):
         self.closed = True
 
+    def miss_trace(self, message):
+        return miss_trace_reply(message)
+
+
+def miss_trace_reply(message):
+    """The kit agent's replies to the miss trace messages, with no calls
+    seen (kit_tools' miss trace contract)."""
+    from tools.ch_mcp import kit_tools as KT
+    if message["type"] == KT.MISS_TRACE_START_TYPE:
+        return {"hooked": "0x1", "columns": list(KT.MISS_ROW_FIELDS)}
+    if message["type"] == KT.MISS_TRACE_COUNT_TYPE:
+        return {"hooked": True, "count": 0, "other_engine": 0, "errors": 0}
+    return {"stopped": True, "columns": list(KT.MISS_ROW_FIELDS), "rows": [],
+            "other_engine": 0, "errors": 0, "first_error": None}
+
 
 class FakeLiveInGame:
     """play_chart.live_in_game: records each player it is handed, then plays
@@ -1516,6 +1531,9 @@ class GameToolsTest(unittest.TestCase):
 
         def close(self):
             self.closed = True
+
+        def miss_trace(self, message):
+            return miss_trace_reply(message)
 
     class ChainKit:
         def __init__(self, events, press):
