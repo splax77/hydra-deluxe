@@ -26,13 +26,11 @@ Pass: no Star Power flip inside the window, although Star Power is ready there w
 
 **CR-55.** Does the game read a .srb whose notes name has been changed to something other than notes.mid? Pass: it loads as MIDI. Fail: it refuses, or reads it as a text chart. Needs a crafted copy of a shipped .srb started in the game; no Star Power.
 
-**CR-23.** Two .chart notes written in reverse tick order. Pass: the game hits them in tick order (ch_notes). Fail: file order. A bot run is enough.
+**CR-58.** Two .chart notes written in reverse tick order. Pass: the game hits them in tick order (ch_notes). Fail: file order. A bot run is enough.
+
+**CR-56.** A .chart with "B 0" in its SyncTrack, and another with a time signature of 0. Pass: the run shows what the game does with each: the song missing from the list, a load error, or the song playing. A bot start is enough.
 
 **CR-24.** Does [coda] or a text holding _ENDOFSONG change the song length or score? Pass: no change. Fail: a change. A bot start is enough.
-
-**CR-29.** Does "[sectionX]" make a section? Pass: it shows in the practice section list. Fail: it does not. Needs a menu start (the practice menu), not only the bot.
-
-**CR-31.** Does a wrong-case key such as "[section intro]" show a different name from "[section Intro]"? Pass: the names differ as Hydra says. Needs a menu start (the practice menu).
 
 **CR-34.** Nested .chart solos (solo 0, solo 100, soloend 200, soloend 300, notes at 150 and 250). Pass: both notes earn the solo bonus (solo_bonus_total in scorestats.json). Fail: only the 150 note. A bot run is enough.
 
