@@ -331,7 +331,8 @@ std::optional<std::vector<std::vector<size_t>>> squeeze_out_inside_groups(
 // unhit. The press may be judged anywhere from `from_ms` to `to_ms`, so the
 // whole of that range is checked.
 std::optional<std::string> far_press_refusal(const std::vector<PadChord>& chords, size_t place, double from_ms,
-                                             double to_ms, const std::vector<Pad>& pads) {
+                                             double to_ms, const std::vector<Pad>& pads,
+                                             std::optional<double> judge_after_ms) {
     const PadChord& own = chords[place];
     // Compared with the window's own edges, worked out by the same functions
     // that build every band, so a band edge on the window's edge is inside it.
@@ -362,6 +363,7 @@ std::optional<std::string> far_press_refusal(const std::vector<PadChord>& chords
             for (const PadSend& s : before.sends)
                 if (s.pad == pad && (!pressed_ms || s.to_ms < *pressed_ms)) pressed_ms = s.to_ms;
             if (pressed_ms && *pressed_ms < from_ms) continue;
+            if (pressed_ms && judge_after_ms && *pressed_ms <= *judge_after_ms) continue;
             const std::string pad_name = color_str(pad.first) + std::string(pad.second ? " cymbal" : "");
             return who + " lands inside the window of chord " + std::to_string(before.index) +
                    ", an earlier note on its " + pad_name + " pad that is still unhit then: " +
@@ -370,6 +372,64 @@ std::optional<std::string> far_press_refusal(const std::vector<PadChord>& chords
                                : std::string("the player sends it no press on that pad"));
         }
     }
+    return std::nullopt;
+}
+
+std::optional<SamePadFloor> same_pad_floor(const std::vector<PadChord>& chords, size_t place, const Band& band,
+                                           const std::vector<Pad>& pads) {
+    std::optional<SamePadFloor> out;
+    // The same walk back as far_press_refusal's.
+    const double widest_side = window_side_ms(std::nullopt, std::nullopt);
+    for (const Pad& pad : pads) {
+        for (size_t i = place; i-- > 0;) {
+            const PadChord& before = chords[i];
+            if (band.from_ms - before.ms > widest_side) break;
+            if (std::find(before.chart_pads.begin(), before.chart_pads.end(), pad) == before.chart_pads.end())
+                continue;
+            if (band.from_ms > last_judge_ms(before.ms, before.side_ms) ||
+                band.to_ms < first_judge_ms(before.ms, before.side_ms))
+                continue;
+            // The first press on the pad is the one that hits the note.
+            std::optional<double> pressed_ms;
+            for (const PadSend& s : before.sends)
+                if (s.pad == pad && (!pressed_ms || s.to_ms < *pressed_ms)) pressed_ms = s.to_ms;
+            if (!pressed_ms || *pressed_ms < band.from_ms) continue;
+            if (!out || *pressed_ms > out->after_ms) out = SamePadFloor{*pressed_ms, i};
+        }
+    }
+    return out;
+}
+
+Band floored_band(const Band& band, double after_ms) {
+    if (after_ms < band.from_ms) return band;
+    return Band{after_ms, band.to_ms, true};
+}
+
+bool band_empty(const Band& band) { return band.from_strict ? band.from_ms >= band.to_ms : band.from_ms > band.to_ms; }
+
+double own_at_read_ms(const EndLink& link, double read_ms) {
+    const double c = read_ms >= link.read_stored_end_ms ? link.conversion.late : link.conversion.early;
+    return link.own_stored_end_ms + c * (read_ms - link.read_stored_end_ms);
+}
+
+std::optional<double> floor_empties_end_band(const EndLink& link, double window_to_ms, double after_ms) {
+    if (!link.read_low_ms) return std::nullopt;
+    const double to = std::min(own_at_read_ms(link, *link.read_low_ms), window_to_ms);
+    if (to > after_ms) return std::nullopt;
+    return *link.read_low_ms;
+}
+
+double moved_early_judge_ms(double window_from_ms, double later_to_ms) { return (window_from_ms + later_to_ms) / 2.0; }
+
+std::optional<std::string> early_move_refusal(const EarlyMoveFacts& f) {
+    const std::string who = "chord " + std::to_string(f.chord) + "'s press cannot move early: ";
+    if (!f.all_plain) return who + "it is not a plain press, so another rule times it";
+    if (f.activates) return who + "an activation is on its chord";
+    if (f.end_read) return who + "the player reads a Star Power end after it, so its time moves that read";
+    if (f.on_end) return who + "a Star Power end is on its chord";
+    if (f.sp_point_in_window_ms)
+        return who + "an activation or Star Power end at " + std::to_string(*f.sp_point_in_window_ms) +
+               " ms lies inside its window, so a move could change whether Star Power pays it";
     return std::nullopt;
 }
 
@@ -833,6 +893,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         std::optional<EndLink> link;     // the two ends, for a press timed from an end
         nlohmann::json fallback;         // null: none
         bool checked = false;            // the far-press check reads it
+        // Judged strictly after this time: the latest an earlier chord's
+        // press on one of its pads may be judged (same_pad_floor).
+        std::optional<double> judge_after_ms;
         // The range the far-press check asks about: the whole band when the
         // press may land anywhere in it, else its aim.
         double judged_from_ms(double chord_ms) const { return banded ? band.from_ms : chord_ms + aim_ms; }
@@ -1040,6 +1103,140 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     std::stable_sort(presses.begin(), presses.end(), [&](const Press& x, const Press& y) {
         return replay.chords[x.chord].ms + x.aim_ms < replay.chords[y.chord].ms + y.aim_ms;
     });
+    // ---- same-pad floors (TM-50). A press timed from an end read may have a
+    // band that starts before an earlier chord's press on one of its pads is
+    // judged. When the band has room after that press, the press is judged
+    // strictly after it (judge_after_ms) and aims at the floored band's
+    // middle. When it has none, the earlier chord's plain press moves early,
+    // halfway from its window's front edge to the band's end, if nothing
+    // about its scoring rests on its time (early_move_refusal); otherwise the
+    // later chord is refused with that reason.
+    auto fill_sends = [&] {
+        for (PadChord& pc : pad_chords) pc.sends.clear();
+        for (const Press& p : presses) {
+            if (refused.count(p.chord) > 0) continue;
+            const double ms = replay.chords[p.chord].ms;
+            for (size_t g : p.gems)
+                pad_chords[p.chord].sends.push_back(
+                    {pad_chords[p.chord].chart_pads[g], p.judged_from_ms(ms), p.judged_to_ms(ms)});
+        }
+    };
+    // Every activation's chord time and every Star Power end, the points an
+    // early move must not cross.
+    std::vector<double> sp_points;
+    for (size_t a = 0; a < acts.size(); ++a) {
+        sp_points.push_back(ms_of(acts[a]->timecode.ticks()));
+        if (const std::optional<int64_t> d = acts[a]->deact_tick()) sp_points.push_back(ms_of(*d) + final_shift[a]);
+        for (const auto& step : acts[a]->sp_end_steps) sp_points.push_back(ms_of(step.end_tick));
+    }
+    std::set<int> read_after_chords;
+    for (const auto& [key, plan] : read_plan) read_after_chords.insert(key.second);
+    std::map<size_t, std::vector<size_t>> presses_of;  // chord -> its presses
+    for (size_t k = 0; k < presses.size(); ++k) presses_of[presses[k].chord].push_back(k);
+    fill_sends();
+    for (const auto& [i, ks] : presses_of) {
+        if (refused.count(i) > 0) continue;
+        const ReplayChord& c = replay.chords[i];
+        std::vector<Pad> pads;
+        for (size_t k : ks)
+            for (size_t g : presses[k].gems) pads.push_back(pad_chords[i].chart_pads[g]);
+        // One floor for the whole chord, the latest any of its timed presses
+        // must wait for, so every group of it, and a late gem that joins one,
+        // waits the same.
+        std::optional<double> floor;
+        std::optional<std::string> refusal;
+        for (size_t k : ks) {
+            if (!presses[k].banded || !presses[k].link) continue;
+            // Each move judges the earlier chord sooner, so it can block no
+            // longer; the cap is one try per earlier chord.
+            for (size_t tries = 0; tries <= i && !refusal; ++tries) {
+                const Band& band = presses[k].band;
+                const std::optional<SamePadFloor> f = same_pad_floor(pad_chords, i, band, pads);
+                if (!f) break;
+                if (!band_empty(floored_band(band, f->after_ms))) {
+                    floor = std::max(floor.value_or(f->after_ms), f->after_ms);
+                    break;
+                }
+                const size_t j = f->place;
+                const ReplayChord& e = replay.chords[j];
+                const double from = first_judge_ms(e.ms, sides[j]);
+                const double to = last_judge_ms(e.ms, sides[j]);
+                EarlyMoveFacts facts;
+                facts.chord = e.index;
+                const auto ej = presses_of.find(j);
+                for (size_t q : ej->second)
+                    if (std::string(presses[q].rule) != "plain") facts.all_plain = false;
+                facts.activates = act_number.count(e.tick) > 0;
+                facts.end_read = read_after_chords.count(static_cast<int>(j)) > 0;
+                facts.on_end = final_ends.count(e.tick) > 0;
+                for (double t : sp_points)
+                    if (t >= from && t <= to) facts.sp_point_in_window_ms = t;
+                if (std::optional<std::string> why = early_move_refusal(facts)) {
+                    refusal = "chord " + std::to_string(c.index) + "'s band, from " + std::to_string(band.from_ms) +
+                              " to " + std::to_string(band.to_ms) + " ms, ends before the earlier chord " +
+                              std::to_string(e.index) + "'s press on the same pad may be judged (" +
+                              std::to_string(f->after_ms) + " ms), and the game gives a press inside both "
+                              "windows to the earlier note; " + *why;
+                    break;
+                }
+                const double moved = moved_early_judge_ms(from, band.to_ms);
+                for (size_t q : ej->second) {
+                    presses[q].aim_ms = moved - e.ms;
+                    presses[q].checked = true;  // it now may meet its own earlier chords
+                }
+                fill_sends();
+            }
+            if (refusal) break;
+        }
+        if (refusal) {
+            refuse_chord(i, std::move(*refusal));
+            fill_sends();
+            continue;
+        }
+        if (!floor) continue;
+        for (size_t k : ks) {
+            Press& p = presses[k];
+            if (!p.banded || !p.link) continue;
+            if (band_empty(floored_band(p.band, *floor))) {
+                refusal = "chord " + std::to_string(c.index) + " must be judged after " + std::to_string(*floor) +
+                          " ms, when an earlier chord's press on the same pad may be judged, but one of its "
+                          "groups' band ends at " + std::to_string(p.band.to_ms) + " ms";
+                break;
+            }
+            // An end-band ends at the own end, which moves with the read; the
+            // floored band must hold a judge time at every read the file
+            // allows. A late gem's band ends at its window's back edge, which
+            // no read moves.
+            if (!p.band.from_strict) {
+                if (const std::optional<double> r =
+                        floor_empties_end_band(*p.link, last_judge_ms(c.ms, sides[i]), *floor)) {
+                    refusal = "chord " + std::to_string(c.index) + " must be judged after " + std::to_string(*floor) +
+                              " ms, when an earlier chord's press on the same pad may be judged (the game gives a "
+                              "press inside both windows to the earlier note), but at the read " +
+                              std::to_string(*r) + " ms, the low end of its read_range_ms, its own end is " +
+                              std::to_string(own_at_read_ms(*p.link, *r)) + " ms, so no judge time is left";
+                    break;
+                }
+            }
+        }
+        if (refusal) {
+            refuse_chord(i, std::move(*refusal));
+            fill_sends();
+            continue;
+        }
+        for (size_t k : ks) {
+            Press& p = presses[k];
+            if (!p.banded || !p.link) continue;
+            p.band = floored_band(p.band, *floor);
+            p.aim_ms = middle_aim(p.band, c.ms);
+            p.judge_after_ms = *floor;
+        }
+        fill_sends();
+    }
+    std::stable_sort(presses.begin(), presses.end(), [&](const Press& x, const Press& y) {
+        return replay.chords[x.chord].ms + x.aim_ms < replay.chords[y.chord].ms + y.aim_ms;
+    });
+
     // A refused press drops its whole chord, and a dropped chord no longer
     // hits its own notes, which can leave a later press inside an unhit
     // window. So the check runs again on what is left until it refuses
@@ -1061,7 +1258,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             for (size_t g : p.gems) pads.push_back(pad_chords[p.chord].chart_pads[g]);
             const double ms = replay.chords[p.chord].ms;
             if (std::optional<std::string> r =
-                    far_press_refusal(pad_chords, p.chord, p.judged_from_ms(ms), p.judged_to_ms(ms), pads)) {
+                    far_press_refusal(pad_chords, p.chord, p.judged_from_ms(ms), p.judged_to_ms(ms), pads,
+                                      p.judge_after_ms)) {
                 refuse_chord(p.chord, std::move(*r));
                 more = true;
             }
@@ -1093,7 +1291,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                            {"read_range_ms", p.link ? nlohmann::json::array({or_null(p.link->read_low_ms),
                                                                              or_null(p.link->read_high_ms)})
                                                     : nlohmann::json(nullptr)},
-                           {"room_ms", press_room_ms(p.aim_ms, side)}};
+                           {"room_ms", press_room_ms(p.aim_ms, side)},
+                           {"judge_after_ms", or_null(p.judge_after_ms)}};
         if (!p.fallback.is_null()) row["fallback"] = p.fallback;
         press_list.push_back(std::move(row));
     }

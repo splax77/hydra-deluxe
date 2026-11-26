@@ -256,8 +256,59 @@ struct PadChord {
 // than this one's `from_ms`. The game gives such a press to the earlier note:
 // TM-50 on docs/clone-hero/03-timing.md, followed as D322 item 1 rules. A
 // later chord's window is no reason to refuse. Unset when the press is safe.
+// With `judge_after_ms` the press is judged strictly after that time, so an
+// earlier chord's press judged no later than it is safe.
 std::optional<std::string> far_press_refusal(const std::vector<PadChord>& chords, size_t place, double from_ms,
-                                             double to_ms, const std::vector<Pad>& pads);
+                                             double to_ms, const std::vector<Pad>& pads,
+                                             std::optional<double> judge_after_ms = std::nullopt);
+
+// The earlier chord on one of `pads` whose press the band of `chords[place]`
+// must wait for (TM-50): of the earlier chords whose windows meet `band`, the
+// one whose press on that pad may be judged latest at or after the band's
+// start. `after_ms` is that latest judge time and `place` that chord's place.
+// Unset when no earlier press reaches the band.
+struct SamePadFloor {
+    double after_ms = 0.0;
+    size_t place = 0;
+};
+std::optional<SamePadFloor> same_pad_floor(const std::vector<PadChord>& chords, size_t place, const Band& band,
+                                           const std::vector<Pad>& pads);
+
+// `band` judged strictly after `after_ms`: its start moves up to the floor,
+// strict there, when the floor is at or past it.
+Band floored_band(const Band& band, double after_ms);
+
+// Whether `band` holds no judge time.
+bool band_empty(const Band& band);
+
+// The own end the player works out from the read `read_ms` (the inverse of
+// read_at_own_ms, retime_from_end's sum in play_chart.py).
+double own_at_read_ms(const EndLink& link, double read_ms);
+
+// The read inside the link's read_range_ms at which an end-band (its upper
+// edge the own end, stopped at `window_to_ms`) judged strictly after
+// `after_ms` holds no judge time, or unset when none does. The own end moves
+// up with the read, so the range's low side is the one to ask; an open low
+// side gives no read to ask about.
+std::optional<double> floor_empties_end_band(const EndLink& link, double window_to_ms, double after_ms);
+
+// Where an earlier chord's plain press moves so a later band ending at
+// `later_to_ms` keeps room after it: halfway from the earlier chord's window
+// front edge to that end, so the moved press and the later band have equal room.
+double moved_early_judge_ms(double window_from_ms, double later_to_ms);
+
+// What stops an earlier chord's plain press from moving early inside its window:
+// each fact the move would change its scoring through.
+struct EarlyMoveFacts {
+    int chord = 0;
+    bool all_plain = true;                      // every press of it is a plain press
+    bool activates = false;                     // an activation is on its chord
+    bool end_read = false;                      // an SP end read is planned after it
+    bool on_end = false;                        // a final SP end is on its chord
+    std::optional<double> sp_point_in_window_ms;  // an activation or SP end inside its window
+};
+// The reason the press may not move, or unset when it is free.
+std::optional<std::string> early_move_refusal(const EarlyMoveFacts& facts);
 
 // ---- the file --------------------------------------------------------------
 
