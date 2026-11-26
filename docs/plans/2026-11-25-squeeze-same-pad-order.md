@@ -153,13 +153,7 @@ The test for each shape is the one that makes shape 1 a pay bug. In shape 1 the 
 
 So neither shape changes the pay, whether a squeeze is offered (`core::offered_phrase` reads ticks and squeezed-in phrases only, row P33), or where Star Power ends. T1's owner is not extended for them, and no task pays anything for them. T2's tests still guard the claim: its G3 test requires the search's score to equal the replay's total on every path, and LS-S1's pass line stops the work if the built schedule shows a note that chart order alone moves across an edge outside shape 1.
 
-**What is left: how much room such a squeeze has. This is a stop for the user; the plan writes no rule for it.** One real activation shows both ends. It is the Discography chart at 5000% with Safe paths, the activation the screen calls 11 (file index 10), as an earlier build's schedule file holds it (row P51; LS-S1 remakes it).
-
-The late end. The activation's note is chord 2556 (Red and a yellow cymbal) at 9330.14 ms, and the squeeze needs it pressed late. Chord 2557 (Red and a blue cymbal) sits 6.56 ms after it on the Red pad. Under TM-50 the game gives a press to the earlier unhit note on a pad, so chord 2557 cannot be hit until chord 2556 has been.
-
-The early end. The squeezed note is chord 2621, a kick at 9505.46 ms, and the squeeze needs it pressed early. Kicks 2617 to 2620 sit about 6.59, 4.94, 3.29 and 1.65 ms before it, so each has to be hit before it, or at the same moment as it.
-
-Each of these chords has a 48.1 ms window on a side. Hydra's safe figure for this squeeze is 38.8 ms in the file (row P51). It comes from chord 2556's window and chord 2621's window alone (`squeeze_safe_ms` through `squeeze_window_ends`, row P45). Chord 2557 and kicks 2617 to 2620 are not in it. Whether they take room from the two presses depends on whether two presses on one pad can be judged at one clock. TM-50's caveat 3 says that is not proven (row P48), and the engine holds no rule for it (row P45). So nobody knows how much room this squeeze really has. The schedule tool's `same_pad_floor` and `chain_judge_times` are hand-written tool rules, never a source (agent rule 15). The squeeze stays offered, as the user's words require. The plan changes neither the safe figure nor the offer, and it reports this gap to the main session as a fact the game pages and the engine do not hold.
+**Not a question: how much room such a squeeze has.** An earlier draft asked whether same-pad neighbours shrink a squeeze's safe figure, depending on whether two presses on one pad in one update count once (TM-50's caveat 3). The user's words, session 20b4e679-ef09-4341-b3d4-be4a0b04d776, 2026-11-26: "pretty certain the answer to that is no. it doesnt matter how many times you "press" in one frame, the game would see that all as one press. we've already established that hit window is tied to frames. this sounds like an edge case you invented and not something that actually makes sense". So the plan changes neither the safe figure nor the offer, and asks nothing about it.
 
 ## Global constraints
 
@@ -368,7 +362,7 @@ Pass line: the file is written, and no refused or moved note outside shape 1 is 
 
 ## Out of scope, for the user to approve
 
-- How much room a squeeze has when a late press is followed by notes on its pad (shapes 2 and 3), or an early press is preceded by them. A stop for the user, with the real chords in "What is left: how much room such a squeeze has". Hydra's safe figure reads only the two squeeze notes' windows. Saying how much the neighbours leave needs a rule neither the Clone Hero pages nor the engine holds (TM-50's caveat 3), so the plan writes none.
+- How much room a squeeze has beside notes on its pad. Not asked; the user's words are under "Not a question: how much room such a squeeze has".
 - The schedule tool's own press-time rules (`far_press_refusal`'s range test, `same_pad_floor`, `chain_judge_times`, `pay_changes`). They belong to the run-tool audit.
 - The run tool's other problems from the 5000% run: the 1 s cap on the play request, presses written with no gems, the song starting before the kit is ready, and the launch and reload problems.
 - Whether a squeeze is possible at all when an earlier chord's window has not opened by the Star Power end. Row P2's fact bears on it. The user's words keep the squeeze offered, so this plan does not touch the safe sum or the offer.
@@ -406,7 +400,7 @@ Pass line: the file is written, and no refused or moved note outside shape 1 is 
 | Every activation number is the screen's, and a file's number is written "file index" | "How activations are numbered here" | LS-G3, LS-S1 | LS-G3 records the rows under the screen's own number 11; LS-S1 reports each activation as the file's `index` plus 1; the plan's reviewer reads each number in the plan against this rule |
 | Shapes 2 and 3 change no pay, no offer and no Star Power end | "Two more shapes of the same gap" | T2, LS-S1 | T2's G3 test (search total equals replay total on every path); LS-S1's pass line stops the work on any note outside shape 1 that chart order alone moves across an edge |
 | The run session's counts for shapes 2 and 3 are recounted, never used as given | "Two more shapes of the same gap" | LS-S1 | LS-S1 records the lines and reports its own counts |
-| The plan writes no rule for how much room a late or early press keeps beside notes on its pad | "What is left: how much room such a squeeze has" | none: out of scope | listed under "Out of scope, for the user to approve"; review check that no task edits `squeeze_safe_ms` or `squeeze_window_ends` |
+| The plan writes no rule for how much room a late or early press keeps beside notes on its pad | "Not a question: how much room such a squeeze has" | none: out of scope | listed under "Out of scope, for the user to approve"; review check that no task edits `squeeze_safe_ms` or `squeeze_window_ends` |
 | T3 does not start before the audit settles the schedule branch | T3 | T3 | T3's `Waits for:` line; the main session's dispatch |
 | T3 adds no rule to the tool | T3 | T3 | review check: T3's diff adds no new function, constant or condition to `tools/replay_schedule.cpp`; it only swaps compares for `same_pad`, reads `paid_by`, and deletes |
 | The tool's pad test becomes the core owner's, and the tool's copy is deleted | T3 | T3 | T3's existing same-pad tests pass unchanged; reviewer reads that no pair compare is left outside naming and printing a pad |
