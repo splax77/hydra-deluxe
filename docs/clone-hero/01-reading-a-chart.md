@@ -234,7 +234,7 @@ Found: 2026-10-30, session b02ab3e6 (the reference build).
 
 ### CR-23 A .chart's notes are added in file order, and the finalizer's sort orders them only within one tick
 
-Rule: the .chart N handler adds each note to the track's note list as it reads it, in file order. The track finalizer's sort then reorders only a run of neighbouring notes that share one tick, so notes whose ticks go backwards in the file are not put in tick order by that sort. Hydra sorts a .chart's lines by tick once, before the phrase and fill rules. Whether any other step of the game orders notes across ticks is CR-55.
+Rule: the .chart N handler adds each note to the track's note list as it reads it, in file order. The track finalizer's sort then reorders only a run of neighbouring notes that share one tick, so notes whose ticks go backwards in the file are not put in tick order by that sort. Hydra sorts a .chart's lines by tick once, before the phrase and fill rules. Whether any other step of the game orders notes across ticks is CR-58.
 Label: Proven in the game's code
 Evidence: `code/6142/chart_n_handler_213D620.asm` line 173 adds the note with a plain List add (AddWithResize at 0x213D8CA). docs/audit/note-shuffle/step0/open2/f215c040.asm lines 64 to 66 test whether the next note's tick +0x10 equals the run's tick, and line 95 calls the run sort `0x215E020` only for that run; the decompile, lines 47652 to 47783, shows the same. The finalizer `0x215C320` (decompile lines 47784 to 47845) calls `0x215C040` once. The README in docs/audit/note-shuffle/step0/open2 names `0x215C040` and `0x215E020` a within-tick bubble sort, type first, then flags.
 Game code (6142): the N handler RVA `0x213D620`, the finalizer RVA `0x215C320`, the sort RVAs `0x215C040` and `0x215E020`; the listings above.
@@ -242,7 +242,7 @@ Hydra: `ChartParser::parse` in src/parse/song.cpp lines 2100 to 2109 stable-sort
 Ruling: D47 (record text, no quoted words): "A .chart whose drum notes are written out of tick order is read in tick order". D47 says "Clone Hero's own ordering is not in the evidence file."
 Found: 2026-10-04, D47; the game's N handler and sort 2026-11-26, session 246b2b4c (the open-blocks code read).
 
-### CR-55 Whether any step of the game orders a .chart's notes across ticks
+### CR-58 Whether any step of the game orders a .chart's notes across ticks
 
 Rule: unknown. If no step does, the game keeps a .chart's notes in file order across ticks where Hydra reads them in tick order (CR-23), and the dedupe and lookups that expect a sorted list then see an unsorted one.
 Label: Unknown
@@ -606,7 +606,7 @@ Found: 2026-09-25, session 2a88c065.
 
 ## Rows waiting on a live run
 
-CR-01, CR-02, CR-08, CR-16, CR-24, CR-34, CR-44, CR-55, CR-56. Each is listed on the live-checks page.
+CR-01, CR-02, CR-08, CR-16, CR-24, CR-34, CR-44, CR-58, CR-56. Each is listed on the live-checks page.
 
 ## Open splits
 

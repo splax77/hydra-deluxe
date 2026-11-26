@@ -26,7 +26,7 @@ Pass: no Star Power flip inside the window, although Star Power is ready there w
 
 **CR-16.** Does a track named "notes" then "PART DRUMS" at tick 0 load as drums (Hormone's Echo)? Pass: the drum highway has notes. Fail: no drum track. A bot run is enough.
 
-**CR-55.** Two .chart notes written in reverse tick order. Pass: the game hits them in tick order (ch_notes). Fail: file order. A bot run is enough.
+**CR-58.** Two .chart notes written in reverse tick order. Pass: the game hits them in tick order (ch_notes). Fail: file order. A bot run is enough.
 
 **CR-56.** A .chart with "B 0" in its SyncTrack, and another with a time signature of 0. Pass: the run shows what the game does with each: the song missing from the list, a load error, or the song playing. A bot start is enough.
 
