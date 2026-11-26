@@ -5,28 +5,16 @@
         [--modifier DoubleKick]
 
 The Hydra side is the JSON `hydra_replay score --chart <chart> --out <json>`
-writes. The run side is what the run asked the game for (RunSettings). Every
-line but the last is checked:
+writes. The run side is what the run asked the game for (RunSettings).
 
-  total_notes        pass or fail. The game's count against Hydra's gem count.
-  notes_hit          pass or fail. Against Hydra's gem count: the path hits
-                     every gem.
-  sp_phrases_total   pass or fail. Against Hydra's chords that end an SP phrase.
-  sp_phrases_earned  pass or fail. Against the same count.
-  checksum, playback_speed, no_fail, modifiers
-                     pass or fail, one line each. The game's against the run's;
-                     one FAIL line when the run's were not given.
-  score              pass or fail. The game's score against Hydra's final.total.
-  accent_notes_hit, ghost_notes_hit
-                     pass or fail, one line for the two. Against Hydra's gems
-                     of each dynamic.
-  sp_activations     pass or fail. Against Hydra's list of activations.
-  base_score         reported only. The game's base_score and note_score beside
-                     three Hydra numbers, because what the game counts in
-                     base_score is one of the things the live test learns.
+What makes a run pass is the user's rule, D354 item 6 in
+docs/audit/2026-10-03-fix-decisions.md; `compare` is its one home, and only
+the lines it marks pass or FAIL feed it. Every other line is a clue, marked
+(clue) or (reported), to where a run went off, and decides nothing.
 
-Every number names the file it came from. The exit code is 0 when every
-checked line passes, 1 otherwise.
+Every number names the file it came from. The exit code is 0 for a pass,
+1 for a fail, and 2 when the run's settings were refused or the files could
+not be compared.
 """
 
 from __future__ import annotations
@@ -36,7 +24,7 @@ import json
 import sys
 from collections import Counter
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 # The words hydra_replay writes in a gem's "dynamic"; dynamic_str in
 # src/core/model.cpp owns them. They are written out here because this file
@@ -85,6 +73,22 @@ def _verdict(ok: bool) -> str:
     return "pass" if ok else "FAIL"
 
 
+def _clue(same: bool) -> str:
+    """A clue line's word. It is never pass or FAIL, because a clue decides
+    nothing."""
+    return "same" if same else "differs"
+
+
+# The errors after which the two files could not be compared; every caller
+# of compare catches these and ends with not_compared_line.
+NOT_COMPARED_ERRORS = (OSError, ValueError, KeyError, TypeError)
+
+
+def not_compared_line(error: BaseException) -> str:
+    """The one line a compare tool ends with when it could not compare."""
+    return f"not compared: {type(error).__name__}: {error}"
+
+
 @dataclass(frozen=True)
 class RunSettings:
     """What the run asked the game for: the song's checksum (CR-10, the song
@@ -94,6 +98,33 @@ class RunSettings:
     playback_speed: int
     no_fail: bool
     modifiers: tuple
+
+
+class SettingsRefused(ValueError):
+    """Some of the run's settings were given and some were not. Its text is
+    the whole refusal line; `missing` names the settings left out."""
+
+    def __init__(self, missing: list):
+        self.missing = list(missing)
+        super().__init__("refused: give all of the run's settings, or none; missing: "
+                         + ", ".join(self.missing))
+
+
+def run_settings(checksum: Optional[str] = None, playback_speed: Optional[int] = None,
+                 no_fail: Optional[bool] = None,
+                 modifiers: Optional[Sequence[str]] = None) -> Optional[RunSettings]:
+    """The run's settings from its four values. None for a value means it was
+    not given; an empty modifier list is given. All four given: the settings.
+    None given: None, and compare's settings line then fails the run. Some
+    given: SettingsRefused, naming the missing ones, before anything is read."""
+    given = {"checksum": checksum, "playback_speed": playback_speed,
+             "no_fail": no_fail, "modifiers": modifiers}
+    missing = [name for name, value in given.items() if value is None]
+    if len(missing) == len(given):
+        return None
+    if missing:
+        raise SettingsRefused(missing)
+    return RunSettings(str(checksum), int(playback_speed), bool(no_fail), tuple(modifiers))
 
 
 def _check_settings(stats: dict, p: dict, run: Optional[RunSettings], game_src: str,
@@ -120,39 +151,54 @@ def _check_settings(stats: dict, p: dict, run: Optional[RunSettings], game_src: 
 def compare(stats_path: str, hydra_path: str, *, player_index: int = 0,
             run: Optional[RunSettings] = None,
             out: Callable[[str], None] = print) -> bool:
-    """Print every line. Returns True when every checked line passes. `run`
-    is what the run asked for; without it the settings line fails."""
+    """Print every line. Returns True only when the score line and the
+    settings lines pass (D354 item 6); the clue lines feed nothing into the
+    return. `run` is what the run asked for; without it the settings line
+    fails."""
     stats = _load(stats_path)
     players = stats.get("players") or []
     if not 0 <= player_index < len(players):
         raise ValueError(f"{stats_path} has {len(players)} players; "
                          f"player index {player_index} is not one of them")
     p = players[player_index]
-    h = hydra_counts(_load(hydra_path))
+    score_json = _load(hydra_path)
+    h = hydra_counts(score_json)
     game_src = f"({stats_path}, players[{player_index}])"
     hydra_src = f"({hydra_path})"
 
     total = int(p["total_notes"])
-    notes_ok = total == h.gems
-    out(f"total_notes: {_verdict(notes_ok)}; game {total} {game_src}; "
+    out(f"total_notes (clue): {_clue(total == h.gems)}; game {total} {game_src}; "
         f"Hydra gems {h.gems} {hydra_src}")
 
     hit = int(p["notes_hit"])
-    hit_ok = hit == h.gems
-    out(f"notes_hit: {_verdict(hit_ok)}; game {hit} {game_src}; "
+    out(f"notes_hit (clue): {_clue(hit == h.gems)}; game {hit} {game_src}; "
         f"Hydra gems {h.gems} {hydra_src}")
 
     phrases = int(p["sp_phrases_total"])
-    sp_ok = phrases == h.sp_phrase_ends
-    out(f"sp_phrases_total: {_verdict(sp_ok)}; game {phrases} {game_src}; "
+    out(f"sp_phrases_total (clue): {_clue(phrases == h.sp_phrase_ends)}; "
+        f"game {phrases} {game_src}; "
         f"Hydra chords with is_sp_phrase_end {h.sp_phrase_ends} {hydra_src}")
 
     earned = int(p["sp_phrases_earned"])
-    earned_ok = earned == h.sp_phrase_ends
-    out(f"sp_phrases_earned: {_verdict(earned_ok)}; game {earned} {game_src}; "
+    out(f"sp_phrases_earned (clue): {_clue(earned == h.sp_phrase_ends)}; "
+        f"game {earned} {game_src}; "
         f"Hydra chords with is_sp_phrase_end {h.sp_phrase_ends} {hydra_src}")
 
     settings_ok = _check_settings(stats, p, run, game_src, out)
+
+    # Which speed and chart mode Hydra's score was worked out for. A clue
+    # only: the run's speed is checked on the playback_speed line above.
+    played = int(stats["playback_speed"])
+    hydra_speed = score_json.get("speed_percent")
+    chartmode = score_json.get("chartmode")
+    mode_text = f'chart mode "{chartmode}"' if chartmode is not None else "no chart mode"
+    if hydra_speed is None:
+        out(f"speed (clue): unknown; game playback_speed {played} {game_src}; "
+            f"Hydra's score JSON names no speed_percent, {mode_text} {hydra_src}")
+    else:
+        out(f"speed (clue): {_clue(played == int(hydra_speed))}; "
+            f"game playback_speed {played} {game_src}; "
+            f"Hydra's score is for speed_percent {hydra_speed}, {mode_text} {hydra_src}")
 
     game_score = int(p["score"])
     score_ok = game_score == h.total
@@ -160,15 +206,14 @@ def compare(stats_path: str, hydra_path: str, *, player_index: int = 0,
         f"Hydra final.total {h.total} {hydra_src}")
 
     accents, ghosts = int(p["accent_notes_hit"]), int(p["ghost_notes_hit"])
-    dynamics_ok = accents == h.accent_gems and ghosts == h.ghost_gems
-    out(f"accent_notes_hit, ghost_notes_hit: {_verdict(dynamics_ok)}; "
+    out(f"accent_notes_hit, ghost_notes_hit (clue): "
+        f"{_clue(accents == h.accent_gems and ghosts == h.ghost_gems)}; "
         f"game {accents} accents, {ghosts} ghosts {game_src}; "
         f"Hydra gems with dynamic accent {h.accent_gems}, ghost {h.ghost_gems} {hydra_src}")
 
     activations = int(p["sp_activations"])
-    activations_ok = activations == h.activations
-    out(f"sp_activations: {_verdict(activations_ok)}; game {activations} {game_src}; "
-        f"Hydra activations {h.activations} {hydra_src}")
+    out(f"sp_activations (clue): {_clue(activations == h.activations)}; "
+        f"game {activations} {game_src}; Hydra activations {h.activations} {hydra_src}")
 
     hydra_values = (("final.notes", h.notes),
                     ("final.notes + accent + ghost", h.notes_accent_ghost),
@@ -182,8 +227,7 @@ def compare(stats_path: str, hydra_path: str, *, player_index: int = 0,
     out(f"base_score (reported): game base_score {base}, note_score {note} {game_src}; "
         + ", ".join(f"Hydra {name} {v}" for name, v in hydra_values) + f" {hydra_src}; "
         f"base_score equals {equal_to(base)}; note_score equals {equal_to(note)}")
-    return (notes_ok and hit_ok and sp_ok and earned_ok and settings_ok and score_ok
-            and dynamics_ok and activations_ok)
+    return score_ok and settings_ok
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -198,11 +242,22 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--modifier", action="append", default=[],
                     help="one of the run's modifiers (repeatable)")
     args = ap.parse_args(argv)
-    run = None
-    if args.checksum is not None and args.speed is not None and args.no_fail is not None:
-        run = RunSettings(args.checksum, args.speed, args.no_fail == "on",
-                          tuple(args.modifier))
-    ok = compare(args.scorestats, args.hydra, player_index=args.player_index, run=run)
+    no_fail = None if args.no_fail is None else args.no_fail == "on"
+    try:
+        # No settings flag at all is "none given"; an absent --modifier
+        # beside other flags is an empty list, which counts as given.
+        none_given = (args.checksum is None and args.speed is None
+                      and no_fail is None and not args.modifier)
+        run = run_settings(args.checksum, args.speed, no_fail,
+                           None if none_given else args.modifier)
+    except SettingsRefused as e:
+        print(e)
+        return 2
+    try:
+        ok = compare(args.scorestats, args.hydra, player_index=args.player_index, run=run)
+    except NOT_COMPARED_ERRORS as e:
+        print(not_compared_line(e))
+        return 2
     return 0 if ok else 1
 
 
