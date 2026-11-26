@@ -26,6 +26,10 @@ The Star Power end is one point everywhere. The 3 ms backend leeway only decides
 
 So before you call two values a split, find what question each one answers. Take it from the code's own comments and from its history (`git blame` or `git log -L` on the lines), not from the value. Quote the comment or name the commit for each side. Two numbers that differ are not a split until both are shown to answer the same question.
 
+## Reading an engine value is not asking the engine
+
+A file that reads a field or a stored value from the engine and then decides something from it is answering that question itself. For every engine value the file reads, write the question the file uses it to answer. Then search `src/core` and `src/app` for a function that answers that question directly. If one exists and the file does not call it, that is a candidate, even when the file's answer agrees today. "It uses the engine's data" is never on its own a sign the file is right.
+
 ## The two refs
 
 `main` is pinned at the commit your brief names. The branch is pinned at a1f07c97cc596ffb232a152bdd90465234e348c4. The branch's own change is `git diff main...a1f07c97` with three dots. Ignore a two-dot diff: it shows main's later commits as undone. Mark every candidate with its ref.
