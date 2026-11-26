@@ -299,23 +299,79 @@ Band floored_band(const Band& band, double after_ms);
 // Whether `band` holds no judge time.
 bool band_empty(const Band& band);
 
-// Where an earlier chord's plain press moves so a later band ending at
-// `later_to_ms` keeps room after it: halfway from the earlier chord's window
-// front edge to that end, so the moved press and the later band have equal room.
-double moved_early_judge_ms(double window_from_ms, double later_to_ms);
+// ---- moving earlier same-pad notes early, in chart order (TM-50) ----------
+// On one pad the game hits notes in chart order, so a press judged before an
+// earlier same-pad note's planned time needs that note, and every earlier
+// one it would then land on, judged before it, in chart order.
 
-// What stops an earlier chord's plain press from moving early inside its window:
-// each fact the move would change its scoring through.
+// One earlier chord that moves early: the earliest it may be judged (its
+// window's front edge) and the latest (its window's back edge, or the time
+// it is judged at now when that is sooner, so a move never judges it later).
+struct ChainSlot {
+    double from_ms = 0.0;
+    double to_ms = 0.0;
+};
+
+// The judge times of `slots`, given in chart order, so that each is judged
+// strictly after the one before it, each inside its own slot, and the last
+// before `target_to_ms`, the latest the later press may be judged (its band's
+// end, or its aim for a press aimed at a point). Every press gets the same
+// room: each moved press from its slot's start or the press before it,
+// whichever is later, and the later press from the last moved one to
+// `target_to_ms`. That is the one-chord move's equal split (halfway from the
+// earlier chord's window front edge to the later band's end) shared out over
+// the run; where a slot's edge binds, the smallest room is as large as the
+// slots allow. Unset when no room above zero fits.
+std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot>& slots, double target_to_ms);
+
+// What stops an earlier chord's press from moving early: each fact by which
+// its time changes Star Power itself, not only what Star Power pays it.
 struct EarlyMoveFacts {
     int chord = 0;
-    bool all_plain = true;                      // every press of it is a plain press
-    bool activates = false;                     // an activation is on its chord
-    bool end_read = false;                      // an SP end read is planned after it
-    bool on_end = false;                        // a final SP end is on its chord
-    std::optional<double> sp_point_in_window_ms;  // an activation or SP end inside its window
+    bool pressed = true;          // the schedule sends it a press
+    std::string rule = "plain";   // the first of its presses' rules that is not "plain", else "plain"
+    bool activates = false;       // an activation is on its chord
+    bool end_read = false;        // an SP end read is planned after it
+    bool on_end = false;          // a final SP end is on its chord
+    bool moves_end = false;       // it is the note an SP-end step's end moves with (Activation::end_anchor_tick)
+    bool phrase_changes_side = false;  // it ends an SP phrase and the move takes it across an activation's start or end
 };
 // The reason the press may not move, or unset when it is free.
 std::optional<std::string> early_move_refusal(const EarlyMoveFacts& facts);
+
+// One activation as a moved note's pay is judged against it: its place in
+// path order, its tick, the time its chord is judged at, and its final end
+// as its anchor's lead moved it.
+struct SpSpan {
+    size_t activation = 0;
+    int64_t act_tick = 0;
+    double start_ms = 0.0;
+    double end_ms = 0.0;
+};
+
+// Whether a press judged at `judge_ms` is paid inside `span`: after the
+// activation's own press and no later than its end (SP-29: a hit in a frame
+// whose clock equals the end is paid inside).
+bool judged_inside(const SpSpan& span, double judge_ms);
+
+// One activation whose pay of a moved chord changes: whether the moved press
+// is now paid inside it where Hydra's path paid it outside (`into_sp`), or
+// the reverse, and the points that adds to the run's score (negative when it
+// takes them away).
+struct PayChange {
+    size_t activation = 0;
+    bool into_sp = false;
+    int64_t points = 0;
+};
+
+// The pay changes of `chord`, planned at `planned_ms` and moved to
+// `judge_ms`: one for each span the move takes it across (it is judged on
+// the other side of the span's start or end) where the new side is not the
+// one Hydra's path paid it on (ReplayChord::paid_by). The points are the
+// chord's Star Power value, the sum of its gems' ReplayNote::sp_points: what
+// core::backend_row_value pays a chord that is not the squeezed-out one.
+std::vector<PayChange> pay_changes(double planned_ms, double judge_ms, const std::vector<SpSpan>& spans,
+                                   const ReplayChord& chord);
 
 // ---- the file --------------------------------------------------------------
 
@@ -360,6 +416,11 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
 // frame after, or null. Each squeeze carries "safe_ms", Hydra's safe sum, and
 // "feasible" from it. Every chord row carries "refused": true when the
 // schedule writes no press for it, and then a line in "refusals" says why.
+// "overage" lists each chord moved early in chart order (TM-50) whose Star
+// Power pay the move changes (pay_changes): "chord", "planned_judge_ms",
+// "judge_ms", "activation", "pay" ("into_sp" or "out_of_sp") and "points";
+// "overage_points" is their sum, how far the run's score may differ from
+// Hydra's because of those moves.
 // `replay` is replay_path over the same path's windows. `rules` are the
 // rules the path was priced under: a squeeze-out's late press holds the gems
 // they pay outside (sqout_late_notes).

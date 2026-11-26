@@ -2503,7 +2503,7 @@ TEST_CASE("same_pad_floor: a band with room after the earlier press is judged st
     CHECK_FALSE(schedule::floored_band(later, 1000.0).from_strict);
 }
 
-TEST_CASE("moved_early_judge_ms: the earlier press moves inside its window and before the later band's end") {
+TEST_CASE("chain_judge_times: one earlier press moves halfway from its window's front edge to the later band's end") {
     const schedule::Pad snare{NoteColor::Red, false};
     std::vector<schedule::PadChord> two = overlapping_snares();
     // Chord 0 pressed plain at its own time, chord 1's band ending before it:
@@ -2514,7 +2514,13 @@ TEST_CASE("moved_early_judge_ms: the earlier press moves inside its window and b
     REQUIRE(f.has_value());
     REQUIRE(schedule::band_empty(schedule::floored_band(band, f->after_ms)));
     const double from = schedule::first_judge_ms(two[0].ms, two[0].side_ms);
-    const double moved = schedule::moved_early_judge_ms(from, band.to_ms);
+    const std::optional<std::vector<double>> times =
+        schedule::chain_judge_times({schedule::ChainSlot{from, two[0].ms}}, band.to_ms);
+    REQUIRE(times.has_value());
+    REQUIRE(times->size() == 1);
+    const double moved = times->front();
+    // The equal split: the moved press and the later band keep the same room.
+    CHECK(moved == doctest::Approx((from + band.to_ms) / 2.0));
     CHECK(moved >= from);
     CHECK(moved < band.to_ms);
     CHECK(moved < two[0].ms);
@@ -2528,7 +2534,7 @@ TEST_CASE("moved_early_judge_ms: the earlier press moves inside its window and b
     CHECK_FALSE(schedule::far_press_refusal(two, 1, floored.from_ms, floored.to_ms, {snare}, after).has_value());
 }
 
-TEST_CASE("early_move_refusal: an earlier press whose scoring rests on its time is not moved, and says why") {
+TEST_CASE("early_move_refusal: an earlier press whose time changes Star Power is not moved, and says why") {
     schedule::EarlyMoveFacts free;
     free.chord = 7;
     CHECK_FALSE(schedule::early_move_refusal(free).has_value());
@@ -2539,8 +2545,20 @@ TEST_CASE("early_move_refusal: an earlier press whose scoring rests on its time 
         CHECK(r->find(words) != std::string::npos);
     };
     schedule::EarlyMoveFacts f = free;
-    f.all_plain = false;
-    says(f, "not a plain press");
+    f.pressed = false;
+    says(f, "sends it no press");
+    f = free;
+    f.rule = "squeeze_in";
+    says(f, "squeeze press");
+    f = free;
+    f.rule = "sp_end";
+    says(f, "SP-end press");
+    f = free;
+    f.moves_end = true;
+    says(f, "end moves with its time");
+    f = free;
+    f.phrase_changes_side = true;
+    says(f, "collects that phrase");
     f = free;
     f.activates = true;
     says(f, "activation is on its chord");
@@ -2550,9 +2568,6 @@ TEST_CASE("early_move_refusal: an earlier press whose scoring rests on its time 
     f = free;
     f.on_end = true;
     says(f, "Star Power end is on its chord");
-    f = free;
-    f.sp_point_in_window_ms = 990.0;
-    says(f, "inside its window");
 }
 
 // ---- the end at a lead, across tempo changes --------------------------------
@@ -2679,4 +2694,161 @@ TEST_CASE("schedule: a lead that crosses a tempo change and still leaves a press
     CHECK(refusals[0].find("the steady span after_end_ms for chord 2 is " +
                            std::to_string(*g.steady.after_end_ms)) != std::string::npos);
     CHECK(refusals[0].find("so one press has none") != std::string::npos);
+}
+
+// ---- same-pad notes moved early in chart order (TM-50) ---------------------
+// The run of five kicks on Hail The Sun - Discography (2025) at 5000%: chords
+// 2617 to 2621, 1.65 ms apart, with chord 2621's squeeze-in band ending at
+// 9,476.85 ms. The sides are hand-picked test inputs, 30 ms each, wide enough
+// that 2621's window reaches that end.
+namespace {
+
+const schedule::Pad kKickPad{NoteColor::Kick, false};
+
+std::vector<schedule::PadChord> five_kicks() {
+    const std::vector<double> ms = {9498.87, 9500.52, 9502.17, 9503.82, 9505.46};
+    std::vector<schedule::PadChord> run(ms.size());
+    for (size_t i = 0; i < ms.size(); ++i) {
+        run[i].index = 2617 + static_cast<int>(i);
+        run[i].ms = ms[i];
+        run[i].side_ms = 30.0;
+        run[i].chart_pads = {kKickPad};
+        run[i].sends = {schedule::PadSend{kKickPad, ms[i], ms[i]}};  // pressed plain
+    }
+    return run;
+}
+
+}  // namespace
+
+TEST_CASE("same-pad order: a five-note same-pad run moves early in chart order") {
+    std::vector<schedule::PadChord> run = five_kicks();
+    const std::vector<schedule::Pad> kick = {kKickPad};
+    const size_t last = run.size() - 1;
+    const schedule::Band band = schedule::end_band(run[last].ms, run[last].side_ms, 9476.85);
+    REQUIRE_FALSE(schedule::band_empty(band));
+    // With the four earlier kicks at their own times, no floor leaves the band
+    // any room.
+    const std::optional<schedule::SamePadFloor> before = schedule::same_pad_floor(run, last, band, kick);
+    REQUIRE(before.has_value());
+    REQUIRE(schedule::band_empty(schedule::floored_band(band, before->after_ms)));
+
+    // Moving only the kick just before it, as one chord, lands it in the
+    // windows of the three kicks before it while they are still unhit.
+    {
+        std::vector<schedule::PadChord> one = run;
+        const double from = schedule::first_judge_ms(one[last - 1].ms, one[last - 1].side_ms);
+        const std::optional<std::vector<double>> t =
+            schedule::chain_judge_times({schedule::ChainSlot{from, one[last - 1].ms}}, band.to_ms);
+        REQUIRE(t.has_value());
+        one[last - 1].sends = {schedule::PadSend{kKickPad, t->front(), t->front()}};
+        CHECK(schedule::far_press_refusal(one, last - 1, t->front(), t->front(), kick).has_value());
+    }
+
+    // All four move, in chart order.
+    std::vector<schedule::ChainSlot> slots;
+    for (size_t m = 0; m < last; ++m)
+        slots.push_back(schedule::ChainSlot{schedule::first_judge_ms(run[m].ms, run[m].side_ms), run[m].ms});
+    const std::optional<std::vector<double>> times = schedule::chain_judge_times(slots, band.to_ms);
+    REQUIRE(times.has_value());
+    REQUIRE(times->size() == last);
+    for (size_t m = 0; m < last; ++m) {
+        CHECK((*times)[m] >= slots[m].from_ms);
+        CHECK((*times)[m] <= slots[m].to_ms);
+        if (m > 0) {
+            CHECK((*times)[m] > (*times)[m - 1]);
+        }
+        run[m].sends = {schedule::PadSend{kKickPad, (*times)[m], (*times)[m]}};
+    }
+    CHECK(times->back() < band.to_ms);
+    // Each moved kick finds every earlier one already hit.
+    for (size_t m = 0; m < last; ++m)
+        CHECK_FALSE(schedule::far_press_refusal(run, m, (*times)[m], (*times)[m], kick).has_value());
+    // The squeeze-in now has room after the last of them: judged strictly
+    // after it when its band starts sooner, else anywhere in its band.
+    const std::optional<schedule::SamePadFloor> after = schedule::same_pad_floor(run, last, band, kick);
+    if (after) {
+        CHECK(after->place == last - 1);
+    }
+    const schedule::Band floored = after ? schedule::floored_band(band, after->after_ms) : band;
+    CHECK_FALSE(schedule::band_empty(floored));
+    const std::optional<double> floor = after ? std::optional<double>(after->after_ms) : std::nullopt;
+    CHECK_FALSE(schedule::far_press_refusal(run, last, floored.from_ms, floored.to_ms, kick, floor).has_value());
+}
+
+TEST_CASE("same-pad order: a run that does not fit inside its windows in order is refused") {
+    const std::vector<schedule::PadChord> run = five_kicks();
+    std::vector<schedule::ChainSlot> slots;
+    for (size_t m = 0; m + 1 < run.size(); ++m)
+        slots.push_back(schedule::ChainSlot{schedule::first_judge_ms(run[m].ms, run[m].side_ms), run[m].ms});
+    // A later band that ends before the first kick's window opens.
+    CHECK_FALSE(schedule::chain_judge_times(slots, slots.front().from_ms - 1.0).has_value());
+    // Two chords that may each be judged only at one same time cannot be
+    // judged one strictly after the other.
+    CHECK_FALSE(schedule::chain_judge_times({schedule::ChainSlot{100.0, 100.0}, schedule::ChainSlot{100.0, 100.0}},
+                                            200.0)
+                    .has_value());
+    // A later press due at the very time the moved chord may be judged
+    // leaves neither any room.
+    CHECK_FALSE(schedule::chain_judge_times({schedule::ChainSlot{100.0, 100.0}}, 100.0).has_value());
+}
+
+TEST_CASE("same-pad order: a moved anchor is refused, naming the chord and why") {
+    schedule::EarlyMoveFacts f;
+    f.chord = 4014;
+    f.rule = "anchor";
+    const std::optional<std::string> r = schedule::early_move_refusal(f);
+    REQUIRE(r.has_value());
+    CHECK(r->find("chord 4014") != std::string::npos);
+    CHECK(r->find("it is an anchor") != std::string::npos);
+}
+
+TEST_CASE("same-pad order: a moved note whose Star Power pay does not change gives no overage row") {
+    const Song song = plain_song({0, 192, 384});
+    const ReplayResult r = replay_path(song, {});
+    const ReplayChord& c = r.chords[1];
+    // Inside an activation both at its own time and 10 ms early.
+    const schedule::SpSpan around{0, 0, c.ms - 400.0, c.ms + 400.0};
+    REQUIRE(schedule::judged_inside(around, c.ms));
+    CHECK(schedule::pay_changes(c.ms, c.ms - 10.0, {around}, c).empty());
+    // Outside one both times.
+    const schedule::SpSpan later{0, 0, c.ms + 100.0, c.ms + 400.0};
+    CHECK(schedule::pay_changes(c.ms, c.ms - 10.0, {later}, c).empty());
+    // Across an end Hydra's path already paid it inside of: the move gives
+    // the pay Hydra counted, so nothing changes.
+    ReplayChord paid = c;
+    const int64_t act_tick = 96;
+    paid.paid_by = {ReplayPayment{act_tick, 0, 5.0}};
+    const schedule::SpSpan ending{0, act_tick, c.ms - 400.0, c.ms - 5.0};
+    REQUIRE_FALSE(schedule::judged_inside(ending, c.ms));
+    REQUIRE(schedule::judged_inside(ending, c.ms - 10.0));
+    CHECK(schedule::pay_changes(c.ms, c.ms - 10.0, {ending}, paid).empty());
+}
+
+TEST_CASE("same-pad order: a moved note whose Star Power pay changes gives a row with the engine's points") {
+    const Song song = plain_song({0, 192, 384});
+    const ReplayResult r = replay_path(song, {});
+    const ReplayChord& c = r.chords[1];
+    // The engine's price of this chord's Star Power doubling: its row of the
+    // chord-score table.
+    const ChordScoreTable table = chord_score_table(song, core::default_rules().sqout_rule);
+    const int64_t value = table.rows[1].sp;
+    REQUIRE(value > 0);
+    // Hydra's path paid it outside an end 5 ms before it; judged 10 ms early
+    // it is now paid inside.
+    const schedule::SpSpan ending{2, 96, c.ms - 400.0, c.ms - 5.0};
+    const std::vector<schedule::PayChange> into = schedule::pay_changes(c.ms, c.ms - 10.0, {ending}, c);
+    REQUIRE(into.size() == 1);
+    CHECK(into[0].activation == 2);
+    CHECK(into[0].into_sp);
+    CHECK(into[0].points == value);
+    // Hydra's path paid it inside an activation whose press is judged 5 ms
+    // before it; judged 10 ms early it is now before that press, outside.
+    ReplayChord paid = c;
+    paid.paid_by = {ReplayPayment{96, 0, -100.0}};
+    const schedule::SpSpan starting{1, 96, c.ms - 5.0, c.ms + 400.0};
+    const std::vector<schedule::PayChange> out = schedule::pay_changes(c.ms, c.ms - 10.0, {starting}, paid);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].activation == 1);
+    CHECK_FALSE(out[0].into_sp);
+    CHECK(out[0].points == -value);
 }
