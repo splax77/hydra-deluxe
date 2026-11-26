@@ -2494,31 +2494,6 @@ TEST_CASE("same_pad_floor: a band with room after the earlier press is judged st
     CHECK_FALSE(schedule::floored_band(later, 1000.0).from_strict);
 }
 
-TEST_CASE("floor_empties_end_band: a read at the low end of the range that empties the floored band is found") {
-    schedule::EndLink l;
-    l.read_stored_end_ms = 500.0;
-    l.aim_end_ms = 500.0;
-    l.own_stored_end_ms = 1020.0;
-    l.own_end_ms = 1020.0;
-    l.conversion = TransferScale{0.5, 2.0};
-    // The own end the player works out undoes read_at_own_ms.
-    for (double own : {990.0, 1020.0, 1050.0})
-        CHECK(schedule::own_at_read_ms(l, schedule::read_at_own_ms(l, own)) == doctest::Approx(own));
-    const double window_to = schedule::last_judge_ms(1030.0, 50.0);
-    // An open low side gives no read to ask about.
-    CHECK_FALSE(schedule::floor_empties_end_band(l, window_to, 1000.0).has_value());
-    // A low read whose own end stays after the floor leaves room.
-    l.read_low_ms = l.read_stored_end_ms - 10.0;
-    REQUIRE(schedule::own_at_read_ms(l, *l.read_low_ms) > 1000.0);
-    CHECK_FALSE(schedule::floor_empties_end_band(l, window_to, 1000.0).has_value());
-    // One that puts the own end at or before the floor empties it.
-    l.read_low_ms = l.read_stored_end_ms - 40.0;
-    REQUIRE(schedule::own_at_read_ms(l, *l.read_low_ms) <= 1000.0);
-    const std::optional<double> r = schedule::floor_empties_end_band(l, window_to, 1000.0);
-    REQUIRE(r.has_value());
-    CHECK(*r == *l.read_low_ms);
-}
-
 TEST_CASE("moved_early_judge_ms: the earlier press moves inside its window and before the later band's end") {
     const schedule::Pad snare{NoteColor::Red, false};
     std::vector<schedule::PadChord> two = overlapping_snares();

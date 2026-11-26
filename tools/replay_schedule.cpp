@@ -452,18 +452,6 @@ Band floored_band(const Band& band, double after_ms) {
 
 bool band_empty(const Band& band) { return band.from_strict ? band.from_ms >= band.to_ms : band.from_ms > band.to_ms; }
 
-double own_at_read_ms(const EndLink& link, double read_ms) {
-    const double c = read_ms >= link.read_stored_end_ms ? link.conversion.late : link.conversion.early;
-    return link.own_stored_end_ms + c * (read_ms - link.read_stored_end_ms);
-}
-
-std::optional<double> floor_empties_end_band(const EndLink& link, double window_to_ms, double after_ms) {
-    if (!link.read_low_ms) return std::nullopt;
-    const double to = std::min(own_at_read_ms(link, *link.read_low_ms), window_to_ms);
-    if (to > after_ms) return std::nullopt;
-    return *link.read_low_ms;
-}
-
 double moved_early_judge_ms(double window_from_ms, double later_to_ms) { return (window_from_ms + later_to_ms) / 2.0; }
 
 std::optional<std::string> early_move_refusal(const EarlyMoveFacts& f) {
@@ -1257,21 +1245,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                           " ms, when an earlier chord's press on the same pad may be judged, but one of its "
                           "groups' band ends at " + std::to_string(p.band.to_ms) + " ms";
                 break;
-            }
-            // An end-band ends at the own end, which moves with the read; the
-            // floored band must hold a judge time at every read the file
-            // allows. A late gem's band ends at its window's back edge, which
-            // no read moves.
-            if (!p.band.from_strict) {
-                if (const std::optional<double> r =
-                        floor_empties_end_band(*p.link, last_judge_ms(c.ms, sides[i]), *floor)) {
-                    refusal = "chord " + std::to_string(c.index) + " must be judged after " + std::to_string(*floor) +
-                              " ms, when an earlier chord's press on the same pad may be judged (the game gives a "
-                              "press inside both windows to the earlier note), but at the read " +
-                              std::to_string(*r) + " ms, the low end of its read_range_ms, its own end is " +
-                              std::to_string(own_at_read_ms(*p.link, *r)) + " ms, so no judge time is left";
-                    break;
-                }
             }
         }
         if (refusal) {

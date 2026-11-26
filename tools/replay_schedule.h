@@ -299,17 +299,6 @@ Band floored_band(const Band& band, double after_ms);
 // Whether `band` holds no judge time.
 bool band_empty(const Band& band);
 
-// The own end the player works out from the read `read_ms` (the inverse of
-// read_at_own_ms, retime_from_end's sum in play_chart.py).
-double own_at_read_ms(const EndLink& link, double read_ms);
-
-// The read inside the link's read_range_ms at which an end-band (its upper
-// edge the own end, stopped at `window_to_ms`) judged strictly after
-// `after_ms` holds no judge time, or unset when none does. The own end moves
-// up with the read, so the range's low side is the one to ask; an open low
-// side gives no read to ask about.
-std::optional<double> floor_empties_end_band(const EndLink& link, double window_to_ms, double after_ms);
-
 // Where an earlier chord's plain press moves so a later band ending at
 // `later_to_ms` keeps room after it: halfway from the earlier chord's window
 // front edge to that end, so the moved press and the later band have equal room.
