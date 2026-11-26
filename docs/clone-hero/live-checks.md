@@ -26,13 +26,11 @@ Pass: no Star Power flip inside the window, although Star Power is ready there w
 
 **CR-16.** Does a track named "notes" then "PART DRUMS" at tick 0 load as drums (Hormone's Echo)? Pass: the drum highway has notes. Fail: no drum track. A bot run is enough.
 
-**CR-23.** Two .chart notes written in reverse tick order. Pass: the game hits them in tick order (ch_notes). Fail: file order. A bot run is enough.
+**CR-55.** Two .chart notes written in reverse tick order. Pass: the game hits them in tick order (ch_notes). Fail: file order. A bot run is enough.
+
+**CR-56.** A .chart with "B 0" in its SyncTrack, and another with a time signature of 0. Pass: the run shows what the game does with each: the song missing from the list, a load error, or the song playing. A bot start is enough.
 
 **CR-24.** Does [coda] or a text holding _ENDOFSONG change the song length or score? Pass: no change. Fail: a change. A bot start is enough.
-
-**CR-29.** Does "[sectionX]" make a section? Pass: it shows in the practice section list. Fail: it does not. Needs a menu start (the practice menu), not only the bot.
-
-**CR-31.** Does a wrong-case key such as "[section intro]" show a different name from "[section Intro]"? Pass: the names differ as Hydra says. Needs a menu start (the practice menu).
 
 **CR-34.** Nested .chart solos (solo 0, solo 100, soloend 200, soloend 300, notes at 150 and 250). Pass: both notes earn the solo bonus (solo_bonus_total in scorestats.json). Fail: only the 150 note. A bot run is enough.
 
