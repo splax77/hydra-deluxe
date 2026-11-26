@@ -884,6 +884,15 @@ def stop_play_message() -> dict:
     return {"type": STOP_PLAY_TYPE}
 
 
+ENGINE_BY_PATH_TYPE = "engine_by_path"
+
+
+def engine_by_path_message() -> dict:
+    """The `engine_by_path` message (kit.ts's engineByPath), whose agent
+    waits at most KIT_PRESS_CAP_S for the next GameManager.Update."""
+    return {"type": ENGINE_BY_PATH_TYPE, "cap_s": KIT_PRESS_CAP_S}
+
+
 def frame_probe_action() -> str:
     """The game action FRAME_PROBE_ITEM's pad is bound to (KIT_BINDINGS):
     the one the probe reads back each frame."""
@@ -925,6 +934,8 @@ class GamePlayer:
         # Each frame_clock message, with its binary data, in the order the
         # agent sent them: one follows each play's stop event.
         self.frame_clocks: "queue.Queue[dict]" = queue.Queue()
+        # Set once the agent has replied to a play message (post).
+        self.play_replied = threading.Event()
         agent.listen(self._take)
 
     def _take(self, payload: dict) -> None:
@@ -957,12 +968,32 @@ class GamePlayer:
     def post(self, message: dict) -> dict:
         """Post one play message and return the agent's reply, waiting at
         most the cap the class's docstring names for it. Raises
-        frida_attach.ReadFailed as kit_press does."""
+        frida_attach.ReadFailed as kit_press does. The reply to a play
+        message sets `play_replied`, so a caller holding the song at its
+        first frame knows the agent has the whole schedule."""
         cap_s = KIT_PRESS_CAP_S
         if message.get("type") == PLAY_TYPE and self._play_cap_s is not None:
             cap_s = self._play_cap_s
         with self._lock:
-            return self._agent.request(message, cap_s)
+            reply = self._agent.request(message, cap_s)
+        if message.get("type") == PLAY_TYPE:
+            self.play_replied.set()
+        return reply
+
+    def engine_by_path(self) -> int:
+        """The engine's address through the pointer path (kit.ts's
+        engineByPath), read on the next GameManager.Update return. The agent
+        waits at most KIT_PRESS_CAP_S for that Update, and this call
+        watch_cap_s of it. Raises frida_attach.ReadFailed as the request
+        does, and ValueError when the reply holds no address."""
+        with self._lock:
+            reply = self._agent.request(engine_by_path_message(),
+                                        watch_cap_s(KIT_PRESS_CAP_S))
+        try:
+            return int(str(reply["engine"]), 16)
+        except (KeyError, ValueError) as e:
+            raise ValueError(f"the kit agent's engine_by_path reply holds no address: "
+                             f"{reply!r}") from e
 
     def close(self) -> None:
         self._agent.listen(None)

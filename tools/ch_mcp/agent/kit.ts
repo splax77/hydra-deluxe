@@ -1531,6 +1531,67 @@ async function frameProbe(m: Message) {
     };
 }
 
+// The engine by the pointer path, for a song held at its first frame, whose
+// still clock the moving-clock search cannot find: on the next
+// GameManager.Update return, on the game's thread, it reads that
+// GameManager's playerObjects through the bridge, refuses unless the array
+// holds exactly one player, and replies with that player's engine field.
+// The one-shot hook goes in and comes out through placeHook and unhook; the
+// message's required cap_s bounds the wait for that Update.
+async function engineByPath(m: Message) {
+    const capS = needAbove0(m, "cap_s");
+    if (play !== null) {
+        throw new Error("a play is running: send stop_play first");
+    }
+    let done: (r: object) => void = () => {};
+    let failed: (e: unknown) => void = () => {};
+    const found = new Promise<object>((resolve, reject) => { done = resolve; failed = reject; });
+    let taken = false;
+    const onFrame = (self: NativePointer) => {
+        if (taken) {
+            return;
+        }
+        taken = true;
+        try {
+            const gm = new Il2Cpp.Object(self);
+            const players = gm.field<Il2Cpp.Array<Il2Cpp.Object>>("playerObjects").value;
+            if (players.isNull()) {
+                throw new Error(`${GAME_MANAGER}.playerObjects is null`);
+            }
+            if (players.length !== 1) {
+                throw new Error(`${GAME_MANAGER}.playerObjects holds ${players.length} players, `
+                    + "not exactly one");
+            }
+            const player = players.get(0);
+            if (isNothing(player)) {
+                throw new Error(`${GAME_MANAGER}.playerObjects[0] is null`);
+            }
+            const engine = player.field<Il2Cpp.Object>("engine").value;
+            if (isNothing(engine)) {
+                throw new Error("the player's engine field is null");
+            }
+            done({ engine: hex(engine.handle), game_manager: hex(self),
+                   player: hex(player.handle), frame: frameCount() });
+        } catch (e) {
+            failed(e);
+        }
+    };
+    await settled(() => placeHook(onFrame), "main");
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const cap = new Promise<object>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(
+            `no ${GAME_MANAGER}.Update returned within ${capS} s`)), capS * MS_PER_S);
+    });
+    try {
+        return await Promise.race([found, cap]);
+    } finally {
+        if (timer !== null) {
+            clearTimeout(timer);
+        }
+        await settled(() => unhook(null), "main");
+    }
+}
+
 // ---- end of in-game timing -------------------------------------------------
 
 // The first message LiveAgent.start posts is a read; the kit answers it with
@@ -1557,6 +1618,8 @@ function answer(m: Message): Promise<object> {
             return settled(() => stopPlay());
         case "frame_probe":
             return frameProbe(m);
+        case "engine_by_path":
+            return engineByPath(m);
         default:
             return Promise.reject(new Error(`unknown message type ${m.type}`));
     }
