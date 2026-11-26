@@ -172,7 +172,8 @@ def window_report(samples: list[Sample], notes: list[dict]) -> list[str]:
     markers = sorted({v for b in blocks
                       for v in steady_value(chg, notes, b, "marker", slice(1, 4))})
     lines.append("")
-    lines.append("Marker notes (100 ms gaps): " + ", ".join(f"{v:.2f}" for v in markers))
+    lines.append(f"Marker notes ({probe_songs.MARKER_GAP_MS} ms gaps): "
+                 + ", ".join(f"{v:.2f}" for v in markers))
 
     lines.append("")
     lines.append("Step 1, the cap: the window in the middle of each run.")
