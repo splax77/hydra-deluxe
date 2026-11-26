@@ -2089,7 +2089,8 @@ Overfill three_step_overfill(std::optional<int64_t> change_at) {
 TEST_CASE("schedule: every end-band press runs from its window's front edge to its own end") {
     // A chord on a final end, each inside group of a squeeze-out, a chord
     // paid inside before a moved end and a squeeze-in: each band runs from
-    // the front edge of its chord's window to the end it must beat, and its
+    // the front edge of its chord's window, or strictly after an earlier
+    // same-pad press it must wait for, to the end it must beat, and its
     // target is the band's middle. A chord paid inside before a moved end is
     // banded only when its own time is after that end.
     std::set<std::string> seen;
@@ -2103,10 +2104,18 @@ TEST_CASE("schedule: every end-band press runs from its window's front edge to i
             INFO("chord " << p["chord"].get<int>() << " " << rule);
             const double ms = sch["chords"][p["chord"].get<size_t>()]["ms"].get<double>();
             const json& band = p["band"];
-            CHECK(band["from_ms"].get<double>() == doctest::Approx(p["window_from_ms"].get<double>()));
+            // A press that must wait for an earlier same-pad press (TM-50's
+            // floor) starts strictly after that press instead.
+            if (p["judge_after_ms"].is_null()) {
+                CHECK(band["from_ms"].get<double>() == doctest::Approx(p["window_from_ms"].get<double>()));
+                CHECK_FALSE(band["from_strict"].get<bool>());
+            } else {
+                CHECK(band["from_ms"].get<double>() == doctest::Approx(p["judge_after_ms"].get<double>()));
+                CHECK(band["from_ms"].get<double>() >= p["window_from_ms"].get<double>());
+                CHECK(band["from_strict"].get<bool>());
+            }
             CHECK(band["to_ms"].get<double>() ==
                   doctest::Approx(std::min(p["own_end_ms"].get<double>(), p["window_to_ms"].get<double>())));
-            CHECK_FALSE(band["from_strict"].get<bool>());
             CHECK(ms + p["aim_ms"].get<double>() ==
                   doctest::Approx((band["from_ms"].get<double>() + band["to_ms"].get<double>()) / 2.0));
             if (rule == "inside_moved_end") CHECK(ms > p["own_end_ms"].get<double>());
@@ -2594,8 +2603,19 @@ TEST_CASE("schedule: inside a steady span the engine's end at a lead is the rati
     REQUIRE(ratio->late != 1.0);
     const SteadySpans spans = steady_spans(384, 3072, timing);
     const double lead = 20.0;
-    REQUIRE(*spans.after_anchor_ms > lead);
-    REQUIRE(*spans.before_anchor_ms > lead);
+    // An unset side has no change on it, so it bounds no lead: before tick
+    // 384 there is no change, and after tick 3072 none either. The tempo
+    // change at tick 769 bounds the anchor's late side and the end's early
+    // side.
+    const auto fits = [&](const std::optional<double>& span) { return !span || *span > lead; };
+    REQUIRE(spans.after_anchor_ms.has_value());
+    REQUIRE(spans.before_end_ms.has_value());
+    CHECK_FALSE(spans.before_anchor_ms.has_value());
+    CHECK_FALSE(spans.after_end_ms.has_value());
+    REQUIRE(fits(spans.before_anchor_ms));
+    REQUIRE(fits(spans.after_anchor_ms));
+    REQUIRE(fits(spans.before_end_ms));
+    REQUIRE(fits(spans.after_end_ms));
     const double end_ms = timing.timecode(3072).ms();
     CHECK(end_at_lead_ms(384, 3072, Press::Late, lead, timing) - end_ms == doctest::Approx(ratio->late * lead));
     CHECK(end_at_lead_ms(384, 3072, Press::Early, lead, timing) - end_ms == doctest::Approx(-ratio->early * lead));
