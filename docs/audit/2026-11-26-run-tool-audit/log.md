@@ -89,3 +89,10 @@ Next: T6 checks rows that close with no fix (exit 3, exit 4, and exit 5 rows mar
 ## T6 result
 
 Eight checkers, 96 rows: 89 PASS, 6 FIX, 1 REOPEN, 0 GONE (reports/check-C01.md to check-C08.md). FIX rows L-F2-029, -030, -032, L-F3-017, -024 take the span end from Activation::window_end_tick by the one-end ruling; L-F4-036 builds its label from probe_songs.MARKER_GAP_MS. REOPEN L-F3-050 is wording only and takes the screen's base. L-F1-037 and -038 move from exit 3 to exit 5 no change (C02: the ruling names neither chord). Exit 3 quote grep: 'the 3ms rule is for whether a backend is included in the optimal score or uncounted' found at docs/agents/rulings/code-and-engine.md:12 13, the only exit 3 quote left (L-F3-015, -016).
+
+## The compare tools' 50, 100 and 150 ms (the user, 2026-11-26)
+
+Asked where 50, 100 and 150 come from, the user chose "Leave it as is" for a separate 100 ms question, then typed: "50 - this is fine", "100 - why are are we using an arbitrary number here? the end score matching is the criteria for success", "150 - why is this necessary? why do we need an arbitrary number here?"
+
+- 50 (sp_tools.GAP_MS): kept.
+- 100 (sp_compare.EVENT_WINDOW_MS) and 150 (LANDING_WINDOW_MS): the fix plan for family F4 takes the user's criterion. A run passes when its final score matches Hydra's (compare_scorestats / ch_compare). sp_compare's Star Power event lines stop being PASS or FAIL and stop deciding its exit code; they stay as lines that show where a run left the path. Their searches are bounded by chords (from a chord's press to the next chord's press) instead of a fixed ms window, and the landing chord is the latest chord pressed at or before the flag turns on, with no 150 ms cut-off. Rows: L-F4-009, L-F4-010 and the F4 rows that cite EVENT_WINDOW_MS or LANDING_WINDOW_MS.
