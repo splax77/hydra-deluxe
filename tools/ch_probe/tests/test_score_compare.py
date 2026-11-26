@@ -408,6 +408,16 @@ class PressTimeSpreadTest(unittest.TestCase):
 
     def test_one_press(self):
         self.assertEqual(score_compare.spread([0.5]), (0.5, 0.5, 0.5))
+        # Only a single press takes the one-value answer. Two real presses
+        # with different offsets, from the full run's log, give one spread
+        # whichever order they come in, so it is not either press's own
+        # offset repeated.
+        offsets = score_compare.press_offsets_ms(score_compare.load_press_log(_FULL_RUN_LOG))
+        first = offsets[0]
+        other = next(o for o in offsets if o != first)
+        self.assertEqual(score_compare.spread([first]), (first, first, first))
+        self.assertEqual(score_compare.spread([first, other]),
+                         score_compare.spread([other, first]))
 
 
 class PressLogFileTest(unittest.TestCase):
@@ -427,6 +437,16 @@ class PressLogFileTest(unittest.TestCase):
             path = os.path.join(d, "press.csv")
             with open(path, "w", encoding="utf-8", newline="") as f:
                 f.write("index,ms\n1,2\n")
+            with self.assertRaises(ValueError):
+                score_compare.load_press_log(path)
+            # A real keys-route log loads; the same rows under a wrong
+            # header are refused, so the header alone decides.
+            real = os.path.join(_RUNS_DIR, "2026-10-28-l3", "keys-presses-rows-1-3.csv")
+            self.assertTrue(score_compare.load_press_log(real))
+            with open(real, encoding="utf-8", newline="") as f:
+                rows = f.read().split("\n", 1)[1]
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write("index,ms\n" + rows)
             with self.assertRaises(ValueError):
                 score_compare.load_press_log(path)
 
@@ -563,6 +583,12 @@ class PressLogHeaderTest(unittest.TestCase):
                                  [r[column] for r in rows])
 
     def test_other_headers_are_refused(self):
+        # The headers the refused ones below are made from load, so each
+        # refusal comes from the change, not from every header failing.
+        for accepted in (overlay_logs.KEYS_PRESS_COLUMNS,
+                         overlay_logs.PRESS_COLUMNS_WITHOUT_WALL):
+            with self.subTest(accepted=accepted):
+                self.assertEqual(_load_text(",".join(accepted) + "\n"), [])
         for header in (
             # the six-column header's names in another order
             "chart_ms,index,clock_ms_at_press,score_before,score_after,hit",
