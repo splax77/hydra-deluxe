@@ -193,6 +193,11 @@ class EdgeProbeTest(unittest.TestCase):
                 asked_words = edge_probe._lead_words(asked)
                 pressed_words = edge_probe._lead_words(read)
                 self.assertLess(line.index(asked_words), line.rindex(pressed_words))
+                # This run's log predates judged_ms, so each line says its
+                # figure is the write clock's, not a judged time.
+                self.assertNotIn("judged_ms", row)
+                self.assertIn("no judged time recorded", line)
+                self.assertIn("not a judged time", line)
                 # The run's own verdict column: the game scored nothing for
                 # exactly the presses it marked as misses.
                 step = float(re.findall(r"-?\d+(?:\.\d+)?", line)[-1])
@@ -206,8 +211,66 @@ class EdgeProbeTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         named = re.findall(r"chord (\d+) (\d+(?:\.\d+)?) ms (early|late)", lines[0])
         self.assertEqual([(int(i), float(ms), side) for i, ms, side in named],
-                         [(p.index, abs(p.lead_ms), "early" if p.lead_ms >= 0 else "late")
+                         [(p.index, abs(p.lead_ms), edge_probe.lead_word(p.lead_ms))
                           for p in probes])
+
+    # -- judged time and the on-time word -------------------------------------------
+
+    def _first_probe_row(self):
+        rows = _probe_run_rows()
+        return dict(next(row for row in rows if row[edge_probe.PROBE_COLUMN] != ""))
+
+    def test_a_lead_is_early_above_zero_late_below_and_on_time_at_zero(self):
+        self.assertEqual(edge_probe.lead_word(1.0), "early")
+        self.assertEqual(edge_probe.lead_word(-1.0), "late")
+        self.assertEqual(edge_probe.lead_word(0.0), "on time")
+        self.assertEqual(edge_probe.lead_word(-0.0), "on time")
+
+    def test_a_lead_of_zero_reads_on_time_in_both_probe_lines(self):
+        probes = edge_probe.load_probes(_PROBE_RUN_PROBES)
+        zeroed = [edge_probe.Probe(probes[0].index, 0.0)] + list(probes[1:])
+        line = edge_probe.probe_lines(zeroed)[0]
+        self.assertIn(f"chord {probes[0].index} on time", line)
+        self.assertNotIn(f"chord {probes[0].index} 0 ms", line)
+
+        row = self._first_probe_row()
+        row[edge_probe.PROBE_COLUMN] = "0"
+        row["judged_ms"] = row["chart_ms"]
+        [row_line] = edge_probe.probe_row_lines([row])
+        self.assertIn("asked on time, ", row_line)
+        self.assertIn("pressed on time, ", row_line)
+        self.assertNotIn("early", row_line)
+        self.assertNotIn("late", row_line)
+
+    def test_pressed_is_the_chart_time_minus_the_judged_time(self):
+        row = self._first_probe_row()
+        asked = float(row[edge_probe.PROBE_COLUMN])
+        # The time the probe aimed its press to be judged at, so the judged
+        # lead differs from the write clock's on this real row.
+        row["judged_ms"] = str(float(row["chart_ms"]) - asked)
+        clock_read = float(row["chart_ms"]) - float(row["clock_ms_at_press"])
+        self.assertNotEqual(edge_probe._lead_words(asked), edge_probe._lead_words(clock_read))
+        [line] = edge_probe.probe_row_lines([row])
+        judged_lead = float(row["chart_ms"]) - float(row["judged_ms"])
+        self.assertIn(f"pressed {edge_probe._lead_words(judged_lead)}, ", line)
+        self.assertNotIn(edge_probe._lead_words(clock_read), line)
+        self.assertNotIn("no judged time", line)
+
+    def test_a_changed_write_clock_leaves_a_judged_line_unchanged(self):
+        row = self._first_probe_row()
+        row["judged_ms"] = str(float(row["chart_ms"]) - float(row[edge_probe.PROBE_COLUMN]))
+        before = edge_probe.probe_row_lines([row])
+        row["clock_ms_at_press"] = str(float(row["clock_ms_at_press"]) + 1.0)
+        self.assertEqual(edge_probe.probe_row_lines([row]), before)
+
+    def test_a_row_with_a_blank_judged_time_says_none_was_recorded(self):
+        row = self._first_probe_row()
+        row["judged_ms"] = ""
+        [line] = edge_probe.probe_row_lines([row])
+        self.assertIn("no judged time recorded", line)
+        read = float(row["chart_ms"]) - float(row["clock_ms_at_press"])
+        self.assertIn(f"by the write clock {edge_probe._lead_words(read)}, not a judged time",
+                      line)
 
 
 if __name__ == "__main__":
