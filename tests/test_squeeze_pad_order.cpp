@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -139,6 +140,7 @@ TEST_CASE("same-pad pay: the squeezed chord and each earlier kick after the end 
     REQUIRE_FALSE(paths.empty());
 
     int squeezes_after_end = 0;
+    int kick_blue_forced = 0;
     for (const Path& path : paths) {
         CAPTURE(path.pathstring());
         const PathReplay r = replay_stored_path(song, path);
@@ -158,6 +160,7 @@ TEST_CASE("same-pad pay: the squeezed chord and each earlier kick after the end 
                     // Only the kick of the kick-and-Blue chord is forced: its
                     // pay is that note's own share, not the chord's.
                     if (c.tick == 23808 && c.paid_by.size() == 1) {
+                        ++kick_blue_forced;
                         CHECK(c.points.sp == c.notes[n.note_place].sp_points);
                         CHECK(c.points.sp < song.sequence[(size_t)n.chord_place].chord.count() *
                                                 c.notes[n.note_place].sp_points);
@@ -168,6 +171,8 @@ TEST_CASE("same-pad pay: the squeezed chord and each earlier kick after the end 
     }
     // The squeeze stays offered (G5): some path takes it.
     CHECK(squeezes_after_end > 0);
+    // The kick of the kick-and-Blue chord was forced and paid alone.
+    CHECK(kick_blue_forced > 0);
 }
 
 TEST_CASE("same-pad pay: a forced Backend row reads counted, and its Points cell is the engine's price") {
@@ -335,4 +340,21 @@ TEST_CASE("same-pad pay: no chord is both a window's squeezed-out chord and one 
         CAPTURE(file);
         check_rules_apart(song, corpus::analyzed(file, cfg).all_paths(), cfg.rules.sqout_rule);
     }
+}
+
+// The two loud failures of the forced-points owner: a forced chord that is
+// the window's squeezed-out chord, and a squeezed-in tick that names no chord.
+// The squeeze-in at 24768 is after an end at 19584 and forces its own chord.
+TEST_CASE("forced_sp_points: a forced squeezed-out chord, or a tick that is no chord, throws") {
+    const Song song = fast_song();
+    const core::SqOutRule rule = core::SqOutRule::FirstNote;
+    const ChordTimes chords = chord_times(song);
+    const ChordScoreTable table = chord_score_table(song, rule);
+    const int64_t end = 19584;
+    CHECK_FALSE(forced_sp_points(chords, table.rows, {24768}, end, std::nullopt, rule).empty());
+    CHECK_THROWS_AS(
+        forced_sp_points(chords, table.rows, {24768}, end, std::optional<int64_t>(24768), rule),
+        std::logic_error);
+    CHECK_THROWS_AS(forced_sp_points(chords, table.rows, {24769}, end, std::nullopt, rule),
+                    std::logic_error);
 }
