@@ -53,13 +53,13 @@ std::string fast_drums() {
     return lines;
 }
 
-Song song_of(const std::string& drums) {
+Song fast_drum_song(const std::string& drums) {
     return load_songbytes_chart(
         testchart::chart_bytes(testchart::section("ExpertDrums", drums), 192, "", kFastSync),
         ChartReading{});
 }
 
-Song fast_song() { return song_of(fast_drums()); }
+Song fast_song() { return fast_drum_song(fast_drums()); }
 
 // The same chart with a kick every 32 ticks (under 2 ms here, so less than
 // the leeway, Rules::backend_leeway_ms) from after the fill to just before
@@ -70,12 +70,12 @@ Song dense_song() {
     std::string extra;
     for (int64_t t = 19584; t < 24768; t += 32)
         if (t % 192 != 0) extra += testchart::line(t, "N 0 0");
-    return song_of(fast_drums() + extra);
+    return fast_drum_song(fast_drums() + extra);
 }
 
 // The same chart with a second lone-kick phrase after the first. Squeezing
 // both in moves the end past the first one and the kicks it dragged.
-Song two_sqin_song() { return song_of(fast_drums() + testchart::line(25344, "S 2 1")); }
+Song two_sqin_song() { return fast_drum_song(fast_drums() + testchart::line(25344, "S 2 1")); }
 
 std::vector<Path> every_path(const ScoreGraph& graph) { return run_search(graph, test::wide_search()); }
 
