@@ -146,7 +146,7 @@ Rule: The meter holds a whole number of quarter bars when Star Power turns on. A
 Label: Proven in a live run
 Evidence: the script `docs/audit/2026-11-08-clone-hero-unknowns/W11a/sp14_first_active_rows.py` read every Star Power watch CSV of the dated run folders 2026-11-06 to 2026-11-08 and the four in `tools/ch_probe/experiments/results/overlay-spike/`, from the runs of 2026-10-29 (W11a.md). Its output is `W11a/sp14_first_active_rows.tsv` and `W11a/sp14_overlay_spike_rows.tsv` beside it. The last row before every activation holds a whole number of quarters. Each short first row fits the drain inside the gap to the row before (column `drain_ms` against `gap_ms`). In run 1, `run1_cal0_sp_watch.csv` reads 2,880 at clock 30.3412 s and 2,879 at 30.3472 s with the active byte set, and `run1_cal0_sp_compare.txt` line 20 puts the activation chord at 30,341.1 ms. Not settled: run 1's game end sat 2.9 ms after Hydra's (39,488.3 ms against 39,485.4 ms in `run1_cal0_sp_compare.txt`). That gap fits inside the 6 ms gap between watcher rows, but the files hold no note time to settle it, so its cause stays Unknown. Result file: `docs/audit/2026-11-08-clone-hero-unknowns/W11a.md`, section SP-14.
 Game code (6142): RVA `0x20F5640` (SP-19) uses the meter as it is, not whole bars
-Hydra: `activation_initial_end_times` in src/search/graph.h line 167 (whole bars from `kSpActivationBars` to the cap); it agrees with the meter before activation in every run read
+Hydra: `activation_initial_end_times` in src/search/graph.h line 188 (whole bars from `kSpActivationBars` to the cap); it agrees with the meter before activation in every run read
 Ruling: none needed: no rule is shown to differ
 Found: 2026-10-30, session b02ab3e6 (the reference build); the watcher rows 2026-11-11, session 428cf079
 
@@ -156,7 +156,7 @@ Rule: The game builds one timing segment per tempo or time-signature change, and
 Label: Proven in the game's code
 Evidence: the segment builder stores the tempo at segment +0x30 and the signature's top and bottom numbers at +0x24 and +0x28 (`code/6142/sp_segments_build_20D3F30.asm` lines 243, 245 and 246). The rate step sets +0x40 to (4 / bottom) x top x 8 / 30 (`code/6142/sp_segment_rates_20D2930.asm` lines 57 to 68) and keeps a running sum of units at +0x38 (lines 69 to 79). The unit formula returns time x scale x tempo / (60 x +0x40) (`code/6142/sp_units_from_time_20D1D20.asm` lines 4 to 8), and the end-time function walks the segments by +0x38 and turns units back into time (`code/6142/sp_end_time_20F37E0.asm` lines 66 to 83, with `code/6142/sp_time_from_units_20D4A70.asm`). "Scale" is the chart's +0xB0, which was not read; only +0xB8 = 192 was seen live. The 4.0, 8.0 and 30.0 the 2026-10-12 session saw are on lines 45 to 47 of the rate listing. +0x38 is a count of Star Power units, not a chart tick. Hydra's whole-tick measure is `apply_timesig` in src/core/song.cpp line 69. Result file: `docs/audit/2026-11-08-clone-hero-unknowns/W7.md`, section SP-15.
 Game code (6142): RVA `0x20F37E0`, `code/6142/sp_end_time_20F37E0.asm` lines 22 to 83; `code/6142/sp_segments_build_20D3F30.asm` lines 51 to 262; `code/6142/sp_segment_rates_20D2930.asm` lines 45 to 82; `code/6142/sp_units_from_time_20D1D20.asm` lines 1 to 10
-Hydra: `MeasureCount` in src/core/timing.h line 185; `SongTiming::plusmeasure` in src/core/timing.cpp line 320; `sp_bars_to_measures` in src/core/timing.h line 255; `apply_timesig` in src/core/song.cpp line 59
+Hydra: `MeasureCount` in src/core/timing.h line 213; `SongTiming::plusmeasure` in src/core/timing.cpp line 333; `sp_bars_to_measures` in src/core/timing.h line 287; `apply_timesig` in src/core/song.cpp line 59
 Ruling: D231: the user chose "Adopt CH's rule (Recommended)" to "Clone Hero measures Star Power's length continuously ..." (card 2026-10-12-28fad19c, 03:14 UTC). The whole-tick rounding: the user chose to record it, 2026-11-11 (session 428cf079: "Approve the moves").
 Found: 2026-10-30, session b02ab3e6 (the reference build); the segment rates 2026-11-11, session 428cf079
 
@@ -198,7 +198,7 @@ Rule: Activation sets the active flag, stores the clock as the start time and th
 Label: Proven in the game's code
 Evidence: Lines 10 and 12 (flag +0x42, start time +0x110), 15 to 33 (start tick +0x118), 34 (end time from the meter at +0x68), 35 to 40 (counter +0xB4, multiplier +0x48 doubled, end time +0x120). Live: run 1 shows "multiplier doubles: 4 -> 8" and an end time ahead of the clock on all four activations.
 Game code (6142): RVA `0x20F5640`, `code/6142/sp_activate_20F5640.asm` lines 9 to 40
-Hydra: `kStarPowerMultiplier` in src/core/timing.h line 48; `activation_initial_end_times` in src/search/graph.h line 167
+Hydra: `kStarPowerMultiplier` in src/core/timing.h line 56; `activation_initial_end_times` in src/search/graph.h line 188
 Ruling: none needed: same rule
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
@@ -280,7 +280,7 @@ Rule: The full bar and its quarters come from the file's own resolution, and the
 Label: Proven in the game's code
 Evidence: `code/6142/engine_ctor_20F79E0.asm` lines 157 to 170 build the bars from chart +0xB8, which `code/6142/song_resolution_set_212C0B0.asm` stores as the file's value; the speed-scaled resolution is +0xB0 (page 3, TM-56). The drain reads the clock's tick at engine+0x108 (SP-22), which `code/6142/engine_clock_update_20F4950.asm` lines 42 and 74 make with the chart's time-to-tick method `0x212BCC0`; that method reads +0xB0 (`code/6142/time_to_tick_212BCC0.asm` lines 74 to 92), so a time in game seconds gives the file's own tick. The one +0xB0 value the engine constructor keeps, at +0x1C8, is read only by guitar code (page 7, IN-97).
 Game code (6142): the base engine constructor, RVA `0x20F79E0`; the engine clock update, RVA `0x20F4950`; time to tick, RVA `0x212BCC0`.
-Hydra: `SongTiming::plusmeasure` (src/core/timing.cpp line 326) with `sp_bars_to_measures` (src/core/timing.h line 272) counts a bar in measures of the file's ticks and reads no speed, so a bar lasts the same beats at every speed; only its time, through the song's timing, divides by the speed (page 3, TM-56 and TM-44)
+Hydra: `SongTiming::plusmeasure` (src/core/timing.cpp line 333) with `sp_bars_to_measures` (src/core/timing.h line 287) counts a bar in measures of the file's ticks and reads no speed, so a bar lasts the same beats at every speed; only its time, through the song's timing, divides by the speed (page 3, TM-56 and TM-44)
 Ruling: none needed: same rule
 Found: 2026-11-23, session 46353d99.
 
@@ -292,7 +292,7 @@ Rule: At activation the game works out the song time at (activation tick plus me
 Label: Proven in the game's code
 Evidence: Lines 15 to 45 find the start segment and add the meter in ticks; lines 46 to 77 walk whole segments; lines 78 to 83 add the last part segment. Its callers are the activation (`code/6142/sp_activate_20F5640.asm` line 34) and the update (`code/6142/sp_update_20F6800.asm` line 84). It reads no time-signature list; see SP-15 for what that leaves open.
 Game code (6142): RVA `0x20F37E0`, `code/6142/sp_end_time_20F37E0.asm` lines 15 to 93
-Hydra: `SongTiming::sp_end_ms` in src/core/timing.cpp line 340; `activation_initial_end_times` in src/search/graph.h line 167
+Hydra: `SongTiming::plusmeasure` in src/core/timing.cpp line 333 adds the meter to the activation's Timecode; `activation_initial_end_times` in src/search/graph.h line 188 holds that end for each meter (filled in src/search/graph.cpp lines 404 and 405); `Activation::window_end_tick` in src/core/model.h line 723 is where Star Power ends as played, and the Preview turns it to ms at src/app/preview_view.cpp line 439
 Ruling: none needed: one end in both
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
@@ -340,9 +340,9 @@ Found: 2026-10-30, session b02ab3e6 (the reference build)
 
 Rule: Hydra adds whole measures in ticks and rounds down, so its SP end sits on a whole tick. The game stores the end as a decimal time.
 Label: Hydra assumes it, never checked
-Evidence: `SongTiming::plusmeasure` in src/core/timing.cpp line 320 and ADR 0014 line 162 ("plusmeasure rounds down"). On Shop Theme, public Hydra's rounding shows -2.7 ms where Hydra Deluxe shows 0 ms. That reading is in card 2026-10-29-07074f3d; the copy of the public source it read was not kept. The game side is the decimal store in SP-27. One tick is about 1.7 ms at resolution 192 and 186 BPM.
+Evidence: `SongTiming::plusmeasure` in src/core/timing.cpp line 333 and ADR 0014 line 162 ("plusmeasure rounds down"). On Shop Theme, public Hydra's rounding shows -2.7 ms where Hydra Deluxe shows 0 ms. That reading is in card 2026-10-29-07074f3d; the copy of the public source it read was not kept. The game side is the decimal store in SP-27. One tick is about 1.7 ms at resolution 192 and 186 BPM.
 Game code (6142): RVA `0x20F37E0` returns a decimal time (SP-27)
-Hydra: `SongTiming::plusmeasure` in src/core/timing.cpp line 320
+Hydra: `SongTiming::plusmeasure` in src/core/timing.cpp line 333
 Ruling: none needed: c0e1259d's choice "Exact count in both modes (Recommended)" covers Hydra's whole-tick count
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
@@ -362,7 +362,7 @@ Rule: When an activation is pressed, the game stores the Star Power end as if th
 Label: Proven in a live run
 Evidence: Two runs of 2026-11-07. Bomber, chord 147: `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-07\ls-r2ab-run1\replies.txt` says "the end moved 50.8 ms for a 53.78 ms early press", 2.98 ms short of the lead the clock read gives (the reply rounds the move to 0.1 ms). Get Ur Freak On, chords 232, 633 and 1062: `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-07\ls-f1-run1\press-2.csv`. The time the game judged each press is its `end_read_ms`, less the stored end the path's dump gives (57,932.89, 98,444.63 and 141,656.25 ms, the time of `nominal_deact_tick` in the `ls-l0` dump), plus its `chart_ms`. That time is 3.03 ms after `clock_ms_at_press` on all three (3.030, 3.029 and 3.032). The end is read straight after the activation's own press, before a later phrase can extend it, so the chord the dump anchors the final end on (`end_anchor_tick`, chord 263 for chord 232) does not enter the sum. The arithmetic takes the end to move by the press's error times r, and r is 1.0 at all four activations (`end_scale_early` and `end_scale_late` in the `ls-l0` dump and in tools/ch_probe/tests/bomber_refine_dump.json), so these runs check nothing about r and SP-39 keeps its label. Not proven: other frame rates, and which code takes the press in that frame (SP-30).
 Game code (6142): the stored end `#8288+0x120` (`OFF_SP_END_TIME` in tools/ch_probe/constants.py) read live; the frame step itself was not found in the code (SP-30)
-Hydra: no frame model in `src/` (SP-29); the press schedule's frame model plans each end from a press judged one frame after it was sent: `kFrameMs` is 3.0 ms (tools/replay_schedule.cpp line 37, inside the 2.98 to 3.03 ms above) and `kJudgeEarlyMs` is one `kFrameMs` (line 42; every rule in the schedule reads it, D319 item 3, where the user chose "One frame (Recommended)"), and the player's `retime_from_end` in tools/ch_probe/experiments/play_chart.py moves each press timed from an end read (after the activation, or after the chord the schedule names) by that read minus the end the press was aimed at
+Hydra: no frame model in `src/` (SP-29); the press schedule keeps no millisecond value of its own and plans each press at a judge time (its comment at tools/replay_schedule.cpp lines 22 to 27); the one frame count is `JUDGE_FRAMES` in the kit agent (tools/ch_mcp/agent/press_schedule.ts line 227, the game's count from IN-93), which sends each press on the frame whose predicted judge time is nearest the press's time (D354 item 2); and the player's `retime_from_end` in tools/ch_probe/experiments/play_chart.py moves each press timed from an end read (after the activation, or after the chord the schedule names) by that read minus the end the press was aimed at
 Ruling: none needed: no Hydra rule depends on it
 Found: 2026-11-08, session 6341c618, from the runs of session d0a3868c
 
