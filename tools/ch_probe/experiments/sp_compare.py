@@ -16,22 +16,29 @@ Each chord's `ms` in the JSON is taken as the chord's time on the game's song
 clock (`clock_s` in the CSV), so the comparison is the same for an
 auto-player run and a run the game's bot played.
 
-It prints a summary line first, then one PASS or FAIL line per check, with
-the numbers:
+Every line is a clue to where a run went off the path, and none decides
+whether the run passed: that is compare_scorestats.compare, which ch_compare
+prints (D354 item 6 in docs/audit/2026-10-03-fix-decisions.md). The report
+prints a "Clues" count first, then one line per check, marked on or OFF
+(Report.check), with the numbers:
 
 - the run's end: whether the run reached the song's end
   (score_compare.stop_check);
-- phrase rises: each phrase-end chord is followed by a rise in the SP amount,
-  or, when the meter was already full, a note that no rise could show;
-- sp_max on every row equals the game's full meter for the chart's
+- phrase rises: each phrase-end chord's own rise in the SP amount, or, when
+  the meter was already full, a note that no rise could show;
+- sp_max on every row against the game's full meter for the chart's
   resolution (game_full_meter);
-- each activation the game made: the multiplier doubles, an end time ahead of
-  the clock is set, the flag clears at the path activation's `deact_ms`, and
-  the multiplier halves at the end; whether it landed on the chord the path
-  activates on; and, when it did, whether the last chord the game paid
-  inside it is Hydra's deactivation chord (_check_end_chord);
+- each activation the game made: the multiplier doubles and an end time ahead
+  of the clock is set, the flag clears (beside the path activation's
+  `deact_ms`, with no mark), and the multiplier halves at the end; whether it
+  landed on the chord the path activates on; and, when it did, whether the
+  last chord the game paid inside it is Hydra's deactivation chord
+  (_check_end_chord);
 - the game's multiplier at each chord against Hydra's, up to the first
-  activation that parts from the path; no chord compared is a FAIL.
+  activation that parts from the path.
+
+Which chord a game event belongs to has one answer, _landed_index, and every
+search for a chord's event reads the stretch _stretch_end gives it.
 
 The plan behind every check is "Task S" of
 docs/superpowers/plans/2026-10-28-overlay-spike.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-28-overlay-spike.md).
@@ -46,7 +53,9 @@ Usage:
         [--stop done]
         [--stop-message TEXT] [--sp-bar-ticks 14400] [--width 64|32]
 
-Exit code 0 when every check passed, 1 when any printed FAIL.
+Exit code 0 once the report printed, whatever its lines say; 2 when the files
+could not be compared, with compare_scorestats.not_compared_line as the last
+line.
 """
 
 from __future__ import annotations
@@ -75,24 +84,16 @@ from tools.ch_probe.experiments.overlay_logs import (
     WATCH_COLUMNS, WATCH_COLUMNS_WITHOUT_LATE_GROUPS, watch_header)
 from tools.ch_probe.experiments import play_chart
 from tools.ch_probe.experiments.score_compare import load_press_log, stop_check
-
-# How far from an event a matching change in the watcher log may sit: a
-# phrase end's rise, the multiplier doubling after an activation, the flag
-# clearing at the end time. The plan's Task S names this window.
-EVENT_WINDOW_MS = 100.0
-
-# How far back from an activation's first flagged row the chord it landed on
-# may sit. The plan's Task S names this window.
-LANDING_WINDOW_MS = 150.0
+from tools.ch_mcp.compare_scorestats import not_compared_line
 
 # The game credits a chord when the auto-player presses it, which is not at
 # the chord's own ms: the path's schedule (tools/replay_schedule.cpp) says when
 # each gem is pressed, early or late, and a chord can have two presses. So a
-# rise or an activation flag can show on a row whose clock is that far from the
-# chord, and the searches reach that far for that chord only. A wider reach for
-# every chord could hand a rise to the wrong one of two chords a few ms apart.
-# The game judges a press on a frame, which can fall a little either side of
-# its plan, so run_reach takes the judged times when the run recorded them.
+# game event is given to a chord by its presses (_landed_index), not by its ms,
+# and no typed window says how far an event may sit from its chord (D354
+# item 4). The game judges a press on a frame, which can fall a little either
+# side of its plan, so run_reach takes the judged times when the run recorded
+# them.
 class PressReach(NamedTuple):
     """The song clock of a chord's first and last press (run_reach)."""
     earliest_ms: float
@@ -240,18 +241,24 @@ def game_full_meter(resolution: int) -> int:
 # The comparison
 
 
+ON_MARK = "on   "
+OFF_MARK = "OFF  "
+
+
 @dataclass
 class Report:
+    """The report's lines. A check's line is marked on or OFF the path; the
+    marks are clues and decide nothing (D354 item 6)."""
     lines: list = field(default_factory=list)
-    passes: int = 0
-    fails: int = 0
+    on_path: int = 0
+    off_path: int = 0
 
-    def check(self, ok: bool, text: str) -> None:
-        self.lines.append(("PASS " if ok else "FAIL ") + text)
-        if ok:
-            self.passes += 1
+    def check(self, on: bool, text: str) -> None:
+        self.lines.append((ON_MARK if on else OFF_MARK) + text)
+        if on:
+            self.on_path += 1
         else:
-            self.fails += 1
+            self.off_path += 1
 
     def note(self, text: str) -> None:
         self.lines.append(text)
@@ -373,38 +380,33 @@ def gap_summary(rows: list, gap_ms: float,
 
 def _check_phrase_rises(report: Report, rows: list, chords: list,
                         amount_col: str, max_col: str, reach: dict) -> None:
-    """A rise is looked for from the chord's first press (`reach`, from
-    run_reach) to EVENT_WINDOW_MS after the later of its ms and its last
-    press. A phrase end with no rise whose meter was already full at its
-    first press gets _full_meter_note instead of a FAIL."""
+    """A phrase-end chord's rise is the first rise that belongs to it: one
+    inside its stretch, from its first press (`reach`, from run_reach) to
+    where _stretch_end says the next chord's stretch starts. Each rise
+    belongs to one chord, so two close phrase ends cannot take each other's.
+    A phrase end with no rise whose meter was already full at its first press
+    gets _full_meter_note instead of an OFF line."""
     used_steps = set()
     full_sizes = []
     rise_rows = _rise_rows(rows, amount_col)
     clocks = [_ms(r) for r in rows]
-    for chord in chords:
+    for k, chord in enumerate(chords):
         if not chord["is_sp_phrase_end"]:
             continue
-        presses = reach[chord["index"]]
-        lo = presses.earliest_ms
-        hi = max(chord["ms"], presses.latest_ms) + EVENT_WINDOW_MS
-        step = None
-        for i in rise_rows:
-            t = _ms(rows[i])
-            if t < lo or i in used_steps:
-                continue
-            if t > hi:
-                break
-            step = i
-            break
+        lo = reach[chord["index"]].earliest_ms
+        hi, _ = _stretch_end(chords, k, reach)
+        step = next((i for i in rise_rows if lo <= _ms(rows[i]) < hi), None)
         if step is None:
             full = _full_meter_note(rows, clocks, chord, lo, amount_col, max_col,
                                     used_steps)
             if full is not None:
                 report.note(full)
                 continue
+            prev_press = reach[chords[k - 1]["index"]].earliest_ms if k > 0 else None
+            hint = _early_rise_hint(rows, rise_rows, used_steps, prev_press, lo, amount_col)
             report.check(False, f"phrase rise after {_chord_label(chord)}: "
-                         f"missing (no rise from {format_ms(lo)} to {format_ms(hi)})"
-                         f"{_early_rise_hint(rows, rise_rows, used_steps, lo, amount_col)}")
+                         f"missing (no rise from {format_ms(lo)} up to "
+                         f"{_stretch_end_text(chords, k, reach)}){hint}")
             continue
         used_steps.add(step)
         before = rows[step - 1][amount_col]
@@ -430,14 +432,17 @@ def _check_phrase_rises(report: Report, rows: list, chords: list,
                     f"sp_max / {PHRASES_PER_FULL_METER} = {quarter:g}")
 
 
-def _early_rise_hint(rows: list, rise_rows: list, used_steps: set, lo: float,
-                     amount_col: str) -> str:
-    """For a missing rise: the latest rise no phrase end took that shows
-    within EVENT_WINDOW_MS before the search's start `lo`, as text to append,
-    or "". Such a rise is often the chord's own, credited before the reach
-    the report used (a press judged before its planned time)."""
+def _early_rise_hint(rows: list, rise_rows: list, used_steps: set,
+                     before: float | None, lo: float, amount_col: str) -> str:
+    """For a missing rise: the latest rise no phrase end took that shows in
+    the chord before, from that chord's first press `before` up to this
+    chord's first press `lo`, as text to append, or "" (also when there is no
+    chord before). Such a rise is often the chord's own, credited before the
+    reach the report used (a press judged before its planned time)."""
+    if before is None:
+        return ""
     early = [i for i in rise_rows if i not in used_steps
-             and lo - EVENT_WINDOW_MS <= _ms(rows[i]) < lo]
+             and before <= _ms(rows[i]) < lo]
     if not early:
         return ""
     i = early[-1]
@@ -453,8 +458,8 @@ def _full_meter_note(rows: list, clocks: list, chord: dict, lo: float,
     had no room to add any; None otherwise. The meter must have been full
     from the watch's first row or from a rise an earlier phrase end took
     (`used_steps`): a rise no phrase end took may be this chord's own, shown
-    before the reach starts, so that stays a missing rise. It is a note, not
-    a PASS or a FAIL, because the score JSON carries no per-chord meter to
+    before the reach starts, so that stays a missing rise. It is a note with
+    no on or OFF mark, because the score JSON carries no per-chord meter to
     say whether Hydra's path also expects no gain there."""
     k = bisect.bisect_right(clocks, lo) - 1
     if k < 0 or rows[k][amount_col] < rows[k][max_col]:
@@ -467,7 +472,7 @@ def _full_meter_note(rows: list, clocks: list, chord: dict, lo: float,
     return (f"Note: phrase rise after {_chord_label(chord)}: no room for a rise; the "
             f"meter was already full ({rows[k][amount_col]} of {rows[k][max_col]}) "
             f"before its first press at {format_ms(lo)}, full since "
-            f"{format_ms(clocks[since])}. Not a PASS or FAIL: the score JSON has no "
+            f"{format_ms(clocks[since])}. No mark: the score JSON has no "
             f"per-chord meter, so this report cannot say whether Hydra's path also "
             f"expects no gain here")
 
@@ -488,34 +493,73 @@ def _check_sp_max(report: Report, rows: list, max_col: str,
     report.check(values == [want], f"sp_max {shown}; {beside}")
 
 
-def _landed_chord(chords: list, chord_ms: list, flip_ms: float, reach: dict):
-    """The latest chord whose first press (press_reach) is at or before the
-    flip, within LANDING_WINDOW_MS of the chord's ms, or None."""
+def _landed_index(chords: list, chord_ms: list, at_ms: float, reach: dict) -> int:
+    """The position in `chords` of the chord a game event at `at_ms` belongs
+    to, or -1 when it belongs to none: the latest chord whose first press
+    (press_reach) is at or before the event (D354 item 4). This is the one
+    place that says which chord an event belongs to."""
     def earliest(chord: dict) -> float:
         return reach[chord["index"]].earliest_ms
     # No chord after the one the widest early press reaches can qualify.
     widest_lead = max([0.0] + [c["ms"] - earliest(c) for c in chords])
-    i = bisect.bisect_right(chord_ms, flip_ms + widest_lead) - 1
-    while i >= 0 and earliest(chords[i]) > flip_ms:
+    i = bisect.bisect_right(chord_ms, at_ms + widest_lead) - 1
+    while i >= 0 and earliest(chords[i]) > at_ms:
         i -= 1
-    if i < 0 or flip_ms - chord_ms[i] > LANDING_WINDOW_MS:
-        return None
-    return chords[i]
+    return i
+
+
+def _landed_chord(chords: list, chord_ms: list, at_ms: float, reach: dict):
+    """The chord _landed_index gives for an event at `at_ms`, or None."""
+    i = _landed_index(chords, chord_ms, at_ms, reach)
+    return chords[i] if i >= 0 else None
+
+
+def _stretch_end(chords: list, k: int, reach: dict) -> tuple:
+    """Where the stretch of events that belong to the chord at position `k`
+    (-1: to no chord) ends, as (ms, chord): the earliest first press among
+    the chords after it, since from that press on _landed_index gives a later
+    chord. (math.inf, None) for the song's last chord, whose stretch runs to
+    the last row."""
+    later = chords[k + 1:]
+    if not later:
+        return math.inf, None
+    nxt = min(later, key=lambda c: reach[c["index"]].earliest_ms)
+    return reach[nxt["index"]].earliest_ms, nxt
+
+
+def _stretch_end_text(chords: list, k: int, reach: dict) -> str:
+    """_stretch_end as the report prints it."""
+    end_ms, nxt = _stretch_end(chords, k, reach)
+    if nxt is None:
+        return "the last row"
+    return f"chord {nxt['index']}'s first press at {format_ms(end_ms)}"
+
+
+def _rows_until(rows: list, start_row: int, end_ms: float) -> list:
+    """The rows from `start_row` on whose clock is before `end_ms`."""
+    return [r for r in rows[start_row:] if _ms(r) < end_ms]
 
 
 def _check_activation(report: Report, rows: list, act: _Activation,
-                      hydra_end_ms: float | None) -> None:
-    """One activation's checks. `hydra_end_ms` is the path activation's
-    `deact_ms`, None when the path has no activation to match it."""
+                      deact_ms: float | None, chords: list, reach: dict) -> None:
+    """One activation's checks. `deact_ms` is the path activation's
+    `deact_ms` (its deactivation node), None when the path has no activation
+    to match it. The doubling and the end time are looked for from the flip
+    up to the next chord's first press, and the halving from the last active
+    row up to the next chord's first press after the game's end time
+    (_stretch_end)."""
     n = act.number
     flip = rows[act.flip_row]
     flip_ms = _ms(flip)
-    window = [r for r in rows[act.flip_row:] if _ms(r) - flip_ms <= EVENT_WINDOW_MS]
+    chord_ms = [c["ms"] for c in chords]
 
     if act.flip_row == 0:
         report.check(False, f"  activation {n} was already on at the watch's first row "
                      f"({format_ms(flip_ms)}); its start was not seen")
         return
+    flip_chord = _landed_index(chords, chord_ms, flip_ms, reach)
+    flip_end_ms, _ = _stretch_end(chords, flip_chord, reach)
+    window = _rows_until(rows, act.flip_row, flip_end_ms)
     base = rows[act.flip_row - 1]["sp_mult_u32"]
     doubled = next((r for r in window if r["sp_mult_u32"] == base * sp_multiplier()), None)
     if doubled is not None:
@@ -524,8 +568,8 @@ def _check_activation(report: Report, rows: list, act: _Activation,
     else:
         seen = sorted({r["sp_mult_u32"] for r in window})
         report.check(False, f"  activation {n} multiplier doubles: {base} before, "
-                     f"{seen} within {EVENT_WINDOW_MS:g} ms, expected "
-                     f"{base * sp_multiplier()}")
+                     f"{seen} up to {_stretch_end_text(chords, flip_chord, reach)}, "
+                     f"expected {base * sp_multiplier()}")
 
     ahead = next((r for r in window if is_active(r) and r["sp_end_s"] > r["clock_s"]), None)
     if ahead is not None:
@@ -547,17 +591,21 @@ def _check_activation(report: Report, rows: list, act: _Activation,
         report.note(f"  activation {n} end time moved while active: "
                     f"{format_ms(flip['sp_end_s'] * 1000)} at the start, {format_ms(end_ms)} at the end")
     drop_ms = _ms(rows[act.drop_row])
-    if hydra_end_ms is None:
-        report.check(False, f"  activation {n} flag clears at Hydra's end: no path "
-                     f"activation to compare with; flag 0 at {format_ms(drop_ms)}")
+    # `deact_ms` is the deactivation node, not where Star Power ends as
+    # played, so this line names it so and carries no mark (open list S1 of
+    # docs/superpowers/plans/2026-11-26-run-tool-compare-fixes.md).
+    clears = f"  activation {n} flag clears, against Hydra's deactivation node: "
+    if deact_ms is None:
+        report.note(clears + f"no path activation to compare with; flag 0 at "
+                    f"{format_ms(drop_ms)}")
     else:
-        report.check(abs(drop_ms - hydra_end_ms) <= EVENT_WINDOW_MS,
-                     f"  activation {n} flag clears at Hydra's end: Hydra "
-                     f"{format_ms(hydra_end_ms)}, flag 0 at {format_ms(drop_ms)}")
+        report.note(clears + f"Hydra {format_ms(deact_ms)}, flag 0 at "
+                    f"{format_ms(drop_ms)}, difference {drop_ms - deact_ms:+.1f} ms")
 
     held = last_active["sp_mult_u32"]
-    near_end = [r for r in rows[act.drop_row - 1:]
-                if abs(_ms(r) - end_ms) <= EVENT_WINDOW_MS]
+    end_chord = _landed_index(chords, chord_ms, end_ms, reach)
+    end_stretch_ms, _ = _stretch_end(chords, end_chord, reach)
+    near_end = _rows_until(rows, act.drop_row - 1, end_stretch_ms)
     halved = next((r for r in near_end if r["sp_mult_u32"] * sp_multiplier() == held), None)
     if halved is not None:
         report.check(True, f"  activation {n} multiplier halves at the end: {held} -> "
@@ -565,15 +613,16 @@ def _check_activation(report: Report, rows: list, act: _Activation,
     else:
         seen = sorted({r["sp_mult_u32"] for r in near_end})
         report.check(False, f"  activation {n} multiplier halves at the end: {held} "
-                     f"before, {seen} within {EVENT_WINDOW_MS:g} ms of the end")
+                     f"before, {seen} up to "
+                     f"{_stretch_end_text(chords, end_chord, reach)}")
 
 
 def _check_end_chord(report: Report, rows: list, act: _Activation, want: dict,
                      chords: list, reach: dict) -> None:
     """The last chord the game paid inside this Star Power against Hydra's
-    deactivation chord (D319 item 2). The game's is the last chord whose
-    first press (press_reach) is at or before the game's end time; Hydra's is
-    the last chord its score JSON marks `in_sp` from act_tick to deact_tick."""
+    deactivation chord (D319 item 2). The game's is the chord the game's end
+    time belongs to (_landed_chord); Hydra's is the last chord its score JSON
+    marks `in_sp` from act_tick to deact_tick."""
     n = act.number
     hydra = [c for c in chords
              if c["in_sp"] and want["act_tick"] <= c["tick"] <= want["deact_tick"]]
@@ -587,8 +636,7 @@ def _check_end_chord(report: Report, rows: list, act: _Activation, want: dict,
                      f"Hydra's deactivation: {_chord_label(deact)}")
         return
     end_ms = C.s_to_ms(rows[act.drop_row - 1]["sp_end_s"])
-    paid = [c for c in chords if reach[c["index"]].earliest_ms <= end_ms]
-    game = paid[-1] if paid else None
+    game = _landed_chord(chords, [c["ms"] for c in chords], end_ms, reach)
     game_text = _chord_label(game) if game is not None else "none"
     report.check(game is not None and game["index"] == deact["index"],
                  f"  activation {n} end chord: game end {format_ms(end_ms)}, the game's "
@@ -622,7 +670,8 @@ def _check_activations(report: Report, rows: list, score: dict,
         act = game[k]
         flip_ms = _ms(rows[act.flip_row])
         report.note(f"Activation {act.number} at clock {format_ms(flip_ms)}:")
-        _check_activation(report, rows, act, want["deact_ms"] if want else None)
+        _check_activation(report, rows, act, want["deact_ms"] if want else None,
+                          chords, reach)
 
         landed = _landed_chord(chords, chord_ms, flip_ms, reach)
         landed_tick = landed["tick"] if landed else None
@@ -633,7 +682,7 @@ def _check_activations(report: Report, rows: list, score: dict,
             continue
 
         landed_text = (f"tick {landed_tick}" if landed is not None
-                       else f"no chord within {LANDING_WINDOW_MS:g} ms")
+                       else "no chord pressed at or before the flag turned on")
         report.check(False, f"  activation {act.number} not on the path's chord: "
                      f"game {landed_text}, path act_tick {want_tick}")
         if parted_ms is None:
@@ -730,7 +779,8 @@ def _check_multipliers(report: Report, rows: list, chords: list,
 def _slip_note(report: Report, chords: list, parted_ms, reach: dict) -> None:
     """A note at the point _check_activations says the game's activations
     part from the path, saying what that does to the missed notes after it.
-    It is a note only, so it changes no PASS or FAIL. The chord named is the one _landed_chord gives for parted_ms."""
+    It is a note only, with no on or OFF mark. The chord named is the one
+    _landed_chord gives for parted_ms."""
     if parted_ms is None:
         return
     chord_ms = [c["ms"] for c in chords]
@@ -749,21 +799,39 @@ def compare(rows: list, score: dict, *, resolution: int | None = None,
             reach: dict, reach_source: str = PLANNED_REACH_SOURCE,
             stop: str | None = None, stop_message: str = "") -> Report:
     """Every check over the watcher rows and the score JSON, as a Report whose
-    first line is the summary. `reach` and `reach_source` are run_reach's
+    first line is clues_line. `reach` and `reach_source` are run_reach's
     pair for the same path's schedule file and the run's press log; a bare
     press_reach goes with the default source line. `stop` and `stop_message`
-    are the run's RunResult.stop and .message, judged by
+    are the run's RunResult.stop and .message, read by
     score_compare.stop_check. Raises ValueError with no resolution, because
-    sp_max is checked against it."""
+    sp_max is checked against it, and (_check_presses) when a chord of the
+    score JSON has no press in `reach`."""
     if resolution is None:
         raise ValueError("no chart resolution given; sp_max is checked against "
                          "the game's full meter for it (SP-11)")
+    _check_presses(score["chords"], reach)
     report = Report()
     _compare_into(report, rows, score, resolution, sp_bar_ticks, width, reach,
                   stop, stop_message)
     report.lines.insert(1, reach_source)
-    report.lines.insert(0, f"Summary: {report.passes} PASS, {report.fails} FAIL")
+    report.lines.insert(0, clues_line(report))
     return report
+
+
+def clues_line(report: Report) -> str:
+    """The report's first line: how many lines are on and OFF the path, and
+    that they decide nothing."""
+    return (f"Clues: {report.on_path} on the path, {report.off_path} off it; these "
+            f"lines decide nothing (ch_compare gives the pass)")
+
+
+def _check_presses(chords: list, reach: dict) -> None:
+    """Raises ValueError naming the first chord with no press in `reach`, and
+    how many more there are, since every search starts at a chord's press."""
+    missing = [c["index"] for c in chords if c["index"] not in reach]
+    if missing:
+        more = f" (and {len(missing) - 1} more)" if len(missing) > 1 else ""
+        raise ValueError(f"the schedule has no press for chord {missing[0]}{more}")
 
 
 def _compare_into(report: Report, rows: list, score: dict, resolution: int,
@@ -773,7 +841,7 @@ def _compare_into(report: Report, rows: list, score: dict, resolution: int,
     report.note(f"Star Power comparison: {len(rows)} watcher rows, {len(chords)} "
                 f"chords, {len(score['activations'])} path activations, width {width}")
     stop_ok, stop_line = stop_check(stop, stop_message)
-    report.check(stop_ok, stop_line[len("PASS "):])
+    report.check(stop_ok, stop_line)
     if not rows:
         report.check(False, "watcher rows: the CSV has none")
         return
@@ -800,7 +868,7 @@ def main(argv=None) -> int:
                          "is checked against the game's full meter for it")
     ap.add_argument("--stop", default=None,
                     help="the run's stop reason (play_chart's RunResult.stop); "
-                         "without it the run fails")
+                         "without it the run-end line is OFF")
     ap.add_argument("--stop-message", default="",
                     help="the run's RunResult.message")
     ap.add_argument("--sp-bar-ticks", type=int, default=None,
@@ -814,13 +882,17 @@ def main(argv=None) -> int:
                     help="the run's press log (press-<n>.csv); its judged_ms "
                          "times replace the planned ones (run_reach)")
     args = ap.parse_args(argv)
-    reach, source = run_reach(args.schedule, args.press_log)
-    report = compare(load_watch_rows(args.watch_csv), load_score(args.score_json),
-                     resolution=args.resolution, sp_bar_ticks=args.sp_bar_ticks,
-                     width=args.width, reach=reach, reach_source=source,
-                     stop=args.stop, stop_message=args.stop_message)
+    try:
+        reach, source = run_reach(args.schedule, args.press_log)
+        report = compare(load_watch_rows(args.watch_csv), load_score(args.score_json),
+                         resolution=args.resolution, sp_bar_ticks=args.sp_bar_ticks,
+                         width=args.width, reach=reach, reach_source=source,
+                         stop=args.stop, stop_message=args.stop_message)
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        print(not_compared_line(e))
+        return 2
     print(report.text())
-    return 1 if report.fails else 0
+    return 0
 
 
 if __name__ == "__main__":

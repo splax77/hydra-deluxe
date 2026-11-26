@@ -35,6 +35,7 @@ _REPO_ROOT = os.path.abspath(os.path.join(_HERE, "..", "..", ".."))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+from tools.ch_mcp.compare_scorestats import not_compared_line  # noqa: E402
 from tools.ch_probe.constants import ms_to_s  # noqa: E402
 from tools.ch_probe.experiments import play_chart, sp_compare  # noqa: E402
 from tools.ch_probe.experiments.overlay_logs import (  # noqa: E402
@@ -269,21 +270,21 @@ class RealRunTest(unittest.TestCase):
 
     def test_the_runs_last_activation_passes_every_check(self):
         report = self.compare(self.act3, self.act3_score)
-        self.assertEqual(report.fails, 0, report.text())
+        self.assertEqual(report.off_path, 0, report.text())
         act, chord = self._activation()
         flip = self.act3[self._first_flag_row(self.act3)]
         self.assertIn(f"Activation 1 at clock {sp_compare.format_ms(sp_compare._ms(flip))}:",
                       report.lines)
-        self.assertIn("PASS   activation 1 on the path's chord: "
+        self.assertIn("on     activation 1 on the path's chord: "
                       + sp_compare._chord_label(chord), report.lines)
-        end = _starting(report, "PASS   activation 1 end chord:")
+        end = _starting(report, "on     activation 1 end chord:")
         self.assertEqual(len(end), 1, report.text())
         self.assertIn("Hydra's deactivation: "
                       + sp_compare._chord_label(self._hydra_deact_chord(act)), end[0])
-        sp_max = _starting(report, "PASS sp_max ")
+        sp_max = _starting(report, "on   sp_max ")
         self.assertEqual(len(sp_max), 1, report.text())
         self.assertIn(str(sp_compare.game_full_meter(self.resolution)), sp_max[0])
-        self.assertEqual(len(_starting(report, "PASS multiplier at each chord:")), 1)
+        self.assertEqual(len(_starting(report, "on   multiplier at each chord:")), 1)
 
     def test_the_last_phrase_rise_is_found_on_the_row_the_game_shows_it(self):
         ends = [c for c in self.rise_score["chords"] if c["is_sp_phrase_end"]]
@@ -291,7 +292,7 @@ class RealRunTest(unittest.TestCase):
         rises = sp_compare.phrase_rises(self.rise, AMOUNT)
         self.assertTrue(rises, "the rise piece should hold the game's rise")
         report = self.compare(self.rise, self.rise_score)
-        line = _starting(report, f"PASS phrase rise after {sp_compare._chord_label(ends[0])}: ")
+        line = _starting(report, f"on   phrase rise after {sp_compare._chord_label(ends[0])}: ")
         self.assertEqual(len(line), 1, report.text())
         self.assertIn(f"at {sp_compare.format_ms(rises[0].ms)}", line[0])
 
@@ -302,39 +303,43 @@ class RealRunTest(unittest.TestCase):
                           if self.rise[i][AMOUNT] > self.rise[i - 1][AMOUNT])
         return self.rise[:first_rise]
 
-    def test_summary_is_the_first_line(self):
-        passing = self.compare(self.act3, self.act3_score)
-        failing = self.compare(self._rise_cut_before_the_rise(), self.rise_score)
-        self.assertGreater(failing.fails, 0)
-        for report in (passing, failing):
-            passes = len(_starting(report, "PASS "))
-            fails = len(_starting(report, "FAIL "))
-            self.assertEqual((report.passes, report.fails), (passes, fails))
-            self.assertEqual(report.lines[0], f"Summary: {passes} PASS, {fails} FAIL")
-            self.assertEqual(len(_starting(report, "Summary")), 1)
+    def test_the_clues_line_is_the_first_line(self):
+        on_path = self.compare(self.act3, self.act3_score)
+        off = self.compare(self._rise_cut_before_the_rise(), self.rise_score)
+        self.assertGreater(off.off_path, 0)
+        for report in (on_path, off):
+            ons = len(_starting(report, "on   "))
+            offs = len(_starting(report, "OFF  "))
+            self.assertEqual((report.on_path, report.off_path), (ons, offs))
+            self.assertEqual(report.lines[0],
+                             f"Clues: {ons} on the path, {offs} off it; these lines "
+                             f"decide nothing (ch_compare gives the pass)")
+            self.assertEqual(len(_starting(report, "Clues")), 1)
+            self.assertFalse([ln for ln in report.lines
+                              if ln.startswith(("PASS", "FAIL"))], report.text())
 
-    def test_a_run_that_stopped_before_the_song_end_fails(self):
+    def test_a_run_that_stopped_before_the_song_end_is_off(self):
         done = self.compare(self.act3, self.act3_score)
         stopped = self.compare(self.act3, self.act3_score, stop=play_chart.STOP_NO_ENGINE)
         ok, line = stop_check(play_chart.STOP_NO_ENGINE)
         self.assertFalse(ok)
-        self.assertIn(line, stopped.lines)
+        self.assertIn("OFF  " + line, stopped.lines)
         self.assertIn(play_chart.STOP_NO_ENGINE, line)
-        self.assertEqual(stopped.fails, done.fails + 1)
+        self.assertEqual(stopped.off_path, done.off_path + 1)
 
-    def test_a_run_with_no_stop_reason_fails(self):
+    def test_a_run_with_no_stop_reason_is_off(self):
         done = self.compare(self.act3, self.act3_score)
         report = self.compare(self.act3, self.act3_score, stop=None)
         ok, line = stop_check(None)
         self.assertFalse(ok)
-        self.assertIn(line, report.lines)
-        self.assertEqual(report.fails, done.fails + 1)
+        self.assertIn("OFF  " + line, report.lines)
+        self.assertEqual(report.off_path, done.off_path + 1)
 
     def test_missing_rise_fails(self):
         rows = self._rise_cut_before_the_rise()
         end = next(c for c in self.rise_score["chords"] if c["is_sp_phrase_end"])
         report = self.compare(rows, self.rise_score)
-        line = _starting(report, f"FAIL phrase rise after {sp_compare._chord_label(end)}: "
+        line = _starting(report, f"OFF  phrase rise after {sp_compare._chord_label(end)}: "
                                  f"missing")
         self.assertEqual(len(line), 1, report.text())
         # The search starts at the chord's first press (press_reach).
@@ -347,7 +352,7 @@ class RealRunTest(unittest.TestCase):
         rows = self.act3[:self._first_flag_row(self.act3)]
         act, chord = self._activation()
         report = self.compare(rows, self.act3_score)
-        self.assertIn(f"FAIL path activation 1 (act_tick {act['act_tick']}): the game "
+        self.assertIn(f"OFF  path activation 1 (act_tick {act['act_tick']}): the game "
                       f"made no activation", report.lines)
         parted = _starting(report, "Multiplier not compared from chord ")
         self.assertEqual(len(parted), 1, report.text())
@@ -365,10 +370,10 @@ class RealRunTest(unittest.TestCase):
         act, _ = self._activation()
         report = self.compare(rows, self.act3_score)
         self.assertEqual(len(_starting(
-            report, "FAIL   activation 1 flag clears at the end: still set at the last "
+            report, "OFF    activation 1 flag clears at the end: still set at the last "
                     f"row ({sp_compare.format_ms(sp_compare._ms(rows[-1]))})")), 1,
             report.text())
-        self.assertIn("FAIL   activation 1 end chord: the flag never cleared; Hydra's "
+        self.assertIn("OFF    activation 1 end chord: the flag never cleared; Hydra's "
                       "deactivation: " + sp_compare._chord_label(self._hydra_deact_chord(act)),
                       report.lines)
 
@@ -380,9 +385,9 @@ class RealRunTest(unittest.TestCase):
                         self.reach[chords[0]["index"]].earliest_ms)
         report = sp_compare.Report()
         sp_compare._check_multipliers(report, self.act3[:1], chords, None, self.reach)
-        self.assertEqual(report.fails, 1)
+        self.assertEqual(report.off_path, 1)
         self.assertTrue(report.lines[0].startswith(
-            "FAIL multiplier at each chord: 0 of 0 chords match"), report.lines[0])
+            "OFF  multiplier at each chord: 0 of 0 chords match"), report.lines[0])
         self.assertIn(f"Multiplier not compared on {len(chords)} chords", report.lines[1])
 
     def test_an_activation_on_at_row_0_is_reported(self):
@@ -395,11 +400,11 @@ class RealRunTest(unittest.TestCase):
         self.assertTrue(sp_compare.is_active(rows[drop - 1]))
         self.assertFalse(sp_compare.is_active(rows[drop]))
         report = self.compare(rows, self.act3_score)
-        self.assertIn("FAIL   activation 1 was already on at the watch's first row "
+        self.assertIn("OFF    activation 1 was already on at the watch's first row "
                       f"({sp_compare.format_ms(sp_compare._ms(rows[0]))}); its start was "
                       "not seen", report.lines)
 
-    def test_star_power_that_ends_before_hydras_end_fails(self):
+    def test_star_power_that_ends_before_hydras_deactivation_is_off(self):
         # pitch-dark-run1's second activation, on path 0's second activation
         # chord: the flag clears about 3 s before Hydra's deact_ms.
         rows = sp_compare.load_watch_rows(_EARLY_END_CSV)
@@ -407,17 +412,23 @@ class RealRunTest(unittest.TestCase):
         self.assertEqual([(a.flip_row, a.drop_row) for a in act], [(1, 3)])
         want = self.score["activations"][1]
         report = sp_compare.Report()
-        sp_compare._check_activation(report, rows, act[0], want["deact_ms"])
+        sp_compare._check_activation(report, rows, act[0], want["deact_ms"],
+                                     self.score["chords"], self.reach)
         sp_compare._check_end_chord(report, rows, act[0], want, self.score["chords"],
                                     self.reach)
         drop_ms = sp_compare._ms(rows[3])
-        self.assertLess(drop_ms, want["deact_ms"] - sp_compare.EVENT_WINDOW_MS)
-        self.assertIn(f"FAIL   activation 1 flag clears at Hydra's end: Hydra "
-                      f"{sp_compare.format_ms(want['deact_ms'])}, flag 0 at "
-                      f"{sp_compare.format_ms(drop_ms)}", report.lines)
+        self.assertLess(drop_ms, want["deact_ms"])
+        # The flag-clear line names the deactivation node and carries no mark.
+        clears = [ln for ln in report.lines if "flag clears," in ln]
+        self.assertEqual(len(clears), 1, report.text())
+        self.assertTrue(clears[0].startswith(
+            f"  activation 1 flag clears, against Hydra's deactivation node: Hydra "
+            f"{sp_compare.format_ms(want['deact_ms'])}, flag 0 at "
+            f"{sp_compare.format_ms(drop_ms)}, difference -"), clears[0])
+        self.assertNotIn("Hydra's end", report.text())
         hydra = [c for c in self.score["chords"] if c["in_sp"]
                  and want["act_tick"] <= c["tick"] <= want["deact_tick"]][-1]
-        end = _starting(report, "FAIL   activation 1 end chord: game end ")
+        end = _starting(report, "OFF    activation 1 end chord: game end ")
         self.assertEqual(len(end), 1, report.text())
         self.assertIn("Hydra's deactivation: " + sp_compare._chord_label(hydra), end[0])
         self.assertNotIn("the game's last chord inside: " + sp_compare._chord_label(hydra),
@@ -427,19 +438,20 @@ class RealRunTest(unittest.TestCase):
         # pitch-dark-run1's third activation came between path 0's second and
         # third: inside these rows' span the path makes no activation.
         # Its first row is the one before the flip, so the chords reach back
-        # as far as a flip may land (LANDING_WINDOW_MS).
+        # to the song's start: a flip belongs to the latest chord pressed at
+        # or before it, however far back that is.
         rows = sp_compare.load_watch_rows(_OFF_PATH_CSV)
-        score = _within(self.score, rows, sp_compare.LANDING_WINDOW_MS)
+        score = _within(self.score, rows, math.inf)
         self.assertEqual(score["activations"], [])
         report = self.compare(rows, score)
-        off = _starting(report, "FAIL   activation 1 not on the path's chord: game tick ")
+        off = _starting(report, "OFF    activation 1 not on the path's chord: game tick ")
         self.assertEqual(len(off), 1, report.text())
         self.assertTrue(off[0].endswith(", path act_tick none"), off[0])
         game_tick = int(off[0].split("game tick ")[1].split(",")[0])
         self.assertIn(game_tick, [c["tick"] for c in self.score["chords"]])
         self.assertNotIn(game_tick, [a["act_tick"] for a in self.score["activations"]])
-        self.assertFalse(_starting(report, "PASS   activation 1 end chord"))
-        self.assertFalse(_starting(report, "FAIL   activation 1 end chord"))
+        self.assertFalse(_starting(report, "on     activation 1 end chord"))
+        self.assertFalse(_starting(report, "OFF    activation 1 end chord"))
 
 
 # The first three rows of hydra-data/ch-mcp-runs/2026-11-07/ls-r1-run1's
@@ -461,12 +473,13 @@ class SpMaxTest(unittest.TestCase):
         pitch = sp_compare.load_watch_rows(_RISE_CSV)
         other = sp_compare.load_watch_rows(_OTHER_CHART_CSV)
         self.assertNotEqual(other[0][MAX], want)
-        for rows, verdict in ((pitch, "PASS"), (other, "FAIL")):
+        for rows, mark in ((pitch, "on"), (other, "OFF")):
             lines = _sp_max_lines(rows, resolution)
             self.assertEqual(len(lines), 1, lines)
-            self.assertTrue(lines[0].startswith(f"{verdict} sp_max {rows[0][MAX]}; "), lines)
-            self.assertIn(f"the game's full meter {want} (resolution {resolution} x "
-                          f"{sp_compare.GAME_FULL_METER_PER_RESOLUTION})", lines[0])
+            self.assertTrue(lines[0].split()[0] == mark, lines)
+            self.assertTrue(lines[0].endswith(
+                f"sp_max {rows[0][MAX]}; the game's full meter {want} (resolution "
+                f"{resolution} x {sp_compare.GAME_FULL_METER_PER_RESOLUTION})"), lines)
 
     def _real_act3(self):
         """The real act3 piece, Hydra's score of its seconds and the path's
@@ -483,7 +496,7 @@ class SpMaxTest(unittest.TestCase):
         # The same real run with the chart's resolution is compared.
         report = sp_compare.compare(rows, score, resolution=resolution, reach=reach,
                                     stop=play_chart.STOP_DONE)
-        self.assertEqual(len(_starting(report, "PASS sp_max ")), 1, report.text())
+        self.assertEqual(len(_starting(report, "on   sp_max ")), 1, report.text())
 
     def test_the_hydra_full_meter_line_follows_question_4(self):
         # D324 item 4 chose "Drop that half": the line shows sp_max and the
@@ -493,8 +506,8 @@ class SpMaxTest(unittest.TestCase):
                                     stop=play_chart.STOP_DONE)
         self.assertNotIn("Hydra full meter", report.text())
         want = sp_compare.game_full_meter(resolution)
-        self.assertEqual(_starting(report, "PASS sp_max "),
-                         [f"PASS sp_max {rows[0][MAX]}; the game's full meter {want} "
+        self.assertEqual(_starting(report, "on   sp_max "),
+                         [f"on   sp_max {rows[0][MAX]}; the game's full meter {want} "
                           f"(resolution {resolution} x "
                           f"{sp_compare.GAME_FULL_METER_PER_RESOLUTION})"],
                          report.text())
@@ -530,8 +543,8 @@ class TolerancesTest(unittest.TestCase):
         self.assertLess(rises[0].size, risen[MAX] / sp_compare.PHRASES_PER_FULL_METER)
         report = sp_compare.Report()
         sp_compare._check_phrase_rises(report, rows, chords, AMOUNT, MAX, self.reach)
-        self.assertEqual(report.fails, 0, report.text())
-        line = _starting(report, f"PASS phrase rise after {sp_compare._chord_label(ends[0])}: ")
+        self.assertEqual(report.off_path, 0, report.text())
+        line = _starting(report, f"on   phrase rise after {sp_compare._chord_label(ends[0])}: ")
         self.assertEqual(len(line), 1, report.text())
         self.assertIn(f"+{rises[0].size} ({rises[0].before} -> {rises[0].after})", line[0])
         self.assertTrue(line[0].endswith(", clamped, during Star Power"), line[0])
@@ -550,8 +563,8 @@ class TolerancesTest(unittest.TestCase):
         self.assertIn(read["sp_mult_u32"], sp_compare._expected_multipliers(after))
         report = sp_compare.Report()
         sp_compare._check_multipliers(report, rows, chords, None, self.reach)
-        self.assertEqual(report.fails, 0, report.text())
-        self.assertEqual(report.lines[0], f"PASS multiplier at each chord: {len(chords)} of "
+        self.assertEqual(report.off_path, 0, report.text())
+        self.assertEqual(report.lines[0], f"on   multiplier at each chord: {len(chords)} of "
                                           f"{len(chords)} chords match (one chord of lag "
                                           f"allowed)")
 
@@ -573,8 +586,8 @@ class LastChordMultiplierTest(unittest.TestCase):
             self.assertNotIn(row["sp_mult_u32"], sp_compare._expected_multipliers(last))
         report = sp_compare.Report()
         sp_compare._check_multipliers(report, rows, chords, None, reach)
-        self.assertEqual(report.fails, 0, report.text())
-        self.assertTrue(report.lines[0].startswith("PASS multiplier at each chord: "),
+        self.assertEqual(report.off_path, 0, report.text())
+        self.assertTrue(report.lines[0].startswith("on   multiplier at each chord: "),
                         report.lines[0])
 
 
@@ -628,19 +641,19 @@ class SlipNoteTest(unittest.TestCase):
         self.assertIn("It parts at a point no chord reaches: ", mult[0])
 
     def test_the_note_decides_nothing(self):
-        # The note is neither a PASS nor a FAIL line, and the summary still
-        # counts exactly the report's PASS and FAIL lines.
+        # The note is neither an on nor an OFF line, and the clues line still
+        # counts exactly the report's on and OFF lines.
         report = run(build_rows(act=(2010, 3100)))
         note = _starting(report, _SLIP_NOTE)
         self.assertEqual(len(note), 1, report.text())
         alone = sp_compare.Report()
         sp_compare._slip_note(alone, SCORE["chords"], 2010.0, _score_reach())
-        self.assertEqual((alone.passes, alone.fails), (0, 0))
+        self.assertEqual((alone.on_path, alone.off_path), (0, 0))
         self.assertEqual(alone.lines, note)
-        passes = len(_starting(report, "PASS "))
-        fails = len(_starting(report, "FAIL "))
-        self.assertEqual(report.lines[0], f"Summary: {passes} PASS, {fails} FAIL")
-        self.assertEqual((report.passes, report.fails), (passes, fails))
+        ons = len(_starting(report, "on   "))
+        offs = len(_starting(report, "OFF  "))
+        self.assertEqual(report.lines[0], sp_compare.clues_line(report))
+        self.assertEqual((report.on_path, report.off_path), (ons, offs))
         # With the note switched off, the report is the same less that line.
         with unittest.mock.patch.object(sp_compare, "_slip_note", lambda *a: None):
             without = run(build_rows(act=(2010, 3100)))
@@ -775,29 +788,86 @@ class FilesTest(unittest.TestCase):
             _ACT3_CSV, ["--sp-bar-ticks", str(ticks), "--stop", play_chart.STOP_DONE])
         report = sp_compare.compare(rows, piece, resolution=resolution, sp_bar_ticks=ticks,
                                     reach=reach, stop=play_chart.STOP_DONE)
-        self.assertEqual(report.fails, 0, report.text())
+        self.assertEqual(report.off_path, 0, report.text())
         self.assertEqual(code, 0, text)
         self.assertEqual(text, report.text() + "\n")
-        sp_max = _starting(report, "PASS sp_max ")
+        sp_max = _starting(report, "on   sp_max ")
         self.assertEqual(len(sp_max), 1, report.text())
         self.assertTrue(sp_max[0].endswith(f"; sp_bar_ticks {ticks}"), sp_max[0])
 
-    def test_main_exits_1_on_a_fail(self):
+    def test_main_exits_0_on_a_real_run_off_the_path(self):
         # pitch-dark-run1's third activation is off the path (see
-        # RealRunTest); the chords reach back as far as a flip may land.
+        # RealRunTest); the chords reach back to the song's start.
         code, text, *_ = self._real_main(_OFF_PATH_CSV, ["--stop", play_chart.STOP_DONE],
-                                         sp_compare.LANDING_WINDOW_MS)
-        self.assertEqual(code, 1, text)
-        self.assertIn("\nFAIL   activation 1 not on the path's chord: game tick ", text)
+                                         math.inf)
+        self.assertEqual(code, 0, text)
+        self.assertIn("\nOFF    activation 1 not on the path's chord: game tick ", text)
 
-    def test_main_with_no_stop_fails(self):
+    def _assert_printed_and_exit_0(self, rows, extra, off_start):
+        """main on the hand-written run exits 0, its first line is the clues
+        line, no line starts PASS or FAIL, and one line starts `off_start`."""
+        with tempfile.TemporaryDirectory() as folder:
+            csv_path, json_path = self._write(folder, rows)
+            code, text = self._main([csv_path, json_path, "--resolution", "192"] + extra)
+        lines = text.splitlines()
+        self.assertEqual(code, 0, text)
+        self.assertTrue(lines[0].startswith("Clues: "), text)
+        self.assertFalse([ln for ln in lines if ln.startswith(("PASS", "FAIL"))], text)
+        self.assertEqual(len([ln for ln in lines if ln.startswith(off_start)]), 1, text)
+
+    def test_main_exits_0_on_each_kind_of_off_line(self):
+        done = ["--stop", play_chart.STOP_DONE]
+        chords = SCORE["chords"]
+        cases = (
+            # A phrase end with no rise.
+            (build_rows(rise_skip=(2,)), done,
+             f"OFF  phrase rise after {sp_compare._chord_label(chords[2])}: missing"),
+            # A meter that is not the game's full meter for resolution 192.
+            (build_rows(sp_max=lambda t: FULL_METER + 1), done, "OFF  sp_max "),
+            # The game activates on chord 2, the path on chord 4.
+            (build_rows(act=(2010, 3100)), done,
+             "OFF    activation 1 not on the path's chord: game tick 384"),
+            # Star Power ends at 3800 ms, before Hydra's deactivation chord 6.
+            (build_rows(act=(3005, 3800)), done, "OFF    activation 1 end chord: "),
+            # The multiplier never doubles in Star Power.
+            (build_rows(mult_doubles=False), done,
+             "OFF  multiplier at each chord: first mismatch"),
+            # The run stopped before the song's end.
+            (build_rows(), ["--stop", play_chart.STOP_NO_ENGINE], "OFF  run end: "),
+        )
+        for rows, extra, off_start in cases:
+            with self.subTest(off_start):
+                self._assert_printed_and_exit_0(rows, extra, off_start)
+
+    def test_main_with_no_stop_exits_0(self):
         code, text, *_ = self._real_main(_ACT3_CSV, [])
-        self.assertEqual(code, 1, text)
+        self.assertEqual(code, 0, text)
         ok, line = stop_check(None)
         self.assertFalse(ok)
-        self.assertIn("\n" + line + "\n", text)
-        # The act3 piece passes every other check, so the stop is the one fail.
-        self.assertEqual(text.count("\nFAIL "), 1, text)
+        self.assertIn("\nOFF  " + line + "\n", text)
+        # The act3 piece is on the path in every other line, so the stop is
+        # the one OFF line.
+        self.assertEqual(text.count("\nOFF  "), 1, text)
+
+    def test_main_names_a_chord_with_no_press_and_exits_2(self):
+        # The schedule main reads is SCORE's; a score JSON with three more
+        # chords after the last one names the first and counts the rest.
+        extra = [dict(SCORE["chords"][-1], index=8 + k, tick=1536 + 192 * k,
+                      ms=5000.0 + 500 * k) for k in range(3)]
+        score = dict(SCORE, chords=SCORE["chords"] + extra)
+        with tempfile.TemporaryDirectory() as folder:
+            csv_path, json_path = self._write(folder, build_rows())
+            with open(json_path, "w", encoding="utf-8") as f:
+                json.dump(score, f)
+            code, text = self._main([csv_path, json_path, "--resolution", "192",
+                                     "--stop", play_chart.STOP_DONE])
+        with self.assertRaises(ValueError) as caught:
+            sp_compare.compare(build_rows(), score, resolution=RESOLUTION,
+                               reach=_score_reach())
+        self.assertEqual(str(caught.exception),
+                         "the schedule has no press for chord 8 (and 2 more)")
+        self.assertEqual(code, 2, text)
+        self.assertEqual(text.splitlines()[-1], not_compared_line(caught.exception))
 
     def test_width_defaults_to_its_owner_and_32_reads_the_same_real_meter(self):
         # Every recorded watch log under hydra-data/ch-mcp-runs holds equal
@@ -991,10 +1061,10 @@ class JudgedReachTest(unittest.TestCase):
         rows = build_rows(sorted([*DEFAULT_TIMES, at]), rise_at={2: at})
         planned, judged = self.both(rows, {2: at})
         label = f"phrase rise after {sp_compare._chord_label(chord)}: "
-        self.assertEqual(len(_starting(planned, "FAIL " + label + "missing")), 1,
+        self.assertEqual(len(_starting(planned, "OFF  " + label + "missing")), 1,
                          planned.text())
-        self.assertEqual(judged.fails, 0, judged.text())
-        self.assertIn(f"PASS {label}+{PHRASE} ({PHRASE} -> {2 * PHRASE}) at "
+        self.assertEqual(judged.off_path, 0, judged.text())
+        self.assertIn(f"on   {label}+{PHRASE} ({PHRASE} -> {2 * PHRASE}) at "
                       f"{sp_compare.format_ms(at)}, full", judged.lines)
 
     def test_a_rise_that_fills_the_meter_before_its_planned_press_is_not_no_room(self):
@@ -1009,12 +1079,12 @@ class JudgedReachTest(unittest.TestCase):
         planned, judged = self.both(rows, {2: at})
         label = f"phrase rise after {sp_compare._chord_label(chord)}: "
         self.assertEqual(_starting(planned, f"Note: {label}"), [], planned.text())
-        [fail] = _starting(planned, f"FAIL {label}missing")
+        [fail] = _starting(planned, f"OFF  {label}missing")
         start = self.planned[2].earliest_ms
         self.assertTrue(fail.endswith(
             f"; a rise no phrase end took, +{PHRASE} at {sp_compare.format_ms(at)}, "
             f"shows {start - at:.2f} ms before the search starts"), fail)
-        self.assertIn(f"PASS {label}+{PHRASE} ({FULL_METER - PHRASE} -> {FULL_METER}) at "
+        self.assertIn(f"on   {label}+{PHRASE} ({FULL_METER - PHRASE} -> {FULL_METER}) at "
                       f"{sp_compare.format_ms(at)}, clamped", judged.lines)
 
     def test_a_flip_judged_before_its_planned_press_lands_on_its_chord(self):
@@ -1023,11 +1093,13 @@ class JudgedReachTest(unittest.TestCase):
         flip = self.judged_before_plan(4)
         rows = build_rows(sorted([*DEFAULT_TIMES, flip]), act=(flip, 4100))
         planned, judged = self.both(rows, {4: flip})
-        self.assertIn(f"FAIL   activation 1 not on the path's chord: game no chord within "
-                      f"{sp_compare.LANDING_WINDOW_MS:g} ms, path act_tick {chord['tick']}",
+        # On the planned times the flip comes before chord 4's press, so it
+        # belongs to chord 3, the chord pressed before it.
+        self.assertIn(f"OFF    activation 1 not on the path's chord: game tick "
+                      f"{SCORE['chords'][3]['tick']}, path act_tick {chord['tick']}",
                       planned.lines)
-        self.assertEqual(judged.fails, 0, judged.text())
-        self.assertIn(f"PASS   activation 1 on the path's chord: "
+        self.assertEqual(judged.off_path, 0, judged.text())
+        self.assertIn(f"on     activation 1 on the path's chord: "
                       f"{sp_compare._chord_label(chord)}", judged.lines)
 
     def test_the_header_names_the_judged_log_and_the_chords_left_planned(self):
@@ -1073,21 +1145,21 @@ class FullMeterRiseTest(unittest.TestCase):
         rows = build_rows(amount0=FULL_METER)
         self.assertEqual(sp_compare.phrase_rises(rows, AMOUNT)[0].before, 0)
         report = run(rows)
-        self.assertEqual(report.fails, 0, report.text())
+        self.assertEqual(report.off_path, 0, report.text())
         reach = _score_reach()
         for index in (0, 2):
             chord = SCORE["chords"][index]
             label = f"phrase rise after {sp_compare._chord_label(chord)}: "
-            self.assertEqual(_starting(report, "FAIL " + label), [], report.text())
-            self.assertEqual(_starting(report, "PASS " + label), [], report.text())
+            self.assertEqual(_starting(report, "OFF  " + label), [], report.text())
+            self.assertEqual(_starting(report, "on   " + label), [], report.text())
             self.assertIn(
                 f"Note: {label}no room for a rise; the meter was already full "
                 f"({FULL_METER} of {FULL_METER}) before its first press at "
                 f"{sp_compare.format_ms(reach[index].earliest_ms)}, full since "
-                f"{sp_compare.format_ms(DEFAULT_TIMES[0])}. Not a PASS or FAIL: the score "
+                f"{sp_compare.format_ms(DEFAULT_TIMES[0])}. No mark: the score "
                 f"JSON has no per-chord meter, so this report cannot say whether "
                 f"Hydra's path also expects no gain here", report.lines)
-        self.assertEqual(len(_starting(report, "PASS phrase rise after "
+        self.assertEqual(len(_starting(report, "on   phrase rise after "
                                        f"{sp_compare._chord_label(SCORE['chords'][5])}")),
                          1, report.text())
 
@@ -1095,7 +1167,7 @@ class FullMeterRiseTest(unittest.TestCase):
         report = run(build_rows(amount0=FULL_METER - PHRASE, rise_skip=(0,)))
         chord = SCORE["chords"][0]
         self.assertEqual(len(_starting(
-            report, f"FAIL phrase rise after {sp_compare._chord_label(chord)}: missing")),
+            report, f"OFF  phrase rise after {sp_compare._chord_label(chord)}: missing")),
             1, report.text())
 
 
@@ -1139,13 +1211,13 @@ class PressReachTest(unittest.TestCase):
         self.assertTrue(second.band["from_strict"])
         self.assertGreater(rise.ms, second.band["from_ms"])
         self.assertLess(rise.ms, second.band["to_ms"])
-        # And it lies in the stretch sp_compare searches for chord 740.
-        self.assertGreaterEqual(rise.ms, reach[740].earliest_ms)
-        self.assertLess(rise.ms, max(chord["ms"], reach[740].latest_ms)
-                        + sp_compare.EVENT_WINDOW_MS)
+        # And it belongs to chord 740: the latest chord pressed at or before it.
+        fixture_chords = _fixture_chords(_MOUTHS[0])
+        self.assertEqual(sp_compare._landed_chord(
+            fixture_chords, [c["ms"] for c in fixture_chords], rise.ms, reach)["index"], 740)
         risen = next(r for r in rows if sp_compare._ms(r) == rise.ms)
         self.assertLess(rise.after, risen[MAX])
-        self.assertIn(f"PASS phrase rise after {sp_compare._chord_label(chord)}: "
+        self.assertIn(f"on   phrase rise after {sp_compare._chord_label(chord)}: "
                       f"+{rise.size} ({rise.before} -> {rise.after}) at "
                       f"{sp_compare.format_ms(rise.ms)}, full",
                       _rise_lines(_MOUTHS[0], reach, rows))
@@ -1180,12 +1252,10 @@ class PressReachTest(unittest.TestCase):
         prev = chords[at - 1]
         self.assertLess(reach[147].latest_ms, chords[at]["ms"])
         # A flip after 147's last press but before its ms lands on 147. Chord
-        # 146 before it is near enough to take the flip if 147's early press
-        # were not read: its first press is before the flip, inside the
-        # landing window.
+        # 146 before it would take the flip if 147's early press were not
+        # read: its first press is before the flip.
         flip = (reach[147].latest_ms + chords[at]["ms"]) / 2
         self.assertLessEqual(reach[prev["index"]].earliest_ms, flip)
-        self.assertLessEqual(flip - prev["ms"], sp_compare.LANDING_WINDOW_MS)
         got = sp_compare._landed_chord(chords, chord_ms, flip, reach)
         self.assertEqual(got["index"], 147)
 
@@ -1208,12 +1278,12 @@ class PressReachTest(unittest.TestCase):
             return sp_compare._ms(rows[1]), _rise_lines(_BOMBER[0], reach, rows)
 
         shown, lines = rise_at(press_ms)
-        self.assertIn(f"PASS phrase rise after {sp_compare._chord_label(chord)}: "
+        self.assertIn(f"on   phrase rise after {sp_compare._chord_label(chord)}: "
                       f"+{size} (0 -> {size}) at {sp_compare.format_ms(shown)}, full",
                       lines)
         _, early = rise_at((chord["ms"] + press_ms) / 2)
         self.assertEqual(len([l for l in early if l.startswith(
-            f"FAIL phrase rise after {sp_compare._chord_label(chord)}: missing")]), 1,
+            f"OFF  phrase rise after {sp_compare._chord_label(chord)}: missing")]), 1,
             early)
 
     def test_senri_with_no_squeeze_reaches_its_one_press(self):
