@@ -1315,14 +1315,16 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             for (size_t g : presses[k].gems) pads.push_back(pad_chords[j].chart_pads[g]);
         return pads;
     };
-    // Each activation as the presses play it: from its chord's press to where
-    // its Star Power is over as played, moved as its anchor's lead moves the
-    // final end, priced with the squeezed-out chord and forced points the
-    // replay used for its window. An activation with no end has a refusal
-    // line already.
+    // Each activation as the presses play it: from its chord's press to the
+    // one time its Star Power ends (Activation::deact_tick, SP-27 and SP-28 on
+    // docs/clone-hero/05-star-power.md), moved as its anchor's lead moves that
+    // time (SP-39), priced with the squeezed-out chord and forced points the
+    // replay used for its window. A squeezed-out chord is pressed late so it
+    // lands after that time; it never moves the end. An activation with no end
+    // has a refusal line already.
     std::vector<SpSpan> spans;
     for (size_t a = 0; a < acts.size(); ++a) {
-        const std::optional<int64_t> end = acts[a]->window_end_tick();
+        const std::optional<int64_t> end = acts[a]->deact_tick();
         if (!end) continue;
         const int64_t act_tick = acts[a]->timecode.ticks();
         double start = ms_of(act_tick);

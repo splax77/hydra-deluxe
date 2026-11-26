@@ -389,9 +389,10 @@ struct EarlyMoveFacts {
 std::optional<std::string> early_move_refusal(const EarlyMoveFacts& facts);
 
 // One activation as a moved note's pay is judged against it: its place in
-// path order, its tick, the time its chord is judged at, and where its Star
-// Power is over as played (Activation::window_end_tick) moved by its anchor's
-// lead, with that move in `end_shift_ms` (0 when no lead moves it). The
+// path order, its tick, the time its chord is judged at, and the one time its
+// Star Power ends (Activation::deact_tick; SP-27 and SP-28 on
+// docs/clone-hero/05-star-power.md) moved by its anchor's lead (SP-39), with
+// that move in `end_shift_ms` (0 when no lead moves it). The
 // squeezed-out chord and the forced points are the ones replay_path priced
 // this window with (ReplayWindowPrice); a replay that has no window for this
 // activation priced none, so it gives neither.

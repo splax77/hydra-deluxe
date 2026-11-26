@@ -368,14 +368,17 @@ TEST_CASE("schedule: ends_sp marks the chord where each window's Star Power is o
     CHECK(early_sqouts > 0);
 }
 
-TEST_CASE("schedule: each span ends where its window's Star Power is over as played") {
+TEST_CASE("schedule: each span ends at its activation's one Star Power end, moved by its anchor's lead") {
     // On every corpus path: the schedule judges moved presses against one
-    // span per activation that has an end, and a span no anchor's lead moves
-    // ends at the chart time of Activation::window_end_tick(). An early
-    // squeeze-out is where that tick is not the deactivation node, so the
-    // sweep must meet one, or a span built from deact_tick() would pass.
+    // span per activation that has an end. Star Power ends at one stored
+    // time, the deactivation node's (SP-27 and SP-28 on
+    // docs/clone-hero/05-star-power.md), and an anchor's lead moves that time
+    // (SP-39), so each span ends at the chart time of
+    // Activation::deact_tick() plus its end_shift_ms. An early squeeze-out is
+    // the case where Activation::window_end_tick() is a different chord, so
+    // the sweep must meet one, or a span built from that tick would pass.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
-    int unshifted = 0;
+    int checked = 0;
     int early_sqouts = 0;
     for (const std::string& path : corpus::chart_paths()) {
         const Song& song = corpus::song(path, cfg.reading());
@@ -383,30 +386,22 @@ TEST_CASE("schedule: each span ends where its window's Star Power is over as pla
         INFO(path);
         for (const StoredPathSchedule& s : stored_path_schedules(path, cfg)) {
             const size_t with_end = static_cast<size_t>(std::count_if(
-                s.acts.begin(), s.acts.end(), [](const Activation* a) { return a->window_end_tick().has_value(); }));
+                s.acts.begin(), s.acts.end(), [](const Activation* a) { return a->deact_tick().has_value(); }));
             CHECK(s.spans.size() == with_end);
             for (const schedule::SpSpan& span : s.spans) {
                 REQUIRE(span.activation < s.acts.size());
                 const Activation& act = *s.acts[span.activation];
                 INFO("the activation at tick " << act.timecode.ticks());
                 CHECK(span.act_tick == act.timecode.ticks());
-                const std::optional<int64_t> end = act.window_end_tick();
+                const std::optional<int64_t> end = act.deact_tick();
                 REQUIRE(end.has_value());
-                const bool early = act.deact_tick() != end;
-                // SB1's stop (plan ST6): whether an anchor's shift applies when
-                // Star Power ends on a squeezed-out chord before the
-                // deactivation node is the user's question. A chart that has
-                // one fails here so it goes to the user before merge.
-                CHECK_MESSAGE(!(early && span.end_shift_ms != 0.0),
-                              "an early squeeze-out whose end an anchor's lead moves: ask the user (ST6)");
-                if (span.end_shift_ms != 0.0) continue;
-                ++unshifted;
-                CHECK(span.end_ms == song.timing().timecode(*end).ms());
-                if (early) ++early_sqouts;
+                CHECK(span.end_ms == song.timing().timecode(*end).ms() + span.end_shift_ms);
+                ++checked;
+                if (act.window_end_tick() != end) ++early_sqouts;
             }
         }
     }
-    CHECK(unshifted > 0);
+    CHECK(checked > 0);
     CHECK(early_sqouts > 0);
 }
 
