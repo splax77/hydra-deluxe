@@ -50,20 +50,20 @@ A `Found:` line gives the date and the session that found the rule, such as `202
 
 ## How many blocks each page holds
 
-These counts were taken from the pages on 2026-11-25, by counting their `###` headings and `Label:` lines with docs/audit/2026-11-08-clone-hero-unknowns/main/recount_labels.py, after the song-speed write-back of that day added TM-56, TM-57, FL-47, SP-51 and IN-97 and relabelled TM-43, and the 1.0 song-speed read of the same day added FL-48, FL-49 and FL-50. The song-speed code reads of 2026-11-25 added TM-58 to TM-63. The pause read of 2026-11-26 added TM-64, TM-65, IN-98 and IN-99, the results screenshot read of the same day added SC-40, the resume wait read added TM-66 to TM-68, the GameManager getter read added IN-100, and the player-slot and pause-menu read added IN-101 and IN-102, and the pause menu Update read added IN-103, and the miss handler read added IN-104, and the held 5000% run's clock log added TM-69, and the big rock ending, lane and hit window reads of 2026-11-26 (session 052a4239) added CR-54, NL-78, NL-79, TM-70 to TM-72, FL-51 to FL-53 and IN-105 to IN-107; those rows were counted the same way. The recount_labels_output.txt beside the script holds its 2026-11-11 output.
+These counts were taken from the pages on 2026-11-25, by counting their `###` headings and `Label:` lines with docs/audit/2026-11-08-clone-hero-unknowns/main/recount_labels.py, after the song-speed write-back of that day added TM-56, TM-57, FL-47, SP-51 and IN-97 and relabelled TM-43, and the 1.0 song-speed read of the same day added FL-48, FL-49 and FL-50. The song-speed code reads of 2026-11-25 added TM-58 to TM-63. The pause read of 2026-11-26 added TM-64, TM-65, IN-98 and IN-99, the results screenshot read of the same day added SC-40, the resume wait read added TM-66 to TM-68, the GameManager getter read added IN-100, and the player-slot and pause-menu read added IN-101 and IN-102, and the pause menu Update read added IN-103, and the miss handler read added IN-104, and the held 5000% run's clock log added TM-69, and the big rock ending, lane and hit window reads of 2026-11-26 (session 052a4239) added CR-54, NL-78, NL-79, TM-70 to TM-72, FL-51 to FL-53 and IN-105 to IN-107. The open-blocks code read of 2026-11-26 (session 246b2b4c) relabelled the 78 blocks that were Unknown or Hydra assumes it, never checked, and added CR-55 to CR-58, NL-80 to NL-82, TM-73, FL-54, SP-52, SP-53, SC-41, SC-42 and IN-108 to IN-112. Those rows were counted the same way. The recount_labels_output.txt beside the script holds its 2026-11-11 output.
 
 | Page | Blocks | Proven in the game's code | Proven in a live run | Hydra assumes it, never checked | Unknown |
 |---|---|---|---|---|---|
-| 01 reading a chart | 55 | 37 | 4 | 8 | 6 |
-| 02 note list | 79 | 57 | 7 | 2 | 13 |
-| 03 timing | 72 | 50 | 11 | 5 | 6 |
-| 04 fills | 53 | 42 | 3 | 4 | 4 |
-| 05 Star Power | 51 | 32 | 7 | 9 | 3 |
-| 06 scoring | 40 | 22 | 14 | 2 | 2 |
-| 07 internals | 107 | 73 | 20 | 0 | 14 |
-| All pages | 457 | 313 | 66 | 30 | 48 |
+| 01 reading a chart | 59 | 48 | 4 | 0 | 7 |
+| 02 note list | 82 | 62 | 7 | 2 | 11 |
+| 03 timing | 73 | 55 | 11 | 2 | 5 |
+| 04 fills | 54 | 44 | 3 | 4 | 3 |
+| 05 Star Power | 53 | 38 | 7 | 4 | 4 |
+| 06 scoring | 42 | 25 | 14 | 1 | 2 |
+| 07 internals | 112 | 80 | 20 | 0 | 12 |
+| All pages | 475 | 352 | 66 | 13 | 44 |
 
-Seventeen of page 4's blocks and one of page 1's (CR-54) describe build 1.0. The questions page holds 24 open questions and 4 recorded differences, and the live-checks page holds 60 checks covering 65 rows.
+Seventeen of page 4's blocks and one of page 1's (CR-54) describe build 1.0. The questions page holds 29 open questions and 4 recorded differences, and the live-checks page holds 67 checks covering 72 rows.
 
 ## Names in obfuscated code
 
