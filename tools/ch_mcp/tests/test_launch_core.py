@@ -94,11 +94,11 @@ if (c.op === "apply") {
             selfHooks[rva] = onEnter;
         },
         // The pause toggle flips the GameManager's isPaused byte, as the
-        // game's own does, unless the case says it does not take, and a
-        // pause enters the pause menu's open method with the case's
-        // PauseMenu, as the game's pause branch does, unless the case says
-        // it opens none. The menu's Resume clears isPaused on the
-        // GameManager the menu holds, again unless the toggle does not take.
+        // game's own does, unless the case says it does not take. It enters
+        // no hook: the agent calls it from inside the Update hook's
+        // callback, and Frida runs no listener for a call made there. The
+        // menu's Resume clears isPaused on the GameManager the menu holds,
+        // again unless the toggle does not take.
         // The setter stores into `set_result ?? value` at the object's value.
         call(fn, args) {
             calls.push(["call", fn.name, fn.rva, args]);
@@ -107,9 +107,6 @@ if (c.op === "apply") {
                 const key = `${args[0]}+${hold.paused_offset}`;
                 if (c.toggle_takes !== false) {
                     c.words[key] = c.words[key] ? 0 : 1;
-                }
-                if (c.words[key] && c.menu_opens !== false) {
-                    selfHooks[hold.menu_open_rva](c.menu);
                 }
                 return;
             }
@@ -131,17 +128,19 @@ if (c.op === "apply") {
                                    () => c.now, speed, hold);
     for (let i = 0; i < (c.loader_runs ?? 0); i++) { hook(); }
     // Each step: ["loader"] runs the loader's hook, ["update"] enters
-    // GameManager.Update with the case's GameManager, ["menu_open"] enters
-    // the pause menu's open method with the case's PauseMenu outside any
-    // call of the agent's, ["release"] sends the release message, and
-    // ["set", key, value] changes the game's memory. After each, the calls
-    // made so far and the hold part are kept.
+    // GameManager.Update with the case's GameManager, ["menu_update"]
+    // enters PauseMenu.Update with the case's PauseMenu (["menu_update", p]
+    // with the PauseMenu p), as Unity's frame loop does, ["release"] sends
+    // the release message, and ["set", key, value] changes the game's
+    // memory. After each, the calls made so far and the hold part are kept.
     out.steps = [];
     for (const step of (c.steps ?? [])) {
         let reply = null;
         if (step[0] === "loader") { hook(); }
         else if (step[0] === "update") { update(c.self); }
-        else if (step[0] === "menu_open") { selfHooks[c.patch.hold.menu_open_rva](c.menu); }
+        else if (step[0] === "menu_update") {
+            selfHooks[c.patch.hold.menu_update_rva](step[1] ?? c.menu);
+        }
         else if (step[0] === "release") { reply = core.requestRelease(status); }
         else if (step[0] === "set") { c.words[step[1]] = step[2]; }
         out.steps.push({ reply, calls: calls.length,
@@ -452,7 +451,7 @@ class HoldTest(unittest.TestCase):
         hooks = [c for c in held["calls"] if c[0] in ("write", "hook", "hook self")]
         self.assertEqual([c[0] for c in hooks], ["write", "hook", "hook self", "hook self"])
         self.assertEqual(hooks[2:], [["hook self", HOLD["update_rva"]],
-                                     ["hook self", HOLD["menu_open_rva"]]])
+                                     ["hook self", HOLD["menu_update_rva"]]])
         self.assertEqual(held["status"]["hold"]["state"], "armed")
         plain = apply(loader_runs=1)
         self.assertNotIn("hook self", kinds(plain["calls"]))
@@ -523,15 +522,18 @@ class HoldTest(unittest.TestCase):
         self.assertEqual(toggle_calls(broken["calls"]), [])
 
     def test_the_release_is_acted_on_by_the_next_update_and_never_by_the_message(self):
-        out = hold_apply([["update"], ["release"], ["update"], ["update"], ["update"]])
-        held, asked, releasing, released, after = out["steps"]
+        out = hold_apply([["update"], ["menu_update"], ["release"], ["update"], ["update"],
+                          ["update"]])
+        held, caught, asked, releasing, released, after = out["steps"]
+        self.assertEqual(held["hold"]["state"], "held")
         # The message only records the request: no call, no read.
-        self.assertEqual(asked["calls"], held["calls"])
+        self.assertEqual(asked["calls"], caught["calls"])
         self.assertEqual(asked["reply"]["released"], True)
         self.assertTrue(asked["reply"]["hold"]["release_asked"])
         self.assertEqual(asked["hold"]["state"], "held")
-        # The next update calls the pause menu's Resume once, on the menu the
-        # hold's toggle opened and a null, and never the toggle again.
+        # The next update calls the pause menu's Resume once, on the menu
+        # caught from its Update while held and a null, and never the toggle
+        # again.
         self.assertEqual(releasing["hold"]["state"], "releasing")
         self.assertEqual(resume_calls(out["calls"]),
                          [["call", RESUME["name"], RESUME["rva"], [MENU, "0"]]])
@@ -551,17 +553,45 @@ class HoldTest(unittest.TestCase):
         self.assertEqual(len(toggle_calls(out["calls"])), 1)
         self.assertEqual(resume_calls(out["calls"]), [])
 
-    def test_the_menu_is_caught_only_inside_the_holds_own_toggle_call(self):
-        # The hold's toggle opens no menu here; the game then opens one by
-        # itself after the hold. That menu is not the hold's, so the release
-        # has none to resume and calls nothing.
-        out = hold_apply([["update"], ["menu_open"], ["release"], ["update"]],
-                         menu_opens=False)
-        self.assertEqual(out["steps"][0]["hold"]["state"], "held")
+    def test_the_menu_is_caught_from_its_update_only_while_held_and_for_this_gamemanager(self):
+        # A PauseMenu of another GameManager, and a second PauseMenu of this
+        # one that comes after the first was caught.
+        other_menu, later_menu = "0x7400", "0x7500"
+        words = ready_words()
+        words[f"{other_menu}+{HOLD['menu_game_manager_offset']}"] = "0x8000"
+        words[f"{later_menu}+{HOLD['menu_game_manager_offset']}"] = GM
+        out = hold_apply([["menu_update", later_menu], ["update"], ["menu_update", other_menu],
+                          ["menu_update"], ["menu_update", later_menu], ["release"],
+                          ["update"], ["update"]], words=words)
+        self.assertEqual(out["steps"][1]["hold"]["state"], "held")
+        # The Resume runs on the first menu of this GameManager seen while
+        # held: not the one seen before the hold, not the other
+        # GameManager's, not the one after it.
+        self.assertEqual(resume_calls(out["calls"]),
+                         [["call", RESUME["name"], RESUME["rva"], [MENU, "0"]]])
+        self.assertEqual(out["status"]["hold"]["state"], "released")
+
+    def test_a_menu_update_before_the_hold_is_not_caught(self):
+        out = hold_apply([["menu_update"], ["menu_update"], ["update"], ["release"],
+                          ["update"]])
+        self.assertEqual(out["steps"][1]["hold"]["state"], "armed")
+        self.assertEqual(out["steps"][2]["hold"]["state"], "held")
         hold = out["status"]["hold"]
         self.assertEqual(hold["state"], "refused")
         self.assertIn("no PauseMenu was caught", hold["reason"])
-        self.assertIn(HOLD["menu_open_rva"], hold["reason"])
+        self.assertIn(HOLD["menu_update_rva"], hold["reason"])
+        self.assertEqual(resume_calls(out["calls"]), [])
+        self.assertEqual(len(toggle_calls(out["calls"])), 1)
+
+    def test_the_release_is_refused_when_no_menu_update_came(self):
+        # The toggle enters no hook, as in the game, so with no
+        # PauseMenu.Update after the hold there is no menu to resume.
+        out = hold_apply([["update"], ["update"], ["release"], ["update"]])
+        hold = out["status"]["hold"]
+        self.assertEqual(hold["state"], "refused")
+        self.assertIn("no PauseMenu was caught", hold["reason"])
+        self.assertIn(HOLD["menu_update_rva"], hold["reason"])
+        self.assertIn("nothing was called", hold["reason"])
         self.assertEqual(resume_calls(out["calls"]), [])
         self.assertEqual(len(toggle_calls(out["calls"])), 1)
 
@@ -584,8 +614,8 @@ class HoldTest(unittest.TestCase):
             with self.subTest(case=what):
                 value = (other_gm if name == "menu_game_manager_offset"
                          else "0" if name in nulls else 1)
-                out = hold_apply([["update"], ["set", gm_key(name), value], ["release"],
-                                  ["update"], ["update"]])
+                out = hold_apply([["update"], ["menu_update"], ["set", gm_key(name), value],
+                                  ["release"], ["update"], ["update"]])
                 hold = out["status"]["hold"]
                 self.assertEqual(hold["state"], "refused")
                 self.assertIn(HOLD[name], hold["reason"])
@@ -636,7 +666,7 @@ class HoldTest(unittest.TestCase):
         self.assertIn('"hold" object',
                       run({"op": "read_hold", "patch": no_block, "hold": True})["error"])
         for key in ("update_rva", "ready_offset", "clock_offset", "paused_offset",
-                    "song_over_offset", "song_time_offset", "menu_open_rva",
+                    "song_over_offset", "song_time_offset", "menu_update_rva",
                     "menu_game_manager_offset", "settings_changed_offset",
                     "restart_after_pause_offset", "resume_restarts_offset", "menu_fader_offset",
                     "menu_persistent_fader_offset", "menu_song_details_offset"):

@@ -78,7 +78,7 @@ export interface HoldPlan {
     paused_offset: string;
     song_over_offset: string;
     song_time_offset: string;
-    menu_open_rva: string;
+    menu_update_rva: string;
     menu_game_manager_offset: string;
     settings_changed_offset: string;
     restart_after_pause_offset: string;
@@ -292,7 +292,7 @@ export function readHold(raw: unknown, armed: unknown): HoldPlan | null {
         paused_offset: needRva(b, "paused_offset"),
         song_over_offset: needRva(b, "song_over_offset"),
         song_time_offset: needRva(b, "song_time_offset"),
-        menu_open_rva: needRva(b, "menu_open_rva"),
+        menu_update_rva: needRva(b, "menu_update_rva"),
         menu_game_manager_offset: needRva(b, "menu_game_manager_offset"),
         settings_changed_offset: needRva(b, "settings_changed_offset"),
         restart_after_pause_offset: needRva(b, "restart_after_pause_offset"),
@@ -457,25 +457,41 @@ function refuseHold(hold: HoldStatus, why: string): void {
     hold.reason = why;
 }
 
-// What the hold keeps between its two hooks: whether the hold's own toggle
-// call is running, and the PauseMenu that call opened. The toggle's pause
-// branch opens the pause menu, so the menu hook fires inside that call.
+// What the hold keeps between its two hooks: the GameManager the hold paused,
+// and the PauseMenu caught for it. The menu is caught from the menu's own
+// per-frame Update, not from inside the hold's toggle call: a hook never sees
+// a call made from inside another hook's callback on the same thread, so a
+// hook on a method the toggle calls cannot fire (docs/agents/clone-hero-mcp.md,
+// "Safety").
 interface MenuCatch {
-    catching: boolean;
+    manager: string | null;
     menu: string | null;
-}
-
-// Called by the hook on the pause menu's open method, with the PauseMenu.
-// The game opens the menu on every pause, so only the one inside the hold's
-// own toggle call is kept.
-function menuOpened(caught: MenuCatch, menu: string): void {
-    if (caught.catching) {
-        caught.menu = menu;
-    }
 }
 
 function samePointer(a: string, b: string): boolean {
     return Number.parseInt(a, 16) === Number.parseInt(b, 16);
+}
+
+// Called by the hook on PauseMenu.Update each time it is entered, with the
+// PauseMenu. Only while the hold is held and no menu is caught yet, the
+// first PauseMenu whose gameManager is the GameManager the hold paused is
+// kept. A read that fails refuses the hold, so the release never acts on a
+// menu nobody checked.
+function menuUpdated(status: Status, plan: HoldPlan, io: Io, caught: MenuCatch,
+                     menu: string): void {
+    const hold = status.hold!;
+    if (hold.state !== "held" || caught.manager === null || caught.menu !== null) {
+        return;
+    }
+    try {
+        const owner = io.readPointer(menu, plan.menu_game_manager_offset);
+        if (samePointer(owner, caught.manager)) {
+            caught.menu = menu;
+        }
+    } catch (e) {
+        refuseHold(hold, `reading the gameManager (+${plan.menu_game_manager_offset}) of the ` +
+                   `PauseMenu at ${menu} failed: ${e}`);
+    }
 }
 
 // Why the pause menu's Resume must not be called on this release, or null
@@ -484,8 +500,9 @@ function samePointer(a: string, b: string): boolean {
 // (launch_patch.json's `hold` block names where each branch is).
 function resumeRefusal(plan: HoldPlan, io: Io, self: string, menu: string | null): string | null {
     if (menu === null) {
-        return `no PauseMenu was caught when the hold paused (PauseMenu ${plan.menu_open_rva} ` +
-               `was not entered during the hold's toggle call), so there is no menu to resume`;
+        return `no PauseMenu was caught while the hold was held (PauseMenu.Update ` +
+               `${plan.menu_update_rva} was not entered with a menu whose gameManager is the ` +
+               `GameManager ${self}), so there is no menu to resume`;
     }
     const owner = io.readPointer(menu, plan.menu_game_manager_offset);
     if (!samePointer(owner, self)) {
@@ -542,16 +559,12 @@ function updateEntered(status: Status, plan: HoldPlan, io: Io, caught: MenuCatch
                 || io.readByte(self, plan.song_over_offset) !== 0) {
                 return;
             }
-            caught.catching = true;
-            try {
-                toggle(plan, io, self);
-            } finally {
-                caught.catching = false;
-            }
+            toggle(plan, io, self);
             if (io.readByte(self, plan.paused_offset) === 0) {
                 return refuseHold(hold, `the pause toggle was called and isPaused ` +
                                   `(+${plan.paused_offset}) still reads clear`);
             }
+            caught.manager = self;
             hold.state = "held";
             hold.held_at_update = hold.update_calls;
             hold.song_time_s = io.readDouble(self, plan.song_time_offset);
@@ -642,10 +655,11 @@ export function applyPatch(patch: Patch, io: Io, module: ModuleSeen,
         status.patched_at_ms = now();
         io.hookEntry(patch.loader_rva, () => loaderRan(status, patch, io, speed));
         if (hold !== null) {
-            const caught: MenuCatch = { catching: false, menu: null };
+            const caught: MenuCatch = { manager: null, menu: null };
             io.hookSelfEntry(hold.update_rva,
                              (self) => updateEntered(status, hold, io, caught, self));
-            io.hookSelfEntry(hold.menu_open_rva, (menu) => menuOpened(caught, menu));
+            io.hookSelfEntry(hold.menu_update_rva,
+                             (menu) => menuUpdated(status, hold, io, caught, menu));
         }
         status.state = "patched";
     } catch (e) {
