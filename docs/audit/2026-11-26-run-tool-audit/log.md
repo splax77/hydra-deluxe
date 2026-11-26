@@ -85,3 +85,7 @@ V07 noticed `forced_sp_points` in `src/core/backend_value.h` on main's tip, whic
 Three groups went to the user (questions.md). Q1 was first asked on a test chart; the user asked for a real one ("give me a real example on a real chart and ill decide"), and on the Hail The Sun 5000% schedule chose "Stop writing it (Recommended)". Q2: the user asked what the game's code says; IN-93 and IN-95 settle it, so the kit pick stays (exit 5). Q3: "Accept (Recommended)".
 
 Next: T6 checks rows that close with no fix (exit 3, exit 4, and exit 5 rows marked `no change`, 96 in all). Rows going to a fix plan (call, carry out, owner map, fix doc) are reread by each fix plan's Owner map scout.
+
+## T6 result
+
+Eight checkers, 96 rows: 89 PASS, 6 FIX, 1 REOPEN, 0 GONE (reports/check-C01.md to check-C08.md). FIX rows L-F2-029, -030, -032, L-F3-017, -024 take the span end from Activation::window_end_tick by the one-end ruling; L-F4-036 builds its label from probe_songs.MARKER_GAP_MS. REOPEN L-F3-050 is wording only and takes the screen's base. L-F1-037 and -038 move from exit 3 to exit 5 no change (C02: the ruling names neither chord). Exit 3 quote grep: 'the 3ms rule is for whether a backend is included in the optimal score or uncounted' found at docs/agents/rulings/code-and-engine.md:12 13, the only exit 3 quote left (L-F3-015, -016).
