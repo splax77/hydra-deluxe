@@ -10,6 +10,7 @@
 #include <tuple>
 
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
+#include "core/pad_order.h"       // same_pad, the one test of whether two notes share a pad (TM-50)
 #include "core/scoring.h"         // sqout_late_notes
 #include "core/squeeze_rating.h"  // steady_spans
 
@@ -127,6 +128,20 @@ double last_lead_that_fits(double lo, double hi, Fits fits) {
         (fits(mid) ? lo : hi) = mid;
     }
     return lo;
+}
+
+// Whether two pads are one pad: the engine's same_pad (core/pad_order.h) asked
+// of a note on each, so the schedule adds no pad test of its own.
+bool same_pad_as(const Pad& a, const Pad& b) {
+    auto note_on = [](const Pad& p) {
+        return ChordNote{p.first, NoteDynamicType::Normal,
+                         p.second ? NoteCymbalType::Cymbal : NoteCymbalType::Normal};
+    };
+    return same_pad(note_on(a), note_on(b));
+}
+
+bool has_pad(const std::vector<Pad>& list, const Pad& p) {
+    return std::any_of(list.begin(), list.end(), [&](const Pad& q) { return same_pad_as(q, p); });
 }
 }  // namespace
 
@@ -391,9 +406,6 @@ std::optional<std::string> far_press_refusal(const std::vector<PadChord>& chords
     auto meets = [&](const PadChord& c) {
         return from_ms <= last_judge_ms(c.ms, c.side_ms) && to_ms >= first_judge_ms(c.ms, c.side_ms);
     };
-    auto has = [](const std::vector<Pad>& list, const Pad& p) {
-        return std::find(list.begin(), list.end(), p) != list.end();
-    };
     // No chord's side is wider than one with no neighbours (TM-19), so the
     // walk back stops at the first chord that far from the earliest judge time.
     const double widest_side = window_side_ms(std::nullopt, std::nullopt);
@@ -405,10 +417,10 @@ std::optional<std::string> far_press_refusal(const std::vector<PadChord>& chords
         for (size_t i = place; i-- > 0;) {
             const PadChord& before = chords[i];
             if (from_ms - before.ms > widest_side) break;
-            if (!has(before.chart_pads, pad) || !meets(before)) continue;
+            if (!has_pad(before.chart_pads, pad) || !meets(before)) continue;
             std::optional<double> pressed_ms;
             for (const PadSend& s : before.sends)
-                if (s.pad == pad && (!pressed_ms || s.to_ms < *pressed_ms)) pressed_ms = s.to_ms;
+                if (same_pad_as(s.pad, pad) && (!pressed_ms || s.to_ms < *pressed_ms)) pressed_ms = s.to_ms;
             if (!pressed_ms && pressed_only) continue;
             if (pressed_ms && *pressed_ms < from_ms) continue;
             if (pressed_ms && judge_after_ms && *pressed_ms <= *judge_after_ms) continue;
@@ -432,15 +444,14 @@ std::optional<SamePadFloor> same_pad_floor(const std::vector<PadChord>& chords, 
         for (size_t i = place; i-- > 0;) {
             const PadChord& before = chords[i];
             if (band.from_ms - before.ms > widest_side) break;
-            if (std::find(before.chart_pads.begin(), before.chart_pads.end(), pad) == before.chart_pads.end())
-                continue;
+            if (!has_pad(before.chart_pads, pad)) continue;
             if (band.from_ms > last_judge_ms(before.ms, before.side_ms) ||
                 band.to_ms < first_judge_ms(before.ms, before.side_ms))
                 continue;
             // The first press on the pad is the one that hits the note.
             std::optional<double> pressed_ms;
             for (const PadSend& s : before.sends)
-                if (s.pad == pad && (!pressed_ms || s.to_ms < *pressed_ms)) pressed_ms = s.to_ms;
+                if (same_pad_as(s.pad, pad) && (!pressed_ms || s.to_ms < *pressed_ms)) pressed_ms = s.to_ms;
             if (!pressed_ms || *pressed_ms < band.from_ms) continue;
             if (!out || *pressed_ms > out->after_ms) out = SamePadFloor{*pressed_ms, i};
         }
@@ -1509,7 +1520,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 if (refused.count(j) > 0 || presses_of.count(j) == 0) continue;
                 const std::vector<Pad> pads = pads_of(j);
                 if (std::any_of(pads.begin(), pads.end(), [&](const Pad& p) {
-                        return std::find(run_pads.begin(), run_pads.end(), p) != run_pads.end();
+                        return has_pad(run_pads, p);
                     }))
                     visit(j);
             }
