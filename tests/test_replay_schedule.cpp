@@ -995,25 +995,36 @@ TEST_CASE("schedule: an activation that needs both directions is refused naming 
     CHECK(refusals[0].find("late for chord " + std::to_string(in.squeeze_chord)) != std::string::npos);
 }
 
-TEST_CASE("schedule: a lead across a steady span is cut to the span") {
-    // A squeeze-out whose anchor leads early by the equal-room split: a tempo
-    // change nearer the anchor than that lead caps the lead at the span, and
-    // both presses still have room there, so the capped lead is the lead.
+TEST_CASE("schedule: a lead that moves the own end across a steady span is cut to the span") {
+    // A squeeze-out whose anchor leads early by the equal-room split, ratio
+    // 1: a tempo change nearer its end than the end moves caps the lead where
+    // the end reaches it, and both presses still have room there, so the
+    // capped lead is the lead.
     schedule::SqueezeGeometry g = sqout(48.15, 60545.26, 53.59, 60573.35, 1.0);
     const double lead = schedule::equal_room_lead_ms(g);
     REQUIRE(lead > 0.0);
-    g.steady.before_anchor_ms = lead / 2;
+    g.steady.before_end_ms = lead / 2;
     std::vector<std::string> refusals;
     const std::optional<double> cut = schedule::anchor_lead_ms({g}, refusals);
     INFO((refusals.empty() ? std::string() : refusals[0]));
     REQUIRE(cut.has_value());
-    CHECK(*cut == *g.steady.before_anchor_ms);
+    CHECK(g.end_ms - schedule::squeeze_end_at_lead_ms(g, *cut) == doctest::Approx(*g.steady.before_end_ms));
     CHECK(refusals.empty());
     const schedule::SqueezeSplit s = schedule::split_at_lead(g, *cut);
     CHECK(s.anchor_room_ms >= 0.0);
     CHECK(s.squeeze_room_ms >= 0.0);
-    // A change farther away than the lead leaves the equal-room lead alone.
-    g.steady.before_anchor_ms = lead * 2;
+    // A change on the anchor's own side sets no cap: the end moves by the
+    // engine's rule across it.
+    g.steady.before_end_ms.reset();
+    g.steady.before_anchor_ms = lead / 2;
+    refusals.clear();
+    const std::optional<double> past_anchor = schedule::anchor_lead_ms({g}, refusals);
+    REQUIRE(past_anchor.has_value());
+    CHECK(*past_anchor == lead);
+    CHECK(refusals.empty());
+    // A change farther away than the end moves leaves the equal-room lead alone.
+    g.steady.before_anchor_ms.reset();
+    g.steady.before_end_ms = lead * 2;
     refusals.clear();
     const std::optional<double> whole = schedule::anchor_lead_ms({g}, refusals);
     REQUIRE(whole.has_value());
@@ -1023,19 +1034,19 @@ TEST_CASE("schedule: a lead across a steady span is cut to the span") {
 
 TEST_CASE("schedule: a lead cut by a steady span that leaves a press no room is refused naming the span") {
     // A squeeze-out 80 ms past its end's chord with 50 ms sides needs the
-    // anchor 40 ms early. A tempo change 10 ms before the anchor caps the
-    // lead at 10 ms, where the end still sits 70 ms past the squeeze chord,
-    // outside its 50 ms side.
+    // anchor 40 ms early. A tempo change 10 ms before the end caps the lead
+    // where the end has moved 10 ms (ratio 1), where it still sits 70 ms past
+    // the squeeze chord, outside its 50 ms side.
     schedule::SqueezeGeometry g = sqout(50.0, 1000.0, 50.0, 1080.0, 1.0);
     REQUIRE(schedule::equal_room_lead_ms(g) > 10.0);
-    g.steady.before_anchor_ms = 10.0;
+    g.steady.before_end_ms = 10.0;
     REQUIRE(schedule::split_at_lead(g, 10.0).squeeze_room_ms < 0.0);
     std::vector<std::string> refusals;
     CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
     REQUIRE(refusals.size() == 1);
     // The line names the span that set the cap and how long it is.
-    CHECK(refusals[0].find("before_anchor_ms") != std::string::npos);
-    CHECK(refusals[0].find(std::to_string(*g.steady.before_anchor_ms)) != std::string::npos);
+    CHECK(refusals[0].find("before_end_ms") != std::string::npos);
+    CHECK(refusals[0].find(std::to_string(*g.steady.before_end_ms)) != std::string::npos);
     CHECK(refusals[0].find("so one press has none") != std::string::npos);
 }
 
@@ -2433,4 +2444,119 @@ TEST_CASE("schedule: read_at_own_ms runs the conversion backwards on its own sid
     l.conversion = schedule::end_conversion(TransferScale{1.3, 1.1}, TransferScale{1.3, 1.1});
     CHECK(schedule::read_at_own_ms(l, after) == doctest::Approx(read_stored + (after - own_stored)));
     CHECK(schedule::read_at_own_ms(l, before) == doctest::Approx(read_stored + (before - own_stored)));
+}
+
+// ---- the end at a lead, across tempo changes --------------------------------
+
+namespace {
+
+// A hand-built tempo map, 192 ticks a beat in 4/4 (768 a measure): 120 BPM
+// (2,000 ms a measure) up to tick 769, 240 BPM (1,000 ms) from there, and
+// back to 120 BPM at `slow_again`, when given.
+SongTiming two_tempo_timing(std::optional<int64_t> slow_again) {
+    std::map<int64_t, double> bpm{{0, 120.0}, {769, 240.0}};
+    if (slow_again) bpm[*slow_again] = 120.0;
+    return SongTiming(192, {{0, 768}}, bpm, {{0, {4, 4}}});
+}
+
+// A squeeze-in on `timing`: the anchor on tick 768, one tick before the
+// tempo change, pressed late, its end on tick 3072 in the 240 BPM section,
+// and the squeeze chord `gap_ms` past that end; both sides 50 ms. Every
+// number the lead reads comes off the engine: the ratio is
+// transfer_scale_between's, the spans steady_spans'.
+schedule::SqueezeGeometry squeeze_in_across_change(const SongTiming& timing, double gap_ms) {
+    schedule::SqueezeGeometry g;
+    g.anchor_press = Press::Late;
+    g.anchor_chord = 1;
+    g.anchor_tick = 768;
+    g.anchor_ms = timing.timecode(768).ms();
+    g.anchor_side_ms = 50.0;
+    g.squeeze_chord = 2;
+    g.end_tick = 3072;
+    g.end_ms = timing.timecode(3072).ms();
+    g.squeeze_ms = g.end_ms + gap_ms;
+    g.squeeze_side_ms = 50.0;
+    g.ratio = *transfer_scale_between(768, 3072, timing);
+    g.steady = steady_spans(768, 3072, timing);
+    g.timing = &timing;
+    return g;
+}
+
+}  // namespace
+
+TEST_CASE("schedule: inside a steady span the engine's end at a lead is the ratio times the lead") {
+    // The anchor on tick 384, in the 120 BPM section, the end on tick 3072,
+    // in the 240 BPM one: both sides of the ratio are 1,000 / 2,000 ms a
+    // measure, and a 20 ms lead either way stays inside every span.
+    const SongTiming timing = two_tempo_timing(std::nullopt);
+    const std::optional<TransferScale> ratio = transfer_scale_between(384, 3072, timing);
+    REQUIRE(ratio.has_value());
+    REQUIRE(ratio->late != 1.0);
+    const SteadySpans spans = steady_spans(384, 3072, timing);
+    const double lead = 20.0;
+    REQUIRE(*spans.after_anchor_ms > lead);
+    REQUIRE(*spans.before_anchor_ms > lead);
+    const double end_ms = timing.timecode(3072).ms();
+    CHECK(end_at_lead_ms(384, 3072, Press::Late, lead, timing) - end_ms == doctest::Approx(ratio->late * lead));
+    CHECK(end_at_lead_ms(384, 3072, Press::Early, lead, timing) - end_ms == doctest::Approx(-ratio->early * lead));
+    CHECK(end_at_lead_ms(384, 3072, Press::Late, 0.0, timing) == end_ms);
+    // The schedule's geometry reads the same end, and so does one built on
+    // plain numbers, which stands for one steady tempo.
+    schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 40.0);
+    g.anchor_tick = 384;
+    g.anchor_ms = timing.timecode(384).ms();
+    g.ratio = *ratio;
+    schedule::SqueezeGeometry plain = g;
+    plain.timing = nullptr;
+    CHECK(schedule::squeeze_end_at_lead_ms(g, lead) == doctest::Approx(schedule::squeeze_end_at_lead_ms(plain, lead)));
+}
+
+TEST_CASE("schedule: a lead that crosses a tempo change after the anchor fits at the engine's end") {
+    // The anchor sits 2.6 ms before the tempo change, so its late side's
+    // steady span is shorter than the lead the squeeze needs. With a 70 ms
+    // gap, the end moved by the ratio and cut to that span leaves the
+    // squeeze press outside its side; at the engine's end the lead goes past
+    // the change, where the end moves one ms per ms instead of half, and
+    // both presses keep equal room.
+    const SongTiming timing = two_tempo_timing(std::nullopt);
+    const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 70.0);
+    REQUIRE(g.steady.after_anchor_ms.has_value());
+    const double lead_needed = schedule::equal_room_lead_ms(g);
+    REQUIRE(lead_needed > *g.steady.after_anchor_ms);
+    schedule::SqueezeGeometry ratio_only = g;
+    ratio_only.timing = nullptr;
+    REQUIRE(schedule::split_at_lead(ratio_only, *g.steady.after_anchor_ms).squeeze_room_ms < 0.0);
+
+    std::vector<std::string> refusals;
+    const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
+    INFO((refusals.empty() ? std::string() : refusals[0]));
+    REQUIRE(lead.has_value());
+    CHECK(refusals.empty());
+    CHECK(*lead == lead_needed);
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *lead);
+    CHECK(s.anchor_room_ms >= 0.0);
+    CHECK(s.squeeze_room_ms >= 0.0);
+    CHECK(s.anchor_room_ms == doctest::Approx(s.squeeze_room_ms));
+    // The planned end is the engine's, which moves farther than the ratio
+    // says once the press is past the change.
+    CHECK(s.planned_end_ms == doctest::Approx(end_at_lead_ms(768, 3072, Press::Late, *lead, timing)));
+    CHECK(s.planned_end_ms - g.end_ms > g.ratio.late * *lead);
+}
+
+TEST_CASE("schedule: a lead that crosses a tempo change and still leaves a press no room is refused") {
+    // The same squeeze with the tempo falling back to 120 BPM four ticks
+    // (5.2 ms) after its end: the end may move only that far before the
+    // player's conversion stops holding, and there the squeeze chord still
+    // sits about 65 ms past it, outside its 50 ms side.
+    const SongTiming timing = two_tempo_timing(int64_t{3076});
+    const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 70.0);
+    REQUIRE(g.steady.after_end_ms.has_value());
+    REQUIRE(schedule::split_at_lead(g, schedule::equal_room_lead_ms(g)).squeeze_room_ms >= 0.0);
+    std::vector<std::string> refusals;
+    CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
+    REQUIRE(refusals.size() == 1);
+    CHECK(refusals[0].find("anchor chord 1 cannot be timed late for chord 2") != std::string::npos);
+    CHECK(refusals[0].find("the steady span after_end_ms for chord 2 is " +
+                           std::to_string(*g.steady.after_end_ms)) != std::string::npos);
+    CHECK(refusals[0].find("so one press has none") != std::string::npos);
 }
