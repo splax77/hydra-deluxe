@@ -1052,7 +1052,17 @@ Rule: `PauseMenu` has a Resume method at RVA `0x23AC90`. When `PauseMenu.WasSett
 Label: Proven in the game's code
 Evidence: `code/6142/pausemenu_resume_23AC90.asm` lines 23 to 72 (the settings test, the online test at line 34 and the confirmation), 73 to 89 (the time scale and the closing calls), 90 to 117 (the two tests, the fade and the toggle call at line 117) and 119 to 122 (the restart path), explained in `code/6142/pausemenu_resume_23AC90.md`, which also says which callees were not read. The fields are `dump.cs` lines 53397 to 53443 and `GameManager.RestartAfterPause` is line 25329. That the toggle leaves the menu up is `code/6142/gm_pause_toggle_B9680.asm` lines 247 to 312, which have no read of `GameManager.pauseMenu`. It was seen live on 2026-11-26 in session 80607634: in the run `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\speed-run-plain\live-3`, `state-1.jsonl` reads `GameManager.isPaused` true twice and then false, with `GameManager.songTime` moving from 60.29 s to 69.65 s. The user's screenshot of the PAUSED menu over the playing song is not kept in that folder, and the run's files do not record the toggle call itself.
 Game code (6142): `PauseMenu` Resume, RVA `0x23AC90` (scrambled name, `dump.cs` line 53496); the restart path RVA `0x23D960`; `PauseMenu.WasSettingsChanged`, `PauseMenu.gameManager`, `PauseMenu.songDetails`, `PauseMenu.fader`, `PauseMenu.persistantElementsFader`, `#998+0x1D5`; `GameManager.RestartAfterPause`; the toggle RVA `0xB9680`.
-Hydra: no owner in Hydra. The `ch` server's launch hold calls the toggle itself, with a null player, once to pause and once to unpause (`updateEntered` in tools/ch_mcp/agent/launch_core.ts), so by this block its unpause leaves the pause menu on screen.
+Hydra: no owner in Hydra. The `ch` server's launch hold calls the toggle itself, with a null player, to pause, and lets go by calling this Resume on the menu it caught (IN-103), so the menu is hidden before the song unpauses (`updateEntered` in tools/ch_mcp/agent/launch_core.ts).
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
+### IN-103 The pause menu's per-frame Update takes the menu in rcx and reads its GameManager first
+
+Rule: `PauseMenu` overrides Unity's `Update` at RVA `0x23E550`. It takes the menu as its first argument (`rcx`, kept in `rbx`) and, after a one-time metadata check, its first field read is `PauseMenu.gameManager` at `+0x120`. When that is null it skips the rest. So a hook on this method's entry sees, each frame the menu's Update runs, which menu it is and which GameManager it belongs to.
+Label: Proven in the game's code
+Evidence: `code/6142/pausemenu_update_23E550.asm` lines 1 to 12: `mov rbx, rcx` at `0x23E55D`, the read of `[rbx + 0x120]` at `0x23E575` and the null test at `0x23E581`. The rest of the method was not read, so what it does with the GameManager is not known. That Update runs while the song is paused is not shown in the code; the ch server's next held run is the check.
+Game code (6142): `PauseMenu.Update`, RVA `0x23E550` (`dump.cs` line 53538); `PauseMenu.gameManager` `+0x120` (IN-102).
+Hydra: no owner in Hydra. The `ch` server's launch hold hooks this method to catch the menu its pause opened, because a hook on the menu's open method `0x23C790` cannot fire for the toggle's call to it (docs/agents/clone-hero-mcp.md, the safety rules).
 Ruling: none needed: no Hydra rule depends on it
 Found: 2026-11-26, session 80607634
 
