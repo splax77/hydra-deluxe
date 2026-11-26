@@ -186,6 +186,13 @@ inline int64_t score_total(int64_t notes, int64_t combo, int64_t sp, int64_t sol
     return notes + combo + sp + solo + accents + ghosts;
 }
 
+// A chart's base score from its stored score categories: the one sum behind
+// Path::chart_base_score. A free function so a caller with no Path can too
+// (ReplayScore::chart_base_score in core/replay.h).
+inline int64_t base_score_total(int64_t notes, int64_t ghosts, int64_t accents) {
+    return notes + ghosts + accents;
+}
+
 // ---- ChordNote ----------------------------------------------------------
 
 struct ChordNote {

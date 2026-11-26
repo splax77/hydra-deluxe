@@ -489,6 +489,167 @@ TEST_CASE("a squeezed-out chord SP pays nothing shows the plain multiplier, on c
     CHECK(run.mismatches == 0);
 }
 
+// A caller with no stored path (hydra_replay score) reads the base score off
+// the replay. Both sides call their production function, so this fails if
+// either stops using the shared sum or the replay's categories drift.
+TEST_CASE("replay: the base score is the stored path's, on every corpus path") {
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    const CorpusPathRun run = check_every_corpus_path(
+        cfg, [&](const Song& song, const Path& p) -> std::string {
+            const PathReplay pr = replay_stored_path(song, p, cfg.rules);
+            const int64_t replayed = pr.result.final.chart_base_score();
+            const int64_t stored = p.chart_base_score();
+            if (replayed == stored) return "";
+            return ": replay base score " + std::to_string(replayed) + " vs stored " +
+                   std::to_string(stored);
+        });
+    CHECK(run.charts > 0);
+    CHECK(run.paths > 0);
+    INFO("first mismatch: " << run.first_diff);
+    CHECK(run.mismatches == 0);
+}
+
+// Each chord's Star Power values are its chord_score_table row's, read from
+// the row and not the notes, so a scores_only replay carries them too.
+TEST_CASE("replay: each chord carries its table row's Star Power values, scores_only too") {
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int chords = 0, valued = 0;
+    const CorpusPathRun run = check_every_corpus_path(
+        cfg, [&](const Song& song, const Path& p) -> std::string {
+            const ChordScoreTable table = chord_score_table(song, cfg.rules.sqout_rule);
+            const std::vector<ReplayWindow> wl = windows_for_path(p);
+            ReplayOptions lean;
+            lean.scores_only = true;
+            for (const bool scores_only : {false, true}) {
+                const ReplayResult r =
+                    replay_path(song, wl, cfg.rules, scores_only ? lean : ReplayOptions{});
+                if (r.chords.size() != table.rows.size())
+                    return ": replay has " + std::to_string(r.chords.size()) + " chords, table " +
+                           std::to_string(table.rows.size());
+                const std::string mode = scores_only ? " (scores_only)" : " (full)";
+                for (size_t i = 0; i < r.chords.size(); ++i) {
+                    ++chords;
+                    if (r.chords[i].sp_value > 0) ++valued;
+                    if (r.chords[i].sp_value != table.rows[i].sp)
+                        return ": sp_value differs from the table on chord " +
+                               std::to_string(i) + mode;
+                    if (r.chords[i].sqout_sp_value != table.rows[i].sqout_sp)
+                        return ": sqout_sp_value differs from the table on chord " +
+                               std::to_string(i) + mode;
+                }
+            }
+            return "";
+        });
+    CHECK(run.charts > 0);
+    CHECK(run.paths > 0);
+    // A walk where every chord's value was 0 could not tell a filled field
+    // from one left at its default.
+    CHECK(chords > 0);
+    CHECK(valued > 0);
+    INFO("first mismatch: " << run.first_diff);
+    CHECK(run.mismatches == 0);
+}
+
+namespace {
+
+// What carried_price_diff met, so a caller can require it checked something.
+struct CarriedPriceSeen {
+    int paid_rows = 0;       // chords some window paid
+    int sqout_windows = 0;   // windows with a squeezed-out chord
+    int forced_windows = 0;  // windows with forced points
+};
+
+// What the replay carries out per chord and per window is enough to ask
+// core::backend_row_value again and get the replay's own answer. For every
+// chord, each window that has started is priced from the carried values: the
+// sum is the chord's SP points, and a window pays exactly when the chord's
+// paid_by names it with the same offset. Returns "" when every chord agrees,
+// or what differs.
+std::string carried_price_diff(const Song& song, const Path& p, const core::Rules& rules,
+                               CarriedPriceSeen& seen) {
+    const std::vector<ReplayWindow> wl = windows_for_path(p);
+    const ReplayResult r = replay_path(song, wl, rules);
+    if (r.windows.size() != wl.size())
+        return ": " + std::to_string(r.windows.size()) + " carried windows for " +
+               std::to_string(wl.size());
+    for (const ReplayWindowPrice& w : r.windows) {
+        if (!w.forced.empty()) ++seen.forced_windows;
+        if (w.sqout_tick) ++seen.sqout_windows;
+    }
+    for (const ReplayChord& c : r.chords) {
+        const std::string at = " on chord " + std::to_string(c.index);
+        int64_t sp_points = 0;
+        std::vector<ReplayPayment> paid;
+        for (const ReplayWindowPrice& w : r.windows) {
+            if (c.tick < w.act_tick) continue;
+            const double offset = offset_from_sp_end(c.ms, w.deact_ms);
+            const int value = core::backend_row_value(
+                offset, c.sp_value, c.sqout_sp_value, core::sqout_position(c.tick, w.sqout_tick),
+                rules.backend_leeway_ms, forced_on(w.forced, c.tick));
+            sp_points += value;
+            if (value > 0) paid.push_back(ReplayPayment{w.act_tick, w.deact_tick, offset});
+        }
+        if (sp_points != c.points.sp)
+            return ": carried values price " + std::to_string(sp_points) +
+                   " SP points, the replay paid " + std::to_string(c.points.sp) + at;
+        if (paid != c.paid_by) return ": the paying windows differ" + at;
+        if (!paid.empty()) ++seen.paid_rows;
+    }
+    return "";
+}
+
+}  // namespace
+
+TEST_CASE("replay: the carried window values price every corpus chord as the replay did") {
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    CarriedPriceSeen seen;
+    const CorpusPathRun run = check_every_corpus_path(
+        cfg, [&](const Song& song, const Path& p) -> std::string {
+            return carried_price_diff(song, p, cfg.rules, seen);
+        });
+    CHECK(run.charts > 0);
+    CHECK(run.paths > 0);
+    // A walk with no paid chord or no squeeze-out would leave a carried
+    // value unchecked. Forced points are checked on the written chart below.
+    CHECK(seen.paid_rows > 0);
+    CHECK(seen.sqout_windows > 0);
+    INFO("first mismatch: " << run.first_diff);
+    CHECK(run.mismatches == 0);
+}
+
+// The forced points need a squeeze-in after its window's end, which needs a
+// Star Power bar shorter than the squeeze horizon. At 6000 BPM a beat (192
+// ticks) is 10 ms. A kick on every beat, two phrases that bank two bars, a
+// fill that activates them, a Blue beside each kick after the fill, and a
+// lone-kick phrase after the end that a late squeeze-in reaches: the same
+// shape test_squeeze_pad_order.cpp reads, written here as this test's input.
+TEST_CASE("replay: the carried window values price forced points as the replay did") {
+    constexpr int64_t after_fill = 19584;
+    constexpr int64_t lone_kick = 24768;
+    std::string lines;
+    for (int64_t t = 0; t <= 26112; t += 192) {
+        lines += testchart::line(t, "N 0 0");
+        if (t >= after_fill && t < lone_kick) lines += testchart::line(t, "N 3 0");
+    }
+    lines += testchart::line(0, "S 2 384");
+    lines += testchart::line(768, "S 2 384");
+    lines += testchart::line(19200, "S 64 192");
+    lines += testchart::line(lone_kick, "S 2 1");
+    const Song song = load_songbytes_chart(
+        testchart::chart_bytes(testchart::section("ExpertDrums", lines), 192, "",
+                               "  0 = TS 4\n  0 = B 6000000\n"),
+        ChartReading{});
+    const ScoreGraph graph(song, kCloneHeroSpCap);
+    CarriedPriceSeen seen;
+    for (const Path& p : run_search(graph, test::wide_search())) {
+        CAPTURE(p.pathstring());
+        CHECK(carried_price_diff(song, p, graph.rules(), seen) == "");
+    }
+    // Some window carried forced points, so forced_on read a carried list.
+    CHECK(seen.forced_windows > 0);
+    CHECK(seen.paid_rows > 0);
+}
+
 TEST_CASE("paid_by_sp: yes exactly when the row's SP value is above zero") {
     using core::SqOutPosition;
     // The leeway past the SP end, read from the rules the app runs with.

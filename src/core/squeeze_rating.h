@@ -15,7 +15,8 @@
 // frontend_transfer_scales() for the engine's copy-out stamp, read from the
 // stored SP-end steps, so a record's stored ratios and a live recompute
 // agree. The Dynamic Hit Window row and the hydra_replay schedule tool read
-// stored_scale and squeeze_multiplier. The details display also reads
+// stored_scale and squeeze_multiplier, and the schedule tool also reads
+// step_transfer_scale. The details display also reads
 // is_scaled, PricedScale, kScaleIdentityDigits and
 // nominal_budget_ms; the report and Backend rows read the timing tiers
 // (timing_tiers, tier_for, beyond_tier, none_tier, beyond_edge_ms); the

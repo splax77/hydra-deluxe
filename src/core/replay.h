@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "core/model.h"
+#include "core/scoring.h"  // ForcedSpRow
 #include "core/song.h"
 
 namespace hydra {
@@ -113,6 +114,9 @@ struct ReplayScore {
     int64_t ghost = 0;
 
     int64_t total() const { return score_total(notes, combo, sp, solo, accent, ghost); }
+    // The chart's base score from these categories, by the sum
+    // Path::chart_base_score uses (base_score_total, core/model.h).
+    int64_t chart_base_score() const { return base_score_total(notes, ghost, accent); }
     void add(const ReplayScore& o) {
         notes += o.notes;
         combo += o.combo;
@@ -204,6 +208,13 @@ struct ReplayChord {
     // claim about what the game's disc reads on a chord hit just after SP ends.
     int multiplier_shown = 1;
 
+    // The chord's full Star Power value and its value as a squeezed-out
+    // chord: its chord_score_table row's `sp` and `sqout_sp`, the two values
+    // core::backend_row_value prices the doubling from. Filled with
+    // scores_only too, since they come from the row, not the notes.
+    int sp_value = 0;
+    int sqout_sp_value = 0;
+
     ReplayScore points;
     ReplayScore cum;
 
@@ -219,9 +230,29 @@ struct ReplayChord {
     std::vector<ReplayPayment> paid_by;
 };
 
+// One window as replay_path priced it: the values it passed to
+// core::backend_row_value for every chord, so a caller can ask that function
+// the same question at another time. Each is the replay's own value, never
+// worked out again.
+struct ReplayWindowPrice {
+    int64_t act_tick = 0;
+    int64_t deact_tick = 0;
+    // The deactivation node's time; a chord's offset is
+    // offset_from_sp_end(chord ms, deact_ms).
+    double deact_ms = 0.0;
+    // The squeezed-out chord, for core::sqout_position.
+    std::optional<int64_t> sqout_tick;
+    // What the same-pad order forces this window to pay (forced_sp_points);
+    // forced_on reads a chord's entry.
+    std::vector<ForcedSpRow> forced;
+};
+
 struct ReplayResult {
     std::vector<ReplayChord> chords;
     ReplayScore final;
+    // One per window, in the order replay_path sorts them, the order
+    // ReplayChord::paid_by lists them in. Filled with scores_only too.
+    std::vector<ReplayWindowPrice> windows;
 };
 
 // How much of each row replay_path fills in.
