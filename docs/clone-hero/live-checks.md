@@ -102,6 +102,10 @@ FL-27, the Ladies Talk check, is the first entry on this page.
 
 **SP-24.** Question: when a phrase overfills the meter during Star Power, does the end move to one full bar after the collecting moment? Pass: meter stops at +0x1B0 and the end equals collecting time plus a full bar; fail: the end keeps extending or does not move. Needs Star Power activation with four phrases banked and a fifth collected, and a menu start.
 
+**SP-26 and SP-37.** Question: on an early squeeze-out, is the game's meter already empty when Star Power ends, as its code reads? Pass: the sp_watch rows show the meter at or within one tick's drain of 0 in the last row before the flag clears; fail: the meter still holds a remainder, such as Hydra's 0.125 bars, when the flag clears. Needs Star Power activation on a chart with an early squeeze-out, the sp_watch meter rows around the end, and a menu start.
+
+**SP-32.** Question: how far is Hydra's whole-tick end from the game's stored end on a chart whose measure length does not divide evenly? Pass: the game's stored end (+0x120) minus Hydra's end is at least 0 and under one tick; fail: a negative gap or one of a tick or more. Needs Star Power activation and a menu start; the stored end is read live, as in SP-31.
+
 **SP-30.** Question: does a real press ever go through slot 18, the route that can judge a hit at a queued clock between frames? The frame's own press route (slot 21) is read in the game's code and judges at the frame clock. Pass: a hit trace shows every real press judged through slot 21 at a frame clock; fail: a press is judged through slot 18. A bot run with the hit trace is enough.
 
 **SP-31.** Question: does Hydra's end match the game's on more activations and other charts? Pass: game end minus Hydra's end under 5 ms on at least two more activations, one not in 4/4; fail: a larger gap. Needs Star Power activation and a menu start.
