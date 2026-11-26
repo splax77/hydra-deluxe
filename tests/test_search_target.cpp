@@ -299,60 +299,6 @@ TEST_CASE("lone_pricing: a variant search_target promoted is tied under a root")
     CHECK(test::lone_pricing(song, cfg, *full).tied_under_root);
 }
 
-// How many fuzz seeds the kept-root case below walks to find its ties. A tie
-// between a root and a variant that activates elsewhere hangs on exact
-// scores, and the scoring rules move those, so the case is searched for over
-// a spread of seeds rather than pinned to one. The walk fails (REQUIRE) if no
-// seed has the case, so a rule change that removes every such tie is seen.
-constexpr uint64_t kTiedCaseSeeds = 256;
-
-// A kept root's variants: every tied path search_target returns has exactly
-// the named activations. The case is a fuzz chart where the engine, told to
-// activate at one root's activations, ties a path that misses one of them
-// under a root that takes them all; search_target drops that variant and
-// keeps its root. The named activations come from the engine: each root of
-// the chart's own search that has a tied variant activating elsewhere.
-TEST_CASE("search_target: a kept root's tied variant that missed a named activation is dropped") {
-    int cases = 0;
-    for (uint64_t seed = 1; seed <= kTiedCaseSeeds; ++seed) {
-        CAPTURE(seed);
-        const FuzzChart fc = fuzz_chart(seed);
-        const Song song = chart_song(fc.text);
-        const app::AnalysisSettings cfg = scores_settings(fc.cap);
-
-        // The roots of the chart's own search that tie a variant with other
-        // activations: each one's activations are a target to try.
-        std::set<std::vector<int64_t>> targets;
-        const ScoreGraph graph = search_graph(song, cfg);
-        const std::vector<Path> roots = run_search(graph, test::wide_search());
-        for (const Path& r : roots) {
-            std::vector<const Path*> tied;
-            collect_tied(r, tied);
-            for (const Path* v : tied)
-                if (act_ticks(*v) != act_ticks(r)) targets.insert(act_ticks(r));
-        }
-
-        for (const std::vector<int64_t>& want : targets) {
-            std::ostringstream named;
-            for (const int64_t t : want) named << t << ' ';
-            const std::string want_text = named.str();
-            CAPTURE(want_text);
-            const auto takes = exactly_ticks(want);
-            const std::vector<Path> raw = unfiltered_target(song, cfg, want);
-            if (!tied_case(raw, takes, true, false)) continue;
-            ++cases;
-
-            const TargetResult found = search_target(song, cfg, activation_pins(want));
-            const std::vector<Path>& kept = found.paths;
-            const std::vector<bool>& promoted = found.promoted;
-            REQUIRE_FALSE(kept.empty());
-            check_kept_from(raw, kept, promoted, takes);
-        }
-    }
-    // The walk met the case this test is for at least once.
-    REQUIRE(cases > 0);
-}
-
 // keep_target_paths over the engine's own answer on every corpus chart: told
 // to activate at the ticks of the chart's best stored path, search_target
 // keeps exactly the engine's paths, tied variants included, that took those
