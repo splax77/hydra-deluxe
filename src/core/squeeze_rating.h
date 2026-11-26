@@ -96,6 +96,14 @@ struct SteadySpans {
 };
 SteadySpans steady_spans(int64_t anchor_tick, int64_t end_tick, const SongTiming& timing);
 
+// The same two sides around a moment `at_ms` that need not sit on a tick,
+// such as an end a lead has moved: back to the last change strictly before
+// it and on to the first change strictly after it, each unset when there is
+// none. The schedule's read ranges around a planned end read it
+// (tools/replay_schedule.cpp, end_link).
+std::pair<std::optional<double>, std::optional<double>> steady_spans_at_ms(double at_ms,
+                                                                           const SongTiming& timing);
+
 // ---- rating pieces --------------------------------------------------------
 
 // The identity transfer scale, x1.00: frontend timing that stretches nothing.

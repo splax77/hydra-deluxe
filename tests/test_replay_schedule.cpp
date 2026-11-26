@@ -995,59 +995,20 @@ TEST_CASE("schedule: an activation that needs both directions is refused naming 
     CHECK(refusals[0].find("late for chord " + std::to_string(in.squeeze_chord)) != std::string::npos);
 }
 
-TEST_CASE("schedule: a lead that moves the own end across a steady span is cut to the span") {
-    // A squeeze-out whose anchor leads early by the equal-room split, ratio
-    // 1: a tempo change nearer its end than the end moves caps the lead where
-    // the end reaches it, and both presses still have room there, so the
-    // capped lead is the lead.
-    schedule::SqueezeGeometry g = sqout(48.15, 60545.26, 53.59, 60573.35, 1.0);
-    const double lead = schedule::equal_room_lead_ms(g);
-    REQUIRE(lead > 0.0);
-    g.steady.before_end_ms = lead / 2;
-    std::vector<std::string> refusals;
-    const std::optional<double> cut = schedule::anchor_lead_ms({g}, refusals);
-    INFO((refusals.empty() ? std::string() : refusals[0]));
-    REQUIRE(cut.has_value());
-    CHECK(g.end_ms - schedule::squeeze_end_at_lead_ms(g, *cut) == doctest::Approx(*g.steady.before_end_ms));
-    CHECK(refusals.empty());
-    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *cut);
-    CHECK(s.anchor_room_ms >= 0.0);
-    CHECK(s.squeeze_room_ms >= 0.0);
-    // A change on the anchor's own side sets no cap: the end moves by the
-    // engine's rule across it.
-    g.steady.before_end_ms.reset();
-    g.steady.before_anchor_ms = lead / 2;
-    refusals.clear();
-    const std::optional<double> past_anchor = schedule::anchor_lead_ms({g}, refusals);
-    REQUIRE(past_anchor.has_value());
-    CHECK(*past_anchor == lead);
-    CHECK(refusals.empty());
-    // A change farther away than the end moves leaves the equal-room lead alone.
-    g.steady.before_anchor_ms.reset();
-    g.steady.before_end_ms = lead * 2;
-    refusals.clear();
-    const std::optional<double> whole = schedule::anchor_lead_ms({g}, refusals);
-    REQUIRE(whole.has_value());
-    CHECK(*whole == lead);
-    CHECK(refusals.empty());
-}
-
-TEST_CASE("schedule: a lead cut by a steady span that leaves a press no room is refused naming the span") {
+TEST_CASE("schedule: a squeeze-out that needs a 40 ms lead plans at equal room") {
     // A squeeze-out 80 ms past its end's chord with 50 ms sides needs the
-    // anchor 40 ms early. A tempo change 10 ms before the end caps the lead
-    // where the end has moved 10 ms (ratio 1), where it still sits 70 ms past
-    // the squeeze chord, outside its 50 ms side.
+    // anchor 40 ms early (ratio 1), and each press keeps 10 ms. The lead's
+    // move across tempo changes is pinned on the two-tempo map near the end
+    // of this file.
     schedule::SqueezeGeometry g = sqout(50.0, 1000.0, 50.0, 1080.0, 1.0);
-    REQUIRE(schedule::equal_room_lead_ms(g) > 10.0);
-    g.steady.before_end_ms = 10.0;
-    REQUIRE(schedule::split_at_lead(g, 10.0).squeeze_room_ms < 0.0);
     std::vector<std::string> refusals;
-    CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
-    REQUIRE(refusals.size() == 1);
-    // The line names the span that set the cap and how long it is.
-    CHECK(refusals[0].find("before_end_ms") != std::string::npos);
-    CHECK(refusals[0].find(std::to_string(*g.steady.before_end_ms)) != std::string::npos);
-    CHECK(refusals[0].find("so one press has none") != std::string::npos);
+    const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
+    REQUIRE(lead.has_value());
+    CHECK(*lead == doctest::Approx(40.0));
+    CHECK(refusals.empty());
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *lead);
+    CHECK(s.anchor_room_ms == doctest::Approx(10.0));
+    CHECK(s.squeeze_room_ms == doctest::Approx(10.0));
 }
 
 TEST_CASE("schedule: a press that reaches a neighbour on its pad is refused naming both chords") {
@@ -1172,7 +1133,7 @@ namespace {
 
 // The hand-built squeeze-in the next test works by hand: an anchor (side 60)
 // late for a chord (side 50) 40 ms past the end at 1,000 ms, ratio 1.0 on the
-// late side. The read-end test further down reuses it.
+// late side. The narrow-side test further down reuses it.
 schedule::SqueezeGeometry hand_built_squeeze_in() {
     schedule::SqueezeGeometry g;
     g.anchor_press = Press::Late;  // a timed squeeze-in's anchor
@@ -2045,9 +2006,9 @@ const json& read_after(const json& sch, int chord) {
 // The own end the player's sum gives for a read of `read_ms` on press `p`
 // (retime_from_end in tools/ch_probe/experiments/play_chart.py does it live).
 double own_end_at_read(const json& p, double read_ms) {
-    const double stored = p["read_stored_end_ms"].get<double>();
-    const double c = p["conversion"][read_ms >= stored ? "late" : "early"].get<double>();
-    return p["own_stored_end_ms"].get<double>() + c * (read_ms - stored);
+    const double aim = p["aim_end_ms"].get<double>();
+    const double c = p["conversion"][read_ms >= aim ? "late" : "early"].get<double>();
+    return p["own_end_ms"].get<double>() + c * (read_ms - aim);
 }
 
 // The overfill shape with a third step: the clamp on chord 2 sets an end at
@@ -2208,8 +2169,12 @@ TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
     // the step it names), and a read after a plain-pressed chord, judged at
     // its own time, is planned at its stored end.
     std::set<int> led;
+    std::map<int, double> anchor_aim;  // a led chord's planned judge offset, later positive
     for (const json& p : sch["presses"])
-        if (p["rule"] == "anchor") led.insert(p["chord"].get<int>());
+        if (p["rule"] == "anchor") {
+            led.insert(p["chord"].get<int>());
+            anchor_aim[p["chord"].get<int>()] = p["aim_ms"].get<double>();
+        }
     for (size_t x = 0; x < sch["chords"].size(); ++x) {
         for (const json& r : sch["chords"][x]["reads"]) {
             INFO("the read after chord " << x);
@@ -2253,13 +2218,25 @@ TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
                   doctest::Approx(schedule::sqin_fallback_before_ms(row["ms"].get<double>(),
                                                                     row["side_ms"].get<double>())));
         }
+        CHECK(p["conversion_from"] == "plan");
         if (p["rule"] == "sp_end") {
-            // A press on the final end converts from the read's step to the
-            // final end's ratio.
-            const json& act = sch["activations"][r["activation"].get<size_t>()];
-            for (const char* side : {"early", "late"})
-                CHECK(p["conversion"][side].get<double>() * r["ratio"][side].get<double>() ==
-                      doctest::Approx(act["end_ratio"][side].get<double>()));
+            // A press on the final end converts a read of the read's step to
+            // the final end by the slope of one against the other at the
+            // planned judge offset of the chord the read follows
+            // (plan_conversion): the anchor's aim when that chord is led,
+            // its own time when it is pressed plain.
+            const Activation& act = *pd.acts.at(r["activation"].get<size_t>());
+            const size_t step = r["step"].get<size_t>();
+            const size_t last = act.sp_end_steps.size() - 1;
+            const int x = p["end_read_after"].get<int>();
+            const double offset = led.count(x) > 0 ? anchor_aim.at(x) : 0.0;
+            const std::optional<TransferScale> c =
+                schedule::plan_conversion(act.end_anchor_tick(step), act.sp_end_steps.at(step).end_tick,
+                                          act.end_anchor_tick(last), act.sp_end_steps.at(last).end_tick, offset,
+                                          timing);
+            REQUIRE(c.has_value());
+            CHECK(p["conversion"]["early"].get<double>() == doctest::Approx(c->early));
+            CHECK(p["conversion"]["late"].get<double>() == doctest::Approx(c->late));
         }
     }
     CHECK(timed > 0);  // pitch_dark() chose a path with a timed squeeze-in
@@ -2306,19 +2283,30 @@ TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
         if (!p["end_read_after"].is_null()) continue;
         CHECK(p["own_end_ms"].is_null());
         CHECK(p["conversion"].is_null());
+        CHECK(p["conversion_from"].is_null());
     }
 }
 
-TEST_CASE("schedule: Pitch Dark's read range is its read end's steady span") {
+TEST_CASE("schedule: Pitch Dark's read range is the steady span around its planned ends") {
     const PitchDark pd = pitch_dark();
     const json& sch = pd.sch;
     INFO(sch["refusals"].dump());
 
-    // Each timed press's read range is its read end as stored, less the
-    // steady span before that end and plus the one after it
-    // (steady_spans from the read's chord to its step's end), each side
-    // null where no tempo change bounds it. A press with no end has none.
+    // Each timed press's read range runs around the read its aim assumed,
+    // as far as a read may stray before the read end or the own end leaves
+    // its steady span around its planned place (steady_spans_at_ms), the own
+    // end's span carried into read terms by the conversion's side. Each side
+    // is null where no tempo change bounds it. A press with no end has none.
     const SongTiming& timing = pd.song->timing();
+    auto nearer = [](std::optional<double> a, std::optional<double> b) -> std::optional<double> {
+        if (!a) return b;
+        if (!b) return a;
+        return std::min(*a, *b);
+    };
+    auto in_read = [](std::optional<double> own_span, double c) -> std::optional<double> {
+        if (!own_span || !(c > 0.0)) return std::nullopt;
+        return *own_span / c;
+    };
     int timed = 0;
     for (const json& p : sch["presses"]) {
         INFO("chord " << p["chord"].get<int>() << " " << p["rule"].get<std::string>());
@@ -2327,23 +2315,23 @@ TEST_CASE("schedule: Pitch Dark's read range is its read end's steady span") {
             continue;
         }
         ++timed;
-        const int x = p["end_read_after"].get<int>();
-        const json& r = read_after(sch, x);
-        const Activation& act = *pd.acts.at(r["activation"].get<size_t>());
-        const int64_t end_tick = act.sp_end_steps.at(r["step"].get<size_t>()).end_tick;
-        const SteadySpans spans =
-            steady_spans(sch["chords"][static_cast<size_t>(x)]["tick"].get<int64_t>(), end_tick, timing);
-        const double stored = r["stored_end_ms"].get<double>();
+        const double aim_end = p["aim_end_ms"].get<double>();
+        const auto [read_before, read_after_span] = steady_spans_at_ms(aim_end, timing);
+        const auto [own_before, own_after] = steady_spans_at_ms(p["own_end_ms"].get<double>(), timing);
+        const std::optional<double> low =
+            nearer(read_before, in_read(own_before, p["conversion"]["early"].get<double>()));
+        const std::optional<double> high =
+            nearer(read_after_span, in_read(own_after, p["conversion"]["late"].get<double>()));
         const json& range = p["read_range_ms"];
         REQUIRE(range.is_array());
         REQUIRE(range.size() == 2);
-        if (spans.before_end_ms) {
-            CHECK(range[0].get<double>() == doctest::Approx(stored - *spans.before_end_ms));
+        if (low) {
+            CHECK(range[0].get<double>() == doctest::Approx(aim_end - *low));
         } else {
             CHECK(range[0].is_null());
         }
-        if (spans.after_end_ms) {
-            CHECK(range[1].get<double>() == doctest::Approx(stored + *spans.after_end_ms));
+        if (high) {
+            CHECK(range[1].get<double>() == doctest::Approx(aim_end + *high));
         } else {
             CHECK(range[1].is_null());
         }
@@ -2351,74 +2339,72 @@ TEST_CASE("schedule: Pitch Dark's read range is its read end's steady span") {
     CHECK(timed > 0);  // pitch_dark() chose a path with a timed squeeze-in
 }
 
-TEST_CASE("schedule: a lead that moves the read end past a tempo change is cut, or refused naming its span") {
-    // The hand-built squeeze-in of the mirror case above. Its read end is a
-    // step of its own, with a tempo change 10 ms after it; the read end's
-    // ratio sets how far the anchor's lead moves it.
+TEST_CASE("schedule: a narrow squeeze-in plans at its equal-room lead, whatever its read end does") {
+    // The hand-built squeeze-in of the mirror case above, with its squeeze
+    // side narrowed to 30 ms. The lead reads only the squeeze's own end: a
+    // read end the lead moves far, past a tempo change, no longer cuts it.
+    // What bounds the read instead is the range around the planned read
+    // (read_range_around_plan), and the player converts a read there by the
+    // slope at the plan (plan_conversion); the tests at the end of this file
+    // pin both.
     schedule::SqueezeGeometry g = hand_built_squeeze_in();
-    const double lead = schedule::equal_room_lead_ms(g);
-    schedule::ReadEnd read;
-    read.tick = 900;
-    read.steady.after_end_ms = 10.0;
-
-    // A lead that would move the read end 20 ms is cut to the one that moves
-    // it the span's 10 ms, half the lead, where both presses keep room.
-    read.ratio = TransferScale{1.0, 20.0 / lead};
-    g.read_end = read;
-    std::vector<std::string> refusals;
-    const std::optional<double> cut = schedule::anchor_lead_ms({g}, refusals);
-    INFO((refusals.empty() ? std::string() : refusals[0]));
-    REQUIRE(cut.has_value());
-    CHECK(*cut == doctest::Approx(lead / 2));
-    CHECK(refusals.empty());
-
-    // One that moves it 5 ms keeps the equal-room lead.
-    read.ratio = TransferScale{1.0, 5.0 / lead};
-    g.read_end = read;
-    refusals.clear();
-    const std::optional<double> whole = schedule::anchor_lead_ms({g}, refusals);
-    REQUIRE(whole.has_value());
-    CHECK(*whole == lead);
-    CHECK(refusals.empty());
-
-    // A narrower squeeze side with a read end that moves 1000 ms per lead
-    // caps the lead so near zero that the end stays outside the squeeze
-    // chord's side: refused, naming the read end's span.
     g.squeeze_side_ms = 30.0;
-    read.ratio = TransferScale{1.0, 1000.0 / schedule::equal_room_lead_ms(g)};
-    g.read_end = read;
-    refusals.clear();
-    CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
-    REQUIRE(refusals.size() == 1);
-    CHECK(refusals[0].find("anchor chord 1") != std::string::npos);
-    CHECK(refusals[0].find("the read end at tick 900's steady span after_end_ms") != std::string::npos);
+    const double lead = schedule::equal_room_lead_ms(g);
+    REQUIRE(lead > 0.0);
+    std::vector<std::string> refusals;
+    const std::optional<double> got = schedule::anchor_lead_ms({g}, refusals);
+    INFO((refusals.empty() ? std::string() : refusals[0]));
+    REQUIRE(got.has_value());
+    CHECK(*got == lead);
+    CHECK(refusals.empty());
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *got);
+    CHECK(s.anchor_room_ms >= 0.0);
+    CHECK(s.squeeze_room_ms >= 0.0);
+    CHECK(s.anchor_room_ms == doctest::Approx(s.squeeze_room_ms));
 }
 
-TEST_CASE("schedule: a tempo change on an end splits the conversion's sides") {
+TEST_CASE("schedule: a tempo change on an end splits the conversion's sides only at a plan on it") {
     // The change on the own end's tick: that end's scale has two sides, the
-    // read end's has one, so the conversion's sides differ, and the file
-    // carries both.
+    // read end's has one, so at offset 0 the slopes' sides differ, each the
+    // step ratios' quotient. The file's conversion is the slope at the
+    // anchor's planned offset (plan_conversion), where the moved own end may
+    // sit off the change and both sides agree.
     {
         const Overfill o = three_step_overfill(int64_t{3082});
+        const SongTiming& timing = o.song.timing();
         const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
         INFO(s["refusals"].dump());
         const std::vector<json> late = presses_of(s, 4, "squeeze_out_late");
         REQUIRE(late.size() == 1);
-        const std::optional<TransferScale> own = step_transfer_scale(o.act, 2, o.song.timing());
-        const std::optional<TransferScale> read = step_transfer_scale(o.act, 1, o.song.timing());
+        CHECK(late[0]["end_read_after"].get<int>() == 2);
+        CHECK(read_after(s, 2)["step"].get<size_t>() == 1);
+        const std::optional<TransferScale> own = step_transfer_scale(o.act, 2, timing);
+        const std::optional<TransferScale> read = step_transfer_scale(o.act, 1, timing);
         REQUIRE(own.has_value());
         REQUIRE(read.has_value());
         REQUIRE(own->early != own->late);
+        auto conversion_at = [&](double offset) {
+            return schedule::plan_conversion(o.act.end_anchor_tick(1), o.act.sp_end_steps[1].end_tick,
+                                             o.act.end_anchor_tick(2), o.act.sp_end_steps[2].end_tick, offset,
+                                             timing);
+        };
+        const std::optional<TransferScale> at_zero = conversion_at(0.0);
+        REQUIRE(at_zero.has_value());
+        CHECK(at_zero->early != doctest::Approx(at_zero->late));
+        CHECK(at_zero->early == doctest::Approx(own->early / read->early));
+        CHECK(at_zero->late == doctest::Approx(own->late / read->late));
+        // The file converts at chord 2's aim when it leads, at its own time
+        // when it is pressed plain.
+        const std::vector<json> anchor = presses_of(s, 2, "anchor");
+        const std::optional<TransferScale> at_plan =
+            conversion_at(anchor.empty() ? 0.0 : anchor[0]["aim_ms"].get<double>());
+        REQUIRE(at_plan.has_value());
         const json& conv = late[0]["conversion"];
-        CHECK(conv["early"].get<double>() != conv["late"].get<double>());
-        const TransferScale want = schedule::end_conversion(*own, *read);
-        CHECK(conv["early"].get<double>() == want.early);
-        CHECK(conv["late"].get<double>() == want.late);
-        CHECK(late[0]["end_read_after"].get<int>() == 2);
-        CHECK(read_after(s, 2)["step"].get<size_t>() == 1);
+        CHECK(conv["early"].get<double>() == doctest::Approx(at_plan->early));
+        CHECK(conv["late"].get<double>() == doctest::Approx(at_plan->late));
     }
-    // A change on the anchor's tick moves both ends' scales alike, so it
-    // cancels in the conversion; with no change at all the sides are 1.
+    // A change on the anchor's tick moves both ends alike, so it cancels in
+    // the conversion; with no change at all the sides are 1.
     for (const std::optional<int64_t> change : {std::optional<int64_t>{1536}, std::optional<int64_t>{}}) {
         const Overfill o = three_step_overfill(change);
         const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
@@ -2438,8 +2424,8 @@ TEST_CASE("schedule: read_at_own_ms runs the conversion backwards on its own sid
     const double read_stored = 1000.0;
     const double own_stored = 2000.0;
     const TransferScale sides{0.5, 2.0};
-    l.read_stored_end_ms = read_stored;
-    l.own_stored_end_ms = own_stored;
+    l.aim_end_ms = read_stored;
+    l.own_end_ms = own_stored;
     l.conversion = sides;
     // At or after the own stored end: the late side.
     const double after = own_stored + 10.0;
@@ -2450,7 +2436,7 @@ TEST_CASE("schedule: read_at_own_ms runs the conversion backwards on its own sid
     CHECK(schedule::read_at_own_ms(l, before) == doctest::Approx(read_stored + (before - own_stored) / sides.early));
     // Two ends of one step: the conversion moves the read one for one, on
     // both sides.
-    l.conversion = schedule::end_conversion(TransferScale{1.3, 1.1}, TransferScale{1.3, 1.1});
+    l.conversion = TransferScale{1.0, 1.0};
     CHECK(schedule::read_at_own_ms(l, after) == doctest::Approx(read_stored + (after - own_stored)));
     CHECK(schedule::read_at_own_ms(l, before) == doctest::Approx(read_stored + (before - own_stored)));
 }
@@ -2572,7 +2558,7 @@ SongTiming two_tempo_timing(std::optional<int64_t> slow_again) {
 // tempo change, pressed late, its end on tick 3072 in the 240 BPM section,
 // and the squeeze chord `gap_ms` past that end; both sides 50 ms. Every
 // number the lead reads comes off the engine: the ratio is
-// transfer_scale_between's, the spans steady_spans'.
+// transfer_scale_between's, the end's moves end_at_lead_ms'.
 schedule::SqueezeGeometry squeeze_in_across_change(const SongTiming& timing, double gap_ms) {
     schedule::SqueezeGeometry g;
     g.anchor_press = Press::Late;
@@ -2586,7 +2572,6 @@ schedule::SqueezeGeometry squeeze_in_across_change(const SongTiming& timing, dou
     g.squeeze_ms = g.end_ms + gap_ms;
     g.squeeze_side_ms = 50.0;
     g.ratio = *transfer_scale_between(768, 3072, timing);
-    g.steady = steady_spans(768, 3072, timing);
     g.timing = &timing;
     return g;
 }
@@ -2640,12 +2625,13 @@ TEST_CASE("schedule: a lead that crosses a tempo change after the anchor fits at
     // both presses keep equal room.
     const SongTiming timing = two_tempo_timing(std::nullopt);
     const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 70.0);
-    REQUIRE(g.steady.after_anchor_ms.has_value());
+    const SteadySpans spans = steady_spans(768, 3072, timing);
+    REQUIRE(spans.after_anchor_ms.has_value());
     const double lead_needed = schedule::equal_room_lead_ms(g);
-    REQUIRE(lead_needed > *g.steady.after_anchor_ms);
+    REQUIRE(lead_needed > *spans.after_anchor_ms);
     schedule::SqueezeGeometry ratio_only = g;
     ratio_only.timing = nullptr;
-    REQUIRE(schedule::split_at_lead(ratio_only, *g.steady.after_anchor_ms).squeeze_room_ms < 0.0);
+    REQUIRE(schedule::split_at_lead(ratio_only, *spans.after_anchor_ms).squeeze_room_ms < 0.0);
 
     std::vector<std::string> refusals;
     const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
@@ -2663,20 +2649,107 @@ TEST_CASE("schedule: a lead that crosses a tempo change after the anchor fits at
     CHECK(s.planned_end_ms - g.end_ms > g.ratio.late * *lead);
 }
 
-TEST_CASE("schedule: a lead that crosses a tempo change and still leaves a press no room is refused") {
-    // The same squeeze with the tempo falling back to 120 BPM four ticks
-    // (5.2 ms) after its end: the end may move only that far before the
-    // player's conversion stops holding, and there the squeeze chord still
-    // sits about 65 ms past it, outside its 50 ms side.
-    const SongTiming timing = two_tempo_timing(int64_t{3076});
+// ---- the conversion taken at the plan ---------------------------------------
+// The squeeze-in above on the map whose tempo falls back to 120 BPM at tick
+// 3076, four ticks (5.2 ms) after its own end at tick 3072. With a 70 ms gap
+// the equal-room lead (about 26 ms late) carries the anchor past the change
+// at tick 769, into 240 BPM, and the own end past tick 3076, into 120 BPM.
+// There each ms of lead moves the own end 2 ms (a thousandth of a measure,
+// at 2,000 ms a measure). A read end at tick 2900, moved by the same anchor,
+// stays in the 240 BPM section and moves 1 ms per ms.
+
+namespace {
+
+constexpr int64_t kSlowAgainTick = 3076;
+constexpr int64_t kReadTick = 2900;
+
+// The read end at tick 2900 and the own end at tick 3072, both moved by the
+// anchor on tick 768 judged `offset_ms` off its time.
+double read_end_at(double offset_ms, const SongTiming& timing) {
+    return schedule::end_at_offset_ms(768, kReadTick, offset_ms, timing);
+}
+double own_end_at(double offset_ms, const SongTiming& timing) {
+    return schedule::end_at_offset_ms(768, 3072, offset_ms, timing);
+}
+
+}  // namespace
+
+TEST_CASE("schedule: a lead that moves the own end past a tempo change plans, converting at the plan") {
+    const SongTiming timing = two_tempo_timing(kSlowAgainTick);
     const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 70.0);
-    REQUIRE(g.steady.after_end_ms.has_value());
-    REQUIRE(schedule::split_at_lead(g, schedule::equal_room_lead_ms(g)).squeeze_room_ms >= 0.0);
+    const double lead_needed = schedule::equal_room_lead_ms(g);
+    // The planned own end sits past the change after it.
+    REQUIRE(own_end_at(lead_needed, timing) > timing.timecode(kSlowAgainTick).ms());
+    std::vector<std::string> refusals;
+    const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
+    INFO((refusals.empty() ? std::string() : refusals[0]));
+    REQUIRE(lead.has_value());
+    CHECK(refusals.empty());
+    CHECK(*lead == lead_needed);
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *lead);
+    CHECK(s.anchor_room_ms >= 0.0);
+    CHECK(s.squeeze_room_ms >= 0.0);
+    CHECK(s.anchor_room_ms == doctest::Approx(s.squeeze_room_ms));
+
+    // The conversion from the read end to the own end, taken at the plan:
+    // 2 ms of own end per ms of read on both sides. At offset 0 both ends
+    // move alike, so there it is 1; a conversion taken there would be wrong
+    // here by half.
+    const std::optional<TransferScale> at_plan = schedule::plan_conversion(768, kReadTick, 768, 3072, *lead, timing);
+    REQUIRE(at_plan.has_value());
+    CHECK(at_plan->early == doctest::Approx(2.0));
+    CHECK(at_plan->late == doctest::Approx(2.0));
+    const std::optional<TransferScale> at_zero = schedule::plan_conversion(768, kReadTick, 768, 3072, 0.0, timing);
+    REQUIRE(at_zero.has_value());
+    CHECK(at_zero->early == doctest::Approx(1.0));
+    CHECK(at_zero->late == doctest::Approx(1.0));
+}
+
+TEST_CASE("schedule: a read inside the range around the plan gives the engine's own end") {
+    const SongTiming timing = two_tempo_timing(kSlowAgainTick);
+    const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 70.0);
+    const double lead = schedule::equal_room_lead_ms(g);
+    schedule::EndLink link;
+    link.read_stored_end_ms = read_end_at(0.0, timing);
+    link.aim_end_ms = read_end_at(lead, timing);
+    link.own_stored_end_ms = own_end_at(0.0, timing);
+    link.own_end_ms = own_end_at(lead, timing);
+    const std::optional<TransferScale> c = schedule::plan_conversion(768, kReadTick, 768, 3072, lead, timing);
+    REQUIRE(c.has_value());
+    link.conversion = *c;
+    schedule::read_range_around_plan(link, timing);
+
+    // The press lands 3 ms off its aim either way: the read it gives, fed
+    // through the conversion, is the engine's own end at that offset, and
+    // read_at_own_ms runs it back.
+    for (const double miss : {-3.0, 3.0}) {
+        INFO("the anchor judged " << miss << " ms off its aim");
+        const double read = read_end_at(lead + miss, timing);
+        CHECK((!link.read_low_ms || read >= *link.read_low_ms));
+        CHECK((!link.read_high_ms || read <= *link.read_high_ms));
+        CHECK(schedule::own_at_read_ms(link, read) == doctest::Approx(own_end_at(lead + miss, timing)));
+        CHECK(schedule::read_at_own_ms(link, own_end_at(lead + miss, timing)) == doctest::Approx(read));
+    }
+    // The range's early edge is the read at which the own end, carried back
+    // by the conversion, reaches the change at tick 3076: past it the own
+    // end moves at the other tempo and the conversion stops holding.
+    REQUIRE(link.read_low_ms.has_value());
+    CHECK(schedule::own_at_read_ms(link, *link.read_low_ms) ==
+          doctest::Approx(timing.timecode(kSlowAgainTick).ms()));
+}
+
+TEST_CASE("schedule: a lead with no room still refuses on a map with tempo changes") {
+    // The squeeze chord 80 ms before the own end instead of after it: the
+    // equal-room lead is below zero, the other way, so the lead is zero,
+    // where the end stays 80 ms past the chord, outside its 50 ms side.
+    const SongTiming timing = two_tempo_timing(kSlowAgainTick);
+    const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, -80.0);
+    REQUIRE(schedule::equal_room_lead_ms(g) < 0.0);
+    REQUIRE(schedule::split_at_lead(g, 0.0).squeeze_room_ms < 0.0);
     std::vector<std::string> refusals;
     CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
     REQUIRE(refusals.size() == 1);
     CHECK(refusals[0].find("anchor chord 1 cannot be timed late for chord 2") != std::string::npos);
-    CHECK(refusals[0].find("the steady span after_end_ms for chord 2 is " +
-                           std::to_string(*g.steady.after_end_ms)) != std::string::npos);
+    CHECK(refusals[0].find("the other way") != std::string::npos);
     CHECK(refusals[0].find("so one press has none") != std::string::npos);
 }

@@ -120,6 +120,12 @@ FALLBACK_ACTIONS = (FALLBACK_JOIN, FALLBACK_END_BAND, FALLBACK_PLAIN)
 END_FIELDS = ("own_end_ms", "read_stored_end_ms", "own_stored_end_ms", "conversion",
               "read_range_ms")
 
+# The `conversion_from` word of a file whose conversion and read range are
+# taken around the planned ends (tools/replay_schedule.cpp, end_link). A file
+# without the key is older: its conversion is taken around the stored ends,
+# and own_end_now_ms plays it that way.
+CONVERSION_FROM_PLAN = "plan"
+
 # The score is read this long after a press: a dense chart's next chord comes
 # sooner than constants.INPUT_SETTLE_MS. The 5 ms is an engineering choice;
 # no rule or ruling names it.
@@ -195,6 +201,7 @@ class Press:
     read_stored_end_ms: Optional[float] = None
     own_stored_end_ms: Optional[float] = None
     conversion: Optional[Mapping[str, float]] = None
+    conversion_from: Optional[str] = None
     read_range_ms: Optional[Tuple[Optional[float], Optional[float]]] = None
     fallback: Optional[Mapping] = None
     planned_end_ms: Optional[float] = None
@@ -427,18 +434,37 @@ def _end_fields(entry: _Fields, path: str, k: int) -> dict:
     if fields["read_range_ms"] is not None:
         low, high = fields["read_range_ms"]
         fields["read_range_ms"] = (low, high)
+    conversion_from = entry.get("conversion_from")
+    if conversion_from not in (None, CONVERSION_FROM_PLAN):
+        raise ValueError(f"{path}: {where} has `conversion_from` {conversion_from!r}, which this "
+                         f"player does not know; make the file again with hydra_replay schedule")
+    if conversion_from == CONVERSION_FROM_PLAN and entry["aim_end_ms"] is None:
+        raise ValueError(f"{path}: {where} has a null `aim_end_ms`; make the file again "
+                         f"with hydra_replay schedule")
+    fields["conversion_from"] = conversion_from
     return fields
+
+
+def _conversion_base(press: Press) -> Tuple[float, float]:
+    """The read end and the own end `press`'s conversion is taken around: the
+    planned ones (`aim_end_ms`, `own_end_ms`) for a file that says
+    `conversion_from: plan`, else the stored ones, as an older file's
+    conversion was worked out."""
+    if press.conversion_from == CONVERSION_FROM_PLAN:
+        return press.aim_end_ms, press.own_end_ms
+    return press.read_stored_end_ms, press.own_stored_end_ms
 
 
 def own_end_now_ms(press: Press, read_end_ms: float) -> float:
     """Where `press`'s own end is once the game's read end is `read_end_ms`:
-    design point 3 of
-    `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`).
-    Every number in the sum is the file's; the schedule (tools/replay_schedule.cpp)
-    worked out the conversion."""
-    side = "late" if read_end_ms >= press.read_stored_end_ms else "early"
-    return (press.own_stored_end_ms
-            + press.conversion[side] * (read_end_ms - press.read_stored_end_ms))
+    the base own end plus the conversion times the read's error around the
+    base read end, the late side for a read at or after it
+    (_conversion_base names the base). Every number in the sum is the file's;
+    the schedule (tools/replay_schedule.cpp, own_at_read_ms) worked out the
+    conversion."""
+    base_read_ms, base_own_ms = _conversion_base(press)
+    side = "late" if read_end_ms >= base_read_ms else "early"
+    return base_own_ms + press.conversion[side] * (read_end_ms - base_read_ms)
 
 
 def _in_read_range(press: Press, read_end_ms: float) -> bool:

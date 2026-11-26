@@ -172,6 +172,21 @@ SteadySpans steady_spans(int64_t anchor_tick, int64_t end_tick, const SongTiming
     return out;
 }
 
+std::pair<std::optional<double>, std::optional<double>> steady_spans_at_ms(double at_ms,
+                                                                           const SongTiming& timing) {
+    std::optional<double> before;
+    std::optional<double> after;
+    // The changes are sorted by tick, so by time too: the last one before
+    // the moment is the nearest on that side, the first one after it the
+    // nearest on the other.
+    for (const int64_t k : measure_length_changes(timing)) {
+        const double t = timing.ms_index().at(k);
+        if (t < at_ms) before = at_ms - t;
+        else if (t > at_ms && !after) after = t - at_ms;
+    }
+    return {before, after};
+}
+
 namespace {
 
 // The combined squeeze budget for a given window: the one formula behind

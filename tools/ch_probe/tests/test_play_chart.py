@@ -3066,5 +3066,68 @@ def replace_press(chord, index):
         dataclasses.replace(p, band=None, no_frame_in_band=True) for p in chord.presses))
 
 
+class PlanConversionTest(unittest.TestCase):
+    """A file that says `conversion_from: plan` converts a read around the
+    planned ends; one without the key is older and converts around the stored
+    ends, as it always did. Every number is a hand-picked test input: the
+    planned read is 520 ms and the planned own end 1000 ms, while the stored
+    ends are 500 and 990 ms, so the two bases give different own ends."""
+
+    def _press(self, **more):
+        fields = dict(aim_end_ms=520.0, own_end_ms=1000.0, read_stored_end_ms=500.0,
+                      own_stored_end_ms=990.0, conversion={"early": 0.5, "late": 2.0},
+                      read_range_ms=None)
+        fields.update(more)
+        return _timed_press(**fields)
+
+    def test_a_plan_file_converts_around_the_planned_ends(self):
+        press = self._press(conversion_from=play_chart.CONVERSION_FROM_PLAN)
+        # 10 ms after the planned read at 2 is 20 ms after the planned own end.
+        self.assertAlmostEqual(play_chart.own_end_now_ms(press, 530.0), 1020.0, delta=1e-9)
+        # 10 ms before it at 0.5 is 5 ms before.
+        self.assertAlmostEqual(play_chart.own_end_now_ms(press, 510.0), 995.0, delta=1e-9)
+        # The planned read gives the planned own end.
+        self.assertAlmostEqual(play_chart.own_end_now_ms(press, 520.0), 1000.0, delta=1e-9)
+        (late,) = play_chart.retime_from_end([press], 4, 530.0)
+        self.assertAlmostEqual(late.own_end_ms, 1020.0, delta=1e-9)
+
+    def test_an_older_file_still_converts_around_the_stored_ends(self):
+        press = self._press()
+        self.assertIsNone(press.conversion_from)
+        # 30 ms after the stored read at 2 is 60 ms after the stored own end.
+        self.assertAlmostEqual(play_chart.own_end_now_ms(press, 530.0), 1050.0, delta=1e-9)
+        # 10 ms before the stored read at 0.5 is 5 ms before the stored own end.
+        self.assertAlmostEqual(play_chart.own_end_now_ms(press, 490.0), 985.0, delta=1e-9)
+
+    def test_a_read_outside_the_range_around_the_plan_is_not_converted(self):
+        press = self._press(conversion_from=play_chart.CONVERSION_FROM_PLAN,
+                            read_range_ms=(515.0, 525.0))
+        (inside,) = play_chart.retime_from_end([press], 4, 524.0)
+        self.assertNotEqual(inside.retimed, play_chart.RETIMED_RANGE)
+        (outside,) = play_chart.retime_from_end([press], 4, 526.0)
+        self.assertEqual(outside.retimed, play_chart.RETIMED_RANGE)
+
+    def _fixture_press_entry(self, doc):
+        return next(e for e in doc["presses"] if e["chord"] == 465)
+
+    def test_the_older_checked_in_fixture_loads_as_stored_end(self):
+        doc = _read_json(_MOUTHS_SCHEDULE)
+        self.assertNotIn("conversion_from", self._fixture_press_entry(doc))
+        chords = _write_and_load(doc, play_chart.load_schedule).chords
+        press = next(p for c in chords for p in c.presses if p.index == 465)
+        self.assertIsNone(press.conversion_from)
+
+    def test_a_plan_marker_loads_and_an_unknown_one_is_refused(self):
+        doc = _read_json(_MOUTHS_SCHEDULE)
+        self._fixture_press_entry(doc)["conversion_from"] = play_chart.CONVERSION_FROM_PLAN
+        chords = _write_and_load(doc, play_chart.load_schedule).chords
+        press = next(p for c in chords for p in c.presses if p.index == 465)
+        self.assertEqual(press.conversion_from, play_chart.CONVERSION_FROM_PLAN)
+        self._fixture_press_entry(doc)["conversion_from"] = "stored"
+        with self.assertRaises(ValueError) as caught:
+            _write_and_load(doc, play_chart.load_schedule)
+        self.assertIn("`conversion_from`", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

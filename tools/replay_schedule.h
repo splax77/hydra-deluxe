@@ -56,16 +56,6 @@ KeptGems kept_gems(const Chord& chord, const std::vector<ReplayNote>& notes);
 // plain numbers, so the tests can pin it on the plan's own figures;
 // schedule_json reads the engine's records into these and writes the results.
 
-// The end the player reads after an anchor chord: the end of the SP-end step
-// on that chord (design point 5 of
-// `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`)).
-struct ReadEnd {
-    int64_t tick = 0;     // that step's end tick
-    TransferScale ratio;  // step_transfer_scale of that step
-    SteadySpans steady;   // steady_spans(anchor, read end)
-    int64_t anchor_tick = 0;  // Activation::end_anchor_tick of that step: the note that moves it
-};
-
 // One squeeze that needs timing, as its two presses see it: the anchor chord
 // (Activation::squeeze_anchor_tick, the overfill chord when the cap clamped,
 // else the activation) and the squeeze chord, each with its window side, and
@@ -83,7 +73,6 @@ struct SqueezeGeometry {
     double squeeze_side_ms = 0.0;
     double end_ms = 0.0;
     TransferScale ratio;  // as stored; the side the anchor moves is read off it
-    SteadySpans steady;   // steady_spans(anchor, end)
     // The song's timing and the two ticks the end moves by (the own step's
     // Activation::end_anchor_tick and end tick, step_transfer_scale's pair):
     // with them every end moves by the engine's end_at_lead_ms
@@ -93,14 +82,11 @@ struct SqueezeGeometry {
     const SongTiming* timing = nullptr;
     int64_t anchor_tick = 0;
     int64_t end_tick = 0;
-    // The read end, when the activation has a step on the anchor's chord.
-    // Unset, the read after the anchor is not planned and a refusal says so.
-    std::optional<ReadEnd> read_end;
 };
 
 // The end of `g` once its anchor is judged `lead_ms` off its chord's time,
-// the way its press goes: the one end the split, the equal-room lead and the
-// caps read.
+// the way its press goes: the one end the split, the equal-room lead and
+// anchor_lead_ms's room check read.
 double squeeze_end_at_lead_ms(const SqueezeGeometry& g, double lead_ms);
 
 // The side of `scale` an anchor pressed `anchor_press` moves an end by:
@@ -171,13 +157,12 @@ SqueezeSplit split_squeeze(const SqueezeGeometry& g);  // at equal_room_lead_ms
 // The one lead an anchor takes for every timed squeeze it moves: the largest
 // any of them needs, so each other one keeps more room than the split gives
 // it, worked out at the end squeeze_end_at_lead_ms gives, so the moved
-// anchor may cross any tempo or time signature change. When that lead is
-// below zero, or moves a squeeze's own end or its read end across that end's
-// steady span (where the player's conversion stops holding), the lead is the
-// one closest to it from zero up to the largest the spans allow, kept only
-// while every squeeze on the anchor has room on both presses. Unset, with a plain-words line in
-// `refusals`, when the squeezes need it pressed both early and late, or when
-// that closest lead leaves a press no room.
+// anchor may cross any tempo or time signature change. No steady span caps
+// it: the player converts a read around the planned ends (EndLink below).
+// When that lead is below zero, the lead is zero, kept only while every
+// squeeze on the anchor has room on both presses. Unset, with a plain-words
+// line in `refusals`, when the squeezes need it pressed both early and late,
+// or when lead zero leaves a press no room.
 std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_anchor,
                                      std::vector<std::string>& refusals);
 
@@ -190,32 +175,61 @@ double press_room_ms(double aim_ms, double side_ms);
 // `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`).
 // A press timed from an end has two ends in play: the read end, the one the player
 // reads after the anchor chord, and the own end, the one the press must land
-// before or after. Both move with the same anchor, each by its own step's
-// scale (step_transfer_scale, core/squeeze_rating.h), so an error at the read
-// end converts to the own end by the conversion. The player does the one sum
-// with these numbers (retime_from_end in
-// tools/ch_probe/experiments/play_chart.py); the schedule only runs it
-// backwards, in read_at_own_ms.
+// before or after. Both move with the same anchor press, each by the engine's
+// rule (end_at_lead_ms, core/squeeze_rating.h), so an error at the read end
+// around the planned read converts to an error at the own end around the
+// planned own end by the conversion, the slope of one against the other at
+// the plan. The player does the one sum with these numbers (own_end_now_ms
+// in tools/ch_probe/experiments/play_chart.py); the schedule writes it as
+// own_at_read_ms and runs it backwards in read_at_own_ms.
 struct EndLink {
     double read_stored_end_ms = 0.0;  // the read end as stored
     double aim_end_ms = 0.0;          // the read the press's aim assumed
     double own_stored_end_ms = 0.0;   // the own end as stored
     double own_end_ms = 0.0;          // the own end the press's aim assumed
-    TransferScale conversion;         // end_conversion of the two step scales
-    // The reads over which the conversion holds: the read end as stored, less
-    // its steady span before and plus its span after (steady_spans; design
-    // point 5). A side with no change on it is unset.
+    TransferScale conversion;         // plan_conversion: the own end's slope against the read's at the plan
+    // The reads over which the conversion holds: the planned read end, less
+    // and plus how far a read may stray before the read end or the own end
+    // leaves its steady span around its planned place (steady_spans_at_ms,
+    // the own end's span carried into read terms by the conversion). A side
+    // with no change on it is unset.
     std::optional<double> read_low_ms;
     std::optional<double> read_high_ms;
 };
 
-// The own end's scale over the read end's, each side over the same side.
-// When the two ends are one step the conversion is exactly 1 on both sides.
-TransferScale end_conversion(const TransferScale& own, const TransferScale& read);
+// The step a conversion's slope is measured over, in ms of the anchor's
+// judge offset. Small next to any steady span, so it stays on the one
+// straight piece of the engine's rule beside the plan.
+inline constexpr double kPlanSlopeStepMs = 1e-3;
 
-// The read at which the own end of `link` reaches `own_ms`: the late side of
-// the conversion when `own_ms` is at or after the own stored end, else the
-// early side.
+// Where the end at `end_tick` lands once the note at `anchor_tick` is judged
+// `offset_ms` off its time, a positive offset late and a negative one early:
+// the engine's end_at_lead_ms (core/squeeze_rating.h) on the offset's side.
+double end_at_offset_ms(int64_t anchor_tick, int64_t end_tick, double offset_ms, const SongTiming& timing);
+
+// How far the own end moves for each ms the read end moves, when one press
+// moves both and is planned `offset_ms` off its time: on each side of the
+// plan, the engine rule's move of the own end over its move of the read end.
+// `late` is the side where the read lands after the planned read, `early`
+// the side before it. Unset when the read does not move later as the press
+// does, on either side.
+std::optional<TransferScale> plan_conversion(int64_t read_anchor_tick, int64_t read_tick, int64_t own_anchor_tick,
+                                             int64_t own_tick, double offset_ms, const SongTiming& timing);
+
+// Sets link.read_low_ms and link.read_high_ms from its planned ends and its
+// conversion (see EndLink).
+void read_range_around_plan(EndLink& link, const SongTiming& timing);
+
+// The own end of `link` once the read lands at `read_ms`: the planned own end
+// plus the conversion times the read's error around the planned read, the
+// late side for a read at or after it. The player's own_end_now_ms
+// (tools/ch_probe/experiments/play_chart.py) works the same sum from the
+// file's numbers.
+double own_at_read_ms(const EndLink& link, double read_ms);
+
+// The read at which the own end of `link` reaches `own_ms`: own_at_read_ms
+// solved for the read, the late side when `own_ms` is at or after the planned
+// own end.
 double read_at_own_ms(const EndLink& link, double own_ms);
 
 // The live fallbacks' thresholds, in own-end terms: the own end at or past
@@ -352,7 +366,9 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
 // activation ("timed_from_end"), the read it is retimed from
 // ("end_read_after") and the EndLink fields ("aim_end_ms", "own_end_ms",
 // "read_stored_end_ms", "own_stored_end_ms", "conversion", and
-// "read_range_ms" as [read_low_ms, read_high_ms], null on an open side); its fallback
+// "read_range_ms" as [read_low_ms, read_high_ms], null on an open side), with
+// "conversion_from": "plan" saying the conversion is taken around the planned
+// ends, not the stored ones; its fallback
 // thresholds are in read terms. Every press row's "aim_ms" is its judge target
 // off its chord's time, "band" (band_json) where it may be judged,
 // "window_from_ms" and "window_to_ms" its chord's window edges, "group" its
