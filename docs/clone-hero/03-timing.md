@@ -702,6 +702,16 @@ Hydra: no owner
 Ruling: none needed: no Hydra rule depends on it
 Found: 2026-11-26, session 80607634
 
+### TM-69 Let go from a pause at -2 s at 5000%, the song clock leapt about 1 s in one frame
+
+Rule: In a held 5000% run, the engine's song clock read -2000 ms on every frame while the song was paused, then -997.98 ms on the first frame after the pause menu's Resume: a forward move of about 1,002 ms in one frame, against a frame step of about 1 ms after it. What makes the leap is not read. TM-65's 1.5 s rewind does not apply here, since it is skipped while `GameManager.songTime` is below 0.
+Label: Proven in a live run
+Evidence: the run of 2026-11-26 in `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\speed-run-plain\live-5`, Hail The Sun - Discography (2025), Pro Drums Expert, song speed 5000: `frame_clock-1.csv` frames 4383 to 4455 read -2000 and frame 4456 reads -997.9797; frames 4457 on move by about 1 ms a frame.
+Game code (6142): the pause menu's Resume, RVA `0x23AC90` (IN-102); the rewind step at RVA `0xD9B90` (TM-65); the leap's source not read.
+Hydra: no owner in Hydra. The `ch` server's press scheduler counts no frame step out of a still frame, so the leap times no press (tools/ch_mcp/agent/press_schedule.ts, step()).
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
+
 ## Rows waiting on a live run
 
 TM-02, TM-03, TM-22, TM-27, TM-32, TM-36, TM-40, TM-43, TM-46. See `live-checks.md`.
