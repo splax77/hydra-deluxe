@@ -1,0 +1,273 @@
+# Run-tool audit: exits
+
+One line per ledger row, in `groups.md` order. Exits: 2 a question to the user (Q1 to Q3 in `questions.md`); 3 covered by a ruling; 4 not a problem (the verifier found it does not hold, or out of scope); 5 decided by the main session under the user's 2026-11-26 words (`log.md`, "How T5 and T7 run now"), with the recommendation from `groups.md`. Rows at exit 3, 4, and exit 5 with `no change` are checked by fresh agents in T6.
+
+- L-F1-001 | exit 5 | no change | the tool asks how far an end moves for a given press shift and the engine (note_window.cpp:67 scaled_anchor_ms) asks the ratio times the anchor's window side; one transfer at two inputs, and no input shown where they differ.
+- L-F1-002 | exit 5 | no change | moving_side and moving_ratio only pass the engine's transfer_side through, so there is no second answer.
+- L-F1-003 | exit 5 | call squeeze_safe_ms (src/core/note_window.cpp:69) | the tool derives each squeeze's need from chart end and chord times while the engine derives it from the stored offset; the two agree on paper and no input is shown where they differ.
+- L-F1-004 | exit 5 | call SPSqueeze::difficulty (src/core/model.h:439) | the tool's gap comes from the end's ms and the chord's ms, the engine's need from the stored search offset; they agree only if the stored offset equals chord ms minus end ms, which the tool never checks.
+- L-F1-005 | exit 5 | no change | the engine's chord_sides_ms runs over the song's sequence and the tool's over the replay's chord times; the tool already refuses a replay whose chord list is not the song's (replay_schedule.cpp:605-612).
+- L-F1-006 | exit 5 | owner map | for a squeeze-out with gap below ratio times anchor side minus squeeze side the tool's two presses keep 75 and 25 ms of room against the comment's 75 and 75, and no engine function splits the need between two presses (the engine owns only the sum).
+- L-F1-007 | exit 5 | call stored_scale (src/core/squeeze_rating.cpp:71) | the tool refuses an anchor's lead across a tempo or time-signature change using only the winning squeeze's span and ratio, while the engine gives each squeeze its own ratio; no ruling covers refusing instead of recomputing.
+- L-F1-008 | exit 5 | owner map | the own-end and read-end conversion is one sum written in C++ and in Python and they agree at every row checked; no engine function owns it.
+- L-F1-009 | exit 5 | owner map | the same sum in two languages agrees today while the factors are positive; no engine owner.
+- L-F1-010 | exit 5 | no change | the tool's step_on and the engine's bars-left loop (model.cpp:735 meter_bars_at) both take the last step on or before a tick; the tool refuses where the engine answers only for a tick no read chord can have.
+- L-F1-011 | exit 5 | no change | on a tick with no SP-end step the tool refuses and the engine's loop gives the earlier step; the three read chords always hold a step, so this is a guard.
+- L-F1-012 | exit 5 | owner map | only the Python player empties a band when the end is before the front edge or at the back edge; the C++ schedule writes an inverted or one-point band, and no engine function decides band edges.
+- L-F1-013 | exit 5 | owner map | an end before a squeeze-in's front edge gives an inverted C++ band and no Python band; whether the planned end can reach it is not shown.
+- L-F1-014 | exit 5 | owner map | a strict band whose end is at the back edge is a one-point band in C++ and no band in Python.
+- L-F1-015 | exit 5 | owner map | at a squeeze-out's late gem with the read end exactly on the back edge the band is empty but the fallback test (strict) does not fire, so the press is aimed at the back edge with no band.
+- L-F1-016 | exit 5 | owner map | same exact-back-edge case as F1-015: the band test (>=) and the fallback test (>) disagree inside play_chart.py.
+- L-F1-017 | exit 5 | owner map | at main's tip the engine also pays a chord strictly after the end when the same-pad order forces it (forced_sp_points, scoring.cpp:192-232, fed into paid_by_sp at replay.cpp:203-209), so Hydra's in_sp is true there while the compare's game side tests the earliest planned press against the game's stored end; no engine function answers what the game pays.
+- L-F1-018 | exit 5 | no change | the player's read-range test and the schedule's read_low/read_high both count both ends as inside, so they agree.
+- L-F1-019 | exit 5 | no change | end_at_lead_ms places an end moved by a press on a fractional tick and plusmeasure places an end for a chord's own whole tick; the engine has no function that places an end from a moved press, and at lead 0 both give the stored end.
+- L-F1-020 | exit 4 | does not hold (verifier) | the verifier found the engine has no second answer to the same input, so the finder's sub-tick split does not hold.
+- L-F1-021 | exit 5 | no change | the tick version and the moment version of the steady-span walk answer the same question over one change list and no row disagrees.
+- L-F1-022 | exit 5 | no change | ticks_at turns a count position into a tick and tick_after adds whole measures to a whole tick; different questions, and end_at_lead_ms needs the fractional one.
+- L-F1-023 | exit 5 | no change | with timing the lead's end shift comes from end_at_lead_ms and without timing from ratio times lead, a path only tests reach (production sets g.timing at replay_schedule.cpp:797).
+- L-F1-024 | exit 5 | no change | the no-timing form stands for one steady tempo by its own comment and production never reaches it.
+- L-F1-025 | exit 5 | owner map | across a tempo change the planned room can be negative while feasible (from squeeze_window_ends, one ratio) is true, or the reverse; the two answer neighbouring questions and the row is not run on a chart.
+- L-F1-026 | exit 5 | owner map | the branch finds the equal-room lead by up to 200 halvings and keeps a closed steady-tempo form; inside a tempo change they give different leads, and no user words name the halving or the 200.
+- L-F1-027 | exit 5 | no change | the closed form for a room at zero not above zero is never placed as a press because anchor_lead_ms clamps a negative lead to 0, so it is not a second answer to a placed lead.
+- L-F1-028 | exit 2 | Q3, answered: "Accept (Recommended)"; the branch keeps the removal, and the fix plan makes feasible ask the rooms' owner (questions.md)
+- L-F1-029 | exit 5 | owner map | the branch's read-to-own-end conversion is measured from planned ends in C++ and in Python, with a stored-end fallback and a 1e-3 ms step that no ruling names; no engine owner.
+- L-F1-030 | exit 5 | owner map | a file with no conversion_from key uses the stored-end base in Python; only a file made by main's tool played by the branch's player reaches it.
+- L-F1-031 | exit 5 | no change | the tool already calls the engine's steady_spans_at_ms and owns only the combination of the two ends' ranges.
+- L-F1-032 | exit 5 | no change | the tool finds the step read after a chord by exact tick and refuses between steps, the engine's meter_bars_at loop answers how many bars are left for the gauge; related but not the same question.
+- L-F1-033 | exit 5 | no change | at a chord between two steps the tool refuses where the engine's gauge loop picks the earlier step; no chart shown where a read chord is not a step tick.
+- L-F1-034 | exit 5 | call step_end_at_lead_ms (src/core/squeeze_rating.cpp:44) | the engine function that pairs a step with its anchor and end has no caller, and the tool rebuilds the same pair by hand at five calls.
+- L-F1-035 | exit 5 | owner map | at the late gem's back edge the band check and the fallback test still differ in strictness on the branch.
+- L-F1-036 | exit 5 | owner map | a read exactly on the threshold gets an empty band from moved_band and no fallback from the other test.
+- L-F1-037 | exit 5 | no change | T6 C02 PASS: D is only the node press timing measures from, and ends_sp prints window_end_tick; CONTEXT.md 'Deact node' and model.h:706-710 split the two questions (the one-end ruling names neither chord, so it is not this row's closure)
+- L-F1-038 | exit 5 | no change | T6 C02 PASS: D is only the node press timing measures from, and ends_sp prints window_end_tick; CONTEXT.md 'Deact node' and model.h:706-710 split the two questions (the one-end ruling names neither chord, so it is not this row's closure)
+- L-F1-039 | exit 5 | owner map | with several squeezes on one anchor the tool applies the largest equal-room lead to all of them and does not check each squeeze's own rooms (two squeezes at 20 and 35 ms both use 35).
+- L-F1-040 | exit 2 | Q3, answered: "Accept (Recommended)"; the branch keeps the removal, and the fix plan makes feasible ask the rooms' owner (questions.md)
+- L-F1-041 | exit 5 | call step_end_at_lead_ms (src/core/squeeze_rating.cpp:44) | the step form of the end-at-lead function has no caller; every reader uses the tick form.
+- L-F1-042 | exit 5 | no change | a test checks the end at a lead equals ratio times lead inside a steady span; test coverage only.
+- L-F1-043 | exit 5 | no change | for a press time below 0 ms end_at_lead_ms runs the opening tempo backwards (the clock is below zero through the lead-in, D325) while display_tick_at_ms draws tick 0; they answer where the game's clock is versus which tick to draw.
+- L-F1-044 | exit 5 | no change | inside src only end_at_lead_ms places a sub-tick end and the search places whole ticks; the tool's two other placements answer a different question.
+- L-F1-045 | exit 5 | call core::paid_by_sp (src/core/backend_value.h:72-76) | at tip the engine pays a chord above the moved end when it is a squeezed-in chord or an earlier same-pad note (counted_without_squeeze through forced_sp_points, backend_value.h:43-46), while the tool's ms test (c.ms <= moved_end) says not paid; the engine owner now takes the forced argument.
+- L-F1-046 | exit 5 | no change | history only; the equal-room formula traces to two commits and quotes the user's split-equally words, the halving has none.
+- L-F1-047 | exit 5 | no change | two functions share the name end_band and do different jobs.
+- L-F1-048 | exit 5 | fix doc | the squeeze-ratio header leaves out step_transfer_scale, which the tool calls.
+- L-F1-049 | exit 5 | no change | the TypeScript scheduler holds no Star Power end rule, only end_read_after and the retime.
+- L-F1-050 | exit 5 | no change | the ch_mcp tools print or pass an end but hold no end rule.
+- L-F1-051 | exit 5 | fix doc | the Clone Hero page cites kFrameMs and kJudgeEarlyMs in replay_schedule.cpp, which holds neither.
+- L-F1-052 | exit 5 | fix doc | the Clone Hero page names SongTiming::sp_end_ms and activation_initial_end_times at places that do not hold them.
+- L-F1-053 | exit 5 | fix doc | the Clone Hero page cites plusmeasure at line 320 or 326; it is at 326 on main and 333 on the branch.
+- L-F1-054 | exit 5 | fix doc | comments cite the removed schedule-ratios plan by design-point numbers that no longer match.
+- L-F1-055 | exit 5 | no change | two ways in one file turn an early-by-x into an end, and a third turns a press into a sign; no differing answer shown.
+- L-F1-056 | exit 5 | fix doc | two scan-rule why texts name end_shift_ms as the shift's owner.
+- L-F1-057 | exit 5 | no change | the branch adds 137 lines to the play-chart test file; no claim to check.
+- L-F1-058 | exit 5 | fix doc | the page still cites kFrameMs, which the branch does not have either (no verifier covered it).
+- L-F1-059 | exit 5 | fix doc | the page names SongTiming::sp_end_ms at timing.cpp line 340, a name the branch does not have (no verifier covered it).
+- L-F1-060 | exit 5 | no change | a main comment cites the removed plan through a git show commit and the pointer works.
+- L-F1-061 | exit 5 | no change | a branch merge commit has a subject about a tempo-change lead and a body of trailers only.
+- L-F1-062 | exit 5 | fix doc | the developer doc names end_at_lead_ms and nothing names step_end_at_lead_ms.
+- L-F2-001 | exit 5 | call chord_sides_ms (src/core/note_window.cpp:61) | the tool rebuilds each chord's window side from its own copy of the chord times though the engine's chord list already holds the same sides.
+- L-F2-002 | exit 5 | owner map | C++, Python and TypeScript each decide whether a time on a window or band edge counts as inside and no engine function makes that call; no input shown where they differ except F2-003.
+- L-F2-003 | exit 5 | owner map | with the own end exactly on a late gem's back edge the C++ comments and moved_band say the band is empty and paid inside, but the Python fallback test (strictly after) does not fire, so the gem goes out late with no band.
+- L-F2-004 | exit 5 | call same_pad and hit_before (src/core/pad_order.h) | the far-press refusal uses its own pad test and walk instead of the engine's one home of TM-50; they differ only for a red or kick note with a cymbal flag, which is out of scope.
+- L-F2-005 | exit 4 | does not hold (verifier) | the verifier found the three pad tests agree on every input it checked.
+- L-F2-006 | exit 5 | fix doc | page 03 says Hydra has no owner for TM-50 in src/ while pad_order.h says it is the one home.
+- L-F2-007 | exit 5 | fix doc | the schedule's two fallback comments cite plan question 3 and describe a squeeze-in fallback (press at kPressLeadMs early) the code does not do (aim 0.0 at the chord's own time); no later session or ruling answers it.
+- L-F2-008 | exit 5 | owner map | no engine function owns the player's press order for the gems of one chord (activating gem first, then lowest multiplier first), and how the game orders gems in one frame is unread (SC-38).
+- L-F2-009 | exit 5 | owner map | the branch's floor makes a press wait until an earlier same-pad press is judged, and the C++ schedule and the Python player each cut the band with their own empty-band rule.
+- L-F2-010 | exit 4 | does not hold (verifier) | the verifier found no input where both answer differently; the C++ plan-time refusal and the Python run-time empty band are different inputs.
+- L-F2-011 | exit 4 | does not hold (verifier) | the schedule's Pad pair and the engine's same_pad agree on every note checked.
+- L-F2-012 | exit 4 | does not hold (verifier) | the floor walk and the far-press check give the same final answer (refused).
+- L-F2-013 | exit 5 | no change | the far-press refusal's two edge tests lean opposite ways but are one strictness shown twice.
+- L-F2-014 | exit 5 | no change | the chain of moved presses and the squeeze split each answer their own quantity (equal room for a chain, equal split for one squeeze).
+- L-F2-015 | exit 5 | owner map | a chord exactly on an activation's press time is inside by tick in the engine and outside by strict ms in the tool, and a chord 0 to 3 ms after the end is a counted backend in the engine but not judged_inside; the leeway part is a backend rule per the ruling, the start edge has no ruling.
+- L-F2-016 | exit 5 | call core::backend_row_value (src/core/backend_value.h:53-59) | at tip the engine prices a forced chord after the end by forced_sp_points (only the forced notes' sp, scoring.cpp:192-232), so the tool's sum of full sp_points differs for a forced chord as well as for the squeezed-out chord and after.
+- L-F2-017 | exit 5 | no change | the branch adds two engine helpers for where an SP end lands when a press moves; no differing answer claimed or tested.
+- L-F2-018 | exit 5 | fix doc | page 03's TM-50 line says no owner in src/ and pad_order.h says it is the one home.
+- L-F2-019 | exit 5 | fix doc | same two claims about where TM-50 lives in Hydra as F2-018.
+- L-F2-020 | exit 4 | out of scope by the user's words | the pad tests agree for every chart note and differ only for a red or kick note with a cymbal flag, the lefty-flip case the user put out of scope.
+- L-F2-021 | exit 4 | out of scope by the user's words | the row's verdict is out of scope (red or kick note with a cymbal flag).
+- L-F2-022 | exit 5 | owner map | the engine's lane_bit throws on a note with no lane and the tool never asks; no input shown where a chart has such a note.
+- L-F2-023 | exit 5 | owner map | own end exactly on a late gem's back edge: the C++ comment and moved_band (>=) say empty, but the fallback test (>) does not fire, so the press is aimed at the window's last frame with no_frame_in_band.
+- L-F2-024 | exit 5 | owner map | at the exact back edge the C++ comment says the band is empty and the gem goes inside while the Python fallback leaves the gem late.
+- L-F2-025 | exit 5 | owner map | inside one Python file moved_band treats an equal own end as no room (>=) and the fallback test treats an equal read end as room left (>).
+- L-F2-026 | exit 5 | owner map | when a floor reaches the window's back edge three Python paths answer differently and _after_floor raises.
+- L-F2-027 | exit 5 | owner map | the three Python answers differ on a floor at or past the back edge, but a schedule-written file cannot reach it because the C++ refuses first.
+- L-F2-028 | exit 5 | owner map | for a floor below the planned band's end but at or past the read-moved band's end the C++ refuses at schedule time only against the planned band and Python plays after the floor with no_frame_in_band.
+- L-F2-029 | exit 5 | call Activation::window_end_tick for the span's end, keeping the anchor shift | T6 C04 FIX: the one-end ruling (code-and-engine.md:12, ## Confirmed) says the deact_tick span end is wrong where the engine ends Star Power at the squeezed-out chord
+- L-F2-030 | exit 5 | call Activation::window_end_tick for the span's end, keeping the anchor shift | T6 C04 FIX: the one-end ruling (code-and-engine.md:12, ## Confirmed) says the deact_tick span end is wrong where the engine ends Star Power at the squeezed-out chord
+- L-F2-031 | exit 5 | call core::paid_by_sp_walk (src/core/backend_value.h:28) | the tool's judged_inside is the only ms-level copy of the pay test while the engine has an ms form of it.
+- L-F2-032 | exit 5 | call Activation::window_end_tick for the span's end, keeping the anchor shift | T6 C04 FIX: the one-end ruling (code-and-engine.md:12, ## Confirmed) says the deact_tick span end is wrong where the engine ends Star Power at the squeezed-out chord
+- L-F2-033 | exit 5 | no change | a check that the first-wave rows, quotes and approvals match their texts; the approvals are button labels with no filed ruling.
+- L-F2-034 | exit 5 | fix doc | the Python player's 240 s cap comment says no ruling sets it, but decision-log D272 item 3 does.
+- L-F2-035 | exit 5 | owner map | the TypeScript picker drops a later press group past its window's back edge and keeps one exactly on it; one more copy of the edge rule, no differing answer shown.
+- L-F2-036 | exit 5 | owner map | Python, C++ and TypeScript each build the same plain press band from the same window edges and agree by reading.
+- L-F2-037 | exit 5 | no change | single home: the kit tool copies band and window fields into the agent's entry and decides nothing.
+- L-F2-038 | exit 5 | no change | single home: the after-pass loops pass the floor only for presses that have one and moved chords are still checked.
+- L-F2-039 | exit 5 | no change | single home: the comment that the schedule never writes a floor at or past the back edge is true for written files.
+- L-F2-040 | exit 5 | no change | single home: the branch does not change the TypeScript picker, so the floor reaches it only through the Python band.
+- L-F2-041 | exit 5 | fix doc | the branch's comments cite TM-50 by name in seven places, not three, and none cites a line.
+- L-F2-042 | exit 5 | no change | single home: a fourth pad table in the game tools names lanes for reply text and decides no press.
+- L-F2-043 | exit 5 | owner map | the reply text credits points between presses to the latest declined chord not yet credited, a rule about who earned points held in a text builder with no engine owner.
+- L-F2-044 | exit 5 | owner map | the order reply prints "then ... the frame after" though the frame step belongs to the picker and the keys route has no frame step.
+- L-F2-045 | exit 5 | no change | anchor_aim_ms below zero means early and a probe's lead is positive when early; different fields with opposite signs.
+- L-F2-046 | exit 5 | no change | single home: the _after_floor docstring is made true for written files by the C++ refusal.
+- L-F3-001 | exit 5 | owner map | the schedule file and several tool lines count the first activation as 0 while the screen (preview_view.cpp:803, pb_text.cpp:84, paths_tab.cpp:309) and sp_tools.py:568 count it as 1.
+- L-F3-002 | exit 5 | owner map | one ch_sp_compare reply mixes the game's activations counted from 1 with the schedule's counted from 0, and the same number need not name the same activation.
+- L-F3-003 | exit 5 | owner map | the schedule file and the player's messages count an activation from 0 while the screen counts it from 1.
+- L-F3-004 | exit 5 | owner map | the compare tool's "path activation" line counts from 1 (sp_compare.py:616) and the player's line for the same activation from 0 (play_chart.py:325).
+- L-F3-005 | exit 5 | owner map | on one command line --index N picks a path from 0 beside activation numbers the same tools count from 0 or 1.
+- L-F3-006 | exit 5 | carry out multiplier_shown | the compare tool redoes the Star Power doubling and accepts {2m, 2m'} per chord (plus both neighbours) while the engine stores one shown multiplier (2m') per chord and the score file the tool reads leaves it out; whether the game reads 2x on the chord just after SP ends needs a live run.
+- L-F3-007 | exit 5 | carry out multiplier_shown | the doubling is applied twice, in C++ and in Python, and the two agree.
+- L-F3-008 | exit 5 | carry out multiplier_shown | the engine keeps one shown multiplier per chord while the tool accepts up to six values, so it passes values the engine does not show.
+- L-F3-009 | exit 5 | call core::paid_by_sp (src/core/backend_value.h:72-76) | at tip a chord after the end by any ms is paid when the same-pad order forces it (counted_without_squeeze, backend_value.h:43-46; replay.cpp:202-209), so the +3 ms edge no longer has every home saying not paid; the 3 ms leeway part still falls under the ruling at code-and-engine.md:12, the forced pay is a separate rule with no ruling.
+- L-F3-010 | exit 5 | call core::after_sp_end (src/core/backend_value.h:34) | the schedule writes the end edge for itself and never calls the engine's end functions; no input differs at -1, 0, +1 or +3.
+- L-F3-011 | exit 5 | owner map | the Python player rebuilds its moved bands with the same edge rules and agrees.
+- L-F3-012 | exit 5 | owner map | the TypeScript press picker states the same edge a fourth time and agrees.
+- L-F3-013 | exit 5 | no change | the compare's game side asks which chord the game paid by its first press time (earliest_ms), while the engine asks which chord Hydra pays; no differing input shown.
+- L-F3-014 | exit 5 | no change | the schedule refuses a squeezed-out chord whose late gem pays below an inside gem, taking those multipliers from the engine; every table row holds.
+- L-F3-015 | exit 3 | ruling applies docs/agents/rulings/code-and-engine.md:12 ("the 3ms rule is for whether a backend is included in the optimal score or uncounted") | a judge time 0 to 3 ms after the end is paid in the stored in_sp (leeway) but false in judged_inside and paid_by_sp_walk; that is the leeway, not a second end.
+- L-F3-016 | exit 3 | ruling applies docs/agents/rulings/code-and-engine.md:12 ("the 3ms rule is for whether a backend is included in the optimal score or uncounted") | the engine's walk test and judged_inside both test at-or-before the end and differ only in the 0 to 3 ms leeway case.
+- L-F3-017 | exit 5 | call Activation::window_end_tick for the span's end, keeping the anchor shift | T6 C05 FIX: the one-end ruling (code-and-engine.md:12, ## Confirmed) says the deact_tick span end is wrong where the engine ends Star Power at the squeezed-out chord
+- L-F3-018 | exit 5 | call core::backend_row_value (src/core/backend_value.h:53-59) | at tip backend_row_value returns forced_sp_points for a chord the offset does not count, a sum of only the forced notes' sp, which pay_changes' full sum of note.sp_points does not model.
+- L-F3-019 | exit 5 | call core::backend_row_value (src/core/backend_value.h:53-59) | at tip the engine's price has a forced term, so ordinary-chord agreement with the branch's sum holds only where nothing is forced.
+- L-F3-020 | exit 5 | call core::backend_row_value (src/core/backend_value.h) | the branch's docs say the points value is the engine's price but the code never calls the pricing function.
+- L-F3-021 | exit 5 | owner map | a chord judged exactly at an activation's start_ms is outside on the branch (strict ms test) while the engine opens the window at the activation chord's tick, inclusive.
+- L-F3-022 | exit 5 | owner map | same start-edge case as F3-021: engine tick order versus the branch's strict judged-time test.
+- L-F3-023 | exit 5 | no change | the span's end is the deactivation tick plus the anchor's shift (where the press will land) while stored paid_by uses the deactivation tick alone (where Hydra's path paid); they answer planned versus paid.
+- L-F3-024 | exit 5 | call Activation::window_end_tick for the span's end, keeping the anchor shift | T6 C05 FIX: the one-end ruling (code-and-engine.md:12, ## Confirmed) says the deact_tick span end is wrong where the engine ends Star Power at the squeezed-out chord
+- L-F3-025 | exit 5 | owner map | the branch's overage rows number an activation from 0 while the screen says "Activation 1".
+- L-F3-026 | exit 5 | owner map | the file counts from 0 and the screen from 1, and the branch adds another 0-based use, overage[].activation.
+- L-F3-027 | exit 5 | owner map | inside sp_tools.py the same first activation prints as 0 on the schedule-based lines (:543, :551) and 1 on the sp_compare line (:568).
+- L-F3-028 | exit 5 | no change | single home: the branch writes overage and overage_points into the schedule file and nothing reads them.
+- L-F3-029 | exit 5 | call core::paid_by_sp_walk (src/core/backend_value.h:28) | the older rule and the branch's spans check the same chord against the same end with the same edge in two separate copies.
+- L-F3-030 | exit 5 | carry out multiplier_shown | the score file leaves out the engine's shown multiplier so the compare tool multiplies by the Star Power factor itself; the branch changes nothing here.
+- L-F3-031 | exit 5 | owner map | the run tool's refusal says "path 0 of <file>" for a dump file's first entry and Path Builder says "path 1 of <file>"; whether the store's rank 1 is the same path is open.
+- L-F3-032 | exit 5 | owner map | the run tool's "path 0" for a dump file's first entry and the store's "rank 1" for the best kept path name the base differently.
+- L-F3-033 | exit 5 | owner map | over the same dump-file array the run tool names entry 0 "path 0" and Path Builder names it "path 1".
+- L-F3-034 | exit 5 | owner map | the "ready for activation" line prints the schedule's 0-based index; the ruling at clone-hero.md:59 keeps the line (example "ready for activation 2") without fixing the number's base, so it does not name both sides.
+- L-F3-035 | exit 5 | owner map | one tool file prints the first activation as 0 on the ready line and 1 on the "activation N at" line.
+- L-F3-036 | exit 5 | owner map | the plan's rule says the screen's number is used everywhere and the file's number is written "file index N", but the ready line prints the file's number with no label (second activation prints 1, not 2).
+- L-F3-037 | exit 5 | owner map | the schedule decides a squeezed-out chord's refusal from the multipliers of the gems it sends while the engine decides which gems are late and whether the whole chord straddles a multiplier step; the plan's question 5 answer was not read.
+- L-F3-038 | exit 5 | owner map | the tool answers "does the late gem pay below an inside gem" from per-note multipliers while the engine owns the "chord straddles a step" answer; a multiplier question, not a second SP end.
+- L-F3-039 | exit 5 | call core::backend_row_value (src/core/backend_value.h) | a plain chord after the squeezed-out chord pays 0 in the engine but pay_changes writes into_sp with the full sum when a move puts it inside a span; whether such a chord can be judged at or before the end is not settled.
+- L-F3-040 | exit 5 | call core::backend_row_value (src/core/backend_value.h) | for a moved-out squeezed-out chord the branch writes the full sum while the engine loses only sqout_sp_points; not reached by reading.
+- L-F3-041 | exit 5 | owner map | compare_scorestats.py adds three engine fields itself to make a notes total and compares it with the game's earned figure; whether the engine has a function for that total is open.
+- L-F3-042 | exit 5 | no change | single home: compare_scorestats.py counts the engine's activation list as a plain count.
+- L-F3-043 | exit 5 | no change | the compare tool reads kStarPowerMultiplier out of timing.h with a regex and raises if the line moves, so it cannot drift.
+- L-F3-044 | exit 5 | no change | single home: the Python player copies each chord's ends_sp and never reads it.
+- L-F3-045 | exit 5 | no change | a process note about a shared scratch file, not a code claim.
+- L-F3-046 | exit 5 | carry out ChordScoreRow::sp | ReplayChord has no chord-level full Star Power value and two places rebuild one from notes while the engine's number is ChordScoreRow::sp.
+- L-F3-047 | exit 5 | call core::backend_row_value (src/core/backend_value.h) | the pay_changes header names core::backend_row_value as its price but the code never calls it.
+- L-F3-048 | exit 5 | no change | pay_changes would return 0 on a scores_only replay but no caller reaches it today.
+- L-F3-049 | exit 5 | no change | the ruling at clone-hero.md:59 gives the example "ready for activation 2" without fixing the number's base.
+- L-F3-050 | exit 5 | text numbers a path from 1, as Path Builder (pb_files.cpp:70) and the screen do | T6 C06 REOPEN: path_index_refusal says 'path 0' for the entry Path Builder calls 'path 1'; wording only, so decided under the user's words (log.md)
+- L-F3-051 | exit 5 | carry out ChordScoreRow::sp | ReplayChord carries no chord-level Star Power value, pay_changes sums the notes' sp_points, and ChordScoreRow::sp is the engine's number.
+- L-F3-052 | exit 5 | no change | the schedule's late set and the engine's price both go through sqout_pays_outside, so they cannot differ on the set.
+- L-F4-001 | exit 5 | call Song::note_count and Song::sp_phrase_count | the compare tool recounts gems and phrase ends from the score JSON rows while the engine already has both counts, and they agree at every input tried.
+- L-F4-002 | exit 5 | carry out speed_percent and chartmode (already in the score JSON, never read by the tool) | nothing checks that Hydra's score was worked out for the speed and difficulty the game played, so a mismatch shows only as a different score or count in the compare pass line.
+- L-F4-003 | exit 5 | no change | single home: the compare judges a run by exact equality and no second home answers it.
+- L-F4-004 | exit 4 | does not hold (verifier) | final.total and cum_onscreen_total agree at the song's end, so the finder's split does not hold.
+- L-F4-005 | exit 5 | carry out paid_by (the replay stores it, the compare reads only in_sp and a tick range) | at tip the engine's last paid chord can be after deact_tick by more than the leeway when the same-pad order forces it (replay.cpp:198-210, backend_value.h:43-46), and the tool excludes a chord past deact_tick and includes a chord another overlapping window pays.
+- L-F4-006 | exit 5 | carry out paid_by (the replay stores it, the compare reads only in_sp and a tick range) | at tip counted_without_squeeze gained a forced_sp_points term, so the engine's last paid chord can be later than the leeway after deact_tick, while the tool stops at the deactivation node.
+- L-F4-007 | exit 5 | carry out paid_by (the replay stores it, the compare reads only in_sp and a tick range) | the tool counts a chord as inside when any window marks it in_sp while the engine's paid_by names which window paid it.
+- L-F4-008 | exit 5 | no change | single home: the game's end chord is taken from press times and has no second home to compare with.
+- L-F4-009 | exit 5 | no change | single home: fixed time windows of 100 ms and 150 ms in sp_compare, one value serving five questions.
+- L-F4-010 | exit 5 | no change | the 100 ms value serves five questions and the end-chord check compares by identity; they answer different questions (when the flag dropped versus which chord was last paid).
+- L-F4-011 | exit 5 | carry out multiplier_shown | the multiplier check accepts the game's value if it matches this chord or the chord before or after, which may hide a real one-chord-off error; the engine keeps one shown value per chord.
+- L-F4-012 | exit 5 | carry out multiplier_shown | the tool accepts several candidate values per chord (multiplier and multiplier_after, each doubled or not, from three chords) while the engine gives one shown value per chord.
+- L-F4-013 | exit 5 | carry out the path's meter record | the phrase-rise check works out from the game's rows whether the meter was already full while the engine keeps a meter record the score JSON does not carry; the tool gives a Note or FAIL per case.
+- L-F4-014 | exit 5 | owner map | two phrase-end chords a few ms apart can take each other's meter rise depending on the loop's order; no real case found.
+- L-F4-015 | exit 5 | no change | single home: the activation check pairs the game's k-th activation with the path's k-th by position, so one extra game activation shifts every later pair.
+- L-F4-016 | exit 5 | no change | single home: the per-chord score step check is reached only by tests and the command line, not by ch_compare or ch_sp_compare.
+- L-F4-017 | exit 5 | carry out cum_onscreen_total | the tool takes a chord's points as the change in cum.total while the engine's cum_onscreen_total withholds a solo's bonus until the solo's last chord, so the steps differ on a solo chord.
+- L-F4-018 | exit 5 | owner map | one run's pass is split across score_compare.report (chord steps) and compare_scorestats.compare (counts), with no single pass line for both.
+- L-F4-019 | exit 5 | owner map | sp_max requires a full meter of 30 times the chart resolution, a game constant copied into the tool with the caller supplying the resolution; the verifier found no engine value for it.
+- L-F4-020 | exit 5 | no change | single home: the run-end check passes only on the stop word "done" and all homes read the same word.
+- L-F4-021 | exit 5 | owner map | the ready line prints Hydra's ready time beside the game's first-ready row and gives no pass or fail, so sp_compare has no answer to whether the meter was ready when Hydra says.
+- L-F4-022 | exit 5 | call whole_window_ms (named on page TM-21) | the window probe holds typed 171.4313 and 96.2932 where the engine's formula gives 171.4313075014281 and 96.29316724107123; the probe's 0.01 ms tolerance covers the gap.
+- L-F4-023 | exit 5 | fix doc | D332 says pressed_input_hit stays for watch_window.py but its one live caller is sp_compare._points_landed_row.
+- L-F4-024 | exit 5 | owner map | a zero-ms press reads "0 ms early" in the probe and "0.0 ms late" on the anchor line; no comment gives a reason.
+- L-F4-025 | exit 5 | owner map | the probe and the anchor line name an offset of exactly zero ms with different words ("early" and "late").
+- L-F4-026 | exit 5 | no change | single home: the edge probe holds one rounding tolerance and judges nothing.
+- L-F4-027 | exit 5 | owner map | compare_scorestats' command line builds run settings when three of the four are given while ch_compare needs all four or none, and its main does not catch a bad player index's ValueError.
+- L-F4-028 | exit 5 | owner map | ch_compare prints "compare failed" with no verdict on an OSError, ValueError, KeyError or TypeError, so a reader scanning for "fail" sees only that line.
+- L-F4-029 | exit 5 | no change | sp_compare reads kStarPowerMultiplier out of timing.h with a regex and raises if the line moves, so it is a second path to one value, not a copy.
+- L-F4-030 | exit 5 | fix doc | _points_landed_row uses pressed_input_hit for the last chord though D332 says a press is no longer called a hit on a score rise.
+- L-F4-031 | exit 5 | owner map | _check_phrase_rises indexes the schedule's reach by chord index with no check, so a missing phrase-end chord shows "compare failed: KeyError".
+- L-F4-032 | exit 5 | no change | single home: sp_compare.compare raises ValueError with no chart resolution and its main makes --resolution required.
+- L-F4-033 | exit 5 | carry out kWindowBackMs | two watch-window tools count hits within a typed 85 ms, a second copy of the engine's kWindowBackMs.
+- L-F4-034 | exit 5 | no change | the watch's row-gap threshold of 50 ms is also used by the recorder's stall count; the plan recommended 50 and the user's bulk yes names no value.
+- L-F4-035 | exit 5 | no change | single home: _gap_line says "song length not known: every row counted" when the end is unknown.
+- L-F4-036 | exit 5 | call probe_songs.MARKER_GAP_MS for the label | T6 C07 FIX: watch_window.py:175 types 100 by hand beside the constant the markers are built with
+- L-F4-037 | exit 5 | no change | the live watch reads and prints the game's window sizes; the live guard is process.check_normal_constants with a 0.5 ms tolerance and window_verdict has no caller outside tests.
+- L-F4-038 | exit 5 | fix doc | the timing page's TM-23 says no owner in src/ for the game's stored window fields while whole_window_ms (TM-21) computes the whole-window values.
+- L-F5-001 | exit 5 | owner map | the kit route judges a press two frame steps after its write (JUDGE_FRAMES = 2) and the keys route adds no delay; no engine owner or ruling sets the 2.
+- L-F5-002 | exit 5 | owner map | how long after a write a press is judged is two frame steps on the kit route and zero on the keys route.
+- L-F5-003 | exit 5 | no change | Q2: the game judges a hook-written press on the next frame, about two steps after the clock read (IN-93, IN-95, proven live), so the kit pick by clock plus two steps is kept; the user: "i care that runs are working" (questions.md)
+- L-F5-004 | exit 5 | no change | Q2: the game judges a hook-written press on the next frame, about two steps after the clock read (IN-93, IN-95, proven live), so the kit pick by clock plus two steps is kept; the user: "i care that runs are working" (questions.md)
+- L-F5-005 | exit 5 | no change | Q2: the game judges a hook-written press on the next frame, about two steps after the clock read (IN-93, IN-95, proven live), so the kit pick by clock plus two steps is kept; the user: "i care that runs are working" (questions.md)
+- L-F5-006 | exit 5 | owner map | the row-note word no_frame_in_band is written for two events, the picker finding no frame in the band and the player sending the press with no band after a read end emptied it.
+- L-F5-007 | exit 5 | owner map | the one word covers the picker's flag and the player's flag, which are different causes.
+- L-F5-008 | exit 5 | owner map | the kit route tests a predicted judge time against the head's and each later group's window and the keys route tests the raw clock against the head's window only; a time exactly on the back edge is inside on both.
+- L-F5-009 | exit 5 | owner map | a later group read after its window's back edge while its head was sent in time is dropped by the kit route and sent by the keys route.
+- L-F5-010 | exit 5 | owner map | at a clock read of the back edge minus one step the kit route predicts past the edge and drops the press while the keys route sends it.
+- L-F5-011 | exit 5 | owner map | three places time a later group in a chord (kit route, older kit handler, keys route) with three frame rules; whether a live run reaches the older handler is open.
+- L-F5-012 | exit 5 | owner map | the kit route puts a later group a frame after the previous one while the keys route sends it on the next clock read, possibly in the same game frame.
+- L-F5-013 | exit 5 | owner map | a later group on a pad an earlier press still holds is waited for by the kit route and sent unchecked by the older kit handler and the keys route.
+- L-F5-014 | exit 5 | owner map | the kit route keeps a pad busy for two game frames after each press (KIT_HOLD_FRAMES = 2) and the engine's schedule has no hold rule, so it can ask for two presses closer than the pad can be pressed.
+- L-F5-015 | exit 5 | owner map | the stop checks are written once in Python and once in TypeScript with shared numbers and agree at the boundaries.
+- L-F5-016 | exit 5 | owner map | the same two stop checks in two languages with shared numbers, no differing boundary found.
+- L-F5-017 | exit 5 | no change | the held-clock test (strict) asks whether the clock stood still while frames came and the silent-game test (at the limit) asks whether no frame came.
+- L-F5-018 | exit 5 | owner map | the start skip reads the first raw clock on the keys route and the first frame's clock on the kit route, which differ by up to a frame, so a press within one frame of the 150 ms edge can differ.
+- L-F5-019 | exit 5 | fix doc | the comment says no ruling sets the 240 s run cap but decision-log D272 item 3 does.
+- L-F5-020 | exit 5 | owner map | five tables map each pad to a lane or key name and a separate function sets pad strengths copied from the game's bot and MIDI handler, because the engine has no velocity or threshold.
+- L-F5-021 | exit 5 | owner map | the Lane and NoteColor numbering differ (Green 0 and Kick 4 versus Kick 1 and Green 5) and are joined by _KEY_FOR_PAD and by spelling; no differing result for in-scope pads.
+- L-F5-022 | exit 5 | no change | Hydra's engine pays no dynamics difference from a press (SC-14) while pad_axis copies the game's strengths; an open item recorded in SC-14, not a pad-map split.
+- L-F5-023 | exit 5 | owner map | the engine writes a list of reads per chord that can hold two and the player refuses any chord with two reads, and a missing speed_percent plays at 100 in one place and refuses in another.
+- L-F5-024 | exit 5 | owner map | a chord that is the read chord for two activations gets two reads from the engine and a refusal from Python; no chart shown.
+- L-F5-025 | exit 5 | owner map | song_speed_refusal reads speed_percent with a default of 100 and load_schedule reads it with none, so a file without it plays in one and refuses in the other; decision-log D318 item 2 chose "Stop the run" for a missing key.
+- L-F5-026 | exit 5 | carry out kNormalSpeedPercent (src/core/model.h:133) | the 100 default is a second copy of the engine's kNormalSpeedPercent and the same file holds a third copy as GAME_DEFAULT_SONG_SPEED.
+- L-F5-027 | exit 2 | Q1, answered: "Stop writing it (Recommended)"; hydra_replay writes no press for a skipped fill with no gem left (questions.md)
+- L-F5-028 | exit 2 | Q1, answered: "Stop writing it (Recommended)"; hydra_replay writes no press for a skipped fill with no gem left (questions.md)
+- L-F5-029 | exit 5 | owner map | the file refuses a chord whose floor is at or past the band's end and the player plays the same press strictly after the floor with no_frame_in_band, or raises ValueError at the window's back edge.
+- L-F5-030 | exit 5 | owner map | the file refuses a chord whose floor is at or past its band's end and the player plays the band strictly after the floor.
+- L-F5-031 | exit 5 | owner map | inside the player a floor at or past the back edge raises in _after_floor but the strict branch of moved_band builds an empty band with no raise.
+- L-F5-032 | exit 5 | owner map | the read-to-planned-end conversion is summed in the engine file and again in the player, which keeps a plan base and a stored base chosen by a file key; within one file only one applies.
+- L-F5-033 | exit 5 | owner map | the player holds two conversion bases and a file key selects one; the file writes only the plan base.
+- L-F5-034 | exit 5 | owner map | the file writes a plain fallback at aim 0.0 without the floor and the player moves it to the floor when the floor reaches the chord time.
+- L-F5-035 | exit 5 | owner map | for a plain fallback the file says "at its own time" and the player says after the floor when the floor is at or past the chord time.
+- L-F5-036 | exit 5 | owner map | the picker's no-frame pick for a plain-fallback press aims at the unfloored chord time and can land at or before the floor while the entry's band carries the floor.
+- L-F5-037 | exit 5 | owner map | the row note says no_frame_in_band for a press the player sent with a floored band even when the picker put its pick inside that band.
+- L-F5-038 | exit 5 | owner map | the player's "no frame" flag and the picker's flag are ORed in the report, so the word shows although the picker found a frame in the floored band.
+- L-F5-039 | exit 5 | owner map | a chord whose head was sent and whose later group was dropped reads "sent" in the sent line, "dropped" in the dropped list, and the command line's Dropped: count is 0 for it.
+- L-F5-040 | exit 5 | owner map | same later-group-dropped case as F5-039 across the sent line, the dropped list and the Dropped: count.
+- L-F5-041 | exit 5 | owner map | the status text decides whether the song clock jumped back by comparing row counts while the play knows the moment it restarts, and its own jump message goes to a text stream nothing reads.
+- L-F5-042 | exit 5 | owner map | the line naming which chord earned the points between two presses credits the latest declined chord still waiting, with no engine value behind it; whether the game grants points for the declined chord's unpressed note is open.
+- L-F5-043 | exit 5 | owner map | the probe line says "pressed N ms early" using the clock on the write frame while the game judges the press about two frame steps later.
+- L-F5-044 | exit 5 | owner map | the probe line's "pressed" is the write-frame clock while judged_ms on the same row is the game's judge time, about two steps apart.
+- L-F5-045 | exit 5 | no change | single home: a 10-second cap on waiting for the frame clock log, with no user decision naming the value.
+- L-F5-046 | exit 5 | owner map | two squeeze chords on one anchor move together on one end read but the later chord's floor stays at the plan-time end, so the later press can be aimed at or before the earlier press's moved latest time.
+- L-F5-047 | exit 5 | owner map | when the later press may be judged is answered at plan time from the earlier planned band and the earlier press's range again at play time from its moved band.
+- L-F5-048 | exit 2 | Q1, answered: "Stop writing it (Recommended)"; hydra_replay writes no press for a skipped fill with no gem left (questions.md)
+- L-F5-049 | exit 2 | Q1, answered: "Stop writing it (Recommended)"; hydra_replay writes no press for a skipped fill with no gem left (questions.md)
+- L-F5-050 | exit 5 | no change | kit.ts stops at exactly stall_ms of no frame (>=) and the clock-held checks stop only past it (>); two different questions.
+- L-F5-051 | exit 5 | no change | a held clock stops only past the limit and a silent game stops at the limit; the two answer different questions by their own comments.
+- L-F5-052 | exit 5 | no change | the 5 s stall and 1.0 s jump-back numbers have one home and the TypeScript side reads them from the play message.
+- L-F5-053 | exit 5 | fix doc | a comment says no ruling sets the 240-second run cap but decision-log D272 item 3 does.
+- L-F5-054 | exit 5 | fix doc | the play file's header says the press sends the gems named by kept_gems but the loader reads entry["gems"].
+- L-F5-055 | exit 5 | owner map | a schedule file with no speed_percent is played at 100 while the loader refuses a missing key everywhere else; decision-log D318 item 2 chose to stop the run on a missing key.
+- L-F5-056 | exit 4 | out of scope by the user's words | the docstring/KeyError difference arises only for a red or kick pad with a cymbal flag, the lefty-flip case the user put out of scope.
+- L-F5-057 | exit 5 | no change | single home: the agent's TypeScript holds no frame-length constant.
+- L-F5-058 | exit 5 | no change | single home: the kit route's drop events carry no_frame_in_band and play_in_game adds that note to a dropped row.
+- L-F5-059 | exit 5 | fix doc | two frame-step measurements from card 7ff4eef0 are marked for write-back to live-checks.md but already sit on the TM-55 page and live-checks.md has no LS-S1 or LS-S2 entry.
+- L-F5-060 | exit 5 | no change | a plan file must still carry the stored end fields for retime_from_end to run though the plan-base sum does not read them.
+- L-F5-061 | exit 5 | fix doc | the retime_from_end docstring still describes the old move and says nothing about the floor or the plan base.
+- L-F5-062 | exit 5 | no change | replay_schedule.cpp still writes the stored end pair for every press with a link and the loader reads that pair for every file.
+- L-F5-063 | exit 5 | no change | the "sent" line prints its count in three bases and each form names its base in words.
+- L-F5-064 | exit 5 | owner map | the order_lines text "the frame after" repeats the picker's rule in prose and prints for every split chord even on the keys route, which has no frame step.
+- L-F5-065 | exit 5 | no change | single home: two gap lines print "0.0 later" and "0 ms before" for a gap of exactly zero, which the verifier calls cosmetic.
+- L-F5-066 | exit 5 | no change | the frame probe's 5-second limit is the one accepted under D339 item 3.
+- L-F5-067 | exit 5 | no change | the frame probe's PASS line never uses the frame rate; the rate is printed for information only (D341).
+- L-F5-068 | exit 4 | out of scope by the user's words | the row's verdict is out of scope (the frame-multiplier maximum of 25 cited to TM-54 and TM-55).
+- L-F5-069 | exit 5 | fix doc | the play file's header names kept_gems but load_schedule reads entry["gems"], the same on both refs.
+
+Counts: exit 2 9, exit 3 8, exit 4 11, exit 5 239; rows 267.
