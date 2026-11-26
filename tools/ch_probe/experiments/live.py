@@ -78,11 +78,17 @@ class StoppedCheck:
 
     Make one per run and feed it every raw read. check() raises ClockJumpedBack
     or ClockFrozen, and otherwise says whether the clock moved since last time.
+
+    With `wait_for_move`, the stall counts only once the clock has moved: a
+    run that starts on a song held still before its release (ch_run_chart's
+    held path) is not frozen while it waits for the release. Without it, the
+    stall counts from the first read.
     """
 
-    def __init__(self, raw_s: float, now_s: float) -> None:
+    def __init__(self, raw_s: float, now_s: float, *, wait_for_move: bool = False) -> None:
         self.last_raw_s = raw_s
         self.last_move_s = now_s
+        self.moved = not wait_for_move
 
     def check(self, raw_s: float, now_s: float) -> bool:
         """True when the clock moved since the last read, False when it held."""
@@ -91,8 +97,9 @@ class StoppedCheck:
                 f"clock jumped back ({self.last_raw_s:.2f} -> {raw_s:.2f} s)")
         if raw_s != self.last_raw_s:
             self.last_raw_s, self.last_move_s = raw_s, now_s
+            self.moved = True
             return True
-        if now_s - self.last_move_s > STALL_S:
+        if self.moved and now_s - self.last_move_s > STALL_S:
             raise ClockFrozen(
                 f"clock frozen at {raw_s:.2f} s for over {STALL_S:.0f} s"
                 " (song quit or paused)")
