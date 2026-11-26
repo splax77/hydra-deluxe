@@ -1,7 +1,7 @@
 # Reading a chart [CR]
 
 This page covers how Clone Hero finds and reads a chart: the notes file, the song id, tracks, song.ini keys, sections, solos and the song end.
-It describes build 1.1 (v1.1.0.6142); CR-54 describes build 1.0 (v1.0.0.4045).
+It describes build 1.1 (v1.1.0.6142); CR-59 describes build 1.0 (v1.0.0.4045).
 Last write-back: 2026-11-26.
 
 ## Finding the notes file
@@ -262,7 +262,7 @@ Hydra: `marker_name` in src/parse/section_names.cpp lines 19 to 27 holds the vet
 Ruling: D334: the user chose "Match the game" for the _ENDOFSONG veto (2026-11-08, session 77057df2; `docs/sessions/2026-11-08-77057df2.md`). Hydra matches since this change. Two splits found on the way stay open: see questions page Q-83 (two sections on one tick) and Q-84 (a section text with white space round it).
 Found: 2026-10-30, session b02ab3e6 (the reference build); the branches traced 2026-11-08 in session 77057df2 (the Clone Hero unknowns check); Hydra's veto added 2026-11-11, session 428cf079.
 
-### CR-54 In 1.0 a coda is an exact [coda] in a .mid or an exact coda in a .chart, and the last one wins
+### CR-59 In 1.0 a coda is an exact [coda] in a .mid or an exact coda in a .chart, and the last one wins
 
 Rule: Build 1.0 reads the coda more strictly than 1.1. Its .mid events reader takes a coda only from a text event that is exactly `[coda]`, with no trim, so `coda`, `[CODA]` and `[coda]` with a space after it are not a coda. Its .chart `[Events]` reader takes one only from an `E` text that is exactly `coda`, everything between the quotes, so `[coda]` is not a coda there. Both readers store the coda every time they meet one, so when a chart holds several, the last one wins. Build 1.1 trims the text, takes `[coda]` or `coda`, and keeps the first (CR-24 for a .mid, FL-08 on page 4 for both formats). Hydra reads the coda the 1.1 way under both fill rules, so its 1.0 mode differs from the 1.0 game on these texts and on which coda counts; only its skip test follows 1.0 (FL-39 on page 4).
 Label: Proven in the game's code
@@ -620,4 +620,4 @@ CR-01, CR-02, CR-16, CR-24, CR-34, CR-44, CR-55, CR-56, CR-58. Each is listed on
 
 ## Open splits
 
-CR-01 (Q-87), CR-02 (Q-88), CR-16 (Q-86), CR-29 (Q-15), CR-32 (Q-16), CR-34 (Q-11), CR-39 (Q-75), CR-44 (Q-74), CR-54 (Q-85). Each is written up on the questions page.
+CR-01 (Q-87), CR-02 (Q-88), CR-16 (Q-86), CR-29 (Q-15), CR-32 (Q-16), CR-34 (Q-11), CR-39 (Q-75), CR-44 (Q-74), CR-59 (Q-85). Each is written up on the questions page.

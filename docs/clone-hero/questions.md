@@ -227,7 +227,7 @@ What Hydra does today: the .mid pass at src/parse/song.cpp line 1180 skips any t
 
 ### Q-85 Which text is a coda, and which coda counts, in Hydra's 1.0 mode: 1.0 is stricter and keeps the last, Hydra keeps 1.1's reading
 
-The game's real rule (page 1, CR-54). Build 1.0's .mid events reader takes a coda only from a text that is exactly `[coda]`, with no trim. Its .chart `[Events]` reader takes one only from an `E` text exactly `coda`. Each stores every coda it meets, so the last one wins (`code/4045/coda_ending.cs` lines 87 to 89 and 165 to 167). Build 1.1 trims, takes `[coda]` or `coda`, and keeps the first (CR-24, FL-08).
+The game's real rule (page 1, CR-59). Build 1.0's .mid events reader takes a coda only from a text that is exactly `[coda]`, with no trim. Its .chart `[Events]` reader takes one only from an `E` text exactly `coda`. Each stores every coda it meets, so the last one wins (`code/4045/coda_ending.cs` lines 87 to 89 and 165 to 167). Build 1.1 trims, takes `[coda]` or `coda`, and keeps the first (CR-24, FL-08).
 
 One end: a .mid with one `[coda]` text at tick 100,000. Both sides use tick 100,000.
 Other end: a .mid with `coda` (no brackets) at tick 90,000 and `[coda]` at tick 100,000. 1.0 uses 100,000: it ignores `coda` in a .mid, and the later `[coda]` would win anyway. Hydra's 1.0 mode uses 90,000, because it takes either text and keeps the first. So a written fill starting on tick 90,000 is skipped by Hydra and lands in 1.0, and a fill on tick 100,000 lands in Hydra and is skipped in 1.0.
