@@ -1,7 +1,7 @@
 # Plan: a squeeze-in pays the notes it has to be hit after
 
 Status: draft for review. No work starts before the user's yes (agent rule 3).
-Task id of this plan: SQ-SAMEPAD-PLAN. Written 2026-11-25.
+Task id of this plan: SQ-SAMEPAD-PLAN. Written 2026-11-25. Revised 2026-11-26 (SQ-SAMEPAD-PLAN-2): the Stale answer, the screen's activation numbers, two more shapes of the gap, and T3 reworked around the run-tool audit.
 
 ## What the user asked for
 
@@ -13,7 +13,14 @@ The user's words, all typed on 2026-11-25. None is filed under `docs/agents/ruli
 - The same session: "so this is just a weird quirk of 5000% speedups then, not something that would ever happen in a normal chart. for this run allow that kind of overage and create a handoff so another session can plan the fix. i want to do a real run."
 - Session 20b4e679-ef09-4341-b3d4-be4a0b04d776, on whether to stop offering such squeezes instead: "the whole point of this session is that the squeeze is possible and hydra's score is wrong. why is this even a question?"
 
+- The same session, 2026-11-26, on whether the fix marks every saved result Stale: "yes stale".
+- The run session, 2026-11-26, on the live-run press schedule: "ill allow this for now because i want to get a run going but i really dont like that the run tool keeps piling up more and more hand written rules instead of using what hydra already has. create a handoff to audit this tool."
+
 So the direction is settled. The squeeze stays offered. Hydra pays the earlier same-pad notes the way the game does. This plan never proposes dropping the squeeze.
+
+### How activations are numbered here
+
+Hydra's screen counts activations from 1 (row P39). The `hydra_replay` files count from 0: their `index` field is the activation's place in the path (row P39). So the same activation has two numbers. In this plan "activation N" always means the screen's number. A file's number is always written "file index N". The case below is activation 11 on screen, file index 10.
 
 ## What is wrong today, in plain words
 
@@ -27,7 +34,7 @@ The game cannot do that. A press on a pad goes to the earliest unhit note on tha
 
 One limit. A note less than the leeway after the end (3 ms by default) is already counted by `counted_without_squeeze` (row P36), so the fix adds only the notes that leeway does not already pay. Whether all five kicks sit past it is part of row P20.
 
-The case that showed it, as reported and not yet remade (rows P20 to P22): Hail The Sun - Discography (2025), Pro Drums Expert, Song speed 5000% with Safe paths. Five kicks, chords 2617 to 2621, sit 1.6 ms apart. Activation 10 squeezes in on chord 2621. The moved end is reported to land before all five kicks, so Hydra pays all five single. Live steps LS-D1 and LS-D2 remake these numbers before anything is built on them.
+The case that showed it, as reported and not yet remade (rows P20 to P22): Hail The Sun - Discography (2025), Pro Drums Expert, Song speed 5000% with Safe paths. Five kicks, chords 2617 to 2621, sit 1.6 ms apart. Activation 11 (file index 10) squeezes in on chord 2621. The moved end is reported to land before all five kicks, so Hydra pays all five single. Live steps LS-D1 and LS-D2 remake these numbers before anything is built on them.
 
 ## The fix, in plain words
 
@@ -53,25 +60,21 @@ The path's score. The Paths tab's path list, the library's score column and the 
 
 The Preview. Its score line and multiplier disc read each chord's running score and shown multiplier from the replay (rows P11 and P18b). Before, on chords 2617 to 2621: the disc shows the combo multiplier, not doubled. After: doubled on each. For chord 2618 the disc doubles although only its kick is paid, the same way a partly paid squeezed-out chord already reads (row P7). Exact disc text: LS-G3 before, LS-A2 after.
 
-The Backend timings table on the Paths tab. Each row's Points cell is `core::backend_row_value` called by `src/app/path_view.cpp` (row P16). Before: the five kicks, if they are rows of activation 10, show 0 points. After: each shows what the engine paid it. Its Rating cell is the word `BackendSqueeze::summarystr` builds from `core::counted_without_squeeze`, so today a row past the leeway reads a timing tier and the tag "(uncounted)" (rows P37 and O13). After the fix a row the squeeze forces early reads as every other row the engine counts: it needs nothing, and carries no "(uncounted)" tag. That is the engine's own rule for a counted row (`backend_row_timing`, row P37), carried to these rows by task T2; it is not a choice. Exact text: LS-G3 before, LS-A2 after.
+The Backend timings table on the Paths tab. Each row's Points cell is `core::backend_row_value` called by `src/app/path_view.cpp` (row P16). Before: the five kicks, if they are rows of activation 11, show 0 points. After: each shows what the engine paid it. Its Rating cell is the word `BackendSqueeze::summarystr` builds from `core::counted_without_squeeze`, so today a row past the leeway reads a timing tier and the tag "(uncounted)" (rows P37 and O13). After the fix a row the squeeze forces early reads as every other row the engine counts: it needs nothing, and carries no "(uncounted)" tag. That is the engine's own rule for a counted row (`backend_row_timing`, row P37), carried to these rows by task T2; it is not a choice. Exact text: LS-G3 before, LS-A2 after.
 
-`hydra_replay score` and `hydra_replay schedule`. Both print each chord's `paid_by` list, the windows that paid it (row P11). Before: empty for the five kicks, as reported (row P20). After: each names activation 10's window.
+`hydra_replay score` and `hydra_replay schedule`. Both print each chord's `paid_by` list, the windows that paid it (row P11). Before: empty for the five kicks, as reported (row P20). After: each names activation 11's window (file index 10 in these files).
 
-The stored record. A saved result at this speed holds the old total until it is re-analysed. That is the version stamp, Question 1 below.
+The stored record and the library. The fix moves the results stamp, as the user answered ("yes stale", see "Answered: saved results read Stale"). Before: a saved result reads as current. After: every saved result in the library, at every speed, reads Stale and asks for re-analysis, the file's own rule for a change in what the analysis computes (rows O14 and P15). A result at 5000% for this chart gets its higher total when it is re-analysed (LS-A1 reads it). At 100% a re-analysed result gets the same total unless a Star Power bar fits inside 500 ms on that chart (row P24).
 
 Screens the scout left unread, now read. `app::fill_saved_hardest` (`src/app/saved_figure_fill.cpp`) fills the saved hardest timing of old rows by replaying their stored paths. The part read (row P18) touches no Star Power pay. Its helper `replayed_figures` was not opened, so that half is row P18a, settled by T0. `tools/replay_json.cpp` writes and reads the dump and adds no pay rule of its own (row P12). `tools/replay.cpp` owns only the commands (row P13). `src/ui/details_panel.cpp` and `src/ui/paths_tab.cpp` were not opened by this planner; they are row P18b, settled by T0 before any executor starts.
 
-## Question for the user
+## Answered: saved results read Stale
 
-### 1. Saved results: mark every saved result Stale, or leave them
+This was the plan's one question, and the user answered it. The words, in session 20b4e679-ef09-4341-b3d4-be4a0b04d776 on 2026-11-26: "yes stale". Like the other quotes it is a session quote, not a filed ruling (row P42).
 
-`src/store/stored_versions.h` says: "BUMP IT, to the version of the release that ships the change, whenever analysis output changes in a way the hydra_rules.ini fingerprint doesn't already catch ... A stale result reads Stale and asks for re-analysis." The stamp is one string for every chart at every speed (row P15).
+So T2 moves the results stamp. `src/store/stored_versions.h` says: "BUMP IT, to the version of the release that ships the change, whenever analysis output changes in a way the hydra_rules.ini fingerprint doesn't already catch ... Then shrink `accepted` to the new stamp alone. A stale result reads Stale and asks for re-analysis." The stamp is one string for every chart at every speed (rows O14 and P15). Every saved result in the library then reads Stale and asks for re-analysis, including every chart at 100%.
 
-If the stamp moves: every saved result in the library reads Stale and asks for re-analysis, including every chart at 100%, where the code says the score does not change unless a Star Power bar fits inside 500 ms (row P24). Hail The Sun - Discography (2025) at 5000% gets a higher total on re-analysis (LS-A1 reads it).
-
-If the stamp does not move: no saved result reads Stale. A result saved at 5000% keeps its old, lower total until someone re-analyses it by hand, and the file's rule is not followed.
-
-Which? This is asked because the first case is a visible effect on the whole library that your words did not ask for (agent rule 12).
+No question is open. The plan has no `## Questions` section because nothing is left to ask.
 
 The two other questions an earlier draft asked are not questions. The squeezed note is paid because the game pays it (SP-29, row P35) and your words ask for the game's pay. The Backend row's Rating cell follows the engine's existing rule for a counted row (row O13).
 
@@ -95,8 +98,11 @@ Copied unchanged from the scout.
 | O12: How many points, and how many Star Power points, is one note of a chord worth on its own? | `category_scores(chord, combo, &per_note, sqout_rule)` at `src/core/scoring.cpp:42-104`; per-note list kept in `ChordScoreTable::notes[note_begin, note_end)` (`scoring.h:116-136`), already read by `replay.cpp:138-142` (`note.sp_points = own.sp`). 1x price is `ChordNote::basescore()` (`model.cpp:84`). Second owner for the squeeze-out case: `sqout_pays_outside` / `sqout_late_notes` (`scoring.cpp:30-40`). | `scoring.h:3-5`: "Each note is priced once, as ChordNote::basescore ... times its combo multiplier, and every share below is read off that one value." `scoring.h:53-56`: "filled with one CategoryScores per note ... holding each note's own share of the six totals below. This is only for display/tooling use — it does not change the aggregate that gets returned." `scoring.h:63-65`: sqout_pays_outside is "the squeeze-out rule's one body". | split: the per-note value is found, but the choice of which notes pay outside is claimed only for the squeeze-out case. Nothing in `src` sums per-note `sp` over an arbitrary note set. |
 
 | O13: Is a Backend row counted without a squeeze, so the engine pays it and its Rating cell says nothing is needed? (Added by the plan's reviewer, not the scout.) | `core::counted_without_squeeze(offset_ms, leeway_ms)` (`src/core/backend_value.h` line 39). Its other readers: `backend_row_timing` (`src/core/model.h` lines 322-323), `BackendSqueeze::summarystr` (`src/core/model.cpp` line 374), `row_multiplier` (`src/core/squeeze_rating.cpp` line 105), `is_frontend_decided` (`src/core/squeeze_rating.cpp` lines 202-205) and the Points cell (`src/app/path_view.cpp` line 445); the search and the replay reach it through `backend_row_value`. | `model.h` lines 312-318: "A plain row the engine counts (core::counted_without_squeeze) needs nothing ... one it does not count needs its offset, the early hit that would win it." `model.cpp` lines 372-373: "A row the engine does not count says so ... the same test the engine prices with." | found, with a gap: it reads the row's offset only, so it cannot say a row is counted because the same-pad order forces it. T2 closes that gap in this one owner. |
+| O14: Does a saved result still hold what this build would compute, or does it read Stale? (Added by the second planner, 2026-11-26, not the scout.) | `kResultsStamp` (`src/store/stored_versions.h` line 55), compared only by `StampRule::is_current` (line 29) | `stored_versions.h` lines 3-7: "Before this build shows it, it asks one question: would this build have computed the same thing? ... StampRule::is_current is the only place a stored stamp is compared." Lines 42-47: "The analysis version. BUMP IT ... whenever analysis output changes ... A stale result reads Stale and asks for re-analysis." | found |
 
 ### How this plan uses the rows
+
+O14 is used as it is. T2 moves the stamp the way the file's own words say, and adds no second test of staleness.
 
 O7 is `none` for the engine, and the user has settled that the fix itself fills it. The new owner states the game's rule from TM-50 and the game's listing (rows P1 and P2), never from `far_press_refusal`, because a tool is never a source (agent rule 15).
 
@@ -135,6 +141,20 @@ One exception is not read. The walk carries on past an unopened chord when one o
 From the rule, the answer the engine needs. A squeeze-in on a note after the Star Power end is hit while Star Power is on; that is what a squeeze-in is. Every earlier note on its pads is hit before it. So each such note is hit while Star Power is on, and the game doubles it (SP-29, row P5). Notes at or before the end are doubled already. So the new pay covers exactly: the squeezed note's chord, and each earlier note on one of its pads, where the note sits after the activation's final Star Power end.
 
 The final end is used, not the end the squeeze was offered at, because a later squeeze-in on the same activation can move the end past these notes. Then the existing pay covers them and the new pay must add nothing. The engine therefore settles the new pay where the activation ends (`Engine::create_deactivated_path`, row P10), not where the squeeze is taken.
+
+## Two more shapes of the same gap, and why they change no pay
+
+The run session reported two more places where chart order on a pad meets a timed press at 5000%. The reports and their counts are that session's and are not checked (rows P40 and P41); LS-S1 recounts them. What follows is worked out from the game's rules and the engine's code, not from the reports.
+
+The test for each shape is the one that makes shape 1 a pay bug. In shape 1 the squeezed note must be judged before the Star Power end, because that is what a squeeze-in is, while earlier notes on its pad sit after that end by chart time. Chart order alone then puts those notes on the other side of the end from where Hydra pays them. So for each new shape the question is: does chart order alone put a note on the other side of an activation's start or end from the side Hydra pays it on?
+
+**Shape 2: a late anchor with notes on its pad right after it.** For a squeeze-in that needs timing, the squeezed note is pressed early and the anchor late (`squeeze_presses`, row P28). The anchor is the note whose timing moves that Star Power end: the activation's own note, or the latest phrase note that filled the bar (row P43). Notes on the anchor's pad just after it cannot be hit until the anchor is (TM-50, row P1), so they are hit after it. If the anchor is the activation's note, those notes are then hit with Star Power on. Hydra already pays them inside: a window pays a chord from the activation's chord onward by tick, up to the end (row P44). If the anchor is a later phrase note, the notes after it are inside Star Power either way. So chart order puts no note across a start or an end. The pay does not change. Where Star Power ends does not change either: Hydra already moves the end by the anchor's timing (`scaled_anchor_ms`, row P45), and there is still one end (G1).
+
+**Shape 3: a late squeezed note or end press with plain notes on its pad right after it.** Two squeezed notes are pressed late (`squeeze_presses`, row P49). The first is a squeezed-out note. It is judged after Star Power ends, so later notes on its pad are hit after the end too. Hydra already pays every row after the squeezed-out chord nothing from that window (`backend_row_value` returns 0 for `SqOutPosition::After`, row P46). So the two agree. The second is a squeeze-in that needs no timing. Its note need not be late at all, so order forces nothing across the end. The mirror cases agree as well. A squeeze-out's anchor is pressed early; earlier notes on its pad are hit before it, so before Star Power starts, and Hydra pays a chord before the activation's chord nothing from that window (row P44).
+
+So neither shape changes the pay, whether a squeeze is offered (`core::offered_phrase` reads ticks and squeezed-in phrases only, row P33), or where Star Power ends. T1's owner is not extended for them, and no task pays anything for them. T2's tests still guard the claim: its G3 test requires the search's score to equal the replay's total on every path, and LS-S1's pass line stops the work if the built schedule shows a note that chart order alone moves across an edge outside shape 1.
+
+**What is left: how much room such a squeeze has.** Hydra's safe figure for a squeeze reads two window sides only, the anchor's and the squeezed note's (`squeeze_safe_ms` through `squeeze_window_ends`, row P45). In shapes 2 and 3 the notes that must follow a late press have windows of their own, so the late press cannot use more room than they leave. How much they leave depends on whether two presses on one pad can be judged at the same clock. TM-50 says that is not proven: its caveat 3 reads "'two presses on one pad in one update count once' is not proven" (row P48). The engine holds no such rule either: its safe sum has no term for a neighbour (row P45). The schedule tool's `same_pad_floor` and `chain_judge_times` are hand-written tool rules and never a source (agent rule 15). So this plan writes no room rule. It is listed under "Out of scope" and reported to the main session as a rule neither the game pages nor the engine holds. The squeeze stays offered, as the user's words require.
 
 ## Global constraints
 
@@ -190,13 +210,13 @@ Waits for: T0 (rows P4, P18a and P18b). Uses rows O3, O4, O7, O10 and O12. Writt
 
 It changes the words above `category_scores` in `scoring.h` that call the per-note list "only for display/tooling use", so they say the engine's same-pad pay reads it too. It adds one function in `scoring.cpp` that sums `CategoryScores::sp` over given places of a chord's per-note list. The search asks for a per-note list only for the chords of a late squeeze choice whose moved end lands at or before its chord, as "Rows O11 and O12, and their gaps" says. The forced-points sum throws `std::logic_error` when a dragged note's chord is the window's squeezed-out chord.
 
-Owns `src/core/scoring.h`, `src/core/scoring.cpp`, `src/core/backend_value.h`, `src/core/model.h` and `src/core/model.cpp` (the `BackendSqueeze` field, `backend_row_timing` and `summarystr`; T1 edits only the comment above `lane_bit` in the same header, so the two merge by hand), `src/core/squeeze_rating.h`, `src/core/squeeze_rating.cpp`, `src/search/graph.h`, `src/search/graph.cpp`, `src/search/engine.cpp`, `src/search/engine.h`, `src/core/replay.cpp`, `src/core/replay.h`, `src/app/path_view.cpp`, `src/store/stored_versions.h` (only if Question 1 says move the stamp) and `tests/test_squeeze_pad_order.cpp` (new).
+Owns `src/core/scoring.h`, `src/core/scoring.cpp`, `src/core/backend_value.h`, `src/core/model.h` and `src/core/model.cpp` (the `BackendSqueeze` field, `backend_row_timing` and `summarystr`; T1 edits only the comment above `lane_bit` in the same header, so the two merge by hand), `src/core/squeeze_rating.h`, `src/core/squeeze_rating.cpp`, `src/search/graph.h`, `src/search/graph.cpp`, `src/search/engine.cpp`, `src/search/engine.h`, `src/core/replay.cpp`, `src/core/replay.h`, `src/app/path_view.cpp`, `src/store/stored_versions.h` (the results stamp, row O14) and `tests/test_squeeze_pad_order.cpp` (new).
 
 What it does, in order. `backend_row_value`, `paid_by_sp` and `counted_without_squeeze` in `backend_value.h` gain one input, `forced_sp_points`: the Star Power points this window pays the row because the same-pad order forces its hit before the squeeze press. Where the offset already counts the row, the result is what it was (G4). Where it does not and `forced_sp_points` is above 0, the row counts and `backend_row_value` returns `forced_sp_points`. Every call passes 0 until the callers below pass the real value.
 
 The forced notes come from T1's `hit_before`, asked with the activation's final end tick, for each squeezed-in chord of the activation that sits after that end (`core::after_sp_end`, called as it is), plus the squeezed-in chord's own notes. Each note's points are its `CategoryScores::sp`, summed by the new function in `scoring.cpp` (row O12). The search computes `forced_sp_points` per row where an activation ends (`create_deactivated_path`, row P10), reading the squeezed-in chords from the activation's own end steps. The replay computes it in its pay loop (row P11), reading them from `ReplayWindow::sqin_ticks`, which exists and is not read by `replay_path` today. `BackendSqueeze` gets a field `forced_sp_points`, set where the engine builds each activation's rows (`src/search/engine.cpp` lines 392-407) and included in `operator==` (`model.cpp` line 352); if T0 finds the rows are stored or rebuilt another way (row P38), the field is carried the same way. The table's Points cell, `backend_row_timing`, `summarystr`'s "(uncounted)" tag, `row_multiplier`'s press side and `is_frontend_decided` all pass the row's field (row O13). So the Points cell and the Rating cell can never disagree.
 
-If Question 1 says move the stamp, the task moves `kResultsStamp` to the value the main session names in the brief, and shrinks `accepted` to it.
+The user answered "yes stale", so the task moves `kResultsStamp` (row O14). Its `written` value becomes the stamp the main session names in the brief, which the file's rule ties to "the version of the release that ships the change" (row P15), and `accepted` shrinks to that stamp alone. The task changes nothing else in the file.
 
 Tests, each on a chart the test writes at a tempo fast enough that a squeeze-in's moved end lands before its chord, run through the real parser, search and replay:
 - The search returns a path with that squeeze-in, and the replay marks the squeezed chord and each earlier same-pad note after the end as paid by that activation's window (`paid_by` names it). A note on another pad in one of those chords is not paid. This fails if the pay is dropped, and fails if it is paid by chord instead of by note.
@@ -207,19 +227,31 @@ Tests, each on a chart the test writes at a tempo fast enough that a squeeze-in'
 - The squeeze-out rule and the same-pad rule never meet: on every path of the written chart and of every chart in `testdata/input`, the pay function runs without throwing, and no chord is both a window's squeezed-out chord and one of its dragged chords.
 - The per-note sum: for a chord with two notes on different pads, the sum over one place equals that note's own `sp` from `category_scores`, and the sum over both equals the chord's `sp`. Both sides come from the production function.
 - The Backend table: for the written chart, each row's Points text equals `backend_row_value` called with that row's own record fields, and a forced row's Rating word carries no "(uncounted)" tag and its `backend_row_timing` is 0. Both sides come from the production functions.
+- The stamp: no new test, because a test that typed either stamp in would be a constant pin (`docs/agents/test-rubric.md`). The file's own `static_assert` requires the build to read back what it writes. The reviewer reads the diff and confirms `written` changed and `accepted` holds the new stamp alone.
 - G1 and G2: the reviewer reads the diff and confirms the four unchanged owners kept their bodies, the three that gained the input gained only that, and no second end exists; the Promise map names this as a review check, because no test can show a function was not edited.
 
 Builds needed: `hydra_tests`, `hydra_replay`, `hydra` (the GUI, for LS-A2).
 
 ### T3: the press schedule asks the new owner which notes share a pad
 
-Waits for: T1 merged, and `claude/schedule-refusal-fixes` merged to main (row P26). It is not this plan's branch and this plan changes nothing on it.
+Waits for: T1 and T2 merged, and the run-tool audit's outcome for `claude/schedule-refusal-fixes` (rows P26 and P26a). That branch is at a1f07c97cc596ffb232a152bdd90465234e348c4, unmerged and unreviewed, and the user asked for the tool to be audited before it grows further. It is not this plan's branch and this plan changes nothing on it. T3 is cut from main only after the audit has settled what of that branch reaches main. If the audit removes or rewrites the code named below, T3's list is redone against what main then holds, and the main session is told before an executor starts.
 
 Owns `tools/replay_schedule.cpp`, `tools/replay_schedule.h` and `tests/test_replay_schedule.cpp`.
 
-How the two pieces of work meet. The schedule work makes the live run's presses legal: it sends the earlier same-pad notes early and lists each note it moves inside Star Power, so the run's score may beat Hydra's by those notes. After T2, the engine pays those same notes itself, so on a path searched with the fix that list should be empty for this kind of case. `far_press_refusal` stays in the tool, because it answers a different question: whether one press, with a judge range the schedule chose, is safe. The engine has no press times (O4, O9). What moves is its copy of "these two notes share a pad". Today the tool builds its own pair of colour and cymbal for each note and compares pairs (row P34). After T3 that compare is `same_pad`, so it rests on `lane_bit` like the engine. The pair itself stays, because the tool also uses it to name the pad a press is sent to and to print it, which is not the same-pad question.
+The rule for this task comes from the user's words on the tool: it "keeps piling up more and more hand written rules instead of using what hydra already has". So T3 adds no rule to the tool. It does one thing: where the engine now answers a question the tool answers with its own copy, the tool calls the engine and the copy is deleted.
 
-Tests: the schedule's existing same-pad tests still pass unchanged; one new test checks, on T2's written chart, that every note the schedule would move inside Star Power for a squeeze-in is a note the replay's `paid_by` already names.
+Two questions are in that position after T1 and T2.
+
+"Do these two notes share a pad?" The engine's answer is `same_pad` (T1, rows O7 and O11). The tool's copy is its own pair of colour and cymbal for each note, compared by equality in `far_press_refusal`, and on the branch in `same_pad_floor` as well (rows P34 and P26a). T3 makes every such compare a call of `same_pad` on the chord's own notes and deletes the pair compares. The pair stays only where the tool names the pad a press is sent to and prints it, which is not the same-pad question.
+
+"Which notes does a squeeze-in force inside Star Power, and what are they paid?" The engine's answer after T2 is the forced pay, shown per chord by the replay's `paid_by` (rows O3 and O10). On the branch the tool answers it again for the chords it moves, with its own test of whether a judge time is inside a window (`judged_inside` and `pay_changes`, written out as `overage`, row P26a). For the notes shape 1 forces, T3 makes the tool read the replay's `paid_by` and deletes whatever part of the tool's copy only served them. If no part served only them, T3 deletes nothing there and says so in its report.
+
+What T3 leaves alone, and why. `far_press_refusal`'s test of a press's judge range, `same_pad_floor`, `chain_judge_times`, and `pay_changes` for other moves all ask about press times. The engine has no press times (O4, O9), so the new owner does not answer them. Whether they stay is the audit's call, not this plan's.
+
+Tests, on the tree T3 is cut from:
+- The schedule's existing same-pad tests pass unchanged.
+- On T2's written chart, every note the schedule moves inside Star Power for a squeeze-in is a note the replay's `paid_by` already names for that window, so the schedule reports no extra pay for it.
+- Every press goes to the note it is meant for. T3 edits the pad compare inside the tool's final same-pad check, and that check skips every press without its `checked` flag, which a plain press does not get (row P47). So this test does not trust the flag. On one chart from `testdata/input` that holds a squeeze, and on T2's written chart, it takes every press row the schedule wrote, plain ones included, and asks the production function `far_press_refusal` about that press at its own judge range, with every chord's sends in place. None may be refused. The test types in no time and no pad. If it is red on the merged tree, T3 stops and reports the presses it names. It adds no tool rule to turn it green; that fix is the audit's.
 
 Builds needed: `hydra_tests`, `hydra_replay`.
 
@@ -227,7 +259,7 @@ Builds needed: `hydra_tests`, `hydra_replay`.
 
 Waits for: T2 merged.
 
-Owns `docs/clone-hero/03-timing.md` and `docs/clone-hero/05-star-power.md`. It rewrites TM-50's `Hydra:` line to name the new owner in place of "no owner in `src/`", adds the base update's unopened-window exit to TM-50's rule text with the listing lines (row P2) and T0's finding on the flag bits, and adds one sentence to SP-29's `Hydra:` line naming the new pay. It changes no label. The main session writes this session's card with the three quotes before merge, so row P23 has a file to cite; that is the main session's step, named here so it is not lost.
+Owns `docs/clone-hero/03-timing.md` and `docs/clone-hero/05-star-power.md`. It rewrites TM-50's `Hydra:` line to name the new owner in place of "no owner in `src/`", adds the base update's unopened-window exit to TM-50's rule text with the listing lines (row P2) and T0's finding on the flag bits, and adds one sentence to SP-29's `Hydra:` line naming the new pay. It changes no label. The main session writes this session's card with the quotes under "What the user asked for" before merge, so rows P23 and P42 have a file to cite; that is the main session's step, named here so it is not lost.
 
 Acceptance: every backticked Hydra name on the two pages exists in the code (the pages' own check, `docs/clone-hero/README.md`, "How the pages are checked"). This plan file leaves the repo in the merge that finishes the work.
 
@@ -239,7 +271,7 @@ Wave 0, no code: T0, and the live steps LS-B1 to LS-D2 and LS-G1 to LS-G3 on mai
 
 Wave 1: T1 and T2 in parallel, one reviewer each, then one build of the joined tree for `hydra_tests`, `hydra_replay` and the GUI. LS-A1 and LS-A2 run on that build.
 
-Wave 2: T3 and T4 in parallel, once their waits clear. One build for T3.
+Wave 2: T4 once T2 is merged, and T3 once the audit has settled the schedule branch. They do not wait for each other. One build for T3, and LS-S1 runs on it.
 
 Three builds in all.
 
@@ -267,7 +299,7 @@ Calls: `hydra_replay dump` (never tried)
 
 Command: `build-cpp\Release\hydra_replay.exe dump --chart "C:\Clone Hero\songs\Misc Downloads\Hail The Sun - Discography (2025)\notes.mid" --speed 5000 --safe-paths --pretty --out <step folder>\dump-5000.json`. The dump's other settings are the tool's defaults.
 
-Pass line: the file holds a path whose activation at index 10 lists a `sqin_ticks` entry after its `deact_tick`. Read from it and record: path 0's `total`; activation 10's `deact_tick`, `sqinouts` and `sqin_ticks`. This settles rows P20 and P22 only together with LS-D1b. If activation 10 holds no such squeeze, stop and report: the reported case did not remake, and nothing is built on it.
+Pass line: the file holds a path whose activation at file index 10 (activation 11 on screen) lists a `sqin_ticks` entry after its `deact_tick`. Read from it and record: path 0's `total`; that activation's `deact_tick`, `sqinouts` and `sqin_ticks`. This settles rows P20 and P22 only together with LS-D1b. If that activation holds no such squeeze, stop and report: the reported case did not remake, and nothing is built on it.
 
 ### LS-D1b: price each chord of that path
 
@@ -303,13 +335,13 @@ Reach the song by its exact title, never by scrolling. Stop: one try; report the
 
 Calls: `hydra_text` (never tried)
 
-Record the Backend timings rows of activation 10 and the Preview's disc text at chords 2617 to 2621. This is the "before" of rule 11.
+Record the Backend timings rows of activation 11, the screen's own number, and the Preview's disc text at chords 2617 to 2621. This is the "before" of rule 11.
 
 ### LS-A1: the 5000% path after the fix
 
 Calls: `hydra_replay dump` (seen: LS-D1's passing run), `hydra_replay score` (seen: LS-D1b's passing run)
 
-Run on Wave 1's build. Pass line: chords 2617 to 2621 each list activation 10's window in `paid_by`; the path's `total` minus LS-D1's `total` equals the sum, over the dragged notes, of the Star Power points the score file itself gives them. A path that differs from LS-D1's in its activations is reported: the search may now prefer another path, which is allowed, and the comparison then uses the new path's own chords.
+Run on Wave 1's build. Pass line: chords 2617 to 2621 each list the window of activation 11 (file index 10) in `paid_by`; the path's `total` minus LS-D1's `total` equals the sum, over the dragged notes, of the Star Power points the score file itself gives them. A path that differs from LS-D1's in its activations is reported: the search may now prefer another path, which is allowed, and the comparison then uses the new path's own chords.
 
 ### LS-A2: the screen text after the fix
 
@@ -317,8 +349,23 @@ Calls: `hydra_start` (seen: LS-G1's passing run), `hydra_open_song` (seen: LS-G2
 
 The "after" of rule 11, read from the same places as LS-G3.
 
+### LS-S1: recount the two other shapes at 5000%
+
+Waits for: T3 merged and built (Wave 2's build), and LS-A1's passing run, whose dump it reads.
+
+Calls: `hydra_replay schedule` (never tried)
+
+Command: `build-cpp\Release\hydra_replay.exe schedule --chart <the chart> --path <step folder of LS-A1>\dump-5000.json --index 0 --speed 5000 --safe-paths --pretty --out <step folder>\schedule-5000.json`.
+
+What it settles: rows P40 and P41, the run session's counts of shape 2 and shape 3. Record every line of the file's `refusals` that names an earlier note on the same pad, with the rule of the press it refuses and the screen number of its activation (the file's `index` plus 1, row P39). Report how many are a late anchor of a squeeze-in and how many are a late squeezed note or end press. No count is expected; the reported 23 and 38 are only compared.
+
+Pass line: the file is written, and no refused or moved note outside shape 1 is one that chart order alone puts on the other side of an activation's start or end from where the replay's `paid_by` pays it. If one is, stop and report it with its chord and activation: the section "Two more shapes of the same gap" is then wrong for that note, and nothing more is built on it. Stop: one run.
+
 ## Out of scope, for the user to approve
 
+- How much room a squeeze has when a late press is followed by notes on its pad (shapes 2 and 3), or an early press is preceded by them. Hydra's safe figure reads only the two squeeze notes' windows. Saying how much the neighbours leave needs a rule neither the Clone Hero pages nor the engine holds (TM-50's caveat 3), so the plan writes none.
+- The schedule tool's own press-time rules (`far_press_refusal`'s range test, `same_pad_floor`, `chain_judge_times`, `pay_changes`). They belong to the run-tool audit.
+- The run tool's other problems from the 5000% run: the 1 s cap on the play request, presses written with no gems, the song starting before the kit is ready, and the launch and reload problems.
 - Whether a squeeze is possible at all when an earlier chord's window has not opened by the Star Power end. Row P2's fact bears on it. The user's words keep the squeeze offered, so this plan does not touch the safe sum or the offer.
 - The frame-rate difference SP-29 records. Unchanged.
 - Hitting a dragged chord's other notes early by choice (chord 2618's Blue note). The plan pays only what the game forces.
@@ -350,9 +397,17 @@ The "after" of rule 11, read from the same places as LS-G3.
 | The flag-bit exception, and the walk's third getter, are settled before T1 starts | "The rule the new owner states" | T0 | T0's acceptance: a yes or no on each with listing lines; T1's `Waits for:` line |
 | Rows O11 and O12 come from a scout, not the planner | "Owner map" | none: done before the plan | the two rows are the scout's text, copied unchanged; the reviewer opens each owner |
 | A forced row's Rating cell and Points cell read one answer: counted, needs nothing, no "(uncounted)" tag | "What the user will see", row O13 | T2 | T2's table test (Points equals `backend_row_value`; `summarystr` has no tag; `backend_row_timing` is 0); LS-A2 for the screen text |
-| The results stamp moves only as Question 1 is answered | "Question for the user" | T2 | T2's diff of `stored_versions.h` matches the answer; the file's own `static_assert` holds |
-| The tool's pad test becomes the core owner's | T3 | T3 | T3's existing same-pad tests pass unchanged; reviewer reads that the tool's own pad compare is gone |
-| Notes the schedule would move inside are notes the engine already pays | T3 | T3 | T3's new test on T2's chart |
+| The results stamp moves, so every saved result reads Stale ("yes stale") | "Answered: saved results read Stale" | T2 | review check: T2's diff changes `kResultsStamp`'s `written` and leaves `accepted` holding the new stamp alone, which makes `is_current` false for every stamp saved before; the file's own `static_assert` holds. No test types a stamp in |
+| Every activation number is the screen's, and a file's number is written "file index" | "How activations are numbered here" | LS-G3, LS-S1 | LS-G3 records the rows under the screen's own number 11; LS-S1 reports each activation as the file's `index` plus 1; the plan's reviewer reads each number in the plan against this rule |
+| Shapes 2 and 3 change no pay, no offer and no Star Power end | "Two more shapes of the same gap" | T2, LS-S1 | T2's G3 test (search total equals replay total on every path); LS-S1's pass line stops the work on any note outside shape 1 that chart order alone moves across an edge |
+| The run session's counts for shapes 2 and 3 are recounted, never used as given | "Two more shapes of the same gap" | LS-S1 | LS-S1 records the lines and reports its own counts |
+| The plan writes no rule for how much room a late or early press keeps beside notes on its pad | "What is left: how much room such a squeeze has" | none: out of scope | listed under "Out of scope, for the user to approve"; review check that no task edits `squeeze_safe_ms` or `squeeze_window_ends` |
+| T3 does not start before the audit settles the schedule branch | T3 | T3 | T3's `Waits for:` line; the main session's dispatch |
+| T3 adds no rule to the tool | T3 | T3 | review check: T3's diff adds no new function, constant or condition to `tools/replay_schedule.cpp`; it only swaps compares for `same_pad`, reads `paid_by`, and deletes |
+| The tool's pad test becomes the core owner's, and the tool's copy is deleted | T3 | T3 | T3's existing same-pad tests pass unchanged; reviewer reads that no pair compare is left outside naming and printing a pad |
+| Notes the schedule would move inside for a squeeze-in are notes the engine already pays | T3 | T3 | T3's second test on T2's chart |
+| Every press goes to the note it is meant for, plain presses included | T3 | T3 | T3's third test, on a `testdata/input` chart and T2's chart; it fails if any press the schedule wrote is refused by `far_press_refusal`, whatever its `checked` flag |
+| A red third test stops T3; no tool rule is added to pass it | T3 | T3 | T3's report; review check as for "adds no rule" |
 | TM-50 and SP-29 name the new owner | T4 | T4 | the pages' name check |
 | Every rule-11 text is read from a real run, never typed | "What the user will see" | LS-D1, LS-D1b, LS-G3, LS-A1, LS-A2 | each step's pass line |
 | The reported numbers are remade before use | "What is wrong today" | LS-D1, LS-D1b, LS-D2 | their pass lines; a miss stops the work |
@@ -384,13 +439,14 @@ The "after" of rule 11, read from the same places as LS-G3.
 | P18a: `replayed_figures` reads no chord pay that the fix changes. | unchecked | `src/app/saved_figure_fill.cpp` calls it at a line read; its body was not opened | T0 |
 | P18b: The Preview, the details panel and the Paths tab show pay only through the replay's chords and the path view's rows. | unchecked | `src/app/path_view.cpp` was read in part; the three files were only searched, not opened | T0 |
 | P19: The chart file's path on this machine. | code | `docs/audit/drum-lanes/play/library_all_charts_with_lanes.csv:9` | checked 2026-11-25; that the file is still there is LS-D1's first read |
-| P20: At 5000% with Safe paths, chords 2617 to 2621 are five kicks about 1.6 ms apart, activation 10 squeezes in on chord 2621, and Hydra pays the four earlier kicks single (the leeway of row P36 may already pay the first of them). | unchecked | `tools/replay.cpp` gives the commands; no dump was opened | LS-D1b, blocks nothing (the tests write their own chart); gates the rule-11 texts shown to the user |
+| P20: At 5000% with Safe paths, chords 2617 to 2621 are five kicks about 1.6 ms apart, activation 11 on screen (file index 10) squeezes in on chord 2621, and Hydra pays the four earlier kicks single (the leeway of row P36 may already pay the first of them). | unchecked | `tools/replay.cpp` gives the commands (lines 100 to 123 read 2026-11-26); no dump was opened | LS-D1b, blocks nothing (the tests write their own chart); gates the rule-11 texts shown to the user |
 | P21: At 100% this chart has no squeeze-in whose chord sits after its activation's final end, and no checked-in corpus chart has one. | unchecked | `src/search/graph.cpp` holds the comment "no library chart is that fast", which is not a source | LS-D2 for this chart, blocks nothing; T2's corpus test for `testdata/input` |
 | P22: Hydra pays the squeezed chord 2621 itself single today. | unchecked | `src/search/engine.cpp` shows the mechanism; no dump was opened | LS-D1b, blocks nothing |
 | P23: The three quotes under "What the user asked for" are the user's words. | unchecked | `docs/agents/premise-map.md` says a quote held only in a brief has no file to cite | T4 (the main session writes the card; the row is then revised) |
 | P24: The squeeze horizon is 500 ms, and a record names each squeeze's chord tick. | code | `src/core/model.h:135-153`, `src/core/model.h:733-735` | checked 2026-11-25 |
 | P25: `chord_times` builds the song's chords in chart order with each one's tick, time, side and chord. | code | `src/core/note_window.h:62-74`, `src/core/note_window.cpp:51-63` | checked 2026-11-25 |
-| P26: `claude/schedule-refusal-fixes` is unmerged and holds the schedule's work for the run. | unchecked | `tools/replay_schedule.cpp` on main was read; the branch was not opened by this planner | T3 (its first step reads the branch) |
+| P26: `claude/schedule-refusal-fixes` at a1f07c97cc596ffb232a152bdd90465234e348c4 is unmerged and unreviewed, and waits on the run-tool audit. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\schedule-refusal-fixes\tools\replay_schedule.cpp` is that branch's file, read in part; that the tip is not on main was seen by a git command on 2026-11-26 (not an ancestor of main, 25 commits ahead), which is not a Read, and the audit's state is only reported | T3 (its first step checks the branch against main and reads the audit's outcome) |
+| P26a: On that branch the tool compares pads as its own pairs in `far_press_refusal` and `same_pad_floor`, prices the chords it moves with its own `judged_inside` and `pay_changes`, and writes them as `overage`. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\schedule-refusal-fixes\tools\replay_schedule.cpp:379-447`, `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\schedule-refusal-fixes\tools\replay_schedule.cpp:504-520`, `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\schedule-refusal-fixes\tools\replay_schedule.cpp:1529-1554`, `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\schedule-refusal-fixes\tools\replay_schedule.h:366-388` | checked 2026-11-26, at the branch tip named in P26; T3 reads again whatever main holds when it starts |
 | P27: A path is offered at most one phrase per Star Power end. | code | `src/search/engine.cpp:1218-1255` | checked 2026-11-25 |
 | P28: A squeeze-in's squeezed note is pressed early and its anchor late, by the squeeze's kind and whether it needs timing. | code | `src/core/note_window.cpp:82-87` | checked 2026-11-25 |
 | P29: Which `hydra` MCP calls or settings keys set Song speed 5000% and Safe paths for a window run. | unchecked | `docs/agents/premise-map.md` was read for the call-list shape; `docs/agents/ui-testing.md` was not opened | T0; LS-G1 to LS-G3 wait on it |
@@ -403,3 +459,14 @@ The "after" of rule 11, read from the same places as LS-G3.
 | P37: The Rating word, its "(uncounted)" tag, a row's press side, `is_frontend_decided` and the Points cell all ask `counted_without_squeeze`; a row it counts needs nothing. | code | `src/core/model.h:312-323`, `src/core/model.cpp:362-376`, `src/core/squeeze_rating.cpp:105`, `src/core/squeeze_rating.cpp:202-205`, `src/app/path_view.cpp:443-450` | checked 2026-11-25 |
 | P38: How a saved path's Backend rows reach the Paths tab, and whether a file or table stores them. | unchecked | `src/store/record_store.cpp` holds no `sp_points`; `src/search/engine.cpp:392-407` builds rows for a fresh search; the saved-path route was not traced | T0 |
 | P35: The game doubles the squeezed note of a squeeze-in because it is judged while Star Power is on. | data | `SP-29` | checked 2026-11-25; the plan pays it (SP-29) |
+| P39: Hydra's screen numbers activations from 1 (the Paths tab's row number and the Preview's "Next: activation" line), and the schedule file's `index` is the activation's place counted from 0. | code | `src/app/path_view.cpp:292`, `src/app/preview_view.cpp:801-803`, `tools/replay_schedule.cpp:485-488` | checked 2026-11-26 |
+| P40: At 5000% the schedule holds 23 squeeze-ins of shape 2, at screen activations 15, 74, 90, 91, 99, 102, 110, 120, 134, 135, 187, 205, 210, 212, 213, 217, 218, 231, 282, 287, 296, 297 and 299, each placeable in chart order with 5.6 to 39.3 ms to spare, some notes moving across a Star Power edge. | unchecked | `tools/replay_schedule.cpp` holds the check that would list them (lines 300 to 361 and 1030 to 1069 read); the figures are the run session's report and no schedule file was opened | LS-S1, blocks nothing |
+| P41: At 5000% the schedule holds 38 late squeeze or Star Power end presses followed by plain notes on the same pad (shape 3). | unchecked | `tools/replay_schedule.cpp` holds the check that would list them; the figure is the run session's report and no schedule file was opened | LS-S1, blocks nothing |
+| P42: "yes stale" and the run-tool quote under "What the user asked for" are the user's words. | unchecked | `docs/agents/premise-map.md` says a quote held only in a brief has no file to cite | T4 (the main session writes the card; the row is then revised) |
+| P43: A squeeze's anchor is the note whose timing moves the Star Power end the squeeze was measured from: the latest Clamped step, else the activation. | code | `src/core/model.cpp:800-817`, `src/core/note_window.h:104-107` | checked 2026-11-26 |
+| P44: The replay opens a window for a chord whose tick is at or after the activation's tick, and pays it through `paid_by_sp` against that window's end, so a chord before the activation's chord gets nothing from the window. | code | `src/core/replay.cpp:150-151`, `src/core/replay.cpp:161-182` | checked 2026-11-26 |
+| P45: A squeeze's safe sum is the anchor's side times the ratio, plus the squeezed note's side, less what the timing needs; it reads those two sides and no neighbour's. | code | `src/core/note_window.cpp:67-71`, `src/core/note_window.cpp:116-133`, `src/core/note_window.h:79-88` | checked 2026-11-26 |
+| P46: A row after the activation's squeezed-out chord is paid 0 from that window. | code | `src/core/backend_value.h:45-50` | checked 2026-11-26, whole file read |
+| P47: On main the tool's final same-pad check skips a press whose `checked` flag is false, and a press gets the flag only when its caller passes it or it is a later group of its chord; the branch's check has the same skip. | code | `tools/replay_schedule.cpp:822`, `tools/replay_schedule.cpp:833-851`, `tools/replay_schedule.cpp:1045-1046`, `C:\Users\Patrick\Downloads\Hydra\hydra-test\.claude\worktrees\schedule-refusal-fixes\tools\replay_schedule.cpp:1482-1483` | checked 2026-11-26; which callers pass the flag for a plain press was not read, so "a plain press never gets it" is the run session's report, and T3's third test does not rest on it |
+| P48: TM-50 leaves unproven whether two presses on one pad in one update count once (its caveat 3), and that caveat is why the schedule takes the safe side on the same-clock case. | data | `TM-50` | checked 2026-11-26, block read whole |
+| P49: `squeeze_presses` presses a squeezed-out note late and its anchor early, and presses the note of a squeeze-in that needs no timing late. | code | `src/core/note_window.cpp:82-87` | checked 2026-11-26 |
