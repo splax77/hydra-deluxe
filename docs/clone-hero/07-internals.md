@@ -606,7 +606,7 @@ Found: 2026-09-25, session 8157f2dc; the 857-of-857 run file and the key map's s
 
 ### IN-42 A 2x kick gem gets the same pad mask as a kick gem, so whatever hits a kick hits a 2x kick
 
-Rule: In the game a 2x kick gem is a kick gem with one more flag. The chart reader gives a .chart N 32 the same note type as N 0 (type 13) and adds flag word 8. The step that turns a drums chart note into its pad mask reads only the note type, so both get pad mask 1. The press handler gives a press to a note by a pad test that is the same for every pad (TM-50), so a press that hits a kick should also hit a 2x kick; that the handler's test reads this mask was not traced field by field. Which press sets pad 1 (the kick key, and Rewired action 4 or the other action the drums input reads with it) is IN-108, and no run has hit a real 2x kick gem.
+Rule: In the game a 2x kick gem is a kick gem with one more flag. The chart reader gives a .chart N 32 the same note type as N 0 (type 13) and adds flag word 8. The step that turns a drums chart note into its pad mask reads only the note type, so both get pad mask 1. The press handler gives a press to a note by a pad test that is the same for every pad (TM-50), so a press that hits a kick should also hit a 2x kick; that the handler's test reads this mask was not traced field by field. Which press sets pad 1 (the kick key, and Rewired action 4 or the other action the drums input reads with it) is IN-112, and no run has hit a real 2x kick gem.
 Label: Proven in the game's code
 Evidence: `code/6142/chart_n_handler_213D620.asm` lines 95 to 109: N 32 (`cmp esi, 0x20`) sets the flag word to 8 and the type to 0xD. `code/6142/drum_pad_mask_20D36A0.asm`, explained in `code/6142/drum_pad_mask_20D36A0.md`: lines 10 to 16 switch on the instrument byte, whose jump table sends 6 and 9 (Drums and ProDrums) to line 24, and lines 24 to 39 and 76 to 78 read only the note type at +0x20 and give type 13 mask 1; no line of the drums case reads the flag word. The note build calls it at `code/6142/note_build_20D4BE0.asm` line 187. The earlier run could not show it: `overlay-spike/run1_cal0_scorestats.json` shows the DoubleKick modifier and 1,257 of 1,257 notes hit. That run cannot show it, because its chart holds no 2x kick gem: Trippin SP Spike's [ExpertDrums] has 402 notes N 0 (kick) and no N 32 (2x kick), and Hydra's replay output for it counts 402 Kick. A 2x kick would also be counted as Kick there, so the chart itself is the proof. The chart is C:\Clone Hero\songs\Hydra Probe\Trippin SP Spike\notes.chart, outside the repo: its [ExpertDrums] section holds 402 notes of N 0 and none of N 32. The replay output is C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-10-28\l1\trippin.json, outside the repo: its 857 chords hold 402 notes of colour Kick. Both counts were read again on 2026-11-11 (session 428cf079). The checker's verdict is the IN-42 line of `docs/audit/2026-11-08-clone-hero-unknowns/checker-verdicts.md` (line 108). A check needs a run on a chart with 2x kick gems.
 Game code (6142): the N handler RVA `0x213D620`, `code/6142/chart_n_handler_213D620.asm` lines 95 to 109; the pad mask RVA `0x20D36A0`, `code/6142/drum_pad_mask_20D36A0.asm` lines 10 to 39 and 76 to 78; the note build RVA `0x20D4BE0`.
@@ -614,7 +614,7 @@ Hydra: the 2x kick read is page 02's (NL-31 asks the same question there).
 Ruling: none needed: no Hydra rule reads it.
 Found: 2026-09-25, session 8157f2dc; the chart check, 2026-11-11, session 428cf079 (unknowns audit); the pad mask, 2026-11-26, session 246b2b4c (the open-blocks code read).
 
-### IN-108 Which press sets the kick pad, and whether a real 2x kick gem is hit, is not settled
+### IN-112 Which press sets the kick pad, and whether a real 2x kick gem is hit, is not settled
 
 Rule: Unknown. A 2x kick gem has the kick's pad mask (IN-42). The drums input method joins two Rewired button reads, action 4 and action 0x18, into one value before it passes it on, which fits a kick and a 2x-kick action feeding one kick pad. Action 4 is Orange, the action a real kit's kick is bound to (IN-82). The name of action 0x18, and which pad bit the joined value sets, were not read. No run has played a chart with a real N 32 and read its hit.
 Label: Unknown
@@ -1148,7 +1148,7 @@ Found: 2026-11-26, session 80607634
 
 ## Rows waiting on a live run
 
-IN-19, IN-20, IN-21, IN-27, IN-29, IN-36, IN-41, IN-44, IN-108, IN-110, IN-111. See `live-checks.md`.
+IN-19, IN-20, IN-21, IN-27, IN-29, IN-36, IN-41, IN-44, IN-112, IN-110, IN-111. See `live-checks.md`.
 
 ## Open splits
 

@@ -146,7 +146,7 @@ FL-27, the Ladies Talk check, is the first entry on this page.
 
 **IN-44.** Question: do the HitDetection logs stay empty in a real run? The game's code makes both files at start-up with no setting, and writes only entries tagged "GuitarEngine" or "GuitarEngineValidator"; no direct caller of the writers was found. Pass: after a drums song and a guitar song, `HitDetection-Standard.log` and `HitDetection-Validation.log` are still empty. Fail: a song writes lines into either. A bot run is enough; no Star Power.
 
-**IN-108.** Question: does the kick key score a real 2x kick gem? The game gives a 2x kick the kick's pad mask (IN-42). Pass: a run with Double Kick on, on a chart that holds N 32 gems, hits every 2x kick with the kick key, and `scorestats.json` counts them as hit. Fail: a 2x kick is missed. A bot run does not press keys, so it needs a key-press or kit run with the kick; no Star Power.
+**IN-112.** Question: does the kick key score a real 2x kick gem? The game gives a 2x kick the kick's pad mask (IN-42). Pass: a run with Double Kick on, on a chart that holds N 32 gems, hits every 2x kick with the kick key, and `scorestats.json` counts them as hit. Fail: a 2x kick is missed. A bot run does not press keys, so it needs a key-press or kit run with the kick; no Star Power.
 
 **IN-110.** Question: does a key sequence through the menus reach a song, with Green and Blue on A and K? Pass: a key-press run from the title screen reaches a loaded song, and its steps are written down. Fail: a step does something else. Needs a menu start with the game in front and the user's typed allow key run; no Star Power. No run presses Space, because the server never opens the control mapper (D272); the game's code reads Space on its release (IN-80).
 
