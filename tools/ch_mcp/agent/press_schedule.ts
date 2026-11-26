@@ -126,13 +126,14 @@
 //                  re-syncs by sending a fresh play
 // Every stop lifts every element still down, in the same Step.
 //
-// retime(read_after, entries) takes the entries Python's retime_from_end gave
-// for the end read after chord read_after. They replace every entry not yet
-// fired: a pending entry missing from the list is removed, and a listed entry
-// that already fired, dropped or was skipped is ignored. It returns
-// {removed, ignored}, each a list of seqs. Python posts one after every end
-// read, even one that moves nothing, because the arrival is what clears
-// retime_missed for that read.
+// retime(read_after, entries, remove) applies the retime message Python posts
+// after the end read after chord read_after; kit_tools.retime_message says
+// what the message carries. A listed entry replaces its pending slot, a seq in
+// `remove` deletes its pending slot, and every pending slot neither names
+// stays as it is. A named entry that already fired, dropped or was skipped is
+// ignored. It returns {removed, ignored}, each a list of seqs. A retime whose
+// later groups would name a head the schedule no longer holds changes
+// nothing. Its arrival is what clears retime_missed for that read.
 
 export interface Element {
     id: number;
@@ -463,6 +464,24 @@ function readEntries(raw: unknown): Entry[] {
         seen.add(e.seq);
     }
     return entries;
+}
+
+// A retime's "remove": the seqs it takes out, each a whole number, none twice.
+function readSeqs(raw: unknown): number[] {
+    if (!Array.isArray(raw)) {
+        fail(`"remove" is a list: ${JSON.stringify(raw)}`);
+    }
+    const seen = new Set<number>();
+    for (const seq of raw) {
+        if (!Number.isInteger(seq)) {
+            fail(`"remove" holds seqs, each a whole number: ${JSON.stringify(seq)}`);
+        }
+        if (seen.has(seq)) {
+            fail(`seq ${seq} is removed twice`);
+        }
+        seen.add(seq);
+    }
+    return raw as number[];
 }
 
 // A head that is not yet in its fallback pick does nothing on a frame whose
@@ -920,19 +939,29 @@ export class PressSchedule {
         return out;
     }
 
-    retime(readAfter: number, raw: unknown): Retimed {
+    retime(readAfter: number, raw: unknown, rawRemove: unknown): Retimed {
         if (!Number.isInteger(readAfter)) {
             fail(`a retime needs a whole "read_after": ${JSON.stringify(readAfter)}`);
         }
         const entries = readEntries(raw);
+        const remove = readSeqs(rawRemove);
         const listed = new Set(entries.map((e) => e.seq));
         const next = new Map(this.slots);
         const removed: number[] = [];
         const ignored: number[] = [];
-        for (const [seq, s] of this.slots) {
-            if (s.state === "pending" && !listed.has(seq)) {
+        for (const seq of remove) {
+            const s = this.slots.get(seq);
+            if (s === undefined) {
+                fail(`a retime removes seq ${seq}, which the schedule does not hold`);
+            }
+            if (listed.has(seq)) {
+                fail(`a retime both lists and removes seq ${seq}`);
+            }
+            if (s.state === "pending") {
                 next.delete(seq);
                 removed.push(seq);
+            } else {
+                ignored.push(seq);
             }
         }
         for (const e of entries) {
