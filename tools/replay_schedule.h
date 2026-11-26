@@ -56,16 +56,6 @@ KeptGems kept_gems(const Chord& chord, const std::vector<ReplayNote>& notes);
 // plain numbers, so the tests can pin it on the plan's own figures;
 // schedule_json reads the engine's records into these and writes the results.
 
-// The end the player reads after an anchor chord: the end of the SP-end step
-// on that chord (design point 5 of
-// `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`)).
-struct ReadEnd {
-    int64_t tick = 0;     // that step's end tick
-    TransferScale ratio;  // step_transfer_scale of that step
-    SteadySpans steady;   // steady_spans(anchor, read end)
-    int64_t anchor_tick = 0;  // Activation::end_anchor_tick of that step: the note that moves it
-};
-
 // One squeeze that needs timing, as its two presses see it: the anchor chord
 // (Activation::squeeze_anchor_tick, the overfill chord when the cap clamped,
 // else the activation) and the squeeze chord, each with its window side, and
@@ -83,7 +73,6 @@ struct SqueezeGeometry {
     double squeeze_side_ms = 0.0;
     double end_ms = 0.0;
     TransferScale ratio;  // as stored; the side the anchor moves is read off it
-    SteadySpans steady;   // steady_spans(anchor, end)
     // The song's timing and the two ticks the end moves by (the own step's
     // Activation::end_anchor_tick and end tick, step_transfer_scale's pair):
     // with them every end moves by the engine's end_at_lead_ms
@@ -93,9 +82,6 @@ struct SqueezeGeometry {
     const SongTiming* timing = nullptr;
     int64_t anchor_tick = 0;
     int64_t end_tick = 0;
-    // The read end, when the activation has a step on the anchor's chord.
-    // Unset, the read after the anchor is not planned and a refusal says so.
-    std::optional<ReadEnd> read_end;
 };
 
 // The end of `g` once its anchor is judged `lead_ms` off its chord's time,
@@ -171,13 +157,12 @@ SqueezeSplit split_squeeze(const SqueezeGeometry& g);  // at equal_room_lead_ms
 // The one lead an anchor takes for every timed squeeze it moves: the largest
 // any of them needs, so each other one keeps more room than the split gives
 // it, worked out at the end squeeze_end_at_lead_ms gives, so the moved
-// anchor may cross any tempo or time signature change. When that lead is
-// below zero, or moves a squeeze's own end or its read end across that end's
-// steady span (where the player's conversion stops holding), the lead is the
-// one closest to it from zero up to the largest the spans allow, kept only
-// while every squeeze on the anchor has room on both presses. Unset, with a plain-words line in
-// `refusals`, when the squeezes need it pressed both early and late, or when
-// that closest lead leaves a press no room.
+// anchor may cross any tempo or time signature change. No steady span caps
+// it: the player converts a read around the planned ends (EndLink below).
+// When that lead is below zero, the lead is zero, kept only while every
+// squeeze on the anchor has room on both presses. Unset, with a plain-words
+// line in `refusals`, when the squeezes need it pressed both early and late,
+// or when lead zero leaves a press no room.
 std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_anchor,
                                      std::vector<std::string>& refusals);
 

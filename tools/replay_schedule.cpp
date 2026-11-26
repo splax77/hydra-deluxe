@@ -739,22 +739,11 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             g.squeeze_side_ms = sides[static_cast<size_t>(cs)];
             g.end_ms = q["end_ms"].get<double>();
             g.ratio = priced->stored;
-            g.steady = steady_spans(q["anchor_tick"].get<int64_t>(), q["end_tick"].get<int64_t>(), timing);
             // The end the stored ratio was measured on: its own step's, from
             // the note that moves it (step_transfer_scale's pair).
             g.timing = &timing;
             g.anchor_tick = act.end_anchor_tick(*own_step);
             g.end_tick = act.sp_end_steps[*own_step].end_tick;
-            // The read end, as the reads below find it. Unset here, the read
-            // after the anchor is not planned and its refusal says why.
-            const int64_t anchor_tick = replay.chords[static_cast<size_t>(ca)].tick;
-            if (const std::optional<size_t> rs = step_on(act, anchor_tick)) {
-                if (const std::optional<TransferScale> rr = step_transfer_scale(act, *rs, timing)) {
-                    const int64_t read_tick = act.sp_end_steps[*rs].end_tick;
-                    g.read_end = ReadEnd{read_tick, *rr, steady_spans(anchor_tick, read_tick, timing),
-                                         act.end_anchor_tick(*rs)};
-                }
-            }
             timed_of[{a, k}] = timed.size();
             by_anchor[ca].push_back(timed.size());
             timed.push_back({a, k, *own_step, g, std::nullopt});
