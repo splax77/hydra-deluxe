@@ -886,7 +886,7 @@ bool Path::is_allzero() const {
 }
 
 int64_t Path::chart_base_score() const {
-    return notes_points + score_ghosts + score_accents;
+    return base_score_total(notes_points, score_ghosts, score_accents);
 }
 
 double Path::avg_mult() const {

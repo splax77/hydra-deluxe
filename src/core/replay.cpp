@@ -152,6 +152,8 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
         row.combo_before = sg.combo_before;
         row.multiplier = sg.multiplier;
         row.multiplier_after = sg.multiplier_after;
+        row.sp_value = sg.sp;
+        row.sqout_sp_value = sg.sqout_sp;
 
         if (!options.scores_only) {
             // The table priced these same notes in this same order, so the
@@ -250,6 +252,11 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
     }
 
     out.final = cum;
+    // What each window priced its chords with, carried out as it was used.
+    out.windows.reserve(wins.size());
+    for (const Window& w : wins)
+        out.windows.push_back(
+            ReplayWindowPrice{w.act_tick, w.deact_tick, w.deact_ms, w.sqout_tick, w.forced});
     return out;
 }
 
