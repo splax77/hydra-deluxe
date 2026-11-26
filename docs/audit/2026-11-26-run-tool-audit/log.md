@@ -29,6 +29,11 @@ Run 3 noticed `src/core/pad_order.h` (`same_pad`, `hit_before`), the TM-50 owner
 
 Correction: the main session first re-pinned at 743bbddec, reading `git log`'s newest-first order backwards. F2-branch's finder found `git show 743bbddec:src/core/pad_order.h` fails, and `git merge-base --is-ancestor f70b623ac 743bbddec` confirms f70b623ac is not in it. The pin moved to f70b623ac, where `pad_order.h` exists. `git diff --stat f70b623ac 629b56975 -- src tools` (629b56975 being main's tip then) is empty, so nothing in the tool or engine differs after it. Wave 1's main finders started on 743bbddec, and they differ from f70b623ac only by `src/core/pad_order.h`; each was told.
 
+## Not reached in T2 (for T3's exact ids)
+
+- F2-branch: `play_chart.py` at a1f07c97 lines 540-600 and 690-760 (read only by grep); `judged_inside` against `core::after_sp_end`; the branch's tests.
+- F1-branch: decision log D318 to D353 and the ADRs; `git log -L` of the changed lines; a wider search of `src/search` and `src/app` for other end-placing code; the tests' check that `end_at_lead_ms` has `transfer_scale_between`'s slope at lead 0; callers of `step_end_at_lead_ms` in `tools` and `tests`; `MsIndex::tick_at_ms` and `MeasureCount::ticks_at` for a negative time.
+
 ## Open list
 
 (none yet)
