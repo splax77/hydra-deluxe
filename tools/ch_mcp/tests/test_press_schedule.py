@@ -33,7 +33,8 @@ _REPO_ROOT = os.path.abspath(os.path.join(_HERE, "..", "..", ".."))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from tools.ch_probe.constants import s_to_ms  # noqa: E402
+from tools.ch_probe.constants import ms_to_s, s_to_ms  # noqa: E402
+from tools.ch_probe.experiments import live  # noqa: E402
 
 SCHEDULER = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "agent", "press_schedule.ts")
 NODE = shutil.which("node")
@@ -744,6 +745,126 @@ class HeldStartTest(unittest.TestCase):
         self.assertEqual(reason, "cap")
         self.assertEqual(ops[i]["clock_ms"], HELD_CLOCK_MS)
         self.assertGreaterEqual(ops[i]["wall_ms"] - ops[0]["wall_ms"], 200.0)
+
+
+# The smallest move the twin cases below make, in clock and in wall time. It is
+# a power-of-two part of a second, so every read is exact both in ms, as the
+# scheduler takes it, and in seconds, as live.StoppedCheck takes it.
+READ_STEP_MS = s_to_ms(1.0 / 1024)
+
+
+def live_play(entries):
+    """A play message carrying live's three numbers, as play_in_game sends
+    them, in place of play()'s own."""
+    return play(entries, start_lead_ms=live.START_LEAD_MS, stall_ms=s_to_ms(live.STALL_S),
+                jump_back_ms=s_to_ms(live.JUMP_BACK_S))
+
+
+def python_stops(reads):
+    """live.StoppedCheck's answer for each read after the first, as the
+    scheduler's stop reason or None, up to and including the first stop. It
+    is built with wait_for_move, the form whose stall counts only once the
+    clock has moved, as the scheduler's always does."""
+    (clock0, wall0), rest = reads[0], reads[1:]
+    check = live.StoppedCheck(ms_to_s(clock0), ms_to_s(wall0), wait_for_move=True)
+    out = []
+    for clock_ms, wall_ms in rest:
+        try:
+            check.check(ms_to_s(clock_ms), ms_to_s(wall_ms))
+        except live.ClockJumpedBack:
+            return out + ["jumped_back"]
+        except live.ClockFrozen:
+            return out + ["frozen"]
+        out.append(None)
+    return out
+
+
+def scheduler_stops(reads):
+    """The scheduler's stop reason for each read after the first, or None, up
+    to and including the first stop. Its one entry is far past every read, so
+    no press and no skip ends the play first."""
+    far_ms = max(c for c, _ in reads) + 100 * s_to_ms(live.JUMP_BACK_S)
+    out = run(live_play([entry(1, far_ms)]),
+              [step(10 + k, c, w) for k, (c, w) in enumerate(reads)])
+    reasons = []
+    for r in out[1:]:
+        stops = stop_event(r)
+        reasons.append(stops[0]["reason"] if stops else None)
+        if stops:
+            break
+    return reasons
+
+
+@unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
+class TwinChecksTest(unittest.TestCase):
+    """The stop check and the start skip are written once in Python (live.py)
+    and once in the scheduler, because one runs outside the game and one
+    inside, and neither can call the other. Each case feeds the same reads to
+    both, with live's own numbers, and requires the same answer from each."""
+
+    def both(self, reads):
+        py, ts = python_stops(reads), scheduler_stops(reads)
+        self.assertEqual(py, ts, reads)
+        return py
+
+    def test_a_fall_of_exactly_the_jump_back_limit_stops_neither_and_one_step_more_stops_both(self):
+        jump = s_to_ms(live.JUMP_BACK_S)
+        moved = 3000.0 + READ_STEP_MS
+        start = [(3000.0, 5000.0), (moved, 5000.0 + READ_STEP_MS)]
+        wall = 5000.0 + 2 * READ_STEP_MS
+        self.assertEqual(self.both(start + [(moved - jump, wall)]), [None, None])
+        self.assertEqual(self.both(start + [(moved - jump - READ_STEP_MS, wall)]),
+                         [None, "jumped_back"])
+
+    def test_a_hold_of_exactly_the_stall_after_a_move_stops_neither_and_one_step_more_stops_both(self):
+        stall = s_to_ms(live.STALL_S)
+        moved_clock, moved_wall = 1000.0 + READ_STEP_MS, 5000.0 + READ_STEP_MS
+        reads = [(1000.0, 5000.0), (moved_clock, moved_wall),
+                 (moved_clock, moved_wall + stall),
+                 (moved_clock, moved_wall + stall + READ_STEP_MS)]
+        self.assertEqual(self.both(reads), [None, None, "frozen"])
+
+    def test_a_clock_that_never_moved_is_not_a_stall_on_either_side(self):
+        # Held past the stall from the first read: a song held still before
+        # its release. Either side counting from the first read would stop.
+        stall = s_to_ms(live.STALL_S)
+        reads = [(1000.0, 5000.0), (1000.0, 5000.0 + stall + READ_STEP_MS),
+                 (1000.0, 5000.0 + 3 * stall)]
+        self.assertEqual(self.both(reads), [None, None])
+
+    def test_the_two_start_skips_agree_at_the_leads_edge(self):
+        clock = 1000.0
+        for at_ms, skipped in ((clock + live.START_LEAD_MS, False),
+                               (clock + live.START_LEAD_MS - READ_STEP_MS, True)):
+            py_skipped = live.first_note_index([at_ms], clock) > 0
+            out = run(live_play([entry(1, at_ms)]), [step(10, clock, 5000.0)])
+            ts_skipped = [1] in [e["seqs"] for e in out[0]["events"] if e["kind"] == "skipped"]
+            self.assertEqual((py_skipped, ts_skipped), (skipped, skipped), at_ms)
+
+
+@unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
+class BackEdgeTest(unittest.TestCase):
+    """TM-25 (docs/clone-hero/03-timing.md): a press is valid up to and
+    including its window's end, so a head predicted to be judged exactly on
+    the back edge is sent, and one predicted a step past it is dropped."""
+
+    BACK_EDGE_MS = 1000.0
+
+    def head_after_one_long_frame(self, long_frame_clock_ms):
+        # 3.0 ms frames to clock 984.0, each with a nearer frame to come, then
+        # one long frame whose clock is the case's.
+        ops = ticks(960.0, 3.0, 9) + [step(19, long_frame_clock_ms, 5027.0)]
+        out = run(play([entry(1, self.BACK_EDGE_MS, window=(970.0, self.BACK_EDGE_MS))],
+                       start_lead_ms=1.0), ops, stop_after=True)
+        return press_event(out, 1)
+
+    def test_a_head_judged_exactly_on_its_back_edge_is_sent_and_one_step_later_is_dropped(self):
+        on_edge = self.head_after_one_long_frame(994.0)
+        self.assertEqual((on_edge["kind"], on_edge["predicted_judge_ms"]),
+                         ("sent", self.BACK_EDGE_MS))
+        past = self.head_after_one_long_frame(994.0 + on_edge["step_ms"])
+        self.assertEqual((past["kind"], past["predicted_judge_ms"]),
+                         ("dropped", self.BACK_EDGE_MS + on_edge["step_ms"]))
 
 
 # The cost driver: as DRIVER, but each step prints only what the cost cases
