@@ -1855,6 +1855,80 @@ class ConversionRetimeTest(unittest.TestCase):
         self.assertEqual((at.at_ms, at.band), (press.at_ms, press.band))
 
 
+class SamePadFloorTest(unittest.TestCase):
+    """A press with a judge_after_ms (TM-50: an earlier chord's press on the
+    same pad may be judged until then) is never sent at or before that time,
+    whatever band retime_from_end rebuilds. Every number is a hand-picked
+    test input: the window is 960 to 1060 ms and the floor 980 ms."""
+
+    FLOOR = 980.0
+
+    def _press(self, **more):
+        fields = dict(aim_end_ms=1000.0, own_end_ms=1000.0, read_stored_end_ms=1000.0,
+                      own_stored_end_ms=1000.0, conversion={"early": 1.0, "late": 1.0},
+                      read_range_ms=None, judge_after_ms=self.FLOOR)
+        fields.update(more)
+        return _timed_press(**fields)
+
+    def _after_floor(self, moved):
+        self.assertIsNotNone(moved.band)
+        self.assertEqual(moved.band["from_ms"], self.FLOOR)
+        self.assertTrue(moved.band["from_strict"])
+        self.assertGreaterEqual(moved.at_ms, self.FLOOR)
+
+    def test_the_load_reads_the_floor_and_an_older_file_has_none(self):
+        chords = play_chart.load_schedule(_PITCH_DARK_SCHEDULE).chords
+        self.assertTrue(all(p.judge_after_ms is None for c in chords for p in c.presses))
+
+    def test_an_end_band_starts_at_the_floor_strict_and_aims_at_its_middle(self):
+        (moved,) = play_chart.retime_from_end([self._press()], 4, 1010.0)
+        self._after_floor(moved)
+        self.assertEqual(moved.band["to_ms"], 1010.0)
+        self.assertAlmostEqual(moved.at_ms, (self.FLOOR + 1010.0) / 2, delta=1e-9)
+        self.assertFalse(moved.no_frame_in_band)
+
+    def test_an_end_before_the_floor_goes_after_the_floor_not_at_the_front_edge(self):
+        # The read puts the own end at 970 ms: inside the window, before the
+        # floor, so the floored band is empty.
+        (moved,) = play_chart.retime_from_end([self._press()], 4, 970.0)
+        self._after_floor(moved)
+        self.assertEqual(moved.band["to_ms"], moved.window_to_ms)
+        self.assertEqual(moved.at_ms, self.FLOOR)
+        self.assertTrue(moved.no_frame_in_band)
+        # Without a floor the same read keeps its end-band from the front edge.
+        (plain,) = play_chart.retime_from_end([self._press(judge_after_ms=None)], 4, 970.0)
+        self.assertEqual(plain.band["from_ms"], plain.window_from_ms)
+
+    def test_a_late_gem_band_starts_at_the_floor_when_its_end_is_before_it(self):
+        press = self._press(rule="squeeze_out_late", own_end_ms=970.0, own_stored_end_ms=970.0)
+        press = play_chart.replace(press, band={"from_ms": 970.0, "to_ms": press.window_to_ms,
+                                                 "from_strict": True})
+        (moved,) = play_chart.retime_from_end([press], 4, 1000.0)
+        self._after_floor(moved)
+        self.assertEqual(moved.band["to_ms"], press.window_to_ms)
+
+    def test_a_plain_fallback_is_cut_at_the_floor(self):
+        block = {"if_end_before_ms": 990.0, "action": "plain", "aim_ms": 0.0, "retimed": "plain"}
+        press = self._press(rule="squeeze_in", fallback=block)
+        # The read puts the own end at 965 ms, before the threshold: plain.
+        (moved,) = play_chart.retime_from_end([press], 4, 965.0)
+        self.assertEqual(moved.retimed, "plain")
+        self._after_floor(moved)
+        self.assertEqual(moved.at_ms, moved.chart_ms)
+        # An aim at or before the floor moves to the floor.
+        early = self._press(rule="squeeze_in", fallback=dict(block, aim_ms=-40.0))
+        (moved,) = play_chart.retime_from_end([early], 4, 965.0)
+        self._after_floor(moved)
+        self.assertEqual(moved.at_ms, self.FLOOR)
+
+    def test_a_read_outside_its_range_takes_the_fallback_cut_at_the_floor(self):
+        block = {"if_end_before_ms": 990.0, "action": "plain", "aim_ms": -40.0, "retimed": "plain"}
+        press = self._press(rule="squeeze_in", fallback=block, read_range_ms=(995.0, 1005.0))
+        (moved,) = play_chart.retime_from_end([press], 4, 900.0)
+        self.assertEqual(moved.retimed, play_chart.RETIMED_RANGE)
+        self._after_floor(moved)
+
+
 
 class ReadRangeTest(unittest.TestCase):
     """A read inside a press's `read_range_ms` moves it by the sum; one

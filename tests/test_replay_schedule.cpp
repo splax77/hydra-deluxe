@@ -2434,3 +2434,128 @@ TEST_CASE("schedule: read_at_own_ms runs the conversion backwards on its own sid
     CHECK(schedule::read_at_own_ms(l, after) == doctest::Approx(read_stored + (after - own_stored)));
     CHECK(schedule::read_at_own_ms(l, before) == doctest::Approx(read_stored + (before - own_stored)));
 }
+
+// ---- same-pad floors (TM-50) -------------------------------------------------
+// Hand-picked test inputs: two Snare chords, chord 0 at 1,000 ms and chord 1
+// at 1,030 ms, each with a 50 ms side, so their windows overlap from 980 to
+// 1,050 ms.
+namespace {
+std::vector<schedule::PadChord> overlapping_snares() {
+    const schedule::Pad snare{NoteColor::Red, false};
+    std::vector<schedule::PadChord> two(2);
+    for (int i = 0; i < 2; ++i) {
+        two[i].index = i;
+        two[i].ms = 1000.0 + 30.0 * i;
+        two[i].side_ms = 50.0;
+        two[i].chart_pads = {snare};
+    }
+    return two;
+}
+}  // namespace
+
+TEST_CASE("same_pad_floor: a band with room after the earlier press is judged strictly after it") {
+    const schedule::Pad snare{NoteColor::Red, false};
+    std::vector<schedule::PadChord> two = overlapping_snares();
+    two[0].sends = {schedule::PadSend{snare, 1000.0, 1000.0}};  // chord 0 pressed plain
+    // Chord 1's end-band starts at its window's front edge, before chord 0's
+    // press, as the Hail The Sun refusals did.
+    const schedule::Band band = schedule::end_band(1030.0, 50.0, 1020.0);
+    REQUIRE(schedule::far_press_refusal(two, 1, band.from_ms, band.to_ms, {snare}).has_value());
+    const std::optional<schedule::SamePadFloor> f = schedule::same_pad_floor(two, 1, band, {snare});
+    REQUIRE(f.has_value());
+    CHECK(f->place == 0);
+    CHECK(f->after_ms == two[0].sends[0].to_ms);
+    const schedule::Band floored = schedule::floored_band(band, f->after_ms);
+    CHECK(floored.from_ms == f->after_ms);
+    CHECK(floored.from_strict);
+    CHECK(floored.to_ms == band.to_ms);
+    CHECK_FALSE(schedule::band_empty(floored));
+    // The far-press check accepts the floored range once it knows the press
+    // is judged strictly after the floor, and not without that.
+    CHECK(schedule::far_press_refusal(two, 1, floored.from_ms, floored.to_ms, {snare}).has_value());
+    CHECK_FALSE(
+        schedule::far_press_refusal(two, 1, floored.from_ms, floored.to_ms, {snare}, f->after_ms).has_value());
+    // A band that starts after the earlier press needs no floor.
+    CHECK_FALSE(schedule::same_pad_floor(two, 1, schedule::Band{1001.0, 1020.0, false}, {snare}).has_value());
+    // A floor before a band leaves it as it is.
+    const schedule::Band later{1010.0, 1020.0, false};
+    CHECK(schedule::floored_band(later, 1000.0).from_ms == later.from_ms);
+    CHECK_FALSE(schedule::floored_band(later, 1000.0).from_strict);
+}
+
+TEST_CASE("floor_empties_end_band: a read at the low end of the range that empties the floored band is found") {
+    schedule::EndLink l;
+    l.read_stored_end_ms = 500.0;
+    l.aim_end_ms = 500.0;
+    l.own_stored_end_ms = 1020.0;
+    l.own_end_ms = 1020.0;
+    l.conversion = TransferScale{0.5, 2.0};
+    // The own end the player works out undoes read_at_own_ms.
+    for (double own : {990.0, 1020.0, 1050.0})
+        CHECK(schedule::own_at_read_ms(l, schedule::read_at_own_ms(l, own)) == doctest::Approx(own));
+    const double window_to = schedule::last_judge_ms(1030.0, 50.0);
+    // An open low side gives no read to ask about.
+    CHECK_FALSE(schedule::floor_empties_end_band(l, window_to, 1000.0).has_value());
+    // A low read whose own end stays after the floor leaves room.
+    l.read_low_ms = l.read_stored_end_ms - 10.0;
+    REQUIRE(schedule::own_at_read_ms(l, *l.read_low_ms) > 1000.0);
+    CHECK_FALSE(schedule::floor_empties_end_band(l, window_to, 1000.0).has_value());
+    // One that puts the own end at or before the floor empties it.
+    l.read_low_ms = l.read_stored_end_ms - 40.0;
+    REQUIRE(schedule::own_at_read_ms(l, *l.read_low_ms) <= 1000.0);
+    const std::optional<double> r = schedule::floor_empties_end_band(l, window_to, 1000.0);
+    REQUIRE(r.has_value());
+    CHECK(*r == *l.read_low_ms);
+}
+
+TEST_CASE("moved_early_judge_ms: the earlier press moves inside its window and before the later band's end") {
+    const schedule::Pad snare{NoteColor::Red, false};
+    std::vector<schedule::PadChord> two = overlapping_snares();
+    // Chord 0 pressed plain at its own time, chord 1's band ending before it:
+    // no floor leaves the band any room.
+    two[0].sends = {schedule::PadSend{snare, 1000.0, 1000.0}};
+    const schedule::Band band = schedule::end_band(1030.0, 50.0, 995.0);
+    const std::optional<schedule::SamePadFloor> f = schedule::same_pad_floor(two, 1, band, {snare});
+    REQUIRE(f.has_value());
+    REQUIRE(schedule::band_empty(schedule::floored_band(band, f->after_ms)));
+    const double from = schedule::first_judge_ms(two[0].ms, two[0].side_ms);
+    const double moved = schedule::moved_early_judge_ms(from, band.to_ms);
+    CHECK(moved >= from);
+    CHECK(moved < band.to_ms);
+    CHECK(moved < two[0].ms);
+    two[0].sends = {schedule::PadSend{snare, moved, moved}};
+    // Once moved, the later band has room: with no floor when the moved press
+    // is before its start, else after the floor.
+    const std::optional<schedule::SamePadFloor> again = schedule::same_pad_floor(two, 1, band, {snare});
+    const schedule::Band floored = again ? schedule::floored_band(band, again->after_ms) : band;
+    CHECK_FALSE(schedule::band_empty(floored));
+    const std::optional<double> after = again ? std::optional<double>(again->after_ms) : std::nullopt;
+    CHECK_FALSE(schedule::far_press_refusal(two, 1, floored.from_ms, floored.to_ms, {snare}, after).has_value());
+}
+
+TEST_CASE("early_move_refusal: an earlier press whose scoring rests on its time is not moved, and says why") {
+    schedule::EarlyMoveFacts free;
+    free.chord = 7;
+    CHECK_FALSE(schedule::early_move_refusal(free).has_value());
+    auto says = [](const schedule::EarlyMoveFacts& f, const char* words) {
+        const std::optional<std::string> r = schedule::early_move_refusal(f);
+        REQUIRE(r.has_value());
+        CHECK(r->find("chord 7") != std::string::npos);
+        CHECK(r->find(words) != std::string::npos);
+    };
+    schedule::EarlyMoveFacts f = free;
+    f.all_plain = false;
+    says(f, "not a plain press");
+    f = free;
+    f.activates = true;
+    says(f, "activation is on its chord");
+    f = free;
+    f.end_read = true;
+    says(f, "reads a Star Power end after it");
+    f = free;
+    f.on_end = true;
+    says(f, "Star Power end is on its chord");
+    f = free;
+    f.sp_point_in_window_ms = 990.0;
+    says(f, "inside its window");
+}
