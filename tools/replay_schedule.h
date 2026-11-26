@@ -3,8 +3,9 @@
 // The player reads one file and works no Star Power rule out itself. This
 // module writes that file from the engine's own facts: each activation's
 // SP-end steps and their anchors (Activation, core/model.h), each squeeze's
-// stored end, anchor and ratios, the steady spans (core/squeeze_rating.h),
-// and which windows paid each chord (ReplayChord::paid_by, core/replay.h).
+// stored end, anchor and ratios, the steady spans and the end a press moves
+// at a lead (end_at_lead_ms; both core/squeeze_rating.h), and which windows
+// paid each chord (ReplayChord::paid_by, core/replay.h).
 // The game's per-note hit window is core/note_window.h's. Every time in the
 // file is played time at the song speed the file records as "speed_percent"
 // (TM-43 and TM-56 on docs/clone-hero/03-timing.md). Every press time in the file is the time the press should be judged, with
