@@ -437,7 +437,7 @@ Found: 2026-10-30, session b02ab3e6 (the reference build).
 
 Rule: A 1.0 written fill that starts on the same tick as the chart's "coda" event is skipped, because that is the big rock ending.
 Label: Proven in the game's code
-Evidence: `code/4045/fill_generator.cs` lines 90 to 93. The coda tick it compares with is the last coda the chart's events reader met, from an exact `[coda]` text in a .mid or an exact `coda` in a .chart (page 1, CR-54; `code/4045/coda_ending.cs` lines 87 to 89 and 165 to 167). The fill it skips becomes the big rock ending instead (FL-51).
+Evidence: `code/4045/fill_generator.cs` lines 90 to 93. The coda tick it compares with is the last coda the chart's events reader met, from an exact `[coda]` text in a .mid or an exact `coda` in a .chart (page 1, CR-59; `code/4045/coda_ending.cs` lines 87 to 89 and 165 to 167). The fill it skips becomes the big rock ending instead (FL-51).
 Game code (4045): a scrambled method of the 1.0 note builder, `code/4045/fill_generator.cs` lines 90 to 93.
 Hydra: `place_authored_fills` in src/parse/song.cpp. In 1.0 mode (`FillDeadlineRule::Ch10`) it skips a written fill only when it starts exactly on the first coda tick, as here; in 1.1 mode it skips one that starts at or after it (FL-08).
 Ruling: the user, 2026-11-08, answering whether 1.0 mode keeps 1.0's own coda rule: "1.0's own rule (Recommended)". That settled the open split this row used to name; its heading has left the questions page and its id stays retired. The 1.1 rule follows FL-08's ruling, "Match the game".
