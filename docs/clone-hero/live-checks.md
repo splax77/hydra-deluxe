@@ -18,13 +18,13 @@ Pass: no Star Power flip inside the window, although Star Power is ready there w
 
 ## Page 1: reading a chart
 
-**CR-01.** Which notes file wins when a folder holds both? Pass: the game loads notes.mid (ch_notes shows its chart). Fail: it loads notes.chart. A bot run is enough.
+**CR-01.** The game keeps the last notes file in the folder's listing order, so which file wins on this machine's disk? Make a folder holding a different notes.mid and notes.chart. Pass (agrees with Hydra): the game loads notes.mid (ch_notes shows its chart). Fail (Q-87 matters on this disk): it loads notes.chart. A bot run is enough.
 
-**CR-02.** Does the game find NOTES.MID in upper case? Pass: the song loads. Fail: no chart. A bot run is enough.
+**CR-02.** Does the game find a .sng's chart stored as "Notes.Mid"? The code says no. Pass (as the code says): the song is missing or has no chart. Fail: it loads. Needs a crafted .sng; a bot run is enough.
 
-**CR-08.** Does the game read a .srb whose notes entry has an odd name? Pass: it loads by sniffing. Fail: it refuses. Needs a crafted .srb started in the game; no Star Power.
+**CR-16.** Does the game find drums when a track's only drum name comes after tick 0, or when "PART DRUMS" is followed by "Drums" at tick 0? The code says no to both. Pass (as the code says): no drum track for either chart. Fail: the drum highway has notes. Use crafted copies of one chart; a bot run is enough.
 
-**CR-16.** Does a track named "notes" then "PART DRUMS" at tick 0 load as drums (Hormone's Echo)? Pass: the drum highway has notes. Fail: no drum track. A bot run is enough.
+**CR-55.** Does the game read a .srb whose notes name has been changed to something other than notes.mid? Pass: it loads as MIDI. Fail: it refuses, or reads it as a text chart. Needs a crafted copy of a shipped .srb started in the game; no Star Power.
 
 **CR-23.** Two .chart notes written in reverse tick order. Pass: the game hits them in tick order (ch_notes). Fail: file order. A bot run is enough.
 
