@@ -179,14 +179,12 @@ int notes_sp_points(const std::vector<CategoryScores>& per_note,
 
 namespace {
 
-// The notes the same-pad order forces before squeezed-in chord `place`, as
-// pad_order.h gives them. The one place this file reads a PadOrderNote, so
-// a change to its fields is one edit here.
+// The notes the same-pad order forces before squeezed-in chord `place`
+// (hit_before), added to `forced` by chord place.
 void add_hit_before(const ChordTimes& chords, int place, int64_t end_tick,
                     std::map<int, std::set<size_t>>& forced) {
-    using namespace core;  // pad_order.h's names, wherever they are declared
     for (const PadOrderNote& n : hit_before(chords, place, end_tick))
-        forced[static_cast<int>(n.chord)].insert(static_cast<size_t>(n.note));
+        forced[n.chord_place].insert(n.note_place);
 }
 
 }  // namespace

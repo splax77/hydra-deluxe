@@ -16,6 +16,7 @@
 
 #include "core/backend_value.h"
 #include "core/note_window.h"
+#include "core/scoring.h"  // forced_sp_points, ForcedSpRow
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
 
@@ -362,6 +363,37 @@ struct OutSq {
     double offset;
 };
 
+// What one window pays because of the same-pad order (forced_sp_points,
+// core/scoring.h), from its squeezed-in chords, its final end and its
+// squeezed-out chord. The search's pay (Engine::create_deactivated_path) and
+// the record's rows (build_activation) both ask it, so the two never differ.
+// Empty when the graph built no inputs (ScoreGraph::same_pad_inputs); a
+// squeezed-in chord after the end then means the graph's gate was wrong, so
+// it throws std::logic_error instead of paying nothing.
+std::vector<ForcedSpRow> window_forced_sp(const ScoreGraph& graph,
+                                          const std::vector<int64_t>& sqin_ticks,
+                                          int64_t end_tick, std::optional<int64_t> sqout_tick) {
+    const SamePadInputs* in = graph.same_pad_inputs();
+    if (!in) {
+        for (const int64_t t : sqin_ticks)
+            if (core::after_sp_end(t, end_tick))
+                throw std::logic_error("search: the squeezed-in chord at tick " +
+                                       std::to_string(t) +
+                                       " sits after its window's end, but the graph built "
+                                       "no same-pad inputs");
+        return {};
+    }
+    return forced_sp_points(in->chords, in->rows, sqin_ticks, end_tick, sqout_tick,
+                            graph.rules().sqout_rule);
+}
+
+// The forced points of the row on `tick` (window_forced_sp), or 0.
+int forced_on(const std::vector<ForcedSpRow>& forced, int64_t tick) {
+    for (const ForcedSpRow& f : forced)
+        if (f.tick == tick) return f.sp_points;
+    return 0;
+}
+
 // One activation record from the decision log: `oa` and the ranges it names
 // in the pools. The copy-out (rebuild) and the safe-paths test
 // (Engine::act_is_unsafe) both build their records here, so the record the
@@ -460,6 +492,22 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
         act.deact_tick() !=
             std::optional<int64_t>(en.edges[(size_t)oa.deact_edge]->dest->timecode.ticks()))
         throw std::logic_error("rebuild: a closed window's record ends off its deactivation node");
+
+    // The rows the same-pad order forces this window to pay, as the search
+    // paid them where the window closed (create_deactivated_path).
+    if (oa.deact_edge >= 0) {
+        std::vector<int64_t> sqin_ticks;
+        for (const SpEndStep& s : act.sp_end_steps)
+            if (is_sqin_kind(s.kind)) sqin_ticks.push_back(s.tick);
+        const std::optional<int64_t> sqout_tick =
+            took_sqout && oa.sqout_phrase != NO_TIME ? std::optional<int64_t>(oa.sqout_phrase)
+                                                     : std::nullopt;
+        const std::vector<ForcedSpRow> forced = window_forced_sp(
+            graph, sqin_ticks, en.edges[(size_t)oa.deact_edge]->dest->timecode.ticks(),
+            sqout_tick);
+        for (BackendSqueeze& row : act.backends)
+            row.forced_sp_points = forced_on(forced, row.timecode.ticks());
+    }
 
     // Stamp the frontend transfer scales through the one function
     // that computes them, from the SP-end steps just stamped. When the
@@ -1294,6 +1342,17 @@ void Engine::create_deactivated_path(const Path& p, Path* child, const ChoiceVie
     // is worth, shared with the replay and the details table.
     const std::optional<int64_t> sqout_phrase =
         sq ? std::optional<int64_t>(sq->chord) : std::nullopt;
+    // The notes the same-pad order forces inside (window_forced_sp), read
+    // from the closing activation's own steps. Only a graph that built the
+    // inputs can hold any, so every other search skips the walk.
+    std::vector<ForcedSpRow> forced;
+    if (graph_.same_pad_inputs() && c.act_tail >= 0) {
+        std::vector<int64_t> sqin_ticks;
+        for (int32_t s = acts_[(size_t)c.act_tail].end_tail; s >= 0; s = ends_[(size_t)s].prev)
+            if (is_sqin_kind(ends_[(size_t)s].kind)) sqin_ticks.push_back(ends_[(size_t)s].tick);
+        forced = window_forced_sp(graph_, sqin_ticks, node(e.dest).tick, sqout_phrase);
+    }
+    size_t forced_rows = 0;
     int32_t sp_delta = 0;
     // The edge's rows are a range of the graph's rows, read in place rather
     // than copied (ScoreGraph::edge_backends copies them for the record).
@@ -1304,11 +1363,19 @@ void Engine::create_deactivated_path(const Path& p, Path* child, const ChoiceVie
             core::sqout_position(beo.timecode.ticks(), sqout_phrase);
         const int32_t already_paid =
             core::paid_by_sp_walk(be_offset) ? beo.sp_points : 0;
+        const int forced_sp = forced.empty() ? 0 : forced_on(forced, beo.timecode.ticks());
+        forced_rows += forced_sp > 0 ? 1 : 0;
         sp_delta += core::backend_row_value(be_offset, beo.sp_points,
                                             beo.sqout_sp_points, pos,
-                                            backend_leeway_ms_) -
+                                            backend_leeway_ms_, forced_sp) -
                     already_paid;
     }
+    // Every forced chord sits within the squeeze window after this end, so
+    // it is one of the edge's rows; one that is not would go unpaid here
+    // while the replay pays it.
+    if (forced_rows != forced.size())
+        throw std::logic_error("search: a chord the same-pad order forces is not a row of its "
+                               "window's deactivation edge");
 
     add_sp_points(c, sp_delta);
 
