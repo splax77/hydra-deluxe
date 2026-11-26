@@ -441,12 +441,12 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
             // dropped every row past the squeezed-out chord, so a row here is
             // either that chord or before it.
             const double off = bsq.offset();
-            const bool counted =
-                core::counted_without_squeeze(off, rules.backend_leeway_ms);
+            const bool counted = core::counted_without_squeeze(off, rules.backend_leeway_ms,
+                                                               bsq.forced_sp_points);
             const int value = core::backend_row_value(
                 off, bsq.sp_points, bsq.sqout_sp_points,
                 core::sqout_position(bsq.timecode.ticks(), act.sqout_tick),
-                rules.backend_leeway_ms);
+                rules.backend_leeway_ms, bsq.forced_sp_points);
             row.points = std::to_string(value);
             row.rating =
                 bsq.summarystr(br.squeezed_out, br.note.effective_ms, rules.backend_leeway_ms);

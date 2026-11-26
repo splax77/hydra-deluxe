@@ -27,6 +27,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from tools.ch_mcp import build_stamp as BS  # noqa: E402
+from tools.ch_mcp import frida_attach as FA  # noqa: E402
 from tools.ch_mcp import frida_tools as FT  # noqa: E402
 from tools.ch_mcp import game_files as G  # noqa: E402
 from tools.ch_mcp import kit_tools as K  # noqa: E402
@@ -1561,11 +1562,13 @@ class FakeListenAgent:
     """The frida_attach.LiveAgent parts GamePlayer uses: listen, alive and
     request."""
 
-    def __init__(self):
+    def __init__(self, reply=None):
         self.listener = None
         self.listened = []
         self.alive = True
         self.requests = []
+        # What request answers: a reply, or an exception it raises.
+        self.reply = {"ok": True} if reply is None else reply
 
     def listen(self, listener):
         self.listened.append(listener)
@@ -1573,7 +1576,9 @@ class FakeListenAgent:
 
     def request(self, message, cap_s):
         self.requests.append((message, cap_s))
-        return {"ok": True}
+        if isinstance(self.reply, BaseException):
+            raise self.reply
+        return self.reply
 
 
 class GamePlayerTest(unittest.TestCase):
@@ -1639,6 +1644,76 @@ class GamePlayerTest(unittest.TestCase):
         self.assertFalse(player.alive())
         player.close()
         self.assertIsNone(agent.listened[-1])
+
+    def test_a_play_message_waits_the_run_cap_and_a_stop_still_the_press_cap(self):
+        # The run's cap is a number the run hands in; the kit agent takes the
+        # whole schedule before it answers the play, so that reply waits it.
+        run_cap_s = K.KIT_PRESS_CAP_S * 40
+        agent = FakeListenAgent()
+        player = K.GamePlayer(agent, play_cap_s=run_cap_s)
+        play = K.play_message([], clock_addr=1, score_addr=2, score_delay_ms=0.0,
+                              start_lead_ms=0.0, cap_ms=0.0, stall_ms=0.0, jump_back_ms=0.0)
+        stop = K.stop_play_message()
+        player.post(play)
+        player.post(stop)
+        self.assertEqual(agent.requests, [(play, run_cap_s), (stop, K.KIT_PRESS_CAP_S)])
+
+    def test_a_player_built_with_no_run_cap_waits_the_press_cap_for_a_play(self):
+        agent = FakeListenAgent()
+        player = K.GamePlayer(agent)
+        play = K.play_message([], clock_addr=1, score_addr=2, score_delay_ms=0.0,
+                              start_lead_ms=0.0, cap_ms=0.0, stall_ms=0.0, jump_back_ms=0.0)
+        player.post(play)
+        self.assertEqual(agent.requests, [(play, K.KIT_PRESS_CAP_S)])
+
+    @staticmethod
+    def _play():
+        return K.play_message([], clock_addr=1, score_addr=2, score_delay_ms=0.0,
+                              start_lead_ms=0.0, cap_ms=0.0, stall_ms=0.0, jump_back_ms=0.0)
+
+    def test_play_replied_is_set_by_the_play_reply_and_by_no_other(self):
+        # A held run releases the song on this event, so only the kit
+        # agent's answer to the play message may set it.
+        agent = FakeListenAgent()
+        player = K.GamePlayer(agent)
+        player.post(K.stop_play_message())
+        self.assertFalse(player.play_replied.is_set())
+        player.post(self._play())
+        self.assertTrue(player.play_replied.is_set())
+
+    def test_a_play_that_gets_no_reply_does_not_set_play_replied(self):
+        agent = FakeListenAgent(reply=FA.ReadFailed(FA.END_CAP, "no reply"))
+        player = K.GamePlayer(agent)
+        with self.assertRaises(FA.ReadFailed):
+            player.post(self._play())
+        self.assertFalse(player.play_replied.is_set())
+
+    def test_engine_by_path_asks_the_agent_and_reads_its_address(self):
+        engine = 0x1F2E3D4C5B0
+        agent = FakeListenAgent(reply={"engine": f"{engine:#x}", "game_manager": "0x10",
+                                       "player": "0x20", "frame": 7})
+        player = K.GamePlayer(agent)
+        self.assertEqual(player.engine_by_path(), engine)
+        # The message carries the agent's own wait for the next Update, and
+        # the request waits that plus the press cap for the reply.
+        self.assertEqual(agent.requests, [(K.engine_by_path_message(),
+                                           K.watch_cap_s(K.KIT_PRESS_CAP_S))])
+        message = K.engine_by_path_message()
+        self.assertEqual(message["type"], K.ENGINE_BY_PATH_TYPE)
+        self.assertGreater(K.watch_cap_s(K.KIT_PRESS_CAP_S), message["cap_s"])
+
+    def test_engine_by_path_with_no_address_in_the_reply_raises_valueerror(self):
+        for reply in ({"ok": True}, {"engine": "not hex"}):
+            with self.subTest(reply=reply):
+                player = K.GamePlayer(FakeListenAgent(reply=reply))
+                with self.assertRaises(ValueError) as caught:
+                    player.engine_by_path()
+                self.assertIn("engine_by_path", str(caught.exception))
+
+    def test_engine_by_path_passes_a_failed_request_on(self):
+        player = K.GamePlayer(FakeListenAgent(reply=FA.ReadFailed(FA.END_CAP, "no reply")))
+        with self.assertRaises(FA.ReadFailed):
+            player.engine_by_path()
 
 
 class GamePlayerFromKitTest(Rig):
@@ -2027,19 +2102,21 @@ NODE_CAP_S = 30
 # The built kit agent the game loads; the Node tests run this file, so they
 # test what a run would load.
 KIT_JS = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "agent", K.KIT_AGENT_FILE)
-# esbuild's comment line that opens kit.ts's own code in the bundle. What
-# comes before it is the il2cpp bridge, which needs a real Frida; the driver
-# sets the global the bridge defines.
-KIT_CODE_MARKER = "// kit.ts\n"
+# esbuild opens each bundled module with a comment line naming its path. The
+# first one outside node_modules opens the agent's own code: kit.ts and the
+# agent modules it imports, which esbuild places ahead of it. What comes
+# before is the il2cpp bridge, which needs a real Frida; the driver sets the
+# global the bridge defines.
+AGENT_CODE_MARKER = re.compile(r"^// (?!node_modules/)\S+\.ts$", re.M)
 
 
 def built_kit_module(js_path):
-    """kit.ts's code as the built bundle holds it, the bridge left out."""
+    """The agent's own code as the built bundle holds it, the bridge left out."""
     text = BS.bundle_module(js_path)
-    at = text.find(KIT_CODE_MARKER)
-    if at < 0:
-        raise BS.StampError(f"{js_path}: no {KIT_CODE_MARKER.strip()!r} line in the bundle")
-    return text[at:]
+    found = AGENT_CODE_MARKER.search(text)
+    if found is None:
+        raise BS.StampError(f"{js_path}: no agent module line in the bundle")
+    return text[found.start():]
 
 
 def kit_skip_reason(js_path):
@@ -2062,9 +2139,10 @@ class KitBuiltFileTest(unittest.TestCase):
         self.assertEqual(os.path.basename(KIT_JS), "kit.js")
         with tempfile.TemporaryDirectory() as d:
             folder = os.path.join(d, "agent")
-            js = make_built_agent(folder, "kit", module_text="var bridge = 1;\n"
-                                  "// kit.ts\nvar ALLOWED_CALLS = [];\n")
-            self.assertEqual(built_kit_module(js), "// kit.ts\nvar ALLOWED_CALLS = [];\n")
+            own = "// misstrace.ts\nvar ROWS = [];\n\n// kit.ts\nvar ALLOWED_CALLS = [];\n"
+            js = make_built_agent(folder, "kit", module_text="// node_modules/bridge/index.js\n"
+                                  "var bridge = 1;\n\n" + own)
+            self.assertEqual(built_kit_module(js), own)
             if NODE is not None:
                 self.assertIsNone(kit_skip_reason(js))
             with open(os.path.join(folder, "kit.ts"), "a", encoding="utf-8") as f:
@@ -2268,6 +2346,72 @@ class ReadPauseSettingTest(unittest.TestCase):
                 f.write(b"[audio]\r\npause_on_focus_lost = 7\r\n[game]\r\n"
                         b"pause_on_focus_lost = 0\r\nnote_speed = 7\r\n")
             self.assertEqual(K.read_pause_setting(d), "0")
+
+
+class MissTraceTest(unittest.TestCase):
+    """The miss trace's rows and file, from miss_trace.json as it ships. The
+    rows are the shape the kit agent replies with (misstrace.ts)."""
+
+    @staticmethod
+    def block():
+        return K.load_miss_trace()
+
+    def test_the_agent_and_python_name_the_same_row_fields(self):
+        path = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "agent", "misstrace.ts")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        m = re.search(r"MISS_ROW_FIELDS = \[([^\]]*)\]", text)
+        self.assertIsNotNone(m)
+        self.assertEqual(tuple(re.findall(r'"(\w+)"', m.group(1))), K.MISS_ROW_FIELDS)
+
+    def test_each_outcome_follows_the_state_bits_the_file_names(self):
+        block = self.block()
+        missed = int(block["state_missed"], 16)
+        hit = int(block["state_hit"], 16)
+        self.assertEqual(K.miss_outcome(missed, block), K.MISS_OUTCOME_MISSED)
+        self.assertEqual(K.miss_outcome(hit, block), K.MISS_OUTCOME_GRANTED)
+        self.assertEqual(K.miss_outcome(0, block), K.MISS_OUTCOME_NEITHER)
+        self.assertEqual(K.miss_outcome(None, block), K.MISS_OUTCOME_NEITHER)
+
+    def test_a_row_names_its_pads_and_cymbal_from_the_file(self):
+        block = self.block()
+        cymbal_bits = [int(k, 16) for k in block["pads"] if int(k, 16) & int(block["cymbal_mask"], 16)]
+        tom_bits = [int(k, 16) for k in block["pads"] if not int(k, 16) & int(block["cymbal_mask"], 16)]
+        self.assertTrue(cymbal_bits and tom_bits)
+        state = int(block["state_missed"], 16)
+        reply = {"columns": list(K.MISS_ROW_FIELDS),
+                 "rows": [[1.5, cymbal_bits[0], 0, state, 1.6, 10],
+                          [2.0, tom_bits[0], 0, None, 2.1, 11]]}
+        rows = K.miss_csv_rows(reply, block)
+        self.assertEqual([r["pad"] for r in rows],
+                         [block["pads"][f"0x{cymbal_bits[0]:X}"], block["pads"][f"0x{tom_bits[0]:X}"]])
+        self.assertEqual([r["cymbal"] for r in rows], [1, 0])
+        self.assertEqual([r["note_time_ms"] for r in rows], [s_to_ms(1.5), s_to_ms(2.0)])
+        self.assertEqual([r["outcome"] for r in rows],
+                         [K.MISS_OUTCOME_MISSED, K.MISS_OUTCOME_NEITHER])
+        self.assertEqual(rows[1]["state_after"], "")
+        self.assertEqual(set(rows[0]), set(K.MISS_CSV_COLUMNS))
+
+    def test_a_reply_with_other_columns_or_a_short_row_is_refused(self):
+        block = self.block()
+        with self.assertRaises(ValueError):
+            K.miss_csv_rows({"columns": ["frame"], "rows": []}, block)
+        with self.assertRaises(ValueError):
+            K.miss_csv_rows({"columns": list(K.MISS_ROW_FIELDS), "rows": [[1.0]]}, block)
+
+    def test_the_log_holds_a_header_and_every_row(self):
+        block = self.block()
+        reply = {"columns": list(K.MISS_ROW_FIELDS),
+                 "rows": [[1.5, 1, 0, int(block["state_hit"], 16), 1.6, 10]]}
+        rows = K.miss_csv_rows(reply, block)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "misses-1.csv")
+            K.write_miss_log(path, rows)
+            with open(path, newline="", encoding="utf-8") as f:
+                read = list(csv.reader(f))
+        self.assertEqual(tuple(read[0]), K.MISS_CSV_COLUMNS)
+        self.assertEqual(len(read), 2)
+        self.assertEqual(read[1][K.MISS_CSV_COLUMNS.index("outcome")], K.MISS_OUTCOME_GRANTED)
 
 
 if __name__ == "__main__":

@@ -30,7 +30,7 @@ if _REPO_ROOT not in sys.path:
 from tools.ch_mcp import build_stamp as BS  # noqa: E402
 from tools.ch_mcp import frida_attach as FA  # noqa: E402
 from tools.ch_mcp.tests.test_build_stamp import make_built_agent  # noqa: E402
-from tools.ch_probe.constants import PROCESS_NAME  # noqa: E402
+from tools.ch_probe.constants import PROCESS_NAME, ms_to_s  # noqa: E402
 
 AGENT_DIR = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "agent")
 
@@ -66,7 +66,8 @@ def by_name_only_findings(text: str) -> list[tuple[int, str, str]]:
 # LoadMap through a NativeFunction because .invoke cannot call it
 # (docs/clone-hero/07-internals.md, IN-76). LISTED_AGENTS are the files
 # allowed a list, and each one's list is pinned by a test below: menu.ts's to
-# its names, kit.ts's to KIT_METHODS.
+# its names, kit.ts's to KIT_METHODS, and gamemanager.ts's by the check that
+# it calls none of the methods it looks up (it only hooks them).
 # The check reads source text, not a parsed program, so it has limits. It
 # does not skip comments or strings: a lookup written in a comment counts as
 # a source of its name (the variable's other sources must still be lookups),
@@ -86,7 +87,8 @@ MENU_AGENT = "menu.ts"
 KIT_AGENT = "kit.ts"
 LAUNCH_LISTED = "launch.ts"
 LAUNCH_CALLER = "callGame"
-LISTED_AGENTS = (MENU_AGENT, KIT_AGENT, LAUNCH_LISTED)
+GAME_MANAGER_AGENT = "gamemanager.ts"
+LISTED_AGENTS = (MENU_AGENT, KIT_AGENT, LAUNCH_LISTED, GAME_MANAGER_AGENT)
 KIT_METHODS = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "kit_methods.json")
 # A method looked up by name, with an optional type argument; group 2 is the
 # name when it is a string literal.
@@ -1342,6 +1344,78 @@ class ByNameOnlyTest(unittest.TestCase):
                     self.assertEqual(by_name_only_findings(fh.read()), [])
 
 
+# ---- no agent stops the game's world ------------------------------------------
+# A world stop froze Clone Hero for good: the bridge's Il2Cpp.gc.choose
+# stopped every il2cpp thread while another agent's per-frame hook held a
+# Frida lock on the main thread, and the stop never ended (the safety section
+# of docs/agents/clone-hero-mcp.md). These are the bridge calls and il2cpp
+# exports that stop the world or run the collector's liveness walk, which
+# stops it; a line that names one, outside a comment, is a finding.
+WORLD_STOP_PATTERNS = (
+    r"\bgc\s*\.\s*choose\b",
+    r"\bstopWorld\b",
+    r"\bil2cpp_stop_gc_world\b",
+    r"\blivenessCalculation\w*",
+    r"\bil2cpp_unity_liveness\w*",
+)
+
+
+def world_stop_findings(text: str) -> list[tuple[int, str]]:
+    """Every line of an agent script whose code (the part before any `//`)
+    matches WORLD_STOP_PATTERNS, as (line number, line)."""
+    found = []
+    for n, line in enumerate(text.splitlines(), start=1):
+        code = line.split("//", 1)[0]
+        if any(re.search(p, code) for p in WORLD_STOP_PATTERNS):
+            found.append((n, line.strip()))
+    return found
+
+
+class NoWorldStopTest(unittest.TestCase):
+    def test_the_check_catches_a_choose_added_to_a_real_agent(self):
+        # Without this, a broken pattern would let every agent pass. The real
+        # gamemanager.ts passes; the same text with the old lookup added back
+        # fails at that line, and so does a direct stop of the world.
+        with open(os.path.join(AGENT_DIR, GAME_MANAGER_AGENT), encoding="utf-8") as fh:
+            gm = fh.read()
+        self.assertEqual(world_stop_findings(gm), [])
+        for bad in ("const held = Il2Cpp.gc.choose(klass);",
+                    "Il2Cpp.gc.stopWorld();",
+                    'Module.getExportByName(null, "il2cpp_stop_gc_world");'):
+            with self.subTest(bad=bad):
+                self.assertEqual(world_stop_findings(gm + bad + "\n"),
+                                 [(len(gm.splitlines()) + 1, bad)])
+
+    def test_no_agent_stops_the_world(self):
+        sources = agent_sources()
+        for name in ("state.ts", MENU_AGENT, GAME_MANAGER_AGENT, KIT_AGENT):
+            self.assertIn(os.path.join(AGENT_DIR, name), sources)
+        for path in sources:
+            with self.subTest(agent=os.path.basename(path)):
+                with open(path, encoding="utf-8") as fh:
+                    self.assertEqual(world_stop_findings(fh.read()), [])
+
+
+class GameManagerLookupTest(unittest.TestCase):
+    def test_gamemanager_ts_calls_nothing_it_looks_up(self):
+        # gamemanager.ts finds the GameManager by hooking Update, so it holds
+        # no call: no .invoke( and no NativeFunction.
+        with open(os.path.join(AGENT_DIR, GAME_MANAGER_AGENT), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertTrue(allowed_calls(text))
+        self.assertEqual(list(_INVOKE.finditer(text)), [])
+        self.assertEqual(list(_NATIVE_FUNCTION.finditer(text)), [])
+
+    def test_the_agents_wait_for_update_less_than_the_read_cap(self):
+        # The lookup's wait at a menu must end before Python's read cap does,
+        # or a menu read would fail instead of answering found: false.
+        from tools.ch_mcp import frida_tools as FT
+        with open(os.path.join(AGENT_DIR, GAME_MANAGER_AGENT), encoding="utf-8") as fh:
+            match = re.search(r"const UPDATE_WAIT_MS = (\d+);", fh.read())
+        self.assertIsNotNone(match, "gamemanager.ts names no UPDATE_WAIT_MS")
+        self.assertLess(ms_to_s(int(match.group(1))), FT.READ_CAP_S)
+
+
 class AllowedCallsTest(unittest.TestCase):
     @staticmethod
     def real_texts():
@@ -1747,7 +1821,8 @@ class DestroyedSkipTest(unittest.TestCase):
 
     def test_only_gamemanager_ts_names_the_native_object_field(self):
         # One owner for "is this Unity object destroyed": gamemanager.ts. The
-        # other agents never name the field; menu.ts imports isDestroyed.
+        # other agents never name the field; menu.ts and kit.ts import
+        # isDestroyed.
         for path in agent_sources():
             name = os.path.basename(path)
             if name == "gamemanager.ts":
@@ -1755,8 +1830,18 @@ class DestroyedSkipTest(unittest.TestCase):
             with self.subTest(agent=name):
                 self.assertNotIn("m_CachedPtr", self.read(name))
         self.assertIn("export function isDestroyed(", self.read("gamemanager.ts"))
-        self.assertRegex(self.read("menu.ts"),
-                         r'(?m)^import\s*\{[^}]*\bisDestroyed\b[^}]*\}\s*from\s*"\./gamemanager\.js"')
+        for name in ("menu.ts", "kit.ts"):
+            with self.subTest(importer=name):
+                self.assertRegex(
+                    self.read(name),
+                    r'(?m)^import\s*\{[^}]*\bisDestroyed\b[^}]*\}\s*from\s*"\./gamemanager\.js"')
+
+    def test_the_engine_by_path_skips_destroyed_players(self):
+        # The game leaves a player slot it does not use null, and a destroyed
+        # player can stay in its slot, so engineByPath tests the entries with
+        # the one owner of "destroyed".
+        body = top_functions(self.read("kit.ts"))["engineByPath"]
+        self.assertIn("isDestroyed(", body)
 
     def test_the_state_agent_sends_the_destroyed_count_in_both_replies(self):
         # Every object readState returns, found or not, holds a `destroyed`
@@ -1831,14 +1916,13 @@ class LaunchAgentTest(unittest.TestCase):
         self.assertIn(LAUNCH_CORE, names)
         self.assertEqual(allowed_calls(self.read(LAUNCH_CORE)), [])
 
-    def test_the_one_call_is_on_launch_ts_own_list(self):
-        # launch.ts's list is launch_patch.json's `calls`, one name, each way.
+    def test_the_calls_are_on_launch_ts_own_list(self):
+        # launch.ts's list is launch_patch.json's `calls`, each way.
         with open(os.path.join(_REPO_ROOT, "tools", "ch_mcp", "launch_patch.json"),
                   encoding="utf-8") as fh:
             data = json.load(fh)
         listed = allowed_calls(self.read(LAUNCH_AGENT))
         self.assertEqual(listed, [c["name"] for c in data["calls"]])
-        self.assertEqual(len(listed), 1)
         # One NativeFunction in the two files, in the caller that checks the
         # list, and one call of that caller besides its definition.
         launch, core = self.read(LAUNCH_AGENT), self.read(LAUNCH_CORE)
@@ -1846,9 +1930,11 @@ class LaunchAgentTest(unittest.TestCase):
         self.assertEqual(len(_NATIVE_FUNCTION.findall(core)), 0)
         self.assertEqual(call_findings({LAUNCH_AGENT: launch}), [])
         self.assertEqual(len(re.findall(rf"\b{LAUNCH_CALLER}\(", launch)), 2)
-        # launch_core.ts asks for a call at one place only, by a listed name.
-        self.assertEqual(len(re.findall(r"\bio\.call\(", core)), 1)
-        self.assertEqual(re.findall(r'SETTER_CALL\s*=\s*"(\w+)"', core), listed)
+        # launch_core.ts asks for each call at one place only, by a listed
+        # name: the setter, the hold's toggle and the pause menu's Resume.
+        self.assertEqual(len(re.findall(r"\bio\.call\(", core)), len(listed))
+        self.assertEqual(re.findall(r'(?:SETTER|TOGGLE|RESUME)_CALL\s*=\s*"(\w+)"', core),
+                         listed)
 
     def test_a_native_function_outside_the_caller_fails(self):
         good = self.read(LAUNCH_AGENT)
@@ -1868,7 +1954,7 @@ class LaunchAgentTest(unittest.TestCase):
     def test_the_check_catches_a_patch_outside_the_observer(self):
         good = self.read(LAUNCH_AGENT)
         self.assertEqual(patch_findings(good), [])
-        deferred = "setImmediate(() => patchModule(patch, module, speed));"
+        deferred = "setImmediate(() => patchModule(patch, module, speed, hold));"
         self.assertEqual(good.count(deferred), 1, deferred)
         calls = "patchModule( appears {} times, expected its definition and the observer's two calls"
         observer = ("the observer's callback does not call patchModule once "

@@ -26,6 +26,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -54,7 +55,8 @@ from tools.ch_mcp.tests.test_recorder_link import FakePopen  # noqa: E402
 from tools.ch_mcp.tests.test_machine_recorder import complete_rows  # noqa: E402
 from tools.ch_mcp.tests.test_bot_run import (  # noqa: E402
     ORIGINAL, REAL_BACKUP, STATS_AFTER_A_RUN, FakeGame, Rig, _read, _write)
-from tools.ch_mcp.tests.test_bot_run import PATCHED, FakeLaunchAgent, wire_human  # noqa: E402
+from tools.ch_mcp.tests.test_bot_run import (  # noqa: E402
+    PATCHED, FakeLaunchAgent, held_status, hold_part, wire_human)
 from tools.ch_mcp.tests import test_frida_tools as TFT  # noqa: E402
 from tools.ch_probe.constants import PROCESS_NAME  # noqa: E402
 from tools.ch_mcp.tests.test_game_files import FakeReg  # noqa: E402
@@ -235,6 +237,21 @@ class FakeGamePlayer:
 
     def close(self):
         self.closed = True
+
+    def miss_trace(self, message):
+        return miss_trace_reply(message)
+
+
+def miss_trace_reply(message):
+    """The kit agent's replies to the miss trace messages, with no calls
+    seen (kit_tools' miss trace contract)."""
+    from tools.ch_mcp import kit_tools as KT
+    if message["type"] == KT.MISS_TRACE_START_TYPE:
+        return {"hooked": "0x1", "columns": list(KT.MISS_ROW_FIELDS)}
+    if message["type"] == KT.MISS_TRACE_COUNT_TYPE:
+        return {"hooked": True, "count": 0, "other_engine": 0, "errors": 0}
+    return {"stopped": True, "columns": list(KT.MISS_ROW_FIELDS), "rows": [],
+            "other_engine": 0, "errors": 0, "first_error": None}
 
 
 class FakeLiveInGame:
@@ -1515,13 +1532,17 @@ class GameToolsTest(unittest.TestCase):
         def close(self):
             self.closed = True
 
+        def miss_trace(self, message):
+            return miss_trace_reply(message)
+
     class ChainKit:
         def __init__(self, events, press):
             self.events, self.press = events, press
             self.player = GameToolsTest.ChainPlayer()
 
-        def setup_for_run(self, player):
+        def setup_for_run(self, player, play_cap_s=None):
             self.events.append(("setup", player))
+            self.play_cap_s = play_cap_s
             return (self.player if self.press is not None else None), "setup reply"
 
         def game_player(self):
@@ -2016,7 +2037,283 @@ class GameToolsTest(unittest.TestCase):
         self.assertEqual(notes, [row["agent_note"] for row in reversed(rows)])
         self.assertEqual(notes.count(kit_tools.NOTE_NO_FRAME_IN_BAND), 1)
 
+    # -- a song held at its first frame ------------------------------------------------
+
+    # The engine the kit agent reads by the pointer path, another than the
+    # one the moving-clock search would hand ChainSp.
+    BY_PATH = 0x2_0000_2000
+
+    class HeldPlayer(ChainPlayer):
+        """kit_tools.GamePlayer on a held song: engine_by_path answers
+        `engine` or raises `error`, and play_replied is set by the play
+        fake when the kit agent would reply to the play message."""
+
+        def __init__(self, order, engine, error=None):
+            super().__init__()
+            self.order, self.engine, self.error = order, engine, error
+            self.play_replied = threading.Event()
+
+        def engine_by_path(self):
+            self.order.append("engine by path")
+            if self.error is not None:
+                raise self.error
+            return self.engine
+
+    class HeldSp(ChainSp):
+        """The watch on a held song: it watches whatever engine its search
+        hands it, or fails with no song when `engine` is None."""
+
+        def watch_for_run(self, cap_s, find_engine, song_end_ms=None):
+            self.events.append(("watch", cap_s, find_engine, song_end_ms))
+            if self.engine is None:
+                return None, "watcher ended: no song"
+            return find_engine("a proc"), "csv: w.csv"
+
+    def _held_rig(self, statuses, *, after_release=None, release_reply=None,
+                  by_path_error=None, refusal=None, watch=True, replies=True):
+        """A chained-start rig on a human launch that armed a hold, whose
+        launch agent answers `statuses` (FakeLaunchAgent's statuses,
+        release_reply and after_release). `order` records, across both
+        agents and the play, each status ask, the engine_by_path, the play's
+        start, the kit agent's play reply and the release. `refusal` is what
+        the engine check says of the address (an exception is raised); the
+        play replies unless `replies` is false, then waits for the release,
+        as a real play waits for a clock that only the release moves."""
+        order, seen, checked = [], {}, []
+        agent = FakeLaunchAgent(order, statuses=statuses, release_reply=release_reply,
+                                after_release=after_release)
+        player = self.HeldPlayer(order, self.BY_PATH, by_path_error)
+
+        def played(chords, *, on_press, should_stop, **kw):
+            order.append("play")
+            seen["engine"] = kw["find_engine"]("a proc")
+            if not replies:
+                return play_chart.RunResult(stop="no reply")
+            seen["released before the reply"] = agent.released.is_set()
+            order.append("play replied")
+            player.play_replied.set()
+            deadline = time.monotonic() + THREAD_CAP_S
+            while not agent.released.is_set() and not should_stop():
+                if time.monotonic() > deadline:
+                    return play_chart.RunResult(stop="test cap")
+                time.sleep(0.01)
+            if agent.released.is_set():
+                on_press(ROWS[0])
+            return play_chart.RunResult(stop="done")
+
+        t, events, _seen = self._chain_rig(played)
+        parts = t.tools._run_parts
+        parts.kit.player = player
+        t.tools.use_run_parts(GT.RunParts(parts.frida, parts.kit,
+                                          self.HeldSp(events, self.ENGINE if watch else None)))
+        # The built launch agent the builds record names.
+        wire_human(t.r, agent)
+        launch = B.HumanLaunch(game=None, agent=agent, patch=B._read_patch(B.LAUNCH_PATCH_FILE),
+                               form=B.LAUNCH_SUSPENDED, hold=True)
+        t.tools._run = B.Run(song_dir=t.r.song, backup_dir=self.tmp, command=[], game=None,
+                             launched_at=0.0, cap_s=None, length_ms=None, length_source=None,
+                             before=None, launch=launch)
+        self.addCleanup(setattr, t.tools, "_run", None)
+
+        def check(address):
+            checked.append(address)
+            if isinstance(refusal, BaseException):
+                raise refusal
+            return refusal
+        t.tools._check_held_engine = check
+        return types.SimpleNamespace(t=t, events=events, order=order, seen=seen,
+                                     checked=checked, agent=agent, player=player)
+
+    @staticmethod
+    def _held(state, **kw):
+        return held_status(hold_part(state, **kw))
+
+    def _released_after(self):
+        """The statuses after a taken release: releasing, then released."""
+        return [self._held("releasing", held_at=4, song_time_s=0.0, release_asked=True),
+                self._held("released", held_at=4, song_time_s=0.0, release_asked=True,
+                           released_at=6)]
+
+    def _assert_stopped_before_the_play(self, rig, part, lines):
+        """The run stopped at `part`, before any play, with the kit torn down
+        and the player closed."""
+        self.assertTrue([line for line in lines if line.startswith(f"{part}: FAILED")], lines)
+        self.assertNotIn("play", rig.order)
+        self.assertIsNone(rig.t.tools._play)
+        self.assertIn("teardown", rig.events)
+        self.assertTrue(rig.player.closed)
+
+    def test_a_held_run_waits_for_held_reads_by_path_and_releases_after_the_play_reply(self):
+        rig = self._held_rig([self._held("armed"), self._held("held", held_at=4, song_time_s=0.0)],
+                             after_release=self._released_after())
+        lines = self._run(rig.t).splitlines()
+        # Held is asked for until it says held, then the engine by path, the
+        # play, its reply, and only then the release and its two statuses.
+        self.assertEqual(rig.order, ["status", "status", "engine by path", "play",
+                                     "play replied", "release", "status", "status"])
+        self.assertFalse(rig.seen["released before the reply"])
+        # The by-path engine is checked, watched and played on.
+        self.assertEqual(rig.checked, [self.BY_PATH])
+        watch = [e for e in rig.events if isinstance(e, tuple) and e[0] == "watch"]
+        self.assertEqual(len(watch), 1, rig.events)
+        self.assertEqual(watch[0][2]("a proc"), self.BY_PATH)
+        self.assertEqual(rig.seen["engine"], self.BY_PATH)
+        said = {line.split(":")[0]: i for i, line in enumerate(lines)}
+        self.assertIn(f"{self.BY_PATH:#x}", lines[said["engine by path"]])
+        self.assertTrue(lines[said["release"]].startswith("release: ok"), lines)
+        self.assertTrue(lines[said["play"]].startswith("play: ok"), lines)
+        self.assertLess(said["engine by path"], said["watch"])
+        self.assertLess(said["release"], said["play"])
+        self.assertNotIn("teardown", rig.events)
+
+    def test_a_release_still_releasing_past_the_stall_cap_stops_the_run(self):
+        releasing = self._held("releasing", held_at=4, song_time_s=0.0, release_asked=True)
+        rig = self._held_rig([self._held("held", held_at=4, song_time_s=0.0)],
+                             after_release=[releasing])
+        lines = self._run(rig.t).splitlines()
+        missed = [line for line in lines if line.startswith("release: MISSED")]
+        self.assertEqual(len(missed), 1, lines)
+        self.assertIn(f"{GT.live.STALL_S:g} s", missed[0])
+        self.assertTrue([line for line in lines if line.startswith("release: FAILED")], lines)
+        # The wait ended at the cap, on the run's clock: the first poll at or
+        # past it, and no later one.
+        self.assertGreaterEqual(rig.t.r.clock.now(), GT.live.STALL_S)
+        self.assertLess(rig.t.r.clock.now(), GT.live.STALL_S + B.LAUNCH_POLL_S)
+        self.assertFalse(rig.t.tools._play.running())
+        self.assertIn("teardown", rig.events)
+        self.assertIn("watch stop", rig.events)
+
+    def test_a_refused_release_after_the_play_stops_the_run_and_says_why(self):
+        reason = "the hold is releasing, not held"
+        rig = self._held_rig([self._held("held", held_at=4, song_time_s=0.0)],
+                             release_reply={"released": False, "reason": reason})
+        lines = self._run(rig.t).splitlines()
+        self.assertIn(f"release: REFUSED, the launch agent says: {reason}", lines)
+        self.assertTrue([line for line in lines if line.startswith("release: FAILED")], lines)
+        self.assertFalse(rig.t.tools._play.running())
+        self.assertIn("teardown", rig.events)
+        self.assertIn("watch stop", rig.events)
+
+    def test_a_refused_hold_stops_before_the_engine_and_still_asks_the_release(self):
+        reason = "the pause toggle was called and isPaused (+0x90) still reads clear"
+        refused = self._held("refused", reason=reason)
+        rig = self._held_rig([refused], release_reply={"released": False,
+                                                       "reason": "the hold is refused, not held"})
+        lines = self._run(rig.t).splitlines()
+        self._assert_stopped_before_the_play(rig, "engine by path", lines)
+        self.assertIn(B.hold_line(refused["hold"]), lines)
+        self.assertNotIn("engine by path", rig.order)
+        self.assertEqual(rig.order.count("release"), 1, rig.order)
+        self.assertIn("release: REFUSED, the launch agent says: the hold is refused, not held",
+                      lines)
+
+    def test_a_song_never_ready_stops_and_its_release_cancels_the_armed_hold(self):
+        cancelled = self._held("cancelled", reason="a release was asked before the song was "
+                                                    "ready to hold")
+        rig = self._held_rig([self._held("armed")],
+                             release_reply={"released": True, "cancelled": True,
+                                            "hold": cancelled["hold"]})
+        lines = self._run(rig.t).splitlines()
+        self._assert_stopped_before_the_play(rig, "engine by path", lines)
+        self.assertTrue([line for line in lines if "was not held within" in line], lines)
+        # The wait ran to the engine search's cap, then one release ended it.
+        self.assertGreaterEqual(rig.t.r.clock.now(), GT.engine_finder.ENGINE_SEARCH_CAP_S)
+        self.assertEqual(rig.order.count("release"), 1, rig.order)
+        self.assertNotIn("engine by path", rig.order)
+        self.assertTrue([line for line in lines if line.startswith("release: done")], lines)
+        self.assertFalse([line for line in lines if "release: REFUSED" in line], lines)
+
+    def test_each_failure_of_the_engine_by_path_stops_and_releases(self):
+        cases = {
+            "the agent's request": (dict(by_path_error=FA.ReadFailed(FA.END_CAP, "no Update")),
+                                    "no Update"),
+            "a reply with no address": (dict(by_path_error=ValueError("holds no address")),
+                                        "holds no address"),
+            "the check's refusal": (dict(refusal="not among the objects"),
+                                    "not among the objects"),
+            "the game not found": (dict(refusal=ProcessNotFoundError("no Clone Hero")),
+                                   "no Clone Hero"),
+        }
+        base = self.tmp
+        self.addCleanup(setattr, self, "tmp", base)
+        for i, (name, (kw, named)) in enumerate(cases.items()):
+            with self.subTest(case=name):
+                # Each case gets its own rig folder.
+                self.tmp = os.path.join(base, f"case {i}")
+                os.makedirs(self.tmp)
+                rig = self._held_rig([self._held("held", held_at=4, song_time_s=0.0)],
+                                     after_release=self._released_after(), **kw)
+                lines = self._run(rig.t).splitlines()
+                self._assert_stopped_before_the_play(rig, "engine by path", lines)
+                self.assertTrue([line for line in lines if named in line], lines)
+                self.assertEqual(rig.order.count("release"), 1, rig.order)
+                self.assertTrue([line for line in lines if line.startswith("release: done")],
+                                lines)
+
+    def test_a_failed_watch_on_a_held_song_stops_and_releases(self):
+        rig = self._held_rig([self._held("held", held_at=4, song_time_s=0.0)],
+                             after_release=self._released_after(), watch=False)
+        lines = self._run(rig.t).splitlines()
+        self.assertTrue([line for line in lines if line.startswith("watch: FAILED")], lines)
+        self.assertNotIn("play", rig.order)
+        self.assertIn("teardown", rig.events)
+        self.assertEqual(rig.order.count("release"), 1, rig.order)
+        self.assertTrue([line for line in lines if line.startswith("release: done")], lines)
+
+    def test_a_play_that_ends_before_its_reply_stops_and_releases(self):
+        rig = self._held_rig([self._held("held", held_at=4, song_time_s=0.0)],
+                             after_release=self._released_after(), replies=False)
+        lines = self._run(rig.t).splitlines()
+        self.assertNotIn("play replied", rig.order)
+        self.assertEqual(rig.order.count("release"), 1, rig.order)
+        self.assertTrue([line for line in lines if line.startswith("release: FAILED")], lines)
+        self.assertTrue([line for line in lines if "ended before the kit agent replied" in line],
+                        lines)
+        self.assertTrue([line for line in lines if line.startswith("release: done")], lines)
+
+    def test_an_error_after_the_hold_still_asks_the_release(self):
+        rig = self._held_rig([self._held("held", held_at=4, song_time_s=0.0)],
+                             after_release=self._released_after(),
+                             refusal=RuntimeError("an error nothing catches"))
+        with self.assertRaises(RuntimeError):
+            self._run(rig.t)
+        self.assertEqual(rig.order.count("release"), 1, rig.order)
+        self.assertNotIn("play", rig.order)
+
+    def test_play_chart_refuses_a_held_game_and_plays_on_one_with_no_hold(self):
+        for hold in (True, False):
+            with self.subTest(hold=hold):
+                t = ToolRig(os.path.join(self.tmp, f"hold {hold}"), kit=True)
+                t.tools._run = B.Run(song_dir=None, backup_dir=self.tmp, command=[], game=None,
+                                     launched_at=0.0, cap_s=None, length_ms=None,
+                                     length_source=None, before=None,
+                                     launch=B.HumanLaunch(game=None, agent=None, patch={},
+                                                          form=B.LAUNCH_SUSPENDED, hold=hold))
+                reply = t.tools.ch_play_chart(self._score_json(), self._schedule_json())
+                t.tools._run = None
+                if hold:
+                    self.assertEqual(reply, GT.HELD_GAME_REFUSED)
+                    self.assertIsNone(t.tools._play)
+                    self.assertTrue(t.player.closed)
+                else:
+                    self.assertTrue(reply.startswith("play session started: "), reply)
+                    self.assertIsNotNone(t.tools._play)
+                    t.tools.ch_play_stop()
+                    t.tools._play.thread.join(THREAD_CAP_S)
+
     # -- the right song and path (D318 item 4) --------------------------------------------
+
+    def test_run_chart_hands_the_kit_player_the_runs_own_cap_for_the_play_reply(self):
+        # The cap the watch is given is the one ch_run_chart worked out from
+        # the schedule; the kit's player must wait that long for the play's
+        # reply, not the one-press cap.
+        t, events, _seen = self._chain_rig()
+        self._run(t)
+        watch_caps = [e[1] for e in events if isinstance(e, tuple) and e[0] == "watch"]
+        self.assertEqual(len(watch_caps), 1, events)
+        self.assertEqual(t.tools._run_parts.kit.play_cap_s, watch_caps[0])
+        from tools.ch_mcp import kit_tools as KT
+        self.assertNotEqual(watch_caps[0], KT.KIT_PRESS_CAP_S)
 
     def test_run_chart_refuses_when_the_loaded_folder_is_not_the_schedules_chart(self):
         # The game's read is a real one: the first state read of a run
@@ -2299,6 +2596,63 @@ class GameToolsTest(unittest.TestCase):
     # A fabricated agent's frame clock: frame 7 is missing, as a frame the
     # hook did not run on would be, and the clock steps unevenly.
     FRAME_CLOCK = [(5, 1000.0), (6, 1000.758), (8, 1002.274), (9, 1003.5)]
+
+    def _miss_trace_rig(self, replies):
+        """A chained-start rig whose kit player answers each miss trace
+        message from `replies`, a dict of message type to a reply (a type it
+        lacks gets miss_trace_reply). Returns the rig and the messages the
+        player was sent."""
+        sent = []
+
+        def answer(_player, message):
+            sent.append(message["type"])
+            return replies.get(message["type"], miss_trace_reply(message))
+        patch = mock.patch.object(self.ChainPlayer, "miss_trace", answer)
+        patch.start()
+        self.addCleanup(patch.stop)
+        t, _events, _seen = self._chain_rig()
+        return t, sent
+
+    def test_a_miss_trace_started_with_other_columns_is_stopped_at_once(self):
+        from tools.ch_mcp import kit_tools as KT
+        t, sent = self._miss_trace_rig({KT.MISS_TRACE_START_TYPE:
+                                        {"hooked": "0x1", "columns": ["frame"]}})
+        reply = t.tools.ch_run_chart(t.r.song, self._score_json(), self._schedule_json(),
+                                     "System")
+        self.assertEqual(sent, [KT.MISS_TRACE_START_TYPE, KT.MISS_TRACE_STOP_TYPE])
+        self.assertTrue([line for line in reply.splitlines()
+                         if line.startswith("miss trace: FAILED")], reply)
+        self.assertIn("its hook is out", reply)
+        self.assertIsNone(t.tools._play)
+
+    def test_a_run_writes_the_misses_the_agent_handed_back(self):
+        from tools.ch_mcp import kit_tools as KT
+        block = KT.load_miss_trace()
+        hit = int(block["state_hit"], 16)
+        missed = int(block["state_missed"], 16)
+        stop = {"stopped": True, "columns": list(KT.MISS_ROW_FIELDS),
+                "rows": [[1.5, 2, 0, missed, 1.6, 10], [2.0, 4, 0, hit, 2.1, 20]],
+                "other_engine": 0, "errors": 0, "first_error": None}
+        t, sent = self._miss_trace_rig({KT.MISS_TRACE_STOP_TYPE: stop})
+        reply = self._run(t)
+        path = self._session_file(t, GT.MISS_LOG_PREFIX, 1)
+        self.assertEqual(t.tools._play.miss_path, path)
+        self.assertEqual(sent.count(KT.MISS_TRACE_STOP_TYPE), 1)
+        with open(path, newline="", encoding="utf-8") as f:
+            table = list(csv.DictReader(f))
+        self.assertEqual([r["outcome"] for r in table],
+                         [KT.MISS_OUTCOME_MISSED, KT.MISS_OUTCOME_GRANTED])
+        self.assertIn(f"miss trace: {path} (2 calls: 1 missed, 1 granted, 0 neither)",
+                      t.tools.ch_play_status())
+        self.assertNotIn("FAILED", reply)
+
+    def test_a_trace_the_agent_has_none_of_writes_no_file(self):
+        from tools.ch_mcp import kit_tools as KT
+        t, _sent = self._miss_trace_rig({KT.MISS_TRACE_STOP_TYPE: {"stopped": False}})
+        self._run(t)
+        path = self._session_file(t, GT.MISS_LOG_PREFIX, 1)
+        self.assertFalse(os.path.exists(path))
+        self.assertIn(f"miss trace missing, not written to {path}", t.tools.ch_play_status())
 
     def _frame_clock_rig(self, *results):
         """A chained-start rig whose plays, one per ch_run_chart, end with
@@ -2689,6 +3043,54 @@ class FrameMultiplierTest(unittest.TestCase):
         words = pause[pause.rindex("("):]
         self.assertTrue(words.startswith("(not put back"), pause)
         self.assertTrue(self.line_for(reply, self.key).endswith(words), reply)
+
+
+class HoldStartTest(unittest.TestCase):
+    """ch_start's hold: armed only on a human launch with a song folder, on
+    by default there, and off when the caller passes hold=False. The launch
+    is ToolRig's fake with test_bot_run's launch agent fake, on a copy of the
+    settings.ini a real run backed up (REAL_BACKUP)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = self._tmp.name
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_hold_for_launch_is_on_only_for_a_human_launch_with_a_song_folder(self):
+        song = os.path.join(self.tmp, "song")
+        self.assertTrue(GT.hold_for_launch(True, True, song))
+        for hold, human, folder in ((False, True, song), (True, False, song),
+                                    (True, True, None), (False, False, None)):
+            with self.subTest(hold=hold, human=human, folder=folder):
+                self.assertFalse(GT.hold_for_launch(hold, human, folder))
+
+    def _start(self, name, **kw):
+        """One ch_start on a fresh ToolRig, and the launch agent's fake."""
+        t = ToolRig(os.path.join(self.tmp, name))
+        _write(t.r.path(G.SETTINGS), _read(os.path.join(REAL_BACKUP, G.SETTINGS)))
+        agent = FakeLaunchAgent([])
+        wire_human(t.r, agent)
+        reply = t.tools.ch_start(t.r.song, **kw)
+        self.assertEqual(len(t.r.launch.commands), 1, reply)
+        return t, agent
+
+    def test_a_human_start_with_a_song_arms_the_hold_unless_told_not_to(self):
+        t, agent = self._start("default", human=True)
+        self.assertEqual([m.get("hold") for m, _cap in agent.requests if m["type"] == "arm"],
+                         [True])
+        self.assertTrue(t.tools._run.launch.hold)
+        t, agent = self._start("off", human=True, hold=False)
+        arms = [m for m, _cap in agent.requests if m["type"] == "arm"]
+        self.assertEqual(len(arms), 1)
+        self.assertNotIn("hold", arms[0])
+        self.assertFalse(t.tools._run.launch.hold)
+
+    def test_a_bot_start_loads_no_launch_agent_and_holds_nothing(self):
+        t, agent = self._start("bot")
+        self.assertEqual(agent.requests, [])
+        self.assertIsNone(t.tools._run.launch)
 
 
 # The launch agent's status replies from a real human launch, copied from

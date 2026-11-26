@@ -113,8 +113,10 @@ def loaded_folder(state: dict) -> Optional[str]:
 
 
 # The expect words a step may name, each a test of one read against the
-# target folder. The _live words take a live object for a menu on screen; the
-# _active words take a live object whose GameObject is active. menu_steps.json
+# target folder. The _live words take a live object for a menu on screen: the
+# state agent counts a menu as live once its per-frame Update has run since the
+# attach, so a menu that has not drawn a frame since then reads as not live.
+# The _active words take a live object whose GameObject is active. menu_steps.json
 # marks the steps that rest on either "unproven". Live step LS-K3 was to settle
 # those marks and set the file's "verified" true; its two runs stopped on the
 # player screen and it was struck, so the marks and the false flag stand. What

@@ -2,7 +2,7 @@
 
 This page lists the rows only a run of the real game can settle.
 It describes build 1.1 (v1.1.0.6142) unless a check names build 1.0.
-Last write-back: 2026-11-22.
+Last write-back: 2026-11-26.
 
 Each check gives its row id, the question in one line, what a pass and a fail look like, and whether a bot run is enough or the run needs Star Power activation and a menu start. The Star Power plan, `docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md` (removed; `git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md`), took its live steps from this list. Where one entry covers two or three rows, they share one run.
 
@@ -145,3 +145,5 @@ FL-27, the Ladies Talk check, is the first entry on this page.
 **IN-44.** Question: do the HitDetection logs stay empty in a real run? The game's code makes both files at start-up with no setting, and writes only entries tagged "GuitarEngine" or "GuitarEngineValidator"; no direct caller of the writers was found. Pass: after a drums song and a guitar song, `HitDetection-Standard.log` and `HitDetection-Validation.log` are still empty. Fail: a song writes lines into either. A bot run is enough; no Star Power.
 
 **IN-80.** Question: does a key sequence through the menus reach a song, with Green and Blue on A and K? Pass: a key-press run from the title screen reaches a loaded song, and its steps are written down. Fail: a step does something else. Needs a menu start with the game in front and the user's typed allow key run; no Star Power. No run presses Space, because the server never opens the control mapper (D272), so the manual's Space line stays unchecked.
+
+**IN-99.** Question: with the pause menu open, does the virtual kit's Start close it and resume the song, and do the pads move the menu's cursor? Pass: Start resumes (the song rewinds about 1.5 s first, TM-65) and a pad press moves the highlighted item without resuming. Fail: Start does nothing, or a pad resumes. Needs one human=True run on the virtual kit with a pause before the first note; no Star Power.

@@ -17,11 +17,20 @@
 #include <vector>
 
 #include "core/model.h"
+#include "core/note_window.h"  // ChordTimes
 #include "core/rules.h"
+#include "core/scoring.h"      // ChordScoreRow
 #include "core/song.h"
 #include "core/timing.h"
 
 namespace hydra {
+
+// What the same-pad pay reads (forced_sp_points, core/scoring.h): the song's
+// chord list and its chord-score rows, one per Song::sequence entry.
+struct SamePadInputs {
+    ChordTimes chords;
+    std::vector<ChordScoreRow> rows;
+};
 
 // Which game version's rule decides whether a drum fill spawns at all.
 //
@@ -246,6 +255,14 @@ public:
     // A deactivation edge's rows, each with its offset from the edge's SP end.
     std::vector<BackendSqueeze> edge_backends(const ScoreGraphEdge& e) const;
 
+    // The same-pad pay's inputs, or null. They are built only when some late
+    // squeeze choice's moved end lands at or before its chord
+    // (sqin_end_by_phrase in graph.cpp): without one, no squeezed-in chord
+    // can sit after its window's end, and the search skips the pay.
+    const SamePadInputs* same_pad_inputs() const {
+        return same_pad_inputs_ ? &*same_pad_inputs_ : nullptr;
+    }
+
 private:
     // Graph construction.
     void build();
@@ -319,6 +336,11 @@ private:
     ScoreGraphEdge* proto_sp_edge_ = nullptr;
 
     std::map<std::pair<int64_t, int64_t>, Timecode> plusmeasure_cache_;
+
+    // Set by add_deact_edge when a late choice's moved end lands at or
+    // before its chord; build then fills same_pad_inputs_.
+    bool sqin_end_by_phrase_seen_ = false;
+    std::optional<SamePadInputs> same_pad_inputs_;
 };
 
 }  // namespace hydra

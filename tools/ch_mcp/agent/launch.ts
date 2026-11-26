@@ -25,16 +25,19 @@
 // other agent's. So a status never carries one; a refusal is a normal reply
 // with `state: "refused"` and its `reason` (launch_core.ts).
 
-import { applyPatch, readPatch, readSpeed, waitingStatus } from "./launch_core.js";
-import type { GameCall, Io, Patch, SpeedPlan, Status } from "./launch_core.js";
+import { applyPatch, readHold, readPatch, readSpeed, requestRelease, waitingStatus }
+    from "./launch_core.js";
+import type { GameCall, HoldPlan, Io, Patch, SpeedPlan, Status } from "./launch_core.js";
 
 // The game functions this agent may call, by their names in
 // launch_patch.json's `calls` (tests/test_frida_attach.py pins the two to
 // each other). callGame refuses any other.
-const ALLOWED_CALLS = ["int_setting_set"];
+const ALLOWED_CALLS = ["int_setting_set", "pause_toggle", "pause_menu_resume"];
 
 // The one place this agent calls a game function: the setter launch_core.ts
-// asks for at the loader's first run, when a speed was armed.
+// asks for at the loader's first run, when a speed was armed, and, when a
+// hold was armed, the pause toggle its Update hook calls to hold and the
+// pause menu's Resume it calls to let go.
 function callGame(base: NativePointer, fn: GameCall, args: (string | number)[]): void {
     if (!ALLOWED_CALLS.includes(fn.name)) {
         throw new Error(`${fn.name} is not on launch.ts's list of calls`);
@@ -64,7 +67,8 @@ let observer: ModuleObserver | null = null;
 // The only function that changes the game's code. The observer's callback
 // and its deferred branch both call it, and nothing else does
 // (tests/test_frida_attach.py checks this).
-function patchModule(patch: Patch, module: Module, speed: SpeedPlan | null): void {
+function patchModule(patch: Patch, module: Module, speed: SpeedPlan | null,
+                     hold: HoldPlan | null): void {
     const base = module.base;
     const io: Io = {
         readBytes(rva, n) {
@@ -95,11 +99,26 @@ function patchModule(patch: Patch, module: Module, speed: SpeedPlan | null): voi
         readInt(at, offset) {
             return ptr(at).add(offset).readS32();
         },
+        readByte(at, offset) {
+            return ptr(at).add(offset).readU8();
+        },
+        readDouble(at, offset) {
+            return ptr(at).add(offset).readDouble();
+        },
+        hookSelfEntry(rva, onEnter) {
+            Interceptor.attach(base.add(rva), {
+                onEnter(args) {
+                    // An instance method gets its object first.
+                    onEnter(args[0].toString());
+                },
+            });
+        },
         call(fn, args) {
             callGame(base, fn, args);
         },
     };
-    status = applyPatch(patch, io, { base: base.toString(), size: module.size }, Date.now, speed);
+    status = applyPatch(patch, io, { base: base.toString(), size: module.size }, Date.now, speed,
+                        hold);
 }
 
 // Frida calls onAdded for every module already loaded, then for each new one
@@ -112,9 +131,11 @@ function arm(m: Message): object {
     const patch = readPatch(m.patch);
     // A speed only when ch_start asked for one (bot_run.launch_human).
     const speed = readSpeed(m.patch, m.song_speed);
+    // A hold only when ch_start asked for one (bot_run.launch_human).
+    const hold = readHold(m.patch, m.hold);
     const modules = Process.enumerateModules().map((x) => x.name);
     armed = patch;
-    status = waitingStatus(speed);
+    status = waitingStatus(speed, hold);
     observer = Process.attachModuleObserver({
         onAdded(module) {
             if (seen || module.name !== patch.module) {
@@ -122,9 +143,9 @@ function arm(m: Message): object {
             }
             seen = true;
             if (patch.defer) {
-                setImmediate(() => patchModule(patch, module, speed));
+                setImmediate(() => patchModule(patch, module, speed, hold));
             } else {
-                patchModule(patch, module, speed);
+                patchModule(patch, module, speed, hold);
             }
         },
     });
@@ -149,6 +170,11 @@ function answer(m: Message): object {
             return current();
         case "arm":
             return arm(m);
+        // Records the release; the next GameManager.Update entry lets go
+        // through the pause menu's Resume (launch_core.ts, updateEntered).
+        // `status` then says released.
+        case "release":
+            return requestRelease(status);
         default:
             throw new Error(`unknown message type ${m.type}`);
     }

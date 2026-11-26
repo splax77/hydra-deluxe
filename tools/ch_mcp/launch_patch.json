@@ -19,8 +19,41 @@
             "signature": "ʹʶʿʹʲʳʲʲʼʵʶ<int>.ʸʾʵʽʳʾʾʻʷʲʽ(int)",
             "returns": "void",
             "args": ["pointer", "int", "pointer"]
+        },
+        {
+            "name": "pause_toggle",
+            "rva": "0xB9680",
+            "dump_line": 25526,
+            "signature": "GameManager.ʷʻʶˀʾʵʸˀʳˀʽ(ˁʻʽʷʽʻʾʵʷˀʶ)",
+            "returns": "void",
+            "args": ["pointer", "pointer", "pointer"]
+        },
+        {
+            "name": "pause_menu_resume",
+            "rva": "0x23AC90",
+            "dump_line": 53496,
+            "signature": "PauseMenu.ʵʲʴʼʺʻʺʹˀʷʷ()",
+            "returns": "void",
+            "args": ["pointer", "pointer"]
         }
     ],
+    "hold": {
+        "about": "Where the launch agent holds a human launch's song at its first frame, only when ch_start armed a hold. A hook on GameManager.Update (update_rva) calls pause_toggle above once with the GameManager and two nulls, as Update calls it itself (gm_update_C05A0.asm lines 136 to 139), on the first Update entry after the loader's first run where the ready flag is set (Update skips its body when it is clear, lines 17 and 18), the clock object is not null, and isPaused and isSongOver are clear (dump.cs lines 25309 and 25311). song_time_offset is GameManager.songTime (dump.cs line 25304), read into the status only. The toggle's pause branch opens the pause menu: it calls PauseMenu 0x23C790 (dump.cs line 53595) with the PauseMenu as its first argument (gm_pause_toggle_B9680.asm, 0xB9946 to 0xB9983). No hook can catch the menu there, because Frida runs no listener for a call made from inside another listener on the same thread (frida-gum gum/guminterceptor.c, _gum_function_context_begin_invocation), and the toggle is called from the Update hook's listener. So a hook on PauseMenu.Update (menu_update_rva, dump.cs line 53538, protected override void Update), which Unity calls from its own frame loop, records the PauseMenu: only while the hold is held and no menu is caught yet, the first PauseMenu whose gameManager (+0x120, read at 0x23E575 with tools/ch_mcp/chdis.py; the method takes the menu in rcx and keeps it in rbx at 0x23E55D) is the GameManager the hold paused. A release message makes the next Update entry call pause_menu_resume above with that PauseMenu and a null, which is the menu's Resume: it hides the menu and calls the toggle to unpause (PauseMenu 0x23AC90, read with tools/ch_mcp/chdis.py, 0x23ADFC to 0x23AEB0). Before that call the agent refuses when the PauseMenu's gameManager (menu_game_manager_offset, dump.cs line 53397) is not the GameManager Update runs on, when WasSettingsChanged (settings_changed_offset, line 53437) is set, because Resume then opens a restart confirmation instead (0x23AD09 to 0x23ADFB), and when GameManager.RestartAfterPause (restart_after_pause_offset, line 25329) or the PauseMenu bool at resume_restarts_offset (line 53441) is set, because Resume then takes the restart path (0x23AE56 to 0x23AE66, 0x23AEBA). Resume also reads three PauseMenu object fields and throws if one is null (0x23AE14 to 0x23AE85, the throw at 0x23AEC9): persistantElementsFader at menu_persistent_fader_offset (line 53433), songDetails at menu_song_details_offset (line 53403) and fader at menu_fader_offset (line 53431). All three are serialized prefab fields, and the code does not say they are always filled, so the agent refuses when any reads null. The hold reads released once an Update entry finds isPaused clear again.",
+        "update_rva": "0xC05A0",
+        "ready_offset": "0x158",
+        "clock_offset": "0xB0",
+        "paused_offset": "0x90",
+        "song_over_offset": "0x91",
+        "song_time_offset": "0x70",
+        "menu_update_rva": "0x23E550",
+        "menu_game_manager_offset": "0x120",
+        "settings_changed_offset": "0x1C8",
+        "restart_after_pause_offset": "0xE8",
+        "resume_restarts_offset": "0x1D5",
+        "menu_fader_offset": "0x1B0",
+        "menu_persistent_fader_offset": "0x1B8",
+        "menu_song_details_offset": "0x140"
+    },
     "song_speed": {
         "about": "Where the launch agent finds the game's song_speed setting and what it must hold before the one call above sets it, on the loader's first run, only when ch_start armed a speed. The object is static +0x10 of the class whose TypeInfo slot is at typeinfo_rva, with its statics at +0xB8 (docs/clone-hero/code/6142/settings_load_374D50.asm lines 2028 to 2030); the value, minimum and maximum are at +0x10, +0x14 and +0x18 (int_setting_clamp_FE5B10.asm lines 15 to 17); min and max are the limits the setting is built with (settings_load_374D50.asm lines 2020 to 2025, TM-59 on docs/clone-hero/03-timing.md). ch_start refuses a speed outside min and max before anything runs, and the agent refuses an object whose own limits differ. The setter stores the value and clamps it (int_setting_set_FE5F50.asm); its third argument is never read, so the agent passes null.",
         "typeinfo_rva": "0x3C98320",

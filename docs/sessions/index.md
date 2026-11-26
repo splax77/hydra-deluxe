@@ -614,7 +614,11 @@
 - 2026-11-25 a6066f45 Token burn session (2026-11-25) | path, squeeze, record, planning, review | Three features were built as engine slices and mockups on their own branches, each with a fresh reviewer's sign-off, and one feature was dropped; nothing was merged to main. [stale]
 - 2026-11-26 c9ae3983 Previous sessions output review (2026-11-26) | agents, memory, clone-hero | Ended with all 24 leftover branches and their worktrees from the two earlier sessions deleted, on the user's order, and none of their features kept. [write-back]
 - 2026-11-26 c6e627be Release 3.4.0 (2026-11-26) | release, installer, hooks, tests, review | Hydra Deluxe 3.4.0 was published as GitHub's latest release, and the release exception and the worktree hook were merged.
+- 2026-11-26 aa0ce9ac Run tool input speed (2026-11-26) | clone-hero, press-schedule, squeeze, activation, agents, planning | The session ended at 05:51 UTC without a real 5000% run: the game started at 5000% in memory, but the play request pressed nothing.
 - 2026-11-26 8a2c795e Plan sign-off read validation hook (2026-11-26) | hooks, planning, review, docs | The premise check now judges every Premise map row in one hook. It was merged into the hooks repo and the rules pages were merged into Hydra, and nothing was pushed in either repo.
+- 2026-11-26 f4c81364 CI runs failure investigation (2026-11-26) | ci, tests, performance, clone-hero | Ended with both CI fixes merged and pushed to GitHub, so the next CI run is the first to include them; no run had been checked when the session ended. [write-back]
+- 2026-11-26 20b4e679 Squeeze same pad order handoff (2026-11-26) | squeeze, backend-row, activation, clone-hero, planning, review | The session ended with the same-pad squeeze scoring fix merged to main in three of its four parts, and the press-schedule part left waiting on the run-tool audit. [write-back]
+- 2026-11-26 75aa6e2a Run tool audit handoff (2026-11-26) | agents, planning, backend-leeway | Ended with the scouts' findings reported and no audit plan started; the question of whether a planner should start was still unanswered.
 
 ## Proposed tags
 

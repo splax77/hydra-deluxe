@@ -102,7 +102,9 @@ std::optional<PricedScale> row_multiplier(const Activation& act, const BackendSq
     }
     if (!act.transfer_post) return std::nullopt;
     const Press press =
-        core::counted_without_squeeze(row.offset(), leeway_ms) ? Press::Early : Press::Late;
+        core::counted_without_squeeze(row.offset(), leeway_ms, row.forced_sp_points)
+            ? Press::Early
+            : Press::Late;
     return priced_on(*act.transfer_post, press);
 }
 
@@ -202,7 +204,8 @@ void mark_read(SidesRead& read, const PricedScale& priced) {
 bool is_frontend_decided(const BackendRating& row, double backend_leeway_ms) {
     return row.squeezed_out ||
            (row.row.offset_ms &&
-            !core::counted_without_squeeze(row.row.offset(), backend_leeway_ms));
+            !core::counted_without_squeeze(row.row.offset(), backend_leeway_ms,
+                                           row.row.forced_sp_points));
 }
 
 ActivationRating rate_activation(const Activation& act, double backend_leeway_ms) {

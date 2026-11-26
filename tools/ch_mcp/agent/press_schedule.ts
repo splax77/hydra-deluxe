@@ -21,7 +21,8 @@
 //                   ahead of the clock are skipped, with their later groups
 //   score_delay_ms  how long after a release the score after is read
 //   cap_ms          wall time from the first frame after which play stops
-//   stall_ms        wall time the clock may hold still before play stops
+//   stall_ms        wall time the clock may hold still before play stops,
+//                   counted once the clock has first moved (see stopFor)
 //   jump_back_ms    how far the clock may fall back before play stops
 // The clock's and the score's addresses are kit.ts's, not this class's.
 //
@@ -32,8 +33,9 @@
 // one frame old, and a press it writes is read one frame later (IN-93 on
 // docs/clone-hero/07-internals.md). So a press written on a frame is judged
 // JUDGE_FRAMES frame steps after that frame's clock. The step is measured:
-// the median of every forward step of the clock since play began, so one
-// long frame does not move it. Nothing fires before one step is measured.
+// the median of the clock's forward steps since play began, so one long
+// frame does not move it. Which moves count as steps is step()'s rule.
+// Nothing fires before one step is measured.
 //
 // On each frame the scheduler predicts the judge time of a press written now
 // (the clock plus JUDGE_FRAMES steps) and of one written on the next frame
@@ -118,7 +120,8 @@
 //   "past_end"     the first frame skipped every entry
 //   "stopped"      stop() was called (the stop_play message, or teardown)
 //   "cap"          cap_ms of wall time passed since the first frame
-//   "frozen"       the clock held still for more than stall_ms of wall time
+//   "frozen"       the clock held still for more than stall_ms of wall time,
+//                  after it had first moved
 //   "jumped_back"  the clock fell back by more than jump_back_ms; Python
 //                  re-syncs by sending a fresh play
 // Every stop lifts every element still down, in the same Step.
@@ -517,9 +520,14 @@ export class PressSchedule {
     lastClock: number | null;
     lastMove: number | null;
     stopReason: string | null;
-    // The clock of the frame before, every frame, and the steps measured.
+    // The clock of the frame before, every frame, whether that frame's clock
+    // had moved from the frame before it, and the steps measured.
     frameClock: number | null;
+    frameMoved: boolean;
     steps: RunningMedian;
+    // Whether the clock has moved since the first frame. Until it has, a
+    // still clock is a song held before its release, not a stall.
+    clockMoved: boolean;
     // The queues a frame reads instead of every slot, so its work follows the
     // presses near the clock, not the schedule's length. queue() builds them
     // at load and after each retime; step() keeps them.
@@ -574,7 +582,9 @@ export class PressSchedule {
         this.lastMove = null;
         this.stopReason = null;
         this.frameClock = null;
+        this.frameMoved = false;
         this.steps = new RunningMedian();
+        this.clockMoved = false;
         this.heads = [];
         this.headsFrom = 0;
         this.planHeads = [];
@@ -736,11 +746,17 @@ export class PressSchedule {
             }
         }
 
-        // A step is a forward move of the clock from the frame before; a
-        // frame whose clock held still or fell back measures nothing.
-        if (this.frameClock !== null && clockMs > this.frameClock) {
-            this.steps.add(clockMs - this.frameClock);
+        // A step is a forward move of the clock from the frame before, when
+        // that frame's own clock had moved too. A frame whose clock held
+        // still or fell back measures nothing, and neither does the move out
+        // of a still frame: when a held song is let go, the clock leaps from
+        // where it stood, and that leap is not one frame's step. The first
+        // frame has no frame before it, so it counts as still.
+        const moved = this.frameClock !== null && clockMs !== this.frameClock;
+        if (moved && this.frameMoved && clockMs > (this.frameClock as number)) {
+            this.steps.add(clockMs - (this.frameClock as number));
         }
+        this.frameMoved = moved;
         this.frameClock = clockMs;
         const stepMs = this.steps.median();
         // The judge time of a press written on this frame and on the next.
@@ -949,7 +965,12 @@ export class PressSchedule {
 
     // Why play stops on this frame, or null. The cap comes first, as
     // play_chords asks it before each clock read; the jump back and the
-    // stall follow in live.StoppedCheck's order.
+    // stall follow in live.StoppedCheck's order. The stall counts only once
+    // the clock has moved: a play can start on a song held still before its
+    // release (ch_run_chart's held path), and the hold is not a stall. Every
+    // other play starts after the engine search saw the clock move, so its
+    // clock moves on its next frame and its stall counts from there as
+    // before. The cap counts from the first frame either way.
     stopFor(clockMs: number, wallMs: number): string | null {
         if (wallMs - (this.startWall as number) >= this.capMs) {
             return "cap";
@@ -960,9 +981,10 @@ export class PressSchedule {
         if (clockMs !== this.lastClock) {
             this.lastClock = clockMs;
             this.lastMove = wallMs;
+            this.clockMoved = true;
             return null;
         }
-        if (wallMs - (this.lastMove as number) > this.stallMs) {
+        if (this.clockMoved && wallMs - (this.lastMove as number) > this.stallMs) {
             return "frozen";
         }
         return null;

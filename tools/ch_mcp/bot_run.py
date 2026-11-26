@@ -515,6 +515,52 @@ class HumanLaunch:
     # The song speed the launch agent read back after the game's setter,
     # or None when no speed was armed.
     song_speed: Optional[int] = None
+    # Whether the arm asked launch.ts to hold the song at its first frame
+    # until a release (hold_state, request_release).
+    hold: bool = False
+
+
+# The words of launch.ts's hold part (launch_core.ts, HoldStatus).
+HOLD_ARMED = "armed"
+HOLD_HELD = "held"
+HOLD_RELEASING = "releasing"
+HOLD_RELEASED = "released"
+HOLD_REFUSED = "refused"
+
+
+def hold_state(launch: Optional["HumanLaunch"], cap_s: float) -> Optional[dict]:
+    """The hold part of the launch agent's status, or None when the launch
+    armed no hold. Raises frida_attach.ReadFailed as the request does, and
+    LaunchFailed when an armed hold's status has no hold part."""
+    if launch is None or not launch.hold:
+        return None
+    status = launch.agent.request({"type": "status"}, cap_s)
+    hold = status.get("hold")
+    if not isinstance(hold, dict):
+        raise LaunchFailed("the launch armed a hold, but the launch agent's status has no "
+                           "hold part")
+    return hold
+
+
+def request_release(launch: "HumanLaunch", cap_s: float) -> dict:
+    """Ask launch.ts to let a held song go: its reply, whose `released` says
+    whether the request was taken. The next GameManager.Update entry lets go;
+    hold_state then says released. Raises frida_attach.ReadFailed as the
+    request does."""
+    return launch.agent.request({"type": "release"}, cap_s)
+
+
+def hold_line(hold: dict) -> str:
+    """The reply line for the launch agent's hold part."""
+    line = f"hold: {hold.get('state')}"
+    if hold.get("held_at_update") is not None:
+        line += (f", held at GameManager.Update call {hold.get('held_at_update')} with songTime "
+                 f"{hold.get('song_time_s')} s")
+    if hold.get("released_at_update") is not None:
+        line += f", released at Update call {hold.get('released_at_update')}"
+    if hold.get("reason"):
+        line += f"; the agent says: {hold.get('reason')}"
+    return line
 
 
 @dataclass
@@ -616,6 +662,8 @@ def launch_status_lines(status: dict, patch: dict) -> List[str]:
                  f"run: {_bytes_text(status.get('bytes_at_first_run'))}")
     if isinstance(status.get("speed"), dict):
         lines.append(speed_line(status["speed"]))
+    if isinstance(status.get("hold"), dict):
+        lines.append(hold_line(status["hold"]))
     if status.get("reason"):
         lines.append(f"launch agent reason: {status.get('reason')}")
     lines.append(LOADER_LINE + loader_ran(status, patch))
@@ -663,7 +711,7 @@ def speed_line(speed: dict) -> str:
 
 
 def launch_human(cmd: list[str], env: Env, log_path: str,
-                 song_speed: Optional[int] = None) -> HumanLaunch:
+                 song_speed: Optional[int] = None, hold: bool = False) -> HumanLaunch:
     """Start the game for a human player, in the order the direct-start
     plan's "The launch" sets: start it paused, attach launch.ts by process
     id, send arm with launch_patch.json, resume the main thread once the arm
@@ -676,7 +724,10 @@ def launch_human(cmd: list[str], env: Env, log_path: str,
     LAUNCH_SPAWN (env.spawn_process, then env.resume_spawned). The agent's
     log goes to `log_path`. With `song_speed` the arm carries it, and the
     polls go on past patched, under the same cap, until the agent says the
-    speed is set at the loader's first run or refused."""
+    speed is set at the loader's first run or refused. With `hold` the arm
+    asks launch.ts to hold the song at its first frame until a release
+    (request_release); the launch does not wait for the hold, which comes
+    later, when the song's first frame does."""
     patch = _read_patch(env.launch_patch_path)
     form = patch["launch"]
     refusal = build_stamp.check(env.launch_agent_path)
@@ -730,6 +781,8 @@ def launch_human(cmd: list[str], env: Env, log_path: str,
         arm = {"type": "arm", "patch": patch}
         if song_speed is not None:
             arm["song_speed"] = song_speed
+        if hold:
+            arm["hold"] = True
         armed = agent.request(arm, LAUNCH_ARM_CAP_S)
     except FA.ReadFailed as e:
         cap = " (LAUNCH_ARM_CAP_S)" if e.reason == FA.END_CAP else ""
@@ -784,7 +837,8 @@ def launch_human(cmd: list[str], env: Env, log_path: str,
             for line in launch_status_lines(status, patch):
                 env.out(line)
             return HumanLaunch(game=game, agent=agent, patch=patch, form=form, said=said,
-                               song_speed=speed.get("after") if isinstance(speed, dict) else None)
+                               song_speed=speed.get("after") if isinstance(speed, dict) else None,
+                               hold=hold)
         if state == STATE_REFUSED and isinstance(speed, dict) and speed.get("state") == "refused":
             raise fail(f"launch.ts refused the song speed: {speed_line(speed)}; the agent says: "
                        f"{status.get('reason') or 'no reason given'}")
@@ -804,7 +858,7 @@ def start_run(song_dir: Optional[str], *, player: str = DEFAULT_PLAYER,
               before_launch: Optional[Callable[[], None]] = None,
               human: bool = False,
               song_end: Optional[tuple[float, str]] = None,
-              song_speed: Optional[int] = None) -> Run:
+              song_speed: Optional[int] = None, hold: bool = False) -> Run:
     """Back up the registry key (game_files.backup), then start the game,
     and return at once. With
     a song folder the game plays it with a bot; a song with no known length
@@ -849,7 +903,7 @@ def start_run(song_dir: Optional[str], *, player: str = DEFAULT_PLAYER,
         env.out("starting: " + subprocess.list2cmdline(cmd))
         if human:
             log_path = os.path.join(backup_root, f"launch-{env.stamp()}.jsonl")
-            human_launch = launch_human(cmd, env, log_path, song_speed=song_speed)
+            human_launch = launch_human(cmd, env, log_path, song_speed=song_speed, hold=hold)
             game = human_launch.game
         else:
             game = env.launch(cmd)

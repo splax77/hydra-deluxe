@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "core/model.h"
@@ -16,6 +17,8 @@
 #include "core/song.h"
 
 namespace hydra {
+
+struct ChordTimes;  // core/note_window.h
 
 struct CategoryScores {
     int notes = 0;
@@ -52,8 +55,9 @@ struct CategoryScores {
 //
 // If per_note is given, it is filled with one CategoryScores per note, in
 // that same order, holding each note's own share of the six totals below.
-// This is only for display/tooling use — it does not change the aggregate
-// that gets returned.
+// Displays and tools read it, and so does the engine's same-pad pay
+// (forced_sp_points below). It does not change the aggregate that gets
+// returned.
 // sqout_rule decides which notes' SP doubling sqout_reduction takes: the
 // notes sqout_pays_outside names.
 CategoryScores category_scores(const Chord& chord, int combo,
@@ -135,6 +139,40 @@ struct ChordScoreTable {
 // it, so the two never walk the chart apart.
 ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
                                   ChordScoreDetail detail = ChordScoreDetail::ChordsOnly);
+
+// The Star Power points of the notes at `places` in a chord's per-note list
+// (category_scores' per_note): the sum of their CategoryScores::sp. Throws
+// std::out_of_range for a place past the list.
+int notes_sp_points(const std::vector<CategoryScores>& per_note,
+                    const std::vector<size_t>& places);
+
+// One chord a window must pay because of the same-pad order: its tick and
+// the Star Power points of the notes the order forces inside.
+struct ForcedSpRow {
+    int64_t tick = 0;
+    int sp_points = 0;
+};
+
+// What one Star Power window pays because the game hits a pad's notes in
+// chart order (core/pad_order.h). Every squeezed-in chord in `sqin_ticks`
+// that sits after the window's final end `end_tick` (core::after_sp_end) is
+// hit while Star Power is on, and so is every earlier note on its pads that
+// sits after that end (hit_before). Each such chord gets one row, in chart
+// order, holding the sum of those notes' CategoryScores::sp at the combo
+// `rows` holds before it. core::backend_row_value takes a row's sum as its
+// forced_sp_points. `chords` and `rows` are the song's chord_times and
+// chord_score_table rows, one per Song::sequence entry. Throws
+// std::logic_error when a forced chord is the window's squeezed-out chord
+// (`sqout_tick`), or when a squeezed-in tick names no chord.
+std::vector<ForcedSpRow> forced_sp_points(const ChordTimes& chords,
+                                          const std::vector<ChordScoreRow>& rows,
+                                          const std::vector<int64_t>& sqin_ticks,
+                                          int64_t end_tick, std::optional<int64_t> sqout_tick,
+                                          core::SqOutRule sqout_rule);
+
+// The forced points of the chord on `tick` in a forced_sp_points list, or 0:
+// what core::backend_row_value takes as that row's forced_sp_points.
+int forced_on(const std::vector<ForcedSpRow>& forced, int64_t tick);
 
 // What hitting a chord in the right order gains over the wrong order, in
 // points, when the chord straddles a multiplier step (a multiplier squeeze).

@@ -20,14 +20,16 @@
 // derives nothing from them: which row is highlighted is worked out in
 // frida_tools.highlighted_row_text, its one home.
 //
-// The player screen is found a different way from the other menus. The
-// bridge's Il2Cpp.gc.choose asks il2cpp's liveness walk for the objects of a
-// class, and that walk starts only from static fields
-// (livenessCalculationFromStatics). Live step LS-K3 read "0 live" for
-// PlayerSelectionMenu while the game called the screen's methods every frame,
-// so no chain of fields from a static leads to it; Unity's native scene holds
-// it. So watchPlayerScreens hooks one per-frame method of the class and
-// records each object it is called on, and the read uses that record.
+// The menus are found by hooks, never by asking the garbage collector. The
+// collector's walk stops the game's world, and a stop froze the game for good
+// once (the safety section of docs/agents/clone-hero-mcp.md says how). It also
+// missed objects: it starts only from static fields, and live step LS-K3 read
+// "0 live" for PlayerSelectionMenu while the game called the screen's methods
+// every frame. So watchMenus hooks one per-frame method of each menu class
+// and records each object it is called on, and the read uses that record.
+// Unity runs a menu's Update only while its GameObject is active, so a menu
+// is in the record from its first frame on screen since the state agent
+// loaded, and stays there until it is destroyed.
 
 import "frida-il2cpp-bridge";
 import { isDestroyed } from "./gamemanager.js";
@@ -46,12 +48,19 @@ export const ALLOWED_CALLS = ["get_activeInHierarchy", "get_gameObject"];
 const ASSEMBLY_NAME = "CloneHero";
 const PLAYER_SCREEN = "PlayerSelectionMenu";
 const MENU_CLASSES = ["PlayerProfileMenu", "MainMenu", "SongSelect", PLAYER_SCREEN];
-// The player screen's per-frame method: `public bool ʸʳʼʹʸʽʾˀʴʼʷ()`, an
-// instance method of PlayerSelectionMenu at dump.cs line 73000 of build 6142,
-// whose code no other class shares. The method watch of LS-K3 saw it called
-// once a frame while the screen ran. tests/test_frida_tools.py checks it
-// against the dump's facts.
-const PLAYER_SCREEN_FRAME_RVA = 0x32F590;
+// Each menu class's per-frame method, by its RVA in build 6142, whose code no
+// other class shares; tests/test_frida_tools.py checks each against the
+// dump's facts. The first three are each class's own override of BaseMenu's
+// `protected override void Update()` (dump.cs lines 45877, 42841 and 20888).
+// The player screen's is `public bool ʸʳʼʹʸʽʾˀʴʼʷ()` (dump.cs line 73000),
+// which the method watch of LS-K3 saw called once a frame while the screen
+// ran.
+const FRAME_RVAS: { [name: string]: number } = {
+    PlayerProfileMenu: 0x1E9EA0,
+    MainMenu: 0x1C3560,
+    SongSelect: 0x8EE20,
+    PlayerSelectionMenu: 0x32F590,
+};
 // The menus that hold an `onlineMenu` GameObject.
 const ONLINE_MENU_HOLDERS = new Set(["MainMenu", "SongSelect"]);
 const SONG_SELECT = "SongSelect";
@@ -174,87 +183,79 @@ function findClass(image: Il2Cpp.Image, name: string): Il2Cpp.Class | string {
     return klass === null ? `${name} not found` : klass;
 }
 
-// ---- the player-screen record ----------------------------------------------
-// The PlayerSelectionMenu objects the per-frame hook has been called on, by
-// address. Only the hook adds to it; only seenPlayerScreens takes from it.
-const playerScreens = new Map<string, NativePointer>();
-// Why the hook is not in, or null once it is.
-let playerScreenHook: string | null = "the player-screen hook has not been placed yet";
+// ---- the menu record --------------------------------------------------------
+// Per menu class, the objects its per-frame hook has been called on, by
+// address. Only the hooks add to it; only seenMenus takes from it.
+const seen = new Map<string, Map<string, NativePointer>>();
+// Per menu class, why its hook is not in; a class with no entry has its hook
+// in. Every class starts here until watchMenus runs.
+const notWatched = new Map<string, string>(
+    MENU_CLASSES.map((name) => [name, `the ${name} hook has not been placed yet`]));
 
-// Hook the player screen's per-frame method, once, as the state agent loads.
-// Call it inside Il2Cpp.perform. The hook only records the object the method
-// runs on: it walks no heap, reads no field and calls no game method, so it
-// costs the game one map write a frame.
-export function watchPlayerScreens(): void {
-    const assembly = Il2Cpp.domain.tryAssembly(ASSEMBLY_NAME);
-    if (assembly === null) {
-        playerScreenHook = `${ASSEMBLY_NAME} assembly not found`;
-        return;
-    }
-    const klass = findClass(assembly.image, PLAYER_SCREEN);
+// Hook one menu class's per-frame method, or say why it could not be hooked.
+function watchClass(image: Il2Cpp.Image, name: string): string | null {
+    const klass = findClass(image, name);
     if (typeof klass === "string") {
-        playerScreenHook = klass;
-        return;
+        return klass;
     }
-    const rva = ptr(PLAYER_SCREEN_FRAME_RVA).toString();
+    const rva = ptr(FRAME_RVAS[name]).toString();
     const method = klass.methods.find(
         (m) => !m.isStatic && m.relativeVirtualAddress.toString() === rva);
     if (method === undefined) {
-        playerScreenHook = `${PLAYER_SCREEN} has no instance method at RVA ${rva}`;
-        return;
+        return `${name} has no instance method at RVA ${rva}`;
     }
+    const record = new Map<string, NativePointer>();
     try {
         Interceptor.attach(method.virtualAddress, {
             onEnter(args) {
                 // An instance method gets its object first.
-                playerScreens.set(args[0].toString(), args[0]);
+                record.set(args[0].toString(), args[0]);
             },
         });
     } catch (e) {
-        playerScreenHook = `hooking ${PLAYER_SCREEN} at RVA ${rva} failed: ${e}`;
-        return;
+        return `hooking ${name} at RVA ${rva} failed: ${e}`;
     }
-    playerScreenHook = null;
+    seen.set(name, record);
+    return null;
 }
 
-// What the read says when the Il2Cpp.perform around watchPlayerScreens failed.
-export function playerScreenWatchFailed(e: unknown): void {
-    playerScreenHook = `placing the player-screen hook failed: ${e}`;
+// Hook each menu class's per-frame method, once, as the state agent loads.
+// Call it inside Il2Cpp.perform. Each hook only records the object the method
+// runs on: it walks no heap, reads no field and calls no game method, so it
+// costs the game one map write a frame per menu on screen.
+export function watchMenus(): void {
+    const assembly = Il2Cpp.domain.tryAssembly(ASSEMBLY_NAME);
+    for (const name of MENU_CLASSES) {
+        const why = assembly === null ? `${ASSEMBLY_NAME} assembly not found`
+            : watchClass(assembly.image, name);
+        if (why === null) {
+            notWatched.delete(name);
+        } else {
+            notWatched.set(name, why);
+        }
+    }
 }
 
-// Whether a recorded address still holds a live PlayerSelectionMenu. The
+// What the read says when the Il2Cpp.perform around watchMenus failed.
+export function menuWatchFailed(e: unknown): void {
+    for (const name of MENU_CLASSES) {
+        if (!seen.has(name)) {
+            notWatched.set(name, `placing the ${name} hook failed: ${e}`);
+        }
+    }
+}
+
+// Whether a recorded address still holds a live object of the class. The
 // check reads the object's class word first and its native-object field only
-// when the word names PlayerSelectionMenu, so freed and reused memory is read
-// once, one word, and never as a menu. Memory the process has given back
-// throws; that counts as gone.
-function isLivePlayerScreen(klass: Il2Cpp.Class, obj: Il2Cpp.Object): boolean {
+// when the word names the class, so freed and reused memory is read once, one
+// word, and never as a menu. Memory the process has given back throws; that
+// counts as gone.
+function isLiveMenu(klass: Il2Cpp.Class, obj: Il2Cpp.Object): boolean {
     try {
         return obj.class.handle.equals(klass.handle) && !isDestroyed(obj);
     } catch {
         return false;
     }
-}
-
-// The recorded player screens that are still alive, and how many were not.
-// One that is destroyed, or whose memory no longer holds a PlayerSelectionMenu
-// (the collector freed it and reused the space), is counted as destroyed and
-// forgotten, so a later read never touches that memory again.
-function seenPlayerScreens(klass: Il2Cpp.Class): Instances | string {
-    if (playerScreenHook !== null) {
-        return playerScreenHook;
-    }
-    const alive: Il2Cpp.Object[] = [];
-    let destroyed = 0;
-    for (const [key, p] of playerScreens) {
-        const obj = new Il2Cpp.Object(p);
-        if (isLivePlayerScreen(klass, obj)) {
-            alive.push(obj);
-        } else {
-            playerScreens.delete(key);
-            destroyed += 1;
-        }
-    }
-    return { alive, destroyed };
 }
 
 // ---- reading the menus -----------------------------------------------------
@@ -264,16 +265,31 @@ interface Instances {
     destroyed: number;
 }
 
-// One menu class's live instances and how many destroyed ones were skipped:
-// the player screen's from the hook's record, every other class's from the
-// collector, which walks the whole heap once per class.
+// One menu class's recorded objects that are still alive, and how many were
+// not. One that is destroyed, or whose memory no longer holds that class (the
+// collector freed it and reused the space), is counted as destroyed and
+// forgotten, so a later read never touches that memory again.
 function instancesOf(klass: Il2Cpp.Class, name: string): Instances | string {
-    if (name === PLAYER_SCREEN) {
-        return seenPlayerScreens(klass);
+    const why = notWatched.get(name);
+    if (why !== undefined) {
+        return why;
     }
-    const held = Il2Cpp.gc.choose(klass);
-    const alive = held.filter((obj) => !isDestroyed(obj));
-    return { alive, destroyed: held.length - alive.length };
+    const record = seen.get(name);
+    if (record === undefined) {
+        return `${name} has no record`;
+    }
+    const alive: Il2Cpp.Object[] = [];
+    let destroyed = 0;
+    for (const [key, p] of record) {
+        const obj = new Il2Cpp.Object(p);
+        if (isLiveMenu(klass, obj)) {
+            alive.push(obj);
+        } else {
+            record.delete(key);
+            destroyed += 1;
+        }
+    }
+    return { alive, destroyed };
 }
 
 // One menu class: how many live and destroyed instances it has; each live
@@ -330,9 +346,8 @@ function readGlobals(image: Il2Cpp.Image) {
     };
 }
 
-// The menu block. Call it inside Il2Cpp.perform. Like lookUpGameManager, each
-// menu class read through the collector costs one walk of the whole heap
-// (instancesOf says which classes are).
+// The menu block. Call it inside Il2Cpp.perform. It reads the hooks' record
+// (instancesOf), so it walks no heap.
 export function readMenu() {
     const assembly = Il2Cpp.domain.tryAssembly(ASSEMBLY_NAME);
     if (assembly === null) {
