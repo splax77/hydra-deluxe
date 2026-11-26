@@ -170,6 +170,10 @@ std::vector<ForcedSpRow> forced_sp_points(const ChordTimes& chords,
                                           int64_t end_tick, std::optional<int64_t> sqout_tick,
                                           core::SqOutRule sqout_rule);
 
+// The forced points of the chord on `tick` in a forced_sp_points list, or 0:
+// what core::backend_row_value takes as that row's forced_sp_points.
+int forced_on(const std::vector<ForcedSpRow>& forced, int64_t tick);
+
 // What hitting a chord in the right order gains over the wrong order, in
 // points, when the chord straddles a multiplier step (a multiplier squeeze).
 // Each note is paid at the multiplier category_scores pays its position. The

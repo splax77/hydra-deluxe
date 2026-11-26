@@ -22,19 +22,13 @@ struct Window {
     int64_t deact_tick = 0;
     double deact_ms = 0.0;
     std::optional<int64_t> sqout_tick;
-    std::vector<int64_t> sqin_ticks;
+    // The caller's ReplayWindow::sqin_ticks for this window, read in place.
+    const std::vector<int64_t>* source_sqins = nullptr;
     // What the same-pad order forces this window to pay (forced_sp_points),
     // and the last such chord's tick, which keeps the window open past D.
     std::vector<ForcedSpRow> forced;
     std::optional<int64_t> last_forced_tick;
 };
-
-// The forced points of the chord on `tick` (Window::forced), or 0.
-int forced_on(const Window& w, int64_t tick) {
-    for (const ForcedSpRow& f : w.forced)
-        if (f.tick == tick) return f.sp_points;
-    return 0;
-}
 
 // Every phrase chord strictly within kSqueezeWindowMs of deactivation node D,
 // in chart order: the list the graph puts on D's edge
@@ -66,7 +60,7 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
                 " has a SqOut offset but no SqOut chord; resolve it with "
                 "resolve_window_sqout first");
         win.sqout_tick = w.sqout_tick;
-        win.sqin_ticks = w.sqin_ticks;
+        win.source_sqins = &w.sqin_ticks;
         wins.push_back(win);
     }
     // Windows that share an activation tick are put in a fixed order too, so
@@ -92,12 +86,13 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
     // when some squeezed-in chord sits after its window's end.
     std::optional<ChordTimes> chord_list;
     for (Window& win : wins) {
-        const bool any_after = std::any_of(
-            win.sqin_ticks.begin(), win.sqin_ticks.end(),
-            [&](int64_t t) { return core::after_sp_end(t, win.deact_tick); });
+        const std::vector<int64_t>& sqins = *win.source_sqins;
+        const bool any_after = std::any_of(sqins.begin(), sqins.end(), [&](int64_t t) {
+            return core::after_sp_end(t, win.deact_tick);
+        });
         if (!any_after) continue;
         if (!chord_list) chord_list = chord_times(song);
-        win.forced = forced_sp_points(*chord_list, table.rows, win.sqin_ticks, win.deact_tick,
+        win.forced = forced_sp_points(*chord_list, table.rows, sqins, win.deact_tick,
                                       win.sqout_tick, rules.sqout_rule);
         if (!win.forced.empty()) win.last_forced_tick = win.forced.back().tick;
     }
@@ -204,7 +199,7 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
             const double offset = offset_from_sp_end(row.ms, w.deact_ms);
             const core::SqOutPosition pos =
                 core::sqout_position(row.tick, w.sqout_tick);
-            const int forced_sp = forced_on(w, row.tick);
+            const int forced_sp = forced_on(w.forced, row.tick);
             const bool paid = core::paid_by_sp(offset, sg.sp, sg.sqout_sp, pos,
                                                rules.backend_leeway_ms, forced_sp);
             if (paid) {

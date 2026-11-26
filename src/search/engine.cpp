@@ -387,13 +387,6 @@ std::vector<ForcedSpRow> window_forced_sp(const ScoreGraph& graph,
                             graph.rules().sqout_rule);
 }
 
-// The forced points of the row on `tick` (window_forced_sp), or 0.
-int forced_on(const std::vector<ForcedSpRow>& forced, int64_t tick) {
-    for (const ForcedSpRow& f : forced)
-        if (f.tick == tick) return f.sp_points;
-    return 0;
-}
-
 // One activation record from the decision log: `oa` and the ranges it names
 // in the pools. The copy-out (rebuild) and the safe-paths test
 // (Engine::act_is_unsafe) both build their records here, so the record the
@@ -499,12 +492,9 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
         std::vector<int64_t> sqin_ticks;
         for (const SpEndStep& s : act.sp_end_steps)
             if (is_sqin_kind(s.kind)) sqin_ticks.push_back(s.tick);
-        const std::optional<int64_t> sqout_tick =
-            took_sqout && oa.sqout_phrase != NO_TIME ? std::optional<int64_t>(oa.sqout_phrase)
-                                                     : std::nullopt;
         const std::vector<ForcedSpRow> forced = window_forced_sp(
             graph, sqin_ticks, en.edges[(size_t)oa.deact_edge]->dest->timecode.ticks(),
-            sqout_tick);
+            act.sqout_tick);
         for (BackendSqueeze& row : act.backends)
             row.forced_sp_points = forced_on(forced, row.timecode.ticks());
     }

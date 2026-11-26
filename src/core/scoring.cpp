@@ -231,6 +231,12 @@ std::vector<ForcedSpRow> forced_sp_points(const ChordTimes& chords,
     return out;
 }
 
+int forced_on(const std::vector<ForcedSpRow>& forced, int64_t tick) {
+    for (const ForcedSpRow& f : forced)
+        if (f.tick == tick) return f.sp_points;
+    return 0;
+}
+
 int multsqueeze_gain(const Chord& chord, int combo) {
     // The multiplier each position is paid at, from the payout itself.
     std::vector<CategoryScores> per_note;
