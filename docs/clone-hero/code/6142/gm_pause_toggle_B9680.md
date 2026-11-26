@@ -1,0 +1,13 @@
+# gm_pause_toggle_B9680.asm (build 6142, RVA `0xB9680`)
+
+Made 2026-11-26, session 80607634, with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0xB9680 0x4000` (317 lines). It is `GameManager`'s public void ʷʻʶˀʾʵʸˀʳˀʽ(ˁʻʽʷʽʻʾʵʷˀʶ) (`dump.cs` line 25526). Our name: the pause toggle. It pauses when the song is running and unpauses when it is paused. Its twin at `0xB5F90` (`gm_score_disabled_4_B5F90.asm`) has the same branches, line for line, with small differences in the player loop and the sync call.
+
+- Line 27: read `GameManager.isPaused` (+0x90). Set means the unpause branch at line 246; clear means the pause branch.
+- Pause branch. Line 32 or so: when `isSongOver` (+0x91) is set, return without pausing. Then the method calls `GameManager` `0xBD520`, a `GlobalVariables` method and a `CHNetManager` test; when that test is true (read as the online check, not confirmed) the audio and player steps are skipped. Otherwise it walks the players (`+0x58`) and calls a virtual method on each.
+- Lines 96 to 111: when the sync object's (+0xB0) test `0x16C910` is true, call `BassAudioManager` `0x3681A0` with true, which pauses the song's audio stream (`bass_pause_3681A0.asm`).
+- Lines 119 to 123: call the song background's pause, set `isPaused` to 1 (line 121) and set `Time.timeScale` from a read-only constant (its value was not checked).
+- Lines 129, then 161 to 171: stop the coroutine at +0x150, then get the `PauseMenu` component from `pauseMenu` (+0x140), hand it the player argument and call its method `0x23C790` (read as "open the menu"; the menu's own code was not read). Line 173 sets `isPaused` to 1 again.
+- Lines 147 to 152 and the block after: the `totalPauses` (+0x120) and `scoreDisabled` count, as `gm_score_disabled_4_B5F90.md` describes for the twin.
+- Unpause branch, lines 246 to 260: when the same `CHNetManager` test is true, set `isPaused` to 0 at once (line 256). Otherwise set `Time.timeScale` from a second constant and start the coroutine made by `0xB5D40`, whose step is `0xD9B90` (`gm_coroutine_D9B90.asm`): the rewind described on TM-64.
+
+Callers found by disassembling every `GameManager` method listed in `dump.cs` (lines 25284 to 25601) and searching for calls: `Update` (`gm_update_C05A0.asm` lines 139 and 230; the second follows a Rewired `GetButtonDown` of action 16 on a player read from `globalVariables`), `OnApplicationFocus` (`0xB4540`), the controller status handler `0xB8220`, `0xBC870` and `0xB4CB0`, and `0xBEB50` line 231. The twin `0xB5F90` is called from `0xBEB50` and `0xC00F0`. Callers outside `GameManager` were not searched.
