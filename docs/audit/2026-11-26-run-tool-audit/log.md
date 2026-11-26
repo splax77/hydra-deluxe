@@ -111,3 +111,33 @@ Questions with no owner, and what the main session does with each under the user
 - F4 O14, the game's full meter of 30 times the resolution: the game fact's owner is SP-11 on page 05; the resolution is carried out from Song::tick_resolution.
 - F3 O11 is superseded by F4 O6 (Path::chart_base_score).
 - L-F1-007 has nothing left to fix once the branch's removal (Q3) lands. L-F4-009 and L-F4-010 join the F4 plan (the 100 and 150 ms words).
+
+## J1: joining the three fix plans (2026-11-26)
+
+Task J1 (session fe86bf66) joined the schedule, player and compare fix plans at ebc354cd59348991418285a3f3bb5f865c398cf6, whose `src` and `tools` match main 58811e1b9. Each settlement below names the words it rests on. None is a new ruling; each applies words already in this log or in D354.
+
+Settled from the user's words, and taken out of the plans' stops:
+
+- Player Question 2, a schedule file with no `speed_percent`: read as 100, as today; no change. `hydra_replay` took no song speed before commit 217ee2039 (2026-11-25), which added the key: a search of `tools/replay.cpp` and `tools/replay_schedule.cpp` at its parent for "speed" finds nothing. The six kept schedule files without the key (two folders deep under `hydra-data\ch-mcp-runs`: `2026-11-12\efl-prep`, `2026-11-12\pitch-dark-prep`, `2026-11-13\pitch-dark-ratios-prep`, `2026-11-21\sqt-t0-petal`, `2026-11-22\ls-m16-prep`, `2026-11-22\ls-p2-prep`) all date from before it. Words: "i care that runs are working". Limit of the check: it shows the tool had no speed input; it did not open each old file.
+- Player stop F3-O2, path numbers: the refusal's text says "path 1" for the first path; the `path_index` argument and the file's `path_source.index` stay counted from 0. Words: D354 item 5, "run-tool text numbers activations and paths from 1". Built by PL2.
+- Player stop F5-O24 / F2-O15, the "scored between presses" line: no change. Words: "the wording of a message can go through as recommended"; this log's line "F2 O15 and F4 O21: reply wording; taken as recommended". No engine value says which chord earned a rise, so there is nothing to print in its place.
+- Schedule ST4 and compare S3: file fields stay counted from 0; only text counts from 1. Words: D354 item 5 says "text". The Python tools get one function for the number (player PL5), and PL5, PL2 and compare CF8 call it. PL5 no longer waits on a schedule-plan task, because none writes a new field.
+- Compare S4: the schedule plan's R1 writes `bank_rise_ticks` into the path dump. The compare's full-meter note stays a clue it cannot fill, on the compare plan's open list. Words: D354 item 6, the clue lines "decide nothing".
+- Schedule ST5, the squeeze-out refusal that cites "the user's answer to its question 5": the answer exists. Question 5 of `docs/superpowers/plans/2026-11-07-player-limits.md` (line 102) recommends side (a), the refusal as written. The card `docs/sessions/2026-11-08-d0a3868c.md` (line 33) records that the user chose "Yes, all recommended" to "Approve the plan with every recommended answer?" in the session that wrote that plan. So the refusal and its comment stay; L-F3-037 and -038 take no change. The F3 map searched the rulings and the cards for "late gem" and so missed the bulk answer.
+- Compare S1, the flag-clear clue prints `deact_ms`, the deactivation node: the line stops calling that value "Hydra's end" (compare CF3), and the schedule plan's R1 writes `Activation::window_end_tick` into the path dump, where an `Activation` is in hand. The score JSON still does not carry the end as played, so the clue cannot print it yet; open list. Words: the one-end ruling, `docs/agents/rulings/code-and-engine.md:12`, "there should never be two different answers for where star power ends. ever."; D354 item 6, the line decides nothing; "the wording of a message can go through as recommended".
+
+Decided with a recorded reason, because the item changes no value a user sees and no run's outcome:
+
+- L-F4-022 and L-F4-033 (typed 171.4313, 96.2932 and 85 in `constants.py`, `frida_tools.py`, `trace_hits.py`): no task. The ledger shows no input where they differ from the engine's values, the window probe's 0.01 ms tolerance covers the typed cap and floor, and the 85 ms count line gives no verdict. Reading the engine's values needs a carry-out the F4 map has no row for. Open list.
+- L-F2-003, -023, -024, -025 (the exact-back-edge case in the Python fallback test): they wait for the branch with F1-O9 and F1-O10, whose C++ half the schedule plan lists under "Waits for the branch". L-F3-011 and -012: no change; the copies agree and neither language can call the engine's edge.
+- Player F5-O13 (a chord that is the read chord of two activations): no chart reaches it; no change until one does. Words: "give me a real example on a real chart and ill decide".
+
+Rows placed that no plan held: L-F1-051, -052, -053, -058, -059 and L-F4-038 are task DOC1 of the schedule plan (pages 05 and 03). L-F4-023 and -030 are task CF11 of the compare plan (a pointer on D332).
+
+One fix written twice: the player draft's PL2 step 3 and the compare draft's CF7 both changed the probe line to read `judged_ms`. CF7 keeps it and `edge_probe.py`.
+
+What moved on main since f53a5154 that touches a task: both stop checks now count a stall only once the clock has moved (`live.StoppedCheck` only when built with `wait_for_move=True`; the scheduler always). The player plan's PL3 stall case was rewritten for it. The difference between the two forms is new and was not audited.
+
+Still for the user, in the schedule plan's "For the user" section: the keys route's late later press (player Question 1), and schedule ST1, ST2 and ST3. No real chart was found for any of the four.
+
+Added to the open list: the end as played in the score JSON (compare S1); L-F4-022 and -033; the three C++ screen sites that each count an activation's number (F3 O1), which no run-tool row needs merged.
