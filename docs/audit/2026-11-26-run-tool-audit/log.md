@@ -60,6 +60,16 @@ Thirteen verifier reports, `reports/verify-V01.md` to `verify-V13.md`. Each repo
 
 T5's rows are drafted by five Haiku writers, one per family, from the finder and verifier reports (`briefs/ledger.md`); they copy facts and pick no exit. The main session picks every exit.
 
+## How T5 and T7 run now (the user, 2026-11-26)
+
+The user, typed in chat after T4: "most will be questions? im not manually reviewing 100 questions. find a way to group it into less than 10 questions. then, for each of those 10, only bring me the highest priority items that would change a value a user would see. otherwise, proceed with your recommendation."
+
+This replaces the plan's "a question is the default for every split" (The four exits, exit 2; T5; T7). From here:
+- The ledger's rows are grouped into fewer than 10 groups by the question they answer.
+- Each group goes to the user as one question, holding only its highest-priority rows whose fix would change a value someone sees: a Hydra screen or score, a schedule file's result, a refusal, or a compare tool's pass line.
+- Every other row takes the main session's recommendation. In `exits.md` it gets a fifth exit, "decided by the main session under the user's 2026-11-26 words", with the recommendation and its reason in one sentence. The recommendation follows agent rule 15: where an engine owner answers the question, the tool calls it; where none does, the row goes to the fix plan's Owner map and is not invented here.
+- A row whose recommendation would change a value someone sees is never put in that fifth exit; it goes in its group's question.
+
 ## Main moved during T4
 
 V07 noticed `forced_sp_points` in `src/core/backend_value.h` on main's tip, which neither pin has. `git log f70b623ac..main -- src tools` lists two merges after the pin: b4dccadcc (T2 of the squeeze same-pad plan: a squeeze-in pays the same-pad notes the game must hit before it, in `backend_value.h`, `scoring`, `replay.cpp`, `src/search`) and 50394cd42 (the song hold, in `bot_run.py`, `game_tools.py`, `kit_tools.py`). `git diff --stat f70b623ac main` is empty for `tools/replay_schedule.*`, `tools/replay.cpp`, `play_chart.py`, `press_schedule.ts`, `sp_tools.py`, `compare_scorestats.py` and `sp_compare.py`. So the tool's own lines are as verified, but the engine they are compared with has new pay code. T5 rechecks, against main's tip, every finding whose engine home is in `backend_value.h`, `scoring`, `replay.cpp` or `model.h` (mostly F1 and F3 pay rows) before it picks an exit, and the song-hold changes are launch-side and out of scope unless a finding names those lines.
