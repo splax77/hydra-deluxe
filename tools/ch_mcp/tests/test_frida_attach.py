@@ -30,7 +30,7 @@ if _REPO_ROOT not in sys.path:
 from tools.ch_mcp import build_stamp as BS  # noqa: E402
 from tools.ch_mcp import frida_attach as FA  # noqa: E402
 from tools.ch_mcp.tests.test_build_stamp import make_built_agent  # noqa: E402
-from tools.ch_probe.constants import PROCESS_NAME  # noqa: E402
+from tools.ch_probe.constants import PROCESS_NAME, ms_to_s  # noqa: E402
 
 AGENT_DIR = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "agent")
 
@@ -1413,7 +1413,7 @@ class GameManagerLookupTest(unittest.TestCase):
         with open(os.path.join(AGENT_DIR, GAME_MANAGER_AGENT), encoding="utf-8") as fh:
             match = re.search(r"const UPDATE_WAIT_MS = (\d+);", fh.read())
         self.assertIsNotNone(match, "gamemanager.ts names no UPDATE_WAIT_MS")
-        self.assertLess(int(match.group(1)) / 1000, FT.READ_CAP_S)
+        self.assertLess(ms_to_s(int(match.group(1))), FT.READ_CAP_S)
 
 
 class AllowedCallsTest(unittest.TestCase):
