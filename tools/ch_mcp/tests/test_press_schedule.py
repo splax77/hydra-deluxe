@@ -702,6 +702,17 @@ class HeldStartTest(unittest.TestCase):
         three = press_event(out, 3)
         self.assertEqual((three["kind"], three["predicted_judge_ms"]), ("sent", -990.0))
 
+    def test_a_move_out_of_a_repeated_clock_mid_song_is_not_a_step(self):
+        # Every move here comes out of a still frame (the clock moves, then
+        # holds one frame, then moves again), so none measures a step and the
+        # entry has no step to be timed with: nothing is sent or dropped.
+        ops = [step(10, 1000.0, 5000.0), step(11, 1003.0, 5003.0), step(12, 1003.0, 5006.0),
+               step(13, 1503.0, 5009.0), step(14, 1503.0, 5012.0), step(15, 2003.0, 5015.0),
+               step(16, 2003.0, 5018.0)]
+        out = run(play([entry(1, 1512.0, window=(1505.0, 1520.0))]), ops)
+        self.assertEqual(press_events(out), [])
+        self.assertEqual([written(r) for r in out], [[]] * len(ops))
+
     def test_a_hold_longer_than_the_stall_does_not_stop_the_play(self):
         # The stall is 100 ms; the clock is held for 300 ms of wall time.
         held = 100
