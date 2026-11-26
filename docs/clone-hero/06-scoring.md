@@ -2,7 +2,7 @@
 
 This page covers note values, the multiplier and combo, accents and ghosts, the solo bonus, star cutoffs and the score breakdown.
 It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-11-22.
+Last write-back: 2026-11-26.
 
 The run files named below are of three kinds. The three bot runs of 2026-10-28 are in C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-10-28\l1\bot\ (outside the repo): Window Map, and Trippin SP Spike on Drums and on ProDrums. "Run 1" is the key-press auto-player run on Trippin SP Spike, `run1_cal0_scorestats.json` under tools/ch_probe/experiments/results/overlay-spike/. The virtual kit runs of 2026-11-06 to 2026-11-08 each have a folder under C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\<date>\, named by its run (such as ls-o3-run1), holding the run's scorestats file. With the bot files that makes 16 scorestats files under that folder. Engine fields belong to the base engine class #8288; the drum engine is #8255. `ghidra_decompile_all.txt` is Ghidra's full decompile of build 6142, which `code/README.md` describes; it is not in the repo.
 
@@ -462,6 +462,18 @@ Per-player keys. In the "what writes it" column an engine field is traced throug
 | section_stats | a list of section_name, notes_hit and notes_count | the list the engine stats method builds in its section loop |
 
 The top-level keys are written by the serialiser of SC-36; where each value comes from is Unknown. Observed in all 16 files: game_version "v1.1.0.6142-final", playback_speed 100, game_mode "Quickplay", player_count 1, band_score equal to the player's score and band_stars equal to stars. The online score record `ScoreData` (dump.cs line 18833) is a different structure, the leaderboard upload.
+
+## The results screenshot
+
+### SC-40 The results screenshot is saved automatically only with the AutoSave Results Screenshot setting, off by default
+
+Rule: The General settings row "AutoSave Results Screenshot" is the on/off setting `auto_screenshot` in the [game] section of settings.ini, and its default is off (0). A missing or unreadable line keeps the default. With it on, the results screen takes one screenshot by itself: each frame it checks the setting, and takes a screenshot only while the screen's screenshot count is still 0. Pressing the screenshot button takes one whatever the setting. A screenshot is skipped when scoring is switched off. It is written as a 1920 by 1080 PNG named clonehero-<song name>-<local time yyyyMMddHHmmss>-<count>.png, with spaces turned into dashes, in a "Screenshots" folder beside settings.ini, and a "Screenshot Saved" notice naming the file shows for 3 seconds.
+Label: Proven in the game's code
+Evidence: The setting: `code/6142/settings_load_374D50.asm` lines 255 to 281 register "settings" with the path to settings.ini, lines 319 to 330 build the key for the game section into xmm7 (a register a call keeps), and lines 2131 to 2141 build `auto_screenshot` from that key with the default xor r9d, r9d (false) through the on/off constructor and store it at the settings class's static +0x130. `code/6142/setting_bool_ctor_210C430.asm` lines 4 to 11 make the default 0 or 1, with minimum 0 and maximum 1. `code/6142/setting_ini_load_2115D10.asm` lines 24 to 41 keep the default unless the ini line is found and parses as a whole number. `code/6142/setting_bool_get_210BF30.asm` lines 11 and 12 read the setting as on when its value is above 0. The label: `code/6142/general_settings_label_39C910.asm` lines 338 to 349 return static +0x130 for the label "AutoSave Results Screenshot". The reader: `code/6142/eos_update_163BB0.asm` lines 175 to 190 call the screenshot method on button 6, or when the setting is on and the count at +0xA4 is 0. The screenshot: `code/6142/eos_screenshot_161A90.asm` lines 22 to 44 (the scoreDisabled return, a player-list check and the count), `code/6142/eos_screenshot_task_16EDC0.asm` lines 60 to 106 (the save and the 3-second notice), `code/6142/screenshot_capture_253940.asm` lines 46 to 213 (size, PNG, name, folder, File.WriteAllBytes). The folder: `code/6142/stats_ctor_254830.asm` lines 41 to 43 and `code/6142/gv_start_232E90.asm` lines 110 to 123. A settings.ini the game wrote, `testdata/ch_runs/ls-g1-run1/backup-20261112-182956/settings.ini` line 29, holds `auto_screenshot = 0` under [game] (line 27). Which button number 6 is on a controller, and what the player-list check `0x235A40` tests, were not read. No run took a screenshot.
+Game code (6142): the settings loader `0x374D50`; the on/off constructor `0x210C430` and getter `0x210BF30` of class #8308; the ini load `0x2115D10`; `GeneralSettingsMenu` lookup `0x39C910`; `EndOfSong.Update`, RVA `0x163BB0`; the screenshot method `0x161A90`; its task's MoveNext `0x16EDC0`; the saver `0x253940` and constructor `0x254830` of class #1037; `GlobalVariables.Start`, RVA `0x232E90`, which sets `GlobalVariables.screenshotPath`; the guard field `GlobalVariables.scoreDisabled`
+Hydra: no owner: Hydra reads no Clone Hero settings file for this and takes no screenshots of the game; a search of src/ and tools/ for "auto_screenshot", "AutoSave Results" and "clonehero-" found none (the screenshot code under tools/ is Hydra's own window: tools/doc_shots/shrink.py, tools/hydra_ui_mcp.py)
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-11-26, session 80607634
 
 ## Rows waiting on a live run
 
