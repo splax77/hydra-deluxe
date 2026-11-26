@@ -1,7 +1,7 @@
-"""Tests for compare_scorestats. The pass and one-line-fail cases read a real
-run: the game's scorestats.json of a full combo on a corpus chart, against
-hydra_replay's score JSON of the same chart. The refusal and mismatch cases
-use a small hand-written pair.
+"""Tests for compare_scorestats. The pass and fail cases read a real run: the
+game's scorestats.json of a full combo on a corpus chart, against
+hydra_replay's score JSON of the same chart. The refusal cases use a small
+hand-written pair.
 """
 
 from __future__ import annotations
@@ -104,24 +104,38 @@ HYDRA = {
 }
 
 
-def _stats(total_notes=4, notes_hit=4, sp_phrases_total=1, sp_phrases_earned=1,
-           base_score=215, note_score=200, score=615, accents=1, ghosts=1,
-           activations=1, checksum=REAL_RUN.checksum, playback_speed=REAL_RUN.playback_speed,
-           no_fail=REAL_RUN.no_fail, modifiers=REAL_RUN.modifiers):
-    return {"checksum": checksum, "playback_speed": playback_speed,
-            "players": [{"is_bot": True, "total_notes": total_notes,
-                         "notes_hit": notes_hit,
-                         "sp_phrases_total": sp_phrases_total,
-                         "sp_phrases_earned": sp_phrases_earned,
-                         "base_score": base_score, "note_score": note_score,
-                         "score": score, "accent_notes_hit": accents,
-                         "ghost_notes_hit": ghosts, "sp_activations": activations,
-                         "no_fail": no_fail, "modifiers": list(modifiers)}]}
+def _stats(score=615, checksum=REAL_RUN.checksum):
+    return {"checksum": checksum, "playback_speed": REAL_RUN.playback_speed,
+            "players": [{"is_bot": True, "total_notes": 4, "notes_hit": 4,
+                         "sp_phrases_total": 1, "sp_phrases_earned": 1,
+                         "base_score": 215, "note_score": 200,
+                         "score": score, "accent_notes_hit": 1,
+                         "ghost_notes_hit": 1, "sp_activations": 1,
+                         "no_fail": REAL_RUN.no_fail,
+                         "modifiers": list(REAL_RUN.modifiers)}]}
 
 
-CHECKED = ("total_notes", "notes_hit", "sp_phrases_total", "sp_phrases_earned",
-           "checksum", "playback_speed", "no_fail", "modifiers", "score",
-           "accent_notes_hit, ghost_notes_hit", "sp_activations")
+# The lines that decide, by name: the four settings and the score.
+DECIDING = ("checksum", "playback_speed", "no_fail", "modifiers", "score")
+# The count lines, each with the stats keys it reads. The accent and ghost
+# counts share one line.
+COUNT_LINES = {"total_notes": ("total_notes",),
+               "notes_hit": ("notes_hit",),
+               "sp_phrases_total": ("sp_phrases_total",),
+               "sp_phrases_earned": ("sp_phrases_earned",),
+               "accent_notes_hit, ghost_notes_hit": ("accent_notes_hit", "ghost_notes_hit"),
+               "sp_activations": ("sp_activations",)}
+SETTINGS = ("checksum", "playback_speed", "no_fail", "modifiers")
+
+
+def _named(lines):
+    """Each line by its name: the text before the first colon."""
+    return {line.split(":", 1)[0]: line for line in lines}
+
+
+def _word(line):
+    """A line's word: the text between its first colon and its first ';'."""
+    return line.split(":", 1)[1].split(";", 1)[0].strip()
 
 
 class CompareTest(unittest.TestCase):
@@ -146,14 +160,13 @@ class CompareTest(unittest.TestCase):
                       "commands above LADIES_TALK_SCORE")
         return LADIES_TALK_SCORE
 
-    def _real_counts(self):
-        return S.hydra_counts(_load(self._real_score()))
-
-    def _run(self, stats, run=REAL_RUN):
+    def _real(self, stats, run=REAL_RUN, score=None):
+        """compare's return and lines for `stats` against Hydra's score of
+        the real run's chart."""
         path = self._json("stats.json", stats)
         lines = []
-        ok = S.compare(path, self.hydra, run=run, out=lines.append)
-        return ok, lines, path
+        ok = S.compare(path, score or self._real_score(), run=run, out=lines.append)
+        return ok, lines
 
     def _main(self, stats, extra=None):
         """The script's exit code and its printed lines, against Hydra's
@@ -167,126 +180,218 @@ class CompareTest(unittest.TestCase):
             code = S.main([path, score] + list(extra))
         return code, printed.getvalue().splitlines()
 
-    def _verdicts(self, lines):
-        """Each checked line's name and word. The reported line has neither."""
-        pairs = [line.split(";")[0].rsplit(": ", 1) for line in lines]
-        return {name: word for name, word in pairs if word in ("pass", "FAIL")}
+    # -- what decides --------------------------------------------------------
 
-    def test_matching_pair_prints_every_line(self):
+    def test_the_full_combo_run_passes_with_every_line_printed(self):
         score = self._real_score()
         h = S.hydra_counts(_load(score))
         stats = _load(LADIES_TALK_STATS)
         p = stats["players"][0]
         lines = []
-        ok = S.compare(LADIES_TALK_STATS, score, run=REAL_RUN, out=lines.append)
-        self.assertTrue(ok)
+        self.assertTrue(S.compare(LADIES_TALK_STATS, score, run=REAL_RUN, out=lines.append))
         g, hs = f"({LADIES_TALK_STATS}, players[0])", f"({score})"
+        named = _named(lines)
         # Each line's game number and Hydra (or run) number, each beside the
         # file it came from.
         sides = {
-            "total_notes": (f"game {p['total_notes']} {g}", f" {h.gems} {hs}"),
-            "notes_hit": (f"game {p['notes_hit']} {g}", f" {h.gems} {hs}"),
-            "sp_phrases_total": (f"game {p['sp_phrases_total']} {g}", f" {h.sp_phrase_ends} {hs}"),
-            "sp_phrases_earned": (f"game {p['sp_phrases_earned']} {g}", f" {h.sp_phrase_ends} {hs}"),
+            "total_notes (clue)": (f"game {p['total_notes']} {g}", f" {h.gems} {hs}"),
+            "notes_hit (clue)": (f"game {p['notes_hit']} {g}", f" {h.gems} {hs}"),
+            "sp_phrases_total (clue)": (f"game {p['sp_phrases_total']} {g}",
+                                        f" {h.sp_phrase_ends} {hs}"),
+            "sp_phrases_earned (clue)": (f"game {p['sp_phrases_earned']} {g}",
+                                         f" {h.sp_phrase_ends} {hs}"),
             "checksum": (f"game {stats['checksum']} {g}", f"run {REAL_RUN.checksum}"),
-            "playback_speed": (f"game {stats['playback_speed']} {g}", f"run {REAL_RUN.playback_speed}"),
+            "playback_speed": (f"game {stats['playback_speed']} {g}",
+                               f"run {REAL_RUN.playback_speed}"),
             "no_fail": (f"game {p['no_fail']} {g}", f"run {REAL_RUN.no_fail}"),
             "modifiers": (f"game {tuple(p['modifiers'])} {g}", f"run {REAL_RUN.modifiers}"),
             "score": (f"game {p['score']} {g}", f" {h.total} {hs}"),
-            "accent_notes_hit, ghost_notes_hit": (
+            "accent_notes_hit, ghost_notes_hit (clue)": (
                 f"game {p['accent_notes_hit']} accents, {p['ghost_notes_hit']} ghosts {g}",
                 f"accent {h.accent_gems}, ghost {h.ghost_gems} {hs}"),
-            "sp_activations": (f"game {p['sp_activations']} {g}", f" {h.activations} {hs}"),
+            "sp_activations (clue)": (f"game {p['sp_activations']} {g}",
+                                      f" {h.activations} {hs}"),
         }
-        self.assertEqual(len(lines), len(CHECKED) + 1)
-        for name, line in zip(CHECKED, lines):
+        for name, (game, other) in sides.items():
             with self.subTest(name=name):
-                self.assertTrue(line.startswith(f"{name}: pass; "), line)
-                game, other = sides[name]
-                self.assertIn(game, line)
-                self.assertIn(other, line)
+                self.assertIn(name, named)
+                want = "same" if name.endswith("(clue)") else "pass"
+                self.assertEqual(_word(named[name]), want, named[name])
+                self.assertIn(game, named[name])
+                self.assertIn(other, named[name])
         reported = lines[-1]
         self.assertTrue(reported.startswith("base_score (reported): "), reported)
         self.assertIn(f"base_score {p['base_score']}, note_score {p['note_score']} {g}", reported)
         self.assertIn(hs, reported)
+        # The settings, the score, six count lines, the speed line and the
+        # reported line, and nothing else.
+        self.assertEqual(len(lines), len(sides) + 2)
+        code, _ = self._main(_real_stats())
+        self.assertEqual(code, 0)
 
-    def test_compare_scorestats_fails_on_notes_hit_phrases_score_checksum_speed_or_modifiers(self):
-        # Each case is the real run's file with one value moved off what the
-        # game and the run recorded.
+    def test_a_count_that_differs_still_passes_and_says_differs(self):
         p = _real_player()
-        cases = {"notes_hit": dict(notes_hit=p["notes_hit"] - 1),
-                 "sp_phrases_earned": dict(sp_phrases_earned=p["sp_phrases_earned"] - 1),
-                 "score": dict(score=p["score"] - 1),
-                 "checksum": dict(checksum="0" * len(REAL_RUN.checksum)),
+        for line_name, keys in COUNT_LINES.items():
+            for key in keys:
+                with self.subTest(key=key):
+                    ok, lines = self._real(_real_stats(**{key: p[key] - 1}))
+                    self.assertTrue(ok)
+                    named = _named(lines)
+                    self.assertEqual(_word(named[f"{line_name} (clue)"]), "differs")
+                    for other in COUNT_LINES:
+                        if other != line_name:
+                            self.assertEqual(_word(named[f"{other} (clue)"]), "same", other)
+                    code, _ = self._main(_real_stats(**{key: p[key] - 1}))
+                    self.assertEqual(code, 0)
+
+    def test_a_score_that_differs_fails(self):
+        ok, lines = self._real(_real_stats(score=_real_player()["score"] - 1))
+        self.assertFalse(ok)
+        self.assertEqual(_word(_named(lines)["score"]), "FAIL")
+        code, _ = self._main(_real_stats(score=_real_player()["score"] - 1))
+        self.assertEqual(code, 1)
+
+    def test_each_setting_that_differs_fails(self):
+        # Each case is the real run's file with one setting moved off what
+        # the game and the run recorded.
+        cases = {"checksum": dict(checksum="0" * len(REAL_RUN.checksum)),
                  "playback_speed": dict(playback_speed=REAL_RUN.playback_speed - 10),
                  "no_fail": dict(no_fail=not REAL_RUN.no_fail),
                  "modifiers": dict(modifiers=[])}
+        self.assertTrue(REAL_RUN.modifiers)
         for name, change in cases.items():
             with self.subTest(name=name):
-                self._assert_only_failure(_real_stats(**change), name)
-
-    def test_total_notes_equal_to_the_chord_count_fails(self):
-        # The chart has chords of more than one gem, so its chord count is
-        # not its gem count; the game's total_notes counts gems.
-        h = self._real_counts()
-        self.assertLess(h.chords, h.gems)
-        code, lines = self._main(_real_stats(total_notes=h.chords))
-        self.assertEqual(code, 1)
-        self.assertTrue(lines[0].startswith(f"total_notes: FAIL; game {h.chords} "), lines[0])
-        self.assertEqual([n for n, w in self._verdicts(lines).items() if w == "FAIL"],
-                         ["total_notes"])
+                ok, lines = self._real(_real_stats(**change))
+                self.assertFalse(ok)
+                named = _named(lines)
+                self.assertEqual([n for n in DECIDING if _word(named[n]) == "FAIL"], [name])
 
     def test_no_run_settings_fails_on_one_line(self):
-        ok, lines, _ = self._run(_stats(), run=None)
+        ok, lines = self._real(_real_stats(), run=None)
         self.assertFalse(ok)
         self.assertIn("checksum, playback_speed, no_fail, modifiers: FAIL; the run's "
                       "settings were not given, so the game's cannot be checked "
                       "against them", lines)
-        code, _ = self._main(_real_stats(), extra=[])
-        self.assertEqual(code, 1)
 
-    def test_mismatch_is_flagged(self):
-        ok, lines, _ = self._run(_stats(5, sp_phrases_total=0, base_score=1, note_score=2))
+    def test_no_count_line_says_pass_or_fail(self):
+        p = _real_player()
+        for change in ({}, {"notes_hit": p["notes_hit"] - 1}):
+            _, lines = self._real(_real_stats(**change))
+            for line in lines:
+                name = line.split(":", 1)[0]
+                if name in DECIDING:
+                    continue
+                with self.subTest(line=line):
+                    words = line.replace(";", " ").replace(",", " ").split()
+                    self.assertNotIn("pass", words)
+                    self.assertNotIn("FAIL", words)
+
+    # -- the speed clue ------------------------------------------------------
+
+    def _score_with_speed(self, speed_percent):
+        """The real score JSON with the speed_percent hydra_replay's score
+        writes beside chartmode (tools/replay.cpp); the checked-in copy was
+        made before that key was written."""
+        score = _load(self._real_score())
+        self.assertNotIn("speed_percent", score)
+        score["speed_percent"] = speed_percent
+        return self._json("score.json", score), score
+
+    def test_the_speed_line_prints_the_score_jsons_speed_and_chart_mode(self):
+        path, score = self._score_with_speed(REAL_RUN.playback_speed)
+        ok, lines = self._real(_real_stats(), score=path)
+        self.assertTrue(ok)
+        line = _named(lines)["speed (clue)"]
+        self.assertEqual(_word(line), "same")
+        self.assertIn(f"game playback_speed {REAL_RUN.playback_speed} ", line)
+        self.assertIn(f"speed_percent {score['speed_percent']}, "
+                      f"chart mode \"{score['chartmode']}\" ({path})", line)
+
+    def test_a_run_at_another_speed_returns_what_the_score_and_settings_give(self):
+        other = REAL_RUN.playback_speed + 10
+        path, _ = self._score_with_speed(REAL_RUN.playback_speed)
+        stats = _real_stats(playback_speed=other)
+        run = S.RunSettings(REAL_RUN.checksum, other, REAL_RUN.no_fail, REAL_RUN.modifiers)
+        ok, lines = self._real(stats, run=run, score=path)
+        self.assertTrue(ok)
+        self.assertEqual(_word(_named(lines)["speed (clue)"]), "differs")
+        ok, lines = self._real(_real_stats(playback_speed=other,
+                                           score=_real_player()["score"] - 1),
+                               run=run, score=path)
         self.assertFalse(ok)
-        self.assertTrue(lines[0].startswith("total_notes: FAIL; game 5"))
-        self.assertTrue(lines[2].startswith("sp_phrases_total: FAIL; game 0"))
-        self.assertTrue(lines[-1].endswith("base_score equals none; note_score equals none"))
+        self.assertEqual(_word(_named(lines)["speed (clue)"]), "differs")
 
-    def test_a_missing_player_is_refused(self):
+    def test_a_score_json_with_no_speed_says_so(self):
+        _, lines = self._real(_real_stats())
+        line = _named(lines)["speed (clue)"]
+        self.assertEqual(_word(line), "unknown")
+        self.assertIn("names no speed_percent", line)
+
+    # -- the settings builder -------------------------------------------------
+
+    def test_the_settings_builder_takes_all_or_none(self):
+        values = {"checksum": REAL_RUN.checksum, "playback_speed": REAL_RUN.playback_speed,
+                  "no_fail": REAL_RUN.no_fail, "modifiers": list(REAL_RUN.modifiers)}
+        self.assertEqual(S.run_settings(**values), REAL_RUN)
+        self.assertIsNone(S.run_settings())
+        # An empty modifier list is given, not missing.
+        self.assertEqual(S.run_settings(**dict(values, modifiers=[])).modifiers, ())
+
+    def test_the_settings_builder_refuses_some_and_names_the_missing(self):
+        values = {"checksum": REAL_RUN.checksum, "playback_speed": REAL_RUN.playback_speed,
+                  "no_fail": REAL_RUN.no_fail, "modifiers": list(REAL_RUN.modifiers)}
+        names = list(values)
+        # Every way to give one, two or three of the four.
+        for mask in range(1, 2 ** len(names) - 1):
+            given = [n for i, n in enumerate(names) if mask >> i & 1]
+            missing = [n for n in names if n not in given]
+            with self.subTest(given=given):
+                with self.assertRaises(S.SettingsRefused) as refused:
+                    S.run_settings(**{n: values[n] for n in given})
+                self.assertEqual(refused.exception.missing, missing)
+                self.assertTrue(str(refused.exception).startswith("refused: "))
+                self.assertEqual(str(refused.exception).partition("missing: ")[2].split(", "),
+                                 missing)
+
+    # -- the command line -----------------------------------------------------
+
+    def test_main_with_some_settings_is_refused_before_anything_is_read(self):
+        missing_path = os.path.join(self._tmp.name, "no stats.json")
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            code = S.main([missing_path, self._real_score(), "--checksum", REAL_RUN.checksum,
+                           "--no-fail", "on" if REAL_RUN.no_fail else "off"])
+        self.assertEqual(code, 2)
+        lines = printed.getvalue().splitlines()
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith("refused: "), lines[0])
+        self.assertEqual(lines[0].partition("missing: ")[2], "playback_speed")
+
+    def test_main_with_a_bad_player_index_ends_not_compared(self):
+        players = len(_load(LADIES_TALK_STATS)["players"])
+        code, lines = self._main(_real_stats(),
+                                 extra=_run_args(REAL_RUN) + ["--player-index", str(players)])
+        self.assertEqual(code, 2)
+        self.assertTrue(lines[-1].startswith("not compared: ValueError: "), lines)
+
+    def test_not_compared_line_names_the_error(self):
         path = self._json("stats.json", {"players": []})
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as raised:
             S.compare(path, self.hydra, run=REAL_RUN, out=lambda _l: None)
+        self.assertEqual(S.not_compared_line(raised.exception),
+                         f"not compared: ValueError: {raised.exception}")
 
-    def test_a_stats_file_with_no_score_is_refused(self):
+    def test_a_stats_file_with_no_score_is_not_compared(self):
         stats = _stats()
         del stats["players"][0]["score"]
-        with self.assertRaises(KeyError):
-            self._run(stats)
-
-    def test_the_full_combo_run_passes_every_line_and_exits_0(self):
-        code, lines = self._main(_real_stats())
-        self.assertEqual(code, 0)
-        self.assertEqual(self._verdicts(lines), {name: "pass" for name in CHECKED})
-
-    def _assert_only_failure(self, stats, line_name):
-        code, lines = self._main(stats)
-        self.assertEqual(code, 1)
-        verdicts = self._verdicts(lines)
-        self.assertEqual(len(verdicts), len(CHECKED))
-        self.assertEqual([name for name, word in verdicts.items() if word == "FAIL"],
-                         [line_name])
-
-    def test_one_accent_short_fails_the_accent_line(self):
-        self._assert_only_failure(_real_stats(accent_notes_hit=_real_player()["accent_notes_hit"] - 1),
-                                  "accent_notes_hit, ghost_notes_hit")
-
-    def test_one_ghost_short_fails_the_accent_line(self):
-        self._assert_only_failure(_real_stats(ghost_notes_hit=_real_player()["ghost_notes_hit"] - 1),
-                                  "accent_notes_hit, ghost_notes_hit")
-
-    def test_one_activation_more_fails_the_activation_line(self):
-        self._assert_only_failure(_real_stats(sp_activations=_real_player()["sp_activations"] + 1),
-                                  "sp_activations")
+        path = self._json("stats.json", stats)
+        with self.assertRaises(S.NOT_COMPARED_ERRORS):
+            S.compare(path, self.hydra, run=REAL_RUN, out=lambda _l: None)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            code = S.main([path, self.hydra] + _run_args(REAL_RUN))
+        self.assertEqual(code, 2)
+        self.assertTrue(printed.getvalue().splitlines()[-1].startswith("not compared: KeyError: "))
 
 
 if __name__ == "__main__":
