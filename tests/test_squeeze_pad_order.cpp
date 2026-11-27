@@ -94,11 +94,11 @@ int one_doubling(const Song& song, const ChordScoreTable& table, int place) {
         .sp;
 }
 
-// The squeeze-out rule and the same-pad rule never meet: for each window of
-// each path, the forced-points owner runs without throwing (it throws when a
-// forced chord is the squeezed-out one), no forced chord is the window's
-// squeezed-out chord, and the replay runs. Returns how many windows had any
-// forced chord, so a caller can require the check was not empty.
+// The squeeze-out rule and the same-pad rule never meet on a searched path:
+// for each window of each path, no squeeze-in forces the window's
+// squeezed-out chord (sqin_forces_sqout), the forced-points owner runs, and
+// the replay runs. Returns how many windows had any forced chord, so a caller
+// can require the check was not empty.
 int check_rules_apart(const Song& song, const std::vector<const Path*>& paths,
                       core::SqOutRule rule) {
     const ChordTimes chords = chord_times(song);
@@ -110,11 +110,15 @@ int check_rules_apart(const Song& song, const std::vector<const Path*>& paths,
         for (const Activation& act : path->walk_activations()) {
             const std::optional<int64_t> end = act.deact_tick();
             if (!end) continue;
+            const std::vector<int64_t> sqins = sqin_phrase_ticks(act);
+            for (const int64_t sq : sqins) {
+                CAPTURE(sq);
+                CHECK_FALSE(sqin_forces_sqout(chords, sq, *end, act.sqout_tick));
+            }
             std::vector<ForcedSpRow> forced;
-            CHECK_NOTHROW(forced = forced_sp_points(chords, table.rows, sqin_phrase_ticks(act), *end,
+            CHECK_NOTHROW(forced = forced_sp_points(chords, table.rows, sqins, *end,
                                                     act.sqout_tick, rule));
             if (!forced.empty()) ++forcing;
-            for (const ForcedSpRow& f : forced) CHECK(act.sqout_tick != std::optional<int64_t>(f.tick));
         }
         CHECK_NOTHROW(replay_stored_path(song, *path));
     }
@@ -360,20 +364,87 @@ TEST_CASE("same-pad pay: no chord is both a window's squeezed-out chord and one 
     }
 }
 
-// The two loud failures of the forced-points owner: a forced chord that is
-// the window's squeezed-out chord, and a squeezed-in tick that names no chord.
+namespace {
+
+// The kick-and-Blue chord one beat after the first kick after the fill: a
+// lone-kick squeeze-in after an end at kAfterFillTick drags its kick.
+constexpr int64_t kDraggedTick = kAfterFillTick + 192;
+// A lone Blue between the end and the lone-kick phrase, off the beat grid.
+constexpr int64_t kLoneBlueTick = 20000;
+
+// fast_song with the lone Blue added: a chord after the end that shares no
+// pad with the lone-kick squeeze-in.
+Song lone_blue_song() { return fast_drum_song(fast_drums() + testchart::line(kLoneBlueTick, "N 3 0")); }
+
+bool has_row(const std::vector<ForcedSpRow>& forced, int64_t tick) {
+    for (const ForcedSpRow& f : forced)
+        if (f.tick == tick) return true;
+    return false;
+}
+
+}  // namespace
+
 // The squeeze-in at the lone-kick phrase is after an end at the first kick
-// after the fill, and forces its own chord.
-TEST_CASE("forced_sp_points: a forced squeezed-out chord, or a tick that is no chord, throws") {
+// after the fill, and forces its own chord and the kicks dragged before it.
+// When the window's squeezed-out chord is one of those, the owner returns
+// instead of failing: that chord gets no row, and every other row is the one
+// it gets with no squeezed-out chord. A squeezed-in tick that names no chord
+// still throws.
+TEST_CASE("forced_sp_points: a forced squeezed-out chord gets no row; a tick that is no chord throws") {
     const Song song = fast_song();
     const core::SqOutRule rule = core::SqOutRule::FirstNote;
     const ChordTimes chords = chord_times(song);
     const ChordScoreTable table = chord_score_table(song, rule);
     const int64_t end = kAfterFillTick;
-    CHECK_FALSE(forced_sp_points(chords, table.rows, {kLoneKickTick}, end, std::nullopt, rule).empty());
-    CHECK_THROWS_AS(
-        forced_sp_points(chords, table.rows, {kLoneKickTick}, end, std::optional<int64_t>(kLoneKickTick), rule),
-        std::logic_error);
+    const std::vector<ForcedSpRow> plain =
+        forced_sp_points(chords, table.rows, {kLoneKickTick}, end, std::nullopt, rule);
+    REQUIRE(has_row(plain, kLoneKickTick));
+    REQUIRE(has_row(plain, kDraggedTick));
+    for (const int64_t sqout : {kLoneKickTick, kDraggedTick}) {
+        CAPTURE(sqout);
+        std::vector<ForcedSpRow> with_sqout;
+        REQUIRE_NOTHROW(with_sqout = forced_sp_points(chords, table.rows, {kLoneKickTick}, end,
+                                                      std::optional<int64_t>(sqout), rule));
+        CHECK_FALSE(has_row(with_sqout, sqout));
+        CHECK(with_sqout.size() + 1 == plain.size());
+        for (const ForcedSpRow& f : plain) {
+            if (f.tick == sqout) continue;
+            CAPTURE(f.tick);
+            CHECK(has_row(with_sqout, f.tick));
+            CHECK(forced_on(with_sqout, f.tick) == f.sp_points);
+        }
+    }
     CHECK_THROWS_AS(forced_sp_points(chords, table.rows, {kLoneKickTick + 1}, end, std::nullopt, rule),
                     std::logic_error);
+}
+
+// The lone-kick squeeze-in after an end at the first kick after the fill
+// forces its own chord and the dragged kicks, so a squeezed-out chord there
+// is forced. A chord on another pad is not, and neither is a kick at or
+// before the end, which the same pad walk would reach from an earlier end.
+TEST_CASE("sqin_forces_sqout: true for a chord the squeeze-in forces, false off its pads or at the end") {
+    const Song song = lone_blue_song();
+    const ChordTimes chords = chord_times(song);
+    const int64_t end = kAfterFillTick;
+    const int64_t before_end = kAfterFillTick - 192;
+    REQUIRE(chords.at(kLoneBlueTick));
+    CHECK(sqin_forces_sqout(chords, kLoneKickTick, end, kLoneKickTick));
+    CHECK(sqin_forces_sqout(chords, kLoneKickTick, end, kDraggedTick));
+    CHECK_FALSE(sqin_forces_sqout(chords, kLoneKickTick, end, kLoneBlueTick));
+    CHECK_FALSE(sqin_forces_sqout(chords, kLoneKickTick, end, std::nullopt));
+
+    // The kicks at and before the end share the kick pad: from an end one
+    // beat further back, the same squeeze-in drags both. So only the end
+    // keeps them out.
+    const int place = *chords.at(kLoneKickTick);
+    bool drags_at = false;
+    bool drags_before = false;
+    for (const PadOrderNote& n : hit_before(chords, place, before_end - 192)) {
+        drags_at = drags_at || chords.ticks[(size_t)n.chord_place] == end;
+        drags_before = drags_before || chords.ticks[(size_t)n.chord_place] == before_end;
+    }
+    REQUIRE(drags_at);
+    REQUIRE(drags_before);
+    CHECK_FALSE(sqin_forces_sqout(chords, kLoneKickTick, end, end));
+    CHECK_FALSE(sqin_forces_sqout(chords, kLoneKickTick, end, before_end));
 }
