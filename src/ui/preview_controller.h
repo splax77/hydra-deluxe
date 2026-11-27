@@ -136,8 +136,9 @@ public:
 
     // Advance the async load; once finished, build the transport and open the
     // audio device (open_audio_device). On every call it also asks the held
-    // device whether it is still running, and when it is not, drops it and
-    // opens a new one through open_audio_device, at the clock's place.
+    // device whether it is still running, and drops it when it is not. While
+    // the device has failed (device_failed_), every call tries a new one
+    // through open_audio_device, until one opens.
     // Call once per frame while the Preview tab is shown.
     void poll();
 
@@ -184,11 +185,12 @@ public:
     // the chart still loads, draws and plays on the
     // clock, just muted. The panel shows one warning line and keeps drawing;
     // the device's own words (app::plain_error_line) are its hover text.
+    // A device failure's warning goes when poll()'s retry opens a device.
     bool has_audio_warning() const { return !audio_warning_.empty(); }
     const std::string& audio_warning() const { return audio_warning_; }
 
     // Whether an output device is held. open_audio_device is the one place a
-    // device is opened. False after a device failure.
+    // device is opened. False after a device failure, until a retry opens one.
     bool has_audio_device() const { return audio_device_ != nullptr; }
 
     // The chart file is not the one its record was analyzed from: its hash
@@ -469,9 +471,15 @@ private:
     // The one place the output device is opened and started, through
     // device_factory_ when a test set one. Opens nothing when the transport
     // has no audio. A device that will not open or start is dropped and sets
-    // audio_warning_. poll() calls it after a first load and to replace a held
-    // device that stopped.
+    // audio_warning_ and device_failed_. One that opens clears both and moves
+    // the audio to the clock's place. poll() calls it after a first load and
+    // on every call while device_failed_ is set.
     void open_audio_device();
+    // No device is held because the device failed: one would not open or
+    // start, or a held one stopped. Not set when a new song speed's audio
+    // could not be built, because a new device would not fix that. Cleared
+    // by a device that opens and by close().
+    bool device_failed_ = false;
 
     bool active_ = false;
     PreviewSongKey open_key_;  // the song open() last loaded

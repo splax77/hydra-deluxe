@@ -1458,7 +1458,8 @@ struct DeviceLog {
 // docs/agents/rulings/ui-and-display.md). When the device stops mid-play the
 // Preview opens a fresh one, says nothing, and keeps playing; when that fresh
 // device will not start, the panel's muted line shows over a highway that
-// still draws. The stop is forced with stop_for_test, so no real sleep or
+// still draws, and once a device starts again the sound comes back and the
+// line goes. The stop is forced with stop_for_test, so no real sleep or
 // sound card is needed: the harness is headless (set_headless in reset_app)
 // and the factory below builds headless devices only.
 void test_preview_audio_loss(ImGuiTestContext* ctx) {
@@ -1526,19 +1527,42 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
 
     // Now the fresh device will not start. The stop comes again, the reopen's
     // start() throws, and the muted line shows over the highway, which still
-    // draws. The guard puts the switch back on every exit path.
+    // draws. Every frame's poll tries another device while none starts, so
+    // the count only has a floor here. The guard puts the switch back on every
+    // exit path.
     struct StartFailsRestore {
         bool old;
         ~StartFailsRestore() { hydra::audio::set_start_fails(old); }
     } restore{hydra::audio::set_start_fails(true)};
     devices->newest->stop_for_test();
     ctx->Yield(2);
-    IM_CHECK_EQ(devices->built, 3);
+    IM_CHECK_GE(devices->built, 3);
     IM_CHECK(!pc.has_audio_device());
     IM_CHECK(pc.has_audio_warning());
     IM_CHECK(on_screen(h, muted_line));
     IM_CHECK(ctx->ItemExists("**/##highway_image"));
     IM_CHECK(pc.playing());
+
+    // The next frames keep trying while start() keeps failing, and the line
+    // stays.
+    const int built_while_failing = devices->built;
+    ctx->Yield(2);
+    IM_CHECK_GT(devices->built, built_while_failing);
+    IM_CHECK(!pc.has_audio_device());
+    IM_CHECK(on_screen(h, muted_line));
+
+    // The device starts again, as when the Windows audio service is back: the
+    // next try holds a running device, the line leaves the screen, and the
+    // song still plays.
+    hydra::audio::set_start_fails(false);
+    ctx->Yield(2);
+    IM_CHECK(pc.has_audio_device());
+    if (!pc.has_audio_device()) return;
+    IM_CHECK(devices->newest->running());
+    IM_CHECK(!pc.has_audio_warning());
+    IM_CHECK(!on_screen(h, muted_line));
+    IM_CHECK(pc.playing());
+    IM_CHECK(ctx->ItemExists("**/Pause"));
     ctx->ItemClick("**/Pause");
     IM_CHECK(!pc.playing());
 }
