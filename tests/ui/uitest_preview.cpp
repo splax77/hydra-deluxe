@@ -28,7 +28,7 @@
 #include "ui/app_state.h"
 #include "ui/preview_controller.h"
 #include "ui/preview_load_job.h"
-#include "ui/preview_panel.h"  // kJumpSeconds, kStepMs, jump_back_label, jump_forward_label
+#include "ui/preview_panel.h"  // kAudioMutedLine, kJumpSeconds, kStepMs, jump_back_label, jump_forward_label
 #include "ui/text_role.h"  // font_for, measure_in_role
 
 namespace uitest {
@@ -1469,20 +1469,10 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
     // The test library has no audio, so a scratch copy of one corpus chart
     // folder gets the test sine as its song.ogg, the way the unit tests'
     // audiochart::chart_with_audio does. The corpus is never touched.
-    const fs::path from =
-        fs::u8path(corpus::root()) / "common" / "IB24" / "T1" / "Allister - Overrated";
-    const fs::path songs = fs::u8path(h.temp_dir) / "audio_loss";
-    const fs::path chart = songs / "Allister - Overrated";
-    std::error_code ec;
-    fs::remove_all(songs, ec);
-    fs::create_directories(chart);
-    fs::copy_file(from / "notes.mid", chart / "notes.mid");
-    fs::copy_file(from / "song.ini", chart / "song.ini");
+    const fs::path chart = scan_scratch_overrated(ctx, "audio_loss");
+    if (ctx->IsError()) return;
     fs::copy_file(fs::u8path(corpus::testdata_root()) / "audio" / "sine220.ogg",
                   chart / "song.ogg");
-    h.app->settings.chartfolders = {songs.u8string()};
-    scan_library(ctx);
-    if (ctx->IsError()) return;
     IM_CHECK_EQ(h.app->library_shown_count(), (size_t)1);
     open_details(ctx, 0);
     if (ctx->IsError()) return;
@@ -1513,10 +1503,9 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
     IM_CHECK(pc.has_audio_device());
     IM_CHECK(!pc.has_audio_warning());
 
-    // The panel's muted line, as preview_panel.cpp draws it when
-    // has_audio_warning() is true. The sentence is a literal inside
-    // draw_preview_panel with no name to read it by, so it is typed here.
-    const std::string muted_line = "Hydra couldn't use your audio device; the preview is muted.";
+    // The panel's muted line, read by name from preview_panel.h: the same
+    // constant draw_preview_panel draws when has_audio_warning() is true.
+    const std::string muted_line = hydra::ui::kAudioMutedLine;
 
     ctx->ItemClick("**/Play");
     IM_CHECK(pc.playing());

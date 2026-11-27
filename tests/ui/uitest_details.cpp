@@ -608,6 +608,8 @@ void test_stars(ImGuiTestContext* ctx) {
     IM_CHECK(text.find("With full solo bonus") == std::string::npos);
 }
 
+}  // namespace
+
 // Copies the corpus chart Allister - Overrated (its notes.mid and song.ini)
 // into a fresh scratch folder `folder` under the harness's temp dir, makes
 // that folder the only song folder and scans it. Returns the chart's copied
@@ -626,6 +628,8 @@ std::filesystem::path scan_scratch_overrated(ImGuiTestContext* ctx, const std::s
     scan_library(ctx);
     return chart;
 }
+
+namespace {
 
 // Hiding the details panel by any route tears it down. The "Rescan library"
 // button sets show_details = false directly and leaves the teardown to

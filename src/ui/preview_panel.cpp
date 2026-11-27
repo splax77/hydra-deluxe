@@ -303,8 +303,7 @@ void draw_preview_panel(PreviewController& controller, PreviewPanelState& state,
     // chart previews muted. One line says so (D109's words) and the highway
     // below draws as usual; the device's own message is a hover away.
     if (pc->has_audio_warning()) {
-        ImGui::TextColored(kWarningColor,
-                           "Hydra couldn't use your audio device; the preview is muted.");
+        ImGui::TextColored(kWarningColor, "%s", kAudioMutedLine);
         hint(pc->audio_warning().c_str());
     }
     // The caller's rows over the transport (Hydra's chart-changed line and
