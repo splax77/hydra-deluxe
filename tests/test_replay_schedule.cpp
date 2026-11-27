@@ -840,7 +840,7 @@ TEST_CASE("schedule: the equal-room split on Freak's clamped squeeze") {
     CHECK(late[0]["timed_from_end"].get<size_t>() == 0);
     CHECK(q["anchor_room_ms"].get<double>() == doctest::Approx(q["squeeze_room_ms"].get<double>()));
     // Feasible is Hydra's safe sum for this squeeze.
-    const std::optional<WindowEnds> ends = squeeze_window_ends(o.act, 0, chord_times(o.song), &o.song.timing());
+    const std::optional<WindowEnds> ends = squeeze_window_ends(o.act, 0, chord_times(o.song), &o.song.timing(), core::default_rules().sqout_rule);
     REQUIRE(ends.has_value());
     CHECK(q["safe_ms"].get<double>() == ends->safe_ms);
     CHECK(q["feasible"].get<bool>() == !ends->is_short());
@@ -871,7 +871,7 @@ TEST_CASE("schedule: feasible is Hydra's safe sum, short below zero") {
         o.act.sqinouts.push_back(out);
         o.act.sqout_tick = chord_tick;
         o.act.transfer_post = TransferScale{1.0, 1.0};
-        const std::optional<WindowEnds> ends = squeeze_window_ends(o.act, 0, chord_times(o.song), &o.song.timing());
+        const std::optional<WindowEnds> ends = squeeze_window_ends(o.act, 0, chord_times(o.song), &o.song.timing(), core::default_rules().sqout_rule);
         if (!ends) continue;
         const bool small_safe = !ends->is_short() && ends->safe_ms < 5.0;
         if (!(small_safe && !saw_safe) && !(ends->is_short() && !saw_short)) continue;
@@ -2267,12 +2267,14 @@ struct PitchDark {
     const Song* song = nullptr;
     std::vector<const Activation*> acts;
     json sch;
+    core::Rules rules;  // the rules the path and its schedule were made under
 };
 PitchDark pitch_dark() {
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     const std::string path = corpus::chart_named("test_pitch_dark_ratio");
     if (path.empty()) throw std::runtime_error("the corpus has no test_pitch_dark_ratio chart");
     PitchDark pd;
+    pd.rules = cfg.rules;
     pd.song = &corpus::song(path, cfg.reading(), cfg.rules);
     const HydraRecord& rec = corpus::analyzed(path, cfg);
     for (const Path* p : rec.all_paths()) {
@@ -2565,7 +2567,7 @@ TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
             CHECK(squeeze_room == doctest::Approx(schedule::press_room_ms(q["aim_end_ms"].get<double>() - squeeze_ms,
                                                                          squeeze_side)));
             CHECK(anchor_room == doctest::Approx(squeeze_room));
-            const std::optional<WindowEnds> ends = squeeze_window_ends(*pd.acts.at(ai), k, pd_chords, &pd.song->timing());
+            const std::optional<WindowEnds> ends = squeeze_window_ends(*pd.acts.at(ai), k, pd_chords, &pd.song->timing(), pd.rules.sqout_rule);
             REQUIRE(ends.has_value());
             CHECK(q["feasible"].get<bool>() == !ends->is_short());
         }

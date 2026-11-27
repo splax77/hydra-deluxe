@@ -807,12 +807,14 @@ namespace {
 // How many of `path`'s rows read short: each squeeze's row and the early
 // fill row of every activation it walks, its variant tail included. An
 // owner that gives no row adds nothing. `timing` is the song's, the one
-// `chords` was built under.
+// `chords` was built under. Every search these tests judge runs under the
+// default rules (SearchSettings), so the row asks with their squeeze-out rule.
 int short_rows(const Path& path, const ChordTimes& chords, const SongTiming& timing) {
     int n = 0;
     for (const Activation& act : path.walk_activations()) {
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-            const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &timing);
+            const std::optional<WindowEnds> row =
+                squeeze_window_ends(act, k, chords, &timing, core::default_rules().sqout_rule);
             if (row && row->is_short()) ++n;
         }
         const std::optional<WindowEnds> fill = early_fill_row(act, chords);
@@ -1177,7 +1179,7 @@ TEST_CASE("safe paths: at top speed a squeeze whose same-pad note cannot be hit 
     for (const Path* p : flatten_paths(plain)) {
         for (const Activation& act : p->walk_activations()) {
             for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing());
+                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing(), graph.rules().sqout_rule);
                 if (!row || safe_is_short(row->safe_ms) || !row->overlap_failed()) continue;
                 if (!chords_share_pad(chords, row->ends[0].tick, row->ends[1].tick)) continue;
                 CHECK(row->is_short());
@@ -1212,7 +1214,7 @@ TEST_CASE("safe paths: the same chart at the normal speed reads short by its sum
         CAPTURE(p->pathstring());
         for (const Activation& act : p->walk_activations()) {
             for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing());
+                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing(), graph.rules().sqout_rule);
                 if (!row) continue;
                 CAPTURE(k);
                 CHECK_FALSE(row->overlap_failed());

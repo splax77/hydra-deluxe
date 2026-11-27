@@ -1735,7 +1735,8 @@ std::optional<ShownSqueeze> shown_squeeze_in_open_song(hydra::ui::AppState& app)
             for (size_t k = 0; k < acts[a].sqinouts.size(); ++k) {
                 const std::optional<hydra::WindowEnds> ends =
                     hydra::squeeze_window_ends(acts[a], k, *app.viewed.chords,
-                                               app.viewed.timing ? &*app.viewed.timing : nullptr);
+                                               app.viewed.timing ? &*app.viewed.timing : nullptr,
+                                               app.settings.rules.sqout_rule);
                 if (ends && ends->priced && ends->priced->shown())
                     return ShownSqueeze{app.selected ? app.selected->title : "", b, a, k};
             }
@@ -1929,7 +1930,8 @@ void test_paths_effective_line(ImGuiTestContext* ctx) {
     // word, and its box draws it right under its Dynamic Hit Window line.
     const std::optional<hydra::WindowEnds> ends =
         hydra::squeeze_window_ends(act, found->k, *h.app->viewed.chords,
-                                   h.app->viewed.timing ? &*h.app->viewed.timing : nullptr);
+                                   h.app->viewed.timing ? &*h.app->viewed.timing : nullptr,
+                                   h.app->settings.rules.sqout_rule);
     IM_CHECK(ends && ends->frontend_effective_ms);
     IM_CHECK_EQ(av.squeeze_windows.size(), act.sqinouts.size());
     if (ctx->IsError()) return;
@@ -1957,7 +1959,8 @@ void test_paths_effective_line(ImGuiTestContext* ctx) {
             if (!av.squeeze_windows[k]) continue;
             const std::optional<hydra::WindowEnds> e =
                 hydra::squeeze_window_ends(act, k, *h.app->viewed.chords,
-                                           h.app->viewed.timing ? &*h.app->viewed.timing : nullptr);
+                                           h.app->viewed.timing ? &*h.app->viewed.timing : nullptr,
+                                           h.app->settings.rules.sqout_rule);
             const bool shown = e && e->priced && e->priced->shown();
             const std::vector<size_t> line_ends = window_line_ends(text, *av.squeeze_windows[k]);
             IM_CHECK(!line_ends.empty());

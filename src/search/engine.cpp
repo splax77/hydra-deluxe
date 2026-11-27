@@ -527,10 +527,11 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
 // Whether a built activation holds a row that reads short: any squeeze's row
 // (squeeze_window_ends) or its early fill row (early_fill_row). An owner that
 // gives no row gives nothing short. `timing` is the song's, the one `chords`
-// was built under.
-bool has_short_row(const Activation& act, const ChordTimes& chords, const SongTiming& timing) {
+// was built under, and `sqout_rule` the search's own (Graph::rules).
+bool has_short_row(const Activation& act, const ChordTimes& chords, const SongTiming& timing,
+                   core::SqOutRule sqout_rule) {
     for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-        const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &timing);
+        const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &timing, sqout_rule);
         if (row && row->is_short()) return true;
     }
     const std::optional<WindowEnds> fill = early_fill_row(act, chords);
@@ -1560,7 +1561,7 @@ bool Engine::act_is_unsafe(int32_t act, int32_t live_end_tail) {
     out_ticks_.erase(out_ticks_.begin() + (std::ptrdiff_t)ticks0, out_ticks_.end());
     out_tick_e_offsets_.erase(out_tick_e_offsets_.begin() + (std::ptrdiff_t)ticks0,
                               out_tick_e_offsets_.end());
-    return has_short_row(record, chords_, graph_.timing());
+    return has_short_row(record, chords_, graph_.timing(), graph_.rules().sqout_rule);
 }
 
 void Engine::judge_safe(Path& p, int32_t live_end_tail) {

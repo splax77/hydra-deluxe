@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "core/model.h"
+#include "core/rules.h"  // SqOutRule
 #include "core/song.h"
 #include "core/squeeze_rating.h"  // Press, PricedScale, squeeze_multiplier
 
@@ -184,7 +185,10 @@ struct WindowEnds {
 // When the sum is not short, the row asks two more questions, the user's "two
 // extra checks". The overlap check places the squeeze's two hits once, at the
 // even split (squeeze_geometry and squeeze_judge_times, core/squeeze_split.h),
-// and walks each moved hit with the other as its `other` (same_pad_walk). It
+// and walks each moved hit with the other as its `other` (same_pad_walk). A
+// squeeze-out's squeezed hit walks only the gems `sqout_rule` pays outside
+// (sqout_late_notes, core/scoring.h); `sqout_rule` is the one the song was
+// analysed under, and has no default so every reader asks with it. It
 // is skipped when no chord sharing a pad with either hit's chord sits within
 // reach of that chord's window, because no hit inside that window could then
 // meet one; it is also skipped when `timing` is null or the squeeze has no
@@ -193,7 +197,7 @@ struct WindowEnds {
 // (Activation::deact_tick) and its squeezed-out chord. `timing` is the song's,
 // the one `chords` was built under.
 std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, const ChordTimes& chords,
-                                              const SongTiming* timing);
+                                              const SongTiming* timing, core::SqOutRule sqout_rule);
 
 // The early fill of `act`: the note that made Star Power ready
 // (Activation::sp_ready_tick), as the SpReady end.

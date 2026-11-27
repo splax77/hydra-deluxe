@@ -1780,7 +1780,7 @@ SqOutRowCounts sqout_rows_against_owner(const AnalysisResult& ar) {
             const WindowRowView& row = *view.acts[i].squeeze_windows[k];
             CAPTURE(i);
             CAPTURE(row.windows);
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &ar.song.timing());
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &ar.song.timing(), core::default_rules().sqout_rule);
             REQUIRE(ends.has_value());
             REQUIRE(ends->ends.size() == 2);
             REQUIRE(row.figures.size() == 2);
@@ -1929,7 +1929,7 @@ TEST_CASE("dynamic hit window: a squeeze in that needs no timing still gets its 
             if (sq.kind != SqueezeKind::SqIn || !sq.needs_no_timing()) continue;
             REQUIRE(view.acts[i].squeeze_windows[k].has_value());
             const WindowRowView& row = *view.acts[i].squeeze_windows[k];
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &ar.song.timing());
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &ar.song.timing(), core::default_rules().sqout_rule);
             REQUIRE(ends.has_value());
             REQUIRE(ends->ends.size() == 2);
             CHECK(std::optional<int64_t>(ends->ends[0].tick) == act.squeeze_anchor_tick(k));
@@ -2132,7 +2132,7 @@ void check_badge_tags(const Activation& act, const ActivationRowView& av, const 
             continue;
         }
         const size_t k = matches[0];
-        const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
+        const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing, core::default_rules().sqout_rule);
         REQUIRE(tag.has_value() == ends.has_value());
         if (!ends) continue;
         REQUIRE(av.squeeze_windows[k].has_value());
@@ -2219,7 +2219,7 @@ TEST_CASE("dynamic hit window: every corpus row") {
                 for (size_t k = 0; k < act.sqinouts.size(); ++k) {
                     if (!av.squeeze_windows[k]) continue;
                     const WindowRowView& row = *av.squeeze_windows[k];
-                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
+                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing, core::default_rules().sqout_rule);
                     REQUIRE(ends.has_value());
                     check_any_row(row, *ends, seen);
                     REQUIRE(row.figures.size() == 2);
@@ -2342,7 +2342,7 @@ TEST_CASE("dynamic hit window: a shown multiplier gives the Effective line the e
     for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes& chords,
                              const SongTiming& timing) {
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing, core::default_rules().sqout_rule);
             if (!ends || !ends->priced || !ends->priced->shown()) continue;
             CAPTURE(k);
             REQUIRE(av.squeeze_windows[k].has_value());
@@ -2369,7 +2369,7 @@ TEST_CASE("dynamic hit window: no Effective line at an unshown multiplier or on 
                              const SongTiming& timing) {
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
             if (!av.squeeze_windows[k]) continue;
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing, core::default_rules().sqout_rule);
             REQUIRE(ends.has_value());
             if (ends->priced && ends->priced->shown()) continue;
             CAPTURE(k);
@@ -2429,7 +2429,7 @@ TEST_CASE("dynamic hit window: the checks never move a squeeze row's figure, at 
                 CAPTURE(i);
                 REQUIRE(view.acts[i].squeeze_windows.size() == act.sqinouts.size());
                 for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
+                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing, core::default_rules().sqout_rule);
                     if (!ends) continue;
                     CAPTURE(k);
                     ++rows;
@@ -2437,7 +2437,7 @@ TEST_CASE("dynamic hit window: the checks never move a squeeze row's figure, at 
                     REQUIRE(ends->priced.has_value());
                     CHECK(ends->safe_ms == squeeze_safe_ms(ends->ends[0].side_ms, ends->priced->ratio,
                                                            ends->ends[1].side_ms, act.sqinouts[k].difficulty()));
-                    const std::optional<WindowEnds> unchecked = squeeze_window_ends(act, k, chords, nullptr);
+                    const std::optional<WindowEnds> unchecked = squeeze_window_ends(act, k, chords, nullptr, core::default_rules().sqout_rule);
                     REQUIRE(unchecked.has_value());
                     CHECK(ends->safe_ms == unchecked->safe_ms);
                     CHECK(ends->frontend_effective_ms == unchecked->frontend_effective_ms);
@@ -2479,7 +2479,7 @@ TEST_CASE("dynamic hit window: the overlap note names the chord the check record
                 CAPTURE(i);
                 REQUIRE(view.acts[i].squeeze_windows.size() == act.sqinouts.size());
                 for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
+                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing, core::default_rules().sqout_rule);
                     if (!ends) continue;
                     CAPTURE(k);
                     ++rows;
