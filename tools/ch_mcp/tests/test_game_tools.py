@@ -197,7 +197,9 @@ class FakeLivePlay:
         self.delivered = threading.Event()
         self.calls = []
 
-    def __call__(self, chords, *, on_press, should_stop, out, driver=None):
+    def __call__(self, chords, *, on_press, should_stop, out, driver=None, find_engine=None):
+        # ch_play_chart's kit route hands its engine search in; this fake
+        # finds no engine, so it never calls it.
         self.calls.append((list(chords), driver))
         for row in ROWS:
             on_press(row)
@@ -2338,6 +2340,58 @@ class GameToolsTest(unittest.TestCase):
                     self.assertIsNotNone(t.tools._play)
                     t.tools.ch_play_stop()
                     t.tools._play.thread.join(THREAD_CAP_S)
+
+    def _kit_play_order(self, reply_of):
+        """A kit-route ch_play_chart whose engine search, pad read and play
+        each note themselves in `order`; the agent answers the pad read
+        with reply_of(block). Returns the order, the blocks the pad read was
+        given and the finished play."""
+        from tools.ch_mcp import kit_tools as KT
+        order, blocks = [], []
+
+        def live_play(chords, *, on_press, should_stop, out, find_engine=None, **_kw):
+            order.append(("engine", find_engine("a proc")))
+            order.append("play")
+            return play_chart.RunResult(stop="done")
+
+        def search(proc, out=None):
+            order.append(("search", proc))
+            return 0x1234
+
+        def pad_read(block):
+            order.append("pad_read")
+            blocks.append(block)
+            return reply_of(block)
+
+        t = ToolRig(self.tmp, kit=True, live_play=live_play)
+        t.tools._find_play_engine = search
+        t.player.pad_read = pad_read
+        reply = t.tools.ch_play_chart(self._score_json(), self._schedule_json())
+        self.assertTrue(reply.startswith("play session started: "), reply)
+        play = t.tools._play
+        play.thread.join(THREAD_CAP_S)
+        self.assertFalse(play.running())
+        self.assertEqual(blocks, [KT.load_pad_read()] * len(blocks))
+        return order, play, t.tools
+
+    def test_play_chart_kit_route_reads_the_pad_path_after_the_engine_and_before_the_play(self):
+        # The kit agent refuses a play with no pad read before it, so the
+        # kit route reads it once the engine is found, as ch_run_chart does.
+        order, play, tools = self._kit_play_order(pad_read_reply)
+        self.assertEqual(order, [("search", "a proc"), "pad_read", ("engine", 0x1234), "play"])
+        self.assertIsNone(play.error)
+        self.assertTrue(play.pad_line.startswith("pad read: ok, "), play.pad_line)
+        self.assertIn(play.pad_line, tools.ch_play_status().splitlines())
+
+    def test_play_chart_kit_route_sends_no_play_when_the_pad_read_fails(self):
+        def no_byte(block):
+            return {k: v for k, v in pad_read_reply(block).items() if k != "pad_path_byte"}
+
+        order, play, _tools = self._kit_play_order(no_byte)
+        self.assertEqual(order, [("search", "a proc"), "pad_read"])
+        self.assertIn("pad read failed, so no play was sent", play.error)
+        self.assertIn("pad_path_byte", play.error)
+        self.assertIsNone(play.pad_line)
 
     # -- the right song and path (D318 item 4) --------------------------------------------
 
