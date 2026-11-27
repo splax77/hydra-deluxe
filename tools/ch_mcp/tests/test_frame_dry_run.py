@@ -1,5 +1,7 @@
 """Tests for agent/frame_dry_run.py, the offline dry run of the kit agent's
-frame picker (task T5 of the 5000% speed-run plan, acceptance line 1).
+press scheduler (task T5 of the 5000% speed-run plan, acceptance line 1).
+Each press the dry run lists carries its aim (at_ms) beside the clock of the
+read it went down on (judged_ms).
 
 Each case cuts the checked-in schedule testdata/ch_runs/efl-prep/schedule.json
 down to its first three chords, which the test writes as input, and runs the
@@ -36,6 +38,18 @@ NODE = shutil.which("node")
 STEP_MS = 3.0
 
 
+def press_of(t: dict, seq: int) -> dict:
+    """The one listed press with `seq`."""
+    found = [n for n in t["presses"] if n["seq"] == seq]
+    if len(found) != 1:
+        raise AssertionError(f"seq {seq} is listed {len(found)} times: {found}")
+    return found[0]
+
+
+def first_read_at_or_past(clocks, at_ms: float) -> float:
+    return min(c for c in clocks if c >= at_ms)
+
+
 @unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
 class FrameDryRunTest(unittest.TestCase):
     def setUp(self):
@@ -56,11 +70,21 @@ class FrameDryRunTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             D.play_message(self.schedule, "held")
 
-    def test_three_presses_on_an_even_list_are_all_sent(self):
+    def test_three_presses_on_an_even_list_are_all_sent_and_listed_with_their_reads(self):
         t = D.run_frames(self.play, even_step_ms=STEP_MS)
-        self.assertEqual((t["sent"], t["dropped"], t["skipped"]), (3, 0, 0))
-        self.assertEqual(t["no_frame_in_band_seqs"], [])
-        self.assertEqual(t["stop"], "done")
+        self.assertEqual((t["sent"], t["skipped"], t["stop"]), (3, 0, "done"))
+        start = D.start_clock_ms(self.play)
+        clocks = [start + k * STEP_MS for k in range(t["frames"])]
+        self.assertEqual(sorted(n["seq"] for n in t["presses"]),
+                         sorted(e["seq"] for e in self.play["entries"]))
+        for e in self.play["entries"]:
+            n = press_of(t, e["seq"])
+            self.assertEqual(n["at_ms"], e["at_ms"])
+            if e["after_seq"] is None:
+                self.assertEqual(n["judged_ms"], first_read_at_or_past(clocks, e["at_ms"]))
+        for name in ("dropped", "no_frame_in_band_seqs", "judged_outside_band_seqs",
+                     "retime_missed", "named"):
+            self.assertNotIn(name, t)
 
     def test_only_the_first_clock_may_repeat(self):
         # A run's log holds its first clock while the song waits for its
@@ -72,14 +96,14 @@ class FrameDryRunTest(unittest.TestCase):
         play_chart.write_frame_clock_log(
             held, [(100 + n, c, 0) for n, c in enumerate([start, start, start] + clocks[1:])])
         t = D.run_frames(self.play, csv_path=held)
-        self.assertEqual((t["sent"], t["dropped"], t["stop"]), (3, 0, "done"))
+        self.assertEqual((t["sent"], t["stop"]), (3, "done"))
         stalled = os.path.join(self.dir, "held_later.csv")
         play_chart.write_frame_clock_log(
             stalled, [(100 + n, c, 0) for n, c in enumerate(clocks[:5] + [clocks[4]] + clocks[5:])])
         with self.assertRaises(RuntimeError):
             D.run_frames(self.play, csv_path=stalled)
 
-    def test_one_frame_longer_than_a_window_across_it_drops_exactly_that_press(self):
+    def test_one_frame_longer_than_a_window_across_it_sends_that_press_on_the_read_after(self):
         middle = sorted(self.play["entries"], key=lambda e: e["at_ms"])[1]
         front, back = middle["window_from_ms"], middle["window_to_ms"]
         # Even frames from the start clock to well past the last press, with
@@ -109,18 +133,25 @@ class FrameDryRunTest(unittest.TestCase):
         for path in (today, earlier):
             with self.subTest(path=os.path.basename(path)):
                 t = D.run_frames(self.play, csv_path=path)
-                self.assertEqual([d["seq"] for d in t["dropped_seqs"]], [middle["seq"]])
-                self.assertEqual((t["sent"], t["dropped"]), (2, 1))
+                # No read lands in the middle press's window, and it is still
+                # sent, on the first read at or past its aim, with the read
+                # before the gap beside it.
+                self.assertEqual(t["sent"], 3)
+                n = press_of(t, middle["seq"])
+                read = first_read_at_or_past(clocks, middle["at_ms"])
+                self.assertGreater(read, back)
+                self.assertEqual(n["judged_ms"], read)
+                self.assertEqual(n["read_before_ms"], max(c for c in clocks if c < read))
 
 
 @unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
 class SamePadReadsTest(unittest.TestCase):
     """Two presses on one pad of PAD_SOURCE, played over three reads around
     them: the first press goes down on read 0, the second's band holds read 1
-    only, and read 2 is past that band. A
-    pad lifted on read 1 may go down on read 1 on the GetButtonDown path and
-    only on read 2 on the GetButton path (press_schedule.ts's header), so the
-    report names the second press on GetButton alone."""
+    only, and read 2 is past that band. A pad lifted on read 1 may go down on
+    read 1 on the GetButtonDown path and only on read 2 on the GetButton path
+    (press_schedule.ts's header), so the report lists the second press on
+    read 1 on GetButtonDown and on read 2 on GetButton."""
 
     # The tom and snare pads: neither the kick, which follows the
     # GetButtonDown rule on both paths, nor a cymbal, which a GetButton play
@@ -134,13 +165,12 @@ class SamePadReadsTest(unittest.TestCase):
             doc = json.load(f)
         pads = {K.KIT_ELEMENTS[p].id for p in self.PADS}
         play = D.play_message(PAD_SOURCE, "GetButtonDown")
-        # A press alone on its chord, on one of PADS, with a band and window
-        # and no fallback aim.
+        # A press alone on its chord, on one of PADS, with a band and window.
         alone = collections.Counter(e["index"] for e in play["entries"])
         single = sorted((e for e in play["entries"]
                          if alone[e["index"]] == 1 and len(e["elements"]) == 1
                          and e["elements"][0]["id"] in pads and "band" in e
-                         and "window_to_ms" in e and "no_frame_aim_ms" not in e),
+                         and "window_to_ms" in e),
                         key=lambda e: e["at_ms"])
         pair = next(((a, b) for a, b in zip(single, single[1:])
                      if a["elements"][0]["id"] == b["elements"][0]["id"]
@@ -183,33 +213,34 @@ class SamePadReadsTest(unittest.TestCase):
     def run_path(self, pad_path: str) -> dict:
         return D.run_frames(D.play_message(self.schedule, pad_path), csv_path=self.csv)
 
-    def test_the_getbutton_path_names_the_second_press_its_band_and_its_reads(self):
+    def second_press(self, t: dict) -> dict:
+        """The second press as listed: the cut schedule numbers its own seqs,
+        so it is found by its chord, which it is alone on."""
+        (n,) = [n for n in t["presses"] if n["index"] == self.chord]
+        return n
+
+    def test_the_getbutton_path_lists_the_second_press_on_read_two_past_its_band(self):
         t = self.run_path("GetButton")
-        self.assertEqual(len(t["named"]), 1, t["named"])
-        n = t["named"][0]
-        self.assertEqual(n["index"], self.chord)
+        self.assertEqual(t["sent"], 2)
+        n = self.second_press(t)
         self.assertEqual(n["band"], self.band)
         r0, r1, r2 = self.reads
-        self.assertEqual((n["read_before_ms"], n["clock_ms"]), (r1, r2))
-        if self.window_past_band:
-            # Read 2 is still inside its window, so it goes down there.
-            self.assertEqual((n["kind"], n["judged_ms"]), ("sent", r2))
-            self.assertTrue(n["no_frame_in_band"])
-            self.assertIs(n["judged_in_band"], False)
-        else:
-            # No read is left inside its window, so it is dropped on read 2.
-            self.assertEqual(n["kind"], "dropped")
-        # The printed report carries the same press, not only a count.
-        line = D.named_lines(t)[0]
-        self.assertIn(f"chord {self.chord},", line)
+        # The pad lifts on read 1, so the press goes down on read 2, past its
+        # band, and is sent there whether or not read 2 is in its window.
+        self.assertEqual((n["read_before_ms"], n["judged_ms"]), (r1, r2))
+        # The printed report carries the same press: its aim, its read and
+        # its band.
+        (line,) = [ln for ln in D.press_lines(t) if f"chord {self.chord}," in ln]
+        self.assertIn(f"aim {n['at_ms']:.3f} ms, read {r2:.3f} ms", line)
         self.assertIn(f"{self.band['to_ms']:.3f}]", line)
         self.assertIn(f"reads {r1:.3f}, {r2:.3f}", line)
 
-    def test_the_getbuttondown_path_names_nothing(self):
+    def test_the_getbuttondown_path_lists_the_second_press_on_read_one(self):
         t = self.run_path("GetButtonDown")
-        self.assertEqual(t["named"], [])
-        self.assertEqual((t["sent"], t["dropped"]), (2, 0))
-        self.assertEqual(D.named_lines(t), [])
+        self.assertEqual(t["sent"], 2)
+        r0, r1, r2 = self.reads
+        self.assertEqual(self.second_press(t)["judged_ms"], r1)
+        self.assertEqual(len(D.press_lines(t)), 2)
 
 
 def _run_folder() -> str:
@@ -232,19 +263,20 @@ RUNS = _run_folder()
 @unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
 @unittest.skipIf(RUNS == "", "hydra-data's 2026-11-22 run folder is not beside this checkout")
 class RealRunTest(unittest.TestCase):
-    """The picker, fed the frames LS-M16 run 2 logged, each one played as a
+    """The scheduler, fed the frames LS-M16 run 2 logged, each one played as a
     pad read at its logged clock, reports every press of the run's schedule
-    once and judges none outside its band without saying so."""
+    once, and lists each head sent on a read at or past its aim."""
 
     def test_run_two_frames_report_every_press(self):
         schedule = os.path.join(RUNS, "ls-m16-prep", "schedule.json")
         run = os.path.join(RUNS, "ls-m16-run2")
         play = D.play_message(schedule, "GetButtonDown")
         t = D.run_frames(play, csv_path=os.path.join(run, "frame_clock-1.csv"))
-        self.assertEqual(t["sent"] + t["dropped"] + t["skipped"], len(play["entries"]))
-        flagged = {d["seq"] for d in t["no_frame_in_band_seqs"]}
-        self.assertTrue(all(d["seq"] in flagged for d in t["judged_outside_band_seqs"]),
-                        t["judged_outside_band_seqs"])
+        self.assertEqual(t["sent"] + t["skipped"], len(play["entries"]))
+        self.assertEqual(len(t["presses"]), t["sent"])
+        heads = {e["seq"] for e in play["entries"] if e["after_seq"] is None}
+        late = [n for n in t["presses"] if n["seq"] in heads and n["judged_ms"] < n["at_ms"]]
+        self.assertEqual(late, [])
 
 
 if __name__ == "__main__":

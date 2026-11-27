@@ -1,16 +1,17 @@
-"""An offline dry run of the kit agent's frame picker: it plays a schedule
+"""An offline dry run of the kit agent's press scheduler: it plays a schedule
 through PressSchedule.step (press_schedule.ts) on a list of frames, with no
-game, and counts what the picker reports for each press. It names each press
-the picker dropped, marked no_frame_in_band or judged outside its band, with
-the read it went down or was dropped on and the reads either side.
+game, and reports what the scheduler did with each press. Each press sent is
+listed with its aim (`at_ms`) beside the clock of the read it went down on
+(`judged_ms`), its band and window as the play message carries them, and the
+reads either side of that read.
 
 It builds the `play` message exactly as a live kit run does, by calling
 play_chart.play_in_game with a stand-in player that keeps the message it is
 posted and stops the run there. So the presses, their seqs, their later
-groups, the hold, the start lead, the score delay, the stall, the jump back
-and the run cap (game_tools.schedule_run_cap_s, as ch_run_chart takes it) are
-the live run's own. It works out no window, band or drop rule: the picker
-decides every press, and this only adds up the events it returns.
+groups, the start lead, the score delay, the stall, the jump back and the run
+cap (game_tools.schedule_run_cap_s, as ch_run_chart takes it) are the live
+run's own. It works out no window or band rule: the scheduler decides every
+press, and this only lists and adds up the events it returns.
 
 Plain Node runs press_schedule.ts (Node erases its type annotations), as
 tools/ch_mcp/tests/test_press_schedule.py does; no frida-compile step and no
@@ -36,13 +37,9 @@ Only the schedule the log was recorded with meets the frames it met in the run
 (its chord times are that run's song times). For another schedule the log's
 frame grid lands on other presses than it did, so the result is one sample.
 
-The wall time moves with the clock, one for one; the picker reads the wall only
-for its run cap, its stall check and when it reports a press, never to pick a
-frame. The score it reads is 0 on every frame, since no game is scoring.
-
-No SP end is read, so no `retime` reaches the picker: a press that waits on one
-plays as the schedule planned it, and its event carries the note retime_missed,
-which the report counts.
+The wall time moves with the clock, one for one; the scheduler reads the wall
+only for its run cap, its stall check and when it reports a press, never to
+pick a read. The score it reads is 0 on every frame, since no game is scoring.
 
 Before it runs, it requires settings.ini's framerate and frame multiplier to be
 the values given (game_files owns where the file is and how its lines are read).
@@ -140,51 +137,33 @@ const span = relClock[period], frameSpan = relFrame[period];
 
 const sched = new PressSchedule(c.play, () => 0);
 const t = {
-    entries: sched.slots.size, first_clock_ms: firstClock, sent_frames: [], frames: 0, loops: 0, sent: 0, sent_no_frame_in_band: 0,
-    sent_judged_outside_band: 0, dropped: 0, dropped_no_frame_in_band: 0, skipped: 0,
-    retime_missed: 0, stop: null, max_examined: 0, max_examined_frame: null,
-    max_examined_clock_ms: null, dropped_seqs: [], no_frame_in_band_seqs: [],
-    judged_outside_band_seqs: [], named: [],
+    entries: sched.slots.size, first_clock_ms: firstClock, frames: 0, loops: 0, sent: 0,
+    skipped: 0, stop: null, max_examined: 0, max_examined_frame: null,
+    max_examined_clock_ms: null, presses: [],
 };
-// Every read's clock, in the order played, so each named press can be shown
-// beside the reads around the one it went down or was dropped on.
+// Every read's clock, in the order played, so each press can be shown beside
+// the reads around the one it went down on.
 const readClocks = [];
 const entryOf = new Map(c.play.entries.map((e) => [e.seq, e]));
-const name = (e) => {
-    const entry = entryOf.get(e.seq);
-    t.named.push({
-        seq: e.seq, index: e.index, kind: e.kind, no_frame_in_band: e.no_frame_in_band,
-        judged_in_band: e.judged_in_band, judged_ms: e.judged_ms, clock_ms: e.clock_ms_at_press,
-        at_ms: entry.at_ms, band: entry.band ?? null,
-        window: entry.window_from_ms === undefined ? null
-            : { from_ms: entry.window_from_ms, to_ms: entry.window_to_ms },
-        elements: entry.elements.map((el) => el.id),
-    });
-};
 const tally = (events) => {
     for (const e of events) {
         if (e.kind === "skipped") {
             t.skipped += e.count;
         } else if (e.kind === "stop") {
             t.stop = e.reason;
-        } else if (e.kind === "sent" || e.kind === "dropped") {
-            const seen = { seq: e.seq, index: e.index, clock_ms: e.clock_ms_at_press };
-            if (e.kind === "sent") {
-                t.sent += 1;
-                t.sent_frames.push([e.index, e.down_frame]);
-                if (e.no_frame_in_band) { t.sent_no_frame_in_band += 1; }
-                if (e.judged_in_band === false) {
-                    t.sent_judged_outside_band += 1;
-                    t.judged_outside_band_seqs.push({ ...seen, judged_ms: e.judged_ms });
-                }
-            } else {
-                t.dropped += 1;
-                t.dropped_seqs.push(seen);
-                if (e.no_frame_in_band) { t.dropped_no_frame_in_band += 1; }
-            }
-            if (e.no_frame_in_band) { t.no_frame_in_band_seqs.push(seen); }
-            if (e.kind === "dropped" || e.no_frame_in_band || e.judged_in_band === false) { name(e); }
-            if (e.agent_note === "retime_missed") { t.retime_missed += 1; }
+        } else if (e.kind === "sent") {
+            t.sent += 1;
+            const entry = entryOf.get(e.seq);
+            t.presses.push({
+                seq: e.seq, index: e.index, at_ms: entry.at_ms, judged_ms: e.judged_ms,
+                down_frame: e.down_frame, band: entry.band ?? null,
+                window: entry.window_from_ms === undefined ? null
+                    : { from_ms: entry.window_from_ms, to_ms: entry.window_to_ms },
+                elements: entry.elements.map((el) => el.id),
+            });
+        } else {
+            throw new Error(`the scheduler sent an event of kind ${JSON.stringify(e.kind)}, `
+                            + `which its contract does not name`);
         }
     }
 };
@@ -210,19 +189,19 @@ for (let k = 0; sched.stopReason === null; k++) {
         throw new Error(`frame ${k} is past the play's cap_ms ${c.play.cap_ms} and the picker did not stop`);
     }
 }
-if (t.sent + t.dropped + t.skipped !== t.entries) {
-    throw new Error(`the picker reported ${t.sent + t.dropped + t.skipped} of ${t.entries} entries`);
+if (t.sent + t.skipped !== t.entries) {
+    throw new Error(`the scheduler reported ${t.sent + t.skipped} of ${t.entries} entries`);
 }
-// The read a named press went down or was dropped on is the last read at its
-// clock (only the held first clock repeats), with the reads either side.
-for (const n of t.named) {
+// The read a press went down on is the last read at its clock (only the held
+// first clock repeats), with the reads either side.
+for (const n of t.presses) {
     let lo = 0, hi = readClocks.length - 1;
     while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
-        if (readClocks[mid] <= n.clock_ms) { lo = mid; } else { hi = mid - 1; }
+        if (readClocks[mid] <= n.judged_ms) { lo = mid; } else { hi = mid - 1; }
     }
-    if (readClocks[lo] !== n.clock_ms) {
-        throw new Error(`seq ${n.seq}'s clock ${n.clock_ms} is not a read the dry run played`);
+    if (readClocks[lo] !== n.judged_ms) {
+        throw new Error(`seq ${n.seq}'s clock ${n.judged_ms} is not a read the dry run played`);
     }
     n.read_before_ms = lo > 0 ? readClocks[lo - 1] : null;
     n.read_after_ms = lo + 1 < readClocks.length ? readClocks[lo + 1] : null;
@@ -323,49 +302,39 @@ def _ms(v: Optional[float]) -> str:
     return "none" if v is None else f"{v:.3f}"
 
 
-def named_lines(t: dict) -> list:
-    """One line per press the picker dropped, marked no_frame_in_band or
-    judged outside its band: its seq, chord, pads (kit_tools.KIT_ELEMENTS
-    names), what the picker said, its target, band and window as the play
-    message carries them, and the read it went down or was dropped on with
-    the reads either side."""
+def press_lines(t: dict) -> list:
+    """One line per press sent, in the order the scheduler reported them: its
+    seq, chord, pads (kit_tools.KIT_ELEMENTS names), its aim (at_ms) and the
+    clock of the read it went down on (judged_ms), its band and window as
+    the play message carries them, and the reads either side of that read."""
     pad_of = {e.id: name for name, e in K.KIT_ELEMENTS.items()}
     lines = []
-    for n in t["named"]:
-        said = ["dropped" if n["kind"] == "dropped" else f"sent, judged at {_ms(n['judged_ms'])} ms"]
-        if n["no_frame_in_band"]:
-            said.append("no_frame_in_band")
-        if n["judged_in_band"] is False:
-            said.append("outside its band")
+    for n in t["presses"]:
         band = n["band"]
         window = n["window"]
         lines.append(
             f"  seq {n['seq']}, chord {n['index']}, "
-            f"{'+'.join(pad_of.get(i, f'element {i}') for i in n['elements'])}: {', '.join(said)}; "
-            f"target {_ms(n['at_ms'])} ms, band "
+            f"{'+'.join(pad_of.get(i, f'element {i}') for i in n['elements'])}: "
+            f"aim {_ms(n['at_ms'])} ms, read {_ms(n['judged_ms'])} ms; band "
             + ("none" if band is None else
                f"{'(' if band['from_strict'] else '['}{_ms(band['from_ms'])}, {_ms(band['to_ms'])}]")
             + ", window "
             + ("none" if window is None else f"[{_ms(window['from_ms'])}, {_ms(window['to_ms'])}]")
-            + f"; reads {_ms(n['read_before_ms'])}, {_ms(n['clock_ms'])} "
-              f"({'dropped' if n['kind'] == 'dropped' else 'down'} on this one), "
+            + f"; reads {_ms(n['read_before_ms'])}, {_ms(n['judged_ms'])} (down on this one), "
               f"{_ms(n['read_after_ms'])} ms")
     return lines
 
 
 def report_line(name: str, t: dict) -> str:
     return (f"{name}: {t['frames']} frames from clock {t['first_clock_ms']} ms, stop {t['stop']}; "
-            f"{t['entries']} presses: sent {t['sent']} ({t['sent_no_frame_in_band']} "
-            f"no_frame_in_band, {t['sent_judged_outside_band']} judged outside their band), "
-            f"dropped {t['dropped']} ({t['dropped_no_frame_in_band']} no_frame_in_band), "
-            f"skipped {t['skipped']}, retime_missed {t['retime_missed']}; largest examined in "
-            f"one frame {t['max_examined']} (frame {t['max_examined_frame']}, clock "
-            f"{t['max_examined_clock_ms']} ms); {len(t['named'])} presses named below")
+            f"{t['entries']} presses: sent {t['sent']}, skipped {t['skipped']}; largest examined "
+            f"in one frame {t['max_examined']} (frame {t['max_examined_frame']}, clock "
+            f"{t['max_examined_clock_ms']} ms); each press sent is listed below")
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Play a schedule through the kit agent's frame picker offline.")
+        description="Play a schedule through the kit agent's press scheduler offline.")
     parser.add_argument("schedule_json", help="a hydra_replay schedule JSON")
     parser.add_argument("--frames", help="a frame clock CSV a run wrote")
     parser.add_argument("--even-step-ms", type=float, help="an even clock step, in ms")
@@ -393,20 +362,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         tallies["recorded"] = run_frames(play, csv_path=args.frames)
         print(report_line(f"recorded steps of {args.frames} (played again "
                           f"{tallies['recorded']['loops']} times)", tallies["recorded"]))
-        for line in named_lines(tallies["recorded"]):
+        for line in press_lines(tallies["recorded"]):
             print(line)
     if args.even_step_ms is not None:
         tallies["even"] = run_frames(play, even_step_ms=args.even_step_ms)
         print(report_line(f"even {args.even_step_ms} ms steps", tallies["even"]))
-        for line in named_lines(tallies["even"]):
+        for line in press_lines(tallies["even"]):
             print(line)
     if args.json is not None:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(tallies, f, indent=1)
-    clean = all(t["dropped"] == 0 and not t["no_frame_in_band_seqs"] for t in tallies.values())
-    print("Clean: no press dropped or marked no_frame_in_band." if clean
-          else "Not clean: a press was dropped or marked no_frame_in_band.")
-    return 0 if clean else 2
+    return 0
 
 
 if __name__ == "__main__":
