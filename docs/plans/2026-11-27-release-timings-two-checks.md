@@ -109,6 +109,7 @@ Acceptance criteria, each on a small chart the test writes and loads at a named 
 - A2.3 Two hits of one squeeze on a shared pad, the earlier chord placed at or after the later chord's press, fails. Placed strictly before, with room between, it passes (G3).
 - A2.4 A hit left on its own chord's time passes whatever surrounds it.
 - A2.5 A chain: three same-pad chords inside reach, the last one's window too short to follow the first two in order, fails. This is the "presses in note order" half; a walk that tests each chord alone would pass it.
+- A2.5 is dropped, because no chart can fail it: a chord's window start is never past its own window end, so a chain fails only where one hit's placed time meets one chord's window (A2.1, A2.2, A2.3), and the squeeze's other hit is walked on its own turn.
 
 ### T3: The row reads short
 
