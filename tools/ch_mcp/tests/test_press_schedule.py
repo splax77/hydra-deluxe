@@ -1180,15 +1180,42 @@ def real_play():
 # retime prints its reply and how many slots it looked at, and a "check" op
 # prints the pending queues twice: as the scheduler holds them, and as
 # queue() builds them from scratch from the same slots. Each queue is given
-# by seq, the heads as [seq, at_ms] in their order, and `live` says whether
-# every slot the queues hold is the one `slots` holds for its seq.
+# by seq, the heads as [seq, at_ms] in their order, `followers` says which
+# slots name each head (as the scheduler holds it, and as the slots say), and
+# `live` says whether every slot the queues hold is the one `slots` holds for
+# its seq. A retime's `walks` counts the times it iterates a Map of 100 or
+# more entries, which is how a walk of every slot shows, whatever it does with
+# each slot and however it copies them.
 QUEUE_DRIVER = """
 import { readFileSync } from "node:fs";
 const { PressSchedule } = await import(%(url)s);
 const c = JSON.parse(readFileSync(0, "utf8"));
 const out = [];
 const seqs = (it) => [...it].map((s) => s.entry.seq).sort((a, b) => a - b);
-function snap(sched) {
+function followersOf(slots) {
+    const by = new Map();
+    for (const s of slots.values()) {
+        const h = s.entry.after_seq;
+        if (h !== null) {
+            by.set(h, [...(by.get(h) ?? []), s.entry.seq]);
+        }
+    }
+    return held(by);
+}
+function held(map) {
+    return [...map].sort((a, b) => a[0] - b[0]).map(([h, l]) => [h, [...l].sort((a, b) => a - b)]);
+}
+let walks = 0;
+for (const name of ["values", "entries", "keys", "forEach", Symbol.iterator]) {
+    const orig = Map.prototype[name];
+    Map.prototype[name] = function (...a) {
+        if (this.size >= 100) {
+            walks += 1;
+        }
+        return orig.apply(this, a);
+    };
+}
+function snap(sched, followers) {
     const heads = sched.heads.slice(sched.headsFrom).filter((s) => s.state === "pending");
     const held = [...heads, ...sched.planHeads, ...sched.fallback, ...sched.ready,
                   ...[...sched.waiting.values()].flat()];
@@ -1198,6 +1225,7 @@ function snap(sched) {
         fallback: seqs(sched.fallback),
         waiting: [...sched.waiting].sort((a, b) => a[0] - b[0]).map(([h, l]) => [h, seqs(l)]),
         ready: seqs(sched.ready),
+        followers,
         open: sched.open,
         live: held.every((s) => sched.slots.get(s.entry.seq) === s),
     };
@@ -1207,7 +1235,7 @@ function rebuilt(sched) {
     twin.slots = sched.slots;
     twin.startWall = sched.startWall;
     twin.queue();
-    return snap(twin);
+    return snap(twin, followersOf(sched.slots));
 }
 try {
     const sched = new PressSchedule(c.play, () => 0);
@@ -1215,14 +1243,15 @@ try {
         if (op.op === "step") {
             out.push(sched.step(op.frame, op.clock_ms, op.wall_ms).write.map((w) => w.seq));
         } else if (op.op === "retime") {
+            walks = 0;
             try {
                 out.push({ reply: sched.retime(op.read_after, op.entries, op.remove),
-                           examined: sched.retimeExamined ?? null });
+                           examined: sched.retimeExamined ?? null, walks });
             } catch (e) {
                 out.push({ refused: e.message });
             }
         } else if (op.op === "check") {
-            out.push({ now: snap(sched), rebuilt: rebuilt(sched),
+            out.push({ now: snap(sched, held(sched.followers)), rebuilt: rebuilt(sched),
                        reads: [...sched.retimedReads].sort((a, b) => a - b) });
         }
     }
@@ -1332,6 +1361,9 @@ class RetimeCostTest(unittest.TestCase):
             out = run_queue(play_msg, ops + [retime_op(0, [shifted(moved, 1.0)], [])])
             self.assertEqual(out[-1]["reply"], {"removed": [], "ignored": []})
             counts.append(out[-1]["examined"])
+            # The scheduler's own count could miss a walk it forgot to count;
+            # this one sees every iteration of a big Map.
+            self.assertEqual(out[-1]["walks"], 0)
         self.assertIsInstance(counts[0], int)
         self.assertGreater(counts[0], 0)
         self.assertEqual(counts[0], counts[1])
@@ -1363,7 +1395,11 @@ class RetimeCostTest(unittest.TestCase):
         added_head = shifted(self.plain_head(3000.0), 7.0)
         added_head["seq"] = top + 1
         added_later = dict(shifted(fifth, 1.0), seq=top + 2)
-        r2 = [added_head, added_later]
+        # A later group moved to follow another head: the head it followed no
+        # longer lists it, the new head does.
+        sixth = next(e for e in self.later if e["at_ms"] > fifth["at_ms"]
+                     and e["after_seq"] not in (fourth["after_seq"], fourth["seq"], fifth["after_seq"]))
+        r2 = [added_head, added_later, dict(shifted(sixth, 1.0), after_seq=added_head["seq"])]
         r2_remove = [fourth["after_seq"], fourth["seq"]]
         ops += [retime_op(2, r2, r2_remove), CHECK] + frames.until(fifth["at_ms"] + 300.0) + [CHECK]
         out = run_queue(self.play, ops)
@@ -1386,6 +1422,10 @@ class RetimeCostTest(unittest.TestCase):
         # The cases the checks compare are not empty queues.
         self.assertTrue(all(c["now"]["heads"] for c in checks))
         self.assertTrue(any(c["now"]["waiting"] for c in checks))
+        self.assertTrue(all(c["now"]["followers"] for c in checks))
+        # The moved later group is listed under its new head only.
+        self.assertIn(sixth["seq"], dict(map(tuple, checks[5]["now"]["followers"]))[added_head["seq"]])
+        self.assertNotIn(sixth["seq"], dict(map(tuple, checks[5]["now"]["followers"])).get(sixth["after_seq"], []))
         # The added later group waits on its head until that head goes down.
         self.assertIn([fifth["after_seq"], sorted([fifth["seq"], top + 2])], checks[5]["now"]["waiting"])
 
