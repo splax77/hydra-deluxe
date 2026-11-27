@@ -501,10 +501,9 @@ For each fill the path passes over with time to spare it sends every gem but
 the fill's activation note, and marks that chord `declined` with the gems it
 sends in `kept_gems`. Whether a passed-over fill has time to spare is
 `early_fill_needs_timing` in src/core/model.h, asked on that fill's own
-early-fill figure. A fill that needs an early hit never appears when every
-press is on time, and the schedule times no early hit, so the player skips
-nothing there (D102 on docs/clone-hero/04-fills.md) and its chord is pressed
-in full. Each activation's entry lists the fills it passed over in
+early-fill figure. The schedule times no early hit, so a fill that needs one
+does not appear in the run, and its chord is pressed in full like any other.
+Each activation's entry lists the fills it passed over in
 `skipped_fills`, one object per fill in chart order: its `tick`, its
 `chord`, its figure (`e_offset_ms`, from `Activation::skipped_fill_e_offsets`)
 and `left_out`, whether its gem is left out. It replays the path the way `score` does and writes one JSON

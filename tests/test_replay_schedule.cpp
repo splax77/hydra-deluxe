@@ -312,7 +312,7 @@ TEST_CASE("schedule: a passed-over fill is declined exactly when it has time to 
     // early_fill_needs_timing is false on that fill's own figure
     // (Activation::skipped_fill_e_offsets, at the same place). The schedule
     // times no early hit, so a fill that needs one never appears and its
-    // chord is pressed in full (D102); a row that is not declined carries no
+    // chord is pressed in full; a row that is not declined carries no
     // kept_gems. Each declined row sends every gem of its chord but the
     // chord's activation note (Chord::activation_note).
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
@@ -368,10 +368,13 @@ TEST_CASE("schedule: a passed-over fill is declined exactly when it has time to 
 TEST_CASE("schedule: each activation's entry lists every fill it passed over") {
     // On the corpus: each activation's "skipped_fills" has one entry per
     // Activation::skipped_fill_ticks, in that order, with the fill's own
-    // figure (Activation::skipped_fill_e_offsets), and its "left_out" is the
-    // same answer the fill's chord row gives as "declined".
+    // figure (Activation::skipped_fill_e_offsets). Its "left_out" is true
+    // exactly when early_fill_needs_timing says that figure needs no early
+    // hit, and it is the same answer the fill's chord row gives as "declined".
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     size_t entries = 0;
+    size_t with_time_to_spare = 0;
+    size_t needing_an_early_hit = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&,
                                       const std::vector<const Activation*>& acts, const PathReplay&,
                                       const json& s) {
@@ -390,14 +393,22 @@ TEST_CASE("schedule: each activation's entry lists every fill it passed over") {
                 INFO("fill " << k);
                 CHECK(fills[k]["tick"].get<int64_t>() == act.skipped_fill_ticks[k]);
                 CHECK(fills[k]["e_offset_ms"].get<double>() == act.skipped_fill_e_offsets[k]);
+                const bool left_out = fills[k]["left_out"].get<bool>();
+                const bool needs_early_hit = early_fill_needs_timing(act.skipped_fill_e_offsets[k]);
+                CHECK(left_out == !needs_early_hit);
+                ++(needs_early_hit ? needing_an_early_hit : with_time_to_spare);
                 const auto row = declined_at.find(act.skipped_fill_ticks[k]);
                 REQUIRE(row != declined_at.end());
-                CHECK(fills[k]["left_out"].get<bool>() == row->second);
+                CHECK(left_out == row->second);
             }
         }
     });
     // With no passed-over fill on any stored path every check above is empty.
     CHECK(entries > 0);
+    // With no passed-over fill of one kind, a schedule that leaves out every
+    // fill's gem, or none, would pass the early_fill_needs_timing check above.
+    CHECK_MESSAGE(with_time_to_spare > 0, "no corpus path passes over a fill with time to spare");
+    CHECK_MESSAGE(needing_an_early_hit > 0, "no corpus path passes over a fill that needs an early hit");
 }
 
 TEST_CASE("schedule: of two fills passed over, the one that needs an early hit is pressed in full") {
