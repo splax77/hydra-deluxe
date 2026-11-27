@@ -1228,7 +1228,7 @@ Found: 2026-11-26, session 80607634
 
 ## Rows waiting on a live run
 
-IN-21, IN-27, IN-29, IN-36, IN-41, IN-44, IN-107, IN-108, IN-110, IN-111, IN-112. See `live-checks.md`.
+IN-21, IN-27, IN-29, IN-36, IN-41, IN-44, IN-107, IN-108, IN-110, IN-111, IN-112, IN-117. See `live-checks.md`.
 
 ## Open splits
 
