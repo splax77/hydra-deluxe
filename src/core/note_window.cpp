@@ -40,6 +40,10 @@ std::vector<double> chord_sides_ms(const std::vector<double>& chord_ms) {
     return sides;
 }
 
+// TM-27: a judge time equal to either edge is inside.
+double first_judge_ms(double chord_ms, double side_ms) { return chord_ms - side_ms; }
+double last_judge_ms(double chord_ms, double side_ms) { return chord_ms + side_ms; }
+
 // ---- a song's chords -------------------------------------------------------
 
 std::optional<int> ChordTimes::at(int64_t tick) const {

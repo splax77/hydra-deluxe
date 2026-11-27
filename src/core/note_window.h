@@ -57,6 +57,12 @@ double window_side_ms(std::optional<double> gap_before_ms, std::optional<double>
 // other's neighbours.
 std::vector<double> chord_sides_ms(const std::vector<double>& chord_ms);
 
+// The earliest and latest song time a press of the chord at `chord_ms` with
+// side `side_ms` may be judged at and still hit it (TM-27: equal is inside).
+// The window is the same on both sides of the chord (chord_sides_ms).
+double first_judge_ms(double chord_ms, double side_ms);
+double last_judge_ms(double chord_ms, double side_ms);
+
 // ---- a song's chords -------------------------------------------------------
 
 // A song's chords in chart order (Song::sequence): each one's tick, time,
