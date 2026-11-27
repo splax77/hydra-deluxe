@@ -74,6 +74,9 @@ process.stdout.write(JSON.stringify(out));
 
 # The pad ids the cases press: any distinct whole numbers will do.
 SNARE, TOM, KICK, CYMBAL = 1, 2, 3, 4
+# The two words press_schedule.ts takes for the pad path (its PAD_PATH_DOWN
+# and PAD_PATH_HELD).
+PAD_DOWN, PAD_HELD = "GetButtonDown", "GetButton"
 
 
 def band(from_ms, to_ms, from_strict=False):
@@ -104,9 +107,9 @@ def entry(seq, at_ms, pad=SNARE, *, index=None, band=None, window=None,
 def play(entries, **numbers):
     """A play message. Its numbers are the cases' own, picked apart from one
     another so a mix-up shows."""
-    msg = {"entries": entries, "hold_frames": 2, "start_lead_ms": 150.0,
-           "score_delay_ms": 5.0, "cap_ms": 600000.0, "stall_ms": 5000.0,
-           "jump_back_ms": 1000.0}
+    msg = {"entries": entries, "pad_path": PAD_DOWN, "kick_elements": [KICK],
+           "start_lead_ms": 150.0, "score_delay_ms": 5.0, "cap_ms": 600000.0,
+           "stall_ms": 5000.0, "jump_back_ms": 1000.0}
     msg.update(numbers)
     return msg
 
@@ -198,6 +201,146 @@ def down_op(out, seq):
         if seq in written(r):
             return i
     return None
+
+
+# Run 3's slow stretch: the clocks the play hook logged on game frames 56000
+# to 56320, saved by task M1 from hydra-data's
+# ch-mcp-runs/2026-11-26/pad-timing/live-3/frame_clock-1.csv.
+SLOW_STRETCH_CSV = os.path.join(_HERE, "slow_frames_data", "run3-56000-56320",
+                                "frame_clock-1.csv")
+
+
+def slow_stretch():
+    """The stretch's (frame, clock_ms) rows, in order."""
+    with open(SLOW_STRETCH_CSV, newline="", encoding="utf-8") as f:
+        return [(int(r["frame"]), float(r["clock_ms"])) for r in csv.DictReader(f)]
+
+
+def reads_at(rows, *, wall0=5000.0):
+    """One step op per (frame, clock_ms) row, the wall moving with the clock."""
+    first = rows[0][1]
+    return [step(frame, clock, wall0 + (clock - first)) for frame, clock in rows]
+
+
+def down_clock(out, ops, seq):
+    """The clock of the read whose step put `seq` down."""
+    i = down_op(out, seq)
+    if i is None:
+        raise AssertionError(f"seq {seq} never went down")
+    return ops[i]["clock_ms"]
+
+
+@unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
+class PadReadPickTest(unittest.TestCase):
+    """Task FT3's acceptance lines (docs/superpowers/plans/
+    2026-11-26-frame-tied-press.md): each press goes down on the first pad
+    read at or past its target, inside its band and window, and reports that
+    read's clock as its judged time."""
+
+    def assert_first_read_at_or_past(self, out, ops, entries):
+        clocks = [op["clock_ms"] for op in ops]
+        for e in entries:
+            got = down_clock(out, ops, e["seq"])
+            k = clocks.index(got)
+            self.assertGreaterEqual(got, e["at_ms"], e["seq"])
+            self.assertTrue(k == 0 or clocks[k - 1] < e["at_ms"], (e["seq"], clocks[k - 1]))
+
+    def stretch_entries(self, rows, pads=(SNARE, TOM)):
+        # A target a tenth of a step after every fifth read, so each lies
+        # between two reads, each with a window wide enough to hold reads.
+        out = []
+        for n, k in enumerate(range(10, len(rows) - 10, 5)):
+            at = rows[k][1] + 0.1 * (rows[k + 1][1] - rows[k][1])
+            out.append(entry(n + 1, at, pads[n % len(pads)], window=(at - 20.0, at + 20.0)))
+        return out
+
+    def test_on_run_threes_slow_stretch_every_press_reports_its_reads_clock(self):
+        rows = slow_stretch()
+        ops = reads_at(rows)
+        entries = self.stretch_entries(rows)
+        out = run(play(entries, start_lead_ms=1.0), ops, stop_after=True)
+        for e in entries:
+            ev = press_event(out, e["seq"])
+            self.assertEqual(ev["kind"], "sent", e["seq"])
+            self.assertEqual(ev["judged_ms"], down_clock(out, ops, e["seq"]), e["seq"])
+            self.assertEqual(ev["judged_ms"], ev["clock_ms_at_press"], e["seq"])
+            self.assertIsNone(ev["predicted_judge_ms"])
+            self.assertIsNone(ev["step_ms"])
+        self.assert_first_read_at_or_past(out, ops, entries)
+
+    def test_doubled_and_halved_steps_keep_each_press_on_the_first_read_past_its_target(self):
+        entries = [entry(n + 1, 1000.0 + 7.3 * n, SNARE if n % 2 else TOM,
+                         window=(980.0 + 7.3 * n, 1020.0 + 7.3 * n)) for n in range(8)]
+        for step_ms in (1.0, 2.0, 0.5):
+            with self.subTest(step_ms=step_ms):
+                ops = ticks(990.0, step_ms, int(80.0 / step_ms))
+                out = run(play(entries, start_lead_ms=1.0), ops, stop_after=True)
+                self.assert_first_read_at_or_past(out, ops, entries)
+
+    def test_no_press_is_judged_outside_its_band_unless_it_says_so_nor_outside_its_window(self):
+        rows = slow_stretch()
+        ops = reads_at(rows)
+        entries = []
+        for n, k in enumerate(range(10, len(rows) - 10, 7)):
+            a, b = rows[k][1], rows[k + 1][1]
+            # Every third band lies between two reads, so no read lands in it.
+            lo, hi = (a + 0.2 * (b - a), a + 0.4 * (b - a)) if n % 3 == 0 else (a, b + 1.0)
+            entries.append(entry(n + 1, lo, SNARE if n % 2 else TOM, band=band(lo, hi),
+                                 window=(a - 5.0, b + 5.0)))
+        out = run(play(entries, start_lead_ms=1.0), ops, stop_after=True)
+        flagged = 0
+        for e in entries:
+            ev = press_event(out, e["seq"])
+            if ev["kind"] != "sent":
+                continue
+            j = ev["judged_ms"]
+            self.assertTrue(e["window_from_ms"] <= j <= e["window_to_ms"], (e["seq"], j))
+            if not e["band"]["from_ms"] <= j <= e["band"]["to_ms"]:
+                self.assertTrue(ev["no_frame_in_band"], (e["seq"], j))
+                flagged += 1
+        # The bands between reads did reach the fallback, so the check ran.
+        self.assertGreater(flagged, 0)
+
+    def test_a_band_between_two_reads_is_marked_only_on_the_first_read_past_it(self):
+        ops = ticks(1000.0, 10.0, 6)
+        e = entry(1, 1004.0, band=band(1003.0, 1006.0), window=(980.0, 1040.0))
+        out = run(play([e], start_lead_ms=1.0), ops, stop_after=True)
+        # The read at 1000 is before the band: nothing goes down and nothing
+        # is reported. The old pick saw the next read past the band and sent
+        # the press here, the nearer of the two.
+        self.assertEqual(written(out[0]), [])
+        self.assertEqual(press_events(out[:1]), [])
+        self.assertEqual(down_clock(out, ops, 1), 1010.0)
+        ev = press_event(out, 1)
+        self.assertEqual((ev["kind"], ev["no_frame_in_band"], ev["judged_ms"]),
+                         ("sent", True, 1010.0))
+
+    def pad_gap(self, path, pad):
+        ops = ticks(999.0, 1.0, 10)
+        entries = [entry(1, 1000.0, pad, window=(990.0, 1010.0)),
+                   entry(2, 1000.5, pad, window=(990.0, 1010.0))]
+        out = run(play(entries, pad_path=path, start_lead_ms=0.5), ops, stop_after=True)
+        return down_clock(out, ops, 1), down_clock(out, ops, 2)
+
+    def test_two_presses_on_one_pad_go_down_on_back_to_back_reads_on_the_getbuttondown_path(self):
+        self.assertEqual(self.pad_gap(PAD_DOWN, SNARE), (1000.0, 1001.0))
+
+    def test_on_the_getbutton_path_the_second_press_on_one_pad_waits_one_read(self):
+        self.assertEqual(self.pad_gap(PAD_HELD, SNARE), (1000.0, 1002.0))
+
+    def test_two_kicks_go_down_on_back_to_back_reads_on_both_paths(self):
+        for path in (PAD_DOWN, PAD_HELD):
+            with self.subTest(path=path):
+                self.assertEqual(self.pad_gap(path, KICK), (1000.0, 1001.0))
+
+    def test_a_play_with_no_pad_path_is_refused(self):
+        for msg in ({k: v for k, v in play([entry(1, 1000.0)]).items() if k != "pad_path"},
+                    play([entry(1, 1000.0)], pad_path="held"),
+                    play([entry(1, 1000.0)], hold_frames=2)):
+            with self.subTest(msg={k: msg.get(k) for k in ("pad_path", "hold_frames")}):
+                out = run_raw(msg, ticks(990.0, 1.0, 3))
+                self.assertEqual(len(out), 1)
+                self.assertIn("error", out[0])
 
 
 @unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
