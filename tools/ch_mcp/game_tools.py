@@ -1645,6 +1645,7 @@ class GameTools:
                                 log_path=self._run_file(PRESS_LOG_PREFIX, ".csv"),
                                 cap_s=cap_s, player=player, mark_row=probe_run.mark_row,
                                 frame_clock_path=self._run_file(FRAME_CLOCK_PREFIX, ".csv"))
+            play.find_engine = self._engine_then_pad_read(play)
             self._start_play(play, moved)
             lines.append(f"probe session started: {len(chords)} chords from {score_json}")
             lines.extend(edge_probe.probe_lines(probes))

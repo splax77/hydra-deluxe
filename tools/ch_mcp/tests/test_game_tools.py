@@ -2367,7 +2367,10 @@ class GameToolsTest(unittest.TestCase):
         t.tools._find_play_engine = search
         t.player.pad_read = pad_read
         reply = t.tools.ch_play_chart(self._score_json(), self._schedule_json())
-        self.assertTrue(reply.startswith("play session started: "), reply)
+        # The first reply line may be the backup folder's, taken for a game
+        # the server did not start.
+        self.assertTrue([ln for ln in reply.splitlines()
+                         if ln.startswith("play session started: ")], reply)
         play = t.tools._play
         play.thread.join(THREAD_CAP_S)
         self.assertFalse(play.running())
@@ -4533,6 +4536,30 @@ class PlayerLimitsLinesTest(unittest.TestCase):
                 for key in ("band", "no_frame_aim_ms", "window_from_ms", "window_to_ms"):
                     self.assertNotIn(key, entry)
                 self.assertEqual(entry["elements"], unmoved[index]["elements"])
+
+    def test_the_probe_reads_the_pad_path_after_the_engine_and_before_the_play(self):
+        # The kit agent refuses a play with no pad read before it.
+        order = []
+
+        def live_play(chords, *, on_press, find_engine=None, **_kw):
+            order.append(("engine", find_engine("a proc")))
+            order.append("play")
+            return play_chart.RunResult(stop="done")
+
+        def search(proc, out=None):
+            order.append(("search", proc))
+            return 0x1234
+
+        def pad_read(block):
+            order.append("pad_read")
+            return pad_read_reply(block)
+
+        t = ToolRig(self.tmp, kit=True, live_play=live_play)
+        t.tools._find_play_engine = search
+        t.player.pad_read = pad_read
+        self._probe(t, [{"index": 1, "lead_ms": -60.0}])
+        self.assertEqual(order, [("search", "a proc"), "pad_read", ("engine", 0x1234), "play"])
+        self.assertTrue(t.tools._play.pad_line.startswith("pad read: ok, "))
 
     def test_the_probe_refuses_a_schedule_made_at_another_song_speed(self):
         # A game whose start set no speed is at the default; the schedule
