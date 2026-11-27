@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -10,10 +12,12 @@
 #include "uitest_harness.h"
 
 #include "../chart_text.h"
+#include "../testdata_dirs.h"  // root, testdata_root
 
 #include "app/display_format.h"  // clock_str
 #include "app/preview_source.h"  // chart_ms_of_audio_ms
 #include "app/preview_view.h"
+#include "audio/device.h"  // PreviewAudioDevice, set_start_fails
 #include "core/model.h"  // kNormalSpeedPercent
 #include "core/stars.h"   // path_stars
 #include "core/strutil.h"  // ends_with
@@ -1442,6 +1446,114 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     IM_CHECK_EQ(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
 }
 
+// The devices a test's audio device factory built: how many, and the newest.
+// `newest` is the controller's to free, so it is used only while
+// has_audio_device() says the controller still holds it.
+struct DeviceLog {
+    int built = 0;
+    hydra::audio::PreviewAudioDevice* newest = nullptr;
+};
+
+// The Preview's sound never fails silently (the user's ruling, in
+// docs/agents/rulings/ui-and-display.md). When the device stops mid-play the
+// Preview opens a fresh one, says nothing, and keeps playing; when that fresh
+// device will not start, the panel's muted line shows over a highway that
+// still draws. The stop is forced with stop_for_test, so no real sleep or
+// sound card is needed: the harness is headless (set_headless in reset_app)
+// and the factory below builds headless devices only.
+void test_preview_audio_loss(ImGuiTestContext* ctx) {
+    namespace fs = std::filesystem;
+    Harness& h = harness(ctx);
+    reset_app(h);
+
+    // The test library has no audio, so a scratch copy of one corpus chart
+    // folder gets the test sine as its song.ogg, the way the unit tests'
+    // audiochart::chart_with_audio does. The corpus is never touched.
+    const fs::path from =
+        fs::u8path(corpus::root()) / "common" / "IB24" / "T1" / "Allister - Overrated";
+    const fs::path songs = fs::u8path(h.temp_dir) / "audio_loss";
+    const fs::path chart = songs / "Allister - Overrated";
+    std::error_code ec;
+    fs::remove_all(songs, ec);
+    fs::create_directories(chart);
+    fs::copy_file(from / "notes.mid", chart / "notes.mid");
+    fs::copy_file(from / "song.ini", chart / "song.ini");
+    fs::copy_file(fs::u8path(corpus::testdata_root()) / "audio" / "sine220.ogg",
+                  chart / "song.ogg");
+    h.app->settings.chartfolders = {songs.u8string()};
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ(h.app->library_shown_count(), (size_t)1);
+    open_details(ctx, 0);
+    if (ctx->IsError()) return;
+
+    // The factory goes on this test's controller before the Preview tab first
+    // draws, so the first load opens its device through it. reset_app makes a
+    // fresh app, and so a fresh controller, for the next test.
+    hydra::ui::PreviewController* made = h.app->preview_controller();
+    IM_CHECK(made != nullptr);
+    if (made == nullptr) return;
+    hydra::ui::PreviewController& pc = *made;
+    auto log = std::make_shared<DeviceLog>();
+    pc.set_audio_device_factory(
+        [log](int channels, int sample_rate, hydra::ui::PreviewController::AudioSource source) {
+            auto device = std::make_unique<hydra::audio::PreviewAudioDevice>(
+                channels, sample_rate, std::move(source));
+            ++log->built;
+            log->newest = device.get();
+            return device;
+        });
+
+    ctx->ItemClick("##DetailsTabs/Preview");
+    IM_CHECK(wait_until(ctx, [&] { return pc.active() && !pc.busy(); }, 120));
+    IM_CHECK_STR_EQ(pc.error().c_str(), "");
+    // The copied song.ogg is the Preview's audio, opened once by the first load.
+    IM_CHECK(pc.has_audio());
+    IM_CHECK_EQ(log->built, 1);
+    IM_CHECK(pc.has_audio_device());
+    IM_CHECK(!pc.has_audio_warning());
+
+    // The panel's muted line, as preview_panel.cpp draws it when
+    // has_audio_warning() is true. The sentence is a literal inside
+    // draw_preview_panel with no name to read it by, so it is typed here.
+    const std::string muted_line = "Hydra couldn't use your audio device; the preview is muted.";
+
+    ctx->ItemClick("**/Play");
+    IM_CHECK(pc.playing());
+    IM_CHECK(log->newest->running());
+
+    // The device stops by itself while the song plays. The next frame's poll
+    // sees it and opens a fresh device; the frame after shows the result.
+    log->newest->stop_for_test();
+    ctx->Yield(2);
+    IM_CHECK_EQ(log->built, 2);
+    IM_CHECK(pc.has_audio_device());
+    if (!pc.has_audio_device()) return;
+    IM_CHECK(log->newest->running());
+    IM_CHECK(!pc.has_audio_warning());
+    IM_CHECK(!on_screen(h, muted_line));
+    IM_CHECK(pc.playing());
+    IM_CHECK(ctx->ItemExists("**/Pause"));
+
+    // Now the fresh device will not start. The stop comes again, the reopen's
+    // start() throws, and the muted line shows over the highway, which still
+    // draws. The guard puts the switch back on every exit path.
+    struct StartFailsRestore {
+        bool old;
+        ~StartFailsRestore() { hydra::audio::set_start_fails(old); }
+    } restore{hydra::audio::set_start_fails(true)};
+    log->newest->stop_for_test();
+    ctx->Yield(2);
+    IM_CHECK_EQ(log->built, 3);
+    IM_CHECK(!pc.has_audio_device());
+    IM_CHECK(pc.has_audio_warning());
+    IM_CHECK(on_screen(h, muted_line));
+    IM_CHECK(ctx->ItemExists("**/##highway_image"));
+    IM_CHECK(pc.playing());
+    ctx->ItemClick("**/Pause");
+    IM_CHECK(!pc.playing());
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& preview_tests() {
@@ -1465,6 +1577,7 @@ const std::vector<TestEntry>& preview_tests() {
         {"settings-change-holds-layout", test_settings_change_holds_layout},
         {"preview-song-speed", test_preview_song_speed},
         {"preview-speed-keeps-place", test_preview_speed_keeps_place},
+        {"preview-audio-loss", test_preview_audio_loss},
     };
     return entries;
 }
