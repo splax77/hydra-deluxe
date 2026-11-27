@@ -308,9 +308,15 @@ TEST_CASE("schedule: every timed squeeze plans its end by the effective multipli
                 // split_at_lead writes the anchor's aim as its lead, negative
                 // when the anchor is pressed early.
                 const double lead = std::abs(q["anchor_aim_ms"].get<double>());
-                const double way = priced->press == Press::Early ? -1.0 : 1.0;
-                CHECK(q["planned_end_ms"].get<double>() ==
-                      doctest::Approx(song.timing().timecode(*end).ms() + way * priced->ratio * lead));
+                const double moved = q["planned_end_ms"].get<double>() - song.timing().timecode(*end).ms();
+                if (lead == 0.0) {
+                    CHECK(moved == 0.0);  // an anchor on its own time leaves the end as stored
+                    continue;
+                }
+                // How far the end moved per ms of lead, the anchor's way, is
+                // the multiplier squeeze_multiplier gives.
+                const double moved_per_ms = (priced->press == Press::Early ? -moved : moved) / lead;
+                CHECK(moved_per_ms == doctest::Approx(priced->ratio));
             }
         }
     });
@@ -2524,12 +2530,16 @@ TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
                 CHECK(r["planned_end_ms"].get<double>() == r["stored_end_ms"].get<double>());
             } else {
                 // A led chord moves the read's end by the effective
-                // multiplier: its step's scale, on the side its aim's sign
-                // picks, times the aim.
+                // multiplier: per ms of its aim, the side of its step's scale
+                // the aim's sign picks.
                 const double aim = anchor_aim.at(static_cast<int>(x));
-                const Press press = aim < 0.0 ? Press::Early : Press::Late;
-                CHECK(r["planned_end_ms"].get<double>() ==
-                      doctest::Approx(r["stored_end_ms"].get<double>() + transfer_side(*own, press) * aim));
+                const double moved = r["planned_end_ms"].get<double>() - r["stored_end_ms"].get<double>();
+                if (aim == 0.0) {
+                    CHECK(moved == 0.0);
+                } else {
+                    const Press press = aim < 0.0 ? Press::Early : Press::Late;
+                    CHECK(moved / aim == doctest::Approx(transfer_side(*own, press)));
+                }
             }
         }
     }
@@ -2963,13 +2973,13 @@ TEST_CASE("schedule: an anchor's lead moves its end by the stored scale's side, 
     REQUIRE(spans.after_anchor_ms.has_value());
     const double lead = 20.0;
     REQUIRE(lead > *spans.after_anchor_ms);
-    CHECK(schedule::squeeze_end_at_lead_ms(g, lead) - g.end_ms ==
-          doctest::Approx(transfer_side(g.ratio, Press::Late) * lead));
+    const double late_per_ms = (schedule::squeeze_end_at_lead_ms(g, lead) - g.end_ms) / lead;
+    CHECK(late_per_ms == doctest::Approx(transfer_side(g.ratio, Press::Late)));
     CHECK(schedule::squeeze_end_at_lead_ms(g, 0.0) == g.end_ms);
     schedule::SqueezeGeometry early = g;
     early.anchor_press = Press::Early;
-    CHECK(schedule::squeeze_end_at_lead_ms(early, lead) - g.end_ms ==
-          doctest::Approx(-transfer_side(g.ratio, Press::Early) * lead));
+    const double early_per_ms = (g.end_ms - schedule::squeeze_end_at_lead_ms(early, lead)) / lead;
+    CHECK(early_per_ms == doctest::Approx(transfer_side(g.ratio, Press::Early)));
 }
 
 TEST_CASE("schedule: a lead that crosses a tempo change after the anchor plans at equal room") {
@@ -2985,8 +2995,8 @@ TEST_CASE("schedule: a lead that crosses a tempo change after the anchor plans a
     REQUIRE(lead_needed > *spans.after_anchor_ms);
 
     const PlannedSplit planned = plan_equal_split(g, lead_needed);
-    CHECK(planned.split.planned_end_ms ==
-          doctest::Approx(g.end_ms + transfer_side(g.ratio, Press::Late) * planned.lead_ms));
+    const double per_ms = (planned.split.planned_end_ms - g.end_ms) / planned.lead_ms;
+    CHECK(per_ms == doctest::Approx(transfer_side(g.ratio, Press::Late)));
 }
 
 // ---- the conversion taken at the plan ---------------------------------------
