@@ -1,6 +1,11 @@
 #include "core/note_window.h"
 
 #include <algorithm>
+#include <cmath>
+
+#include "core/pad_order.h"      // same_pad, same_pad_walk, PlacedHit
+#include "core/scoring.h"        // sqin_forces_sqout
+#include "core/squeeze_split.h"  // squeeze_geometry, squeeze_judge_times
 
 namespace hydra {
 
@@ -115,9 +120,69 @@ std::optional<double> side_at(const ChordTimes& chords, std::optional<int64_t> t
     return chords.sides_ms[static_cast<size_t>(*c)];
 }
 
+// Whether the chords at `a` and `b` have a note on one pad (same_pad).
+bool share_pad(const ChordTimes& chords, size_t a, size_t b) {
+    for (const ChordNote& x : chords.chords[a].note_list(true))
+        for (const ChordNote& y : chords.chords[b].note_list(true))
+            if (same_pad(x, y)) return true;
+    return false;
+}
+
+// The cheap bound: whether some other chord sharing a pad with the chord at
+// `place` has a window that reaches into that chord's own window. A hit judged
+// anywhere inside its own window can meet only such a chord in
+// same_pad_walk, so with none on either hit's chord the walk would pass. The
+// scan stops at the widest window side (window_side_ms with no neighbours),
+// the bound same_pad_walk stops at.
+bool same_pad_chord_in_reach(const ChordTimes& chords, size_t place) {
+    const double widest_side = window_side_ms(std::nullopt, std::nullopt);
+    const double own_ms = chords.ms[place];
+    const double reach = chords.sides_ms[place];
+    auto touches = [&](size_t p) {
+        return std::abs(chords.ms[p] - own_ms) <= reach + chords.sides_ms[p] && share_pad(chords, place, p);
+    };
+    for (size_t p = place; p-- > 0;) {
+        if (own_ms - chords.ms[p] > reach + widest_side) break;
+        if (touches(p)) return true;
+    }
+    for (size_t p = place + 1; p < chords.ms.size(); ++p) {
+        if (chords.ms[p] - own_ms > reach + widest_side) break;
+        if (touches(p)) return true;
+    }
+    return false;
+}
+
+// The overlap check: the place of the chord same_pad_walk finds cannot be hit
+// with the squeeze's two hits at the even split, or unset when every one can,
+// the bound says none is in reach, or there is no placement.
+std::optional<int> overlap_failure(const Activation& act, size_t k, const ChordTimes& chords,
+                                   const SongTiming* timing) {
+    if (!timing) return std::nullopt;
+    const std::optional<SqueezeGeometry> g = squeeze_geometry(act, k, chords, *timing);
+    if (!g) return std::nullopt;
+    if (!same_pad_chord_in_reach(chords, static_cast<size_t>(g->anchor_chord)) &&
+        !same_pad_chord_in_reach(chords, static_cast<size_t>(g->squeeze_chord)))
+        return std::nullopt;
+    const SqueezeJudgeTimes t = squeeze_judge_times(*g);
+    const PlacedHit anchor{t.anchor_chord, t.anchor_judge_ms};
+    const PlacedHit squeezed{t.squeeze_chord, t.squeeze_judge_ms};
+    if (const std::optional<int> c = same_pad_walk(chords, anchor, squeezed)) return c;
+    return same_pad_walk(chords, squeezed, anchor);
+}
+
+// The note-order check: whether squeeze `k`, a squeeze-in, forces the
+// window's squeezed-out chord past its final end (sqin_forces_sqout).
+bool squeeze_forces_sqout(const Activation& act, size_t k, const ChordTimes& chords, int64_t squeezed_tick) {
+    if (!is_sqin_squeeze(act.sqinouts[k])) return false;
+    const std::optional<int64_t> end = act.deact_tick();
+    if (!end) return false;
+    return sqin_forces_sqout(chords, squeezed_tick, *end, act.sqout_tick);
+}
+
 }  // namespace
 
-std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, const ChordTimes& chords) {
+std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, const ChordTimes& chords,
+                                              const SongTiming* timing) {
     if (k >= act.sqinouts.size()) return std::nullopt;
     const SPSqueeze& q = act.sqinouts[k];
     const std::optional<PricedScale> priced = squeeze_multiplier(act, k);
@@ -133,6 +198,10 @@ std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, c
     out.priced = priced;
     out.frontend_effective_ms = scaled_anchor_ms(*anchor, priced->ratio);
     out.safe_ms = squeeze_safe_ms(*anchor, priced->ratio, *squeezed, q.difficulty());
+    // A short sum reads short whatever the checks say, so they are not asked.
+    if (safe_is_short(out.safe_ms)) return out;
+    out.overlap_chord = overlap_failure(act, k, chords, timing);
+    out.forces_sqout = squeeze_forces_sqout(act, k, chords, *squeezed_tick);
     return out;
 }
 

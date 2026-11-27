@@ -257,8 +257,8 @@ WindowRowView window_row_view(const WindowEnds& row, const ChordTimes& chords) {
 // Squeeze `k`'s row. Every squeeze badge gets one (the user's ruling of
 // 2026-11-12); it is left out only when the owner has no row.
 std::optional<WindowRowView> squeeze_window_view(const Activation& act, size_t k,
-                                                 const ChordTimes& chords) {
-    if (const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords))
+                                                 const ChordTimes& chords, const SongTiming* timing) {
+    if (const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, timing))
         return window_row_view(*row, chords);
     return std::nullopt;
 }
@@ -383,7 +383,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         av.squeeze_sentences = squeeze_sentences(act, squeezed_out, rate.note_effective_ms);
         av.squeeze_windows.resize(act.sqinouts.size());
         for (size_t k = 0; k < act.sqinouts.size(); ++k)
-            av.squeeze_windows[k] = squeeze_window_view(act, k, chords);
+            av.squeeze_windows[k] = squeeze_window_view(act, k, chords, timing);
         av.early_fill_window = early_fill_window_view(act, chords);
         // Each badge carries its own timing's row tag. The badges are one per
         // Activation::badge_timings entry, in its order, and that list says

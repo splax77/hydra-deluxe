@@ -837,7 +837,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             nlohmann::json& q = act_list[a]["squeezes"][k];
             // Whether the squeeze fits is Hydra's safe sum, the one the
             // Dynamic Hit Window row prints (squeeze_window_ends).
-            const std::optional<WindowEnds> ends = squeeze_window_ends(*acts[a], k, chords);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(*acts[a], k, chords, &timing);
             q["safe_ms"] = ends ? nlohmann::json(ends->safe_ms) : nlohmann::json(nullptr);
             if (acts[a]->sqinouts[k].needs_no_timing()) {
                 q["feasible"] = true;
