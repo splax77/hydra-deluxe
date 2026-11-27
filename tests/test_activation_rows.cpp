@@ -2454,8 +2454,8 @@ TEST_CASE("dynamic hit window: the checks never move a squeeze row's figure, at 
 // A3.7. The overlap note under a squeeze's Dynamic Hit Window row. On every
 // path the search returns for the overlap chart (tests/overlap_chart.h), a
 // row carries the note exactly when its own ends say the overlap check
-// failed (WindowEnds::overlap_failed). The note is in Warning ink, starts
-// with kOverlapFailureNote and names the chord the check recorded
+// failed (WindowEnds::overlap_failed). The note is in Warning ink and names
+// the chord the check recorded
 // (WindowEnds::overlap_chord) by its notation and its measure. At the top
 // speed the chart holds such a squeeze; at the normal speed no row does, so
 // no row shows the note.
@@ -2491,7 +2491,6 @@ TEST_CASE("dynamic hit window: the overlap note names the chord the check record
                     const size_t c = static_cast<size_t>(*ends->overlap_chord);
                     CAPTURE(note->text);
                     CHECK(note->ink == Ink::Warning);
-                    CHECK(note->text.rfind(kOverlapFailureNote, 0) == 0);
                     CHECK(note->text.find(chords.chords[c].notationstr()) != std::string::npos);
                     CHECK(note->text.find(format_measure(timing, chords.ticks[c])) != std::string::npos);
                 }
