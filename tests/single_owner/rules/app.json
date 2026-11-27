@@ -86,6 +86,23 @@
         "src/core/timing.h",
         "src/core/timing.cpp"
       ],
+      "owner_lines": [
+        {
+          "file": "src/core/squeeze_rating.cpp",
+          "line_text": "const double past = timing.measures_at_tick_f(static_cast<double>(end_tick)) -",
+          "why": "end_at_lead_ms, a different question: where an SP end lands once the note that moves it is pressed off its time. It reads the measures from that note to the end, not the bars left at a moment, and meter_bars_at cannot answer it: that reads the step in force at a tick and floors at empty, while this pair is any note and its end"
+        },
+        {
+          "file": "src/core/squeeze_rating.cpp",
+          "line_text": "timing.measures_at_tick_f(static_cast<double>(anchor_tick));",
+          "why": "end_at_lead_ms, the second half of the line above: the measures from the note that moves the end to that end"
+        },
+        {
+          "file": "src/core/squeeze_rating.cpp",
+          "line_text": "const double at = timing.measures_at_tick_f(ms.tick_at_ms(press_ms)) + past;",
+          "why": "end_at_lead_ms: the measure position of the moved press, which MeasureCount::ticks_at turns back into the end's tick; no meter level"
+        }
+      ],
       "must_match": [
         "const double measures = timing.measures_at_tick_f(static_cast<double>(end_tick)) -",
         "timing.measures_at_tick_f(static_cast<double>(tick));",
@@ -98,7 +115,7 @@
       "scope": [
         "src"
       ],
-      "note": "A meter level worked out from two ticks anywhere but the record. The row flags any read of the continuous measure count, not only one on the same line as kMeasuresPerSpBar, because a line scan misses the two when they sit on separate lines, as they did in the Preview's old copy. Outside the timing code that defines the count, only the record's level reads it. So any other read under src/app, src/ui, src/pathbuilder or src/render is a second owner. The gauge's own body is the row above's."
+      "note": "A meter level worked out from two ticks anywhere but the record. The row flags any read of the continuous measure count, not only one on the same line as kMeasuresPerSpBar, because a line scan misses the two when they sit on separate lines, as they did in the Preview's old copy. Outside the timing code that defines the count, only the record's level reads it, besides end_at_lead_ms's three listed lines, which ask where an end lands for a moved press and read no meter level. So any other read under src/app, src/ui, src/pathbuilder or src/render is a second owner. The gauge's own body is the row above's."
     },
     {
       "question": "Where does a Preview window's Star Power end?",

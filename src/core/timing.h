@@ -107,7 +107,9 @@ public:
     // generator (core/song.cpp's ch10_tick_at_second), which turns the game's
     // float seconds back into ticks as the game does and so is off the
     // bit-for-bit surface on purpose. ms_at_tick_f serves the end of a
-    // shaded span (render/track_state.cpp).
+    // shaded span (render/track_state.cpp). Both serve end_at_lead_ms
+    // (core/squeeze_rating.cpp), where the press schedule's SP end lands
+    // when a press is moved off its note; no score reads it.
     double ms_at_tick_f(double ticks) const;
     double tick_at_ms(double ms) const;
 
@@ -223,6 +225,11 @@ public:
 
     // Continuous measure position at a tick.
     double measures_at(double ticks) const;
+
+    // The inverse of measures_at: the sub-tick position the count reaches
+    // `measures` at. Like measures_at it is in doubles, off the scoring
+    // surface; end_at_lead_ms (core/squeeze_rating.h) reads it.
+    double ticks_at(double measures) const;
 
     // The tick `add` whole measures after (or, negative, before) `ticks`,
     // walked span by span in exact fractions and floored to a whole tick
