@@ -2735,5 +2735,137 @@ class MissTraceTest(unittest.TestCase):
         self.assertEqual(read[1][K.MISS_CSV_COLUMNS.index("outcome")], K.MISS_OUTCOME_GRANTED)
 
 
+# padread.ts's ReadProbe and entryBytes run by plain Node (it erases the type
+# annotations; padread.ts imports nothing), with a fake pointer for the entry
+# bytes. The driver reads one case from stdin and prints what each call gave.
+PADREAD_DRIVER = """
+import { readFileSync } from "node:fs";
+const lib = await import(%(url)s);
+const c = JSON.parse(readFileSync(0, "utf8"));
+const out = [];
+try {
+    if (c.entry) {
+        const bytes = Uint8Array.from(c.entry.at);
+        out.push(lib.entryBytes({ readByteArray: (n) => bytes.slice(0, n).buffer },
+                                c.entry.expect));
+    } else {
+        const probe = new lib.ReadProbe(lib.readProbeConfig(c.cfg));
+        probe.start(c.start);
+        for (const op of c.ops) {
+            if (op.op === "enter") {
+                probe.enter(op.thread, op.frame, op.clock, op.score); out.push(null);
+            } else if (op.op === "leave") {
+                probe.leave(op.thread); out.push(null);
+            } else if (op.op === "button") {
+                out.push(probe.answerButton(op.thread, op.action));
+            } else {
+                out.push(probe.answerAxis(op.thread, op.action));
+            }
+        }
+        out.push({ rows: probe.rows, done: probe.done, seen: probe.seen });
+    }
+} catch (e) { out.push({ error: e.message }); }
+console.log(JSON.stringify(out));
+"""
+PADREAD = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "agent", "padread.ts")
+
+
+@unittest.skipIf(NODE is None, "node is not on PATH, so padread.ts cannot run")
+class PadReadNodeTest(unittest.TestCase):
+    """padread.ts, which kit.ts's readProbe hooks go through: which slot-53
+    calls answer, for which thread and action, and the entry-bytes check."""
+
+    CFG = {"answer_read": "GetButtonDown", "action": 1, "axis": 1.0, "at_ms": 100.0,
+           "reads": 2, "context_reads": 2}
+
+    def run_driver(self, case):
+        driver = PADREAD_DRIVER % {"url": json.dumps(pathlib.Path(PADREAD).as_uri())}
+        done = subprocess.run([NODE, "--input-type=module", "-e", driver],
+                              input=json.dumps(case), capture_output=True, text=True,
+                              timeout=NODE_CAP_S, check=False)
+        if done.returncode != 0:
+            raise AssertionError(f"node exited {done.returncode}: {done.stderr}")
+        return json.loads(done.stdout)
+
+    @staticmethod
+    def read(thread, frame, clock, score=0):
+        """One slot-53 call: enter, a Rewired button read and an axis read of
+        the probe's action, leave. Four results: null, the button answer, the
+        axis answer, null."""
+        return [{"op": "enter", "thread": thread, "frame": frame, "clock": clock,
+                 "score": score},
+                {"op": "button", "thread": thread, "action": 1},
+                {"op": "axis", "thread": thread, "action": 1},
+                {"op": "leave", "thread": thread}]
+
+    def test_it_answers_reads_in_a_row_from_the_first_at_or_past_at_ms(self):
+        ops = []
+        for frame, clock in ((5, 90.0), (6, 96.0), (7, 100.0), (8, 104.0), (9, 108.0),
+                             (10, 112.0), (11, 116.0), (12, 120.0)):
+            ops += self.read(7, frame, clock)
+        got = self.run_driver({"cfg": self.CFG, "start": 4, "ops": ops})
+        summary = got[-1]
+        rows = summary["rows"]
+        self.assertEqual([r["frame"] for r in rows if r["answered"]], [7, 8])
+        # Two reads before the first answer and two after the last.
+        self.assertEqual([r["frame"] for r in rows], [5, 6, 7, 8, 9, 10])
+        self.assertTrue(all(r["button_answers"] == 1 and r["axis_answers"] == 1
+                            for r in rows if r["answered"]))
+        self.assertTrue(summary["done"])
+        # Calls 1 and 2 (frames 5, 6) are left to Rewired; 3 and 4 answer.
+        per_call = [got[i * 4 + 1:i * 4 + 3] for i in range(8)]
+        self.assertEqual(per_call[0:2], [[False, None]] * 2)
+        self.assertEqual(per_call[2:4], [[True, 1.0]] * 2)
+        self.assertEqual(per_call[4:8], [[False, None]] * 4)
+
+    def test_it_answers_only_its_thread_and_its_action(self):
+        ops = [{"op": "enter", "thread": 7, "frame": 5, "clock": 100.0, "score": 0},
+               {"op": "button", "thread": 8, "action": 1},
+               {"op": "axis", "thread": 8, "action": 1},
+               {"op": "button", "thread": 7, "action": 2},
+               {"op": "axis", "thread": 7, "action": 2},
+               {"op": "button", "thread": 7, "action": 1},
+               {"op": "axis", "thread": 7, "action": 1},
+               {"op": "leave", "thread": 7},
+               {"op": "button", "thread": 7, "action": 1},
+               {"op": "axis", "thread": 7, "action": 1}]
+        got = self.run_driver({"cfg": self.CFG, "start": 4, "ops": ops})
+        # Another thread, then another action: left to Rewired.
+        self.assertEqual(got[1:5], [False, None, False, None])
+        # The probe's thread and action: answered.
+        self.assertEqual(got[5:7], [True, 1.0])
+        # After the call left: left to Rewired.
+        self.assertEqual(got[8:10], [False, None])
+
+    def test_the_frame_the_hooks_went_in_on_is_never_answered_or_logged(self):
+        ops = self.read(7, 4, 150.0) + self.read(7, 5, 154.0)
+        got = self.run_driver({"cfg": self.CFG, "start": 4, "ops": ops})
+        self.assertEqual([r["frame"] for r in got[-1]["rows"]], [5])
+        self.assertEqual(got[1:3], [False, None])
+
+    def test_two_reads_in_one_frame_are_counted_in_the_frame(self):
+        ops = self.read(7, 5, 100.0) + self.read(7, 5, 101.0) + self.read(7, 6, 105.0)
+        got = self.run_driver({"cfg": self.CFG, "start": 4, "ops": ops})
+        self.assertEqual([r["read_in_frame"] for r in got[-1]["rows"]], [1, 2, 1])
+
+    def test_a_message_without_a_field_is_refused(self):
+        for key in ("answer_read", "action", "axis", "at_ms", "reads", "context_reads"):
+            with self.subTest(key=key):
+                cfg = {k: v for k, v in self.CFG.items() if k != key}
+                got = self.run_driver({"cfg": cfg, "start": 0, "ops": []})
+                self.assertIn(key, got[-1]["error"])
+
+    def test_the_entry_bytes_check_names_a_difference(self):
+        expect = "4C 8B DC 4D"
+        same = self.run_driver({"entry": {"at": [0x4C, 0x8B, 0xDC, 0x4D, 0x89],
+                                          "expect": expect}})
+        self.assertEqual(same[0], {"found": expect, "same": True})
+        other = self.run_driver({"entry": {"at": [0xE9, 0x8B, 0xDC, 0x4D, 0x89],
+                                           "expect": expect}})
+        self.assertEqual(other[0], {"found": "E9 8B DC 4D", "same": False})
+        bad = self.run_driver({"entry": {"at": [1], "expect": "not bytes"}})
+        self.assertIn("not a list of bytes", bad[0]["error"])
+
+
 if __name__ == "__main__":
     unittest.main()
