@@ -33,7 +33,10 @@
 #include "core/scoring.h"
 #include "corpus_util.h"
 #include "parse/song.h"
+#include "record_fixtures.h"  // test::make_ch10_fill_song, the two-fill chart's builder
 #include "replay_schedule.h"
+#include "search/graph.h"
+#include "search/pather.h"
 #include "source_tree.h"  // for_each_source_file, the shared walk of the repo
 
 using namespace hydra;
@@ -303,24 +306,44 @@ TEST_CASE("schedule: paid_by matches in_sp on every corpus path") {
     }
 }
 
-TEST_CASE("schedule: declined chords are the skipped fill ticks") {
-    // On the corpus: the declined rows are exactly the skipped fills, and
-    // each one sends every gem of its chord but the chord's activation note
-    // (Chord::activation_note).
+TEST_CASE("schedule: a passed-over fill is declined exactly when it has time to spare") {
+    // On the corpus: the declined rows are exactly the fills some activation
+    // passed over (Activation::skipped_fill_ticks) for which
+    // early_fill_needs_timing is false on that fill's own figure
+    // (Activation::skipped_fill_e_offsets, at the same place). The schedule
+    // times no early hit, so a fill that needs one never appears and its
+    // chord is pressed in full (D102); a row that is not declined carries no
+    // kept_gems. Each declined row sends every gem of its chord but the
+    // chord's activation note (Chord::activation_note).
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     size_t declined_rows = 0;
-    size_t skipped_ticks = 0;
+    size_t left_out_ticks = 0;
+    size_t with_time_to_spare = 0;
+    size_t needing_an_early_hit = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song& song,
                                       const std::vector<const Activation*>& acts, const PathReplay& pr,
                                       const json& s) {
         INFO(path);
-        std::set<int64_t> skipped;
-        for (const Activation* a : acts)
-            skipped.insert(a->skipped_fill_ticks.begin(), a->skipped_fill_ticks.end());
-        skipped_ticks += skipped.size();
+        std::set<int64_t> left_out;
+        for (const Activation* a : acts) {
+            REQUIRE(a->skipped_fill_e_offsets.size() == a->skipped_fill_ticks.size());
+            for (size_t k = 0; k < a->skipped_fill_ticks.size(); ++k) {
+                if (early_fill_needs_timing(a->skipped_fill_e_offsets[k])) {
+                    ++needing_an_early_hit;
+                } else {
+                    ++with_time_to_spare;
+                    left_out.insert(a->skipped_fill_ticks[k]);
+                }
+            }
+        }
+        left_out_ticks += left_out.size();
         std::set<int64_t> marked;
         for (const json& row : s["chords"]) {
-            if (!row["declined"].get<bool>()) continue;
+            if (!row["declined"].get<bool>()) {
+                INFO("chord " << row["index"].get<int>());
+                CHECK_FALSE(row.contains("kept_gems"));
+                continue;
+            }
             ++declined_rows;
             marked.insert(row["tick"].get<int64_t>());
             const ReplayChord& c = pr.result.chords[row["index"].get<size_t>()];
@@ -333,11 +356,116 @@ TEST_CASE("schedule: declined chords are the skipped fill ticks") {
             INFO("chord " << c.index);
             CHECK(sent == want);
         }
-        CHECK(marked == skipped);
+        CHECK(marked == left_out);
     });
-    CHECK(declined_rows == skipped_ticks);
-    // With no skipped fill on any stored path every check above is empty.
-    CHECK(skipped_ticks > 0);
+    CHECK(declined_rows == left_out_ticks);
+    // With no passed-over fill of one kind, half the rule above is checked on
+    // nothing.
+    CHECK_MESSAGE(with_time_to_spare > 0, "no corpus path passes over a fill with time to spare");
+    CHECK_MESSAGE(needing_an_early_hit > 0, "no corpus path passes over a fill that needs an early hit");
+}
+
+TEST_CASE("schedule: each activation's entry lists every fill it passed over") {
+    // On the corpus: each activation's "skipped_fills" has one entry per
+    // Activation::skipped_fill_ticks, in that order, with the fill's own
+    // figure (Activation::skipped_fill_e_offsets), and its "left_out" is the
+    // same answer the fill's chord row gives as "declined".
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    size_t entries = 0;
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&,
+                                      const std::vector<const Activation*>& acts, const PathReplay&,
+                                      const json& s) {
+        INFO(path);
+        REQUIRE(s["activations"].size() == acts.size());
+        std::map<int64_t, bool> declined_at;
+        for (const json& row : s["chords"]) declined_at[row["tick"].get<int64_t>()] = row["declined"].get<bool>();
+        for (size_t a = 0; a < acts.size(); ++a) {
+            const Activation& act = *acts[a];
+            INFO("the activation at tick " << act.timecode.ticks());
+            const json& fills = s["activations"][a]["skipped_fills"];
+            REQUIRE(fills.size() == act.skipped_fill_ticks.size());
+            REQUIRE(act.skipped_fill_e_offsets.size() == act.skipped_fill_ticks.size());
+            for (size_t k = 0; k < fills.size(); ++k) {
+                ++entries;
+                INFO("fill " << k);
+                CHECK(fills[k]["tick"].get<int64_t>() == act.skipped_fill_ticks[k]);
+                CHECK(fills[k]["e_offset_ms"].get<double>() == act.skipped_fill_e_offsets[k]);
+                const auto row = declined_at.find(act.skipped_fill_ticks[k]);
+                REQUIRE(row != declined_at.end());
+                CHECK(fills[k]["left_out"].get<bool>() == row->second);
+            }
+        }
+    });
+    // With no passed-over fill on any stored path every check above is empty.
+    CHECK(entries > 0);
+}
+
+TEST_CASE("schedule: of two fills passed over, the one that needs an early hit is pressed in full") {
+    // The chart "each passed-over fill keeps its own e_offset" in
+    // test_fills_and_skips.cpp uses, from the same helper: 120 BPM at 480
+    // ticks a beat, a note every 960 ticks, phrases ending at 960 and at
+    // kReadyTick, fills ending at 19200 (A), 24960 (B, 3456 ticks long) and
+    // 28800 (C), under the 1.0 fill rule, with the path pinned to activate on
+    // C. A is passed over with time to spare and B with SP late, so the
+    // schedule leaves out A's gem and presses B in full. Every chord is one
+    // Red, its own activation note, so A sends nothing.
+    constexpr int64_t kReadyTick = 18048;
+    const Song song = test::make_ch10_fill_song(kReadyTick);
+    ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
+
+    std::vector<int64_t> fill_ticks;
+    for (const SongTimestamp& ts : song.sequence)
+        if (ts.has_activation()) fill_ticks.push_back(ts.timecode.ticks());
+    REQUIRE(fill_ticks.size() == 3);
+
+    const TargetResult pinned = search_target(graph, activation_pins({fill_ticks[2]}));
+    REQUIRE(!pinned.paths.empty());
+    const Path& path = pinned.paths.front();
+    std::vector<const Activation*> acts;
+    for (const Activation& a : path.walk_activations()) acts.push_back(&a);
+    REQUIRE(acts.size() == 1);
+    const Activation& act = *acts.front();
+    REQUIRE(act.skipped_fill_ticks == std::vector<int64_t>{fill_ticks[0], fill_ticks[1]});
+    REQUIRE(act.skipped_fill_e_offsets.size() == 2);
+    // The case's premise, read from the rule's owner: A has time to spare and
+    // B needs an early hit.
+    REQUIRE_FALSE(early_fill_needs_timing(act.skipped_fill_e_offsets[0]));
+    REQUIRE(early_fill_needs_timing(act.skipped_fill_e_offsets[1]));
+
+    const PathReplay pr = replay_stored_path(song, path);
+    const json s = schedule::schedule_json(song, acts, pr.result, core::default_rules());
+    INFO(s["refusals"].dump());
+    const auto row_at = [&](int64_t tick) -> const json& {
+        for (const json& row : s["chords"])
+            if (row["tick"].get<int64_t>() == tick) return row;
+        FAIL("no chord row at tick " << tick);
+        throw std::logic_error("unreachable");
+    };
+
+    // B: not declined, no kept_gems, and its presses send every gem.
+    const json& b = row_at(fill_ticks[1]);
+    CHECK_FALSE(b["declined"].get<bool>());
+    CHECK_FALSE(b.contains("kept_gems"));
+    CHECK_FALSE(b["refused"].get<bool>());
+    const int b_index = b["index"].get<int>();
+    std::set<size_t> b_sent;
+    for (const json& p : s["presses"])
+        if (p["chord"].get<int>() == b_index)
+            for (size_t g : p["gems"].get<std::vector<size_t>>()) b_sent.insert(g);
+    std::set<size_t> b_all;
+    for (size_t g = 0; g < b["gems"].size(); ++g) b_all.insert(g);
+    CHECK(b_sent == b_all);
+
+    // A: declined, as today, with nothing left to send.
+    const json& a = row_at(fill_ticks[0]);
+    CHECK(a["declined"].get<bool>());
+    CHECK(a["kept_gems"].empty());
+
+    // The activation's entry says the same.
+    const json& fills = s["activations"][0]["skipped_fills"];
+    REQUIRE(fills.size() == 2);
+    CHECK(fills[0]["left_out"].get<bool>());
+    CHECK_FALSE(fills[1]["left_out"].get<bool>());
 }
 
 TEST_CASE("schedule: ends_sp marks the chord where each window's Star Power is over") {
@@ -1762,12 +1890,47 @@ TEST_CASE("schedule: a squeeze timed from an unplanned read is refused by name")
     }
 }
 
+namespace {
+// `act` passes over the one fill at `tick` with time to spare, so the
+// schedule leaves its gem out. The figure is test input; the helper checks
+// that early_fill_needs_timing calls it time to spare.
+void pass_over_with_time_to_spare(Activation& act, int64_t tick) {
+    constexpr double figure_ms = 100.0;
+    REQUIRE_FALSE(early_fill_needs_timing(figure_ms));
+    act.skipped_fill_ticks = {tick};
+    act.skipped_fill_e_offsets = {figure_ms};
+}
+}  // namespace
+
+TEST_CASE("schedule: an activation with no figure for a passed-over fill is not scheduled") {
+    // A hand-built activation that names a passed-over fill but holds no
+    // figure for it is not one record: whether that fill appears cannot be
+    // read, so the schedule throws rather than pick an answer.
+    Overfill o = overfill();
+    o.act.skipped_fill_ticks = {3072};
+    o.act.skipped_fill_e_offsets.clear();
+    CHECK_THROWS_AS(schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules()),
+                    std::runtime_error);
+}
+
 TEST_CASE("schedule: a skipped fill with no chord under it writes a refusal") {
     // A skipped fill with no chord under it: the two inputs are not of one
     // chart. The line is written; there is no chord row to flag.
     {
         Overfill o = overfill();
+        pass_over_with_time_to_spare(o.act, 3000);
+        const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
+        INFO(s["refusals"].dump());
+        CHECK(refusal_says(s, {"no chord at skipped fill"}));
+    }
+    // The same for a fill that needs an early hit: its chord is pressed in
+    // full, but a fill with no chord under it is still a chart mismatch.
+    {
+        Overfill o = overfill();
+        constexpr double figure_ms = -10.0;
+        REQUIRE(early_fill_needs_timing(figure_ms));
         o.act.skipped_fill_ticks = {3000};
+        o.act.skipped_fill_e_offsets = {figure_ms};
         const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
         INFO(s["refusals"].dump());
         CHECK(refusal_says(s, {"no chord at skipped fill"}));
@@ -1784,7 +1947,7 @@ TEST_CASE("schedule: a refused far press is not written as a press row") {
         Overfill o{plain_song({0, 768, 1536, 3060, 3072, 3840}), Activation{}};
         o.song.sequence[4].chord.add_note(NoteColor::Kick);
         o.act = overfill().act;
-        o.act.skipped_fill_ticks = {3060};
+        pass_over_with_time_to_spare(o.act, 3060);
         const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
         INFO(s["refusals"].dump());
         CHECK(s["chords"][3]["declined"].get<bool>());
@@ -1888,7 +2051,7 @@ TEST_CASE("schedule: a squeeze-out that is also a skipped fill") {
     // it goes late, and the activation note is pressed nowhere.
     {
         Overfill o = overfill();
-        o.act.skipped_fill_ticks = {3072};
+        pass_over_with_time_to_spare(o.act, 3072);
         const Chord& chord4 = o.song.sequence[4].chord;
         const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}),
                                                rules_with(core::SqOutRule::FirstNote));
@@ -1913,7 +2076,7 @@ TEST_CASE("schedule: a squeeze-out that is also a skipped fill") {
     {
         Overfill o = overfill();
         o.song.sequence[4].chord.add_note(NoteColor::Yellow);
-        o.act.skipped_fill_ticks = {3072};
+        pass_over_with_time_to_spare(o.act, 3072);
         const Chord& chord4 = o.song.sequence[4].chord;
         const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}),
                                                rules_with(core::SqOutRule::FirstNote));
@@ -1949,7 +2112,7 @@ TEST_CASE("schedule: a squeeze-out that is also a skipped fill") {
             o.song.sequence[4].chord = Chord{};
             o.song.sequence[4].chord.add_note(NoteColor::Red);
         }
-        o.act.skipped_fill_ticks = {3072};
+        pass_over_with_time_to_spare(o.act, 3072);
         const Chord& chord4 = o.song.sequence[4].chord;
         const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), rules_with(c.rule));
         INFO(s["refusals"].dump());
