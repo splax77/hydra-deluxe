@@ -545,8 +545,12 @@ docs/clone-hero/03-timing.md), or null when it has none. On one pad the
 game hits notes in chart order (TM-50), so when a press must be judged before
 earlier notes on its pads would be, every one of those notes that would still
 be unhit moves early, in chart order, each judged strictly after the one
-before it and inside its own window, with the room shared out equally
-(`chain_judge_times` in tools/replay_schedule.cpp). A press judged after its
+before it and inside its own window, with the most room each press can have
+and each aimed at the middle of its stretch (`chain_judge_times` in
+tools/replay_schedule.cpp). A moved press with no room inside its window, or
+on the wrong side of the Star Power end it is judged by, is not written: its
+chord is refused, and so is any press timed from the end read after that chord.
+A press judged after its
 own chord's time, such as an anchor led late, does the same the other way:
 the later notes on its pads that it would take move late, in chart order,
 after it. A chord whose own time changes Star Power stays put inside such a
