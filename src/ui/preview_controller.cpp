@@ -382,6 +382,11 @@ void PreviewController::open_audio_device() {
         // The audio does not move while no device pulls it, so the
         // transport's own seek puts it back at the clock's place.
         transport_.seek_ms(transport_.now_ms());
+    } else {
+        // A chart with no audio has nothing for a device to play: a failure
+        // left from the song before it is over, with its warning.
+        device_failed_ = false;
+        audio_warning_.clear();
     }
 }
 
