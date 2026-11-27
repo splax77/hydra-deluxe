@@ -25,7 +25,7 @@ before the score read after a press, which no column times).
 player a kit run uses (D339). Its fake
 Frida script is then a fake game: stall_game.mjs, beside this file, a Node
 process that runs the kit agent's real frame scheduler on a wall-clock frame
-ticker with its own song clock, takes the real `play`, `retime` and
+ticker with its own song clock, takes the real `play` and
 `stop_play` messages and sends the real event batches. The forced block then
 lands on play_in_game's thread, the one that takes the agent's events.
 play_once runs one pass of either timing and reports what the tests check.
@@ -666,8 +666,8 @@ def _play_pass(n: int, chords, tracker: StepTracker, sink: _Sink, folder: str,
 @dataclass
 class GameReport:
     """What a game-timed pass saw beyond its RunResult. `reported` counts
-    the agent's reports of each seq as play_in_game took them (a sent,
-    dropped or skipped event each), and `fires` the fake game's writes of
+    the agent's reports of each seq as play_in_game took them (a sent or
+    skipped event each), and `fires` the fake game's writes of
     each seq. `posts` holds each message play_in_game posted, as (type,
     seconds since the pass began). `end_reads` holds when each end read
     returned, on the same clock. `latest_take_ms` is the most any sent
@@ -693,8 +693,7 @@ class _TappedPlayer:
         event = self._player.events.get(timeout=timeout)
         kind = event.get("kind") if isinstance(event, dict) else None
         seqs = (event.get("seqs") or [] if kind == kit_tools.EVENT_SKIPPED
-                else [event.get("seq")] if kind in (kit_tools.EVENT_SENT,
-                                                    kit_tools.EVENT_DROPPED) else [])
+                else [event.get("seq")] if kind == kit_tools.EVENT_SENT else [])
         for seq in seqs:
             self._report.reported[seq] = self._report.reported.get(seq, 0) + 1
         if kind == kit_tools.EVENT_SENT and event.get("down_ms") is not None:
@@ -723,8 +722,7 @@ def _game_pass(n: int, chords, tracker: StepTracker, sink: _Sink, folder: str,
                end_read_block_s: Optional[float] = None):
     """One pass of play_chart.play_in_game on the fake game. With
     `end_read_block_s`, the first end read blocks that long before it
-    returns, on play_in_game's thread, so its retime goes out that much
-    later."""
+    returns, on play_in_game's thread."""
     now = time.perf_counter
     began = now()
     report = GameReport()
@@ -775,11 +773,10 @@ def _game_pass(n: int, chords, tracker: StepTracker, sink: _Sink, folder: str,
 
 @dataclass
 class PassReport:
-    """One pass of play_once: its RunResult and its press log's line, the
-    retime_missed rows, and for a game-timed pass its GameReport."""
+    """One pass of play_once: its RunResult and its press log's line, and
+    for a game-timed pass its GameReport."""
     result: play_chart.RunResult
     log_line: str
-    retime_missed: int
     game: Optional[GameReport] = None
 
 
@@ -801,14 +798,12 @@ def play_once(chords, *, timing: str, sink: str, folder: str, cap_s: float,
                                                       cap_s, out, block_s)
         else:
             if end_read_block_ms is not None:
-                raise ValueError("an end read block needs the game timing, whose end reads "
-                                 "post a retime")
+                raise ValueError("an end read block needs the game timing, the only "
+                                 "timing that reads the Star Power end")
             result, log_line, _kit = _play_pass(1, chords, tracker, press_log, folder,
                                                 cap_s, reply_s, out)
             game = None
-    missed = sum(1 for row in result.rows
-                 if row.get("agent_note") == kit_tools.NOTE_RETIME_MISSED)
-    return PassReport(result, log_line, missed, game)
+    return PassReport(result, log_line, game)
 
 
 def run_harness(chords, *, sink: str, folder: str, threshold_ms: float, minutes: float,
@@ -852,19 +847,15 @@ def run_harness(chords, *, sink: str, folder: str, threshold_ms: float, minutes:
                     break
                 n += 1
                 press_log = _Sink(sink, os.path.join(folder, f"press-{n}.csv"))
-                missed = ""
                 if timing == TIMING_GAME:
                     result, log_line, kit_line, _game = _game_pass(
                         n, chords, tracker, press_log, folder, left_s, out)
-                    missed = (f", {kit_tools.NOTE_RETIME_MISSED} "
-                              + str(sum(1 for row in result.rows if row.get("agent_note")
-                                        == kit_tools.NOTE_RETIME_MISSED)))
                 else:
                     result, log_line, kit_line = _play_pass(
                         n, chords, tracker, press_log, folder, left_s, reply_s, out)
                 dropped += result.dropped
                 out(f"pass {n}: {result.stop}, sent {result.sent}, dropped {result.dropped}"
-                    f"{missed}; {log_line}; kit log: {kit_line}")
+                    f"; {log_line}; kit log: {kit_line}")
                 if result.stop == "cap":
                     out("cap reached")
                     break

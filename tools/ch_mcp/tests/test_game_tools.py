@@ -65,7 +65,6 @@ from tools.ch_probe import probe_songs  # noqa: E402
 from tools.ch_probe import input_driver  # noqa: E402
 from tools.ch_probe.process import ProcessNotFoundError, _find_pid_by_name  # noqa: E402
 from tools.ch_probe.experiments import edge_probe, play_chart  # noqa: E402
-from tools.ch_probe.tests import test_play_in_game as TPIG  # noqa: E402
 from tools.ch_probe.experiments.overlay_logs import (  # noqa: E402
     KIT_PRESS_COLUMNS, PRESS_LOG_COLUMNS, TIMING_PRESS_COLUMNS)
 from tools.ch_probe.tests.test_play_chart import (  # noqa: E402
@@ -2054,28 +2053,6 @@ class GameToolsTest(unittest.TestCase):
         for cells, row in zip(printed, reversed(rows)):
             for column in ("index", "frame_gap_ms", "agent_note"):
                 self.assertEqual(cells[columns.index(column)], row[column], column)
-
-    def test_the_status_shows_no_frame_in_band_on_the_row_that_says_it(self):
-        # A row whose agent_note says no_frame_in_band (the press row's own
-        # word, kit_tools.NOTE_NO_FRAME_IN_BAND) is printed with that word in
-        # its agent_note cell; a row without it prints an empty cell. The
-        # rows are a real run's, with one row's note set.
-        from tools.ch_mcp import kit_tools
-        path = os.path.join(_REPO_ROOT, "testdata", "ch_runs", "ls-g2-run1", "press-1.csv")
-        with open(path, encoding="utf-8", newline="") as f:
-            rows = list(csv.DictReader(f))
-        self.assertGreater(len(rows), 1)
-        self.assertEqual(rows[0]["agent_note"], "")
-        rows[1]["agent_note"] = kit_tools.NOTE_NO_FRAME_IN_BAND
-        tools = GT.GameTools(None, threading.RLock(), os.path.join(self.tmp, "scratch"))
-        tools._play = GT._PlaySession(score_json="score.json", chord_count=len(rows),
-                                      log_path=None, rows=rows)
-        lines = tools.ch_play_status().splitlines()
-        start = next(i for i, line in enumerate(lines) if line.startswith("rows, newest first ("))
-        columns = lines[start][len("rows, newest first ("):-len("):")].split(", ")
-        notes = [line[2:].split(", ")[columns.index("agent_note")] for line in lines[start + 1:]]
-        self.assertEqual(notes, [row["agent_note"] for row in reversed(rows)])
-        self.assertEqual(notes.count(kit_tools.NOTE_NO_FRAME_IN_BAND), 1)
 
     # -- a song held at its first frame ------------------------------------------------
 
@@ -4677,28 +4654,6 @@ class DroppedStatusTest(unittest.TestCase):
         lines = self._ended(rows, play_chart.RunResult(
             stop="done", sent=1, rows=list(rows[-1:]), jumped_back=0))
         self.assertFalse([line for line in lines if "jumped back" in line], lines)
-
-    def test_a_chord_whose_later_group_alone_was_dropped_is_marked(self):
-        # The real kit-route play (play_chart.play_in_game) on a fake kit
-        # agent, as test_play_in_game drives it: chord 0 is split in two order
-        # groups, its head sent and its later group dropped; chord 1 is one
-        # press, dropped.
-        K = TPIG.K
-        head = TPIG.press(0, 1000.0, [Lane.RED])
-        later = TPIG.press(0, 1000.0, [Lane.BLUE], group=1, follows=0)
-        lone = TPIG.press(1, 2000.0, [Lane.YELLOW])
-        chords = [TPIG.chord(0, 1000.0, head, later), TPIG.chord(1, 2000.0, lone)]
-        events = [TPIG.started(), TPIG.sent_event(0, 0, 1000.0, 0, 50),
-                  {**TPIG.sent_event(1, 0, 1001.0, 50, 50), "kind": K.EVENT_DROPPED},
-                  {**TPIG.sent_event(2, 1, 2000.0, 50, 50), "kind": K.EVENT_DROPPED},
-                  TPIG.stopped(K.STOP_REASON_DONE)]
-        result = TPIG.run(chords, TPIG.FakePlayer({K.PLAY_TYPE: [events]}))
-        self.assertEqual(result.stop, play_chart.STOP_DONE, result.message)
-        line = GT.dropped_line(result.rows)
-        self.assertEqual(line, f"dropped: chords 0 {GT.LATER_GROUP_ONLY}, 1")
-        # The marked chord counts as sent and the other as dropped, as before.
-        self.assertEqual((result.sent, result.dropped), (1, 1))
-        self.assertIn(line, self._ended(result.rows, result))
 
 
 class SongSpeedStateTest(TFT.Rig):
