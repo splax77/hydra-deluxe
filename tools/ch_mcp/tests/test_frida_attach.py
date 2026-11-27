@@ -105,9 +105,10 @@ OS_CALLS_PINNED = ("QueryPerformanceCounter", "QueryPerformanceFrequency")
 _OS_LIST = re.compile(r"\bOS_CALLS\s*=\s*\[([^\]]*)\]")
 # The start of a NativeFunction's arguments when its address is a module's
 # export: group 1 is the module's name, group 3 the export's name when it is
-# a string literal.
+# a string literal that is the whole argument and is followed by the
+# NativeFunction's next argument (so "Name" + x, or "Name").add(8), has none).
 _EXPORT_ADDRESS = re.compile(
-    r"\s*\(\s*(\w+)\s*\.\s*getExportByName\s*\(\s*(?:([\"'])(\w+)\2\s*)?")
+    r"\s*\(\s*(\w+)\s*\.\s*getExportByName\s*\(\s*(?:([\"'])(\w+)\2\s*\)\s*,)?")
 _KERNEL32 = re.compile(
     r"\s*Process\s*\.\s*getModuleByName\s*\(\s*([\"'])" + re.escape(OS_MODULE)
     + r"\1\s*\)\s*")
@@ -1750,6 +1751,18 @@ class AllowedCallsTest(unittest.TestCase):
         texts = {KIT_AGENT: kit + added + "\n"}
         self.one_finding(texts, KIT_AGENT, len(kit.splitlines()) + 1,
                          f"is not looked up as {OS_MODULE}", added)
+
+    def test_an_os_export_address_changed_after_its_literal_fails(self):
+        # A listed name with something added to it or its address is not that
+        # export, so it is a finding, not a pass.
+        kit = self.real_texts()[KIT_AGENT]
+        for tail in ('+ "x")', ').add(8)'):
+            added = ('function stray() { const k = Process.getModuleByName("kernel32.dll"); '
+                     f'new NativeFunction(k.getExportByName("{OS_CALLS_PINNED[0]}"{tail}, '
+                     '"int", ["pointer"]); }')
+            texts = {KIT_AGENT: kit + added + "\n"}
+            self.one_finding(texts, KIT_AGENT, len(kit.splitlines()) + 1,
+                             "an OS export looked up by a name that is not a literal")
 
     def test_an_os_export_by_a_name_that_is_not_a_literal_fails(self):
         kit = self.real_texts()[KIT_AGENT]
