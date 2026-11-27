@@ -1562,11 +1562,13 @@ interface PadReadBlock {
     timed_list: { offset: string };
 }
 
+// An offset pad_read.json writes as 0x and hex digits. Number reads the 0x
+// prefix as hex, so the base comes from the file's text, not from kit.ts.
 function padReadHex(text: unknown, what: string): number {
     if (typeof text !== "string" || !/^0x[0-9A-Fa-f]+$/.test(text)) {
         throw new Error(`pad_read: ${what} is not a hex number: ${JSON.stringify(text)}`);
     }
-    return parseInt(text, 16);
+    return Number(text);
 }
 
 // Which pad path the song's drums player is on (the pad_read message): the
