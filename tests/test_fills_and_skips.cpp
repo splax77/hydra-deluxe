@@ -424,7 +424,10 @@ static double corpus_fill_deadline_ms(const Song& song, int64_t tick, const app:
 // arrival tick comes from. A tied variant that shares a passed fill with its
 // leader's activation at the same tick, with a different ready time, is the
 // case where the leader's figure would be wrong; the corpus must hold one,
-// or the per-fill check could not catch a fold that hands it over.
+// or the per-fill check could not catch a fold that hands it over. The count
+// cannot tell a fill passed after the fold (spliced from the leader) from one
+// both paths passed on their own before it, since an Activation does not
+// store its fold tick; it is a floor on the corpus, not proof of the splice.
 TEST_CASE("Skipped fills: every corpus activation keeps one e_offset per passed-over fill") {
     int passed = 0, several = 0, shared_apart = 0;
     for (const app::AnalysisSettings& cfg :
