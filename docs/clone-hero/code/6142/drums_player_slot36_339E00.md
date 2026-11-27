@@ -7,4 +7,4 @@ Plain version: with no list set it returns false at once. With a list set it han
 - Lines 13 and 14: when the player's field at +0x1F0 is null, jump to lines 28 to 34: return false and set the out time to 0.
 - Lines 15 to 22: otherwise call `0x1166BE0` with the player, the time, the out pointer and the list at the +0x1F0 object's +0x60.
 
-What it does not show: what sets +0x1F0. `DrumsPlayer`'s setup `0x33C560` and `BasePlayer` `0x20A6B3` store to it; neither was traced here.
+What it does not show: what sets +0x1F0. `DrumsPlayer`'s setup `0x33C560` and `BasePlayer` at 0x20A6B3 store to it; neither was traced here.

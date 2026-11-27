@@ -1628,6 +1628,63 @@ async function frameProbe(m: Message) {
     };
 }
 
+// pad_read.json, as the pad_read message carries it whole.
+interface PadReadBlock {
+    player_image: string;
+    player_class: string;
+    pad_path_byte: { name: string; offset: string };
+    timed_list: { offset: string };
+}
+
+// An offset pad_read.json writes as 0x and hex digits. Number reads the 0x
+// prefix as hex, so the base comes from the file's text, not from kit.ts.
+function padReadHex(text: unknown, what: string): number {
+    if (typeof text !== "string" || !/^0x[0-9A-Fa-f]+$/.test(text)) {
+        throw new Error(`pad_read: ${what} is not a hex number: ${JSON.stringify(text)}`);
+    }
+    return Number(text);
+}
+
+// Which pad path the song's drums player is on (the pad_read message): the
+// player engineByPath's walk finds is read at the two offsets pad_read.json
+// gives, and the reply carries the byte and the pointer as read. It refuses
+// unless the player's class is the block's player_class and the byte's field
+// name resolves to the offset listed. It reads only; kit_tools.pad_read_of
+// says what the two values mean.
+function padRead(m: Message) {
+    const block = m.block as PadReadBlock;
+    if (typeof block !== "object" || block === null) {
+        throw new Error("pad_read needs a \"block\"");
+    }
+    const byteAt = padReadHex(block.pad_path_byte?.offset, "pad_path_byte's offset");
+    const listAt = padReadHex(block.timed_list?.offset, "timed_list's offset");
+    return engineByPath(m, (player: Il2Cpp.Object): object => {
+        const want = Il2Cpp.domain.assembly(block.player_image).image.class(block.player_class);
+        if (!player.class.handle.equals(want.handle)) {
+            throw new Error(`the live player is a ${player.class.name}, not a `
+                            + `${block.player_class}; nothing read`);
+        }
+        const resolved = want.field(block.pad_path_byte.name).offset;
+        if (resolved !== byteAt) {
+            throw new Error(`pad_path_byte (${block.pad_path_byte.name}) is at `
+                            + `+0x${resolved.toString(16)}, not the listed `
+                            + `${block.pad_path_byte.offset}; nothing read`);
+        }
+        return { player_class: player.class.name,
+                 pad_path_byte: player.handle.add(byteAt).readU8(),
+                 timed_list: hex(player.handle.add(listAt).readPointer()) };
+    });
+}
+
+// What engineByPath replies with when the message asks for the engine.
+function engineOfPlayer(player: Il2Cpp.Object): object {
+    const engine = player.field<Il2Cpp.Object>("engine").value;
+    if (isNothing(engine)) {
+        throw new Error("the player's engine field is null");
+    }
+    return { engine: hex(engine.handle) };
+}
+
 // The engine by the pointer path, for a song held at its first frame, whose
 // still clock the moving-clock search cannot find: on the next
 // GameManager.Update return, on the game's thread, it reads that
@@ -1639,8 +1696,11 @@ async function frameProbe(m: Message) {
 // player, so it refuses unless exactly one entry is left; with more it would
 // have to pick one. The one-shot hook is gamemanager.ts's
 // nextGameManagerUpdate, placed and taken out on the game's main thread; the
-// message's required cap_s bounds the wait for that Update.
-async function engineByPath(m: Message) {
+// message's required cap_s bounds the wait for that Update. `read` says what
+// the reply holds of that player, beside the GameManager, the player and the
+// frame: its engine by default, the pad path for padRead.
+async function engineByPath(m: Message,
+                            read: (player: Il2Cpp.Object) => object = engineOfPlayer) {
     const capS = needAbove0(m, "cap_s");
     if (play !== null) {
         throw new Error("a play is running: send stop_play first");
@@ -1672,11 +1732,7 @@ async function engineByPath(m: Message) {
                 + "the path needs exactly one live player");
         }
         const player = live[0];
-        const engine = player.field<Il2Cpp.Object>("engine").value;
-        if (isNothing(engine)) {
-            throw new Error("the player's engine field is null");
-        }
-        return { engine: hex(engine.handle), game_manager: hex(self),
+        return { ...read(player), game_manager: hex(self),
                  player: hex(player.handle), frame: frameCount() };
     };
     const found = await nextGameManagerUpdate(capS * MS_PER_S, onFrame,
@@ -1727,6 +1783,8 @@ function answer(m: Message): Promise<object> {
             return frameProbe(m);
         case "engine_by_path":
             return engineByPath(m);
+        case "pad_read":
+            return padRead(m);
         case "miss_trace_start":
             return settled(() => missTraceStart(m));
         case "miss_trace_count":
