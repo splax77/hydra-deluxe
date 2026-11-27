@@ -291,6 +291,17 @@ class ServerTest(unittest.TestCase):
                        {"seconds": cap * 3, "write_at": second},
                        {"seconds": cap, "write_at": "nowhere"}])
 
+    def test_ch_kit_read_probe_hands_its_four_arguments_to_the_kit(self):
+        # Each argument outside its range is refused before any kit is
+        # needed, naming the value given, so each case's reply shows the
+        # argument reached the method.
+        cap = KT.FRAME_PROBE_SECONDS
+        base = {"pad": "red", "at_ms": 1000.0, "reads": 2, "seconds": cap}
+        self._reaches("ch_kit_read_probe", self.helper.kit.ch_kit_read_probe, [
+            {**base, "pad": "kick"}, {**base, "at_ms": -5.0}, {**base, "reads": 0},
+            {**base, "seconds": cap * 2}])
+        self.assertNotIn("default", self._schema("ch_kit_read_probe")["seconds"])
+
     def test_ch_kit_frame_probe_has_no_default_write_at(self):
         # The schema makes write_at required: a call without it is refused,
         # naming the word.

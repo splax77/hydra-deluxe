@@ -264,6 +264,13 @@ class Rig(unittest.TestCase):
         self.events.append("find clock")
         return self.CLOCK_ADDR
 
+    # The engine score address the read probe tests' finder hands back.
+    SCORE_ADDR = 0x2_0000_1094
+
+    def find_addresses(self):
+        self.events.append("find addresses")
+        return self.CLOCK_ADDR, self.SCORE_ADDR
+
     def tools(self, replies=(), attached=True, setting="0", documents_dir=None,
               real_frida_tools=False):
         """KitTools on the rig. `documents_dir` reads pause_on_focus_lost from
@@ -287,7 +294,8 @@ class Rig(unittest.TestCase):
         tools = K.KitTools(self.game, frida_tools, lock,
                            agent_dir=self.agent_dir, frida_mod=self.frida,
                            wait=instant_wait, now=self.clock.now, sleep=self.clock.sleep,
-                           read_settings=read_settings, find_clock=self.find_clock)
+                           read_settings=read_settings, find_clock=self.find_clock,
+                           find_addresses=self.find_addresses)
         # Detach before the temp folder goes, so Windows can delete the log.
         self.addCleanup(lambda: tools._agent is not None and tools._agent.detach())
         self.game.kit_source = lambda: kit_press_of(tools)
@@ -1761,6 +1769,13 @@ class PadReadLineTest(unittest.TestCase):
                 else:
                     self.assertIn(f"the timed list at +{list_at} is not null, 0x1f2e3d40", line)
 
+    def test_the_read_probe_answers_the_read_the_pad_read_names(self):
+        # A clear byte is the GetButtonDown path and a set one the GetButton
+        # path, and the probe answers that same read.
+        self.assertEqual(K.read_probe_answer(K.pad_read_of(self._reply(0, "0"))),
+                         "GetButtonDown")
+        self.assertEqual(K.read_probe_answer(K.pad_read_of(self._reply(1, "0"))), "GetButton")
+
     def test_any_byte_but_zero_is_the_getbutton_path(self):
         # Slot 53's test is a compare with 0 and a jne (the listing line
         # pad_read.json's read_at names), so any set value takes GetButton.
@@ -1803,6 +1818,214 @@ class PadReadLineTest(unittest.TestCase):
                 line = f.read().splitlines()[int(line_no) - 1]
             with self.subTest(key=key, cite=cite):
                 self.assertIn(f"+ {block[key]['offset'].lower()}]", line)
+
+
+class ReadProbeTest(Rig):
+    """ch_kit_read_probe and read_probe_lines, task FT2 of
+    docs/superpowers/plans/2026-11-26-frame-tied-press.md: one pad answered
+    inside the drums player's pad read, judged against LS3's pass line."""
+
+    @staticmethod
+    def pad_reply(byte=0, timed="0"):
+        """A pad_read reply in kit.ts's shape (kit.ts's padRead)."""
+        return {"pad_path_byte": byte, "timed_list": timed, "player_class": "DrumsPlayer",
+                "game_manager": "10", "player": "2a0", "frame": 7}
+
+    @staticmethod
+    def probe_reply(scores, answered, frames=None, in_frame=None, reads=None,
+                    answer_read="GetButtonDown", button_answers=2, failure=None,
+                    hooks_out=True, unhook_error=None, done=True):
+        """A read_probe reply in kit.ts's shape (kit.ts's readProbe, rows as
+        padread.ts's ReadProbe logs them): one row per score in `scores`,
+        a read each, frame 2000 on and 4 ms apart unless `frames` gives the
+        frames; `answered` holds the row indexes answered, each with
+        `button_answers` Rewired button reads answered. `in_frame` gives
+        each row's read count in its frame, 1 for all when not given."""
+        n = len(scores)
+        frames = list(range(2000, 2000 + n)) if frames is None else frames
+        in_frame = [1] * n if in_frame is None else in_frame
+        rows = [{"read": 40 + i, "frame": frames[i], "read_in_frame": in_frame[i],
+                 "clock_ms": 10_000 + 4 * i, "score": scores[i], "answered": i in answered,
+                 "button_answers": button_answers if i in answered else 0,
+                 "axis_answers": 1 if i in answered else 0, "thread": 7} for i in range(n)]
+        return {"refused": None, "entry_found": "4C 8B DC 4D 89 43 18 53 41 55",
+                "entry_expect": "4C 8B DC 4D 89 43 18 53 41 55", "hooked": True,
+                "slot53": "7ffb2033a880", "seconds": 3, "wall_ms": 812,
+                "answer_read": answer_read, "action": 1, "axis": 1.0, "at_ms": 10_010,
+                "reads": len(answered) if reads is None else reads, "context_reads": 50,
+                "done": done, "failure": failure, "unhook_error": unhook_error,
+                "hooks_out": hooks_out, "install_frame": 1990, "end_frame": 2100,
+                "reads_seen": 160, "rows": rows}
+
+    def lines(self, reply, byte=0):
+        pad = K.pad_read_of(self.pad_reply(byte))
+        return K.read_probe_lines(reply, pad, "the pad read's line", "rows saved to X")
+
+    def probe(self, replies, **kw):
+        tools = self.set_up(replies)
+        args = {"pad": "red", "at_ms": 10_010, "reads": 2, "seconds": 3, **kw}
+        return tools.ch_kit_read_probe(**args).splitlines()
+
+    def test_a_rise_on_the_next_read_passes_and_one_read_later_fails(self):
+        # The first answered read is row 3. The score read as row 4 began
+        # holds the judge of row 3's press when it was judged in its own
+        # update; a rise only at row 5 is a judge one read late.
+        on_time = self.lines(self.probe_reply([100, 100, 100, 100, 150, 150, 150], {3}))
+        self.assertIn("score: rose from 100 to 150 between the first answered read and the "
+                      "next read", on_time)
+        self.assertTrue(on_time[-1].startswith("PASS against the read probe's pass line"),
+                        on_time[-1])
+        late = self.lines(self.probe_reply([100, 100, 100, 100, 100, 150, 150], {3}))
+        self.assertIn("score: did not rise by the next read; it rose only 2 reads after the "
+                      "first answered read", late)
+        self.assertTrue(late[-1].startswith("FAIL against the read probe's pass line"), late[-1])
+        self.assertIn("score rise (2 reads late, not the next read)", late[-1])
+
+    def test_a_frame_with_two_pad_reads_fails(self):
+        # Rows 1 and 2 share frame 2001, the second read of that frame: slot
+        # 53 ran twice in one frame, which IN-115 says it does not when the
+        # timed list is null (P14).
+        reply = self.probe_reply([100, 100, 100, 100, 150, 150], {3},
+                                 frames=[2000, 2001, 2001, 2002, 2003, 2004],
+                                 in_frame=[1, 1, 2, 1, 1, 1])
+        lines = self.lines(reply)
+        self.assertIn("frame 2001 holds 2 pad reads", lines)
+        self.assertTrue(lines[-1].startswith("FAIL"), lines[-1])
+        self.assertIn("one pad read per frame (1 frames with more than one", lines[-1])
+
+    def test_a_frame_with_no_pad_read_fails(self):
+        reply = self.probe_reply([100, 100, 100, 100, 150, 150], {3},
+                                 frames=[2000, 2001, 2003, 2004, 2005, 2006])
+        lines = self.lines(reply)
+        self.assertIn("frames 2002 to 2002 hold no pad read", lines)
+        self.assertTrue(lines[-1].startswith("FAIL"), lines[-1])
+
+    def test_two_answered_reads_count_their_hits_against_in_119(self):
+        # Rows 3 and 4 are answered. On the GetButtonDown path each answered
+        # read is a press of its own, so two reads give two hits; on the
+        # GetButton path the second read is still held, so they give one.
+        both = [100, 100, 100, 100, 150, 200, 200]
+        first_only = [100, 100, 100, 100, 150, 150, 150]
+        cases = (
+            (0, both, "hits: 2 counted on the 2 answered reads; IN-119 gives 2 for 2 reads "
+                      "in a row on the GetButtonDown path", True),
+            (0, first_only, "hits: 1 counted on the 2 answered reads; IN-119 gives 2 for 2 "
+                            "reads in a row on the GetButtonDown path", False),
+            (1, both, "hits: 2 counted on the 2 answered reads; IN-119 gives 1 for 2 reads "
+                      "in a row on the GetButton path", False),
+            (1, first_only, "hits: 1 counted on the 2 answered reads; IN-119 gives 1 for 2 "
+                            "reads in a row on the GetButton path", True),
+        )
+        for byte, scores, hits_line, passes in cases:
+            with self.subTest(byte=byte, scores=scores):
+                answer = "GetButton" if byte else "GetButtonDown"
+                lines = self.lines(self.probe_reply(scores, {3, 4}, answer_read=answer), byte)
+                self.assertIn(hits_line, lines)
+                if passes:
+                    self.assertTrue(lines[-1].startswith("PASS"), lines[-1])
+                else:
+                    self.assertTrue(lines[-1].startswith("FAIL"), lines[-1])
+                    self.assertIn("hits (", lines[-1])
+
+    def test_an_answered_read_that_rewired_was_never_asked_fails(self):
+        # The pad's action was never read on the answered call, so nothing
+        # was answered there, whatever the score did.
+        lines = self.lines(self.probe_reply([100, 100, 100, 100, 150, 150], {3},
+                                            button_answers=0))
+        self.assertIn("read 43: slot 53 never asked GetButtonDown for action 1", lines)
+        self.assertTrue(lines[-1].startswith("FAIL"), lines[-1])
+
+    def test_no_answered_read_fails(self):
+        lines = self.lines(self.probe_reply([100] * 6, set(), reads=2))
+        self.assertIn("answered reads: none; no pad read came at or past at_ms while the probe "
+                      "ran", lines)
+        self.assertTrue(lines[-1].startswith("FAIL"), lines[-1])
+
+    def test_a_hook_left_in_or_a_fault_fails(self):
+        scores = [100, 100, 100, 100, 150, 150]
+        for kw, part in (({"hooks_out": False}, "hooks (not all out)"),
+                         ({"unhook_error": "Error: x"}, "unhook (Error: x)"),
+                         ({"failure": "in GetAxis: y"}, "fault (in GetAxis: y)")):
+            with self.subTest(kw=kw):
+                lines = self.lines(self.probe_reply(scores, {3}, **kw))
+                self.assertTrue(lines[-1].startswith("FAIL"), lines[-1])
+                self.assertIn(part, lines[-1])
+
+    def test_the_probe_sends_the_pad_read_then_the_read_probe(self):
+        # The pad read comes first and names the read; red is bound to action
+        # 1 (KIT_BINDINGS), pressed at the plain gem's axis value.
+        for byte, answer in ((0, "GetButtonDown"), (1, "GetButton")):
+            with self.subTest(byte=byte):
+                reply = self.probe_reply([100, 100, 100, 100, 150, 200, 200], {3, 4},
+                                         answer_read=answer)
+                self.events.clear()
+                lines = self.probe([self.pad_reply(byte), reply])
+                block = K.load_pad_read()
+                self.assertEqual(self.posted()[-2], {"type": "pad_read", "block": block,
+                                                     "cap_s": K.KIT_PRESS_CAP_S})
+                self.assertEqual(self.posted()[-1], {
+                    "type": "read_probe", "block": block, "answer_read": answer, "action": 1,
+                    "axis": K.pad_axis(K.DYNAMIC_NONE), "at_ms": 10_010, "reads": 2,
+                    "context_reads": K.READ_PROBE_CONTEXT_READS,
+                    "clock_addr": self.CLOCK_ADDR, "score_addr": self.SCORE_ADDR,
+                    "seconds": 3, "cap_s": 3 + K.KIT_PRESS_CAP_S})
+                self.assertEqual(self.events.count("find addresses"), 1)
+                self.assertTrue(lines[0].startswith("pad read: player DrumsPlayer"), lines[0])
+                self.assertTrue(os.path.isfile(os.path.join(self.tmp, "read_probe-1.json")))
+                os.remove(os.path.join(self.tmp, "read_probe-1.json"))
+
+    def test_the_probe_refuses_with_nothing_hooked_when_slot_53_starts_otherwise(self):
+        # The agent reads slot 53's first bytes at pad_read.json's RVA and
+        # hooks nothing when they are not the file's. The message carries
+        # both from the file, and a refusal prints no verdict.
+        block = K.load_pad_read()
+        refusal = {"refused": "slot 53 at 0x7ffb2033a880 starts E9 00 11 22 33 43 18 53 41 55, "
+                              f"not the {block['slot53_entry_expect']} pad_read.json lists; "
+                              "nothing hooked",
+                   "entry_found": "E9 00 11 22 33 43 18 53 41 55",
+                   "entry_expect": block["slot53_entry_expect"], "hooked": False}
+        lines = self.probe([self.pad_reply(0), refusal])
+        sent = self.posted()[-1]
+        self.assertEqual(sent["block"]["slot53_rva"], block["slot53_rva"])
+        self.assertEqual(sent["block"]["slot53_entry_expect"], block["slot53_entry_expect"])
+        self.assertEqual(lines[-1], f"refused: {refusal['refused']}")
+        self.assertFalse(any(line.startswith(("PASS", "FAIL")) for line in lines), lines)
+
+    def test_a_pad_read_reply_without_a_field_stops_before_the_probe(self):
+        reply = self.pad_reply(0)
+        del reply["pad_path_byte"]
+        lines = self.probe([reply])
+        self.assertTrue(lines[0].startswith("read probe stopped at the pad read, nothing "
+                                            "hooked:"), lines)
+        self.assertNotIn("read_probe", [m["type"] for m in self.posted()])
+
+    def test_arguments_outside_their_range_are_refused_before_any_message(self):
+        tools = self.set_up()
+        before = len(self.posted())
+        for kw, want in (
+                ({"pad": "kick"}, "pad is one of " + ", ".join(K.READ_PROBE_PADS)
+                 + ", not 'kick'"),
+                ({"at_ms": -1}, "at_ms is a song time in ms of 0 or more, not -1"),
+                ({"reads": 0}, "reads is a whole number of 1 or more, not 0"),
+                ({"reads": True}, "reads is a whole number of 1 or more, not True"),
+                ({"seconds": K.FRAME_PROBE_SECONDS + 1},
+                 f"seconds is at most {K.FRAME_PROBE_SECONDS:g} (FRAME_PROBE_SECONDS), "
+                 f"not {K.FRAME_PROBE_SECONDS + 1!r}")):
+            with self.subTest(kw=kw):
+                args = {"pad": "red", "at_ms": 10_010, "reads": 2, "seconds": 3, **kw}
+                self.assertEqual(tools.ch_kit_read_probe(**args), want)
+        self.assertEqual(len(self.posted()), before)
+
+    def test_the_probe_needs_the_kit(self):
+        tools = self.tools()
+        self.assertEqual(tools.ch_kit_read_probe("red", 10_010, 2, 3), K.NOT_SET_UP)
+
+    def test_every_pad_is_bound_to_one_of_slot_53s_pad_actions(self):
+        # Slot 53 reads the pads on the GetButtonDown path with actions 1, 2,
+        # 3, 0, 0x25, 0x26 and 0x27 (drums_input_source.asm lines 58 to 148,
+        # IN-118); each pad the probe takes is bound to one of them.
+        actions = {K.KIT_BINDINGS[K.KIT_ELEMENTS[p].id][0] for p in K.READ_PROBE_PADS}
+        self.assertEqual(actions, {1, 2, 3, 0, 0x25, 0x26, 0x27})
 
 
 class GamePlayerFromKitTest(Rig):
