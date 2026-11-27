@@ -1775,7 +1775,7 @@ SqOutRowCounts sqout_rows_against_owner(const AnalysisResult& ar) {
             const WindowRowView& row = *view.acts[i].squeeze_windows[k];
             CAPTURE(i);
             CAPTURE(row.windows);
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &ar.song.timing());
             REQUIRE(ends.has_value());
             REQUIRE(ends->ends.size() == 2);
             REQUIRE(row.figures.size() == 2);
@@ -1924,7 +1924,7 @@ TEST_CASE("dynamic hit window: a squeeze in that needs no timing still gets its 
             if (sq.kind != SqueezeKind::SqIn || !sq.needs_no_timing()) continue;
             REQUIRE(view.acts[i].squeeze_windows[k].has_value());
             const WindowRowView& row = *view.acts[i].squeeze_windows[k];
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &ar.song.timing());
             REQUIRE(ends.has_value());
             REQUIRE(ends->ends.size() == 2);
             CHECK(std::optional<int64_t>(ends->ends[0].tick) == act.squeeze_anchor_tick(k));
@@ -2098,7 +2098,7 @@ void check_badge_tag(const BadgeTag& tag, const WindowEnds& ends, const WindowRo
 // kind whose difficulty is the badge's ms (core::squeeze_window_ends). A
 // squeeze badge two squeezes could match is skipped and counted.
 void check_badge_tags(const Activation& act, const ActivationRowView& av, const ChordTimes& chords,
-                      BadgeTagCounts& counts) {
+                      const SongTiming& timing, BadgeTagCounts& counts) {
     const std::vector<ActivationTiming> timings = act.badge_timings();
     REQUIRE(av.badges.size() == timings.size());
     REQUIRE(av.squeeze_windows.size() == act.sqinouts.size());
@@ -2127,7 +2127,7 @@ void check_badge_tags(const Activation& act, const ActivationRowView& av, const 
             continue;
         }
         const size_t k = matches[0];
-        const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+        const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
         REQUIRE(tag.has_value() == ends.has_value());
         if (!ends) continue;
         REQUIRE(av.squeeze_windows[k].has_value());
@@ -2151,7 +2151,7 @@ TEST_CASE("dynamic hit window: each badge carries its own timing's tag") {
         BadgeTagCounts counts;
         for (size_t i = 0; i < acts.size(); ++i) {
             CAPTURE(i);
-            check_badge_tags(acts[i], view.acts[i], chords, counts);
+            check_badge_tags(acts[i], view.acts[i], chords, ar->song.timing(), counts);
         }
         CHECK(counts.squeeze >= 1);
         if (ar == &tapped_out()) CHECK(counts.fill >= 1);
@@ -2193,7 +2193,7 @@ TEST_CASE("dynamic hit window: every corpus row") {
                     shown += w ? 1 : 0;
                 CHECK(shown == av.badges.size());
                 BadgeTagCounts tag_counts;
-                check_badge_tags(act, av, chords, tag_counts);
+                check_badge_tags(act, av, chords, timing, tag_counts);
 
                 if (av.early_fill_window) {
                     const std::optional<WindowEnds> ends = early_fill_window_end(act, chords);
@@ -2214,7 +2214,7 @@ TEST_CASE("dynamic hit window: every corpus row") {
                 for (size_t k = 0; k < act.sqinouts.size(); ++k) {
                     if (!av.squeeze_windows[k]) continue;
                     const WindowRowView& row = *av.squeeze_windows[k];
-                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
                     REQUIRE(ends.has_value());
                     check_any_row(row, *ends, seen);
                     REQUIRE(row.figures.size() == 2);
@@ -2315,7 +2315,7 @@ void for_each_scanned_row(Visit&& visit) {
             for (size_t i = 0; i < acts.size(); ++i) {
                 CAPTURE(i);
                 REQUIRE(view.acts[i].squeeze_windows.size() == acts[i].sqinouts.size());
-                visit(acts[i], view.acts[i], chords);
+                visit(acts[i], view.acts[i], chords, timing);
             }
         }
     };
@@ -2334,9 +2334,10 @@ void for_each_scanned_row(Visit&& visit) {
 // the scan meets is checked, and the scan must meet at least one.
 TEST_CASE("dynamic hit window: a shown multiplier gives the Effective line the engine's figure") {
     int shown = 0;
-    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes& chords) {
+    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes& chords,
+                             const SongTiming& timing) {
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
             if (!ends || !ends->priced || !ends->priced->shown()) continue;
             CAPTURE(k);
             REQUIRE(av.squeeze_windows[k].has_value());
@@ -2359,10 +2360,11 @@ TEST_CASE("dynamic hit window: a shown multiplier gives the Effective line the e
 TEST_CASE("dynamic hit window: no Effective line at an unshown multiplier or on an early fill") {
     int unshown = 0;
     int fills = 0;
-    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes& chords) {
+    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes& chords,
+                             const SongTiming& timing) {
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
             if (!av.squeeze_windows[k]) continue;
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
             REQUIRE(ends.has_value());
             if (ends->priced && ends->priced->shown()) continue;
             CAPTURE(k);
@@ -2388,7 +2390,8 @@ TEST_CASE("build_activations: a scale line names a side exactly when the owner s
     int post_lines = 0;
     int sqin_sides = 0;
     const double leeway = core::default_rules().backend_leeway_ms;
-    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes&) {
+    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes&,
+                             const SongTiming&) {
         CAPTURE(av.scale_warning);
         CAPTURE(av.sqin_scale_warning);
         // A fresh record always stores its scales (D4).

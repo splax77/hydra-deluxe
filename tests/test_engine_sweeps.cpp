@@ -801,12 +801,13 @@ namespace {
 
 // How many of `path`'s rows read short: each squeeze's row and the early
 // fill row of every activation it walks, its variant tail included. An
-// owner that gives no row adds nothing.
-int short_rows(const Path& path, const ChordTimes& chords) {
+// owner that gives no row adds nothing. `timing` is the song's, the one
+// `chords` was built under.
+int short_rows(const Path& path, const ChordTimes& chords, const SongTiming& timing) {
     int n = 0;
     for (const Activation& act : path.walk_activations()) {
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-            const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords);
+            const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &timing);
             if (row && row->is_short()) ++n;
         }
         const std::optional<WindowEnds> fill = early_fill_row(act, chords);
@@ -823,10 +824,11 @@ std::set<std::string> identities(const std::vector<Path>& roots) {
 }
 
 // The same, keeping only the paths with no short row.
-std::set<std::string> safe_identities(const std::vector<Path>& roots, const ChordTimes& chords) {
+std::set<std::string> safe_identities(const std::vector<Path>& roots, const ChordTimes& chords,
+                                      const SongTiming& timing) {
     std::set<std::string> out;
     for (const Path* p : flatten_paths(roots))
-        if (short_rows(*p, chords) == 0) out.insert(path_identity(*p));
+        if (short_rows(*p, chords, timing) == 0) out.insert(path_identity(*p));
     return out;
 }
 
@@ -867,7 +869,7 @@ TEST_CASE("safe paths: no main-list path holds a short row, and the search never
         CHECK(record.safe_paths);
         for (const Path* p : record.all_paths()) {
             ++paths_walked;
-            const int n = short_rows(*p, chords);
+            const int n = short_rows(*p, chords, song.timing());
             short_found += n;
             CHECK_MESSAGE(n == 0, "short row on " << p->pathstring());
             for (const Activation& act : p->walk_activations()) {
@@ -885,7 +887,7 @@ TEST_CASE("safe paths: no main-list path holds a short row, and the search never
         }
         for (const Path* p : best_allzero_paths(record)) {
             ++allzero_walked;
-            const int n = short_rows(*p, chords);
+            const int n = short_rows(*p, chords, song.timing());
             allzero_short += n;
             if (n > 0) MESSAGE("safe paths: all-0 short row on " << path << ": " << p->pathstring());
         }
@@ -948,7 +950,7 @@ TEST_CASE("safe paths: nothing safe is lost at the keep-everything band") {
         std::vector<const Path*> kept;
         int filtered_out = 0;
         for (const Path* p : flatten_paths(plain)) {
-            if (short_rows(*p, chords) == 0)
+            if (short_rows(*p, chords, song.timing()) == 0)
                 kept.push_back(p);
             else
                 ++filtered_out;
@@ -967,7 +969,7 @@ TEST_CASE("safe paths: nothing safe is lost at the keep-everything band") {
             CHECK_MESSAGE(kept.empty(), "the safe search emptied with safe paths left: " << e.what());
             continue;
         }
-        CHECK(identities(safe) == safe_identities(plain, chords));
+        CHECK(identities(safe) == safe_identities(plain, chords, song.timing()));
         CHECK(strings_and_scores(flatten_paths(safe)) == strings_and_scores(kept));
 
         REQUIRE_FALSE(kept.empty());
@@ -1038,7 +1040,7 @@ TEST_CASE("safe paths: separate from the Path limit") {
         for (const SearchSettings& s : {limit_off_safe_on, both}) {
             const HydraRecord r = analyze_chart(song, s);
             for (const Path* p : r.all_paths())
-                CHECK_MESSAGE(short_rows(*p, chords) == 0, "short row on " << p->pathstring());
+                CHECK_MESSAGE(short_rows(*p, chords, song.timing()) == 0, "short row on " << p->pathstring());
         }
         const HydraRecord today = analyze_chart(song, limit_only);
         const HydraRecord off = analyze_chart(song, limit_on_safe_off);
