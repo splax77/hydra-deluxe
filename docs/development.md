@@ -1140,7 +1140,9 @@ other branch, a newer push cancels the run it replaces.
 Hydra's updater only runs an installer that was signed with the project's
 private key. The check is `app::verify_update` in `src/app/update_verify.cpp`,
 against the public key in `src/app/update_key.h`. So every release is built,
-signed, uploaded as a draft and then published, in that order.
+signed, uploaded as a draft and then published, in that order. Those are the
+last steps of a release; "Every release: the order" below gives every step
+from the first.
 
 ### The version rule
 
@@ -1210,6 +1212,45 @@ If the key is ever lost, make a new one the same way and paste its array over
 the old one in `update_key.h`. Installed copies only
 trust the old key, so the first release with the new key can't update them:
 players have to download and install that one release by hand.
+
+### Every release: the order
+
+A release runs these steps in this order. Each step names the page or section
+that owns its detail; open it when you reach the step. This list holds no
+command of its own.
+
+1. Push main to origin. The user's words: "did you push main first? because
+   thats a pretty important step" (card `docs/sessions/2026-11-21-02ed5228.md`).
+   The reason: the draft step below creates the release with `--target main`,
+   and `gh release create` makes a missing tag "from the latest state of" the
+   branch it targets (https://cli.github.com/manual/gh_release_create). That is
+   GitHub's copy of main, so local commits not yet pushed are not in the tag.
+2. Cut a release branch in its own worktree, as "For the orchestrator" in
+   `docs/agents/derive-once-review.md` says.
+3. On that branch, change only the version number on the `project(...)` line
+   of the root `CMakeLists.txt`. "The merge test picker" above says why only
+   the number changes: a bump alone does not send the merge to the whole suite.
+4. On that branch, write `docs/releases/release-<version>-notes.md`, folding in
+   the lines gathered in `docs/releases/release-next-notes.md`. The style is
+   "Release notes" in `docs/agents/public-doc-style.md`.
+5. On that branch, retake the screenshots: "Every release: refresh the
+   screenshots" below.
+6. One fresh reviewer reads the branch: "What is gated" in
+   `docs/agents/doc-review.md`, and "For the orchestrator" in
+   `docs/agents/derive-once-review.md`.
+7. Build the branch, run the tests the precheck prints, and merge: rule 1 in
+   `docs/agents/agent-rules.md`, and "For the orchestrator".
+8. Push main again, so GitHub's main holds the bump before the draft step
+   makes the tag (the reason under step 1).
+9. Run the live update test, then build and sign: "Every release: build and
+   sign" below. The installer's build pass is asked for with the `ship`
+   preset: "Building under Claude Code" above.
+10. Draft, then publish: "Every release: upload as a draft, then publish"
+    below.
+
+Steps 7 to 10 follow how the 3.3.0 release was done (card
+`docs/sessions/2026-11-25-a3088285.md`): merge, then build and sign, then
+publish. That is practice, not a rule any page states.
 
 ### Every release: refresh the screenshots
 
