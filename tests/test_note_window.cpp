@@ -16,9 +16,12 @@
 #include <utility>
 #include <vector>
 
+#include "chart_text.h"  // testchart::line, section, chart_bytes
 #include "core/model.h"
 #include "core/note_window.h"
 #include "core/song.h"
+#include "load_util.h"  // load_songbytes_chart
+#include "parse/chart_reading.h"
 #include "record_fixtures.h"  // test::build_fixture_song
 #include "corpus_util.h"  // corpus::read_bytes
 #include "source_tree.h"  // for_each_source_file, root: the shared walk of the repo
@@ -533,4 +536,122 @@ TEST_CASE("note window: the early fill end reads the SP-ready note") {
     REQUIRE(row->ends.size() == 1);
     CHECK(row->ends[0].role == EndRole::SpReady);  // whichever sign the figure has
     CHECK(row->safe_ms == pinned(kCapSideMs + 10.0));
+}
+
+// ---- the two extra checks a squeeze's row asks ------------------------------
+
+// A3.4. two_squeezes' chords are 2,000 ms apart, all on the Red pad, so no
+// chord sharing a pad with either hit's chord is within reach of its window:
+// the row reads short exactly when its sum does, with or without the song's
+// timing, and no check fails. Each squeeze is read at its own offset and at
+// one far past its window, so both answers of the sum are met.
+TEST_CASE("note window: a squeeze with no same-pad chord in reach reads short by its sum alone") {
+    TwoSqueezes t = two_squeezes();
+    const ChordTimes chords = chord_times(t.song);
+    // The widest a window can reach on one side (window_side_ms with no
+    // neighbours); two chords further apart than twice it cannot meet.
+    const double widest_side = window_side_ms(std::nullopt, std::nullopt);
+    for (size_t c = 1; c < chords.ms.size(); ++c) REQUIRE(chords.ms[c] - chords.ms[c - 1] > 2 * widest_side);
+
+    bool seen_short = false;
+    bool seen_safe = false;
+    const auto read = [&](size_t k) {
+        CAPTURE(k);
+        CAPTURE(t.act.sqinouts[k].offset_ms);
+        for (const SongTiming* timing : {&t.song.timing(), static_cast<const SongTiming*>(nullptr)}) {
+            const std::optional<WindowEnds> row = squeeze_window_ends(t.act, k, chords, timing);
+            REQUIRE(row.has_value());
+            CHECK_FALSE(row->overlap_failed());
+            CHECK_FALSE(row->forces_sqout);
+            CHECK(row->is_short() == safe_is_short(row->safe_ms));
+            (row->is_short() ? seen_short : seen_safe) = true;
+        }
+    };
+    read(0);
+    read(1);
+    // A squeeze in that needs a second, and a squeeze out that needs one:
+    // both far past what two windows give.
+    t.act.sqinouts[0].offset_ms = 1000.0;
+    t.act.sqinouts[1].offset_ms = -1000.0;
+    read(0);
+    read(1);
+    CHECK(seen_short);
+    CHECK(seen_safe);
+}
+
+namespace {
+
+// The same-pad pay's chart (tests/test_squeeze_pad_order.cpp, fast_song),
+// written again here: at 6000 BPM a beat (192 ticks) is 10 ms. A kick on
+// every beat up to 26112, a Blue on each from the first kick after the fill
+// (kFastAfterFillTick) to just before a lone-kick phrase (kFastLoneKickTick)
+// a squeeze-in can reach, two phrases that bank two bars and a fill.
+constexpr int64_t kFastAfterFillTick = 19584;
+constexpr int64_t kFastLoneKickTick = 24768;
+// The activation chord, the fill's last note.
+constexpr int64_t kFastActivationTick = 19392;
+// The kick-and-Blue chord one beat after the first kick after the fill.
+constexpr int64_t kFastDraggedTick = kFastAfterFillTick + 192;
+
+Song fast_pad_order_song() {
+    std::string lines;
+    for (int64_t t = 0; t <= 26112; t += 192) {
+        lines += testchart::line(t, "N 0 0");
+        if (t >= kFastAfterFillTick && t < kFastLoneKickTick) lines += testchart::line(t, "N 3 0");
+    }
+    lines += testchart::line(0, "S 2 384");
+    lines += testchart::line(768, "S 2 384");
+    lines += testchart::line(19200, "S 64 192");
+    lines += testchart::line(kFastLoneKickTick, "S 2 1");
+    return load_songbytes_chart(testchart::chart_bytes(testchart::section("ExpertDrums", lines), 192, "",
+                                                       "  0 = TS 4\n  0 = B 6000000\n"),
+                                ChartReading{});
+}
+
+}  // namespace
+
+// A3.5. A squeeze-in on the lone kick whose final end is the first kick after
+// the fill: the kicks between them must be hit before it (hit_before). With
+// the window's squeezed-out chord on one of those kicks, that chord would be
+// hit both inside and outside Star Power (sqin_forces_sqout), so the row reads
+// short though its sum is safe. With no squeezed-out chord it does not. The
+// squeeze needs no timing, so the overlap check has no placement and only the
+// note-order check can make it short.
+TEST_CASE("note window: a squeeze-in that forces the squeezed-out chord reads short") {
+    const Song song = fast_pad_order_song();
+    const ChordTimes chords = chord_times(song);
+    REQUIRE(chords.at(kFastActivationTick).has_value());
+    REQUIRE(chords.at(kFastDraggedTick).has_value());
+    REQUIRE(chords.at(kFastLoneKickTick).has_value());
+
+    Activation act;
+    act.timecode = song.timecode(kFastActivationTick);
+    // The squeeze-in moves the end to the first kick after the fill, still
+    // before its own chord.
+    act.sp_end_steps = {{kFastActivationTick, kFastAfterFillTick - 1536, SpEndKind::Activation},
+                        {kFastLoneKickTick, kFastAfterFillTick, SpEndKind::SqIn}};
+    SPSqueeze in{};
+    in.kind = SqueezeKind::SqIn;
+    in.offset_ms = -10.0;
+    in.transfer = TransferScale{1.0, 1.0};
+    act.sqinouts = {in};
+    act.sqout_tick = kFastDraggedTick;
+    REQUIRE(act.sqinouts[0].needs_no_timing());
+    REQUIRE(act.deact_tick() == std::optional<int64_t>(kFastAfterFillTick));
+    REQUIRE(act.squeeze_chord_tick(0) == std::optional<int64_t>(kFastLoneKickTick));
+
+    const std::optional<WindowEnds> forced = squeeze_window_ends(act, 0, chords, &song.timing());
+    REQUIRE(forced.has_value());
+    REQUIRE_FALSE(safe_is_short(forced->safe_ms));
+    CHECK_FALSE(forced->overlap_failed());
+    CHECK(forced->forces_sqout);
+    CHECK(forced->is_short());
+
+    act.sqout_tick.reset();
+    const std::optional<WindowEnds> unforced = squeeze_window_ends(act, 0, chords, &song.timing());
+    REQUIRE(unforced.has_value());
+    CHECK_FALSE(unforced->forces_sqout);
+    CHECK_FALSE(unforced->is_short());
+    // The check moves only the reading, never the figure.
+    CHECK(unforced->safe_ms == forced->safe_ms);
 }
