@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -271,6 +272,11 @@ void open_paths_folds(ImGuiTestContext* ctx);
 // Steps most tests start with (defined in uitest_harness.cpp).
 // Scan testdata/input through the UI and land on the populated library.
 void scan_library(ImGuiTestContext* ctx);
+// Copies the corpus chart Allister - Overrated (its notes.mid and song.ini)
+// into a fresh scratch folder `folder` under the harness's temp dir, makes
+// that folder the only song folder and scans it. Returns the chart's copied
+// folder; the corpus itself is never touched (defined in uitest_details.cpp).
+std::filesystem::path scan_scratch_overrated(ImGuiTestContext* ctx, const std::string& folder);
 // Point the ref at the song panel child (//Hydra/##songpanel).
 void set_panel_ref(ImGuiTestContext* ctx);
 // The longest the open helpers wait for the tabs to settle, in seconds.

@@ -24,6 +24,12 @@ class PreviewController;
 inline constexpr int kJumpSeconds = 5;
 inline constexpr int kStepMs = 10;
 
+// The line the panel draws above the transport while the audio device failed
+// (PreviewController::has_audio_warning). It lives here so a test reads the
+// real sentence.
+inline constexpr const char* kAudioMutedLine =
+    "Hydra couldn't use your audio device; the preview is muted.";
+
 // The jump buttons' labels, built from kJumpSeconds: "-5s" and "+5s".
 const std::string& jump_back_label();
 const std::string& jump_forward_label();
