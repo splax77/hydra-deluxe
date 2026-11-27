@@ -134,7 +134,10 @@ public:
     // the empty scene after close(). Tests read it.
     const hydra::app::PreviewScene& scene() const { return scene_; }
 
-    // Advance the async load; once finished, build the transport + audio device.
+    // Advance the async load; once finished, build the transport and open the
+    // audio device (open_audio_device). On every call it also asks the held
+    // device whether it is still running, and when it is not, drops it and
+    // opens a new one through open_audio_device, at the clock's place.
     // Call once per frame while the Preview tab is shown.
     void poll();
 
@@ -175,14 +178,17 @@ public:
     const std::string& error() const { return error_; }
     const std::string& error_detail() const { return error_detail_; }
 
-    // Set when the audio output device failed (the catch in poll() decides
-    // that). Not an error: the chart still loads, draws and plays on the
+    // Set when the audio output device failed (the catch in open_audio_device
+    // decides that, for a first load and for a reopen alike), or when a new
+    // song speed's audio could not be built (take_notes_job). Not an error:
+    // the chart still loads, draws and plays on the
     // clock, just muted. The panel shows one warning line and keeps drawing;
     // the device's own words (app::plain_error_line) are its hover text.
     bool has_audio_warning() const { return !audio_warning_.empty(); }
     const std::string& audio_warning() const { return audio_warning_; }
 
-    // Whether an output device is held. False after a device failure.
+    // Whether an output device is held. open_audio_device is the one place a
+    // device is opened. False after a device failure.
     bool has_audio_device() const { return audio_device_ != nullptr; }
 
     // The chart file is not the one its record was analyzed from: its hash
@@ -460,6 +466,12 @@ private:
     // the transport) is destroyed first.
     PreviewTransport transport_;
     std::unique_ptr<hydra::audio::PreviewAudioDevice> audio_device_;
+    // The one place the output device is opened and started, through
+    // device_factory_ when a test set one. Opens nothing when the transport
+    // has no audio. A device that will not open or start is dropped and sets
+    // audio_warning_. poll() calls it after a first load and to replace a held
+    // device that stopped.
+    void open_audio_device();
 
     bool active_ = false;
     PreviewSongKey open_key_;  // the song open() last loaded

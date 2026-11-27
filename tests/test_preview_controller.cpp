@@ -30,6 +30,7 @@
 #include "app/song_length.h"  // kSongEndPadMs
 #include "app/user_messages.h"  // plain_error: the asset failure's sentence
 #include "audio/device.h"
+#include "audio/frames.h"  // frames_of_ms: the reopen tests' frame counts
 #include "audio_chart_fixtures.h"
 #include "audio_util.h"  // fixture_path
 #include "core/error_kind.h"  // KindedError, ErrorKind::PreviewAssets
@@ -1223,4 +1224,247 @@ TEST_CASE("the Preview's song key: the 1.0 fills setting makes a different song"
     CHECK(off.reading == on.reading);
     CHECK(off != on);
     CHECK(off.fills != on.fills);  // the keys differ in their fill rule alone
+}
+
+namespace {
+
+// Puts one of the device's process-wide test switches (set_headless,
+// set_start_fails) back as it was when the test ends.
+struct AudioSwitchRestore {
+    bool (*set)(bool);
+    bool old;
+    ~AudioSwitchRestore() { set(old); }
+};
+
+// What a headless device factory saw: how many times the Preview asked for a
+// device, the newest device it built (valid only while the Preview holds a
+// device), and the source and format that device was given.
+struct DeviceSpy {
+    // Calls past this many throw, as a device that will not open does.
+    int opens_allowed = INT_MAX;
+    int calls = 0;
+    hydra::audio::PreviewAudioDevice* newest = nullptr;
+    PreviewController::AudioSource source;
+    int channels = 0;
+    int sample_rate = 0;
+};
+
+// A factory that builds a real PreviewAudioDevice, headless under
+// set_headless(true) so nothing real opens, and tells `spy` about it.
+PreviewController::AudioDeviceFactory headless_device_factory(DeviceSpy& spy) {
+    return [&spy](int channels, int sample_rate, PreviewController::AudioSource source)
+               -> std::unique_ptr<hydra::audio::PreviewAudioDevice> {
+        ++spy.calls;
+        if (spy.calls > spy.opens_allowed) throw std::runtime_error("no device in tests");
+        auto device =
+            std::make_unique<hydra::audio::PreviewAudioDevice>(channels, sample_rate, source);
+        spy.newest = device.get();
+        spy.source = std::move(source);
+        spy.channels = channels;
+        spy.sample_rate = sample_rate;
+        return device;
+    };
+}
+
+// The song's stated length for the reopen tests: its end lies past
+// kReopenWaitMs, so no seek clamps the clock back, and before the 5 s sine
+// stops.
+constexpr int kReopenStatedMs = 3000;
+
+// How long the clock plays before the device is stopped. The headless device
+// pulls nothing, so the audio stays where play() put it while the clock moves
+// this far ahead; half of it is the margin the place check below allows.
+constexpr double kReopenWaitMs = 300.0;
+
+// Opens a chart whose 5 s of audio outlasts its stated length, with `spy`'s
+// factory, and waits for the first load.
+void open_with_headless_device(PreviewController& pc, DeviceSpy& spy, const std::string& tag) {
+    pc.set_audio_device_factory(headless_device_factory(spy));
+    pc.open(entry_for(long_audio_chart_stating(tag, kReopenStatedMs)),
+            {Difficulty::Expert, true, true}, kTestFillRule, nullptr, "", 4);
+    wait_loaded(pc);
+    REQUIRE(pc.has_audio());
+    REQUIRE(spy.calls == 1);
+    REQUIRE(pc.has_audio_device());
+    REQUIRE(spy.newest->running());
+}
+
+// Plays, and waits (wait_until's cap) for the clock to pass kReopenWaitMs.
+void play_past_the_wait(PreviewController& pc) {
+    pc.play();
+    REQUIRE(pc.playing());
+    wait_until([&] { return pc.position_ms() >= kReopenWaitMs; },
+               "the Preview's clock to pass the reopen tests' wait");
+}
+
+// Pulls frames through `spy`'s source a second's worth at a time until it
+// returns none (the playhead pauses itself at its end), and returns how many
+// real frames it gave.
+int64_t drain(const DeviceSpy& spy) {
+    const int64_t chunk = spy.sample_rate;
+    std::vector<float> buffer(static_cast<size_t>(chunk) * spy.channels);
+    int64_t total = 0;
+    for (;;) {
+        const int64_t got = spy.source(buffer.data(), chunk);
+        if (got <= 0) return total;
+        total += got;
+    }
+}
+
+// Stops the playing Preview's device, polls once, and checks the outcome of a
+// reopen that fails: the factory was called a second time, no device is held,
+// the warning line is set, and the Preview still plays on its clock from at
+// or past where it was.
+void check_failed_reopen_sets_warning(PreviewController& pc, const DeviceSpy& spy) {
+    const double before_ms = pc.position_ms();
+    spy.newest->stop_for_test();
+    pc.poll();
+
+    CHECK(spy.calls == 2);
+    CHECK_FALSE(pc.has_audio_device());
+    CHECK(pc.has_audio_warning());
+    CHECK(pc.playing());
+    CHECK(pc.position_ms() >= before_ms);
+}
+
+}  // namespace
+
+// The sound device stops while the Preview plays (the user's ruling, "audio
+// should never fail silently", docs/agents/rulings/ui-and-display.md): the
+// next poll() opens a new device, the clock and the play state stay, and the
+// audio is moved to the clock's place. While the device was stopped the audio
+// did not move, so a new device left alone would play from behind the clock.
+TEST_CASE("a stopped audio device is reopened at the clock's place, still playing") {
+    const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
+    PreviewController pc(nullptr, nullptr);
+    DeviceSpy spy;
+    open_with_headless_device(pc, spy, "prevctl_reopen");
+    play_past_the_wait(pc);
+
+    // The clock's place before the reopen: the transport's seek runs after
+    // this, so the audio lands at or past it.
+    const double before_ms = pc.position_ms();
+    spy.newest->stop_for_test();
+    pc.poll();
+
+    CHECK(spy.calls == 2);
+    REQUIRE(pc.has_audio_device());
+    CHECK(spy.newest->running());
+    CHECK_FALSE(pc.has_audio_warning());
+    CHECK(pc.playing());
+    CHECK(pc.position_ms() >= before_ms);
+
+    // Where the audio is: every frame left from where the reopen put it, then
+    // every frame left from chart time 0, as a reference.
+    const int64_t left_after_reopen = drain(spy);
+    pc.seek_ms(0.0);
+    const int64_t left_from_start = drain(spy);
+    // Asked for: the frames from the clock's place to the audio's end, plus
+    // half the wait. Audio moved to the clock's place runs out before that;
+    // audio left where play() put it (chart time 0) still has all of them.
+    const int64_t asked =
+        left_from_start - hydra::audio::frames_of_ms(before_ms, spy.sample_rate) +
+        hydra::audio::frames_of_ms(kReopenWaitMs / 2.0, spy.sample_rate);
+    CAPTURE(left_after_reopen);
+    CAPTURE(left_from_start);
+    CHECK(left_after_reopen < asked);
+}
+
+// The reopen cannot open a device: the factory throws on its second call. No
+// device is held, the existing warning line is set, and the Preview still
+// plays on its clock.
+TEST_CASE("a stopped audio device whose reopen will not open sets the warning") {
+    const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
+    PreviewController pc(nullptr, nullptr);
+    DeviceSpy spy;
+    spy.opens_allowed = 1;
+    open_with_headless_device(pc, spy, "prevctl_reopen_noopen");
+    play_past_the_wait(pc);
+
+    check_failed_reopen_sets_warning(pc, spy);
+}
+
+// The reopen opens a device but its start() fails (set_start_fails): the
+// other thrower the device has. The same outcome as a device that will not
+// open.
+TEST_CASE("a stopped audio device whose reopen will not start sets the warning") {
+    const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
+    PreviewController pc(nullptr, nullptr);
+    DeviceSpy spy;
+    open_with_headless_device(pc, spy, "prevctl_reopen_nostart");
+    play_past_the_wait(pc);
+
+    const AudioSwitchRestore start_fails{hydra::audio::set_start_fails,
+                                         hydra::audio::set_start_fails(true)};
+    check_failed_reopen_sets_warning(pc, spy);
+}
+
+// A device that keeps running is never reopened, however many frames pass.
+TEST_CASE("a running audio device is not reopened") {
+    const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
+    PreviewController pc(nullptr, nullptr);
+    DeviceSpy spy;
+    open_with_headless_device(pc, spy, "prevctl_reopen_healthy");
+    pc.play();
+    REQUIRE(pc.playing());
+    // A poll() on every wait step, as the Preview tab polls on every frame.
+    wait_until(
+        [&] {
+            pc.poll();
+            return pc.position_ms() >= kReopenWaitMs;
+        },
+        "the Preview's clock to pass the reopen tests' wait");
+
+    CHECK(spy.calls == 1);
+    REQUIRE(pc.has_audio_device());
+    CHECK(spy.newest->running());
+    CHECK_FALSE(pc.has_audio_warning());
+}
+
+// The device stops while the Preview is paused: it is reopened all the same,
+// since nothing ties the check to playing, and the Preview stays paused where
+// it was. The audio's place is not pulled here: a paused playhead gives no
+// frames, and the next play() seeks the audio to the clock itself.
+TEST_CASE("a stopped audio device is reopened while paused, and the Preview stays paused") {
+    const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
+    PreviewController pc(nullptr, nullptr);
+    DeviceSpy spy;
+    open_with_headless_device(pc, spy, "prevctl_reopen_paused");
+    play_past_the_wait(pc);
+    pc.pause();
+    REQUIRE_FALSE(pc.playing());
+
+    const double paused_at_ms = pc.position_ms();
+    spy.newest->stop_for_test();
+    pc.poll();
+
+    CHECK(spy.calls == 2);
+    REQUIRE(pc.has_audio_device());
+    CHECK(spy.newest->running());
+    CHECK_FALSE(pc.has_audio_warning());
+    CHECK_FALSE(pc.playing());
+    CHECK(pc.position_ms() == doctest::Approx(paused_at_ms));
+}
+
+// The first load's device fails (no device at all, or a start that fails):
+// the warning is set and no device is held, so the chart previews muted.
+TEST_CASE("a first load whose audio device fails sets the warning and holds none") {
+    const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
+    SUBCASE("the device will not open") {
+        PreviewController pc(nullptr, nullptr);
+        open_and_load(pc, long_audio_chart_stating("prevctl_warn_noopen", kReopenStatedMs));
+        CHECK(pc.has_audio_warning());
+        CHECK_FALSE(pc.has_audio_device());
+    }
+    SUBCASE("the device will not start") {
+        const AudioSwitchRestore start_fails{hydra::audio::set_start_fails,
+                                             hydra::audio::set_start_fails(true)};
+        PreviewController pc(nullptr, nullptr);  // no factory: the default device, headless
+        pc.open(entry_for(long_audio_chart_stating("prevctl_warn_nostart", kReopenStatedMs)),
+                {Difficulty::Expert, true, true}, kTestFillRule, nullptr, "", 4);
+        wait_loaded(pc);
+        REQUIRE(pc.has_audio());
+        CHECK(pc.has_audio_warning());
+        CHECK_FALSE(pc.has_audio_device());
+    }
 }

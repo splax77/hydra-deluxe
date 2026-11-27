@@ -309,6 +309,19 @@ void PreviewController::poll() {
         base_job_->start();
         base_started_ = true;
     }
+    // The held device stopped without being asked (PreviewAudioDevice::running
+    // is miniaudio's answer): the sound is brought back, never left silent
+    // (the user's ruling, docs/agents/rulings/ui-and-display.md). This runs on
+    // every call, before the return below. A new device opens where a first
+    // load opens one, and the audio is moved to the clock's place by the
+    // transport's own seek, because the audio did not move while the device was
+    // stopped. If the new device fails, open_audio_device's catch sets the
+    // warning and no device is held.
+    if (audio_device_ && !audio_device_->running()) {
+        audio_device_.reset();
+        open_audio_device();
+        if (audio_device_) transport_.seek_ms(transport_.now_ms());
+    }
 
     if (!job_ || !job_->finished()) return;
 
@@ -324,28 +337,7 @@ void PreviewController::poll() {
         transport_.load(std::make_unique<audio::Playhead>(std::move(result.audio)),
                         result.audio_offset_ms, song_->timing().speed_ratio());
         transport_.set_song_length_ms(result.song_length_ms);
-        // Open the output device only when there is audio to play; a chart with
-        // no locatable stems previews silently (the highway still draws).
-        if (transport_.has_audio()) {
-            AudioSource source = [this](float* out, int64_t frames) {
-                return transport_.read_frames(out, frames);
-            };
-            try {
-                audio_device_ =
-                    device_factory_
-                        ? device_factory_(transport_.channels(), transport_.sample_rate(),
-                                          source)
-                        : std::make_unique<audio::PreviewAudioDevice>(
-                              transport_.channels(), transport_.sample_rate(), source);
-                audio_device_->start();
-            } catch (const std::exception& e) {
-                // The device would not open or would not start (each throws
-                // from PreviewAudioDevice): still previewable, just muted. A
-                // warning, not error_, which the panel treats as fatal.
-                audio_device_.reset();
-                audio_warning_ = hydra::app::plain_error_line(e);
-            }
-        }
+        open_audio_device();
     } else {
         // The job worked out the plain sentence while it still had the
         // exception; the raw text ("StreamMix: ...") is the details line.
@@ -358,6 +350,30 @@ void PreviewController::poll() {
     // The Paths tab can change the selection while the load runs, and the job
     // built its scene from the path it was started with.
     if (ok && scene_path_key_ != path_key_) start_scene_job();
+}
+
+void PreviewController::open_audio_device() {
+    // Open the output device only when there is audio to play; a chart with
+    // no locatable stems previews silently (the highway still draws).
+    if (transport_.has_audio()) {
+        AudioSource source = [this](float* out, int64_t frames) {
+            return transport_.read_frames(out, frames);
+        };
+        try {
+            audio_device_ =
+                device_factory_
+                    ? device_factory_(transport_.channels(), transport_.sample_rate(), source)
+                    : std::make_unique<audio::PreviewAudioDevice>(
+                          transport_.channels(), transport_.sample_rate(), source);
+            audio_device_->start();
+        } catch (const std::exception& e) {
+            // The device would not open or would not start (each throws
+            // from PreviewAudioDevice): still previewable, just muted. A
+            // warning, not error_, which the panel treats as fatal.
+            audio_device_.reset();
+            audio_warning_ = hydra::app::plain_error_line(e);
+        }
+    }
 }
 
 ID3D11ShaderResourceView* PreviewController::render(int width, int height) {
