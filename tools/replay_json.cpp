@@ -174,6 +174,9 @@ nlohmann::json paths_json(const std::vector<const Path*>& all, const SongTiming&
                 // The stored list the engine wrote, never recomputed: under
                 // the 1.0 fill rule it need not be the fills nearest the act.
                 {"skipped_fill_ticks", act.skipped_fill_ticks},
+                // Beside it, each fill's e_offset as the search stored it
+                // (Activation::skipped_fill_e_offsets).
+                {"skipped_fill_e_offsets", act.skipped_fill_e_offsets},
                 {"chord_code", act.chord.code()},
                 {"sqinouts", sq},
                 {"sqin_ticks", sqins},
