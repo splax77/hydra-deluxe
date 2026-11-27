@@ -1,6 +1,6 @@
 # Session index
 
-12 sessions are kept locally and have no line here.
+13 sessions are kept locally and have no line here.
 
 - 2026-08-09 62055a3c Freeze error diagnosis (2026-08-09) | batch-running, library, path, report-table, performance, tests | Ended with the freeze fixed, the library analyzed to 18,022 records, and a sortable path report with a score column. The conversation shows no commit, so the changes sit in the working tree.
 - 2026-08-10 571ec5d5 Hydra uncapped starpower version (2026-08-10) | sp-cap, path, performance, batch-running | Ended at 12:42 UTC with all six big charts finishing uncapped, the slowest in 98.8 seconds.
@@ -626,9 +626,15 @@
 - 2026-11-26 052a4239 Big rock ending sections on drums (2026-11-26) | clone-hero, lane, timing-step, drum-track, fill-rule | The session ended with the page updates merged into local main and nothing pushed. A report on big rock endings was also written.
 - 2026-11-26 246b2b4c Clone Hero unanswered questions (2026-11-26) | clone-hero, chart-reading, agents, docs | Ended with the answers written back into the Clone Hero reference, merged to main as a7be17210, and the doubled CR-54 id fixed in 4bf3f642e.
 - 2026-11-26 f6cc4c60 Game testing and refusal investigation (2026-11-26) | squeeze, press-schedule, activation, clone-hero, agents | Ended with a handoff written and committed on its own branch for the agent-side retime fix (PF1B), which is not built yet. The second live run played the full 84-second cut and finished with 196 misses. [write-back]
-- 2026-11-27 7903d0ec Retime agent-side fix (2026-11-27) | press-schedule, activation, fill-rule, performance, clone-hero, agents | Ended with a handoff for a plan that decides each press at the game's pad read, committed on its own branch. Run 3 played the full 84-second cut with 4 misses, each traced but not fixed.
+- 2026-11-27 7903d0ec Retime agent-side fix (2026-11-27) | press-schedule, activation, fill-rule, performance, clone-hero, agents | Ended with a handoff for a plan that decides each press at the game's pad read, committed on its own branch. Run 3 played the full 84-second cut with 4 misses, each traced but not fixed. [stale]
 - 2026-11-27 9da321d5 Frame-tied press plan handoff (2026-11-27) | clone-hero, planning, agents, press-schedule, fill-rule | The user stopped the session at 05:01 UTC and asked for a handoff, which was written; FT3 is on main, SC1 is reviewed but not merged, and no LS4 run has happened.
-- 2026-11-27 d7c10694 Previous session audit and review (2026-11-27) | planning, agents, review, clone-hero, press-schedule | The session ended at 06:07 UTC with a handoff for the cleanup work. The cleanup plan is written and reviewed once, but its three later edits (the D102 fix, the closure-check edits and the user's answers) have no fresh review, and nothing was built, merged or run.
+- 2026-11-27 d7c10694 Previous session audit and review (2026-11-27) | planning, agents, review, clone-hero, press-schedule | The session ended at 06:07 UTC with a handoff for the cleanup work. The cleanup plan is written and reviewed once, but its three later edits (the D102 fix, the closure-check edits and the user's answers) have no fresh review, and nothing was built, merged or run. [stale]
+- 2026-11-27 00d710f0 FTP cleanup handoff (2026-11-27) | squeeze, press-schedule, activation, planning, clone-hero | Ended with a handoff written and committed to plan a two-rule placement fix; the cleanup run stopped at MS6 and no live run was made.
+- 2026-11-27 32af3792 Hyra preview audio not playing (2026-11-27) | preview, transport, tests, agents | Ended with the audio fix merged on main at 86d9f3ccd: the Preview reopens a stopped sound device and keeps retrying until sound plays, and the orange "preview is muted" line shows only while the sound is off.
+- 2026-11-27 ca700872 Trigger test: resume-handoff command (2026-11-27) | squeeze, planning, agents | Ended with the handoff's facts checked and found to hold, but the handoff out of date, and a question left unanswered.
+- 2026-11-27 4f683527 Trigger test: ci-failure command (2026-11-27) | ci, tests | Ended with both CI causes traced and fixed on main by earlier commits; no CI run is failing now.
+- 2026-11-27 0a29dbcd Re-run run-miss traces on the fixed agent (2026-11-27) | agents, tests, press-schedule | Ended with both re-run traces reported: ls3-run1 passed, and live-3 failed on two causes it did not trace.
+- 2026-11-27 a08f8813 Two-rule placement plan handoff (2026-11-27) | squeeze, press-schedule, transfer-scale, performance, planning, agents | The session ended at 19:34 UTC with the two-rule build stopped, because Safe paths was far too slow, and with two handoffs written for later sessions.
 
 ## Proposed tags
 
