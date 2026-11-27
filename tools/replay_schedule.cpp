@@ -113,46 +113,11 @@ void check_skipped_fill_figures(const Activation& act) {
 }  // namespace
 
 // ---- the aims ----------------------------------------------------------------
-
-double moving_side(Press anchor_press, const TransferScale& scale) { return transfer_side(scale, anchor_press); }
-
-double moving_ratio(const SqueezeGeometry& g) { return moving_side(g.anchor_press, g.ratio); }
+// The even split, the end a lead moves (end_shift_ms), the halving
+// (last_lead_that_fits) and which way an anchor goes (anchor_goes_early) are
+// core/squeeze_split.h's; the schedule calls them.
 
 namespace {
-// Whether an anchor pressed `anchor_press` goes early. The one place the
-// tool's branches read the anchor's press.
-bool anchor_goes_early(Press anchor_press) { return anchor_press == Press::Early; }
-
-// How far an anchor judged `lead_ms` off its chord's time moves the end at
-// `end_tick` that the note at `anchor_tick` moves (design point 4). With the
-// song's timing it is the engine's end_at_lead_ms (core/squeeze_rating.h)
-// at that lead less its end at lead zero, across every tempo and time
-// signature change. A geometry built on plain numbers has no timing: it
-// stands for one steady tempo, where that rule moves the end exactly `ratio`
-// times the lead, earlier for an anchor pressed early and later for one
-// pressed late. The one place the end's shift is worked out; the splits, the
-// equal-room lead, the reads and the final-end chord's band all
-// call it.
-double end_shift_ms(Press anchor_press, double ratio, const SongTiming* timing, int64_t anchor_tick,
-                    int64_t end_tick, double lead_ms) {
-    if (!timing) return anchor_goes_early(anchor_press) ? -ratio * lead_ms : ratio * lead_ms;
-    return hydra::end_at_lead_ms(anchor_tick, end_tick, anchor_press, lead_ms, *timing) -
-           hydra::end_at_lead_ms(anchor_tick, end_tick, anchor_press, 0.0, *timing);
-}
-
-// The largest lead in [lo, hi] at which `fits` still holds, for a `fits`
-// that holds at `lo` and, once it fails, fails for every larger lead.
-// Halving until the two bounds meet in a double.
-template <class Fits>
-double last_lead_that_fits(double lo, double hi, Fits fits) {
-    for (int i = 0; i < 200; ++i) {
-        const double mid = lo + (hi - lo) / 2.0;
-        if (mid <= lo || mid >= hi) break;
-        (fits(mid) ? lo : hi) = mid;
-    }
-    return lo;
-}
-
 // Whether two pads are one pad: the engine's same_pad (core/pad_order.h) asked
 // of a note on each, so the schedule adds no pad test of its own.
 bool same_pad_as(const Pad& a, const Pad& b) {
@@ -167,72 +132,6 @@ bool has_pad(const std::vector<Pad>& list, const Pad& p) {
     return std::any_of(list.begin(), list.end(), [&](const Pad& q) { return same_pad_as(q, p); });
 }
 }  // namespace
-
-double squeeze_end_at_lead_ms(const SqueezeGeometry& g, double lead_ms) {
-    return g.end_ms + end_shift_ms(g.anchor_press, moving_ratio(g), g.timing, g.anchor_tick, g.end_tick, lead_ms);
-}
-
-// Equal room: both presses of a squeeze keep the same room, the user's
-// "it can be split equally". The anchor is judged L off its chord, so its
-// room is side_a - L, and the end moves m(L) the anchor's way, m(L) being
-// how far squeeze_end_at_lead_ms moves it. The squeeze press's room is how
-// far inside its own side that moved end sits: for a squeeze-out the late
-// gem must be judged after the end, which sits gap past the chord before the
-// move; for a squeeze-in the press must be judged by the end, which sits gap
-// before the chord. Either way the room is side_s - (gap - m(L)), so equal
-// room is side_a - side_s + gap - L - m(L) = 0. m grows with L, so that
-// difference only falls, and its one root lies between zero and its value
-// at zero; the lead is found by halving between them. Inside one steady
-// tempo m(L) is r L and the root is (side_a - side_s + gap) / (1 + r). A
-// difference already at or below zero at L = 0 has its root at or below
-// zero, the other way, where the anchor is never pressed; that lead is
-// written as the steady-tempo root, (side_a - side_s + gap) / (1 + r), and
-// read only to say so.
-double equal_room_lead_ms(const SqueezeGeometry& g) {
-    const double gap = anchor_goes_early(g.anchor_press) ? g.end_ms - g.squeeze_ms : g.squeeze_ms - g.end_ms;
-    const double at_zero = g.anchor_side_ms - g.squeeze_side_ms + gap;
-    if (at_zero <= 0.0) return at_zero / (1.0 + moving_ratio(g));
-    return last_lead_that_fits(0.0, at_zero, [&](double lead) {
-        return at_zero - lead - std::abs(squeeze_end_at_lead_ms(g, lead) - g.end_ms) > 0.0;
-    });
-}
-
-double press_room_ms(double aim_ms, double side_ms) { return side_ms - std::abs(aim_ms); }
-
-double band_middle_ms(const Band& band) { return (band.from_ms + band.to_ms) / 2.0; }
-
-Band window_band(double chord_ms, double side_ms) {
-    return Band{first_judge_ms(chord_ms, side_ms), last_judge_ms(chord_ms, side_ms), false};
-}
-
-Band end_band(double chord_ms, double side_ms, double end_ms) {
-    // An end past the window's back edge leaves the whole window inside it.
-    return Band{first_judge_ms(chord_ms, side_ms), std::min(end_ms, last_judge_ms(chord_ms, side_ms)), false};
-}
-
-Band late_gem_band(double chord_ms, double side_ms, double end_ms) {
-    return Band{end_ms, last_judge_ms(chord_ms, side_ms), true};
-}
-
-SqueezeSplit split_at_lead(const SqueezeGeometry& g, double lead_ms) {
-    SqueezeSplit s;
-    const bool early = anchor_goes_early(g.anchor_press);
-    s.anchor_aim_ms = early ? -lead_ms : lead_ms;
-    // The end once the anchor is judged at its aim; the squeeze press's band
-    // assumes that same end.
-    s.planned_end_ms = squeeze_end_at_lead_ms(g, lead_ms);
-    s.aim_end_ms = s.planned_end_ms;
-    s.squeeze_band = early ? late_gem_band(g.squeeze_ms, g.squeeze_side_ms, s.aim_end_ms)
-                           : end_band(g.squeeze_ms, g.squeeze_side_ms, s.aim_end_ms);
-    s.squeeze_aim_ms = band_middle_ms(s.squeeze_band) - g.squeeze_ms;
-    s.anchor_room_ms = press_room_ms(s.anchor_aim_ms, g.anchor_side_ms);
-    // The squeeze press's room is measured at the end it must clear, the
-    // edge of its band the anchor's press moves.
-    s.squeeze_room_ms = press_room_ms(s.aim_end_ms - g.squeeze_ms, g.squeeze_side_ms);
-    return s;
-}
-
-SqueezeSplit split_squeeze(const SqueezeGeometry& g) { return split_at_lead(g, equal_room_lead_ms(g)); }
 
 std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_anchor,
                                      std::vector<std::string>& refusals) {
@@ -261,9 +160,8 @@ std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_
     // leaves both presses room is a split the player can time. So the lead is
     // the one closest to equal room.
     //
-    // A lead below zero would judge the anchor past its own time the other
-    // way, so zero is the floor. A lead of zero judges it on its own time,
-    // which moves no end on either side, so it is the plain press.
+    // A lead below zero is floored at zero (floored_lead_ms). A lead of zero
+    // moves no end on either side, so it is the plain press.
     //
     // No tempo or time signature change caps the lead. Every end moves by
     // the engine's rule at the lead (end_shift_ms), across any change the
@@ -271,7 +169,7 @@ std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_
     // end by the slope of one against the other at the plan (end_link's
     // plan_conversion), so only a read's error around the plan must stay
     // inside a steady span, and the file's read_range_ms bounds that.
-    const double chosen = std::max(0.0, lead);
+    const double chosen = floored_lead_ms(lead);
     if (chosen == lead) return lead;
     // Away from equal room one press gains room and the other loses it, so a
     // moved lead is kept only when every squeeze on the anchor still has
@@ -342,10 +240,6 @@ double read_at_own_ms(const EndLink& link, double own_ms) {
     const double c = own_ms >= link.own_end_ms ? link.conversion.late : link.conversion.early;
     return link.aim_end_ms + (own_ms - link.own_end_ms) / c;
 }
-
-// TM-27: a judge time equal to either edge is inside.
-double first_judge_ms(double chord_ms, double side_ms) { return chord_ms - side_ms; }
-double last_judge_ms(double chord_ms, double side_ms) { return chord_ms + side_ms; }
 
 // The late gem's band runs from its own end to its window's back edge, so it
 // is empty once the end reaches that edge.
@@ -914,32 +808,15 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 continue;
             }
             squeeze_at[cs] = {a, k};
-            const SPSqueeze& sq = act.sqinouts[k];
-            if (sq.needs_no_timing()) continue;
-            // Unset exactly when the stored scale is; activation_json's refusal names it.
-            const std::optional<PricedScale> priced = squeeze_multiplier(act, k);
-            if (!priced) continue;
-            // Set whenever the end is (squeeze_end_tick reads it).
+            // Unset for a squeeze that needs no timing, and when the stored
+            // scale is (activation_json's refusal names it).
+            const std::optional<SqueezeGeometry> g = squeeze_geometry(act, k, chords, timing);
+            if (!g) continue;
+            // Set whenever the geometry is (squeeze_geometry reads it).
             const std::optional<size_t> own_step = act.squeeze_end_step(k);
-            if (!own_step) continue;
-            SqueezeGeometry g;
-            g.anchor_press = priced->press;
-            g.anchor_chord = ca;
-            g.anchor_ms = replay.chords[static_cast<size_t>(ca)].ms;
-            g.anchor_side_ms = sides[static_cast<size_t>(ca)];
-            g.squeeze_chord = cs;
-            g.squeeze_ms = replay.chords[static_cast<size_t>(cs)].ms;
-            g.squeeze_side_ms = sides[static_cast<size_t>(cs)];
-            g.end_ms = q["end_ms"].get<double>();
-            g.ratio = priced->stored;
-            // The end the stored ratio was measured on: its own step's, from
-            // the note that moves it (step_transfer_scale's pair).
-            g.timing = &timing;
-            g.anchor_tick = act.end_anchor_tick(*own_step);
-            g.end_tick = act.sp_end_steps[*own_step].end_tick;
             timed_of[{a, k}] = timed.size();
             by_anchor[ca].push_back(timed.size());
-            timed.push_back({a, k, *own_step, g, std::nullopt});
+            timed.push_back({a, k, *own_step, *g, std::nullopt});
         }
     }
 

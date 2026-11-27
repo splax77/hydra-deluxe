@@ -35,6 +35,7 @@
 #include "core/rules.h"
 #include "store/record_store.h"  // ChartTimingMeta
 #include "core/squeeze_rating.h"  // SteadySpans
+#include "core/squeeze_split.h"   // the even split, SqueezeGeometry, Band
 #include "parse/song.h"
 #include "search/pather.h"
 
@@ -52,107 +53,31 @@ struct KeptGems {
 KeptGems kept_gems(const Chord& chord, const std::vector<ReplayNote>& notes);
 
 // ---- the aims ----------------------------------------------------------------
-// Design points 4 and 5 of the plan. Each rule is worked out once here, on
-// plain numbers, so the tests can pin it on the plan's own figures;
-// schedule_json reads the engine's records into these and writes the results.
+// Design points 4 and 5 of the plan. The even split of a squeeze's two
+// presses, its bands and the window's edges are core's (core/squeeze_split.h
+// and core/note_window.h); the declarations below make them schedule names
+// too, so the schedule's callers and tests reach them as schedule::...
+// schedule_json reads the engine's records into them and writes the results.
 
-// One squeeze that needs timing, as its two presses see it: the anchor chord
-// (Activation::squeeze_anchor_tick, the overfill chord when the cap clamped,
-// else the activation) and the squeeze chord, each with its window side, and
-// the end the squeeze is measured against as the engine stored it.
-struct SqueezeGeometry {
-    // The way the anchor is pressed, squeeze_presses(SPSqueeze).anchor
-    // (core/note_window.h). Every way the presses go (early or late, before
-    // or after the end) is read off it, never off the squeeze's kind.
-    Press anchor_press = Press::Early;
-    int anchor_chord = 0;
-    double anchor_ms = 0.0;
-    double anchor_side_ms = 0.0;
-    int squeeze_chord = 0;
-    double squeeze_ms = 0.0;
-    double squeeze_side_ms = 0.0;
-    double end_ms = 0.0;
-    TransferScale ratio;  // as stored; the side the anchor moves is read off it
-    // The song's timing and the two ticks the end moves by (the own step's
-    // Activation::end_anchor_tick and end tick, step_transfer_scale's pair):
-    // with them every end moves by the engine's end_at_lead_ms
-    // (core/squeeze_rating.h). A geometry built on plain numbers leaves
-    // `timing` unset and stands for one steady tempo, where the end moves
-    // the ratio times the lead.
-    const SongTiming* timing = nullptr;
-    int64_t anchor_tick = 0;
-    int64_t end_tick = 0;
-};
-
-// The end of `g` once its anchor is judged `lead_ms` off its chord's time,
-// the way its press goes: the one end the split, the equal-room lead and
-// anchor_lead_ms's room check read.
-double squeeze_end_at_lead_ms(const SqueezeGeometry& g, double lead_ms);
-
-// The side of `scale` an anchor pressed `anchor_press` moves an end by:
-// transfer_side (core/note_window.h), the same side the Dynamic Hit Window
-// row's tag reads.
-double moving_side(Press anchor_press, const TransferScale& scale);
-
-// The ratio the anchor's press moves this squeeze's end by: moving_side of
-// the squeeze's stored ratio.
-double moving_ratio(const SqueezeGeometry& g);
-
-// The lead the equal-room split gives the anchor of `g` alone, in ms (always
-// how far from the chord's time; the direction is the anchor's press).
-double equal_room_lead_ms(const SqueezeGeometry& g);
-
-// ---- judge times and bands ---------------------------------------------------
-
-// The earliest and latest song time a press of the chord at `chord_ms` with
-// side `side_ms` may be judged at and still hit it (TM-27: equal is inside).
-// The window is the same on both sides of the chord (chord_sides_ms).
-double first_judge_ms(double chord_ms, double side_ms);
-double last_judge_ms(double chord_ms, double side_ms);
-
-// Where a press may be judged, in song ms. `to_ms` is always inside. A late
-// gem must be judged after its end, not on it (SP-29 on
-// docs/clone-hero/05-star-power.md), so its `from_ms` is strict.
-struct Band {
-    double from_ms = 0.0;
-    double to_ms = 0.0;
-    bool from_strict = false;
-};
-
-// The middle of `band`: where a banded press aims, the same room from each
-// edge (the user's equal split).
-double band_middle_ms(const Band& band);
-
-// A press aimed at a point: its band is its chord's whole window.
-Band window_band(double chord_ms, double side_ms);
-
-// A press that must be judged by the Star Power end `end_ms` to be paid
-// inside: from the window's front edge to that end. A hit in a frame whose
-// clock equals the end is paid inside (SP-29), so the end is in the band. An
-// end past the window's back edge gives the whole window.
-Band end_band(double chord_ms, double side_ms, double end_ms);
-
-// A squeeze-out's late gem: after its own end `end_ms`, up to its window's
-// back edge.
-Band late_gem_band(double chord_ms, double side_ms, double end_ms);
+using hydra::Band;
+using hydra::band_middle_ms;
+using hydra::end_band;
+using hydra::equal_room_lead_ms;
+using hydra::first_judge_ms;
+using hydra::last_judge_ms;
+using hydra::late_gem_band;
+using hydra::moving_ratio;
+using hydra::moving_side;
+using hydra::press_room_ms;
+using hydra::split_at_lead;
+using hydra::split_squeeze;
+using hydra::squeeze_end_at_lead_ms;
+using hydra::SqueezeGeometry;
+using hydra::SqueezeSplit;
+using hydra::window_band;
 
 // A band as the file writes it: "from_ms", "to_ms", "from_strict".
 nlohmann::json band_json(const Band& band);
-
-// One squeeze's two presses at an anchor lead of `lead_ms`. Whether the
-// squeeze fits is not the split's question: the file's "feasible" is Hydra's
-// safe sum (squeeze_window_ends in core/note_window.h).
-struct SqueezeSplit {
-    double anchor_aim_ms = 0.0;    // judge target off the anchor chord's time, negative early
-    double squeeze_aim_ms = 0.0;   // judge target off the squeeze chord's time: squeeze_band's middle
-    Band squeeze_band;             // late_gem_band for a squeeze-out, end_band for a squeeze-in
-    double anchor_room_ms = 0.0;   // press_room_ms of the anchor's aim
-    double squeeze_room_ms = 0.0;  // press_room_ms at the end the squeeze press must clear
-    double planned_end_ms = 0.0;   // the end once the anchor is judged at its aim
-    double aim_end_ms = 0.0;       // the end the squeeze press's band assumed
-};
-SqueezeSplit split_at_lead(const SqueezeGeometry& g, double lead_ms);
-SqueezeSplit split_squeeze(const SqueezeGeometry& g);  // at equal_room_lead_ms
 
 // The one lead an anchor takes for every timed squeeze it moves: the largest
 // any of them needs, so each other one keeps more room than the split gives
@@ -165,10 +90,6 @@ SqueezeSplit split_squeeze(const SqueezeGeometry& g);  // at equal_room_lead_ms
 // or when lead zero leaves a press no room.
 std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_anchor,
                                      std::vector<std::string>& refusals);
-
-// A press's room: how far inside the chord's side `side_ms` a judge time
-// `aim_ms` off the chord's time stays.
-double press_room_ms(double aim_ms, double side_ms);
 
 // ---- the two ends of a timed press ----------------------------------------
 // Design points 3 and 4 of
