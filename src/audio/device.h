@@ -49,8 +49,17 @@ public:
     // caller drops the device then, as when the constructor throws.
     void start();
 
-    // Whether start() got the device running (or, headless, was called).
-    bool started() const;
+    // Whether the device is running now. On a real device this is miniaudio's
+    // own answer (ma_device_is_started; its meaning is miniaudio's), read live,
+    // so it turns false when miniaudio stops the device by itself. Headless,
+    // where no miniaudio device exists, it is the state start() and
+    // stop_for_test() track.
+    bool running() const;
+
+    // Test-only: stops the device the way miniaudio does when Windows takes it
+    // away (ma_device_stop on a real device; headless, the tracked state), so a
+    // test can force a mid-play stop instead of waiting for a real one.
+    void stop_for_test();
 
 private:
     struct Impl;
