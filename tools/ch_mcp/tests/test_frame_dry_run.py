@@ -73,17 +73,17 @@ class FrameDryRunTest(unittest.TestCase):
             k += 1
         self.assertGreater(min(c for c in clocks if c > front) - max(c for c in clocks if c < front),
                            back - front)
-        # The same frames as the run writes its log today, with a hook time
-        # on every row, and as an earlier run wrote it, with only the frame
-        # and the clock: both read the same.
-        rows = [(100 + n, clock, 7 + n % 3) for n, clock in enumerate(clocks)]
+        # The same frames as the run writes its log today, with the frame and
+        # the clock, and as an old run wrote it, with a third column under the
+        # header frame,clock_ms,hook_us: both read the same.
+        rows = [(100 + n, clock) for n, clock in enumerate(clocks)]
         today = os.path.join(self.dir, "frame_clock.csv")
         play_chart.write_frame_clock_log(today, rows)
-        earlier = os.path.join(self.dir, "frame_clock_two_columns.csv")
+        earlier = os.path.join(self.dir, "frame_clock_old_hook_us.csv")
         with open(earlier, "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
-            w.writerow(("frame", "clock_ms"))
-            w.writerows((frame, clock) for frame, clock, _hook in rows)
+            w.writerow(("frame", "clock_ms", "hook_us"))
+            w.writerows((frame, clock, 7 + n % 3) for n, (frame, clock) in enumerate(rows))
         for path in (today, earlier):
             with self.subTest(path=os.path.basename(path)):
                 t = D.run_frames(self.play, csv_path=path)

@@ -239,16 +239,18 @@ class PlayInGameTest(unittest.TestCase):
         (message,) = player.posted
         self.assertEqual(message["type"], K.PLAY_TYPE)
         # Each number is the one its owner names: the caller's addresses and
-        # cap, play_chart's score delay, live's start lead and stop checks,
-        # and kit_tools' hold.
+        # cap, play_chart's score delay, and live's start lead and stop checks.
+        # The play carries no hold: the pad path replaced it, and the agent
+        # refuses a play that gives one.
         self.assertEqual(
             {key: message[key] for key in ("clock_addr", "score_addr", "cap_ms",
-                                           "score_delay_ms", "start_lead_ms", "hold_frames",
+                                           "score_delay_ms", "start_lead_ms",
                                            "stall_ms", "jump_back_ms")},
             {"clock_addr": CLOCK_ADDR, "score_addr": SCORE_ADDR, "cap_ms": C.s_to_ms(cap_s),
              "score_delay_ms": C.s_to_ms(P.SCORE_READ_DELAY_S),
-             "start_lead_ms": live.START_LEAD_MS, "hold_frames": K.KIT_HOLD_FRAMES,
+             "start_lead_ms": live.START_LEAD_MS,
              "stall_ms": C.s_to_ms(live.STALL_S), "jump_back_ms": C.s_to_ms(live.JUMP_BACK_S)})
+        self.assertNotIn("hold_frames", message)
         # One entry per press, in schedule order, each carrying its press's
         # chord, judge target and lanes, and no send time.
         presses = [p for c in chords for p in c.presses]
