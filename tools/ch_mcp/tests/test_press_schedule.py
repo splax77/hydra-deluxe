@@ -2,13 +2,13 @@
 timing plan's task IG1 gave its first tests; the plan is
 docs/superpowers/plans/2026-11-12-in-game-press-timing.md (removed; git show b971b235:docs/superpowers/plans/2026-11-12-in-game-press-timing.md).
 Each step op is one pad read, and its clock is the time a press sent on it
-is judged at. The pick (first read at or past the target, bands, windows and
-the fallback) is tested in PadReadPickTest and FramePickTest; the
-scheduler's header is the contract they test.
+is judged at. The pick (the first read at or past the target) is tested in
+PadReadPickTest and FramePickTest; the scheduler's header is the contract
+they test.
 
 No game and no Frida. Plain Node runs press_schedule.ts (Node erases its type
 annotations), as test_launch_core.py runs launch_core.ts: each case is a
-list of steps, retimes and stops sent to a small driver on stdin, and the
+list of steps and stops sent to a small driver on stdin, and the
 driver prints what the scheduler returned for each. The score it reads is
 whatever the case's latest step says. The tests skip, naming the reason, when
 `node` is not on PATH.
@@ -177,8 +177,10 @@ def stop_event(result):
 
 
 def press_events(out):
-    """Every sent and dropped event of a run, in order."""
-    return [e for r in out for e in r.get("events", []) if e["kind"] in ("sent", "dropped")]
+    """Every press event of a run, in order: every event but the skip and
+    the stop."""
+    return [e for r in out for e in r.get("events", [])
+            if e["kind"] not in ("skipped", "stop")]
 
 
 def press_event(out, seq):
@@ -227,8 +229,8 @@ def down_clock(out, ops, seq):
 class PadReadPickTest(unittest.TestCase):
     """Task FT3's acceptance lines (docs/superpowers/plans/
     2026-11-26-frame-tied-press.md): each press goes down on the first pad
-    read at or past its target, inside its band and window, and reports that
-    read's clock as its judged time."""
+    read at or past its target, and reports that read's clock as its judged
+    time. The band and window an entry carries decide nothing."""
 
     def assert_first_read_at_or_past(self, out, ops, entries):
         clocks = [op["clock_ms"] for op in ops]
@@ -335,8 +337,7 @@ class PadReadPickTest(unittest.TestCase):
 @unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
 class FramePickTest(unittest.TestCase):
     """The pick's edges: each press goes down on the first pad read at or past
-    its at_ms that is inside its band and window, a read past the band turns
-    it to its fallback, and a read past the window drops it (the contract in
+    its at_ms, whatever its band and window say (the contract in
     press_schedule.ts's header, "Which pad read a press goes down on")."""
 
     def fire_clock(self, step_ms, target_ms):
@@ -467,7 +468,7 @@ class FramePickTest(unittest.TestCase):
 
 @unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
 class PressScheduleTest(unittest.TestCase):
-    """Holds, skips, retimes and stops, from the in-game timing plan."""
+    """Holds, skips and stops, from the in-game timing plan."""
 
     def test_a_press_goes_up_on_the_read_after_its_down(self):
         # Each step is one real reading of the game's wall time, song clock and
@@ -649,7 +650,7 @@ class HeldStartTest(unittest.TestCase):
         held = 20
         ops = held_then_running(held, 12)
         out = run(play([entry(1, -994.0, window=(-1010.0, -978.0))]), ops, stop_after=True)
-        # Nothing is written or dropped on any held read, nor on the reads
+        # Nothing is written or reported on any held read, nor on the reads
         # after the release that are before the target.
         before = held + 4
         self.assertEqual(ops[before]["clock_ms"], -994.0)
@@ -986,348 +987,6 @@ class FrameCostTest(unittest.TestCase):
             self.assertEqual(head["judged_ms"], chord[0]["at_ms"], chord[0])
             for later in chord[1:]:
                 self.assertEqual(sent[later["seq"]]["down_frame"], head["down_frame"] + 1, later)
-
-    def test_a_retime_on_the_long_schedule_keeps_the_queue_in_plan_order(self):
-        # Just after chord c's presses are down, a retime removes chords c+1
-        # and c+2 and moves chord c+3 to 51.0 ms after chord c+4 (between c+5
-        # and c+6). It names no later chord, so each stays as it was.
-        c = next(g for g, ch in enumerate(self.chords)
-                 if any(e["seq"] == LS_P2_PRESSES // 2 for e in ch))
-        moved = 3
-        shift = self.at(c + 4) + 51.0 - self.at(c + moved)
-
-        def shifted(e):
-            out = {**e, "at_ms": e["at_ms"] + shift,
-                   "window_from_ms": e["window_from_ms"] + shift,
-                   "window_to_ms": e["window_to_ms"] + shift}
-            if "band" in e:
-                out["band"] = band(e["band"]["from_ms"] + shift, e["band"]["to_ms"] + shift, True)
-            return out
-
-        listed = [shifted(e) for e in self.chords[c + moved]]
-        removed = [e["seq"] for e in flat(self.chords[c + 1:c + 3])]
-        # Every entry still pending after the retime: the moved chord and
-        # the later chords, as they were.
-        pending = listed + flat(self.chords[c + 4:])
-        before = grid_ops(GRID_FIRST_CLOCK_MS, self.at(c) + GRID_STEP_MS)
-        after = grid_ops(self.at(c) + 2 * GRID_STEP_MS, self.end_clock)
-        out = run_cost(grid_play(flat(self.chords)),
-                       before + [{"op": "retime", "read_after": c, "entries": listed,
-                                  "remove": removed}] + after)
-        retimed = out[len(before)]
-        self.assertEqual(retimed, {"removed": removed, "ignored": []})
-        later_writes = [s for r in out[len(before) + 1:] for s in r["write"]]
-        self.assertFalse(set(removed) & set(later_writes))
-        heads = {e["seq"] for e in pending if e["after_seq"] is None}
-        by_plan = sorted((e for e in pending if e["after_seq"] is None),
-                         key=lambda e: (e["at_ms"], e["seq"]))
-        # The next press out is the earliest by plan, chord c+4, not the
-        # first listed; every head after goes down in plan order.
-        self.assertEqual(later_writes[0], self.chords[c + 4][0]["seq"])
-        self.assertEqual([s for s in later_writes if s in heads], [e["seq"] for e in by_plan])
-        sent = {e["seq"]: e for r in out for e in r.get("events", []) if e["kind"] == "sent"}
-        for e in pending:
-            if e["after_seq"] is None:
-                self.assertEqual(sent[e["seq"]]["judged_ms"], e["at_ms"], e)
-
-
-# The play message of run 2 of 2026-11-26's pad timing runs, as
-# frame_dry_run.play_message built it from that run's schedule
-# (hydra-data/ch-mcp-runs/2026-11-26/pad-timing/schedule-cut.json), gzipped.
-# Its entries and numbers are the run's; real_play builds the message around
-# them again with kit_tools.play_message, so its other fields are today's.
-REAL_PLAY_GZ = os.path.join(_REPO_ROOT, "testdata", "ch_runs", "2026-11-26-pad-timing",
-                            "play-schedule-cut.json.gz")
-
-
-def real_play():
-    import gzip
-    from tools.ch_mcp import kit_tools
-    with gzip.open(REAL_PLAY_GZ, "rt", encoding="utf-8") as f:
-        saved = json.load(f)
-    numbers = ("clock_addr", "score_addr", "score_delay_ms", "start_lead_ms", "cap_ms",
-               "stall_ms", "jump_back_ms")
-    msg = kit_tools.play_message(saved["entries"], **{k: saved[k] for k in numbers})
-    return {**msg, "pad_path": PAD_DOWN}
-
-
-# The queue driver: as DRIVER, but a step prints only the seqs it wrote, a
-# retime prints its reply and how many slots it looked at, and a "check" op
-# prints the pending queues twice: as the scheduler holds them, and as
-# queue() builds them from scratch from the same slots. Each queue is given
-# by seq, the heads as [seq, at_ms] in their order, `followers` says which
-# slots name each head (as the scheduler holds it, and as the slots say), and
-# `live` says whether every slot the queues hold is the one `slots` holds for
-# its seq. A retime's `walks` counts the times it iterates a Map of 100 or
-# more entries, which is how a walk of every slot shows, whatever it does with
-# each slot and however it copies them.
-QUEUE_DRIVER = """
-import { readFileSync } from "node:fs";
-const { PressSchedule } = await import(%(url)s);
-const c = JSON.parse(readFileSync(0, "utf8"));
-const out = [];
-const seqs = (it) => [...it].map((s) => s.entry.seq).sort((a, b) => a - b);
-function followersOf(slots) {
-    const by = new Map();
-    for (const s of slots.values()) {
-        const h = s.entry.after_seq;
-        if (h !== null) {
-            by.set(h, [...(by.get(h) ?? []), s.entry.seq]);
-        }
-    }
-    return held(by);
-}
-function held(map) {
-    return [...map].sort((a, b) => a[0] - b[0]).map(([h, l]) => [h, [...l].sort((a, b) => a - b)]);
-}
-let walks = 0;
-for (const name of ["values", "entries", "keys", "forEach", Symbol.iterator]) {
-    const orig = Map.prototype[name];
-    Map.prototype[name] = function (...a) {
-        if (this.size >= 100) {
-            walks += 1;
-        }
-        return orig.apply(this, a);
-    };
-}
-function snap(sched, followers) {
-    const heads = sched.heads.slice(sched.headsFrom).filter((s) => s.state === "pending");
-    const held = [...heads, ...sched.planHeads, ...sched.fallback, ...sched.ready,
-                  ...[...sched.waiting.values()].flat()];
-    return {
-        heads: heads.map((s) => [s.entry.seq, s.entry.at_ms]),
-        plan_heads: sched.planHeads.map((s) => s.entry.seq),
-        fallback: seqs(sched.fallback),
-        waiting: [...sched.waiting].sort((a, b) => a[0] - b[0]).map(([h, l]) => [h, seqs(l)]),
-        ready: seqs(sched.ready),
-        followers,
-        open: sched.open,
-        live: held.every((s) => sched.slots.get(s.entry.seq) === s),
-    };
-}
-function rebuilt(sched) {
-    const twin = Object.create(Object.getPrototypeOf(sched));
-    twin.slots = sched.slots;
-    twin.startWall = sched.startWall;
-    twin.queue();
-    return snap(twin, followersOf(sched.slots));
-}
-try {
-    const sched = new PressSchedule(c.play, () => 0);
-    for (const op of c.ops) {
-        if (op.op === "step") {
-            out.push(sched.step(op.frame, op.clock_ms, op.wall_ms).write.map((w) => w.seq));
-        } else if (op.op === "retime") {
-            walks = 0;
-            try {
-                out.push({ reply: sched.retime(op.read_after, op.entries, op.remove),
-                           examined: sched.retimeExamined ?? null, walks });
-            } catch (e) {
-                out.push({ refused: e.message });
-            }
-        } else if (op.op === "check") {
-            out.push({ now: snap(sched, held(sched.followers)), rebuilt: rebuilt(sched),
-                       reads: [...sched.retimedReads].sort((a, b) => a - b) });
-        }
-    }
-} catch (e) {
-    out.push({ error: e.message });
-}
-process.stdout.write(JSON.stringify(out));
-"""
-
-# The queue cases' frames: an even clock step from two start leads before the
-# first entry, as frame_dry_run.start_clock_ms starts, so no entry is skipped.
-QUEUE_STEP_MS = 4.0
-# A long frame list is one Node run; it gets more time than one short case.
-QUEUE_NODE_CAP_S = 120
-
-
-def run_queue(play_msg, ops):
-    driver = QUEUE_DRIVER % {"url": json.dumps(pathlib.Path(SCHEDULER).as_uri())}
-    done = subprocess.run(
-        [NODE, "--input-type=module", "-e", driver],
-        input=json.dumps({"play": play_msg, "ops": ops}), capture_output=True,
-        text=True, timeout=QUEUE_NODE_CAP_S, check=False)
-    if done.returncode != 0:
-        raise AssertionError(f"node exited {done.returncode}: {done.stderr}")
-    out = json.loads(done.stdout)
-    if out and "error" in out[-1]:
-        raise AssertionError(f"the scheduler threw: {out[-1]['error']}")
-    return out
-
-
-def shifted(e, d_ms):
-    """Entry `e` with every time it holds moved by d_ms."""
-    out = {**e, "at_ms": e["at_ms"] + d_ms}
-    for key in ("window_from_ms", "window_to_ms", "no_frame_aim_ms"):
-        if out.get(key) is not None:
-            out[key] = out[key] + d_ms
-    if out.get("band") is not None:
-        out["band"] = {**out["band"], "from_ms": out["band"]["from_ms"] + d_ms,
-                       "to_ms": out["band"]["to_ms"] + d_ms}
-    return out
-
-
-class QueueFrames:
-    """Even frames from the first entry's start clock, numbered on, so a case
-    asks for the frames up to a clock."""
-
-    def __init__(self, play_msg):
-        self.clock = min(e["at_ms"] for e in play_msg["entries"]) - 2 * play_msg["start_lead_ms"]
-        self.frame = 10
-        self.wall = 5000.0
-
-    def until(self, clock_ms):
-        ops = []
-        while self.clock < clock_ms:
-            ops.append(step(self.frame, self.clock, self.wall))
-            self.frame += 1
-            self.clock += QUEUE_STEP_MS
-            self.wall += QUEUE_STEP_MS
-        return ops
-
-
-def retime_op(read_after, entries, remove):
-    return {"op": "retime", "read_after": read_after, "entries": entries, "remove": remove}
-
-
-CHECK = {"op": "check"}
-
-
-@unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
-class RetimeCostTest(unittest.TestCase):
-    """A retime's work follows what it names, not the schedule's length, and
-    leaves the pending queues as a rebuild from the same slots would."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.play = real_play()
-        cls.entries = cls.play["entries"]
-        cls.by_seq = {e["seq"]: e for e in cls.entries}
-        cls.later = [e for e in cls.entries if e["after_seq"] is not None]
-        cls.followed = {e["after_seq"] for e in cls.later}
-
-    def plain_head(self, after_ms):
-        """The first head after `after_ms` that no later group follows."""
-        return next(e for e in self.entries if e["at_ms"] > after_ms and e["after_seq"] is None
-                    and e["seq"] not in self.followed)
-
-    def later_after(self, after_ms):
-        """The first later group after `after_ms`."""
-        return next(e for e in self.later if e["at_ms"] > after_ms)
-
-    def check_matches_rebuild(self, result, where):
-        self.assertTrue(result["now"]["live"], where)
-        self.assertEqual(result["now"], result["rebuilt"], where)
-
-    def test_a_retime_naming_one_entry_looks_at_as_many_slots_on_a_tenth_of_the_schedule(self):
-        # The same retime, moving the play's first later group 1 ms, on the
-        # whole play and on its first tenth. Later groups follow a head
-        # listed before them, so the tenth holds every head it needs. It
-        # fails if a retime looks at slots it does not name.
-        tenth = dict(self.play, entries=self.entries[:len(self.entries) // 10])
-        moved = self.later[0]
-        self.assertIn(moved, tenth["entries"])
-        counts = []
-        for play_msg in (self.play, tenth):
-            frames = QueueFrames(play_msg)
-            ops = frames.until(frames.clock + 5 * QUEUE_STEP_MS)
-            out = run_queue(play_msg, ops + [retime_op(0, [shifted(moved, 1.0)], [])])
-            self.assertEqual(out[-1]["reply"], {"removed": [], "ignored": []})
-            counts.append(out[-1]["examined"])
-            # The scheduler's own count could miss a walk it forgot to count;
-            # this one sees every iteration of a big Map.
-            self.assertEqual(out[-1]["walks"], 0)
-        self.assertIsInstance(counts[0], int)
-        self.assertGreater(counts[0], 0)
-        self.assertEqual(counts[0], counts[1])
-
-    def test_after_each_retime_the_pending_queues_are_what_a_rebuild_makes(self):
-        # Four retimes on the real play, with frames between: one before the
-        # first frame, while the heads by plan are kept, then three as play
-        # goes on. Between them they move heads past many others both ways,
-        # remove heads, later groups and a head with its later group, name
-        # entries already fired, and add a head and a later group the play
-        # never held. It fails if a replaced head is left at its old place,
-        # or any queue is left out of step with the slots.
-        frames = QueueFrames(self.play)
-        top = max(self.by_seq)
-        first = self.later_after(0.0)
-        r0 = [shifted(self.plain_head(300.0), 40.0), shifted(self.by_seq[first["after_seq"]], 2.0),
-              shifted(first, 2.0)]
-        r0_remove = [self.plain_head(400.0)["seq"]]
-        ops = [CHECK, retime_op(0, r0, r0_remove), CHECK] + frames.until(1500.0) + [CHECK]
-        fired = self.entries[10]["seq"], self.entries[11]["seq"]
-        second = self.later_after(1500.0)
-        third = self.later_after(second["at_ms"])
-        r1 = [shifted(self.plain_head(2200.0), -150.0), shifted(second, 1.0),
-              self.by_seq[fired[0]]]
-        r1_remove = [third["seq"], fired[1]]
-        ops += [retime_op(1, r1, r1_remove), CHECK] + frames.until(2600.0) + [CHECK]
-        fourth = self.later_after(third["at_ms"])
-        fifth = self.later_after(fourth["at_ms"])
-        added_head = shifted(self.plain_head(3000.0), 7.0)
-        added_head["seq"] = top + 1
-        added_later = dict(shifted(fifth, 1.0), seq=top + 2)
-        # A later group moved to follow another head: the head it followed no
-        # longer lists it, the new head does.
-        sixth = next(e for e in self.later if e["at_ms"] > fifth["at_ms"]
-                     and e["after_seq"] not in (fourth["after_seq"], fourth["seq"], fifth["after_seq"]))
-        r2 = [added_head, added_later, dict(shifted(sixth, 1.0), after_seq=added_head["seq"])]
-        r2_remove = [fourth["after_seq"], fourth["seq"]]
-        ops += [retime_op(2, r2, r2_remove), CHECK] + frames.until(fifth["at_ms"] + 300.0) + [CHECK]
-        out = run_queue(self.play, ops)
-        retimes = [r for r in out if isinstance(r, dict) and ("reply" in r or "refused" in r)]
-        self.assertEqual([r.get("reply") for r in retimes], [
-            {"removed": r0_remove, "ignored": []},
-            {"removed": [third["seq"]], "ignored": [fired[1], fired[0]]},
-            {"removed": r2_remove, "ignored": []},
-        ])
-        checks = [r for r in out if isinstance(r, dict) and "now" in r]
-        self.assertEqual(len(checks), 7)
-        for k, c in enumerate(checks):
-            self.check_matches_rebuild(c, f"check {k}")
-        # The moved heads are in the queue at their new time, not their old.
-        after_r0 = dict(map(tuple, checks[1]["now"]["heads"]))
-        self.assertEqual(after_r0[r0[0]["seq"]], r0[0]["at_ms"])
-        self.assertNotIn(r0_remove[0], after_r0)
-        after_r1 = dict(map(tuple, checks[3]["now"]["heads"]))
-        self.assertEqual(after_r1[r1[0]["seq"]], r1[0]["at_ms"])
-        # The cases the checks compare are not empty queues.
-        self.assertTrue(all(c["now"]["heads"] for c in checks))
-        self.assertTrue(any(c["now"]["waiting"] for c in checks))
-        self.assertTrue(all(c["now"]["followers"] for c in checks))
-        # The moved later group is listed under its new head only.
-        self.assertIn(sixth["seq"], dict(map(tuple, checks[5]["now"]["followers"]))[added_head["seq"]])
-        self.assertNotIn(sixth["seq"], dict(map(tuple, checks[5]["now"]["followers"])).get(sixth["after_seq"], []))
-        # The added later group waits on its head until that head goes down.
-        self.assertIn([fifth["after_seq"], sorted([fifth["seq"], top + 2])], checks[5]["now"]["waiting"])
-
-    def test_a_refused_retime_leaves_every_queue_as_it_was(self):
-        # After some frames, a retime that removes a head a pending later
-        # group follows, and one that moves a head and lists an entry whose
-        # head the schedule does not hold. Each is refused, and every queue,
-        # the open count and the reads retimed are as before. It fails if a
-        # refused retime applies any part of itself.
-        frames = QueueFrames(self.play)
-        lone = self.later_after(1500.0)
-        missing = max(self.by_seq) + 100
-        stray = dict(shifted(lone, 1.0), after_seq=missing)
-        ops = frames.until(1500.0) + [
-            CHECK,
-            retime_op(5, [shifted(self.plain_head(1700.0), 30.0)], [lone["after_seq"]]),
-            CHECK,
-            retime_op(6, [shifted(self.plain_head(1800.0), -60.0), stray], [self.plain_head(1900.0)["seq"]]),
-            CHECK,
-        ]
-        out = run_queue(self.play, ops)
-        before, first, middle, second, after = out[-5:]
-        self.assertIn(f"follows seq {lone['after_seq']}", first["refused"])
-        self.assertIn(f"follows seq {missing}", second["refused"])
-        self.assertEqual(middle, before)
-        self.assertEqual(after, before)
-        self.check_matches_rebuild(after, "after the refusals")
 
 
 if __name__ == "__main__":
