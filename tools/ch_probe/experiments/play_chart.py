@@ -1543,12 +1543,14 @@ def write_press_log(path: str, rows: Sequence[dict]) -> None:
         writer.writerows(rows)
 
 
-# The frame clock log's columns: a frame the kit agent's play hook ran on and
-# the song clock it read there (RunResult.frame_clock).
-FRAME_CLOCK_COLUMNS = ("frame", "clock_ms")
+# The frame clock log's columns: a frame the kit agent's play hook ran on, the
+# song clock it read there and the hook's own time on that frame, in
+# microseconds (RunResult.frame_clock). A log an earlier run wrote has only
+# the first two.
+FRAME_CLOCK_COLUMNS = ("frame", "clock_ms", "hook_us")
 
 
-def write_frame_clock_log(path: str, rows: Sequence[Tuple[Any, Any]]) -> None:
+def write_frame_clock_log(path: str, rows: Sequence[Tuple[Any, Any, Any]]) -> None:
     """Write the frame clock log: the FRAME_CLOCK_COLUMNS header, then one
     row per frame of `rows`, in their order."""
     with open(path, "w", encoding="utf-8", newline="") as f:

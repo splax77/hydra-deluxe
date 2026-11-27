@@ -23,6 +23,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from tools.ch_mcp import slow_frames as S  # noqa: E402
+from tools.ch_probe.experiments import play_chart  # noqa: E402
 
 DATA = os.path.join(_HERE, "slow_frames_data", "run3-56000-56320")
 FRAMES = os.path.join(DATA, "frame_clock-1.csv")
@@ -127,6 +128,27 @@ class HookTimeTest(unittest.TestCase):
         with self.assertRaises(S.LogBroken) as caught:
             S.measure(path, PRESSES)
         self.assertIn("hook time", str(caught.exception))
+
+    def test_a_hook_cell_that_is_no_finite_number_is_refused(self):
+        for bad in ("nan", "inf"):
+            path = self._hook_log(lambda row, bad=bad: bad if row["frame"] == "56100" else "5")
+            with self.assertRaises(S.LogBroken, msg=bad):
+                S.measure(path, PRESSES)
+
+    def test_a_log_the_run_writes_now_reads_its_hook_column(self):
+        # The log as play_chart writes it today, from run 3's frames with a
+        # hook time each: the script finds the hook column by the writer's
+        # own column names and reads every row's time back.
+        scratch = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, scratch)
+        path = os.path.join(scratch, "frame_clock.csv")
+        rows = [(int(row["frame"]), float(row["clock_ms"]), 10 + k)
+                for k, row in enumerate(read_rows(FRAMES))]
+        play_chart.write_frame_clock_log(path, rows)
+        frames, has_hook = S.read_frames(path)
+        self.assertTrue(has_hook)
+        self.assertEqual([(f.frame, f.hook_us) for f in frames],
+                         [(frame, hook) for frame, _clock, hook in rows])
 
 
 if __name__ == "__main__":

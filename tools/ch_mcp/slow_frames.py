@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
 import os
 import statistics
 import sys
@@ -35,9 +36,9 @@ if _REPO_ROOT not in sys.path:
 
 from tools.ch_probe.experiments import play_chart  # noqa: E402
 
-# The play hook's own time on each frame, in microseconds. A log without
-# this column was written before the hook was timed.
-HOOK_COLUMN = "hook_us"
+# The frame clock log's frame, clock and hook time columns. A log without
+# the hook column was written before the hook was timed.
+FRAME_COLUMN, CLOCK_COLUMN, HOOK_COLUMN = play_chart.FRAME_CLOCK_COLUMNS
 # The press log's columns for the frame a press went down on and came up on
 # (overlay_logs.PRESS_LOG_COLUMNS, which play_chart writes).
 DOWN_COLUMN = "down_frame"
@@ -79,10 +80,10 @@ class Report:
 
 def read_frames(path: str) -> tuple:
     """The frames of a frame clock log, in its order, and whether it holds
-    HOOK_COLUMN. Columns are found by name (play_chart.FRAME_CLOCK_COLUMNS
-    names the frame and the clock). A log with HOOK_COLUMN must hold a number
-    in it on every row: an empty cell is refused, never read as zero."""
-    frame_col, clock_col = play_chart.FRAME_CLOCK_COLUMNS[0], play_chart.FRAME_CLOCK_COLUMNS[1]
+    HOOK_COLUMN. Columns are found by name. A log with HOOK_COLUMN must hold
+    a number in it on every row: an empty cell is refused, never read as
+    zero."""
+    frame_col, clock_col = FRAME_COLUMN, CLOCK_COLUMN
     with open(path, encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
         names = reader.fieldnames or []
@@ -96,6 +97,8 @@ def read_frames(path: str) -> tuple:
                 frame = int(row[frame_col])
                 clock = float(row[clock_col])
                 hook = float(row[HOOK_COLUMN]) if has_hook else None
+                if hook is not None and not math.isfinite(hook):
+                    raise ValueError(hook)
             except (TypeError, ValueError):
                 raise LogBroken(f"{path} line {line} is not a frame, a clock"
                                 f"{' and a hook time' if has_hook else ''}: {row}") from None

@@ -717,8 +717,9 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 # play's frame clock log as one more payload with no id, off the game's frame:
 #   {"type": "frame_clock", "count": n, "layout": FRAME_CLOCK_LAYOUT} with
 #   binary data: the song clock (ms) of every frame the play's hook ran, as
-#   n little-endian doubles, then those frames' numbers, as n little-endian
-#   32-bit integers, in order
+#   n little-endian doubles, then the hook's own time on each of those
+#   frames (us), as n little-endian doubles, then those frames' numbers, as
+#   n little-endian 32-bit integers, in order
 #   or {"type": "frame_clock", "error": "..."} with no data, when the agent
 #   could not pack or send it
 # GamePlayer queues each on `frame_clocks`; frame_clock_rows reads one.
@@ -754,7 +755,7 @@ FRAME_CLOCK_TYPE = "frame_clock"
 FRAME_CLOCK_COUNT = "count"
 FRAME_CLOCK_LAYOUT_KEY = "layout"
 FRAME_CLOCK_ERROR = "error"
-FRAME_CLOCK_LAYOUT = "clock_ms f64le[count], then frame i32le[count]"
+FRAME_CLOCK_LAYOUT = "clock_ms f64le[count], then hook_us f64le[count], then frame i32le[count]"
 # How long play_chart.live_in_game waits, after the run's last stop event,
 # for the frame clock logs the agent still owes; it only keeps a run from
 # waiting forever on a log that never comes. The agent sends each log right
@@ -770,15 +771,17 @@ class FrameClockBroken(ValueError):
     layout this module does not know, or data whose size is not its count's."""
 
 
-def frame_clock_rows(message: dict) -> List[Tuple[int, Any]]:
-    """The (frame, clock_ms) of each frame a frame_clock message holds, in
-    the order the agent sent them. The binary data is the one GamePlayer got
-    beside it (frida_attach.PAYLOAD_DATA). Each clock is the agent's double
-    exactly; a whole one comes back as an int, as JSON would have given it,
-    so the CSV writes 1000 where the agent's number is 1000. Raises
-    FrameClockBroken, naming what is wrong, for an error message, another
-    layout, a count that is not a whole number of 0 or more, or data whose
-    size is not that count's."""
+def frame_clock_rows(message: dict) -> List[Tuple[int, Any, Any]]:
+    """The (frame, clock_ms, hook_us) of each frame a frame_clock message
+    holds, in the order the agent sent them. The binary data is the one
+    GamePlayer got beside it (frida_attach.PAYLOAD_DATA). Each clock and hook
+    time is the agent's double exactly; a whole one comes back as an int, as
+    JSON would have given it, so the CSV writes 1000 where the agent's number
+    is 1000. Raises FrameClockBroken, naming what is wrong, for an error
+    message, another layout, a count that is not a whole number of 0 or
+    more, data whose size is not that count's, or a hook time that is not a
+    finite number (the agent's mark for a frame it could not time), which is
+    never read as zero."""
     if message.get(FRAME_CLOCK_ERROR) is not None:
         raise FrameClockBroken(f"the kit agent sent no frame clock log: "
                                f"{message[FRAME_CLOCK_ERROR]}")
@@ -793,8 +796,8 @@ def frame_clock_rows(message: dict) -> List[Tuple[int, Any]]:
     data = message.get(FA.PAYLOAD_DATA)
     # Frida may hand an empty buffer over as no data.
     data = b"" if data is None and count == 0 else data
-    clock_bytes = count * DOUBLE_BYTES
-    want = clock_bytes + count * I32_BYTES
+    double_bytes = count * DOUBLE_BYTES
+    want = 2 * double_bytes + count * I32_BYTES
     if not isinstance(data, (bytes, bytearray, memoryview)):
         raise FrameClockBroken(f"the frame clock log says {count} frames, which is {want} "
                                f"bytes, but came with no data")
@@ -802,10 +805,19 @@ def frame_clock_rows(message: dict) -> List[Tuple[int, Any]]:
         raise FrameClockBroken(f"the frame clock log says {count} frames, which is {want} "
                                f"bytes, but holds {len(data)} bytes")
     view = memoryview(data)
-    clocks = decode_doubles(view[:clock_bytes])
-    frames = decode_i32s(view[clock_bytes:])
-    return [(frame, int(clock) if clock.is_integer() else clock)
-            for frame, clock in zip(frames, clocks)]
+    clocks = decode_doubles(view[:double_bytes])
+    hooks = decode_doubles(view[double_bytes:2 * double_bytes])
+    frames = decode_i32s(view[2 * double_bytes:])
+    for frame, hook in zip(frames, hooks):
+        if not math.isfinite(hook):
+            raise FrameClockBroken(f"the frame clock log has no hook time for frame {frame} "
+                                   f"(the agent sent {hook!r})")
+    return [(frame, _whole(clock), _whole(hook))
+            for frame, clock, hook in zip(frames, clocks, hooks)]
+
+
+def _whole(x: float) -> Any:
+    return int(x) if x.is_integer() else x
 
 
 # What a press row's agent_note says when the kit agent's picker found no
