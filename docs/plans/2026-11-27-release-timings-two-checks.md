@@ -42,7 +42,7 @@ The even split lives in a tool today (`tools/replay_schedule.cpp`). A tool is no
 - G4. Same pad only. A chord that shares no pad with the moved hit is never read by check 1.
 - G5. One owner each. The even split, the window's edges, the same-pad walk and "does this squeeze-in force the squeezed-out chord" each live in one core function. The tool, the engine and the Paths tab call them.
 - G6. No failure branch for note order in the engine. `forced_sp_points` no longer throws for a chord that is both squeezed out and forced inside.
-- G7. Speed. The 5000% Safe paths run over `testdata/input` takes no more than 1.5 times the base's time, measured in the same sitting (step M2).
+- G7. Speed. The 5000% Safe paths run over `testdata/input` is timed on the base and the branch in the same sitting (step M2), and both times go to the user before merge. There is no fixed pass line: the user chose, in session 63d89b5e, "show me the times before the merge".
 - G8. Nothing merges until the user has seen the before and after text of step M3 and said yes (agent rules 11 and 12).
 - G9. Agents never build and never run `hydra_tests`, `hydra_uitest` or `hydra_replay`. The main session builds and measures.
 
@@ -139,9 +139,9 @@ Each Hydra line names the new owners and drops the tool as the home of the even 
 
 After T3's review. One build of the branch through `hydra_build_pass`. Run the tests `hydra_precheck.exe --tests` lists for the branch.
 
-### M2: The speed bar (main session)
+### M2: The times (main session)
 
-Uses premises P16, P21, P27, P28. Release builds of the base and of the branch. App defaults: depth 4 scores, Path limit 10 ms, SP cap 4 bars, early fill 60 ms. For each of the 98 charts under `testdata/input`, run `hydra_replay dump --speed 5000 --safe-paths` on it, the same loop the 2.3 s figure came from. Time the whole loop three times for each build, back to back, and take the middle time of each. Pass: branch time is at most 1.5 times the base time. Log line: both middle times and the ratio. If it fails, stop and report the two times to the user. No workaround is tried first. The 1.5 is this plan's number, set as the brief asked ("a bar near main's"); the reason is that one extra pass per squeeze should cost little, and the rejected design cost about 36 times.
+Uses premises P16, P21, P27, P28. Release builds of the base and of the branch. App defaults: depth 4 scores, Path limit 10 ms, SP cap 4 bars, early fill 60 ms. For each of the 98 charts under `testdata/input`, run `hydra_replay dump --speed 5000 --safe-paths` on it, the same loop the 2.3 s figure came from. Time the whole loop three times for each build, back to back, and take the middle time of each. Log line: both middle times and the ratio. There is no pass line; both times go to the user before merge, and the user decides (G7).
 
 ### M3: What the user will see (main session, before merge)
 
@@ -231,7 +231,7 @@ Screens and outputs that read the short/safe row, all through `squeeze_window_en
 | No failure branch: `forced_sp_points` no longer throws for order | G6 | T4 | A4.1 |
 | The engine's error becomes a short reading | The rule, answer 3 | T4, T3 | A4.2, A3.5 |
 | The schedule's refusal stays as a guard, and a safe path does not reach it | The rule, answer 3 | M3 | M3's count of same-pad refusals with `--safe-paths` at 5000%: none, or reported |
-| Speed: at most 1.5 times the base | G7 | M2 | M2's log line |
+| Speed: both times shown to the user before merge | G7 | M2 | M2's log line |
 | The user sees before and after text before merge | G8 | M3 | M3's table filled from a real chart, and the user's yes |
 | Agents never build or run the built tests | G9 | all | each brief; M1 and M2 are the main session's |
 | The Clone Hero pages name the new owners | T5 | T5 | A5.1 |
