@@ -109,6 +109,7 @@ def play(entries, **numbers):
     """A play message. Its numbers are the cases' own, picked apart from one
     another so a mix-up shows."""
     msg = {"entries": entries, "pad_path": PAD_DOWN, "kick_elements": [KICK],
+           "cymbal_elements": [CYMBAL],
            "start_lead_ms": 150.0, "score_delay_ms": 5.0, "cap_ms": 600000.0,
            "stall_ms": 5000.0, "jump_back_ms": 1000.0}
     msg.update(numbers)
@@ -342,6 +343,54 @@ class PadReadPickTest(unittest.TestCase):
                 out = run_raw(msg, ticks(990.0, 1.0, 3))
                 self.assertEqual(len(out), 1)
                 self.assertIn("error", out[0])
+
+
+@unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
+class HeldPathCymbalTest(unittest.TestCase):
+    """On the GetButton pad path slot 53 asks the cymbals by other actions
+    than the ones the kit binds (IN-118 on docs/clone-hero/07-internals.md),
+    so a play there that presses a cymbal never starts."""
+
+    def cymbal_play(self, path, pads):
+        return play([entry(n + 1, 1000.0 + 10.0 * n, pad, window=(900.0, 1100.0))
+                     for n, pad in enumerate(pads)], pad_path=path, start_lead_ms=1.0)
+
+    def test_a_play_on_the_getbutton_path_with_a_cymbal_does_not_start(self):
+        for pads in ((CYMBAL,), (SNARE, CYMBAL), (TOM, KICK, CYMBAL)):
+            with self.subTest(pads=pads):
+                out = run_raw(self.cymbal_play(PAD_HELD, pads), ticks(990.0, 1.0, 40))
+                # The constructor threw, so no read was played at all.
+                self.assertEqual(len(out), 1, out)
+                self.assertIn("IN-118", out[0]["error"])
+                self.assertIn(f"cymbal element {CYMBAL}", out[0]["error"])
+
+    def test_the_same_cymbals_play_on_the_getbuttondown_path_and_pads_on_both(self):
+        for path, pads in ((PAD_DOWN, (SNARE, CYMBAL)), (PAD_HELD, (SNARE, TOM, KICK))):
+            with self.subTest(path=path, pads=pads):
+                ops = ticks(990.0, 1.0, 40)
+                out = run(self.cymbal_play(path, pads), ops, stop_after=True)
+                self.assertEqual([press_event(out, n + 1)["kind"] for n in range(len(pads))],
+                                 ["sent"] * len(pads))
+
+    def test_a_retime_that_adds_a_cymbal_on_the_getbutton_path_is_refused_and_play_goes_on(self):
+        msg = self.cymbal_play(PAD_HELD, (SNARE, TOM))
+        moved = entry(2, 1015.0, CYMBAL, window=(900.0, 1100.0))
+        ops = (ticks(990.0, 1.0, 5)
+               + [{"op": "retime", "read_after": 0, "entries": [moved], "remove": []}]
+               + ticks(995.0, 1.0, 30, first_frame=15, wall0=5015.0))
+        out = run(msg, ops, stop_after=True)
+        self.assertIn("IN-118", out[5]["refused"])
+        # Entry 2 keeps its planned time and pad.
+        self.assertEqual(down_clock(out, ops, 2), 1010.0)
+        self.assertEqual([w["elements"] for r in out for w in r.get("write", []) if w["seq"] == 2],
+                         [[{"id": TOM, "value": True}]])
+
+    def test_a_play_with_no_cymbal_list_is_refused(self):
+        msg = {k: v for k, v in self.cymbal_play(PAD_DOWN, (SNARE,)).items()
+               if k != "cymbal_elements"}
+        out = run_raw(msg, ticks(990.0, 1.0, 3))
+        self.assertEqual(len(out), 1)
+        self.assertIn('"cymbal_elements"', out[0]["error"])
 
 
 @unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")

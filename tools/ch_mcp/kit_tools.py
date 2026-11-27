@@ -678,8 +678,9 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 # tools/ch_mcp/agent/press_schedule.ts (IG1).
 #
 # Messages Python posts (each a request: the agent replies at once with the id):
-#   play        entries, kick_elements, start_lead_ms, score_delay_ms, cap_ms,
-#               stall_ms, jump_back_ms, and clock_addr, score_addr, slot53
+#   play        entries, kick_elements, cymbal_elements, start_lead_ms,
+#               score_delay_ms, cap_ms, stall_ms, jump_back_ms, and
+#               clock_addr, score_addr, slot53
 #               (pad_read.json whole) and actions ([{element_id, action_id}])
 #               for kit.ts alone; kit.ts adds pad_path from its last pad_read
 #               and refuses the play when it has none
@@ -890,6 +891,21 @@ def kick_elements() -> List[int]:
                   if action in SLOT53_KICK_ACTIONS)
 
 
+# The cymbal actions slot 53 asks on its GetButtonDown path. Its GetButton
+# path asks the cymbals by other actions, 0x28 to 0x2B, and which of those
+# would answer which of the kit's cymbals is not read (IN-118 on
+# docs/clone-hero/07-internals.md), so a play on that path refuses them.
+SLOT53_DOWN_PATH_CYMBAL_ACTIONS = (0x25, 0x26, 0x27)
+
+
+def cymbal_elements() -> List[int]:
+    """The kit elements bound to a cymbal action (KIT_BINDINGS against
+    SLOT53_DOWN_PATH_CYMBAL_ACTIONS), whose presses the agent refuses on
+    the GetButton pad path."""
+    return sorted(e for e, (action, _name) in KIT_BINDINGS.items()
+                  if action in SLOT53_DOWN_PATH_CYMBAL_ACTIONS)
+
+
 def play_message(entries: Sequence[dict], *, clock_addr: int, score_addr: int,
                  score_delay_ms: float, start_lead_ms: float, cap_ms: float,
                  stall_ms: float, jump_back_ms: float,
@@ -898,14 +914,16 @@ def play_message(entries: Sequence[dict], *, clock_addr: int, score_addr: int,
     plays it by. The caller passes its own numbers (the score delay, the
     start lead, the run cap and the stop checks' stall and jump back).
     This module adds slot 53's block (pad_read.json whole, loaded when
-    `slot53` is None), each element's action (KIT_BINDINGS) and the kick's
-    elements. The pad path is not in it: the agent takes it from its own
-    pad_read on the same song and refuses the play without one."""
+    `slot53` is None), each element's action (KIT_BINDINGS), the kick's
+    elements and the cymbals' elements. The pad path is not in it: the
+    agent takes it from its own pad_read on the same song and refuses the
+    play without one."""
     return {"type": PLAY_TYPE, "entries": list(entries),
             "slot53": load_pad_read() if slot53 is None else slot53,
             "actions": [{"element_id": e, "action_id": a}
                         for e, (a, _name) in sorted(KIT_BINDINGS.items())],
             "kick_elements": kick_elements(),
+            "cymbal_elements": cymbal_elements(),
             "clock_addr": clock_addr, "score_addr": score_addr,
             "score_delay_ms": score_delay_ms, "start_lead_ms": start_lead_ms,
             "cap_ms": cap_ms, "stall_ms": stall_ms, "jump_back_ms": jump_back_ms}

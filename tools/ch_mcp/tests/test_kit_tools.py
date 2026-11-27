@@ -1672,6 +1672,17 @@ class GamePlayerTest(unittest.TestCase):
         return K.play_message([], clock_addr=1, score_addr=2, score_delay_ms=0.0,
                               start_lead_ms=0.0, cap_ms=0.0, stall_ms=0.0, jump_back_ms=0.0)
 
+    def test_a_play_message_names_the_kick_and_the_three_cymbals_by_their_kit_elements(self):
+        # The agent follows the kick's rule for the first list on both pad
+        # paths, and refuses a press on the second on the GetButton path
+        # (press_schedule.ts's contract, IN-118).
+        play = self._play()
+        self.assertEqual(play["kick_elements"], [K.KIT_ELEMENTS["kick"].id])
+        self.assertEqual(play["cymbal_elements"],
+                         sorted(K.KIT_ELEMENTS[name].id
+                                for name in ("yellow_cymbal", "blue_cymbal", "green_cymbal")))
+        self.assertFalse(set(play["cymbal_elements"]) & set(play["kick_elements"]))
+
     def test_play_replied_is_set_by_the_play_reply_and_by_no_other(self):
         # A held run releases the song on this event, so only the kit
         # agent's answer to the play message may set it.
