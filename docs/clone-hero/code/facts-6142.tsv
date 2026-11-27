@@ -3,6 +3,7 @@
 # GameAssembly.dll md5: 106e15e5bf799ea62f916e8ceaf38bc6
 build	kind	typedef_index	class	member	rva	offset	cited
 6142	class	1721	Math				System.Math
+6142	class	3751	ReInput				Rewired.ReInput
 6142	field	1048	GlobalVariables	currentSongEntry		0x28	GlobalVariables.currentSongEntry
 6142	field	1048	GlobalVariables	currentSongMetadata		0x30	GlobalVariables.currentSongMetadata
 6142	field	1048	GlobalVariables	instance		0x8	GlobalVariables.instance
@@ -90,6 +91,8 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	8288		ʲʲˀʳʵʽʼʵʳʷʴ		0xC4	#8288+0xC4
 6142	field	8288		ʲʾʾʸʶʾʺʺʵʳʼ		0x30	#8288+0x30
 6142	field	8288		ʳˁʽʿʴʲʼʿʼˁʼ		0xF0	#8288+0xF0
+6142	field	8288		ʴʼʷʶˀʼʴʷʷʷʷ		0x290	#8288+0x290
+6142	field	8288		ʴʼˀʴʳʺʾˀˁʳʶ		0x152	#8288+0x152
 6142	field	8288		ʴʾˁʾʼʹʲʳʾʿʺ		0x120	#8288+0x120
 6142	field	8288		ʵʸʹʽʺʾʻʹʲˁˀ		0x190	#8288+0x190
 6142	field	8288		ʵʼʿˁʷʹˀʵˁʼˀ		0x68	#8288+0x68
@@ -97,6 +100,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	field	8288		ʸʶʸʵʵʳʾʺʸʷʼ		0x100	#8288+0x100
 6142	field	8288		ʹʷʶʾʼʲˁʿʶʺʽ		0xC8	#8288+0xC8
 6142	field	8288		ʹʿʷʾʹʵʴʹʶʹʶ		0x8C	#8288+0x8C
+6142	field	8288		ʻʴʿʸʲʳʲʷʴˀʴ		0x150	#8288+0x150
 6142	field	8288		ʻʹʸʿʴʻʸʳʴʽˀ		0x130	#8288+0x130
 6142	field	8288		ʼʼˁʴʿʸʿʲʺʳʵ		0x94	#8288+0x94
 6142	field	8288		ʽʷʻʷʶʸʹʻʵʼʹ		0x10	#8288+0x10
@@ -564,6 +568,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	1429	PlayerSelectionMenu	ˁʳʼʶʽʶʿʷʻʵʻ	0x330F30		0x330F30
 6142	method	1435		ʳʷʻʿʻʲʿʾʵʷʶ	0x337540		0x337540
 6142	method	1435		ʴˁʽˁˀʺʵʷʸʳʹ	0x337720		0x337720
+6142	method	1435		ʷʹʸʲʸʸʿʲʷʻʺ	0x337920		0x337920
 6142	method	1435		ʼʾˁʺʴʻʵʳʾʲʺ	0x337CE0		0x337CE0
 6142	method	1435		ʾˀʴˁʿˁˀʹˀʴʷ	0x337CE0		0x337CE0
 6142	method	1435		ʿʹʲʸʻʻʼʵʸʵˀ	0x337720		0x337720
@@ -595,10 +600,14 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	15444	LoggerMessage.LogValues<object, int>	get_Count	0x102020		0x102020
 6142	method	156	DrumsPlayer	Update	0x33CC90		0x33CC90
 6142	method	156	DrumsPlayer	Update	0x33CC90		DrumsPlayer.Update
+6142	method	156	DrumsPlayer	ʳˁʳʺʷʷˁʼʺʼʵ	0x339E00		0x339E00
 6142	method	156	DrumsPlayer	ʴʿʻʹʾʸʺʾʲˀʳ	0x102020		0x102020
 6142	method	156	DrumsPlayer	ʵˀʼʼʴʻˀʻʹˀʳ	0x33A160		0x33A160
 6142	method	156	DrumsPlayer	ʶʻʻʸʿˀʽˀʾʿʻ	0x33A880		0x33A880
 6142	method	156	DrumsPlayer	ʷʲʽʳʸʷʳʸʸʴʹ	0x33B040		0x33B040
+6142	method	156	DrumsPlayer	ʻʵʲʻʸʾʲʴʿˁʻ	0x33B520		0x33B520
+6142	method	156	DrumsPlayer	ʻʾʳʵˀˀʻʴʷʽʹ	0x33B7F0		0x33B7F0
+6142	method	156	DrumsPlayer	ʾˀʵʾʾʻʷʿʴʾˁ	0x33C380		0x33C380
 6142	method	156	DrumsPlayer	ˀʿʸʺʿʲʻʹʼʳʿ	0x33C560		0x33C560
 6142	method	15686	Index	get_Start	0x84220		0x84220
 6142	method	1590	RuntimeThread	GetCurrentProcessorId	0x102040		0x102040
@@ -790,19 +799,31 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	347	SongSelect	ʽʷʲʾʷʽˁʾˁʹʷ	0x8D260		0x8D260
 6142	method	347	SongSelect	ˁʳʼʶʽʶʿʷʻʵʻ	0x8EA10		0x8EA10
 6142	method	3524	LJLHPwDpRmZTjvxOFPpRvggltiKt.bOVySxYNtqjzytvTwsOZQenfcAUn.gJzKkfLaIheKpgcKaafFJLGYdZfy	CompareTo	0x84220		0x84220
+6142	method	3528	LJLHPwDpRmZTjvxOFPpRvggltiKt	lLUzcDggdoCnlFRjOKzEgPePErxn	0x1EC4B70		0x1EC4B70
 6142	method	3532	UnityUnifiedKeyboardSource	get_controllerExtension	0x84220		0x84220
 6142	method	3535	UnityUnifiedMouseSource	get_controllerExtension	0x84220		0x84220
 6142	method	3537	dWvjTGzFyYdfQilbAbelKZoerJOD.HplzAzTArSurUIJcPgjbhSSAIItC	saCAmzJXBnMegwRTHCCTIAsXdgCo	0x84220		0x84220
+6142	method	3539	dWvjTGzFyYdfQilbAbelKZoerJOD	gTTKwmZBbDITWzxbtrCMeKEEgHgn	0x1ED5B00		0x1ED5B00
+6142	method	3539	dWvjTGzFyYdfQilbAbelKZoerJOD	gukxYYgirSAwqBcQsuFHHCVLVdxO	0x1ED5C00		0x1ED5C00
+6142	method	3545	VoheiydCIUDtmaKfEQYRZBpvhuPMb	TYaioTucFTNhYuCNPubtDGrpuWhk	0x1ECFF20		0x1ECFF20
+6142	method	3545	VoheiydCIUDtmaKfEQYRZBpvhuPMb	ceXHPdilthxIZgPqhdKTFSuSkRrLA	0x1ED12B0		0x1ED12B0
+6142	method	3545	VoheiydCIUDtmaKfEQYRZBpvhuPMb	uKqOqoTaveLZYYFZhiNTdMeHdxye	0x1ED2970		0x1ED2970
 6142	method	3552	klsJZEbePNFHOElxoemRqoRxlknQ	HQgOxvvsYEtMFsCjKomHFlhyfTBK	0x1EE5440		0x1EE5440
 6142	method	3552	klsJZEbePNFHOElxoemRqoRxlknQ	RsQLIVvYuvrPqXXBkNHGsWqCBgKx	0x1EE67B0		0x1EE67B0
 6142	method	3552	klsJZEbePNFHOElxoemRqoRxlknQ	SSVPDrrdHlXhkbGyYpZORexJyieI	0x1EE6D00		0x1EE6D00
+6142	method	3552	klsJZEbePNFHOElxoemRqoRxlknQ	XfWpriAhSLmPAvMKEdenAtfoofcuA	0x1EE7BD0		0x1EE7BD0
+6142	method	3552	klsJZEbePNFHOElxoemRqoRxlknQ	cSTSxlGBBmhHmkctaqKVaKhJCNhU	0x1EE8D40		0x1EE8D40
+6142	method	3552	klsJZEbePNFHOElxoemRqoRxlknQ	daBgNEbHMQeOneyBhiAdDIulsiDdB	0x1EE90F0		0x1EE90F0
 6142	method	3552	klsJZEbePNFHOElxoemRqoRxlknQ	hJrBWRXUUvuNHxSvSUsdatPpYCOE	0x1EE9800		0x1EE9800
+6142	method	3552	klsJZEbePNFHOElxoemRqoRxlknQ	qdAjxznRTreyABNarndmIXWrPsHn	0x1EEAB60		0x1EEAB60
+6142	method	3552	klsJZEbePNFHOElxoemRqoRxlknQ	rjuNgJEtleGMDzbODDOmKqpHPbf	0x1EEB1F0		0x1EEB1F0
 6142	method	3552	klsJZEbePNFHOElxoemRqoRxlknQ	tjPVPVcaqSnNplMNLGtDhsrMuTYmA	0x1EEB3F0		0x1EEB3F0
 6142	method	3553	MkgkwBXULbaSpatfkGDLDzJREsVk.BDFCDvkggdeEXNfOQeKuiFnSGuj	get_extension	0x84220		0x84220
 6142	method	3558	MkgkwBXULbaSpatfkGDLDzJREsVk	get_inputSource	0x84220		0x84220
 6142	method	360	ExternalTools	XboxOneInput_GetControllerId	0x84220		0x84220
 6142	method	360	ExternalTools	XboxOneInput_GetJoystickId	0x84220		0x84220
 6142	method	360	ExternalTools	XboxOneInput_GetUserIdForGamepad	0x84220		0x84220
+6142	method	3686	Player.ControllerHelper.MapHelper	GetFirstButtonMapWithAction	0x1F4C8B0		0x1F4C8B0
 6142	method	3686	Player.ControllerHelper.MapHelper	LoadDefaultMaps	0x1F50710		0x1F50710
 6142	method	3686	Player.ControllerHelper.MapHelper	LoadMap	0x1F508C0		0x1F508C0
 6142	method	3710	Player.ControllerHelper	AddController	0x1F2D2B0		0x1F2D2B0
@@ -814,6 +835,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	3740	ReInput.ControllerHelper	CreateCustomController	0x1D6F9C0		0x1D6F9C0
 6142	method	3740	ReInput.ControllerHelper	CreateCustomController	0x1D6FA80		0x1D6FA80
 6142	method	3740	ReInput.ControllerHelper	DestroyCustomController	0x1D6FC70		0x1D6FC70
+6142	method	3751	ReInput	QKguCzqZoYpkdZRfKcCrEbgSqdiRA	0x1F6E430		0x1F6E430
 6142	method	3751	ReInput	add_InputSourceUpdateEvent	0x1F704D0		0x1F704D0
 6142	method	3751	ReInput	add_InputSourceUpdateEvent	0x1F704D0		ReInput.add_InputSourceUpdateEvent
 6142	method	3751	ReInput	remove_InputSourceUpdateEvent	0x1F75B70		0x1F75B70
@@ -863,6 +885,8 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	4412	BjrBKepShzXQJfjllDnNanYNMMrI	vzsFcrdvfbsUXgfonMFQhsOgkqXEb	0x84220		0x84220
 6142	method	442		MoveNext	0xD7150		0xD7150
 6142	method	443		MoveNext	0xD8D80		0xD8D80
+6142	method	4446	SafeAction	Invoke	0x1E57B40		0x1E57B40
+6142	method	4446	SafeAction	Invoke	0x1E57B40		SafeAction.Invoke
 6142	method	445		MoveNext	0xD1DE0		0xD1DE0
 6142	method	446		MoveNext	0xD9B90		0xD9B90
 6142	method	447		MoveNext	0xD2190		0xD2190
@@ -1162,6 +1186,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	8253		ʲʵʸʷʴʵˁʴʹʲʷ	0x100DAB0		RVA_HIT_CHECK
 6142	method	8253		ʲʵʸʷʴʵˁʴʹʲʷ	0x100DAE0		0x100DAE0
 6142	method	8253		ʲʵʸʷʴʵˁʴʹʲʷ	0x100DC80		0x100DC80
+6142	method	8253		ʺʲʻʵʵˁʶʶʲʽʺ	0x100DE20		0x100DE20
 6142	method	8253		ʻʺʺʾʹʴʸʳʼʲʳ	0x100E6E0		0x100E6E0
 6142	method	8255		.ctor	0x20DF680		0x20DF680
 6142	method	8255		.ctor	0x20DF680		0x20df680
@@ -1325,6 +1350,7 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	8298		ʸʶʼʵʾʺʹʲˁʴˁ<object>	0x5FB640		0x5FB640
 6142	method	8298		ʿʶʻʾʺʴʴʼʹʸʶ<object>	0x5FBC10		0x5FBC10
 6142	method	8298		ˁʴʲʿʽʻʸʼˀʹʴ<object>	0x5FBC10		0x5FBC10
+6142	method	8300		ʿʷʾʾʸˀʼʸʾʳʻ	0xFEBAA0		0xFEBAA0
 6142	method	8301		ʳʳʷʹʺʸʶʹʹʶʾ	0x20FC5F0		0x20FC5F0
 6142	method	8301		ʶʼʵʲʸʳʻʴʴʹʹ	0x20FC5F0		0x20FC5F0
 6142	method	8301		ʷʸʽʺʻʷʿʸʳʿʿ	0x20FC5F0		0x20FC5F0
@@ -1661,7 +1687,9 @@ build	kind	typedef_index	class	member	rva	offset	cited
 6142	method	994		ʸʹʷʸʷʼʺˀˀʷʿ	0x102020		0x102020
 6142	method	994		ʺʽʺʶʾʸʵˀʹʸʵ	0x102020		0x102020
 6142	method	994		ʽʷʳʹʸʾʷʹʻʽʻ	0x84220		0x84220
+6142	method	996		ʶʿʵʴʷʲʸʺʸʳʸ	0x1166BE0		0x1166BE0
 6142	method	996		ʷʺʲʿʲʼʽʵʹʳʴ	0x11676A0		0x11676A0
+6142	method	996		ʿʷʾʾʸˀʼʸʾʳʻ	0x1167F90		0x1167F90
 6142	method	996		ˀʲʹʺˀʹʿˀʳʽˀ	0x1168290		0x1168290
 6142	method	998	PauseMenu	Update	0x23E550		0x23E550
 6142	method	998	PauseMenu	Update	0x23E550		PauseMenu.Update
