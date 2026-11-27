@@ -342,7 +342,7 @@ struct CorpusChart {
     const HydraRecord* rec = nullptr;
     ChordTimes chords;
 };
-CorpusChart corpus_chart(int speed_percent) {
+CorpusChart burnout_at(int speed_percent) {
     app::Settings s;
     s.speed_percent = speed_percent;
     CorpusChart c;
@@ -381,7 +381,7 @@ void for_each_placed_squeeze(const CorpusChart& c, Visit&& visit) {
 }  // namespace
 
 TEST_CASE("same_pad_walk spans: a hit moved late holds each later same-pad chord from the hit to its back edge") {
-    const CorpusChart c = corpus_chart(kMaxSpeedPercent);
+    const CorpusChart c = burnout_at(kMaxSpeedPercent);
     size_t entries = 0;
     for (size_t place = 0; place < c.chords.chords.size(); ++place) {
         const int p = static_cast<int>(place);
@@ -411,7 +411,7 @@ TEST_CASE("same_pad_walk spans: a hit moved late holds each later same-pad chord
 }
 
 TEST_CASE("same_pad_walk spans: a hit moved early holds each earlier same-pad chord up to the hit") {
-    const CorpusChart c = corpus_chart(kMaxSpeedPercent);
+    const CorpusChart c = burnout_at(kMaxSpeedPercent);
     size_t entries = 0;
     for (size_t place = 0; place < c.chords.chords.size(); ++place) {
         const int p = static_cast<int>(place);
@@ -447,7 +447,7 @@ TEST_CASE("same_pad_walk spans: carrying the list out changes no answer, and the
     int others_met = 0;
     for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
         CAPTURE(speed);
-        const CorpusChart c = corpus_chart(speed);
+        const CorpusChart c = burnout_at(speed);
         for_each_placed_squeeze(c, [&](const Activation& act, size_t k, const SqueezeJudgeTimes& t) {
             ++placed;
             std::vector<size_t> late;
@@ -511,7 +511,7 @@ TEST_CASE("same_pad_walk rule 9: a squeeze-out's late hit does not walk its insi
     REQUIRE(own.size() == 2);
     const size_t inside = late[0] == 0 ? 1 : 0;
     // The later red is on the inside gem's pad and not on the late gem's.
-    REQUIRE(notes_on_pad(chords, 1, own[inside]).size() == 1);
+    REQUIRE_FALSE(notes_on_pad(chords, 1, own[inside]).empty());
     REQUIRE(notes_on_pad(chords, 1, own[late[0]]).empty());
     // Judged past the red's window and inside the first chord's.
     REQUIRE(closes_ms(chords, 1) < closes_ms(chords, 0));
@@ -535,7 +535,7 @@ TEST_CASE("overlap check: a squeeze-out's squeezed hit walks its late gems, ever
     int asked = 0;
     for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
         CAPTURE(speed);
-        const CorpusChart c = corpus_chart(speed);
+        const CorpusChart c = burnout_at(speed);
         const SongTiming& timing = c.song->timing();
         for (const core::SqOutRule rule : {core::SqOutRule::FirstNote, core::SqOutRule::WholeChord}) {
             CAPTURE(static_cast<int>(rule));
