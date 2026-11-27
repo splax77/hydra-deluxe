@@ -674,6 +674,16 @@ Hydra: no owner: Hydra never reads the running game. The tools back the registry
 Ruling: none needed: no Hydra rule reads it.
 Found: 2026-11-08, session 77057df2 (docs-gaps search), from tool code and the feasibility study; the game's code, 2026-11-08, session 428cf079 (unknowns audit).
 
+### IN-113 The drum engine reads the pads by asking the drums player, at the engine clock, and only one of its three input methods reads Rewired
+
+Rule: Inside the drum engine's frame update, the drums input update loads the engine clock and calls an interface method on the object at engine +0x2B0, handing it that clock and the engine's inputs record to fill, and then jumps to the press poll (slot 26). Whether anything between the read and the poll moves the clock was not read. The drums player's version of that method picks one of three input methods from three tests on its slot's profile. A count above 0 at the profile's +0x48, or the remote byte at +0xB1, picks slot 51, which reads the notes. Otherwise a non-null +0xE0 picks slot 52, which reads a stored list, and a null one picks slot 53, `0x33A880`, the one method of the three that asks Rewired which pads are down (GetButtonDown, then GetButton). So the pads a press is judged on are read from Rewired during the engine's update, at a moment when the time it is judged at is already the call's own argument. A second class, #8300, implements the same interface by handing back a stored record when its stored time equals the time given; which object sits at engine +0x2B0 was not read from the code. The virtual kit's presses reach the engine (IN-77), and only slot 53 reads Rewired, so in the kit runs the path goes through slot 53.
+Label: Proven in the game's code
+Evidence: `code/6142/drums_input_update_100DE20.asm` lines 14, 20 and 46 to 49 (the source at +0x2B0, the clock at +0x100 in `xmm6`, the call with the clock in `xmm1` and +0x2A4 as the record) and lines 63 to 70 (the jump to the poll, slot 26); `code/6142/player_inputs_pick_1167F90.asm` lines 6 to 46 (the three tests and the three calls) and 47 to 51 (the copy to +0x208); `code/6142/cached_inputs_FEBAA0.asm` lines 1 to 9; `code/6142/drums_input_source.asm` lines 27 to 292 (the Rewired calls). `dump.cs` lines 10074, 10146 and 10158 give the three overrides' slots, 53229 to 53241 the drums instance at `0x1167F90`, and 534595 the interface #8352. That slots 51 and 52 call no Rewired method rests on their call lists only (`code/6142/player_inputs_pick_1167F90.md`).
+Game code (6142): the drums input update RVA `0x100DE20`; the drums player's interface method RVA `0x1167F90`, `code/6142/player_inputs_pick_1167F90.asm` lines 6 to 51; the three input methods RVA `0x33B520` (slot 51), `0x33B7F0` (slot 52) and `0x33A880` (slot 53); class #8300's method RVA `0xFEBAA0`, `code/6142/cached_inputs_FEBAA0.asm` lines 1 to 9.
+Hydra: no owner: Hydra never reads the running game. The kit agent writes its presses as `GameManager.Update` returns (tools/ch_mcp/agent/press_schedule.ts), so this read first sees a press on the next frame (IN-95).
+Ruling: none needed: no Hydra rule reads it.
+Found: 2026-11-26, session 7903d0ec (where to put a press so it needs no judge-time guess).
+
 ## Naming across the two builds
 
 ### IN-46 Four assemblies are scrambled, by Beebyte Obfuscator 3.13.0
