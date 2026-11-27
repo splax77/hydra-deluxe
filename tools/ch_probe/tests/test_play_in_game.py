@@ -32,7 +32,6 @@ from tools.ch_probe.experiments import score_compare  # noqa: E402
 from tools.ch_probe.experiments.overlay_logs import (  # noqa: E402
     FRAME_PICK_PRESS_COLUMNS, KIT_PRESS_COLUMNS)
 from tools.ch_probe.input_driver import Lane  # noqa: E402
-from tools.ch_probe.tests.test_play_chart import _unit_end_fields  # noqa: E402
 
 # Files copied from hydra-data/ch-mcp-runs/2026-11-12/ls-g3-run1 (each test
 # names which lines). The run played its chords on the kit agent and wrote
@@ -43,16 +42,11 @@ _G3 = os.path.join(_REPO_ROOT, "testdata", "ch_runs", "ls-g3-run1")
 CLOCK_ADDR, SCORE_ADDR = 0x100, 0x200
 
 def press(index, chart_ms, lanes, **kw):
-    """A hand-built Press. One timed from an end read gets
-    test_play_chart._unit_end_fields of its aim_end_ms for any end field the
-    keywords leave out."""
+    """A hand-built Press."""
     fields = dict(index=index, chart_ms=chart_ms, aim_ms=0.0, lanes=list(lanes),
                   dynamics=["none"] * len(lanes), axes=[1.0] * len(lanes), declined=False,
                   rule="plain")
     fields.update(kw)
-    if fields.get("end_read_after") is not None:
-        for key, value in _unit_end_fields(fields["aim_end_ms"]).items():
-            fields.setdefault(key, value)
     return P.Press(**fields)
 
 
@@ -68,9 +62,8 @@ def sent_event(seq, chord_index, clock_ms, score_before, score_after):
              "clock_ms_at_press": clock_ms, "down_frame": 10 + seq,
              "up_frame": 12 + seq, "down_ms": 1_000_000.0 + seq, "up_ms": 1_000_006.0 + seq,
              "score_before": score_before, "score_after": score_after,
-             "frame_gap_ms": 3.0, "agent_note": "", "step_ms": 3.0,
-             "predicted_judge_ms": clock_ms, "judged_ms": clock_ms,
-             "judged_in_band": True, "no_frame_in_band": False}
+             "frame_gap_ms": 3.0, "step_ms": 3.0,
+             "predicted_judge_ms": clock_ms, "judged_ms": clock_ms}
     assert set(K.PRESS_EVENT_FIELDS) <= set(event)
     return event
 
@@ -109,20 +102,17 @@ class FakePlayer:
         return {"ok": True}
 
 
-# The g3 recording predates the agent's frame pick, so its sent and dropped
-# events lack the frame-pick fields K.PRESS_EVENT_FIELDS asks of every press
-# event. These values are the test's own, not the run's: with_frame_pick adds
-# them to a recorded event and leaves every field the run recorded as it was.
-# A press with no frame in its band would change the row's agent_note, a
-# column the run wrote, so no_frame_in_band is False.
-RECORDING_FRAME_PICK = {"step_ms": 3.0, "predicted_judge_ms": 1000.0, "judged_ms": 1001.0,
-                        "judged_in_band": True, "no_frame_in_band": False}
+# The g3 recording predates the agent's frame pick, so its sent events lack
+# the frame-pick fields K.PRESS_EVENT_FIELDS asks of every press event. These
+# values are the test's own, not the run's: with_frame_pick adds them to a
+# recorded event and leaves every field the run recorded as it was.
+RECORDING_FRAME_PICK = {"step_ms": 3.0, "predicted_judge_ms": 1000.0, "judged_ms": 1001.0}
 
 
 def with_frame_pick(event):
-    """A recorded press event with RECORDING_FRAME_PICK's fields added; any
+    """A recorded sent event with RECORDING_FRAME_PICK's fields added; any
     other event as recorded."""
-    if event["kind"] not in (K.EVENT_SENT, K.EVENT_DROPPED):
+    if event["kind"] != K.EVENT_SENT:
         return event
     return {**RECORDING_FRAME_PICK, **event}
 
@@ -147,7 +137,7 @@ class RecordedPlayer:
     """kit_tools.GamePlayer's three parts over a kit agent's recorded
     messages (a run's kit-N.jsonl). The first play message posted queues
     every play_events event the file holds, in its order, keeping the sent
-    and dropped events of `seqs` only, each with_frame_pick; a later post
+    events of `seqs` only, each with_frame_pick; a later post
     queues nothing. Once the queue is empty the session reads as gone, so a
     run that waits for an event the recording lacks ends at once as "lost"."""
 
@@ -161,7 +151,7 @@ class RecordedPlayer:
                     continue
                 self.recorded.extend(
                     with_frame_pick(e) for e in payload["events"]
-                    if e["kind"] not in (K.EVENT_SENT, K.EVENT_DROPPED) or e["seq"] in keep)
+                    if e["kind"] != K.EVENT_SENT or e["seq"] in keep)
         self.events = queue.Queue()
         self.posted = []
 
@@ -206,27 +196,6 @@ def recorded_chords(log_lines):
     return [chord(index, group[0].chart_ms, *group) for index, group in presses.items()]
 
 
-def repressed(one_press_chord, lanes, **kw):
-    """A one-press chord's press made again on `lanes` with `kw`, and the
-    chord holding it."""
-    p = one_press_chord.presses[0]
-    q = press(p.index, p.chart_ms, lanes, **kw)
-    return q, chord(p.index, p.chart_ms, q)
-
-
-def watched_sp_end(active):
-    """The Star Power end the g3 run's sp_watch-1.csv recorded on its first
-    row whose active byte is set (`active`) or clear, read the way
-    engine.EngineModel.sp_end reads the same two fields. The file is the
-    watch's header, its first row and six rows around its first activation."""
-    with open(os.path.join(_G3, "sp_watch-1.csv"), encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            if (int(row["sp_active_byte"]) != 0) == active:
-                return float(row["sp_end_s"]) if active else None
-    raise AssertionError(f"sp_watch-1.csv holds no row with the active byte "
-                         f"{'set' if active else 'clear'}")
-
-
 class PlayInGameTest(unittest.TestCase):
     def test_the_play_message_carries_the_schedule_and_every_number(self):
         # The agent's side is the g3 run's recorded events (kit-1-head.jsonl,
@@ -257,8 +226,8 @@ class PlayInGameTest(unittest.TestCase):
         self.assertEqual(len(message["entries"]), len(presses))
         for seq, (entry, p) in enumerate(zip(message["entries"], presses)):
             self.assertEqual((entry["seq"], entry["index"], entry["at_ms"],
-                              entry["after_seq"], entry["end_read_after"]),
-                             (seq, p.index, p.at_ms, None, None))
+                              entry["after_seq"]),
+                             (seq, p.index, p.at_ms, None))
             self.assertNotIn("last_send_ms", entry)
             self.assertEqual([e["id"] for e in entry["elements"]],
                              [K.lane_element(lane).id for lane in p.lanes])
@@ -330,76 +299,6 @@ class PlayInGameTest(unittest.TestCase):
             self.assertEqual(result.stop, "reply", field)
             self.assertIn(field, result.message)
             self.assertEqual(result.rows, [], field)
-
-    def test_an_end_read_retimes_the_timed_press_to_the_band_the_read_moves_it_to(self):
-        # The agent's side is the g3 run's recorded events of its first three
-        # chords (kit-1-head.jsonl); the end read is the end the game stored
-        # at that run's first activation (sp_watch-1.csv). The plan's end,
-        # planned_end_ms, and the timed press's window, band and own end are
-        # hand-picked schedule inputs: a window side_ms either side of its
-        # chart time, its own end own_offset_ms into it, and a band from the
-        # window's front edge to that end, aimed at its middle. The own end
-        # sits far enough inside the window that the read's move keeps it
-        # there, so the band really moves.
-        planned_end_ms, side_ms, own_offset_ms = 104_800.0, 50.0, 10.0
-        (c0, c1, c2) = recorded_chords(recorded_log("press-1-head.csv"))
-        _, c0 = repressed(c0, [Lane.RED], planned_end_ms=planned_end_ms)
-        other = c1.presses[0]
-        chart_ms = c2.presses[0].chart_ms
-        window_from, window_to = chart_ms - side_ms, chart_ms + side_ms
-        own_end_ms = chart_ms + own_offset_ms
-        band = P.end_band(window_from, own_end_ms, False)
-        timed, c2 = repressed(
-            c2, [Lane.BLUE], end_read_after=c0.index, aim_end_ms=planned_end_ms,
-            aim_ms=P.band_middle_ms(band) - chart_ms, band=band,
-            window_from_ms=window_from, window_to_ms=window_to, own_end_ms=own_end_ms,
-            read_stored_end_ms=planned_end_ms, own_stored_end_ms=own_end_ms,
-            conversion={"early": 1.0, "late": 1.0}, read_range_ms=None)
-        chords = [c0, c1, c2]
-        player = RecordedPlayer(os.path.join(_G3, "kit-1-head.jsonl"), seqs=range(3))
-        read_s = watched_sp_end(active=True)
-        result = run(chords, player, read_sp_end=lambda: read_s)
-        self.assertEqual(result.stop, P.STOP_DONE, result.message)
-        read_ms = C.s_to_ms(read_s)
-        self.assertEqual(result.rows[0]["end_read_ms"], read_ms)
-        (retime,) = [m for m in player.posted if m["type"] == K.RETIME_TYPE]
-        self.assertEqual(retime["read_after"], c0.index)
-        # The message's shape is kit_tools.retime_message's. The timed press
-        # goes under the seq it had in the play message, where
-        # play_chart.retime_from_end, the move's owner, puts it for this read,
-        # which is not where the schedule put it. The untimed press is not
-        # in it, so the agent keeps it as it was.
-        (moved,) = P.retime_from_end([timed], c0.index, read_ms)
-        self.assertNotEqual(moved.at_ms, timed.at_ms)
-        play_seqs = {e["index"]: e["seq"] for e in player.posted[0]["entries"]}
-        self.assertEqual([(e["seq"], e["at_ms"]) for e in retime["entries"]],
-                         [(play_seqs[timed.index], moved.at_ms)])
-        self.assertNotIn(play_seqs[other.index], [e["seq"] for e in retime["entries"]])
-        self.assertEqual(retime["remove"], [])
-        self.assertEqual(retime["entries"][0]["band"], moved.band)
-
-    def test_an_end_read_with_star_power_off_still_posts_a_retime(self):
-        # The agent's side is the g3 run's recorded events of its first two
-        # chords (kit-1-head.jsonl); the end read is a row of the run's
-        # sp_watch-1.csv taken before its first activation.
-        (c0, c1, _) = recorded_chords(recorded_log("press-1-head.csv"))
-        planned_end_ms = c1.presses[0].chart_ms
-        _, c0 = repressed(c0, [Lane.RED], planned_end_ms=planned_end_ms)
-        timed, c1 = repressed(c1, [Lane.BLUE], end_read_after=c0.index,
-                              aim_end_ms=planned_end_ms)
-        chords = [c0, c1]
-        player = RecordedPlayer(os.path.join(_G3, "kit-1-head.jsonl"), seqs=range(2))
-        read_s = watched_sp_end(active=False)
-        result = run(chords, player, read_sp_end=lambda: read_s)
-        self.assertEqual(result.stop, P.STOP_DONE, result.message)
-        (retime,) = [m for m in player.posted if m["type"] == K.RETIME_TYPE]
-        # A read that found no activation moves nothing, so the retime is
-        # still posted (its arrival clears retime_missed) and carries no
-        # entry and no removal; the agent keeps the timed press where the
-        # schedule put it.
-        self.assertEqual(retime["entries"], [])
-        self.assertEqual(retime["remove"], [])
-        self.assertEqual(result.rows[0]["end_read_ms"], P.NO_ACTIVATION_READ)
 
     def test_an_event_for_a_seq_no_entry_holds_stops_the_run_as_reply(self):
         # The g3 run's recorded events of its first three chords
@@ -478,74 +377,6 @@ class JumpedBackTest(unittest.TestCase):
                 result = run(chords, FakePlayer({K.PLAY_TYPE: batches}))
                 self.assertEqual(result.stop, P.STOP_DONE, result.message)
                 self.assertEqual(result.jumped_back, jumps)
-
-
-class NoFrameWordTest(unittest.TestCase):
-    """Each "no frame" cause writes its own word on a press row: the
-    picker's event flag K.NOTE_NO_FRAME_IN_BAND, the player's own
-    Press.no_frame_in_band K.NOTE_BAND_EMPTIED_BY_READ, and both when both
-    are set."""
-
-    # Hand-picked schedule inputs: the planned end of an activation read
-    # after chord 0, and chord 1 timed from that read, its window SIDE_MS
-    # either side of its chart time and its own end OWN_OFFSET_MS into it,
-    # with an end-band from the window's front edge to that end. The
-    # conversion is 1, so the own end moves as far as the read does.
-    PLANNED_END_MS, CHART_MS, SIDE_MS, OWN_OFFSET_MS = 104_800.0, 2000.0, 50.0, 10.0
-
-    def _chords(self):
-        planned, chart_ms = self.PLANNED_END_MS, self.CHART_MS
-        window_from, window_to = chart_ms - self.SIDE_MS, chart_ms + self.SIDE_MS
-        own_end_ms = chart_ms + self.OWN_OFFSET_MS
-        band = P.end_band(window_from, own_end_ms, False)
-        reader = chord(0, 1000.0, press(0, 1000.0, [Lane.RED], planned_end_ms=planned))
-        timed = press(1, chart_ms, [Lane.BLUE], end_read_after=0, aim_end_ms=planned,
-                      aim_ms=P.band_middle_ms(band) - chart_ms, band=band,
-                      window_from_ms=window_from, window_to_ms=window_to,
-                      own_end_ms=own_end_ms, read_stored_end_ms=planned,
-                      own_stored_end_ms=own_end_ms, conversion={"early": 1.0, "late": 1.0},
-                      read_range_ms=None)
-        return [reader, chord(1, chart_ms, timed)], timed
-
-    def _note(self, read_ms, picker_flag):
-        """The agent_note of chord 1's row, once the end read after chord 0
-        is `read_ms` and the agent's event for chord 1 says `picker_flag`."""
-        chords, _timed = self._chords()
-        event = dict(sent_event(1, 1, 2000.0, 50, 100), no_frame_in_band=picker_flag)
-        player = FakePlayer({K.PLAY_TYPE: [[started(), sent_event(0, 0, 1001.0, 0, 50)]],
-                             K.RETIME_TYPE: [[event, stopped(K.STOP_REASON_DONE)]]})
-        result = run(chords, player, read_sp_end=lambda: C.ms_to_s(read_ms))
-        self.assertEqual(result.stop, P.STOP_DONE, result.message)
-        (row,) = [r for r in result.rows if r["index"] == 1]
-        return row["agent_note"].split()
-
-    def _read_ms(self, empties_band):
-        """A read end that leaves chord 1 its band (the planned end), or one
-        that moves its own end before its window's front edge, checked
-        through the real retime_from_end."""
-        _chords, timed = self._chords()
-        read_ms = (self.PLANNED_END_MS - (self.SIDE_MS + self.OWN_OFFSET_MS) - 20.0
-                   if empties_band else self.PLANNED_END_MS)
-        read_ms = C.s_to_ms(C.ms_to_s(read_ms))
-        (moved,) = P.retime_from_end([timed], 0, read_ms)
-        self.assertEqual(moved.no_frame_in_band, empties_band)
-        return read_ms
-
-    def test_the_pickers_cause_writes_only_the_pickers_word(self):
-        note = self._note(self._read_ms(empties_band=False), picker_flag=True)
-        self.assertEqual(note, [K.NOTE_NO_FRAME_IN_BAND])
-
-    def test_a_read_that_empties_the_band_writes_only_the_players_word(self):
-        note = self._note(self._read_ms(empties_band=True), picker_flag=False)
-        self.assertEqual(note, [K.NOTE_BAND_EMPTIED_BY_READ])
-
-    def test_both_causes_write_both_words(self):
-        note = self._note(self._read_ms(empties_band=True), picker_flag=True)
-        self.assertEqual(sorted(note),
-                         sorted([K.NOTE_NO_FRAME_IN_BAND, K.NOTE_BAND_EMPTIED_BY_READ]))
-
-    def test_neither_cause_writes_no_word(self):
-        self.assertEqual(self._note(self._read_ms(empties_band=False), picker_flag=False), [])
 
 
 def frame_clock_message(frames, *, count=None, layout=K.FRAME_CLOCK_LAYOUT):
