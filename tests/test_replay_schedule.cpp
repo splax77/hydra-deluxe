@@ -279,6 +279,46 @@ TEST_CASE("schedule: a squeeze's ratio and anchor press are the owner's") {
     CHECK(presses > 0);
 }
 
+TEST_CASE("schedule: every timed squeeze plans its end by the effective multiplier") {
+    // On every corpus path: each timed squeeze's planned end is its end's
+    // time plus the stored scale's side the anchor's press picks, read
+    // through squeeze_multiplier, times the anchor's lead, earlier for an
+    // anchor pressed early and later for one pressed late (CONTEXT.md,
+    // "Transfer scale").
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int timed = 0;
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song& song,
+                                      const std::vector<const Activation*>& acts, const PathReplay&,
+                                      const json& sch) {
+        const json& list = sch["activations"];
+        REQUIRE(list.size() == acts.size());
+        for (size_t a = 0; a < acts.size(); ++a) {
+            const Activation& act = *acts[a];
+            INFO(path << ": the activation at tick " << act.timecode.ticks());
+            REQUIRE(list[a]["squeezes"].size() == act.sqinouts.size());
+            for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                const json& q = list[a]["squeezes"][k];
+                if (!q.contains("planned_end_ms")) continue;  // not timed: no lead moves its end
+                INFO("squeeze " << k);
+                ++timed;
+                const std::optional<PricedScale> priced = squeeze_multiplier(act, k);
+                const std::optional<int64_t> end = act.squeeze_end_tick(k);
+                REQUIRE(priced.has_value());
+                REQUIRE(end.has_value());
+                // split_at_lead writes the anchor's aim as its lead, negative
+                // when the anchor is pressed early.
+                const double lead = std::abs(q["anchor_aim_ms"].get<double>());
+                const double way = priced->press == Press::Early ? -1.0 : 1.0;
+                CHECK(q["planned_end_ms"].get<double>() ==
+                      doctest::Approx(song.timing().timecode(*end).ms() + way * priced->ratio * lead));
+            }
+        }
+    });
+    // A corpus with no timed squeeze would pass the check above whatever
+    // the tool planned.
+    CHECK(timed > 0);
+}
+
 TEST_CASE("schedule: paid_by matches in_sp on every corpus path") {
     // On the corpus: each payment a chord carries names one of the path's
     // windows, the chord sits at or after that window's activation, and the
@@ -2482,6 +2522,14 @@ TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
                   doctest::Approx(timing.timecode(act.sp_end_steps.at(step).end_tick).ms()));
             if (led.count(static_cast<int>(x)) == 0) {
                 CHECK(r["planned_end_ms"].get<double>() == r["stored_end_ms"].get<double>());
+            } else {
+                // A led chord moves the read's end by the effective
+                // multiplier: its step's scale, on the side its aim's sign
+                // picks, times the aim.
+                const double aim = anchor_aim.at(static_cast<int>(x));
+                const Press press = aim < 0.0 ? Press::Early : Press::Late;
+                CHECK(r["planned_end_ms"].get<double>() ==
+                      doctest::Approx(r["stored_end_ms"].get<double>() + transfer_side(*own, press) * aim));
             }
         }
     }
@@ -2524,10 +2572,11 @@ TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
             const size_t last = act.sp_end_steps.size() - 1;
             const int x = p["end_read_after"].get<int>();
             const double offset = led.count(x) > 0 ? anchor_aim.at(x) : 0.0;
-            const std::optional<TransferScale> c =
-                schedule::plan_conversion(act.end_anchor_tick(step), act.sp_end_steps.at(step).end_tick,
-                                          act.end_anchor_tick(last), act.sp_end_steps.at(last).end_tick, offset,
-                                          timing);
+            const std::optional<TransferScale> read_scale = step_transfer_scale(act, step, timing);
+            const std::optional<TransferScale> own_scale = step_transfer_scale(act, last, timing);
+            REQUIRE(read_scale.has_value());
+            REQUIRE(own_scale.has_value());
+            const std::optional<TransferScale> c = schedule::plan_conversion(*read_scale, *own_scale, offset);
             REQUIRE(c.has_value());
             CHECK(p["conversion"]["early"].get<double>() == doctest::Approx(c->early));
             CHECK(p["conversion"]["late"].get<double>() == doctest::Approx(c->late));
@@ -2661,8 +2710,8 @@ TEST_CASE("schedule: a tempo change on an end splits the conversion's sides only
     // The change on the own end's tick: that end's scale has two sides, the
     // read end's has one, so at offset 0 the slopes' sides differ, each the
     // step ratios' quotient. The file's conversion is the slope at the
-    // anchor's planned offset (plan_conversion), where the moved own end may
-    // sit off the change and both sides agree.
+    // anchor's planned offset (plan_conversion); off zero, both of its sides
+    // lie on the one side of the scales the offset is on, so they agree.
     {
         const Overfill o = three_step_overfill(int64_t{3082});
         const SongTiming& timing = o.song.timing();
@@ -2677,11 +2726,7 @@ TEST_CASE("schedule: a tempo change on an end splits the conversion's sides only
         REQUIRE(own.has_value());
         REQUIRE(read.has_value());
         REQUIRE(own->early != own->late);
-        auto conversion_at = [&](double offset) {
-            return schedule::plan_conversion(o.act.end_anchor_tick(1), o.act.sp_end_steps[1].end_tick,
-                                             o.act.end_anchor_tick(2), o.act.sp_end_steps[2].end_tick, offset,
-                                             timing);
-        };
+        auto conversion_at = [&](double offset) { return schedule::plan_conversion(*read, *own, offset); };
         const std::optional<TransferScale> at_zero = conversion_at(0.0);
         REQUIRE(at_zero.has_value());
         CHECK(at_zero->early != doctest::Approx(at_zero->late));
@@ -2865,23 +2910,20 @@ SongTiming two_tempo_timing(std::optional<int64_t> slow_again) {
 
 // A squeeze-in on `timing`: the anchor on tick 768, one tick before the
 // tempo change, pressed late, its end on tick 3072 in the 240 BPM section,
-// and the squeeze chord `gap_ms` past that end; both sides 50 ms. Every
-// number the lead reads comes off the engine: the ratio is
-// transfer_scale_between's, the end's moves end_at_lead_ms'.
+// and the squeeze chord `gap_ms` past that end; both sides 50 ms. The ratio
+// is the engine's stored scale for that pair (transfer_scale_between, which
+// step_transfer_scale stamps the stored scales with).
 schedule::SqueezeGeometry squeeze_in_across_change(const SongTiming& timing, double gap_ms) {
     schedule::SqueezeGeometry g;
     g.anchor_press = Press::Late;
     g.anchor_chord = 1;
-    g.anchor_tick = 768;
     g.anchor_ms = timing.timecode(768).ms();
     g.anchor_side_ms = 50.0;
     g.squeeze_chord = 2;
-    g.end_tick = 3072;
     g.end_ms = timing.timecode(3072).ms();
     g.squeeze_ms = g.end_ms + gap_ms;
     g.squeeze_side_ms = 50.0;
     g.ratio = *transfer_scale_between(768, 3072, timing);
-    g.timing = &timing;
     return g;
 }
 
@@ -2908,117 +2950,96 @@ PlannedSplit plan_equal_split(const schedule::SqueezeGeometry& g, double lead_ne
 
 }  // namespace
 
-TEST_CASE("schedule: inside a steady span the engine's end at a lead is the ratio times the lead") {
-    // The anchor on tick 384, in the 120 BPM section, the end on tick 3072,
-    // in the 240 BPM one: both sides of the ratio are 1,000 / 2,000 ms a
-    // measure, and a 20 ms lead either way stays inside every span.
-    const SongTiming timing = two_tempo_timing(std::nullopt);
-    const std::optional<TransferScale> ratio = transfer_scale_between(384, 3072, timing);
-    REQUIRE(ratio.has_value());
-    REQUIRE(ratio->late != 1.0);
-    const SteadySpans spans = steady_spans(384, 3072, timing);
-    const double lead = 20.0;
-    // An unset side has no change on it, so it bounds no lead: before tick
-    // 384 there is no change, and after tick 3072 none either. The tempo
-    // change at tick 769 bounds the anchor's late side and the end's early
-    // side.
-    const auto fits = [&](const std::optional<double>& span) { return !span || *span > lead; };
+TEST_CASE("schedule: an anchor's lead moves its end by the stored scale's side, past a tempo change too") {
+    // The map falls back to 120 BPM on the end's own tick, so the end's
+    // stored scale has two different sides, and a wrong pick shows. The
+    // 20 ms lead carries the late anchor past the change at tick 769, and
+    // the end still moves by the stored side times the lead: the effective
+    // multiplier, with no second rule past a change.
+    const SongTiming timing = two_tempo_timing(int64_t{3072});
+    const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 40.0);
+    REQUIRE(g.ratio.early != g.ratio.late);
+    const SteadySpans spans = steady_spans(768, 3072, timing);
     REQUIRE(spans.after_anchor_ms.has_value());
-    REQUIRE(spans.before_end_ms.has_value());
-    CHECK_FALSE(spans.before_anchor_ms.has_value());
-    CHECK_FALSE(spans.after_end_ms.has_value());
-    REQUIRE(fits(spans.before_anchor_ms));
-    REQUIRE(fits(spans.after_anchor_ms));
-    REQUIRE(fits(spans.before_end_ms));
-    REQUIRE(fits(spans.after_end_ms));
-    const double end_ms = timing.timecode(3072).ms();
-    CHECK(end_at_lead_ms(384, 3072, Press::Late, lead, timing) - end_ms == doctest::Approx(ratio->late * lead));
-    CHECK(end_at_lead_ms(384, 3072, Press::Early, lead, timing) - end_ms == doctest::Approx(-ratio->early * lead));
-    CHECK(end_at_lead_ms(384, 3072, Press::Late, 0.0, timing) == end_ms);
-    // The schedule's geometry reads the same end, and so does one built on
-    // plain numbers, which stands for one steady tempo.
-    schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 40.0);
-    g.anchor_tick = 384;
-    g.anchor_ms = timing.timecode(384).ms();
-    g.ratio = *ratio;
-    schedule::SqueezeGeometry plain = g;
-    plain.timing = nullptr;
-    CHECK(schedule::squeeze_end_at_lead_ms(g, lead) == doctest::Approx(schedule::squeeze_end_at_lead_ms(plain, lead)));
+    const double lead = 20.0;
+    REQUIRE(lead > *spans.after_anchor_ms);
+    CHECK(schedule::squeeze_end_at_lead_ms(g, lead) - g.end_ms ==
+          doctest::Approx(transfer_side(g.ratio, Press::Late) * lead));
+    CHECK(schedule::squeeze_end_at_lead_ms(g, 0.0) == g.end_ms);
+    schedule::SqueezeGeometry early = g;
+    early.anchor_press = Press::Early;
+    CHECK(schedule::squeeze_end_at_lead_ms(early, lead) - g.end_ms ==
+          doctest::Approx(-transfer_side(g.ratio, Press::Early) * lead));
 }
 
-TEST_CASE("schedule: a lead that crosses a tempo change after the anchor fits at the engine's end") {
+TEST_CASE("schedule: a lead that crosses a tempo change after the anchor plans at equal room") {
     // The anchor sits 2.6 ms before the tempo change, so its late side's
-    // steady span is shorter than the lead the squeeze needs. With a 70 ms
-    // gap, the end moved by the ratio and cut to that span leaves the
-    // squeeze press outside its side; at the engine's end the lead goes past
-    // the change, where the end moves one ms per ms instead of half, and
-    // both presses keep equal room.
+    // steady span is shorter than the lead the squeeze needs. No change caps
+    // the lead (anchor_lead_ms), so the split is at equal room, and the end
+    // it plans is the stored scale's late side times that lead.
     const SongTiming timing = two_tempo_timing(std::nullopt);
     const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 70.0);
     const SteadySpans spans = steady_spans(768, 3072, timing);
     REQUIRE(spans.after_anchor_ms.has_value());
     const double lead_needed = schedule::equal_room_lead_ms(g);
     REQUIRE(lead_needed > *spans.after_anchor_ms);
-    schedule::SqueezeGeometry ratio_only = g;
-    ratio_only.timing = nullptr;
-    REQUIRE(schedule::split_at_lead(ratio_only, *spans.after_anchor_ms).squeeze_room_ms < 0.0);
 
     const PlannedSplit planned = plan_equal_split(g, lead_needed);
-    const schedule::SqueezeSplit& s = planned.split;
-    // The planned end is the engine's, which moves farther than the ratio
-    // says once the press is past the change.
-    CHECK(s.planned_end_ms == doctest::Approx(end_at_lead_ms(768, 3072, Press::Late, planned.lead_ms, timing)));
-    CHECK(s.planned_end_ms - g.end_ms > g.ratio.late * planned.lead_ms);
+    CHECK(planned.split.planned_end_ms ==
+          doctest::Approx(g.end_ms + transfer_side(g.ratio, Press::Late) * planned.lead_ms));
 }
 
 // ---- the conversion taken at the plan ---------------------------------------
-// The squeeze-in above on the map whose tempo falls back to 120 BPM at tick
-// 3076, four ticks (5.2 ms) after its own end at tick 3072. With a 70 ms gap
-// the equal-room lead (about 26 ms late) carries the anchor past the change
-// at tick 769, into 240 BPM, and the own end past tick 3076, into 120 BPM.
-// There each ms of lead moves the own end 2 ms (a thousandth of a measure,
-// at 2,000 ms a measure). A read end at tick 2900, moved by the same anchor,
-// stays in the 240 BPM section and moves 1 ms per ms.
+// A read end at tick 2900 and the own end at tick 3072, both moved by the
+// anchor on tick 768. Each moves by its own stored scale (end_at_offset_ms),
+// read here through transfer_scale_between, the rule the stored scales are
+// stamped with.
 
 namespace {
 
 constexpr int64_t kSlowAgainTick = 3076;
 constexpr int64_t kReadTick = 2900;
 
-// The read end at tick 2900 and the own end at tick 3072, both moved by the
-// anchor on tick 768 judged `offset_ms` off its time.
+TransferScale read_scale(const SongTiming& timing) { return *transfer_scale_between(768, kReadTick, timing); }
+TransferScale own_scale(const SongTiming& timing) { return *transfer_scale_between(768, 3072, timing); }
+
+// The read end and the own end once the anchor is judged `offset_ms` off
+// its time.
 double read_end_at(double offset_ms, const SongTiming& timing) {
-    return schedule::end_at_offset_ms(768, kReadTick, offset_ms, timing);
+    return schedule::end_at_offset_ms(timing.timecode(kReadTick).ms(), read_scale(timing), offset_ms);
 }
 double own_end_at(double offset_ms, const SongTiming& timing) {
-    return schedule::end_at_offset_ms(768, 3072, offset_ms, timing);
+    return schedule::end_at_offset_ms(timing.timecode(3072).ms(), own_scale(timing), offset_ms);
 }
 
 }  // namespace
 
-TEST_CASE("schedule: a lead that moves the own end past a tempo change plans, converting at the plan") {
-    const SongTiming timing = two_tempo_timing(kSlowAgainTick);
-    const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 70.0);
-    const double lead_needed = schedule::equal_room_lead_ms(g);
-    // The planned own end sits past the change after it.
-    REQUIRE(own_end_at(lead_needed, timing) > timing.timecode(kSlowAgainTick).ms());
-    const double lead = plan_equal_split(g, lead_needed).lead_ms;
+TEST_CASE("schedule: the conversion at a plan is the own end's stored side over the read end's") {
+    // The map falls back to 120 BPM on the own end's tick, so the own end's
+    // scale has two different sides and the read end's does not. A plan late
+    // of the anchor's time reads the late sides on both sides of the plan, a
+    // plan early of it the early sides, and a plan on it each side its own.
+    const SongTiming timing = two_tempo_timing(int64_t{3072});
+    const TransferScale read = read_scale(timing);
+    const TransferScale own = own_scale(timing);
+    REQUIRE(own.early != own.late);
+    const double lead = 20.0;
 
-    // The conversion from the read end to the own end, taken at the plan:
-    // 2 ms of own end per ms of read on both sides. At offset 0 both ends
-    // move alike, so there it is 1; a conversion taken there would be wrong
-    // here by half.
-    const std::optional<TransferScale> at_plan = schedule::plan_conversion(768, kReadTick, 768, 3072, lead, timing);
-    REQUIRE(at_plan.has_value());
-    CHECK(at_plan->early == doctest::Approx(2.0));
-    CHECK(at_plan->late == doctest::Approx(2.0));
-    const std::optional<TransferScale> at_zero = schedule::plan_conversion(768, kReadTick, 768, 3072, 0.0, timing);
+    const std::optional<TransferScale> late = schedule::plan_conversion(read, own, lead);
+    REQUIRE(late.has_value());
+    CHECK(late->early == doctest::Approx(own.late / read.late));
+    CHECK(late->late == doctest::Approx(own.late / read.late));
+    const std::optional<TransferScale> early = schedule::plan_conversion(read, own, -lead);
+    REQUIRE(early.has_value());
+    CHECK(early->early == doctest::Approx(own.early / read.early));
+    CHECK(early->late == doctest::Approx(own.early / read.early));
+    const std::optional<TransferScale> at_zero = schedule::plan_conversion(read, own, 0.0);
     REQUIRE(at_zero.has_value());
-    CHECK(at_zero->early == doctest::Approx(1.0));
-    CHECK(at_zero->late == doctest::Approx(1.0));
+    CHECK(at_zero->early == doctest::Approx(own.early / read.early));
+    CHECK(at_zero->late == doctest::Approx(own.late / read.late));
 }
 
-TEST_CASE("schedule: a read inside the range around the plan gives the engine's own end") {
+TEST_CASE("schedule: a read inside the range around the plan gives the own end end_at_offset_ms gives") {
     const SongTiming timing = two_tempo_timing(kSlowAgainTick);
     const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 70.0);
     const double lead = schedule::equal_room_lead_ms(g);
@@ -3027,13 +3048,13 @@ TEST_CASE("schedule: a read inside the range around the plan gives the engine's 
     link.aim_end_ms = read_end_at(lead, timing);
     link.own_stored_end_ms = own_end_at(0.0, timing);
     link.own_end_ms = own_end_at(lead, timing);
-    const std::optional<TransferScale> c = schedule::plan_conversion(768, kReadTick, 768, 3072, lead, timing);
+    const std::optional<TransferScale> c = schedule::plan_conversion(read_scale(timing), own_scale(timing), lead);
     REQUIRE(c.has_value());
     link.conversion = *c;
     schedule::read_range_around_plan(link, timing);
 
     // The press lands 3 ms off its aim either way: the read it gives, fed
-    // through the conversion, is the engine's own end at that offset, and
+    // through the conversion, is the own end at that offset, and
     // read_at_own_ms runs it back.
     for (const double miss : {-3.0, 3.0}) {
         INFO("the anchor judged " << miss << " ms off its aim");
@@ -3043,9 +3064,10 @@ TEST_CASE("schedule: a read inside the range around the plan gives the engine's 
         CHECK(schedule::own_at_read_ms(link, read) == doctest::Approx(own_end_at(lead + miss, timing)));
         CHECK(schedule::read_at_own_ms(link, own_end_at(lead + miss, timing)) == doctest::Approx(read));
     }
-    // The range's early edge is the read at which the own end, carried back
-    // by the conversion, reaches the change at tick 3076: past it the own
-    // end moves at the other tempo and the conversion stops holding.
+    // The range's early edge is where read_range_around_plan puts it: the
+    // read at which the own end, carried back by the conversion, reaches the
+    // change at tick 3076, which the planned own end sits past.
+    REQUIRE(own_end_at(lead, timing) > timing.timecode(kSlowAgainTick).ms());
     REQUIRE(link.read_low_ms.has_value());
     CHECK(schedule::own_at_read_ms(link, *link.read_low_ms) ==
           doctest::Approx(timing.timecode(kSlowAgainTick).ms()));
