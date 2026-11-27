@@ -2380,6 +2380,72 @@ TEST_CASE("dynamic hit window: no Effective line at an unshown multiplier or on 
     CHECK(fills > 0);
 }
 
+// A3.1. The two extra checks change only whether a squeeze's row reads
+// short, never its figure. On the best path of every chart the cases above
+// load, analyzed at the normal speed and at the game's top speed, each
+// squeeze row's sum is its own ends' sum (squeeze_safe_ms of the two sides,
+// the kept multiplier and the squeeze's figure), the same as the row asked
+// with no timing, where the overlap check has no placement; and the Paths
+// tab's tag starts with that sum.
+TEST_CASE("dynamic hit window: the checks never move a squeeze row's figure, at either speed") {
+    const std::vector<std::string> names = {"Mike Orlando - Tapped Out",
+                                            "SoundHaven - Focus [Ariana Grande]",
+                                            "Evans Blue - Beg",
+                                            "Green Day - Burnout",
+                                            "test_pitch_dark_ratio",
+                                            "I_m A Believer"};
+    std::vector<std::string> charts;
+    for (const std::string& name : names) {
+        const std::string chart = corpus::chart_named(name);
+        CAPTURE(name);
+        REQUIRE_FALSE(chart.empty());
+        charts.push_back(chart);
+    }
+    charts.push_back(corpus::root() + "/test_fast_tempo/late_sqin_twice.chart");
+    for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
+        CAPTURE(speed);
+        Settings s = scratch_settings();
+        s.speed_percent = speed;
+        const AnalysisSettings settings = s.to_analysis_settings();
+        int rows = 0;
+        for (const std::string& chart : charts) {
+            CAPTURE(chart);
+            const AnalysisResult ar = analyze_chart_file(chart, settings);
+            const ChordTimes chords = chord_times(ar.song);
+            const SongTiming& timing = ar.song.timing();
+            const Path& best = ar.record.best_path();
+            const std::vector<Activation> acts = best.all_activations();
+            const ActivationsView view = build_activations(best, ar.record, &timing, chords, std::nullopt,
+                                                           core::default_rules(), std::nullopt,
+                                                           /*pro_drums=*/true);
+            REQUIRE(view.acts.size() == acts.size());
+            for (size_t i = 0; i < acts.size(); ++i) {
+                const Activation& act = acts[i];
+                CAPTURE(i);
+                REQUIRE(view.acts[i].squeeze_windows.size() == act.sqinouts.size());
+                for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
+                    if (!ends) continue;
+                    CAPTURE(k);
+                    ++rows;
+                    REQUIRE(ends->ends.size() == 2);
+                    REQUIRE(ends->priced.has_value());
+                    CHECK(ends->safe_ms == squeeze_safe_ms(ends->ends[0].side_ms, ends->priced->ratio,
+                                                           ends->ends[1].side_ms, act.sqinouts[k].difficulty()));
+                    const std::optional<WindowEnds> unchecked = squeeze_window_ends(act, k, chords, nullptr);
+                    REQUIRE(unchecked.has_value());
+                    CHECK(ends->safe_ms == unchecked->safe_ms);
+                    CHECK(ends->frontend_effective_ms == unchecked->frontend_effective_ms);
+                    REQUIRE(view.acts[i].squeeze_windows[k].has_value());
+                    CHECK(view.acts[i].squeeze_windows[k]->tag.rfind(format_ms(std::fabs(ends->safe_ms)), 0) == 0);
+                }
+            }
+        }
+        // Each speed's walk met real squeeze rows; with none it checked nothing.
+        CHECK(rows > 0);
+    }
+}
+
 // A scale line names a side exactly when the owner priced a row or squeeze
 // on that side and shows it. The SP end's line is checked against every
 // backend row (row_multiplier) and every squeeze out (squeeze_multiplier),
