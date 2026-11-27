@@ -605,45 +605,37 @@ class FramePickTest(unittest.TestCase):
 class PressScheduleTest(unittest.TestCase):
     """Holds, skips, retimes and stops, from the in-game timing plan."""
 
-    def test_a_press_is_released_exactly_hold_frames_frames_after_its_down(self):
+    def test_a_press_goes_up_on_the_read_after_its_down(self):
         # Each step is one real reading of the game's wall time, song clock and
         # score, in order, from the Star Power watch of a real run (see
         # SCORE_WINDOW_CSV). The game scored chord 144 there, so the score
-        # moves twice inside these seven readings.
+        # moves twice inside these seven readings. The entry aims at the
+        # third reading's clock; the start lead is shorter than the gap from
+        # the first reading, so the entry is not skipped at load.
         walls, clocks, scores = score_window()
-        # The entry is aimed at the judge time of a press on the third
-        # reading, the first with a step: the first reading counts as still,
-        # so the move from it to the second is not one. The start lead is
-        # shorter than the gap from the first reading, so the entry is not
-        # skipped at load.
-        step1 = clocks[2] - clocks[1]
-        out = run(play([entry(1, clocks[2] + 2 * step1)], hold_frames=2, start_lead_ms=1.0), [
+        out = run(play([entry(1, clocks[2])], start_lead_ms=1.0), [
             step(10 + k, clocks[k], walls[k], score=scores[k]) for k in range(len(walls))
         ])
         self.assertEqual(written(out[2]), [1])
-        self.assertEqual([released(r) for r in out], [[], [], [], [], [1], [], []])
-        # The score after is read on the first reading at least the score delay
-        # after the release: the sixth reading is too soon, the seventh is not.
+        self.assertEqual([released(r) for r in out], [[], [], [], [1], [], [], []])
+        # The score after is read on the first reading at least the score
+        # delay after the press went up.
         delay = play([])["score_delay_ms"]
-        self.assertLess(walls[5], walls[4] + delay)
-        self.assertGreaterEqual(walls[6], walls[4] + delay)
-        # The real score differs on the down, the sixth and the seventh
-        # readings, so a read on the wrong one shows.
-        self.assertEqual(len({scores[2], scores[5], scores[6]}), 3)
-        self.assertEqual(out[5]["events"], [])
-        ev = out[6]["events"][0]
-        self.assertEqual({k: ev[k] for k in ("kind", "seq", "index", "clock_ms_at_press",
-                                             "down_frame", "up_frame", "down_ms", "up_ms",
-                                             "score_before", "score_after", "frame_gap_ms",
-                                             "agent_note")}, {
+        k = next(k for k in range(len(walls)) if walls[k] >= walls[3] + delay)
+        self.assertTrue(all(out[j]["events"] == [] for j in range(3, k)))
+        ev = out[k]["events"][0]
+        self.assertEqual({key: ev[key] for key in ("kind", "seq", "index", "clock_ms_at_press",
+                                                   "down_frame", "up_frame", "down_ms", "up_ms",
+                                                   "score_before", "score_after", "frame_gap_ms",
+                                                   "agent_note")}, {
             "kind": "sent", "seq": 1, "index": 1, "clock_ms_at_press": clocks[2],
-            "down_frame": 12, "up_frame": 14, "down_ms": walls[2], "up_ms": walls[4],
-            "score_before": scores[2], "score_after": scores[6],
+            "down_frame": 12, "up_frame": 13, "down_ms": walls[2], "up_ms": walls[3],
+            "score_before": scores[2], "score_after": scores[k],
             "frame_gap_ms": walls[2] - walls[1], "agent_note": ""})
-        # Its judge time is the clock read two frames after its down.
-        self.assertEqual(ev["judged_ms"], clocks[4])
+        # Its judge time is the clock of the read it went down on (IN-114).
+        self.assertEqual(ev["judged_ms"], clocks[2])
 
-    def test_a_held_pad_delays_its_next_press_to_the_frame_after_the_release(self):
+    def test_each_press_goes_up_on_the_read_after_its_down_and_the_pad_goes_again(self):
         out = run(play([entry(1, 1006.0, SNARE), entry(2, 1009.0, SNARE)], start_lead_ms=1.0), [
             step(9, 994.0, 4997.0),
             step(10, 997.0, 5000.0),
@@ -652,8 +644,8 @@ class PressScheduleTest(unittest.TestCase):
             step(13, 1006.0, 5009.0),
             step(14, 1009.0, 5012.0),
         ])
-        self.assertEqual([written(r) for r in out], [[], [], [1], [], [], [2]])
-        self.assertEqual([released(r) for r in out], [[], [], [], [], [1], []])
+        self.assertEqual([written(r) for r in out], [[], [], [], [], [1], [2]])
+        self.assertEqual([released(r) for r in out], [[], [], [], [], [], [1]])
 
     def test_entries_inside_the_start_lead_are_skipped_and_counted(self):
         # The first clock is 900 and the lead 150, so heads before 1050 are
@@ -685,18 +677,18 @@ class PressScheduleTest(unittest.TestCase):
         self.assertEqual(kinds(out[2]), [("dropped", 1), ("dropped", 2), ("stop", "done")])
 
     def test_a_retime_replaces_only_entries_not_yet_fired(self):
-        # Entry 1 goes down on clock 1000.0, judged 1006.0. The retime moves
-        # entry 2 to 1156.0, which a press on clock 1150.0 meets, and removes 3.
+        # Entry 1 goes down on clock 1000.0. The retime moves entry 2 to
+        # 1156.0, which the read at clock 1156.0 meets, and removes 3.
         ops = [step(9, 994.0, 4997.0), step(10, 997.0, 5000.0), step(11, 1000.0, 5003.0)]
         later = ticks(1003.0, 3.0, 70, first_frame=12, wall0=5006.0)
-        out = run(play([entry(1, 1006.0, SNARE), entry(2, 1106.0, TOM),
+        out = run(play([entry(1, 1000.0, SNARE), entry(2, 1106.0, TOM),
                         entry(3, 1206.0, KICK)], start_lead_ms=1.0),
                   ops + [{"op": "retime", "read_after": 9,
                           "entries": [entry(1, 2000.0, SNARE), entry(2, 1156.0, TOM)],
                           "remove": [3]}] + later)
         self.assertEqual(out[3], {"removed": [3], "ignored": [1]})
         self.assertEqual(down_op(out, 1), 2)
-        self.assertEqual(later[down_op(out, 2) - 4]["clock_ms"], 1150.0)
+        self.assertEqual(later[down_op(out, 2) - 4]["clock_ms"], 1156.0)
         self.assertEqual(sorted(e["seq"] for e in press_events(out)), [1, 2])
 
     def test_a_retime_naming_one_entry_leaves_every_other_where_it_was(self):
@@ -717,7 +709,7 @@ class PressScheduleTest(unittest.TestCase):
         now = {**times, 3: 1081.0}
         self.assertEqual([s for r in out for s in written(r)], sorted(now, key=now.get))
         for seq, at_ms in now.items():
-            self.assertEqual(press_event(out, seq)["predicted_judge_ms"], at_ms, seq)
+            self.assertEqual(press_event(out, seq)["judged_ms"], at_ms, seq)
 
     def test_a_retime_with_no_entries_still_clears_retime_missed_for_its_read(self):
         # Entry 1 waits on the read after chord 5, whose retime never comes;
@@ -733,10 +725,10 @@ class PressScheduleTest(unittest.TestCase):
             step(12, 1003.0, 5006.0),
             step(13, 1006.0, 5009.0),
             step(14, 1009.0, 5014.0),
-        ])
+        ], stop_after=True)
         self.assertEqual(out[2], {"removed": [], "ignored": []})
-        self.assertEqual(written(out[3]), [1, 2])
-        notes = {e["seq"]: e["agent_note"] for e in out[6]["events"] if e["kind"] == "sent"}
+        self.assertEqual(written(out[5]), [1, 2])
+        notes = {e["seq"]: e["agent_note"] for e in press_events(out) if e["kind"] == "sent"}
         self.assertEqual(notes, {1: "retime_missed", 2: ""})
 
     def test_a_late_gem_the_read_joins_into_its_group_never_fires_on_its_own(self):
@@ -780,8 +772,8 @@ class PressScheduleTest(unittest.TestCase):
                   stop_after=True)
         self.assertIn("follows seq 1", out[3]["refused"])
         self.assertEqual(sorted(e["seq"] for e in press_events(out)), [1, 2, 3])
-        self.assertEqual(press_event(out, 1)["predicted_judge_ms"], 1105.0)
-        self.assertEqual(press_event(out, 3)["predicted_judge_ms"], 1207.0)
+        self.assertEqual(press_event(out, 1)["judged_ms"], 1105.0)
+        self.assertEqual(press_event(out, 3)["judged_ms"], 1207.0)
         self.assertEqual(press_event(out, 2)["down_frame"], press_event(out, 1)["down_frame"] + 1)
 
     def test_an_end_read_after_entry_with_no_retime_fires_at_its_planned_time_as_retime_missed(self):
@@ -799,18 +791,18 @@ class PressScheduleTest(unittest.TestCase):
             step(12, 1003.0, 5006.0),
             step(13, 1006.0, 5009.0),
             step(14, 1009.0, 5014.0),
-        ])
-        self.assertEqual(written(out[3]), [1, 2])
-        notes = {e["seq"]: e["agent_note"] for e in out[6]["events"] if e["kind"] == "sent"}
+        ], stop_after=True)
+        self.assertEqual(written(out[5]), [1, 2])
+        notes = {e["seq"]: e["agent_note"] for e in press_events(out) if e["kind"] == "sent"}
         self.assertEqual(notes, {1: "retime_missed", 2: ""})
 
     # The four stops: each lifts every pad down and reports its reason.
 
-    def held_two(self, hold_frames=5):
-        """The first three frames of the stop cases: two pads go down on
-        frame 11, judged at 1006.0, and are held past frame 12."""
-        return play([entry(1, 1006.0, SNARE), entry(2, 1006.0, TOM),
-                     entry(3, 1500.0, KICK)], hold_frames=hold_frames, stall_ms=100.0,
+    def held_two(self):
+        """The first three reads of the stop cases: two pads go down on the
+        read of frame 12, judged at 1003.0, and are down until the next read."""
+        return play([entry(1, 1003.0, SNARE), entry(2, 1003.0, TOM),
+                     entry(3, 1500.0, KICK)], stall_ms=100.0,
                     cap_ms=1000.0, start_lead_ms=1.0), [
             step(10, 997.0, 5000.0),
             step(11, 1000.0, 5003.0),
@@ -835,11 +827,10 @@ class PressScheduleTest(unittest.TestCase):
 
     def test_a_clock_that_stops_releases_every_pad_and_reports_frozen(self):
         # The clock holds at 1003 from wall 5006; the stall is 100 ms, so
-        # wall 5106 still plays and 5107 stops.
-        msg, ops = self.held_two(hold_frames=50)
-        out = run(msg, ops + [step(13, 1003.0, 5106.0), step(14, 1003.0, 5107.0)])
-        self.assertEqual(out[3]["events"], [])
-        self.check_stop(out[4], "frozen", 14, 1003.0, 5107.0)
+        # the next read, at wall 5107, stops.
+        msg, ops = self.held_two()
+        out = run(msg, ops + [step(13, 1003.0, 5107.0)])
+        self.check_stop(out[3], "frozen", 13, 1003.0, 5107.0)
 
     def test_stop_play_releases_every_pad_and_reports_stopped(self):
         msg, ops = self.held_two()
@@ -849,10 +840,9 @@ class PressScheduleTest(unittest.TestCase):
 
     def test_the_cap_releases_every_pad_and_reports_cap(self):
         # The cap is 1000 ms of wall time from the first frame at 5000.
-        msg, ops = self.held_two(hold_frames=500)
-        out = run(msg, ops + [step(13, 1006.0, 5999.0), step(14, 1009.0, 6000.0)])
-        self.assertEqual(stop_event(out[3]), [])
-        self.check_stop(out[4], "cap", 14, 1009.0, 6000.0)
+        msg, ops = self.held_two()
+        out = run(msg, ops + [step(13, 1006.0, 6000.0)])
+        self.check_stop(out[3], "cap", 13, 1006.0, 6000.0)
 
     def test_a_900_ms_frame_gap_drops_exactly_the_entries_whose_window_it_passed(self):
         # Ten 3.0 ms frames to clock 987.0, then one of 900.0 ms to 1887.0,
