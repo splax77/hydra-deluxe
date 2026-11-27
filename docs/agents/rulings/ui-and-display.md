@@ -97,6 +97,7 @@ Under Confirmed are the user's exact words, filed with the user's approval or th
 - **2026-11-12** chose "Yes, counted bar (Recommended)" to "Replace D100 item 7 with a counted bar on the library-read step? Today's rule: a file that needs no upgrade but takes over 0.15 s to open "shows 'Opening your library...' with no bar, for both the open and the library read." On your library the screen shows for a fraction of a second; a big library, slow disk or cold start would see the bar count up. T1 (timing Hydra's own read code) runs either way." (session c8b70230)
 - **2026-11-12** chose "Yes, merge it" to "One side effect your answers didn't spell out: when Hydra upgrades an old library file, the last line used to be "Finishing..." over a full bar while it read the library. Now that spot shows "Reading your charts..." then "Reading your results...", each with its own counted bar, and "Finishing..." is gone. (Also: an empty library shows the two lines with no bar, since there is nothing to count.) Merge with that?" (session c8b70230)
 - **2026-11-12** chose "Yes, ship it now" to "Take the recommended answers to all six, with the early fill row shipping now?" (session 375e58cd)
+- **2026-11-27** "audio should never fail silently" (session 32af3792)
 
 
 
