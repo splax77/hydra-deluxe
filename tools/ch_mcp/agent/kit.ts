@@ -983,120 +983,54 @@ function faultOf(e: unknown): object | null {
     };
 }
 
-// The frame clock log of one play: the frame, the song clock (ms) and the
-// play hook's own time (us) of every frame its hook ran, in order. It sits
-// outside the timing block because its sizes are storage, not numbers a play
-// runs by. The play hook adds one row a frame, which is a few stores into
-// typed arrays; when they fill, they double, so a long song costs a few
-// copies, never a packing of every row. pack() makes the binary the
-// frame_clock message carries, in FRAME_CLOCK_LAYOUT; kit_tools.py's contract
-// block reads it. The two doubles come before the 32-bit frames so each typed
-// array view starts on its own element size.
-const FRAME_CLOCK_LAYOUT = "clock_ms f64le[count], then hook_us f64le[count], then frame i32le[count]";
+// The frame clock log of one play: the frame and the song clock (ms) of every
+// frame its hook ran, in order. It sits outside the timing block because its
+// sizes are storage, not numbers a play runs by. The play hook adds one row a
+// frame, which is two stores into typed arrays; when they fill, they double,
+// so a long song costs a few copies, never a packing of every row. pack()
+// makes the binary the frame_clock message carries, in FRAME_CLOCK_LAYOUT;
+// kit_tools.py's contract block reads it. The doubles come before the 32-bit
+// frames so each typed array view starts on its own element size.
+const FRAME_CLOCK_LAYOUT = "clock_ms f64le[count], then frame i32le[count]";
 // Rows the log holds before its first doubling: about 18 s at the 3,582
 // frames a second docs/clone-hero/03-timing.md measured at multiplier 16.
 // Any size works; a smaller one only doubles more often.
 const FRAME_CLOCK_FIRST_ROWS = 65536;
 const GROWTH = 2;
-const US_PER_S = 1e6;
-// A row whose hook time was never set holds NaN, never 0, so kit_tools.py
-// refuses it rather than reading a hook that took no time.
-const NO_HOOK_TIME = NaN;
-
-// The operating-system functions this agent may call, by name: none is a game
-// method. tests/test_frida_attach.py reads this list from this file's text,
-// so it stays one literal list, and it allows a NativeFunction only on one of
-// these names (its "allowed-calls check" header says which module and why).
-export const OS_CALLS = ["QueryPerformanceCounter", "QueryPerformanceFrequency"];
-
-// Windows' high-resolution counter (QueryPerformanceCounter and its
-// frequency in kernel32.dll): Date.now() counts whole ms, too coarse for one
-// hook's run.
-class HookCounter {
-    private readonly query: NativeFunction<number, [NativePointerValue]>;
-    private readonly out = Memory.alloc(8);
-    readonly perSecond: number;
-
-    constructor() {
-        const k32 = Process.getModuleByName("kernel32.dll");
-        this.query = new NativeFunction(k32.getExportByName("QueryPerformanceCounter"),
-                                        "int", ["pointer"]);
-        const frequency = new NativeFunction(k32.getExportByName("QueryPerformanceFrequency"),
-                                             "int", ["pointer"]);
-        if (frequency(this.out) === 0) {
-            throw new Error("QueryPerformanceFrequency failed");
-        }
-        this.perSecond = this.out.readS64().toNumber();
-        if (!(this.perSecond > 0)) {
-            throw new Error(`QueryPerformanceFrequency gave ${this.perSecond}`);
-        }
-    }
-
-    // NaN when the read fails, so the hook goes on with its frame and the
-    // row's hook time stays NO_HOOK_TIME, which kit_tools.py refuses.
-    ticks(): number {
-        if (this.query(this.out) === 0) {
-            return NO_HOOK_TIME;
-        }
-        return this.out.readS64().toNumber();
-    }
-}
 
 class FrameClockLog {
     count = 0;
     private frames = new Int32Array(FRAME_CLOCK_FIRST_ROWS);
     private clocks = new Float64Array(FRAME_CLOCK_FIRST_ROWS);
-    private hooks = new Float64Array(FRAME_CLOCK_FIRST_ROWS).fill(NO_HOOK_TIME);
-    private readonly counter = new HookCounter();
 
     add(frame: number, clockMs: number): void {
         if (this.count === this.frames.length) {
             const frames = new Int32Array(this.frames.length * GROWTH);
             const clocks = new Float64Array(this.clocks.length * GROWTH);
-            const hooks = new Float64Array(this.hooks.length * GROWTH).fill(NO_HOOK_TIME);
             frames.set(this.frames);
             clocks.set(this.clocks);
-            hooks.set(this.hooks);
             this.frames = frames;
             this.clocks = clocks;
-            this.hooks = hooks;
         }
         this.frames[this.count] = frame;
         this.clocks[this.count] = clockMs;
         this.count++;
     }
 
-    // The counter's reading, for the hook's start.
-    hookStart(): number {
-        return this.counter.ticks();
-    }
-
-    // At the hook's end: the time since `start` (a hookStart reading) goes
-    // on row `row`, the row the hook added, if it added one. The counter's
-    // two reads are inside the hook, so their own cost is in the time.
-    hookEnd(row: number, start: number): void {
-        const end = this.counter.ticks();
-        if (row < this.count) {
-            this.hooks[row] = (end - start) * US_PER_S / this.counter.perSecond;
-        }
-    }
-
-    // The rows as one buffer: every clock, then every hook time, as
-    // little-endian doubles, then every frame as a little-endian 32-bit
-    // integer. Typed arrays store in the machine's own order, so a
-    // big-endian machine is refused rather than sent a log in the wrong
-    // order.
+    // The rows as one buffer: every clock as a little-endian double, then
+    // every frame as a little-endian 32-bit integer. Typed arrays store in
+    // the machine's own order, so a big-endian machine is refused rather
+    // than sent a log in the wrong order.
     pack(): ArrayBuffer {
         if (new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1) {
             throw new Error("this machine is not little-endian, so the frame clock log "
                             + "cannot be packed as " + FRAME_CLOCK_LAYOUT);
         }
         const n = this.count;
-        const doubleBytes = n * Float64Array.BYTES_PER_ELEMENT;
-        const out = new ArrayBuffer(2 * doubleBytes + n * Int32Array.BYTES_PER_ELEMENT);
+        const clockBytes = n * Float64Array.BYTES_PER_ELEMENT;
+        const out = new ArrayBuffer(clockBytes + n * Int32Array.BYTES_PER_ELEMENT);
         new Float64Array(out, 0, n).set(this.clocks.subarray(0, n));
-        new Float64Array(out, doubleBytes, n).set(this.hooks.subarray(0, n));
-        new Int32Array(out, 2 * doubleBytes, n).set(this.frames.subarray(0, n));
+        new Int32Array(out, clockBytes, n).set(this.frames.subarray(0, n));
         return out;
     }
 }
@@ -1504,33 +1438,25 @@ function startPlay(m: Message) {
 }
 
 // One pad read of the play: one clock read, kept in the frame clock log, and
-// one step, whose presses are answered while this slot 53 call runs. The
-// hook's own time, from its first counter read to its last, goes on the row
-// it added.
+// one step, whose presses are answered while this slot 53 call runs.
 function onPlayRead(p: Play): void {
     if (play !== p) {
         return;
     }
-    const hookStart = p.log.hookStart();
-    const row = p.log.count;
+    let s: Step;
+    let cause: string | null = null;
     try {
-        let s: Step;
-        let cause: string | null = null;
-        try {
-            const wall = Date.now();
-            p.lastFrameWall = wall;
-            const frame = frameCount();
-            const clockMs = p.clock.readDouble() * MS_PER_S;
-            p.log.add(frame, clockMs);
-            s = p.schedule.step(frame, clockMs, wall);
-        } catch (e) {
-            s = p.schedule.stop(Date.now());
-            cause = `the pad read step failed: ${e}`;
-        }
-        applyStep(p, s, cause);
-    } finally {
-        p.log.hookEnd(row, hookStart);
+        const wall = Date.now();
+        p.lastFrameWall = wall;
+        const frame = frameCount();
+        const clockMs = p.clock.readDouble() * MS_PER_S;
+        p.log.add(frame, clockMs);
+        s = p.schedule.step(frame, clockMs, wall);
+    } catch (e) {
+        s = p.schedule.stop(Date.now());
+        cause = `the pad read step failed: ${e}`;
     }
+    applyStep(p, s, cause);
 }
 
 // Sets the answers of one Step's presses for the slot 53 call that is

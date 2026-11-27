@@ -804,8 +804,8 @@ class RunResult:
     each such stop, off the game's frame, so play_in_game never waits for
     them; collect_frame_clock does.
 
-    `frame_clock` is the kit route's frame clock log: the (frame, clock_ms,
-    hook_us) of every frame the agent's hook ran, from each play's frame_clock
+    `frame_clock` is the kit route's frame clock log: the (frame, clock_ms)
+    of every frame the agent's hook ran, from each play's frame_clock
     message in order (kit_tools.frame_clock_rows), so a play the song
     clock's jump back restarted keeps both parts. collect_frame_clock fills
     it; it is None when the run ended on no stop event, or any log did not
@@ -1547,14 +1547,14 @@ def write_press_log(path: str, rows: Sequence[dict]) -> None:
         writer.writerows(rows)
 
 
-# The frame clock log's columns: a frame the kit agent's play hook ran on, the
-# song clock it read there and the hook's own time on that frame, in
-# microseconds (RunResult.frame_clock). A log an earlier run wrote has only
-# the first two.
-FRAME_CLOCK_COLUMNS = ("frame", "clock_ms", "hook_us")
+# The frame clock log's columns: a frame the kit agent's play hook ran on and
+# the song clock it read there (RunResult.frame_clock). A log an earlier run
+# wrote may hold a third column after these two; a reader finds these two by
+# name, so it reads that log the same.
+FRAME_CLOCK_COLUMNS = ("frame", "clock_ms")
 
 
-def write_frame_clock_log(path: str, rows: Sequence[Tuple[Any, Any, Any]]) -> None:
+def write_frame_clock_log(path: str, rows: Sequence[Tuple[Any, Any]]) -> None:
     """Write the frame clock log: the FRAME_CLOCK_COLUMNS header, then one
     row per frame of `rows`, in their order."""
     with open(path, "w", encoding="utf-8", newline="") as f:
@@ -1711,8 +1711,10 @@ def live_in_game(chords: Sequence[Chord], *, player,
     kit_tools.GamePlayer), with the engine's clock and score addresses and
     its Star Power end read, so each press is decided inside the game's own
     pad reads. `find_engine` is where a caller runs anything the play needs
-    once the song is found, such as ch_play_chart's pad read. Then it waits for the play's frame clock logs (collect_frame_clock),
-    before the caller closes `player`. The keys route is live_play.
+    once the song is found, such as ch_play_chart's pad read. After the
+    play, live_in_game waits for the play's frame clock logs
+    (collect_frame_clock), so they are in before the caller closes
+    `player`. The keys route is live_play.
     LIVE-ONLY."""
     out = sys.stdout if out is None else out
     if find_engine is None:

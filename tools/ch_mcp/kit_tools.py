@@ -678,7 +678,7 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 # tools/ch_mcp/agent/press_schedule.ts (IG1).
 #
 # Messages Python posts (each a request: the agent replies at once with the id):
-#   play        entries, kick_elements, cymbal_elements, start_lead_ms,
+#   play        entries, kick_elements, start_lead_ms,
 #               score_delay_ms, cap_ms, stall_ms, jump_back_ms, and
 #               clock_addr, score_addr, slot53
 #               (pad_read.json whole) and actions ([{element_id, action_id}])
@@ -720,9 +720,8 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 # play's frame clock log as one more payload with no id, off the game's frame:
 #   {"type": "frame_clock", "count": n, "layout": FRAME_CLOCK_LAYOUT} with
 #   binary data: the song clock (ms) of every frame the play's hook ran, as
-#   n little-endian doubles, then the hook's own time on each of those
-#   frames (us), as n little-endian doubles, then those frames' numbers, as
-#   n little-endian 32-bit integers, in order
+#   n little-endian doubles, then those frames' numbers, as n little-endian
+#   32-bit integers, in order
 #   or {"type": "frame_clock", "error": "..."} with no data, when the agent
 #   could not pack or send it
 # GamePlayer queues each on `frame_clocks`; frame_clock_rows reads one.
@@ -758,7 +757,7 @@ FRAME_CLOCK_TYPE = "frame_clock"
 FRAME_CLOCK_COUNT = "count"
 FRAME_CLOCK_LAYOUT_KEY = "layout"
 FRAME_CLOCK_ERROR = "error"
-FRAME_CLOCK_LAYOUT = "clock_ms f64le[count], then hook_us f64le[count], then frame i32le[count]"
+FRAME_CLOCK_LAYOUT = "clock_ms f64le[count], then frame i32le[count]"
 # How long play_chart.live_in_game waits, after the run's last stop event,
 # for the frame clock logs the agent still owes; it only keeps a run from
 # waiting forever on a log that never comes. The agent sends each log right
@@ -774,17 +773,15 @@ class FrameClockBroken(ValueError):
     layout this module does not know, or data whose size is not its count's."""
 
 
-def frame_clock_rows(message: dict) -> List[Tuple[int, Any, Any]]:
-    """The (frame, clock_ms, hook_us) of each frame a frame_clock message
-    holds, in the order the agent sent them. The binary data is the one
-    GamePlayer got beside it (frida_attach.PAYLOAD_DATA). Each clock and hook
-    time is the agent's double exactly; a whole one comes back as an int, as
-    JSON would have given it, so the CSV writes 1000 where the agent's number
-    is 1000. Raises FrameClockBroken, naming what is wrong, for an error
-    message, another layout, a count that is not a whole number of 0 or
-    more, data whose size is not that count's, or a hook time that is not a
-    finite number (the agent's mark for a frame it could not time), which is
-    never read as zero."""
+def frame_clock_rows(message: dict) -> List[Tuple[int, Any]]:
+    """The (frame, clock_ms) of each frame a frame_clock message holds, in
+    the order the agent sent them. The binary data is the one GamePlayer got
+    beside it (frida_attach.PAYLOAD_DATA). Each clock is the agent's double
+    exactly; a whole one comes back as an int, as JSON would have given it,
+    so the CSV writes 1000 where the agent's number is 1000. Raises
+    FrameClockBroken, naming what is wrong, for an error message, another
+    layout, a count that is not a whole number of 0 or more, or data whose
+    size is not that count's."""
     if message.get(FRAME_CLOCK_ERROR) is not None:
         raise FrameClockBroken(f"the kit agent sent no frame clock log: "
                                f"{message[FRAME_CLOCK_ERROR]}")
@@ -799,8 +796,8 @@ def frame_clock_rows(message: dict) -> List[Tuple[int, Any, Any]]:
     data = message.get(FA.PAYLOAD_DATA)
     # Frida may hand an empty buffer over as no data.
     data = b"" if data is None and count == 0 else data
-    double_bytes = count * DOUBLE_BYTES
-    want = 2 * double_bytes + count * I32_BYTES
+    clock_bytes = count * DOUBLE_BYTES
+    want = clock_bytes + count * I32_BYTES
     if not isinstance(data, (bytes, bytearray, memoryview)):
         raise FrameClockBroken(f"the frame clock log says {count} frames, which is {want} "
                                f"bytes, but came with no data")
@@ -808,19 +805,10 @@ def frame_clock_rows(message: dict) -> List[Tuple[int, Any, Any]]:
         raise FrameClockBroken(f"the frame clock log says {count} frames, which is {want} "
                                f"bytes, but holds {len(data)} bytes")
     view = memoryview(data)
-    clocks = decode_doubles(view[:double_bytes])
-    hooks = decode_doubles(view[double_bytes:2 * double_bytes])
-    frames = decode_i32s(view[2 * double_bytes:])
-    for frame, hook in zip(frames, hooks):
-        if not math.isfinite(hook):
-            raise FrameClockBroken(f"the frame clock log has no hook time for frame {frame} "
-                                   f"(the agent sent {hook!r})")
-    return [(frame, _whole(clock), _whole(hook))
-            for frame, clock, hook in zip(frames, clocks, hooks)]
-
-
-def _whole(x: float) -> Any:
-    return int(x) if x.is_integer() else x
+    clocks = decode_doubles(view[:clock_bytes])
+    frames = decode_i32s(view[clock_bytes:])
+    return [(frame, int(clock) if clock.is_integer() else clock)
+            for frame, clock in zip(frames, clocks)]
 
 
 # What a press row's agent_note says when the kit agent's picker found no
@@ -891,21 +879,6 @@ def kick_elements() -> List[int]:
                   if action in SLOT53_KICK_ACTIONS)
 
 
-# The cymbal actions slot 53 asks on its GetButtonDown path. Its GetButton
-# path asks the cymbals by other actions, 0x28 to 0x2B, and which of those
-# would answer which of the kit's cymbals is not read (IN-118 on
-# docs/clone-hero/07-internals.md), so a play on that path refuses them.
-SLOT53_DOWN_PATH_CYMBAL_ACTIONS = (0x25, 0x26, 0x27)
-
-
-def cymbal_elements() -> List[int]:
-    """The kit elements bound to a cymbal action (KIT_BINDINGS against
-    SLOT53_DOWN_PATH_CYMBAL_ACTIONS), whose presses the agent refuses on
-    the GetButton pad path."""
-    return sorted(e for e, (action, _name) in KIT_BINDINGS.items()
-                  if action in SLOT53_DOWN_PATH_CYMBAL_ACTIONS)
-
-
 def play_message(entries: Sequence[dict], *, clock_addr: int, score_addr: int,
                  score_delay_ms: float, start_lead_ms: float, cap_ms: float,
                  stall_ms: float, jump_back_ms: float,
@@ -914,8 +887,8 @@ def play_message(entries: Sequence[dict], *, clock_addr: int, score_addr: int,
     plays it by. The caller passes its own numbers (the score delay, the
     start lead, the run cap and the stop checks' stall and jump back).
     This module adds slot 53's block (pad_read.json whole, loaded when
-    `slot53` is None), each element's action (KIT_BINDINGS), the kick's
-    elements and the cymbals' elements. The pad path is not in it: the
+    `slot53` is None), each element's action (KIT_BINDINGS) and the kick's
+    elements. The pad path is not in it: the
     agent takes it from its own pad_read on the same song and refuses the
     play without one."""
     return {"type": PLAY_TYPE, "entries": list(entries),
@@ -923,7 +896,6 @@ def play_message(entries: Sequence[dict], *, clock_addr: int, score_addr: int,
             "actions": [{"element_id": e, "action_id": a}
                         for e, (a, _name) in sorted(KIT_BINDINGS.items())],
             "kick_elements": kick_elements(),
-            "cymbal_elements": cymbal_elements(),
             "clock_addr": clock_addr, "score_addr": score_addr,
             "score_delay_ms": score_delay_ms, "start_lead_ms": start_lead_ms,
             "cap_ms": cap_ms, "stall_ms": stall_ms, "jump_back_ms": jump_back_ms}
