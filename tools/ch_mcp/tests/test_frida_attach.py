@@ -83,6 +83,14 @@ def by_name_only_findings(text: str) -> list[tuple[int, str, str]]:
 # launch.ts runs before il2cpp starts, so it looks nothing up by name: its
 # list names launch_patch.json's `calls`, and its one NativeFunction must sit
 # in LAUNCH_CALLER, which checks that list (LaunchAgentTest pins both).
+# kit.ts has one more allowance, for operating-system calls that are no game
+# method at all. The agent has no high-resolution timer of its own (Date.now
+# counts whole ms), and IN-96 in docs/clone-hero/07-internals.md needs the
+# play hook's own time, so kit.ts times it with Windows' counter. A
+# NativeFunction in kit.ts may be built on an export of OS_MODULE named by a
+# literal from kit.ts's OS_CALLS list, and OS_CALLS_PINNED pins that list:
+# a third OS call, another module, or such a list in any other file is a
+# finding. `_os_export_findings` says what counts as such an export.
 MENU_AGENT = "menu.ts"
 KIT_AGENT = "kit.ts"
 LAUNCH_LISTED = "launch.ts"
@@ -90,6 +98,20 @@ LAUNCH_CALLER = "callGame"
 GAME_MANAGER_AGENT = "gamemanager.ts"
 LISTED_AGENTS = (MENU_AGENT, KIT_AGENT, LAUNCH_LISTED, GAME_MANAGER_AGENT)
 KIT_METHODS = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "kit_methods.json")
+# The play hook's timer: the counter and its ticks per second (kit.ts,
+# HookCounter). Any other OS call needs this pin changed in review.
+OS_MODULE = "kernel32.dll"
+OS_CALLS_PINNED = ("QueryPerformanceCounter", "QueryPerformanceFrequency")
+_OS_LIST = re.compile(r"\bOS_CALLS\s*=\s*\[([^\]]*)\]")
+# The start of a NativeFunction's arguments when its address is a module's
+# export: group 1 is the module's name, group 3 the export's name when it is
+# a string literal that is the whole argument and is followed by the
+# NativeFunction's next argument (so "Name" + x, or "Name").add(8), has none).
+_EXPORT_ADDRESS = re.compile(
+    r"\s*\(\s*(\w+)\s*\.\s*getExportByName\s*\(\s*(?:([\"'])(\w+)\2\s*\)\s*,)?")
+_KERNEL32 = re.compile(
+    r"\s*Process\s*\.\s*getModuleByName\s*\(\s*([\"'])" + re.escape(OS_MODULE)
+    + r"\1\s*\)\s*")
 # A method looked up by name, with an optional type argument; group 2 is the
 # name when it is a string literal.
 _METHOD_LOOKUP = re.compile(r"\.(?:method|tryMethod)\s*(?:<[^>]*>)?\s*\(\s*(?:([\"'])(\w+)\1)?")
@@ -113,6 +135,47 @@ def allowed_calls(agent_text: str) -> list[str]:
     if match is None:
         return []
     return re.findall(r"[\"'](\w+)[\"']", match.group(1))
+
+
+def os_calls(agent_text: str) -> list[str]:
+    """The names in one agent's OS_CALLS literal, or [] for none."""
+    match = _OS_LIST.search(agent_text)
+    if match is None:
+        return []
+    return re.findall(r"[\"'](\w+)[\"']", match.group(1))
+
+
+def _os_export_findings(file: str, text: str, args_at: int) -> list[str] | None:
+    """For a NativeFunction in kit.ts whose arguments start at `args_at`:
+    None when its address is not a module's export, so the game-method check
+    judges it; else [] when the export is a literal name on kit.ts's OS_CALLS
+    from a module name every source of which is a lookup of OS_MODULE in its
+    function (`_enclosing_function`; the whole file outside one), or the
+    one finding why not."""
+    export = _EXPORT_ADDRESS.match(text, args_at)
+    if export is None:
+        return None
+    n = text.count("\n", 0, args_at) + 1
+    line = text.splitlines()[n - 1].strip()
+    if export.group(3) is None:
+        return [f"{file}:{n}: an OS export looked up by a name that is not a "
+                f"literal: {line}"]
+    if export.group(3) not in os_calls(text):
+        return [f"{file}:{n}: {export.group(3)} is not in {file}'s OS_CALLS: {line}"]
+    module = export.group(1)
+    scope = _enclosing_function(text, args_at)
+    lo, hi = (scope[2], scope[3]) if scope else (0, len(text))
+    sources = 0
+    for m in re.finditer(rf"(?<![\w.$]){module}\s*(?::[^=;()]*)?=(?![=>])",
+                         text[lo:hi]):
+        rhs_start = lo + m.end()
+        if _KERNEL32.fullmatch(text[rhs_start:_statement_end(text, rhs_start)]) is None:
+            return [f"{file}:{n}: {module} may be a module other than "
+                    f"{OS_MODULE}: {line}"]
+        sources += 1
+    if sources == 0:
+        return [f"{file}:{n}: {module} is not looked up as {OS_MODULE}: {line}"]
+    return []
 
 
 def _close(text: str, start: int, open_ch: str, close_ch: str) -> int:
@@ -206,13 +269,24 @@ def call_findings(texts: dict[str, str]) -> list[str]:
     own allowed list does not cover: a method looked up by a name outside
     that file's ALLOWED_CALLS or by a name that is not a literal, an
     `.invoke(` on anything but such a lookup, or a NativeFunction built on
-    anything but such a lookup's virtualAddress."""
+    anything but such a lookup's virtualAddress or, in kit.ts only, an OS
+    export `_os_export_findings` allows. An OS_CALLS list outside kit.ts,
+    or one that is not OS_CALLS_PINNED, is a finding too."""
     found = []
     for name, text in sorted(texts.items()):
         allowed = set(allowed_calls(text))
         if _ALLOWED_LIST.search(text) and name not in LISTED_AGENTS:
             found.append(f"{name}: holds an ALLOWED_CALLS list, and only "
                          f"{', '.join(LISTED_AGENTS)} may")
+        os_list = _OS_LIST.search(text)
+        if os_list is not None:
+            n = text.count("\n", 0, os_list.start()) + 1
+            if name != KIT_AGENT:
+                found.append(f"{name}:{n}: holds an OS_CALLS list, and only "
+                             f"{KIT_AGENT} may")
+            elif tuple(os_calls(text)) != OS_CALLS_PINNED:
+                found.append(f"{name}:{n}: OS_CALLS is {os_calls(text)}, and only "
+                             f"{list(OS_CALLS_PINNED)} is allowed")
         lines = text.splitlines()
         for n, line in enumerate(lines, start=1):
             for m in _METHOD_LOOKUP.finditer(line):
@@ -238,6 +312,11 @@ def call_findings(texts: dict[str, str]) -> list[str]:
                     found.append(f"{name}:{n}: calls a game function outside "
                                  f"{LAUNCH_CALLER}: {lines[n - 1].strip()}")
                 continue
+            if name == KIT_AGENT:
+                os_found = _os_export_findings(name, text, m.end())
+                if os_found is not None:
+                    found.extend(os_found)
+                    continue
             address = re.match(r"\s*\(\s*(\w+)\s*\.\s*virtualAddress\s*,", text[m.end():])
             if address is None or _traced_name(
                     text, m.end() + address.start(1) + len(address.group(1))) is None:
@@ -1622,6 +1701,93 @@ class AllowedCallsTest(unittest.TestCase):
         self.assertEqual(len(findings), 1, findings)
         self.assertTrue(findings[0].startswith(f"{KIT_AGENT}:{added_at}:"), findings[0])
         self.assertTrue(findings[0].endswith(line), findings[0])
+
+    # ---- kit.ts's OS calls (the play hook's timer) ----
+
+    def os_list_line(self, kit):
+        return next(n for n, l in enumerate(kit.splitlines(), start=1)
+                    if _OS_LIST.search(l))
+
+    def test_kit_os_calls_are_the_pinned_timer_pair(self):
+        # The real kit.ts's list is the pinned pair, and its NativeFunctions
+        # on them pass (test_agent_calls_only_named_methods checks the rest).
+        kit = self.real_texts()[KIT_AGENT]
+        self.assertEqual(tuple(os_calls(kit)), OS_CALLS_PINNED)
+        self.assertEqual(call_findings({KIT_AGENT: kit}), [])
+
+    def test_a_third_os_call_on_the_list_fails(self):
+        # A third name added to kit.ts's OS_CALLS is a finding on the list's
+        # line, even before anything calls it.
+        kit = self.real_texts()[KIT_AGENT]
+        last = f'"{OS_CALLS_PINNED[-1]}"]'
+        self.assertIn(last, kit)
+        texts = {KIT_AGENT: kit.replace(last, f'"{OS_CALLS_PINNED[-1]}", "Sleep"]', 1)}
+        self.one_finding(texts, KIT_AGENT, self.os_list_line(kit),
+                         "OS_CALLS is", "Sleep")
+
+    def test_a_third_os_call_off_the_list_fails(self):
+        # A NativeFunction on a kernel32 export the list does not name.
+        kit = self.real_texts()[KIT_AGENT]
+        added = ('function stray() { const k = Process.getModuleByName("kernel32.dll"); '
+                 'new NativeFunction(k.getExportByName("Sleep"), "void", ["uint"]); }')
+        texts = {KIT_AGENT: kit + added + "\n"}
+        self.one_finding(texts, KIT_AGENT, len(kit.splitlines()) + 1,
+                         f"Sleep is not in {KIT_AGENT}'s OS_CALLS", added)
+
+    def test_a_listed_os_call_from_another_module_fails(self):
+        kit = self.real_texts()[KIT_AGENT]
+        added = ('function stray() { const k = Process.getModuleByName("user32.dll"); '
+                 f'new NativeFunction(k.getExportByName("{OS_CALLS_PINNED[0]}"), '
+                 '"int", ["pointer"]); }')
+        texts = {KIT_AGENT: kit + added + "\n"}
+        self.one_finding(texts, KIT_AGENT, len(kit.splitlines()) + 1,
+                         f"may be a module other than {OS_MODULE}", added)
+
+    def test_a_listed_os_call_from_a_module_never_looked_up_fails(self):
+        kit = self.real_texts()[KIT_AGENT]
+        added = ('function stray(k: Module) { '
+                 f'new NativeFunction(k.getExportByName("{OS_CALLS_PINNED[0]}"), '
+                 '"int", ["pointer"]); }')
+        texts = {KIT_AGENT: kit + added + "\n"}
+        self.one_finding(texts, KIT_AGENT, len(kit.splitlines()) + 1,
+                         f"is not looked up as {OS_MODULE}", added)
+
+    def test_an_os_export_address_changed_after_its_literal_fails(self):
+        # A listed name with something added to it or its address is not that
+        # export, so it is a finding, not a pass.
+        kit = self.real_texts()[KIT_AGENT]
+        for tail in ('+ "x")', ').add(8)'):
+            added = ('function stray() { const k = Process.getModuleByName("kernel32.dll"); '
+                     f'new NativeFunction(k.getExportByName("{OS_CALLS_PINNED[0]}"{tail}, '
+                     '"int", ["pointer"]); }')
+            texts = {KIT_AGENT: kit + added + "\n"}
+            self.one_finding(texts, KIT_AGENT, len(kit.splitlines()) + 1,
+                             "an OS export looked up by a name that is not a literal")
+
+    def test_an_os_export_by_a_name_that_is_not_a_literal_fails(self):
+        kit = self.real_texts()[KIT_AGENT]
+        added = ('function stray(name: string) { '
+                 'const k = Process.getModuleByName("kernel32.dll"); '
+                 'new NativeFunction(k.getExportByName(name), "int", ["pointer"]); }')
+        texts = {KIT_AGENT: kit + added + "\n"}
+        self.one_finding(texts, KIT_AGENT, len(kit.splitlines()) + 1,
+                         "an OS export looked up by a name that is not a literal")
+
+    def test_an_os_call_in_another_file_fails(self):
+        # clock.ts may not hold the list, and its NativeFunction on a listed
+        # kernel32 export is still a game-function finding.
+        texts = self.real_texts()
+        list_at = len(texts["clock.ts"].splitlines()) + 1
+        texts["clock.ts"] += (f'export const OS_CALLS = ["{OS_CALLS_PINNED[0]}"];\n'
+                              'const k = Process.getModuleByName("kernel32.dll");\n'
+                              f'new NativeFunction(k.getExportByName("{OS_CALLS_PINNED[0]}"), '
+                              '"int", ["pointer"]);\n')
+        findings = call_findings(texts)
+        self.assertEqual(len(findings), 2, findings)
+        self.assertTrue(findings[0].startswith(f"clock.ts:{list_at}: holds an OS_CALLS"),
+                        findings[0])
+        self.assertTrue(findings[1].startswith(f"clock.ts:{list_at + 2}: calls a game function"),
+                        findings[1])
 
 
 # ---- kit.ts's play hook -----------------------------------------------------

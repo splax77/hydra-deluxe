@@ -228,7 +228,7 @@ The first column is the function start, read from the listing's own first line. 
 
 ## New listings
 
-The 100 listings below were made for the reference on 2026-10-30, in session b02ab3e6 (the reference build), except nineteen: the cli loader, the player kind, the drums input source, the profile save and the score submit were added on 2026-10-31, in session b15bb484, the lane velocity and the create custom controller were added on 2026-11-06, and the midi register, the midi slot check, the midi pump, the note after lookup and the note before lookup were added on 2026-11-08, in session 6341c618, and the chart loader, the events section, the section loop, the fill init, the two fill skips and the mid events coda were added on 2026-11-08, in session 7b39835b. The ini bool getter, the ini text lookup, the ini parse, the int32 tryparse and the note is kick were added on 2026-11-12, in session c61c1986. The ten screenshot listings (the general settings label, the setting bool ctor, get and ini load, the eos update, the eos screenshot and its task, the screenshot capture, the stats ctor and the gv start) were added on 2026-11-26, in session 80607634. The five resume listings (the gm resume ready test, the clock started test, the net connected test, the gm start movenext and the gm flag158 movenext) were added the same day, in the same session, and so were the gm player slots and the pausemenu resume. The overhit twin, the fill window flag, the drumsplayer update and the two drumsplayer note audio listings were added on 2026-11-26, in session 052a4239. There are 327 `.asm` files under `code/6142/` and 4 `.cs` files under `code/4045/` (counted 2026-11-26; the table below does not list every one), and each has a `.md` beside it that explains its branches in plain words.
+The 100 listings below were made for the reference on 2026-10-30, in session b02ab3e6 (the reference build), except nineteen: the cli loader, the player kind, the drums input source, the profile save and the score submit were added on 2026-10-31, in session b15bb484, the lane velocity and the create custom controller were added on 2026-11-06, and the midi register, the midi slot check, the midi pump, the note after lookup and the note before lookup were added on 2026-11-08, in session 6341c618, and the chart loader, the events section, the section loop, the fill init, the two fill skips and the mid events coda were added on 2026-11-08, in session 7b39835b. The ini bool getter, the ini text lookup, the ini parse, the int32 tryparse and the note is kick were added on 2026-11-12, in session c61c1986. The ten screenshot listings (the general settings label, the setting bool ctor, get and ini load, the eos update, the eos screenshot and its task, the screenshot capture, the stats ctor and the gv start) were added on 2026-11-26, in session 80607634. The five resume listings (the gm resume ready test, the clock started test, the net connected test, the gm start movenext and the gm flag158 movenext) were added the same day, in the same session, and so were the gm player slots and the pausemenu resume. The overhit twin, the fill window flag, the drumsplayer update and the two drumsplayer note audio listings were added on 2026-11-26, in session 052a4239. The fifteen pad-read listings (the drums engine after input and slot25, the drums player init and slot36, the engine queue time, the player next cached time, the slot mode test and the eight rewired listings) were added on 2026-11-26, in session 9da321d5. There are 387 `.asm` files under `code/6142/` and 4 `.cs` files under `code/4045/` (counted 2026-11-26; the table below does not list every one), and each has a `.md` beside it that explains its branches in plain words.
 
 The `.asm` files are from build 1.1.0.6142 (`GameAssembly.dll`), made with tools/ch_mcp/chdis.py. The start is the RVA in the file name, and for every file it matches the address on the listing's first line (or the `; function` line some listings open with). The role is the file name with the RVA taken off. Three file names carry no RVA (the drums input source, the profile save and the score submit, each named for the question it answers); for those the start is the address on the first line.
 
@@ -283,6 +283,21 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 | 0x215CD50 | disco apply | [code/6142/disco_apply_215CD50.asm](6142/disco_apply_215CD50.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x214B850 | double kick test | [code/6142/double_kick_test_214B850.asm](6142/double_kick_test_214B850.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x33A880 | drums input source | [code/6142/drums_input_source.asm](6142/drums_input_source.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x100E6E0 | drums engine after input | [code/6142/drums_engine_after_input_100E6E0.asm](6142/drums_engine_after_input_100E6E0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x100DB30 | drums engine slot25 | [code/6142/drums_engine_slot25_100DB30.asm](6142/drums_engine_slot25_100DB30.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x33C380 | drums player init | [code/6142/drums_player_init_33C380.asm](6142/drums_player_init_33C380.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x339E00 | drums player slot36 | [code/6142/drums_player_slot36_339E00.asm](6142/drums_player_slot36_339E00.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x20F3500 | engine queue time | [code/6142/engine_queue_time_20F3500.asm](6142/engine_queue_time_20F3500.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1166BE0 | player next cached time | [code/6142/player_next_cached_time_1166BE0.asm](6142/player_next_cached_time_1166BE0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1ED2970 | rewired action down compute | [code/6142/rewired_action_down_compute_1ED2970.asm](6142/rewired_action_down_compute_1ED2970.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1ECFF20 | rewired action down state | [code/6142/rewired_action_down_state_1ECFF20.asm](6142/rewired_action_down_state_1ECFF20.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1ED12B0 | rewired action held state | [code/6142/rewired_action_held_state_1ED12B0.asm](6142/rewired_action_held_state_1ED12B0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1EE8D40 | rewired action lookup | [code/6142/rewired_action_lookup_1EE8D40.asm](6142/rewired_action_lookup_1EE8D40.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1F3B730 | rewired getbutton | [code/6142/rewired_getbutton_1F3B730.asm](6142/rewired_getbutton_1F3B730.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1F39540 | rewired getbuttondown | [code/6142/rewired_getbuttondown_1F39540.asm](6142/rewired_getbuttondown_1F39540.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1EEB1F0 | rewired manager update | [code/6142/rewired_manager_update_1EEB1F0.asm](6142/rewired_manager_update_1EEB1F0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1F6E430 | rewired update | [code/6142/rewired_update_1F6E430.asm](6142/rewired_update_1F6E430.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x337920 | slot mode test | [code/6142/slot_mode_test_337920.asm](6142/slot_mode_test_337920.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x212C7E0 | end event usable | [code/6142/end_event_usable_212C7E0.asm](6142/end_event_usable_212C7E0.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x20DF680 | engine ctor | [code/6142/engine_ctor_20DF680.asm](6142/engine_ctor_20DF680.asm) | 6142 | tools/ch_mcp/chdis.py |
 | 0x20F79E0 | engine ctor | [code/6142/engine_ctor_20F79E0.asm](6142/engine_ctor_20F79E0.asm) | 6142 | tools/ch_mcp/chdis.py |
@@ -394,3 +409,46 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 | first method: the Star Power half-meter trigger, lines 870 to 877 of DrumsPlayer.cs in the ilspycmd output | the 1.0 fill deadline, when a fill is thrown away (three methods) | [code/4045/fill_deadline.cs](4045/fill_deadline.cs) | 4045 | ilspycmd |
 | first method: the fill deadline's caller, lines 872 to 875 of DrumsPlayer.cs in the ilspycmd output | the 1.0 song clock, its speed divisor, and the Star Power drain and gain | [code/4045/song_clock.cs](4045/song_clock.cs) | 4045 | ilspycmd |
 | first method: the .mid loader's track loop, lines 444 to 458 of its class's file in the ilspycmd output | the 1.0 coda readers, the big rock ending object, the in-window flag and what it changes in the drums player and renderer | [code/4045/coda_ending.cs](4045/coda_ending.cs) | 4045 | ilspycmd |
+| 0x212D620 | add timesig | [code/6142/add_timesig_212D620.asm](6142/add_timesig_212D620.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x209A70 | baseplayer slot42 | [code/6142/baseplayer_slot42_209A70.asm](6142/baseplayer_slot42_209A70.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x2F9BC0 | calibrator audio result | [code/6142/calibrator_audio_result_2F9BC0.asm](6142/calibrator_audio_result_2F9BC0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x2FAA40 | calibrator press | [code/6142/calibrator_press_2FAA40.asm](6142/calibrator_press_2FAA40.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1313F0 | chart bytes cached | [code/6142/chart_bytes_cached_1313F0.asm](6142/chart_bytes_cached_1313F0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x2B2DE0 | drum note sprite fill | [code/6142/drum_note_sprite_fill_2B2DE0.asm](6142/drum_note_sprite_fill_2B2DE0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x20D36A0 | drum pad mask | [code/6142/drum_pad_mask_20D36A0.asm](6142/drum_pad_mask_20D36A0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x3A2E30 | file read all | [code/6142/file_read_all_3A2E30.asm](6142/file_read_all_3A2E30.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x21134B0 | ini lookup then write | [code/6142/ini_lookup_then_write_21134B0.asm](6142/ini_lookup_then_write_21134B0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x21135B0 | ini lookup then write | [code/6142/ini_lookup_then_write_21135B0.asm](6142/ini_lookup_then_write_21135B0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x208F50 | input event time | [code/6142/input_event_time_208F50.asm](6142/input_event_time_208F50.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x2C44210 | interface call | [code/6142/interface_call_2C44210.asm](6142/interface_call_2C44210.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x279D10 | latency deviation | [code/6142/latency_deviation_279D10.asm](6142/latency_deviation_279D10.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x279F10 | latency mean | [code/6142/latency_mean_279F10.asm](6142/latency_mean_279F10.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x27A0B0 | latency trimmed mean | [code/6142/latency_trimmed_mean_27A0B0.asm](6142/latency_trimmed_mean_27A0B0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x3BD710 | leaderboard hash movenext | [code/6142/leaderboard_hash_movenext_3BD710.asm](6142/leaderboard_hash_movenext_3BD710.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1C3560 | mainmenu update | [code/6142/mainmenu_update_1C3560.asm](6142/mainmenu_update_1C3560.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x214DE80 | modifier name | [code/6142/modifier_name_214DE80.asm](6142/modifier_name_214DE80.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x214BCC0 | note child test | [code/6142/note_child_test_214BCC0.asm](6142/note_child_test_214BCC0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x20FC5F0 | pad bits current | [code/6142/pad_bits_current_20FC5F0.asm](6142/pad_bits_current_20FC5F0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x20FC610 | pad bits next | [code/6142/pad_bits_next_20FC610.asm](6142/pad_bits_next_20FC610.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x20FE7E0 | pad bits start | [code/6142/pad_bits_start_20FE7E0.asm](6142/pad_bits_start_20FE7E0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x23B0E0 | pausemenu green down | [code/6142/pausemenu_green_down_23B0E0.asm](6142/pausemenu_green_down_23B0E0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x23C790 | pausemenu open | [code/6142/pausemenu_open_23C790.asm](6142/pausemenu_open_23C790.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x23AC60 | pausemenu red down | [code/6142/pausemenu_red_down_23AC60.asm](6142/pausemenu_red_down_23AC60.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x333620 | psm mods filter | [code/6142/psm_mods_filter_333620.asm](6142/psm_mods_filter_333620.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0xFF5E90 | session start movenext | [code/6142/session_start_movenext_FF5E90.asm](6142/session_start_movenext_FF5E90.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x266340 | sng cctor | [code/6142/sng_cctor_266340.asm](6142/sng_cctor_266340.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x265DA0 | sng file table | [code/6142/sng_file_table_265DA0.asm](6142/sng_file_table_265DA0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x264EA0 | sng name with ext | [code/6142/sng_name_with_ext_264EA0.asm](6142/sng_name_with_ext_264EA0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x2636C0 | sng open | [code/6142/sng_open_2636C0.asm](6142/sng_open_2636C0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x262100 | sng read file | [code/6142/sng_read_file_262100.asm](6142/sng_read_file_262100.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x265CE0 | sng xor table | [code/6142/sng_xor_table_265CE0.asm](6142/sng_xor_table_265CE0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x2A1810 | solo counter movenext | [code/6142/solo_counter_movenext_2A1810.asm](6142/solo_counter_movenext_2A1810.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x395850 | song folder scan | [code/6142/song_folder_scan_395850.asm](6142/song_folder_scan_395850.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1F1250 | song mask set | [code/6142/song_mask_set_1F1250.asm](6142/song_mask_set_1F1250.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x212CED0 | song resolution set | [code/6142/song_resolution_set_212CED0.asm](6142/song_resolution_set_212CED0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x3607D0 | songentry is midi chart | [code/6142/songentry_is_midi_chart_3607D0.asm](6142/songentry_is_midi_chart_3607D0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x28AEC0 | songfolder cctor | [code/6142/songfolder_cctor_28AEC0.asm](6142/songfolder_cctor_28AEC0.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x282C10 | songfolder scan | [code/6142/songfolder_scan_282C10.asm](6142/songfolder_scan_282C10.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x297240 | songoptions green | [code/6142/songoptions_green_297240.asm](6142/songoptions_green_297240.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x20FE510 | span equals case | [code/6142/span_equals_case_20FE510.asm](6142/span_equals_case_20FE510.asm) | 6142 | tools/ch_mcp/chdis.py |
+| 0x1CF270 | srb song info | [code/6142/srb_song_info_1CF270.asm](6142/srb_song_info_1CF270.asm) | 6142 | tools/ch_mcp/chdis.py |

@@ -126,13 +126,14 @@
 //                  re-syncs by sending a fresh play
 // Every stop lifts every element still down, in the same Step.
 //
-// retime(read_after, entries) takes the entries Python's retime_from_end gave
-// for the end read after chord read_after. They replace every entry not yet
-// fired: a pending entry missing from the list is removed, and a listed entry
-// that already fired, dropped or was skipped is ignored. It returns
-// {removed, ignored}, each a list of seqs. Python posts one after every end
-// read, even one that moves nothing, because the arrival is what clears
-// retime_missed for that read.
+// retime(read_after, entries, remove) applies the retime message Python posts
+// after the end read after chord read_after; kit_tools.retime_message says
+// what the message carries. A listed entry replaces its pending slot, a seq in
+// `remove` deletes its pending slot, and every pending slot neither names
+// stays as it is. A named entry that already fired, dropped or was skipped is
+// ignored. It returns {removed, ignored}, each a list of seqs. A retime whose
+// later groups would name a head the schedule no longer holds changes
+// nothing. Its arrival is what clears retime_missed for that read.
 
 export interface Element {
     id: number;
@@ -465,6 +466,24 @@ function readEntries(raw: unknown): Entry[] {
     return entries;
 }
 
+// A retime's "remove": the seqs it takes out, each a whole number, none twice.
+function readSeqs(raw: unknown): number[] {
+    if (!Array.isArray(raw)) {
+        fail(`"remove" is a list: ${JSON.stringify(raw)}`);
+    }
+    const seen = new Set<number>();
+    for (const seq of raw) {
+        if (!Number.isInteger(seq)) {
+            fail(`"remove" holds seqs, each a whole number: ${JSON.stringify(seq)}`);
+        }
+        if (seen.has(seq)) {
+            fail(`seq ${seq} is removed twice`);
+        }
+        seen.add(seq);
+    }
+    return raw as number[];
+}
+
 // A head that is not yet in its fallback pick does nothing on a frame whose
 // next-frame judge time is below this: it cannot fire before its window's
 // front edge (or, with no window, its band's front edge, or with neither its
@@ -502,6 +521,35 @@ function byWake(a: Slot, b: Slot): number {
     return a.wakeMs - b.wakeMs || byPlan(a, b);
 }
 
+// The first place at or after `from` in `list`, sorted by `order`, that does
+// not come before `s`. Both orders end on seq, so no two slots tie.
+function placeOf(list: Slot[], from: number, s: Slot, order: (a: Slot, b: Slot) => number): number {
+    let lo = from;
+    let hi = list.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (order(list[mid], s) < 0) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+function insertSorted(list: Slot[], from: number, s: Slot, order: (a: Slot, b: Slot) => number): void {
+    list.splice(placeOf(list, from, s, order), 0, s);
+}
+
+function removeSorted(list: Slot[], from: number, s: Slot, order: (a: Slot, b: Slot) => number,
+                      what: string): void {
+    const at = placeOf(list, from, s, order);
+    if (list[at] !== s) {
+        fail(`seq ${s.entry.seq} is pending but not at its place in ${what}`);
+    }
+    list.splice(at, 1);
+}
+
 export class PressSchedule {
     holdFrames: number;
     startLeadMs: number;
@@ -530,9 +578,12 @@ export class PressSchedule {
     clockMoved: boolean;
     // The queues a frame reads instead of every slot, so its work follows the
     // presses near the clock, not the schedule's length. queue() builds them
-    // at load and after each retime; step() keeps them.
+    // at load; step() keeps them, and retime() changes them for the slots it
+    // replaces or removes, leaving them as queue() would build them.
     //   heads       pending heads by wakeMs, from headsFrom on; slots done
-    //               since are dropped as a frame's walk reaches them
+    //               since are dropped as a frame's walk reaches them, and
+    //               until then keep their place, so heads[headsFrom..] stays
+    //               in byWake order
     //   planHeads   pending heads by plan, for the first frame's skip
     //   fallback    pending heads in their fallback pick
     //   waiting     head seq -> its pending later groups, while it is pending
@@ -551,9 +602,17 @@ export class PressSchedule {
     judging: Set<Slot>;
     open: number;
     nextOrder: number;
+    // Head seq -> the seqs of every slot, in any state, whose after_seq names
+    // it, so a retime checks a removed head without walking every slot.
+    followers: Map<number, Set<number>>;
     // How many slots the last step() looked at, counting each look; the test
     // of a frame's cost reads it.
     examined: number;
+    // How many slots the last retime() looked at, counting each look the way
+    // `examined` does. The binary search that places a head in a sorted
+    // queue is left out: it grows with the log of the queue's length, not
+    // with the slots the retime names.
+    retimeExamined: number;
 
     // `config` is the play message; `readScore` reads the game's score, and
     // is called at most once per step.
@@ -574,6 +633,11 @@ export class PressSchedule {
         this.slots = new Map(entries.map((e, i): [number, Slot] => [e.seq, freshSlot(e, i)]));
         this.nextOrder = entries.length;
         this.checkHeads(this.slots);
+        this.followers = new Map();
+        for (const e of entries) {
+            this.follow(e);
+        }
+        this.retimeExamined = 0;
         this.retimedReads = new Set();
         this.held = new Map();
         this.startWall = null;
@@ -599,8 +663,8 @@ export class PressSchedule {
         this.queue();
     }
 
-    // Builds the pending queues from `slots`. The held, lifted and judging
-    // sets hold no pending slot, so a retime leaves them as they are.
+    // Builds the pending queues from `slots`, at load. The held, lifted and
+    // judging sets hold no pending slot, so a retime leaves them as they are.
     queue(): void {
         const heads: Slot[] = [];
         this.fallback = new Set();
@@ -920,47 +984,176 @@ export class PressSchedule {
         return out;
     }
 
-    retime(readAfter: number, raw: unknown): Retimed {
+    retime(readAfter: number, raw: unknown, rawRemove: unknown): Retimed {
         if (!Number.isInteger(readAfter)) {
             fail(`a retime needs a whole "read_after": ${JSON.stringify(readAfter)}`);
         }
         const entries = readEntries(raw);
+        const remove = readSeqs(rawRemove);
+        this.retimeExamined = 0;
         const listed = new Set(entries.map((e) => e.seq));
-        const next = new Map(this.slots);
         const removed: number[] = [];
         const ignored: number[] = [];
-        for (const [seq, s] of this.slots) {
-            if (s.state === "pending" && !listed.has(seq)) {
-                next.delete(seq);
+        // The pending slots that go, and the seqs whose slot is replaced or
+        // added.
+        const gone = new Set<number>();
+        for (const seq of remove) {
+            const s = this.slots.get(seq);
+            this.retimeExamined += 1;
+            if (s === undefined) {
+                fail(`a retime removes seq ${seq}, which the schedule does not hold`);
+            }
+            if (listed.has(seq)) {
+                fail(`a retime both lists and removes seq ${seq}`);
+            }
+            if (s.state === "pending") {
+                gone.add(seq);
                 removed.push(seq);
+            } else {
+                ignored.push(seq);
             }
         }
+        const apply: Entry[] = [];
+        const fresh = new Set<number>();
         for (const e of entries) {
-            const s = next.get(e.seq);
+            const s = this.slots.get(e.seq);
+            if (s !== undefined) {
+                this.retimeExamined += 1;
+            }
             if (s !== undefined && s.state !== "pending") {
                 ignored.push(e.seq);
             } else {
-                // A replaced slot keeps its place in the Map, so its order;
-                // a new one gets its order below.
-                next.set(e.seq, freshSlot(e, s === undefined ? -1 : s.order));
+                apply.push(e);
+                fresh.add(e.seq);
             }
         }
         // Checked before anything changes, so a bad retime leaves the
-        // schedule as it was.
-        this.checkHeads(next);
-        // New slots go after every slot there was, in the order listed.
-        let order = this.nextOrder;
-        for (const s of next.values()) {
-            if (!this.slots.has(s.entry.seq)) {
-                s.order = order;
-                order += 1;
+        // schedule as it was. Every later group names a head the schedule
+        // will hold: a slot it gives names one, and so does every slot that
+        // stays as it was, unless the head it names is removed.
+        const holds = (seq: number): boolean => fresh.has(seq) || (this.slots.has(seq) && !gone.has(seq));
+        for (const e of apply) {
+            const head = e.after_seq;
+            if (head !== null && (head === e.seq || !holds(head))) {
+                fail(`entry ${e.seq} follows seq ${head}, which the schedule does not hold`);
             }
         }
-        this.nextOrder = order;
-        this.slots = next;
-        this.queue();
+        for (const seq of gone) {
+            for (const f of this.followers.get(seq) ?? []) {
+                this.retimeExamined += 1;
+                if (!gone.has(f) && !fresh.has(f)) {
+                    fail(`entry ${f} follows seq ${seq}, which the schedule does not hold`);
+                }
+            }
+        }
+        for (const seq of gone) {
+            const s = this.slots.get(seq) as Slot;
+            this.unqueue(s);
+            this.unfollow(s.entry);
+            this.slots.delete(seq);
+            this.open -= 1;
+        }
+        // A replaced slot keeps its place in `slots`, and its order; a new
+        // one goes after every slot there was, in the order listed. Every
+        // slot is in `slots` before any is queued, so a later group finds
+        // its head whatever order the retime lists them in.
+        const queued: Slot[] = [];
+        for (const e of apply) {
+            const old = this.slots.get(e.seq);
+            let order: number;
+            if (old === undefined) {
+                order = this.nextOrder;
+                this.nextOrder += 1;
+                this.open += 1;
+            } else {
+                this.unqueue(old);
+                this.unfollow(old.entry);
+                order = old.order;
+            }
+            const s = freshSlot(e, order);
+            this.slots.set(e.seq, s);
+            this.follow(e);
+            queued.push(s);
+        }
+        for (const s of queued) {
+            this.enqueue(s);
+        }
         this.retimedReads.add(readAfter);
         return { removed, ignored };
+    }
+
+    // A pending slot leaves the pending queues, as a retime replaces or
+    // removes it.
+    unqueue(s: Slot): void {
+        const head = s.entry.after_seq;
+        if (head === null) {
+            removeSorted(this.heads, this.headsFrom, s, byWake, "the heads");
+            this.fallback.delete(s);
+            if (this.startWall === null) {
+                removeSorted(this.planHeads, 0, s, byPlan, "the heads by plan");
+            }
+            return;
+        }
+        this.ready.delete(s);
+        const list = this.waiting.get(head);
+        if (list === undefined) {
+            return;
+        }
+        this.retimeExamined += list.length;
+        const at = list.indexOf(s);
+        if (at >= 0) {
+            list.splice(at, 1);
+        }
+        if (list.length === 0) {
+            this.waiting.delete(head);
+        }
+    }
+
+    // A fresh pending slot joins the pending queues where queue() would put
+    // it.
+    enqueue(s: Slot): void {
+        const head = s.entry.after_seq;
+        if (head === null) {
+            insertSorted(this.heads, this.headsFrom, s, byWake);
+            if (this.startWall === null) {
+                insertSorted(this.planHeads, 0, s, byPlan);
+            }
+            return;
+        }
+        this.retimeExamined += 1;
+        if ((this.slots.get(head) as Slot).outcome === null) {
+            const list = this.waiting.get(head);
+            if (list === undefined) {
+                this.waiting.set(head, [s]);
+            } else {
+                list.push(s);
+            }
+        } else {
+            this.ready.add(s);
+        }
+    }
+
+    follow(e: Entry): void {
+        if (e.after_seq === null) {
+            return;
+        }
+        const set = this.followers.get(e.after_seq);
+        if (set === undefined) {
+            this.followers.set(e.after_seq, new Set([e.seq]));
+        } else {
+            set.add(e.seq);
+        }
+    }
+
+    unfollow(e: Entry): void {
+        if (e.after_seq === null) {
+            return;
+        }
+        const set = this.followers.get(e.after_seq) as Set<number>;
+        set.delete(e.seq);
+        if (set.size === 0) {
+            this.followers.delete(e.after_seq);
+        }
     }
 
     // Why play stops on this frame, or null. The cap comes first, as

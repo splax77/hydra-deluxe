@@ -362,19 +362,19 @@ class PlayInGameTest(unittest.TestCase):
         self.assertEqual(result.rows[0]["end_read_ms"], read_ms)
         (retime,) = [m for m in player.posted if m["type"] == K.RETIME_TYPE]
         self.assertEqual(retime["read_after"], c0.index)
-        # Every entry not yet reported goes, each under the seq it had in the
-        # play message: a press that already fired, whose event is still
-        # unread, is then ignored by the agent, not fired a second time. The
-        # untimed press keeps its judge target; the timed one goes where
+        # The message's shape is kit_tools.retime_message's. The timed press
+        # goes under the seq it had in the play message, where
         # play_chart.retime_from_end, the move's owner, puts it for this read,
-        # which is not where the schedule put it.
+        # which is not where the schedule put it. The untimed press is not
+        # in it, so the agent keeps it as it was.
         (moved,) = P.retime_from_end([timed], c0.index, read_ms)
         self.assertNotEqual(moved.at_ms, timed.at_ms)
         play_seqs = {e["index"]: e["seq"] for e in player.posted[0]["entries"]}
         self.assertEqual([(e["seq"], e["at_ms"]) for e in retime["entries"]],
-                         [(play_seqs[other.index], other.at_ms),
-                          (play_seqs[timed.index], moved.at_ms)])
-        self.assertEqual(retime["entries"][1]["band"], moved.band)
+                         [(play_seqs[timed.index], moved.at_ms)])
+        self.assertNotIn(play_seqs[other.index], [e["seq"] for e in retime["entries"]])
+        self.assertEqual(retime["remove"], [])
+        self.assertEqual(retime["entries"][0]["band"], moved.band)
 
     def test_an_end_read_with_star_power_off_still_posts_a_retime(self):
         # The agent's side is the g3 run's recorded events of its first two
@@ -391,9 +391,12 @@ class PlayInGameTest(unittest.TestCase):
         result = run(chords, player, read_sp_end=lambda: read_s)
         self.assertEqual(result.stop, P.STOP_DONE, result.message)
         (retime,) = [m for m in player.posted if m["type"] == K.RETIME_TYPE]
-        # The timed press goes again under its seq, where the schedule put it.
-        self.assertEqual([(e["seq"], e["at_ms"]) for e in retime["entries"]],
-                         [(player.posted[0]["entries"][1]["seq"], timed.at_ms)])
+        # A read that found no activation moves nothing, so the retime is
+        # still posted (its arrival clears retime_missed) and carries no
+        # entry and no removal; the agent keeps the timed press where the
+        # schedule put it.
+        self.assertEqual(retime["entries"], [])
+        self.assertEqual(retime["remove"], [])
         self.assertEqual(result.rows[0]["end_read_ms"], P.NO_ACTIVATION_READ)
 
     def test_an_event_for_a_seq_no_entry_holds_stops_the_run_as_reply(self):
@@ -544,14 +547,16 @@ class NoFrameWordTest(unittest.TestCase):
 
 
 def frame_clock_message(frames, *, count=None, layout=K.FRAME_CLOCK_LAYOUT):
-    """A frame_clock message for the log `frames`, (frame, clock_ms) pairs,
-    as GamePlayer hands it on: the payload kit.ts's sendFrameClock sends,
-    with the binary data packed in the layout kit_tools' contract block
-    names (every clock as a little-endian double, then every frame as a
-    little-endian 32-bit integer). `count` overrides the count the message
-    says, for a log whose data does not match it."""
-    data = (struct.pack(f"<{len(frames)}d", *[c for _f, c in frames])
-            + struct.pack(f"<{len(frames)}i", *[f for f, _c in frames]))
+    """A frame_clock message for the log `frames`, (frame, clock_ms, hook_us)
+    triples, as GamePlayer hands it on: the payload kit.ts's sendFrameClock
+    sends, with the binary data packed in the layout kit_tools' contract
+    block names (every clock, then every hook time, as a little-endian
+    double, then every frame as a little-endian 32-bit integer). `count`
+    overrides the count the message says, for a log whose data does not
+    match it."""
+    data = (struct.pack(f"<{len(frames)}d", *[c for _f, c, _h in frames])
+            + struct.pack(f"<{len(frames)}d", *[h for _f, _c, h in frames])
+            + struct.pack(f"<{len(frames)}i", *[f for f, _c, _h in frames]))
     return {"type": K.FRAME_CLOCK_TYPE, K.FRAME_CLOCK_COUNT:
             len(frames) if count is None else count,
             K.FRAME_CLOCK_LAYOUT_KEY: layout, FA.PAYLOAD_DATA: data}
@@ -579,12 +584,14 @@ class FrameClockTest(unittest.TestCase):
     binary, off the game's frame (RunResult.frame_plays and frame_clock).
     The agent's side is typed here: no recorded run carries one yet."""
 
-    # Hand-picked frames and clocks: frame 7 is missing, as a frame the hook
-    # did not run on would be, and the clock steps unevenly.
-    FRAMES = [(5, 1000.0), (6, 1000.758), (8, 1002.274), (9, 1003.5)]
-    # Clocks a JSON round trip of a shorter number text would change: the
-    # nearest double to 0.1 + 0.2, one with all 17 digits and a tiny one.
-    EXACT = [(1, 0.1 + 0.2), (2, 123456.78901234567), (3, 5e-324), (2147483647, 2.5)]
+    # Hand-picked frames, clocks and hook times: frame 7 is missing, as a
+    # frame the hook did not run on would be, and the clock steps unevenly.
+    FRAMES = [(5, 1000.0, 12.0), (6, 1000.758, 3.25), (8, 1002.274, 40.5), (9, 1003.5, 7.0)]
+    # Clocks and hook times a JSON round trip of a shorter number text would
+    # change: the nearest double to 0.1 + 0.2, one with all 17 digits and a
+    # tiny one.
+    EXACT = [(1, 0.1 + 0.2, 123456.78901234567), (2, 123456.78901234567, 0.1 + 0.2),
+             (3, 5e-324, 5e-324), (2147483647, 2.5, 0.5)]
 
     def _one_press(self):
         return [chord(0, 1000.0, press(0, 1000.0, [Lane.RED]))]
@@ -634,15 +641,15 @@ class FrameClockTest(unittest.TestCase):
         self.assertEqual(result.frame_clock, self.EXACT)
         table = self._written(result.frame_clock)
         self.assertEqual(table[0], list(P.FRAME_CLOCK_COLUMNS))
-        self.assertEqual([(int(f), float(c)) for f, c in table[1:]], self.EXACT)
+        self.assertEqual([(int(f), float(c), float(h)) for f, c, h in table[1:]], self.EXACT)
 
-    def test_a_whole_clock_is_written_as_the_agents_number_text(self):
+    def test_a_whole_clock_or_hook_time_is_written_as_the_agents_number_text(self):
         # 1000.0 is the double the agent read; JSON would have written it 1000.
         result = P.collect_frame_clock(P.RunResult(frame_plays=1),
                                        LogQueue(frame_clock_message(self.FRAMES)), cap_s=0)
         self.assertEqual(self._written(result.frame_clock)[1:],
-                         [["5", "1000"], ["6", "1000.758"], ["8", "1002.274"],
-                          ["9", "1003.5"]])
+                         [["5", "1000", "12"], ["6", "1000.758", "3.25"],
+                          ["8", "1002.274", "40.5"], ["9", "1003.5", "7"]])
 
     def test_an_empty_log_is_an_empty_list_not_a_missing_one(self):
         for data in (b"", None):
@@ -652,7 +659,7 @@ class FrameClockTest(unittest.TestCase):
             self.assertEqual(result.frame_clock, [], data)
 
     def test_a_jump_back_keeps_both_plays_frames_in_order(self):
-        before, after = self.FRAMES[:2], [(20, 500.0), (21, 500.758)]
+        before, after = self.FRAMES[:2], [(20, 500.0, 9.5), (21, 500.758, 11.0)]
         result = P.collect_frame_clock(
             P.RunResult(frame_plays=2),
             LogQueue(frame_clock_message(before), frame_clock_message(after)), cap_s=0)
@@ -684,9 +691,19 @@ class FrameClockTest(unittest.TestCase):
     def test_a_broken_log_is_said_and_no_rows_are_kept(self):
         cases = (
             ("count above the data", frame_clock_message(self.FRAMES, count=5),
-             "says 5 frames, which is 60 bytes, but holds 48 bytes"),
+             "says 5 frames, which is 100 bytes, but holds 80 bytes"),
             ("count below the data", frame_clock_message(self.FRAMES, count=3),
-             "says 3 frames, which is 36 bytes, but holds 48 bytes"),
+             "says 3 frames, which is 60 bytes, but holds 80 bytes"),
+            ("a frame with no hook time", frame_clock_message(
+                [*self.FRAMES[:2], (8, 1002.274, float("nan")), self.FRAMES[3]]),
+             "no hook time for frame 8"),
+            ("a hook time that is no finite number", frame_clock_message(
+                [*self.FRAMES[:3], (9, 1003.5, float("inf"))]),
+             "no hook time for frame 9"),
+            ("a log in the two-column layout of an earlier agent",
+             {**frame_clock_message(self.FRAMES),
+              K.FRAME_CLOCK_LAYOUT_KEY: "clock_ms f64le[count], then frame i32le[count]"},
+             "layout is 'clock_ms f64le[count], then frame i32le[count]'"),
             ("no data", {**frame_clock_message(self.FRAMES), FA.PAYLOAD_DATA: None},
              "but came with no data"),
             ("another layout", frame_clock_message(self.FRAMES, layout="frame i32le first"),

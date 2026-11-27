@@ -681,8 +681,8 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 #   play        entries, hold_frames, start_lead_ms, score_delay_ms, cap_ms,
 #               stall_ms, jump_back_ms, and clock_addr and score_addr for
 #               kit.ts alone
-#   retime      read_after, entries   (REPLACES the whole set of entries not
-#               yet fired; one goes after every end read, even one that moves
+#   retime      read_after, entries, remove (retime_message says what each
+#               holds; one goes after every end read, even one that moves
 #               nothing, because its arrival clears retime_missed for it)
 #   stop_play   (no fields)
 #   frame_probe seconds, clock_addr, elements, read, hold_frames, cap_s,
@@ -717,8 +717,9 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 # play's frame clock log as one more payload with no id, off the game's frame:
 #   {"type": "frame_clock", "count": n, "layout": FRAME_CLOCK_LAYOUT} with
 #   binary data: the song clock (ms) of every frame the play's hook ran, as
-#   n little-endian doubles, then those frames' numbers, as n little-endian
-#   32-bit integers, in order
+#   n little-endian doubles, then the hook's own time on each of those
+#   frames (us), as n little-endian doubles, then those frames' numbers, as
+#   n little-endian 32-bit integers, in order
 #   or {"type": "frame_clock", "error": "..."} with no data, when the agent
 #   could not pack or send it
 # GamePlayer queues each on `frame_clocks`; frame_clock_rows reads one.
@@ -754,7 +755,7 @@ FRAME_CLOCK_TYPE = "frame_clock"
 FRAME_CLOCK_COUNT = "count"
 FRAME_CLOCK_LAYOUT_KEY = "layout"
 FRAME_CLOCK_ERROR = "error"
-FRAME_CLOCK_LAYOUT = "clock_ms f64le[count], then frame i32le[count]"
+FRAME_CLOCK_LAYOUT = "clock_ms f64le[count], then hook_us f64le[count], then frame i32le[count]"
 # How long play_chart.live_in_game waits, after the run's last stop event,
 # for the frame clock logs the agent still owes; it only keeps a run from
 # waiting forever on a log that never comes. The agent sends each log right
@@ -770,15 +771,17 @@ class FrameClockBroken(ValueError):
     layout this module does not know, or data whose size is not its count's."""
 
 
-def frame_clock_rows(message: dict) -> List[Tuple[int, Any]]:
-    """The (frame, clock_ms) of each frame a frame_clock message holds, in
-    the order the agent sent them. The binary data is the one GamePlayer got
-    beside it (frida_attach.PAYLOAD_DATA). Each clock is the agent's double
-    exactly; a whole one comes back as an int, as JSON would have given it,
-    so the CSV writes 1000 where the agent's number is 1000. Raises
-    FrameClockBroken, naming what is wrong, for an error message, another
-    layout, a count that is not a whole number of 0 or more, or data whose
-    size is not that count's."""
+def frame_clock_rows(message: dict) -> List[Tuple[int, Any, Any]]:
+    """The (frame, clock_ms, hook_us) of each frame a frame_clock message
+    holds, in the order the agent sent them. The binary data is the one
+    GamePlayer got beside it (frida_attach.PAYLOAD_DATA). Each clock and hook
+    time is the agent's double exactly; a whole one comes back as an int, as
+    JSON would have given it, so the CSV writes 1000 where the agent's number
+    is 1000. Raises FrameClockBroken, naming what is wrong, for an error
+    message, another layout, a count that is not a whole number of 0 or
+    more, data whose size is not that count's, or a hook time that is not a
+    finite number (the agent's mark for a frame it could not time), which is
+    never read as zero."""
     if message.get(FRAME_CLOCK_ERROR) is not None:
         raise FrameClockBroken(f"the kit agent sent no frame clock log: "
                                f"{message[FRAME_CLOCK_ERROR]}")
@@ -793,8 +796,8 @@ def frame_clock_rows(message: dict) -> List[Tuple[int, Any]]:
     data = message.get(FA.PAYLOAD_DATA)
     # Frida may hand an empty buffer over as no data.
     data = b"" if data is None and count == 0 else data
-    clock_bytes = count * DOUBLE_BYTES
-    want = clock_bytes + count * I32_BYTES
+    double_bytes = count * DOUBLE_BYTES
+    want = 2 * double_bytes + count * I32_BYTES
     if not isinstance(data, (bytes, bytearray, memoryview)):
         raise FrameClockBroken(f"the frame clock log says {count} frames, which is {want} "
                                f"bytes, but came with no data")
@@ -802,10 +805,19 @@ def frame_clock_rows(message: dict) -> List[Tuple[int, Any]]:
         raise FrameClockBroken(f"the frame clock log says {count} frames, which is {want} "
                                f"bytes, but holds {len(data)} bytes")
     view = memoryview(data)
-    clocks = decode_doubles(view[:clock_bytes])
-    frames = decode_i32s(view[clock_bytes:])
-    return [(frame, int(clock) if clock.is_integer() else clock)
-            for frame, clock in zip(frames, clocks)]
+    clocks = decode_doubles(view[:double_bytes])
+    hooks = decode_doubles(view[double_bytes:2 * double_bytes])
+    frames = decode_i32s(view[2 * double_bytes:])
+    for frame, hook in zip(frames, hooks):
+        if not math.isfinite(hook):
+            raise FrameClockBroken(f"the frame clock log has no hook time for frame {frame} "
+                                   f"(the agent sent {hook!r})")
+    return [(frame, _whole(clock), _whole(hook))
+            for frame, clock, hook in zip(frames, clocks, hooks)]
+
+
+def _whole(x: float) -> Any:
+    return int(x) if x.is_integer() else x
 
 
 # What a press row's agent_note says when the kit agent's picker found no
@@ -876,11 +888,18 @@ def play_message(entries: Sequence[dict], *, clock_addr: int, score_addr: int,
             "cap_ms": cap_ms, "stall_ms": stall_ms, "jump_back_ms": jump_back_ms}
 
 
-def retime_message(read_after: int, entries: Sequence[dict]) -> dict:
-    """The `retime` message after the end read after chord `read_after`:
-    every entry not yet reported, as retime_from_end left them, which the
-    agent puts in place of every entry it has not fired."""
-    return {"type": RETIME_TYPE, "read_after": read_after, "entries": list(entries)}
+def retime_message(read_after: int, entries: Sequence[dict],
+                   remove: Sequence[int]) -> dict:
+    """The `retime` message after the end read after chord `read_after`, the
+    one home of what a retime carries. `entries` are the entries that read
+    changed, each under the seq the agent already holds it by; `remove` is
+    the seqs of the entries that read took out of the schedule (a late gem
+    that joined its chord's group, play_chart.retime_from_end). The agent
+    keeps every entry neither names exactly as it holds it, and ignores a
+    named one it has already fired, dropped or skipped. A read that changes
+    nothing still gives a message, with both lists empty."""
+    return {"type": RETIME_TYPE, "read_after": read_after, "entries": list(entries),
+            "remove": list(remove)}
 
 
 def stop_play_message() -> dict:
@@ -894,6 +913,81 @@ def engine_by_path_message() -> dict:
     """The `engine_by_path` message (kit.ts's engineByPath), whose agent
     waits at most KIT_PRESS_CAP_S for the next GameManager.Update."""
     return {"type": ENGINE_BY_PATH_TYPE, "cap_s": KIT_PRESS_CAP_S}
+
+
+# --- the pad read: which pad path the kit is on --------------------------------
+# ch_run_chart asks it before the play (docs/clone-hero/07-internals.md,
+# IN-118 for the byte, IN-115 for the list). Python posts:
+#   pad_read  block (pad_read.json whole), cap_s
+# and the agent (kit.ts's padRead, on engineByPath's walk) replies with
+# PAD_READ_FIELDS as it read them, beside player_class, game_manager, player
+# and frame. pad_read_of is the one reader of what they mean.
+PAD_READ_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pad_read.json")
+PAD_READ_TYPE = "pad_read"
+PAD_READ_FIELDS = ("pad_path_byte", "timed_list")
+
+
+def load_pad_read(path: str = PAD_READ_FILE) -> dict:
+    """pad_read.json, as the pad_read message carries it."""
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def pad_read_message(block: dict) -> dict:
+    """The `pad_read` message, whose agent waits at most KIT_PRESS_CAP_S
+    for the next GameManager.Update, as engine_by_path_message's does."""
+    return {"type": PAD_READ_TYPE, "block": block, "cap_s": KIT_PRESS_CAP_S}
+
+
+@dataclasses.dataclass(frozen=True)
+class PadRead:
+    """The pad read's two values. `get_button` is true when slot 53 reads
+    the pads with GetButton (the byte is set: slot 53's jne at
+    drums_input_source.asm line 55 takes any value but 0), false when it
+    reads them with GetButtonDown (IN-118). `timed_list` is the pointer at
+    the timed list's offset, 0 when null (IN-115)."""
+    path_byte: int
+    get_button: bool
+    timed_list: int
+
+
+def pad_read_of(reply: dict) -> PadRead:
+    """The two values of the agent's pad_read reply. Raises ValueError when
+    either field is missing or not what the agent sends (a byte as a whole
+    number from 0 to 255, a pointer as hex digits): no field ever reads as
+    a default."""
+    missing = [k for k in PAD_READ_FIELDS if k not in reply or reply[k] is None]
+    if missing:
+        raise ValueError(f"the kit agent's pad_read reply holds no {' and no '.join(missing)}: "
+                         f"{reply!r}")
+    byte = reply["pad_path_byte"]
+    if isinstance(byte, bool) or not isinstance(byte, int) or not 0 <= byte <= 0xFF:
+        raise ValueError(f"the kit agent's pad_path_byte is not a byte: {byte!r}")
+    try:
+        timed = int(str(reply["timed_list"]), 16)
+    except ValueError as e:
+        raise ValueError(f"the kit agent's timed_list is not a pointer: "
+                         f"{reply['timed_list']!r}") from e
+    return PadRead(path_byte=byte, get_button=byte != 0, timed_list=timed)
+
+
+def pad_read_line(reply: dict, block: dict) -> str:
+    """What the pad read found, in words, with the offsets `block`
+    (pad_read.json) gives. Raises ValueError as pad_read_of does."""
+    pad = pad_read_of(reply)
+    byte_at = block["pad_path_byte"]["offset"]
+    list_at = block["timed_list"]["offset"]
+    if pad.get_button:
+        path = (f"byte +{byte_at} is {pad.path_byte}, set: slot 53 reads the pads with "
+                "GetButton (IN-118)")
+    else:
+        path = (f"byte +{byte_at} is 0, clear: slot 53 reads the pads with GetButtonDown "
+                "(IN-118)")
+    if pad.timed_list == 0:
+        timed = f"the timed list at +{list_at} is null (IN-115)"
+    else:
+        timed = f"the timed list at +{list_at} is not null, {pad.timed_list:#x} (IN-115)"
+    return f"player {reply.get('player_class')} at 0x{reply.get('player')}; {path}; {timed}"
 
 
 # --- the miss trace: the contract with the kit agent ---------------------------
@@ -1094,6 +1188,14 @@ class GamePlayer:
         except (KeyError, ValueError) as e:
             raise ValueError(f"the kit agent's engine_by_path reply holds no address: "
                              f"{reply!r}") from e
+
+    def pad_read(self, block: dict) -> dict:
+        """The agent's pad_read reply for `block` (pad_read.json), read on
+        the next GameManager.Update return, with the same caps as
+        engine_by_path. Raises frida_attach.ReadFailed as the request does;
+        pad_read_line reads the reply."""
+        with self._lock:
+            return self._agent.request(pad_read_message(block), watch_cap_s(KIT_PRESS_CAP_S))
 
     def miss_trace(self, message: dict) -> dict:
         """Post one miss trace message (miss_trace_start_message, or

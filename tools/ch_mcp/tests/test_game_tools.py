@@ -242,6 +242,17 @@ class FakeGamePlayer:
     def miss_trace(self, message):
         return miss_trace_reply(message)
 
+    def pad_read(self, block):
+        return pad_read_reply(block)
+
+
+def pad_read_reply(_block, pad_path_byte=0, timed_list="0"):
+    """The kit agent's reply to the pad_read message (kit_tools' pad read
+    contract), for a drums player on the GetButtonDown path with a null
+    timed list unless the arguments say otherwise."""
+    return {"pad_path_byte": pad_path_byte, "timed_list": timed_list,
+            "player_class": "DrumsPlayer", "game_manager": "10", "player": "2a0", "frame": 7}
+
 
 def miss_trace_reply(message):
     """The kit agent's replies to the miss trace messages, with no calls
@@ -1559,6 +1570,9 @@ class GameToolsTest(unittest.TestCase):
         def miss_trace(self, message):
             return miss_trace_reply(message)
 
+        def pad_read(self, block):
+            return pad_read_reply(block)
+
     class ChainKit:
         def __init__(self, events, press):
             self.events, self.press = events, press
@@ -2647,9 +2661,11 @@ class GameToolsTest(unittest.TestCase):
 
     # -- the frame clock log ------------------------------------------------------------
 
-    # A fabricated agent's frame clock: frame 7 is missing, as a frame the
-    # hook did not run on would be, and the clock steps unevenly.
-    FRAME_CLOCK = [(5, 1000.0), (6, 1000.758), (8, 1002.274), (9, 1003.5)]
+    # A fabricated agent's frame clock, with the hook's time on each frame:
+    # frame 7 is missing, as a frame the hook did not run on would be, and
+    # the clock steps unevenly.
+    FRAME_CLOCK = [(5, 1000.0, 12.5), (6, 1000.758, 3.25), (8, 1002.274, 40.5),
+                   (9, 1003.5, 7.75)]
 
     def _miss_trace_rig(self, replies):
         """A chained-start rig whose kit player answers each miss trace
@@ -2666,6 +2682,103 @@ class GameToolsTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         t, _events, _seen = self._chain_rig()
         return t, sent
+
+    # -- the pad read ------------------------------------------------------------------
+
+    def _pad_read_answers(self, answer):
+        """Make every ChainPlayer answer pad_read with `answer(block)`, which
+        returns a reply or raises. Returns the blocks the player was sent."""
+        sent = []
+
+        def pad_read(_player, block):
+            sent.append(block)
+            return answer(block)
+        patch = mock.patch.object(self.ChainPlayer, "pad_read", pad_read)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return sent
+
+    def test_the_pad_read_line_comes_after_the_watch_and_before_the_miss_trace(self):
+        from tools.ch_mcp import kit_tools as KT
+        block = KT.load_pad_read()
+        base = self.tmp
+        self.addCleanup(setattr, self, "tmp", base)
+        for i, (byte, timed) in enumerate(((0, "0"), (1, "1f2e3d40"))):
+            with self.subTest(byte=byte, timed=timed):
+                self.tmp = os.path.join(base, f"case {i}")
+                os.makedirs(self.tmp)
+                reply = pad_read_reply(block, byte, timed)
+                sent = self._pad_read_answers(lambda _b, r=reply: r)
+                t, _events, _seen = self._chain_rig()
+                lines = self._run(t).splitlines()
+                # The agent got pad_read.json whole, once.
+                self.assertEqual(sent, [block])
+                said = [line for line in lines if line.startswith("pad read: ")]
+                self.assertEqual(len(said), 1, lines)
+                self.assertTrue(said[0].startswith("pad read: ok, "), said)
+                self.assertTrue(said[0].endswith(KT.pad_read_line(reply, block)), said)
+                at = {line.split(":")[0]: i for i, line in enumerate(lines)}
+                self.assertLess(at["watch"], at["pad read"])
+                self.assertLess(at["pad read"], at["miss trace"])
+                self.assertLess(at["pad read"], at["play"])
+
+    def _assert_stopped_at_the_pad_read(self, t, events, lines):
+        """The run stopped at "pad read": no play, no miss trace, the kit
+        torn down, the watch stopped and the player closed."""
+        self.assertTrue([line for line in lines if line.startswith("pad read: FAILED")], lines)
+        self.assertFalse([line for line in lines if line.startswith("pad read: ok")], lines)
+        self.assertFalse([line for line in lines if line.startswith("miss trace")], lines)
+        self.assertNotIn("play", events)
+        self.assertIsNone(t.tools._play)
+        self.assertIn("teardown", events)
+        self.assertIn("watch stop", events)
+        self.assertTrue(t.tools._run_parts.kit.player.closed)
+
+    def test_a_pad_read_reply_lacking_either_value_stops_the_run_before_the_play(self):
+        from tools.ch_mcp import kit_tools as KT
+        base = self.tmp
+        self.addCleanup(setattr, self, "tmp", base)
+        for i, field in enumerate(KT.PAD_READ_FIELDS):
+            with self.subTest(field=field):
+                self.tmp = os.path.join(base, f"case {i}")
+                os.makedirs(self.tmp)
+
+                def lacking(block, field=field):
+                    reply = pad_read_reply(block)
+                    del reply[field]
+                    return reply
+                self._pad_read_answers(lacking)
+                t, events, _seen = self._chain_rig()
+                lines = self._run(t).splitlines()
+                self._assert_stopped_at_the_pad_read(t, events, lines)
+                self.assertTrue([line for line in lines if f"holds no {field}" in line], lines)
+                # Neither path is named: a missing value is never printed as
+                # one.
+                self.assertFalse([line for line in lines if "GetButton" in line], lines)
+
+    def test_a_failed_pad_read_request_stops_the_run_before_the_play(self):
+        def fails(_block):
+            raise FA.ReadFailed(FA.END_CAP, "no Update returned")
+        self._pad_read_answers(fails)
+        t, events, _seen = self._chain_rig()
+        lines = self._run(t).splitlines()
+        self._assert_stopped_at_the_pad_read(t, events, lines)
+        self.assertTrue([line for line in lines if "no Update returned" in line], lines)
+
+    def test_a_held_run_stopped_at_the_pad_read_still_releases_the_song(self):
+        from tools.ch_mcp import kit_tools as KT
+
+        def lacking(block):
+            reply = pad_read_reply(block)
+            del reply[KT.PAD_READ_FIELDS[0]]
+            return reply
+        self._pad_read_answers(lacking)
+        rig = self._held_rig([self._held("held", held_at=4, song_time_s=0.0)],
+                             after_release=self._released_after())
+        lines = self._run(rig.t).splitlines()
+        self._assert_stopped_before_the_play(rig, "pad read", lines)
+        self.assertEqual(rig.order.count("release"), 1, rig.order)
+        self.assertIn("watch stop", rig.events)
 
     def test_a_miss_trace_started_with_other_columns_is_stopped_at_once(self):
         from tools.ch_mcp import kit_tools as KT
@@ -2737,7 +2850,7 @@ class GameToolsTest(unittest.TestCase):
                 path = self._session_file(t, GT.FRAME_CLOCK_PREFIX, n)
                 self.assertEqual(self._log_table(path),
                                  [list(play_chart.FRAME_CLOCK_COLUMNS)]
-                                 + [[str(f), str(c)] for f, c in frames])
+                                 + [[str(f), str(c), str(h)] for f, c, h in frames])
                 status = t.tools.ch_play_status().splitlines()
                 self.assertIn(f"frame clock log: {path} ({len(frames)} frames)", status)
 

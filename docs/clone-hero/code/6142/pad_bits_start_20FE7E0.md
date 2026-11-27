@@ -1,0 +1,2 @@
+# pad_bits_start_20FE7E0.asm
+A static method of class TypeDefIndex 8305 (dump.cs line 532070) that returns a two-field struct of class TypeDefIndex 8301 (dump.cs line 531669). It takes one 32-bit value. Lines 1 and 2 store that value into both halves of an eight-byte struct, and lines 3 and 4 return the struct. So both halves start as the value. The lane sprite loop calls it on a lane's pad word (`lane_sprite_spawn_41BE70.asm` lines 78 to 80), and `pad_bits_next_20FC610.asm` and `pad_bits_current_20FC5F0.asm` then walk the word's set bits. Page 2's NL-57 cites this listing.

@@ -2,7 +2,7 @@
 
 This page lists every split between Clone Hero and Hydra that has no ruling yet, each with an id. Under "Recorded differences" it also keeps the splits the user chose to record without changing Hydra.
 It describes build 1.1 (v1.1.0.6142) unless a question says otherwise.
-Last write-back: 2026-11-12.
+Last write-back: 2026-11-26.
 
 Each question gives the game's real rule, an example from each end, and what Hydra does today with its owner. Every question here is named by the `Ruling:` line of at least one rule block on the area pages, and every `Q-nn` a `Ruling:` line names has its heading here.
 
@@ -227,12 +227,57 @@ What Hydra does today: the .mid pass at src/parse/song.cpp line 1180 skips any t
 
 ### Q-85 Which text is a coda, and which coda counts, in Hydra's 1.0 mode: 1.0 is stricter and keeps the last, Hydra keeps 1.1's reading
 
-The game's real rule (page 1, CR-54). Build 1.0's .mid events reader takes a coda only from a text that is exactly `[coda]`, with no trim. Its .chart `[Events]` reader takes one only from an `E` text exactly `coda`. Each stores every coda it meets, so the last one wins (`code/4045/coda_ending.cs` lines 87 to 89 and 165 to 167). Build 1.1 trims, takes `[coda]` or `coda`, and keeps the first (CR-24, FL-08).
+The game's real rule (page 1, CR-59). Build 1.0's .mid events reader takes a coda only from a text that is exactly `[coda]`, with no trim. Its .chart `[Events]` reader takes one only from an `E` text exactly `coda`. Each stores every coda it meets, so the last one wins (`code/4045/coda_ending.cs` lines 87 to 89 and 165 to 167). Build 1.1 trims, takes `[coda]` or `coda`, and keeps the first (CR-24, FL-08).
 
 One end: a .mid with one `[coda]` text at tick 100,000. Both sides use tick 100,000.
 Other end: a .mid with `coda` (no brackets) at tick 90,000 and `[coda]` at tick 100,000. 1.0 uses 100,000: it ignores `coda` in a .mid, and the later `[coda]` would win anyway. Hydra's 1.0 mode uses 90,000, because it takes either text and keeps the first. So a written fill starting on tick 90,000 is skipped by Hydra and lands in 1.0, and a fill on tick 100,000 lands in Hydra and is skipped in 1.0.
 
 What Hydra does today: the .mid pass (src/parse/song.cpp lines 1254 to 1268) and the .chart pass (lines 1836 to 1842) trim the text, drop brackets and keep the first coda under both fill rules. Only `place_authored_fills` reads the rule (an equal-tick skip in 1.0 mode, FL-39). The only filed ruling is the 2026-11-08 "1.0's own rule (Recommended)" (rulings/clone-hero.md line 30, under Confirmed), which covers the skip test only. No library count (no library run). Not asked yet: before it is, a real chart with a bare `coda` .mid text, a padded `E` text or two codas must be named, with the screens that show the moved fill. The question: should Hydra's 1.0 mode read the coda the way 1.0 does?
+
+### Q-86 A .mid track's name: the last tick-0 name in the game, the first recognised name at any tick in Hydra
+
+The game's real rule (page 1, CR-16): the MTrk reader stores a track-name event's text as the track's name only when the event is at tick 0. A later tick-0 name replaces an earlier one, and a name after tick 0 is ignored (docs/audit/note-shuffle/step0/open1/mtrk_read_214F6D0.asm lines 393 to 404). The drum lookup then lower-cases that one name and compares it with "part drums" and "part drum" (CR-13).
+
+One end: "notes" then "PART DRUMS", both at tick 0 (Hormone's Echo). Both the game and Hydra find the drums.
+Other end: a drum track whose only "PART DRUMS" comes after tick 0, or one with "PART DRUMS" then "Drums" at tick 0. By its code the game finds no drum track in either. Hydra reads the drums from both.
+
+What Hydra does today: `TrackNamePick` in src/parse/midi.cpp line 274 keeps the first recognised name at any tick, else the first name. Owner: src/parse/midi.cpp. D78 (docs/audit/2026-10-03-fix-decisions.md line 393) chose "any tick, not just the first" because 7 drum tracks in the user's library carry their only "PART DRUMS" after tick 0. That choice came from YARG's reader, before the game's rule was read. By this code, the game shows no drums for those 7 charts. No live run has checked that (live check CR-16). The question: should Hydra keep reading those charts as drums, or match the game? Page row CR-16.
+
+### Q-87 A folder holding both notes files: the last in listing order in the game, always notes.mid in Hydra
+
+The game's real rule (page 1, CR-01): the folder scan walks Directory.EnumerateFiles in the order it returns the files. Each notes.mid or notes.chart it meets, in any letter case, replaces the earlier pick, so the last one wins (code/6142/songfolder_scan_282C10.asm lines 373 to 790).
+
+One end: the listing gives notes.chart, then notes.mid (alphabetical order). Both the game and Hydra take notes.mid.
+Other end: the listing gives notes.mid, then notes.chart. The game takes notes.chart, and Hydra takes notes.mid.
+
+What Hydra does today: `pick_notes_file` in src/parse/chart_files.cpp line 36 returns the first notes.mid, else the last notes.chart, called from `scan_folder` in src/app/analysis.cpp line 434. Owner: src/parse/chart_files.cpp. The order the operating system lists files in was not read from code. No folder in the library holding both files was looked for. Live check CR-01 would show which file wins on this machine's disk. The question: should Hydra copy the game's last-in-listing rule? Page row CR-01.
+
+### Q-88 A .sng whose chart entry name has capitals: no chart in the game, read by Hydra
+
+The game's real rule (page 1, CR-02): the .sng's file list is a Dictionary built with no comparer (code/6142/sng_open_2636C0.asm lines 81 to 87). Names are added as stored (code/6142/sng_file_table_265DA0.asm line 102). The game looks up exactly "notes.mid" and then "notes.chart" (code/6142/sng_name_with_ext_264EA0.asm lines 27 and 34). In a loose folder it ignores case.
+
+One end: a .sng with an entry "notes.mid". Both the game and Hydra read it.
+Other end: a .sng with an entry "Notes.Mid". The game finds no chart, and Hydra reads it.
+
+What Hydra does today: `sng_read_notes` in src/parse/sng.cpp line 147 picks the entry with `pick_notes_file`, whose `notes_file_format` (src/parse/chart_files.cpp line 29) lower-cases the name. Owner: src/parse/chart_files.cpp. No .sng in the library with a capitalised chart name was looked for. The question: should Hydra skip such a .sng, as the game does? Page row CR-02.
+
+### Q-107 On an early squeeze-out, the game's meter is empty at its end; Hydra's gauge drops a remainder on the chord
+
+The game's rule: the activation works the end out as the start plus the meter, through the tempo segments. Each gain works it out again from the ticks drained plus the meter left. The drain counts ticks from the same start (code/6142/sp_activate_20F5640.asm lines 30 to 39, sp_update_20F6800.asm lines 24 to 56 and 77 to 85, sp_end_time_20F37E0.asm). Read that way, the meter is already empty when the end check fires. The deactivation then sets it to zero (sp_deactivate_20F5490.asm lines 14 to 30). This is a reading of the code; no run has watched the meter at an early squeeze-out's end (live check SP-26 and SP-37).
+
+One end: on a late squeeze-out, such as Mutemath - Allies activation 1, Hydra ends Star Power at tick 13056 with the meter empty, the same as the game.
+Other end: on an early squeeze-out, such as Hail The Sun - Blight activation 1, Hydra ends Star Power on the squeezed-out chord at tick 64800 with 0.125 bars (480 ticks) still in the meter. The Preview gauge drops that remainder on the chord. In the game the real end falls before the chord, with the meter empty.
+
+Hydra today: `Activation::meter_bars_at` and `Activation::window_end_tick` in src/core/model.h, drawn by `build_sp_meter_curve` in src/app/preview_view.cpp (rows SP-26 and SP-37). The filed ruling "there should never be two different answers for where star power ends. ever." covers Hydra's own ends, not this gap to the game.
+
+### Q-108 The game's SP end is a decimal time; Hydra's is rounded down to a whole tick
+
+The game's rule: the end function returns a double, the activation stores it at +0x120 with no rounding, and the end check compares the double clock with it (code/6142/sp_end_time_20F37E0.asm lines 82 to 93, sp_activate_20F5640.asm lines 34 and 39, sp_end_check_20F63B0.asm lines 1 to 3).
+
+One end: when the measures add up to a whole tick, the two ends are the same.
+Other end: otherwise Hydra's end sits up to one tick earlier, about 1.7 ms at resolution 192 and 186 BPM. By chart tick no chord changes side. Every millisecond offset Hydra measures from the end moves by up to that much: squeeze timings, and the SP-31 compare. No chart has been named where this shows.
+
+Hydra today: `MeasureCount::tick_after` in src/core/timing.cpp line 242 floors once, and `SongTiming::plusmeasure` (line 333) calls it (row SP-32). The c0e1259d choice "Exact count in both modes (Recommended)" covers Hydra counting whole ticks, not this gap.
 
 ## Recorded differences
 
