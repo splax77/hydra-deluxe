@@ -29,10 +29,11 @@
 // answer, or an error. Messages are answered one at a time, in order.
 //
 // The block "in-game timing" below holds the play messages (play, retime,
-// stop_play) and frame_probe. They hook GameManager.Update, which this agent
-// hooks rather than calls. The same block holds the slot-53 pieces (its
-// "slot-53 answering" part, and rewiredReads just above the block), which
-// no message uses yet. D339 item 4 lets
+// stop_play) and frame_probe. The frame probe hooks GameManager.Update, which
+// this agent hooks rather than calls. The play hooks the drums player's pad
+// read (slot 53) and Rewired's reads of one action, and answers the game's
+// reads there (its "slot-53 answering" part, and rewiredReads just above the
+// block). D339 item 4 lets
 // that block read the song clock and the score at the addresses the play
 // message gives; every other read here stays by name. Play events go to
 // Python with no id.
@@ -43,8 +44,9 @@ import { MISS_ROW_FIELDS, missTraceCount, missTraceIn, startMissTrace,
          stopMissTrace } from "./misstrace.js";
 import type { MissBlock } from "./misstrace.js";
 import { PressSchedule } from "./press_schedule.js";
+import { PAD_PATH_DOWN, PAD_PATH_HELD } from "./press_schedule.js";
 import type { PlayConfig, Step } from "./press_schedule.js";
-import { entryBytes, slot53Address } from "./padread.js";
+import { actionOf, answerTrue, entryBytes, slot53Address, Slot53Thread } from "./padread.js";
 import type { Slot53Block } from "./padread.js";
 
 // The game methods this agent may call, by name. The test above reads this
@@ -1133,8 +1135,8 @@ function rewiredReads(): { down: NativePointer; held: NativePointer; axisAt: Nat
 
 // ---- in-game timing --------------------------------------------------------
 // The play messages and frame_probe (task IG2 of the in-game timing plan).
-// press_schedule.ts decides every frame; this block reads the clock and the
-// score, does the writes and sends the events. Every number a play runs by
+// press_schedule.ts decides every pad read; this block reads the clock and
+// the score at each one, answers the game's reads and sends the events. Every number a play runs by
 // comes in its message: press_schedule.ts's header names each one, and
 // kit_tools.py's contract block owns them. tests/test_frida_attach.py reads
 // this block for numbers of its own.
@@ -1151,13 +1153,25 @@ interface Play {
     stallMs: number;
     lastFrameWall: number;
     timer: ReturnType<typeof setTimeout> | null;
-    // The frame clock log. Nothing the scheduler reads; sendFrameClock sends
-    // it once the hook is out, and kit_tools.py's contract block names the
-    // message.
+    // The frame clock log, one row per pad read. Nothing the scheduler
+    // reads; sendFrameClock sends it once the hook is out, and kit_tools.py's
+    // contract block names the message.
     log: FrameClockLog;
+    // The drums player the pad read found; slot 53 is answered for it alone.
+    player: NativePointer;
+    // Element id -> the Rewired action it is bound to, from the play message.
+    actions: Map<number, number>;
+    // Action id -> its answer while slot 53 runs on this read: a number is
+    // the GetAxis strength, and either kind answers the button reads true.
+    answers: Map<number, number | boolean>;
+    inside: Slot53Thread;
 }
 
 let play: Play | null = null;
+// What the last pad_read message found: the drums player and its pad path
+// byte (IN-118). A play is refused until one has been read, so no path is
+// ever assumed.
+let padFound: { player: NativePointer; byte: number } | null = null;
 // The one hook on GameManager.Update, the play's or the frame probe's, and
 // every element its owner may write, with whether it is a button, so unhook
 // can lift them all. The frame probe alone also hooks the engine's frame
@@ -1339,10 +1353,9 @@ function unhook(kit: Il2Cpp.Object | null): void {
 }
 
 // --- slot-53 answering ---------------------------------------------------
-// The pieces task FT3 of docs/superpowers/plans/2026-11-26-frame-tied-press.md
-// builds the play's answer inside the drums player's pad read from (slot 53,
-// docs/clone-hero/07-internals.md, IN-113 to IN-115). No message calls them
-// yet. Rewired's three reads are found just above the in-game timing block
+// The play answers the game inside the drums player's pad read (slot 53,
+// docs/clone-hero/07-internals.md, IN-113 to IN-115). Rewired's three reads
+// are found just above the in-game timing block
 // (rewiredReads), because that block holds no number of its own. padread.ts
 // holds the parts that touch no game method: slot 53's address and entry
 // check, the thread inside slot 53, and the hooked read's action and return.
@@ -1365,8 +1378,41 @@ function placeSlot53Hooks(block: Slot53Block, onSlot53: ScriptInvocationListener
     return { slot53, found: entry.found, same: entry.same };
 }
 
-// Starts the play the message gives and returns at once: the hook plays it
-// on the game's frames, and its events reach Python later, with no id.
+// The play message's "actions": each kit element's Rewired action, as
+// [{element_id, action_id}], each element once.
+function actionsOf(m: Message): Map<number, number> {
+    const raw = m.actions;
+    if (!Array.isArray(raw) || raw.length === 0) {
+        throw new Error("play needs \"actions\", a list of {element_id, action_id}");
+    }
+    const out = new Map<number, number>();
+    for (const a of raw) {
+        const ok = typeof a === "object" && a !== null && Number.isInteger(a.element_id)
+            && Number.isInteger(a.action_id);
+        if (!ok || out.has(a.element_id)) {
+            throw new Error(`play's actions hold each element once as {element_id, action_id}: `
+                            + JSON.stringify(a));
+        }
+        out.set(a.element_id, a.action_id);
+    }
+    return out;
+}
+
+// Every element of `elements` has an action in `actions`, so every press can
+// be answered.
+function needActions(actions: Map<number, number>, elements: Element[], where: string): void {
+    for (const e of elements) {
+        if (!actions.has(e.id)) {
+            throw new Error(`${where}: element ${e.id} has no action in the play's actions`);
+        }
+    }
+}
+
+// Starts the play the message gives and returns once its hooks are in: the
+// hooks play it on the drums player's pad reads, and its events reach Python
+// later, with no id. It refuses until a pad_read message has found the drums
+// player and its pad path, and refuses when slot 53's first bytes are not
+// pad_read.json's ("slot53", the file whole).
 function startPlay(m: Message) {
     if (play !== null) {
         throw new Error("a play is already running: send stop_play first");
@@ -1375,26 +1421,93 @@ function startPlay(m: Message) {
     if (rec === null || rec.kit === null) {
         throw new Error("no kit: send setup first");
     }
+    const found = padFound;
+    if (found === null) {
+        throw new Error("no pad path: send pad_read on this song first; a play never "
+                        + "assumes one");
+    }
+    const block = m.slot53 as Slot53Block;
+    if (typeof block !== "object" || block === null) {
+        throw new Error("play needs \"slot53\", pad_read.json whole");
+    }
     const kit = rec.kit;
     const clock = needAddress(m, "clock_addr");
     const score = needAddress(m, "score_addr");
     const stallMs = needAbove0(m, "stall_ms");
-    const schedule = new PressSchedule(m as unknown as PlayConfig, () => score.readU32());
-    const p: Play = { kit, schedule, clock, stallMs, lastFrameWall: Date.now(), timer: null,
-                      log: new FrameClockLog() };
+    const actions = actionsOf(m);
+    const padPath = found.byte === 0 ? PAD_PATH_DOWN : PAD_PATH_HELD;
+    const schedule = new PressSchedule({ ...m, pad_path: padPath } as unknown as PlayConfig,
+                                       () => score.readU32());
     for (const s of schedule.slots.values()) {
-        addPads(s.entry.elements);
+        needActions(actions, s.entry.elements, `entry ${s.entry.seq}`);
     }
-    placeHook(() => onPlayFrame(p));
+    const p: Play = { kit, schedule, clock, stallMs, lastFrameWall: Date.now(), timer: null,
+                      log: new FrameClockLog(), player: found.player, actions,
+                      answers: new Map(), inside: new Slot53Thread() };
+    const reads = rewiredReads();
+    // A button read of an action answered on this read returns true, when
+    // it runs inside slot 53 on the thread that entered it. Slot 53 asks the
+    // kick with GetButtonDown and the pads with the read its path picks; the
+    // lane velocity method asks GetButtonDown and GetAxis (IN-118).
+    const answerButton: ScriptInvocationListenerCallbacks = {
+        onEnter(args) {
+            this.answer = p.inside.inside(this.threadId) && p.answers.has(actionOf(args));
+        },
+        onLeave(retval) {
+            if (this.answer === true) {
+                answerTrue(retval);
+            }
+        },
+    };
+    const axis = new NativeCallback((self: NativePointer, action: number, method: NativePointer) => {
+        if (p.inside.inside(Process.getCurrentThreadId())) {
+            const v = p.answers.get(action);
+            if (typeof v === "number") {
+                return v;
+            }
+        }
+        return reads.axis(self, action, method);
+    }, "float", ["pointer", "int", "pointer"]);
+    const onSlot53: ScriptInvocationListenerCallbacks = {
+        onEnter(args) {
+            // An instance method gets its object first: the drums player.
+            if (play !== p || !args[0].equals(p.player)) {
+                return;
+            }
+            p.inside.enter(this.threadId);
+            onPlayRead(p);
+        },
+        onLeave() {
+            p.inside.leave(this.threadId);
+            p.answers.clear();
+        },
+    };
+    let placed: { slot53: NativePointer; found: string; same: boolean };
+    try {
+        placed = placeSlot53Hooks(block, onSlot53, {
+            attach: [[reads.down, answerButton], [reads.held, answerButton]],
+            replace: [[reads.axisAt, axis]],
+        });
+    } catch (e) {
+        // A half-placed set comes out before the refusal.
+        unhook(null);
+        throw e;
+    }
+    if (!placed.same) {
+        throw new Error(`slot 53 at ${placed.slot53} starts ${placed.found}, not pad_read.json's `
+                        + `${block.slot53_entry_expect}; nothing hooked`);
+    }
     play = p;
     armStallTimer(p, stallMs);
-    return { playing: true, entries: schedule.slots.size };
+    return { playing: true, entries: schedule.slots.size, pad_path: padPath,
+             slot53: hex(placed.slot53) };
 }
 
-// One frame of the play: one clock read, kept in the frame clock log, and
-// one step. The hook's own time, from its first counter read to its last,
-// goes on the row it added.
-function onPlayFrame(p: Play): void {
+// One pad read of the play: one clock read, kept in the frame clock log, and
+// one step, whose presses are answered while this slot 53 call runs. The
+// hook's own time, from its first counter read to its last, goes on the row
+// it added.
+function onPlayRead(p: Play): void {
     if (play !== p) {
         return;
     }
@@ -1412,7 +1525,7 @@ function onPlayFrame(p: Play): void {
             s = p.schedule.step(frame, clockMs, wall);
         } catch (e) {
             s = p.schedule.stop(Date.now());
-            cause = `the frame step failed: ${e}`;
+            cause = `the pad read step failed: ${e}`;
         }
         applyStep(p, s, cause);
     } finally {
@@ -1420,28 +1533,23 @@ function onPlayFrame(p: Play): void {
     }
 }
 
-// Does one Step's releases and writes, then sends its events as one batch. A
-// Step that ends the play, and a write that fails, go to endPlay.
+// Sets the answers of one Step's presses for the slot 53 call that is
+// running, then sends its events as one batch. A press that went up needs no
+// answer: the kit's own elements stay at rest during a play, so Rewired
+// reads them up. A Step that ends the play goes to endPlay.
 function applyStep(p: Play, s: Step, cause: string | null, reason: string | null = null): void {
-    let why = cause;
-    let events = s.events;
-    try {
-        for (const r of s.release) {
-            write(p.kit, r.elements, true);
-        }
-        for (const w of s.write) {
-            write(p.kit, w.elements, false);
-        }
-    } catch (e) {
-        if (p.schedule.stopReason === null) {
-            events = [...events, ...p.schedule.stop(Date.now()).events];
-        }
-        why = `${why === null ? "" : `${why}; and `}a kit write failed: ${e}`;
-    }
+    p.answers.clear();
     if (p.schedule.stopReason !== null) {
-        endPlay(p, events, why, reason);
-    } else if (events.length !== 0) {
-        send({ type: PLAY_EVENTS, events });
+        endPlay(p, s.events, cause, reason);
+        return;
+    }
+    for (const w of s.write) {
+        for (const el of w.elements) {
+            p.answers.set(p.actions.get(el.id) as number, el.value);
+        }
+    }
+    if (s.events.length !== 0) {
+        send({ type: PLAY_EVENTS, events: s.events });
     }
 }
 
@@ -1457,6 +1565,8 @@ function applyStep(p: Play, s: Step, cause: string | null, reason: string | null
 // on a send of the whole log.
 function endPlay(p: Play, events: object[], cause: string | null, reason: string | null): void {
     play = null;
+    // The next play reads its own pad path on its own song.
+    padFound = null;
     if (p.timer !== null) {
         clearTimeout(p.timer);
         p.timer = null;
@@ -1524,15 +1634,16 @@ function retimePlay(m: Message) {
     if (p === null) {
         throw new Error("retime: no play is running");
     }
-    const done = p.schedule.retime(m.read_after as number, m.entries, m.remove);
-    // Only a listed entry can bring a pad the play message's entries lacked;
-    // the retime checked that each is an entry with a seq.
-    for (const e of m.entries as { seq: number }[]) {
-        const s = p.schedule.slots.get(e.seq);
-        if (s !== undefined) {
-            addPads(s.entry.elements);
+    // Only a listed entry can bring an element the play's actions lack, so
+    // each is checked before the retime changes anything.
+    if (Array.isArray(m.entries)) {
+        for (const e of m.entries as { seq: unknown; elements: unknown }[]) {
+            if (Array.isArray(e?.elements)) {
+                needActions(p.actions, e.elements as Element[], `retime entry ${e.seq}`);
+            }
         }
     }
+    const done = p.schedule.retime(m.read_after as number, m.entries, m.remove);
     return { ...done, took_ms: Date.now() - start };
 }
 
@@ -1764,7 +1875,8 @@ function padReadHex(text: unknown, what: string): number {
 
 // Which pad path the song's drums player is on (the pad_read message): the
 // player engineByPath's walk finds is read at the two offsets pad_read.json
-// gives, and the reply carries the byte and the pointer as read. It refuses
+// gives, and the reply carries the byte and the pointer as read. The player
+// and the byte are kept for the next play (padFound). It refuses
 // unless the player's class is the block's player_class and the byte's field
 // name resolves to the offset listed. It reads only; kit_tools.pad_read_of
 // says what the two values mean.
@@ -1787,8 +1899,11 @@ function padRead(m: Message) {
                             + `+0x${resolved.toString(16)}, not the listed `
                             + `${block.pad_path_byte.offset}; nothing read`);
         }
+        const byte = player.handle.add(byteAt).readU8();
+        // The play takes its pad path from this read (startPlay).
+        padFound = { player: player.handle, byte };
         return { player_class: player.class.name,
-                 pad_path_byte: player.handle.add(byteAt).readU8(),
+                 pad_path_byte: byte,
                  timed_list: hex(player.handle.add(listAt).readPointer()) };
     });
 }
