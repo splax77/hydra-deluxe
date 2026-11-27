@@ -766,7 +766,7 @@
         {
           "file": "tests/test_replay_schedule.cpp",
           "line_text": "CHECK(end_at_lead_ms(384, 3072, Press::Late, lead, timing) - end_ms == doctest::Approx(ratio->late * lead));",
-          "why": "a different question: how far end_at_lead_ms moves an SP end at a late lead, the moved end less the planned one. Neither time is a note, so offset_from_sp_end's note-to-end offset does not fit; the shift's owner is end_shift_ms in tools/replay_schedule.cpp, which sits in an unnamed namespace this test cannot call, and which is built on end_at_lead_ms, the function this test checks"
+          "why": "a different question: how far end_at_lead_ms moves an SP end at a late lead, the moved end less the planned one. Neither time is a note, so offset_from_sp_end's note-to-end offset does not fit; the shift's owner is end_shift_ms in core/squeeze_split.h, which is built on end_at_lead_ms, the function this test checks"
         },
         {
           "file": "tests/test_replay_schedule.cpp",
