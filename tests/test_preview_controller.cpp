@@ -1311,6 +1311,22 @@ int64_t drain(const DeviceSpy& spy) {
     }
 }
 
+// Stops the playing Preview's device, polls once, and checks the outcome of a
+// reopen that fails: the factory was called a second time, no device is held,
+// the warning line is set, and the Preview still plays on its clock from at
+// or past where it was.
+void check_failed_reopen_sets_warning(PreviewController& pc, const DeviceSpy& spy) {
+    const double before_ms = pc.position_ms();
+    spy.newest->stop_for_test();
+    pc.poll();
+
+    CHECK(spy.calls == 2);
+    CHECK_FALSE(pc.has_audio_device());
+    CHECK(pc.has_audio_warning());
+    CHECK(pc.playing());
+    CHECK(pc.position_ms() >= before_ms);
+}
+
 }  // namespace
 
 // The sound device stops while the Preview plays (the user's ruling, "audio
@@ -1365,15 +1381,7 @@ TEST_CASE("a stopped audio device whose reopen will not open sets the warning") 
     open_with_headless_device(pc, spy, "prevctl_reopen_noopen");
     play_past_the_wait(pc);
 
-    const double before_ms = pc.position_ms();
-    spy.newest->stop_for_test();
-    pc.poll();
-
-    CHECK(spy.calls == 2);
-    CHECK_FALSE(pc.has_audio_device());
-    CHECK(pc.has_audio_warning());
-    CHECK(pc.playing());
-    CHECK(pc.position_ms() >= before_ms);
+    check_failed_reopen_sets_warning(pc, spy);
 }
 
 // The reopen opens a device but its start() fails (set_start_fails): the
@@ -1388,15 +1396,7 @@ TEST_CASE("a stopped audio device whose reopen will not start sets the warning")
 
     const AudioSwitchRestore start_fails{hydra::audio::set_start_fails,
                                          hydra::audio::set_start_fails(true)};
-    const double before_ms = pc.position_ms();
-    spy.newest->stop_for_test();
-    pc.poll();
-
-    CHECK(spy.calls == 2);
-    CHECK_FALSE(pc.has_audio_device());
-    CHECK(pc.has_audio_warning());
-    CHECK(pc.playing());
-    CHECK(pc.position_ms() >= before_ms);
+    check_failed_reopen_sets_warning(pc, spy);
 }
 
 // A device that keeps running is never reopened, however many frames pass.
