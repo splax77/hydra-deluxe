@@ -33,7 +33,7 @@
 #include "core/scoring.h"
 #include "corpus_util.h"
 #include "parse/song.h"
-#include "record_fixtures.h"  // test::build_fixture_song, the two-fill chart's builder
+#include "record_fixtures.h"  // test::make_ch10_fill_song, the two-fill chart's builder
 #include "replay_schedule.h"
 #include "search/graph.h"
 #include "search/pather.h"
@@ -402,7 +402,7 @@ TEST_CASE("schedule: each activation's entry lists every fill it passed over") {
 
 TEST_CASE("schedule: of two fills passed over, the one that needs an early hit is pressed in full") {
     // The chart "each passed-over fill keeps its own e_offset" in
-    // test_fills_and_skips.cpp builds, built the same way: 120 BPM at 480
+    // test_fills_and_skips.cpp uses, from the same helper: 120 BPM at 480
     // ticks a beat, a note every 960 ticks, phrases ending at 960 and at
     // kReadyTick, fills ending at 19200 (A), 24960 (B, 3456 ticks long) and
     // 28800 (C), under the 1.0 fill rule, with the path pinned to activate on
@@ -410,18 +410,7 @@ TEST_CASE("schedule: of two fills passed over, the one that needs an early hit i
     // schedule leaves out A's gem and presses B in full. Every chord is one
     // Red, its own activation note, so A sends nothing.
     constexpr int64_t kReadyTick = 18048;
-    std::vector<test::FixtureNote> notes;
-    for (int64_t t = 0; t <= 38400; t += 960) {
-        test::FixtureNote n{t};
-        n.phrase = t == 960;
-        if (t == 19200 || t == 28800) n.fill_length = 480;
-        if (t == 24960) n.fill_length = 3456;
-        notes.push_back(n);
-    }
-    notes.push_back({kReadyTick, true, 0});
-    std::sort(notes.begin(), notes.end(),
-              [](const test::FixtureNote& a, const test::FixtureNote& b) { return a.tick < b.tick; });
-    const Song song = test::build_fixture_song(480, 120.0, notes);
+    const Song song = test::make_ch10_fill_song(kReadyTick);
     ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
 
     std::vector<int64_t> fill_ticks;

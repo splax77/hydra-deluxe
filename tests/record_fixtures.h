@@ -112,8 +112,9 @@ inline Song make_early_sqout_song() {
 // Fill B ends at 24960 (26000 ms) and is 3456 ticks (3600 ms) long. Fill C
 // ends at 28800 (30000 ms). Under the 1.0 rule A's deadline is 18968.75 ms
 // and B's is 18768.75 ms: A is shown and passed over, B never spawns. Search
-// it with FillDeadlineRule::Ch10 and target ticks {28800}.
-inline Song make_ch10_fill_song() {
+// it with FillDeadlineRule::Ch10 and target ticks {28800}. A caller may move
+// the second phrase end, where SP comes ready, with ready_tick.
+inline Song make_ch10_fill_song(int64_t ready_tick = 18144) {
     std::vector<FixtureNote> notes;
     for (int64_t t = 0; t <= 38400; t += 960) {
         FixtureNote n{t};
@@ -122,7 +123,7 @@ inline Song make_ch10_fill_song() {
         if (t == 24960) n.fill_length = 3456;
         notes.push_back(n);
     }
-    notes.push_back({18144, true, 0});
+    notes.push_back({ready_tick, true, 0});
     std::sort(notes.begin(), notes.end(),
               [](const FixtureNote& a, const FixtureNote& b) { return a.tick < b.tick; });
     return build_fixture_song(480, 120.0, notes);

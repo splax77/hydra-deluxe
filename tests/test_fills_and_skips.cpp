@@ -442,18 +442,7 @@ TEST_CASE("Skipped fills: every corpus activation keeps one e_offset per passed-
 // with SP late. The first figure is not below zero and the second is.
 TEST_CASE("Skipped fills: each passed-over fill keeps its own e_offset, not the first one's") {
     constexpr int64_t kReadyTick = 18048;
-    std::vector<test::FixtureNote> notes;
-    for (int64_t t = 0; t <= 38400; t += 960) {
-        test::FixtureNote n{t};
-        n.phrase = t == 960;
-        if (t == 19200 || t == 28800) n.fill_length = 480;
-        if (t == 24960) n.fill_length = 3456;
-        notes.push_back(n);
-    }
-    notes.push_back({kReadyTick, true, 0});
-    std::sort(notes.begin(), notes.end(),
-              [](const test::FixtureNote& a, const test::FixtureNote& b) { return a.tick < b.tick; });
-    const Song song = test::build_fixture_song(480, 120.0, notes);
+    const Song song = test::make_ch10_fill_song(kReadyTick);
     ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
 
     const std::vector<const SongTimestamp*> fills = fill_chords(song);
