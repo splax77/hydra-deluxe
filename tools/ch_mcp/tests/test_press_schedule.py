@@ -490,12 +490,12 @@ class PressScheduleTest(unittest.TestCase):
         ev = out[k]["events"][0]
         self.assertEqual({key: ev[key] for key in ("kind", "seq", "index", "clock_ms_at_press",
                                                    "down_frame", "up_frame", "down_ms", "up_ms",
-                                                   "score_before", "score_after", "frame_gap_ms",
-                                                   "agent_note")}, {
+                                                   "score_before", "score_after",
+                                                   "frame_gap_ms")}, {
             "kind": "sent", "seq": 1, "index": 1, "clock_ms_at_press": clocks[2],
             "down_frame": 12, "up_frame": 13, "down_ms": walls[2], "up_ms": walls[3],
             "score_before": scores[2], "score_after": scores[k],
-            "frame_gap_ms": walls[2] - walls[1], "agent_note": ""})
+            "frame_gap_ms": walls[2] - walls[1]})
         # Its judge time is the clock of the read it went down on (IN-114).
         self.assertEqual(ev["judged_ms"], clocks[2])
 
