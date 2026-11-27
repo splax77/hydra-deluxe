@@ -675,6 +675,9 @@ class _PlaySession:
     miss_path: Optional[str] = None
     miss_block: Optional[dict] = None
     miss_note: Optional[str] = None
+    # ch_play_chart's kit route: what its pad read found, once the engine
+    # search has run it (GameTools._engine_then_pad_read); None before.
+    pad_line: Optional[str] = None
 
     def running(self) -> bool:
         return self.thread is not None and self.thread.is_alive()
@@ -720,6 +723,10 @@ class GameTools:
         # The held run's engine check; tests put a stand-in here, since the
         # real one scans the game's memory.
         self._check_held_engine: Callable[[int], Optional[str]] = check_held_engine
+        # ch_play_chart's kit route engine search (_engine_then_pad_read);
+        # tests put a stand-in here, since the real one scans the game's
+        # memory.
+        self._find_play_engine: Callable[..., int] = play_chart.find_normal_engine
         self._live_press = live_press
         self._install = install
         self._find_window = find_window
@@ -1355,15 +1362,18 @@ class GameTools:
                 if log:
                     log_path = log if os.path.isabs(log) else os.path.join(self.session_dir(), log)
                 player = kit_player if route == ROUTE_KIT else None
-                self._start_play(_PlaySession(score_json=score_json, chord_count=len(chords),
-                                              log_path=log_path, cap_s=cap_s,
-                                              player=player), chords)
+                play = _PlaySession(score_json=score_json, chord_count=len(chords),
+                                    log_path=log_path, cap_s=cap_s, player=player)
+                if player is not None:
+                    play.find_engine = self._engine_then_pad_read(play)
+                self._start_play(play, chords)
             finally:
                 if kit_player is not None and player is None:
                     kit_player.close()
             lines.append(f"play session started: {len(chords)} chords from {score_json}")
             lines.append(f"route: {route} ("
-                         + ("presses through the virtual kit inside the game"
+                         + ("presses through the virtual kit inside the game; the pad read "
+                            "runs once the song's engine is found, before the first press"
                             if route == ROUTE_KIT else "keys to the focused game window, each "
                             "sent at its judge target: no judge delay is applied") + ")")
             lines.append(f"run cap: {play_chart.RUN_CAP_S if cap_s is None else cap_s:g} s")
@@ -1635,6 +1645,7 @@ class GameTools:
                                 log_path=self._run_file(PRESS_LOG_PREFIX, ".csv"),
                                 cap_s=cap_s, player=player, mark_row=probe_run.mark_row,
                                 frame_clock_path=self._run_file(FRAME_CLOCK_PREFIX, ".csv"))
+            play.find_engine = self._engine_then_pad_read(play)
             self._start_play(play, moved)
             lines.append(f"probe session started: {len(chords)} chords from {score_json}")
             lines.extend(edge_probe.probe_lines(probes))
@@ -2113,6 +2124,23 @@ class GameTools:
         except (KeyError, TypeError, ValueError) as e:
             return None, f"{type(e).__name__}: {e}"
 
+    def _engine_then_pad_read(self, play: _PlaySession) -> Callable[[object], int]:
+        """ch_play_chart's kit route engine search: the auto-player's own
+        search (_find_play_engine), then the pad read (_pad_read) on the song
+        it found, the order ch_run_chart reads them in, so the kit agent has
+        the pad path before the play message comes. It runs on the play
+        thread once the clock moves. The read's line goes to play.pad_line;
+        a failed read raises RuntimeError with its reason, which ends the
+        play before any press."""
+        def search(proc) -> int:
+            engine = self._find_play_engine(proc, out=io.StringIO())
+            line, why = self._pad_read(play.player)
+            if line is None:
+                raise RuntimeError(f"pad read failed, so no play was sent: {why}")
+            play.pad_line = f"pad read: ok, {line}"
+            return engine
+        return search
+
     @staticmethod
     def _start_miss_trace(player: Any, engine: int) -> Tuple[Optional[dict], str]:
         """Hook the drum engine's miss handler on the kit agent for the run
@@ -2226,6 +2254,8 @@ class GameTools:
     def _play_lines(self, play: _PlaySession) -> List[str]:
         rows = list(play.rows)
         lines = [self._press_log_line(play)] if play.log_path else []
+        if play.pad_line is not None:
+            lines.append(play.pad_line)
         if play.frame_clock_note is not None:
             lines.append(play.frame_clock_note)
         if play.miss_path is not None:

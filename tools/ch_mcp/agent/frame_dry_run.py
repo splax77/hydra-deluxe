@@ -21,7 +21,12 @@ The frames:
                     the frames the game gave it. When the schedule outlasts the
                     log, its steps are played again from the top.
   --even-step-ms    one clock step on every frame, the first at start_clock_ms.
-Both lists run when both are given.
+Both lists run when both are given. Each logged frame is played as one pad
+read at the clock the log holds, which is the time a press that goes down on
+it is judged at.
+
+--pad-path names the Rewired read slot 53 asks the pads with, as a run's pad
+read line says; the picker's pad gap follows it, and there is no default.
 
 Only the schedule the log was recorded with meets the frames it met in the run
 (its chord times are that run's song times). For another schedule the log's
@@ -63,6 +68,10 @@ from tools.ch_mcp import game_files, game_tools  # noqa: E402
 from tools.ch_probe.experiments import play_chart  # noqa: E402
 
 SCHEDULER = os.path.join(_HERE, "press_schedule.ts")
+# The words press_schedule.ts's PAD_PATH_DOWN and PAD_PATH_HELD hold: the
+# Rewired read slot 53 asks the pads with (docs/clone-hero/07-internals.md,
+# IN-118). A live run's pad_read line says which one the song is on.
+PAD_PATHS = ("GetButtonDown", "GetButton")
 # The longest one dry run may take before it is called stuck. A full 5000%
 # schedule is a few million frames.
 NODE_CAP_S = 900
@@ -202,10 +211,14 @@ class _CapturePlayer:
         raise _Captured()
 
 
-def play_message(schedule_json: str) -> dict:
+def play_message(schedule_json: str, pad_path: str) -> dict:
     """The `play` message a live kit run of `schedule_json` posts, built by
-    play_in_game itself, with ch_run_chart's run cap. The clock and score
+    play_in_game itself, with ch_run_chart's run cap, and with `pad_path`
+    added the way kit.ts adds the one its pad read found (one of
+    PAD_PATHS; no default, as the agent assumes none). The clock and score
     addresses are 0: the picker does not read them."""
+    if pad_path not in PAD_PATHS:
+        raise ValueError(f"the pad path is one of {', '.join(PAD_PATHS)}, not {pad_path!r}")
     chords = play_chart.load_schedule(schedule_json).chords
     cap_s = game_tools.schedule_run_cap_s(schedule_json)[0]
     player = _CapturePlayer()
@@ -213,7 +226,7 @@ def play_message(schedule_json: str) -> dict:
         play_chart.play_in_game(chords, player, clock_addr=0, score_addr=0, cap_s=cap_s,
                                 out=io.StringIO())
     except _Captured:
-        return player.message
+        return {**player.message, "pad_path": pad_path}
     raise RuntimeError("play_in_game returned without posting its play message")
 
 
@@ -286,6 +299,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="the framerate settings.ini must hold")
     parser.add_argument("--multiplier", required=True,
                         help="the frame multiplier settings.ini must hold")
+    parser.add_argument("--pad-path", required=True, choices=PAD_PATHS,
+                        help="the Rewired read slot 53 asks the pads with, as the "
+                             "run's pad read line says")
     parser.add_argument("--json", help="write every tally, with its seq lists, here")
     args = parser.parse_args(argv)
     if args.frames is None and args.even_step_ms is None:
@@ -295,7 +311,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except (SettingsMismatch, game_files.SettingNotFound, OSError) as e:
         print(f"Refused: {e}")
         return 1
-    play = play_message(args.schedule_json)
+    play = play_message(args.schedule_json, args.pad_path)
     print(f"{os.path.basename(args.schedule_json)}: {len(play['entries'])} presses, cap "
           f"{play['cap_ms']} ms")
     tallies = {}

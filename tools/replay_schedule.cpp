@@ -1109,8 +1109,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // ---- the presses, chord by chord
     // A press's aim is its judge target off its chord's time. Its band is
     // where it may be judged: its window for a press aimed at a point (the
-    // frame pick takes the frame nearest the aim), or the band it is aimed
-    // at the middle of (the frame pick may land anywhere in it).
+    // kit agent takes the first pad read at or past the aim), or the band it
+    // is aimed at the middle of (the same first read, which must be inside
+    // it).
     struct Press {
         size_t chord = 0;
         std::vector<size_t> gems;

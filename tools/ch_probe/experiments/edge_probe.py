@@ -157,9 +157,9 @@ def probe_chords(chords: Sequence[play_chart.Chord],
 def _moved(chord: play_chart.Chord, shift_ms: float) -> play_chart.Chord:
     """`chord` and its presses `shift_ms` earlier (the chord's `ms`, and
     each press's `chart_ms`), each press with no band and no window: a probe
-    press goes to the kit agent as a judge target alone, on the frame whose
-    predicted judge time is nearest it (press_schedule.ts's contract block),
-    and play_chords never drops it."""
+    press goes to the kit agent as a judge target alone, on the first pad
+    read at or past it (press_schedule.ts's contract block), and neither
+    the agent nor play_chords ever drops it."""
     return dataclasses.replace(
         chord, ms=chord.ms - shift_ms,
         presses=tuple(dataclasses.replace(p, chart_ms=p.chart_ms - shift_ms, band=None,

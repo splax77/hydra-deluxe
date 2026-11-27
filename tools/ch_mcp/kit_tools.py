@@ -678,9 +678,12 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 # tools/ch_mcp/agent/press_schedule.ts (IG1).
 #
 # Messages Python posts (each a request: the agent replies at once with the id):
-#   play        entries, hold_frames, start_lead_ms, score_delay_ms, cap_ms,
-#               stall_ms, jump_back_ms, and clock_addr and score_addr for
-#               kit.ts alone
+#   play        entries, kick_elements, cymbal_elements, start_lead_ms,
+#               score_delay_ms, cap_ms, stall_ms, jump_back_ms, and
+#               clock_addr, score_addr, slot53
+#               (pad_read.json whole) and actions ([{element_id, action_id}])
+#               for kit.ts alone; kit.ts adds pad_path from its last pad_read
+#               and refuses the play when it has none
 #   retime      read_after, entries, remove (retime_message says what each
 #               holds; one goes after every end read, even one that moves
 #               nothing, because its arrival clears retime_missed for it)
@@ -700,11 +703,11 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 #   skipped  seqs, count, clock_ms   (once, on the first frame)
 #   sent     seq, index, clock_ms_at_press, down_frame, up_frame, down_ms,
 #            up_ms, score_before, score_after (null when play stopped first),
-#            frame_gap_ms (null on the first frame), agent_note, step_ms (the
-#            measured frame step it was timed with), predicted_judge_ms (the
-#            judge time it was timed for), judged_ms (the judge time that
-#            really followed; null when play stopped first), judged_in_band,
-#            no_frame_in_band (true when no frame could land in its band)
+#            frame_gap_ms (null on the first read), agent_note, step_ms and
+#            predicted_judge_ms (both null: the pad read predicts nothing),
+#            judged_ms (the clock of the pad read it went down on, the time
+#            the game judged it at), judged_in_band, no_frame_in_band (true
+#            when a pad read came past its band before it went down)
 #   dropped  the same fields, the down and up ones and judged_ms null
 #   stop     reason, frame, clock_ms, wall_ms, cause (null, or what stopped
 #            the play from outside the scheduler), lift_error (null unless
@@ -874,15 +877,53 @@ def play_entry(seq: int, press: Any, after_seq: Optional[int]) -> dict:
     return entry
 
 
+# The Rewired actions slot 53 reads the kick with: GetButtonDown on actions 4
+# and 0x18, before its pad path test, so on both paths
+# (docs/clone-hero/code/6142/drums_input_source.asm lines 31 to 42, IN-118).
+SLOT53_KICK_ACTIONS = (4, 0x18)
+
+
+def kick_elements() -> List[int]:
+    """The kit elements bound to a kick action (KIT_BINDINGS against
+    SLOT53_KICK_ACTIONS), whose presses follow the GetButtonDown rule on
+    both pad paths."""
+    return sorted(e for e, (action, _name) in KIT_BINDINGS.items()
+                  if action in SLOT53_KICK_ACTIONS)
+
+
+# The cymbal actions slot 53 asks on its GetButtonDown path. Its GetButton
+# path asks the cymbals by other actions, 0x28 to 0x2B, and which of those
+# would answer which of the kit's cymbals is not read (IN-118 on
+# docs/clone-hero/07-internals.md), so a play on that path refuses them.
+SLOT53_DOWN_PATH_CYMBAL_ACTIONS = (0x25, 0x26, 0x27)
+
+
+def cymbal_elements() -> List[int]:
+    """The kit elements bound to a cymbal action (KIT_BINDINGS against
+    SLOT53_DOWN_PATH_CYMBAL_ACTIONS), whose presses the agent refuses on
+    the GetButton pad path."""
+    return sorted(e for e, (action, _name) in KIT_BINDINGS.items()
+                  if action in SLOT53_DOWN_PATH_CYMBAL_ACTIONS)
+
+
 def play_message(entries: Sequence[dict], *, clock_addr: int, score_addr: int,
                  score_delay_ms: float, start_lead_ms: float, cap_ms: float,
                  stall_ms: float, jump_back_ms: float,
-                 hold_frames: int = KIT_HOLD_FRAMES) -> dict:
+                 slot53: Optional[dict] = None) -> dict:
     """The `play` message: the whole schedule, and every number the agent
     plays it by. The caller passes its own numbers (the score delay, the
-    start lead, the run cap and the stop checks' stall and jump back);
-    this module adds the hold."""
-    return {"type": PLAY_TYPE, "entries": list(entries), "hold_frames": hold_frames,
+    start lead, the run cap and the stop checks' stall and jump back).
+    This module adds slot 53's block (pad_read.json whole, loaded when
+    `slot53` is None), each element's action (KIT_BINDINGS), the kick's
+    elements and the cymbals' elements. The pad path is not in it: the
+    agent takes it from its own pad_read on the same song and refuses the
+    play without one."""
+    return {"type": PLAY_TYPE, "entries": list(entries),
+            "slot53": load_pad_read() if slot53 is None else slot53,
+            "actions": [{"element_id": e, "action_id": a}
+                        for e, (a, _name) in sorted(KIT_BINDINGS.items())],
+            "kick_elements": kick_elements(),
+            "cymbal_elements": cymbal_elements(),
             "clock_addr": clock_addr, "score_addr": score_addr,
             "score_delay_ms": score_delay_ms, "start_lead_ms": start_lead_ms,
             "cap_ms": cap_ms, "stall_ms": stall_ms, "jump_back_ms": jump_back_ms}

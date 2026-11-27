@@ -1,22 +1,31 @@
-// The frame scheduler: given the whole press schedule once, it is called once
-// per game frame and says which kit elements to put down, which to lift, and
-// what to report. It holds design points 2 and 5 of
+// The press scheduler: given the whole press schedule once, it is called once
+// per pad read (the drums player's slot 53, IN-113 and IN-114 on
+// docs/clone-hero/07-internals.md) and says which kit elements the game is
+// answered "down" for on this read, which go back up, and what to report. It
+// holds design points 2 and 5 of
 // docs/superpowers/plans/2026-11-12-in-game-press-timing.md (removed; git show b971b235:docs/superpowers/plans/2026-11-12-in-game-press-timing.md); D339
 // in docs/audit/2026-10-03-fix-decisions.md holds the user's answers it follows.
 //
 // It is plain code with no game in it: no Frida, no il2cpp, no reads of its
-// own. kit.ts (task IG2) reads the clock and the score and does the writes;
-// tools/ch_mcp/tests/test_press_schedule.py drives it with plain Node. It holds
-// no number of its own: the hold, the start lead, the score delay, the cap,
-// the stall and the jump-back tolerance all come in the play message, which
-// Python builds (task IG3). The frame step is measured, and the one count it
-// keeps, JUDGE_FRAMES, is the game's (IN-93).
+// own. kit.ts reads the clock and the score at each pad read and answers the
+// game's reads; tools/ch_mcp/tests/test_press_schedule.py drives it with plain
+// Node. It holds no number of its own: the start lead, the score delay, the
+// cap, the stall, the jump-back tolerance, the pad path and the kick's
+// elements all come in the play message.
 //
-// ---- The contract (IG2's kit.ts and IG3's Python both use these names) ----
+// ---- The contract (kit.ts and kit_tools.py both use these names) ----
 //
-// The play message's numbers (PlayConfig), every time in ms:
+// The play message's fields (PlayConfig), every time in ms:
 //   entries         the schedule, a list of Entry
-//   hold_frames     frames a press stays down (an integer, 1 or more)
+//   pad_path        which Rewired read slot 53 asks the pads with: the word
+//                   "GetButtonDown" or "GetButton" (IN-118), as kit.ts's pad
+//                   read found it. Required; there is no default
+//   kick_elements   the kit element ids slot 53 reads with GetButtonDown on
+//                   either path (the kick, IN-118), a list of whole numbers
+//   cymbal_elements the kit element ids bound to the cymbal actions slot 53
+//                   asks on the GetButtonDown path only (IN-118), a list of
+//                   whole numbers. On the GetButton path the play, and any
+//                   retime, that presses one is refused
 //   start_lead_ms   on the first frame, heads whose at_ms is less than this
 //                   ahead of the clock are skipped, with their later groups
 //   score_delay_ms  how long after a release the score after is read
@@ -26,28 +35,30 @@
 //   jump_back_ms    how far the clock may fall back before play stops
 // The clock's and the score's addresses are kit.ts's, not this class's.
 //
-// ---- Which frame a press goes down on ----
+// ---- Which pad read a press goes down on ----
 //
-// The game judges a press at the song time of the frame that reads it
-// (SP-29 on docs/clone-hero/05-star-power.md). The clock this hook reads is
-// one frame old, and a press it writes is read one frame later (IN-93 on
-// docs/clone-hero/07-internals.md). So a press written on a frame is judged
-// JUDGE_FRAMES frame steps after that frame's clock. The step is measured:
-// the median of the clock's forward steps since play began, so one long
-// frame does not move it. Which moves count as steps is step()'s rule.
-// Nothing fires before one step is measured.
+// A pad answered inside slot 53 is judged in that same engine update, at the
+// engine clock it holds then (IN-114). kit.ts reads that clock as slot 53 is
+// entered and hands it to step(), so the clock step() gets is the exact time
+// a press answered on this read is judged at. Nothing is predicted, and how
+// long a frame takes changes nothing.
 //
-// On each frame the scheduler predicts the judge time of a press written now
-// (the clock plus JUDGE_FRAMES steps) and of one written on the next frame
-// (one step more). An entry goes down on the frame whose prediction is
-// nearest its at_ms among the frames inside its band and its window: it
-// fires now unless the next frame is also inside and nearer. When the frames
-// straddle the band (this frame is before it and the next past it), or a
-// frame lands past it, no frame can land in it: the entry then goes down on
-// the frame inside its window nearest the band, or nearest no_frame_aim_ms
-// when the entry gives one, and its event says no_frame_in_band. An entry
-// left with no frame inside its window is not sent: it is dropped, and its
-// event says no_frame_in_band.
+// An entry goes down on the first pad read whose clock is at or past its
+// at_ms and inside its band and its window: the same pick as the keys
+// route's play_chords in tools/ch_probe/experiments/play_chart.py. A read
+// before the band fires nothing and marks nothing. The first read past the
+// band's back edge marks the entry no_frame_in_band: it then goes down on the
+// first read inside its window at or past no_frame_aim_ms when the entry
+// gives one, else on that read itself, and its event says no_frame_in_band.
+// An entry with no read left inside its window is not sent: it is dropped.
+//
+// A press is answered "down" on one read and goes back up on the next. When
+// a pad may go down again is the game's rule (IN-119): on the GetButtonDown
+// path a pad may be answered down on back-to-back reads; on the GetButton
+// path a pad that went up on a read is answered not held on that read, so it
+// may go down again only on the read after. The kick is read with
+// GetButtonDown on both paths (IN-118), so its elements follow the
+// GetButtonDown rule whatever the pad path.
 //
 // One Entry (one Press of tools/ch_probe/experiments/play_chart.py), every
 // time in song ms:
@@ -60,56 +71,56 @@
 //                   Optional; with none, the band is the window
 //   window_from_ms  the front and back edge of its chord's hit window, both
 //   window_to_ms    inside (TM-25). Optional, both or neither: a probe entry
-//                   gives neither, and then fires on the frame nearest at_ms
-//                   with no edge at all
-//   no_frame_aim_ms when no frame can land in the band, the time the frame
-//                   pick aims at instead of the band (a squeeze-in's plain
-//                   fallback gives its chord's time); null or left out: the
-//                   band itself. Only with a band
-//   elements        the kit elements it writes, each {id, value}, as the
-//                   kit's press message carries them
+//                   gives neither, and then fires on the first read at or
+//                   past at_ms with no edge at all
+//   no_frame_aim_ms once a read has come past the band, the time the
+//                   fallback read waits for (a squeeze-in's plain fallback
+//                   gives its chord's time); null or left out: the first
+//                   read past the band. Only with a band
+//   elements        the kit elements it presses, each {id, value}, as the
+//                   kit's press message carries them; a number is also the
+//                   strength GetAxis is answered with
 //   after_seq       for a later order group, the seq of the group it goes
-//                   down the frame after; null for a head. A later group
-//                   fires on the first frame after that group's down frame
-//                   whose pads are free, and is dropped once its prediction
-//                   is past its window's back edge
+//                   down the read after; null for a head. A later group
+//                   fires on the first read after that group's down read
+//                   whose pads are free, and is dropped once a read is past
+//                   its window's back edge
 //   end_read_after  the chord whose Star Power end read retimes this entry
 //                   (Press.end_read_after), or null
 //
 // What step() and stop() return (Step):
-//   write           [{seq, elements}] to put down on this frame
-//   release         [{seq, elements}] to lift on this frame
+//   write           [{seq, elements}] answered down on this read
+//   release         [{seq, elements}] up from this read on
 //   events          the reports below, in the order they happened
 //
 // The event kinds, each with `kind` set to its name:
-//   "skipped"  once, on the first frame: seqs (the skipped entries' seqs,
+//   "skipped"  once, on the first read: seqs (the skipped entries' seqs,
 //              ascending),
-//              count (how many), clock_ms (the first frame's clock)
-//   "sent"     one per entry that was written, once its score after and its
-//              judge time are read, or play stopped: seq, index,
-//              clock_ms_at_press (the clock of its down frame), down_frame,
-//              up_frame, down_ms, up_ms, score_before (the score on its down
-//              frame), score_after (the score on the first frame at least
-//              score_delay_ms after its release; null when play stopped
-//              first), frame_gap_ms (wall time since the frame before its
-//              down frame; null on the first frame), agent_note, and:
-//                step_ms             the measured step it was timed with
-//                predicted_judge_ms  the judge time it was timed for
-//                judged_ms           the clock read JUDGE_FRAMES frames after
-//                                    its down frame, the song time the game
-//                                    judged it at (IN-93); null when play
-//                                    stopped first
+//              count (how many), clock_ms (the first read's clock)
+//   "sent"     one per entry that went down, once its score after is read,
+//              or play stopped: seq, index, clock_ms_at_press (the clock of
+//              its down read), down_frame and up_frame (the game frame of
+//              its down read and of the read it went up on), down_ms, up_ms,
+//              score_before (the score at its down read), score_after (the
+//              score at the first read at least score_delay_ms after it went
+//              up; null when play stopped first), frame_gap_ms (wall time
+//              since the read before its down read; null on the first read),
+//              agent_note, and:
+//                step_ms             null: no frame step is measured
+//                predicted_judge_ms  null: no judge time is predicted
+//                judged_ms           the clock of its down read, the song
+//                                    time the game judged it at (IN-114)
 //                judged_in_band      whether judged_ms is inside its band
 //                                    (its window when it has no band); null
-//                                    with neither, or with no judged_ms
-//                no_frame_in_band    true when no frame could land in its
-//                                    band and it took the fallback frame
-//   "dropped"  one per entry that came due with no frame left inside its
+//                                    with neither
+//                no_frame_in_band    true when a read came past its band
+//                                    first, and it took the fallback read
+//   "dropped"  one per entry that came due with no read left inside its
 //              window, and one per later group whose head was dropped: the
-//              same fields as "sent", with clock_ms_at_press, step_ms and
-//              predicted_judge_ms those of the frame it was dropped on,
-//              down_frame, up_frame, down_ms, up_ms, judged_ms and
-//              judged_in_band null, and score_after equal to score_before
+//              same fields as "sent", with clock_ms_at_press that of the
+//              read it was dropped on, down_frame, up_frame, down_ms, up_ms,
+//              judged_ms and judged_in_band null, and score_after equal to
+//              score_before
 //   "stop"     once, last: reason, frame (null for stop()), clock_ms (the
 //              last clock seen), wall_ms
 // agent_note is "" or "retime_missed": the entry has an end_read_after whose
@@ -163,9 +174,16 @@ export interface Entry {
     end_read_after: number | null;
 }
 
+// The two Rewired reads slot 53 may ask the pads with (IN-118).
+export const PAD_PATH_DOWN = "GetButtonDown";
+export const PAD_PATH_HELD = "GetButton";
+export type PadPath = typeof PAD_PATH_DOWN | typeof PAD_PATH_HELD;
+
 export interface PlayConfig {
     entries: Entry[];
-    hold_frames: number;
+    pad_path: PadPath;
+    kick_elements: number[];
+    cymbal_elements: number[];
     start_lead_ms: number;
     score_delay_ms: number;
     cap_ms: number;
@@ -204,14 +222,11 @@ interface Slot {
     scoreBefore: number | null;
     frameGapMs: number | null;
     note: string;
-    // The step and the predicted judge time of the frame it went down or was
-    // dropped on.
-    stepMs: number | null;
-    predictedMs: number | null;
-    // No frame could land in its band, so it takes the fallback frame.
+    // A read came past its band before it went down, so it takes the
+    // fallback read.
     noFrameInBand: boolean;
-    // Step calls since its down frame, until the judge time is read.
-    stepsSinceDown: number;
+    // The pad read it went down on, counted from the play's first.
+    downRead: number | null;
     judgedMs: number | null;
     // Its place in `slots`' order, which the releases and reports of one
     // frame keep.
@@ -221,79 +236,6 @@ interface Slot {
 }
 
 const RETIME_MISSED = "retime_missed";
-
-// A press written on a frame is judged this many frame steps after the clock
-// read on that frame: the clock is a frame old, and the write is read a frame
-// later (IN-93 on docs/clone-hero/07-internals.md).
-export const JUDGE_FRAMES = 2;
-
-// The median of every number added, kept in two heaps: the low half, largest
-// first, and the high half, smallest first.
-class RunningMedian {
-    low: number[] = [];
-    high: number[] = [];
-
-    add(v: number): void {
-        if (this.low.length === 0 || v <= this.low[0]) {
-            heapPush(this.low, v, (a, b) => a > b);
-        } else {
-            heapPush(this.high, v, (a, b) => a < b);
-        }
-        if (this.low.length > this.high.length + 1) {
-            heapPush(this.high, heapPop(this.low, (a, b) => a > b), (a, b) => a < b);
-        } else if (this.high.length > this.low.length) {
-            heapPush(this.low, heapPop(this.high, (a, b) => a < b), (a, b) => a > b);
-        }
-    }
-
-    // null until a number is added.
-    median(): number | null {
-        if (this.low.length === 0) {
-            return null;
-        }
-        return this.low.length > this.high.length ? this.low[0] : (this.low[0] + this.high[0]) / 2;
-    }
-}
-
-// `first(a, b)` is true when a belongs nearer the top of the heap than b.
-function heapPush(h: number[], v: number, first: (a: number, b: number) => boolean): void {
-    h.push(v);
-    let i = h.length - 1;
-    while (i > 0) {
-        const up = (i - 1) >> 1;
-        if (!first(h[i], h[up])) {
-            break;
-        }
-        [h[i], h[up]] = [h[up], h[i]];
-        i = up;
-    }
-}
-
-function heapPop(h: number[], first: (a: number, b: number) => boolean): number {
-    const top = h[0];
-    const last = h.pop() as number;
-    if (h.length !== 0) {
-        h[0] = last;
-        let i = 0;
-        for (;;) {
-            const l = 2 * i + 1;
-            const r = l + 1;
-            let best = i;
-            if (l < h.length && first(h[l], h[best])) {
-                best = l;
-            }
-            if (r < h.length && first(h[r], h[best])) {
-                best = r;
-            }
-            if (best === i) {
-                break;
-            }
-            [h[i], h[best]] = [h[best], h[i]];
-            i = best;
-        }
-    }
-    return top;
-}
 
 function inWindow(w: Window | null, ms: number): boolean {
     return w === null || (ms >= w.from_ms && ms <= w.to_ms);
@@ -315,26 +257,52 @@ function bandOf(e: Entry): Band | null {
     return e.window === null ? null : { from_ms: e.window.from_ms, to_ms: e.window.to_ms, from_strict: false };
 }
 
-// How far a judge time `ms` is from where the entry aims, in its normal pick
-// or, once no frame can land in its band, its fallback pick.
-function distance(e: Entry, fallback: boolean, ms: number): number {
-    if (!fallback) {
-        return Math.abs(ms - e.at_ms);
-    }
-    if (e.no_frame_aim_ms !== null) {
-        return Math.abs(ms - e.no_frame_aim_ms);
-    }
-    const b = bandOf(e) as Band;
-    return ms < b.from_ms ? b.from_ms - ms : ms > b.to_ms ? ms - b.to_ms : 0;
-}
-
-// Whether the entry may go down on a frame whose judge time is `ms`.
-function allowed(e: Entry, fallback: boolean, ms: number): boolean {
+// Whether a head goes down on a read judged at `ms`: the first read at or
+// past where it aims, inside its window, and inside its band unless a read
+// has already come past the band (`fallback`). In its fallback it aims at
+// no_frame_aim_ms when it gives one; with none, at the first read past the
+// band, which is the read that turned it to its fallback.
+function fires(e: Entry, fallback: boolean, ms: number): boolean {
     if (!inWindow(e.window, ms)) {
         return false;
     }
+    if (fallback) {
+        return e.no_frame_aim_ms === null || ms >= e.no_frame_aim_ms;
+    }
     const b = bandOf(e);
-    return fallback || b === null || inBand(b, ms);
+    return ms >= e.at_ms && (b === null || inBand(b, ms));
+}
+
+function readPadPath(raw: unknown): PadPath {
+    if (raw !== PAD_PATH_DOWN && raw !== PAD_PATH_HELD) {
+        fail(`"pad_path" is "${PAD_PATH_DOWN}" or "${PAD_PATH_HELD}", as the pad read found it; `
+             + `a play with no pad path is refused: ${JSON.stringify(raw)}`);
+    }
+    return raw;
+}
+
+function readElementIds(raw: unknown, key: string): Set<number> {
+    if (!Array.isArray(raw) || raw.some((id) => !Number.isInteger(id))) {
+        fail(`"${key}" is a list of whole element ids: ${JSON.stringify(raw)}`);
+    }
+    return new Set(raw as number[]);
+}
+
+// On the GetButton path slot 53 asks the cymbals by other actions than the
+// ones the kit binds them to, and which would answer which cymbal is not
+// read, so no entry there may press a cymbal (IN-118).
+function refuseCymbalsOnHeldPath(path: PadPath, cymbals: Set<number>, entries: Entry[]): void {
+    if (path !== PAD_PATH_HELD) {
+        return;
+    }
+    for (const e of entries) {
+        const hit = e.elements.find((el) => cymbals.has(el.id));
+        if (hit !== undefined) {
+            fail(`entry ${e.seq} presses cymbal element ${hit.id} on the ${PAD_PATH_HELD} pad path, `
+                 + "where slot 53 asks the cymbals by other actions than the kit binds them to "
+                 + "(IN-118 on docs/clone-hero/07-internals.md); refused");
+        }
+    }
 }
 
 function fail(what: string): never {
@@ -484,8 +452,8 @@ function readSeqs(raw: unknown): number[] {
     return raw as number[];
 }
 
-// A head that is not yet in its fallback pick does nothing on a frame whose
-// next-frame judge time is below this: it cannot fire before its window's
+// A head that is not yet in its fallback pick does nothing on a read whose
+// clock is below this: it cannot fire before its window's
 // front edge (or, with no window, its band's front edge, or with neither its
 // at_ms), and cannot turn to its fallback or be dropped before its band's or
 // window's back edge. step() looks at no head before this, which is what keeps
@@ -502,7 +470,7 @@ function freshSlot(entry: Entry, order: number): Slot {
     return {
         entry, state: "pending", outcome: null, clockMs: null, downFrame: null, downMs: null,
         upFrame: null, upMs: null, scoreBefore: null, frameGapMs: null, note: "",
-        stepMs: null, predictedMs: null, noFrameInBand: false, stepsSinceDown: 0, judgedMs: null,
+        noFrameInBand: false, downRead: null, judgedMs: null,
         order, wakeMs: wakeMs(entry),
     };
 }
@@ -551,7 +519,11 @@ function removeSorted(list: Slot[], from: number, s: Slot, order: (a: Slot, b: S
 }
 
 export class PressSchedule {
-    holdFrames: number;
+    padPath: PadPath;
+    kickElements: Set<number>;
+    cymbalElements: Set<number>;
+    // How many pad reads step() has been called for.
+    reads: number;
     startLeadMs: number;
     scoreDelayMs: number;
     capMs: number;
@@ -568,11 +540,6 @@ export class PressSchedule {
     lastClock: number | null;
     lastMove: number | null;
     stopReason: string | null;
-    // The clock of the frame before, every frame, whether that frame's clock
-    // had moved from the frame before it, and the steps measured.
-    frameClock: number | null;
-    frameMoved: boolean;
-    steps: RunningMedian;
     // Whether the clock has moved since the first frame. Until it has, a
     // still clock is a song held before its release, not a stall.
     clockMoved: boolean;
@@ -588,9 +555,8 @@ export class PressSchedule {
     //   fallback    pending heads in their fallback pick
     //   waiting     head seq -> its pending later groups, while it is pending
     //   ready       pending later groups whose head is settled
-    //   down, up    slots held down, and lifted but not yet reported
-    //   judging     slots written whose judge time is not yet read
-    //   open        how many slots are not yet reported
+    //   down, up    slots down on the last read, and up but not yet reported
+    //   open       how many slots are not yet reported
     heads: Slot[];
     headsFrom: number;
     planHeads: Slot[];
@@ -599,7 +565,6 @@ export class PressSchedule {
     ready: Set<Slot>;
     down: Set<Slot>;
     up: Set<Slot>;
-    judging: Set<Slot>;
     open: number;
     nextOrder: number;
     // Head seq -> the seqs of every slot, in any state, whose after_seq names
@@ -618,11 +583,15 @@ export class PressSchedule {
     // is called at most once per step.
     constructor(config: PlayConfig, readScore: () => number) {
         const c = config as unknown as { [key: string]: unknown };
-        const hold = needNumber(c, "hold_frames", "play");
-        if (!Number.isInteger(hold) || hold < 1) {
-            fail(`"hold_frames" is a whole number of 1 or more: ${hold}`);
+        // The play's own hold went with the frame pick: how soon a pad goes
+        // down again is the game's rule for its pad path (IN-119).
+        if (c.hold_frames !== undefined) {
+            fail(`play gives "hold_frames", which the pad path replaced; see the contract above`);
         }
-        this.holdFrames = hold;
+        this.padPath = readPadPath(c.pad_path);
+        this.kickElements = readElementIds(c.kick_elements, "kick_elements");
+        this.cymbalElements = readElementIds(c.cymbal_elements, "cymbal_elements");
+        this.reads = 0;
         this.startLeadMs = needNumber(c, "start_lead_ms", "play");
         this.scoreDelayMs = needNumber(c, "score_delay_ms", "play");
         this.capMs = needNumber(c, "cap_ms", "play");
@@ -630,6 +599,7 @@ export class PressSchedule {
         this.jumpBackMs = needNumber(c, "jump_back_ms", "play");
         this.readScore = readScore;
         const entries = readEntries(c.entries);
+        refuseCymbalsOnHeldPath(this.padPath, this.cymbalElements, entries);
         this.slots = new Map(entries.map((e, i): [number, Slot] => [e.seq, freshSlot(e, i)]));
         this.nextOrder = entries.length;
         this.checkHeads(this.slots);
@@ -645,9 +615,6 @@ export class PressSchedule {
         this.lastClock = null;
         this.lastMove = null;
         this.stopReason = null;
-        this.frameClock = null;
-        this.frameMoved = false;
-        this.steps = new RunningMedian();
         this.clockMoved = false;
         this.heads = [];
         this.headsFrom = 0;
@@ -657,14 +624,13 @@ export class PressSchedule {
         this.ready = new Set();
         this.down = new Set();
         this.up = new Set();
-        this.judging = new Set();
         this.open = 0;
         this.examined = 0;
         this.queue();
     }
 
-    // Builds the pending queues from `slots`, at load. The held, lifted and
-    // judging sets hold no pending slot, so a retime leaves them as they are.
+    // Builds the pending queues from `slots`, at load. The down and up
+    // sets hold no pending slot, so a retime leaves them as they are.
     queue(): void {
         const heads: Slot[] = [];
         this.fallback = new Set();
@@ -728,15 +694,15 @@ export class PressSchedule {
         return out;
     }
 
-    // The pending slots that may act on this frame, by plan: the heads whose
-    // wakeMs the next frame's judge time has reached, the heads in their
-    // fallback pick, and the later groups whose head is settled.
-    candidates(nextMs: number | null): Slot[] {
+    // The pending slots that may act on this read, by plan: the heads whose
+    // wakeMs the read's clock has reached, the heads in their fallback pick,
+    // and the later groups whose head is settled.
+    candidates(nowMs: number): Slot[] {
         const out: Slot[] = [];
-        if (nextMs !== null) {
+        {
             const live: Slot[] = [];
             let j = this.headsFrom;
-            while (j < this.heads.length && this.heads[j].wakeMs <= nextMs) {
+            while (j < this.heads.length && this.heads[j].wakeMs <= nowMs) {
                 this.examined += 1;
                 if (this.heads[j].state === "pending") {
                     live.push(this.heads[j]);
@@ -775,14 +741,18 @@ export class PressSchedule {
         }
     }
 
-    // One game frame: `frame` is its frame number, `clockMs` the song clock
-    // and `wallMs` the wall time, both in ms.
+    // One pad read: `frame` is the game frame it runs in, `clockMs` the
+    // engine clock as the read is entered, which is the song time a press
+    // answered on it is judged at (IN-114), and `wallMs` the wall time, both
+    // in ms.
     step(frame: number, clockMs: number, wallMs: number): Step {
         const out: Step = { write: [], release: [], events: [] };
         this.examined = 0;
         if (this.stopReason !== null) {
             return out;
         }
+        const read = this.reads;
+        this.reads += 1;
         const gap = this.lastWall === null ? null : wallMs - this.lastWall;
         this.lastWall = wallMs;
         let score: number | null = null;
@@ -810,52 +780,35 @@ export class PressSchedule {
             }
         }
 
-        // A step is a forward move of the clock from the frame before, when
-        // that frame's own clock had moved too. A frame whose clock held
-        // still or fell back measures nothing, and neither does the move out
-        // of a still frame: when a held song is let go, the clock leaps from
-        // where it stood, and that leap is not one frame's step. The first
-        // frame has no frame before it, so it counts as still.
-        const moved = this.frameClock !== null && clockMs !== this.frameClock;
-        if (moved && this.frameMoved && clockMs > (this.frameClock as number)) {
-            this.steps.add(clockMs - (this.frameClock as number));
-        }
-        this.frameMoved = moved;
-        this.frameClock = clockMs;
-        const stepMs = this.steps.median();
-        // The judge time of a press written on this frame and on the next.
-        const nowMs = stepMs === null ? null : clockMs + JUDGE_FRAMES * stepMs;
-        const nextMs = stepMs === null ? null : (nowMs as number) + stepMs;
+        // A press answered on this read is judged at this read's clock.
+        const now = clockMs;
 
-        // The clock read JUDGE_FRAMES frames after a down frame is the song
-        // time its press was judged at (IN-93).
-        for (const s of this.judging) {
-            this.examined += 1;
-            s.stepsSinceDown += 1;
-            if (s.stepsSinceDown === JUDGE_FRAMES) {
-                s.judgedMs = clockMs;
-                this.judging.delete(s);
-            }
-        }
-
-        // Releases come first; a pad lifted on this frame takes no new press
-        // until the next one.
+        // Every press down on the read before goes up first. On the
+        // GetButton path slot 53 needs a read that sees a pad not held before
+        // it counts that pad again, so a pad that goes up on this read takes
+        // no new press until the next one; the kick, read with GetButtonDown
+        // on both paths, and every pad on the GetButtonDown path may go down
+        // again at once (IN-118, IN-119).
         const busy = new Set<number>();
         const lifting: Slot[] = [];
         for (const s of this.down) {
             this.examined += 1;
-            if (frame >= (s.downFrame as number) + this.holdFrames) {
+            if (read > (s.downRead as number)) {
                 lifting.push(s);
             }
         }
         for (const s of lifting.sort(byOrder)) {
             this.lift(s, frame, wallMs, out);
-            for (const e of s.entry.elements) {
-                busy.add(e.id);
+            if (this.padPath === PAD_PATH_HELD) {
+                for (const e of s.entry.elements) {
+                    if (!this.kickElements.has(e.id)) {
+                        busy.add(e.id);
+                    }
+                }
             }
         }
 
-        const pending = this.candidates(nextMs);
+        const pending = this.candidates(now);
         // A slot settled on this frame frees its later groups; one that comes
         // after it by plan is looked at on this frame too, in its place.
         const settled = (s: Slot, at: number): void => {
@@ -876,13 +829,10 @@ export class PressSchedule {
             let headLost = false;
             if (e.after_seq !== null) {
                 const head = this.slots.get(e.after_seq) as Slot;
-                if (head.outcome === null || (head.outcome === "sent" && frame <= (head.downFrame as number))) {
+                if (head.outcome === null || (head.outcome === "sent" && read <= (head.downRead as number))) {
                     continue;
                 }
                 headLost = head.outcome !== "sent";
-            }
-            if (!headLost && (nowMs === null || nextMs === null)) {
-                continue;  // no step measured yet
             }
             const note = e.end_read_after !== null && !this.retimedReads.has(e.end_read_after)
                 ? RETIME_MISSED : "";
@@ -893,8 +843,6 @@ export class PressSchedule {
                 s.scoreBefore = scoreNow();
                 s.frameGapMs = gap;
                 s.note = note;
-                s.stepMs = stepMs;
-                s.predictedMs = nowMs;
                 out.events.push(this.event(s, s.scoreBefore));
                 settled(s, i);
             };
@@ -902,11 +850,9 @@ export class PressSchedule {
                 drop();
                 continue;
             }
-            const now = nowMs as number;
-            const next = nextMs as number;
             let fire: boolean;
             if (e.after_seq !== null) {
-                // A later group goes down the frame after the group it
+                // A later group goes down the read after the group it
                 // follows, so the game scores the groups in order (SC-38 on
                 // docs/clone-hero/06-scoring.md), unless its window is gone.
                 if (e.window !== null && now > e.window.to_ms) {
@@ -916,10 +862,9 @@ export class PressSchedule {
                 fire = true;
             } else {
                 const band = bandOf(e);
-                if (!s.noFrameInBand && band !== null && !inBand(band, now)
-                    && (now > band.to_ms || next > band.to_ms)) {
-                    // This frame is past the band, or before it with the next
-                    // one past it: no frame lands inside.
+                if (!s.noFrameInBand && band !== null && now > band.to_ms) {
+                    // This read is past the band, and no read before it took
+                    // the press: none lands inside now.
                     s.noFrameInBand = true;
                     this.fallback.add(s);
                 }
@@ -927,9 +872,7 @@ export class PressSchedule {
                     drop();
                     continue;
                 }
-                const fb = s.noFrameInBand;
-                fire = allowed(e, fb, now)
-                    && !(allowed(e, fb, next) && distance(e, fb, next) < distance(e, fb, now));
+                fire = fires(e, s.noFrameInBand, now);
             }
             if (!fire || e.elements.some((el) => this.held.has(el.id) || busy.has(el.id))) {
                 continue;
@@ -938,16 +881,15 @@ export class PressSchedule {
             this.ready.delete(s);
             this.fallback.delete(s);
             this.down.add(s);
-            this.judging.add(s);
             s.outcome = "sent";
             s.clockMs = clockMs;
             s.downFrame = frame;
+            s.downRead = read;
             s.downMs = wallMs;
             s.scoreBefore = scoreNow();
             s.frameGapMs = gap;
             s.note = note;
-            s.stepMs = stepMs;
-            s.predictedMs = now;
+            s.judgedMs = now;
             for (const el of e.elements) {
                 this.held.set(el.id, e.seq);
                 busy.add(el.id);
@@ -989,6 +931,7 @@ export class PressSchedule {
             fail(`a retime needs a whole "read_after": ${JSON.stringify(readAfter)}`);
         }
         const entries = readEntries(raw);
+        refuseCymbalsOnHeldPath(this.padPath, this.cymbalElements, entries);
         const remove = readSeqs(rawRemove);
         this.retimeExamined = 0;
         const listed = new Set(entries.map((e) => e.seq));
@@ -1269,8 +1212,8 @@ export class PressSchedule {
             score_after: scoreAfter,
             frame_gap_ms: s.frameGapMs,
             agent_note: s.note,
-            step_ms: s.stepMs,
-            predicted_judge_ms: s.predictedMs,
+            step_ms: null,
+            predicted_judge_ms: null,
             judged_ms: s.judgedMs,
             judged_in_band: band === null || s.judgedMs === null ? null : inBand(band, s.judgedMs),
             no_frame_in_band: s.noFrameInBand,

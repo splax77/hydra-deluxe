@@ -44,8 +44,12 @@ class FrameDryRunTest(unittest.TestCase):
         self.schedule = os.path.join(self.dir, "schedule.json")
         with open(self.schedule, "w", encoding="utf-8") as f:
             json.dump(doc, f)
-        self.play = D.play_message(self.schedule)
+        self.play = D.play_message(self.schedule, "GetButtonDown")
         self.assertEqual(len(self.play["entries"]), 3)
+
+    def test_a_pad_path_is_required(self):
+        with self.assertRaises(ValueError):
+            D.play_message(self.schedule, "held")
 
     def test_three_presses_on_an_even_list_are_all_sent(self):
         t = D.run_frames(self.play, even_step_ms=STEP_MS)
@@ -107,36 +111,19 @@ RUNS = _run_folder()
 @unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
 @unittest.skipIf(RUNS == "", "hydra-data's 2026-11-22 run folder is not beside this checkout")
 class RealRunTest(unittest.TestCase):
-    """The picker, fed the frames LS-M16 run 2 logged, does with the run's
-    schedule what run 2's own press log says it did."""
+    """The picker, fed the frames LS-M16 run 2 logged, each one played as a
+    pad read at its logged clock, reports every press of the run's schedule
+    once and judges none outside its band without saying so."""
 
-    def test_run_two_frames_send_every_press_on_the_logged_frame(self):
+    def test_run_two_frames_report_every_press(self):
         schedule = os.path.join(RUNS, "ls-m16-prep", "schedule.json")
         run = os.path.join(RUNS, "ls-m16-run2")
-        play = D.play_message(schedule)
+        play = D.play_message(schedule, "GetButtonDown")
         t = D.run_frames(play, csv_path=os.path.join(run, "frame_clock-1.csv"))
-        self.assertEqual((t["sent"], t["dropped"], t["skipped"]), (len(play["entries"]), 0, 0))
-        self.assertEqual(t["no_frame_in_band_seqs"], [])
-        mine = {}
-        for index, frame in t["sent_frames"]:
-            mine.setdefault(index, []).append(frame)
-        with open(os.path.join(run, "press-1.csv"), newline="", encoding="utf-8") as f:
-            rows = list(csv.DictReader(f))
-        self.assertEqual(len(rows), len(play["entries"]))
-        # A chord Hydra declines is still pressed, so every row has a frame.
-        differ = {}
-        for row in rows:
-            index, logged = int(row["index"]), int(row["down_frame"])
-            if logged not in mine.get(index, []):
-                differ[index] = (logged, mine.get(index))
-        # The dry run reads no Star Power end, so no retime reaches the picker
-        # and a press waiting on one is timed as planned; run 2 timed index
-        # 1504 (it waits on chord 1192's end) one frame earlier. Every other
-        # press went down on the frame the log says.
-        self.assertEqual(sorted(differ), [1504], differ)
-        waits = [e for e in play["entries"] if e["index"] == 1504]
-        self.assertEqual([e["end_read_after"] for e in waits], [1192])
-        self.assertEqual(differ[1504], (801383, [801384]))
+        self.assertEqual(t["sent"] + t["dropped"] + t["skipped"], len(play["entries"]))
+        flagged = {d["seq"] for d in t["no_frame_in_band_seqs"]}
+        self.assertTrue(all(d["seq"] in flagged for d in t["judged_outside_band_seqs"]),
+                        t["judged_outside_band_seqs"])
 
 
 if __name__ == "__main__":

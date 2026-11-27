@@ -225,10 +225,11 @@ class Press:
 
     @property
     def no_frame_aim_ms(self) -> Optional[float]:
-        """Where the kit agent aims a banded press when no frame lands in its
-        band: the judge time of the press's `plain` fallback (a squeeze-in
-        is pressed plain, at its chord's time, once its band is lost), None
-        for every other press, which then takes the frame nearest its band."""
+        """Where the kit agent aims a banded press once a pad read has come
+        past its band: the judge time of the press's `plain` fallback (a
+        squeeze-in is pressed plain, at its chord's time, once its band is
+        lost), None for every other press, which then takes that first read
+        past its band."""
         if self.band is None or self.fallback is None or self.fallback.get("action") != FALLBACK_PLAIN:
             return None
         return self.chart_ms + self.fallback["aim_ms"]
@@ -1201,12 +1202,15 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
     play_chords would for the same press (design points 1 to 5 of
     docs/superpowers/plans/2026-11-12-in-game-press-timing.md (removed; git show b971b235:docs/superpowers/plans/2026-11-12-in-game-press-timing.md)).
     The agent
-    fires every press on the game's frames; nothing here waits for a press
-    time. kit_tools' contract block names every message and event field.
+    decides every press inside the drums player's pad reads, and refuses the
+    play until a pad read has given it the pad path; nothing here waits for
+    a press time. kit_tools' contract block names every message and event
+    field.
 
     `player` is a kit_tools.GamePlayer (post, events, alive). A row's
-    `clock_ms_at_press` is the clock of the frame the press went down on,
-    or was dropped on; `score_before` is the score on that frame and
+    `clock_ms_at_press` is the clock of the pad read the press went down on,
+    or was dropped on, and `judged_ms` is that same clock for a press that
+    went down; `score_before` is the score at that read and
     `score_after` the agent's read after the release. `wall_s_at_read` and
     `wall_s_at_reply` are the down and up times the agent stamped, in
     seconds. The timing columns stay empty; `frame_gap_ms` and `agent_note`
@@ -1705,8 +1709,9 @@ def live_in_game(chords: Sequence[Chord], *, player,
     """The kit route: open the game read-only, find the engine, work out the
     strengths (with_axes), and hand the run to play_in_game on `player` (a
     kit_tools.GamePlayer), with the engine's clock and score addresses and
-    its Star Power end read, so the game times each press on its own frames.
-    Then it waits for the play's frame clock logs (collect_frame_clock),
+    its Star Power end read, so each press is decided inside the game's own
+    pad reads. `find_engine` is where a caller runs anything the play needs
+    once the song is found, such as ch_play_chart's pad read. Then it waits for the play's frame clock logs (collect_frame_clock),
     before the caller closes `player`. The keys route is live_play.
     LIVE-ONLY."""
     out = sys.stdout if out is None else out
