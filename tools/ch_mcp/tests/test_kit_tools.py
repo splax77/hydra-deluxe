@@ -8,6 +8,7 @@ methods KitTools calls, and the clock is a fake that sleeping moves.
 from __future__ import annotations
 
 import csv
+import dataclasses
 import functools
 import io
 import json
@@ -41,6 +42,7 @@ from tools.ch_probe.experiments import overlay_logs, play_chart  # noqa: E402
 from tools.ch_probe.input_driver import Lane  # noqa: E402
 from tools.ch_probe.tests import fakes  # noqa: E402
 from tools.ch_probe.tests.test_play_chart import _FakeSongClock, _FakeTime  # noqa: E402
+from tools.ch_mcp.tests import test_press_schedule as TPS  # noqa: E402
 
 BACKUP_LINE = "backup folder: X (taken now)"
 
@@ -1587,7 +1589,7 @@ class GamePlayerTest(unittest.TestCase):
         agent = FakeListenAgent()
         player = K.GamePlayer(agent)
         first = {"kind": K.EVENT_SKIPPED, "seqs": [], "count": 0, "clock_ms": 0.0}
-        batch = [{"kind": K.EVENT_SENT, "seq": 0}, {"kind": K.EVENT_DROPPED, "seq": 1}]
+        batch = [{"kind": K.EVENT_SENT, "seq": 0}, {"kind": K.EVENT_SENT, "seq": 1}]
         last = {"kind": K.EVENT_STOP, "reason": K.STOP_REASON_DONE}
         agent.listener(first)
         agent.listener({"type": K.PLAY_EVENTS_TYPE, "events": batch})
@@ -1909,16 +1911,25 @@ class PlayEntryTest(unittest.TestCase):
         for key in ("band", "window_from_ms", "window_to_ms", "no_frame_aim_ms"):
             self.assertNotIn(key, entry)
 
-    def test_a_banded_press_with_a_plain_fallback_sends_where_it_goes_when_no_frame_lands(self):
-        # A squeeze-in: its band ends at the Star Power end, and with no frame
-        # in it the press goes plain, at its fallback's aim.
+    def test_an_entry_carries_no_fallback_aim_and_no_end_read(self):
+        # The agent presses on the first pad read at or past at_ms, so an
+        # entry carries no aim for a band no read lands in and no end read
+        # to retime from, whatever the press holds. A press is given a
+        # fallback and an end read while play_chart.Press still has those
+        # fields. It fails if play_entry sends either key again.
         band = {"from_ms": 914.0, "to_ms": 990.0, "from_strict": False}
+        held = {f.name for f in dataclasses.fields(play_chart.Press)}
+        extra = {}
+        if "fallback" in held:
+            extra["fallback"] = {"action": play_chart.FALLBACK_PLAIN, "aim_ms": 0.0}
+        if "end_read_after" in held:
+            extra["end_read_after"] = 6
         press = _press(aim_ms=-38.0, band=band, window_from_ms=914.0, window_to_ms=1086.0,
-                       fallback={"action": play_chart.FALLBACK_PLAIN, "aim_ms": 0.0})
+                       **extra)
         entry = K.play_entry(1, press, None)
         self.assertEqual(entry["at_ms"], 962.0)
-        self.assertEqual(entry["no_frame_aim_ms"], 1000.0)
-        self.assertEqual(entry["no_frame_aim_ms"], press.no_frame_aim_ms)
+        for key in ("no_frame_aim_ms", "end_read_after"):
+            self.assertNotIn(key, entry)
 
     def test_a_later_group_names_the_seq_it_follows_and_no_gap(self):
         entry = K.play_entry(5, _press(group=1, follows=0), 4)
@@ -1935,20 +1946,28 @@ class PressEventFieldsTest(unittest.TestCase):
             self.assertIn(column, K.PRESS_EVENT_FIELDS)
         self.assertEqual(len(overlay_logs.FRAME_PICK_PRESS_COLUMNS), 3)
 
-    def test_a_press_event_says_whether_a_frame_landed_in_its_band(self):
-        self.assertIn("no_frame_in_band", K.PRESS_EVENT_FIELDS)
-        self.assertIn("judged_in_band", K.PRESS_EVENT_FIELDS)
-        self.assertEqual(K.NOTE_NO_FRAME_IN_BAND, "no_frame_in_band")
-        self.assertNotEqual(K.NOTE_NO_FRAME_IN_BAND, K.NOTE_RETIME_MISSED)
+    @unittest.skipIf(TPS.NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
+    def test_the_fields_are_the_ones_the_schedulers_sent_event_holds(self):
+        # One press run through press_schedule.ts: the fields of the event it
+        # sends, less its kind, are PRESS_EVENT_FIELDS. It fails if kit_tools
+        # asks for a field the agent no longer sends, such as a band flag or
+        # a retime note, or misses one it sends.
+        out = TPS.run(TPS.play([TPS.entry(1, 1000.0)], start_lead_ms=1.0),
+                      TPS.ticks(990.0, 3.0, 10), stop_after=True)
+        (sent,) = [e for r in out for e in r["events"] if e["kind"] == K.EVENT_SENT]
+        self.assertEqual(set(sent) - {"kind"}, set(K.PRESS_EVENT_FIELDS))
 
-    def test_each_note_word_is_its_own(self):
-        # A row's agent_note joins its words with spaces and a reader tells
-        # the causes apart by word, so no word may equal another or hold a
-        # space.
-        words = (K.NOTE_RETIME_MISSED, K.NOTE_NO_FRAME_IN_BAND, K.NOTE_BAND_EMPTIED_BY_READ)
-        self.assertEqual(len(set(words)), len(words))
-        for word in words:
-            self.assertNotIn(" ", word)
+
+class NoRetimeTest(unittest.TestCase):
+    def test_kit_tools_has_no_retime_message(self):
+        # The agent presses each entry on the first pad read at or past its
+        # aim and takes no retime, so kit_tools builds none and names no
+        # message type "retime". It fails if a retime message comes back.
+        self.assertFalse(hasattr(K, "retime_message"))
+        self.assertFalse(hasattr(K, "RETIME_TYPE"))
+        names = [name for name, value in vars(K).items()
+                 if isinstance(value, str) and value == "retime"]
+        self.assertEqual(names, [])
 
 
 class StatusTest(Rig):
