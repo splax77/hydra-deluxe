@@ -919,13 +919,23 @@ private:
     // shared ones (skips_after_fold), into out_ticks_[*begin, *end). Its own
     // keep the e_offset branch_activate stamped on them; a shared one gets
     // the variant's own, from its ready time (variant_e_offset), as
-    // own_early_fill reads it.
+    // own_early_fill reads it. A variant not ready at the fold became ready
+    // at the same phrase as its leader, so a shared fill keeps the leader's
+    // figure, as own_early_fill keeps the leader's e_offset then.
     void splice_skips(const Variant& var, int32_t lead_begin, int32_t lead_end,
                       int32_t* begin, int32_t* end) {
-        // Read before the pushes below, which can reallocate out_ticks_.
+        // Read before the pushes below, which can reallocate out_ticks_ and
+        // out_tick_e_offsets_.
         const std::vector<int64_t> shared = skips_after_fold(var, lead_begin, lead_end);
+        std::vector<double> lead_figures;
+        for (int32_t k = lead_begin; k < lead_end; ++k)
+            if (out_ticks_[(size_t)k] > var.fold_tick)
+                lead_figures.push_back(out_tick_e_offsets_[(size_t)k]);
         emit_fills(var.skip_tail, begin, end);
-        for (const int64_t t : shared) push_out_tick(t, variant_e_offset(var, fill_deadline_at(t)));
+        for (size_t i = 0; i < shared.size(); ++i) {
+            const double own = variant_e_offset(var, fill_deadline_at(shared[i]));
+            push_out_tick(shared[i], has_value(own) ? own : lead_figures[i]);
+        }
         *end = (int32_t)out_ticks_.size();
     }
     // The e_offset at a fill with deadline `deadline`, from a folded
