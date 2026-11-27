@@ -308,15 +308,16 @@ TEST_CASE("schedule: every timed squeeze plans its end by the effective multipli
                 // split_at_lead writes the anchor's aim as its lead, negative
                 // when the anchor is pressed early.
                 const double lead = std::abs(q["anchor_aim_ms"].get<double>());
-                const double moved = q["planned_end_ms"].get<double>() - song.timing().timecode(*end).ms();
-                if (lead == 0.0) {
-                    CHECK(moved == 0.0);  // an anchor on its own time leaves the end as stored
-                    continue;
-                }
-                // How far the end moved per ms of lead, the anchor's way, is
-                // the multiplier squeeze_multiplier gives.
-                const double moved_per_ms = (priced->press == Press::Early ? -moved : moved) / lead;
-                CHECK(moved_per_ms == doctest::Approx(priced->ratio));
+                // The planned end is the stored end moved the multiplier
+                // squeeze_multiplier gives times the lead, the anchor's way;
+                // a lead of zero leaves it as stored. The end itself is
+                // checked, not its move divided by the lead: an equal-room
+                // lead can be far below the end time's own precision, where
+                // the move rounds to nothing and the quotient says nothing.
+                const double shift = priced->ratio * lead;
+                const double stored_end = song.timing().timecode(*end).ms();
+                CHECK(q["planned_end_ms"].get<double>() ==
+                      stored_end + (priced->press == Press::Early ? -shift : shift));
             }
         }
     });
