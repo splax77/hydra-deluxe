@@ -4,7 +4,7 @@ Task PL-RT, session 63d89b5e. Base: branch `claude/revert-t2`, commit 53e8a8e3f 
 
 ## The rule
 
-The user's words, session a08f8813:
+The user's words, session a08f8813. The first quote was typed as two messages (the first cut off after "at 5000% speed"; the second began at "at 5000% speed it needs"); it is joined here once:
 
 > "i think we're losing sight of the bigger picture here. the current release version of hydra only works in timings, not individual notes. that works just fine at normal speed, but at 5000% speed it needs two extra checks - the hit window overlaps don't make a subsequent note impossible, and note order is followed to ensure scoring is correct. whatever we're doing now is way overcomplicating it, we don't need to dig into precisely what the boundary between safe and unsafe is at a microsecond scale. if our definitions are slightly imperfect, well nobody is actually playing a song at 5000% anyway and i don't want our app to be insanely slow."
 
@@ -112,11 +112,11 @@ Acceptance criteria, each on a small chart the test writes and loads at a named 
 
 ### T3: The row reads short
 
-Depends on: T1, T2, T4. earlyStart: no. Uses rows O8, O9. Uses premises P1, P2, P3, P10, P18, P22.
+Depends on: T1, T2, T4. earlyStart: no. Uses rows O8, O9. Uses premises P1, P2, P3, P10, P18, P22, P26.
 
-Owned files: `src/core/note_window.h`, `src/core/note_window.cpp`, `src/search/engine.cpp`, `src/app/path_view.cpp`, `tools/replay_schedule.cpp` (the one call at line 963), `tests/test_note_window.cpp`, `tests/test_activation_rows.cpp`, `tests/test_engine_sweeps.cpp`.
+Owned files: `src/core/note_window.h`, `src/core/note_window.cpp`, `src/search/engine.cpp`, `src/app/path_view.cpp`, `tools/replay_schedule.cpp` (the one call at line 963), `tests/test_note_window.cpp`, `tests/test_activation_rows.cpp`, `tests/test_engine_sweeps.cpp`, `tests/test_replay_schedule.cpp` (only its three `squeeze_window_ends` calls, lines 843, 874 and 2568, which gain the new argument; T1's "not edited" holds for T1 only).
 
-`squeeze_window_ends` takes the song's timing as a fourth argument. After it has the sum, and only when the sum is not short, it asks the placement (T1), the walk for each moved hit (T2) and the squeezed-out test (T4). `WindowEnds` records a failed answer, and `is_short()` reads it. Before the placement it applies the cheap bound: if no chord sharing a pad lies within reach of either chord's own window, the checks are skipped, because no placement inside the window could meet one. `safe_ms`, the ends and the Effective figure are not touched. Each caller passes the timing it already holds. If a caller has no timing in reach (P22), the executor stops and reports it.
+`squeeze_window_ends` takes the song's timing as a fourth argument. After it has the sum, and only when the sum is not short, it asks the placement (T1), the walk for each moved hit (T2) and the squeezed-out test (T4). `WindowEnds` records a failed answer, and `is_short()` reads it. Before the placement it applies the cheap bound: if no chord sharing a pad lies within reach of either chord's own window, the checks are skipped, because no placement inside the window could meet one. `safe_ms`, the ends and the Effective figure are not touched. The argument is `const SongTiming*`, the type the Paths tab already holds (`build_activations`' `timing`, which tests may leave null). A null timing means the steady tempo the tool's `SqueezeGeometry` already defines for an unset `timing`; it is passed on to the placement as it is, with no second rule. The engine passes `graph_.timing()` (P22).
 
 Acceptance criteria:
 - A3.1 Over the best paths of the charts the existing tests in `tests/test_activation_rows.cpp` already load, `safe_ms` of every squeeze row equals `squeeze_safe_ms` of its own ends, at 100% and at 5000% (G1). Fails if the checks leak into the figure.
@@ -140,7 +140,7 @@ After T3's review. One build of the branch through `hydra_build_pass`. Run the t
 
 ### M2: The speed bar (main session)
 
-Uses premise P16, P21. Release builds of the base and of the branch. App defaults: depth 4 scores, Path limit 10 ms, SP cap 4 bars, early fill 60 ms. For each of the 98 charts under `testdata/input`, run `hydra_replay dump --speed 5000 --safe-paths` on it, the same loop the 2.3 s figure came from. Time the whole loop three times for each build, back to back, and take the middle time of each. Pass: branch time is at most 1.5 times the base time. Log line: both middle times and the ratio. If it fails, stop and report the two times to the user. No workaround is tried first. The 1.5 is this plan's number, set as the brief asked ("a bar near main's"); the reason is that one extra pass per squeeze should cost little, and the rejected design cost about 36 times.
+Uses premises P16, P21, P27, P28. Release builds of the base and of the branch. App defaults: depth 4 scores, Path limit 10 ms, SP cap 4 bars, early fill 60 ms. For each of the 98 charts under `testdata/input`, run `hydra_replay dump --speed 5000 --safe-paths` on it, the same loop the 2.3 s figure came from. Time the whole loop three times for each build, back to back, and take the middle time of each. Pass: branch time is at most 1.5 times the base time. Log line: both middle times and the ratio. If it fails, stop and report the two times to the user. No workaround is tried first. The 1.5 is this plan's number, set as the brief asked ("a bar near main's"); the reason is that one extra pass per squeeze should cost little, and the rejected design cost about 36 times.
 
 ### M3: What the user will see (main session, before merge)
 
@@ -164,7 +164,7 @@ Rows whose squeezes pass both checks read the same before and after.
 ## Questions
 
 1. The rule's words and the three answers are in the two sessions' transcripts only. A premise that rests on the user's words needs them in a rulings file or a session card. Will the main session put the lines to the user to file, or cite the cards once they are written? Rows P20 wait on this.
-2. The tag's wording was ruled on 2026-11-13: "xx ms safe >=0 ms, xx ms short <0ms". After this plan a row can read "NN ms short" while its sum NN is zero or more, because a check failed. The plan changes only when a row is short and leaves the tag's code alone. The user sees the real text in step M3 and says yes or no there. T3 is the task this touches.
+2. The user's words on the tag, 2026-11-13 (`docs/agents/rulings/ui-and-display.md:109`, under `## Unconfirmed`): "xx ms safe >=0 ms, xx ms short <0ms". After this plan a row can read "NN ms short" while its sum NN is zero or more, because a check failed. That is a plain contradiction with those words, and the plan does not settle it. The user decides it with the plan's yes, before T3 starts, not at M3. If the user keeps the tag as worded, T3 needs another way to show a failed check, and the plan must be rewritten. T3 is the task this touches. (Review note: for this contradiction the reviewer wrote no stamp line, per `docs/agents/owner-map.md`, "The stops".)
 
 ## Out of scope, for the user to approve
 
@@ -253,14 +253,18 @@ Screens and outputs that read the short/safe row, all through `squeeze_window_en
 | P12: A press is valid up to and including the window end. | data | `TM-25` `a press is valid up to and including the window end` | checked 2026-11-27 |
 | P13: The window runs in real time at every speed, so at 5000% windows overlap many notes. | data | `TM-43` `At any playback speed the hit window runs in real time.` | checked 2026-11-27 |
 | P14: A hit judged past the end is paid without Star Power. | data | `SP-29` `So a hit judged in a frame past the end is paid without Star Power.` | checked 2026-11-27 |
-| P15: The rulings file words the tag as safe at zero or more and short below zero. Which heading the line sits under was not read. | code | `docs/agents/rulings/ui-and-display.md:109` `xx ms safe >=0 ms, xx ms short <0ms` | checked 2026-11-27 |
+| P15: The user's words on the tag are safe at zero or more and short below zero. The line sits under `## Unconfirmed` (heading at line 104), so it is the user's typed words but not a filed ruling. | code | `docs/agents/rulings/ui-and-display.md:109` `xx ms safe >=0 ms, xx ms short <0ms` | checked 2026-11-27 (reviewer read the heading) |
 | P16: `hydra_replay` takes `--speed` and `--safe-paths`. | code | `tools/replay.cpp:895-896` `else if (k == "--safe-paths") a.safe_paths = true;` | checked 2026-11-27 |
 | P17: The tool's walk back stops at the widest window side. | code | `tools/replay_schedule.cpp:432-442` `const double widest_side = window_side_ms(std::nullopt, std::nullopt);` | checked 2026-11-27 |
 | P18: The engine builds its chord list from the song only when Safe paths is on. | code | `src/search/engine.cpp:626` `if (safe_paths_) chords_ = chord_times(graph_.song());` | checked 2026-11-27 |
 | P19: A test expects the throw today. | code | `tests/test_squeeze_pad_order.cpp:374-377` `CHECK_THROWS_AS(` | checked 2026-11-27 |
 | P20: The rule's words and the three answers are the user's. They were found in the two sessions' transcripts by search, and in no rulings file or card. | unchecked | `docs/agents/rulings/ui-and-display.md` was read while searching; the two transcripts only report the words | question 1 |
 | P21: The base does the 98-chart 5000% Safe paths run in about 2.3 s. The brief reports it; no file holds it. | unchecked | `tools/replay.cpp` was read while searching for a record of the timing | M2 |
-| P22: Every caller of `squeeze_window_ends` has the song's timing in reach. The engine and the tool do; the Paths tab's caller was not read. | unchecked | `src/app/path_view.cpp:386` is the unread caller | T3 |
+| P22: Every production caller of `squeeze_window_ends` has the song's timing in reach: the engine (`graph_.timing()`, `src/search/engine.cpp:1556`), the tool (`tools/replay_schedule.cpp:862` `const SongTiming& timing = song.timing();`) and the Paths tab (`src/app/path_view.cpp:278` `const SongTiming* timing`, which may be null, as `:299` tests it). | code | the three lines named | checked 2026-11-27 (reviewer) |
+| P26: Tests call `squeeze_window_ends` with three arguments: `tests/test_replay_schedule.cpp:843,874,2568`, and the calls in `test_note_window.cpp`, `test_activation_rows.cpp`, `test_engine_sweeps.cpp`. | code | `grep -rn "squeeze_window_ends(" tests` | checked 2026-11-27 (reviewer) |
+| P27: `testdata/input` holds 98 charts. | code | 98 `song.ini` files under `testdata/input` | checked 2026-11-27 (reviewer) |
+| P28: `hydra_replay` has the `dump` and `schedule` commands. | code | `tools/replay.cpp:931,933` `if (a.command == "dump")` / `"schedule"` | checked 2026-11-27 (reviewer) |
+| P29: A squeeze that needs no timing is told by `SPSqueeze::needs_no_timing`. | code | `src/core/model.h:464` `bool needs_no_timing() const { return !timing_needs_hitting(difficulty()); }` | checked 2026-11-27 (reviewer) |
 | P23: The case `forced_sp_points` throws on cannot come out of a real search. Only a comment says so. | unchecked | `src/core/scoring.cpp:220-222` holds the comment | T4 |
 | P24: Core already moves an end for a lead on the anchor. | code | `src/core/squeeze_rating.h:175-176` `double end_at_lead_ms(int64_t anchor_tick, int64_t end_tick, Press press, double lead_ms,` | checked 2026-11-27 |
 | P25: Core sources are listed by name in the build file. | code | `CMakeLists.txt:332-333` `src/core/pad_order.cpp` | checked 2026-11-27 |
