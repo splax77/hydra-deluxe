@@ -3,9 +3,10 @@
 // The player reads one file and works no Star Power rule out itself. This
 // module writes that file from the engine's own facts: each activation's
 // SP-end steps and their anchors (Activation, core/model.h), each squeeze's
-// stored end, anchor and ratios, the steady spans and the end a press moves
-// at a lead (end_at_lead_ms; both core/squeeze_rating.h), and which windows
-// paid each chord (ReplayChord::paid_by, core/replay.h).
+// stored end, anchor and ratios, the steady spans (core/squeeze_rating.h),
+// and which windows paid each chord (ReplayChord::paid_by, core/replay.h).
+// A press off its time moves an end by the effective multiplier (CONTEXT.md,
+// "Transfer scale"), worked out in end_shift_ms (replay_schedule.cpp).
 // The game's per-note hit window is core/note_window.h's. Every time in the
 // file is played time at the song speed the file records as "speed_percent"
 // (TM-43 and TM-56 on docs/clone-hero/03-timing.md). Every press time in the file is the time the press should be judged, with
@@ -73,15 +74,6 @@ struct SqueezeGeometry {
     double squeeze_side_ms = 0.0;
     double end_ms = 0.0;
     TransferScale ratio;  // as stored; the side the anchor moves is read off it
-    // The song's timing and the two ticks the end moves by (the own step's
-    // Activation::end_anchor_tick and end tick, step_transfer_scale's pair):
-    // with them every end moves by the engine's end_at_lead_ms
-    // (core/squeeze_rating.h). A geometry built on plain numbers leaves
-    // `timing` unset and stands for one steady tempo, where the end moves
-    // the ratio times the lead.
-    const SongTiming* timing = nullptr;
-    int64_t anchor_tick = 0;
-    int64_t end_tick = 0;
 };
 
 // The end of `g` once its anchor is judged `lead_ms` off its chord's time,
@@ -156,7 +148,7 @@ SqueezeSplit split_squeeze(const SqueezeGeometry& g);  // at equal_room_lead_ms
 
 // The one lead an anchor takes for every timed squeeze it moves: the largest
 // any of them needs, so each other one keeps more room than the split gives
-// it, worked out at the end squeeze_end_at_lead_ms gives, so the moved
+// it, worked out at the end squeeze_end_at_lead_ms gives, and the moved
 // anchor may cross any tempo or time signature change. No steady span caps
 // it: the player converts a read around the planned ends (EndLink below).
 // When that lead is below zero, the lead is zero, kept only while every
@@ -175,8 +167,8 @@ double press_room_ms(double aim_ms, double side_ms);
 // `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`).
 // A press timed from an end has two ends in play: the read end, the one the player
 // reads after the anchor chord, and the own end, the one the press must land
-// before or after. Both move with the same anchor press, each by the engine's
-// rule (end_at_lead_ms, core/squeeze_rating.h), so an error at the read end
+// before or after. Both move with the same anchor press, each by its own
+// stored scale (end_shift_ms in replay_schedule.cpp), so an error at the read end
 // around the planned read converts to an error at the own end around the
 // planned own end by the conversion, the slope of one against the other at
 // the plan. The player does the one sum with these numbers (own_end_now_ms
@@ -198,23 +190,23 @@ struct EndLink {
 };
 
 // The step a conversion's slope is measured over, in ms of the anchor's
-// judge offset. Small next to any steady span, so it stays on the one
-// straight piece of the engine's rule beside the plan.
+// judge offset. Small next to any lead, so it stays on the one straight
+// piece of end_at_offset_ms beside the plan.
 inline constexpr double kPlanSlopeStepMs = 1e-3;
 
-// Where the end at `end_tick` lands once the note at `anchor_tick` is judged
-// `offset_ms` off its time, a positive offset late and a negative one early:
-// the engine's end_at_lead_ms (core/squeeze_rating.h) on the offset's side.
-double end_at_offset_ms(int64_t anchor_tick, int64_t end_tick, double offset_ms, const SongTiming& timing);
+// Where an end stored at `stored_end_ms`, with stored scale `scale`, lands
+// once the note that moves it is judged `offset_ms` off its time, a positive
+// offset late and a negative one early: end_shift_ms on the offset's side.
+double end_at_offset_ms(double stored_end_ms, const TransferScale& scale, double offset_ms);
 
 // How far the own end moves for each ms the read end moves, when one press
 // moves both and is planned `offset_ms` off its time: on each side of the
-// plan, the engine rule's move of the own end over its move of the read end.
-// `late` is the side where the read lands after the planned read, `early`
-// the side before it. Unset when the read does not move later as the press
-// does, on either side.
-std::optional<TransferScale> plan_conversion(int64_t read_anchor_tick, int64_t read_tick, int64_t own_anchor_tick,
-                                             int64_t own_tick, double offset_ms, const SongTiming& timing);
+// plan, end_at_offset_ms's move of the own end (at `own_scale`) over its move
+// of the read end (at `read_scale`). `late` is the side where the read lands
+// after the planned read, `early` the side before it. Unset when the read
+// does not move later as the press does, on either side.
+std::optional<TransferScale> plan_conversion(const TransferScale& read_scale, const TransferScale& own_scale,
+                                             double offset_ms);
 
 // Sets link.read_low_ms and link.read_high_ms from its planned ends and its
 // conversion (see EndLink).

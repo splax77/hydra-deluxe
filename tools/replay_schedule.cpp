@@ -123,21 +123,14 @@ namespace {
 // tool's branches read the anchor's press.
 bool anchor_goes_early(Press anchor_press) { return anchor_press == Press::Early; }
 
-// How far an anchor judged `lead_ms` off its chord's time moves the end at
-// `end_tick` that the note at `anchor_tick` moves (design point 4). With the
-// song's timing it is the engine's end_at_lead_ms (core/squeeze_rating.h)
-// at that lead less its end at lead zero, across every tempo and time
-// signature change. A geometry built on plain numbers has no timing: it
-// stands for one steady tempo, where that rule moves the end exactly `ratio`
-// times the lead, earlier for an anchor pressed early and later for one
-// pressed late. The one place the end's shift is worked out; the splits, the
-// equal-room lead, the reads and the final-end chord's band all
-// call it.
-double end_shift_ms(Press anchor_press, double ratio, const SongTiming* timing, int64_t anchor_tick,
-                    int64_t end_tick, double lead_ms) {
-    if (!timing) return anchor_goes_early(anchor_press) ? -ratio * lead_ms : ratio * lead_ms;
-    return hydra::end_at_lead_ms(anchor_tick, end_tick, anchor_press, lead_ms, *timing) -
-           hydra::end_at_lead_ms(anchor_tick, end_tick, anchor_press, 0.0, *timing);
+// How far an anchor judged `lead_ms` off its chord's time, pressed
+// `anchor_press`, moves the end it moves (design point 4): the effective
+// multiplier (CONTEXT.md, "Transfer scale"), where `ratio` is the side of
+// that end's stored scale the press picks (moving_side). The one place the
+// end's shift is worked out; the splits, the equal-room lead, the reads,
+// end_at_offset_ms and the final-end chord's band all call it.
+double end_shift_ms(Press anchor_press, double ratio, double lead_ms) {
+    return anchor_goes_early(anchor_press) ? -ratio * lead_ms : ratio * lead_ms;
 }
 
 // The largest lead in [lo, hi] at which `fits` still holds, for a `fits`
@@ -169,7 +162,7 @@ bool has_pad(const std::vector<Pad>& list, const Pad& p) {
 }  // namespace
 
 double squeeze_end_at_lead_ms(const SqueezeGeometry& g, double lead_ms) {
-    return g.end_ms + end_shift_ms(g.anchor_press, moving_ratio(g), g.timing, g.anchor_tick, g.end_tick, lead_ms);
+    return g.end_ms + end_shift_ms(g.anchor_press, moving_ratio(g), lead_ms);
 }
 
 // Equal room: both presses of a squeeze keep the same room, the user's
@@ -182,12 +175,11 @@ double squeeze_end_at_lead_ms(const SqueezeGeometry& g, double lead_ms) {
 // before the chord. Either way the room is side_s - (gap - m(L)), so equal
 // room is side_a - side_s + gap - L - m(L) = 0. m grows with L, so that
 // difference only falls, and its one root lies between zero and its value
-// at zero; the lead is found by halving between them. Inside one steady
-// tempo m(L) is r L and the root is (side_a - side_s + gap) / (1 + r). A
-// difference already at or below zero at L = 0 has its root at or below
-// zero, the other way, where the anchor is never pressed; that lead is
-// written as the steady-tempo root, (side_a - side_s + gap) / (1 + r), and
-// read only to say so.
+// at zero; the lead is found by halving between them. A difference already
+// at or below zero at L = 0 has its root at or below zero, the other way,
+// where the anchor is never pressed; that lead is written as the root of the
+// same line on the other side, (side_a - side_s + gap) / (1 + r), and read
+// only to say so.
 double equal_room_lead_ms(const SqueezeGeometry& g) {
     const double gap = anchor_goes_early(g.anchor_press) ? g.end_ms - g.squeeze_ms : g.squeeze_ms - g.end_ms;
     const double at_zero = g.anchor_side_ms - g.squeeze_side_ms + gap;
@@ -266,8 +258,8 @@ std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_
     // which moves no end on either side, so it is the plain press.
     //
     // No tempo or time signature change caps the lead. Every end moves by
-    // the engine's rule at the lead (end_shift_ms), across any change the
-    // moved press or a moved end crosses. The player turns a read into an own
+    // end_shift_ms at any lead, whatever change the moved press or a moved
+    // end crosses. The player turns a read into an own
     // end by the slope of one against the other at the plan (end_link's
     // plan_conversion), so only a read's error around the plan must stay
     // inside a steady span, and the file's read_range_ms bounds that.
@@ -291,17 +283,19 @@ std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_
     return chosen;
 }
 
-double end_at_offset_ms(int64_t anchor_tick, int64_t end_tick, double offset_ms, const SongTiming& timing) {
-    return offset_ms < 0.0 ? hydra::end_at_lead_ms(anchor_tick, end_tick, Press::Early, -offset_ms, timing)
-                           : hydra::end_at_lead_ms(anchor_tick, end_tick, Press::Late, offset_ms, timing);
+double end_at_offset_ms(double stored_end_ms, const TransferScale& scale, double offset_ms) {
+    const Press press = offset_ms < 0.0 ? Press::Early : Press::Late;
+    return stored_end_ms + end_shift_ms(press, moving_side(press, scale), std::abs(offset_ms));
 }
 
-std::optional<TransferScale> plan_conversion(int64_t read_anchor_tick, int64_t read_tick, int64_t own_anchor_tick,
-                                             int64_t own_tick, double offset_ms, const SongTiming& timing) {
-    auto read = [&](double u) { return end_at_offset_ms(read_anchor_tick, read_tick, u, timing); };
-    auto own = [&](double u) { return end_at_offset_ms(own_anchor_tick, own_tick, u, timing); };
-    // The engine's rule moves each end in straight pieces, so the slope just
-    // to one side of the plan is the slope over the whole piece there.
+std::optional<TransferScale> plan_conversion(const TransferScale& read_scale, const TransferScale& own_scale,
+                                             double offset_ms) {
+    // Only the shifts are differenced, so each end's stored time is left out.
+    auto read = [&](double u) { return end_at_offset_ms(0.0, read_scale, u); };
+    auto own = [&](double u) { return end_at_offset_ms(0.0, own_scale, u); };
+    // end_shift_ms moves each end in one straight piece on each side of the
+    // anchor's own time, so the slope just to one side of the plan is the
+    // slope over the whole piece there.
     const double h = kPlanSlopeStepMs;
     const double read_late = read(offset_ms + h) - read(offset_ms);
     const double read_early = read(offset_ms) - read(offset_ms - h);
@@ -932,11 +926,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             g.squeeze_side_ms = sides[static_cast<size_t>(cs)];
             g.end_ms = q["end_ms"].get<double>();
             g.ratio = priced->stored;
-            // The end the stored ratio was measured on: its own step's, from
-            // the note that moves it (step_transfer_scale's pair).
-            g.timing = &timing;
-            g.anchor_tick = act.end_anchor_tick(*own_step);
-            g.end_tick = act.sp_end_steps[*own_step].end_tick;
             timed_of[{a, k}] = timed.size();
             by_anchor[ca].push_back(timed.size());
             timed.push_back({a, k, *own_step, g, std::nullopt});
@@ -995,8 +984,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     struct ReadPlan {
         double stored_ms = 0.0;
         double planned_ms = 0.0;
-        int64_t anchor_tick = 0;   // Activation::end_anchor_tick of the read's step
-        int64_t end_tick = 0;      // the read step's end
+        TransferScale scale;       // the read step's own scale (step_transfer_scale)
         double offset_ms = 0.0;    // the planned judge offset of chord x, later positive
     };
     std::map<std::pair<size_t, int>, ReadPlan> read_plan;  // (activation, chord) -> its read
@@ -1043,13 +1031,11 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             // judged at its chord's own time, so it leaves the end as stored.
             const double shift =
                 lead_of.count(x) > 0
-                    ? end_shift_ms(way_of[x], moving_side(way_of[x], *scale), &timing, act.end_anchor_tick(*step),
-                                   act.sp_end_steps[*step].end_tick, lead_of[x])
+                    ? end_shift_ms(way_of[x], moving_side(way_of[x], *scale), lead_of[x])
                     : 0.0;
             const double offset =
                 lead_of.count(x) > 0 ? (anchor_goes_early(way_of[x]) ? -lead_of[x] : lead_of[x]) : 0.0;
-            read_plan[{a, x}] = ReadPlan{stored, stored + shift, act.end_anchor_tick(*step),
-                                         act.sp_end_steps[*step].end_tick, offset};
+            read_plan[{a, x}] = ReadPlan{stored, stored + shift, *scale, offset};
             chord_list[static_cast<size_t>(x)]["reads"].push_back(nlohmann::json{{"activation", a},
                                                                                 {"step", *step},
                                                                                 {"ratio", scale_json(*scale)},
@@ -1063,9 +1049,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             const int x = *final_anchor[a];
             if (const std::optional<TransferScale> own =
                     step_transfer_scale(act, act.sp_end_steps.size() - 1, timing)) {
-                const size_t last = act.sp_end_steps.size() - 1;
-                final_shift[a] = end_shift_ms(way_of[x], moving_side(way_of[x], *own), &timing,
-                                              act.end_anchor_tick(last), act.sp_end_steps[last].end_tick, lead_of[x]);
+                final_shift[a] = end_shift_ms(way_of[x], moving_side(way_of[x], *own), lead_of[x]);
                 final_led[a] = true;
             }
         }
@@ -1081,11 +1065,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                         bool moved) -> std::optional<EndLink> {
         const auto it = read_plan.find({a, x});
         if (it == read_plan.end()) return std::nullopt;
-        if (!step_transfer_scale(*acts[a], own_step, timing)) return std::nullopt;
+        const std::optional<TransferScale> own_scale = step_transfer_scale(*acts[a], own_step, timing);
+        if (!own_scale) return std::nullopt;
         const ReadPlan& r = it->second;
-        const std::optional<TransferScale> c =
-            plan_conversion(r.anchor_tick, r.end_tick, acts[a]->end_anchor_tick(own_step),
-                            acts[a]->sp_end_steps[own_step].end_tick, moved ? r.offset_ms : 0.0, timing);
+        const std::optional<TransferScale> c = plan_conversion(r.scale, *own_scale, moved ? r.offset_ms : 0.0);
         if (!c) return std::nullopt;
         EndLink l;
         l.read_stored_end_ms = r.stored_ms;

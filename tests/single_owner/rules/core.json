@@ -762,18 +762,6 @@
         "double gap = st.timecode(69120).ms() - st.timecode(68880).ms();",
         "double gap = tick_ms(song, b) - tick_ms(song, a);"
       ],
-      "owner_lines": [
-        {
-          "file": "tests/test_replay_schedule.cpp",
-          "line_text": "CHECK(end_at_lead_ms(384, 3072, Press::Late, lead, timing) - end_ms == doctest::Approx(ratio->late * lead));",
-          "why": "a different question: how far end_at_lead_ms moves an SP end at a late lead, the moved end less the planned one. Neither time is a note, so offset_from_sp_end's note-to-end offset does not fit; the shift's owner is end_shift_ms in tools/replay_schedule.cpp, which sits in an unnamed namespace this test cannot call, and which is built on end_at_lead_ms, the function this test checks"
-        },
-        {
-          "file": "tests/test_replay_schedule.cpp",
-          "line_text": "CHECK(end_at_lead_ms(384, 3072, Press::Early, lead, timing) - end_ms == doctest::Approx(-ratio->early * lead));",
-          "why": "the line above at an early lead: how far end_at_lead_ms moves the SP end, not a note's offset from it"
-        }
-      ],
       "scope": [
         "tests"
       ]
@@ -1069,11 +1057,6 @@
           "file": "src/core/song.cpp",
           "line_text": "const double tick = ms.tick_at_ms(static_cast<double>(second) * 1000.0);",
           "why": "ch10_tick_at_second, Clone Hero 1.0's own seconds-to-tick (fill_generator.cs F9) for its generator, rounded as the game rounds; no screen shows it"
-        },
-        {
-          "file": "src/core/squeeze_rating.cpp",
-          "line_text": "const double at = timing.measures_at_tick_f(ms.tick_at_ms(press_ms)) + past;",
-          "why": "end_at_lead_ms, a different question: the measure position of a press moved off its note's time, which MeasureCount::ticks_at turns back into the moved SP end. It needs the fractional tick, and display_tick_at_ms rounds to a whole tick and floors at zero, which would move that end by up to half a tick; no screen shows this tick"
         }
       ],
       "note": "A time turned into a tick outside the timing code. display_tick_at_ms is the one rule for which tick a screen shows at a time (D48, Q23). The row flags every raw tick_at_ms call, so a rounding of any kind (llround, round, floor, a cast) is caught, and so is one split over two lines, whose second line still holds the call. The second line of \"std::llround(\\n timing->ms_index().tick_at_ms(ms));\"."

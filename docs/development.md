@@ -570,12 +570,12 @@ or `out_of_sp`) and `points`, the chord's Star Power value as the engine
 prices it. `overage_points` is their sum: how far the run's score may differ
 from Hydra's because of those moves. For every
 squeeze it names the chord whose press moves the end and splits the room
-equally between the two presses. Every end a lead moves is worked out by
-the engine's rule at that lead (`end_at_lead_ms` in
-src/core/squeeze_rating.cpp): the end stays the same number of measures past
-the moved press, across any tempo or time signature change between, so the
-anchor's lead may pass a change on its own side, and a moved end may pass
-one too, because the conversion is taken at the plan. When that equal split
+equally between the two presses. Every end a lead moves is moved by its
+effective multiplier, the transfer scale stored for that end (CONTEXT.md,
+"Transfer scale"), through one function (`end_shift_ms` in
+tools/replay_schedule.cpp). No tempo or time signature change caps a lead,
+because the conversion from a read end to an own end is taken at the plan.
+When that equal split
 would press the anchor the other way, the anchor takes lead zero, and the
 schedule refuses only when a press has no room there (`anchor_lead_ms` in
 tools/replay_schedule.cpp). It
