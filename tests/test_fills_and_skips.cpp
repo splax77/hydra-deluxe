@@ -470,12 +470,10 @@ TEST_CASE("Skipped fills: each passed-over fill keeps its own e_offset, not the 
     REQUIRE_FALSE(fill_refuses(fill_e_offset(deadline(fills[1]), ready_ms),
                                graph.early_fill_window_ms()));
 
-    EngineOptions opts;
-    opts.target_act_ticks = std::vector<int64_t>{fills[2]->timecode.ticks()};
-    const std::vector<Path> paths = run_search(graph, opts);
-    REQUIRE(!paths.empty());
-    REQUIRE(paths.front().activations.size() == 1);
-    const Activation& act = paths.front().activations.front();
+    const TargetResult pinned = search_target(graph, activation_pins({fills[2]->timecode.ticks()}));
+    REQUIRE(!pinned.paths.empty());
+    REQUIRE(pinned.paths.front().activations.size() == 1);
+    const Activation& act = pinned.paths.front().activations.front();
     REQUIRE(act.skipped_fill_ticks ==
             std::vector<int64_t>{fills[0]->timecode.ticks(), fills[1]->timecode.ticks()});
     REQUIRE(act.skipped_fill_e_offsets.size() == 2);
