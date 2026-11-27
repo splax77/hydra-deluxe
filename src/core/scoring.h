@@ -153,6 +153,17 @@ struct ForcedSpRow {
     int sp_points = 0;
 };
 
+// Whether the squeezed-in chord on `sqin_tick` forces the window's
+// squeezed-out chord (`sqout_tick`) to be hit while Star Power is on. A
+// squeeze-in after the final end `end_tick` (core::after_sp_end) forces its
+// own chord and the earlier same-pad notes after that end (hit_before), so
+// this is true when the squeezed-out chord is one of those. Such a chord would
+// have to be hit both inside and outside Star Power, so the squeeze cannot be
+// played as planned. False when `sqout_tick` is unset. Throws
+// std::logic_error when a squeeze-in after the end names no chord.
+bool sqin_forces_sqout(const ChordTimes& chords, int64_t sqin_tick, int64_t end_tick,
+                       std::optional<int64_t> sqout_tick);
+
 // What one Star Power window pays because the game hits a pad's notes in
 // chart order (core/pad_order.h). Every squeezed-in chord in `sqin_ticks`
 // that sits after the window's final end `end_tick` (core::after_sp_end) is
@@ -160,10 +171,11 @@ struct ForcedSpRow {
 // sits after that end (hit_before). Each such chord gets one row, in chart
 // order, holding the sum of those notes' CategoryScores::sp at the combo
 // `rows` holds before it. core::backend_row_value takes a row's sum as its
-// forced_sp_points. `chords` and `rows` are the song's chord_times and
+// forced_sp_points. The window's squeezed-out chord (`sqout_tick`) gets no
+// row even when a squeeze-in forces it (sqin_forces_sqout): its pay is the
+// squeeze-out rule's. `chords` and `rows` are the song's chord_times and
 // chord_score_table rows, one per Song::sequence entry. Throws
-// std::logic_error when a forced chord is the window's squeezed-out chord
-// (`sqout_tick`), or when a squeezed-in tick names no chord.
+// std::logic_error when a squeezed-in tick names no chord.
 std::vector<ForcedSpRow> forced_sp_points(const ChordTimes& chords,
                                           const std::vector<ChordScoreRow>& rows,
                                           const std::vector<int64_t>& sqin_ticks,
