@@ -393,23 +393,6 @@ def build_server(helper: Optional[Helper] = None):
         return capped(h.kit.ch_kit_frame_probe(seconds, write_at))
 
     @server.tool()
-    def ch_kit_read_probe(pad: str, at_ms: float, reads: int, seconds: float) -> str:
-        """Inside a playing song, answer the game inside the drums player's
-        pad read for one pad (one of kit_tools.READ_PROBE_PADS): on reads pad
-        reads in a row, from the first whose engine clock is at or past
-        at_ms, Rewired's button read for that pad's action reads pressed and
-        its axis read reads a plain gem's strength. Which button read it
-        answers comes from the pad read it makes first. It logs each pad read
-        around its answers with the frame, the engine clock and the score,
-        and prints PASS or FAIL against the probe's pass line. It refuses,
-        with nothing hooked, when the pad read's first bytes differ from
-        pad_read.json. seconds bounds the probe and is at most
-        kit_tools.FRAME_PROBE_SECONDS, so call it less than that before the
-        song reaches at_ms. Refused while a play session runs. Needs
-        ch_kit_setup."""
-        return capped(h.kit.ch_kit_read_probe(pad, at_ms, reads, seconds))
-
-    @server.tool()
     def ch_kit_teardown() -> str:
         """Take the kit away: clear its elements, remove it, put back
         every player's keyboard and mouse, switch Rewired's keyboard and

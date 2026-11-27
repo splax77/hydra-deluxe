@@ -1106,204 +1106,6 @@ def frame_probe_message(seconds: float, clock_addr: int, write_at: str) -> dict:
             "hold_frames": KIT_HOLD_FRAMES, "cap_s": watch_cap_s(seconds)}
 
 
-# --- the read probe: one pad answered inside the pad read ----------------------
-# ch_kit_read_probe answers the game inside the drums player's pad read, slot
-# 53, where a changed answer is judged in the same engine update
-# (docs/clone-hero/07-internals.md, IN-114). Python posts:
-#   read_probe  block (pad_read.json whole), answer_read (READ_PROBE_ANSWERS),
-#               action, axis, at_ms, reads, context_reads, clock_addr,
-#               score_addr, seconds, cap_s
-# kit.ts's readProbe and padread.ts's ReadProbe say what the agent does with
-# each. The reply's `refused` is null, or says why nothing was hooked; a
-# reply that hooked holds `rows`, each with READ_PROBE_ROW_FIELDS.
-# read_probe_lines judges it.
-READ_PROBE_TYPE = "read_probe"
-# The two Rewired reads slot 53 asks a pad with (IN-118); padread.ts's
-# ANSWER_DOWN and ANSWER_HELD hold the same two words.
-READ_PROBE_ANSWER_DOWN = "GetButtonDown"
-READ_PROBE_ANSWER_HELD = "GetButton"
-READ_PROBE_ANSWERS = (READ_PROBE_ANSWER_DOWN, READ_PROBE_ANSWER_HELD)
-# How many pad reads the probe logs on each side of its answers: the 50 that
-# task FT2 of docs/superpowers/plans/2026-11-26-frame-tied-press.md names.
-READ_PROBE_CONTEXT_READS = 50
-# The kit items the probe answers: the seven pads slot 53 reads as pads. The
-# kick is read apart from them, always with GetButtonDown (IN-118), and
-# Start and Select are no pads.
-READ_PROBE_PADS = ("red", "yellow", "blue", "green",
-                   "yellow_cymbal", "blue_cymbal", "green_cymbal")
-READ_PROBE_ROW_FIELDS = ("read", "frame", "read_in_frame", "clock_ms", "score", "answered",
-                         "button_answers", "axis_answers", "thread")
-# The file the probe's whole reply is saved to in the session folder, with a
-# number that makes it new.
-READ_PROBE_FILE_PREFIX = "read_probe-"
-
-
-def read_probe_answer(pad: PadRead) -> str:
-    """The Rewired read the probe answers, from the pad read: the one slot 53
-    asks the pads with on the path pad_read_of found (IN-118)."""
-    return READ_PROBE_ANSWER_HELD if pad.get_button else READ_PROBE_ANSWER_DOWN
-
-
-def read_probe_hits(pad: PadRead, reads: int) -> int:
-    """How many presses `reads` answered pad reads in a row give, by IN-119:
-    on the GetButtonDown path each read that reports the pad newly down is a
-    press of its own; on the GetButton path a new press needs a read that
-    saw the pad not held, so reads held in a row give one."""
-    return 1 if pad.get_button else reads
-
-
-def read_probe_message(item: str, pad: PadRead, block: dict, *, at_ms: float, reads: int,
-                       seconds: float, clock_addr: int, score_addr: int) -> dict:
-    """The `read_probe` message for the kit item `item` (READ_PROBE_PADS):
-    answer the Rewired read read_probe_answer picks for the action the
-    kit's map binds that pad to (KIT_BINDINGS, which setup checks the map
-    against), and its axis read with the plain gem's value (pad_axis), on
-    `reads` pad reads in a row from the first at or past `at_ms`."""
-    return {"type": READ_PROBE_TYPE, "block": block, "answer_read": read_probe_answer(pad),
-            "action": KIT_BINDINGS[KIT_ELEMENTS[item].id][0],
-            "axis": pad_axis(DYNAMIC_NONE), "at_ms": at_ms, "reads": reads,
-            "context_reads": READ_PROBE_CONTEXT_READS, "clock_addr": clock_addr,
-            "score_addr": score_addr, "seconds": seconds, "cap_s": watch_cap_s(seconds)}
-
-
-def _row_number(row: dict, key: str) -> bool:
-    return _is_number(row.get(key))
-
-
-def read_probe_lines(reply: dict, pad: PadRead, pad_line: str, saved_line: str) -> List[str]:
-    """The read probe's reply judged against LS3's pass line: every logged
-    frame holds exactly one pad read (IN-115), the score rises between the
-    first answered read and the next read, so the press was judged in the
-    update that read it (IN-114), and the hits the answered reads gave equal
-    read_probe_hits for the path `pad` names (IN-119). The median clock step
-    is printed for information and decides nothing. A refused probe prints
-    the refusal and no verdict. `pad_line` is pad_read_line's line and
-    `saved_line` the line that says where the reply went."""
-    import statistics
-    lines = [f"pad read: {pad_line}"]
-    if reply.get("refused") is not None or reply.get("hooked") is not True:
-        lines.append(f"refused: {reply.get('refused')}")
-        return lines
-    asked = reply.get("reads")
-    lines.append(f"read probe: answered {reply.get('answer_read')} for action "
-                 f"{reply.get('action')}, and GetAxis with {reply.get('axis')}, on {asked} pad "
-                 f"reads from the first at or past {reply.get('at_ms')} ms; {saved_line}")
-    failed: List[str] = []
-    rows = [row for row in reply.get("rows") or [] if isinstance(row, dict)]
-    broken = [row for row in rows if not all(_row_number(row, k) for k in
-                                             ("read", "frame", "read_in_frame", "clock_ms",
-                                              "score"))]
-    if broken:
-        lines.append(f"rows: {len(broken)} of {len(rows)} lack a read, frame, count, clock "
-                     f"or score: {broken[0]!r}")
-        failed.append("rows (some lack a value)")
-        rows = [row for row in rows if row not in broken]
-    lines.append(f"rows: {len(rows)} pad reads logged, of {reply.get('reads_seen')} the "
-                 f"probe saw")
-
-    # One pad read per frame: no frame had a second read, and no frame
-    # between two logged reads had none.
-    most: Dict[Any, int] = {}
-    for row in rows:
-        most[row["frame"]] = max(most.get(row["frame"], 0), row["read_in_frame"])
-    doubled = [(f, n) for f, n in sorted(most.items()) if n != 1]
-    empty = [(a["frame"], b["frame"]) for a, b in zip(rows, rows[1:])
-             if b["frame"] - a["frame"] > 1]
-    for frame, n in doubled:
-        lines.append(f"frame {frame} holds {n} pad reads")
-    for a, b in empty:
-        lines.append(f"frames {a + 1} to {b - 1} hold no pad read")
-    if not rows:
-        failed.append("one pad read per frame (no row to check)")
-    elif doubled or empty:
-        failed.append(f"one pad read per frame ({len(doubled)} frames with more than one, "
-                      f"{len(empty)} stretches with none)")
-    else:
-        lines.append(f"one pad read per frame: each of the {len(most)} logged frames holds "
-                     f"exactly one")
-
-    # The answers.
-    answered = [i for i, row in enumerate(rows) if row.get("answered") is True]
-    if not answered:
-        lines.append("answered reads: none; no pad read came at or past at_ms while the "
-                     "probe ran")
-        failed.append("no pad read was answered")
-    else:
-        first = rows[answered[0]]
-        lines.append(f"answered reads: {len(answered)}, the first at frame {first['frame']}, "
-                     f"engine clock {first['clock_ms']} ms")
-        if len(answered) != asked:
-            failed.append(f"answered reads ({len(answered)}, not the {asked} asked)")
-        for i in answered:
-            row = rows[i]
-            if not (_row_number(row, "button_answers") and row["button_answers"] >= 1):
-                lines.append(f"read {row['read']}: slot 53 never asked "
-                             f"{reply.get('answer_read')} for action {reply.get('action')}")
-                failed.append(f"read {row['read']} (no {reply.get('answer_read')} answered)")
-
-        # The judge: the score after the first answered read, read as the
-        # next read began.
-        k = answered[0]
-        base = first["score"]
-        if k + 1 >= len(rows):
-            lines.append("score: no read after the first answered one was logged")
-            failed.append("score rise (no next read)")
-        elif rows[k + 1]["score"] > base:
-            lines.append(f"score: rose from {base} to {rows[k + 1]['score']} between the "
-                         f"first answered read and the next read")
-        else:
-            later = next((j for j in range(k + 2, len(rows)) if rows[j]["score"] > base), None)
-            if later is None:
-                lines.append(f"score: stayed at {base} on every read after the first "
-                             f"answered one")
-                failed.append("score rise (never rose)")
-            else:
-                lines.append(f"score: did not rise by the next read; it rose only "
-                             f"{later - k} reads after the first answered read")
-                failed.append(f"score rise ({later - k} reads late, not the next read)")
-
-        # The hits: an answered read whose next read began on a higher score.
-        hits = sum(1 for i in answered if i + 1 < len(rows)
-                   and rows[i + 1]["score"] > rows[i]["score"])
-        path = read_probe_answer(pad)
-        want = read_probe_hits(pad, asked) if isinstance(asked, int) else None
-        lines.append(f"hits: {hits} counted on the {len(answered)} answered reads; IN-119 "
-                     f"gives {want} for {asked} reads in a row on the {path} path")
-        if hits != want:
-            failed.append(f"hits ({hits} counted, IN-119 gives {want})")
-
-    steps = [b["clock_ms"] - a["clock_ms"] for a, b in zip(rows, rows[1:])
-             if b["frame"] - a["frame"] == 1]
-    if steps:
-        lines.append(f"median clock step with the hooks in: {statistics.median(steps):.3f} ms "
-                     f"over {len(steps)} frame steps; not part of the pass line")
-    else:
-        lines.append("median clock step with the hooks in: no frame step to measure")
-    if reply.get("done") is not True:
-        lines.append(f"the log is not whole: the probe stopped before it had "
-                     f"{reply.get('context_reads')} reads after its answers")
-
-    if reply.get("hooks_out") is not True:
-        lines.append("hooks: not all out after the probe")
-        failed.append("hooks (not all out)")
-    unhook_error = reply.get("unhook_error")
-    if unhook_error is not None:
-        lines.append(f"taking the hooks out failed: {unhook_error}")
-        failed.append(f"unhook ({unhook_error})")
-    failure = reply.get("failure")
-    lines.append(f"failure: {'none' if failure is None else failure}")
-    if failure is not None:
-        failed.append(f"fault ({failure})")
-
-    if failed:
-        lines.append("FAIL against the read probe's pass line: " + "; ".join(failed))
-    else:
-        lines.append("PASS against the read probe's pass line: one pad read in every logged "
-                     "frame, the score rose on the read after the first answer, the hits "
-                     "match IN-119, no fault, and every hook is out")
-    return lines
-
-
 class GamePlayer:
     """The kit agent as play_chart.play_in_game uses it: post the play
     messages, and take the agent's events from a queue that Frida's thread
@@ -1446,17 +1248,15 @@ def find_engine_addresses() -> Tuple[int, int]:
         proc.close()
 
 
-def save_frame_probe(reply: dict, folder: str,
-                     prefix: str = FRAME_PROBE_FILE_PREFIX) -> str:
-    """Save a probe's whole reply, its rows with it, as JSON to a new
-    `prefix` file in `folder` (FRAME_PROBE_FILE_PREFIX for the frame probe,
-    READ_PROBE_FILE_PREFIX for the read probe), and return the line that
-    says where it went (or why it was not saved)."""
+def save_frame_probe(reply: dict, folder: str) -> str:
+    """Save the probe's whole reply, its rows with it, as JSON to a new
+    FRAME_PROBE_FILE_PREFIX file in `folder`, and return the line that says
+    where it went (or why it was not saved)."""
     import json
     n = 1
-    while os.path.exists(os.path.join(folder, f"{prefix}{n}.json")):
+    while os.path.exists(os.path.join(folder, f"{FRAME_PROBE_FILE_PREFIX}{n}.json")):
         n += 1
-    path = os.path.join(folder, f"{prefix}{n}.json")
+    path = os.path.join(folder, f"{FRAME_PROBE_FILE_PREFIX}{n}.json")
     try:
         with open(path, "x", encoding="utf-8") as f:
             json.dump(reply, f)
@@ -1787,9 +1587,8 @@ class KitTools:
     `agent_dir`, `frida_mod` (None imports frida at the first attach), `wait`
     (how a request waits for its reply), `now` and `sleep` (the clock the
     frame rate is timed on), `read_settings` (the live settings.ini's
-    pause_on_focus_lost value), `find_clock` (the playing song's clock
-    address for the frame probe; find_clock_addr) and `find_addresses` (its
-    clock and score addresses for the read probe; find_engine_addresses)."""
+    pause_on_focus_lost value) and `find_clock` (the playing song's clock
+    address for the frame probe; find_clock_addr)."""
 
     def __init__(self, game, frida, lock, *,
                  agent_dir: str = AGENT_DIR,
@@ -1798,12 +1597,9 @@ class KitTools:
                  now: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep,
                  read_settings: Callable[[], str] = read_pause_setting,
-                 find_clock: Optional[Callable[[], int]] = None,
-                 find_addresses: Optional[Callable[[], Tuple[int, int]]] = None):
+                 find_clock: Optional[Callable[[], int]] = None):
         self._game = game
         self._find_clock = find_clock if find_clock is not None else find_clock_addr
-        self._find_addresses = (find_addresses if find_addresses is not None
-                                else find_engine_addresses)
         self._frida = frida
         self._lock = lock
         self._agent_dir = agent_dir
@@ -2119,68 +1915,6 @@ class KitTools:
                 return self._reply([f"frame probe failed: {e}{note}", *fault_lines(e)])
             saved_line = save_frame_probe(reply, self._game.session_dir())
             return self._reply(frame_probe_lines(reply, clock_addr, saved_line, write_at))
-
-    def ch_kit_read_probe(self, pad: str, at_ms: float, reads: int,
-                          seconds: float = FRAME_PROBE_SECONDS) -> str:
-        """The read probe: find the playing song's engine, read which pad
-        path the drums player is on (the pad_read message), then have the
-        kit agent answer the game inside the pad read for the kit item `pad`
-        (READ_PROBE_PADS) on `reads` pad reads in a row, from the first whose
-        engine clock is at or past `at_ms` (read_probe_message says what it
-        answers). It saves the reply to the session folder and prints
-        read_probe_lines' report. `seconds` bounds the probe, which ends
-        sooner once its log is whole; it is at most FRAME_PROBE_SECONDS, so
-        the call goes in less than that before the song reaches `at_ms`. A
-        pad read reply that lacks a field stops the probe before anything is
-        hooked, and so does a play session that runs."""
-        with self._lock:
-            if pad not in READ_PROBE_PADS:
-                return f"pad is one of {', '.join(READ_PROBE_PADS)}, not {pad!r}"
-            if (isinstance(at_ms, bool) or not isinstance(at_ms, (int, float))
-                    or not math.isfinite(at_ms) or at_ms < 0):
-                return f"at_ms is a song time in ms of 0 or more, not {at_ms!r}"
-            if isinstance(reads, bool) or not isinstance(reads, int) or reads < 1:
-                return f"reads is a whole number of 1 or more, not {reads!r}"
-            if (isinstance(seconds, bool) or not isinstance(seconds, (int, float))
-                    or not math.isfinite(seconds) or not seconds > 0):
-                return f"seconds is a number above 0, not {seconds!r}"
-            if seconds > FRAME_PROBE_SECONDS:
-                return (f"seconds is at most {FRAME_PROBE_SECONDS:g} (FRAME_PROBE_SECONDS), "
-                        f"not {seconds!r}")
-            agent = self._ready_agent()
-            if agent is None:
-                return NOT_SET_UP
-            if self._play_running():
-                return PLAY_RUNNING
-            try:
-                clock_addr, score_addr = self._find_addresses()
-            except Exception as e:  # the finder's own words go to the caller
-                return f"read probe: no engine found: {type(e).__name__}: {e}"
-            block = load_pad_read()
-            try:
-                with self._request_lock:
-                    pad_reply = agent.request(pad_read_message(block),
-                                              watch_cap_s(KIT_PRESS_CAP_S))
-                pad_line = pad_read_line(pad_reply, block)
-                path = pad_read_of(pad_reply)
-            except FA.ReadFailed as e:
-                return self._reply([f"read probe stopped at the pad read: {e}",
-                                    *fault_lines(e)])
-            except ValueError as e:
-                return self._reply([f"read probe stopped at the pad read, nothing hooked: {e}"])
-            message = read_probe_message(pad, path, block, at_ms=at_ms, reads=reads,
-                                         seconds=seconds, clock_addr=clock_addr,
-                                         score_addr=score_addr)
-            try:
-                with self._request_lock:
-                    reply = agent.request(message, message["cap_s"])
-            except FA.ReadFailed as e:
-                note = " (seconds plus KIT_PRESS_CAP_S)" if e.reason == FA.END_CAP else ""
-                return self._reply([f"pad read: {pad_line}", f"read probe failed: {e}{note}",
-                                    *fault_lines(e)])
-            saved_line = save_frame_probe(reply, self._game.session_dir(),
-                                          READ_PROBE_FILE_PREFIX)
-            return self._reply(read_probe_lines(reply, path, pad_line, saved_line))
 
     def agent_attached(self) -> bool:
         """Whether a kit agent is held, alive or not: the one ch_kit_teardown

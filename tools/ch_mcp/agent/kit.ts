@@ -29,12 +29,12 @@
 // answer, or an error. Messages are answered one at a time, in order.
 //
 // The block "in-game timing" below holds the play messages (play, retime,
-// stop_play), frame_probe and read_probe. The play and frame_probe hook
-// GameManager.Update, which this agent hooks rather than calls; read_probe
-// hooks the drums player's pad read (slot 53, at pad_read.json's RVA) and one
-// of Rewired's button reads, and replaces Rewired's axis read. D339 item 4
-// lets that block read the song clock and the score at the addresses the
-// play message gives; every other read here stays by name. Play events go to
+// stop_play) and frame_probe. They hook GameManager.Update, which this agent
+// hooks rather than calls. The same block holds the slot-53 pieces (its
+// "slot-53 answering" part, and rewiredReads just above the block), which
+// no message uses yet. D339 item 4 lets
+// that block read the song clock and the score at the addresses the play
+// message gives; every other read here stays by name. Play events go to
 // Python with no id.
 
 import "frida-il2cpp-bridge";
@@ -44,8 +44,7 @@ import { MISS_ROW_FIELDS, missTraceCount, missTraceIn, startMissTrace,
 import type { MissBlock } from "./misstrace.js";
 import { PressSchedule } from "./press_schedule.js";
 import type { PlayConfig, Step } from "./press_schedule.js";
-import { ANSWER_DOWN, ReadProbe, actionOf, answerTrue, entryBytes, readProbeConfig,
-         slot53Address } from "./padread.js";
+import { entryBytes, slot53Address } from "./padread.js";
 import type { Slot53Block } from "./padread.js";
 
 // The game methods this agent may call, by name. The test above reads this
@@ -505,36 +504,6 @@ function button(player: Il2Cpp.Object, action: string): boolean {
 // probe's.
 function anyButton(player: Il2Cpp.Object): boolean {
     return player.method<boolean>("GetAnyButton", 0).invoke();
-}
-
-// Rewired's GetAxis(int) as the read probe calls it through to Rewired: the
-// player, the action id and il2cpp's trailing method argument, returning a
-// float.
-type AxisRead = NativeFunction<number, [NativePointerValue, number, NativePointerValue]>;
-
-// Rewired.Player's three reads of one action by its id, found by name: the
-// newly-down read and the held read slot 53 asks a pad with (IN-118), and
-// the axis read the lane velocity method takes a hit's strength from
-// (docs/clone-hero/code/6142/lane_velocity_337E10.md). The read probe hooks
-// the button read its message names and replaces the axis read, so it gets
-// each one's code address, and the axis read's original as a function to
-// call through to.
-function rewiredReads(): { down: NativePointer; held: NativePointer; axisAt: NativePointer;
-                           axis: AxisRead } {
-    const down = rewired("Rewired.Player").method<boolean>("GetButtonDown", 1)
-        .overload("System.Int32");
-    const held = rewired("Rewired.Player").method<boolean>("GetButton", 1)
-        .overload("System.Int32");
-    const getAxis = rewired("Rewired.Player").method<number>("GetAxis", 1)
-        .overload("System.Int32");
-    for (const [name, m] of [["GetButtonDown", down], ["GetButton", held],
-                             ["GetAxis", getAxis]] as [string, Il2Cpp.Method][]) {
-        if (m.virtualAddress.isNull()) {
-            throw new Error(`Rewired.Player.${name}(int) has no code address`);
-        }
-    }
-    return { down: down.virtualAddress, held: held.virtualAddress, axisAt: getAxis.virtualAddress,
-             axis: new NativeFunction(getAxis.virtualAddress, "float", ["pointer", "int", "pointer"]) };
 }
 
 // Reads each action named in `names` on `player` at `frame`, and adds a line
@@ -1130,6 +1099,38 @@ class FrameClockLog {
     }
 }
 
+// Part of the slot-53 answering pieces in the in-game timing block below,
+// kept here because it names each method's argument count.
+// Rewired's GetAxis(int) as a function the replacement calls through to:
+// the player, the action id and il2cpp's trailing method argument, returning
+// a float.
+type AxisRead = NativeFunction<number, [NativePointerValue, number, NativePointerValue]>;
+
+// Rewired.Player's three reads of one action by its id, found by name: the
+// newly-down read and the held read slot 53 asks a pad with (IN-118), and
+// the axis read the lane velocity method takes a hit's strength from
+// (docs/clone-hero/code/6142/lane_velocity_337E10.md). A slot-53 answer
+// hooks the button read the pad path uses and replaces the axis read, so
+// this gives each one's code address, and the axis read's original as a
+// function to call through to.
+function rewiredReads(): { down: NativePointer; held: NativePointer; axisAt: NativePointer;
+                           axis: AxisRead } {
+    const down = rewired("Rewired.Player").method<boolean>("GetButtonDown", 1)
+        .overload("System.Int32");
+    const held = rewired("Rewired.Player").method<boolean>("GetButton", 1)
+        .overload("System.Int32");
+    const getAxis = rewired("Rewired.Player").method<number>("GetAxis", 1)
+        .overload("System.Int32");
+    for (const [name, m] of [["GetButtonDown", down], ["GetButton", held],
+                             ["GetAxis", getAxis]] as [string, Il2Cpp.Method][]) {
+        if (m.virtualAddress.isNull()) {
+            throw new Error(`Rewired.Player.${name}(int) has no code address`);
+        }
+    }
+    return { down: down.virtualAddress, held: held.virtualAddress, axisAt: getAxis.virtualAddress,
+             axis: new NativeFunction(getAxis.virtualAddress, "float", ["pointer", "int", "pointer"]) };
+}
+
 // ---- in-game timing --------------------------------------------------------
 // The play messages and frame_probe (task IG2 of the in-game timing plan).
 // press_schedule.ts decides every frame; this block reads the clock and the
@@ -1162,9 +1163,8 @@ let play: Play | null = null;
 // can lift them all. The frame probe alone also hooks the engine's frame
 // update and subscribes a delegate to Rewired's InputSourceUpdateEvent
 // (docs/clone-hero/07-internals.md, IN-94); unhook takes those out too. The
-// read probe alone places no Update hook: it hooks slot 53 and one Rewired
-// button read (`extraHooks`) and replaces Rewired's axis read (`replaced`),
-// and unhook takes those out as well.
+// slot-53 hooks (placeSlot53Hooks) go in `extraHooks` and `replaced`, and
+// unhook takes those out as well.
 let hook: InvocationListener | null = null;
 let engineHook: InvocationListener | null = null;
 let extraHooks: InvocationListener[] = [];
@@ -1204,7 +1204,7 @@ function addPads(elements: Element[]): void {
     }
 }
 
-// The read probe's hooks, which placeHook places beside or instead of the
+// The slot-53 hooks, which placeHook places beside or instead of the
 // Update hook: each `attach` is hooked at its address with its callbacks, and
 // each `replace` swaps the function at its address for its callback.
 interface MoreHooks {
@@ -1216,7 +1216,7 @@ interface MoreHooks {
 // returns, on the game's main thread, with the GameManager the call ran on.
 // When `engine` is given (the frame probe's), a second hook runs it as the
 // engine's frame update is entered, with the engine and the time in seconds
-// it was handed. `more` (the read probe's) places its hooks and
+// it was handed. `more` (placeSlot53Hooks') places its hooks and
 // replacements. Each hook and replacement is kept the moment it is in, so
 // unhook takes out a half-placed set.
 function placeHook(each: ((self: NativePointer) => void) | null,
@@ -1289,11 +1289,10 @@ function subscribeInputEvent(each: () => void): void {
 
 // The one way the hooks come out: it detaches each hook, puts back each
 // replaced function and removes the input event's delegate, then lifts every
-// element its owner may have written. Every play stop, the frame probe's and
-// the read probe's end and teardown come here. Each step runs even when one
-// before it threw, and the first throw is thrown again at the end. The
-// delegate stays recorded when its removal fails, so the probe's reply says
-// it is still in.
+// element its owner may have written. Every play stop, the frame probe's end
+// and teardown come here. Each step runs even when one before it threw, and
+// the first throw is thrown again at the end. The delegate stays recorded
+// when its removal fails, so the probe's reply says it is still in.
 function unhook(kit: Il2Cpp.Object | null): void {
     const listeners = [hook, engineHook, ...extraHooks];
     const reverts = replaced;
@@ -1337,6 +1336,33 @@ function unhook(kit: Il2Cpp.Object | null): void {
             write(kit, pads, true);
         }
     }
+}
+
+// --- slot-53 answering ---------------------------------------------------
+// The pieces task FT3 of docs/superpowers/plans/2026-11-26-frame-tied-press.md
+// builds the play's answer inside the drums player's pad read from (slot 53,
+// docs/clone-hero/07-internals.md, IN-113 to IN-115). No message calls them
+// yet. Rewired's three reads are found just above the in-game timing block
+// (rewiredReads), because that block holds no number of its own. padread.ts
+// holds the parts that touch no game method: slot 53's address and entry
+// check, the thread inside slot 53, and the hooked read's action and return.
+
+// Hooks slot 53 with `onSlot53`, beside the hooks and replacements `more`
+// gives, through placeHook, so unhook takes every one out. It first reads
+// slot 53's first bytes at pad_read.json's RVA (`block`, the file whole) and
+// hooks nothing when they are not the file's. Run it on the game's main
+// thread. It returns slot 53's address, the bytes it found and whether they
+// were the file's.
+function placeSlot53Hooks(block: Slot53Block, onSlot53: ScriptInvocationListenerCallbacks,
+                          more: MoreHooks): { slot53: NativePointer; found: string;
+                                              same: boolean } {
+    const slot53 = slot53Address(block);
+    const entry = entryBytes(slot53, block.slot53_entry_expect);
+    if (entry.same) {
+        placeHook(null, null, { attach: [[slot53, onSlot53], ...more.attach],
+                                replace: more.replace });
+    }
+    return { slot53, found: entry.found, same: entry.same };
 }
 
 // Starts the play the message gives and returns at once: the hook plays it
@@ -1767,139 +1793,6 @@ function padRead(m: Message) {
     });
 }
 
-// The read probe (the read_probe message): it answers the game inside the
-// drums player's pad read, slot 53 (docs/clone-hero/07-internals.md, IN-113
-// to IN-115). It refuses, with nothing hooked, unless slot 53's first bytes
-// at pad_read.json's RVA are the file's. Then, on the game's main thread, it
-// hooks slot 53, hooks the Rewired button read the message names
-// (answer_read, which kit_tools.py picks from the pad read, IN-118) and
-// replaces Rewired's axis read, all through placeHook. padread.ts's
-// ReadProbe decides which slot-53 calls answer and what they answer, and
-// keeps the log. The probe ends once the log is whole, at the message's
-// seconds, or on a failure, and every hook comes out through unhook. The
-// rows of the frame the hooks came out on are left out, as the hooks saw
-// only part of it.
-async function readProbe(m: Message) {
-    const seconds = needAbove0(m, "seconds");
-    const capS = m.cap_s;
-    if (typeof capS !== "number" || !(capS > seconds)) {
-        throw new Error('read_probe needs a "cap_s" above its "seconds"');
-    }
-    const clock = needAddress(m, "clock_addr");
-    const score = needAddress(m, "score_addr");
-    const cfg = readProbeConfig(m);
-    const block = m.block as Slot53Block;
-    if (typeof block !== "object" || block === null) {
-        throw new Error("read_probe needs a \"block\"");
-    }
-    const rec = recorded;
-    if (rec === null || rec.kit === null || rec.target === null) {
-        throw new Error("no kit on a player: send setup first");
-    }
-    if (play !== null) {
-        throw new Error("a play is running: send stop_play first");
-    }
-    const kit = rec.kit;
-    const slot53 = slot53Address(block);
-    const rewiredRead = rewiredReads();
-    const buttonAt = cfg.answerRead === ANSWER_DOWN ? rewiredRead.down : rewiredRead.held;
-    const probe = new ReadProbe(cfg);
-    let failure: string | null = null;
-    let unhookError: string | null = null;
-    let installFrame: number | null = null;
-    let endFrame: number | null = null;
-    const entry = { found: "", same: false };
-    const fail = (where: string, e: unknown) => {
-        if (failure === null) {
-            failure = `in ${where}, after ${probe.seen} pad reads: ${e}`;
-        }
-    };
-    const onSlot53: ScriptInvocationListenerCallbacks = {
-        onEnter() {
-            try {
-                probe.enter(Process.getCurrentThreadId(), frameCount(),
-                            clock.readDouble() * MS_PER_S, score.readU32());
-            } catch (e) {
-                fail("slot 53's entry", e);
-            }
-        },
-        onLeave() {
-            probe.leave(Process.getCurrentThreadId());
-        },
-    };
-    const onButton: ScriptInvocationListenerCallbacks = {
-        onEnter(args) {
-            this.action = actionOf(args);
-        },
-        onLeave(retval) {
-            try {
-                if (probe.answerButton(Process.getCurrentThreadId(), this.action as number)) {
-                    answerTrue(retval);
-                }
-            } catch (e) {
-                fail(cfg.answerRead, e);
-            }
-        },
-    };
-    const onAxis = new NativeCallback(
-        (player: NativePointer, action: number, method: NativePointer): number => {
-            let answer: number | null = null;
-            try {
-                answer = probe.answerAxis(Process.getCurrentThreadId(), action);
-            } catch (e) {
-                fail("GetAxis", e);
-            }
-            return answer === null ? rewiredRead.axis(player, action, method) : answer;
-        }, "float", ["pointer", "int", "pointer"]);
-    const start = Date.now();
-    try {
-        await settled(() => {
-            const read = entryBytes(slot53, block.slot53_entry_expect);
-            entry.found = read.found;
-            entry.same = read.same;
-            if (!read.same) {
-                return;
-            }
-            installFrame = frameCount();
-            probe.start(installFrame);
-            placeHook(null, null, { attach: [[slot53, onSlot53], [buttonAt, onButton]],
-                                    replace: [[rewiredRead.axisAt, onAxis]] });
-        }, "main");
-        if (entry.same) {
-            const until = start + seconds * MS_PER_S;
-            while (!probe.done && failure === null && Date.now() < until) {
-                await sleep(TICK_MS);
-            }
-        }
-    } finally {
-        if (entry.same) {
-            try {
-                await settled(() => {
-                    endFrame = frameCount();
-                    unhook(kit);
-                }, "main");
-            } catch (e) {
-                unhookError = `${e}`;
-            }
-        }
-    }
-    if (!entry.same) {
-        return { refused: `slot 53 at ${slot53} starts ${entry.found}, not the `
-                          + `${block.slot53_entry_expect} pad_read.json lists; nothing hooked`,
-                 entry_found: entry.found, entry_expect: block.slot53_entry_expect,
-                 hooked: false };
-    }
-    return {
-        refused: null, entry_found: entry.found, entry_expect: block.slot53_entry_expect,
-        hooked: true, slot53: hex(slot53), seconds, wall_ms: Date.now() - start,
-        answer_read: cfg.answerRead, action: cfg.action, axis: cfg.axis, at_ms: cfg.atMs,
-        reads: cfg.reads, context_reads: cfg.contextReads, done: probe.done, failure,
-        unhook_error: unhookError, hooks_out: !hooksIn(), install_frame: installFrame,
-        end_frame: endFrame, reads_seen: probe.seen,
-        rows: probe.rows.filter((r) => r.frame !== endFrame),
-    };
-}
-
 // What engineByPath replies with when the message asks for the engine.
 function engineOfPlayer(player: Il2Cpp.Object): object {
     const engine = player.field<Il2Cpp.Object>("engine").value;
@@ -2009,8 +1902,6 @@ function answer(m: Message): Promise<object> {
             return engineByPath(m);
         case "pad_read":
             return padRead(m);
-        case "read_probe":
-            return readProbe(m);
         case "miss_trace_start":
             return settled(() => missTraceStart(m));
         case "miss_trace_count":

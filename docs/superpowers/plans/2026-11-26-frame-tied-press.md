@@ -47,7 +47,7 @@ This is the scout's map. O13 is dropped as the user ruled. O3 and O4 had Status 
 |---|---|---|---|
 | O1: At what song time does the game judge a pad press? | Game: SP-30 and IN-95 (a press is judged at the engine clock `#8288+0x100` of the frame that first reads it). Kit agent's side: `JUDGE_FRAMES = 2` (`tools/ch_mcp/agent/press_schedule.ts:228`). It predicts `clockMs + JUDGE_FRAMES * stepMs` (line 827), with `stepMs` the running median of past clock steps (lines 819-825). It records the real value afterwards as `judgedMs` (lines 832-838). | SP-30: "A press through the frame's press route (slot 21) is judged at the frame clock." IN-95: "A press written as `GameManager.Update` returns is first read at the next frame's first engine call, and so is judged against that next frame's `songTime`." `press_schedule.ts:225-227`: "A press written on a frame is judged this many frame steps after the clock read on that frame: the clock is a frame old, and the write is read a frame later (IN-93...)". | `split`. The game's time is the next frame's `songTime`. The agent writes before that value exists and aims at a median guess. The real value only arrives later as `judged_ms` (SP-49). SP-30 also says "Whether a real press ever takes the slot 18 route is not known." |
 | O2: When in a frame does the game read the pads, and which code reads them? | IN-113 (drums input update `0x100DE20`; drums player's input pick `0x1167F90`; the one slot that reads Rewired is slot 53, `0x33A880`). Frame order is IN-95. Where the kit agent writes is `placeHook`, `tools/ch_mcp/agent/kit.ts:1090-1113`, on `GameManager.Update`'s return. | IN-113: "the drums input update loads the engine clock and calls an interface method on the object at engine +0x2B0, handing it that clock ..." IN-95: "In one frame the game first raises Rewired's InputSourceUpdateEvent (IN-94), then runs `GameManager.Update`, which stores the new `GameManager.songTime`, then calls the drum engine's frame update one or more times." | `found`. Hydra has no owner for it ("Hydra never reads the running game", IN-113). |
-| O3: Can a press written during a frame be read by the game in that same frame, so its judged time is known when the press is written? | IN-114, with IN-115 for how often the read runs. (Was: nothing answers it.) | IN-114: "So if code inside slot 53's Rewired read changes the answer for a pad, that pad is judged in that same engine update, at whatever the engine holds in +0x100 when the handler runs." | `found`, by the game's code. No run has done it; LS3 is the first. IN-117 (a press written at Rewired's input event) stays Unknown and this plan does not use it. |
+| O3: Can a press written during a frame be read by the game in that same frame, so its judged time is known when the press is written? | IN-114, with IN-115 for how often the read runs. (Was: nothing answers it.) | IN-114: "So if code inside slot 53's Rewired read changes the answer for a pad, that pad is judged in that same engine update, at whatever the engine holds in +0x100 when the handler runs." | `found`, by the game's code. No run has done it; LS4 is the first (LS3 was removed). IN-117 (a press written at Rewired's input event) stays Unknown and this plan does not use it. |
 | O4: How soon can one pad be pressed again and still count as a new hit (the game's rule)? | IN-119, with IN-118 for which of the two pad paths applies. (Was: none.) | IN-119: "two slot-53 calls that both get true from GetButtonDown give two presses" and, with the byte set, "a new press needs a slot-53 call that saw the pad not held". | `found`, by the game's code, for both paths. Which path the virtual kit takes is not settled by code; LS1 reads it. |
 | O5: Does a given fill appear in the game (is its end gem flagged when the player reaches it), given the Star Power meter at that moment? | Game: FL-19 (`0x20DDB70`). When the meter reaches half, every fill whose start tick is within 4 beats of the current tick loses its flag. FL-32 draws the flagged gem while Star Power can activate (`0x20F57F0`). Hydra: `fill_e_offset` and `fill_refuses` (`src/core/model.h:368-370`); `activation_fill_deadline_ms` (`src/search/graph.cpp:62`); `kSpActivationBars = 2` (`src/core/timing.h:59`); `sp_ready_tick` (`src/core/model.h:640-645`). | FL-19: "every recorded fill whose start tick is at or before (current tick + 4 quarter notes) loses its record's active byte and its chord's 0x800 flag." `model.h:362-364`: "A fill spawns only when SP was ready by the fill's deadline, or late by no more than the window." `timing.h:58`: "an activation needs two banked bars of Star Power." | `split`. The game compares exact ticks at the moment the ready-making hit is credited. Hydra uses its own window setting, default 60 ms (FL-24: "Hydra assumes it, never checked"). FL-23 and FL-24 record the difference under D250 and D344. FL-25 shows a live case where the game did not offer a fill that Hydra's path expected. |
 | O6: Does a fill the path passes over need an early hit on an earlier note to be passed over? | `allzero_activation(e_offset, skips, window_ms)` (`src/core/model.h:420`). It is built on `is_e0` (`model.h:374`) and fed by `Activation::e_offset` (`model.h:655`). The value is stamped by `recorded_e_offset` (`engine.cpp:63`), which `next->e_offset` at `engine.cpp:1959` uses. The engine's own passed-over fill is `p.skipped_e_offset`, set at `engine.cpp:1250`. | "Does an activation fit the all-0 rule (D102)? It passed over no fill, or exactly one that was its early fill (is_e0 holds for it: an E1). A player whose SP comes ready a little later never sees that early fill and activates on the next fill, so they skipped nothing." (`model.h:413-417`). `recorded_e_offset`: "Which fill an activation's early-fill offset is measured at: the first fill the path passed over, or the activation's own fill when it passed none." (`engine.cpp:60-62`). | `found` for the rule. Corrected from `carry out` by the second scout run: `Activation::e_offset` is already a stored field. `early_fill_needs_timing` answers a different question (O17), not this one. |
@@ -76,7 +76,7 @@ How the plan uses the three split rows. For O1 the plan keeps the game's owner a
 
 ## Tasks
 
-FT1, M1, BG1 and DOC1 are independent and start together. FT2 follows FT1's merge and LS1. BG2 follows BG1 and PF3. FT3 follows LS1 and LS3. SC1 follows FT3. Each task is sized for one executor: about 100 tool calls and 20 minutes. A task has no earlyStart unless it says so.
+FT1, M1, BG1 and DOC1 are independent and start together. BG2 follows BG1 and PF3. FT3 follows LS1. SC1 follows FT3. Each task is sized for one executor: about 100 tool calls and 20 minutes. A task has no earlyStart unless it says so.
 
 ### DOC1: bring the reference's counts and live-check list up to date
 
@@ -116,20 +116,9 @@ Acceptance Criteria:
 
 FT1 and M1 both edit `kit.ts` and `kit_tools.py`, in different functions. They run in parallel on their own branches and the main session merges FT1 first.
 
-### FT2: a one-pad probe that answers the game inside the pad read
+### FT2: removed
 
-Uses O2, O3 (IN-114, IN-115), O4 (IN-118, IN-119) and O15. This is the smallest piece that tries the new press. A new tool, `ch_kit_read_probe(pad, at_ms, reads)`, hooks slot 53 at the address in `pad_read.json` and refuses unless its first bytes match. While slot 53 runs, it answers Rewired's button read for the one action the kit's map binds that pad to (P23), on `reads` pad reads in a row, starting at the first read whose engine clock is at or past `at_ms`. On the GetButton path it answers the held read instead, as IN-118 says that path asks. It answers the strength read too, with the value `kit_tools.pad_axis` gives, because on the GetButtonDown path the game reads a hit's strength during the same pad read (P22). The Rewired methods are found by name, as `kit.ts` already finds Rewired's methods, so no Rewired address is stored.
-
-For each pad read from 50 before the first answer to 50 after the last, the probe logs the game frame, how many pad reads that frame has had, the engine clock (O15's `clock_addr`) and the engine's score. Every hook comes out when it ends, through the one `unhook` path. Like `ch_kit_frame_probe` it takes a `seconds` argument that bounds the run. `FRAME_PROBE_SECONDS` is 5, so the main session passes a `seconds` that covers the wait from the call to `at_ms`.
-
-Waits for: LS1 (P13 decides which Rewired read it answers).
-Owned files: `tools/ch_mcp/agent/kit.ts`, `tools/ch_mcp/agent/padread.ts` (new), `tools/ch_mcp/kit_tools.py`, `tools/ch_mcp/server.py` and `tools/ch_mcp/front.py` only if a new tool must be listed there, `tools/ch_mcp/tests/test_kit_tools.py`, `tools/ch_mcp/tests/test_server.py`, `docs/agents/clone-hero-mcp.md`.
-Tests it may run: `py -I tools/ch_mcp/tests/test_kit_tools.py`, `py -I tools/ch_mcp/tests/test_server.py`.
-Acceptance Criteria:
-- A test feeds the probe's reply reader a log where the score rises between the answered read and the next one, and checks the verdict is PASS; then a log where it rises one read later, and checks FAIL. It fails if a one-read-late judge passes.
-- A test feeds a log where one frame holds two pad reads and checks the reply says so and ends FAIL (P14).
-- A test checks the reply for two answered reads states the hits counted and the number IN-119 gives for the path in `pad_read.json`'s reply, and ends FAIL when they differ.
-- A test checks the tool refuses, with nothing hooked, when the entry bytes differ.
+FT2 built a new tool, `ch_kit_read_probe`, that the user never approved. The user: "I never approved a new tool. delete all this garbage and salvage anything useful into what we already have." The tool is gone. The parts FT3 needs stay in `kit.ts` and `padread.ts`: the slot-53 hook placement, the Rewired read lookup by name, the entry-bytes check and the slot-53 thread guard.
 
 ### FT3: the play decides each press inside the pad read
 
@@ -141,11 +130,11 @@ A press goes down on the first pad read whose time is at or past its judge targe
 
 How soon a pad repeats is the game's rule and no longer the agent's hold (O4, O11). On the GetButtonDown path a pad may be answered on back-to-back reads. On the GetButton path a pad answered on one read is answered not-held on the next before it may go again. The kick is read with GetButtonDown on both paths. The path comes from FT1's read at the start of the play. `KIT_HOLD_FRAMES` stays for `ch_kit_press` and the menus.
 
-The agent no longer writes the kit's elements during a play. It answers the game's reads inside slot 53, as FT2's probe does, for the actions of each press's elements, with each press's strength.
+The agent no longer writes the kit's elements during a play. It answers the game's reads inside slot 53, with the slot-53 pieces kept from FT2, for the actions of each press's elements, with each press's strength.
 
 `frame_dry_run.py` plays the same `step`, so it follows the change: each logged frame is one pad read at the clock the log holds.
 
-Waits for: LS1 (P13, P14), LS3 (P12, P39).
+Waits for: LS1 (P13, P14).
 Owned files: `tools/ch_mcp/agent/press_schedule.ts`, `tools/ch_mcp/agent/kit.ts`, `tools/ch_mcp/agent/padread.ts`, `tools/ch_mcp/agent/frame_dry_run.py`, `tools/ch_mcp/kit_tools.py`, `tools/ch_probe/experiments/play_chart.py` (the kit route's message and its docstring), `tools/ch_probe/experiments/edge_probe.py` (the `_moved` docstring, which describes the nearest-frame pick), `tools/replay_schedule.cpp` (only the comment at lines 1033-1036 that says "the frame pick takes the frame nearest the aim"; BG2 edits other parts of the file), `tools/ch_mcp/tests/test_press_schedule.py`, `tools/ch_mcp/tests/test_frame_dry_run.py`, `docs/agents/clone-hero-mcp.md` ("The shape of a live run", the kit route's paragraph).
 Tests it may run: `py -I tools/ch_mcp/tests/test_press_schedule.py`, `py -I tools/ch_mcp/tests/test_frame_dry_run.py`, `py -I tools/ch_mcp/tests/test_kit_tools.py`.
 Acceptance Criteria:
@@ -163,7 +152,7 @@ This is scope item 3. Uses O11 and O14. The check that packed presses fit the ga
 
 SC1's executor also reads `schedule-cut.json` and `builds-1.json` from the run-3 folder and says in its report which build wrote the cut (P47). The cut holds a `pad_gap_ms` key (P36).
 
-Waits for: LS1 (P13), LS3 (P12).
+Waits for: LS1 (P13).
 earlyStart: yes. It may be cut from FT3's branch once FT3's executor has committed, before FT3's review, because both edit `frame_dry_run.py`.
 Owned files: `tools/ch_mcp/agent/frame_dry_run.py`, `tools/ch_mcp/tests/test_frame_dry_run.py`, `docs/agents/clone-hero-mcp.md` ("A dry run of the frame picker, with no game").
 Tests it may run: `py -I tools/ch_mcp/tests/test_frame_dry_run.py`.
@@ -244,16 +233,9 @@ Known unfixed miss causes for this run: the same as LS1, about 4 misses expected
 Pass: `frame_clock-<n>.csv` has a `hook_us` value on every row, and `slow_frames.py` prints ten groups. The report then says, with the numbers, whether the slowest group's hook time is longer than the middle group's. Either answer is a result. Fail: the column is missing or empty.
 Cap: one run. The result goes to IN-96.
 
-### LS3: answer one pad inside the pad read
+### LS3: removed
 
-Calls: `ch_start` (seen: pad-timing live-3), `ch_attach` (seen: LS-D1b run 1), `ch_kit_setup` (seen: LS-D1b run 1), `ch_kit_read_probe` (never tried), `ch_stop` (seen: pad-timing live-3)
-
-Settles P12 and P39. The main session picks `pad` and `at_ms` from the cut schedule: the earliest chord with one pad gem that has the same pad again inside its window. It starts the probe just before the song's clock reaches `at_ms` and passes `seconds` to cover the wait. `reads` is 2.
-
-Known unfixed miss causes for this run: the probe presses one pad twice and nothing else. Every other note the song reaches before `ch_stop` goes unpressed and the game counts it missed. The report gives that count from the game's own stats and does not call it anything else.
-
-Pass: every logged frame holds exactly one pad read; the score rises between the first answered read and the next read; and the hits counted on the two answered reads equal what IN-119 says for the path LS1 found. The report also gives the median clock step with the hooks in, beside LS2's. Fail: any of the three is false. A fail means the code reading is wrong somewhere, and FT3 does not start.
-Cap: two runs, the second only for a different `at_ms` if the first found no note under the pad. The result goes to IN-114, IN-115 and IN-119.
+Removed on 2026-11-26 after its first run was timed by hand from chat. The user: "why are you timing anything by hand? the whole fucking purpose of this workflow is to have a deterministic result based on hydra's path and the game's rules." P12 and P39 are now settled by LS4, which plays through `ch_run_chart`'s held start.
 
 ### LS4: play the cut with presses decided at the pad read
 
@@ -290,13 +272,13 @@ None. The two rows asked for at the top go to the main session, not to the user.
 |---|---|---|---|
 | The run says which pad path the kit is on, and never assumes one | FT1; FT3 "refuses to start" | FT1, FT3 | FT1's four-combination test and its missing-field test; FT3's refuse-without-path test; LS1's pass line |
 | Scope item 5 measures before it assumes | M1 | M1 | M1's group test and missing-column test; LS2's pass line |
-| A pad answered inside the pad read is judged in that same update, at the clock the agent read | FT2; LS3 | FT2 | FT2's one-read-late test; LS3's score-rise pass line |
-| One pad read per frame | FT2; LS3 | FT2 | FT2's two-reads-in-a-frame test; LS3's first pass line |
+| A pad answered inside the pad read is judged in that same update, at the clock the agent read | FT3; LS4 | FT3 | FT3's tests; LS4's pass line |
+| One pad read per frame | FT3; LS4 | FT3 | FT3's tests; LS4's pass line |
 | Each press reports the real time it was judged at | FT3 | FT3 | FT3's slow-stretch test (`judged_ms` equals the read's clock) |
 | Frame length never changes which read takes a press | FT3 | FT3 | FT3's doubled-and-halved-steps test |
 | No press is judged outside its window, or outside its band without saying so | FT3 | FT3 | FT3's band-and-window test; LS4's pass line |
 | A pad repeats by the game's rule for its path, and the kick by its own | FT3 | FT3 | FT3's three pad-gap tests |
-| The probe and the play refuse to hook when slot 53's first bytes differ | FT2 | FT2 | FT2's entry-bytes test |
+| The play refuses to hook when slot 53's first bytes differ | FT3 | FT3 | the entry-bytes test kept from FT2 |
 | The fit check uses real read times and names each press that does not fit | SC1 | SC1 | SC1's two tests; its report on run 3's frame clock |
 | No fixed pad gap is added to the schedule | SC1 | SC1 | SC1's reviewer checks the diff holds no gap constant; `--pad-gap-ms` is absent from main's `replay_schedule.cpp` |
 | The search keeps every passed-over fill's figure, from its own code | BG1 | BG1 | BG1's length test, first-equals-`e_offset` test and written-chart test |
@@ -331,9 +313,9 @@ None. The two rows asked for at the top go to the main session, not to the user.
 | P9: The nested frame updates carry the bool clear, and the clock mover puts the outer byte back. | code | `docs/audit/drum-lanes/play/f20f6ff0_next_event.asm:100` `xor r8d, r8d` and `docs/clone-hero/code/6142/engine_clock_update_20F4950.asm:68` `mov byte ptr [rbx + 0x290], sil` | checked 2026-11-26 |
 | P10: The byte at +0x218 is stored once, from a slot test that asks Rewired for joystick-type maps (type 2). | code | `docs/clone-hero/code/6142/drums_player_init_33C380.asm:11` `mov byte ptr [rbx + 0x218], al` and `docs/clone-hero/code/6142/slot_mode_test_337920.asm:31` `mov edx, 2` | checked 2026-11-26 |
 | P11: A pad answer changed inside slot 53 is judged in the same engine update, at the engine clock, and nothing on the direct path moves that clock in between. | data | `IN-114` | checked 2026-11-26; I read slot 53, the input update and the frame update myself, and took the poll, the press handler and the scan for clock stores from the block |
-| P12: Answering Rewired's button read from a hook while slot 53 runs works in the live game, and the press is judged in that update. | unchecked | `IN-114` says no run has answered a pad inside slot 53 | LS3; blocks FT3, SC1 |
-| P13: Which pad path the virtual kit is on in a kit run. | unchecked | `IN-118` says the code does not settle it | LS1; blocks FT2, FT3, SC1 |
-| P14: The drums player's +0x1F0 is null in a human kit run, so slot 53 runs once per frame. | unchecked | `IN-115` says what +0x1F0 holds in a human run was not read | LS1; blocks FT2, FT3 |
+| P12: Answering Rewired's button read from a hook while slot 53 runs works in the live game, and the press is judged in that update. | unchecked | `IN-114` says no run has answered a pad inside slot 53 | LS4 (LS3 removed) |
+| P13: Which pad path the virtual kit is on in a kit run. | unchecked | `IN-118` says the code does not settle it | LS1; blocks FT3, SC1 |
+| P14: The drums player's +0x1F0 is null in a human kit run, so slot 53 runs once per frame. | unchecked | `IN-115` says what +0x1F0 holds in a human run was not read | LS1; blocks FT3 |
 | P15: Two newly-down reads in a row are two presses on the GetButtonDown path; on the GetButton path a new press needs a read that saw the pad not held; the kick is GetButtonDown on both. | data | `IN-119` and `IN-118` | checked 2026-11-26 |
 | P16: Rewired's GetButtonDown ends by jumping to a stored-state reader and calls no controller on the way. | code | `docs/clone-hero/code/6142/rewired_getbuttondown_1F39540.asm:36` `jmp 0x181ecff20` | checked 2026-11-26; the state reader itself I took from IN-116 |
 | P17: The kit agent predicts a press's judge time as the clock plus two median steps. | code | `tools/ch_mcp/agent/press_schedule.ts:228` `export const JUDGE_FRAMES = 2;` and `tools/ch_mcp/agent/press_schedule.ts:827` `const nowMs = stepMs === null ? null : clockMs + JUDGE_FRAMES * stepMs;` | checked 2026-11-26 |
@@ -359,7 +341,7 @@ None. The two rows asked for at the top go to the main session, not to the user.
 | P47: Which build wrote the run-3 cut schedule. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\pad-timing\live-3\builds-1.json` lists the agent files' digests, and the opened part names no schedule writer | SC1 |
 | P37: No saved library record holds an activation's passed-over list, so BG1's new list changes no stored version. | code | `src/store/record_store.cpp:633-653` `PathRow path_row_of(const Path& path, int rank) {`; the function builds the path row from the path string, the total score, the activation count, the squeezes and the early-fill difficulty, and the passed-over list is not among them; a search of the store folder for skipped_fill_ticks found no line | checked 2026-11-26 (reviewer) |
 | P38: Whether the agent's own per-frame work made run 3's slow frames. | unchecked | `IN-96` says its cause rests on two runs, not on a timing of the agent | LS2; blocks nothing |
-| P39: What the pad-read hooks cost each frame. | unchecked | `IN-96` shows agent work can lengthen frames; nothing has timed these hooks | LS3; blocks FT3 |
+| P39: What the pad-read hooks cost each frame. | unchecked | `IN-96` shows agent work can lengthen frames; nothing has timed these hooks | LS4 (LS3 removed) |
 | P40: The facts table for build 6142 cannot be rebuilt today. | unchecked | `docs/clone-hero/README.md:94` `The tool tools/ch_mcp/dump_facts.py writes them with` describes the tool; I did not run it | DOC1 |
 | P41: PF3 changes chain placement and chord refusal in the schedule, its Python reader and the schedule's test file, and nothing in the left-out set or the activation's entry. | code | BG2's lines on main: `tools/replay_schedule.cpp:669` `{"skipped_fill_ticks", act.skipped_fill_ticks},` and `tools/replay_schedule.cpp:712` `declined.insert(act.skipped_fill_ticks.begin(), act.skipped_fill_ticks.end());`. PF3's four hunks, read with the diff of main against the branch claude/rt-pf3 for `tools/replay_schedule.cpp`, start at `tools/replay_schedule.cpp:463` `Band floored_band(const Band& band, double after_ms) {`, `tools/replay_schedule.cpp:478` `std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot>& slots, double target_to_ms,`, `tools/replay_schedule.cpp:1622` `auto room_of = [](const Span& s, const std::vector<double>& t, double before_ms) {` and `tools/replay_schedule.cpp:1832` `return replay.chords[x.chord].ms + x.aim_ms < replay.chords[y.chord].ms + y.aim_ms;`; none reaches line 669 or 712 | checked 2026-11-26 (reviewer) |
 | P42: The miss trace keeps its game address and entry bytes in its own JSON, and the agent refuses to hook when the bytes differ. | code | `tools/ch_mcp/miss_trace.json:8` `"entry_expect": "48 89 5C 24 08 57 48 83 EC 20",` | checked 2026-11-26 |
