@@ -25,14 +25,18 @@
 #include "app/analysis.h"
 #include "app/config.h"
 #include "app/dynamics_breakdown.h"
+#include "chart_text.h"  // testchart::line, section, chart_bytes
 #include "core/model.h"
 #include "core/note_window.h"
+#include "core/pad_order.h"  // same_pad
 #include "core/replay.h"
 #include "core/scoring.h"
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
 #include "corpus_fixtures.h"  // sweep_settings, kSweepDepthScores
 #include "corpus_util.h"
+#include "load_util.h"  // load_songbytes_chart
+#include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
@@ -1107,4 +1111,159 @@ TEST_CASE("safe paths: the Path Builder does not change") {
         CHECK(target_off.failed_reason == target_on.failed_reason);
     }
     CHECK(compared > 0);
+}
+
+// ---- the overlap check on a written chart ---------------------------------
+
+namespace {
+
+// A chart at 120 BPM, 192 ticks a beat, built so that at the game's top speed
+// (a beat is 10 ms there) a squeeze-in's squeezed note, pressed early, lands
+// before the window of the same-pad note just before it opens, while the
+// squeeze's sum is still safe. At the normal speed the same ticks are fifty
+// times further apart and no window reaches another note.
+//
+// A kick on every beat up to the activation chord, two phrases that bank two
+// bars, and a fill whose last note is the activation chord, a kick and a Red.
+// Two bars after it (kSafeEndTick) Star Power would end. A lone Red phrase
+// just after that end (kNearSqinTick) is squeezed in at the normal speed; at
+// the top speed it is a hair past the end. Its bar moves the end two measures
+// on, and a lone Red phrase twelve beats after that (kFarSqinTick) is the
+// squeeze-in the top speed checks. A Red 38 ticks (about 2 ms at the top
+// speed) before it shares its pad, and a Yellow one beat before that keeps
+// that Red's window narrow. Nothing follows the last phrase, so its window is
+// wide on the late side.
+constexpr int64_t kOverlapActivationTick = 19392;
+constexpr int64_t kSafeEndTick = kOverlapActivationTick + 3072;
+constexpr int64_t kNearSqinTick = kSafeEndTick + 19;
+constexpr int64_t kFarSqinTick = kSafeEndTick + 1536 + 2304;
+constexpr int64_t kSamePadTick = kFarSqinTick - 38;
+constexpr int64_t kYellowTick = kSamePadTick - 192;
+
+Song overlap_song(int speed_percent) {
+    std::string lines;
+    for (int64_t t = 0; t <= kOverlapActivationTick; t += 192) lines += testchart::line(t, "N 0 0");
+    lines += testchart::line(kOverlapActivationTick, "N 1 0");
+    lines += testchart::line(0, "S 2 384");
+    lines += testchart::line(768, "S 2 384");
+    lines += testchart::line(kOverlapActivationTick - 192, "S 64 192");
+    lines += testchart::line(kNearSqinTick, "N 1 0");
+    lines += testchart::line(kNearSqinTick, "S 2 1");
+    lines += testchart::line(kYellowTick, "N 2 0");
+    lines += testchart::line(kSamePadTick, "N 1 0");
+    lines += testchart::line(kFarSqinTick, "N 1 0");
+    lines += testchart::line(kFarSqinTick, "S 2 1");
+    ChartReading reading;
+    reading.speed_percent = speed_percent;
+    return load_songbytes_chart(testchart::chart_bytes(testchart::section("ExpertDrums", lines)), reading);
+}
+
+// Whether the chords at ticks `a` and `b` have a note on one pad (same_pad).
+bool chords_share_pad(const ChordTimes& chords, int64_t a, int64_t b) {
+    const std::optional<int> ca = chords.at(a);
+    const std::optional<int> cb = chords.at(b);
+    REQUIRE(ca.has_value());
+    REQUIRE(cb.has_value());
+    for (const ChordNote& x : chords.chords[static_cast<size_t>(*ca)].note_list(true))
+        for (const ChordNote& y : chords.chords[static_cast<size_t>(*cb)].note_list(true))
+            if (same_pad(x, y)) return true;
+    return false;
+}
+
+// One squeeze as a path holds it: its activation, its kind, its anchor, its
+// squeezed chord and the end it moved.
+struct SqueezeKey {
+    int64_t act_tick = 0;
+    SqueezeKind kind = SqueezeKind::SqIn;
+    std::optional<int64_t> anchor;
+    std::optional<int64_t> chord;
+    std::optional<int64_t> end;
+    bool operator==(const SqueezeKey& o) const {
+        return act_tick == o.act_tick && kind == o.kind && anchor == o.anchor && chord == o.chord && end == o.end;
+    }
+};
+
+SqueezeKey squeeze_key(const Activation& act, size_t k) {
+    return SqueezeKey{act.timecode.ticks(), act.sqinouts[k].kind, act.squeeze_anchor_tick(k),
+                      act.squeeze_chord_tick(k), act.squeeze_end_tick(k)};
+}
+
+bool holds_squeeze(const Path& path, const SqueezeKey& key) {
+    for (const Activation& act : path.walk_activations())
+        for (size_t k = 0; k < act.sqinouts.size(); ++k)
+            if (squeeze_key(act, k) == key) return true;
+    return false;
+}
+
+}  // namespace
+
+// A3.2. At the top speed, some returned path holds a squeeze whose sum is
+// safe, whose anchor and squeezed chord share a pad, and whose overlap check
+// fails, so its row reads short. With Safe paths off that path is returned;
+// with Safe paths on no returned path holds that squeeze.
+TEST_CASE("safe paths: at top speed a squeeze whose same-pad note cannot be hit is dropped") {
+    const Song song = overlap_song(kMaxSpeedPercent);
+    const ChordTimes chords = chord_times(song);
+    const ScoreGraph graph = search_graph(song, safe_settings(false));
+    EngineOptions off = test::wide_search();
+    EngineOptions on = off;
+    on.safe_paths = true;
+    const std::vector<Path> plain = run_search(graph, off);
+
+    std::optional<SqueezeKey> found;
+    std::string found_identity;
+    for (const Path* p : flatten_paths(plain)) {
+        for (const Activation& act : p->walk_activations()) {
+            for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing());
+                if (!row || safe_is_short(row->safe_ms) || !row->overlap_failed()) continue;
+                if (!chords_share_pad(chords, row->ends[0].tick, row->ends[1].tick)) continue;
+                CHECK(row->is_short());
+                found = squeeze_key(act, k);
+                found_identity = path_identity(*p);
+            }
+        }
+    }
+    // The chart is written to hold such a squeeze; without one the case
+    // checks nothing.
+    REQUIRE(found.has_value());
+    CHECK(identities(plain).count(found_identity) == 1);
+
+    const std::vector<Path> safe = run_search(graph, on);
+    for (const Path* p : flatten_paths(safe)) {
+        CAPTURE(p->pathstring());
+        CHECK_FALSE(holds_squeeze(*p, *found));
+    }
+}
+
+// A3.3. The same chart at the normal speed: no squeeze row reads short by a
+// check, so each reads short exactly when its sum does, and the walk meets a
+// timed squeeze whose anchor and squeezed chord share a pad with a safe sum,
+// which reads safe.
+TEST_CASE("safe paths: the same chart at the normal speed reads short by its sums alone") {
+    const Song song = overlap_song(kNormalSpeedPercent);
+    const ChordTimes chords = chord_times(song);
+    const ScoreGraph graph = search_graph(song, safe_settings(false));
+    const std::vector<Path> plain = run_search(graph, test::wide_search());
+    int shared_safe = 0;
+    for (const Path* p : flatten_paths(plain)) {
+        CAPTURE(p->pathstring());
+        for (const Activation& act : p->walk_activations()) {
+            for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing());
+                if (!row) continue;
+                CAPTURE(k);
+                CHECK_FALSE(row->overlap_failed());
+                CHECK_FALSE(row->forces_sqout);
+                CHECK(row->is_short() == safe_is_short(row->safe_ms));
+                if (act.sqinouts[k].needs_no_timing() || safe_is_short(row->safe_ms)) continue;
+                if (!chords_share_pad(chords, row->ends[0].tick, row->ends[1].tick)) continue;
+                CHECK_FALSE(row->is_short());
+                ++shared_safe;
+            }
+        }
+    }
+    // The near squeeze-in is such a squeeze; without one the case checks
+    // nothing the sum alone would not.
+    CHECK(shared_safe > 0);
 }
