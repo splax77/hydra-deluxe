@@ -803,8 +803,8 @@ class RunResult:
     each such stop, off the game's frame, so play_in_game never waits for
     them; collect_frame_clock does.
 
-    `frame_clock` is the kit route's frame clock log: the (frame, clock_ms)
-    of every frame the agent's hook ran, from each play's frame_clock
+    `frame_clock` is the kit route's frame clock log: the (frame, clock_ms,
+    hook_us) of every frame the agent's hook ran, from each play's frame_clock
     message in order (kit_tools.frame_clock_rows), so a play the song
     clock's jump back restarted keeps both parts. collect_frame_clock fills
     it; it is None when the run ended on no stop event, or any log did not

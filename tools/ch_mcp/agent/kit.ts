@@ -996,6 +996,12 @@ const US_PER_S = 1e6;
 // refuses it rather than reading a hook that took no time.
 const NO_HOOK_TIME = NaN;
 
+// The operating-system functions this agent may call, by name: none is a game
+// method. tests/test_frida_attach.py reads this list from this file's text,
+// so it stays one literal list, and it allows a NativeFunction only on one of
+// these names (its "allowed-calls check" header says which module and why).
+export const OS_CALLS = ["QueryPerformanceCounter", "QueryPerformanceFrequency"];
+
 // Windows' high-resolution counter (QueryPerformanceCounter and its
 // frequency in kernel32.dll): Date.now() counts whole ms, too coarse for one
 // hook's run.
