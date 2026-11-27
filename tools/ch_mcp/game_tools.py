@@ -1394,7 +1394,10 @@ class GameTools:
         loaded_folder) is that folder too (D318 item 4).
 
         The machine recorder hears the engine's address right after the watch
-        step. The reply has one line per part with the time it took, the
+        step. Then the "pad read" part asks the kit agent which pad path the
+        song's drums player is on (_pad_read), on the next GameManager.Update,
+        and stops the run before the play when the reply lacks either value.
+        The reply has one line per part with the time it took, the
         recorder's samples line after the watch's, ch_play_chart's declined
         and squeeze lines after the play's, the builds record's line, the
         press log's line, then first_press_line. A part that fails stops the
@@ -1513,6 +1516,17 @@ class GameTools:
                              f"{text}")
                 self._tell_recorder(f"engine {engine:#x}", lines)
                 lines.append(self._recorder.samples_line())
+
+                began = self._env.now()
+                pad_line, text = self._pad_read(player)
+                if pad_line is None:
+                    player.close()
+                    if held:
+                        text += "\n" + self._let_go(launch)[1]
+                    return self._run_stopped(lines, "pad read", began, text,
+                                             parts.kit.ch_kit_teardown() + "\n"
+                                             + parts.sp.ch_sp_watch_stop())
+                lines.append(f"pad read: ok, {self._seconds_since(began)}, {pad_line}")
 
                 began = self._env.now()
                 miss_block, text = self._start_miss_trace(player, engine)
@@ -2078,6 +2092,26 @@ class GameTools:
             return f"frame clock log not written to {play.frame_clock_path}: {e}"
         return (f"frame clock log: {play.frame_clock_path} "
                 f"({len(frames)} frame{'' if len(frames) == 1 else 's'})")
+
+    @staticmethod
+    def _pad_read(player: Any) -> Tuple[Optional[str], str]:
+        """Read which pad path the song's drums player is on, on the kit
+        agent, with pad_read.json whole (kit_tools' pad read contract).
+        Returns kit_tools.pad_read_line of the reply and "", or None and
+        why: a reply that lacks either value is a failure, never a line."""
+        from tools.ch_mcp import kit_tools as KT
+        try:
+            block = KT.load_pad_read()
+        except (OSError, ValueError) as e:
+            return None, f"could not read {KT.PAD_READ_FILE}: {type(e).__name__}: {e}"
+        try:
+            reply = player.pad_read(block)
+        except FA.ReadFailed as e:
+            return None, f"the kit agent did not read the pad path: {e}"
+        try:
+            return KT.pad_read_line(reply, block), ""
+        except (KeyError, TypeError, ValueError) as e:
+            return None, f"{type(e).__name__}: {e}"
 
     @staticmethod
     def _start_miss_trace(player: Any, engine: int) -> Tuple[Optional[dict], str]:

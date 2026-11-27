@@ -1715,6 +1715,95 @@ class GamePlayerTest(unittest.TestCase):
         with self.assertRaises(FA.ReadFailed):
             player.engine_by_path()
 
+    def test_pad_read_posts_the_file_whole_and_hands_the_reply_back(self):
+        block = K.load_pad_read()
+        reply = {"pad_path_byte": 0, "timed_list": "0", "player_class": "DrumsPlayer",
+                 "game_manager": "10", "player": "20", "frame": 7}
+        agent = FakeListenAgent(reply=reply)
+        self.assertEqual(K.GamePlayer(agent).pad_read(block), reply)
+        # The same waits as engine_by_path: the agent's own for the next
+        # Update, and that plus the press cap for the reply.
+        self.assertEqual(agent.requests, [(K.pad_read_message(block),
+                                           K.watch_cap_s(K.KIT_PRESS_CAP_S))])
+        message = K.pad_read_message(block)
+        self.assertEqual(message["type"], K.PAD_READ_TYPE)
+        self.assertIs(message["block"], block)
+
+
+class PadReadLineTest(unittest.TestCase):
+    """kit_tools.pad_read_line: what the kit agent's pad_read reply says,
+    in words (IN-118 for the byte, IN-115 for the list)."""
+
+    @staticmethod
+    def _reply(byte, timed):
+        return {"pad_path_byte": byte, "timed_list": timed, "player_class": "DrumsPlayer",
+                "game_manager": "10", "player": "2a0", "frame": 7}
+
+    def test_each_of_the_four_combinations_names_its_path_and_its_list(self):
+        block = K.load_pad_read()
+        byte_at = block["pad_path_byte"]["offset"]
+        list_at = block["timed_list"]["offset"]
+        for byte, timed in ((0, "0"), (0, "1f2e3d40"), (1, "0"), (1, "1f2e3d40")):
+            with self.subTest(byte=byte, timed=timed):
+                line = K.pad_read_line(self._reply(byte, timed), block)
+                if byte:
+                    # GetButton is a prefix of GetButtonDown, so the set byte
+                    # is checked to name the one and never the other.
+                    self.assertIn(f"byte +{byte_at} is 1, set: slot 53 reads the pads with "
+                                  "GetButton ", line)
+                    self.assertNotIn("GetButtonDown", line)
+                else:
+                    self.assertIn(f"byte +{byte_at} is 0, clear: slot 53 reads the pads with "
+                                  "GetButtonDown", line)
+                if timed == "0":
+                    self.assertIn(f"the timed list at +{list_at} is null", line)
+                    self.assertNotIn("not null", line)
+                else:
+                    self.assertIn(f"the timed list at +{list_at} is not null, 0x1f2e3d40", line)
+
+    def test_any_byte_but_zero_is_the_getbutton_path(self):
+        # Slot 53's test is a compare with 0 and a jne (the listing line
+        # pad_read.json's read_at names), so any set value takes GetButton.
+        for byte in (1, 0x80, 0xFF):
+            with self.subTest(byte=byte):
+                pad = K.pad_read_of(self._reply(byte, "0"))
+                self.assertTrue(pad.get_button)
+                self.assertEqual(pad.path_byte, byte)
+        self.assertFalse(K.pad_read_of(self._reply(0, "0")).get_button)
+
+    def test_a_reply_lacking_either_field_raises_and_never_reads_as_a_default(self):
+        block = K.load_pad_read()
+        for field in K.PAD_READ_FIELDS:
+            for how in ("absent", "null"):
+                reply = self._reply(0, "0")
+                if how == "absent":
+                    del reply[field]
+                else:
+                    reply[field] = None
+                with self.subTest(field=field, how=how):
+                    with self.assertRaises(ValueError) as caught:
+                        K.pad_read_line(reply, block)
+                    self.assertIn(f"holds no {field}", str(caught.exception))
+
+    def test_a_field_of_the_wrong_kind_raises(self):
+        for reply in (self._reply(True, "0"), self._reply(256, "0"), self._reply(-1, "0"),
+                      self._reply("0", "0"), self._reply(0, "not hex")):
+            with self.subTest(reply=reply):
+                with self.assertRaises(ValueError):
+                    K.pad_read_of(reply)
+
+    def test_each_offset_in_the_file_is_the_one_its_listing_line_reads(self):
+        # pad_read.json names the listing line each offset was read from; that
+        # line must address the player at that offset.
+        block = K.load_pad_read()
+        for key, cite in (("pad_path_byte", "read_at"), ("pad_path_byte", "stored_at"),
+                          ("timed_list", "read_at")):
+            path, line_no = block[key][cite].rsplit(":", 1)
+            with open(os.path.join(_REPO_ROOT, path), encoding="utf-8") as f:
+                line = f.read().splitlines()[int(line_no) - 1]
+            with self.subTest(key=key, cite=cite):
+                self.assertIn(f"+ {block[key]['offset'].lower()}]", line)
+
 
 class GamePlayerFromKitTest(Rig):
     def test_the_kit_tools_player_is_none_until_setup_and_then_listens(self):
