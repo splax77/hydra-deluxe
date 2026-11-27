@@ -497,8 +497,17 @@ deep the search; this is how you get its number anyway.
 `hydra_replay schedule` plans every press of one path for the auto-player in
 `tools/ch_probe`, so the player only has to send them. Give it the chart, the
 file `dump` wrote and a path index (`--chart`, `--path`, `--index`, `--out`).
-For each fill the path passes over it sends every gem but the fill's
-activation note. It replays the path the way `score` does and writes one JSON
+For each fill the path passes over with time to spare it sends every gem but
+the fill's activation note, and marks that chord `declined` with the gems it
+sends in `kept_gems`. Whether a passed-over fill has time to spare is
+`early_fill_needs_timing` in src/core/model.h, asked on that fill's own
+early-fill figure. A fill that needs an early hit never appears when every
+press is on time, and the schedule times no early hit, so the player skips
+nothing there (D102 on docs/clone-hero/04-fills.md) and its chord is pressed
+in full. Each activation's entry lists the fills it passed over in
+`skipped_fills`, one object per fill in chart order: its `tick`, its
+`chord`, its figure (`e_offset_ms`, from `Activation::skipped_fill_e_offsets`)
+and `left_out`, whether its gem is left out. It replays the path the way `score` does and writes one JSON
 file. For every chord the file gives its window side: the game's own hit window for that note,
 which the gaps to the chords either side set
 (docs/clone-hero/03-timing.md, TM-18 to TM-22 and TM-51). Every time in the

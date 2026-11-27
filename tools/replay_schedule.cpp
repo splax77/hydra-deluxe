@@ -90,6 +90,29 @@ KeptGems kept_gems(const Chord& chord, const std::vector<ReplayNote>& notes) {
     return out;
 }
 
+namespace {
+// Whether the schedule leaves out the gem of the k-th fill `act` passed over.
+// The answer is early_fill_needs_timing's, asked on that fill's own figure
+// (Activation::skipped_fill_e_offsets, at the same place as its tick). The
+// schedule times no early hit, so a fill that needs one never appears when
+// it is played, and under D102 (docs/clone-hero/04-fills.md) the player
+// skips nothing there: its chord is pressed in full. The caller has checked
+// that the two lists are the same length (check_skipped_fill_figures).
+bool fill_gem_left_out(const Activation& act, size_t k) {
+    return !early_fill_needs_timing(act.skipped_fill_e_offsets.at(k));
+}
+
+// An activation whose passed-over fills and their figures differ in count is
+// not one record, so whether each fill appears cannot be read from it.
+void check_skipped_fill_figures(const Activation& act) {
+    if (act.skipped_fill_e_offsets.size() == act.skipped_fill_ticks.size()) return;
+    throw std::runtime_error("the activation at " + tick_text(act.timecode.ticks()) + " passed over " +
+                             std::to_string(act.skipped_fill_ticks.size()) + " fills but holds " +
+                             std::to_string(act.skipped_fill_e_offsets.size()) +
+                             " early-fill figures, so whether each fill appears is not known");
+}
+}  // namespace
+
 // ---- the aims ----------------------------------------------------------------
 
 double moving_side(Press anchor_press, const TransferScale& scale) { return transfer_side(scale, anchor_press); }
@@ -689,6 +712,18 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
         squeezes.push_back(std::move(one));
     }
 
+    // Each fill the path passed over, in the order of skipped_fill_ticks: its
+    // tick, its chord, its own figure and whether its gem is left out
+    // (fill_gem_left_out).
+    nlohmann::json skipped_fills = nlohmann::json::array();
+    for (size_t k = 0; k < act.skipped_fill_ticks.size(); ++k) {
+        const int64_t t = act.skipped_fill_ticks[k];
+        skipped_fills.push_back(nlohmann::json{{"tick", t},
+                                               {"chord", or_null(chords.at(t))},
+                                               {"e_offset_ms", act.skipped_fill_e_offsets.at(k)},
+                                               {"left_out", fill_gem_left_out(act, k)}});
+    }
+
     return nlohmann::json{
         {"act_tick", act_tick},
         {"chord", or_null(chords.at(act_tick))},
@@ -702,6 +737,7 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
         {"read_end_after", read_after ? or_null(chords.at(*read_after)) : nlohmann::json(nullptr)},
         {"end_ratio", scale_json(act.transfer_post)},
         {"skipped_fill_ticks", act.skipped_fill_ticks},
+        {"skipped_fills", skipped_fills},
         {"sp_end_steps", steps},
         {"squeezes", squeezes},
     };
@@ -731,7 +767,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
 
     nlohmann::json act_list = nlohmann::json::array();
     std::map<int64_t, size_t> act_number;  // act tick -> place in path order
+    // The fills whose gem the schedule leaves out (fill_gem_left_out), and
+    // every fill the path passed over, left out or not.
     std::set<int64_t> declined;
+    std::set<int64_t> passed_over;
     // Two sets, each read from its own owner and neither from the other.
     // final_ends holds each window's deactivation node, the node the press
     // timing below measures from (on_end). sp_ends holds where each window's
@@ -740,11 +779,14 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     std::set<int64_t> sp_ends;
     for (size_t a = 0; a < acts.size(); ++a) {
         const Activation& act = *acts[a];
+        check_skipped_fill_figures(act);
         nlohmann::json one = activation_json(act, chords, song.timing(), refusals);
         one["index"] = a;
         act_list.push_back(std::move(one));
         act_number[act.timecode.ticks()] = a;
-        declined.insert(act.skipped_fill_ticks.begin(), act.skipped_fill_ticks.end());
+        passed_over.insert(act.skipped_fill_ticks.begin(), act.skipped_fill_ticks.end());
+        for (size_t k = 0; k < act.skipped_fill_ticks.size(); ++k)
+            if (fill_gem_left_out(act, k)) declined.insert(act.skipped_fill_ticks[k]);
         if (const std::optional<int64_t> d = act.deact_tick()) final_ends.insert(*d);
         if (const std::optional<int64_t> e = act.window_end_tick()) sp_ends.insert(*e);
     }
@@ -814,7 +856,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
 
     // Every skipped fill must sit on a chord, or the two inputs are not of
     // one chart.
-    for (int64_t t : declined)
+    for (int64_t t : passed_over)
         if (!chords.at(t))
             refusals.push_back("no chord at skipped fill " + tick_text(t));
 
