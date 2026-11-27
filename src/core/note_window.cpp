@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "core/pad_order.h"      // same_pad, same_pad_walk, PlacedHit
+#include "core/pad_order.h"      // chords_share_pad, same_pad_walk, PlacedHit
 #include "core/scoring.h"        // sqin_forces_sqout
 #include "core/squeeze_split.h"  // squeeze_geometry, squeeze_judge_times
 
@@ -120,14 +120,6 @@ std::optional<double> side_at(const ChordTimes& chords, std::optional<int64_t> t
     return chords.sides_ms[static_cast<size_t>(*c)];
 }
 
-// Whether the chords at `a` and `b` have a note on one pad (same_pad).
-bool share_pad(const ChordTimes& chords, size_t a, size_t b) {
-    for (const ChordNote& x : chords.chords[a].note_list(true))
-        for (const ChordNote& y : chords.chords[b].note_list(true))
-            if (same_pad(x, y)) return true;
-    return false;
-}
-
 // The cheap bound: whether some other chord sharing a pad with the chord at
 // `place` has a window that reaches into that chord's own window. A hit judged
 // anywhere inside its own window can meet only such a chord in
@@ -139,7 +131,7 @@ bool same_pad_chord_in_reach(const ChordTimes& chords, size_t place) {
     const double own_ms = chords.ms[place];
     const double reach = chords.sides_ms[place];
     auto touches = [&](size_t p) {
-        return std::abs(chords.ms[p] - own_ms) <= reach + chords.sides_ms[p] && share_pad(chords, place, p);
+        return std::abs(chords.ms[p] - own_ms) <= reach + chords.sides_ms[p] && chords_share_pad(chords, place, p);
     };
     for (size_t p = place; p-- > 0;) {
         if (own_ms - chords.ms[p] > reach + widest_side) break;

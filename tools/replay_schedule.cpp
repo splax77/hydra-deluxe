@@ -840,7 +840,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             const std::optional<WindowEnds> ends = squeeze_window_ends(*acts[a], k, chords, &timing);
             q["safe_ms"] = ends ? nlohmann::json(ends->safe_ms) : nlohmann::json(nullptr);
             if (acts[a]->sqinouts[k].needs_no_timing()) {
-                q["feasible"] = true;
+                // No press is moved, so no overlap check runs; the one check
+                // left is the forced squeezed-out chord (WindowEnds::forces_sqout).
+                q["feasible"] = !(ends && ends->forces_sqout);
                 continue;
             }
             const auto it = timed_of.find({a, k});

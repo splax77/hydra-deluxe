@@ -2764,6 +2764,10 @@
           "why": "Owner map row T5-7: every offset the squeeze rating judges is measured from D"
         },
         {
+          "file": "src/core/note_window.cpp",
+          "why": "Plan release-timings-two-checks, T3: the note-order check asks sqin_forces_sqout of a squeeze-in against D, the end forced_sp_points takes in replay.cpp and the search, so the row reads short for the case the pay skips"
+        },
+        {
           "file": "tools/replay_schedule.cpp",
           "why": "Owner map row T5-8: the press timing covers the gap from the squeezed chord to D; the ends_sp label reads Activation::window_end_tick instead"
         },

@@ -2442,7 +2442,7 @@ TEST_CASE("dynamic hit window: the checks never move a squeeze row's figure, at 
                     CHECK(ends->safe_ms == unchecked->safe_ms);
                     CHECK(ends->frontend_effective_ms == unchecked->frontend_effective_ms);
                     REQUIRE(view.acts[i].squeeze_windows[k].has_value());
-                    CHECK(view.acts[i].squeeze_windows[k]->tag.rfind(format_ms(std::fabs(ends->safe_ms)), 0) == 0);
+                    CHECK(view.acts[i].squeeze_windows[k]->is_short == ends->is_short());
                 }
             }
         }
