@@ -125,6 +125,7 @@ Acceptance criteria:
 - A3.4 New test: a squeeze with no same-pad chord in reach gives the same `is_short()` as the sum alone.
 - A3.5 New test: a squeeze-in that forces the squeezed-out chord (T4's case, through a built activation) reads short.
 - A3.6 The reviewer confirms `has_short_row` and `window_row_view` still read only `is_short()`, with no test of their own.
+- A3.7 The note (answer 4). `WindowEnds` carries the overlap check's own result: whether it failed and which same-pad chord could not be hit. `squeeze_window_view` (`src/app/path_view.cpp`, already owned) adds one note to the "Dynamic Hit Window:" row when, and only when, that result says the check failed. It says the squeeze is short because of the overlap failure and names the chord the check found. If drawing it needs `src/ui/paths_tab.cpp` (the row is drawn at line 505), that file is owned too. New test in `tests/test_activation_rows.cpp`: A3.2's chart at 5000% shows the note on that row, and A3.3's chart at 100% shows none. The test checks the note against the check's recorded chord, never a chord the display works out. The exact text goes to the user at M3.
 
 ### T5: The Clone Hero pages and comments
 
@@ -153,7 +154,7 @@ Every screen and output that reads the row (owner map row O9):
 | Where | Before | After, for a squeeze that fails a check |
 |---|---|---|
 | Paths tab, the pill under a squeeze badge | "NN ms safe" | "NN ms short", same NN |
-| Paths tab, "Dynamic Hit Window:" row in an opened activation | windows, tag "NN ms safe" | same windows and Effective line, tag "NN ms short" |
+| Paths tab, "Dynamic Hit Window:" row in an opened activation | windows, tag "NN ms safe" | same windows and Effective line, tag "NN ms short", plus a note saying the squeeze is short because of the overlap failure (answer 4) |
 | Safe paths checkbox, and the Pather, which reads the same setting | the path is listed | the path is dropped |
 | `hydra_replay schedule` | `feasible: true` | `feasible: false`, `safe_ms` unchanged |
 | `hydra_replay` commands with `--safe-paths` | the path comes out | the path does not |
@@ -164,7 +165,7 @@ Rows whose squeezes pass both checks read the same before and after.
 ## Questions
 
 1. The rule's words and the three answers are in the two sessions' transcripts only. A premise that rests on the user's words needs them in a rulings file or a session card. Will the main session put the lines to the user to file, or cite the cards once they are written? Rows P20 wait on this.
-2. The user's words on the tag, 2026-11-13 (`docs/agents/rulings/ui-and-display.md:109`, under `## Unconfirmed`): "xx ms safe >=0 ms, xx ms short <0ms". After this plan a row can read "NN ms short" while its sum NN is zero or more, because a check failed. That is a plain contradiction with those words, and the plan does not settle it. The user decides it with the plan's yes, before T3 starts, not at M3. If the user keeps the tag as worded, T3 needs another way to show a failed check, and the plan must be rewritten. T3 is the task this touches. (Review note: for this contradiction the reviewer wrote no stamp line, per `docs/agents/owner-map.md`, "The stops".)
+2. The user's words on the tag, 2026-11-13 (`docs/agents/rulings/ui-and-display.md:109`, under `## Unconfirmed`): "xx ms safe >=0 ms, xx ms short <0ms". After this plan a row can read "NN ms short" while its sum NN is zero or more, because a check failed. Settled by the user in session 63d89b5e (answer 4), asked whether such a badge reads short with the sum kept or gets its own word, in their words: "short by the overlap failure. add a note for it." So a failed overlap check reads "NN ms short" with the release sum as NN, and T3 adds a note beside that row saying the squeeze is short because of the overlap failure. T3 writes the note from the check's own result (which same-pad note cannot be hit), never from a figure the display works out. The note's exact text is shown to the user from a real chart at M3, before merge.
 
 ## Out of scope, for the user to approve
 
