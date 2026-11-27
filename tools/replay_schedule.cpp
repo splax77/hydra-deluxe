@@ -94,10 +94,9 @@ namespace {
 // Whether the schedule leaves out the gem of the k-th fill `act` passed over.
 // The answer is early_fill_needs_timing's, asked on that fill's own figure
 // (Activation::skipped_fill_e_offsets, at the same place as its tick). The
-// schedule times no early hit, so a fill that needs one never appears when
-// it is played, and under D102 (docs/clone-hero/04-fills.md) the player
-// skips nothing there: its chord is pressed in full. The caller has checked
-// that the two lists are the same length (check_skipped_fill_figures).
+// schedule times no early hit, so whether the fill appears in the run is
+// that function's answer too. The caller has checked that the two lists are
+// the same length (check_skipped_fill_figures).
 bool fill_gem_left_out(const Activation& act, size_t k) {
     return !early_fill_needs_timing(act.skipped_fill_e_offsets.at(k));
 }
