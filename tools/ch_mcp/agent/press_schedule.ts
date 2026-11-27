@@ -39,14 +39,10 @@
 // a press answered on this read is judged at. Nothing is predicted, and how
 // long a frame takes changes nothing.
 //
-// An entry goes down on the first pad read whose clock is at or past its
-// at_ms and inside its band and its window: the same pick as the keys
-// route's play_chords in tools/ch_probe/experiments/play_chart.py. A read
-// before the band fires nothing and marks nothing. The first read past the
-// band's back edge marks the entry no_frame_in_band: it then goes down on the
-// first read inside its window at or past no_frame_aim_ms when the entry
-// gives one, else on that read itself, and its event says no_frame_in_band.
-// An entry with no read left inside its window is not sent: it is dropped.
+// A head goes down on the first pad read whose clock is at or past its at_ms,
+// as the filed in-game timing ruling has it. at_ms is the schedule's engine
+// aim, and the scheduler tests no band or window against a read: every head
+// is sent, however late its first read at or past at_ms comes.
 //
 // A press is answered "down" on one read and goes back up on the next. When
 // a pad may go down again is the game's rule (IN-119): on the GetButtonDown
@@ -54,7 +50,8 @@
 // path a pad that went up on a read is answered not held on that read, so it
 // may go down again only on the read after. The kick is read with
 // GetButtonDown on both paths (IN-118), so its elements follow the
-// GetButtonDown rule whatever the pad path.
+// GetButtonDown rule whatever the pad path. A press whose pad is still held
+// waits for a later read.
 //
 // One Entry (one Press of tools/ch_probe/experiments/play_chart.py), every
 // time in song ms:
@@ -62,27 +59,15 @@
 //   index           its chord's index
 //   at_ms           the time it should be judged at (the schedule's chord
 //                   time plus its aim_ms)
-//   band            where it may be judged, {from_ms, to_ms, from_strict}:
-//                   to_ms is inside, from_ms is inside unless from_strict.
-//                   Optional; with none, the band is the window
-//   window_from_ms  the front and back edge of its chord's hit window, both
-//   window_to_ms    inside (TM-25). Optional, both or neither: a probe entry
-//                   gives neither, and then fires on the first read at or
-//                   past at_ms with no edge at all
-//   no_frame_aim_ms once a read has come past the band, the time the
-//                   fallback read waits for (a squeeze-in's plain fallback
-//                   gives its chord's time); null or left out: the first
-//                   read past the band. Only with a band
 //   elements        the kit elements it presses, each {id, value}, as the
 //                   kit's press message carries them; a number is also the
 //                   strength GetAxis is answered with
 //   after_seq       for a later order group, the seq of the group it goes
 //                   down the read after; null for a head. A later group
 //                   fires on the first read after that group's down read
-//                   whose pads are free, and is dropped once a read is past
-//                   its window's back edge
-//   end_read_after  the chord whose Star Power end read retimes this entry
-//                   (Press.end_read_after), or null
+//                   whose pads are free
+// The message may also carry an entry's band and window (kit_tools.play_entry
+// says what it sends); the scheduler reads neither.
 //
 // What step() and stop() return (Step):
 //   write           [{seq, elements}] answered down on this read
@@ -101,26 +86,13 @@
 //              score at the first read at least score_delay_ms after it went
 //              up; null when play stopped first), frame_gap_ms (wall time
 //              since the read before its down read; null on the first read),
-//              agent_note, and:
+//              and:
 //                step_ms             null: no frame step is measured
 //                predicted_judge_ms  null: no judge time is predicted
 //                judged_ms           the clock of its down read, the song
 //                                    time the game judged it at (IN-114)
-//                judged_in_band      whether judged_ms is inside its band
-//                                    (its window when it has no band); null
-//                                    with neither
-//                no_frame_in_band    true when a read came past its band
-//                                    first, and it took the fallback read
-//   "dropped"  one per entry that came due with no read left inside its
-//              window, and one per later group whose head was dropped: the
-//              same fields as "sent", with clock_ms_at_press that of the
-//              read it was dropped on, down_frame, up_frame, down_ms, up_ms,
-//              judged_ms and judged_in_band null, and score_after equal to
-//              score_before
 //   "stop"     once, last: reason, frame (null for stop()), clock_ms (the
 //              last clock seen), wall_ms
-// agent_note is "" or "retime_missed": the entry has an end_read_after whose
-// retime had not arrived when it came due.
 //
 // The stop reasons:
 //   "done"         every entry was reported
@@ -132,42 +104,18 @@
 //   "jumped_back"  the clock fell back by more than jump_back_ms; Python
 //                  re-syncs by sending a fresh play
 // Every stop lifts every element still down, in the same Step.
-//
-// retime(read_after, entries, remove) applies the retime message Python posts
-// after the end read after chord read_after; kit_tools.retime_message says
-// what the message carries. A listed entry replaces its pending slot, a seq in
-// `remove` deletes its pending slot, and every pending slot neither names
-// stays as it is. A named entry that already fired, dropped or was skipped is
-// ignored. It returns {removed, ignored}, each a list of seqs. A retime whose
-// later groups would name a head the schedule no longer holds changes
-// nothing. Its arrival is what clears retime_missed for that read.
 
 export interface Element {
     id: number;
     value: number | boolean;
 }
 
-export interface Band {
-    from_ms: number;
-    to_ms: number;
-    from_strict: boolean;
-}
-
-export interface Window {
-    from_ms: number;
-    to_ms: number;
-}
-
 export interface Entry {
     seq: number;
     index: number;
     at_ms: number;
-    band: Band | null;
-    window: Window | null;
-    no_frame_aim_ms: number | null;
     elements: Element[];
     after_seq: number | null;
-    end_read_after: number | null;
 }
 
 // The two Rewired reads slot 53 may ask the pads with (IN-118).
@@ -197,13 +145,8 @@ export interface Step {
     events: object[];
 }
 
-export interface Retimed {
-    removed: number[];
-    ignored: number[];
-}
-
 type State = "pending" | "down" | "up" | "done";
-type Outcome = "sent" | "dropped" | "skipped" | null;
+type Outcome = "sent" | "skipped" | null;
 
 interface Slot {
     entry: Entry;
@@ -216,57 +159,20 @@ interface Slot {
     upMs: number | null;
     scoreBefore: number | null;
     frameGapMs: number | null;
-    note: string;
-    // A read came past its band before it went down, so it takes the
-    // fallback read.
-    noFrameInBand: boolean;
     // The pad read it went down on, counted from the play's first.
     downRead: number | null;
     judgedMs: number | null;
     // Its place in `slots`' order, which the releases and reports of one
     // frame keep.
     order: number;
-    // For a head, see wakeMs().
-    wakeMs: number;
 }
 
-const RETIME_MISSED = "retime_missed";
-
-function inWindow(w: Window | null, ms: number): boolean {
-    return w === null || (ms >= w.from_ms && ms <= w.to_ms);
-}
-
-function beforeBand(b: Band, ms: number): boolean {
-    return b.from_strict ? ms <= b.from_ms : ms < b.from_ms;
-}
-
-function inBand(b: Band, ms: number): boolean {
-    return !beforeBand(b, ms) && ms <= b.to_ms;
-}
-
-// The band an entry is picked inside: its own, else its window, else none.
-function bandOf(e: Entry): Band | null {
-    if (e.band !== null) {
-        return e.band;
-    }
-    return e.window === null ? null : { from_ms: e.window.from_ms, to_ms: e.window.to_ms, from_strict: false };
-}
-
-// Whether a head goes down on a read judged at `ms`: the first read at or
-// past where it aims, inside its window, and inside its band unless a read
-// has already come past the band (`fallback`). In its fallback it aims at
-// no_frame_aim_ms when it gives one; with none, at the first read past the
-// band, which is the read that turned it to its fallback.
-function fires(e: Entry, fallback: boolean, ms: number): boolean {
-    if (!inWindow(e.window, ms)) {
-        return false;
-    }
-    if (fallback) {
-        return e.no_frame_aim_ms === null || ms >= e.no_frame_aim_ms;
-    }
-    const b = bandOf(e);
-    return ms >= e.at_ms && (b === null || inBand(b, ms));
-}
+// The entry keys of older contracts. A sender that still gives one was built
+// for a contract the scheduler no longer follows, and is refused rather than
+// half read: last_send_ms and after_ms went with the frame pick, and
+// no_frame_aim_ms and end_read_after went with the fallback read and the
+// Star Power end retime.
+const RETIRED_ENTRY_KEYS = ["last_send_ms", "after_ms", "no_frame_aim_ms", "end_read_after"];
 
 function readPadPath(raw: unknown): PadPath {
     if (raw !== PAD_PATH_DOWN && raw !== PAD_PATH_HELD) {
@@ -338,63 +244,17 @@ function readEntry(raw: unknown): Entry {
         const good = e as { [key: string]: unknown };
         return { id: good.id as number, value: good.value as number | boolean };
     });
-    // The keys the frame pick replaced: a sender that still gives one was
-    // built for the old contract, and is refused rather than half read.
-    for (const gone of ["last_send_ms", "after_ms"]) {
+    for (const gone of RETIRED_ENTRY_KEYS) {
         if (o[gone] !== undefined) {
-            fail(`${where} gives "${gone}", which the frame pick replaced; see the contract above`);
+            fail(`${where} gives "${gone}", which the scheduler no longer reads; see the contract above`);
         }
-    }
-    const band = readBand(o.band, where);
-    const window = readWindow(o, where);
-    const noFrameAim = maybeNumber(o, "no_frame_aim_ms", where);
-    if (noFrameAim !== null && band === null) {
-        fail(`${where} gives "no_frame_aim_ms" with no "band"`);
     }
     return {
         seq, index,
         at_ms: needNumber(o, "at_ms", where),
-        band,
-        window,
-        no_frame_aim_ms: noFrameAim,
         elements: checked,
         after_seq: maybeNumber(o, "after_seq", where),
-        end_read_after: maybeNumber(o, "end_read_after", where),
     };
-}
-
-function readBand(raw: unknown, where: string): Band | null {
-    if (raw === undefined || raw === null) {
-        return null;
-    }
-    if (typeof raw !== "object") {
-        fail(`${where} has a "band" that is not an object: ${JSON.stringify(raw)}`);
-    }
-    const b = raw as { [key: string]: unknown };
-    const fromMs = needNumber(b, "from_ms", `${where}'s band`);
-    const toMs = needNumber(b, "to_ms", `${where}'s band`);
-    if (typeof b.from_strict !== "boolean") {
-        fail(`${where}'s band needs a true or false "from_strict": ${JSON.stringify(b.from_strict)}`);
-    }
-    if (fromMs > toMs) {
-        fail(`${where}'s band starts after it ends: ${fromMs} > ${toMs}`);
-    }
-    return { from_ms: fromMs, to_ms: toMs, from_strict: b.from_strict };
-}
-
-function readWindow(o: { [key: string]: unknown }, where: string): Window | null {
-    const fromMs = maybeNumber(o, "window_from_ms", where);
-    const toMs = maybeNumber(o, "window_to_ms", where);
-    if ((fromMs === null) !== (toMs === null)) {
-        fail(`${where} needs both "window_from_ms" and "window_to_ms", or neither`);
-    }
-    if (fromMs === null || toMs === null) {
-        return null;
-    }
-    if (fromMs > toMs) {
-        fail(`${where}'s window starts after it ends: ${fromMs} > ${toMs}`);
-    }
-    return { from_ms: fromMs, to_ms: toMs };
 }
 
 function readEntries(raw: unknown): Entry[] {
@@ -412,44 +272,11 @@ function readEntries(raw: unknown): Entry[] {
     return entries;
 }
 
-// A retime's "remove": the seqs it takes out, each a whole number, none twice.
-function readSeqs(raw: unknown): number[] {
-    if (!Array.isArray(raw)) {
-        fail(`"remove" is a list: ${JSON.stringify(raw)}`);
-    }
-    const seen = new Set<number>();
-    for (const seq of raw) {
-        if (!Number.isInteger(seq)) {
-            fail(`"remove" holds seqs, each a whole number: ${JSON.stringify(seq)}`);
-        }
-        if (seen.has(seq)) {
-            fail(`seq ${seq} is removed twice`);
-        }
-        seen.add(seq);
-    }
-    return raw as number[];
-}
-
-// A head that is not yet in its fallback pick does nothing on a read whose
-// clock is below this: it cannot fire before its window's
-// front edge (or, with no window, its band's front edge, or with neither its
-// at_ms), and cannot turn to its fallback or be dropped before its band's or
-// window's back edge. step() looks at no head before this, which is what keeps
-// a frame's work to the presses near the clock.
-function wakeMs(e: Entry): number {
-    const b = bandOf(e);
-    if (e.window !== null) {
-        return Math.min(e.window.from_ms, (b as Band).to_ms);
-    }
-    return b === null ? e.at_ms : b.from_ms;
-}
-
 function freshSlot(entry: Entry, order: number): Slot {
     return {
         entry, state: "pending", outcome: null, clockMs: null, downFrame: null, downMs: null,
-        upFrame: null, upMs: null, scoreBefore: null, frameGapMs: null, note: "",
-        noFrameInBand: false, downRead: null, judgedMs: null,
-        order, wakeMs: wakeMs(entry),
+        upFrame: null, upMs: null, scoreBefore: null, frameGapMs: null,
+        downRead: null, judgedMs: null, order,
     };
 }
 
@@ -461,39 +288,6 @@ function byPlan(a: Slot, b: Slot): number {
 
 function byOrder(a: Slot, b: Slot): number {
     return a.order - b.order;
-}
-
-function byWake(a: Slot, b: Slot): number {
-    return a.wakeMs - b.wakeMs || byPlan(a, b);
-}
-
-// The first place at or after `from` in `list`, sorted by `order`, that does
-// not come before `s`. Both orders end on seq, so no two slots tie.
-function placeOf(list: Slot[], from: number, s: Slot, order: (a: Slot, b: Slot) => number): number {
-    let lo = from;
-    let hi = list.length;
-    while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (order(list[mid], s) < 0) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    return lo;
-}
-
-function insertSorted(list: Slot[], from: number, s: Slot, order: (a: Slot, b: Slot) => number): void {
-    list.splice(placeOf(list, from, s, order), 0, s);
-}
-
-function removeSorted(list: Slot[], from: number, s: Slot, order: (a: Slot, b: Slot) => number,
-                      what: string): void {
-    const at = placeOf(list, from, s, order);
-    if (list[at] !== s) {
-        fail(`seq ${s.entry.seq} is pending but not at its place in ${what}`);
-    }
-    list.splice(at, 1);
 }
 
 export class PressSchedule {
@@ -508,8 +302,6 @@ export class PressSchedule {
     jumpBackMs: number;
     readScore: () => number;
     slots: Map<number, Slot>;
-    // The reads whose retime has arrived, by read_after chord.
-    retimedReads: Set<number>;
     // Element id -> the seq holding it down.
     held: Map<number, number>;
     startWall: number | null;
@@ -522,39 +314,25 @@ export class PressSchedule {
     clockMoved: boolean;
     // The queues a frame reads instead of every slot, so its work follows the
     // presses near the clock, not the schedule's length. queue() builds them
-    // at load; step() keeps them, and retime() changes them for the slots it
-    // replaces or removes, leaving them as queue() would build them.
-    //   heads       pending heads by wakeMs, from headsFrom on; slots done
+    // at load and step() keeps them.
+    //   heads       pending heads by plan, from headsFrom on; slots done
     //               since are dropped as a frame's walk reaches them, and
     //               until then keep their place, so heads[headsFrom..] stays
-    //               in byWake order
-    //   planHeads   pending heads by plan, for the first frame's skip
-    //   fallback    pending heads in their fallback pick
+    //               in byPlan order. The first frame's skip reads it too
     //   waiting     head seq -> its pending later groups, while it is pending
     //   ready       pending later groups whose head is settled
     //   down, up    slots down on the last read, and up but not yet reported
     //   open       how many slots are not yet reported
     heads: Slot[];
     headsFrom: number;
-    planHeads: Slot[];
-    fallback: Set<Slot>;
     waiting: Map<number, Slot[]>;
     ready: Set<Slot>;
     down: Set<Slot>;
     up: Set<Slot>;
     open: number;
-    nextOrder: number;
-    // Head seq -> the seqs of every slot, in any state, whose after_seq names
-    // it, so a retime checks a removed head without walking every slot.
-    followers: Map<number, Set<number>>;
     // How many slots the last step() looked at, counting each look; the test
     // of a frame's cost reads it.
     examined: number;
-    // How many slots the last retime() looked at, counting each look the way
-    // `examined` does. The binary search that places a head in a sorted
-    // queue is left out: it grows with the log of the queue's length, not
-    // with the slots the retime names.
-    retimeExamined: number;
 
     // `config` is the play message; `readScore` reads the game's score, and
     // is called at most once per step.
@@ -576,14 +354,7 @@ export class PressSchedule {
         this.readScore = readScore;
         const entries = readEntries(c.entries);
         this.slots = new Map(entries.map((e, i): [number, Slot] => [e.seq, freshSlot(e, i)]));
-        this.nextOrder = entries.length;
         this.checkHeads(this.slots);
-        this.followers = new Map();
-        for (const e of entries) {
-            this.follow(e);
-        }
-        this.retimeExamined = 0;
-        this.retimedReads = new Set();
         this.held = new Map();
         this.startWall = null;
         this.lastWall = null;
@@ -593,8 +364,6 @@ export class PressSchedule {
         this.clockMoved = false;
         this.heads = [];
         this.headsFrom = 0;
-        this.planHeads = [];
-        this.fallback = new Set();
         this.waiting = new Map();
         this.ready = new Set();
         this.down = new Set();
@@ -604,40 +373,27 @@ export class PressSchedule {
         this.queue();
     }
 
-    // Builds the pending queues from `slots`, at load. The down and up
-    // sets hold no pending slot, so a retime leaves them as they are.
+    // Builds the pending queues from `slots`, at load.
     queue(): void {
         const heads: Slot[] = [];
-        this.fallback = new Set();
         this.waiting = new Map();
         this.ready = new Set();
         this.open = 0;
         for (const s of this.slots.values()) {
-            if (s.state !== "done") {
-                this.open += 1;
-            }
-            if (s.state !== "pending") {
-                continue;
-            }
+            this.open += 1;
             const head = s.entry.after_seq;
             if (head === null) {
                 heads.push(s);
-                if (s.noFrameInBand) {
-                    this.fallback.add(s);
-                }
-            } else if ((this.slots.get(head) as Slot).outcome === null) {
+            } else {
                 const list = this.waiting.get(head);
                 if (list === undefined) {
                     this.waiting.set(head, [s]);
                 } else {
                     list.push(s);
                 }
-            } else {
-                this.ready.add(s);
             }
         }
-        this.planHeads = this.startWall === null ? [...heads].sort(byPlan) : [];
-        this.heads = heads.sort(byWake);
+        this.heads = heads.sort(byPlan);
         this.headsFrom = 0;
     }
 
@@ -646,7 +402,6 @@ export class PressSchedule {
         s.state = "done";
         this.open -= 1;
         this.ready.delete(s);
-        this.fallback.delete(s);
         this.up.delete(s);
     }
 
@@ -670,36 +425,26 @@ export class PressSchedule {
     }
 
     // The pending slots that may act on this read, by plan: the heads whose
-    // wakeMs the read's clock has reached, the heads in their fallback pick,
-    // and the later groups whose head is settled.
+    // at_ms the read's clock has reached, and the later groups whose head is
+    // settled.
     candidates(nowMs: number): Slot[] {
-        const out: Slot[] = [];
-        {
-            const live: Slot[] = [];
-            let j = this.headsFrom;
-            while (j < this.heads.length && this.heads[j].wakeMs <= nowMs) {
-                this.examined += 1;
-                if (this.heads[j].state === "pending") {
-                    live.push(this.heads[j]);
-                }
-                j += 1;
+        const live: Slot[] = [];
+        let j = this.headsFrom;
+        while (j < this.heads.length && this.heads[j].entry.at_ms <= nowMs) {
+            this.examined += 1;
+            if (this.heads[j].state === "pending") {
+                live.push(this.heads[j]);
             }
-            // The live ones move up against the first head not yet reached,
-            // in their order, so the done ones fall out of the queue.
-            const from = j - live.length;
-            for (let k = 0; k < live.length; k++) {
-                this.heads[from + k] = live[k];
-            }
-            this.headsFrom = from;
-            for (const s of live) {
-                if (!s.noFrameInBand) {
-                    out.push(s);
-                }
-            }
+            j += 1;
         }
-        for (const s of this.fallback) {
-            out.push(s);
+        // The live ones move up against the first head not yet reached, in
+        // their order, so the done ones fall out of the queue.
+        const from = j - live.length;
+        for (let k = 0; k < live.length; k++) {
+            this.heads[from + k] = live[k];
         }
+        this.headsFrom = from;
+        const out = [...live];
         for (const s of this.ready) {
             out.push(s);
         }
@@ -784,77 +529,30 @@ export class PressSchedule {
         }
 
         const pending = this.candidates(now);
-        // A slot settled on this frame frees its later groups; one that comes
-        // after it by plan is looked at on this frame too, in its place.
-        const settled = (s: Slot, at: number): void => {
-            for (const f of this.settle(s)) {
-                if (byPlan(f, s) > 0) {
-                    let k = at + 1;
-                    while (k < pending.length && byPlan(pending[k], f) < 0) {
-                        k += 1;
-                    }
-                    pending.splice(k, 0, f);
-                }
-            }
-        };
+        // A slot sent on this frame frees its later groups; they go down on a
+        // later read, so this frame looks at none of them.
         for (let i = 0; i < pending.length; i++) {
             const s = pending[i];
             this.examined += 1;
             const e = s.entry;
-            let headLost = false;
-            if (e.after_seq !== null) {
-                const head = this.slots.get(e.after_seq) as Slot;
-                if (head.outcome === null || (head.outcome === "sent" && read <= (head.downRead as number))) {
-                    continue;
-                }
-                headLost = head.outcome !== "sent";
-            }
-            const note = e.end_read_after !== null && !this.retimedReads.has(e.end_read_after)
-                ? RETIME_MISSED : "";
-            const drop = (): void => {
-                this.markDone(s);
-                s.outcome = "dropped";
-                s.clockMs = clockMs;
-                s.scoreBefore = scoreNow();
-                s.frameGapMs = gap;
-                s.note = note;
-                out.events.push(this.event(s, s.scoreBefore));
-                settled(s, i);
-            };
-            if (headLost) {
-                drop();
-                continue;
-            }
-            let fire: boolean;
             if (e.after_seq !== null) {
                 // A later group goes down the read after the group it
                 // follows, so the game scores the groups in order (SC-38 on
-                // docs/clone-hero/06-scoring.md), unless its window is gone.
-                if (e.window !== null && now > e.window.to_ms) {
-                    drop();
+                // docs/clone-hero/06-scoring.md).
+                const head = this.slots.get(e.after_seq) as Slot;
+                if (head.outcome !== "sent") {
+                    fail(`entry ${e.seq} is ready but the group it follows, seq ${e.after_seq}, `
+                         + `was not sent`);
+                }
+                if (read <= (head.downRead as number)) {
                     continue;
                 }
-                fire = true;
-            } else {
-                const band = bandOf(e);
-                if (!s.noFrameInBand && band !== null && now > band.to_ms) {
-                    // This read is past the band, and no read before it took
-                    // the press: none lands inside now.
-                    s.noFrameInBand = true;
-                    this.fallback.add(s);
-                }
-                if (e.window !== null && now > e.window.to_ms) {
-                    drop();
-                    continue;
-                }
-                fire = fires(e, s.noFrameInBand, now);
             }
-            if (!fire || e.elements.some((el) => this.held.has(el.id) || busy.has(el.id))) {
+            if (e.elements.some((el) => this.held.has(el.id) || busy.has(el.id))) {
                 continue;
             }
             s.state = "down";
             this.ready.delete(s);
-            this.fallback.delete(s);
             this.down.add(s);
             s.outcome = "sent";
             s.clockMs = clockMs;
@@ -863,20 +561,19 @@ export class PressSchedule {
             s.downMs = wallMs;
             s.scoreBefore = scoreNow();
             s.frameGapMs = gap;
-            s.note = note;
             s.judgedMs = now;
             for (const el of e.elements) {
                 this.held.set(el.id, e.seq);
                 busy.add(el.id);
             }
             out.write.push({ seq: e.seq, elements: e.elements });
-            settled(s, i);
+            this.settle(s);
         }
 
         const reporting: Slot[] = [];
         for (const s of this.up) {
             this.examined += 1;
-            if (s.judgedMs !== null && wallMs >= (s.upMs as number) + this.scoreDelayMs) {
+            if (wallMs >= (s.upMs as number) + this.scoreDelayMs) {
                 reporting.push(s);
             }
         }
@@ -899,178 +596,6 @@ export class PressSchedule {
             this.finish("stopped", null, this.lastClock, wallMs, out);
         }
         return out;
-    }
-
-    retime(readAfter: number, raw: unknown, rawRemove: unknown): Retimed {
-        if (!Number.isInteger(readAfter)) {
-            fail(`a retime needs a whole "read_after": ${JSON.stringify(readAfter)}`);
-        }
-        const entries = readEntries(raw);
-        const remove = readSeqs(rawRemove);
-        this.retimeExamined = 0;
-        const listed = new Set(entries.map((e) => e.seq));
-        const removed: number[] = [];
-        const ignored: number[] = [];
-        // The pending slots that go, and the seqs whose slot is replaced or
-        // added.
-        const gone = new Set<number>();
-        for (const seq of remove) {
-            const s = this.slots.get(seq);
-            this.retimeExamined += 1;
-            if (s === undefined) {
-                fail(`a retime removes seq ${seq}, which the schedule does not hold`);
-            }
-            if (listed.has(seq)) {
-                fail(`a retime both lists and removes seq ${seq}`);
-            }
-            if (s.state === "pending") {
-                gone.add(seq);
-                removed.push(seq);
-            } else {
-                ignored.push(seq);
-            }
-        }
-        const apply: Entry[] = [];
-        const fresh = new Set<number>();
-        for (const e of entries) {
-            const s = this.slots.get(e.seq);
-            if (s !== undefined) {
-                this.retimeExamined += 1;
-            }
-            if (s !== undefined && s.state !== "pending") {
-                ignored.push(e.seq);
-            } else {
-                apply.push(e);
-                fresh.add(e.seq);
-            }
-        }
-        // Checked before anything changes, so a bad retime leaves the
-        // schedule as it was. Every later group names a head the schedule
-        // will hold: a slot it gives names one, and so does every slot that
-        // stays as it was, unless the head it names is removed.
-        const holds = (seq: number): boolean => fresh.has(seq) || (this.slots.has(seq) && !gone.has(seq));
-        for (const e of apply) {
-            const head = e.after_seq;
-            if (head !== null && (head === e.seq || !holds(head))) {
-                fail(`entry ${e.seq} follows seq ${head}, which the schedule does not hold`);
-            }
-        }
-        for (const seq of gone) {
-            for (const f of this.followers.get(seq) ?? []) {
-                this.retimeExamined += 1;
-                if (!gone.has(f) && !fresh.has(f)) {
-                    fail(`entry ${f} follows seq ${seq}, which the schedule does not hold`);
-                }
-            }
-        }
-        for (const seq of gone) {
-            const s = this.slots.get(seq) as Slot;
-            this.unqueue(s);
-            this.unfollow(s.entry);
-            this.slots.delete(seq);
-            this.open -= 1;
-        }
-        // A replaced slot keeps its place in `slots`, and its order; a new
-        // one goes after every slot there was, in the order listed. Every
-        // slot is in `slots` before any is queued, so a later group finds
-        // its head whatever order the retime lists them in.
-        const queued: Slot[] = [];
-        for (const e of apply) {
-            const old = this.slots.get(e.seq);
-            let order: number;
-            if (old === undefined) {
-                order = this.nextOrder;
-                this.nextOrder += 1;
-                this.open += 1;
-            } else {
-                this.unqueue(old);
-                this.unfollow(old.entry);
-                order = old.order;
-            }
-            const s = freshSlot(e, order);
-            this.slots.set(e.seq, s);
-            this.follow(e);
-            queued.push(s);
-        }
-        for (const s of queued) {
-            this.enqueue(s);
-        }
-        this.retimedReads.add(readAfter);
-        return { removed, ignored };
-    }
-
-    // A pending slot leaves the pending queues, as a retime replaces or
-    // removes it.
-    unqueue(s: Slot): void {
-        const head = s.entry.after_seq;
-        if (head === null) {
-            removeSorted(this.heads, this.headsFrom, s, byWake, "the heads");
-            this.fallback.delete(s);
-            if (this.startWall === null) {
-                removeSorted(this.planHeads, 0, s, byPlan, "the heads by plan");
-            }
-            return;
-        }
-        this.ready.delete(s);
-        const list = this.waiting.get(head);
-        if (list === undefined) {
-            return;
-        }
-        this.retimeExamined += list.length;
-        const at = list.indexOf(s);
-        if (at >= 0) {
-            list.splice(at, 1);
-        }
-        if (list.length === 0) {
-            this.waiting.delete(head);
-        }
-    }
-
-    // A fresh pending slot joins the pending queues where queue() would put
-    // it.
-    enqueue(s: Slot): void {
-        const head = s.entry.after_seq;
-        if (head === null) {
-            insertSorted(this.heads, this.headsFrom, s, byWake);
-            if (this.startWall === null) {
-                insertSorted(this.planHeads, 0, s, byPlan);
-            }
-            return;
-        }
-        this.retimeExamined += 1;
-        if ((this.slots.get(head) as Slot).outcome === null) {
-            const list = this.waiting.get(head);
-            if (list === undefined) {
-                this.waiting.set(head, [s]);
-            } else {
-                list.push(s);
-            }
-        } else {
-            this.ready.add(s);
-        }
-    }
-
-    follow(e: Entry): void {
-        if (e.after_seq === null) {
-            return;
-        }
-        const set = this.followers.get(e.after_seq);
-        if (set === undefined) {
-            this.followers.set(e.after_seq, new Set([e.seq]));
-        } else {
-            set.add(e.seq);
-        }
-    }
-
-    unfollow(e: Entry): void {
-        if (e.after_seq === null) {
-            return;
-        }
-        const set = this.followers.get(e.after_seq) as Set<number>;
-        set.delete(e.seq);
-        if (set.size === 0) {
-            this.followers.delete(e.after_seq);
-        }
     }
 
     // Why play stops on this frame, or null. The cap comes first, as
@@ -1101,12 +626,9 @@ export class PressSchedule {
     }
 
     // On the first frame: every head whose at_ms is less than the start
-    // lead ahead of the clock, and every later group of a skipped head.
-    // The heads skipped are the front of planHeads. Heads are judged first, so
-    // every later group of a skipped head is skipped; a later group that
-    // follows a later group is skipped when that one is skipped and comes
-    // before it by plan. One that is not skipped is left ready, and the frame
-    // drops it.
+    // lead ahead of the clock, and every later group of a skipped entry,
+    // since a later group goes only after the group it follows went down.
+    // The heads skipped are the front of `heads`.
     skipAtLoad(clockMs: number, out: Step): void {
         const seqs: number[] = [];
         const skipped: Slot[] = [];
@@ -1116,20 +638,16 @@ export class PressSchedule {
             seqs.push(s.entry.seq);
             skipped.push(s);
         };
-        for (const s of this.planHeads) {
+        for (const s of this.heads) {
             this.examined += 1;
             if (!(s.entry.at_ms < clockMs + this.startLeadMs)) {
                 break;
             }
             skip(s);
         }
-        this.planHeads = [];
         for (let k = 0; k < skipped.length; k++) {
-            const x = skipped[k];
-            for (const f of this.settle(x)) {
-                if (x.entry.after_seq === null || byPlan(x, f) < 0) {
-                    skip(f);
-                }
+            for (const f of this.settle(skipped[k])) {
+                skip(f);
             }
         }
         seqs.sort((a, b) => a - b);
@@ -1172,7 +690,6 @@ export class PressSchedule {
     }
 
     event(s: Slot, scoreAfter: number | null): object {
-        const band = bandOf(s.entry);
         return {
             kind: s.outcome,
             seq: s.entry.seq,
@@ -1185,12 +702,9 @@ export class PressSchedule {
             score_before: s.scoreBefore,
             score_after: scoreAfter,
             frame_gap_ms: s.frameGapMs,
-            agent_note: s.note,
             step_ms: null,
             predicted_judge_ms: null,
             judged_ms: s.judgedMs,
-            judged_in_band: band === null || s.judgedMs === null ? null : inBand(band, s.judgedMs),
-            no_frame_in_band: s.noFrameInBand,
         };
     }
 }

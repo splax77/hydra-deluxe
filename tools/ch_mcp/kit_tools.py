@@ -684,18 +684,14 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 #               (pad_read.json whole) and actions ([{element_id, action_id}])
 #               for kit.ts alone; kit.ts adds pad_path from its last pad_read
 #               and refuses the play when it has none
-#   retime      read_after, entries, remove (retime_message says what each
-#               holds; one goes after every end read, even one that moves
-#               nothing, because its arrival clears retime_missed for it)
 #   stop_play   (no fields)
 #   frame_probe seconds, clock_addr, elements, read, hold_frames, cap_s,
 #               write_at (FRAME_PROBE_WRITE_ATS; required, no default)
-# An entry: seq, index (the chord), at_ms (the time it should be judged at),
-# band ({from_ms, to_ms, from_strict}, or left out: the band is the window),
-# window_from_ms and window_to_ms, no_frame_aim_ms (only with a band; left out
-# for none), elements (each id and value, as a press message's), after_seq
-# (null on a head), end_read_after (null when the entry is timed from no end
-# read). press_schedule.ts's contract block says what each means.
+# The agent answers any other type as unknown. An entry: seq, index (the
+# chord), at_ms (the time it should be judged at), elements (each id and
+# value, as a press message's), after_seq (null on a head), and the band and
+# window play_entry carries, which the agent does not read.
+# press_schedule.ts's contract block says what each means.
 #
 # The agent's events, sent with no id: either one event payload with a
 # `kind`, or {"type": "play_events", "events": [event, ...]} for a frame's batch
@@ -703,16 +699,14 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 #   skipped  seqs, count, clock_ms   (once, on the first frame)
 #   sent     seq, index, clock_ms_at_press, down_frame, up_frame, down_ms,
 #            up_ms, score_before, score_after (null when play stopped first),
-#            frame_gap_ms (null on the first read), agent_note, step_ms and
+#            frame_gap_ms (null on the first read), step_ms and
 #            predicted_judge_ms (both null: the pad read predicts nothing),
 #            judged_ms (the clock of the pad read it went down on, the time
-#            the game judged it at), judged_in_band, no_frame_in_band (true
-#            when a pad read came past its band before it went down)
-#   dropped  the same fields, the down and up ones and judged_ms null
+#            the game judged it at)
 #   stop     reason, frame, clock_ms, wall_ms, cause (null, or what stopped
 #            the play from outside the scheduler), lift_error (null unless
 #            lifting the pads failed)   (always last)
-# agent_note is "" or retime_missed. A batch may also carry `error` (the
+# A batch may also carry `error` (the
 # agent's own failure outside any play step, with no stop after it): GamePlayer
 # turns it into an EVENT_ERROR event.
 #
@@ -726,17 +720,14 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 #   could not pack or send it
 # GamePlayer queues each on `frame_clocks`; frame_clock_rows reads one.
 PLAY_TYPE = "play"
-RETIME_TYPE = "retime"
 STOP_PLAY_TYPE = "stop_play"
 FRAME_PROBE_TYPE = "frame_probe"
 PLAY_EVENTS_TYPE = "play_events"
 EVENT_SKIPPED = "skipped"
 EVENT_SENT = "sent"
-EVENT_DROPPED = "dropped"
 EVENT_STOP = "stop"
 # Made here from a batch's `error`; the agent sends no event of this kind.
 EVENT_ERROR = "agent_error"
-NOTE_RETIME_MISSED = "retime_missed"
 STOP_REASON_DONE = "done"
 STOP_REASON_PAST_END = "past_end"
 STOP_REASON_STOPPED = "stopped"
@@ -745,11 +736,10 @@ STOP_REASON_FROZEN = "frozen"
 STOP_REASON_JUMPED_BACK = "jumped_back"
 STOP_REASONS = (STOP_REASON_DONE, STOP_REASON_PAST_END, STOP_REASON_STOPPED,
                 STOP_REASON_CAP, STOP_REASON_FROZEN, STOP_REASON_JUMPED_BACK)
-# The fields every sent or dropped event must hold.
+# The fields every sent event must hold.
 PRESS_EVENT_FIELDS = ("seq", "index", "clock_ms_at_press", "down_frame", "up_frame",
                       "down_ms", "up_ms", "score_before", "score_after",
-                      "frame_gap_ms", "agent_note", "step_ms", "predicted_judge_ms",
-                      "judged_ms", "judged_in_band", "no_frame_in_band")
+                      "frame_gap_ms", "step_ms", "predicted_judge_ms", "judged_ms")
 # The frame clock log's message, its fields, and the layout of its binary
 # data. The layout words match kit.ts's FRAME_CLOCK_LAYOUT; a message naming
 # any other layout is refused, never guessed at.
@@ -811,12 +801,6 @@ def frame_clock_rows(message: dict) -> List[Tuple[int, Any]]:
             for frame, clock in zip(frames, clocks)]
 
 
-# What a press row's agent_note says when the kit agent's picker found no
-# frame that could land in the press's band: the event's no_frame_in_band.
-NOTE_NO_FRAME_IN_BAND = "no_frame_in_band"
-# What a press row's agent_note says when the game's read end left the press
-# no band: the player's own Press.no_frame_in_band (play_chart.retime_from_end).
-NOTE_BAND_EMPTIED_BY_READ = "band_emptied_by_read"
 # The pad the frame probe presses once (design point 2's probe, task IG2).
 FRAME_PROBE_ITEM = "green"
 # The longest frame probe ch_kit_frame_probe accepts: the 5 s the user
@@ -845,20 +829,19 @@ FRAME_PROBE_MARKS = (
 
 
 def play_entry(seq: int, press: Any, after_seq: Optional[int]) -> dict:
-    """One `play` or `retime` entry for a play_chart.Press: its `seq`, its
-    chord, its judge target (Press.at_ms, with no offset: D339 item 5), its
-    band and its chord's window when it has them, its no_frame_aim_ms when
-    it has one (Press.no_frame_aim_ms), its kit elements at its `axes`, and
-    for a later order group the seq of the group it follows. It sends no
-    send time and no gap: the agent picks the frame."""
+    """One `play` entry for a play_chart.Press: its `seq`, its chord, its
+    judge target (Press.at_ms, with no offset: D339 item 5), its band and its
+    chord's window when it has them, its kit elements at its `axes`, and for
+    a later order group the seq of the group it follows. It sends no send
+    time and no gap: the agent presses on the first pad read at or past
+    at_ms. The band and window are the schedule's engine values, carried for
+    the record; the agent decides nothing from them."""
     elements = press_message([lane_element(lane) for lane in press.lanes],
                              values=press.axes)["elements"]
     entry = {"seq": seq, "index": press.index, "at_ms": press.at_ms, "elements": elements,
-             "after_seq": after_seq, "end_read_after": press.end_read_after}
+             "after_seq": after_seq}
     if press.band is not None:
         entry["band"] = dict(press.band)
-        if press.no_frame_aim_ms is not None:
-            entry["no_frame_aim_ms"] = press.no_frame_aim_ms
     if press.window_from_ms is not None:
         entry["window_from_ms"] = press.window_from_ms
         entry["window_to_ms"] = press.window_to_ms
@@ -899,20 +882,6 @@ def play_message(entries: Sequence[dict], *, clock_addr: int, score_addr: int,
             "clock_addr": clock_addr, "score_addr": score_addr,
             "score_delay_ms": score_delay_ms, "start_lead_ms": start_lead_ms,
             "cap_ms": cap_ms, "stall_ms": stall_ms, "jump_back_ms": jump_back_ms}
-
-
-def retime_message(read_after: int, entries: Sequence[dict],
-                   remove: Sequence[int]) -> dict:
-    """The `retime` message after the end read after chord `read_after`, the
-    one home of what a retime carries. `entries` are the entries that read
-    changed, each under the seq the agent already holds it by; `remove` is
-    the seqs of the entries that read took out of the schedule (a late gem
-    that joined its chord's group, play_chart.retime_from_end). The agent
-    keeps every entry neither names exactly as it holds it, and ignores a
-    named one it has already fired, dropped or skipped. A read that changes
-    nothing still gives a message, with both lists empty."""
-    return {"type": RETIME_TYPE, "read_after": read_after, "entries": list(entries),
-            "remove": list(remove)}
 
 
 def stop_play_message() -> dict:

@@ -28,7 +28,7 @@
 // reply carrying the same id. Every message gets exactly one reply: its
 // answer, or an error. Messages are answered one at a time, in order.
 //
-// The block "in-game timing" below holds the play messages (play, retime,
+// The block "in-game timing" below holds the play messages (play and
 // stop_play) and frame_probe. The frame probe hooks GameManager.Update, which
 // this agent hooks rather than calls. The play hooks the drums player's pad
 // read (slot 53) and Rewired's reads of one action, and answers the game's
@@ -1551,28 +1551,6 @@ function armStallTimer(p: Play, waitMs: number): void {
     }, waitMs);
 }
 
-// The reply carries took_ms, the wall time from this call to its return: the
-// retime runs under the lock the per-frame hook waits on, so this is how long
-// it can hold a frame back.
-function retimePlay(m: Message) {
-    const start = Date.now();
-    const p = play;
-    if (p === null) {
-        throw new Error("retime: no play is running");
-    }
-    // Only a listed entry can bring an element the play's actions lack, so
-    // each is checked before the retime changes anything.
-    if (Array.isArray(m.entries)) {
-        for (const e of m.entries as { seq: unknown; elements: unknown }[]) {
-            if (Array.isArray(e?.elements)) {
-                needActions(p.actions, e.elements as Element[], `retime entry ${e.seq}`);
-            }
-        }
-    }
-    const done = p.schedule.retime(m.read_after as number, m.entries, m.remove);
-    return { ...done, took_ms: Date.now() - start };
-}
-
 function stopPlay() {
     const p = play;
     if (p === null) {
@@ -1933,8 +1911,6 @@ function answer(m: Message): Promise<object> {
         // play replies once its hook is in, never at the schedule's end.
         case "play":
             return settled(() => startPlay(m));
-        case "retime":
-            return settled(() => retimePlay(m));
         case "stop_play":
             return settled(() => stopPlay());
         case "frame_probe":
