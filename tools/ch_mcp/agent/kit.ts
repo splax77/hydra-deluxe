@@ -1324,7 +1324,11 @@ function armStallTimer(p: Play, waitMs: number): void {
     }, waitMs);
 }
 
+// The reply carries took_ms, the wall time from this call to its return: the
+// retime runs under the lock the per-frame hook waits on, so this is how long
+// it can hold a frame back.
 function retimePlay(m: Message) {
+    const start = Date.now();
     const p = play;
     if (p === null) {
         throw new Error("retime: no play is running");
@@ -1338,7 +1342,7 @@ function retimePlay(m: Message) {
             addPads(s.entry.elements);
         }
     }
-    return done;
+    return { ...done, took_ms: Date.now() - start };
 }
 
 function stopPlay() {
