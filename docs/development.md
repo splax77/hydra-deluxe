@@ -1221,10 +1221,13 @@ command of its own.
 
 1. Push main to origin. The user's words: "did you push main first? because
    thats a pretty important step" (card `docs/sessions/2026-11-21-02ed5228.md`).
-   The reason: the draft step below creates the release with `--target main`,
-   and `gh release create` makes a missing tag "from the latest state of" the
-   branch it targets (https://cli.github.com/manual/gh_release_create). That is
-   GitHub's copy of main, so local commits not yet pushed are not in the tag.
+   The reason: the draft step below creates the release with `--target main`.
+   The `gh release create` manual says a missing tag "will automatically get
+   created from the latest state of the default branch", and that `--target`
+   points that to a different branch or commit
+   (https://cli.github.com/manual/gh_release_create). The tag is made on
+   GitHub, so it holds what GitHub has on main; local commits not yet pushed
+   are not in it.
 2. Cut a release branch in its own worktree, as "For the orchestrator" in
    `docs/agents/derive-once-review.md` says.
 3. On that branch, change only the version number on the `project(...)` line
