@@ -237,6 +237,13 @@ struct ColNode {
     int32_t prev;
     int64_t tick;
 };
+// One passed-over fill in a chain, linked to the one before: its tick and the
+// e_offset branch_activate worked out there.
+struct FillNode {
+    int32_t prev;
+    int64_t tick;
+    double e_offset;
+};
 // One SP-end step of the running activation, linked to the one before.
 struct EndNode {
     int32_t prev;
@@ -395,6 +402,7 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
                             const std::vector<OutSq>& out_sqs,
                             const std::vector<SpEndStep>& out_ends,
                             const std::vector<int64_t>& out_ticks,
+                            const std::vector<double>& out_tick_e_offsets,
                             const std::vector<BackendSqueeze>& tail_backends,
                             const SongTiming& timing) {
     const ScoreGraphNode* node = en.nodes[(size_t)oa.act_node];
@@ -408,6 +416,8 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
                                out_ticks.begin() + oa.bank_end);
     act.skipped_fill_ticks.assign(out_ticks.begin() + oa.skip_begin,
                                   out_ticks.begin() + oa.skip_end);
+    act.skipped_fill_e_offsets.assign(out_tick_e_offsets.begin() + oa.skip_begin,
+                                      out_tick_e_offsets.begin() + oa.skip_end);
     act.frontend_sp_points = node->branch_edge->frontend_sp_points;
     act.e_offset = oa.e_offset;
     // The window the engine judged this activation's fill by, the
@@ -627,6 +637,7 @@ public:
     const std::vector<OutSq>& out_sqs() const { return out_sqs_; }
     const std::vector<SpEndStep>& out_ends() const { return out_ends_; }
     const std::vector<int64_t>& out_ticks() const { return out_ticks_; }
+    const std::vector<double>& out_tick_e_offsets() const { return out_tick_e_offsets_; }
 
 private:
     const NodeView& node(int32_t i) const { return en_.node_views[(size_t)i]; }
@@ -836,13 +847,35 @@ private:
         pool.push_back(ColNode{prev, tick});
         return (int32_t)pool.size() - 1;
     }
-    // A tick chain copied out in order, into out_ticks_[*begin, *end).
+    int32_t push_fill(int32_t prev, int64_t tick, double e_offset) {
+        fills_.push_back(FillNode{prev, tick, e_offset});
+        return (int32_t)fills_.size() - 1;
+    }
+    // One entry of out_ticks_ and its out_tick_e_offsets_ entry, pushed
+    // together so the two stay the same length.
+    void push_out_tick(int64_t tick, double e_offset) {
+        out_ticks_.push_back(tick);
+        out_tick_e_offsets_.push_back(e_offset);
+    }
+    // A bank chain copied out in order, into out_ticks_[*begin, *end).
     void emit_ticks(const std::vector<ColNode>& pool, int32_t tail, int32_t* begin, int32_t* end) {
         tick_scratch_.clear();
         for (int32_t c = tail; c >= 0; c = pool[(size_t)c].prev) tick_scratch_.push_back(c);
         *begin = (int32_t)out_ticks_.size();
         for (size_t k = tick_scratch_.size(); k-- > 0;)
-            out_ticks_.push_back(pool[(size_t)tick_scratch_[k]].tick);
+            push_out_tick(pool[(size_t)tick_scratch_[k]].tick, NO_DOUBLE);
+        *end = (int32_t)out_ticks_.size();
+    }
+    // A passed-over fill chain copied out in order, each fill's tick and its
+    // e_offset, into out_ticks_[*begin, *end).
+    void emit_fills(int32_t tail, int32_t* begin, int32_t* end) {
+        tick_scratch_.clear();
+        for (int32_t c = tail; c >= 0; c = fills_[(size_t)c].prev) tick_scratch_.push_back(c);
+        *begin = (int32_t)out_ticks_.size();
+        for (size_t k = tick_scratch_.size(); k-- > 0;) {
+            const FillNode& f = fills_[(size_t)tick_scratch_[k]];
+            push_out_tick(f.tick, f.e_offset);
+        }
         *end = (int32_t)out_ticks_.size();
     }
     // A variant folded between windows (or at the song's end): its own banked
@@ -862,11 +895,11 @@ private:
             throw std::logic_error("a folded variant banked more bars than its leader");
         *begin = (int32_t)out_ticks_.size();
         for (size_t k = tick_scratch_.size(); k-- > 0;)
-            out_ticks_.push_back(banks_[(size_t)tick_scratch_[k]].tick);
+            push_out_tick(banks_[(size_t)tick_scratch_[k]].tick, NO_DOUBLE);
         for (int32_t k = lead_begin + m; k < lead_end; ++k) {
             // Copied to a local first: the push can reallocate out_ticks_.
             const int64_t t = out_ticks_[(size_t)k];
-            out_ticks_.push_back(t);
+            push_out_tick(t, NO_DOUBLE);
         }
         *end = (int32_t)out_ticks_.size();
     }
@@ -883,14 +916,33 @@ private:
         return shared;
     }
     // A variant folded between windows: its own passed fills, then the
-    // shared ones (skips_after_fold), into out_ticks_[*begin, *end).
+    // shared ones (skips_after_fold), into out_ticks_[*begin, *end). Its own
+    // keep the e_offset branch_activate stamped on them; a shared one gets
+    // the variant's own, from its ready time (variant_e_offset), as
+    // own_early_fill reads it. A variant not ready at the fold became ready
+    // at the same phrase as its leader, so a shared fill keeps the leader's
+    // figure, as own_early_fill keeps the leader's e_offset then.
     void splice_skips(const Variant& var, int32_t lead_begin, int32_t lead_end,
                       int32_t* begin, int32_t* end) {
-        // Read before the pushes below, which can reallocate out_ticks_.
+        // Read before the pushes below, which can reallocate out_ticks_ and
+        // out_tick_e_offsets_.
         const std::vector<int64_t> shared = skips_after_fold(var, lead_begin, lead_end);
-        emit_ticks(fills_, var.skip_tail, begin, end);
-        for (const int64_t t : shared) out_ticks_.push_back(t);
+        std::vector<double> lead_figures;
+        for (int32_t k = lead_begin; k < lead_end; ++k)
+            if (out_ticks_[(size_t)k] > var.fold_tick)
+                lead_figures.push_back(out_tick_e_offsets_[(size_t)k]);
+        emit_fills(var.skip_tail, begin, end);
+        for (size_t i = 0; i < shared.size(); ++i) {
+            const double own = variant_e_offset(var, fill_deadline_at(shared[i]));
+            push_out_tick(shared[i], has_value(own) ? own : lead_figures[i]);
+        }
         *end = (int32_t)out_ticks_.size();
+    }
+    // The e_offset at a fill with deadline `deadline`, from a folded
+    // variant's own SP-ready time (D38), or NO_DOUBLE when it was not ready
+    // at the fold.
+    double variant_e_offset(const Variant& var, double deadline) const {
+        return has_value(var.sp_ready_ms) ? fill_e_offset(deadline, var.sp_ready_ms) : NO_DOUBLE;
     }
     void emit_ends(int32_t tail, int32_t* begin, int32_t* end) {
         end_scratch_.clear();
@@ -949,7 +1001,7 @@ private:
     // Every bank arrival any path made, as linked chains.
     std::vector<ColNode> banks_;
     // Every fill any path passed over, as linked chains.
-    std::vector<ColNode> fills_;
+    std::vector<FillNode> fills_;
     std::vector<Variant> variants_;
 
     std::vector<Path> cur_;
@@ -977,6 +1029,9 @@ private:
     std::vector<SpEndStep> out_ends_;
     // Every tick list copied out (bank arrivals, passed-over fills), as ranges.
     std::vector<int64_t> out_ticks_;
+    // Beside out_ticks_, one per entry: a passed-over fill's e_offset, or
+    // NO_DOUBLE on a bank arrival. Pushed only through push_out_tick.
+    std::vector<double> out_tick_e_offsets_;
     std::vector<int32_t> chain_scratch_;
     std::vector<int32_t> sq_scratch_;
     std::vector<int32_t> end_scratch_;
@@ -1244,8 +1299,9 @@ bool Engine::branch_activate(Path& p, Path* child) {
     judge_safe(c, c.end_tail);
 
     p.currentskips += 1;
-    // The fill just passed over, for the record: the Preview lights it.
-    p.skip_tail = push_tick(fills_, p.skip_tail, n.tick);
+    // The fill just passed over, for the record: the Preview lights it. Its
+    // e_offset is kept beside it (Activation::skipped_fill_e_offsets).
+    p.skip_tail = push_fill(p.skip_tail, n.tick, e_offset);
 
     if (!has_value(p.skipped_e_offset)) p.skipped_e_offset = e_offset;
 
@@ -1464,11 +1520,13 @@ bool Engine::act_is_unsafe(int32_t act, int32_t live_end_tail) {
     // for a window still running at the song's end.
     if (live_end_tail >= 0) emit_ends(live_end_tail, &oa.end_begin, &oa.end_end);
     const Activation record =
-        build_activation(graph_, en_, oa, out_sqs_, out_ends_, out_ticks_,
+        build_activation(graph_, en_, oa, out_sqs_, out_ends_, out_ticks_, out_tick_e_offsets_,
                          graph_.tail_backends(), graph_.timing());
     out_sqs_.erase(out_sqs_.begin() + (std::ptrdiff_t)sqs0, out_sqs_.end());
     out_ends_.erase(out_ends_.begin() + (std::ptrdiff_t)ends0, out_ends_.end());
     out_ticks_.erase(out_ticks_.begin() + (std::ptrdiff_t)ticks0, out_ticks_.end());
+    out_tick_e_offsets_.erase(out_tick_e_offsets_.begin() + (std::ptrdiff_t)ticks0,
+                              out_tick_e_offsets_.end());
     return has_short_row(record, chords_);
 }
 
@@ -1815,7 +1873,7 @@ OutAct Engine::emit_act(const Act& a) {
     oa.sqout_phrase = a.sqout_phrase;
     emit_ends(a.end_tail, &oa.end_begin, &oa.end_end);
     emit_ticks(banks_, a.bank_tail, &oa.bank_begin, &oa.bank_end);
-    emit_ticks(fills_, a.skip_tail, &oa.skip_begin, &oa.skip_end);
+    emit_fills(a.skip_tail, &oa.skip_begin, &oa.skip_end);
     return oa;
 }
 
@@ -1946,9 +2004,7 @@ void Engine::own_early_fill(const Variant& var, OutAct* next) {
     const std::vector<int64_t> shared = skips_after_fold(var, next->skip_begin, next->skip_end);
 
     // The offset at a fill, from the variant's own ready time.
-    const auto at_ready = [&](double deadline) {
-        return has_value(var.sp_ready_ms) ? fill_e_offset(deadline, var.sp_ready_ms) : NO_DOUBLE;
-    };
+    const auto at_ready = [&](double deadline) { return variant_e_offset(var, deadline); };
     // The first fill it passed is its own, else the first shared one.
     const double first_passed =
         has_value(var.skipped_e_offset) ? var.skipped_e_offset
@@ -2000,7 +2056,7 @@ void Engine::emit_variant(int32_t v, int32_t depth, const std::vector<int32_t>& 
             // Both had finished the song: its lists at the fold are its whole
             // trailing lists, whatever the leader's hold.
             emit_ticks(banks_, var.bank_tail, &op.bank_begin, &op.bank_end);
-            emit_ticks(fills_, var.skip_tail, &op.skip_begin, &op.skip_end);
+            emit_fills(var.skip_tail, &op.skip_begin, &op.skip_end);
         } else if (var.open_sp) {
             // Folded inside SP, where both banks and both passed-fill lists
             // are empty (an activation resets them, and only a fill off SP
@@ -2075,7 +2131,7 @@ void Engine::emit_path(const Path& p) {
     op.depth = 0;
     op.tied_count = p.tied_count;
     emit_ticks(banks_, p.bank_tail, &op.bank_begin, &op.bank_end);
-    emit_ticks(fills_, p.skip_tail, &op.skip_begin, &op.skip_end);
+    emit_fills(p.skip_tail, &op.skip_begin, &op.skip_end);
     emit_acts(p.act_tail, p.sp_end_time, p.end_tail, &op.act_begin, &op.act_end);
     out_paths_.push_back(op);
 
@@ -2242,6 +2298,7 @@ std::vector<MPath> rebuild(const ScoreGraph& graph, const Enum& en,
                            const std::vector<OutSq>& out_sqs,
                            const std::vector<SpEndStep>& out_ends,
                            const std::vector<int64_t>& out_ticks,
+                           const std::vector<double>& out_tick_e_offsets,
                            const std::vector<BackendSqueeze>& tail_backends,
                            const SongTiming& timing, int note_count) {
     std::vector<BuildNode> pool;
@@ -2269,8 +2326,8 @@ std::vector<MPath> rebuild(const ScoreGraph& graph, const Enum& en,
 
         for (int j = op.act_begin; j < op.act_end; ++j)
             path.activations.push_back(build_activation(graph, en, out_acts[(size_t)j], out_sqs,
-                                                        out_ends, out_ticks, tail_backends,
-                                                        timing));
+                                                        out_ends, out_ticks, out_tick_e_offsets,
+                                                        tail_backends, timing));
 
         int depth = op.depth;
         int idx = static_cast<int>(pool.size());
@@ -2336,7 +2393,8 @@ std::vector<MPath> run_search(const ScoreGraph& graph, const EngineOptions& opti
         throw KindedError(ErrorKind::SearchBroken, "search reached a broken state");
 
     return rebuild(graph, en, engine.out_paths(), engine.out_acts(), engine.out_sqs(),
-                   engine.out_ends(), engine.out_ticks(), graph.tail_backends(),
+                   engine.out_ends(), engine.out_ticks(), engine.out_tick_e_offsets(),
+                   graph.tail_backends(),
                    graph.timing(), graph.note_count());
 }
 

@@ -1,13 +1,14 @@
 // Fills the search spawns, passes over or refuses: a later-ready path that an
 // upcoming fill still spawns for, and the skipped fills each activation
-// stores under the 1.0 and 1.1 deadline rules, and the fills a path passed
-// over after its last activation. The deadline math itself is pinned in
+// stores under the 1.0 and 1.1 deadline rules, the e_offset it keeps for each
+// of them, and the fills a path passed over after its last activation. The deadline math itself is pinned in
 // test_fill_deadline.cpp.
 
 #include "doctest.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -388,6 +389,97 @@ TEST_CASE("Skipped fills: every corpus root passes over real fills in order") {
     }
     // With no skipped fill the checks above ran on nothing, so the test fails.
     CHECK_MESSAGE(skipped > 0, "no corpus root path passed over a fill");
+}
+
+// ---- each passed-over fill's own e_offset --------------------------------
+// Activation::skipped_fill_e_offsets: the search keeps, beside each fill it
+// passed over, the e_offset it worked out at that fill.
+
+// A path and every tied variant under it, each before its variants.
+static void each_path(const Path& p, const std::function<void(const Path&)>& f) {
+    f(p);
+    for (const Path& v : p.variants) each_path(v, f);
+}
+
+// Every activation of every corpus path, the all-0 paths and every tied
+// variant included, under the default settings and at cap 4's top 40
+// (test::scores_settings), which holds more variants. The list has one figure
+// per passed-over fill, and the first is the e_offset the activation records.
+TEST_CASE("Skipped fills: every corpus activation keeps one e_offset per passed-over fill") {
+    int passed = 0, several = 0;
+    for (const app::AnalysisSettings& cfg :
+         {app::Settings().to_analysis_settings(), test::scores_settings(4)}) {
+        for (const std::string& chart : corpus::chart_paths()) {
+            const HydraRecord& record = corpus::analyzed(chart, cfg);
+            const auto check = [&](const Path& p) {
+                for (const Activation& act : p.walk_activations()) {
+                    CAPTURE(chart);
+                    CAPTURE(p.pathstring());
+                    CAPTURE(act.timecode.ticks());
+                    REQUIRE(act.skipped_fill_e_offsets.size() == act.skipped_fill_ticks.size());
+                    if (act.skipped_fill_ticks.empty()) continue;
+                    ++passed;
+                    if (act.skipped_fill_ticks.size() > 1) ++several;
+                    CHECK(act.skipped_fill_e_offsets.front() == act.e_offset);
+                }
+            };
+            for (const Path& root : record.paths) each_path(root, check);
+            for (const Path& root : record.allzero_paths) each_path(root, check);
+        }
+    }
+    // With no passed-over fill the checks above ran on nothing.
+    CHECK_MESSAGE(passed > 0, "no corpus activation passed over a fill");
+    CHECK_MESSAGE(several > 0, "no corpus activation passed over two fills");
+}
+
+// Two fills passed over before one activation, under the 1.0 rule, where a
+// fill that ends later can have the earlier deadline. 120 BPM at 480 ticks a
+// beat, a note every 960 ticks. Phrases end at 960 and at kReadyTick, so SP
+// comes ready there. Fill A ends at 19200 (480 ticks long), fill B at 24960
+// (3456 ticks long, so its deadline comes before A's) and fill C at 28800,
+// where the path activates. SP comes ready after B's deadline, by less than
+// the window, and not after A's: A is passed over with time to spare and B
+// with SP late. The first figure is not below zero and the second is.
+TEST_CASE("Skipped fills: each passed-over fill keeps its own e_offset, not the first one's") {
+    constexpr int64_t kReadyTick = 18048;
+    std::vector<test::FixtureNote> notes;
+    for (int64_t t = 0; t <= 38400; t += 960) {
+        test::FixtureNote n{t};
+        n.phrase = t == 960;
+        if (t == 19200 || t == 28800) n.fill_length = 480;
+        if (t == 24960) n.fill_length = 3456;
+        notes.push_back(n);
+    }
+    notes.push_back({kReadyTick, true, 0});
+    std::sort(notes.begin(), notes.end(),
+              [](const test::FixtureNote& a, const test::FixtureNote& b) { return a.tick < b.tick; });
+    const Song song = test::build_fixture_song(480, 120.0, notes);
+    ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
+
+    const std::vector<const SongTimestamp*> fills = fill_chords(song);
+    REQUIRE(fills.size() == 3);
+    // The input sits where the case needs it, read from the rule's owners:
+    // SP ready after B's deadline, within the window, and not after A's.
+    const double ready_ms = song.timecode(kReadyTick).ms();
+    const auto deadline = [&](const SongTimestamp* f) {
+        return activation_fill_deadline_ms(song.timing(), f->timecode.ticks(), *f->activation_length,
+                                           FillDeadlineRule::Ch10);
+    };
+    REQUIRE(ready_ms <= deadline(fills[0]));
+    REQUIRE(ready_ms > deadline(fills[1]));
+    REQUIRE_FALSE(fill_refuses(fill_e_offset(deadline(fills[1]), ready_ms),
+                               graph.early_fill_window_ms()));
+
+    const TargetResult pinned = search_target(graph, activation_pins({fills[2]->timecode.ticks()}));
+    REQUIRE(!pinned.paths.empty());
+    REQUIRE(pinned.paths.front().activations.size() == 1);
+    const Activation& act = pinned.paths.front().activations.front();
+    REQUIRE(act.skipped_fill_ticks ==
+            std::vector<int64_t>{fills[0]->timecode.ticks(), fills[1]->timecode.ticks()});
+    REQUIRE(act.skipped_fill_e_offsets.size() == 2);
+    CHECK(act.skipped_fill_e_offsets[0] >= 0.0);
+    CHECK(act.skipped_fill_e_offsets[1] < 0.0);
+    CHECK(act.skipped_fill_e_offsets[0] == act.e_offset);
 }
 
 // ---- the fills a path passed over after its last activation -------------
