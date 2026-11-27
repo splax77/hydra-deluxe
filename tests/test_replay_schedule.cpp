@@ -1923,6 +1923,18 @@ TEST_CASE("schedule: a skipped fill with no chord under it writes a refusal") {
         INFO(s["refusals"].dump());
         CHECK(refusal_says(s, {"no chord at skipped fill"}));
     }
+    // The same for a fill that needs an early hit: its chord is pressed in
+    // full, but a fill with no chord under it is still a chart mismatch.
+    {
+        Overfill o = overfill();
+        constexpr double figure_ms = -10.0;
+        REQUIRE(early_fill_needs_timing(figure_ms));
+        o.act.skipped_fill_ticks = {3000};
+        o.act.skipped_fill_e_offsets = {figure_ms};
+        const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
+        INFO(s["refusals"].dump());
+        CHECK(refusal_says(s, {"no chord at skipped fill"}));
+    }
 }
 
 TEST_CASE("schedule: a refused far press is not written as a press row") {
