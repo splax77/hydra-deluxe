@@ -179,9 +179,9 @@ Read in this plan's worktree at `abe12502d`, each with the Read tool.
 
 | Premise | Kind | Source | Status |
 |---|---|---|---|
-| P1: `started()` returns a flag that only `start()` sets; it is not the device's live state. | code | `src/audio/device.cpp:82` `bool PreviewAudioDevice::started() const { return impl_ && impl_->started; }` | checked 2026-11-27 |
+| P1: `started()` returns a flag that only `start()` sets; it is not the device's live state. | code | `src/audio/device.cpp:81` `impl_->started = true;` (the only place the flag is set; AL1 removed `started()` and `running()` now asks miniaudio) | checked 2026-11-27 |
 | P2: Hydra's device code registers no notification or stop callback; the data callback is the only one. | code | `src/audio/device.cpp:1-84` `config.dataCallback = data_callback;` | checked 2026-11-27, whole file read |
-| P3: The device is opened on the system default output. | code | `src/audio/device.cpp:58` `if (ma_device_init(nullptr, &config, &impl_->device) != MA_SUCCESS) {` | checked 2026-11-27 |
+| P3: The device is opened on the system default output. | code | `src/audio/device.cpp:60` `if (ma_device_init(nullptr, &config, &impl_->device) != MA_SUCCESS) {` | checked 2026-11-27 |
 | P4: miniaudio answers "is this device started" in one function. | code | `third_party/miniaudio/miniaudio.h:44416-44419` `return ma_device_get_state(pDevice) == ma_device_state_started;` | checked 2026-11-27 |
 | P5: miniaudio's meaning of started is that the device is delivering audio. | code | `third_party/miniaudio/miniaudio.h:6704` `The device is started and is requesting and/or delivering audio data.` | checked 2026-11-27 |
 | P6: When miniaudio's audio thread leaves its data loop, it sets the state to stopped, whether or not the stop step succeeded. | code | `third_party/miniaudio/miniaudio.h:42836-42858` `ma_device__set_state(pDevice, ma_device_state_stopped);` | checked 2026-11-27 |
@@ -196,12 +196,12 @@ Read in this plan's worktree at `abe12502d`, each with the Read tool.
 | P15: The new-speed failure drops the device and sets the same warning. | code | `src/ui/preview_controller.cpp:176-183` `audio_warning_ = hydra::app::plain_error_line(e);` | checked 2026-11-27 |
 | P16: `poll()` is called on each frame the Preview tab is drawn. | code | `src/ui/preview_tab.cpp:113-115` `pc->poll();` | checked 2026-11-27 |
 | P17: On a frame the Preview tab is not drawn, the details panel pauses the Preview, and closing the details panel closes it. | code | `src/ui/details_panel.cpp:341` `if (!preview_shown && app.preview) app.preview->pause();`, `src/ui/app_state.cpp:364` `if (preview) preview->close();` | checked 2026-11-27 |
-| P18: Headless, the device opens nothing, and `set_start_fails` still makes `start()` throw. | code | `src/audio/device.cpp:51` `if (g_headless.load()) return;`, `src/audio/device.cpp:76-78` `const bool ok = !g_start_fails.load() &&` | checked 2026-11-27 |
+| P18: Headless, the device opens nothing, and `set_start_fails` still makes `start()` throw. | code | `src/audio/device.cpp:53` `if (g_headless.load()) return;  // inited stays false: start only flips state`, `src/audio/device.cpp:78` `const bool ok = !g_start_fails.load() &&` | checked 2026-11-27 |
 | P19: Both GUI test harnesses set headless. | code | `tests/ui/uitest_harness.cpp:198` `hydra::audio::set_headless(true);`, `tests/pb_ui/pbtest_harness.cpp:101` `hydra::audio::set_headless(true);` | checked 2026-11-27 |
 | P20: The unit tests' counting factory always throws, so no unit test holds a device today. | code | `tests/test_preview_controller.cpp:860-866` `return fail(channels, sample_rate, std::move(source));` | checked 2026-11-27 |
 | P21: The real-device test file is its own CTest slice, which CI skips. | code | `tests/shards.txt:23-25` `audio_device *test_audio_device.cpp` | checked 2026-11-27 |
-| P22: The real-device test reads `started()` today. | code | `tests/test_audio_device.cpp:36` `REQUIRE(device->started());` | checked 2026-11-27 |
-| P23: The destructor stops the device if `start()` ran, and miniaudio's stop returns success on a device already stopped. | code | `src/audio/device.cpp:68` `if (impl_->started) ma_device_stop(&impl_->device);`, `third_party/miniaudio/miniaudio.h:44351-44353` `return MA_SUCCESS;  /* Already stopped. */` | checked 2026-11-27 |
+| P22: The real-device test read `started()` before AL1 and now reads `running()`. | code | `tests/test_audio_device.cpp:36` `REQUIRE(device->running());` | checked 2026-11-27 |
+| P23: The destructor stops the device if `start()` ran, and miniaudio's stop returns success on a device already stopped. | code | `src/audio/device.cpp:70` `if (impl_->started) ma_device_stop(&impl_->device);`, `third_party/miniaudio/miniaudio.h:44351-44353` `return MA_SUCCESS;  /* Already stopped. */` | checked 2026-11-27 |
 | P24: The User Guide describes the orange line and its hover. | code | `docs/UserGuide.md:379` `An orange line says` | checked 2026-11-27 |
 | P25: The panel draws the warning line from `has_audio_warning`, with the controller's words as hover. | code | `src/ui/preview_panel.cpp:305-309` `hint(pc->audio_warning().c_str());` | checked 2026-11-27 |
 | P26: The factory seam stays set across `close()`, and a first load uses it. | code | `src/ui/preview_controller.h:198-203` `device_factory_ = std::move(factory);`, `src/ui/preview_controller.cpp:233-273` `audio_warning_.clear();` | checked 2026-11-27; `close()` was read whole and does not clear the factory |
