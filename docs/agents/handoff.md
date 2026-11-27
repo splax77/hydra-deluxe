@@ -50,6 +50,8 @@ The checker is a script in Hydra's `tools/` folder. The command is:
 
 The repo defaults to the one that holds the script. Pass `--repo <root>` to check commits and paths in another repo, such as the hooks repo. The checker has two modes, chosen by whether the file has a `## Claims` heading. `--since` matters only in scrape mode.
 
+Which checkout the checker judges against depends on where the script sits, not on where the handoff sits. With no `--repo`, it judges the handoff against the checkout that holds the script that ran (`main()` in `tools/check_handoff.py`). A handoff is committed on its own branch, so it often sits in a worktree. The main checkout's script then judges it against the main checkout, and a file that only the worktree's branch holds comes out `missing`. Passing `--repo <that worktree>` judges the same handoff against the worktree instead.
+
 **Table mode** is for a handoff with a `## Claims` table, which every new handoff has. The checker reads only the rows under that heading, and it takes each row's kind from the Kind column. It covers all seven kinds:
 
 - A `commit` row is `ok`, `missing` (git does not know the hash, or it is not the full 40 characters), `not-on-main` (the commit is not on `main`) or `not-pushed` (it is on `main` but not on `origin/main`).
