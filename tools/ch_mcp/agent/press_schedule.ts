@@ -22,10 +22,6 @@
 //                   read found it. Required; there is no default
 //   kick_elements   the kit element ids slot 53 reads with GetButtonDown on
 //                   either path (the kick, IN-118), a list of whole numbers
-//   cymbal_elements the kit element ids bound to the cymbal actions slot 53
-//                   asks on the GetButtonDown path only (IN-118), a list of
-//                   whole numbers. On the GetButton path the play, and any
-//                   retime, that presses one is refused
 //   start_lead_ms   on the first frame, heads whose at_ms is less than this
 //                   ahead of the clock are skipped, with their later groups
 //   score_delay_ms  how long after a release the score after is read
@@ -183,7 +179,6 @@ export interface PlayConfig {
     entries: Entry[];
     pad_path: PadPath;
     kick_elements: number[];
-    cymbal_elements: number[];
     start_lead_ms: number;
     score_delay_ms: number;
     cap_ms: number;
@@ -286,23 +281,6 @@ function readElementIds(raw: unknown, key: string): Set<number> {
         fail(`"${key}" is a list of whole element ids: ${JSON.stringify(raw)}`);
     }
     return new Set(raw as number[]);
-}
-
-// On the GetButton path slot 53 asks the cymbals by other actions than the
-// ones the kit binds them to, and which would answer which cymbal is not
-// read, so no entry there may press a cymbal (IN-118).
-function refuseCymbalsOnHeldPath(path: PadPath, cymbals: Set<number>, entries: Entry[]): void {
-    if (path !== PAD_PATH_HELD) {
-        return;
-    }
-    for (const e of entries) {
-        const hit = e.elements.find((el) => cymbals.has(el.id));
-        if (hit !== undefined) {
-            fail(`entry ${e.seq} presses cymbal element ${hit.id} on the ${PAD_PATH_HELD} pad path, `
-                 + "where slot 53 asks the cymbals by other actions than the kit binds them to "
-                 + "(IN-118 on docs/clone-hero/07-internals.md); refused");
-        }
-    }
 }
 
 function fail(what: string): never {
@@ -521,7 +499,6 @@ function removeSorted(list: Slot[], from: number, s: Slot, order: (a: Slot, b: S
 export class PressSchedule {
     padPath: PadPath;
     kickElements: Set<number>;
-    cymbalElements: Set<number>;
     // How many pad reads step() has been called for.
     reads: number;
     startLeadMs: number;
@@ -590,7 +567,6 @@ export class PressSchedule {
         }
         this.padPath = readPadPath(c.pad_path);
         this.kickElements = readElementIds(c.kick_elements, "kick_elements");
-        this.cymbalElements = readElementIds(c.cymbal_elements, "cymbal_elements");
         this.reads = 0;
         this.startLeadMs = needNumber(c, "start_lead_ms", "play");
         this.scoreDelayMs = needNumber(c, "score_delay_ms", "play");
@@ -599,7 +575,6 @@ export class PressSchedule {
         this.jumpBackMs = needNumber(c, "jump_back_ms", "play");
         this.readScore = readScore;
         const entries = readEntries(c.entries);
-        refuseCymbalsOnHeldPath(this.padPath, this.cymbalElements, entries);
         this.slots = new Map(entries.map((e, i): [number, Slot] => [e.seq, freshSlot(e, i)]));
         this.nextOrder = entries.length;
         this.checkHeads(this.slots);
@@ -931,7 +906,6 @@ export class PressSchedule {
             fail(`a retime needs a whole "read_after": ${JSON.stringify(readAfter)}`);
         }
         const entries = readEntries(raw);
-        refuseCymbalsOnHeldPath(this.padPath, this.cymbalElements, entries);
         const remove = readSeqs(rawRemove);
         this.retimeExamined = 0;
         const listed = new Set(entries.map((e) => e.seq));
