@@ -56,15 +56,10 @@ try {
         if (op.op === "step") {
             if (op.score !== undefined) { score = op.score; }
             out.push(sched.step(op.frame, op.clock_ms, op.wall_ms));
-        } else if (op.op === "retime") {
-            // A refused retime is the op's result, and play goes on.
-            try {
-                out.push(sched.retime(op.read_after, op.entries, op.remove));
-            } catch (e) {
-                out.push({ refused: e.message });
-            }
         } else if (op.op === "stop") {
             out.push(sched.stop(op.wall_ms));
+        } else {
+            out.push({ unknown: op.op, has_method: typeof sched[op.op] === "function" });
         }
     }
 } catch (e) {
@@ -84,24 +79,21 @@ def band(from_ms, to_ms, from_strict=False):
     return {"from_ms": from_ms, "to_ms": to_ms, "from_strict": from_strict}
 
 
-def entry(seq, at_ms, pad=SNARE, *, index=None, band=None, window=None,
-          no_frame_aim_ms=None, after_seq=None, end_read_after=None):
-    """One schedule entry. Its chord index is its seq unless given. With no
-    `window` (a (front, back) pair) it has no window, as a probe entry."""
+def entry(seq, at_ms, pad=SNARE, *, index=None, band=None, window=None, after_seq=None):
+    """One schedule entry. Its chord index is its seq unless given. A `band`
+    or `window` (a (front, back) pair) is carried as kit_tools.play_entry
+    carries them; the scheduler reads neither."""
     e = {
         "seq": seq,
         "index": seq if index is None else index,
         "at_ms": at_ms,
         "elements": [{"id": pad, "value": True}],
         "after_seq": after_seq,
-        "end_read_after": end_read_after,
     }
     if band is not None:
         e["band"] = band
     if window is not None:
         e["window_from_ms"], e["window_to_ms"] = window
-    if no_frame_aim_ms is not None:
-        e["no_frame_aim_ms"] = no_frame_aim_ms
     return e
 
 
@@ -278,43 +270,39 @@ class PadReadPickTest(unittest.TestCase):
                 out = run(play(entries, start_lead_ms=1.0), ops, stop_after=True)
                 self.assert_first_read_at_or_past(out, ops, entries)
 
-    def test_no_press_is_judged_outside_its_band_unless_it_says_so_nor_outside_its_window(self):
+    def test_a_press_whose_band_and_window_no_read_lands_in_goes_on_the_first_read_past_its_aim(self):
+        # 10.0 ms reads from 1000.0: the band 1003.0 to 1006.0 and the window
+        # 1002.0 to 1008.0 lie between the reads 1000.0 and 1010.0, so no read
+        # lands in either. The press still goes down on 1010.0, the first read
+        # at or past its aim 1004.0, and nothing says it was dropped. It
+        # fails if a drop or a fallback branch comes back.
+        ops = ticks(1000.0, 10.0, 6)
+        e = entry(1, 1004.0, band=band(1003.0, 1006.0), window=(1002.0, 1008.0))
+        out = run(play([e], start_lead_ms=1.0), ops, stop_after=True)
+        self.assertEqual(written(out[0]), [])
+        self.assertEqual(down_clock(out, ops, 1), 1010.0)
+        events = [ev for r in out for ev in r["events"]]
+        self.assertEqual([ev["kind"] for ev in events], ["skipped", "sent", "stop"])
+        self.assertEqual(press_event(out, 1)["judged_ms"], 1010.0)
+        for ev in events:
+            for gone in ("no_frame_in_band", "judged_in_band", "agent_note"):
+                self.assertNotIn(gone, ev)
+
+    def test_on_run_threes_slow_stretch_a_press_between_two_reads_goes_on_the_later_one(self):
+        # Each press's band and window lie strictly between two logged reads,
+        # so no read lands in them; each is still sent, on the first read at
+        # or past its aim.
         rows = slow_stretch()
         ops = reads_at(rows)
         entries = []
         for n, k in enumerate(range(10, len(rows) - 10, 7)):
             a, b = rows[k][1], rows[k + 1][1]
-            # Every third band lies between two reads, so no read lands in it.
-            lo, hi = (a + 0.2 * (b - a), a + 0.4 * (b - a)) if n % 3 == 0 else (a, b + 1.0)
+            lo, hi = a + 0.2 * (b - a), a + 0.4 * (b - a)
             entries.append(entry(n + 1, lo, SNARE if n % 2 else TOM, band=band(lo, hi),
-                                 window=(a - 5.0, b + 5.0)))
+                                 window=(lo, hi)))
         out = run(play(entries, start_lead_ms=1.0), ops, stop_after=True)
-        flagged = 0
-        for e in entries:
-            ev = press_event(out, e["seq"])
-            if ev["kind"] != "sent":
-                continue
-            j = ev["judged_ms"]
-            self.assertTrue(e["window_from_ms"] <= j <= e["window_to_ms"], (e["seq"], j))
-            if not e["band"]["from_ms"] <= j <= e["band"]["to_ms"]:
-                self.assertTrue(ev["no_frame_in_band"], (e["seq"], j))
-                flagged += 1
-        # The bands between reads did reach the fallback, so the check ran.
-        self.assertGreater(flagged, 0)
-
-    def test_a_band_between_two_reads_is_marked_only_on_the_first_read_past_it(self):
-        ops = ticks(1000.0, 10.0, 6)
-        e = entry(1, 1004.0, band=band(1003.0, 1006.0), window=(980.0, 1040.0))
-        out = run(play([e], start_lead_ms=1.0), ops, stop_after=True)
-        # The read at 1000 is before the band: nothing goes down and nothing
-        # is reported. The old pick saw the next read past the band and sent
-        # the press here, the nearer of the two.
-        self.assertEqual(written(out[0]), [])
-        self.assertEqual(press_events(out[:1]), [])
-        self.assertEqual(down_clock(out, ops, 1), 1010.0)
-        ev = press_event(out, 1)
-        self.assertEqual((ev["kind"], ev["no_frame_in_band"], ev["judged_ms"]),
-                         ("sent", True, 1010.0))
+        self.assertEqual(sorted(e["kind"] for e in press_events(out)), ["sent"] * len(entries))
+        self.assert_first_read_at_or_past(out, ops, entries)
 
     def pad_gap(self, path, pad):
         ops = ticks(999.0, 1.0, 10)
@@ -373,69 +361,16 @@ class FramePickTest(unittest.TestCase):
         clock, ev = self.fire_clock(3.0, 999.0)
         self.assertEqual((clock, ev["judged_ms"]), (999.0, 999.0))
 
-    def test_a_plain_entry_whose_first_read_past_its_target_is_past_its_window_is_dropped(self):
-        # The target is the window's back edge 1001.0. Read 999.0 is before
-        # it, and 1002.0, the first read past it, is outside the window.
-        ops = ticks(960.0, 3.0, 20)
-        out = run(play([entry(1, 1001.0, window=(990.0, 1001.0))], start_lead_ms=1.0), ops,
-                  stop_after=True)
-        self.assertIsNone(down_op(out, 1))
-        ev = press_event(out, 1)
-        self.assertEqual((ev["kind"], ev["clock_ms_at_press"]), ("dropped", 1002.0))
-
-    def test_a_plain_entry_with_a_step_wider_than_its_window_is_not_sent(self):
+    def test_a_plain_entry_with_a_step_wider_than_its_window_is_still_sent(self):
         # 6.0 ms reads from 961.0 come at 997.0 and then 1003.0: the window
-        # 998.0 to 1002.0 gets no read, and the entry is dropped on 1003.0.
+        # 998.0 to 1002.0 gets no read, and the entry goes down on 1003.0,
+        # the first read at or past its aim 1000.0.
         ops = ticks(961.0, 6.0, 8)
-        out = run(play([entry(1, 1000.0, window=(998.0, 1002.0))], start_lead_ms=1.0), ops)
-        self.assertIsNone(down_op(out, 1))
-        self.assertEqual(out[7]["events"], [
-            {"kind": "dropped", "seq": 1, "index": 1, "clock_ms_at_press": 1003.0,
-             "down_frame": None, "up_frame": None, "down_ms": None, "up_ms": None,
-             "score_before": 0, "score_after": 0, "frame_gap_ms": 3.0, "agent_note": "",
-             "step_ms": None, "predicted_judge_ms": None, "judged_ms": None,
-             "judged_in_band": None, "no_frame_in_band": True},
-            {"kind": "stop", "reason": "done", "frame": 17, "clock_ms": 1003.0,
-             "wall_ms": 5021.0},
-        ])
-
-    def straddled(self, e, first_clock, step_ms):
-        ops = ticks(first_clock, step_ms, 16)
-        out = run(play([e], start_lead_ms=1.0), ops, stop_after=True)
-        i = down_op(out, 1)
-        return (None if i is None else ops[i]["clock_ms"]), press_event(out, 1)
-
-    def test_a_band_no_read_lands_in_falls_back_to_the_first_read_past_it_or_its_aim(self):
-        window = (900.0, 1100.0)
-        # An end-band from the window's front edge to an end at 920.0, at
-        # 60.0 ms reads: 885.0 is before the window, and 945.0, the first
-        # read past the end, takes the press.
-        clock, ev = self.straddled(entry(1, 910.0, band=band(900.0, 920.0), window=window),
-                                   705.0, 60.0)
-        self.assertEqual((clock, ev["judged_ms"], ev["no_frame_in_band"]), (945.0, 945.0, True))
-        # A squeeze-in, end-band to 905.0 at 10.0 ms reads, aims at its
-        # chord's time 1000.0 once 906.0 has come past the band: the first
-        # read at or past 1000.0, 1006.0, takes it, not 906.0.
-        clock, ev = self.straddled(entry(1, 902.5, band=band(900.0, 905.0), window=window,
-                                         no_frame_aim_ms=1000.0), 856.0, 10.0)
-        self.assertEqual((clock, ev["judged_ms"], ev["no_frame_in_band"]), (1006.0, 1006.0, True))
-        # A late gem, band after 1050.0 to the window's back edge: 1045.0 is
-        # before the band, and 1105.0, the first read past it, is past the
-        # window too. No read goes back, so it is dropped.
-        clock, ev = self.straddled(entry(1, 1075.0, band=band(1050.0, 1100.0, True),
-                                         window=window), 805.0, 60.0)
-        self.assertIsNone(clock)
-        self.assertEqual((ev["kind"], ev["clock_ms_at_press"], ev["no_frame_in_band"]),
-                         ("dropped", 1105.0, True))
-
-    def test_a_banded_entry_with_no_read_in_its_window_is_not_sent(self):
-        # 30.0 ms reads come at 985.0 and 1015.0; the window 990.0 to 1010.0
-        # gets neither, and the entry is dropped on 1015.0.
-        clock, ev = self.straddled(entry(1, 995.0, band=band(990.0, 1000.0),
-                                         window=(990.0, 1010.0)), 895.0, 30.0)
-        self.assertIsNone(clock)
-        self.assertEqual((ev["kind"], ev["clock_ms_at_press"], ev["no_frame_in_band"]),
-                         ("dropped", 1015.0, True))
+        out = run(play([entry(1, 1000.0, window=(998.0, 1002.0))], start_lead_ms=1.0), ops,
+                  stop_after=True)
+        self.assertEqual(down_clock(out, ops, 1), 1003.0)
+        ev = press_event(out, 1)
+        self.assertEqual((ev["kind"], ev["judged_ms"]), ("sent", 1003.0))
 
     def test_a_probe_entry_with_no_band_fires_on_the_first_read_at_or_past_its_target(self):
         # Reads 999.0 and 1002.0: 1002.0 is the first past 1000.6.
@@ -449,63 +384,35 @@ class FramePickTest(unittest.TestCase):
         out = run(play([entry(1, 1000.6)], start_lead_ms=1.0), ops, stop_after=True)
         self.assertEqual(down_clock(out, ops, 1), 1500.0)
 
-    def test_a_banded_entry_with_several_reads_in_its_band_fires_on_the_first_at_or_past_at_ms(self):
-        # The band 990.0 to 1030.0 holds reads 990.0 to 1029.0; the reads
-        # before 1012.0 are in the band but before the target, so 1014.0
-        # takes it.
-        ops = ticks(960.0, 3.0, 30)
-        out = run(play([entry(1, 1012.0, band=band(990.0, 1030.0), window=(900.0, 1100.0))],
-                       start_lead_ms=1.0), ops, stop_after=True)
-        self.assertEqual(down_clock(out, ops, 1), 1014.0)
-        self.assertFalse(press_event(out, 1)["no_frame_in_band"])
-
-    def test_a_band_narrower_than_the_step_takes_its_one_read_only_when_it_is_past_the_target(self):
-        # 3.0 ms reads from 961.5 come at 997.5, 1000.5 and 1003.5; 1000.5 is
-        # the one read inside the 2.0 ms band 1000.0 to 1002.0.
-        ops = ticks(961.5, 3.0, 20)
-        out = run(play([entry(1, 1000.0, band=band(1000.0, 1002.0), window=(900.0, 1100.0))],
-                       start_lead_ms=1.0), ops, stop_after=True)
-        self.assertEqual(down_clock(out, ops, 1), 1000.5)
-        self.assertFalse(press_event(out, 1)["no_frame_in_band"])
-        # With the target at 1001.0, that read is before it, and 1003.5, the
-        # first read past it, is past the band: it takes the fallback there.
-        out = run(play([entry(1, 1001.0, band=band(1000.0, 1002.0), window=(900.0, 1100.0))],
-                       start_lead_ms=1.0), ops, stop_after=True)
-        self.assertEqual(down_clock(out, ops, 1), 1003.5)
-        self.assertTrue(press_event(out, 1)["no_frame_in_band"])
-
-    def test_no_entry_fires_past_its_windows_back_edge(self):
+    def test_a_head_and_its_later_group_go_past_their_windows_back_edge(self):
         # A head: 3.0 ms reads to 984.0, before its target 995.0, then one
-        # long frame to 1003.0, past the window's back edge 1000.0.
-        ops = ticks(960.0, 3.0, 9) + [step(19, 1003.0, 5027.0)]
+        # long frame to 1003.0, past the window's back edge 1000.0. It goes
+        # down on 1003.0.
+        ops = ticks(960.0, 3.0, 9) + [step(19, 1003.0, 5027.0), step(20, 1006.0, 5030.0)]
         out = run(play([entry(1, 995.0, window=(990.0, 1000.0))], start_lead_ms=1.0), ops,
                   stop_after=True)
-        self.assertIsNone(down_op(out, 1))
-        self.assertEqual(press_event(out, 1)["kind"], "dropped")
+        self.assertEqual(down_clock(out, ops, 1), 1003.0)
         # A later group: its head goes down on 999.0; the next read, 1002.0,
-        # is past 1000.0, so the group is dropped there.
+        # is past 1000.0, and the group goes down there.
         ops = ticks(960.0, 3.0, 16)
         out = run(play([entry(1, 999.0, SNARE, window=(990.0, 1000.0)),
                         entry(2, 999.0, KICK, index=1, window=(990.0, 1000.0), after_seq=1)],
                        start_lead_ms=1.0), ops, stop_after=True)
         self.assertEqual(down_clock(out, ops, 1), 999.0)
-        self.assertIsNone(down_op(out, 2))
-        ev = press_event(out, 2)
-        self.assertEqual((ev["kind"], ev["clock_ms_at_press"]), ("dropped", 1002.0))
+        self.assertEqual(down_clock(out, ops, 2), 1002.0)
 
-    def test_a_read_equal_to_a_strict_from_ms_is_not_inside_the_band(self):
-        # Reads 1003.0, 1006.0 and 1009.0, both targets 1006.0. With
-        # from_strict, 1006.0 is outside the band, so the strict entry takes
-        # 1009.0; the same band not strict takes 1006.0.
-        ops = ticks(961.0, 3.0, 20)
-        out = run(play([entry(1, 1006.0, SNARE, band=band(1006.0, 1030.0, True),
-                              window=(900.0, 1100.0)),
-                        entry(2, 1006.0, TOM, band=band(1006.0, 1030.0, False),
-                              window=(900.0, 1100.0))], start_lead_ms=1.0), ops)
-        self.assertEqual(down_clock(out, ops, 1), 1009.0)
-        self.assertEqual(down_clock(out, ops, 2), 1006.0)
-        self.assertEqual([press_event(out, s)["no_frame_in_band"] for s in (1, 2)],
-                         [False, False])
+    def test_two_presses_due_on_one_read_go_in_aim_order_and_a_later_group_one_read_after(self):
+        # Both heads are due on the read at 1002.0 (aims 1000.5 and 1000.0),
+        # on one pad, GetButtonDown path: the earlier aim takes the read and
+        # the other waits for the pad. The kick group after the first head
+        # goes on the read after the first head's down read, with its pad free.
+        ops = ticks(996.0, 3.0, 10)
+        out = run(play([entry(1, 1000.5, SNARE), entry(2, 1000.0, SNARE),
+                        entry(3, 1000.0, KICK, index=2, after_seq=2)],
+                       start_lead_ms=1.0), ops, stop_after=True)
+        self.assertEqual(down_clock(out, ops, 2), 1002.0)
+        self.assertEqual(down_clock(out, ops, 1), 1005.0)
+        self.assertEqual(down_op(out, 3), down_op(out, 2) + 1)
 
     def later_group_frames(self, step_ms):
         ops = ticks(960.0, step_ms, int(60.0 / step_ms))
@@ -529,16 +436,6 @@ class FramePickTest(unittest.TestCase):
                        start_lead_ms=1.0), ops, stop_after=True)
         self.assertEqual(down_op(out, 1), down_op(out, 2) + 1)
 
-    def test_a_read_equal_to_a_star_power_end_is_inside_its_end_band(self):
-        # Reads 1009.0, 1012.0 and 1015.0; the end-band stops at the end
-        # 1012.0, and 1012.0 is the first read past 1011.5.
-        ops = ticks(961.0, 3.0, 25)
-        out = run(play([entry(1, 1011.5, band=band(900.0, 1012.0), window=(900.0, 1100.0))],
-                       start_lead_ms=1.0), ops, stop_after=True)
-        self.assertEqual(down_clock(out, ops, 1), 1012.0)
-        ev = press_event(out, 1)
-        self.assertEqual((ev["judged_in_band"], ev["no_frame_in_band"]), (True, False))
-
     def test_the_first_read_past_the_target_takes_it_with_no_reads_to_warm_up(self):
         # Nothing is measured before a press may go: the second read of the
         # play, the first at or past 1000.5, takes it.
@@ -554,18 +451,15 @@ class FramePickTest(unittest.TestCase):
                         entry(3, 1001.0, TOM, window=(990.0, 1001.0))],
                        start_lead_ms=1.0), ops + [step(40, 2000.0, 5090.0)])
         events = press_events(out)
-        self.assertEqual(sorted(e["kind"] for e in events), ["dropped", "sent", "sent"])
+        self.assertEqual(sorted(e["kind"] for e in events), ["sent", "sent", "sent"])
         for e in events:
             with self.subTest(seq=e["seq"]):
                 self.assertIsNone(e["step_ms"])
                 self.assertIsNone(e["predicted_judge_ms"])
-                if e["kind"] == "sent":
-                    self.assertEqual(e["judged_ms"], down_clock(out, ops, e["seq"]))
-                else:
-                    self.assertIsNone(e["judged_ms"])
+                self.assertEqual(e["judged_ms"], down_clock(out, ops, e["seq"]))
 
     def test_an_entry_with_a_retired_key_is_refused(self):
-        for key in ("last_send_ms", "after_ms"):
+        for key in ("last_send_ms", "after_ms", "no_frame_aim_ms", "end_read_after"):
             e = {**entry(1, 1000.0), key: 1000.0}
             out = run_raw(play([e]), [])
             self.assertIn(f'gives "{key}"', out[-1]["error"])
@@ -636,135 +530,34 @@ class PressScheduleTest(unittest.TestCase):
         self.assertEqual(kinds(out[0]), [("skipped", None), ("stop", "past_end")])
         self.assertEqual(out[0]["events"][0]["seqs"], [1, 2])
 
-    def test_a_dropped_head_drops_its_later_group_on_the_same_frame(self):
+    def test_a_head_past_its_window_sends_its_later_group_on_the_read_after(self):
+        # One long frame takes the clock from 800.0 to 1500.0, past both
+        # windows. The head goes down there, and its later group on the read
+        # after.
         out = run(play([entry(1, 1000.0, SNARE, window=(990.0, 1010.0)),
                         entry(2, 1000.0, KICK, index=1, window=(990.0, 1010.0), after_seq=1)]), [
             step(9, 797.0, 4997.0),
             step(10, 800.0, 5000.0),
             step(11, 1500.0, 5900.0),
-        ])
-        self.assertEqual(written(out[2]), [])
-        self.assertEqual(kinds(out[2]), [("dropped", 1), ("dropped", 2), ("stop", "done")])
+            step(12, 1503.0, 5903.0),
+        ], stop_after=True)
+        self.assertEqual(written(out[2]), [1])
+        self.assertEqual(written(out[3]), [2])
 
-    def test_a_retime_replaces_only_entries_not_yet_fired(self):
-        # Entry 1 goes down on clock 1000.0. The retime moves entry 2 to
-        # 1156.0, which the read at clock 1156.0 meets, and removes 3.
+    def test_the_old_retime_message_is_refused_as_unknown_and_changes_no_press(self):
+        # The scheduler has no retime: the driver finds no such method and
+        # answers the op as unknown, as kit.ts's dispatch answers a message
+        # type it lacks. Entry 2 still goes down on 1105.0, its planned aim,
+        # not the 1156.0 the old message names.
         ops = [step(9, 994.0, 4997.0), step(10, 997.0, 5000.0), step(11, 1000.0, 5003.0)]
         later = ticks(1003.0, 3.0, 70, first_frame=12, wall0=5006.0)
-        out = run(play([entry(1, 1000.0, SNARE), entry(2, 1106.0, TOM),
-                        entry(3, 1206.0, KICK)], start_lead_ms=1.0),
+        out = run(play([entry(1, 1000.0, SNARE), entry(2, 1105.0, TOM)], start_lead_ms=1.0),
                   ops + [{"op": "retime", "read_after": 9,
-                          "entries": [entry(1, 2000.0, SNARE), entry(2, 1156.0, TOM)],
-                          "remove": [3]}] + later)
-        self.assertEqual(out[3], {"removed": [3], "ignored": [1]})
-        self.assertEqual(down_op(out, 1), 2)
-        self.assertEqual(later[down_op(out, 2) - 4]["clock_ms"], 1156.0)
-        self.assertEqual(sorted(e["seq"] for e in press_events(out)), [1, 2])
-
-    def test_a_retime_naming_one_entry_leaves_every_other_where_it_was(self):
-        # Four heads, about 50 ms apart from 1057.0. The retime moves entry 3
-        # to 1081.0, between entries 1 and 2, and names no other. Every time
-        # is a judge time of the frames' clock, so each entry goes down on
-        # the frame judged at its own time, in time order. It fails if a
-        # retime removes the entries it does not name, or reorders them.
-        times = {1: 1057.0, 2: 1105.0, 3: 1156.0, 4: 1207.0}
-        pads = {1: SNARE, 2: TOM, 3: KICK, 4: CYMBAL}
-        ops = [step(9, 994.0, 4997.0), step(10, 997.0, 5000.0), step(11, 1000.0, 5003.0)]
-        later = ticks(1003.0, 3.0, 90, first_frame=12, wall0=5006.0)
-        out = run(play([entry(s, times[s], pads[s]) for s in times], start_lead_ms=1.0),
-                  ops + [{"op": "retime", "read_after": 9,
-                          "entries": [entry(3, 1081.0, KICK)], "remove": []}] + later,
+                          "entries": [entry(2, 1156.0, TOM)], "remove": []}] + later,
                   stop_after=True)
-        self.assertEqual(out[3], {"removed": [], "ignored": []})
-        now = {**times, 3: 1081.0}
-        self.assertEqual([s for r in out for s in written(r)], sorted(now, key=now.get))
-        for seq, at_ms in now.items():
-            self.assertEqual(press_event(out, seq)["judged_ms"], at_ms, seq)
-
-    def test_a_retime_with_no_entries_still_clears_retime_missed_for_its_read(self):
-        # Entry 1 waits on the read after chord 5, whose retime never comes;
-        # entry 2 waits on the read after chord 6, whose retime arrives naming
-        # nothing, as a read that moved nothing posts it. It fails if an
-        # empty retime is skipped.
-        out = run(play([entry(1, 1006.0, SNARE, end_read_after=5),
-                        entry(2, 1006.0, TOM, end_read_after=6)], start_lead_ms=1.0), [
-            step(9, 994.0, 4997.0),
-            step(10, 997.0, 5000.0),
-            {"op": "retime", "read_after": 6, "entries": [], "remove": []},
-            step(11, 1000.0, 5003.0),
-            step(12, 1003.0, 5006.0),
-            step(13, 1006.0, 5009.0),
-            step(14, 1009.0, 5014.0),
-        ], stop_after=True)
-        self.assertEqual(out[2], {"removed": [], "ignored": []})
-        self.assertEqual(written(out[5]), [1, 2])
-        notes = {e["seq"]: e["agent_note"] for e in press_events(out) if e["kind"] == "sent"}
-        self.assertEqual(notes, {1: "retime_missed", 2: ""})
-
-    def test_a_late_gem_the_read_joins_into_its_group_never_fires_on_its_own(self):
-        # Chord 7's snare and tom go down as one press (entry 1, judged
-        # 1106.0) and its kick as a press of its own (entry 2, 1126.0), with
-        # entries 3 and 4 before and after. The read joins the kick into the
-        # snare and tom's press, as play_chart.retime_from_end's join_group
-        # does: the retime lists that press with all three pads and removes
-        # the kick's own. It fails if the removal is dropped, as the kick
-        # would then go down twice.
-        group = entry(1, 1106.0, SNARE, index=7)
-        group["elements"] = [{"id": SNARE, "value": True}, {"id": TOM, "value": True}]
-        joined = dict(group, elements=group["elements"] + [{"id": KICK, "value": True}])
-        ops = [step(9, 994.0, 4997.0), step(10, 997.0, 5000.0), step(11, 1000.0, 5003.0)]
-        later = ticks(1003.0, 3.0, 90, first_frame=12, wall0=5006.0)
-        out = run(play([entry(3, 1056.0, CYMBAL), group, entry(2, 1126.0, KICK, index=7),
-                        entry(4, 1206.0, CYMBAL)], start_lead_ms=1.0),
-                  ops + [{"op": "retime", "read_after": 6, "entries": [joined],
-                          "remove": [2]}] + later,
-                  stop_after=True)
-        self.assertEqual(out[3], {"removed": [2], "ignored": []})
-        writes = [w for r in out for w in r.get("write", [])]
-        self.assertEqual([w["seq"] for w in writes], [3, 1, 4])
-        (group_write,) = [w for w in writes if w["seq"] == 1]
-        self.assertEqual(sorted(e["id"] for e in group_write["elements"]), [SNARE, TOM, KICK])
-        self.assertEqual(sorted(e["seq"] for e in press_events(out)), [1, 3, 4])
-
-    def test_a_retime_whose_head_check_fails_changes_nothing(self):
-        # Entry 2 is a later group of entry 1. A retime that removes entry 1
-        # and moves entry 3 to 1156.0 (each time a judge time of the frames'
-        # clock) would leave entry 2 following a head
-        # the schedule no longer holds, so it is refused whole: every entry
-        # still goes down at its planned time. It fails if a refused retime
-        # applies any part of itself.
-        ops = [step(9, 994.0, 4997.0), step(10, 997.0, 5000.0), step(11, 1000.0, 5003.0)]
-        later = ticks(1003.0, 3.0, 90, first_frame=12, wall0=5006.0)
-        out = run(play([entry(1, 1105.0, SNARE), entry(2, 1105.0, KICK, index=1, after_seq=1),
-                        entry(3, 1207.0, TOM)], start_lead_ms=1.0),
-                  ops + [{"op": "retime", "read_after": 9, "entries": [entry(3, 1156.0, TOM)],
-                          "remove": [1]}] + later,
-                  stop_after=True)
-        self.assertIn("follows seq 1", out[3]["refused"])
-        self.assertEqual(sorted(e["seq"] for e in press_events(out)), [1, 2, 3])
-        self.assertEqual(press_event(out, 1)["judged_ms"], 1105.0)
-        self.assertEqual(press_event(out, 3)["judged_ms"], 1207.0)
-        self.assertEqual(press_event(out, 2)["down_frame"], press_event(out, 1)["down_frame"] + 1)
-
-    def test_an_end_read_after_entry_with_no_retime_fires_at_its_planned_time_as_retime_missed(self):
-        # Entry 1 waits on the read after chord 5, whose retime never comes;
-        # entry 2 waits on the read after chord 6, whose retime arrives with
-        # it unmoved. What a retime names is kit_tools.retime_message's to
-        # say; this one names entry 2.
-        one = entry(1, 1006.0, SNARE, end_read_after=5)
-        two = entry(2, 1006.0, TOM, end_read_after=6)
-        out = run(play([one, two], start_lead_ms=1.0), [
-            step(9, 994.0, 4997.0),
-            step(10, 997.0, 5000.0),
-            {"op": "retime", "read_after": 6, "entries": [two], "remove": []},
-            step(11, 1000.0, 5003.0),
-            step(12, 1003.0, 5006.0),
-            step(13, 1006.0, 5009.0),
-            step(14, 1009.0, 5014.0),
-        ], stop_after=True)
-        self.assertEqual(written(out[5]), [1, 2])
-        notes = {e["seq"]: e["agent_note"] for e in press_events(out) if e["kind"] == "sent"}
-        self.assertEqual(notes, {1: "retime_missed", 2: ""})
+        self.assertEqual(out[3], {"unknown": "retime", "has_method": False})
+        self.assertEqual(press_event(out, 1)["judged_ms"], 1000.0)
+        self.assertEqual(press_event(out, 2)["judged_ms"], 1105.0)
 
     # The four stops: each lifts every pad down and reports its reason.
 
@@ -814,19 +607,17 @@ class PressScheduleTest(unittest.TestCase):
         out = run(msg, ops + [step(13, 1006.0, 6000.0)])
         self.check_stop(out[3], "cap", 13, 1006.0, 6000.0)
 
-    def test_a_900_ms_frame_gap_drops_exactly_the_entries_whose_window_it_passed(self):
-        # Ten 3.0 ms frames to clock 987.0, then one of 900.0 ms to 1887.0,
-        # judged 1893.0: the windows of entries 1 and 2 are past, those of 3
-        # and 4 are not.
+    def test_a_900_ms_frame_gap_sends_exactly_the_entries_whose_aim_it_passed(self):
+        # Ten 3.0 ms frames to clock 987.0, then one of 900.0 ms to 1887.0:
+        # the aims of entries 1 and 2 are past, those of 3 to 5 are not.
         ops = ticks(960.0, 3.0, 10) + [step(20, 1887.0, 5927.0)]
         out = run(play([entry(1, 1000.0, SNARE, window=(990.0, 1010.0)),
                         entry(2, 1500.0, TOM, window=(1490.0, 1510.0)),
                         entry(3, 1900.0, KICK, window=(1880.0, 1920.0)),
                         entry(4, 1950.0, CYMBAL, window=(1890.0, 2010.0)),
                         entry(5, 2500.0, SNARE)], start_lead_ms=1.0), ops)
-        self.assertEqual(kinds(out[10]), [("dropped", 1), ("dropped", 2)])
-        self.assertEqual([(e["clock_ms_at_press"], e["frame_gap_ms"]) for e in out[10]["events"]],
-                         [(1887.0, 900.0), (1887.0, 900.0)])
+        self.assertEqual(written(out[10]), [1, 2])
+        self.assertEqual(press_events(out), [])
 
 
 # The shape of a play started on a held song, as ch_run_chart starts one: the
@@ -870,23 +661,19 @@ class HeldStartTest(unittest.TestCase):
     def test_entries_due_at_the_release_go_on_the_release_read_itself(self):
         held = 20
         ops = held_then_running(held, 12)
-        # Entry 1's target is before the release clock and its window still
-        # holds it, so the release read takes it. Entry 2's window passed
-        # during the leap. Entry 3 is due later.
+        # Entries 1 and 2 aim before the release clock, so the release read,
+        # the first at or past each aim, takes both; entry 2's window passed
+        # during the leap, and it is still sent. Entry 3 is due later.
         out = run(play([entry(1, -999.0, SNARE, window=(-1010.0, -995.0)),
                         entry(2, -1500.0, TOM, window=(-1510.0, -1490.0)),
                         entry(3, -990.0, KICK, window=(-1010.0, -970.0))]),
                   ops, stop_after=True)
         release = held
-        one = press_event(out, 1)
-        self.assertEqual((one["kind"], down_op(out, 1), one["judged_ms"]),
-                         ("sent", release, RELEASE_CLOCK_MS))
-        self.assertTrue(one["judged_in_band"])
-        # A window the clock leapt past has no read left: it is dropped on
-        # the release read, not on a held one.
-        two = press_event(out, 2)
-        self.assertEqual((two["kind"], two["clock_ms_at_press"]), ("dropped", RELEASE_CLOCK_MS))
-        self.assertEqual([press_events([r]) for r in out[:release]], [[]] * release)
+        for seq in (1, 2):
+            ev = press_event(out, seq)
+            self.assertEqual((ev["kind"], down_op(out, seq), ev["judged_ms"]),
+                             ("sent", release, RELEASE_CLOCK_MS), seq)
+        self.assertEqual([written(r) for r in out[:release]], [[]] * release)
         three = press_event(out, 3)
         self.assertEqual((three["kind"], three["judged_ms"]), ("sent", -990.0))
 
@@ -1020,9 +807,9 @@ class TwinChecksTest(unittest.TestCase):
 
 @unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
 class BackEdgeTest(unittest.TestCase):
-    """TM-25 (docs/clone-hero/03-timing.md): a press is valid up to and
-    including its window's end, so a head whose read lands exactly on the
-    back edge is sent, and one whose read lands a step past it is dropped."""
+    """A head whose first read at or past its aim lands on its window's back
+    edge, or a step past it, is sent on that read: the scheduler tests no
+    window edge."""
 
     BACK_EDGE_MS = 1000.0
     STEP_MS = 3.0
@@ -1035,12 +822,12 @@ class BackEdgeTest(unittest.TestCase):
                        start_lead_ms=1.0), ops, stop_after=True)
         return press_event(out, 1)
 
-    def test_a_head_read_exactly_on_its_back_edge_is_sent_and_one_step_later_is_dropped(self):
+    def test_a_head_read_on_its_back_edge_or_one_step_past_it_is_sent(self):
         on_edge = self.head_after_one_long_frame(self.BACK_EDGE_MS)
         self.assertEqual((on_edge["kind"], on_edge["judged_ms"]), ("sent", self.BACK_EDGE_MS))
         past = self.head_after_one_long_frame(self.BACK_EDGE_MS + self.STEP_MS)
-        self.assertEqual((past["kind"], past["clock_ms_at_press"]),
-                         ("dropped", self.BACK_EDGE_MS + self.STEP_MS))
+        self.assertEqual((past["kind"], past["judged_ms"]),
+                         ("sent", self.BACK_EDGE_MS + self.STEP_MS))
 
 
 # The cost driver: as DRIVER, but each step prints only what the cost cases
@@ -1051,8 +838,7 @@ import { readFileSync } from "node:fs";
 const { PressSchedule } = await import(%(url)s);
 const c = JSON.parse(readFileSync(0, "utf8"));
 const out = [];
-const keys = ["kind", "seq", "down_frame", "clock_ms_at_press", "judged_ms",
-              "judged_in_band", "reason"];
+const keys = ["kind", "seq", "down_frame", "clock_ms_at_press", "judged_ms", "reason"];
 try {
     const sched = new PressSchedule(c.play, () => 0);
     for (const op of c.ops) {
@@ -1064,8 +850,6 @@ try {
                 events: r.events.filter((e) => e.kind !== "skipped").map(
                     (e) => Object.fromEntries(keys.filter((k) => k in e).map((k) => [k, e[k]]))),
             });
-        } else if (op.op === "retime") {
-            out.push(sched.retime(op.read_after, op.entries, op.remove));
         }
     }
 } catch (e) {
@@ -1198,9 +982,8 @@ class FrameCostTest(unittest.TestCase):
         self.assertEqual([e["reason"] for e in events if e["kind"] == "stop"], ["done"])
         for chord in self.chords:
             head = sent[chord[0]["seq"]]
-            # Each chord's time is a read of the grid, inside its band.
+            # Each chord's time is a read of the grid.
             self.assertEqual(head["judged_ms"], chord[0]["at_ms"], chord[0])
-            self.assertTrue(head["judged_in_band"], chord[0])
             for later in chord[1:]:
                 self.assertEqual(sent[later["seq"]]["down_frame"], head["down_frame"] + 1, later)
 
