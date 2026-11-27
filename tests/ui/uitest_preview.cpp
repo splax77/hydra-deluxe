@@ -1494,13 +1494,13 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
     IM_CHECK(made != nullptr);
     if (made == nullptr) return;
     hydra::ui::PreviewController& pc = *made;
-    auto log = std::make_shared<DeviceLog>();
+    auto devices = std::make_shared<DeviceLog>();
     pc.set_audio_device_factory(
-        [log](int channels, int sample_rate, hydra::ui::PreviewController::AudioSource source) {
+        [devices](int channels, int sample_rate, hydra::ui::PreviewController::AudioSource source) {
             auto device = std::make_unique<hydra::audio::PreviewAudioDevice>(
                 channels, sample_rate, std::move(source));
-            ++log->built;
-            log->newest = device.get();
+            ++devices->built;
+            devices->newest = device.get();
             return device;
         });
 
@@ -1509,7 +1509,7 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
     IM_CHECK_STR_EQ(pc.error().c_str(), "");
     // The copied song.ogg is the Preview's audio, opened once by the first load.
     IM_CHECK(pc.has_audio());
-    IM_CHECK_EQ(log->built, 1);
+    IM_CHECK_EQ(devices->built, 1);
     IM_CHECK(pc.has_audio_device());
     IM_CHECK(!pc.has_audio_warning());
 
@@ -1520,16 +1520,16 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
 
     ctx->ItemClick("**/Play");
     IM_CHECK(pc.playing());
-    IM_CHECK(log->newest->running());
+    IM_CHECK(devices->newest->running());
 
     // The device stops by itself while the song plays. The next frame's poll
     // sees it and opens a fresh device; the frame after shows the result.
-    log->newest->stop_for_test();
+    devices->newest->stop_for_test();
     ctx->Yield(2);
-    IM_CHECK_EQ(log->built, 2);
+    IM_CHECK_EQ(devices->built, 2);
     IM_CHECK(pc.has_audio_device());
     if (!pc.has_audio_device()) return;
-    IM_CHECK(log->newest->running());
+    IM_CHECK(devices->newest->running());
     IM_CHECK(!pc.has_audio_warning());
     IM_CHECK(!on_screen(h, muted_line));
     IM_CHECK(pc.playing());
@@ -1542,9 +1542,9 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
         bool old;
         ~StartFailsRestore() { hydra::audio::set_start_fails(old); }
     } restore{hydra::audio::set_start_fails(true)};
-    log->newest->stop_for_test();
+    devices->newest->stop_for_test();
     ctx->Yield(2);
-    IM_CHECK_EQ(log->built, 3);
+    IM_CHECK_EQ(devices->built, 3);
     IM_CHECK(!pc.has_audio_device());
     IM_CHECK(pc.has_audio_warning());
     IM_CHECK(on_screen(h, muted_line));
