@@ -2531,16 +2531,15 @@ TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
                 CHECK(r["planned_end_ms"].get<double>() == r["stored_end_ms"].get<double>());
             } else {
                 // A led chord moves the read's end by the effective
-                // multiplier: per ms of its aim, the side of its step's scale
-                // the aim's sign picks.
+                // multiplier times its aim: the side of its step's scale the
+                // aim's sign picks. The planned end itself is checked, not
+                // its move per ms, which says nothing for an aim below the
+                // end time's last digit.
                 const double aim = anchor_aim.at(static_cast<int>(x));
-                const double moved = r["planned_end_ms"].get<double>() - r["stored_end_ms"].get<double>();
-                if (aim == 0.0) {
-                    CHECK(moved == 0.0);
-                } else {
-                    const Press press = aim < 0.0 ? Press::Early : Press::Late;
-                    CHECK(moved / aim == doctest::Approx(transfer_side(*own, press)));
-                }
+                const Press press = aim < 0.0 ? Press::Early : Press::Late;
+                CHECK(r["planned_end_ms"].get<double>() ==
+                      doctest::Approx(r["stored_end_ms"].get<double>() + transfer_side(*own, press) * aim)
+                          .epsilon(1e-12));
             }
         }
     }
