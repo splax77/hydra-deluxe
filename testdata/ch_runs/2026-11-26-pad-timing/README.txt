@@ -1,0 +1,1 @@
+play-schedule-cut.json.gz: the play message (frame_dry_run.play_message) of run 2 of the 2026-11-26 pad timing runs, 23,261 entries, gzipped because the plain JSON is large. Read by RetimeCostTest in tools/ch_mcp/tests/test_press_schedule.py with gzip.open; the other files here are plain text.
