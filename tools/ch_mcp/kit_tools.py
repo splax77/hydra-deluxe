@@ -903,6 +903,81 @@ def engine_by_path_message() -> dict:
     return {"type": ENGINE_BY_PATH_TYPE, "cap_s": KIT_PRESS_CAP_S}
 
 
+# --- the pad read: which pad path the kit is on --------------------------------
+# ch_run_chart asks it before the play (docs/clone-hero/07-internals.md,
+# IN-118 for the byte, IN-115 for the list). Python posts:
+#   pad_read  block (pad_read.json whole), cap_s
+# and the agent (kit.ts's padRead, on engineByPath's walk) replies with
+# PAD_READ_FIELDS as it read them, beside player_class, game_manager, player
+# and frame. pad_read_of is the one reader of what they mean.
+PAD_READ_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pad_read.json")
+PAD_READ_TYPE = "pad_read"
+PAD_READ_FIELDS = ("pad_path_byte", "timed_list")
+
+
+def load_pad_read(path: str = PAD_READ_FILE) -> dict:
+    """pad_read.json, as the pad_read message carries it."""
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def pad_read_message(block: dict) -> dict:
+    """The `pad_read` message, whose agent waits at most KIT_PRESS_CAP_S
+    for the next GameManager.Update, as engine_by_path_message's does."""
+    return {"type": PAD_READ_TYPE, "block": block, "cap_s": KIT_PRESS_CAP_S}
+
+
+@dataclasses.dataclass(frozen=True)
+class PadRead:
+    """The pad read's two values. `get_button` is true when slot 53 reads
+    the pads with GetButton (the byte is set: slot 53's jne at
+    drums_input_source.asm line 55 takes any value but 0), false when it
+    reads them with GetButtonDown (IN-118). `timed_list` is the pointer at
+    the timed list's offset, 0 when null (IN-115)."""
+    path_byte: int
+    get_button: bool
+    timed_list: int
+
+
+def pad_read_of(reply: dict) -> PadRead:
+    """The two values of the agent's pad_read reply. Raises ValueError when
+    either field is missing or not what the agent sends (a byte as a whole
+    number from 0 to 255, a pointer as hex digits): no field ever reads as
+    a default."""
+    missing = [k for k in PAD_READ_FIELDS if k not in reply or reply[k] is None]
+    if missing:
+        raise ValueError(f"the kit agent's pad_read reply holds no {' and no '.join(missing)}: "
+                         f"{reply!r}")
+    byte = reply["pad_path_byte"]
+    if isinstance(byte, bool) or not isinstance(byte, int) or not 0 <= byte <= 0xFF:
+        raise ValueError(f"the kit agent's pad_path_byte is not a byte: {byte!r}")
+    try:
+        timed = int(str(reply["timed_list"]), 16)
+    except ValueError as e:
+        raise ValueError(f"the kit agent's timed_list is not a pointer: "
+                         f"{reply['timed_list']!r}") from e
+    return PadRead(path_byte=byte, get_button=byte != 0, timed_list=timed)
+
+
+def pad_read_line(reply: dict, block: dict) -> str:
+    """What the pad read found, in words, with the offsets `block`
+    (pad_read.json) gives. Raises ValueError as pad_read_of does."""
+    pad = pad_read_of(reply)
+    byte_at = block["pad_path_byte"]["offset"]
+    list_at = block["timed_list"]["offset"]
+    if pad.get_button:
+        path = (f"byte +{byte_at} is {pad.path_byte}, set: slot 53 reads the pads with "
+                "GetButton (IN-118)")
+    else:
+        path = (f"byte +{byte_at} is 0, clear: slot 53 reads the pads with GetButtonDown "
+                "(IN-118)")
+    if pad.timed_list == 0:
+        timed = f"the timed list at +{list_at} is null (IN-115)"
+    else:
+        timed = f"the timed list at +{list_at} is not null, {pad.timed_list:#x} (IN-115)"
+    return f"player {reply.get('player_class')} at 0x{reply.get('player')}; {path}; {timed}"
+
+
 # --- the miss trace: the contract with the kit agent ---------------------------
 # ch_run_chart hooks the drum engine's miss handler for its play
 # (docs/clone-hero/07-internals.md, IN-104). Messages Python posts:
@@ -1101,6 +1176,14 @@ class GamePlayer:
         except (KeyError, ValueError) as e:
             raise ValueError(f"the kit agent's engine_by_path reply holds no address: "
                              f"{reply!r}") from e
+
+    def pad_read(self, block: dict) -> dict:
+        """The agent's pad_read reply for `block` (pad_read.json), read on
+        the next GameManager.Update return, with the same caps as
+        engine_by_path. Raises frida_attach.ReadFailed as the request does;
+        pad_read_line reads the reply."""
+        with self._lock:
+            return self._agent.request(pad_read_message(block), watch_cap_s(KIT_PRESS_CAP_S))
 
     def miss_trace(self, message: dict) -> dict:
         """Post one miss trace message (miss_trace_start_message, or
