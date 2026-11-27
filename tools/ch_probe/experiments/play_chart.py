@@ -803,8 +803,8 @@ class RunResult:
     each such stop, off the game's frame, so play_in_game never waits for
     them; collect_frame_clock does.
 
-    `frame_clock` is the kit route's frame clock log: the (frame, clock_ms)
-    of every frame the agent's hook ran, from each play's frame_clock
+    `frame_clock` is the kit route's frame clock log: the (frame, clock_ms,
+    hook_us) of every frame the agent's hook ran, from each play's frame_clock
     message in order (kit_tools.frame_clock_rows), so a play the song
     clock's jump back restarted keeps both parts. collect_frame_clock fills
     it; it is None when the run ended on no stop event, or any log did not
@@ -1543,12 +1543,14 @@ def write_press_log(path: str, rows: Sequence[dict]) -> None:
         writer.writerows(rows)
 
 
-# The frame clock log's columns: a frame the kit agent's play hook ran on and
-# the song clock it read there (RunResult.frame_clock).
-FRAME_CLOCK_COLUMNS = ("frame", "clock_ms")
+# The frame clock log's columns: a frame the kit agent's play hook ran on, the
+# song clock it read there and the hook's own time on that frame, in
+# microseconds (RunResult.frame_clock). A log an earlier run wrote has only
+# the first two.
+FRAME_CLOCK_COLUMNS = ("frame", "clock_ms", "hook_us")
 
 
-def write_frame_clock_log(path: str, rows: Sequence[Tuple[Any, Any]]) -> None:
+def write_frame_clock_log(path: str, rows: Sequence[Tuple[Any, Any, Any]]) -> None:
     """Write the frame clock log: the FRAME_CLOCK_COLUMNS header, then one
     row per frame of `rows`, in their order."""
     with open(path, "w", encoding="utf-8", newline="") as f:

@@ -236,7 +236,9 @@ def run_frames(play: dict, *, csv_path: Optional[str] = None,
     if node is None:
         raise RuntimeError("node is not on PATH, so press_schedule.ts cannot run")
     if csv_path is not None:
-        frame_col, clock_col = play_chart.FRAME_CLOCK_COLUMNS
+        # The driver finds these two by name, so a log with or without the
+        # hook column reads the same.
+        frame_col, clock_col = play_chart.FRAME_CLOCK_COLUMNS[:2]
         frames = {"kind": "csv", "path": os.path.abspath(csv_path),
                   "frame_column": frame_col, "clock_column": clock_col}
     else:

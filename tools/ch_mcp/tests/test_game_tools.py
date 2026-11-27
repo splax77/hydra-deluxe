@@ -2661,9 +2661,11 @@ class GameToolsTest(unittest.TestCase):
 
     # -- the frame clock log ------------------------------------------------------------
 
-    # A fabricated agent's frame clock: frame 7 is missing, as a frame the
-    # hook did not run on would be, and the clock steps unevenly.
-    FRAME_CLOCK = [(5, 1000.0), (6, 1000.758), (8, 1002.274), (9, 1003.5)]
+    # A fabricated agent's frame clock, with the hook's time on each frame:
+    # frame 7 is missing, as a frame the hook did not run on would be, and
+    # the clock steps unevenly.
+    FRAME_CLOCK = [(5, 1000.0, 12.5), (6, 1000.758, 3.25), (8, 1002.274, 40.5),
+                   (9, 1003.5, 7.75)]
 
     def _miss_trace_rig(self, replies):
         """A chained-start rig whose kit player answers each miss trace
@@ -2848,7 +2850,7 @@ class GameToolsTest(unittest.TestCase):
                 path = self._session_file(t, GT.FRAME_CLOCK_PREFIX, n)
                 self.assertEqual(self._log_table(path),
                                  [list(play_chart.FRAME_CLOCK_COLUMNS)]
-                                 + [[str(f), str(c)] for f, c in frames])
+                                 + [[str(f), str(c), str(h)] for f, c, h in frames])
                 status = t.tools.ch_play_status().splitlines()
                 self.assertIn(f"frame clock log: {path} ({len(frames)} frames)", status)
 

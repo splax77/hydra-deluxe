@@ -69,15 +69,22 @@ class FrameDryRunTest(unittest.TestCase):
             k += 1
         self.assertGreater(min(c for c in clocks if c > front) - max(c for c in clocks if c < front),
                            back - front)
-        path = os.path.join(self.dir, "frame_clock.csv")
-        with open(path, "w", newline="", encoding="utf-8") as f:
+        # The same frames as the run writes its log today, with a hook time
+        # on every row, and as an earlier run wrote it, with only the frame
+        # and the clock: both read the same.
+        rows = [(100 + n, clock, 7 + n % 3) for n, clock in enumerate(clocks)]
+        today = os.path.join(self.dir, "frame_clock.csv")
+        play_chart.write_frame_clock_log(today, rows)
+        earlier = os.path.join(self.dir, "frame_clock_two_columns.csv")
+        with open(earlier, "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
-            w.writerow(play_chart.FRAME_CLOCK_COLUMNS)
-            for n, clock in enumerate(clocks):
-                w.writerow([100 + n, clock])
-        t = D.run_frames(self.play, csv_path=path)
-        self.assertEqual([d["seq"] for d in t["dropped_seqs"]], [middle["seq"]])
-        self.assertEqual((t["sent"], t["dropped"]), (2, 1))
+            w.writerow(("frame", "clock_ms"))
+            w.writerows((frame, clock) for frame, clock, _hook in rows)
+        for path in (today, earlier):
+            with self.subTest(path=os.path.basename(path)):
+                t = D.run_frames(self.play, csv_path=path)
+                self.assertEqual([d["seq"] for d in t["dropped_seqs"]], [middle["seq"]])
+                self.assertEqual((t["sent"], t["dropped"]), (2, 1))
 
 
 def _run_folder() -> str:
