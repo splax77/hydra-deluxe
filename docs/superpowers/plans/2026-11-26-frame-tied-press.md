@@ -120,7 +120,7 @@ FT1 and M1 both edit `kit.ts` and `kit_tools.py`, in different functions. They r
 
 Uses O2, O3 (IN-114, IN-115), O4 (IN-118, IN-119) and O15. This is the smallest piece that tries the new press. A new tool, `ch_kit_read_probe(pad, at_ms, reads)`, hooks slot 53 at the address in `pad_read.json` and refuses unless its first bytes match. While slot 53 runs, it answers Rewired's button read for the one action the kit's map binds that pad to (P23), on `reads` pad reads in a row, starting at the first read whose engine clock is at or past `at_ms`. On the GetButton path it answers the held read instead, as IN-118 says that path asks. It answers the strength read too, with the value `kit_tools.pad_axis` gives, because on the GetButtonDown path the game reads a hit's strength during the same pad read (P22). The Rewired methods are found by name, as `kit.ts` already finds Rewired's methods, so no Rewired address is stored.
 
-For each pad read from 50 before the first answer to 50 after the last, the probe logs the game frame, how many pad reads that frame has had, the engine clock (O15's `clock_addr`) and the engine's score. Every hook comes out when it ends, through the one `unhook` path. Like `ch_kit_frame_probe` it runs for at most `FRAME_PROBE_SECONDS`.
+For each pad read from 50 before the first answer to 50 after the last, the probe logs the game frame, how many pad reads that frame has had, the engine clock (O15's `clock_addr`) and the engine's score. Every hook comes out when it ends, through the one `unhook` path. Like `ch_kit_frame_probe` it takes a `seconds` argument that bounds the run. `FRAME_PROBE_SECONDS` is 5, so the main session passes a `seconds` that covers the wait from the call to `at_ms`.
 
 Waits for: LS1 (P13 decides which Rewired read it answers).
 Owned files: `tools/ch_mcp/agent/kit.ts`, `tools/ch_mcp/agent/padread.ts` (new), `tools/ch_mcp/kit_tools.py`, `tools/ch_mcp/server.py` and `tools/ch_mcp/front.py` only if a new tool must be listed there, `tools/ch_mcp/tests/test_kit_tools.py`, `tools/ch_mcp/tests/test_server.py`, `docs/agents/clone-hero-mcp.md`.
@@ -133,11 +133,11 @@ Acceptance Criteria:
 
 ### FT3: the play decides each press inside the pad read
 
-Uses O1, O3, O4, O11, O14, O15 and O16. O16 is `split`, so FT3 is also its merge: after FT3, both routes go down on the first read at or past the target.
+Uses O1, O3, O4, O11, O14, O15 and O16. O16 is `split`, so FT3 is also its merge: after FT3, both routes go down on the first read at or past the target. The pick is coded once in each process (`PressSchedule.step` for the kit route; `play_chords` for the keys route, which is already this pick and is not edited).
 
 The play's hook moves from `GameManager.Update`'s return to slot 53. On each pad read the agent reads the engine clock, which is the exact time this read is judged at (IN-114). `PressSchedule.step` takes that time as the judge time of a press sent now. `JUDGE_FRAMES`, the median step and the two-frames-later bookkeeping leave the kit route's pick. Each press event reports the read's clock as `judged_ms`; `predicted_judge_ms` stays in the log and is empty on these rows.
 
-A press goes down on the first pad read whose time is at or past its judge target (`at_ms`) and inside its band and window. That is the keys route's rule (P21), now the one rule for both routes (row O16). The band, the window, the fallback when no read lands in the band, the drop, the later groups and the retime are the owners they are today (O14); FT3 changes none of them.
+A press goes down on the first pad read whose time is at or past its judge target (`at_ms`) and, on the kit route, inside its band and window. The pick is the keys route's rule (P21), now the one pick for both routes (row O16). The band, the window, the drop, the later groups and the retime are the owners they are today (O14). One part of the fallback does change, because it reads a prediction today: the kit route marks `no_frame_in_band` when this frame is past the band, or when this frame is before the band and the predicted next frame is past it (`press_schedule.ts:918-921`, the `next > band.to_ms` test). With no prediction, FT3 keeps only the first half: a read past the band's back edge marks `no_frame_in_band` and falls back as today. A read before the band does not fire the press and marks nothing. The keys route has no band today and FT3 adds none to it; the pick the two routes share is only "first read at or past the target".
 
 How soon a pad repeats is the game's rule and no longer the agent's hold (O4, O11). On the GetButtonDown path a pad may be answered on back-to-back reads. On the GetButton path a pad answered on one read is answered not-held on the next before it may go again. The kick is read with GetButtonDown on both paths. The path comes from FT1's read at the start of the play. `KIT_HOLD_FRAMES` stays for `ch_kit_press` and the menus.
 
@@ -146,12 +146,13 @@ The agent no longer writes the kit's elements during a play. It answers the game
 `frame_dry_run.py` plays the same `step`, so it follows the change: each logged frame is one pad read at the clock the log holds.
 
 Waits for: LS1 (P13, P14), LS3 (P12, P39).
-Owned files: `tools/ch_mcp/agent/press_schedule.ts`, `tools/ch_mcp/agent/kit.ts`, `tools/ch_mcp/agent/padread.ts`, `tools/ch_mcp/agent/frame_dry_run.py`, `tools/ch_mcp/kit_tools.py`, `tools/ch_probe/experiments/play_chart.py` (the kit route's message and its docstring), `tools/ch_mcp/tests/test_press_schedule.py`, `tools/ch_mcp/tests/test_frame_dry_run.py`, `docs/agents/clone-hero-mcp.md` ("The shape of a live run", the kit route's paragraph).
+Owned files: `tools/ch_mcp/agent/press_schedule.ts`, `tools/ch_mcp/agent/kit.ts`, `tools/ch_mcp/agent/padread.ts`, `tools/ch_mcp/agent/frame_dry_run.py`, `tools/ch_mcp/kit_tools.py`, `tools/ch_probe/experiments/play_chart.py` (the kit route's message and its docstring), `tools/ch_probe/experiments/edge_probe.py` (the `_moved` docstring, which describes the nearest-frame pick), `tools/replay_schedule.cpp` (only the comment at lines 1033-1036 that says "the frame pick takes the frame nearest the aim"; BG2 edits other parts of the file), `tools/ch_mcp/tests/test_press_schedule.py`, `tools/ch_mcp/tests/test_frame_dry_run.py`, `docs/agents/clone-hero-mcp.md` ("The shape of a live run", the kit route's paragraph).
 Tests it may run: `py -I tools/ch_mcp/tests/test_press_schedule.py`, `py -I tools/ch_mcp/tests/test_frame_dry_run.py`, `py -I tools/ch_mcp/tests/test_kit_tools.py`.
 Acceptance Criteria:
 - A test plays a schedule over run 3's slow stretch (the saved clocks of frames 56000 to 56320) and checks every sent press reports a `judged_ms` equal to the clock of the read it went down on. It fails if any press is timed from a predicted step.
 - A test doubles and halves the clock steps between two runs of one schedule and checks each press goes down on the first read at or past its target in both. It fails if frame length changes which side of the target a press lands.
 - A test checks no sent press has a `judged_ms` outside its band unless its event says `no_frame_in_band`, and none outside its window at all.
+- A test feeds a press whose band lies between two reads and checks it is marked `no_frame_in_band` only on the first read past the band's back edge, and not on the read before the band. It fails if the old `next > band.to_ms` test is still used.
 - Three tests cover the pad gap: two presses on one pad go down on back-to-back reads on the GetButtonDown path; on the GetButton path the second waits one read; two kicks go down on back-to-back reads on both paths. Each fails if the other path's rule is applied.
 - A test checks a play started without the pad path refuses to start. It fails if a path is assumed.
 - `py -I tools/ch_mcp/tests/test_press_schedule.py` passes, and the report says how many of its tests were rewritten because they pinned the old prediction.
@@ -175,7 +176,7 @@ Acceptance Criteria:
 
 Uses O17 (`carry out` for the per-fill figure). Today `Engine::branch_activate` works out `fill_e_offset` for each fill a path passes over and keeps only the first (P27). BG1 keeps each one, beside the tick the same lines already keep: `Activation` gains a list parallel to `skipped_fill_ticks`, filled by `branch_activate`'s own `e_offset` and copied out where `skipped_fill_ticks` is. No new rule is written and `Activation::e_offset` is unchanged. The executor carries the list through every place that rebuilds or copies an activation's `skipped_fill_ticks` on the way to `hydra_replay schedule`, and names each place in its report. No screen reads the new list, so nothing the user sees changes.
 
-The executor checks `src/store/stored_versions.h` and says in its report whether any saved record holds `skipped_fill_ticks`. This settles P37.
+The saved record keeps a path's string and sums computed from it, not its passed-over list (P37), so no stored version changes. The executor confirms that `path_row_of` reads nothing from the new list and says so in its report.
 
 Owned files: `src/core/model.h`, `src/search/engine.cpp`, `tools/replay_json.cpp`, `tests/test_fills_and_skips.cpp`.
 Tests it may run: none (they need a build). The main session runs `hydra_tests` for `tests/test_fills_and_skips.cpp`.
@@ -186,7 +187,7 @@ Acceptance Criteria:
 
 ### BG2: a fill's gem is left out only when the fill appears with on-time presses
 
-This is scope item 4. Uses O17 (on BG1's per-fill figure), O10, O5, O6 and D102.
+This is scope item 4. Uses O17 (on BG1's per-fill figure) and O10, under D102. It does not call O6's `allzero_activation` and adds no condition of its own to either owner. O5 stays a named miss cause.
 
 The schedule's left-out set is built from each activation's `skipped_fill_ticks` (P25). BG2 keeps that owner and asks one more owner about each fill: `early_fill_needs_timing`, on that fill's own figure from BG1. When the fill needs an early hit, the schedule sends every press on time, so the player does not get that fill, and under D102 they "arent skipping anything". The chord is then pressed in full. When the fill has time to spare it "spawns however the player hits the activation", and its gem is left out as today. The schedule times no early hit for anyone.
 
@@ -247,7 +248,7 @@ Cap: one run. The result goes to IN-96.
 
 Calls: `ch_start` (seen: pad-timing live-3), `ch_attach` (seen: LS-D1b run 1), `ch_kit_setup` (seen: LS-D1b run 1), `ch_kit_read_probe` (never tried), `ch_stop` (seen: pad-timing live-3)
 
-Settles P12 and P39. The main session picks `pad` and `at_ms` from the cut schedule: a chord with one pad gem that has the same pad again inside its window. `reads` is 2.
+Settles P12 and P39. The main session picks `pad` and `at_ms` from the cut schedule: the earliest chord with one pad gem that has the same pad again inside its window. It starts the probe just before the song's clock reaches `at_ms` and passes `seconds` to cover the wait. `reads` is 2.
 
 Known unfixed miss causes for this run: the probe presses one pad twice and nothing else. Every other note the song reaches before `ch_stop` goes unpressed and the game counts it missed. The report gives that count from the game's own stats and does not call it anything else.
 
@@ -355,11 +356,11 @@ None. The two rows asked for at the top go to the main session, not to the user.
 | P34: Misses 4678, 4789 and 20795 follow from the two late squeeze-ins through the Star Power meter. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\pad-timing\live-3\press-1.csv` shows the late presses and the left-out gems, not the meter between them; the Star Power log was not opened | LS4; blocks nothing |
 | P35: The fill at chord 5828 needed an early hit on chord 5816 to appear. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\pad-timing\live-3\press-1.csv` shows 5828 left out and 5816 sent; the engine's figure for that fill is kept nowhere yet | BG2 |
 | P36: The run-3 cut schedule was written by a build that is not main's and holds a pad gap key. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\pad-timing\live-3\frame-settings.json` is the only settings file of the run I opened; the schedule and the builds record were only searched | SC1 |
-| P37: No saved library record holds an activation's passed-over list, so BG1's new list changes no stored version. | unchecked | `src/core/model.h:707` `std::vector<int64_t> skipped_fill_ticks;` is the field; a search of the store's folder for its name found nothing, and the store's files were not opened | BG1 |
+| P37: No saved library record holds an activation's passed-over list, so BG1's new list changes no stored version. | code | `src/store/record_store.cpp:633-653` `PathRow path_row_of(const Path& path, int rank) {` builds the path row from `pathstring()`, `totalscore()`, the activation count, squeezes and `e_difficulty()`; `skipped_fill_ticks` appears nowhere under `src/store` | checked 2026-11-26 (reviewer) |
 | P38: Whether the agent's own per-frame work made run 3's slow frames. | unchecked | `IN-96` says its cause rests on two runs, not on a timing of the agent | LS2; blocks nothing |
 | P39: What the pad-read hooks cost each frame. | unchecked | `IN-96` shows agent work can lengthen frames; nothing has timed these hooks | LS3; blocks FT3 |
 | P40: The facts table for build 6142 cannot be rebuilt today. | unchecked | `docs/clone-hero/README.md:94` `The tool tools/ch_mcp/dump_facts.py writes them with` describes the tool; I did not run it | DOC1 |
-| P41: PF3 changes chain placement in the schedule, its Python reader and the schedule's test file, and nothing in the left-out set. | unchecked | `tools/replay_schedule.cpp` on this branch is main's copy; PF3's side was read only as a git diff, which is not a file here | BG2 |
+| P41: PF3 changes chain placement and chord refusal in the schedule, its Python reader and the schedule's test file, and nothing in the left-out set or the activation's entry. | code | `tools/replay_schedule.cpp:712` `declined.insert(act.skipped_fill_ticks.begin(), act.skipped_fill_ticks.end());` is main's copy; `git diff main...claude/rt-pf3 -- tools/replay_schedule.cpp` has hunks only at lines 467, 483, 1618 and 1832 of main's file | checked 2026-11-26 (reviewer) |
 | P42: The miss trace keeps its game address and entry bytes in its own JSON, and the agent refuses to hook when the bytes differ. | code | `tools/ch_mcp/miss_trace.json:8` `"entry_expect": "48 89 5C 24 08 57 48 83 EC 20",` | checked 2026-11-26 |
 | P43: ch_run_chart writes the miss trace file when the play ends, and a go request shows the step's Calls line. | code | `docs/agents/clone-hero-mcp.md:70` `also traces every note the game marks missed` and `docs/agents/clone-hero-mcp.md:76` `The user's go answers that message, not a bare step name.` | checked 2026-11-26 |
 | P44: For a human launch the kit goes to the System Player, and kit setup and attach ran that way in LS-D1b to LS-D1d. | data | `IN-77` | checked 2026-11-26 |
