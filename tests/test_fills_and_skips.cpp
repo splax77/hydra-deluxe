@@ -395,23 +395,44 @@ TEST_CASE("Skipped fills: every corpus root passes over real fills in order") {
 // Activation::skipped_fill_e_offsets: the search keeps, beside each fill it
 // passed over, the e_offset it worked out at that fill.
 
-// A path and every tied variant under it, each before its variants.
-static void each_path(const Path& p, const std::function<void(const Path&)>& f) {
-    f(p);
-    for (const Path& v : p.variants) each_path(v, f);
+// A path and every tied variant under it, each before its variants, with the
+// path it rides on (nullptr for a root).
+static void each_path_with_leader(const Path& p, const Path* leader,
+                                  const std::function<void(const Path&, const Path*)>& f) {
+    f(p, leader);
+    for (const Path& v : p.variants) each_path_with_leader(v, &p, f);
+}
+
+// The 1.1 or 1.0 deadline of the fill chord at `tick`, from the rule's owner,
+// under the fill rule `cfg` searched under: the deadline the graph gives that
+// fill's activation edge.
+static double corpus_fill_deadline_ms(const Song& song, int64_t tick, const app::AnalysisSettings& cfg) {
+    const SongTimestamp* chord = fill_chord_at(song, tick);
+    REQUIRE(chord != nullptr);
+    return activation_fill_deadline_ms(song.timing(), tick, *chord->activation_length,
+                                       fill_rule_for(cfg.legacy_fills));
 }
 
 // Every activation of every corpus path, the all-0 paths and every tied
 // variant included, under the default settings and at cap 4's top 40
 // (test::scores_settings), which holds more variants. The list has one figure
 // per passed-over fill, and the first is the e_offset the activation records.
+// Each figure is the early-fill rule (fill_e_offset) at that fill's deadline
+// on the path's own SP-ready time (Activation::sp_ready_tick, over the bars
+// the activation itself stores), never its leader's (D38). The ready tick's
+// ms is the engine's own: the search reads the same note's Timecode the bar's
+// arrival tick comes from. A tied variant that shares a passed fill with its
+// leader's activation at the same tick, with a different ready time, is the
+// case where the leader's figure would be wrong; the corpus must hold one,
+// or the per-fill check could not catch a fold that hands it over.
 TEST_CASE("Skipped fills: every corpus activation keeps one e_offset per passed-over fill") {
-    int passed = 0, several = 0;
+    int passed = 0, several = 0, shared_apart = 0;
     for (const app::AnalysisSettings& cfg :
          {app::Settings().to_analysis_settings(), test::scores_settings(4)}) {
         for (const std::string& chart : corpus::chart_paths()) {
+            const Song& song = song_with_notes(chart, cfg);
             const HydraRecord& record = corpus::analyzed(chart, cfg);
-            const auto check = [&](const Path& p) {
+            const auto check = [&](const Path& p, const Path* leader) {
                 for (const Activation& act : p.walk_activations()) {
                     CAPTURE(chart);
                     CAPTURE(p.pathstring());
@@ -421,15 +442,37 @@ TEST_CASE("Skipped fills: every corpus activation keeps one e_offset per passed-
                     ++passed;
                     if (act.skipped_fill_ticks.size() > 1) ++several;
                     CHECK(act.skipped_fill_e_offsets.front() == act.e_offset);
+
+                    const std::optional<int64_t> ready = act.sp_ready_tick();
+                    REQUIRE(ready.has_value());
+                    const double ready_ms = song.timecode(*ready).ms();
+                    for (size_t k = 0; k < act.skipped_fill_ticks.size(); ++k) {
+                        const int64_t t = act.skipped_fill_ticks[k];
+                        CAPTURE(t);
+                        CHECK(act.skipped_fill_e_offsets[k] ==
+                              fill_e_offset(corpus_fill_deadline_ms(song, t, cfg), ready_ms));
+                    }
+
+                    if (!leader) continue;
+                    for (const Activation& lead : leader->walk_activations()) {
+                        if (lead.timecode.ticks() != act.timecode.ticks()) continue;
+                        if (lead.sp_ready_tick() == ready) continue;
+                        for (const int64_t t : act.skipped_fill_ticks)
+                            if (std::find(lead.skipped_fill_ticks.begin(), lead.skipped_fill_ticks.end(),
+                                          t) != lead.skipped_fill_ticks.end())
+                                ++shared_apart;
+                    }
                 }
             };
-            for (const Path& root : record.paths) each_path(root, check);
-            for (const Path& root : record.allzero_paths) each_path(root, check);
+            for (const Path& root : record.paths) each_path_with_leader(root, nullptr, check);
+            for (const Path& root : record.allzero_paths) each_path_with_leader(root, nullptr, check);
         }
     }
     // With no passed-over fill the checks above ran on nothing.
     CHECK_MESSAGE(passed > 0, "no corpus activation passed over a fill");
     CHECK_MESSAGE(several > 0, "no corpus activation passed over two fills");
+    CHECK_MESSAGE(shared_apart > 0,
+                  "no corpus variant shares a passed fill with a leader that came ready at another time");
 }
 
 // Two fills passed over before one activation, under the 1.0 rule, where a

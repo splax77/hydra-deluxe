@@ -919,9 +919,41 @@ private:
     // shared ones (skips_after_fold), into out_ticks_[*begin, *end). Its own
     // keep the e_offset branch_activate stamped on them; a shared one gets
     // the variant's own, from its ready time (variant_e_offset), as
-    // own_early_fill reads it. A variant not ready at the fold became ready
-    // at the same phrase as its leader, so a shared fill keeps the leader's
-    // figure, as own_early_fill keeps the leader's e_offset then.
+    // own_early_fill reads it.
+    // A variant not ready at the fold (sp_ready_ms unset) takes the leader's
+    // figure, and that figure is its own (D38). The fold code proves it:
+    //  1. Off SP, sp_ready_ms is set exactly when the meter holds
+    //     kSpActivationBars or more. advance sets it where the meter first
+    //     reaches that level ("if (kept < kSpActivationBars && sp_bars >=
+    //     kSpActivationBars)"). branch_activate clears it on the activating
+    //     child ("c.sp_ready_ms = NO_DOUBLE"), and create_deactivated_path
+    //     leaves that child a meter of 0 or 1 ("c.sp_bars = sq ? 1 : 0").
+    //     Off SP the meter falls only by handing back a squeeze-out's bar,
+    //     on the first edge after the window, when it holds at most that bar.
+    //  2. Two paths fold only inside one group of reduce_iteration_paths.
+    //     Off SP the group key holds the meter ("sp_value = ... p.sp_bars"),
+    //     and a path with a spent or banked phrase ahead joins no group
+    //     ("if (p.spent != 0 || p.banked_ahead != 0) continue;"). So the
+    //     leader's meter is the variant's, under kSpActivationBars, and
+    //     neither has a spent or banked phrase ahead.
+    //  3. Both stand on the same node. Each step of run() moves every live
+    //     path one edge. ScoreGraph::advance_tracks gives the base and SP
+    //     tracks one node each per tick, the activation and deactivation
+    //     edges cross between them at one tick, and the key's SP bit names
+    //     the track.
+    //  4. From the fold on, the variant's edges are the leader's. advance's
+    //     meter update reads only sp_bars, spent, banked_ahead and the edge,
+    //     all equal here, so the leader reaches the level on the phrase the
+    //     variant would and sets the sp_ready_ms the variant would.
+    //  5. branch_activate passes no fill under kSpActivationBars ("if
+    //     (p.sp_bars < kSpActivationBars) return false;"). So the leader
+    //     passed every shared fill after that point, and push_fill stamped it
+    //     with fill_e_offset on that ready time: the variant's own figure.
+    // The same holds for both callers: own_early_fill (whose throw covers an
+    // activation's first figure) and emit_variant's branch where the leader
+    // never activated again. The corpus test "Skipped fills: every corpus
+    // activation keeps one e_offset per passed-over fill" checks every
+    // figure against the early-fill rule on the path's own ready time.
     void splice_skips(const Variant& var, int32_t lead_begin, int32_t lead_end,
                       int32_t* begin, int32_t* end) {
         // Read before the pushes below, which can reallocate out_ticks_ and
