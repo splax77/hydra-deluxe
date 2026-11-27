@@ -620,6 +620,9 @@
 - 2026-11-26 20b4e679 Squeeze same pad order handoff (2026-11-26) | squeeze, backend-row, activation, clone-hero, planning, review | The session ended with the same-pad squeeze scoring fix merged to main in three of its four parts, and the press-schedule part left waiting on the run-tool audit. [write-back]
 - 2026-11-26 75aa6e2a Run tool audit handoff (2026-11-26) | agents, planning, backend-leeway | Ended with the scouts' findings reported and no audit plan started; the question of whether a planner should start was still unanswered. [stale]
 - 2026-11-26 80607634 Clock hold handoff (2026-11-26) | clone-hero, press-schedule, hooks, agents | The session ended with a full-combo run at 5000%: the kit hit all 142,336 notes of Discography (2025) by Hail The Sun on Pro Drums Expert, and the game recorded it.
+- 2026-11-26 3f8a839c Pathed run readiness check (2026-11-26) | press-schedule, squeeze, activation, path, clone-hero | The session ended with no pathed run started and no game fix made, and the findings written up in a handoff on its own branch.
+- 2026-11-26 fe86bf66 Run tool fix plans join handoff (2026-11-26) | hooks, planning, review, agents | The session ended with a handoff committed on its own branch. The three run-tool fix plans are signed, but no work has started, because the user has not yet said to start.
+- 2026-11-26 052a4239 Big rock ending sections on drums (2026-11-26) | clone-hero, lane, timing-step, drum-track, fill-rule | The session ended with the page updates merged into local main and nothing pushed. A report on big rock endings was also written.
 
 ## Proposed tags
 
