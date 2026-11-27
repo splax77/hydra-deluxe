@@ -43,6 +43,8 @@ struct PreviewAudioDevice::Impl {
     Playback playback;
     ma_device device{};
     bool inited = false;
+    // Whether start() succeeded. On a real device it is not the live state
+    // (running() asks miniaudio for that); headless it is the only state.
     bool started = false;
 };
 
@@ -79,6 +81,20 @@ void PreviewAudioDevice::start() {
     impl_->started = true;
 }
 
-bool PreviewAudioDevice::started() const { return impl_ && impl_->started; }
+bool PreviewAudioDevice::running() const {
+    if (!impl_) return false;
+    // Headless (not inited) has no miniaudio device to ask.
+    if (!impl_->inited) return impl_->started;
+    return ma_device_is_started(&impl_->device) != MA_FALSE;
+}
+
+void PreviewAudioDevice::stop_for_test() {
+    if (!impl_) return;
+    if (!impl_->inited) {
+        impl_->started = false;
+        return;
+    }
+    ma_device_stop(&impl_->device);  // waits for the callback, as on a detach
+}
 
 }  // namespace hydra::audio
