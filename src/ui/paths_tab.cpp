@@ -490,7 +490,8 @@ void effective_row(const app::WindowFigure& e) {
 
 // One Dynamic Hit Window row, at the bottom of its timing's box: a divider,
 // the label, then each end in the Figure role (its word when it has one, its
-// window, its chord), then the Effective line when the view holds one and
+// window, its chord), then the view's overlap note on its own line when it
+// holds one, then the Effective line when the view holds one and
 // the Effective figures switch is on (effective_row). The row's tag is not
 // here: it is drawn under the timing's badge on the activation row
 // (render_activation_row).
@@ -518,6 +519,7 @@ void window_row(const app::WindowRowView& w, bool effective_figures) {
         ImGui::SameLine(0.0f, space);
         ImGui::TextUnformatted(f.chord.c_str());
     }
+    if (w.overlap_note) draw_runs({*w.overlap_note}, TextRole::Prose);
     if (w.effective && effective_figures) effective_row(*w.effective);
 }
 

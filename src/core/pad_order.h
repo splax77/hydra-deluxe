@@ -23,6 +23,10 @@ namespace hydra {
 // lane_bit (core/model.h) answers this; nothing here adds a pad test.
 bool same_pad(const ChordNote& a, const ChordNote& b);
 
+// Whether the chords at places `a` and `b` of `chords` have a note on one pad
+// (same_pad). The places must be in the list.
+bool chords_share_pad(const ChordTimes& chords, size_t a, size_t b);
+
 // One note of a song: its chord's place in a ChordTimes list, and the note's
 // place in that chord's Chord::note_list(true), the order category_scores
 // lists a chord's per-note scores in.

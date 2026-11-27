@@ -233,8 +233,10 @@ namespace {
 // order. Each end's word is role_word's, and each end names its note by the
 // chord on its tick. An end with no word starts at its window. The tag
 // prints the safe sum's size; is_short says which side of zero it is on
-// (safe_is_short).
-WindowRowView window_row_view(const WindowEnds& row, const ChordTimes& chords) {
+// (safe_is_short). The overlap note names the chord the owner recorded
+// (WindowEnds::overlap_chord); `timing` places it, and the owner records one
+// only when it had a timing to walk with.
+WindowRowView window_row_view(const WindowEnds& row, const ChordTimes& chords, const SongTiming* timing) {
     WindowRowView v;
     for (const WindowEnd& e : row.ends) {
         // The owner returns an end only where a chord sits on its tick.
@@ -251,15 +253,21 @@ WindowRowView window_row_view(const WindowEnds& row, const ChordTimes& chords) {
     // the same answer the scale lines read.
     if (row.priced && row.priced->shown() && row.frontend_effective_ms)
         v.effective = WindowFigure{role_word(EndRole::Frontend), format_ms(*row.frontend_effective_ms), ""};
+    if (row.overlap_failed()) {
+        const size_t c = static_cast<size_t>(*row.overlap_chord);
+        std::string note = std::string(kOverlapFailureNote) + " the " + chords.chords[c].notationstr() + " note";
+        if (timing) note += " at " + format_measure(*timing, chords.ticks[c]);
+        v.overlap_note = InkRun{note + " cannot be hit.", Ink::Warning};
+    }
     return v;
 }
 
 // Squeeze `k`'s row. Every squeeze badge gets one (the user's ruling of
 // 2026-11-12); it is left out only when the owner has no row.
 std::optional<WindowRowView> squeeze_window_view(const Activation& act, size_t k,
-                                                 const ChordTimes& chords) {
-    if (const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords))
-        return window_row_view(*row, chords);
+                                                 const ChordTimes& chords, const SongTiming* timing) {
+    if (const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, timing))
+        return window_row_view(*row, chords, timing);
     return std::nullopt;
 }
 
@@ -267,7 +275,7 @@ std::optional<WindowRowView> squeeze_window_view(const Activation& act, size_t k
 std::optional<WindowRowView> early_fill_window_view(const Activation& act,
                                                     const ChordTimes& chords) {
     if (const std::optional<WindowEnds> row = early_fill_row(act, chords))
-        return window_row_view(*row, chords);
+        return window_row_view(*row, chords, nullptr);
     return std::nullopt;
 }
 
@@ -383,7 +391,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         av.squeeze_sentences = squeeze_sentences(act, squeezed_out, rate.note_effective_ms);
         av.squeeze_windows.resize(act.sqinouts.size());
         for (size_t k = 0; k < act.sqinouts.size(); ++k)
-            av.squeeze_windows[k] = squeeze_window_view(act, k, chords);
+            av.squeeze_windows[k] = squeeze_window_view(act, k, chords, timing);
         av.early_fill_window = early_fill_window_view(act, chords);
         // Each badge carries its own timing's row tag. The badges are one per
         // Activation::badge_timings entry, in its order, and that list says

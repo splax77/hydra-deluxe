@@ -154,12 +154,24 @@ struct WindowEnd {
 // sum used (`priced`) and the frontend's side after it
 // (`frontend_effective_ms`, scaled_anchor_ms); an early fill's row has no
 // multiplier and leaves both unset.
+//
+// A squeeze's row also keeps the answers of the two checks squeeze_window_ends
+// asks when the sum is not short. `overlap_chord` is the overlap check's
+// failure: the place in ChordTimes of the same-pad chord same_pad_walk
+// (core/pad_order.h) found cannot be hit, unset when the check passed or was
+// not asked. `forces_sqout` is the note-order check's failure:
+// sqin_forces_sqout (core/scoring.h) said the squeeze-in forces the window's
+// squeezed-out chord. Neither changes safe_ms, the ends or the Effective
+// figure; they change only whether the row reads short.
 struct WindowEnds {
     std::vector<WindowEnd> ends;
     double safe_ms = 0.0;
     std::optional<PricedScale> priced;
     std::optional<double> frontend_effective_ms;
-    bool is_short() const { return safe_is_short(safe_ms); }
+    std::optional<int> overlap_chord;
+    bool forces_sqout = false;
+    bool overlap_failed() const { return overlap_chord.has_value(); }
+    bool is_short() const { return safe_is_short(safe_ms) || overlap_failed() || forces_sqout; }
 };
 
 // Squeeze `k` of `act`, of either kind: the anchor as the frontend, then the
@@ -168,7 +180,20 @@ struct WindowEnds {
 // Unset when `act` has no squeeze `k`, squeeze_multiplier is unset for it, the
 // record names no chord or no end for it, or no chord in `chords` sits on
 // either tick.
-std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, const ChordTimes& chords);
+//
+// When the sum is not short, the row asks two more questions, the user's "two
+// extra checks". The overlap check places the squeeze's two hits once, at the
+// even split (squeeze_geometry and squeeze_judge_times, core/squeeze_split.h),
+// and walks each moved hit with the other as its `other` (same_pad_walk). It
+// is skipped when no chord sharing a pad with either hit's chord sits within
+// reach of that chord's window, because no hit inside that window could then
+// meet one; it is also skipped when `timing` is null or the squeeze has no
+// geometry, because there is then no placement to walk. The note-order check
+// asks sqin_forces_sqout of a squeeze-in against the window's final end
+// (Activation::deact_tick) and its squeezed-out chord. `timing` is the song's,
+// the one `chords` was built under.
+std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, const ChordTimes& chords,
+                                              const SongTiming* timing);
 
 // The early fill of `act`: the note that made Star Power ready
 // (Activation::sp_ready_tick), as the SpReady end.

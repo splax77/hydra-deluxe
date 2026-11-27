@@ -23,10 +23,15 @@
 #include "app/analysis.h"
 #include "app/display_format.h"
 #include "app/path_view.h"
+#include "core/model.h"  // flatten_paths
 #include "core/note_window.h"
 #include "core/squeeze_rating.h"
+#include "core/timing.h"  // format_measure
 #include "analyzed_chart.h"
+#include "overlap_chart.h"  // overlap_song
 #include "record_fixtures.h"
+#include "search/engine.h"  // run_search
+#include "search/pather.h"  // search_graph, SearchSettings
 #include "song_details_fixtures.h"
 
 using namespace hydra;
@@ -1775,7 +1780,7 @@ SqOutRowCounts sqout_rows_against_owner(const AnalysisResult& ar) {
             const WindowRowView& row = *view.acts[i].squeeze_windows[k];
             CAPTURE(i);
             CAPTURE(row.windows);
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &ar.song.timing());
             REQUIRE(ends.has_value());
             REQUIRE(ends->ends.size() == 2);
             REQUIRE(row.figures.size() == 2);
@@ -1924,7 +1929,7 @@ TEST_CASE("dynamic hit window: a squeeze in that needs no timing still gets its 
             if (sq.kind != SqueezeKind::SqIn || !sq.needs_no_timing()) continue;
             REQUIRE(view.acts[i].squeeze_windows[k].has_value());
             const WindowRowView& row = *view.acts[i].squeeze_windows[k];
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &ar.song.timing());
             REQUIRE(ends.has_value());
             REQUIRE(ends->ends.size() == 2);
             CHECK(std::optional<int64_t>(ends->ends[0].tick) == act.squeeze_anchor_tick(k));
@@ -2098,7 +2103,7 @@ void check_badge_tag(const BadgeTag& tag, const WindowEnds& ends, const WindowRo
 // kind whose difficulty is the badge's ms (core::squeeze_window_ends). A
 // squeeze badge two squeezes could match is skipped and counted.
 void check_badge_tags(const Activation& act, const ActivationRowView& av, const ChordTimes& chords,
-                      BadgeTagCounts& counts) {
+                      const SongTiming& timing, BadgeTagCounts& counts) {
     const std::vector<ActivationTiming> timings = act.badge_timings();
     REQUIRE(av.badges.size() == timings.size());
     REQUIRE(av.squeeze_windows.size() == act.sqinouts.size());
@@ -2127,7 +2132,7 @@ void check_badge_tags(const Activation& act, const ActivationRowView& av, const 
             continue;
         }
         const size_t k = matches[0];
-        const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+        const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
         REQUIRE(tag.has_value() == ends.has_value());
         if (!ends) continue;
         REQUIRE(av.squeeze_windows[k].has_value());
@@ -2151,7 +2156,7 @@ TEST_CASE("dynamic hit window: each badge carries its own timing's tag") {
         BadgeTagCounts counts;
         for (size_t i = 0; i < acts.size(); ++i) {
             CAPTURE(i);
-            check_badge_tags(acts[i], view.acts[i], chords, counts);
+            check_badge_tags(acts[i], view.acts[i], chords, ar->song.timing(), counts);
         }
         CHECK(counts.squeeze >= 1);
         if (ar == &tapped_out()) CHECK(counts.fill >= 1);
@@ -2193,7 +2198,7 @@ TEST_CASE("dynamic hit window: every corpus row") {
                     shown += w ? 1 : 0;
                 CHECK(shown == av.badges.size());
                 BadgeTagCounts tag_counts;
-                check_badge_tags(act, av, chords, tag_counts);
+                check_badge_tags(act, av, chords, timing, tag_counts);
 
                 if (av.early_fill_window) {
                     const std::optional<WindowEnds> ends = early_fill_window_end(act, chords);
@@ -2214,7 +2219,7 @@ TEST_CASE("dynamic hit window: every corpus row") {
                 for (size_t k = 0; k < act.sqinouts.size(); ++k) {
                     if (!av.squeeze_windows[k]) continue;
                     const WindowRowView& row = *av.squeeze_windows[k];
-                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
                     REQUIRE(ends.has_value());
                     check_any_row(row, *ends, seen);
                     REQUIRE(row.figures.size() == 2);
@@ -2315,7 +2320,7 @@ void for_each_scanned_row(Visit&& visit) {
             for (size_t i = 0; i < acts.size(); ++i) {
                 CAPTURE(i);
                 REQUIRE(view.acts[i].squeeze_windows.size() == acts[i].sqinouts.size());
-                visit(acts[i], view.acts[i], chords);
+                visit(acts[i], view.acts[i], chords, timing);
             }
         }
     };
@@ -2334,9 +2339,10 @@ void for_each_scanned_row(Visit&& visit) {
 // the scan meets is checked, and the scan must meet at least one.
 TEST_CASE("dynamic hit window: a shown multiplier gives the Effective line the engine's figure") {
     int shown = 0;
-    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes& chords) {
+    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes& chords,
+                             const SongTiming& timing) {
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
             if (!ends || !ends->priced || !ends->priced->shown()) continue;
             CAPTURE(k);
             REQUIRE(av.squeeze_windows[k].has_value());
@@ -2359,10 +2365,11 @@ TEST_CASE("dynamic hit window: a shown multiplier gives the Effective line the e
 TEST_CASE("dynamic hit window: no Effective line at an unshown multiplier or on an early fill") {
     int unshown = 0;
     int fills = 0;
-    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes& chords) {
+    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes& chords,
+                             const SongTiming& timing) {
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
             if (!av.squeeze_windows[k]) continue;
-            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords);
+            const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
             REQUIRE(ends.has_value());
             if (ends->priced && ends->priced->shown()) continue;
             CAPTURE(k);
@@ -2378,6 +2385,128 @@ TEST_CASE("dynamic hit window: no Effective line at an unshown multiplier or on 
     CHECK(fills > 0);
 }
 
+// A3.1. The two extra checks change only whether a squeeze's row reads
+// short, never its figure. On the best path of every chart the cases above
+// load, analyzed at the normal speed and at the game's top speed, each
+// squeeze row's sum is its own ends' sum (squeeze_safe_ms of the two sides,
+// the kept multiplier and the squeeze's figure), the same as the row asked
+// with no timing, where the overlap check has no placement; and the Paths
+// tab's tag starts with that sum.
+TEST_CASE("dynamic hit window: the checks never move a squeeze row's figure, at either speed") {
+    const std::vector<std::string> names = {"Mike Orlando - Tapped Out",
+                                            "SoundHaven - Focus [Ariana Grande]",
+                                            "Evans Blue - Beg",
+                                            "Green Day - Burnout",
+                                            "test_pitch_dark_ratio",
+                                            "I_m A Believer"};
+    std::vector<std::string> charts;
+    for (const std::string& name : names) {
+        const std::string chart = corpus::chart_named(name);
+        CAPTURE(name);
+        REQUIRE_FALSE(chart.empty());
+        charts.push_back(chart);
+    }
+    charts.push_back(corpus::root() + "/test_fast_tempo/late_sqin_twice.chart");
+    for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
+        CAPTURE(speed);
+        Settings s = scratch_settings();
+        s.speed_percent = speed;
+        const AnalysisSettings settings = s.to_analysis_settings();
+        int rows = 0;
+        for (const std::string& chart : charts) {
+            CAPTURE(chart);
+            const AnalysisResult ar = analyze_chart_file(chart, settings);
+            const ChordTimes chords = chord_times(ar.song);
+            const SongTiming& timing = ar.song.timing();
+            const Path& best = ar.record.best_path();
+            const std::vector<Activation> acts = best.all_activations();
+            const ActivationsView view = build_activations(best, ar.record, &timing, chords, std::nullopt,
+                                                           core::default_rules(), std::nullopt,
+                                                           /*pro_drums=*/true);
+            REQUIRE(view.acts.size() == acts.size());
+            for (size_t i = 0; i < acts.size(); ++i) {
+                const Activation& act = acts[i];
+                CAPTURE(i);
+                REQUIRE(view.acts[i].squeeze_windows.size() == act.sqinouts.size());
+                for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
+                    if (!ends) continue;
+                    CAPTURE(k);
+                    ++rows;
+                    REQUIRE(ends->ends.size() == 2);
+                    REQUIRE(ends->priced.has_value());
+                    CHECK(ends->safe_ms == squeeze_safe_ms(ends->ends[0].side_ms, ends->priced->ratio,
+                                                           ends->ends[1].side_ms, act.sqinouts[k].difficulty()));
+                    const std::optional<WindowEnds> unchecked = squeeze_window_ends(act, k, chords, nullptr);
+                    REQUIRE(unchecked.has_value());
+                    CHECK(ends->safe_ms == unchecked->safe_ms);
+                    CHECK(ends->frontend_effective_ms == unchecked->frontend_effective_ms);
+                    REQUIRE(view.acts[i].squeeze_windows[k].has_value());
+                    CHECK(view.acts[i].squeeze_windows[k]->is_short == ends->is_short());
+                }
+            }
+        }
+        // Each speed's walk met real squeeze rows; with none it checked nothing.
+        CHECK(rows > 0);
+    }
+}
+
+// A3.7. The overlap note under a squeeze's Dynamic Hit Window row. On every
+// path the search returns for the overlap chart (tests/overlap_chart.h), a
+// row carries the note exactly when its own ends say the overlap check
+// failed (WindowEnds::overlap_failed). The note is in Warning ink and names
+// the chord the check recorded
+// (WindowEnds::overlap_chord) by its notation and its measure. At the top
+// speed the chart holds such a squeeze; at the normal speed no row does, so
+// no row shows the note.
+TEST_CASE("dynamic hit window: the overlap note names the chord the check recorded, at top speed only") {
+    for (const int speed : {kMaxSpeedPercent, kNormalSpeedPercent}) {
+        CAPTURE(speed);
+        const Song song = overlapchart::overlap_song(speed);
+        const ChordTimes chords = chord_times(song);
+        const SongTiming& timing = song.timing();
+        const ScoreGraph graph = search_graph(song, SearchSettings{});
+        const std::vector<Path> paths = run_search(graph, test::wide_search());
+        int rows = 0;
+        int noted = 0;
+        for (const Path* p : flatten_paths(paths)) {
+            CAPTURE(p->pathstring());
+            const std::vector<Activation> acts = p->all_activations();
+            const ActivationsView view = build_activations(*p, HydraRecord{}, &timing, chords);
+            REQUIRE(view.acts.size() == acts.size());
+            for (size_t i = 0; i < acts.size(); ++i) {
+                const Activation& act = acts[i];
+                CAPTURE(i);
+                REQUIRE(view.acts[i].squeeze_windows.size() == act.sqinouts.size());
+                for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
+                    if (!ends) continue;
+                    CAPTURE(k);
+                    ++rows;
+                    REQUIRE(view.acts[i].squeeze_windows[k].has_value());
+                    const std::optional<InkRun>& note = view.acts[i].squeeze_windows[k]->overlap_note;
+                    CHECK(note.has_value() == ends->overlap_failed());
+                    if (!note || !ends->overlap_failed()) continue;
+                    ++noted;
+                    const size_t c = static_cast<size_t>(*ends->overlap_chord);
+                    CAPTURE(note->text);
+                    CHECK(note->ink == Ink::Warning);
+                    CHECK(note->text.find(chords.chords[c].notationstr()) != std::string::npos);
+                    CHECK(note->text.find(format_measure(timing, chords.ticks[c])) != std::string::npos);
+                }
+            }
+        }
+        // The walk met squeeze rows; with none it checked nothing.
+        CHECK(rows > 0);
+        // The chart is written so the top speed holds a squeeze whose overlap
+        // check fails and the normal speed holds none.
+        if (speed == kMaxSpeedPercent)
+            CHECK(noted > 0);
+        else
+            CHECK(noted == 0);
+    }
+}
+
 // A scale line names a side exactly when the owner priced a row or squeeze
 // on that side and shows it. The SP end's line is checked against every
 // backend row (row_multiplier) and every squeeze out (squeeze_multiplier),
@@ -2388,7 +2517,8 @@ TEST_CASE("build_activations: a scale line names a side exactly when the owner s
     int post_lines = 0;
     int sqin_sides = 0;
     const double leeway = core::default_rules().backend_leeway_ms;
-    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes&) {
+    for_each_scanned_row([&](const Activation& act, const ActivationRowView& av, const ChordTimes&,
+                             const SongTiming&) {
         CAPTURE(av.scale_warning);
         CAPTURE(av.sqin_scale_warning);
         // A fresh record always stores its scales (D4).

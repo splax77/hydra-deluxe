@@ -44,6 +44,12 @@ bool has_pad(const ChordTimes& chords, size_t place, const ChordNote& pad_note) 
 
 }  // namespace
 
+bool chords_share_pad(const ChordTimes& chords, size_t a, size_t b) {
+    for (const ChordNote& x : chords.chords[a].note_list(true))
+        if (has_pad(chords, b, x)) return true;
+    return false;
+}
+
 std::optional<int> same_pad_walk(const ChordTimes& chords, PlacedHit moved, std::optional<PlacedHit> other) {
     const size_t n = chords.chords.size();
     auto in_list = [&](int place) { return place >= 0 && static_cast<size_t>(place) < n; };

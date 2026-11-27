@@ -25,14 +25,19 @@
 #include "app/analysis.h"
 #include "app/config.h"
 #include "app/dynamics_breakdown.h"
+#include "chart_text.h"  // testchart::line, section, chart_bytes
 #include "core/model.h"
 #include "core/note_window.h"
+#include "core/pad_order.h"  // same_pad
 #include "core/replay.h"
 #include "core/scoring.h"
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
 #include "corpus_fixtures.h"  // sweep_settings, kSweepDepthScores
 #include "corpus_util.h"
+#include "load_util.h"  // load_songbytes_chart
+#include "overlap_chart.h"  // overlap_song
+#include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
@@ -801,12 +806,13 @@ namespace {
 
 // How many of `path`'s rows read short: each squeeze's row and the early
 // fill row of every activation it walks, its variant tail included. An
-// owner that gives no row adds nothing.
-int short_rows(const Path& path, const ChordTimes& chords) {
+// owner that gives no row adds nothing. `timing` is the song's, the one
+// `chords` was built under.
+int short_rows(const Path& path, const ChordTimes& chords, const SongTiming& timing) {
     int n = 0;
     for (const Activation& act : path.walk_activations()) {
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-            const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords);
+            const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &timing);
             if (row && row->is_short()) ++n;
         }
         const std::optional<WindowEnds> fill = early_fill_row(act, chords);
@@ -823,10 +829,11 @@ std::set<std::string> identities(const std::vector<Path>& roots) {
 }
 
 // The same, keeping only the paths with no short row.
-std::set<std::string> safe_identities(const std::vector<Path>& roots, const ChordTimes& chords) {
+std::set<std::string> safe_identities(const std::vector<Path>& roots, const ChordTimes& chords,
+                                      const SongTiming& timing) {
     std::set<std::string> out;
     for (const Path* p : flatten_paths(roots))
-        if (short_rows(*p, chords) == 0) out.insert(path_identity(*p));
+        if (short_rows(*p, chords, timing) == 0) out.insert(path_identity(*p));
     return out;
 }
 
@@ -867,7 +874,7 @@ TEST_CASE("safe paths: no main-list path holds a short row, and the search never
         CHECK(record.safe_paths);
         for (const Path* p : record.all_paths()) {
             ++paths_walked;
-            const int n = short_rows(*p, chords);
+            const int n = short_rows(*p, chords, song.timing());
             short_found += n;
             CHECK_MESSAGE(n == 0, "short row on " << p->pathstring());
             for (const Activation& act : p->walk_activations()) {
@@ -885,7 +892,7 @@ TEST_CASE("safe paths: no main-list path holds a short row, and the search never
         }
         for (const Path* p : best_allzero_paths(record)) {
             ++allzero_walked;
-            const int n = short_rows(*p, chords);
+            const int n = short_rows(*p, chords, song.timing());
             allzero_short += n;
             if (n > 0) MESSAGE("safe paths: all-0 short row on " << path << ": " << p->pathstring());
         }
@@ -948,7 +955,7 @@ TEST_CASE("safe paths: nothing safe is lost at the keep-everything band") {
         std::vector<const Path*> kept;
         int filtered_out = 0;
         for (const Path* p : flatten_paths(plain)) {
-            if (short_rows(*p, chords) == 0)
+            if (short_rows(*p, chords, song.timing()) == 0)
                 kept.push_back(p);
             else
                 ++filtered_out;
@@ -967,7 +974,7 @@ TEST_CASE("safe paths: nothing safe is lost at the keep-everything band") {
             CHECK_MESSAGE(kept.empty(), "the safe search emptied with safe paths left: " << e.what());
             continue;
         }
-        CHECK(identities(safe) == safe_identities(plain, chords));
+        CHECK(identities(safe) == safe_identities(plain, chords, song.timing()));
         CHECK(strings_and_scores(flatten_paths(safe)) == strings_and_scores(kept));
 
         REQUIRE_FALSE(kept.empty());
@@ -1038,7 +1045,7 @@ TEST_CASE("safe paths: separate from the Path limit") {
         for (const SearchSettings& s : {limit_off_safe_on, both}) {
             const HydraRecord r = analyze_chart(song, s);
             for (const Path* p : r.all_paths())
-                CHECK_MESSAGE(short_rows(*p, chords) == 0, "short row on " << p->pathstring());
+                CHECK_MESSAGE(short_rows(*p, chords, song.timing()) == 0, "short row on " << p->pathstring());
         }
         const HydraRecord today = analyze_chart(song, limit_only);
         const HydraRecord off = analyze_chart(song, limit_on_safe_off);
@@ -1105,4 +1112,120 @@ TEST_CASE("safe paths: the Path Builder does not change") {
         CHECK(target_off.failed_reason == target_on.failed_reason);
     }
     CHECK(compared > 0);
+}
+
+// ---- the overlap check on a written chart ---------------------------------
+
+namespace {
+
+using overlapchart::overlap_song;  // the written chart, tests/overlap_chart.h
+
+// Whether the chords at ticks `a` and `b` have a note on one pad (same_pad).
+bool chords_share_pad(const ChordTimes& chords, int64_t a, int64_t b) {
+    const std::optional<int> ca = chords.at(a);
+    const std::optional<int> cb = chords.at(b);
+    REQUIRE(ca.has_value());
+    REQUIRE(cb.has_value());
+    for (const ChordNote& x : chords.chords[static_cast<size_t>(*ca)].note_list(true))
+        for (const ChordNote& y : chords.chords[static_cast<size_t>(*cb)].note_list(true))
+            if (same_pad(x, y)) return true;
+    return false;
+}
+
+// One squeeze as a path holds it: its activation, its kind, its anchor, its
+// squeezed chord and the end it moved.
+struct SqueezeKey {
+    int64_t act_tick = 0;
+    SqueezeKind kind = SqueezeKind::SqIn;
+    std::optional<int64_t> anchor;
+    std::optional<int64_t> chord;
+    std::optional<int64_t> end;
+    bool operator==(const SqueezeKey& o) const {
+        return act_tick == o.act_tick && kind == o.kind && anchor == o.anchor && chord == o.chord && end == o.end;
+    }
+};
+
+SqueezeKey squeeze_key(const Activation& act, size_t k) {
+    return SqueezeKey{act.timecode.ticks(), act.sqinouts[k].kind, act.squeeze_anchor_tick(k),
+                      act.squeeze_chord_tick(k), act.squeeze_end_tick(k)};
+}
+
+bool holds_squeeze(const Path& path, const SqueezeKey& key) {
+    for (const Activation& act : path.walk_activations())
+        for (size_t k = 0; k < act.sqinouts.size(); ++k)
+            if (squeeze_key(act, k) == key) return true;
+    return false;
+}
+
+}  // namespace
+
+// A3.2. At the top speed, some returned path holds a squeeze whose sum is
+// safe, whose anchor and squeezed chord share a pad, and whose overlap check
+// fails, so its row reads short. With Safe paths off that path is returned;
+// with Safe paths on no returned path holds that squeeze.
+TEST_CASE("safe paths: at top speed a squeeze whose same-pad note cannot be hit is dropped") {
+    const Song song = overlap_song(kMaxSpeedPercent);
+    const ChordTimes chords = chord_times(song);
+    const ScoreGraph graph = search_graph(song, safe_settings(false));
+    EngineOptions off = test::wide_search();
+    EngineOptions on = off;
+    on.safe_paths = true;
+    const std::vector<Path> plain = run_search(graph, off);
+
+    std::optional<SqueezeKey> found;
+    std::string found_identity;
+    for (const Path* p : flatten_paths(plain)) {
+        for (const Activation& act : p->walk_activations()) {
+            for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing());
+                if (!row || safe_is_short(row->safe_ms) || !row->overlap_failed()) continue;
+                if (!chords_share_pad(chords, row->ends[0].tick, row->ends[1].tick)) continue;
+                CHECK(row->is_short());
+                found = squeeze_key(act, k);
+                found_identity = path_identity(*p);
+            }
+        }
+    }
+    // The chart is written to hold such a squeeze; without one the case
+    // checks nothing.
+    REQUIRE(found.has_value());
+    CHECK(identities(plain).count(found_identity) == 1);
+
+    const std::vector<Path> safe = run_search(graph, on);
+    for (const Path* p : flatten_paths(safe)) {
+        CAPTURE(p->pathstring());
+        CHECK_FALSE(holds_squeeze(*p, *found));
+    }
+}
+
+// A3.3. The same chart at the normal speed: no squeeze row reads short by a
+// check, so each reads short exactly when its sum does, and the walk meets a
+// timed squeeze whose anchor and squeezed chord share a pad with a safe sum,
+// which reads safe.
+TEST_CASE("safe paths: the same chart at the normal speed reads short by its sums alone") {
+    const Song song = overlap_song(kNormalSpeedPercent);
+    const ChordTimes chords = chord_times(song);
+    const ScoreGraph graph = search_graph(song, safe_settings(false));
+    const std::vector<Path> plain = run_search(graph, test::wide_search());
+    int shared_safe = 0;
+    for (const Path* p : flatten_paths(plain)) {
+        CAPTURE(p->pathstring());
+        for (const Activation& act : p->walk_activations()) {
+            for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing());
+                if (!row) continue;
+                CAPTURE(k);
+                CHECK_FALSE(row->overlap_failed());
+                CHECK_FALSE(row->forces_sqout);
+                CHECK(row->is_short() == safe_is_short(row->safe_ms));
+                if (act.sqinouts[k].needs_no_timing() || safe_is_short(row->safe_ms)) continue;
+                if (!chords_share_pad(chords, row->ends[0].tick, row->ends[1].tick)) continue;
+                CHECK_FALSE(row->is_short());
+                ++shared_safe;
+            }
+        }
+    }
+    // The near squeeze-in is such a squeeze; without one the case checks
+    // nothing the sum alone would not.
+    CHECK(shared_safe > 0);
 }

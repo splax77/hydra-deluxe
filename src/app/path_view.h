@@ -156,7 +156,17 @@ struct WindowRowView {
     // "29.6 ms", no chord. Set exactly when that multiplier is shown
     // (PricedScale::shown); unset on an early fill's row, which has none.
     std::optional<WindowFigure> effective;
+    // The note under the row when the overlap check failed
+    // (WindowEnds::overlap_failed), in Warning ink: kOverlapFailureNote, then
+    // the chord the check recorded (WindowEnds::overlap_chord), named by its
+    // Chord::notationstr and its format_measure place. Unset on every other
+    // row.
+    std::optional<InkRun> overlap_note;
 };
+
+// The words the overlap note (WindowRowView::overlap_note) starts with, taken
+// from the user's own words for a squeeze the overlap check marks short.
+inline constexpr const char* kOverlapFailureNote = "Short by the overlap failure:";
 
 // One activation as the Paths tab lists it: a one-line row, and what the row
 // shows when it is opened.
