@@ -233,8 +233,10 @@ namespace {
 // order. Each end's word is role_word's, and each end names its note by the
 // chord on its tick. An end with no word starts at its window. The tag
 // prints the safe sum's size; is_short says which side of zero it is on
-// (safe_is_short).
-WindowRowView window_row_view(const WindowEnds& row, const ChordTimes& chords) {
+// (safe_is_short). The overlap note names the chord the owner recorded
+// (WindowEnds::overlap_chord); `timing` places it, and the owner records one
+// only when it had a timing to walk with.
+WindowRowView window_row_view(const WindowEnds& row, const ChordTimes& chords, const SongTiming* timing) {
     WindowRowView v;
     for (const WindowEnd& e : row.ends) {
         // The owner returns an end only where a chord sits on its tick.
@@ -251,6 +253,12 @@ WindowRowView window_row_view(const WindowEnds& row, const ChordTimes& chords) {
     // the same answer the scale lines read.
     if (row.priced && row.priced->shown() && row.frontend_effective_ms)
         v.effective = WindowFigure{role_word(EndRole::Frontend), format_ms(*row.frontend_effective_ms), ""};
+    if (row.overlap_failed()) {
+        const size_t c = static_cast<size_t>(*row.overlap_chord);
+        std::string note = std::string(kOverlapFailureNote) + " the " + chords.chords[c].notationstr() + " note";
+        if (timing) note += " at " + format_measure(*timing, chords.ticks[c]);
+        v.overlap_note = InkRun{note + " cannot be hit.", Ink::Warning};
+    }
     return v;
 }
 
@@ -259,7 +267,7 @@ WindowRowView window_row_view(const WindowEnds& row, const ChordTimes& chords) {
 std::optional<WindowRowView> squeeze_window_view(const Activation& act, size_t k,
                                                  const ChordTimes& chords, const SongTiming* timing) {
     if (const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, timing))
-        return window_row_view(*row, chords);
+        return window_row_view(*row, chords, timing);
     return std::nullopt;
 }
 
@@ -267,7 +275,7 @@ std::optional<WindowRowView> squeeze_window_view(const Activation& act, size_t k
 std::optional<WindowRowView> early_fill_window_view(const Activation& act,
                                                     const ChordTimes& chords) {
     if (const std::optional<WindowEnds> row = early_fill_row(act, chords))
-        return window_row_view(*row, chords);
+        return window_row_view(*row, chords, nullptr);
     return std::nullopt;
 }
 

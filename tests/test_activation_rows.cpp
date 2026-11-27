@@ -23,10 +23,15 @@
 #include "app/analysis.h"
 #include "app/display_format.h"
 #include "app/path_view.h"
+#include "core/model.h"  // flatten_paths
 #include "core/note_window.h"
 #include "core/squeeze_rating.h"
+#include "core/timing.h"  // format_measure
 #include "analyzed_chart.h"
+#include "overlap_chart.h"  // overlap_song
 #include "record_fixtures.h"
+#include "search/engine.h"  // run_search
+#include "search/pather.h"  // search_graph, SearchSettings
 #include "song_details_fixtures.h"
 
 using namespace hydra;
@@ -2443,6 +2448,63 @@ TEST_CASE("dynamic hit window: the checks never move a squeeze row's figure, at 
         }
         // Each speed's walk met real squeeze rows; with none it checked nothing.
         CHECK(rows > 0);
+    }
+}
+
+// A3.7. The overlap note under a squeeze's Dynamic Hit Window row. On every
+// path the search returns for the overlap chart (tests/overlap_chart.h), a
+// row carries the note exactly when its own ends say the overlap check
+// failed (WindowEnds::overlap_failed). The note is in Warning ink, starts
+// with kOverlapFailureNote and names the chord the check recorded
+// (WindowEnds::overlap_chord) by its notation and its measure. At the top
+// speed the chart holds such a squeeze; at the normal speed no row does, so
+// no row shows the note.
+TEST_CASE("dynamic hit window: the overlap note names the chord the check recorded, at top speed only") {
+    for (const int speed : {kMaxSpeedPercent, kNormalSpeedPercent}) {
+        CAPTURE(speed);
+        const Song song = overlapchart::overlap_song(speed);
+        const ChordTimes chords = chord_times(song);
+        const SongTiming& timing = song.timing();
+        const ScoreGraph graph = search_graph(song, SearchSettings{});
+        const std::vector<Path> paths = run_search(graph, test::wide_search());
+        int rows = 0;
+        int noted = 0;
+        for (const Path* p : flatten_paths(paths)) {
+            CAPTURE(p->pathstring());
+            const std::vector<Activation> acts = p->all_activations();
+            const ActivationsView view = build_activations(*p, HydraRecord{}, &timing, chords);
+            REQUIRE(view.acts.size() == acts.size());
+            for (size_t i = 0; i < acts.size(); ++i) {
+                const Activation& act = acts[i];
+                CAPTURE(i);
+                REQUIRE(view.acts[i].squeeze_windows.size() == act.sqinouts.size());
+                for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                    const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, &timing);
+                    if (!ends) continue;
+                    CAPTURE(k);
+                    ++rows;
+                    REQUIRE(view.acts[i].squeeze_windows[k].has_value());
+                    const std::optional<InkRun>& note = view.acts[i].squeeze_windows[k]->overlap_note;
+                    CHECK(note.has_value() == ends->overlap_failed());
+                    if (!note || !ends->overlap_failed()) continue;
+                    ++noted;
+                    const size_t c = static_cast<size_t>(*ends->overlap_chord);
+                    CAPTURE(note->text);
+                    CHECK(note->ink == Ink::Warning);
+                    CHECK(note->text.rfind(kOverlapFailureNote, 0) == 0);
+                    CHECK(note->text.find(chords.chords[c].notationstr()) != std::string::npos);
+                    CHECK(note->text.find(format_measure(timing, chords.ticks[c])) != std::string::npos);
+                }
+            }
+        }
+        // The walk met squeeze rows; with none it checked nothing.
+        CHECK(rows > 0);
+        // The chart is written so the top speed holds a squeeze whose overlap
+        // check fails and the normal speed holds none.
+        if (speed == kMaxSpeedPercent)
+            CHECK(noted > 0);
+        else
+            CHECK(noted == 0);
     }
 }
 

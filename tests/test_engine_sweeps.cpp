@@ -36,6 +36,7 @@
 #include "corpus_fixtures.h"  // sweep_settings, kSweepDepthScores
 #include "corpus_util.h"
 #include "load_util.h"  // load_songbytes_chart
+#include "overlap_chart.h"  // overlap_song
 #include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "record_fixtures.h"
@@ -1117,46 +1118,7 @@ TEST_CASE("safe paths: the Path Builder does not change") {
 
 namespace {
 
-// A chart at 120 BPM, 192 ticks a beat, built so that at the game's top speed
-// (a beat is 10 ms there) a squeeze-in's squeezed note, pressed early, lands
-// before the window of the same-pad note just before it opens, while the
-// squeeze's sum is still safe. At the normal speed the same ticks are fifty
-// times further apart and no window reaches another note.
-//
-// A kick on every beat up to the activation chord, two phrases that bank two
-// bars, and a fill whose last note is the activation chord, a kick and a Red.
-// Two bars after it (kSafeEndTick) Star Power would end. A lone Red phrase
-// just after that end (kNearSqinTick) is squeezed in at the normal speed; at
-// the top speed it is a hair past the end. Its bar moves the end two measures
-// on, and a lone Red phrase twelve beats after that (kFarSqinTick) is the
-// squeeze-in the top speed checks. A Red 38 ticks (about 2 ms at the top
-// speed) before it shares its pad, and a Yellow one beat before that keeps
-// that Red's window narrow. Nothing follows the last phrase, so its window is
-// wide on the late side.
-constexpr int64_t kOverlapActivationTick = 19392;
-constexpr int64_t kSafeEndTick = kOverlapActivationTick + 3072;
-constexpr int64_t kNearSqinTick = kSafeEndTick + 19;
-constexpr int64_t kFarSqinTick = kSafeEndTick + 1536 + 2304;
-constexpr int64_t kSamePadTick = kFarSqinTick - 38;
-constexpr int64_t kYellowTick = kSamePadTick - 192;
-
-Song overlap_song(int speed_percent) {
-    std::string lines;
-    for (int64_t t = 0; t <= kOverlapActivationTick; t += 192) lines += testchart::line(t, "N 0 0");
-    lines += testchart::line(kOverlapActivationTick, "N 1 0");
-    lines += testchart::line(0, "S 2 384");
-    lines += testchart::line(768, "S 2 384");
-    lines += testchart::line(kOverlapActivationTick - 192, "S 64 192");
-    lines += testchart::line(kNearSqinTick, "N 1 0");
-    lines += testchart::line(kNearSqinTick, "S 2 1");
-    lines += testchart::line(kYellowTick, "N 2 0");
-    lines += testchart::line(kSamePadTick, "N 1 0");
-    lines += testchart::line(kFarSqinTick, "N 1 0");
-    lines += testchart::line(kFarSqinTick, "S 2 1");
-    ChartReading reading;
-    reading.speed_percent = speed_percent;
-    return load_songbytes_chart(testchart::chart_bytes(testchart::section("ExpertDrums", lines)), reading);
-}
+using overlapchart::overlap_song;  // the written chart, tests/overlap_chart.h
 
 // Whether the chords at ticks `a` and `b` have a note on one pad (same_pad).
 bool chords_share_pad(const ChordTimes& chords, int64_t a, int64_t b) {

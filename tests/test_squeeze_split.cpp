@@ -93,7 +93,7 @@ TEST_CASE("squeeze_judge_times: the lead is never below zero and each hit lands 
             CHECK(chords.at(*act.squeeze_chord_tick(k)) == std::optional<int>(t.squeeze_chord));
             const std::optional<WindowEnds> ends = squeeze_window_ends(act, k, chords, g->timing);
             REQUIRE(ends.has_value());
-            if (ends->is_short()) return;
+            if (safe_is_short(ends->safe_ms)) return;
             CHECK(inside_window(chords, t.anchor_chord, t.anchor_judge_ms));
             CHECK(inside_window(chords, t.squeeze_chord, t.squeeze_judge_ms));
         });
