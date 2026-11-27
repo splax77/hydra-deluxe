@@ -11,7 +11,7 @@ Hydra opens its sound device once per song and never looks at it again. The only
 The fix has two halves.
 
 1. **Hydra learns the device stopped (AL1).** The device wrapper gets one new answer, "is the device running now", filled by miniaudio's own answer to that question (P4, P5). Hydra adds no rule of its own about what counts as stopped.
-2. **Hydra acts on it (AL2).** The Preview asks that question once a frame, on the UI thread. When the answer is no, it opens a fresh device the way a first load does, and shows the existing orange line only if that fails. The user's ruling "audio should never fail silently" (P32) settles this; it is not a question.
+2. **Hydra acts on it (AL2).** The Preview asks that question once a frame, on the UI thread. When the answer is no, it opens a fresh device the way a first load does, and shows the existing orange line while that fails, trying again on every frame until one opens (AL4). The user's ruling "audio should never fail silently" (P32) settles this; it is not a question.
 
 A third task (AL3) adds the screen test. The plan adds the first tests of the warning line, which has none today (O14).
 
@@ -83,7 +83,7 @@ Uses rows O1, O2, O4, O7, O8, O9, O10. Uses the unchecked premise P30 by name: t
    - Drop the device, then call step 1's function, then call the Transport's `seek_ms` with the Transport's own `now_ms()`. That owner (preview_transport.cpp:69-81) moves the audio to the clock's place and, while the clock plays, sets the audio playing again; the clock itself does not move. Without this step the new device would play from where the old one stopped, behind the clock by as long as the device was dead (P35). The play state and the clock are the transport's and are otherwise not touched (P14, O10). If the new device will not open or start, step 1's own catch runs: no device, no seek, and the existing warning line (O7, O9).
 3. The reopen runs here, on the UI thread, and never inside a miniaudio callback (P10). AL1 registers no callback at all.
 4. The O8 path in `take_notes_job` is not edited (P15). After it drops the device nothing is held, so step 2 does nothing, and the Preview stays muted with its line, as today.
-5. No retry count, delay or limit is added. Each frame asks one question of the device held at that frame. A device that fails to reopen is not held, so nothing asks again until the next first load, exactly as after a failed open today.
+5. No retry count, delay or limit is added. Each frame asks one question of the device held at that frame. A device that fails to reopen is not held; AL4 (`device_failed_` in `PreviewController`) then has every `poll()` try to open one until one opens, so the sound returns when the device does. The O8 failure is the exception: a new device would not fix it, so it is not retried.
 6. The header comments on `audio_warning`, `has_audio_device` and `poll` are reworded to point at the new function as the place the device is opened.
 
 Acceptance criteria. Every test runs with `set_headless(true)` under a restore guard and a factory that builds a real headless `PreviewAudioDevice`, counts its calls and keeps a pointer to the newest device. Today's `counting_factory` always throws (P20), so no existing unit test ever holds a device.

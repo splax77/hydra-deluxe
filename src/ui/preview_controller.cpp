@@ -177,8 +177,10 @@ void PreviewController::take_notes_job() {
             transport_.set_timing(song_->timing().speed_ratio(), result.song_length_ms);
         } catch (const std::exception& e) {
             // The new speed's audio could not be built: still previewable,
-            // just muted, as after a device failure in poll().
+            // just muted. A new device would not fix this, so poll() does
+            // not try one.
             audio_device_.reset();
+            device_failed_ = false;
             audio_warning_ = hydra::app::plain_error_line(e);
         }
         pro_ = notes_job_->pro();
@@ -233,6 +235,7 @@ PreviewController::LoadProgress PreviewController::load_progress() const {
 void PreviewController::close() {
     // Stop the device before the audio it pulls from is destroyed.
     audio_device_.reset();
+    device_failed_ = false;
     transport_.unload();
     job_.reset();  // ResultJobBase's shutdown() joins the worker
     notes_job_.reset();
@@ -309,19 +312,17 @@ void PreviewController::poll() {
         base_job_->start();
         base_started_ = true;
     }
-    // The held device stopped without being asked (PreviewAudioDevice::running
-    // is miniaudio's answer): the sound is brought back, never left silent
-    // (the user's ruling, docs/agents/rulings/ui-and-display.md). This runs on
-    // every call, before the return below. A new device opens where a first
-    // load opens one, and the audio is moved to the clock's place by the
-    // transport's own seek, because the audio did not move while the device was
-    // stopped. If the new device fails, open_audio_device's catch sets the
-    // warning and no device is held.
+    // The sound is brought back, never left silent (the user's ruling,
+    // docs/agents/rulings/ui-and-display.md). A held device that stopped
+    // without being asked (PreviewAudioDevice::running is miniaudio's answer)
+    // counts as a device failure. While the device has failed, every call
+    // opens a new one through open_audio_device until one opens. This runs on
+    // every call, before the return below.
     if (audio_device_ && !audio_device_->running()) {
         audio_device_.reset();
-        open_audio_device();
-        if (audio_device_) transport_.seek_ms(transport_.now_ms());
+        device_failed_ = true;
     }
+    if (device_failed_) open_audio_device();
 
     if (!job_ || !job_->finished()) return;
 
@@ -368,11 +369,24 @@ void PreviewController::open_audio_device() {
             audio_device_->start();
         } catch (const std::exception& e) {
             // The device would not open or would not start (each throws
-            // from PreviewAudioDevice): still previewable, just muted. A
-            // warning, not error_, which the panel treats as fatal.
+            // from PreviewAudioDevice): still previewable, just muted, and
+            // poll() tries again. A warning, not error_, which the panel
+            // treats as fatal.
             audio_device_.reset();
+            device_failed_ = true;
             audio_warning_ = hydra::app::plain_error_line(e);
+            return;
         }
+        device_failed_ = false;
+        audio_warning_.clear();
+        // The audio does not move while no device pulls it, so the
+        // transport's own seek puts it back at the clock's place.
+        transport_.seek_ms(transport_.now_ms());
+    } else {
+        // A chart with no audio has nothing for a device to play: a failure
+        // left from the song before it is over, with its warning.
+        device_failed_ = false;
+        audio_warning_.clear();
     }
 }
 
