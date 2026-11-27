@@ -365,6 +365,36 @@ bool earlier_front_edge(const ChordTimes& chords, const std::vector<WalkSpan>& s
     return false;
 }
 
+// Places each chord of `c` as hit at hit_ms(place), runs same_pad_walk with
+// that hit, and calls visit(e, place, t, spans, i) for each entry e = spans[i]
+// the walk carries out, where t is the hit's time. Around visit it checks what
+// every entry of a lone hit holds, whichever way the hit moved: it is no other
+// hit's, and it names a later or earlier chord that shares the hit's pad, by
+// one of the hit's own notes. Returns how many entries it visited.
+template <typename HitMs, typename Visit>
+size_t for_each_walk_span(const CorpusChart& c, HitMs&& hit_ms, Visit&& visit) {
+    size_t entries = 0;
+    for (size_t place = 0; place < c.chords.chords.size(); ++place) {
+        const int p = static_cast<int>(place);
+        const double t = hit_ms(p);
+        std::vector<WalkSpan> spans;
+        (void)same_pad_walk(c.chords, PlacedHit{p, t, {}}, std::nullopt, &spans);
+        const Chord::NoteList own = c.chords.chords[place].note_list(true);
+        for (size_t i = 0; i < spans.size(); ++i) {
+            const WalkSpan& e = spans[i];
+            CAPTURE(place);
+            CAPTURE(e.chord_place);
+            ++entries;
+            CHECK_FALSE(e.is_other);
+            visit(e, p, t, spans, i);
+            CHECK(chords_share_pad(c.chords, place, static_cast<size_t>(e.chord_place)));
+            REQUIRE(e.pad_note < own.size());
+            CHECK_FALSE(notes_on_pad(c.chords, static_cast<size_t>(e.chord_place), own[e.pad_note]).empty());
+        }
+    }
+    return entries;
+}
+
 // Every squeeze of every stored path with a placement, as its two placed hits
 // (squeeze_judge_times) and the squeeze's kind.
 template <typename Visit>
@@ -382,29 +412,15 @@ void for_each_placed_squeeze(const CorpusChart& c, Visit&& visit) {
 
 TEST_CASE("same_pad_walk spans: a hit moved late holds each later same-pad chord from the hit to its back edge") {
     const CorpusChart c = burnout_at(kMaxSpeedPercent);
-    size_t entries = 0;
-    for (size_t place = 0; place < c.chords.chords.size(); ++place) {
-        const int p = static_cast<int>(place);
-        const double t = closes_ms(c.chords, p);
-        std::vector<WalkSpan> spans;
-        (void)same_pad_walk(c.chords, PlacedHit{p, t, {}}, std::nullopt, &spans);
-        const Chord::NoteList own = c.chords.chords[place].note_list(true);
-        for (size_t i = 0; i < spans.size(); ++i) {
-            const WalkSpan& e = spans[i];
-            CAPTURE(place);
-            CAPTURE(e.chord_place);
-            ++entries;
-            CHECK_FALSE(e.is_other);
+    const size_t entries = for_each_walk_span(
+        c, [&](int p) { return closes_ms(c.chords, p); },
+        [&](const WalkSpan& e, int p, double t, const std::vector<WalkSpan>& spans, size_t i) {
             CHECK(e.chord_place > p);
             CHECK(e.end_ms == closes_ms(c.chords, e.chord_place));
             CHECK_FALSE(e.end_strict);
             CHECK((e.start_ms == t || earlier_front_edge(c.chords, spans, i, e.start_ms)));
             CHECK(e.start_strict);
-            CHECK(chords_share_pad(c.chords, place, static_cast<size_t>(e.chord_place)));
-            REQUIRE(e.pad_note < own.size());
-            CHECK_FALSE(notes_on_pad(c.chords, static_cast<size_t>(e.chord_place), own[e.pad_note]).empty());
-        }
-    }
+        });
     // At the top speed windows reach their neighbours; with no entry the case
     // checked nothing.
     CHECK(entries > 0);
@@ -412,19 +428,9 @@ TEST_CASE("same_pad_walk spans: a hit moved late holds each later same-pad chord
 
 TEST_CASE("same_pad_walk spans: a hit moved early holds each earlier same-pad chord up to the hit") {
     const CorpusChart c = burnout_at(kMaxSpeedPercent);
-    size_t entries = 0;
-    for (size_t place = 0; place < c.chords.chords.size(); ++place) {
-        const int p = static_cast<int>(place);
-        const double t = opens_ms(c.chords, p);
-        std::vector<WalkSpan> spans;
-        (void)same_pad_walk(c.chords, PlacedHit{p, t, {}}, std::nullopt, &spans);
-        const Chord::NoteList own = c.chords.chords[place].note_list(true);
-        for (size_t i = 0; i < spans.size(); ++i) {
-            const WalkSpan& e = spans[i];
-            CAPTURE(place);
-            CAPTURE(e.chord_place);
-            ++entries;
-            CHECK_FALSE(e.is_other);
+    const size_t entries = for_each_walk_span(
+        c, [&](int p) { return opens_ms(c.chords, p); },
+        [&](const WalkSpan& e, int p, double t, const std::vector<WalkSpan>& spans, size_t i) {
             CHECK(e.chord_place < p);
             CHECK(e.end_ms == t);
             CHECK(e.end_strict);
@@ -434,11 +440,7 @@ TEST_CASE("same_pad_walk spans: a hit moved early holds each earlier same-pad ch
                 CHECK(earlier_front_edge(c.chords, spans, i, e.start_ms));
             else
                 CHECK(e.start_ms == opens_ms(c.chords, e.chord_place));
-            CHECK(chords_share_pad(c.chords, place, static_cast<size_t>(e.chord_place)));
-            REQUIRE(e.pad_note < own.size());
-            CHECK_FALSE(notes_on_pad(c.chords, static_cast<size_t>(e.chord_place), own[e.pad_note]).empty());
-        }
-    }
+        });
     CHECK(entries > 0);
 }
 
