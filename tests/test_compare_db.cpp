@@ -1,7 +1,9 @@
 // hydra_compare_db's comparison (tools/compare_db) on real database files:
 // the record-layout files real hydra_batch runs wrote (testdata/replay/
 // compare_db/README.md says how) and the v1.8.4 files a real release wrote
-// (testdata/store/README.md). Each expected count is worked out here by
+// (testdata/store/README.md). Those files' charts tables are empty, so the
+// naming-copy case saves a real scan of a corpus chart and a copy of it
+// through the store. Each expected count is worked out here by
 // reading both files row by row with plain SELECTs and matching the rows in
 // C++, never by running the tool's own SQL again.
 
@@ -18,11 +20,16 @@
 
 #include <sqlite3.h>
 
+#include "app/analysis.h"  // discover_charts, save_scan_as_library
 #include "compare_db/db_compare.h"
 #include "compare_db/key_rules.h"
 #include "compare_db/summary_only.h"
 #include "core/winstr.h"
+#include "corpus_fixtures.h"  // scanned_copy
 #include "corpus_util.h"
+#include "parse/chart_files.h"  // find_song_ini
+#include "store/chart_index.h"
+#include "store/record_store.h"
 #include "db_file_util.h"
 #include "temp_util.h"
 #include "testdata_dirs.h"
@@ -220,6 +227,26 @@ std::string count_line(const std::string& table, const Expected& e) {
 const char* const kRecordFiles[] = {"profiles-default-only.db", "profiles-default-first.db",
                                     "profiles-legacy-first.db"};
 
+// Saves `items` as the library of a new store file at `path`, in the items'
+// order, and gives the notes path of the row the store's own chart index
+// (ChartIndex::naming) says names chart `md5`. The file is then put in
+// rollback-journal mode, as the checked-in files are, so the tool's read-only
+// open reads it without a WAL file beside it.
+std::string save_library(const std::string& path, const std::vector<hydra::app::ScanItem>& items,
+                         const std::string& md5) {
+    std::string naming;
+    {
+        hydra::store::RecordStore store(path);
+        REQUIRE_FALSE(hydra::app::save_scan_as_library(store, items).has_value());
+        const hydra::store::ChartIndex index = store.chart_index();
+        const hydra::store::ChartLibraryEntry* row = index.naming(md5);
+        REQUIRE(row != nullptr);
+        naming = row->notespath;
+    }
+    hydra::test::exec_on_file(path, "PRAGMA journal_mode=DELETE");
+    return naming;
+}
+
 }  // namespace
 
 TEST_CASE("compare_db: a real file compared with a copy of itself differs in no table") {
@@ -368,6 +395,89 @@ TEST_CASE("compare_db: --summary-only finds a real record file the same as a cop
         std::ostringstream report;
         CHECK(compare_db::compare_summary(file, copy.path, report));
     }
+}
+
+// A real scan: one corpus song folder, plus a scratch folder holding a second
+// copy of its chart, so the library lists one chart twice. File A saves the
+// scan's rows as found; file B saves the same rows with the chart's two copies
+// the other way round. Both files hold the same charts rows, so the whole-row
+// comparison finds them alike, yet the store names the chart by a different
+// copy in each.
+TEST_CASE("compare_db: two libraries with the same rows that name a chart by different copies differ") {
+    // A chart with a song.ini, so its copy is a whole song folder the scan
+    // reads as it reads the original.
+    std::string chart;
+    for (const std::string& p : corpus::chart_paths())
+        if (!hydra::find_song_ini(hydra::parent_folder(p)).empty()) {
+            chart = p;
+            break;
+        }
+    REQUIRE_FALSE(chart.empty());
+    const std::string copy_tag = "compare_db_naming_copy";
+    // Emptied first: a crashed run may have left its copy behind.
+    testtemp::remove_dir(testtemp::temp_dir(copy_tag));
+    const hydra::store::ChartLibraryEntry copy = corpus::scanned_copy(chart, copy_tag, "unused");
+    auto [items, errors] = hydra::app::discover_charts({hydra::parent_folder(chart), copy.rootfolder});
+    testtemp::remove_dir(copy.rootfolder);
+    REQUIRE(errors.empty());
+
+    // The chart's rows in scan order, and which charts the scan found more
+    // than once.
+    std::vector<size_t> copies;
+    std::map<std::string, int> rows_of;
+    for (size_t i = 0; i < items.size(); ++i) {
+        ++rows_of[items[i].md5];
+        if (items[i].md5 == copy.md5) copies.push_back(i);
+    }
+    REQUIRE(copies.size() == 2);
+    REQUIRE(items[copies[0]].notespath != items[copies[1]].notespath);
+    int64_t charts_with_copies = 0;
+    for (const auto& [md5, n] : rows_of)
+        if (n > 1) ++charts_with_copies;
+
+    std::vector<hydra::app::ScanItem> swapped = items;
+    std::swap(swapped[copies[0]], swapped[copies[1]]);
+    const testtemp::ScopedFile a("compare_db_naming_a", ".db");
+    const testtemp::ScopedFile b("compare_db_naming_b", ".db");
+    // The premise, from the store's own owner: each file names the chart by
+    // the copy that comes first in its rows.
+    REQUIRE(save_library(a.path, items, copy.md5) == items[copies[0]].notespath);
+    REQUIRE(save_library(b.path, swapped, copy.md5) == items[copies[1]].notespath);
+
+    // The charts rows themselves are the same in both files.
+    const Expected rows = expected_counts(read_rows(a.path, "SELECT * FROM charts"),
+                                          read_rows(b.path, "SELECT * FROM charts"), columns_of(a.path, "charts"));
+    REQUIRE(rows.differ == 0);
+
+    const compare_db::TableResult r = keyed_result(a.path, b.path, "charts");
+    CHECK(r.rows_compared == rows.compared);
+    CHECK(r.rows_differ == 0);
+    CHECK(r.naming_compared == charts_with_copies);
+    CHECK(r.naming_differ == 1);
+    REQUIRE(r.naming_differing_keys.size() == 1);
+    CHECK(r.naming_differing_keys[0].find(copy.md5) != std::string::npos);
+    CHECK(r.differs());
+
+    // The report names the chart, and counts the files as different, with
+    // and without --summary-only.
+    for (const bool summary : {false, true}) {
+        CAPTURE(summary);
+        std::ostringstream report;
+        const bool same = summary ? compare_db::compare_summary(a.path, b.path, report)
+                                  : compare_db::compare_files(a.path, b.path, report, compare_db::keyed_spec);
+        INFO(report.str());
+        CHECK_FALSE(same);
+        CHECK(report_line(report.str(), "charts") == count_line("charts", rows));
+        CHECK(report.str().find("  naming copy differs: " + r.naming_differing_keys[0] + "\n") != std::string::npos);
+    }
+
+    // A file compared with a copy of itself names every chart the same way.
+    const testtemp::ScopedFile a_again = scratch_copy(a.path);
+    const compare_db::TableResult same = keyed_result(a.path, a_again.path, "charts");
+    CHECK(same.naming_compared == charts_with_copies);
+    CHECK(same.naming_differ == 0);
+    CHECK(same.naming_differing_keys.empty());
+    CHECK_FALSE(same.differs());
 }
 
 TEST_CASE("compare_db: a missing or unreadable file is an error, never a verdict") {

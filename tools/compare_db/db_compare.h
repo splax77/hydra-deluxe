@@ -87,6 +87,13 @@ struct TableSpec {
     // must match rows another way (a column one file numbers for itself, for
     // instance) supplies its own; it is given kSchemaA or kSchemaB.
     std::function<std::string(const char* schema)> rows_sql;
+    // When set, a shared column whose equal values mark rows as copies of one
+    // item, the first copy in rowid order naming it (kNamingTable in
+    // key_rules.h says which table). Two files with the same rows can still
+    // name a different copy, so for each value both files hold, with more than
+    // one row in either, the first rows are compared too. Needs the table's
+    // own rows: a spec with rows_sql and this set is refused.
+    std::string copies_column;
 };
 
 // What a comparison found in one table.
@@ -101,10 +108,16 @@ struct TableResult {
     // The first differing keys, each written as `col=value, ...` with SQL's
     // own quoting of each value. At most the max_keys the caller asked for.
     std::vector<std::string> differing_keys;
+    // With a spec's copies_column: the values both files hold with more than
+    // one row in either, how many of those are named by a different first
+    // row, and the first of those values, written as differing_keys are.
+    int64_t naming_compared = 0;
+    int64_t naming_differ = 0;
+    std::vector<std::string> naming_differing_keys;
 
     bool differs() const {
         return only_in_a || only_in_b || !columns_only_in_a.empty() || !columns_only_in_b.empty() ||
-               rows_differ != 0;
+               rows_differ != 0 || naming_differ != 0;
     }
 };
 
@@ -118,6 +131,8 @@ TableSpec default_spec(const FilePair& pair, const std::string& table);
 TableResult compare_table(const FilePair& pair, const TableSpec& spec, size_t max_keys);
 
 // The report's line for one table, then one indented line per differing key.
+// A table whose naming rows were compared gets an indented count line and one
+// indented line per value named by a different row.
 void print_result(std::ostream& out, const TableResult& result);
 
 // How many differing keys the report names per table. The requirement
