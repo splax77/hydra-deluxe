@@ -1,8 +1,6 @@
 #include "endscreen.h"
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
+#include "win_include.h"
 
 #include <sstream>
 #include <string_view>
