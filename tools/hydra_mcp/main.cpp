@@ -217,8 +217,9 @@ std::string local_time(const FILETIME* ft) {
         GetLocalTime(&st);
     }
     char buf[64];
-    std::snprintf(buf, sizeof(buf), "%04u-%02u-%02u %02u:%02u:%02u", st.wYear, st.wMonth, st.wDay,
-                  st.wHour, st.wMinute, st.wSecond);
+    std::snprintf(buf, sizeof(buf), "%04u-%02u-%02u %02u:%02u:%02u", unsigned{st.wYear},
+                  unsigned{st.wMonth}, unsigned{st.wDay}, unsigned{st.wHour}, unsigned{st.wMinute},
+                  unsigned{st.wSecond});
     return buf;
 }
 
@@ -576,9 +577,8 @@ public:
     std::string send(const std::string& line) {
         std::lock_guard lock(mu_);
         try {
-            auto [ok, text, prefix] = command(line);
-            (void)ok;
-            return cap_reply(prefix + text);
+            const auto reply = command(line);
+            return cap_reply(std::get<2>(reply) + std::get<1>(reply));
         } catch (const HydraGone& e) {
             return cap_reply(e.message);
         }
@@ -590,16 +590,14 @@ public:
         std::lock_guard lock(mu_);
         if (!timeout) return send(line);
         try {
-            auto [s, prefix] = live_session();
+            const auto [s, prefix] = live_session();
             const double old = s->timeout;
-            auto [ok, text, p1] = command("timeout " + shortest(*timeout));
-            (void)p1;
-            if (ok) {
-                std::string p2;
-                std::tie(ok, text, p2) = command(line);
+            auto reply = command("timeout " + shortest(*timeout));
+            if (std::get<0>(reply)) {
+                reply = command(line);
                 if (session_.get() == s) command("timeout " + shortest(old));
             }
-            return cap_reply(prefix + text);
+            return cap_reply(prefix + std::get<1>(reply));
         } catch (const HydraGone& e) {
             return cap_reply(e.message);
         }
@@ -874,7 +872,9 @@ private:
         const auto got = s->pipe.read_line(reply, to_ms(wait_s));
         if (got == hydra_mcp::PipeClient::Read::closed) throw HydraGone{kill_report(*s, std::nullopt)};
         if (got == hydra_mcp::PipeClient::Read::timed_out)
-            throw HydraGone{kill_report(*s, "Hydra did not answer within " + fmt_g(wait_s) + " s")};
+            throw HydraGone{kill_report(*s, "Hydra did not answer within " + fmt_g(wait_s) +
+                                                " s, the timeout in force (" + fmt_g(s->timeout) +
+                                                " s) plus the helper's " + fmt_g(kReplyMarginS) + " s")};
         ++s->commands;
         const json msg = json::parse(reply, nullptr, false);
         const auto timeout = seconds_field(msg, "timeout");
@@ -1022,9 +1022,9 @@ void add(mcp::Server& server, const std::string& name, const std::string& descri
     tool.description = description;
     tool.input_schema = input_schema(name, params);
     tool.output_schema = output_schema(name);
-    tool.handler = [body = std::move(body)](const json& args) {
+    tool.handler = [fn = std::move(body)](const json& args) {
         try {
-            std::string text = body(args);
+            std::string text = fn(args);
             mcp::ToolResult r = mcp::ToolResult::ok(text);
             r.structured = json{{"result", std::move(text)}};
             return r;

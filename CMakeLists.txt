@@ -1004,6 +1004,8 @@ target_link_libraries(hydra_mcp_protocol PRIVATE hydra_warnings)
 add_executable(hydra_mcp tools/hydra_mcp/main.cpp tools/hydra_mcp/win_process.cpp)
 target_link_libraries(hydra_mcp PRIVATE hydra_mcp_protocol sqlite3 hydra_warnings)
 add_dependencies(hydra_tests hydra_mcp hydra_uitest)
+# The test reads the raw live pipe with the helper's own pipe and process code.
+target_sources(hydra_tests PRIVATE tools/hydra_mcp/win_process.cpp)
 target_compile_definitions(hydra_tests PRIVATE
     HYDRA_MCP_EXE="$<TARGET_FILE:hydra_mcp>"
     HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"

@@ -1,5 +1,6 @@
 #include "win_process.h"
 
+#include <functional>
 #include <memory>
 #include <thread>
 
