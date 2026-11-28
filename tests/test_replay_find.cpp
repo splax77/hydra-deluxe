@@ -26,7 +26,7 @@ using namespace hydra;
 namespace {
 
 // find's own scan of the corpus, read once.
-const std::vector<store::ChartLibraryEntry>& scanned_corpus() {
+const std::vector<store::ChartLibraryEntry>& find_corpus_library() {
     static const std::vector<store::ChartLibraryEntry> rows = find_library({corpus::root()}, "");
     return rows;
 }
@@ -48,7 +48,7 @@ bool same_chart(const store::ChartLibraryEntry& a, const store::ChartLibraryEntr
 
 TEST_CASE("replay find: a folder chart's notes file is the one pick_notes_file takes from its folder") {
     int folder_charts = 0;
-    for (const store::ChartLibraryEntry& e : scanned_corpus()) {
+    for (const store::ChartLibraryEntry& e : find_corpus_library()) {
         const FoundChart c = found_chart(e);
         if (c.container) continue;
         ++folder_charts;
@@ -66,7 +66,7 @@ TEST_CASE("replay find: a folder chart's notes file is the one pick_notes_file t
 }
 
 TEST_CASE("replay find: a folder chart's stems are exactly the files is_song_stem accepts") {
-    for (const store::ChartLibraryEntry& e : scanned_corpus()) {
+    for (const store::ChartLibraryEntry& e : find_corpus_library()) {
         const FoundChart c = found_chart(e);
         if (c.container) {
             CHECK(c.stems.empty());
@@ -84,7 +84,7 @@ TEST_CASE("replay find: a folder chart's stems are exactly the files is_song_ste
 }
 
 TEST_CASE("replay find: a search returns the rows the library search box matches") {
-    const std::vector<store::ChartLibraryEntry>& library = scanned_corpus();
+    const std::vector<store::ChartLibraryEntry>& library = find_corpus_library();
     REQUIRE_FALSE(library.empty());
     int searched = 0;
     for (const app::SearchTip& tip : app::search_tips()) {
@@ -120,7 +120,7 @@ TEST_CASE("replay find: a search returns the rows the library search box matches
 }
 
 TEST_CASE("replay find: a hash returns every row carrying it") {
-    const std::vector<store::ChartLibraryEntry>& library = scanned_corpus();
+    const std::vector<store::ChartLibraryEntry>& library = find_corpus_library();
     REQUIRE_FALSE(library.empty());
     for (const store::ChartLibraryEntry& e : library) {
         CAPTURE(e.notespath);
@@ -139,6 +139,6 @@ TEST_CASE("replay find: a search with a bad filter value is refused with the sea
     const std::string text = "stars:" + std::to_string(kMaxStars + 1);
     const app::LibraryQuery q = app::parse_library_query(text);
     REQUIRE_FALSE(q.errors.empty());
-    CHECK_THROWS_WITH_AS(find_rows(scanned_corpus(), FindRequest{text, ""}),
+    CHECK_THROWS_WITH_AS(find_rows(find_corpus_library(), FindRequest{text, ""}),
                          q.errors.front().c_str(), std::runtime_error);
 }
