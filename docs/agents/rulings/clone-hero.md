@@ -65,6 +65,8 @@ Under Confirmed are the user's exact words, filed with the user's approval or th
 - **2026-11-28** "this is actually an issue that can come up at normal speed as well, and the way to handle it is to intentionally play the wrong note when you want to skip a fill. that wrong note will satisfy the activation note's hit window" (session 1facfd36)
 - **2026-11-28** "you can just... aim for a bigger window? you dont have to cut it so close" (session 1facfd36)
 - **2026-11-28** "for the squeeze window, i will allow one arbitrary number - aim for a 5ms safety margin" (session f9168c5d)
+- **2026-11-28** "i asked for a safety margin of 5ms. that means 5ms on top of whatever the squeeze already calls for. i don't know why you chose to interpret it as aim for a fixed 5ms on everything. that doesnt even make sense." (session f9168c5d)
+- **2026-11-28** "why do you need new code for this? hydra already knows what the activation chord is. you just need to pick something different" (session f9168c5d)
 
 
 
