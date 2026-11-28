@@ -1,7 +1,7 @@
 // The name a practice-section marker shows, as Clone Hero shows it. Clone Hero
 // 1.1.0.6142 carries a list of marker names and the words it shows for each;
 // data/clone-hero-1.1.0.6142-section-names.tsv is that list, and
-// tools/gen_section_names.py turns it into section_names_table.cpp.
+// tools/gen_section_names.cpp (hydra_gen_section_names) turns it into section_names_table.cpp.
 #pragma once
 
 #include <cstddef>
