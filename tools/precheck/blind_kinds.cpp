@@ -1,7 +1,9 @@
 #include "blind_kinds.h"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
+#include <string>
 #include <regex>
 #include <stdexcept>
 #include <string_view>
@@ -138,8 +140,44 @@ std::vector<std::string> statements(const std::string& body) {
     return out;
 }
 
-// The expression of every "return <expr>;" in `body` whose expression is not
-// empty, trimmed, in order. A bare "return;" hands nothing back.
+// Masked code `s` with each string and char literal left out whole, its
+// quotes too, and a raw string's prefix with it; a digit separator's quote is
+// left out and its digits kept. The recheck rule reads a returned value and a
+// replacement this way, so a literal adds nothing to either. The inside of a
+// masked literal is spaces, so the next quote of its kind closes it.
+std::string without_literals(const std::string& s) {
+    std::string out;
+    for (size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c == '\'' && i > 0 && i + 1 < s.size() && std::isalnum(static_cast<unsigned char>(s[i - 1])) &&
+            std::isalnum(static_cast<unsigned char>(s[i + 1])))
+            continue;  // a digit separator
+        if (c != '"' && c != '\'') {
+            out += c;
+            continue;
+        }
+        if (c == '"' && !out.empty() && out.back() == 'R') {
+            // A raw string's prefix (R, u8R, uR, UR or LR) goes with it.
+            size_t p = out.size() - 1;
+            for (const char* pre : {"u8", "u", "U", "L"}) {
+                const size_t n = std::char_traits<char>::length(pre);
+                if (p >= n && out.compare(p - n, n, pre) == 0) {
+                    p -= n;
+                    break;
+                }
+            }
+            if (p == 0 || !word_char(out[p - 1])) out.erase(p);
+        }
+        const size_t close = s.find(c, i + 1);
+        if (close == std::string::npos) break;
+        i = close;
+    }
+    return out;
+}
+
+// The expression of every "return <expr>;" in `body` whose expression, read
+// without its literals, is not empty, trimmed, in order. A bare "return;"
+// hands nothing back.
 std::vector<std::string> returned_values(const std::string& body) {
     std::vector<std::string> out;
     const std::string_view word = "return";
@@ -154,7 +192,7 @@ std::vector<std::string> returned_values(const std::string& body) {
             else if (c == ';' && depth == 0) break;
             if (depth < 0) break;
         }
-        const std::string e = hydra::trim(body.substr(i + word.size(), k - i - word.size()));
+        const std::string e = hydra::trim(without_literals(body.substr(i + word.size(), k - i - word.size())));
         if (!e.empty()) out.push_back(e);
     }
     return out;
@@ -809,7 +847,7 @@ std::vector<HitRow> sort_replacement(KindsCopy& copy, const KindsFile& f, Span s
                                       : "the helper " + name + " has no definition that returns a lambda in reach")};
     }
     if (is_identifier(inner)) return per_caller(copy, f, f.view.line_of(start), inner, hook, row, followed);
-    return {unsorted(row, "the replacement is neither a lambda, a helper call nor a parameter: " + one_space(inner))};
+    return {unsorted(row, "the replacement is neither a lambda, a helper call nor a parameter: " + one_space(without_literals(inner)))};
 }
 
 // The folder `real` (the copy path `rel`) walked as cpp_files_under says.

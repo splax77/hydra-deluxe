@@ -21,6 +21,7 @@
 #include "app/config.h"  // chartmode_key
 #include "core/rules.h"
 #include "core/strutil.h"
+#include "core/winstr.h"  // os_path
 #include "json.hpp"
 #include "load_util.h"  // the loaders' test forms, kTestFillRule
 #include "parse/chart_files.h"
@@ -134,8 +135,9 @@ inline hydra::app::AnalysisResult first_analyzed_with_paths(
     return std::move(first_chart_with_paths(settings).result);
 }
 
+// `path` is UTF-8, opened through hydra::os_path.
 inline std::string read_bytes(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(hydra::os_path(path), std::ios::binary);
     if (!f) throw std::runtime_error("cannot open: " + path);
     std::stringstream ss;
     ss << f.rdbuf();

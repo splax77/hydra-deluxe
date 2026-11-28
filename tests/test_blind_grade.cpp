@@ -62,11 +62,13 @@ TEST_CASE("blind grade: the kept grade's slice ranges read back, with and withou
 
 namespace {
 
-// The commit the kept grade was run on. The kept grade's slice files have its
-// line counts (557 and 1388 lines): 3ed0e6e15 is the last commit before
-// uitest_details.cpp lost five lines, and the kept grade's harness lines
+// The commit the kept grade was run on. It is the one commit whose files give
+// every line the kept grade names: its slice files have the kept line counts
+// (557 and 1388 lines), and the kept grade's harness lines
 // (uitest_harness.h:196, uitest_harness.cpp:206, 213 and 353) are its seams.
-const char* const kGradedCommit = "3ed0e6e1584c16df138e51394828f8a3b502d2eb";
+// The commit before it has the harness's seams at other lines, and the one
+// after it has a shorter uitest_details.cpp.
+const char* const kGradedCommit = "ebcae5eeff43d2d2aaeebf2bb76fe517b05770e7";
 
 // The blind copy of kGradedCommit, made once in a temp folder and shared.
 struct GradedCopy {
