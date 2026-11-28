@@ -4,8 +4,9 @@
 // chart's own first notes, so the same chart and drum setting always shuffle
 // the same way. apply_note_shuffle repeats that on a finished chord list. It
 // is built from the code of the decoded reference,
-// docs/audit/note-shuffle/probes/capped/shuffle_ref_capped.py, which the game
-// tests in docs/audit/note-shuffle/game-tests matched.
+// docs/audit/note-shuffle/probes/capped/shuffle_ref_capped.py (removed;
+// `git show 24e2e2541:docs/audit/note-shuffle/probes/capped/shuffle_ref_capped.py`),
+// which the game tests in docs/audit/note-shuffle/game-tests matched.
 
 #ifndef HYDRA_PARSE_NOTE_SHUFFLE_H
 #define HYDRA_PARSE_NOTE_SHUFFLE_H

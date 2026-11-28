@@ -7,7 +7,7 @@ I6-138, I6-139, I6-140, I6-145, I6-157 (beyond OM:33 and rule 15), I6-161 (beyon
 
 ## I6-138 main session greps exit-3 quotes
 Question: who checks that an exit-3 PASS quote really sits in the cited file, and with what.
-Homes: AM:87 only (the main session greps the quoted words; names docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py as "one"; legend rule for shortened file names). checkquotes.py exists (briefs/checkquotes.py, with common.md and packets.py beside it). Searched docs/agents, CLAUDE.md, G (py, lib, README), agents, skills, M, tools, .claude/commands for "checkquotes", "exit 3", "legend": no other home. One home. K8 not shown (AM says "is one", not "owns").
+Homes: AM:87 only (the main session greps the quoted words; names `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` (removed; `git show 24e2e2541:docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`) as "one"; legend rule for shortened file names). checkquotes.py exists (briefs/checkquotes.py, with common.md and packets.py beside it). Searched docs/agents, CLAUDE.md, G (py, lib, README), agents, skills, M, tools, .claude/commands for "checkquotes", "exit 3", "legend": no other home. One home. K8 not shown (AM says "is one", not "owns").
 Edges: main vs agent: AM:87 gives the grep to the main session; AM:83 gives the PASS (the quote names both sides) to the checker agent. Card writers: not applicable. Limit: no number. Test holding equal: none.
 
 ## I6-139 where checkers search for rulings

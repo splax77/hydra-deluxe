@@ -368,8 +368,9 @@ TEST_CASE("Note Shuffle: the gameplay video's chart shuffles into the chords the
     // (docs/clone-hero/02-note-list.md NL-71). The input is the video chart's
     // notes from the video scout's MIDI dump, and each expected chord is the
     // chord the video's frames showed at that tick; the chart file itself is
-    // not in the repo. docs/audit/note-shuffle/verify/check_video.py lists
-    // both, as `chart` and `seen`.
+    // not in the repo. docs/audit/note-shuffle/verify/check_video.py (removed;
+    // `git show 24e2e2541:docs/audit/note-shuffle/verify/check_video.py`)
+    // lists both, as `chart` and `seen`.
     std::vector<SongTimestamp> seq = sequence_of(
         {{2640, "n...."}, {2700, "n...."}, {2760, "n...."}, {2820, ".n..."}, {2880, "..n.."}, {2940, "...n."},
          {3000, "....n"}, {3060, "....n"}, {3120, "....n"}, {3180, "....n"}, {3240, "....n"}, {3300, "....n"},

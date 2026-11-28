@@ -124,7 +124,7 @@ H = C:\Users\Patrick\Downloads\Hydra\hydra-test, G = C:\Users\Patrick\.claude\ga
 
 ### L-F11-13
 **Verdict:** PASS (P). The row was NOT VERIFIED, so I read the homes myself.
-**Homes read:** C:\Users\Patrick\.claude\tools\session_cards\common.py:33-36 (PROJECT_NAME, DEFAULT_MEMORY, HYDRA_REPO; this file has moved out of H/tools); H/tools/check_pointers.py:30 `MEMORY_DEFAULT` (same project folder, same memory path); H/tools/agent_cost.py:31; H/tools/effort_test_taint.py:31 (C:/Users/Patrick/Downloads/Hydra/hydra-test); G/delete_rule.py:17; G/tests/test_ref_judge.py:686 (same project folder name).
+**Homes read:** C:\Users\Patrick\.claude\tools\session_cards\common.py:33-36 (PROJECT_NAME, DEFAULT_MEMORY, HYDRA_REPO; this file has moved out of H/tools); H/tools/check_pointers.py:30 `MEMORY_DEFAULT` (same project folder, same memory path); `H/tools/agent_cost.py:31` (removed; `git show 24e2e2541:tools/agent_cost.py`); H/tools/effort_test_taint.py:31 (C:/Users/Patrick/Downloads/Hydra/hydra-test); G/delete_rule.py:17; G/tests/test_ref_judge.py:686 (same project folder name).
 **Why:** All typed roots and names agree. The ledger's path for common.py (H/tools/session_cards) is stale, since it is now under C:\Users\Patrick\.claude\tools. That is a path move, not a disagreement.
 
 ## Not reached

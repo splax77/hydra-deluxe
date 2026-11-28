@@ -144,7 +144,7 @@ Acceptance: every row from T2 and T3 has a verifier mark; no row is marked by th
 
 The main session gives every row that holds one exit and writes its evidence beside it: for a question, the question's number in the list; for covered by a ruling, the quote, its file and line, and the two sides it names; for not a problem, the one sentence. Nothing is marked fixed in this task. A row that would change a block's Rule line to a different rule, or that contradicts a block, is always a question. A row that only raises a label or adds a citation and keeps the Rule line's meaning is a plain write-back and needs no question; it still waits for the user's yes to the list as a whole.
 
-Then one fresh scout, who wrote and verified no row, checks every closure (every exit 3 and exit 4) and returns PASS, REOPEN or GONE per row. Then the main session greps every exit 3 quote in its cited file, with `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` or by hand; a quote not found turns PASS into REOPEN and the row into a question. Before any "no ruling found", the checker searches the 80 cards, not only the decision log.
+Then one fresh scout, who wrote and verified no row, checks every closure (every exit 3 and exit 4) and returns PASS, REOPEN or GONE per row. Then the main session greps every exit 3 quote in its cited file, with `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` (removed; `git show 24e2e2541:docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`) or by hand; a quote not found turns PASS into REOPEN and the row into a question. Before any "no ruling found", the checker searches the 80 cards, not only the decision log.
 
 Acceptance: every held row has an exit and evidence; every exit 3 and 4 row has a checker verdict from an agent that did not write or verify it; every exit 3 quote is found by grep in its file. Cap for the checker: 90 calls or 20 minutes.
 
@@ -210,7 +210,7 @@ There are no live steps in this plan, so it has no `## The live steps` section a
 | P13: the reference has four labels, the seven-line block shape, and 392 blocks of which 103 are Unknown and 34 "Hydra assumes" | code | `docs/clone-hero/README.md` lines 19 to 26, 53 to 64, 110 to 124 | checked 2026-11-08 |
 | P14: transcripts are not a source ("arent kept long term...") | ruling | `docs/clone-hero/README.md` line 32 | checked 2026-11-08 |
 | P15: the audit method has four exits, a calibration stage, a closure check by a fresh agent and a quote grep; its scope rulings are quoted there | code | `docs/agents/audit-method.md` lines 19 to 28, 36, 44 to 46, 79 to 89 | checked 2026-11-08 |
-| P16: `checkquotes.py` exists | code | `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`, present today | checked 2026-11-08 |
+| P16: `checkquotes.py` exists | code | `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` (removed; `git show 24e2e2541:docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`), present today | checked 2026-11-08 |
 | P17: a plan with no `### LS` heading needs no `Calls:` line | code | `docs/agents/premise-map.md` lines 50 to 52 | checked 2026-11-08 |
 | P18: the `scout` agent type runs on Sonnet, is read-only by instruction and cannot launch agents | code | `C:\Users\Patrick\.claude\agents\scout.md` lines 2 to 9 | checked 2026-11-08 |
 | P19: read-only scouts run on Sonnet or Haiku | code | `docs/agents/agent-rules.md` line 8 | checked 2026-11-08 |
