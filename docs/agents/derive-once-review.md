@@ -6,7 +6,7 @@ You run on Sonnet. You use no helper agents and start no background jobs; do eve
 
 Read `docs/agents/brief-preamble.md` first. Its status-line, reading, editing, test, commit and when-blocked rules apply to you. You fix your own findings and commit the fixes (see "Review, fix, sign off").
 
-Append one line to `C:\Users\Patrick\.claude\gates\state\status\<your agent id>.md` every 5 minutes, form `HH:MM done ... | next: ...`. Use `& "C:/Users/Patrick/.claude/gates/status_append.ps1" <your agent id> "<line>"` to write it, alone in its own call.
+Append one line to `C:\Users\Patrick\.claude\gates\state\status\<your agent id>.md` every 5 minutes, form `done ... | next: ...`; the helper stamps the real time, so never write one. Use `& "C:/Users/Patrick/.claude/gates/status_append.ps1" <your agent id> "<line>"` to write it, alone in its own call.
 
 ## The rule
 
