@@ -329,7 +329,7 @@ TEST_CASE("schedule from engine: every waiting gem aims at the middle of its sam
             CHECK(press->at("rule").get<std::string>() == "same_pad_wait");
             check_band(*press, entry.second);
             const double ms = cs.replay.result.chords[p].ms;
-            CHECK(press->at("aim_ms").get<double>() == band_middle_ms(entry.second.band) - ms);
+            CHECK(ms + press->at("aim_ms").get<double>() == judge_at(band_middle_ms(entry.second.band)));
             ++waiting;
         }
     }
@@ -485,7 +485,7 @@ TEST_CASE("schedule from engine: rule 8, a chord paid on a Star Power end is jud
             for (const json* press : it->second) {
                 CHECK(press->at("rule").get<std::string>() == "sp_end");
                 check_band(*press, WantBand{want, false});
-                CHECK(press->at("aim_ms").get<double>() == band_middle_ms(want) - c.ms);
+                CHECK(c.ms + press->at("aim_ms").get<double>() == judge_at(band_middle_ms(want)));
             }
         }
         for (const auto& entry : f.presses)
