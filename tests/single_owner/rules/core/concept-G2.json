@@ -2,8 +2,8 @@
   "rules": [
     {
       "question": "Which characters separate a path's parts?",
-      "owner": "is_path_separator in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "is_path_separator in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "is_path_separator",
       "date": "2026-10-11",
       "decision": "concept audit M75 (code-only, 2026-10-11)",
@@ -12,12 +12,12 @@
       "scope": ["src"],
       "owner_lines": [
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "line_text": "return c == '\\\\' || c == '/';",
           "why": "the owner's own body"
         },
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "line_text": "return (last == '\\\\' || last == '/') ? folder + name : folder + \"\\\\\" + name;",
           "why": "join_folder, beside the owner in the same file; rules/core.json quotes this line as join_folder's owner line, so it keeps its own spelling"
         }
