@@ -137,10 +137,18 @@ const std::vector<std::string> kListedAgents = {kMenuAgent, kKitAgent, kLaunchLi
 
 const auto kRx = std::regex::ECMAScript;
 
+// A method name as a literal holds it, with no capture group. std::regex reads
+// the UTF-8 text a byte at a time and its \w covers only ASCII, so the bytes
+// of any non-ASCII character count too: the game's scrambled method names are
+// made of non-ASCII letters.
+const char* const kName = R"((?:\w|[^\x00-\x7F])+)";
+
 // A method looked up by name, with an optional type argument; group 2 is the
 // name when it is a string literal.
 const std::regex& method_lookup() {
-    static const std::regex rx(R"(\.(?:method|tryMethod)\s*(?:<[^>]*>)?\s*\(\s*(?:(["'])(\w+)\1)?)", kRx);
+    static const std::regex rx(std::string(R"(\.(?:method|tryMethod)\s*(?:<[^>]*>)?\s*\(\s*(?:(["'])()") + kName +
+                                   R"()\1)?)",
+                               kRx);
     return rx;
 }
 const std::regex& invoke_call() {
@@ -159,10 +167,10 @@ const std::regex& allowed_list() {
 // `.overload(...)` after it. Before the lookup it may hold only names, dots,
 // calls and type arguments, so no operator can pick some other value. Group 2
 // is the looked-up name.
-const char* const kLookupChain =
-    R"(\s*\w+(?:\s*\([^()]*\))?(?:\s*\.\s*\w+(?:\s*<[^<>]*>)?(?:\s*\([^()]*\))?)*?)"
-    R"(\s*\.\s*(?:method|tryMethod)\s*(?:<[^<>]*>)?\s*\(\s*(["'])(\w+)\1[^()]*\))"
-    R"((?:\s*\.\s*overload\s*\([^()]*\))*\s*)";
+const std::string kLookupChain =
+    std::string(R"(\s*\w+(?:\s*\([^()]*\))?(?:\s*\.\s*\w+(?:\s*<[^<>]*>)?(?:\s*\([^()]*\))?)*?)"
+                R"(\s*\.\s*(?:method|tryMethod)\s*(?:<[^<>]*>)?\s*\(\s*(["'])()") +
+    kName + R"()\1[^()]*\))" R"((?:\s*\.\s*overload\s*\([^()]*\))*\s*)";
 const std::regex& lookup_chain() {
     static const std::regex rx(kLookupChain, kRx);
     return rx;
@@ -181,7 +189,7 @@ std::vector<std::string> allowed_calls(const std::string& text) {
     std::smatch m;
     if (!std::regex_search(text, m, allowed_list())) return {};
     const std::string body = m[1].str();
-    static const std::regex name(R"(["'](\w+)["'])", kRx);
+    static const std::regex name(std::string(R"(["']()") + kName + R"()["'])", kRx);
     std::vector<std::string> out;
     for (std::sregex_iterator it(body.begin(), body.end(), name), end; it != end; ++it) out.push_back((*it)[1].str());
     return out;
@@ -409,6 +417,21 @@ std::vector<std::string> kit_methods_findings(const std::string& kit_text, const
 
 nlohmann::json kit_methods() {
     return nlohmann::json::parse(hydra::read_file_text((sourcetree::root() / fs::u8path(kKitMethods)).u8string()));
+}
+
+// `text` with the literal `name` taken out of its ALLOWED_CALLS list, along
+// with the comma and space after it.
+std::string without_listed(const std::string& text, const std::string& name) {
+    std::smatch m;
+    REQUIRE(std::regex_search(text, m, allowed_list()));
+    std::string body = m[1].str();
+    const size_t at = body.find("\"" + name + "\"");
+    REQUIRE(at != std::string::npos);
+    size_t e = at + name.size() + 2;
+    while (e < body.size() && (body[e] == ',' || body[e] == ' ' || body[e] == '\r' || body[e] == '\n')) ++e;
+    body.erase(at, e - at);
+    return text.substr(0, static_cast<size_t>(m.position(1))) + body +
+           text.substr(static_cast<size_t>(m.position(1) + m.length(1)));
 }
 
 // ------------------------------------------------------ the world-stop check
@@ -657,18 +680,53 @@ TEST_CASE("ch agents: kit.ts's list holds exactly the names in kit_methods.json"
     const std::vector<std::string> listed = allowed_calls(kit);
     REQUIRE_FALSE(listed.empty());
     const std::string gone = listed.front();
-    std::smatch m;
-    REQUIRE(std::regex_search(kit, m, allowed_list()));
-    std::string body = m[1].str();
-    const size_t at = body.find("\"" + gone + "\"");
-    REQUIRE(at != std::string::npos);
-    size_t e = at + gone.size() + 2;
-    while (e < body.size() && (body[e] == ',' || body[e] == ' ' || body[e] == '\r' || body[e] == '\n')) ++e;
-    body.erase(at, e - at);
-    const std::string cut = kit.substr(0, static_cast<size_t>(m.position(1))) + body +
-                            kit.substr(static_cast<size_t>(m.position(1) + m.length(1)));
+    const std::string cut = without_listed(kit, gone);
     CHECK(kit_methods_findings(cut, data) ==
           std::vector<std::string>{gone + " is in kit_methods.json but not in kit.ts's ALLOWED_CALLS"});
+}
+
+TEST_CASE("ch agents: a lookup by a name of non-ASCII letters reads the whole name") {
+    // kit.ts looks up one of the game's scrambled method names, which are
+    // non-ASCII letters. Find that lookup by the lexer: a string literal with
+    // a non-ASCII byte right after ".method(".
+    std::vector<Agent> all = agents();
+    const std::string kit = agent_named(all, kKitAgent).text;
+    std::string literal;
+    size_t dot = std::string::npos;
+    for (const codelex::Piece& p : codelex::split(kit, codelex::Lang::TypeScript)) {
+        if (p.kind != codelex::Kind::String || p.end - p.begin < 3) continue;
+        const std::string s = kit.substr(p.begin, p.end - p.begin);
+        if (std::none_of(s.begin(), s.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; })) continue;
+        const std::string before = kit.substr(0, p.begin);
+        const size_t last = before.find_last_not_of(" \t\r\n");
+        const std::string call = ".method(";
+        if (last == std::string::npos || last + 1 < call.size() || before.compare(last + 1 - call.size(), call.size(), call) != 0)
+            continue;
+        literal = s.substr(1, s.size() - 2);
+        dot = last + 1 - call.size();
+        break;
+    }
+    REQUIRE_FALSE(literal.empty());
+    CAPTURE(literal);
+
+    // The lookup reads the whole literal as its name.
+    const std::string rest = kit.substr(dot);
+    std::smatch m;
+    REQUIRE(std::regex_search(rest, m, method_lookup(), std::regex_constants::match_continuous));
+    REQUIRE(m[2].matched);
+    CHECK(m[2].str() == literal);
+    // So does the list, and so does a value set to the whole lookup chain.
+    const std::vector<std::string> listed = allowed_calls(kit);
+    CHECK(std::count(listed.begin(), listed.end(), literal) == 1);
+    const size_t rhs = kit.rfind('=', dot) + 1;
+    CHECK(whole_chain(kit.substr(rhs, rhs_end(kit, rhs) - rhs)) == literal);
+
+    // With the name taken out of the list, the lookup is a finding by that
+    // name, on its own line.
+    for (Agent& a : all)
+        if (a.name == kKitAgent) a.text = without_listed(kit, literal);
+    CHECK(only(all, kKitAgent) == std::vector<std::string>{kKitAgent + ":" + std::to_string(line_number(kit, dot)) +
+                                                           ": " + literal + " is not in kit.ts's ALLOWED_CALLS"});
 }
 
 TEST_CASE("ch agents: no agent stops the game's world") {
