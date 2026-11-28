@@ -10,20 +10,22 @@
 // checks the checked-in table still agrees with the list, so rerun this after
 // any change to the list.
 //
-// It links nothing of Hydra's: it reads one text file and writes another.
+// It links no Hydra library but hydra_platform, for its argument, file and
+// path owners (core/winstr.h); it sees no chart and no engine.
 
 #include <algorithm>
 #include <cstddef>
-#include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <iostream>
-#include <iterator>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "core/winstr.h"
 
 namespace {
 
@@ -62,8 +64,9 @@ const char kTail[] =
 // escape, and the output holds none, so the row is refused instead.
 bool plain_literal(const std::string& text) {
     for (const char c : text) {
-        const unsigned char u = static_cast<unsigned char>(c);
-        if (u < 0x20 || u > 0x7e || c == '"' || c == '\\') return false;
+        // A byte past ASCII is below ' ' where char is signed and above '~'
+        // where it is unsigned, so this refuses it either way.
+        if (c < ' ' || c > '~' || c == '"' || c == '\\') return false;
     }
     return true;
 }
@@ -72,13 +75,14 @@ bool plain_literal(const std::string& text) {
 // game shows. A blank line or one starting with '#' is not a row. A line may
 // end in CRLF or LF. On a line the tool cannot turn into a row it writes why
 // to error and returns false.
-bool read_rows(const std::filesystem::path& path, std::vector<Row>& rows, std::string& error) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        error = "cannot open " + path.u8string();
+bool read_rows(const std::string& path, std::vector<Row>& rows, std::string& error) {
+    std::string text;
+    try {
+        text = hydra::read_file_text(path);
+    } catch (const std::runtime_error& e) {
+        error = e.what();
         return false;
     }
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     std::set<std::string> seen;
     std::size_t start = 0;
     int number = 0;
@@ -90,7 +94,7 @@ bool read_rows(const std::filesystem::path& path, std::vector<Row>& rows, std::s
         ++number;
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty() || line.front() == '#') continue;
-        const std::string where = path.u8string() + " line " + std::to_string(number) + ": ";
+        const std::string where = path + " line " + std::to_string(number) + ": ";
         const std::size_t tab = line.find('\t');
         if (tab == std::string::npos || line.find('\t', tab + 1) != std::string::npos) {
             error = where + "a row is a marker name, one tab and the shown text";
@@ -118,13 +122,14 @@ bool read_rows(const std::filesystem::path& path, std::vector<Row>& rows, std::s
 
 }  // namespace
 
-int wmain(int argc, wchar_t** argv) {
-    if (argc != 3) {
+int main() {
+    const std::vector<std::string> args = hydra::utf8_argv();
+    if (args.size() != 3) {
         std::cerr << kUsage;
         return 2;
     }
-    const std::filesystem::path tsv_path(argv[1]);
-    const std::filesystem::path out_path(argv[2]);
+    const std::string& tsv_path = args[1];
+    const std::string& out_path = args[2];
 
     std::vector<Row> rows;
     std::string error;
@@ -144,14 +149,14 @@ int wmain(int argc, wchar_t** argv) {
     body << kTail;
 
     // Binary, so every line ends in LF alone.
-    std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
+    std::ofstream out(hydra::os_path(out_path), std::ios::binary | std::ios::trunc);
     const std::string written = body.str();
     out.write(written.data(), static_cast<std::streamsize>(written.size()));
     out.close();
     if (!out) {
-        std::cerr << "hydra_gen_section_names: cannot write " << out_path.u8string() << "\n";
+        std::cerr << "hydra_gen_section_names: cannot write " << out_path << "\n";
         return 1;
     }
-    std::cout << "wrote " << rows.size() << " rows to " << out_path.u8string() << "\n";
+    std::cout << "wrote " << rows.size() << " rows to " << out_path << "\n";
     return 0;
 }

@@ -942,10 +942,11 @@ target_compile_definitions(hydra_replay PRIVATE
 # ---- hydra_gen_section_names: writes the section-name table (on demand) --
 # Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it
 # rewrites src/parse/section_names_table.cpp. It reads one text file and
-# writes another, so it links no Hydra library and has no include path into
-# src/.
+# writes another, so it links no Hydra library but hydra_platform, whose
+# owners it calls for its arguments, the read and the output path; so it sees
+# no chart and no engine.
 add_executable(hydra_gen_section_names EXCLUDE_FROM_ALL tools/gen_section_names.cpp)
-target_link_libraries(hydra_gen_section_names PRIVATE hydra_warnings)
+target_link_libraries(hydra_gen_section_names PRIVATE hydra_platform hydra_warnings)
 
 # ---- CLI end-to-end tests ------------------------------------------------
 # tests/test_cli.cpp (one of the globbed sources above) runs the two console
