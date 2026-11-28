@@ -1,0 +1,1 @@
+This repo is walled against Python: the ref gate refuses any new commit that adds a Python file. The rule lives in C:\Users\Patrick\.claude\gates\ref_judge.py (python_reason, NO_PYTHON_MARKER). Plan: docs/plans/2026-11-28-no-python.md, task W1.
