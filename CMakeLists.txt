@@ -983,12 +983,16 @@ target_include_directories(frida_probe PRIVATE third_party/json)
 # lines at the top of the devkit's frida-core.h. That list leaves out setupapi,
 # which frida-core.lib's fruity device monitor calls (the SetupDi* functions),
 # so it is linked here.
-target_link_libraries(frida_probe PRIVATE hydra_warnings "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
-# frida-core.lib is built against the static C runtime. The devkit's
-# frida-core-example.vcxproj sets that runtime (/MT, /MTd in Debug); a DLL
-# runtime here makes the link pull in two C runtimes (LNK4098).
-set_target_properties(frida_probe PROPERTIES
-    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# hydra_platform: the child copy is started through launch_program, the one
+# place a program is started.
+target_link_libraries(frida_probe PRIVATE hydra_platform hydra_warnings
+    "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
+# frida_probe keeps Hydra's DLL C runtime, because hydra_platform is built with
+# it and its objects refuse a link with any other. frida-core.lib was built
+# against the static C runtime, but it only asks for it by name (a
+# DEFAULTLIB:LIBCMT line), so dropping that name leaves one C runtime in the
+# link instead of two (LNK4098).
+target_link_options(frida_probe PRIVATE /NODEFAULTLIB:LIBCMT)
 
 # ---- hydra_gen_section_names: writes the section-name table (on demand) --
 # Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it

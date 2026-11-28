@@ -26,8 +26,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cwchar>
+#include <exception>
 #include <string>
 
+#include "app/launch_program.h"
 #include "json.hpp"
 
 namespace {
@@ -312,25 +314,28 @@ int probe_own_child() {
     SetHandleInformation(child_in_write, HANDLE_FLAG_INHERIT, 0);
     SetHandleInformation(child_out_read, HANDLE_FLAG_INHERIT, 0);
 
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    startup.dwFlags = STARTF_USESTDHANDLES;
-    startup.hStdInput = child_in_read;
-    startup.hStdOutput = child_out_write;
-    startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-    std::wstring command = L"\"" + self + L"\" " + kChildFlag;
-    PROCESS_INFORMATION child{};
-    const BOOL started = CreateProcessW(self.c_str(), command.data(), nullptr, nullptr, TRUE,
-                                        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child);
+    // The child never writes to stderr, so its stderr shares the stdout pipe.
+    hydra::app::ChildStdio stdio;
+    stdio.in = child_in_read;
+    stdio.out = child_out_write;
+    stdio.err = child_out_write;
+    HANDLE child = nullptr;
+    std::string start_error;
+    try {
+        child = static_cast<HANDLE>(hydra::app::start_child_process(self, {kChildFlag}, &stdio));
+    } catch (const std::exception& e) {
+        start_error = e.what();
+    }
     CloseHandle(child_in_read);
     CloseHandle(child_out_write);
-    if (!started) {
-        std::printf("CreateProcessW failed, Windows error %lu\n", GetLastError());
+    if (child == nullptr) {
+        std::printf("starting the child failed: %s\n", start_error.c_str());
         CloseHandle(child_in_write);
         CloseHandle(child_out_read);
         return kExitFailed;
     }
-    std::printf("started child process %lu\n", child.dwProcessId);
+    const DWORD child_pid = GetProcessId(child);
+    std::printf("started child process %lu\n", static_cast<unsigned long>(child_pid));
 
     // Wait for the child's "ready" line, so it has finished starting up
     // before Frida attaches. A child that dies closes the pipe, which ends
@@ -346,17 +351,16 @@ int probe_own_child() {
     if (ready != "ready\n") {
         std::printf("the child never said it was ready\n");
     } else {
-        result = probe(child.dwProcessId, exe_name);
+        result = probe(child_pid, exe_name);
     }
 
     CloseHandle(child_in_write);  // the child's cue to exit
-    if (WaitForSingleObject(child.hProcess, kChildExitWaitMs) != WAIT_OBJECT_0) {
+    if (WaitForSingleObject(child, kChildExitWaitMs) != WAIT_OBJECT_0) {
         std::printf("the child did not exit within %lu ms; ending it\n", kChildExitWaitMs);
-        TerminateProcess(child.hProcess, 1);
+        TerminateProcess(child, 1);
     }
     CloseHandle(child_out_read);
-    CloseHandle(child.hThread);
-    CloseHandle(child.hProcess);
+    CloseHandle(child);
     return result;
 }
 
