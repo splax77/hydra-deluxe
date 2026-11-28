@@ -1,0 +1,68 @@
+{
+ "number": 221,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 3.565,
+ "timed_out": false,
+ "state": "caught",
+ "why": [],
+ "crash": null,
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:699 replay: the squeeze-out warning names a candidate chord exactly when the replay paid it",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     744
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1287 a window ending on a phrase note with no offset is flagged",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1353
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1560 a typed squeeze-out on a phrase banked before the activation is refused",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1585
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1599 the squeeze-out warning names the chord the graph would squeeze",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1609
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1642 the squeeze-out warning quotes the whole drop under sqout_rule",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1675
+    ]
+   ],
+   "exceptions": []
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

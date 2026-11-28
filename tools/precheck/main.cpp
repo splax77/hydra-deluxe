@@ -7,6 +7,7 @@
 //   hydra_precheck --code-mask <file>
 //   hydra_precheck [--repo <folder>] --tests [range]
 //   hydra_precheck [--repo <folder>] --changed-tests [range]
+//   hydra_precheck [--repo <folder>] --added-lines [range]
 //
 // --range defaults to main...HEAD and --repo to the current folder. A single
 // bare argument is read as the range. It never writes to the repository.
@@ -14,6 +15,11 @@
 // --changed-tests prints, one per line in byte order, each file the range
 // touches that test_file and is_cpp (range.h) both accept. A file the range
 // deletes is not printed.
+// --added-lines prints, one line per file the range's diff touches under
+// code_folders() and in byte order, "<file>\t<line>,<line>,..." with the
+// lines AddedLines (range.h) reads from the diff, the list empty when the
+// range added none to the file. hydra_mutate's gate reads it. It takes no
+// --whole-tree, where every line counts and no diff is read.
 
 #include <fcntl.h>
 #include <io.h>
@@ -51,6 +57,7 @@ struct Options {
     bool list_checks = false;
     bool tests = false;
     bool changed_tests = false;
+    bool added_lines = false;
     bool help = false;
 };
 
@@ -60,7 +67,8 @@ const char* const kUsage =
     "       hydra_precheck --list-checks\n"
     "       hydra_precheck --code-mask <file>\n"
     "       hydra_precheck [--repo <folder>] --tests [range]\n"
-    "       hydra_precheck [--repo <folder>] --changed-tests [range]\n";
+    "       hydra_precheck [--repo <folder>] --changed-tests [range]\n"
+    "       hydra_precheck [--repo <folder>] --added-lines [range]\n";
 
 Options parse_options(const std::vector<std::string>& args) {
     Options o;
@@ -81,6 +89,7 @@ Options parse_options(const std::vector<std::string>& args) {
         else if (a == "--list-checks") o.list_checks = true;
         else if (a == "--tests") o.tests = true;
         else if (a == "--changed-tests") o.changed_tests = true;
+        else if (a == "--added-lines") o.added_lines = true;
         else if (a == "--help" || a == "-h") o.help = true;
         else if (!a.empty() && a[0] == '-') throw std::invalid_argument(hydra::unknown_option_line(a));
         else if (!o.range_given) {
@@ -88,7 +97,10 @@ Options parse_options(const std::vector<std::string>& args) {
             o.range_given = true;
         } else throw std::invalid_argument("one range only, not also '" + a + "'");
     }
-    if (o.tests && o.changed_tests) throw std::invalid_argument("--tests and --changed-tests are two modes; give one");
+    if (int(o.tests) + int(o.changed_tests) + int(o.added_lines) > 1)
+        throw std::invalid_argument("--tests, --changed-tests and --added-lines are three modes; give one");
+    if (o.added_lines && o.whole_tree)
+        throw std::invalid_argument("--added-lines reads a range's diff; it takes no --whole-tree");
     return o;
 }
 
@@ -118,6 +130,13 @@ int print_changed_tests(const precheck::Repo& repo, const precheck::Range& range
     return 0;
 }
 
+// The lines the range's diff adds, as AddedLines::listing_text gives them.
+// parse_options refuses --whole-tree here, so every file has its list.
+int print_added_lines(const precheck::Repo& repo, const precheck::Range& range) {
+    std::cout << precheck::AddedLines::from_diff(repo, range.base, range.tip).listing_text();
+    return 0;
+}
+
 int run(const Options& o) {
     using namespace precheck;
     if (o.help) {
@@ -138,6 +157,7 @@ int run(const Options& o) {
         return 0;
     }
     if (o.changed_tests) return print_changed_tests(repo, range);
+    if (o.added_lines) return print_added_lines(repo, range);
     const std::vector<std::string> files = all_files(repo, range.tip);
     const AddedLines added = range_added(repo, range, files);
 

@@ -1,0 +1,198 @@
+{
+ "number": 162,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 0.946,
+ "timed_out": false,
+ "state": "crashed",
+ "why": [],
+ "crash": {
+  "test": "tests\\test_replay.cpp:1220 result block: an empty record writes a null score and an empty bestpath",
+  "how": "doctest caught it: SIGSEGV - Segmentation violation signal"
+ },
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     139
+    ],
+    [
+     "tests\\test_replay.cpp",
+     139
+    ],
+    [
+     "tests\\test_replay.cpp",
+     139
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:256 targeted search reproduces every corpus path",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     302
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:367 every tied variant stores what a search pricing it alone stores",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     379
+    ],
+    [
+     "tests\\test_replay.cpp",
+     379
+    ],
+    [
+     "tests\\test_replay.cpp",
+     379
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:455 a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     486
+    ],
+    [
+     "tests\\test_replay.cpp",
+     487
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:495 replay: the base score is the stored path's, on every corpus path",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     507
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:514 replay: each chord carries its table row's Star Power values, scores_only too",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     544
+    ],
+    [
+     "tests\\test_replay.cpp",
+     547
+    ],
+    [
+     "tests\\test_replay.cpp",
+     548
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:603 replay: the carried window values price every corpus chord as the replay did",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     611
+    ],
+    [
+     "tests\\test_replay.cpp",
+     614
+    ],
+    [
+     "tests\\test_replay.cpp",
+     615
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:699 replay: the squeeze-out warning names a candidate chord exactly when the replay paid it",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     741
+    ],
+    [
+     "tests\\test_replay.cpp",
+     742
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:764 a path JSON names the squeezed-out chord by its tick, the offset only for older dumps",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     805
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:818 windows read from a path JSON match the ones read from the record",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     858
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:870 a dump carries each window's SqIn phrases back to the replay",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     904
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     967
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1021 paths_json: a constant tempo gives end ratios of 1 and no change on any side",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1061
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1220 result block: an empty record writes a null score and an empty bestpath",
+   "checks": [],
+   "exceptions": [
+    "SIGSEGV - Segmentation violation signal"
+   ]
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

@@ -86,6 +86,11 @@ public:
     std::vector<int> lines(const std::string& file, int count) const;
     // The files the range touches (has an entry for), in byte order.
     std::vector<std::string> files() const;
+    // What --added-lines prints (tools/precheck/main.cpp): one line per file
+    // in byte order, "<file>\t<line>,<line>,...", the list empty when the
+    // range added no line to the file. Throws std::logic_error on a file with
+    // every line added (whole()), which names no lines to list.
+    std::string listing_text() const;
 
 private:
     friend struct ChangedLines;

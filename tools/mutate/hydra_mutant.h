@@ -16,7 +16,7 @@
 // exists from the start.
 //
 // Only the mutation build includes this header; the normal build never does.
-// The rewriter (rewrite.py, include_at) writes the include line into each copy,
+// The rewriter (rewrite.cpp, include_at) writes the include line into each copy,
 // after the copy's own leading #define, #undef and #pragma lines, which the
 // C runtime's headers read when they are first included.
 
@@ -135,7 +135,7 @@ inline bool is_on() {
     return active_switch() == N;
 }
 
-// The compare helpers. The rewriter (rewrite.py, changed_span) writes a
+// The compare helpers. The rewriter (rewrite.cpp, changed_span) writes a
 // flipped comparison as a call to one of these on its two operands, with the
 // switch number as N, because a type may define == and no !=, or < and no >=,
 // and the flipped operator itself would then not build. Each helper uses the

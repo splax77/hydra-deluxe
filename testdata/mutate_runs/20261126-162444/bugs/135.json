@@ -1,0 +1,82 @@
+{
+ "number": 135,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 4.29,
+ "timed_out": false,
+ "state": "caught",
+ "why": [],
+ "crash": null,
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:1071 paths_json: a tempo marker on the activation tick gives the earlier segment's ratio",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1085
+    ],
+    [
+     "tests\\test_replay.cpp",
+     1086
+    ],
+    [
+     "tests\\test_replay.cpp",
+     1089
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1100 paths_json: a change on the tick bounds neither of its steady spans",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1113
+    ],
+    [
+     "tests\\test_replay.cpp",
+     1114
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1127 paths_json: a time signature change between the ticks gives the measure ratio",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1138
+    ],
+    [
+     "tests\\test_replay.cpp",
+     1139
+    ],
+    [
+     "tests\\test_replay.cpp",
+     1140
+    ],
+    [
+     "tests\\test_replay.cpp",
+     1141
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1174 paths_json writes the end ratio the search stored",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1195
+    ]
+   ],
+   "exceptions": []
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

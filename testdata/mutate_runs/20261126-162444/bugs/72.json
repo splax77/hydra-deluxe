@@ -1,0 +1,71 @@
+{
+ "number": 72,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 0.565,
+ "timed_out": false,
+ "state": "caught",
+ "why": [],
+ "crash": null,
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "checks": [],
+   "exceptions": [
+    "backend row on tick 27648 has no offset"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:256 targeted search reproduces every corpus path",
+   "checks": [],
+   "exceptions": [
+    "backend row on tick 128160 has no offset"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:367 every tied variant stores what a search pricing it alone stores",
+   "checks": [],
+   "exceptions": [
+    "backend row on tick 27648 has no offset"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:626 replay: the carried window values price forced points as the replay did",
+   "checks": [],
+   "exceptions": [
+    "backend row on tick 24768 has no offset"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:870 a dump carries each window's SqIn phrases back to the replay",
+   "checks": [],
+   "exceptions": [
+    "backend row on tick 18360 has no offset"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:1021 paths_json: a constant tempo gives end ratios of 1 and no change on any side",
+   "checks": [],
+   "exceptions": [
+    "backend row on tick 69000 has no offset"
+   ]
+  }
+ ],
+ "caught_through_shared_state": [
+  "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill",
+  "tests\\test_replay.cpp:455 a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths",
+  "tests\\test_replay.cpp:495 replay: the base score is the stored path's, on every corpus path",
+  "tests\\test_replay.cpp:514 replay: each chord carries its table row's Star Power values, scores_only too",
+  "tests\\test_replay.cpp:603 replay: the carried window values price every corpus chord as the replay did",
+  "tests\\test_replay.cpp:699 replay: the squeeze-out warning names a candidate chord exactly when the replay paid it",
+  "tests\\test_replay.cpp:764 a path JSON names the squeezed-out chord by its tick, the offset only for older dumps",
+  "tests\\test_replay.cpp:818 windows read from a path JSON match the ones read from the record",
+  "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use",
+  "tests\\test_replay.cpp:2078 replay: scores_only leaves chord_code and notes empty and every score the same"
+ ],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

@@ -1,0 +1,3 @@
+start	replay reproduces the engine's score for every corpus path	tests\\test_replay.cpp	103
+exception	replay reproduces the engine's score for every corpus path	SIGSEGV - Segmentation violation signal
+test	replay reproduces the engine's score for every corpus path	tests\\test_replay.cpp	103	failed	50,49,48,47,51,5,4,3,2,1,45,36,37,40,39,38,74,75,134,135,138,137,139,140,157,158,159,161,162,163

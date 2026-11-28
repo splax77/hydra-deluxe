@@ -1,0 +1,101 @@
+start	replay reproduces the engine's score for every corpus path	tests\\test_replay.cpp	103
+test	replay reproduces the engine's score for every corpus path	tests\\test_replay.cpp	103	passed	50,49,48,47,51,5,4,3,2,1,45,36,37,40,39,38,74,75,134,135,138,137,139,140,157,158,159,161,162,163,199,151,215,214,173,174,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188,53,54,44,43,76,77,79,156,55,152,150,153,72,119,78,197,196,195,198
+start	replay: combo_after is the combo once the chord is hit	tests\\test_replay.cpp	147
+test	replay: combo_after is the combo once the chord is hit	tests\\test_replay.cpp	147	passed	36,37,40,39,38,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,181,182,183,186,185,184,187,191,194,193,192
+start	replay: a solo's bonus reaches the on-screen total on the section's last chord	tests\\test_replay.cpp	176
+test	replay: a solo's bonus reaches the on-screen total on the section's last chord	tests\\test_replay.cpp	176	passed	50,49,48,47,51,36,37,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,181,182,183,186,185,184,187,191,194,193,192,197,196,195,198
+start	solo_figures: each solo's bonus is what the replay pays over it	tests\\test_replay.cpp	219
+test	solo_figures: each solo's bonus is what the replay pays over it	tests\\test_replay.cpp	219	passed	36,37,40,39,38,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,17,16,5,4,3,2,1,18,19,25,181,182,183,186,185,184,187,191,194,193,192,197,196,195,198
+start	targeted search reproduces every corpus path	tests\\test_replay.cpp	256
+test	targeted search reproduces every corpus path	tests\\test_replay.cpp	256	passed	161,162,163,36,37,40,39,38,74,75,134,135,199,151,215,214,173,174,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188,138,137,139,140,152,150,153,72,76,77,79,78,197,196,195,198,50,49,48,47,51,45,53,54,44,43,55
+start	every tied variant stores what a search pricing it alone stores	tests\\test_replay.cpp	367
+test	every tied variant stores what a search pricing it alone stores	tests\\test_replay.cpp	367	passed	161,162,163,36,37,40,39,38,74,75,76,77,79,134,135,138,137,139,140,152,151,150,153,72,78,157,158,159,119,156,123,107,108,124,125,113,111,114
+start	targeted search rejects a tick that is not a fill	tests\\test_replay.cpp	390
+test	targeted search rejects a tick that is not a fill	tests\\test_replay.cpp	390	passed	36,37,40,39,38,74,75,76,77,79,78
+start	replay without Star Power scores no doubling at all	tests\\test_replay.cpp	431
+test	replay without Star Power scores no doubling at all	tests\\test_replay.cpp	431	passed	50,49,48,47,51,5,4,3,2,1,45,36,37,40,39,38,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192
+start	a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths	tests\\test_replay.cpp	455
+test	a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths	tests\\test_replay.cpp	455	passed	161,162,163,199,151,215,214,173,174,36,37,40,39,38,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188,150,197,196,195,198
+start	replay: the base score is the stored path's, on every corpus path	tests\\test_replay.cpp	495
+test	replay: the base score is the stored path's, on every corpus path	tests\\test_replay.cpp	495	passed	161,162,163,199,151,215,214,173,174,36,37,40,39,38,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188,150,197,196,195,198
+start	replay: each chord carries its table row's Star Power values, scores_only too	tests\\test_replay.cpp	514
+test	replay: each chord carries its table row's Star Power values, scores_only too	tests\\test_replay.cpp	514	passed	161,162,163,36,37,40,39,38,199,151,215,214,173,174,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188,150,197,196,195,198
+start	replay: the carried window values price every corpus chord as the replay did	tests\\test_replay.cpp	603
+test	replay: the carried window values price every corpus chord as the replay did	tests\\test_replay.cpp	603	passed	161,162,163,199,151,215,214,173,174,36,37,40,39,38,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188,150,197,196,195,198
+start	replay: the carried window values price forced points as the replay did	tests\\test_replay.cpp	626
+test	replay: the carried window values price forced points as the replay did	tests\\test_replay.cpp	626	passed	45,50,49,48,47,51,36,37,40,39,38,74,75,134,135,138,137,139,140,152,151,150,153,72,199,215,214,176,177,178,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188
+start	paid_by_sp: yes exactly when the row's SP value is above zero	tests\\test_replay.cpp	653
+test	paid_by_sp: yes exactly when the row's SP value is above zero	tests\\test_replay.cpp	653	passed	
+start	replay: the squeeze-out warning names a candidate chord exactly when the replay paid it	tests\\test_replay.cpp	699
+check	replay: the squeeze-out warning names a candidate chord exactly when the replay paid it	tests\\test_replay.cpp	744
+test	replay: the squeeze-out warning names a candidate chord exactly when the replay paid it	tests\\test_replay.cpp	699	failed	161,162,163,199,151,215,214,173,174,36,37,40,39,38,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188,217,150,218,221,220,219,113,111,114,197,196,195,198
+start	shown_multiplier doubles the combo multiplier only under Star Power	tests\\test_replay.cpp	747
+test	shown_multiplier doubles the combo multiplier only under Star Power	tests\\test_replay.cpp	747	passed	
+start	a path JSON names the squeezed-out chord by its tick, the offset only for older dumps	tests\\test_replay.cpp	764
+test	a path JSON names the squeezed-out chord by its tick, the offset only for older dumps	tests\\test_replay.cpp	764	passed	161,162,163,134,135,127,21,22,23,15,14,13,12,11,10,9,24,26,27,20,17,16,5,4,3,2,1,18,19,25,113,111,114,199,151,150
+start	windows read from a path JSON match the ones read from the record	tests\\test_replay.cpp	818
+test	windows read from a path JSON match the ones read from the record	tests\\test_replay.cpp	818	passed	161,162,163,199,151,134,135,127,21,22,23,15,14,13,12,11,10,9,24,26,27,20,17,16,5,4,3,2,1,18,19,25,113,111,114,150
+start	a dump carries each window's SqIn phrases back to the replay	tests\\test_replay.cpp	870
+test	a dump carries each window's SqIn phrases back to the replay	tests\\test_replay.cpp	870	passed	50,49,48,47,51,36,37,74,75,134,135,138,137,139,140,152,151,150,153,72,157,159,123,107,108,124,161,162,163,127,21,22,23,15,14,13,12,11,10,9,24,26,27,20,113,111,114,199,215,214,176,179,180,181,182,183,186,185,184,187,191,194,193,192,190,189,188,217,177,178
+start	paths_json writes every field the dump readers use	tests\\test_replay.cpp	909
+test	paths_json writes every field the dump readers use	tests\\test_replay.cpp	909	passed	161,162,163,134,135,127,21,22,23,15,14,13,12,11,10,9,24,26,27,20,17,16,5,4,3,2,1,18,19,25,113,111,114
+start	paths_json: a constant tempo gives end ratios of 1 and no change on any side	tests\\test_replay.cpp	1021
+test	paths_json: a constant tempo gives end ratios of 1 and no change on any side	tests\\test_replay.cpp	1021	passed	161,162,163,134,135,127,21,22,23,15,14,13,12,11,10,9,24,26,27,20,17,16,5,4,3,2,1,18,19,25,113,111,114
+start	paths_json: a tempo marker on the activation tick gives the earlier segment's ratio	tests\\test_replay.cpp	1071
+test	paths_json: a tempo marker on the activation tick gives the earlier segment's ratio	tests\\test_replay.cpp	1071	passed	134,135,127,21,22,113,111,114
+start	paths_json: a change on the tick bounds neither of its steady spans	tests\\test_replay.cpp	1100
+test	paths_json: a change on the tick bounds neither of its steady spans	tests\\test_replay.cpp	1100	passed	134,135,127,21,22,113,111,114
+start	paths_json: a time signature change between the ticks gives the measure ratio	tests\\test_replay.cpp	1127
+test	paths_json: a time signature change between the ticks gives the measure ratio	tests\\test_replay.cpp	1127	passed	134,135,127,21,22,113,111,114
+start	paths_json: a clamped end is anchored on its collecting note	tests\\test_replay.cpp	1154
+test	paths_json: a clamped end is anchored on its collecting note	tests\\test_replay.cpp	1154	passed	134,135,127,21,22,113,111,114
+start	paths_json writes the end ratio the search stored	tests\\test_replay.cpp	1174
+test	paths_json writes the end ratio the search stored	tests\\test_replay.cpp	1174	passed	134,135,127,21,22,113,111,114
+start	paths_json: an activation with no deact tick writes every end field null	tests\\test_replay.cpp	1203
+test	paths_json: an activation with no deact tick writes every end field null	tests\\test_replay.cpp	1203	passed	127,21,22,113,111,114
+start	result block: an empty record writes a null score and an empty bestpath	tests\\test_replay.cpp	1220
+test	result block: an empty record writes a null score and an empty bestpath	tests\\test_replay.cpp	1220	passed	161,162,50,49,48,47,51,5,4,3,2,1,45,36,37,40,39,38,74,75,134,135,138,137,139,140,157,158,159,163,113,111,114,86,160,165,164
+start	paths_json prints the stored passed-over fills, not a guess	tests\\test_replay.cpp	1243
+test	paths_json prints the stored passed-over fills, not a guess	tests\\test_replay.cpp	1243	passed	36,37,74,75,134,135,161,162,163,127,21,22,23,15,14,13,12,11,10,9,24,26,27,20,113,111,114
+start	a window ending on a phrase note with no offset is flagged	tests\\test_replay.cpp	1287
+check	a window ending on a phrase note with no offset is flagged	tests\\test_replay.cpp	1353
+test	a window ending on a phrase note with no offset is flagged	tests\\test_replay.cpp	1287	failed	36,37,40,39,38,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,215,214,176,190,189,188,217,218,221,220,219
+start	per-note sp points sum to the chord's sp points	tests\\test_replay.cpp	1382
+test	per-note sp points sum to the chord's sp points	tests\\test_replay.cpp	1382	passed	215,214,36,37,40,39,38,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,190,189,188,191,194,193,192,197,196,195,198
+start	a typed squeeze-out offset resolves to the phrase chord	tests\\test_replay.cpp	1468
+test	a typed squeeze-out offset resolves to the phrase chord	tests\\test_replay.cpp	1468	passed	200,203,202,201,204,205,206,211,212,215,214,36,37,40,39,38,176,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,181,182,183,186,185,184,187,190,189,188,191,194,193,192
+start	a typed squeeze-out on a chord the engine never squeezes out is refused	tests\\test_replay.cpp	1506
+test	a typed squeeze-out on a chord the engine never squeezes out is refused	tests\\test_replay.cpp	1506	passed	200,203,202,201,204,205,206,211,212,213
+start	a typed squeeze-out offset halfway between two phrase chords is refused	tests\\test_replay.cpp	1533
+test	a typed squeeze-out offset halfway between two phrase chords is refused	tests\\test_replay.cpp	1533	passed	200,203,202,201,204,205,206,207,208,210,209,211,212
+start	a typed squeeze-out on a phrase banked before the activation is refused	tests\\test_replay.cpp	1560
+check	a typed squeeze-out on a phrase banked before the activation is refused	tests\\test_replay.cpp	1585
+test	a typed squeeze-out on a phrase banked before the activation is refused	tests\\test_replay.cpp	1560	failed	200,203,202,201,204,205,206,211,215,214,173,174,36,37,40,39,38,176,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,181,182,183,186,185,184,187,190,189,188,191,194,193,192,217,218,221,220,219
+start	the squeeze-out warning names the chord the graph would squeeze	tests\\test_replay.cpp	1599
+check	the squeeze-out warning names the chord the graph would squeeze	tests\\test_replay.cpp	1609
+test	the squeeze-out warning names the chord the graph would squeeze	tests\\test_replay.cpp	1599	failed	215,214,36,37,40,39,38,176,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,181,182,183,186,185,184,187,190,189,188,191,194,193,192,217,218,221,220,219
+start	the squeeze-out warning quotes the whole drop under sqout_rule	tests\\test_replay.cpp	1642
+check	the squeeze-out warning quotes the whole drop under sqout_rule	tests\\test_replay.cpp	1675
+test	the squeeze-out warning quotes the whole drop under sqout_rule	tests\\test_replay.cpp	1642	failed	215,214,36,37,40,39,38,176,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,181,182,183,186,185,184,187,190,189,188,191,194,193,192,217,218,221,220,219
+start	squeeze_window_phrases: the phrase chords strictly inside the window, in chart order	tests\\test_replay.cpp	1703
+test	squeeze_window_phrases: the phrase chords strictly inside the window, in chart order	tests\\test_replay.cpp	1703	passed	
+start	offered_phrase: the newest step's phrase early, the first unsqueezed one late	tests\\test_replay.cpp	1737
+test	offered_phrase: the newest step's phrase early, the first unsqueezed one late	tests\\test_replay.cpp	1737	passed	
+start	sqout_chords: a window's newest phrase at or before D, or the first after D	tests\\test_replay.cpp	1792
+test	sqout_chords: a window's newest phrase at or before D, or the first after D	tests\\test_replay.cpp	1792	passed	
+start	category_scores reports the multiplier each note was paid at	tests\\test_replay.cpp	1830
+test	category_scores reports the multiplier each note was paid at	tests\\test_replay.cpp	1830	passed	36,37,40,39,38
+start	category_scores prices a dynamic cymbal's bonus at its own note	tests\\test_replay.cpp	1859
+test	category_scores prices a dynamic cymbal's bonus at its own note	tests\\test_replay.cpp	1859	passed	36,37,40,39,38
+start	replay copies each note's dynamics bonus	tests\\test_replay.cpp	1893
+test	replay copies each note's dynamics bonus	tests\\test_replay.cpp	1893	passed	36,37,40,39,38,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,17,16,5,4,3,2,1,18,19,25,181,182,183,186,185,184,187,191,194,193,192
+start	replay names each note's dynamic	tests\\test_replay.cpp	1915
+test	replay names each note's dynamic	tests\\test_replay.cpp	1915	passed	36,37,40,39,38,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,17,16,5,4,3,2,1,18,19,25,181,182,183,186,185,184,187,191,194,193,192
+start	chord_score_table: each row is its chord priced by category_scores, on a hand-built chart	tests\\test_replay.cpp	1941
+test	chord_score_table: each row is its chord priced by category_scores, on a hand-built chart	tests\\test_replay.cpp	1941	passed	36,37,40,39,38
+start	replay multipliers agree with the combo on every corpus chord	tests\\test_replay.cpp	2018
+test	replay multipliers agree with the combo on every corpus chord	tests\\test_replay.cpp	2018	passed	36,37,40,39,38,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,197,196,195,198,50,49,48,47,51,45,53,54,44,43,55
+start	replay score fields: each name reads its own member	tests\\test_replay.cpp	2052
+test	replay score fields: each name reads its own member	tests\\test_replay.cpp	2052	passed	
+start	replay: scores_only leaves chord_code and notes empty and every score the same	tests\\test_replay.cpp	2078
+test	replay: scores_only leaves chord_code and notes empty and every score the same	tests\\test_replay.cpp	2078	passed	161,162,163,199,151,215,214,173,174,36,37,40,39,38,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188,150,197,196,195,198,50,49,48,47,51,45,53,54,44,43,55
