@@ -84,7 +84,7 @@ A fresh agent checks every closure: every finding that left by exit 1, 3 or 4. T
 - **REOPEN:** it doesn't hold. The finding becomes a question.
 - **GONE:** the code no longer has the split. The checker names the commit that removed it.
 
-Then the main session checks each exit 3 PASS itself: it greps the quoted words in the cited file. A quote that isn't there turns the PASS into REOPEN. This check needs no judgment, so it gets no exceptions. A script can do the grep for every block at once; `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` is one. A checker that shortens file names must write a legend for them at the top of its file, or the script can't tell which file a quote claims to come from.
+Then the main session checks each exit 3 PASS itself: it greps the quoted words in the cited file. A quote that isn't there turns the PASS into REOPEN. This check needs no judgment, so it gets no exceptions. A script can do the grep for every block at once; `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` (removed; `git show 24e2e2541:docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`) is one. A checker that shortens file names must write a legend for them at the top of its file, or the script can't tell which file a quote claims to come from.
 
 Before a checker calls something "no ruling found", it searches the session cards, not just the decision log. Many rulings were typed in chat and never got a D-record: the 2026-09-24 plan decisions, the 2026-09-26 answers about the 09-25 audit, and the user's words behind finding 53 all live only in cards. Three checkers marked finding 53 "side picked without a ruling" because none of them read card `2026-10-24-a124ccd9`.
 

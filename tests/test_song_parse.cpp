@@ -1595,7 +1595,9 @@ TEST_CASE("Note Shuffle switch: the Dynamics pads follow the analysis's shuffle"
 
 // ---- the crafted edge files (testdata/parse_edge, speedups task P1) ----
 //
-// gen_edge.py writes 41 small charts, each one odd or broken in its own way,
+// testdata/parse_edge/gen_edge.py (removed; `git show
+// 24e2e2541:testdata/parse_edge/gen_edge.py`) wrote these 41 small charts,
+// each one odd or broken in its own way,
 // with a comment above each saying what it tests. This test reads every file
 // listed in list.txt under two settings and checks what that comment says,
 // against the well-formed file the others vary (c01_base.chart for .chart,

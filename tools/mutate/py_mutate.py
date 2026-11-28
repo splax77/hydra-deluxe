@@ -10,7 +10,7 @@ read, never written. The folder's siblings in the checkout are reachable
 beside the copy, read-only, for the length of the run (link_siblings).
 
     py -I tools/mutate/py_mutate.py --target C:/Users/Patrick/.claude/gates --out <run folder>
-    py -I tools/mutate/py_mutate.py --target tools --out <run folder> --mutate agent_cost.py --tests test_agent_cost
+    py -I tools/mutate/py_mutate.py --target tools --out <run folder> --mutate check_pointers.py --tests test_check_pointers
 
 A wrapped spot reads `((changed) if _hm_switch(17) else (original))`. Python's
 own parser (`ast`) finds the spots, so comments and strings never match. The

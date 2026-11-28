@@ -6,4 +6,4 @@ Lines 13 to 18: if the stored entry's instrument is 15 (None, an empty slot), th
 
 So a chart keeps one entry per instrument, and on a tie of the +0x4 value the new run's difficulty and modifiers replace the stored ones.
 
-Who calls it, direct callers only (byte scan with `docs/audit/2026-11-08-clone-hero-unknowns/W8c/xref.py`): one, 0x2161E0 (call at 0x2162c9).
+Who calls it, direct callers only (byte scan with `docs/audit/2026-11-08-clone-hero-unknowns/W8c/xref.py` (removed; `git show 24e2e2541:docs/audit/2026-11-08-clone-hero-unknowns/W8c/xref.py`)): one, 0x2161E0 (call at 0x2162c9).

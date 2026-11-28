@@ -436,7 +436,7 @@ Compiled from reports F10, V10, F11, V11, F11b, V11b, F12, V12 only. Nothing re-
 - **Source:** I9-001, I9-023, I9-072, I10-001, I10-002, I10b-110; F11.
 - **Kind:** K1, K6.
 - **Verdict:** NOT VERIFIED (V11 "Not reached" lists all of these).
-- **Homes (finder only):** Hydra root typed in G/delete_rule.py:17, G/tests/replay.py:42, settings.fragment.json:101, settings.json:13-15,111, tools/session_cards/common.py:36 `HYDRA_REPO`, writer-brief.md:30,88, SKILL.md:49, H/tools/effort_test_taint.py:31 (about 9 homes). Project folder name in test_ref_judge.py:670, check_pointers.py:30, writer-brief.md:25,29, H/tools/agent_cost.py:31 (owner tools/session_cards/common.py:33 `PROJECT_NAME`). `MEMORY_DEFAULT` check_pointers.py:30 typed vs session_cards/common.py:35 derived. Three doc lists (test_docs_numbers.py DOCS 5, REVIEW_DOCS_HYDRA 3, check_pointers.py documents()). `AGENTS_DIR` test_docs_numbers.py:35 imported with a pointer comment by test_agent_files.py:11 (true).
+- **Homes (finder only):** Hydra root typed in G/delete_rule.py:17, G/tests/replay.py:42, settings.fragment.json:101, settings.json:13-15,111, tools/session_cards/common.py:36 `HYDRA_REPO`, writer-brief.md:30,88, SKILL.md:49, H/tools/effort_test_taint.py:31 (about 9 homes). Project folder name in test_ref_judge.py:670, check_pointers.py:30, writer-brief.md:25,29, `H/tools/agent_cost.py:31` (removed; `git show 24e2e2541:tools/agent_cost.py`) (owner tools/session_cards/common.py:33 `PROJECT_NAME`). `MEMORY_DEFAULT` check_pointers.py:30 typed vs session_cards/common.py:35 derived. Three doc lists (test_docs_numbers.py DOCS 5, REVIEW_DOCS_HYDRA 3, check_pointers.py documents()). `AGENTS_DIR` test_docs_numbers.py:35 imported with a pointer comment by test_agent_files.py:11 (true).
 - **Splits:** None.
 - **Ruling quotes:** None found.
 - **Tests:** G/tests/test_docs_numbers.py holds five docs equal to progress.py numbers; no test imports the owners' constants for the fixtures.
@@ -469,7 +469,7 @@ Compiled from reports F10, V10, F11, V11, F11b, V11b, F12, V12 only. Nothing re-
 - **Source:** I9-151, I9-161, I9-184, I9-185; F11.
 - **Kind:** K1, K6.
 - **Verdict:** NOT VERIFIED.
-- **Homes (finder only):** G/tests/test_ref_judge.py:21 `GATE_FILES` hand-lists the gate's files (stale if ref_judge gains an import); G/shell_output.py:26-27,89-95 `saved_path` (one owner with pointers); transcripts layout answered in G/tests/replay_extract.py:25-28, tools/session_cards/common.py:32,503-513, H/tools/agent_cost.py:31,160, shell_output.py:95, cleanup_sweep.ps1:60, hydra_ui_mcp.py:65 with different depth rules.
+- **Homes (finder only):** G/tests/test_ref_judge.py:21 `GATE_FILES` hand-lists the gate's files (stale if ref_judge gains an import); G/shell_output.py:26-27,89-95 `saved_path` (one owner with pointers); transcripts layout answered in G/tests/replay_extract.py:25-28, tools/session_cards/common.py:32,503-513, `H/tools/agent_cost.py:31,160` (removed; `git show 24e2e2541:tools/agent_cost.py`), shell_output.py:95, cleanup_sweep.ps1:60, hydra_ui_mcp.py:65 with different depth rules.
 - **Splits:** None (finder: purposes differ).
 - **Ruling quotes:** None found.
 - **Tests:** test_shell_output.py:133-134,374-389 pins the save path.

@@ -136,7 +136,7 @@ Kinds: K1 (field names `retimed=`, `kept_gems`, `declined` and the "player works
 ## Family L. Audit-method rules (I6-136, I6-138, I6-139, I6-140, I6-145)
 Reached only in part.
 - I6-136 (no exit for a case -> question): AM:75 and AM:77, AM:84 ("REOPEN: ... The finding becomes a question"); project CLAUDE.md "Audits" ("A split goes to the user unless a ruling quoted in the user's own words names both of its sides"); the T5 brief and the dispatch text state the same. K1. No gate holds it (gates hold no audit-method text).
-- I6-138 (checkquotes.py): AM:87 only. I did not check that docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py exists.
+- I6-138 (checkquotes.py): AM:87 only. I did not check that `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` (removed; `git show 24e2e2541:docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`) exists.
 - I6-139 (checkers search session cards): AM:89 only (and CLAUDE.md "Past sessions", which says to grep cards for past decisions, a related but different rule). The T5 brief item "the session cards in docs/sessions/" lists the same places. K1.
 - I6-140 (question-writing rules, AM:93-102): not searched for copies in depth. Overlaps CLAUDE.md rule 11 ("A question that changes what Hydra does lists what the user will see"), rule 12, and memory notes questions-describe-the-real-rule.md:3 and screen-words-not-code-names.md:3 (read the description lines only), derive-display-from-engine-truth.md. K1 and K7 candidates; not confirmed.
 - I6-145 (what every audit brief carries): AM:118-127; includes the library-run line (Family B) and "preamble" (brief-preamble). Same list is in the T5 brief itself (not in scope to count as a home).

@@ -22,15 +22,15 @@
     },
     {
       "question": "Which code starts a program?",
-      "owner": "launch_program (src/app/launch.cpp)",
-      "owner_file": "src/app/launch.cpp",
+      "owner": "launch_program (src/platform/app/launch_program.cpp)",
+      "owner_file": "src/platform/app/launch_program.cpp",
       "owner_symbol": "launch_program",
       "date": "2026-10-29",
       "decision": "plan docs/superpowers/plans/2026-10-28-path-builder.md (removed; git show b29a3c28:docs/superpowers/plans/2026-10-28-path-builder.md), HY-1; the Path Builder plan, HY-1",
       "added_by": "HY-1",
       "pattern": "CreateProcess",
       "owner_files": [
-        "src/app/launch.cpp"
+        "src/platform/app/launch_program.cpp"
       ],
       "exempt": [
         {

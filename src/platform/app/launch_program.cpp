@@ -1,0 +1,135 @@
+#include "app/launch_program.h"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <optional>
+#include <stdexcept>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "core/winstr.h"
+
+namespace hydra::app {
+
+std::wstring quote_argument(const std::wstring& arg) {
+    // A run of backslashes is literal unless a quote follows it, so the run
+    // is doubled before a quote inside the argument (and that quote gets one
+    // more) and before the closing quote; anywhere else it stays as it is.
+    std::wstring out = L"\"";
+    size_t backslashes = 0;
+    for (const wchar_t c : arg) {
+        if (c == L'\\') {
+            ++backslashes;
+            continue;
+        }
+        if (c == L'"') {
+            out.append(backslashes * 2 + 1, L'\\');
+        } else {
+            out.append(backslashes, L'\\');
+        }
+        out.push_back(c);
+        backslashes = 0;
+    }
+    out.append(backslashes * 2, L'\\');
+    out.push_back(L'"');
+    return out;
+}
+
+std::wstring command_line(const std::wstring& exe, const std::vector<std::wstring>& args) {
+    // The program's own name is split by a different rule: everything between
+    // its quotes is taken as written, backslashes included. A path holds no
+    // quote, so plain quotes are all it needs.
+    std::wstring cmd = L"\"" + exe + L"\"";
+    for (const std::wstring& arg : args) cmd += L" " + quote_argument(arg);
+    return cmd;
+}
+
+namespace {
+
+// Throws Windows' reason for `code`. Some of Windows' reasons name the program
+// as "%1" ("%1 is not a valid Win32 application."); its path goes there.
+[[noreturn]] void throw_start_failure(DWORD code, const std::wstring& exe) {
+    std::string reason = std::system_category().message(static_cast<int>(code));
+    const size_t at = reason.find("%1");
+    if (at != std::string::npos) reason.replace(at, 2, wide_to_utf8(exe));
+    throw std::runtime_error(reason);
+}
+
+// The attribute list that limits what a child inherits to exactly `handles`.
+// Owns its storage; empty when Windows refuses to make one.
+class InheritList {
+public:
+    explicit InheritList(std::vector<HANDLE> handles) : handles_(std::move(handles)) {
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        storage_.resize(size);
+        auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage_.data());
+        if (!InitializeProcThreadAttributeList(attrs, 1, 0, &size)) {
+            error_ = GetLastError();
+            return;
+        }
+        if (!UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles_.data(),
+                                       handles_.size() * sizeof(HANDLE), nullptr, nullptr)) {
+            error_ = GetLastError();
+            DeleteProcThreadAttributeList(attrs);
+            return;
+        }
+        attrs_ = attrs;
+    }
+    ~InheritList() {
+        if (attrs_) DeleteProcThreadAttributeList(attrs_);
+    }
+    InheritList(const InheritList&) = delete;
+    InheritList& operator=(const InheritList&) = delete;
+
+    LPPROC_THREAD_ATTRIBUTE_LIST get() const { return attrs_; }
+    DWORD error() const { return error_; }
+
+private:
+    std::vector<HANDLE> handles_;
+    std::vector<unsigned char> storage_;
+    LPPROC_THREAD_ATTRIBUTE_LIST attrs_ = nullptr;
+    DWORD error_ = 0;
+};
+
+}  // namespace
+
+void* start_child_process(const std::wstring& exe, const std::vector<std::wstring>& args,
+                          const ChildStdio* stdio) {
+    std::wstring cmd = command_line(exe, args);
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof si.StartupInfo;
+    BOOL inherit = FALSE;
+    DWORD flags = 0;
+    std::optional<InheritList> list;
+    if (stdio) {
+        std::vector<HANDLE> handles{stdio->in, stdio->out};
+        if (stdio->err != stdio->out) handles.push_back(stdio->err);
+        list.emplace(std::move(handles));
+        if (!list->get()) throw_start_failure(list->error(), exe);
+        si.StartupInfo.cb = sizeof si;
+        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        si.StartupInfo.hStdInput = stdio->in;
+        si.StartupInfo.hStdOutput = stdio->out;
+        si.StartupInfo.hStdError = stdio->err;
+        si.lpAttributeList = list->get();
+        inherit = TRUE;
+        flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
+    }
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, inherit, flags, nullptr, nullptr,
+                        &si.StartupInfo, &pi))
+        throw_start_failure(GetLastError(), exe);
+    CloseHandle(pi.hThread);
+    return pi.hProcess;
+}
+
+void launch_program(const std::wstring& exe, const std::vector<std::wstring>& args) {
+    CloseHandle(static_cast<HANDLE>(start_child_process(exe, args)));
+}
+
+}  // namespace hydra::app

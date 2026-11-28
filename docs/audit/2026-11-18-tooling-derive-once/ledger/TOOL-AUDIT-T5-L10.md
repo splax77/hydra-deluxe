@@ -743,7 +743,7 @@ Totals: 65 rows. CONFIRMED 35, CONFIRMED-CHANGED 12, REFUTED 1, NOT VERIFIED 17.
 - **Source:** I6-138; F30b; V30b.
 - **Kind:** K1 (single home).
 - **Verdict:** CONFIRMED (one home). K8 not shown: AM says checkquotes.py "is one", not "owns".
-- **Homes:** AM:87; docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py exists.
+- **Homes:** AM:87; `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` (removed; `git show 24e2e2541:docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`) exists.
 - **Splits:** None.
 - **Ruling quotes:** None found.
 - **Tests:** none.
