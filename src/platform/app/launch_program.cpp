@@ -5,9 +5,13 @@
 #endif
 #include <windows.h>
 
+#include <functional>
+#include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -130,6 +134,67 @@ void* start_child_process(const std::wstring& exe, const std::vector<std::wstrin
 
 void launch_program(const std::wstring& exe, const std::vector<std::wstring>& args) {
     CloseHandle(static_cast<HANDLE>(start_child_process(exe, args)));
+}
+
+namespace {
+
+struct HandleCloser {
+    void operator()(HANDLE h) const {
+        if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    }
+};
+using OwnedHandle = std::unique_ptr<void, HandleCloser>;
+
+// A pipe whose reading end stays here and whose writing end the child
+// inherits.
+struct Pipe {
+    OwnedHandle read, write;
+};
+
+Pipe make_pipe(SECURITY_ATTRIBUTES* sa, bool child_reads, const std::wstring& exe) {
+    HANDLE r = nullptr, w = nullptr;
+    if (!CreatePipe(&r, &w, sa, 0)) throw_start_failure(GetLastError(), exe);
+    Pipe p{OwnedHandle(r), OwnedHandle(w)};
+    // The end that stays here is not inherited.
+    SetHandleInformation(child_reads ? w : r, HANDLE_FLAG_INHERIT, 0);
+    return p;
+}
+
+void read_to_end(HANDLE h, std::string& into) {
+    char buf[4096];
+    DWORD got = 0;
+    while (ReadFile(h, buf, sizeof buf, &got, nullptr) && got > 0) into.append(buf, got);
+}
+
+}  // namespace
+
+ProgramOutput run_program(const std::wstring& exe, const std::vector<std::wstring>& args, bool merge_error) {
+    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+    Pipe in = make_pipe(&sa, true, exe);
+    in.write.reset();
+    Pipe out = make_pipe(&sa, false, exe);
+    std::optional<Pipe> err;
+    if (!merge_error) err = make_pipe(&sa, false, exe);
+    const ChildStdio stdio{in.read.get(), out.write.get(), err ? err->write.get() : out.write.get()};
+    OwnedHandle process(static_cast<HANDLE>(start_child_process(exe, args, &stdio)));
+    // Only the child holds the writing ends now, so each read ends when the
+    // child (and any program it handed them to) exits.
+    in.read.reset();
+    out.write.reset();
+    if (err) err->write.reset();
+
+    ProgramOutput result;
+    // The error is read on its own thread so a program that fills one pipe
+    // never blocks while the other is read.
+    std::thread err_reader;
+    if (err) err_reader = std::thread(read_to_end, err->read.get(), std::ref(result.err));
+    read_to_end(out.read.get(), result.out);
+    if (err_reader.joinable()) err_reader.join();
+    WaitForSingleObject(process.get(), INFINITE);
+    DWORD code = 0;
+    GetExitCodeProcess(process.get(), &code);
+    result.exit_code = code;
+    return result;
 }
 
 }  // namespace hydra::app

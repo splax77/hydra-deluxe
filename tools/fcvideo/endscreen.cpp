@@ -16,57 +16,6 @@ namespace fcvideo {
 
 namespace {
 
-// What a finished program printed on its output and error together, and its
-// exit code.
-struct Captured {
-    std::string output;
-    unsigned long exit_code = 0;
-};
-
-// Starts `exe` through hydra_platform's one starter, reads everything it
-// prints until it closes its output, and waits for it to end.
-Captured run_captured(const std::wstring& exe, const std::vector<std::wstring>& args) {
-    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
-    HANDLE read_end = nullptr, write_end = nullptr;
-    if (!CreatePipe(&read_end, &write_end, &sa, 0))
-        throw std::runtime_error("could not make a pipe for " + hydra::wide_to_utf8(exe));
-    SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0);
-    // The program's input is a pipe whose writing end is closed at once, so a
-    // read of its input ends straight away.
-    HANDLE in_read = nullptr, in_write = nullptr;
-    if (!CreatePipe(&in_read, &in_write, &sa, 0)) {
-        CloseHandle(read_end);
-        CloseHandle(write_end);
-        throw std::runtime_error("could not make a pipe for " + hydra::wide_to_utf8(exe));
-    }
-    SetHandleInformation(in_write, HANDLE_FLAG_INHERIT, 0);
-    CloseHandle(in_write);
-    hydra::app::ChildStdio stdio{in_read, write_end, write_end};
-    HANDLE process = nullptr;
-    try {
-        process = static_cast<HANDLE>(hydra::app::start_child_process(exe, args, &stdio));
-    } catch (...) {
-        CloseHandle(read_end);
-        CloseHandle(write_end);
-        CloseHandle(in_read);
-        throw;
-    }
-    CloseHandle(write_end);
-    CloseHandle(in_read);
-
-    Captured c;
-    char buf[4096];
-    DWORD got = 0;
-    while (ReadFile(read_end, buf, sizeof buf, &got, nullptr) && got > 0) c.output.append(buf, got);
-    CloseHandle(read_end);
-    WaitForSingleObject(process, INFINITE);
-    DWORD code = 0;
-    GetExitCodeProcess(process, &code);
-    CloseHandle(process);
-    c.exit_code = code;
-    return c;
-}
-
 // Windows PowerShell, which carries the Windows Runtime types winocr.ps1
 // loads; PowerShell 7 does not.
 std::wstring windows_powershell() {
@@ -167,9 +116,12 @@ EndScreen read_end_screen(const std::string& script, const std::string& image) {
         throw std::runtime_error("path too long for PowerShell: " + (script_arg.empty() ? script : image));
     std::wstring command = L"[Console]::OutputEncoding = [Text.Encoding]::UTF8; & " + ps_single_quoted(script_arg) +
                            L" -Path " + ps_single_quoted(image_arg) + L"; exit $LASTEXITCODE";
-    Captured c = run_captured(windows_powershell(),
-                              {L"-NoProfile", L"-NonInteractive", L"-ExecutionPolicy", L"Bypass", L"-Command", command});
-    return parse_winocr_output(image, c.output, c.exit_code);
+    // The script's error text and its printed lines come back as one stream, so
+    // a failing script's own words reach unread_reason.
+    const hydra::app::ProgramOutput c = hydra::app::run_program(
+        windows_powershell(), {L"-NoProfile", L"-NonInteractive", L"-ExecutionPolicy", L"Bypass", L"-Command", command},
+        true);
+    return parse_winocr_output(image, c.out, c.exit_code);
 }
 
 nlohmann::ordered_json end_screen_json(const EndScreen& e) {

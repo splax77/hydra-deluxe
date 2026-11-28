@@ -16,6 +16,7 @@
 #include <regex>
 #include <sstream>
 #include <thread>
+#include <utility>
 
 #include "app/launch_program.h"
 #include "core/winstr.h"
@@ -24,7 +25,8 @@ namespace fcvideo {
 
 namespace {
 
-// ffmpeg running with its output and error read through pipes. Standard
+// ffmpeg running with its output read a piece at a time, for a pass the
+// reader may stop part-way (run_ffmpeg below runs a pass to its end). Standard
 // input is the null device. The error text is read on its own thread so a
 // chatty ffmpeg never blocks on a full pipe while the output is read.
 class Ffmpeg {
@@ -94,14 +96,6 @@ public:
     // Fills `buf` with exactly `n` bytes; false when the output ends first.
     bool read_exact(uint8_t* buf, size_t n) { return read_up_to(buf, n) == n; }
 
-    std::string read_all() {
-        std::string s;
-        char chunk[1 << 16];
-        DWORD got = 0;
-        while (ReadFile(out_read_, chunk, sizeof(chunk), &got, nullptr) && got > 0) s.append(chunk, got);
-        return s;
-    }
-
     // Waits for ffmpeg to exit and returns its exit code. The error text is
     // whole once this returns.
     DWORD finish() {
@@ -127,6 +121,18 @@ private:
     std::thread err_thread_;
     std::string err_;
 };
+
+// ffmpeg run to its end through hydra_platform's run_program, for a pass whose
+// whole output is wanted at once. The streaming passes use Ffmpeg above.
+hydra::app::ProgramOutput run_ffmpeg(const Programs& p, const std::vector<std::string>& args) {
+    std::vector<std::wstring> wargs;
+    for (const std::string& a : args) wargs.push_back(hydra::utf8_to_wide(a));
+    try {
+        return hydra::app::run_program(hydra::win32_path(p.ffmpeg), wargs);
+    } catch (const std::exception& e) {
+        throw RunError("could not start " + p.ffmpeg + ": " + e.what());
+    }
+}
 
 std::string seconds_text(double s) {
     char buf[64];
@@ -219,16 +225,13 @@ std::vector<std::string> card_frame_args(const std::string& video, const VideoIn
 // The first frame as one decoder gives it, or empty when it gives none.
 std::string first_frame(const Programs& p, const std::vector<std::string>& args, size_t frame_bytes,
                         std::string* error) {
-    Ffmpeg f(p, args);
-    std::string bytes = f.read_all();
-    const DWORD code = f.finish();
-    if (code != 0 || bytes.size() != frame_bytes) {
-        *error = "exit code " + std::to_string(code) + ", " + std::to_string(bytes.size()) + " of " +
-                 std::to_string(frame_bytes) + " bytes" +
-                 (f.error_text().empty() ? std::string() : ": " + last_line(f.error_text()));
+    hydra::app::ProgramOutput f = run_ffmpeg(p, args);
+    if (f.exit_code != 0 || f.out.size() != frame_bytes) {
+        *error = "exit code " + std::to_string(f.exit_code) + ", " + std::to_string(f.out.size()) + " of " +
+                 std::to_string(frame_bytes) + " bytes" + (f.err.empty() ? std::string() : ": " + last_line(f.err));
         return "";
     }
-    return bytes;
+    return std::move(f.out);
 }
 
 // Runs one frame pass. Returns false when ffmpeg ended before its first
@@ -277,10 +280,8 @@ VideoInfo probe_video(const Programs& p, const std::string& video) {
     require_file(video, "video");
     // With no output named, ffmpeg lists the streams on its error output and
     // exits; that listing is what is read here.
-    Ffmpeg f(p, {"-hide_banner", "-i", video});
-    f.read_all();
-    f.finish();
-    const std::string& t = f.error_text();
+    const hydra::app::ProgramOutput f = run_ffmpeg(p, {"-hide_banner", "-i", video});
+    const std::string& t = f.err;
     VideoInfo info;
     std::smatch m;
     if (std::regex_search(t, m, std::regex(R"(Duration: (\d+):(\d+):(\d+(?:\.\d+)?))")))
@@ -359,10 +360,9 @@ Samples decode_mix(const Programs& p, const std::vector<std::string>& stems, int
         a.insert(a.end(), {"-map", "0:a:0"});
     }
     a.insert(a.end(), {"-ac", "1", "-ar", std::to_string(rate), "-f", "s16le", "-"});
-    Ffmpeg f(p, a);
-    std::string bytes = f.read_all();
-    if (f.finish() != 0) throw RunError("ffmpeg could not decode the song's stems: " + last_line(f.error_text()));
-    return to_samples(bytes);
+    const hydra::app::ProgramOutput f = run_ffmpeg(p, a);
+    if (f.exit_code != 0) throw RunError("ffmpeg could not decode the song's stems: " + last_line(f.err));
+    return to_samples(f.out);
 }
 
 DecoderRequest parse_decoder_request(const std::string& text) {
