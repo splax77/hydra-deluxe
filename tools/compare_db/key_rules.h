@@ -37,7 +37,19 @@ inline constexpr NumberedTable kNumberedTables[] = {
     {"results", "result_id", "result_id"},
 };
 
-// The spec for a table both files hold. It starts from default_spec. A
+// The library table, whose rows for one chart are its copies; the first copy
+// in rowid order names the chart (D63; the store's owner is
+// ChartIndex::from_rows, fed by chart_index_on in src/store/record_store.cpp).
+// The table has no primary key, so its rows are compared as a whole-row
+// multiset, which can't see which copy comes first.
+struct NamingTable {
+    const char* table;
+    const char* copies_column;  // equal values are copies of one chart
+};
+inline constexpr NamingTable kNamingTable = {"charts", "md5"};
+
+// The spec for a table both files hold. It starts from default_spec. The
+// library table (kNamingTable) also has its naming copies compared. A
 // numbered table drops its number and is keyed by its UNIQUE columns. A table
 // holding a numbered table's number has that column swapped for the UNIQUE
 // columns of the row it names, each called `<column>.<unique column>` (for
