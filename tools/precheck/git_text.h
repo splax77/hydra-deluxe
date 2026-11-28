@@ -8,6 +8,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace precheck {
@@ -96,6 +97,18 @@ private:
     std::string root_;
     std::unique_ptr<CatFileBatch> files_;
 };
+
+// The one line splitter in tools/: a text's lines, each without its "\n" or
+// the "\r" just before it. A final "\n" opens no empty last line. The views
+// point into `text` and are valid only while its storage lives.
+std::vector<std::string_view> split_line_views(std::string_view text);
+
+// A program's stdout as lines, in the form run_git returns them: the lines
+// split_line_views gives, each copied out.
+std::vector<std::string> split_lines(const std::string& out);
+
+// Strips spaces, tabs, "\r" and "\n" from both ends; inner ones are kept.
+std::string trimmed(const std::string& s);
 
 // Runs `git -C <dir> <args>`, as Repo::git does, before a Repo exists.
 std::vector<std::string> run_git(const std::string& dir, const std::vector<std::string>& args);

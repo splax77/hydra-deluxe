@@ -9,6 +9,12 @@
       "decision": "D115 (spec section 8; plan task A1-0)",
       "added_by": "D115-A1-0",
       "pattern": "ORDER BY rowid",
+      "exempt": [
+        {
+          "file": "tools/compare_db/db_compare.cpp",
+          "why": "compare_naming in hydra_compare_db asks whether two database files name each chart by the same copy, and mirrors the owner in SQL because it can't call it: the store reads a library only through a RecordStore, which opens its file for writing, while the tool reads both files read-only on one connection by schema name, and compares every shared column rather than the ChartLibraryEntry fields"
+        }
+      ],
       "must_match": [
         "Stmt s = prepare_read(db_, \"SELECT md5, name FROM charts ORDER BY rowid\");",
         "\" FROM charts ORDER BY rowid\""

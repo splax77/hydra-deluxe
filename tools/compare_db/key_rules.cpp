@@ -83,6 +83,8 @@ struct Reference {
 
 TableSpec keyed_spec(const FilePair& pair, const std::string& table) {
     TableSpec spec = default_spec(pair, table);
+    if (table == kNamingTable.table && contains(spec.columns, kNamingTable.copies_column))
+        spec.copies_column = kNamingTable.copies_column;
     const std::vector<std::string> a_tables = table_names(pair, kSchemaA);
     const std::vector<std::string> b_tables = table_names(pair, kSchemaB);
 

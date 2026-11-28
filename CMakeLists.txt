@@ -1101,6 +1101,61 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"
 )
 
+# ---- hydra_pointers: the agent docs' file pointers (a developer tool) -----
+# It lists the file pointers in the agent docs and memory notes that no longer
+# lead to a live file, and the lines that cite a handoff. It links no Hydra
+# library but hydra_platform (UTF-8 and Windows strings), so it sees no chart
+# and no engine. It reads git through precheck's one git reader, compiled in
+# here from its own file, because hydra_precheck_lib links hydra_core.
+add_executable(hydra_pointers
+    tools/pointers/main.cpp
+    tools/pointers/check.cpp
+    tools/pointers/cites.cpp
+    tools/pointers/doc_names.cpp
+    tools/pointers/judge.cpp
+    tools/precheck/git_text.cpp
+)
+# Callers include its headers as "pointers/<name>.h" and git's reader as
+# "precheck/git_text.h"; third_party/json writes the session-start reply.
+target_include_directories(hydra_pointers PRIVATE tools third_party/json)
+target_link_libraries(hydra_pointers PRIVATE hydra_platform hydra_warnings)
+# The tests call the same check code the exe runs; hydra_tests gets git's
+# reader from hydra_precheck_lib. Building the tests builds the tool too.
+target_sources(hydra_tests PRIVATE
+    tools/pointers/check.cpp
+    tools/pointers/cites.cpp
+    tools/pointers/doc_names.cpp
+    tools/pointers/judge.cpp
+)
+add_dependencies(hydra_tests hydra_pointers)
+
+# ---- hydra_check_handoff: the handoff checker -----------------------------
+# Checks the facts a handoff names against a repo (docs/agents/handoff.md).
+# It reads names with hydra_pointers' tokeniser (tools/pointers/doc_names),
+# the document checkers' one, and starts git through precheck's process
+# launcher, compiled in from its own file because hydra_precheck_lib links
+# hydra_core. It links no Hydra library but hydra_platform, so it sees no
+# chart and no engine.
+add_executable(hydra_check_handoff
+    tools/handoff/check_handoff_main.cpp
+    tools/handoff/git_lookup.cpp
+    tools/handoff/handoff_table.cpp
+    tools/handoff/handoff_scrape.cpp
+    tools/pointers/doc_names.cpp
+    tools/precheck/git_text.cpp
+)
+# Callers include its headers as "handoff/<name>.h".
+target_include_directories(hydra_check_handoff PRIVATE tools)
+target_link_libraries(hydra_check_handoff PRIVATE hydra_platform hydra_warnings)
+# The tests call the same check code the exe runs; doc_names.cpp is already
+# in hydra_tests from the block above.
+target_sources(hydra_tests PRIVATE
+    tools/handoff/git_lookup.cpp
+    tools/handoff/handoff_table.cpp
+    tools/handoff/handoff_scrape.cpp
+)
+add_dependencies(hydra_tests hydra_check_handoff)
+
 # ---- hydra_doc_shrink: shrinks the public pages' screenshots -------------
 # tools/doc_shots.ps1 runs it on the pictures it takes. It re-saves each PNG
 # losslessly, crops the ones it is told to, and checks the sizes against the
