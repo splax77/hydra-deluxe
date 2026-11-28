@@ -26,6 +26,10 @@
         {
           "file": "src/app/launch.cpp",
           "why": "checks that a program beside Hydra's exe is a file, not a folder, before launching it; it reads no chart folder"
+        },
+        {
+          "file": "tools/pointers/check.cpp",
+          "why": "checks that the pointer check's --memory, --gates and repo arguments are folders, and tells a page from a folder; it reads no chart folder"
         }
       ],
       "owner_lines": [
