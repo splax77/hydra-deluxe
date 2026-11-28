@@ -2,9 +2,9 @@
 
 Planner PS-RB0, session f9168c5d-7bc2-4d96-9801-f74e80492779, 2026-11-28. Cut from main at efcb79c64. The code this plan cites was read in the main checkout.
 
-## Read this first: the plan is not ready to start whole
+## Read this first: what was settled on 2026-11-28
 
-The plan has two parts. The first part can start on the user's yes. The second part cannot, because it rests on three choices the filed rulings do not make and three questions the owner map has no row for. They are listed under "Questions" and "Rows the map lacks". Every task that rests on one says so in a `Waits for:` line. Nothing in this plan picks an answer for them.
+The first version of this plan held three questions and asked for three map rows. All six are now settled, and the plan has no open question. "Settled, so nobody asks again" below says how each was settled and quotes the words. The answers reached this planner through the main session's message, so they are row U9 until PRE0 puts them in a card.
 
 ## The short version
 
@@ -61,9 +61,9 @@ One new pair of files, `src/core/hit_needs.h` and `.cpp`, holds one function. Gi
 | squeezed note | The squeezed note is judged in the split's band; a squeeze-out's late gems after the end. | O10, O14, O15, O17 | ready |
 | needs no timing | A squeeze the engine says needs no timing asks nothing more of the hit. | O11 | ready |
 | skipped fill, gem held back | The activation gem of a passed-over fill the game will offer is not pressed. | O7, O8 | ready |
-| ready early | The note that makes Star Power ready is judged early enough for the planned fill to appear. | O4, O5, O6 | waits: Questions 2 and 3, Row 1 |
-| ready late | That note is judged late enough for a passed-over fill not to appear. | O4, O9 | waits: Questions 2 and 3 |
-| paid inside | A chord Star Power paid is judged by that window's end. | O18, O19, O20 | waits: Question 1 |
+| ready early | The note that makes Star Power ready is judged early enough for the planned fill to appear. | O4, O5, O6, O35 | ready; the own-fill figure after a passed-over fill waits for CO1 |
+| ready late | That note is judged late enough for a passed-over fill not to appear. | O4, O9 | ready |
+| paid inside | A chord Star Power paid is judged by that window's end. | O18 (`deact_tick` only), O19, O20 | ready |
 | same-pad order | Presses on one pad stay in chart order, each in its own window. | O25, O26 | ready |
 | no answer | The engine holds nothing for a question this chord raises. The entry names the question. | none | ready |
 
@@ -83,7 +83,11 @@ The wrong-pad press for a skipped fill (row O33) and the 5 ms margin (row O34) h
 
 ### Where a press aims, and where Star Power ends
 
-These are the map's two `split` rows, O29 and O18. Agent rule 15 makes merging them the first work. I could not merge either without choosing, so both are questions. Until they are answered, S1 keeps today's calls exactly as they are, so nothing moves.
+These are the map's two `split` rows, O29 and O18. Both are settled; see "Settled, so nobody asks again". Every banded press aims at `band_middle_ms`, and press timing reads `deact_tick` only. S1 still keeps today's calls as they are, so M0 can show S1 moved nothing; A1 and B1 then make the two changes.
+
+### The player-side section
+
+The user allowed one marked section for game rules that no Hydra code holds (row U9, answer A). It sits beside the 5 ms margin and the wrong-pad press. It holds exactly three rules, each citing its Clone Hero block: a press cannot reach its note before an earlier chord's window has opened (O36, TM-50); a chord Hydra counts outside Star Power is judged after the end (O37, SP-29); and the delay before the game judges a press (O32, SP-47), which stays in the player. Nothing Hydra knows is answered there. A rule in that section that an engine owner could answer is a review finding.
 
 ## The unmerged branch `claude/psb2-schedule`
 
@@ -91,7 +95,7 @@ The branch is dropped. It is never merged.
 
 Its diff against main changes six files: the schedule's two source files, three test files and `docs/agents/clone-hero-mcp.md`. I read the two source files' diff. One thing in it has an owner in the map: the number, `kSqueezeMarginMs`, which row O34 gives to the user. Task MG types that constant again, with the user's two filed lines beside it.
 
-The rest of the branch is the kind of rule this plan removes. `reach_from` is the latest opening of any earlier chord's window plus the margin. `hold_front` moves a band's front to it. A loop then drops the aim of whichever same-pad press "does not carry the margin". None of the three has a row in the map. `reach_from` answers a real game question, which is Row 2 below.
+The rest of the branch is the kind of rule this plan removes. `reach_from` is the latest opening of any earlier chord's window plus the margin. `hold_front` moves a band's front to it. A loop then drops the aim of whichever same-pad press "does not carry the margin". None of the three has a row in the map. `reach_from` answers a real game question, which is now row O36 and is written in the player-side section as one bound, with no margin folded in.
 
 The branch's new tests are dropped too. Several run on charts written for the test, and the user asked for real charts only.
 
@@ -105,7 +109,7 @@ From `docs/plans/2026-11-28-press-schedule-skip-and-margin.md`, this plan replac
 
 ## Builds
 
-Two builds, both the main session's: M0 after S1 and E1, and M1 after the waiting tasks. Agents build nothing.
+Two builds, both the main session's: M0 after S1, CO1 and E1, and M1 after E2, B1, A1 and MG. Agents build nothing.
 
 ## The tasks
 
@@ -115,7 +119,7 @@ Every executor is one Opus agent in its own worktree cut from main. Every new te
 
 The main session. Runs beside S1.
 
-It writes this session's card with the six quotes above under "The user's words", or asks the user to file them.
+It writes this session's card with the six quotes above and the answers row U9 names, and checks row G6's card line, under "The user's words", or asks the user to file them.
 
 Acceptance: row U3's quotes are each found, letter for letter, in a file under `docs/sessions/` or `docs/agents/rulings/`.
 
@@ -123,7 +127,7 @@ Acceptance: row U3's quotes are each found, letter for letter, in a file under `
 
 One read-only Sonnet scout. Runs beside S1. Owns no file.
 
-It reads `hit_report.txt`, `sp_watch-1.csv` and `launch-20261128-110742.jsonl` in the LS2 folder. For each of the seven chords it reports whether the game activated there, and the song time the game's meter first read ready beside the schedule's `sp_ready_ms`. It reports the tool calls the launch log shows, for LS1's `Calls:` line (row U6). It reports activation 5's two ends from `schedule.json` for Question 1 (row U4).
+It reads `hit_report.txt`, `sp_watch-1.csv` and `launch-20261128-110742.jsonl` in the LS2 folder. For each of the seven chords it reports whether the game activated there, and the song time the game's meter first read ready beside the schedule's `sp_ready_ms`. It reports the tool calls the launch log shows, for LS1's `Calls:` line (row U6). It reports activation 5's two ends from `schedule.json` for the "Known split" note (row U4).
 
 Acceptance: the report gives one line per chord with both times, or says which file lacks them. Cap: 20 minutes. Settles rows U1, U4 and U6.
 
@@ -154,45 +158,58 @@ Acceptance:
 
 ### M0: build, test, and show S1 moved nothing
 
-The main session. Waits for S1, E1 and their review.
+The main session. Waits for S1, CO1, E1 and their review.
 
 It builds once and runs the tests the precheck lists. It makes the schedule for path 4 of the Hail The Sun dump with main's `hydra_replay` and with the branch's, and compares the two files.
 
 Acceptance: outside the keys E1 adds and the build stamp, the two files are equal. Any other difference is reported with the chord and is not adjusted. The report gives `e_offset_ms` for the seven activations, which settles row U2.
 
+### CO1: carry the activation's own early-fill figure out of the search
+
+Runs beside S1. Owns `src/core/model.h`, `src/core/model.cpp`, `src/search/engine.cpp`, `src/store/stored_versions.h` if the record's stored layout changes, and `tests/test_own_fill_offset.cpp`. Uses owner row O35.
+
+The search works the own fill's figure out at `src/search/engine.cpp:1290` and drops it when a fill was passed over (row C12). CO1 keeps that same value on the activation, in a new field, filled by that same line and by `Engine::own_early_fill`. It changes no existing field, so `Activation::e_offset` and every screen read as before. If keeping the field changes a stored layout or a stamp, the executor stops and reports before changing either; that is the user's call.
+
+Acceptance:
+
+- For every corpus activation with no passed-over fill, the new field equals `Activation::e_offset`.
+- For every corpus activation, the new field is never below minus the activation's `e_window_ms`, because the search refuses such a fill (`fill_refuses`). The test asks `fill_refuses` and types no number.
+- The test fails by name if the corpus holds no activation that passed over a fill.
+- The reviewer confirms no path text, badge or stored figure changed.
+
 ### E2: the ready note's two needs
 
-Waits for: M0, Question 2, Question 3, Row 1. Uses owner rows O4, O5, O6, O8, O9 and O22, and premise rows U8 and D3.
+Waits for: M0, CO1. Uses owner rows O4, O5, O6, O8, O9, O22 and O35, and premise rows U8 and D3.
 
-It adds the "ready early" and "ready late" kinds. Ready early applies to an activation with no passed-over fill whose `early_fill_needs_timing` is true. The ready chord is the one on `sp_ready_tick`, and every gem of it shares the need, because the phrase's bar arrives when its last chord is hit (O22). The limit is the fill's deadline. Ready late applies to each passed-over fill whose gem is not left out; the limit is that fill's deadline. An activation that passed over a fill and whose own fill may also need an early hit has no stored figure today; until Row 1 is answered it is a "no answer" entry.
+It adds the "ready early" and "ready late" kinds. Ready early applies to an activation with no passed-over fill whose `early_fill_needs_timing` is true. The ready chord is the one on `sp_ready_tick`, and every gem of it shares the need, because the phrase's bar arrives when its last chord is hit (O22). The limit is the fill's deadline. Ready late applies to each passed-over fill whose gem is not left out; the limit is that fill's deadline. An activation that passed over a fill reads its own fill's figure from CO1's field, and gets the ready-early need when `early_fill_needs_timing` is true of it. A record with that field unset is a "no answer" entry.
 
-Where inside its limits the press aims is Question 2's answer, and whether the margin applies is Question 3's. E2 adds neither on its own.
+The press aims at the middle of its band (A1), and MG gives it the margin.
 
 Acceptance:
 
 - For every corpus activation the ready-early rule covers, the ready chord's press band ends at the deadline `activation_fill_deadline_ms` returns when the test asks it for that activation's fill. If the test cannot ask that owner for a fill from a `Song`, the executor stops and reports; it does not substitute a sum (row U8).
 - For every corpus passed-over fill whose gem is kept, the ready chord's band starts at that fill's deadline, asked the same way.
-- For every corpus activation with skips and no stored own-fill figure, the list holds a "no answer" entry and the schedule stops naming the chord.
+- For every corpus activation that passed over a fill and whose own figure needs timing, the ready chord's band ends at its own fill's deadline, asked the same way.
 - The test fails by name if the corpus holds no case of each of the three.
 - LS1's pass line.
 
 ### B1: a paid chord is judged by the one end
 
-Waits for: M0, Question 1. Uses owner rows O18, O19 and O20.
+Waits for: M0. Uses owner rows O18, O19 and O20.
 
-It removes the schedule-made test "this chord's last judge point is later than the end" (row C16). Every chord in `ReplayChord::paid_by` gets `end_band` at the one end Question 1 names, as its anchor's lead moves it. `end_band` already returns the whole window when the end is past the window, so no test of the plan's own is needed (row C5). The file then prints one end per activation.
+It removes the schedule-made test "this chord's last judge point is later than the end" (row C16). Every chord in `ReplayChord::paid_by` gets `end_band` at `deact_tick`, the end its payment names, as its anchor's lead moves it. The schedule stops reading `window_end_tick` and stops writing `ends_sp`, `window_end_tick` and `window_end_ms`. `end_band` already returns the whole window when the end is past the window, so no test of the plan's own is needed (row C5). The file then prints one end per activation.
 
 Acceptance:
 
 - For every corpus chord with a payment, its band equals `end_band` called in the test with that end.
 - No key of the file holds a second end. The reviewer reads `activation_json` for it.
-- The engine side of the merge, if Question 1's answer needs one, is written into this task before it starts and shown to the user.
+- A Grep of `tools/replay_schedule.cpp` and `src/core/hit_needs.cpp` finds no `window_end_tick`. The player and the dry run are checked for a reader of the three removed keys first; a reader found is reported, not patched.
 
 ### A1: one owner for where a press aims
 
-Waits for: M0, Question 2. Uses owner row O29.
+Waits for: B1 (same files). Uses owner row O29.
 
-It leaves one of the two functions, as Question 2 answers, and removes the other from the code.
+Every banded press aims at `band_middle_ms` of its band. `band_aim_ms` is removed from the code, and with it the press that has no aim.
 
 Acceptance:
 
@@ -202,9 +219,11 @@ Acceptance:
 
 ### MG: the user's 5 ms
 
-Waits for: A1, B1, E2, Question 3, Row 2. Uses owner row O34.
+Waits for: A1, B1, E2. Uses owner rows O32, O34, O36 and O37.
 
-It adds `kSqueezeMarginMs` once, in the user's section, with the two filed lines beside it. It applies it to the presses Question 3 names and to no other. It adds no pass that moves one press to make room for another.
+It adds `kSqueezeMarginMs` once, in the user's section, with the two filed lines beside it. It applies it to a squeeze's presses and to the ready note's early hit (row U9, answer B), and to no other press. It adds no pass that moves one press to make room for another.
+
+It also writes the player-side section's two schedule rules, each beside its Clone Hero block id. For O36, a press whose band opens before an earlier chord's window has opened takes that opening as its band's front, read from `first_judge_ms` of the earlier chord. For O37, a chord with no payment whose window opens before a Star Power end is judged after that end. Each is one bound on one press. A press whose band is empty after its bounds stops the schedule, naming the chord and the bounds. O32 stays in the player and is only named in the section's comment.
 
 Acceptance:
 
@@ -235,8 +254,8 @@ The main session shows this list in the go request, scaled to the new file.
 
 1. The early hit may not move the game's ready moment the way Hydra models it. FL-24 is labelled "Hydra assumes it, never checked". LS1 is the first test (row D3).
 2. The game judges a press a frame after the clock the player read (SP-47). A press aimed just before a deadline can be judged after it.
-3. A press before an earlier chord's window opens reaches no note. The earlier plan says this cost two notes in the run before LS2; I did not check that. Row 2 is open.
-4. A chord Hydra does not pay, whose window opens before a Star Power end, can be judged before that end and be paid. Row 3 is open.
+3. A press before an earlier chord's window opens reaches no note. The earlier plan says this cost two notes in the run before LS2; I did not check that. MG's O36 bound is the answer, and it has never been seen in a run.
+4. A chord Hydra does not pay, whose window opens before a Star Power end, can be judged before that end and be paid. MG's O37 bound is the answer, and it has never been seen in a run.
 5. The wrong-pad press needs Star Power ready in the game. If the meter has drifted, it is an overhit.
 6. A long frame can skip a whole band. The player then presses late and names it.
 7. Accents and ghosts need a hit velocity no owner gives (row O31).
@@ -265,17 +284,23 @@ Pass: the game's recorded score equals the schedule's replay total, and the sett
 
 ## Questions
 
-1. **Where does Star Power end?** Hydra holds two answers, and on 12 of this path's 306 activations they differ. `Activation::deact_tick()` says: "the deactivation node D ... the node every backend row's offset was measured against". `Activation::window_end_tick()` says: "Where this window's Star Power is over as played: the squeezed-out chord when core::after_sp_end says it is not after deact_tick()". On activation 5 the first is chord 1343 at 5,350.41 ms and the second is chord 1342 at 5,348.88 ms, 1.54 ms apart (the scout's figures, row U4). On the other 294 activations the two are the same tick. Your ruling says there is never a second answer; it does not say which one stays. Today the schedule times every press from the first and only prints the second. Which is the end?
-2. **Where inside its band does a press aim?** Hydra's `band_middle_ms` says: "The middle of band: where a banded press aims, the same room from each edge". The schedule's own `band_aim_ms` aims at the chord's own time, and gives no aim to a chord on or after its band's last point, so that press goes on the first read inside its band. For a plain note the two agree, because a window is the same on both sides. They differ near a Star Power end. Chord 242 is at 932.35 ms with a band of 884.20 to 976.92 ms: the middle is 930.56 ms, the schedule aims at 932.35. Chord 257 is at 976.92 ms, on its band's last point: the schedule gives it no aim, and the middle of its band is a time before the chord's own (the scout's figures, row U4). One of the two has to go. Which stays?
-3. **Does the 5 ms margin cover the note that makes Star Power ready?** Your words name "the squeeze window". An early fill is not written as a squeeze in `CONTEXT.md`. On activation 87 the ready note is chord 31134 at 122,506.86 ms and its limit is the fill's deadline. Should its press keep 5 ms clear of that deadline, and should a ready note that must land after a passed-over fill's deadline keep 5 ms clear the other way?
+None. Each one the first version held is settled below.
 
-## Rows the map lacks
+## Settled, so nobody asks again
 
-These are for the scout, not the user. Each task that needs one waits.
+**Where a banded press aims: the middle of its band.** Every banded press aims at `band_middle_ms`. This is settled by the record and is not to be asked again. The sources are the filed ruling "you can just... aim for a bigger window? you dont have to cut it so close" (row G5); session 31e4f22f, "hydra already knows what timing you need and it can be split equally" (row G6); and session f741bc1a, "the goal is to hit every note" (row U9). Asked once more on 2026-11-28, the user answered: "how many times have i been asked this in the past 4 days and why does this keep coming up?? why is it impossible for you to remember my answers??" (row U9).
 
-- **Row 1.** How early must the ready note be hit for an activation's own fill to appear when the path passed over a fill before it? The record keeps the figure of the first passed-over fill as `e_offset` (rows C11, C12). The search works the own fill's figure out at `src/search/engine.cpp:1290` and I found nowhere it is kept. This looks like a `carry out` row.
-- **Row 2.** Can a press reach its note before an earlier chord's window has opened? The game's walk says no (TM-50). `pad_press_order_failure` claims same-pad order only (row C17).
-- **Row 3.** Must a chord Hydra counts outside Star Power, whose window opens before the end, be judged after the end? The map's O20 says nothing makes it so today.
+**The 5 ms margin covers the ready note's early hit.** The user, 2026-11-28: "i only mentioned squeezes because nobody told me early fills were a concern!!!!!! honestly i dont understand these insanely stupid questions" (row U9).
+
+**Game rules with no Hydra code go in one player-side section.** To "May the schedule keep these as player-side rules taken from the Clone Hero pages, in one marked section next to your 5 ms margin and wrong-pad press?" the user chose "Yes, one section (Recommended)" (row U9). That covers rows O36, O37 and O32.
+
+**Press timing reads `deact_tick` only.** The scout read both functions and their callers. `deact_tick` is the end every backend offset and every payment is measured from; `window_end_tick` is read by displays and by the chord row's `ends_sp` (rows C6, C7, C22). This is not a user question for this plan.
+
+**The activation's own early-fill figure is carried out.** Row O35 is `carry out`, and CO1 does it.
+
+## Known split, not in this plan
+
+Hydra's displays still read a second end. `window_end_tick` feeds the Preview's end marker, the Path Builder's text and the dump. On activation 5 of this path, `deact_tick` is tick 376,080 (5,350.414 ms, chord 1343) and `window_end_tick` is tick 375,960 (5,348.876 ms, chord 1342, its squeeze-out), 1.538 ms apart. Twelve of the 306 activations differ this way (row R2; the activation 5 figures are the scout's, row U4). The filed ruling says there is never a second answer (row G4). This plan does not fix the displays and gives the split no task.
 
 ## Out of scope
 
@@ -326,6 +351,9 @@ For the user to approve.
 | O32: How long after a press is sent does the game judge it, and so when must it be sent for a wanted judge time, and how far past a window edge does a late send still count? | none | none | none | Does nothing, on purpose: header `tools/replay_schedule.h:14-18` "when to send it so the game judges it then is the player's, from the frame step it measures". Search of `src/core`, `src/search`, `src/app`, `src/ui`: no frame model (page 05 SP-29's Hydra line: "no frame model"); `kTimingStepMs` is "one number for both sides" (TM-26's Hydra line). The only answer is the player's: `tools/ch_mcp/agent/press_schedule.ts` (its header, lines 9-14: it reads the clock at each pad read). Page 05 SP-47 names `JUDGE_FRAMES` at its line 227; that name is no longer in the file. |
 | O33: When a fill's activating gem is left unpressed, how does the game treat the leftover, and which pad can take it without breaking the combo or taking another gem? | none | none | none | Own rule: the `skip_fill` press (`:711-809`): a pad no gem of an open window holds, built from `first_judge_ms`, `last_judge_ms`, `lane_bit`, `activation_note` into a `taken` set (`:775-787`), with the stops at `:761-769` and `:790-792`; "The left-out gem would sit unhit, and the next press on its pad would take it instead of its own note. So one more press goes at the fill chord's time on a pad no note in an open window has" (`:711-715`). Search: `overhit|wrong pad|wrong-pad|leftover press|let-off|letoff` (case-insensitive) in all of `src/`: no hits. Pages: FL-31 and FL-46 (grant, "Hydra: no owner"), SP-20 ("Hydra: no owner found"), TM-71 ("Hydra: no owner in `src/`"), SP-48 (a missed gem or an overhit strips a phrase's award; "Hydra: no owner"). |
 | O34: How much clear room must a squeeze press keep from its limits? | `kSqueezeMarginMs` in `tools/replay_schedule.h:94` of the unmerged branch `claude/psb2-schedule` only; the user's number (`docs/agents/rulings/clone-hero.md:67-68`, under Confirmed) | "for the squeeze window, i will allow one arbitrary number - aim for a 5ms safety margin" and "5ms on top of whatever the squeeze already calls for." | none | On `main`: nothing. Search: `squeeze_margin` in `src/` and `tools/` of `main`: no hits. The run's build adds it plus its own passes: a `Margin` kind on each press, a `reach_from` front (the latest opening of any earlier chord's window plus the margin), `hold_front`, and a pass on each pad that drops the aim of a press out of chart order (branch `tools/replay_schedule.cpp`, "the margin" section). |
+| O35: How early must the ready note be hit for an activation's own fill to appear, when the path passed over a fill before it? | The search works the own figure out at `src/search/engine.cpp:1290`: `const double e_offset = fill_e_offset(e.activation_fill_deadline_ms, p.sp_ready_ms);`. It keeps it nowhere an activation can be read from. Line 1321 stores `recorded_e_offset(p.skipped_e_offset, e_offset)`. The same drop is in the variant rebuild `Engine::own_early_fill` (`engine.cpp:2043-2049`). | `recorded_e_offset` (`engine.cpp:60-62`): "Which fill an activation's early-fill offset is measured at: the first fill the path passed over, or the activation's own fill when it passed none." `Activation::skipped_fill_e_offsets` (`src/core/model.h:708-711`): "the fill's e_offset ... as the search worked it out when it passed that fill over ... The first is e_offset." | `carry out` | Does nothing with it. It reads only the passed-over figures. |
+| O36: Can a press reach its note before an earlier chord's window has opened? (TM-50) | none on `main` | The rule is on the page, not in code. TM-50 (`docs/clone-hero/03-timing.md:385`): "The walk also ends at the first chord whose window has not opened, so a chord past it is not in the array that update and no press can reach it." Page's Hydra line (`:389`) names only the same-pad checks. | `none` | The branch `claude/psb2-schedule` has `reach_from` (its `tools/replay_schedule.cpp:681-692`), which is not an owner. |
+| O37: Must a chord that Hydra counts outside Star Power, whose window opens before the Star Power end, be judged after the end? | none on `main` | Nearest words, none claiming it: `after_sp_end` (`src/core/backend_value.h:30-34`): "is this chord after the SP end? A chord exactly on the end is not". `late_gem_band` (`squeeze_split.h:141`): "A squeeze-out's late gem: after its own end", which is the squeeze-out's late gem only. `end_band` (`squeeze_split.h:135`): "A press that must be judged by the Star Power end `end_ms` to be paid inside", the paid-inside side only. SP-29 (`docs/clone-hero/05-star-power.md:325`): "Hydra has no frames: it pays a note by its chart time against the one end." | `none` | Gives a chord that is after the end and not in `paid_by` its whole window with aim at its time (PS-OM1 O20). Nothing makes it judged after the end. |
 
 ## Promise map
 
@@ -357,6 +385,12 @@ For the user to approve.
 | Two builds | "Builds" | M0, M1 | The main session's build count |
 | The three plan files leave the repo, and FL-24 gets LS1's result | F1 | F1 | `git ls-files`; the block's Evidence line |
 | This session's words sit in a file before they are cited | PRE0 | PRE0 | The quotes found in the card |
+| The activation's own early-fill figure is carried out by the search's own line, and no existing figure changes | CO1 | CO1 | The corpus test against `Activation::e_offset` and `fill_refuses`; the reviewer's read |
+| Every banded press aims at the middle of its band | "Settled" | A1 | The corpus aim test against `band_middle_ms` |
+| Press timing reads `deact_tick` only | "Settled" | B1 | The Grep for `window_end_tick` |
+| The margin covers squeeze presses and the ready note's early hit, and no other press | MG | MG | The corpus test, which also checks a plain press keeps its band's middle |
+| The player-side section holds only O32, O36 and O37, each citing its block, and answers nothing Hydra knows | "The player-side section" | MG | The reviewer reads the section against the Owner map; for every corpus press the O36 and O37 bounds hold, asked of `first_judge_ms` and the payment's end |
+| The display split gets no task here | "Known split" | F1 | The reviewer checks no file under `src/app` or `src/pathbuilder` is in any task's diff |
 
 ## Premise map
 
@@ -402,8 +436,14 @@ For the user to approve.
 | U1: In LS2 the game did not activate on the seven chords. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-28\psb2-ls2\hit_report.txt`, searched for the seven chord numbers only; the brief reports the loss | PRE1 |
 | U2: On those seven, Star Power becomes ready 2.2 to 6.0 ms after the fill's deadline. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\ms10-path\dump.json`, whose activations hold no own-fill figure; the brief reports the range | M0 |
 | U3: The user said the six lines quoted under "typed in this session". | unchecked | `docs/sessions/index.md`, searched for this session's id with no match; the brief quotes them | PRE0 |
-| U4: Activation 5's two ends are chords 1343 and 1342, 1.54 ms apart, and the figures for chords 242 and 257 in Question 2 are right. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-28\psb2-ls2\schedule.json`, where I counted the 12 but did not print these rows; the scout's map reports them | PRE1 |
+| U4: Activation 5's two ends are chords 1343 and 1342, 1.54 ms apart, as the "Known split" note gives them. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-28\psb2-ls2\schedule.json`, where I counted the 12 but did not print these rows; the scout's map reports them | PRE1 |
 | U5: The corpus holds an activation with no skips that needs an early hit. | unchecked | `tests/test_schedule_from_engine.cpp`, which walks the corpus but tests no such case | E1 |
 | U6: LS2 made the calls `ch_start`, `ch_run_chart`, `ch_wait_stats` and `ch_stop` on this chart with a human player. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-28\psb2-ls2\launch-20261128-110742.jsonl`, seen in the folder listing and not opened | PRE1 |
 | U7: Some corpus path stops the schedule today. | unchecked | `tests/test_schedule_from_engine.cpp`, whose case at line 1015 names such a stop but was not read | S1 |
 | U8: A test can ask `activation_fill_deadline_ms` for one activation's fill from a `Song`. | unchecked | `src/search/graph.h`, where only the signature was read, not how the search finds the fill's end and length | E2 |
+| G6: The user said a squeeze's timing can be split equally. | unchecked | `docs/sessions/2026-11-08-31e4f22f.md`, which the scout reports at line 31 and this planner did not open | PRE0 |
+| U9: The user's answers A and B of 2026-11-28, the session f741bc1a quote, and the "how many times" answer are as the main session's message gives them. | unchecked | `docs/sessions/index.md`, which holds no card for this session yet | PRE0 |
+| C26: `band_aim_ms`, the "no aim" rule, lives in the schedule tool, not the engine. | code | `tools/replay_schedule.cpp:76` `std::optional<double> band_aim_ms(const Band& band, double chord_ms) {` | checked 2026-11-28 |
+| D6: The Star Power page has a block, proven in the game's code, headed "A queued end turns Star Power off before the frame's hits". | data | `SP-29` | checked 2026-11-28 |
+| U10: The player and the dry run read none of `ends_sp`, `window_end_tick` and `window_end_ms`. | unchecked | `tools/ch_mcp/agent/press_schedule.ts`, of which only the band lines were read | B1 |
+| U11: Keeping the own-fill figure on the activation changes no stored layout or stamp. | unchecked | `src/store/stored_versions.h`, not opened | CO1 |
