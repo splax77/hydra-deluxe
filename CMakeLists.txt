@@ -947,6 +947,11 @@ target_compile_definitions(hydra_replay PRIVATE
 # no chart and no engine.
 add_executable(hydra_gen_section_names EXCLUDE_FROM_ALL tools/gen_section_names.cpp)
 target_link_libraries(hydra_gen_section_names PRIVATE hydra_platform hydra_warnings)
+# tests/test_gen_section_names.cpp runs it on the real list, so building the
+# tests builds it first and tells the test where it is.
+add_dependencies(hydra_tests hydra_gen_section_names)
+target_compile_definitions(hydra_tests PRIVATE
+    HYDRA_GEN_SECTION_NAMES_EXE="$<TARGET_FILE:hydra_gen_section_names>")
 
 # ---- CLI end-to-end tests ------------------------------------------------
 # tests/test_cli.cpp (one of the globbed sources above) runs the two console
