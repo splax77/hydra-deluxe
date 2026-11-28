@@ -801,7 +801,7 @@ It runs the folder's own unittest files against the copy: one mapping run,
 then one fresh process per reached bug.
 
 ```
-py -I tools/mutate/py_mutate.py --target tools --out <run folder> --mutate check_handoff.py --tests test_check_handoff
+py -I tools/mutate/py_mutate.py --target tools --out <run folder> --mutate compare_db.py --tests test_compare_db
 ```
 
 `--target` and `--out` are required. `--mutate` names only some `.py` files,

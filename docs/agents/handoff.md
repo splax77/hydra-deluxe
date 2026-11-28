@@ -4,7 +4,7 @@ A handoff is the note one session leaves so the next session can carry on. It is
 
 ## A handoff is never a source
 
-A handoff proves nothing. It exists only as a summary the next session can pick up. So no file names a handoff: not a doc, a plan, an audit record, a session card, a memory note or a code comment. A fact a session learns from a handoff is checked against the code, a ruling or a card, and that is what gets cited. A card may say a session ended with a handoff, but it gives no path. Only the handoff's own folder names handoff files, and words someone typed stay as typed: a card or rulings page that quotes the user, or the start of a question they answered, keeps the path inside the quotes. `tools/check_pointers.py` refuses a dated handoff path anywhere else (`handoff_cites`).
+A handoff proves nothing. It exists only as a summary the next session can pick up. So no file names a handoff: not a doc, a plan, an audit record, a session card, a memory note or a code comment. A fact a session learns from a handoff is checked against the code, a ruling or a card, and that is what gets cited. A card may say a session ended with a handoff, but it gives no path. Only the handoff's own folder names handoff files, and words someone typed stay as typed: a card or rulings page that quotes the user, or the start of a question they answered, keeps the path inside the quotes. `hydra_pointers` (`tools/pointers`) refuses a dated handoff path anywhere else (`handoff_cites` in `tools/pointers/cites.cpp`).
 
 ## Where a handoff lives
 
@@ -44,13 +44,13 @@ The checker does not judge the Claim column, and it leaves the `test`, `ruling` 
 
 ## The handoff checker
 
-The checker is a script in Hydra's `tools/` folder. The command is:
+The checker is `hydra_check_handoff`, a program built from Hydra's `tools/handoff` folder. The main checkout's build holds it. The command is:
 
-`py -I tools/check_handoff.py <handoff.md> [--repo <root>] [--since <YYYY-MM-DD>]`
+`build-cpp\Release\hydra_check_handoff.exe <handoff.md> [--repo <root>] [--since <YYYY-MM-DD>]`
 
-The repo defaults to the one that holds the script. Pass `--repo <root>` to check commits and paths in another repo, such as the hooks repo. The checker has two modes, chosen by whether the file has a `## Claims` heading. `--since` matters only in scrape mode.
+The repo defaults to the one that holds the program. Pass `--repo <root>` to check commits and paths in another repo, such as the hooks repo. The checker has two modes, chosen by whether the file has a `## Claims` heading. `--since` matters only in scrape mode.
 
-Which checkout the checker judges against depends on where the script sits, not on where the handoff sits. With no `--repo`, it judges the handoff against the checkout that holds the script that ran (`main()` in `tools/check_handoff.py`). A handoff is committed on its own branch, so it often sits in a worktree. The main checkout's script then judges it against the main checkout, and a file that only the worktree's branch holds comes out `missing`. Passing `--repo <that worktree>` judges the same handoff against the worktree instead.
+Which checkout the checker judges against depends on where the program sits, not on where the handoff sits. With no `--repo`, it judges the handoff against the checkout that holds the program that ran (`main()` in `tools/handoff/check_handoff_main.cpp`). A handoff is committed on its own branch, so it often sits in a worktree. The main checkout's program then judges it against the main checkout, and a file that only the worktree's branch holds comes out `missing`. Passing `--repo <that worktree>` judges the same handoff against the worktree instead.
 
 **Table mode** is for a handoff with a `## Claims` table, which every new handoff has. The checker reads only the rows under that heading, and it takes each row's kind from the Kind column. It covers all seven kinds:
 
