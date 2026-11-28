@@ -939,6 +939,20 @@ target_compile_definitions(hydra_replay PRIVATE
     HYDRA_INPUT_DIR="${CMAKE_SOURCE_DIR}/testdata/input"
 )
 
+# ---- hydra_gen_section_names: writes the section-name table (on demand) --
+# Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it
+# rewrites src/parse/section_names_table.cpp. It reads one text file and
+# writes another, so it links no Hydra library but hydra_platform, whose
+# owners it calls for its arguments, the read and the output path; so it sees
+# no chart and no engine.
+add_executable(hydra_gen_section_names EXCLUDE_FROM_ALL tools/gen_section_names.cpp)
+target_link_libraries(hydra_gen_section_names PRIVATE hydra_platform hydra_warnings)
+# tests/test_gen_section_names.cpp runs it on the real list, so building the
+# tests builds it first and tells the test where it is.
+add_dependencies(hydra_tests hydra_gen_section_names)
+target_compile_definitions(hydra_tests PRIVATE
+    HYDRA_GEN_SECTION_NAMES_EXE="$<TARGET_FILE:hydra_gen_section_names>")
+
 # ---- CLI end-to-end tests ------------------------------------------------
 # tests/test_cli.cpp (one of the globbed sources above) runs the two console
 # tools and hydra_replay as real processes, so building the tests builds the
