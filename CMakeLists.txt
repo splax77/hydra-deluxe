@@ -961,7 +961,16 @@ add_dependencies(frida_probe frida_devkit)
 # the /W4 /WX of hydra_warnings.
 target_include_directories(frida_probe SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
 target_include_directories(frida_probe PRIVATE third_party/json)
-target_link_libraries(frida_probe PRIVATE hydra_warnings "${FRIDA_DEVKIT_DIR}/frida-core.lib")
+# The system libraries frida-core needs come from the #pragma comment(lib)
+# lines at the top of the devkit's frida-core.h. That list leaves out setupapi,
+# which frida-core.lib's fruity device monitor calls (the SetupDi* functions),
+# so it is linked here.
+target_link_libraries(frida_probe PRIVATE hydra_warnings "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
+# frida-core.lib is built against the static C runtime. The devkit's
+# frida-core-example.vcxproj sets that runtime (/MT, /MTd in Debug); a DLL
+# runtime here makes the link pull in two C runtimes (LNK4098).
+set_target_properties(frida_probe PROPERTIES
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # ---- CLI end-to-end tests ------------------------------------------------
 # tests/test_cli.cpp (one of the globbed sources above) runs the two console
