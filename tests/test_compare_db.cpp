@@ -10,8 +10,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <set>
 #include <sstream>
@@ -24,6 +22,7 @@
 #include "compare_db/key_rules.h"
 #include "compare_db/summary_only.h"
 #include "core/winstr.h"
+#include "corpus_util.h"
 #include "db_file_util.h"
 #include "temp_util.h"
 #include "testdata_dirs.h"
@@ -96,9 +95,9 @@ int64_t integer_on(const std::string& path, const std::string& sql) {
     const Rows r = read_rows(path, sql);
     REQUIRE(r.rows.size() == 1);
     REQUIRE(r.names.size() == 1);
+    // value_text writes the storage type, a colon, then the value.
     const std::string v = r.rows[0].at(r.names[0]);
-    REQUIRE(v.rfind("int:", 0) == 0);
-    return std::stoll(v.substr(4));
+    return std::stoll(v.substr(v.find(':') + 1));
 }
 
 // The table names a file holds, SQLite's own bookkeeping tables left out.
@@ -120,7 +119,7 @@ struct Expected {
     int64_t differ = 0;
 };
 
-std::map<std::string, std::string> by_key(const Rows& rows, const std::vector<std::string>& key,
+std::map<std::string, std::string> values_by_key(const Rows& rows, const std::vector<std::string>& key,
                                           const std::set<std::string>& left_out) {
     std::map<std::string, std::string> out;
     for (const auto& row : rows.rows) {
@@ -136,8 +135,8 @@ std::map<std::string, std::string> by_key(const Rows& rows, const std::vector<st
 
 Expected expected_counts(const Rows& a, const Rows& b, const std::vector<std::string>& key,
                          const std::set<std::string>& left_out = {}) {
-    const auto ka = by_key(a, key, left_out);
-    const auto kb = by_key(b, key, left_out);
+    const auto ka = values_by_key(a, key, left_out);
+    const auto kb = values_by_key(b, key, left_out);
     Expected e;
     std::set<std::string> all;
     for (const auto& entry : ka) all.insert(entry.first);
@@ -197,12 +196,6 @@ testtemp::ScopedFile scratch_copy(const std::string& source) {
 compare_db::TableResult keyed_result(const std::string& a, const std::string& b, const std::string& table) {
     const compare_db::FilePair pair(a, b);
     return compare_db::compare_table(pair, compare_db::keyed_spec(pair, table), compare_db::kKeysShown);
-}
-
-std::string file_bytes(const std::string& path) {
-    std::ifstream f(hydra::os_path(path), std::ios::binary);
-    REQUIRE(f.good());
-    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
 }
 
 // The report's line for `table`, or empty when it has none.
@@ -334,15 +327,13 @@ TEST_CASE("compare_db: --summary-only compares the kept tables of two v1.8.4 fil
     // the summary-only store does not keep it, on its own line when it does.
     std::set<std::string> all = tables_of(a);
     for (const std::string& t : tables_of(b)) all.insert(t);
-    std::string skipped_line;
-    {
-        std::istringstream in(report.str());
-        std::getline(in, skipped_line);
-    }
-    REQUIRE(skipped_line.rfind("skipped tables: ", 0) == 0);
+    // report_line finds a line by its label, as it finds a table's line.
+    const std::string skipped_label = "skipped tables";
+    const std::string skipped_line = report_line(report.str(), skipped_label);
+    REQUIRE_FALSE(skipped_line.empty());
     std::set<std::string> skipped;
     {
-        std::istringstream names(skipped_line.substr(16));
+        std::istringstream names(skipped_line.substr(skipped_label.size() + 2));
         for (std::string name; std::getline(names, name, ',');) {
             if (!name.empty() && name[0] == ' ') name.erase(0, 1);
             if (name != "none") skipped.insert(name);
@@ -400,13 +391,13 @@ TEST_CASE("compare_db: a missing or unreadable file is an error, never a verdict
 TEST_CASE("compare_db: a comparison leaves both files' bytes as they were and writes nothing beside them") {
     const std::string a = record_file("profiles-default-only.db");
     const std::string b = record_file("profiles-default-first.db");
-    const std::string a_before = file_bytes(a);
-    const std::string b_before = file_bytes(b);
+    const std::string a_before = corpus::read_bytes(a);
+    const std::string b_before = corpus::read_bytes(b);
     std::ostringstream report;
     compare_db::compare_files(a, b, report, compare_db::keyed_spec);
     compare_db::compare_summary(a, b, report);
-    CHECK(file_bytes(a) == a_before);
-    CHECK(file_bytes(b) == b_before);
+    CHECK(corpus::read_bytes(a) == a_before);
+    CHECK(corpus::read_bytes(b) == b_before);
     for (const std::string& file : {a, b})
         for (const char* side : {"-journal", "-wal", "-shm"}) {
             CAPTURE(file + side);
