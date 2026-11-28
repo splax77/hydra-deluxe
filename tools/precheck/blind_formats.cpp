@@ -8,12 +8,11 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <filesystem>
+#include <limits>
 #include <map>
 #include <regex>
 #include <set>
 #include <stdexcept>
-#include <system_error>
 #include <tuple>
 #include <utility>
 
@@ -36,10 +35,11 @@ bool all_digits(const std::string& s) {
     return !s.empty() && std::all_of(s.begin(), s.end(), ascii_digit);
 }
 
-// A run of digits as a line number. A number too long to be any file's line
-// is held as the largest value, which no file reaches.
+// A run of digits as a line number. A number with more digits than a long
+// long always holds is held as the largest long long, which no file reaches.
 long long line_number(const std::string& digits) {
-    if (digits.size() > 15) return 999999999999999LL;
+    if (digits.size() > static_cast<size_t>(std::numeric_limits<long long>::digits10))
+        return std::numeric_limits<long long>::max();
     return std::stoll(digits);
 }
 
@@ -211,9 +211,9 @@ bool is_file(const std::string& path) {
 
 // ---- The copy's files, read once each ----
 
-class CopyFiles {
+class CitedFiles {
 public:
-    explicit CopyFiles(std::string copy) : copy_(std::move(copy)) {}
+    explicit CitedFiles(std::string copy) : copy_(std::move(copy)) {}
 
     const std::string& copy() const { return copy_; }
 
@@ -266,7 +266,7 @@ private:
 // A line cite's own checks, shared by the facts and traces checks: its file
 // is in the copy, its lines are in the file, and it is no wider than
 // kMaxRangeLines. The reason it fails, or nothing.
-std::optional<std::string> line_cite_problem(CopyFiles& files, const Cite& c, const std::string& lead) {
+std::optional<std::string> line_cite_problem(CitedFiles& files, const Cite& c, const std::string& lead) {
     const std::optional<long long> count = files.line_count(c.path);
     if (!count) return lead + "file of " + quoted(c.text) + " is not in the copy";
     if (c.a < 1 || c.b < c.a || c.b > *count)
@@ -808,7 +808,7 @@ public:
     }
 
 private:
-    CopyFiles files_;
+    CitedFiles files_;
 };
 
 }  // namespace
@@ -1067,7 +1067,7 @@ public:
     }
 
 private:
-    CopyFiles files_;
+    CitedFiles files_;
 };
 
 }  // namespace
@@ -1237,10 +1237,15 @@ std::string plain(const std::string& text) {
     }
     std::wstring kept;
     for (size_t i = 0; i < folded.size(); ++i) {
+        // A UTF-16 surrogate pair is one character past U+FFFF: the high
+        // half gives its top ten bits and the low half its bottom ten, over
+        // the first code point such a pair can name.
+        constexpr char32_t kFirstPairCodePoint = 0x10000;
         char32_t c = folded[i];
         size_t width = 1;
-        if (c >= 0xD800 && c <= 0xDBFF && i + 1 < folded.size() && folded[i + 1] >= 0xDC00 && folded[i + 1] <= 0xDFFF) {
-            c = static_cast<char32_t>(0x10000 + ((c - 0xD800) << 10) + (static_cast<char32_t>(folded[i + 1]) - 0xDC00));
+        if (i + 1 < folded.size() && IS_SURROGATE_PAIR(folded[i], folded[i + 1])) {
+            c = kFirstPairCodePoint + ((static_cast<char32_t>(folded[i]) - HIGH_SURROGATE_START) << 10) +
+                (static_cast<char32_t>(folded[i + 1]) - LOW_SURROGATE_START);
             width = 2;
         }
         if (!format_char(c)) kept.append(folded, i, width);
@@ -1307,11 +1312,7 @@ std::string number_text(const std::string& digits) {
 // Main's checkout, read one file at a time, each file once.
 class MainLines {
 public:
-    explicit MainLines(const std::string& root) {
-        std::error_code ec;
-        root_ = std::filesystem::weakly_canonical(hydra::os_path(root), ec);
-        if (ec) root_ = hydra::os_path(root);
-    }
+    explicit MainLines(std::string root) : root_(std::move(root)) {}
 
     // The text of line n of `rel` under main's root, or the reason there is none.
     std::pair<std::optional<std::string>, std::string> line(const std::string& rel, long long n) {
@@ -1320,14 +1321,23 @@ public:
                            static_cast<unsigned char>(norm[0]) < 0x80 && norm[1] == ':';
         if (drive || (!norm.empty() && norm[0] == '/'))
             return {std::nullopt, "cited path '" + rel + "' is not relative to main's root"};
-        std::error_code ec;
-        std::filesystem::path full =
-            std::filesystem::weakly_canonical(root_ / std::filesystem::path(hydra::utf8_to_wide(norm)), ec);
-        if (ec) full = (root_ / std::filesystem::path(hydra::utf8_to_wide(norm))).lexically_normal();
-        const std::filesystem::path inside = full.lexically_relative(root_);
-        if (inside.empty() || inside.begin()->native() == L"..")
-            return {std::nullopt, "cited path '" + rel + "' leaves main's root"};
-        const std::string key = hydra::wide_to_utf8(full.wstring());
+        // The path's parts with "." and empty parts dropped and each ".."
+        // taking back the part before it. A ".." with nothing left to take
+        // back leaves main's root. The path is read as names only: a link
+        // inside main that leads out of it is not followed.
+        std::vector<std::string> kept;
+        for (const std::string& part : split_on(norm, "/")) {
+            if (part.empty() || part == ".") continue;
+            if (part != "..") {
+                kept.push_back(part);
+            } else if (kept.empty()) {
+                return {std::nullopt, "cited path '" + rel + "' leaves main's root"};
+            } else {
+                kept.pop_back();
+            }
+        }
+        std::string key = root_;
+        for (const std::string& part : kept) key = hydra::join_folder(key, part);
         auto it = files_.find(key);
         if (it == files_.end()) {
             std::optional<std::vector<std::string>> lines;
@@ -1343,7 +1353,7 @@ public:
     }
 
 private:
-    std::filesystem::path root_;
+    std::string root_;
     std::map<std::string, std::optional<std::vector<std::string>>> files_;
 };
 
