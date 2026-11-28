@@ -12,7 +12,7 @@ Part B. Bands near a Star Power end get a 5 ms margin taken off both edges. The 
 
 Part C. A hit trace rides along on a run. It records which note each press took, every combo break, every overhit and every activation. It is run first on LS1's own schedule, so the 7 lost phrases with no known cause can be traced before anything else changes.
 
-Three things in this plan need the user's answer before their tasks start. Two are Owner map rows with no owner (O8 and O11). One is a split the margin opens in an earlier choice (Question 3). They are listed under Questions.
+Two things in this plan need the user's answer before their tasks start. One is the filing of the three quotes (Question 1). The other is a new owner for the wrong pad, because Owner map row O8 has none (Question 2). Row O11 also has no owner. The plan builds nothing on it and names the presses it leaves exposed. Both are listed under Questions and Out of scope.
 
 ## What the user asked for
 
@@ -54,7 +54,7 @@ No, by the game's code. The leftover path hits the gem through slot 11 and never
 
 The path needs Star Power to be ready. If the game's Star Power has drifted from the plan and is not ready, the wrong-pad press is an overhit and the gem is a miss as well. Today that gem is only a miss. This is run cause 27.
 
-If two activation gems are in the open windows at once, the leftover goes to the later one (TM-50 caveat 5). On this path no two skipped fills have overlapping windows, and no skipped fill is within 100 ms of an activation chord (row R7). The schedule stops and names both chords if it ever meets that case, as the user chose for presses it cannot place ("Keep the stop", Question 3 of the earlier plan).
+If two activation gems are in the open windows at once, the leftover goes to the later one (TM-50 caveat 5). On this path no two skipped fills have overlapping windows, and no skipped fill is within 100 ms of an activation chord (row R7). The schedule stops and names both chords if it ever meets that case, as the schedule already does for a press it cannot place (no filed ruling covers this stop; it is a design fact of the schedule).
 
 ### Why six left-out gems were missed while Star Power showed ready
 
@@ -74,9 +74,9 @@ The engine reads these bands in one place: the squeeze split aims the squeezed p
 
 On the LS1 schedule the narrowest band near an end is 43.70 ms wide, so every band keeps at least 33 ms (row R8). A band narrower than 10 ms would be empty after the margin. The schedule stops and names the chord then; it invents no smaller margin.
 
-What the margin does to the two lost presses: chord 32383's cymbal goes down no earlier than 2.89 ms after chord 32382's window opens, and chord 55466's no earlier than 0.62 ms after chord 55465's (5 ms less the 2.11 and 4.38 ms of row R6). Both are covered, the second one barely. The six other chords named above are not covered by 5 ms. That gap is Owner map row O11 and Question 3.
+What the margin does to the two lost presses: chord 32383's cymbal goes down no earlier than 2.89 ms after chord 32382's window opens, and chord 55466's no earlier than 0.62 ms after chord 55465's (5 ms less the 2.11 and 4.38 ms of row R6). Both are covered, the second one barely. The six other chords named above are not covered by 5 ms. That gap is Owner map row O11, which has no owner. It is under Out of scope and cause 22.
 
-The margin also changes which presses have an aim. Today a press whose chart time is on or past its band's last point has no aim and goes on the first read inside its band (the user's option 3, row C8). 364 presses are like that today. With the band ending 5 ms before the end, 391 more presses have a chart time inside the last 5 ms and fall under the same rule (row R8). Whether they should go as early as possible, or aim at the band's last point 5 ms before the end, is Question 3.
+The margin also changes which presses have an aim. Today a press whose chart time is on or past its band's last point has no aim and goes on the first read inside its band (the user's option 3, row C8). 364 presses are like that today. With the band ending 5 ms before the end, 391 more presses have a chart time inside the last 5 ms and fall under the same rule (row R8). The plan keeps that rule for all of them. It is the schedule's existing owner (row O9), and the plan makes up no other. The presses it leaves exposed are named under cause 22.
 
 ## Part C: the hit trace
 
@@ -168,7 +168,7 @@ Acceptance, each a test in `tests/test_pad_order.cpp` on real charts from `testd
 
 ### A2: the schedule writes one wrong-pad press for each left-out fill gem
 
-Executor (Opus), C++. Same branch, after A1. Owned files: `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`, `docs/clone-hero/04-fills.md`. Blockers: A1, Question 2. Uses rows O1, O2, O3, O5, O6, O7, O8 and premises C1 to C4, D1 to D4.
+Executor (Opus), C++. Same branch, after A1. Owned files: `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`, `docs/clone-hero/04-fills.md`. Tests it may run: none, they need a build. Blockers: A1, Question 2. Uses rows O1, O2, O3, O5, O6, O7, O8 and premises C1 to C4, D1 to D4.
 
 For each chord `fill_gem_left_out` names, the schedule writes one more press row: rule `skip_fill`, no gems, the pad A1's function returns with the longest free span (the lowest pad on a tie), aim 0, and a band from the fill chord's window front to the earlier of its window back and the end of the pad's free span. The gem itself is still left out, and the chord row's `declined` and `kept_gems` stay as they are.
 
@@ -184,7 +184,7 @@ Acceptance, each a test in `tests/test_schedule_from_engine.cpp` on real charts 
 
 ### B1: the margin, in the band owners
 
-Executor (Opus), C++. Same branch, after A2. Owned files: `src/core/squeeze_split.h`, `src/core/squeeze_split.cpp`, `tests/test_squeeze_split.cpp`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`, `tools/replay_schedule.cpp`. Blockers: Question 1 (the number's record). Uses rows O4, O9, O10 and premises C5 to C10.
+Executor (Opus), C++. Same branch, after A2. Owned files: `src/core/squeeze_split.h`, `src/core/squeeze_split.cpp`, `tests/test_squeeze_split.cpp`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`, `tools/replay_schedule.cpp`. Tests it may run: none, they need a build. Blockers: Question 1 (the number's record). Uses rows O4, O9, O10 and premises C5 to C10.
 
 One constant in `squeeze_split.h` holds the 5 ms, with the user's words beside it. `end_band` and `late_gem_band` take it off both edges. `window_band` is not changed. The schedule's `constants` object carries the constant out, so no reader types it again.
 
@@ -198,14 +198,14 @@ Acceptance:
 
 ### B2: where a press past its band's last point aims
 
-Executor (Opus), C++. Same branch, after B1. Owned files: `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`. Blockers: Question 3. Uses row O9 and premise C8.
+Executor (Opus), C++. Same branch, after B1. Owned files: `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`. Tests it may run: none, they need a build. Blockers: none beyond B1. Uses row O9 and premise C8.
 
-`band_aim_ms` is the one place this is answered. The task builds the answer the user gives to Question 3 and nothing else. If the answer is to keep today's rule, the task changes no code and adds one test.
+`band_aim_ms` is the one place this is answered. The task keeps its rule as it is (the user's option 3) and changes no code in it. It adds the tests below and fixes any test that B1's margin breaks.
 
 Acceptance:
 
 - A late gem's aim is its band's front, which is now the constant's distance after the end. The test reads both from the file.
-- A press whose chart time is on or past its band's last point does what Question 3 settles, on every such press over the corpus.
+- A press whose chart time is on or past its band's last point has no aim, on every such press over the corpus. This is the rule the schedule already holds (row C8).
 - A press whose chart time is inside its band keeps its chart time as its aim.
 
 ### A3: the player, the kit agent and the dry run carry a press with no gem
@@ -239,7 +239,7 @@ Acceptance:
 
 The main session shows this list in each go request. Causes 1 to 25 are the earlier plan's and still stand, except where a line below changes one.
 
-- Cause 22, now seen. A press sent before an earlier chord's window opens reaches no note and is an overhit. It cost two notes in LS1. The margin covers those two by 2.89 and 0.62 ms. Six chords with no aim today are not covered by it: 1041, 29414, 53575, 61912, 88129 and 97304, by 8.52 to 17.55 ms after the margin. If Question 3 keeps today's rule, chords 80649 and 94841 join them, by 16.99 and 12.38 ms (row R8).
+- Cause 22, now seen. A press sent before an earlier chord's window opens reaches no note and is an overhit. It cost two notes in LS1. The margin covers those two by 2.89 and 0.62 ms. Six chords with no aim today are not covered by it: 1041, 29414, 53575, 61912, 88129 and 97304, by 8.52 to 17.55 ms after the margin. Under the rule the plan keeps, chords 80649 and 94841 join them, by 16.99 and 12.38 ms (row R8). M1 names every such press in the go request. The plan builds no owner for "an earlier chord's window is still closed" (row O11), so these presses stay exposed.
 - Cause 25, now measured. In LS1 the game activated 379 times against 306 planned.
 
 New with this plan:
@@ -287,13 +287,11 @@ Pass: the game's recorded score equals the schedule's replay total and the setti
 
 1. **File the three lines.** The three quotes under "What the user asked for" are in no rulings file and no session card, so no plan row can cite them yet. File them? Nothing on screen or in a run changes.
 
-2. **A new owner for the wrong pad (row O8).** Hydra has no code that says which pad no note would take. The game's own rule is TM-50: a press goes to a note on its pad whose window holds it, and only a pad no note took is left for the fill's gem. May the plan add that as one new function in `src/core/pad_order.h`, Hydra's home of TM-50? What you would see in a run: at each skipped fill the bot hits one extra pad at the fill's time. On chord 2434 (9,016.48 ms, kick and green cymbal, cymbal left out) it would hit the yellow tom, which no note uses for the cymbal's whole window. No Hydra screen changes.
-
-3. **Where a note in the last 5 ms before an end goes (row O11).** You chose earlier that a note on or just after an end goes on the first read inside its band. In LS1 that put two cymbals down before an earlier chord's window had opened, and the game counted both as stray hits (chords 32383 and 55466; the earlier windows opened 1.59 and 3.80 ms after the presses). With the 5 ms margin those two are clear by 2.89 and 0.62 ms. Six others (chords 1041, 29414, 53575, 61912, 88129 and 97304) would still be 8.52 to 17.55 ms too early if nothing on their pad holds them back, as something did in LS1. The margin also puts 391 more notes under the same rule, because their time is inside the last 5 ms; two of those (80649 and 94841) are 16.99 and 12.38 ms too early the same way. The game's rule is that a press cannot reach a chord while an earlier chord's window is closed (TM-50), and Hydra has no code for it. Which should the bot do for a note whose time is past its band: keep going on the first read inside the band, about 43 ms early (755 notes on this path), or aim 5 ms before the end, where every earlier window is already open? Example: chord 32383's green cymbal must land by its end at 126,651.31 ms, and its band opens at 126,599.37 ms. In LS1 it went down at 126,599.89 ms and was a stray hit. With the margin and today's rule it goes down from 126,604.37 ms. With the second choice it goes down near 126,646.31 ms (row R6).
+2. **A new owner for the wrong pad (row O8).** Hydra has no code that says which pad no note would take. The game's own rule is TM-50: a press goes to a note on its pad whose window holds it, and only a pad no note took is left for the fill's gem. May the plan add that as one new function in `src/core/pad_order.h`, Hydra's home of TM-50? When several pads are free, the schedule takes the one that stays free longest, and the lowest pad on a tie. What you would see in a run: at each skipped fill the bot hits one extra pad at the fill's time. On chord 2434 (9,016.48 ms, kick and green cymbal, cymbal left out) it would hit the yellow tom, which no note uses for the cymbal's whole window. No Hydra screen changes.
 
 ## Out of scope
 
-- A Hydra owner for "an earlier chord's window is still closed" (row O11). The plan builds none. M1 reports each exposed press, and Question 3 decides what the bot does.
+- A Hydra owner for "an earlier chord's window is still closed" (row O11). The plan builds none and invents no new aim rule for the presses it would cover. The user's option 3 stays. M1 reports each exposed press.
 - Tracing each of LS1's 200 stolen fill gems and 73 extra activations from the old files. LS1 of this plan records them directly.
 - A margin on `window_band`. A plain press and an anchor aim inside their window already; the smallest anchor room on this path is 43.70 ms (row R8).
 - Fills passed over after the last activation (`Path::trailing_skipped_fill_ticks`). The schedule presses them in full today and this plan leaves that.
@@ -314,9 +312,9 @@ The brief asked the planner to write this map. Rows O8 and O11 have no owner.
 | O6: Which pad is a note on? | `lane_bit`, `src/core/model.h:77`, read through `same_pad`, `src/core/pad_order.h:25` | "The game's lane bit is its pad, so lane_bit (core/model.h) answers this; nothing here adds a pad test." | found |
 | O7: Does a fill with time to spare appear however the note before it is hit? | `early_fill_needs_timing`, `src/core/model.h:398-403` | "A fill with time to spare spawns however the player hits the activation." | found |
 | O8: Which pad can be hit at this moment so that no note takes the press? | None. `src/core/pad_order.h` is Hydra's home of TM-50, and its three functions answer only for a press meant for its own chord. A search of `src` and `tools/replay_schedule.cpp` for overhit, wrong pad, free pad and leftover found no such answer; TM-71's Hydra line says the same. | TM-71: "Hydra: no owner: Hydra's paths press only the chart's notes" | none; Question 2 |
-| O9: Where in its band does a press aim? | Engine: `band_middle_ms`, `src/core/squeeze_split.h:128-130`, read only by the squeeze split. Tool: `band_aim_ms`, `tools/replay_schedule.h:86-92`, read by every press the schedule writes. | Engine: "where a banded press aims, the same room from each edge (the user's equal split)". Tool: "A chord time on the band's last point or after it ... has no aim: the press goes on the first read inside its band (the user's option 3)." | split; the earlier plan left it so. This plan changes only the tool half, and only as Question 3 settles |
+| O9: Where in its band does a press aim? | Engine: `band_middle_ms`, `src/core/squeeze_split.h:128-130`, read only by the squeeze split. Tool: `band_aim_ms`, `tools/replay_schedule.h:86-92`, read by every press the schedule writes. | Engine: "where a banded press aims, the same room from each edge (the user's equal split)". Tool: "A chord time on the band's last point or after it ... has no aim: the press goes on the first read inside its band (the user's option 3)." | split; the earlier plan left it so. This plan changes neither half's rule; the margin moves the band edges the tool reads |
 | O10: How far inside a band's edge near a Star Power end should a press aim? | None in code. A search of `src/core` and the schedule for "margin" found only an unrelated comment. The user's third quote gives the number. | The user: "aim for a 5ms safety margin" | none in code; the user's words answer it; Question 1 files them |
-| O11: Can the game reach this chord yet, or is an earlier chord's window still closed? | None. TM-50 states the game's rule; its Hydra line names no function for the unopened-window exit. | TM-50: "The walk also ends at the first chord whose window has not opened, so a chord past it is not in the array that update and no press can reach it." | none; Question 3; not built |
+| O11: Can the game reach this chord yet, or is an earlier chord's window still closed? | None. TM-50 states the game's rule; its Hydra line names no function for the unopened-window exit. | TM-50: "The walk also ends at the first chord whose window has not opened, so a chord past it is not in the array that update and no press can reach it." | none; not built; named in Out of scope |
 | O12: Did the game credit this phrase? | `_check_phrase_rises`, `tools/ch_probe/experiments/sp_compare.py:394` | "phrase rises: each phrase-end chord's own rise in the SP amount" | found, tool only |
 
 ## Promise map
@@ -336,7 +334,7 @@ The brief asked the planner to write this map. Rows O8 and O11 have no owner.
 | No screen reads a band | Part B; Out of scope | B1 | reviewer's grep of app, ui and pathbuilder |
 | A band narrower than 10 ms stops the schedule and names the chord | Part B | B1 | test on a chart written for it |
 | `window_band` is not changed | B1 | B1 | corpus test: every plain press's band equals `window_band` |
-| A press past its band's last point does what Question 3 settles | Part B | B2 | corpus test |
+| A press past its band's last point keeps today's rule (no aim) | Part B | B2 | corpus test |
 | A late gem aims 5 ms after its end | B2 | B2 | test reads aim and band front from the file |
 | The player and dry run carry a press with no gem, and the scheduler is unchanged | A3 | A3 | the four test files; reviewer checks the diff |
 | The hit trace holds no address of its own and refuses on a mismatch | Part C | C1 | reviewer's grep; the two refusals read against `misstrace.ts` |
@@ -395,6 +393,7 @@ The brief asked the planner to write this map. Rows O8 and O11 have no owner.
 | D7: The miss handler runs once per unhit gem, and the note's state word tells a miss from a grant; the miss trace sees no break that does not come from a miss. | data | `IN-104` `a hook on the handler's entry sees every gem the game marked missed, one call each` | checked 2026-11-27 |
 | D8: The combo break is slot 20 of the base engine and zeroes the streak. | data | `IN-87` `The combo break, virtual slot 20 of the base engine` | checked 2026-11-27 |
 | D9: A missed phrase gem, or any combo break after a phrase note, strips the phrase's award. | data | `SP-48` | checked 2026-11-27, the heading read |
+| D10: Activation is the method at RVA `0x20F5640`; it sets the active flag, adds one to the activation counter and doubles the multiplier. | data | `SP-19` `adds one to an activation counter` | checked 2026-11-27 |
 | R1: LS1's stats: 142,078 of 142,336 notes hit, 2 excess hits, 944 of 961 phrases, 379 activations. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\scorestats-Hail_The_Sun_-_Discography_2025-20261127-231320.json` `"sp_activations": 379` | checked 2026-11-27 |
 | R2: LS1's schedule holds 99,163 chords, 306 activations and 355 `declined` chords, each with one gem left out; 20 passed-over fills are not left out. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\schedule.json` | checked 2026-11-27, counted by script |
 | R3: LS1's miss trace has 357 rows, 258 `missed` and 99 `granted`; of the 355 left-out gems 95 were granted, 60 missed and 200 have no row. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\misses-1.csv` and `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\schedule.json` | checked 2026-11-27, counted by script; rows matched to chords by note time and pad |
