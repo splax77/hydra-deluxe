@@ -43,6 +43,7 @@ from tools.ch_probe.experiments.overlay_logs import (  # noqa: E402
     WATCH_COLUMNS, WATCH_OLDER_NAMES)
 from tools.ch_probe.experiments.score_compare import stop_check  # noqa: E402
 from tools.ch_probe.tests.test_play_chart import _schedule_of  # noqa: E402
+from tools.ch_probe.tests import test_play_chart  # noqa: E402
 
 
 def _chord(index, tick, ms, multiplier, *, in_sp=False, phrase_end=False, fill=False):
@@ -669,6 +670,42 @@ def _reach_of(score):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(_schedule_of(score), f)
         return sp_compare.press_reach(path)
+
+
+class SkipFillReachTest(unittest.TestCase):
+    """A skipped fill's wrong-pad press (task A3 of
+    docs/plans/2026-11-28-press-schedule-skip-and-margin.md) has no gems.
+    press_reach reads no gem of a press, only its times, so the press loads
+    and widens its chord's reach like any other: the game gives it to the
+    fill's left-out gem (TM-50), so it is a press that lands on that chord."""
+
+    def test_press_reach_loads_it_and_reaches_its_judge_target(self):
+        doc = test_play_chart.skip_fill_doc()
+        (skip,) = [p for p in doc["presses"] if p["rule"] == play_chart.SKIP_FILL]
+        ms = {c["index"]: c["ms"] for c in doc["chords"]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "schedule.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(doc, f)
+            reach = sp_compare.press_reach(path)
+            # A press log row of it, marked skip_fill as the player writes it,
+            # gives its chord the judged time like any other row.
+            judged = ms[skip["chord"]] + 1.5
+            log = os.path.join(folder, "press.csv")
+            with open(log, "w", encoding="utf-8", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=PRESS_LOG_COLUMNS, extrasaction="ignore")
+                writer.writeheader()
+                writer.writerow({"index": skip["chord"], "chart_ms": ms[skip["chord"]],
+                                 "clock_ms_at_press": judged, "score_before": 0,
+                                 "score_after": 0, "send": play_chart.SKIP_FILL,
+                                 "judged_ms": repr(judged)})
+            run_reach, _source = sp_compare.run_reach(path, log)
+        self.assertEqual(set(reach), set(ms))
+        at = ms[skip["chord"]] + skip["aim_ms"]
+        found = reach[skip["chord"]]
+        self.assertLessEqual(found.earliest_ms, at)
+        self.assertGreaterEqual(found.latest_ms, at)
+        self.assertEqual(run_reach[skip["chord"]], sp_compare.PressReach(judged, judged))
 
 
 def _with_time(at_ms):

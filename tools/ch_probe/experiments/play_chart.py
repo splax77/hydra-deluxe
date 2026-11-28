@@ -75,6 +75,12 @@ SENT = "sent"
 # What a declined chord's press row and printed line say in the send column.
 DECLINED = "declined"
 
+# The `rule` hydra_replay schedule writes on the wrong-pad press of a skipped
+# fill (schedule_json in tools/replay_schedule.cpp says when and on which pad),
+# and what that press's row and printed line say in the send column. Such a
+# press has no gems: its row carries its one pad as a gem's keys.
+SKIP_FILL = "skip_fill"
+
 # What the press row and printed line of a press play_chords did not send,
 # because the game would judge it past its chord's window, say in the send
 # column: question 4 of docs/superpowers/plans/2026-11-08-player-freak-fixes.md.
@@ -129,7 +135,8 @@ class Press:
     means). `index` is the entry's `chord` and `chart_ms` that chord's `ms`.
     `lanes` and `dynamics` are the keys and dynamics of the entry's `gems`,
     in the same order, and `axes` their strengths once with_axes has worked
-    them out. `declined` is the chord's. `seq` is the number play_in_game
+    them out. A SKIP_FILL press has no gems: its `lanes` is the one pad its
+    entry names and its `dynamics` is empty. `declined` is the chord's. `seq` is the number play_in_game
     gives the press in the kit agent's schedule, None elsewhere. `band` is
     the entry's `{from_ms, to_ms, from_strict}` as a dict. A press built
     outside load_schedule (edge_probe's) may have no band or window. `group`
@@ -267,7 +274,7 @@ def load_schedule(path: str) -> Schedule:
     reads (D318 item 2), for a null `song_length_ms` (the run's end, D321
     item 2), for an empty chord list (D323 item 2), for a chord with no gems
     (D321 item 3), and for a press that names a chord or gem the file does
-    not hold."""
+    not hold, or for a SKIP_FILL press that names a gem."""
     with open(path, encoding="utf-8") as f:
         doc = _Fields(json.load(f), path, "the file")
     rows = [_Fields(row, path, f"entry {k} of `chords`")
@@ -318,9 +325,19 @@ def load_schedule(path: str) -> Schedule:
             raise ValueError(f"{path}: entry {k} of `presses` names gems {entry['gems']} of "
                              f"chord {row['index']}, which holds {len(row_gems)}")
         gems = [row_gems[g] for g in entry["gems"]]
+        if entry["rule"] == SKIP_FILL:
+            if gems:
+                raise ValueError(f"{path}: entry {k} of `presses` is a {SKIP_FILL} press of "
+                                 f"chord {row['index']} that names gems {entry['gems']}; it "
+                                 f"presses its own pad and no gem")
+            # Its one pad, read through the table the gems use. It has no gem,
+            # so no dynamic: with_axes leaves it to press as a plain gem.
+            lanes = [_KEY_FOR_PAD[(entry["color"], entry["cymbal"])]]
+        else:
+            lanes = [_KEY_FOR_PAD[(gem["color"], gem["cymbal"])] for gem in gems]
         presses_of[row["index"]].append(Press(
             index=row["index"], chart_ms=row["ms"], aim_ms=entry["aim_ms"],
-            lanes=[_KEY_FOR_PAD[(gem["color"], gem["cymbal"])] for gem in gems],
+            lanes=lanes,
             dynamics=[gem["dynamic"] for gem in gems], axes=None,
             declined=row["declined"], rule=entry["rule"],
             band=_band(entry["band"], path, f"entry {k} of `presses`"),
@@ -392,7 +409,9 @@ def with_axes(chords: Sequence[Chord], engine) -> Tuple[List[Chord], Optional[in
     the dynamics threshold read for them. The field is read once, and only
     when a pressed gem is a ghost; otherwise the threshold is None. Every
     strength is worked out here, so a threshold no ghost can use raises
-    pad_axis's ValueError before the first press."""
+    pad_axis's ValueError before the first press. A SKIP_FILL press has no
+    gem and so no dynamic; its axes stay None, which kit_tools.press_message
+    presses as a plain gem."""
     # Imported here because kit_tools imports game_tools, which imports this
     # module.
     from tools.ch_mcp.kit_tools import DYNAMIC_GHOST, pad_axis
@@ -400,6 +419,7 @@ def with_axes(chords: Sequence[Chord], engine) -> Tuple[List[Chord], Optional[in
     if any(DYNAMIC_GHOST in p.dynamics for chord in chords for p in chord.presses):
         threshold = engine.dyn_threshold()
     return [replace(chord, presses=tuple(
+                p if p.rule == SKIP_FILL else
                 replace(p, axes=[pad_axis(dynamic, threshold) for dynamic in p.dynamics])
                 for p in chord.presses))
             for chord in chords], threshold
@@ -433,11 +453,11 @@ class RunResult:
     """What one run did. `rows` are the press-log rows, keyed by the names in
     PRESS_LOG_COLUMNS, plus `lead_ms`, the lead the press used, which no log
     column holds. A split chord (press_plan) has a row per press, all with
-    its `index`. Each row's send column (overlay_logs.SEND_COLUMN) says SENT,
-    DECLINED for a declined chord, or DROPPED on each row of a message
-    play_chords dropped. `sent` counts the messages play_chords sends
-    (press_messages: a chord's order groups are one) and leaves declined
-    chords and dropped messages out; `declined` and `dropped` count those.
+    its `index`. Each row's send column (overlay_logs.SEND_COLUMN) holds
+    send_word's word for its press. `sent` counts the messages play_chords
+    sends (press_messages: a chord's order groups are one) and leaves
+    declined chords, SKIP_FILL presses and dropped messages out;
+    `declined`, `skip_fill` and `dropped` count those.
     No count here says whether the game took a press: score_compare judges
     a chord by the game's score step (D319 item 1). `skipped` counts the chords the run passed over where it
     started (start_line says which). `stop` says why the run ended:
@@ -471,6 +491,7 @@ class RunResult:
     every jump. 0 when the clock never jumped back."""
     sent: int = 0
     declined: int = 0
+    skip_fill: int = 0
     dropped: int = 0
     skipped: int = 0
     rows: list = field(default_factory=list)
@@ -481,6 +502,31 @@ class RunResult:
     frame_clock: Optional[list] = None
     frame_clock_error: Optional[str] = None
     jumped_back: int = 0
+
+
+def send_word(press: Press, dropped: bool = False) -> str:
+    """What the send column (overlay_logs.SEND_COLUMN) and the printed line
+    say for `press`: DROPPED when its message was not sent, SKIP_FILL for a
+    skipped fill's wrong-pad press, DECLINED for another press of a declined
+    chord, else SENT. A SKIP_FILL press's chord is declined too, so it is
+    asked first."""
+    if dropped:
+        return DROPPED
+    if press.rule == SKIP_FILL:
+        return SKIP_FILL
+    return DECLINED if press.declined else SENT
+
+
+def _count_message(result: RunResult, word: str) -> None:
+    """Add one message to the RunResult count send_word's `word` names."""
+    if word == DROPPED:
+        result.dropped += 1
+    elif word == SKIP_FILL:
+        result.skip_fill += 1
+    elif word == DECLINED:
+        result.declined += 1
+    else:
+        result.sent += 1
 
 
 def start_line(raw_s: float, messages: Sequence[Tuple[Press, List[Press]]],
@@ -725,12 +771,8 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
                 score_after = read_score()
                 score_read_ms += took_ms(began)
 
-            if dropped:
-                result.dropped += 1
-            elif chord.declined:
-                result.declined += 1
-            else:
-                result.sent += 1
+            tag = send_word(chord, dropped)
+            _count_message(result, tag)
             # A kit press replies with what the game's frames did, per group
             # for a message with later groups; reply_gap checked it holds them.
             replies = ([] if reply_gap is None or pressed is None
@@ -748,7 +790,7 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
                     "lead_ms": part.lead_ms,
                     "score_before": score_before,
                     "score_after": score_after,
-                    SEND_COLUMN: DROPPED if dropped else DECLINED if part.declined else SENT,
+                    SEND_COLUMN: send_word(part, dropped),
                     "wall_s_at_read": wall_s_at_read,
                     "wall_s_at_reply": wall_s_at_reply,
                 }
@@ -775,7 +817,6 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
             diff_ms = raw_ms - chord.chart_ms
             lane_str = " then ".join("+".join(LANE_NAMES.get(l, "?") for l in part.lanes)
                                      for part in [chord, *later])
-            tag = DROPPED if dropped else DECLINED if chord.declined else SENT
             if result.sent <= 30 or result.sent % 20 == 0 or tag != SENT:
                 print(f"  {result.sent:4d}  {C.ms_to_s(chord.chart_ms):7.2f}  "
                       f"{C.ms_to_s(raw_ms):7.2f}  {diff_ms:+7.1f}  {lane_str:10}  "
@@ -1009,7 +1050,7 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
             past_band[seq] = event
             continue
         reported.add(seq)
-        send = DECLINED if part.declined else SENT
+        send = send_word(part)
         late = past_band.pop(seq, None)
         note = "" if late is None else past_band_note(late)
         row = {
@@ -1037,10 +1078,7 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
             # The first row of a message, as play_chords counts it.
             row["scored_between"] = (0 if last_score is None
                                      else event["score_before"] - last_score)
-            if part.declined:
-                result.declined += 1
-            else:
-                result.sent += 1
+            _count_message(result, send)
         last_score = row["score_after"]
         result.rows.append(row)
         if on_press is not None:
@@ -1328,6 +1366,7 @@ def main(argv: Optional[Sequence[str]] = None, *,
         write_press_log(args.log, result.rows)
         print(f"\n  Press log: {args.log} ({len(result.rows)} rows)", file=out)
     print(f"\n  Sent: {result.sent}, Declined: {result.declined}, "
+          f"Wrong-pad presses for skipped fills: {result.skip_fill}, "
           f"Dropped: {result.dropped}, Skipped at the start: {result.skipped}", file=out)
     if result.stop != STOP_DONE:
         print(f"Stopped before the song's end ({result.stop}): {result.message}", file=out)

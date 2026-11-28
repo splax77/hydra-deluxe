@@ -530,8 +530,8 @@ def _landed_index(chords: list, chord_ms: list, at_ms: float, reach: dict) -> in
 
 def _first_press_ms(reach: dict, chord: dict) -> float | None:
     """The song time of `chord`'s first press in `reach`, or None for a chord
-    the reach holds no press of (replay_schedule.cpp gives a declined chord
-    with nothing to send none)."""
+    the reach holds no press of (schedule_json in tools/replay_schedule.cpp
+    says which chords get none)."""
     found = reach.get(chord["index"])
     return None if found is None else found.earliest_ms
 

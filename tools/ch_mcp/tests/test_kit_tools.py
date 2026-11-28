@@ -42,6 +42,7 @@ from tools.ch_probe.experiments import overlay_logs, play_chart  # noqa: E402
 from tools.ch_probe.input_driver import Lane  # noqa: E402
 from tools.ch_probe.tests import fakes  # noqa: E402
 from tools.ch_probe.tests.test_play_chart import _FakeSongClock, _FakeTime  # noqa: E402
+from tools.ch_probe.tests import test_play_chart as TPC  # noqa: E402
 from tools.ch_mcp.tests import test_press_schedule as TPS  # noqa: E402
 
 BACKUP_LINE = "backup folder: X (taken now)"
@@ -1945,6 +1946,31 @@ class PlayEntryTest(unittest.TestCase):
         self.assertEqual(entry["after_seq"], 4)
         for key in _RETIRED_ENTRY_KEYS:
             self.assertNotIn(key, entry)
+
+    def test_a_skip_fill_press_sends_its_rows_pad_plain_with_its_aim_and_band(self):
+        # A skipped fill's wrong-pad press has no gem; load_schedule gives it
+        # the row's pad and with_axes no strength. Its entry is built like any
+        # other: one element, the row's pad, at a plain gem's strength, with
+        # the press's judge target, band and window. It fails if the entry
+        # drops the pad, carries a gem's element or loses the aim or band.
+        doc = TPC.skip_fill_doc()
+        (row,) = [p for p in doc["presses"] if p["rule"] == play_chart.SKIP_FILL]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "schedule.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(doc, f)
+            chords = play_chart.load_schedule(path).chords
+        chords, _threshold = play_chart.with_axes(chords, engine=None)
+        (press,) = [p for c in chords for p in c.presses if p.rule == play_chart.SKIP_FILL]
+        entry = K.play_entry(9, press, None)
+        lane = play_chart._KEY_FOR_PAD[(row["color"], row["cymbal"])]
+        self.assertEqual(entry["elements"],
+                         [{"id": K.lane_element(lane).id, "value": K.pad_axis(K.DYNAMIC_NONE)}])
+        self.assertEqual(entry["at_ms"], press.chart_ms + row["aim_ms"])
+        self.assertEqual(entry["band"], row["band"])
+        self.assertEqual((entry["window_from_ms"], entry["window_to_ms"]),
+                         (row["window_from_ms"], row["window_to_ms"]))
+        self.assertIsNone(entry["after_seq"])
 
 
 class PressEventFieldsTest(unittest.TestCase):
