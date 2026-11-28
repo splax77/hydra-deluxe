@@ -156,6 +156,14 @@
           "why": "it builds git's command line (revisions, options, the folder given to git -C), not a path the program opens"
         },
         {
+          "file": "tools/pointers/doc_names.cpp",
+          "why": "it converts a page's text to read its characters, not a path; the doc checkers' paths go through os_path"
+        },
+        {
+          "file": "tools/pointers/judge.cpp",
+          "why": "it converts a page line or file name to fold its case, not a path the program opens; its paths go through os_path"
+        },
+        {
           "file": "tools/hydra_mcp/win_process.cpp",
           "why": "its widen converts text, not paths: environment variable names, script arguments and pipe tags; its paths go through os_path"
         }
@@ -1604,6 +1612,10 @@
         {
           "file": "src/app/analysis.cpp",
           "why": "relpath: the library's stored relative path (a separator is required and backslashes stay), not the snapshot key"
+        },
+        {
+          "file": "tools/pointers/check.cpp",
+          "why": "it cuts the value off a --name=value argument, not a scanned path"
         }
       ],
       "must_match": [

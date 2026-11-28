@@ -36,15 +36,15 @@ using hydra::starts_with;
 
 // The repo root in the form the checker shows and joins paths: "\" between
 // its parts, as Windows writes them.
-std::string repo_root() {
+std::string shown_repo_root() {
     std::string r = sourcetree::root().u8string();
     for (char& c : r)
         if (c == '/') c = '\\';
     return hydra::trim_trailing_separators(r);
 }
 
-// A path below repo_root(), "\" between its parts.
-std::string below_root(const std::string& rel) { return hydra::join_folder(repo_root(), rel); }
+// A path below shown_repo_root(), "\" between its parts.
+std::string below_root(const std::string& rel) { return hydra::join_folder(shown_repo_root(), rel); }
 
 // The repo's own git show of a file that left it, from src/parse/note_shuffle.h:
 // the backticked span, and the path it shows.
@@ -72,7 +72,7 @@ RealGitShow real_git_show() {
 // handoff.
 std::string removed_handoff() {
     const std::vector<std::string> names =
-        precheck::run_git(repo_root(), {"log", "--format=", "--name-only", "--diff-filter=D", "--", "docs/handoffs"});
+        precheck::run_git(shown_repo_root(), {"log", "--format=", "--name-only", "--diff-filter=D", "--", "docs/handoffs"});
     for (const std::string& n : names)
         if (!pointers::handoff_paths(n, false).empty()) return n;
     FAIL("git's history names no removed handoff");
@@ -108,7 +108,7 @@ struct Folders {
         write_text_file(hydra::join_folder(memory, "archive\\retired.md"), gone_line + "\n");
     }
     ~Folders() { testtemp::remove_dir(root); }
-    std::vector<std::string> args() const { return {"--memory", memory, "--gates", gates, "--repo", repo_root()}; }
+    std::vector<std::string> args() const { return {"--memory", memory, "--gates", gates, "--repo", shown_repo_root()}; }
 };
 
 // The lines of the checker's findings that come from the memory note.
@@ -143,7 +143,7 @@ std::vector<std::string> printed_lines(const std::string& text) {
 
 TEST_CASE("the pages read are CLAUDE.md, every docs/agents page, and the memory folder's top") {
     Folders f;
-    const std::vector<pointers::Page> pages = pointers::documents(repo_root(), f.memory);
+    const std::vector<pointers::Page> pages = pointers::documents(shown_repo_root(), f.memory);
     REQUIRE(pages.size() > 2);
     CHECK(pages.front().shown == "CLAUDE.md");
     CHECK(pages.front().full == below_root("CLAUDE.md"));
@@ -153,7 +153,7 @@ TEST_CASE("the pages read are CLAUDE.md, every docs/agents page, and the memory 
     // Every .md page git tracks under docs/agents/ is read, and nothing else
     // of the repo.
     std::vector<std::string> tracked;
-    for (const std::string& p : precheck::run_git(repo_root(), {"ls-files", "--", "docs/agents"}))
+    for (const std::string& p : precheck::run_git(shown_repo_root(), {"ls-files", "--", "docs/agents"}))
         if (ends_with(p, ".md")) {
             std::string s = p;
             for (char& c : s)
@@ -186,12 +186,12 @@ TEST_CASE("the pages read are CLAUDE.md, every docs/agents page, and the memory 
 
 TEST_CASE("the ref names are the repo's branches and its remote's owner/name") {
     Folders f;
-    const std::set<std::string> refs = pointers::ref_names(repo_root(), hydra::parent_folder(f.gates));
+    const std::set<std::string> refs = pointers::ref_names(shown_repo_root(), hydra::parent_folder(f.gates));
     for (const std::string& b :
-         precheck::run_git(repo_root(), {"for-each-ref", "--format=%(refname:short)", "refs/heads"}))
+         precheck::run_git(shown_repo_root(), {"for-each-ref", "--format=%(refname:short)", "refs/heads"}))
         CHECK(refs.count(b) == 1);
-    for (const std::string& line : precheck::run_git(repo_root(), {"remote"})) {
-        const std::vector<std::string> url = precheck::run_git(repo_root(), {"remote", "get-url", line});
+    for (const std::string& line : precheck::run_git(shown_repo_root(), {"remote"})) {
+        const std::vector<std::string> url = precheck::run_git(shown_repo_root(), {"remote", "get-url", line});
         REQUIRE(url.size() == 1);
         bool found = false;
         for (const std::string& r : refs)
@@ -205,14 +205,14 @@ TEST_CASE("the ref names are the repo's branches and its remote's owner/name") {
 
 TEST_CASE("a check finds the memory note's broken pointer and its handoff cite, and nothing else of it") {
     Folders f;
-    const pointers::Findings found = pointers::check(repo_root(), f.memory, f.gates);
+    const pointers::Findings found = pointers::check(shown_repo_root(), f.memory, f.gates);
     CHECK(found.checked > 0);
     // Line 1 leads to a live page, line 3 is a Sessions line and line 4's
     // pointer left the repo but its git show opens. Line 2 names a page that
     // never was, and line 5 a handoff no longer in the work tree, so both are
     // broken; line 5 is a handoff cite as well.
     for (const std::string& gone : {std::string("handoff.md.gone"), std::string("docs/handoffs/")})
-        for (const std::string& t : precheck::run_git(repo_root(), {"ls-files"}))
+        for (const std::string& t : precheck::run_git(shown_repo_root(), {"ls-files"}))
             REQUIRE(t.find(gone) == std::string::npos);
     const std::vector<std::string> broken = note_lines(found.broken);
     REQUIRE(broken.size() == 2);
@@ -232,8 +232,8 @@ TEST_CASE("a check finds the memory note's broken pointer and its handoff cite, 
 
 TEST_CASE("by hand, a run prints each finding and the summary and exits 1 when anything is broken") {
     Folders f;
-    const pointers::Findings found = pointers::check(repo_root(), f.memory, f.gates);
-    const pointers::Outcome o = pointers::run(f.args(), repo_root());
+    const pointers::Findings found = pointers::check(shown_repo_root(), f.memory, f.gates);
+    const pointers::Outcome o = pointers::run(f.args(), shown_repo_root());
     CHECK(o.code == 1);
     CHECK(o.err.empty());
     std::vector<std::string> want = found.broken;
@@ -254,20 +254,20 @@ TEST_CASE("a bad argument exits 2 with the usage line and the reason") {
     const std::vector<std::vector<std::string>> bad = {
         {"--frobnicate"},
         {"--memory"},
-        {"--memory", missing, "--gates", f.gates, "--repo", repo_root()},
-        {"--memory", f.memory, "--gates", missing, "--repo", repo_root()},
+        {"--memory", missing, "--gates", f.gates, "--repo", shown_repo_root()},
+        {"--memory", f.memory, "--gates", missing, "--repo", shown_repo_root()},
         {"--memory", f.memory, "--gates", f.gates, "--repo", f.root},
     };
     for (const std::vector<std::string>& args : bad) {
-        const pointers::Outcome o = pointers::run(args, repo_root());
+        const pointers::Outcome o = pointers::run(args, shown_repo_root());
         CHECK(o.code == 2);
         CHECK(o.out.empty());
         CHECK(starts_with(o.err, "usage: hydra_pointers "));
         CHECK(o.err.find("error: ") != std::string::npos);
     }
-    const pointers::Outcome m = pointers::run(bad[2], repo_root());
+    const pointers::Outcome m = pointers::run(bad[2], shown_repo_root());
     CHECK(m.err.find("--memory is not a folder: " + missing) != std::string::npos);
-    const pointers::Outcome r = pointers::run(bad[4], repo_root());
+    const pointers::Outcome r = pointers::run(bad[4], shown_repo_root());
     CHECK(r.err.find("not a git repo: " + f.root) != std::string::npos);
 }
 
@@ -275,7 +275,7 @@ TEST_CASE("at session start a broken pointer is handed over as additionalContext
     Folders f;
     std::vector<std::string> args = f.args();
     args.push_back("--session-start");
-    const pointers::Outcome o = pointers::run(args, repo_root());
+    const pointers::Outcome o = pointers::run(args, shown_repo_root());
     CHECK(o.code == 0);
     CHECK(o.err.empty());
     CHECK(all_ascii(o.out));
@@ -293,7 +293,7 @@ TEST_CASE("at session start a broken pointer is handed over as additionalContext
     const std::vector<std::string> lines = printed_lines(context);
     REQUIRE_FALSE(lines.empty());
     CHECK(ends_with(lines[0], "Fix them alongside the user's request:"));
-    const pointers::Outcome by_hand = pointers::run(f.args(), repo_root());
+    const pointers::Outcome by_hand = pointers::run(f.args(), shown_repo_root());
     CHECK(std::vector<std::string>(lines.begin() + 1, lines.end()) == printed_lines(by_hand.out));
     CHECK(note_lines(lines).size() == 3);
 }
@@ -303,10 +303,10 @@ TEST_CASE("at session start a check that cannot run says so as a systemMessage, 
     const std::string missing = hydra::join_folder(f.root, "no-such-folder");
     for (const std::vector<std::string>& args : std::vector<std::vector<std::string>>{
              {"--session-start", "--frobnicate"},
-             {"--session-start", "--memory", missing, "--gates", f.gates, "--repo", repo_root()},
+             {"--session-start", "--memory", missing, "--gates", f.gates, "--repo", shown_repo_root()},
              {"--session-start", "--memory", f.memory, "--gates", f.gates, "--repo", f.root},
          }) {
-        const pointers::Outcome o = pointers::run(args, repo_root());
+        const pointers::Outcome o = pointers::run(args, shown_repo_root());
         CHECK(o.code == 0);
         CHECK(o.err.empty());
         CHECK(all_ascii(o.out));
