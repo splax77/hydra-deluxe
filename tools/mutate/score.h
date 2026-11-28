@@ -161,8 +161,9 @@ nlohmann::ordered_json to_json(const BugResult& r);
 std::string json_file_text(const nlohmann::ordered_json& j);
 
 // What a summary needs of mutants.json: each switch number it lists, and how
-// many spots it skipped.
-struct Listing {
+// many spots it skipped. rewrite.h's Listing is what the rewrite wrote; this
+// is only the counts a summary reads back.
+struct ListingCounts {
     std::vector<int> numbers;
     size_t skipped = 0;
 };
@@ -173,7 +174,7 @@ nlohmann::ordered_json time_limit_record(const std::vector<double>& limits);
 
 // The counts of one run, every one read from the results. `time_limit` is the
 // run's account of its limits (time_limit_record).
-nlohmann::ordered_json summarize(const Listing& listing, const TestMap& m, double map_seconds, int64_t map_exit,
+nlohmann::ordered_json summarize(const ListingCounts& listing, const TestMap& m, double map_seconds, int64_t map_exit,
                                  int processes, const std::vector<BugResult>& results, double wall_seconds,
                                  const nlohmann::ordered_json& time_limit);
 
@@ -193,6 +194,6 @@ TestFiles stored_test_files(const std::string& run_dir, const ReadRunFile& read)
 // finished run has, is written again from the new results, keeping the
 // process count, wall time and time limits it had. Returns the new results by
 // number.
-std::vector<BugResult> rescore(const std::string& run_dir, const Listing& listing, const ReadRunFile& read);
+std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& listing, const ReadRunFile& read);
 
 }  // namespace mutate

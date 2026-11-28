@@ -1,0 +1,26 @@
+{
+ "number": 38,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 3221226505,
+ "seconds": 0.19,
+ "timed_out": false,
+ "state": "crashed",
+ "why": [],
+ "crash": {
+  "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+  "how": "the process ended with exit code 0xC0000409"
+ },
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "checks": [],
+   "exceptions": []
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

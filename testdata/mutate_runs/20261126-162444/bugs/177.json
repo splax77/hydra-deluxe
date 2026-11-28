@@ -1,0 +1,39 @@
+{
+ "number": 177,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 4.208,
+ "timed_out": false,
+ "state": "caught",
+ "why": [],
+ "crash": null,
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:626 replay: the carried window values price forced points as the replay did",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     646
+    ],
+    [
+     "tests\\test_replay.cpp",
+     649
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:870 a dump carries each window's SqIn phrases back to the replay",
+   "checks": [],
+   "exceptions": [
+    "forced_sp_points: the squeezed-in tick 17360 names no chord"
+   ]
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

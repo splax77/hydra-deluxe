@@ -18,6 +18,7 @@
 #include "core/winstr.h"
 #include "json.hpp"
 #include "mutate/map.h"
+#include "mutate/runner.h"
 #include "mutate/score.h"
 #include "source_tree.h"
 #include "temp_util.h"
@@ -31,28 +32,17 @@ fs::path kept_run_folder() { return sourcetree::root() / "testdata" / "mutate_ru
 
 std::string kept_path(const std::string& rel) { return (kept_run_folder() / fs::u8path(rel)).u8string(); }
 
-// The reader the scoring takes: a file's bytes, or none when it is missing.
-std::optional<std::string> read_if_there(const std::string& utf8_path) {
-    if (!hydra::file_exists_utf8(utf8_path)) return std::nullopt;
-    return hydra::read_file_text(utf8_path);
-}
-
+// The reader the scoring takes, the runner's own.
 const mutate::ReadRunFile& reader() {
-    static const mutate::ReadRunFile read = read_if_there;
+    static const mutate::ReadRunFile read = mutate::read_run_file;
     return read;
 }
 
-mutate::Listing kept_listing() {
-    const nlohmann::json listing = nlohmann::json::parse(hydra::read_file_text(kept_path("mutants.json")));
-    mutate::Listing out;
-    for (const auto& entry : listing.at("mutants")) out.numbers.push_back(entry.at("number").get<int>());
-    out.skipped = listing.at("skipped").size();
-    return out;
-}
+mutate::ListingCounts kept_listing() { return mutate::read_listing(kept_path("mutants.json")); }
 
 const mutate::TestMap& kept_map() {
     static const mutate::TestMap m = [] {
-        const mutate::Listing listing = kept_listing();
+        const mutate::ListingCounts listing = kept_listing();
         const std::set<int> listed(listing.numbers.begin(), listing.numbers.end());
         return mutate::build_map(mutate::parse_listener(hydra::read_file_text(kept_path("map.out"))), listed);
     }();
@@ -103,7 +93,7 @@ bool is_failed_in(const mutate::ListenerFile& parsed, const std::string& tid) {
 template <class Pick>
 std::optional<KeptBugRun> first_run(Pick pick) {
     for (const KeptBugRun& run : kept_bug_runs()) {
-        const std::optional<std::string> log = read_if_there(run.log_path);
+        const std::optional<std::string> log = mutate::read_run_file(run.log_path);
         if (pick(run, log ? *log : std::string())) return run;
     }
     return std::nullopt;
@@ -132,7 +122,7 @@ TEST_CASE("mutate score: every kept bug run gets one state, and its red tests ar
             CHECK(r.state != "caught");
             CHECK(r.state != "crashed");
         }
-        const mutate::ListenerFile parsed = mutate::parse_listener(*read_if_there(run.out_path));
+        const mutate::ListenerFile parsed = mutate::parse_listener(*mutate::read_run_file(run.out_path));
         const auto red_here = [&](const std::string& tid) {
             return is_failed_in(parsed, tid) || (r.crash && r.crash->test == tid);
         };
@@ -163,7 +153,7 @@ TEST_CASE("mutate score: a crash doctest reports counts only with its exit code 
         return r.exit_code == mutate::kExitFailed && log.find("test case CRASHED: ") != std::string::npos;
     });
     REQUIRE(run.has_value());
-    const mutate::ListenerFile parsed = mutate::parse_listener(*read_if_there(run->out_path));
+    const mutate::ListenerFile parsed = mutate::parse_listener(*mutate::read_run_file(run->out_path));
     REQUIRE_FALSE(parsed.order.empty());
 
     const mutate::BugResult crashed = score_kept(*run, run->exit_code);
@@ -176,7 +166,7 @@ TEST_CASE("mutate score: a crash doctest reports counts only with its exit code 
     CHECK(score_kept(*run, mutate::kExitPassed).state == "incomplete");
     const mutate::TestFiles files = mutate::files_for(run->number, kept_map(), kept_test_files());
     const std::vector<std::string> expected = mutate::expected_tests(files, kept_map());
-    const std::optional<std::string> log = read_if_there(run->log_path);
+    const std::optional<std::string> log = mutate::read_run_file(run->log_path);
     REQUIRE(log.has_value());
     if (log->find("SIGABRT") == std::string::npos) CHECK_FALSE(mutate::find_crash(&parsed, 3, log, expected).has_value());
     // No console output: the crash line is the evidence, so no crash is proven.
@@ -190,7 +180,7 @@ TEST_CASE("mutate score: a crash Windows ends counts only with an error NTSTATUS
         return r.exit_code && (*r.exit_code & kNtstatusErrorBits) == kNtstatusErrorBits;
     });
     REQUIRE(run.has_value());
-    const mutate::ListenerFile parsed = mutate::parse_listener(*read_if_there(run->out_path));
+    const mutate::ListenerFile parsed = mutate::parse_listener(*mutate::read_run_file(run->out_path));
 
     const mutate::BugResult crashed = score_kept(*run, run->exit_code);
     REQUIRE(crashed.state == "crashed");
@@ -213,8 +203,8 @@ TEST_CASE("mutate score: a cut, missing or refused listener file is never counte
     REQUIRE(run.has_value());
     const mutate::TestMap& m = kept_map();
     const mutate::TestFiles files = mutate::files_for(run->number, m, kept_test_files());
-    const std::string text = *read_if_there(run->out_path);
-    const std::optional<std::string> log = read_if_there(run->log_path);
+    const std::string text = *mutate::read_run_file(run->out_path);
+    const std::optional<std::string> log = mutate::read_run_file(run->log_path);
 
     // Cut the file one byte short of a line's end, as a process stopped while
     // writing that line leaves it.
@@ -251,7 +241,7 @@ TEST_CASE("mutate score: a run the time limit stopped is timed out whatever its 
     REQUIRE(run.has_value());
     const mutate::TestMap& m = kept_map();
     const mutate::TestFiles files = mutate::files_for(run->number, m, kept_test_files());
-    const mutate::ListenerFile parsed = mutate::parse_listener(*read_if_there(run->out_path));
+    const mutate::ListenerFile parsed = mutate::parse_listener(*mutate::read_run_file(run->out_path));
 
     const mutate::BugResult r = mutate::bug_result(run->number, m, files, &parsed, std::nullopt, run->seconds, true);
     CHECK(r.state == "timed_out");
@@ -293,7 +283,7 @@ TEST_CASE("mutate score: a rescore rewrites every bug and the summary from the f
     fs::remove_all(copy, ec);
     fs::copy(hydra::os_path(kept_run_folder().u8string()), copy, fs::copy_options::recursive);
     const std::string copy_utf8 = (fs::u8path(dir) / "run").u8string();
-    const mutate::Listing listing = kept_listing();
+    const mutate::ListingCounts listing = kept_listing();
 
     const std::vector<mutate::BugResult> first = mutate::rescore(copy_utf8, listing, reader());
     REQUIRE(first.size() == kept_bug_runs().size());
@@ -348,7 +338,7 @@ TEST_CASE("mutate score: a rescore stops on a bug run on other files than the ma
     fs::remove_all(copy, ec);
     fs::copy(hydra::os_path(kept_run_folder().u8string()), copy, fs::copy_options::recursive);
     const std::string copy_utf8 = (fs::u8path(dir) / "run").u8string();
-    const mutate::Listing listing = kept_listing();
+    const mutate::ListingCounts listing = kept_listing();
 
     const std::vector<KeptBugRun> runs = kept_bug_runs();
     REQUIRE_FALSE(runs.empty());

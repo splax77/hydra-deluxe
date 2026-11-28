@@ -1028,6 +1028,26 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"
 )
 
+# ---- hydra_mutate_lib: the mutation tool's spot finder, copy writer, runner,
+# scoring and report ----------------------------------------------------------
+# It links no Hydra library but hydra_platform, whose owners it calls for
+# paths, files and starting a program, so it sees no chart and no engine
+# (plan G4). The code lexer it reads code with is header-only. third_party/json
+# reads and writes mutants.json and the run folder's files; tools/ is public so
+# a caller names a header as "mutate/<name>.h". tests/test_mutate_*.cpp test it
+# on hydra_tests.
+add_library(hydra_mutate_lib STATIC
+    tools/mutate/find.cpp
+    tools/mutate/rewrite.cpp
+    tools/mutate/map.cpp
+    tools/mutate/score.cpp
+    tools/mutate/runner.cpp
+    tools/mutate/report.cpp
+)
+target_include_directories(hydra_mutate_lib PUBLIC tools third_party/json)
+target_link_libraries(hydra_mutate_lib PUBLIC hydra_platform PRIVATE hydra_warnings)
+target_link_libraries(hydra_tests PRIVATE hydra_mutate_lib)
+
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
 # target; tests/fuzz/harness.h owns the parsers and the body each exe runs.

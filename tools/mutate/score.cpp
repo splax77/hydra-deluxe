@@ -416,7 +416,7 @@ ojson time_limit_record(const std::vector<double>& limits) {
     return j;
 }
 
-ojson summarize(const Listing& listing, const TestMap& m, double map_seconds, int64_t map_exit, int processes,
+ojson summarize(const ListingCounts& listing, const TestMap& m, double map_seconds, int64_t map_exit, int processes,
                 const std::vector<BugResult>& results, double wall_seconds, const ojson& time_limit) {
     const std::vector<int> reached = reached_switches(m);
     const std::set<int> reached_set(reached.begin(), reached.end());
@@ -487,7 +487,7 @@ TestFiles stored_test_files(const std::string& run_dir, const ReadRunFile& read)
     return files_of_json(j.at("test_files"), path + " test_files");
 }
 
-std::vector<BugResult> rescore(const std::string& run_dir, const Listing& listing, const ReadRunFile& read) {
+std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& listing, const ReadRunFile& read) {
     const fs::path dir = as_path(run_dir);
     const std::string map_out = utf8_of(dir / "map.out");
     const std::optional<std::string> map_text = read(map_out);

@@ -1,0 +1,105 @@
+[doctest] doctest version is "2.4.11"
+[doctest] run with "--help" for options
+===============================================================================
+tests\test_replay.cpp(103):
+TEST CASE:  replay reproduces the engine's score for every corpus path
+
+tests\test_replay.cpp(103): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+  logged: c.name := defaults
+
+===============================================================================
+tests\test_replay.cpp(256):
+TEST CASE:  targeted search reproduces every corpus path
+
+tests\test_replay.cpp(256): ERROR: test case THREW exception: backend row on tick 128160 has no offset
+
+===============================================================================
+tests\test_replay.cpp(367):
+TEST CASE:  every tied variant stores what a search pricing it alone stores
+
+tests\test_replay.cpp(367): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+  logged: cap 4, score range 4
+
+===============================================================================
+tests\test_replay.cpp(390):
+TEST CASE:  targeted search rejects a tick that is not a fill
+
+tests\test_replay.cpp(390): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+  logged: path := C:/Users/Patrick/Downloads/Hydra/hydra-test/worktrees/rt-e1/testdata/input\common\IB24\T1\Evans Blue - Beg [highfine]\notes.chart
+
+===============================================================================
+tests\test_replay.cpp(455):
+TEST CASE:  a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths
+
+tests\test_replay.cpp(455): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+
+===============================================================================
+tests\test_replay.cpp(495):
+TEST CASE:  replay: the base score is the stored path's, on every corpus path
+
+tests\test_replay.cpp(495): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+
+===============================================================================
+tests\test_replay.cpp(514):
+TEST CASE:  replay: each chord carries its table row's Star Power values, scores_only too
+
+tests\test_replay.cpp(514): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+
+===============================================================================
+tests\test_replay.cpp(603):
+TEST CASE:  replay: the carried window values price every corpus chord as the replay did
+
+tests\test_replay.cpp(603): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+
+===============================================================================
+tests\test_replay.cpp(626):
+TEST CASE:  replay: the carried window values price forced points as the replay did
+
+tests\test_replay.cpp(626): ERROR: test case THREW exception: backend row on tick 24768 has no offset
+
+===============================================================================
+tests\test_replay.cpp(699):
+TEST CASE:  replay: the squeeze-out warning names a candidate chord exactly when the replay paid it
+
+tests\test_replay.cpp(699): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+
+===============================================================================
+tests\test_replay.cpp(764):
+TEST CASE:  a path JSON names the squeezed-out chord by its tick, the offset only for older dumps
+
+tests\test_replay.cpp(764): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+
+===============================================================================
+tests\test_replay.cpp(818):
+TEST CASE:  windows read from a path JSON match the ones read from the record
+
+tests\test_replay.cpp(818): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+
+===============================================================================
+tests\test_replay.cpp(870):
+TEST CASE:  a dump carries each window's SqIn phrases back to the replay
+
+tests\test_replay.cpp(870): ERROR: test case THREW exception: backend row on tick 18360 has no offset
+
+===============================================================================
+tests\test_replay.cpp(909):
+TEST CASE:  paths_json writes every field the dump readers use
+
+tests\test_replay.cpp(909): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+
+===============================================================================
+tests\test_replay.cpp(1021):
+TEST CASE:  paths_json: a constant tempo gives end ratios of 1 and no change on any side
+
+tests\test_replay.cpp(1021): ERROR: test case THREW exception: backend row on tick 69000 has no offset
+
+===============================================================================
+tests\test_replay.cpp(2078):
+TEST CASE:  replay: scores_only leaves chord_code and notes empty and every score the same
+
+tests\test_replay.cpp(2078): ERROR: test case THREW exception: backend row on tick 27648 has no offset
+
+===============================================================================
+[doctest] test cases:      48 |      32 passed | 16 failed | 2345 skipped
+[doctest] assertions: 1296489 | 1296489 passed |  0 failed |
+[doctest] Status: FAILURE!

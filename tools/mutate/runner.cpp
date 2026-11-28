@@ -277,7 +277,7 @@ ojson test_json(const std::string& id, const TestRecord& t) {
 
 }  // namespace
 
-Listing read_listing(const std::string& mutants_json_utf8) {
+ListingCounts read_listing(const std::string& mutants_json_utf8) {
     const std::optional<std::string> text = read_run_file(mutants_json_utf8);
     if (!text) throw RunError("runner: no " + mutants_json_utf8 + "; write the copies and build first");
     const ojson j = parse_json(mutants_json_utf8, *text);
@@ -288,7 +288,7 @@ Listing read_listing(const std::string& mutants_json_utf8) {
     const ojson& complete = field(j, "complete", mutants_json_utf8);
     if (!complete.is_boolean() || !complete.get<bool>())
         throw RunError("runner: " + mutants_json_utf8 + " is not complete; the rewrite that wrote it stopped part way");
-    Listing listing;
+    ListingCounts listing;
     std::set<int> seen;
     const ojson& mutants = field(j, "mutants", mutants_json_utf8);
     if (!mutants.is_array()) throw RunError("runner: " + mutants_json_utf8 + " mutants is not a list");
@@ -447,7 +447,7 @@ ProcessRun run_tests(const std::string& exe, const std::vector<std::string>& arg
 std::string run(const RunOptions& options) {
     const std::string build = absolute_utf8(options.build);
     const std::string mutants_path = utf8_of(as_path(build) / "mutants.json");
-    const Listing listing = read_listing(mutants_path);
+    const ListingCounts listing = read_listing(mutants_path);
     const std::string exe = check_build(build);
     const int processes = processes_or_cores(options.processes);
     const fs::path run_dir = as_path(options.out ? absolute_utf8(*options.out)
@@ -550,7 +550,7 @@ std::vector<BugResult> resume(const ResumeOptions& options) {
     const std::string build = absolute_utf8(options.build);
     const fs::path run_dir = as_path(absolute_utf8(options.run_dir));
     const std::string run_text = utf8_of(run_dir);
-    const Listing listing = read_listing(utf8_of(as_path(build) / "mutants.json"));
+    const ListingCounts listing = read_listing(utf8_of(as_path(build) / "mutants.json"));
     const std::string exe = check_build(build);
     const int processes = processes_or_cores(options.processes);
 

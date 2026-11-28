@@ -58,7 +58,7 @@ public:
 // skipped. Throws RunError when the file is missing, is not the format the
 // copy writer writes (kMutantsFormat in rewrite.h), is not complete, or lists
 // a switch number twice.
-Listing read_listing(const std::string& mutants_json_utf8);
+ListingCounts read_listing(const std::string& mutants_json_utf8);
 
 // How long a file a test process wrote may stay locked, after the process
 // ends, before the runner gives up on it.

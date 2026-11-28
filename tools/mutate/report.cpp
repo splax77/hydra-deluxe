@@ -238,7 +238,7 @@ Report build_report(const std::string& run_dir, const std::string& mutants_path,
     const fs::path dir = as_path(run_dir);
     r.run = utf8_of(dir.filename());
 
-    const Listing listing = read_listing(mutants_path);
+    const ListingCounts listing = read_listing(mutants_path);
     const std::optional<std::string> mutants_text = read(mutants_path);
     if (!mutants_text) throw ReportError("report: no " + mutants_path);
     read_mutants(mutants_path, *mutants_text, r);

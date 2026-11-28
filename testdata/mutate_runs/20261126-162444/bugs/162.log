@@ -1,0 +1,175 @@
+[doctest] doctest version is "2.4.11"
+[doctest] run with "--help" for options
+===============================================================================
+tests\test_replay.cpp(103):
+TEST CASE:  replay reproduces the engine's score for every corpus path
+
+tests\test_replay.cpp(133): MESSAGE: defaults: 98 charts, 0 with no part, 0 paths
+  logged: c.name := defaults
+
+tests\test_replay.cpp(139): ERROR: CHECK( run.paths > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+  logged: c.name := defaults
+
+tests\test_replay.cpp(133): MESSAGE: CH 1.0 fill rule: 98 charts, 0 with no part, 0 paths
+  logged: c.name := CH 1.0 fill rule
+
+tests\test_replay.cpp(139): ERROR: CHECK( run.paths > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+  logged: c.name := CH 1.0 fill rule
+
+tests\test_replay.cpp(133): MESSAGE: Hard: 68 charts, 30 with no part, 0 paths
+  logged: c.name := Hard
+
+tests\test_replay.cpp(139): ERROR: CHECK( run.paths > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+  logged: c.name := Hard
+
+===============================================================================
+tests\test_replay.cpp(256):
+TEST CASE:  targeted search reproduces every corpus path
+
+tests\test_replay.cpp(302): FATAL ERROR: REQUIRE( run.paths > 0 ) is NOT correct!
+  values: REQUIRE( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(367):
+TEST CASE:  every tied variant stores what a search pricing it alone stores
+
+tests\test_replay.cpp(379): ERROR: CHECK( n.compared > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+  logged: cap 4, score range 4
+
+tests\test_replay.cpp(384): MESSAGE: cap 4, score range 4: compared 0 of 0 variants against a lone search, 0 differ, 0 skipped, 0 charts with no notes at these settings
+  logged: cap 4, score range 4
+
+tests\test_replay.cpp(379): ERROR: CHECK( n.compared > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+  logged: cap 4, score range 40
+
+tests\test_replay.cpp(384): MESSAGE: cap 4, score range 40: compared 0 of 0 variants against a lone search, 0 differ, 0 skipped, 0 charts with no notes at these settings
+  logged: cap 4, score range 40
+
+tests\test_replay.cpp(379): ERROR: CHECK( n.compared > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+  logged: cap 2, score range 40
+
+tests\test_replay.cpp(384): MESSAGE: cap 2, score range 40: compared 0 of 0 variants against a lone search, 0 differ, 0 skipped, 0 charts with no notes at these settings
+  logged: cap 2, score range 40
+
+===============================================================================
+tests\test_replay.cpp(390):
+TEST CASE:  targeted search rejects a tick that is not a fill
+
+tests\test_replay.cpp(426): MESSAGE: 69 charts checked, 0 with no notes at these settings, 29 whose best path never activates
+
+===============================================================================
+tests\test_replay.cpp(455):
+TEST CASE:  a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths
+
+tests\test_replay.cpp(482): MESSAGE: 0 squeezed-out chords, 0 of one note
+
+tests\test_replay.cpp(486): ERROR: CHECK( sqout_chords > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+tests\test_replay.cpp(487): ERROR: CHECK( one_note > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(495):
+TEST CASE:  replay: the base score is the stored path's, on every corpus path
+
+tests\test_replay.cpp(507): ERROR: CHECK( run.paths > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(514):
+TEST CASE:  replay: each chord carries its table row's Star Power values, scores_only too
+
+tests\test_replay.cpp(544): ERROR: CHECK( run.paths > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+tests\test_replay.cpp(547): ERROR: CHECK( chords > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+tests\test_replay.cpp(548): ERROR: CHECK( valued > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(603):
+TEST CASE:  replay: the carried window values price every corpus chord as the replay did
+
+tests\test_replay.cpp(611): ERROR: CHECK( run.paths > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+tests\test_replay.cpp(614): ERROR: CHECK( seen.paid_rows > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+tests\test_replay.cpp(615): ERROR: CHECK( seen.sqout_windows > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(699):
+TEST CASE:  replay: the squeeze-out warning names a candidate chord exactly when the replay paid it
+
+tests\test_replay.cpp(738): MESSAGE: 0 paid candidates, 0 unpaid
+
+tests\test_replay.cpp(741): ERROR: CHECK( paid > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+tests\test_replay.cpp(742): ERROR: CHECK( unpaid > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(764):
+TEST CASE:  a path JSON names the squeezed-out chord by its tick, the offset only for older dumps
+
+tests\test_replay.cpp(803): MESSAGE: 0 squeezed-out windows by tick, 0 by offset, 0 plain
+
+tests\test_replay.cpp(805): ERROR: CHECK( by_tick > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(818):
+TEST CASE:  windows read from a path JSON match the ones read from the record
+
+tests\test_replay.cpp(855): MESSAGE: 98 charts, 0 paths, 0 windows compared, 0 charts with no notes at these settings
+
+tests\test_replay.cpp(858): ERROR: CHECK( windows > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(870):
+TEST CASE:  a dump carries each window's SqIn phrases back to the replay
+
+tests\test_replay.cpp(904): ERROR: CHECK( with_sqins > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(909):
+TEST CASE:  paths_json writes every field the dump readers use
+
+tests\test_replay.cpp(964): MESSAGE: 98 charts, 0 paths, 0 activations, 0 charts with no notes at these settings
+
+tests\test_replay.cpp(967): ERROR: CHECK( activations > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(1021):
+TEST CASE:  paths_json: a constant tempo gives end ratios of 1 and no change on any side
+
+tests\test_replay.cpp(1058): MESSAGE: 24 constant-tempo charts, 0 activations, 0 stored ratios
+
+tests\test_replay.cpp(1061): ERROR: CHECK( ratios > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+===============================================================================
+tests\test_replay.cpp(1220):
+TEST CASE:  result block: an empty record writes a null score and an empty bestpath
+
+tests\test_replay.cpp(1220): FATAL ERROR: test case CRASHED: SIGSEGV - Segmentation violation signal
+
+===============================================================================
+[doctest] test cases:   28 |   14 passed | 14 failed | 2365 skipped
+[doctest] assertions: 2615 | 2592 passed | 23 failed |
+[doctest] Status: FAILURE!
