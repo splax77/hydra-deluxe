@@ -83,6 +83,18 @@ inline size_t slash_comment_end(const std::string& t, size_t i) {
     return e == std::string::npos ? t.size() : e + 2;
 }
 
+// When a // or /* */ comment starts at `i`: adds the code run from
+// `code_from` up to it and then the comment, moves `i` and `code_from` past
+// it, and returns true. Else changes nothing and returns false.
+inline bool take_slash_comment(const std::string& t, std::vector<Piece>& out, size_t& i, size_t& code_from) {
+    const size_t e = slash_comment_end(t, i);
+    if (e == i) return false;
+    add(out, Kind::Code, code_from, i);
+    add(out, Kind::Comment, i, e);
+    i = code_from = e;
+    return true;
+}
+
 inline bool is_raw_prefix(const std::string& id) {
     return id == "R" || id == "u8R" || id == "LR" || id == "uR" || id == "UR";
 }
@@ -95,14 +107,8 @@ inline std::vector<Piece> split_cpp(const std::string& t) {
         add(out, Kind::Code, code_from, upto);
     };
     while (i < t.size()) {
+        if (take_slash_comment(t, out, i, code_from)) continue;
         const char c = t[i];
-        const size_t comment_end = slash_comment_end(t, i);
-        if (comment_end != i) {
-            flush_code(i);
-            add(out, Kind::Comment, i, comment_end);
-            i = code_from = comment_end;
-            continue;
-        }
         if (ident_char(c)) {
             const size_t start = i;
             if (std::isdigit(static_cast<unsigned char>(c))) {
@@ -420,14 +426,8 @@ inline std::vector<Piece> split_typescript(const std::string& t) {
         return j;
     };
     while (i < t.size()) {
+        if (take_slash_comment(t, out, i, code_from)) continue;
         const char c = t[i];
-        const size_t comment_end = slash_comment_end(t, i);
-        if (comment_end != i) {
-            flush_code(i);
-            add(out, Kind::Comment, i, comment_end);
-            i = code_from = comment_end;
-            continue;
-        }
         if (c == '/' && ts_regex_starts(t, i)) {
             flush_code(i);
             const size_t e = ts_regex_end(t, i);
