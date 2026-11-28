@@ -717,7 +717,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // is picked from the engine's own answers and nothing else: which windows
     // are open (first_judge_ms, last_judge_ms), which pad each gem is on
     // (lane_bit) and which gem activates (Chord::activation_note). The user's
-    // words are filed in docs/agents/rulings/clone-hero.md (G1, U8).
+    // words are filed in docs/agents/rulings/clone-hero.md.
     if (!declined.empty()) {
         double widest_side = 0.0;
         for (size_t i = 0; i < n; ++i) widest_side = std::max(widest_side, sides[i]);

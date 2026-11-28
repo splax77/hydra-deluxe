@@ -221,6 +221,9 @@ std::vector<double> paid_ends(const CorpusSchedule& cs, const PathFacts& f, size
 Band owner_band(const CorpusSchedule& cs, const PathFacts& f, size_t i, const json& press) {
     const double ms = cs.replay.result.chords[i].ms;
     const double side = f.chords.sides_ms[i];
+    // A skip_fill press goes in its fill chord's whole window, whatever bands
+    // the chord's own presses.
+    if (press.at("rule").get<std::string>() == "skip_fill") return window_band(ms, side);
     if (f.anchor_of.count(i) > 0) return window_band(ms, side);
     if (const auto sq = f.squeezed_of.find(i); sq != f.squeezed_of.end()) {
         const SqueezeSplit& s = f.timed[sq->second].split;
@@ -364,6 +367,9 @@ TEST_CASE("schedule from engine: a paid chord whose window reaches past its end 
                 if (!(last > end)) continue;
                 reaches = true;
                 for (const json* press : list) {
+                    // A skip_fill press is banded by its window (the case
+                    // "a skip_fill press aims at its chord's time").
+                    if (press->at("rule").get<std::string>() == "skip_fill") continue;
                     CHECK(band_of(*press).to_ms <= end);
                     check_band(*press, end_band(ms, side, end));
                     CHECK(press->at("rule").get<std::string>() == "sp_end");
@@ -374,7 +380,7 @@ TEST_CASE("schedule from engine: a paid chord whose window reaches past its end 
                 continue;
             }
             ++inside_window;
-            for (const json* press : list) check_band(*press, window_band(ms, side));
+            for (const json* press : list) check_band(*press, window_band(ms, side));  // skip_fill's too
         }
     }
     CHECK(reaching > 0);
@@ -446,6 +452,279 @@ TEST_CASE("schedule from engine: each activation carries clamp_tick from its own
         }
     }
     CHECK(clamped > 0);
+}
+
+// ---- the wrong-pad press for a fill whose gem is left out -------------------
+
+namespace {
+
+// One skip_fill press of a scheduled path: its fill chord's place and its row.
+struct SkipPress {
+    size_t chord = 0;
+    const json* row = nullptr;
+};
+
+// Every skip_fill press of `cs`, with its chord's place.
+std::vector<SkipPress> skip_presses(const PathFacts& f) {
+    std::vector<SkipPress> out;
+    for (const auto& [i, list] : f.presses)
+        for (const json* p : list)
+            if (p->at("rule").get<std::string>() == "skip_fill") out.push_back({i, p});
+    return out;
+}
+
+// The pads of chord place `i`'s gems, each its lane_bit.
+std::set<uint32_t> pads_of(const Song& song, size_t i) {
+    std::set<uint32_t> out;
+    for (const ChordNote& note : song.sequence.at(i).chord.note_list(true)) out.insert(lane_bit(note));
+    return out;
+}
+
+// The widest window side of any chord: no chord's window reaches farther
+// than this from its own time.
+double widest_side(const ChordTimes& chords) {
+    double out = 0.0;
+    for (double s : chords.sides_ms) out = std::max(out, s);
+    return out;
+}
+
+// The press of `s` for chord index `chord` under rule `rule`, all of them.
+std::vector<const json*> rows_of(const json& s, int chord, const std::string& rule) {
+    std::vector<const json*> out;
+    for (const json& p : s.at("presses"))
+        if (p.at("chord").get<int>() == chord && p.at("rule").get<std::string>() == rule) out.push_back(&p);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("schedule from engine: every chord with a gem left out has exactly one skip_fill press") {
+    // On every corpus path: each chord row marked declined (the fill's gem is
+    // left out, fill_gem_left_out) has exactly one skip_fill press, and no
+    // other chord has one. The press has no gems and names one pad. Fails by
+    // name when no corpus path leaves a fill's gem out, so it never passes on
+    // nothing.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int declined = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        std::map<int, int> skips;  // chord index -> its skip_fill presses
+        for (const json& p : cs.schedule.at("presses")) {
+            if (p.at("rule").get<std::string>() != "skip_fill") continue;
+            ++skips[p.at("chord").get<int>()];
+            CHECK(p.at("gems").empty());
+            CHECK(p.contains("pad"));
+        }
+        for (const json& row : cs.schedule.at("chords")) {
+            const int idx = row.at("index").get<int>();
+            INFO("chord " << idx);
+            const bool is_declined = row.at("declined").get<bool>();
+            if (is_declined) ++declined;
+            CHECK(skips[idx] == (is_declined ? 1 : 0));
+        }
+    }
+    CHECK_MESSAGE(declined > 0, "no corpus path leaves a fill's gem out, so no skip_fill press was checked");
+}
+
+TEST_CASE("schedule from engine: a skip_fill pad is on no later chord whose window has opened") {
+    // On every corpus path: for each skip_fill press, every later chord whose
+    // window opens at or before the fill chord's time (first_judge_ms; equal
+    // is inside, TM-27) has no gem on the press's pad (lane_bit). The test
+    // asks the owners itself. Fails naming the chord and pad, and fails by
+    // name when no fill in the corpus has such a later chord.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int neighbours = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        const PathFacts f = facts_of(cs);
+        const std::vector<ReplayChord>& rc = cs.replay.result.chords;
+        const double widest = widest_side(f.chords);
+        for (const SkipPress& sp : skip_presses(f)) {
+            const uint32_t pad = sp.row->at("pad").get<uint32_t>();
+            const double t = rc[sp.chord].ms;
+            for (size_t j = sp.chord + 1; j < rc.size() && rc[j].ms - widest <= t; ++j) {
+                if (first_judge_ms(rc[j].ms, f.chords.sides_ms[j]) > t) continue;
+                ++neighbours;
+                INFO("fill chord " << rc[sp.chord].index << ", pad " << pad << ", later chord " << rc[j].index);
+                CHECK(pads_of(*cs.song, j).count(pad) == 0);
+            }
+        }
+    }
+    CHECK_MESSAGE(neighbours > 0, "no skipped fill in the corpus has a later chord whose window is open at its time");
+}
+
+TEST_CASE("schedule from engine: a skip_fill pad is never its chord's activation gem's or a kept gem's") {
+    // On every corpus path: a skip_fill press's pad is not the pad of the gem
+    // Chord::activation_note names on its chord, and not the pad of any other
+    // gem of that chord, kept or not (lane_bit).
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int checked = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        const PathFacts f = facts_of(cs);
+        for (const SkipPress& sp : skip_presses(f)) {
+            ++checked;
+            const uint32_t pad = sp.row->at("pad").get<uint32_t>();
+            const Chord& chord = cs.song->sequence.at(sp.chord).chord;
+            INFO("chord " << cs.replay.result.chords[sp.chord].index << ", pad " << pad);
+            CHECK(pad != lane_bit(chord.activation_note()));
+            CHECK(pads_of(*cs.song, sp.chord).count(pad) == 0);
+        }
+    }
+    CHECK_MESSAGE(checked > 0, "no corpus path holds a skip_fill press");
+}
+
+TEST_CASE("schedule from engine: a skip_fill press aims at its chord's time inside the chord's whole window") {
+    // On every corpus path: a skip_fill press's aim is 0 off its chord's time,
+    // and its band is the chord's window_band.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int checked = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        const PathFacts f = facts_of(cs);
+        for (const SkipPress& sp : skip_presses(f)) {
+            ++checked;
+            INFO("chord " << cs.replay.result.chords[sp.chord].index);
+            const json& aim = sp.row->at("aim_ms");
+            REQUIRE_FALSE(aim.is_null());
+            CHECK(aim.get<double>() == 0.0);
+            check_band(*sp.row, window_band(cs.replay.result.chords[sp.chord].ms, f.chords.sides_ms[sp.chord]));
+        }
+    }
+    CHECK_MESSAGE(checked > 0, "no corpus path holds a skip_fill press");
+}
+
+TEST_CASE("schedule from engine: a passed-over fill that needs an early hit gets no skip_fill press") {
+    // On every corpus path: a fill an activation passed over whose own figure
+    // needs an early hit (early_fill_needs_timing true) has its gem pressed,
+    // so its chord gets no skip_fill press, unless another activation left
+    // the same fill's gem out. Fails by name when the corpus holds no such
+    // fill.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int checked = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        std::set<int64_t> left_out;
+        std::set<int64_t> pressed_fills;
+        for (const Activation* a : cs.acts) {
+            REQUIRE(a->skipped_fill_e_offsets.size() == a->skipped_fill_ticks.size());
+            for (size_t k = 0; k < a->skipped_fill_ticks.size(); ++k)
+                (early_fill_needs_timing(a->skipped_fill_e_offsets[k]) ? pressed_fills : left_out)
+                    .insert(a->skipped_fill_ticks[k]);
+        }
+        for (const json& row : cs.schedule.at("chords")) {
+            const int64_t tick = row.at("tick").get<int64_t>();
+            if (pressed_fills.count(tick) == 0 || left_out.count(tick) > 0) continue;
+            ++checked;
+            const int idx = row.at("index").get<int>();
+            INFO("chord " << idx);
+            CHECK(rows_of(cs.schedule, idx, "skip_fill").empty());
+        }
+    }
+    CHECK_MESSAGE(checked > 0, "no corpus path passes over a fill that needs an early hit");
+}
+
+TEST_CASE("schedule from engine: a skip_fill pad avoids an earlier chord whose press is still due") {
+    // Chord 4 (a Kick alone, tick 3072) is squeezed out against the end at
+    // tick 3082, so its late press is due after that end. Chord 5 (a Yellow
+    // tom alone, tick 3076) is a fill the activation passes over with time to
+    // spare, so its gem is left out and it gets a skip_fill press at its own
+    // time. Chord 4's window is still open then and its press is not yet due,
+    // so its Kick is taken: the first free pad in lane-bit order is past it.
+    // Fails if the skip_fill press is on the Kick.
+    Song song = plain_song({0, 768, 1536, 2304, 3072, 3076, 3840});
+    song.sequence[4].chord = Chord{};
+    const ChordNote kick = song.sequence[4].chord.add_note(NoteColor::Kick);
+    song.sequence[5].chord = Chord{};
+    song.sequence[5].chord.add_note(NoteColor::Yellow);
+    Activation act =
+        activation_at(song, 768, {{768, 3000, SpEndKind::Activation}, {1536, 3082, SpEndKind::Clamped}});
+    act.sqinouts.push_back(squeeze_out(song, 3072, 3082));
+    act.sqout_tick = 3072;
+    constexpr double figure_ms = 100.0;  // test input: a fill figure with time to spare
+    REQUIRE_FALSE(early_fill_needs_timing(figure_ms));
+    act.skipped_fill_ticks = {3076};
+    act.skipped_fill_e_offsets = {figure_ms};
+    const core::Rules rules = rules_with(core::SqOutRule::FirstNote);
+    const ReplayResult replay = replay_path(song, {});
+    const std::string line = stop_line(song, {&act}, replay, rules);
+    INFO(line);
+    REQUIRE(line.empty());
+    const json s = schedule::schedule_json(song, {&act}, replay, rules);
+    const ChordTimes chords = chord_times(song);
+    const double fill_ms = replay.chords[5].ms;
+
+    // The case's premises, from the file and the window's owner: chord 4's
+    // late press is due at or after chord 5's time, and chord 4's window is
+    // still open then.
+    const std::vector<const json*> late = rows_of(s, 4, "squeeze_out_late");
+    REQUIRE(late.size() == 1);
+    REQUIRE_FALSE(late[0]->at("aim_ms").is_null());
+    REQUIRE(replay.chords[4].ms + late[0]->at("aim_ms").get<double>() >= fill_ms);
+    REQUIRE(last_judge_ms(replay.chords[4].ms, chords.sides_ms[4]) >= fill_ms);
+
+    const std::vector<const json*> skip = rows_of(s, 5, "skip_fill");
+    REQUIRE(skip.size() == 1);
+    const uint32_t pad = skip[0]->at("pad").get<uint32_t>();
+    CHECK(pad != lane_bit(kick));
+    CHECK(pad != lane_bit(song.sequence[5].chord.activation_note()));
+}
+
+TEST_CASE("schedule from engine: a skipped fill with no free pad stops naming the chord") {
+    // Chord 4 (Red, tick 3000) is a fill passed over with time to spare.
+    // Chords 5 (tick 3004: Kick and the Yellow, Blue and Green toms) and 6
+    // (tick 3008: the Yellow, Blue and Green cymbals) have their windows open
+    // at chord 4's time, so every pad is on a gem of an open window and no
+    // wrong-pad press is free. The schedule stops and names chord 4.
+    Song song = plain_song({0, 768, 1536, 2304, 3000, 3004, 3008, 3840});
+    Chord toms;
+    for (NoteColor c : {NoteColor::Kick, NoteColor::Yellow, NoteColor::Blue, NoteColor::Green}) toms.add_note(c);
+    Chord cymbals;
+    for (NoteColor c : {NoteColor::Yellow, NoteColor::Blue, NoteColor::Green}) set_lane_flag(cymbals.add_note(c));
+    song.sequence[5].chord = toms;
+    song.sequence[6].chord = cymbals;
+    Activation act = activation_at(song, 768, {{768, 1500, SpEndKind::Activation}});
+    constexpr double figure_ms = 100.0;  // test input: a fill figure with time to spare
+    REQUIRE_FALSE(early_fill_needs_timing(figure_ms));
+    act.skipped_fill_ticks = {3000};
+    act.skipped_fill_e_offsets = {figure_ms};
+    // The case's premise, from the window's owner: both chords' windows have
+    // opened by chord 4's time.
+    const ReplayResult replay = replay_path(song, {});
+    const ChordTimes chords = chord_times(song);
+    REQUIRE(first_judge_ms(replay.chords[5].ms, chords.sides_ms[5]) <= replay.chords[4].ms);
+    REQUIRE(first_judge_ms(replay.chords[6].ms, chords.sides_ms[6]) <= replay.chords[4].ms);
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules());
+    INFO(line);
+    REQUIRE_FALSE(line.empty());
+    CHECK(says(line, "chord 4 is a skipped fill"));
+    CHECK(says(line, "no wrong-pad press is free"));
+}
+
+TEST_CASE("schedule from engine: a skipped fill whose window overlaps another activation gem's stops naming both") {
+    // Chords 4 (tick 3000) and 5 (tick 3010) are both fills passed over with
+    // time to spare, so both gems are left out and their windows overlap. The
+    // game gives a leftover press to the later activation gem (TM-50), so the
+    // schedule stops and names both chords.
+    const Song song = plain_song({0, 768, 1536, 2304, 3000, 3010, 3840});
+    Activation act = activation_at(song, 768, {{768, 1500, SpEndKind::Activation}});
+    constexpr double figure_ms = 100.0;  // test input: a fill figure with time to spare
+    REQUIRE_FALSE(early_fill_needs_timing(figure_ms));
+    act.skipped_fill_ticks = {3000, 3010};
+    act.skipped_fill_e_offsets = {figure_ms, figure_ms};
+    const ReplayResult replay = replay_path(song, {});
+    const ChordTimes chords = chord_times(song);
+    REQUIRE(first_judge_ms(replay.chords[5].ms, chords.sides_ms[5]) <= last_judge_ms(replay.chords[4].ms, chords.sides_ms[4]));
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules());
+    INFO(line);
+    REQUIRE_FALSE(line.empty());
+    CHECK(says(line, "chord 4 is a skipped fill"));
+    CHECK(says(line, "overlaps the window of chord 5"));
 }
 
 // ---- nothing is walked, on a chart the test writes -------------------------
