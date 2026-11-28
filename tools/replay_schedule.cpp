@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -606,13 +607,73 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     };
     // The chords whose own walk has run, at the aims their bands gave then.
     std::set<size_t> settled;
+    // An activation chord's activating gem (Chord::activation_note) keeps its
+    // plain press at its chart time, because moving it moves its Star Power's
+    // end (SP-39 on docs/clone-hero/05-star-power.md). A walk that meets it
+    // holds it there the way same_pad_walk holds a squeeze's other hit, so it
+    // is given no span, and the later notes on its pad must fit after it.
+    // Whether the walk span `s`, walked on the pad of `moved_notes[s.pad_note]`,
+    // is on an activating gem the schedule sends.
+    auto meets_activating_gem = [&](const WalkSpan& s, const Chord::NoteList& moved_notes) {
+        if (s.is_other) return false;
+        const size_t p = static_cast<size_t>(s.chord_place);
+        const std::optional<size_t> first = flagged(p);
+        if (!first || !sends(p, *first)) return false;
+        const std::vector<size_t> on = notes_on_pad(chords, p, moved_notes[s.pad_note]);
+        return std::find(on.begin(), on.end(), *first) != on.end();
+    };
     auto walk_moved = [&](const PlacedHit& moved, const std::optional<PlacedHit>& other, const std::string& why) {
+        const size_t mc = static_cast<size_t>(moved.chord_place);
+        const Chord::NoteList moved_notes = chords.chords[mc].note_list(true);
+        auto walk_failed = [&](int f) {
+            stop(chord_name(static_cast<size_t>(f)) + " cannot be hit inside its own window in chart order on "
+                 "its pad once " + chord_name(mc) + " is judged at " + std::to_string(moved.judge_ms) + " ms " + why +
+                 " (same_pad_walk)");
+        };
+        // same_pad_walk holds one fixed hit, and its pads are walked apart
+        // from each other, so each pad is walked on its own: a fixed
+        // activating gem then holds only its own pad, and the chord's other
+        // gems may still wait.
+        std::vector<size_t> walked = moved.notes;
+        if (walked.empty())
+            for (size_t k = 0; k < moved_notes.size(); ++k) walked.push_back(k);
         std::vector<WalkSpan> spans;
-        if (const std::optional<int> f = same_pad_walk(chords, moved, other, &spans))
-            stop(chord_name(static_cast<size_t>(*f)) + " cannot be hit inside its own window in chart order on "
-                 "its pad once " + chord_name(static_cast<size_t>(moved.chord_place)) + " is judged at " +
-                 std::to_string(moved.judge_ms) + " ms " + why + " (same_pad_walk)");
-        const Chord::NoteList moved_notes = chords.chords[static_cast<size_t>(moved.chord_place)].note_list(true);
+        for (size_t note : walked) {
+            const PlacedHit one{moved.chord_place, moved.judge_ms, {note}};
+            std::vector<WalkSpan> pad_spans;
+            if (const std::optional<int> f = same_pad_walk(chords, one, other, &pad_spans)) walk_failed(*f);
+            const auto met = std::find_if(pad_spans.begin(), pad_spans.end(),
+                                          [&](const WalkSpan& s) { return meets_activating_gem(s, moved_notes); });
+            if (met != pad_spans.end()) {
+                const size_t p = static_cast<size_t>(met->chord_place);
+                const std::string held = chord_name(p) + "'s activating gem stays at its chart time, and " +
+                                         chord_name(mc) + "'s walk " + why + " meets it";
+                const auto other_met = std::find_if(pad_spans.begin(), pad_spans.end(),
+                                                    [](const WalkSpan& s) { return s.is_other; });
+                if (other_met != pad_spans.end())
+                    stop(held + " on the pad where it already holds " +
+                         chord_name(static_cast<size_t>(other_met->chord_place)) +
+                         " fixed; same_pad_walk holds one fixed hit, so no rule times both");
+                const int cp = static_cast<int>(p);
+                if (by_anchor.count(cp) > 0 || squeeze_at.count(cp) > 0 || end_presses.count(p) > 0)
+                    stop(held + ", and " + chord_name(p) +
+                         " is also timed off its chart time as an anchor, a squeeze or a Star Power end; no rule "
+                         "times both");
+                // The activating gem's plain press is judged on its chord's
+                // time. The walk met no other hit on this pad, and it meets a
+                // held hit wherever it is in reach, so the activating gem can
+                // take the one held place without dropping one this pad needs.
+                const PlacedHit fixed{cp, replay.chords[p].ms, {}};
+                pad_spans.clear();
+                if (const std::optional<int> f = same_pad_walk(chords, one, fixed, &pad_spans)) walk_failed(*f);
+                for (const WalkSpan& s : pad_spans)
+                    if (meets_activating_gem(s, moved_notes))
+                        stop(held + ", and it also meets " + chord_name(static_cast<size_t>(s.chord_place)) +
+                             "'s activating gem on that pad; same_pad_walk holds one fixed hit, so no rule times "
+                             "both");
+            }
+            spans.insert(spans.end(), pad_spans.begin(), pad_spans.end());
+        }
         for (const WalkSpan& s : spans) {
             if (s.is_other) continue;
             const size_t p = static_cast<size_t>(s.chord_place);
@@ -649,14 +710,12 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         walk_moved(anchor, squeezed, "for its squeeze");
         walk_moved(squeezed, anchor, "for its squeeze");
     }
-    // A waiting chord that another rule also times has two times.
-    auto check_waiting = [&](size_t p, size_t gem) {
+    // A waiting chord that another rule also times has two times. An
+    // activating gem never waits: a walk holds it fixed (walk_moved).
+    auto check_waiting = [&](size_t p) {
         const int cp = static_cast<int>(p);
         if (by_anchor.count(cp) > 0) stop(chord_name(p) + " waits behind a moved hit and is also an anchor; no rule times both");
         if (squeeze_at.count(cp) > 0) stop(chord_name(p) + " waits behind a moved hit and is also a squeeze; no rule times both");
-        if (flagged(p) == std::optional<size_t>(gem))
-            stop(chord_name(p) + "'s waiting gem " + std::to_string(gem) +
-                 " is the activating gem Chord::activation_note names, which goes first; no rule times both");
     };
     // Every other moved hit, latest chord first, each walked at the aim its
     // final band gives, with the gems hit there and no other hit. A walk
@@ -667,7 +726,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         if (by_anchor.count(ci) > 0 || squeeze_at.count(ci) > 0 || gets_no_press(i)) continue;
         std::vector<std::pair<GemBand, std::vector<size_t>>> hits;  // a band and its gems that walk
         for (size_t gem : sent[i]) {
-            if (given.count(GemKey{i, gem}) > 0) check_waiting(i, gem);
+            if (given.count(GemKey{i, gem}) > 0) check_waiting(i);
             const GemBand b = gem_band(i, gem);
             if (!moved_by_bands(i, gem, b)) continue;
             const auto same = std::find_if(hits.begin(), hits.end(), [&](const auto& x) { return same_band(x.first, b); });
@@ -682,7 +741,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // Each waiting gem's final band.
     std::map<GemKey, GemBand> waits;
     for (const auto& [key, spans] : given) {
-        check_waiting(key.first, key.second);
+        check_waiting(key.first);
         waits[key] = gem_band(key.first, key.second);
     }
 
@@ -752,14 +811,23 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         }
         const std::vector<std::vector<size_t>> groups = press_groups(own_gems, flagged(i));
         // The waiting gems' presses, one per final band, after the chord's
-        // own groups.
-        auto add_waiting = [&](const char* rule, std::optional<size_t> act) {
+        // own groups, which are aimed at `own_aim_ms`. The activating gem
+        // never waits (walk_moved holds it fixed), so it is in the own
+        // groups, and it goes first in its chord (Chord::activation_note): a
+        // waiting gem aimed at or before it stops the schedule.
+        const std::optional<size_t> first = flagged(i);
+        auto add_waiting = [&](const char* rule, std::optional<size_t> act, double own_aim_ms) {
             size_t group = own_gems.empty() && !waiting.empty() ? 0 : groups.size();
             for (const auto& [w, gems] : waiting) {
+                const double aim = middle_aim(w.band, c.ms);
+                if (first && sends(i, *first) && aim <= own_aim_ms)
+                    stop(chord_name(i) + "'s waiting gems are aimed at " + std::to_string(c.ms + aim) +
+                         " ms, at or before its activating gem's press at " + std::to_string(c.ms + own_aim_ms) +
+                         " ms, and the activating gem Chord::activation_note names goes first; no rule times both");
                 Press p;
                 p.chord = i;
                 p.gems = gems;
-                p.aim_ms = middle_aim(w.band, c.ms);
+                p.aim_ms = aim;
                 p.band = w.band;
                 p.to_strict = w.to_strict;
                 p.group = group++;
@@ -828,7 +896,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             // gem's final band already holds it (gem_band).
             const Band& band = e->second.band;
             if (!own_gems.empty() || waiting.empty()) add_groups(i, groups, middle_aim(band, c.ms), band, "sp_end", e->second.act, true);
-            add_waiting("sp_end", e->second.act);
+            add_waiting("sp_end", e->second.act, middle_aim(band, c.ms));
             continue;
         }
 
@@ -846,7 +914,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                      "without sitting on that end; no engine owner times it");
         }
         if (!own_gems.empty() || waiting.empty()) add_groups(i, groups, 0.0, std::nullopt, "plain");
-        add_waiting("same_pad_wait", std::nullopt);
+        add_waiting("same_pad_wait", std::nullopt, 0.0);
     }
 
     // ---- a press aimed off its chord's time keeps the pay Hydra's path gave
@@ -881,17 +949,47 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // strictly after the one before it in chart order
     // (pad_press_order_failure, the one home of TM-50).
     std::map<uint32_t, std::vector<PlacedHit>> by_pad;
-    for (const Press& p : presses) {
+    std::map<uint32_t, std::vector<size_t>> press_of;  // the press each of by_pad's hits came from
+    for (size_t x = 0; x < presses.size(); ++x) {
+        const Press& p = presses[x];
         const Chord::NoteList notes = chords.chords[p.chord].note_list(true);
-        for (size_t g : p.gems)
+        for (size_t g : p.gems) {
             by_pad[lane_bit(notes[g])].push_back(
                 PlacedHit{static_cast<int>(p.chord), replay.chords[p.chord].ms + p.aim_ms, {}});
+            press_of[lane_bit(notes[g])].push_back(x);
+        }
     }
-    for (const auto& [pad, hits] : by_pad)
-        if (const std::optional<int> f = pad_press_order_failure(chords, hits))
-            stop(chord_name(static_cast<size_t>(*f)) + "'s press on pad " + std::to_string(pad) +
-                 " is outside its own window or not strictly after the press before it on that pad in chart order "
-                 "(pad_press_order_failure)");
+    for (const auto& [pad, hits] : by_pad) {
+        const std::optional<int> f = pad_press_order_failure(chords, hits);
+        if (!f) continue;
+        // The guard's chart order (by chord place) puts the press before the
+        // failing one next to it. A chord has one gem on a pad, so the failing
+        // chord has one hit here.
+        std::vector<size_t> order(hits.size());
+        for (size_t k = 0; k < order.size(); ++k) order[k] = k;
+        std::stable_sort(order.begin(), order.end(),
+                         [&](size_t a, size_t b) { return hits[a].chord_place < hits[b].chord_place; });
+        const auto at = std::find_if(order.begin(), order.end(), [&](size_t k) { return hits[k].chord_place == *f; });
+        const size_t fp = static_cast<size_t>(*f);
+        if (at == order.end())
+            stop(chord_name(fp) + " is named by the guard on pad " + std::to_string(pad) +
+                 " and has no press there (pad_press_order_failure)");
+        const Press& bad = presses[press_of.at(pad)[*at]];
+        // The guard asked of the press alone checks only its window.
+        const bool outside = pad_press_order_failure(chords, {hits[*at]}).has_value();
+        std::string before = "no press before it on that pad";
+        if (at != order.begin()) {
+            const size_t k = *std::prev(at);
+            const Press& prev = presses[press_of.at(pad)[k]];
+            before = "the press before it on that pad is " + chord_name(prev.chord) + "'s " + prev.rule +
+                     " press judged at " + std::to_string(hits[k].judge_ms) + " ms";
+        }
+        stop(chord_name(fp) + "'s press on pad " + std::to_string(pad) + " (its " + bad.rule + " press, judged at " +
+             std::to_string(hits[*at].judge_ms) + " ms) " +
+             (outside ? "is outside its own window" : "is not strictly after the press before it on that pad in chart order") +
+             " (pad_press_order_failure): its window is " + std::to_string(first_judge_ms(replay.chords[fp].ms, sides[fp])) +
+             " to " + std::to_string(last_judge_ms(replay.chords[fp].ms, sides[fp])) + " ms, and " + before);
+    }
 
     std::stable_sort(presses.begin(), presses.end(), [&](const Press& x, const Press& y) {
         return replay.chords[x.chord].ms + x.aim_ms < replay.chords[y.chord].ms + y.aim_ms;

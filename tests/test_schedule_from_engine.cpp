@@ -532,6 +532,10 @@ TEST_CASE("schedule from engine: the pad-order guard stops the schedule and name
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 5's press on pad"));
     CHECK(says(line, "pad_press_order_failure"));
+    // The line names the condition that failed and the press before it.
+    CHECK(says(line, "squeeze_out_inside press"));
+    CHECK(says(line, "is not strictly after the press before it"));
+    CHECK(says(line, "the press before it on that pad is chord 4's plain press"));
 }
 
 TEST_CASE("schedule from engine: two squeezes on one anchor stop the schedule naming the chords") {
@@ -630,12 +634,15 @@ TEST_CASE("schedule from engine: a chord paid inside after an end a lead moved e
     CHECK(says(line, "without sitting on that end"));
 }
 
-TEST_CASE("schedule from engine: a waiting gem that is its chord's activating gem stops naming the chord") {
+TEST_CASE("schedule from engine: an activating gem a walk meets keeps its chart time and the later press follows it") {
     // Chord 2 (Red, tick 1528) is the activation's chord, 8 ticks before the
     // clamp on chord 3 (Red, tick 1536) that leads chord 4's squeeze-out
     // early. Chord 2's window is still open when chord 3 is judged, so the
-    // same-pad walk gives its Red gem a span to wait in. That gem is also the
-    // one Chord::activation_note names, which goes first: two owners time it.
+    // same-pad walk meets its Red gem, the one Chord::activation_note names.
+    // The schedule holds that gem at its chart time, the way the walk holds a
+    // squeeze's other hit: it keeps its plain press, waits in no span, and
+    // chord 3's anchor press on the Red pad is judged strictly after it.
+    // Fails if the activating gem is moved or waits, or if the schedule stops.
     Song song = plain_song({0, 768, 1528, 1536, 3072, 3840});
     song.sequence[4].chord.add_note(NoteColor::Kick);
     Activation act =
@@ -643,9 +650,42 @@ TEST_CASE("schedule from engine: a waiting gem that is its chord's activating ge
     act.sqinouts.push_back(squeeze_out(song, 3072, 3082));
     act.sqout_tick = 3072;
     REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(1536));
-    const std::string line = stop_line(song, {&act}, replay_path(song, {}), core::default_rules());
+    const ReplayResult replay = replay_path(song, {});
+    REQUIRE(replay.chords.size() == 6);
+
+    // The engine's answers: where chord 3's anchor hit is judged, and that the
+    // walk from it finds every Red chord can be hit with chord 2 held at its
+    // chart time.
+    const ChordTimes chords = chord_times(song);
+    const std::optional<SqueezeGeometry> g = squeeze_geometry(act, 0, chords, song.timing());
+    REQUIRE(g.has_value());
+    const SqueezeJudgeTimes t = squeeze_judge_times(*g);
+    REQUIRE(t.anchor_chord == 3);
+    const double chord2_ms = replay.chords[2].ms;
+    REQUIRE(t.anchor_judge_ms < replay.chords[3].ms);  // led early, so the walk reaches back to chord 2
+    REQUIRE_FALSE(same_pad_walk(chords, PlacedHit{3, t.anchor_judge_ms, {}}, PlacedHit{2, chord2_ms, {}}).has_value());
+
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules());
     INFO(line);
-    REQUIRE_FALSE(line.empty());
-    CHECK(says(line, "chord 2's waiting gem"));
-    CHECK(says(line, "activating gem"));
+    REQUIRE(line.empty());
+    const json out = schedule::schedule_json(song, {&act}, replay, core::default_rules());
+    const json* chord2_press = nullptr;
+    const json* chord3_press = nullptr;
+    for (const json& p : out.at("presses")) {
+        const int chord = p.at("chord").get<int>();
+        if (chord == replay.chords[2].index) {
+            CHECK(p.at("rule").get<std::string>() != "same_pad_wait");
+            const std::vector<size_t> gems = p.at("gems").get<std::vector<size_t>>();
+            if (std::find(gems.begin(), gems.end(), size_t{0}) != gems.end()) chord2_press = &p;
+        }
+        if (chord == replay.chords[3].index) chord3_press = &p;
+    }
+    REQUIRE(chord2_press != nullptr);
+    REQUIRE(chord3_press != nullptr);
+    CHECK(chord2_press->at("rule").get<std::string>() == "plain");
+    CHECK(chord2_press->at("aim_ms").get<double>() == 0.0);
+    CHECK(chord3_press->at("rule").get<std::string>() == "anchor");
+    const double chord3_judge = replay.chords[3].ms + chord3_press->at("aim_ms").get<double>();
+    CHECK(chord3_judge == judge_at(t.anchor_judge_ms));
+    CHECK(chord3_judge > chord2_ms);
 }
