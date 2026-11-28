@@ -242,7 +242,7 @@ TEST_CASE("note window: each squeeze reads its own side of its own scale") {
     // of transfer_post, not the late one.
     const SPSqueeze& sqout = t.act.sqinouts[1];
     REQUIRE(squeeze_presses(sqout).anchor == Press::Early);
-    const std::optional<WindowEnds> out = squeeze_window_ends(t.act, 1, chords, &t.song.timing());
+    const std::optional<WindowEnds> out = squeeze_window_ends(t.act, 1, chords, &t.song.timing(), core::default_rules().sqout_rule);
     REQUIRE(out.has_value());
     REQUIRE(out->ends.size() == 2);
     CHECK(out->ends[0].side_ms == kCapSide);
@@ -257,7 +257,7 @@ TEST_CASE("note window: each squeeze reads its own side of its own scale") {
     // its own transfer: not its early side, and never transfer_post's.
     const SPSqueeze& sqin = t.act.sqinouts[0];
     REQUIRE(squeeze_presses(sqin).anchor == Press::Late);
-    const std::optional<WindowEnds> in = squeeze_window_ends(t.act, 0, chords, &t.song.timing());
+    const std::optional<WindowEnds> in = squeeze_window_ends(t.act, 0, chords, &t.song.timing(), core::default_rules().sqout_rule);
     REQUIRE(in.has_value());
     REQUIRE(in->ends.size() == 2);
     CHECK(in->ends[1].side_ms == kCapSide);
@@ -269,7 +269,7 @@ TEST_CASE("note window: each squeeze reads its own side of its own scale") {
     CHECK(in->safe_ms != doctest::Approx(in_sum(t.act.transfer_post->late)));
 
     // A place past the activation's squeezes has no row.
-    CHECK_FALSE(squeeze_window_ends(t.act, 2, chords, &t.song.timing()).has_value());
+    CHECK_FALSE(squeeze_window_ends(t.act, 2, chords, &t.song.timing(), core::default_rules().sqout_rule).has_value());
 }
 
 TEST_CASE("note window: a cap-clamped squeeze is anchored on the overfill chord") {
@@ -292,7 +292,7 @@ TEST_CASE("note window: a cap-clamped squeeze is anchored on the overfill chord"
     const double activation_side = chords.sides_ms[static_cast<size_t>(*chords.at(768))];
     REQUIRE(overfill_side != activation_side);
     // The anchor is always the frontend end.
-    const std::optional<WindowEnds> row = squeeze_window_ends(act, 0, chords, &song.timing());
+    const std::optional<WindowEnds> row = squeeze_window_ends(act, 0, chords, &song.timing(), core::default_rules().sqout_rule);
     REQUIRE(row.has_value());
     REQUIRE(row->ends.size() == 2);
     CHECK(row->ends[0].role == EndRole::Frontend);
@@ -307,25 +307,25 @@ TEST_CASE("note window: a row the record cannot name is left out") {
     SUBCASE("an unset scale") {
         TwoSqueezes t = two_squeezes();
         t.act.transfer_post.reset();
-        CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing()).has_value());
+        CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
         t.act.sqinouts[0].transfer.reset();
-        CHECK_FALSE(squeeze_window_ends(t.act, 0, chords, &song.timing()).has_value());
+        CHECK_FALSE(squeeze_window_ends(t.act, 0, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
     }
     SUBCASE("a squeeze that names no chord") {
         TwoSqueezes t = two_squeezes();
         t.act.sqout_tick.reset();
-        CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing()).has_value());
+        CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
     }
     SUBCASE("a squeeze with no end in the record") {
         TwoSqueezes t = two_squeezes();
         t.act.sp_end_steps.clear();
-        CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing()).has_value());
-        CHECK_FALSE(squeeze_window_ends(t.act, 0, chords, &song.timing()).has_value());
+        CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
+        CHECK_FALSE(squeeze_window_ends(t.act, 0, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
     }
     SUBCASE("a tick with no chord on it") {
         TwoSqueezes t = two_squeezes();
         t.act.sqout_tick = 3000;
-        CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing()).has_value());
+        CHECK_FALSE(squeeze_window_ends(t.act, 1, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
         t.act.bank_rise_ticks = {0, 3000};  // the bar arrived where no chord sits
         CHECK_FALSE(early_fill_window_end(t.act, chords).has_value());
     }
@@ -397,7 +397,7 @@ TEST_CASE("note window: squeeze_window_ends lists the anchor, then the squeezed 
 
     // The squeeze out: the anchor (768) is the frontend and the squeezed
     // chord (3840) the backend.
-    const std::optional<WindowEnds> out = squeeze_window_ends(t.act, 1, chords, &song.timing());
+    const std::optional<WindowEnds> out = squeeze_window_ends(t.act, 1, chords, &song.timing(), core::default_rules().sqout_rule);
     REQUIRE(out.has_value());
     REQUIRE(out->ends.size() == 2);
     CHECK(out->ends[0].role == EndRole::Frontend);
@@ -414,7 +414,7 @@ TEST_CASE("note window: squeeze_window_ends lists the anchor, then the squeezed 
     // early. It is still the backend: the row names the anchor (768) the
     // frontend whatever way either note is pressed.
     REQUIRE(squeeze_presses(t.act.sqinouts[0]).squeezed == Press::Early);
-    const std::optional<WindowEnds> in = squeeze_window_ends(t.act, 0, chords, &song.timing());
+    const std::optional<WindowEnds> in = squeeze_window_ends(t.act, 0, chords, &song.timing(), core::default_rules().sqout_rule);
     REQUIRE(in.has_value());
     REQUIRE(in->ends.size() == 2);
     CHECK(in->ends[0].role == EndRole::Frontend);
@@ -422,7 +422,7 @@ TEST_CASE("note window: squeeze_window_ends lists the anchor, then the squeezed 
     CHECK(in->ends[1].role == EndRole::Backend);
     CHECK(in->ends[1].tick == 2304);
 
-    CHECK_FALSE(squeeze_window_ends(t.act, 2, chords, &song.timing()).has_value());
+    CHECK_FALSE(squeeze_window_ends(t.act, 2, chords, &song.timing(), core::default_rules().sqout_rule).has_value());
 }
 
 TEST_CASE("note window: the anchor's scale side follows its press") {
@@ -443,7 +443,7 @@ TEST_CASE("note window: the anchor's scale side follows its press") {
     const auto row_at = [&](size_t k, double offset_ms) {
         t.act.sqinouts[k].offset_ms = offset_ms;
         const SPSqueeze& q = t.act.sqinouts[k];
-        const std::optional<WindowEnds> row = squeeze_window_ends(t.act, k, chords, &t.song.timing());
+        const std::optional<WindowEnds> row = squeeze_window_ends(t.act, k, chords, &t.song.timing(), core::default_rules().sqout_rule);
         REQUIRE(row.has_value());
         CHECK(row->ends[0].role == EndRole::Frontend);
         CHECK(row->ends[0].tick == 768);  // the anchor, whichever way it is pressed
@@ -482,7 +482,7 @@ TEST_CASE("note window: a squeeze's row keeps the multiplier its sum used") {
     for (size_t k : {size_t{0}, size_t{1}}) {
         CAPTURE(k);
         const SPSqueeze& q = t.act.sqinouts[k];
-        const std::optional<WindowEnds> row = squeeze_window_ends(t.act, k, chords, &t.song.timing());
+        const std::optional<WindowEnds> row = squeeze_window_ends(t.act, k, chords, &t.song.timing(), core::default_rules().sqout_rule);
         REQUIRE(row.has_value());
         REQUIRE(row->ends.size() == 2);
         REQUIRE(row->priced.has_value());
@@ -559,7 +559,7 @@ TEST_CASE("note window: a squeeze with no same-pad chord in reach reads short by
         CAPTURE(k);
         CAPTURE(t.act.sqinouts[k].offset_ms);
         for (const SongTiming* timing : {&t.song.timing(), static_cast<const SongTiming*>(nullptr)}) {
-            const std::optional<WindowEnds> row = squeeze_window_ends(t.act, k, chords, timing);
+            const std::optional<WindowEnds> row = squeeze_window_ends(t.act, k, chords, timing, core::default_rules().sqout_rule);
             REQUIRE(row.has_value());
             CHECK_FALSE(row->overlap_failed());
             CHECK_FALSE(row->forces_sqout);
@@ -640,7 +640,7 @@ TEST_CASE("note window: a squeeze-in that forces the squeezed-out chord reads sh
     REQUIRE(act.deact_tick() == std::optional<int64_t>(kFastAfterFillTick));
     REQUIRE(act.squeeze_chord_tick(0) == std::optional<int64_t>(kFastLoneKickTick));
 
-    const std::optional<WindowEnds> forced = squeeze_window_ends(act, 0, chords, &song.timing());
+    const std::optional<WindowEnds> forced = squeeze_window_ends(act, 0, chords, &song.timing(), core::default_rules().sqout_rule);
     REQUIRE(forced.has_value());
     REQUIRE_FALSE(safe_is_short(forced->safe_ms));
     CHECK_FALSE(forced->overlap_failed());
@@ -648,7 +648,7 @@ TEST_CASE("note window: a squeeze-in that forces the squeezed-out chord reads sh
     CHECK(forced->is_short());
 
     act.sqout_tick.reset();
-    const std::optional<WindowEnds> unforced = squeeze_window_ends(act, 0, chords, &song.timing());
+    const std::optional<WindowEnds> unforced = squeeze_window_ends(act, 0, chords, &song.timing(), core::default_rules().sqout_rule);
     REQUIRE(unforced.has_value());
     CHECK_FALSE(unforced->forces_sqout);
     CHECK_FALSE(unforced->is_short());

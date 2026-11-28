@@ -50,7 +50,18 @@ bool chords_share_pad(const ChordTimes& chords, size_t a, size_t b) {
     return false;
 }
 
-std::optional<int> same_pad_walk(const ChordTimes& chords, PlacedHit moved, std::optional<PlacedHit> other) {
+std::vector<size_t> notes_on_pad(const ChordTimes& chords, size_t place, const ChordNote& pad_note) {
+    if (place >= chords.chords.size())
+        throw std::out_of_range("notes_on_pad: chord place " + std::to_string(place) + " is not in the chord list");
+    const Chord::NoteList notes = chords.chords[place].note_list(true);
+    std::vector<size_t> out;
+    for (size_t i = 0; i < notes.size(); ++i)
+        if (same_pad(notes[i], pad_note)) out.push_back(i);
+    return out;
+}
+
+std::optional<int> same_pad_walk(const ChordTimes& chords, const PlacedHit& moved,
+                                 const std::optional<PlacedHit>& other, std::vector<WalkSpan>* spans) {
     const size_t n = chords.chords.size();
     auto in_list = [&](int place) { return place >= 0 && static_cast<size_t>(place) < n; };
     if (!in_list(moved.chord_place) || (other && !in_list(other->chord_place)) || chords.ms.size() != n ||
@@ -58,6 +69,11 @@ std::optional<int> same_pad_walk(const ChordTimes& chords, PlacedHit moved, std:
         throw std::out_of_range("same_pad_walk: chord place " + std::to_string(moved.chord_place) +
                                 " or the other hit's place is not in the chord list");
     const size_t own = static_cast<size_t>(moved.chord_place);
+    const Chord::NoteList own_notes = chords.chords[own].note_list(true);
+    for (size_t place : moved.notes)
+        if (place >= own_notes.size())
+            throw std::out_of_range("same_pad_walk: note place " + std::to_string(place) +
+                                    " is not in the moved chord");
     const double t = moved.judge_ms;
     if (t == chords.ms[own]) return std::nullopt;
     const bool early = t < chords.ms[own];
@@ -73,7 +89,22 @@ std::optional<int> same_pad_walk(const ChordTimes& chords, PlacedHit moved, std:
         return is_other(p) ? other->judge_ms : last_judge_ms(chords.ms[p], chords.sides_ms[p]);
     };
 
-    for (const ChordNote& pad : chords.chords[own].note_list(true)) {
+    // The entry for a chord the walk passed: the other hit's chord holds its
+    // placed time; any other chord holds the edges the walk compared.
+    auto record = [&](size_t p, size_t pad_note, double start, bool start_strict, double end, bool end_strict) {
+        if (!spans) return;
+        if (is_other(p))
+            spans->push_back(WalkSpan{static_cast<int>(p), pad_note, other->judge_ms, other->judge_ms, false,
+                                      false, true});
+        else
+            spans->push_back(WalkSpan{static_cast<int>(p), pad_note, start, end, start_strict, end_strict, false});
+    };
+
+    // The notes really hit at `t`: the ones `moved` names, or every note.
+    const size_t walked = moved.notes.empty() ? own_notes.size() : moved.notes.size();
+    for (size_t w = 0; w < walked; ++w) {
+        const size_t pad_note = moved.notes.empty() ? w : moved.notes[w];
+        const ChordNote& pad = own_notes[pad_note];
         if (early) {
             // The earliest chord in reach, then a walk forward in chart order.
             size_t first = own;
@@ -83,8 +114,12 @@ std::optional<int> same_pad_walk(const ChordTimes& chords, PlacedHit moved, std:
                 if (!has_pad(chords, p, pad)) continue;
                 if (!is_other(p) && latest_at(p) < t) continue;  // its window closed before the hit
                 if (latest_start && !(*latest_start < latest_at(p))) return static_cast<int>(p);
+                // The start is an earlier walked chord's when it is at least
+                // this chord's own earliest time, which then is not the edge.
+                const bool from_earlier = latest_start && *latest_start >= earliest(p);
                 latest_start = latest_start ? std::max(*latest_start, earliest(p)) : earliest(p);
                 if (!(*latest_start < t)) return static_cast<int>(p);
+                record(p, pad_note, *latest_start, from_earlier, t, true);
             }
         } else {
             double latest_start = t;
@@ -93,9 +128,32 @@ std::optional<int> same_pad_walk(const ChordTimes& chords, PlacedHit moved, std:
                 if (!has_pad(chords, p, pad)) continue;
                 if (!is_other(p) && earliest(p) > t) continue;  // its window opens after the hit
                 if (!(latest_start < latest_at(p))) return static_cast<int>(p);
+                // The start is the moved hit's time or an earlier walked
+                // chord's, each compared strictly above.
+                record(p, pad_note, latest_start, true, latest_at(p), false);
                 latest_start = std::max(latest_start, earliest(p));
             }
         }
+    }
+    return std::nullopt;
+}
+
+std::optional<int> pad_press_order_failure(const ChordTimes& chords, std::vector<PlacedHit> presses) {
+    const size_t n = chords.chords.size();
+    for (const PlacedHit& h : presses)
+        if (h.chord_place < 0 || static_cast<size_t>(h.chord_place) >= n || chords.ms.size() != n ||
+            chords.sides_ms.size() != n)
+            throw std::out_of_range("pad_press_order_failure: chord place " + std::to_string(h.chord_place) +
+                                    " is not in the chord list");
+    std::stable_sort(presses.begin(), presses.end(),
+                     [](const PlacedHit& a, const PlacedHit& b) { return a.chord_place < b.chord_place; });
+    std::optional<double> before;
+    for (const PlacedHit& h : presses) {
+        const size_t p = static_cast<size_t>(h.chord_place);
+        const bool inside = h.judge_ms >= first_judge_ms(chords.ms[p], chords.sides_ms[p]) &&
+                            h.judge_ms <= last_judge_ms(chords.ms[p], chords.sides_ms[p]);
+        if (!inside || (before && !(*before < h.judge_ms))) return h.chord_place;
+        before = h.judge_ms;
     }
     return std::nullopt;
 }

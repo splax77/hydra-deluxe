@@ -807,12 +807,14 @@ namespace {
 // How many of `path`'s rows read short: each squeeze's row and the early
 // fill row of every activation it walks, its variant tail included. An
 // owner that gives no row adds nothing. `timing` is the song's, the one
-// `chords` was built under.
+// `chords` was built under. Every search these tests judge runs under the
+// default rules (SearchSettings), so the row asks with their squeeze-out rule.
 int short_rows(const Path& path, const ChordTimes& chords, const SongTiming& timing) {
     int n = 0;
     for (const Activation& act : path.walk_activations()) {
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-            const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &timing);
+            const std::optional<WindowEnds> row =
+                squeeze_window_ends(act, k, chords, &timing, core::default_rules().sqout_rule);
             if (row && row->is_short()) ++n;
         }
         const std::optional<WindowEnds> fill = early_fill_row(act, chords);
@@ -1120,16 +1122,14 @@ namespace {
 
 using overlapchart::overlap_song;  // the written chart, tests/overlap_chart.h
 
-// Whether the chords at ticks `a` and `b` have a note on one pad (same_pad).
-bool chords_share_pad(const ChordTimes& chords, int64_t a, int64_t b) {
+// Whether the chords at ticks `a` and `b` have a note on one pad: their places
+// (ChordTimes::at), asked of the engine's chords_share_pad.
+bool ticks_share_pad(const ChordTimes& chords, int64_t a, int64_t b) {
     const std::optional<int> ca = chords.at(a);
     const std::optional<int> cb = chords.at(b);
     REQUIRE(ca.has_value());
     REQUIRE(cb.has_value());
-    for (const ChordNote& x : chords.chords[static_cast<size_t>(*ca)].note_list(true))
-        for (const ChordNote& y : chords.chords[static_cast<size_t>(*cb)].note_list(true))
-            if (same_pad(x, y)) return true;
-    return false;
+    return hydra::chords_share_pad(chords, static_cast<size_t>(*ca), static_cast<size_t>(*cb));
 }
 
 // One squeeze as a path holds it: its activation, its kind, its anchor, its
@@ -1177,9 +1177,9 @@ TEST_CASE("safe paths: at top speed a squeeze whose same-pad note cannot be hit 
     for (const Path* p : flatten_paths(plain)) {
         for (const Activation& act : p->walk_activations()) {
             for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing());
+                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing(), graph.rules().sqout_rule);
                 if (!row || safe_is_short(row->safe_ms) || !row->overlap_failed()) continue;
-                if (!chords_share_pad(chords, row->ends[0].tick, row->ends[1].tick)) continue;
+                if (!ticks_share_pad(chords, row->ends[0].tick, row->ends[1].tick)) continue;
                 CHECK(row->is_short());
                 found = squeeze_key(act, k);
                 found_identity = path_identity(*p);
@@ -1212,14 +1212,14 @@ TEST_CASE("safe paths: the same chart at the normal speed reads short by its sum
         CAPTURE(p->pathstring());
         for (const Activation& act : p->walk_activations()) {
             for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing());
+                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing(), graph.rules().sqout_rule);
                 if (!row) continue;
                 CAPTURE(k);
                 CHECK_FALSE(row->overlap_failed());
                 CHECK_FALSE(row->forces_sqout);
                 CHECK(row->is_short() == safe_is_short(row->safe_ms));
                 if (act.sqinouts[k].needs_no_timing() || safe_is_short(row->safe_ms)) continue;
-                if (!chords_share_pad(chords, row->ends[0].tick, row->ends[1].tick)) continue;
+                if (!ticks_share_pad(chords, row->ends[0].tick, row->ends[1].tick)) continue;
                 CHECK_FALSE(row->is_short());
                 ++shared_safe;
             }

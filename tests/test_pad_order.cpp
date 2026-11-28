@@ -1,8 +1,9 @@
 // Chart order on one pad (core/pad_order.h): which earlier notes a press on a
 // chord's pads has to hit first, and whether a hit moved off its chord's time
 // leaves every nearby same-pad note a moment to be hit. Each case writes a
-// .chart, reads it with the real parser at a named song speed where it
-// matters, and asks hit_before or same_pad_walk about the parsed chords.
+// .chart, or reads a corpus chart (testdata/input), with the real parser at a
+// named song speed where it matters, and asks the pad-order functions about
+// the parsed chords.
 
 #include "doctest.h"
 
@@ -11,12 +12,18 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "app/analysis.h"
+#include "app/config.h"
 #include "chart_text.h"
 #include "core/model.h"
 #include "core/note_window.h"
 #include "core/pad_order.h"
+#include "core/scoring.h"
+#include "core/squeeze_split.h"
+#include "corpus_util.h"
 #include "load_util.h"
 #include "parse/chart_reading.h"
 
@@ -321,6 +328,282 @@ TEST_CASE("same_pad_walk: a hit on its own chord's time passes whatever surround
         CHECK_FALSE(same_pad_walk(kicks, PlacedHit{place, kicks.ms[p]}, other).has_value());
         CHECK_FALSE(same_pad_walk(kicks, PlacedHit{place, kicks.ms[p]}, std::nullopt).has_value());
     }
+}
+
+// ---- the walk's spans, rule 9, the gem helper and the guard ------------------
+
+namespace {
+
+// The corpus chart the span cases walk, read at `speed_percent` under the
+// app's defaults.
+struct CorpusChart {
+    app::AnalysisSettings cfg;
+    const Song* song = nullptr;
+    const HydraRecord* rec = nullptr;
+    ChordTimes chords;
+};
+CorpusChart burnout_at(int speed_percent) {
+    app::Settings s;
+    s.speed_percent = speed_percent;
+    CorpusChart c;
+    c.cfg = s.to_analysis_settings();
+    const std::string chart = corpus::chart_named("Green Day - Burnout");
+    REQUIRE_FALSE(chart.empty());
+    c.song = &corpus::song(chart, c.cfg.reading(), c.cfg.rules);
+    c.rec = &corpus::analyzed(chart, c.cfg);
+    c.chords = chord_times(*c.song);
+    return c;
+}
+
+// Whether an entry before `i` in `spans`, on the same pad note, belongs to a
+// chord whose earliest judge time is `ms`: a walked chord's front edge.
+bool earlier_front_edge(const ChordTimes& chords, const std::vector<WalkSpan>& spans, size_t i, double ms) {
+    for (size_t j = 0; j < i; ++j)
+        if (spans[j].pad_note == spans[i].pad_note && !spans[j].is_other &&
+            opens_ms(chords, spans[j].chord_place) == ms)
+            return true;
+    return false;
+}
+
+// Places each chord of `c` as hit at hit_ms(place), runs same_pad_walk with
+// that hit, and calls visit(e, place, t, spans, i) for each entry e = spans[i]
+// the walk carries out, where t is the hit's time. Around visit it checks what
+// every entry of a lone hit holds, whichever way the hit moved: it is no other
+// hit's, and it names a later or earlier chord that shares the hit's pad, by
+// one of the hit's own notes. Returns how many entries it visited.
+template <typename HitMs, typename Visit>
+size_t for_each_walk_span(const CorpusChart& c, HitMs&& hit_ms, Visit&& visit) {
+    size_t entries = 0;
+    for (size_t place = 0; place < c.chords.chords.size(); ++place) {
+        const int p = static_cast<int>(place);
+        const double t = hit_ms(p);
+        std::vector<WalkSpan> spans;
+        (void)same_pad_walk(c.chords, PlacedHit{p, t, {}}, std::nullopt, &spans);
+        const Chord::NoteList own = c.chords.chords[place].note_list(true);
+        for (size_t i = 0; i < spans.size(); ++i) {
+            const WalkSpan& e = spans[i];
+            CAPTURE(place);
+            CAPTURE(e.chord_place);
+            ++entries;
+            CHECK_FALSE(e.is_other);
+            visit(e, p, t, spans, i);
+            CHECK(chords_share_pad(c.chords, place, static_cast<size_t>(e.chord_place)));
+            REQUIRE(e.pad_note < own.size());
+            CHECK_FALSE(notes_on_pad(c.chords, static_cast<size_t>(e.chord_place), own[e.pad_note]).empty());
+        }
+    }
+    return entries;
+}
+
+// Every squeeze of every stored path with a placement, as its two placed hits
+// (squeeze_judge_times) and the squeeze's kind.
+template <typename Visit>
+void for_each_placed_squeeze(const CorpusChart& c, Visit&& visit) {
+    for (const Path* p : c.rec->all_paths())
+        for (const Activation& act : p->all_activations())
+            for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                const std::optional<SqueezeGeometry> g = squeeze_geometry(act, k, c.chords, c.song->timing());
+                if (!g) continue;
+                visit(act, k, squeeze_judge_times(*g));
+            }
+}
+
+}  // namespace
+
+TEST_CASE("same_pad_walk spans: a hit moved late holds each later same-pad chord from the hit to its back edge") {
+    const CorpusChart c = burnout_at(kMaxSpeedPercent);
+    const size_t entries = for_each_walk_span(
+        c, [&](int p) { return closes_ms(c.chords, p); },
+        [&](const WalkSpan& e, int p, double t, const std::vector<WalkSpan>& spans, size_t i) {
+            CHECK(e.chord_place > p);
+            CHECK(e.end_ms == closes_ms(c.chords, e.chord_place));
+            CHECK_FALSE(e.end_strict);
+            CHECK((e.start_ms == t || earlier_front_edge(c.chords, spans, i, e.start_ms)));
+            CHECK(e.start_strict);
+        });
+    // At the top speed windows reach their neighbours; with no entry the case
+    // checked nothing.
+    CHECK(entries > 0);
+}
+
+TEST_CASE("same_pad_walk spans: a hit moved early holds each earlier same-pad chord up to the hit") {
+    const CorpusChart c = burnout_at(kMaxSpeedPercent);
+    const size_t entries = for_each_walk_span(
+        c, [&](int p) { return opens_ms(c.chords, p); },
+        [&](const WalkSpan& e, int p, double t, const std::vector<WalkSpan>& spans, size_t i) {
+            CHECK(e.chord_place < p);
+            CHECK(e.end_ms == t);
+            CHECK(e.end_strict);
+            // The start is the chord's own front edge, taken with equal
+            // inside, or an earlier walked chord's, taken strictly.
+            if (e.start_strict)
+                CHECK(earlier_front_edge(c.chords, spans, i, e.start_ms));
+            else
+                CHECK(e.start_ms == opens_ms(c.chords, e.chord_place));
+        });
+    CHECK(entries > 0);
+}
+
+TEST_CASE("same_pad_walk spans: carrying the list out changes no answer, and the other hit is only marked") {
+    int placed = 0;
+    int others_met = 0;
+    for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
+        CAPTURE(speed);
+        const CorpusChart c = burnout_at(speed);
+        for_each_placed_squeeze(c, [&](const Activation& act, size_t k, const SqueezeJudgeTimes& t) {
+            ++placed;
+            std::vector<size_t> late;
+            if (!is_sqin_squeeze(act.sqinouts[k]))
+                late = sqout_late_notes(c.chords.chords[static_cast<size_t>(t.squeeze_chord)], c.cfg.rules.sqout_rule);
+            const PlacedHit anchor{t.anchor_chord, t.anchor_judge_ms, {}};
+            const PlacedHit squeezed{t.squeeze_chord, t.squeeze_judge_ms, late};
+            for (const auto& [moved, other] : {std::pair{anchor, squeezed}, std::pair{squeezed, anchor}}) {
+                std::vector<WalkSpan> spans;
+                CHECK(same_pad_walk(c.chords, moved, other) == same_pad_walk(c.chords, moved, other, &spans));
+                for (const WalkSpan& e : spans) {
+                    CHECK(e.is_other == (e.chord_place == other.chord_place));
+                    if (!e.is_other) continue;
+                    ++others_met;
+                    CHECK(e.start_ms == other.judge_ms);
+                    CHECK(e.end_ms == other.judge_ms);
+                }
+            }
+        });
+    }
+    CHECK(placed > 0);
+
+    // A written squeeze on one pad, so the other hit is met for certain.
+    const ChordTimes kicks = drums_at_speed("  9600 = N 0 0\n  9792 = N 0 0\n", kMaxSpeedPercent);
+    REQUIRE(kicks.chords.size() == 2);
+    const double a_ms = kicks.ms[0];
+    const double s_ms = kicks.ms[1];
+    REQUIRE(closes_ms(kicks, 0) >= s_ms);
+    REQUIRE(opens_ms(kicks, 1) <= a_ms);
+    const PlacedHit anchor{0, a_ms + (s_ms - a_ms) / 3.0, {}};
+    const PlacedHit squeezed{1, a_ms + 2.0 * (s_ms - a_ms) / 3.0, {}};
+    std::vector<WalkSpan> late_spans;
+    REQUIRE_FALSE(same_pad_walk(kicks, anchor, squeezed, &late_spans).has_value());
+    REQUIRE(late_spans.size() == 1);
+    CHECK(late_spans[0].chord_place == 1);
+    CHECK(late_spans[0].is_other);
+    CHECK(late_spans[0].start_ms == squeezed.judge_ms);
+    CHECK(late_spans[0].end_ms == squeezed.judge_ms);
+    std::vector<WalkSpan> early_spans;
+    REQUIRE_FALSE(same_pad_walk(kicks, squeezed, anchor, &early_spans).has_value());
+    REQUIRE(early_spans.size() == 1);
+    CHECK(early_spans[0].chord_place == 0);
+    CHECK(early_spans[0].is_other);
+    CHECK(early_spans[0].start_ms == anchor.judge_ms);
+    CHECK(early_spans[0].end_ms == anchor.judge_ms);
+}
+
+TEST_CASE("same_pad_walk rule 9: a squeeze-out's late hit does not walk its inside gem's pad") {
+    // A kick and red chord, then a red, then a yellow on another pad, which
+    // gives the red two neighbours so its window closes before the first
+    // chord's.
+    const ChordTimes chords = drums_at_speed(
+        "  9600 = N 0 0\n  9600 = N 1 0\n"
+        "  9792 = N 1 0\n"
+        "  9984 = N 2 0\n",
+        kMaxSpeedPercent);
+    REQUIRE(chords.chords.size() == 3);
+    const std::vector<size_t> late = sqout_late_notes(chords.chords[0], core::SqOutRule::FirstNote);
+    REQUIRE(late.size() == 1);
+    const Chord::NoteList own = chords.chords[0].note_list(true);
+    REQUIRE(own.size() == 2);
+    const size_t inside = late[0] == 0 ? 1 : 0;
+    // The later red is on the inside gem's pad and not on the late gem's.
+    REQUIRE_FALSE(notes_on_pad(chords, 1, own[inside]).empty());
+    REQUIRE(notes_on_pad(chords, 1, own[late[0]]).empty());
+    // Judged past the red's window and inside the first chord's.
+    REQUIRE(closes_ms(chords, 1) < closes_ms(chords, 0));
+    const double t = (closes_ms(chords, 1) + closes_ms(chords, 0)) / 2.0;
+    REQUIRE(opens_ms(chords, 1) <= t);
+
+    // Every note walked, as for any other hit: the red cannot be hit.
+    CHECK(same_pad_walk(chords, PlacedHit{0, t, {}}, std::nullopt) == std::optional<int>(1));
+
+    // Only the late gem walked: the red is not met, gets no span, and the walk
+    // passes.
+    std::vector<WalkSpan> spans;
+    CHECK_FALSE(same_pad_walk(chords, PlacedHit{0, t, late}, std::nullopt, &spans).has_value());
+    for (const WalkSpan& e : spans) CHECK(e.chord_place != 1);
+
+    // A named note that is not in the chord is refused.
+    CHECK_THROWS_AS(same_pad_walk(chords, PlacedHit{0, t, {own.size()}}, std::nullopt), std::out_of_range);
+}
+
+TEST_CASE("overlap check: a squeeze-out's squeezed hit walks its late gems, every other hit walks all") {
+    int asked = 0;
+    for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
+        CAPTURE(speed);
+        const CorpusChart c = burnout_at(speed);
+        const SongTiming& timing = c.song->timing();
+        for (const core::SqOutRule rule : {core::SqOutRule::FirstNote, core::SqOutRule::WholeChord}) {
+            CAPTURE(static_cast<int>(rule));
+            for_each_placed_squeeze(c, [&](const Activation& act, size_t k, const SqueezeJudgeTimes& t) {
+                const std::optional<WindowEnds> row = squeeze_window_ends(act, k, c.chords, &timing, rule);
+                // No row, or a short sum, asks no check.
+                if (!row || safe_is_short(row->safe_ms)) return;
+                ++asked;
+                std::vector<size_t> late;
+                if (!is_sqin_squeeze(act.sqinouts[k]))
+                    late = sqout_late_notes(c.chords.chords[static_cast<size_t>(t.squeeze_chord)], rule);
+                const PlacedHit anchor{t.anchor_chord, t.anchor_judge_ms, {}};
+                const PlacedHit squeezed{t.squeeze_chord, t.squeeze_judge_ms, late};
+                std::optional<int> walked = same_pad_walk(c.chords, anchor, squeezed);
+                if (!walked) walked = same_pad_walk(c.chords, squeezed, anchor);
+                CHECK(row->overlap_chord == walked);
+            });
+        }
+    }
+    CHECK(asked > 0);
+}
+
+TEST_CASE("notes_on_pad: a chord on two pads names only its gems on the asked pad") {
+    const ChordTimes chords = drum_chords(
+        "  192 = N 0 0\n  192 = N 1 0\n"
+        "  384 = N 1 0\n"
+        "  576 = N 2 0\n");
+    const Chord::NoteList two = chords.chords[0].note_list(true);
+    REQUIRE(two.size() == 2);
+    const ChordNote red = note_of(chords, 384, NoteColor::Red);
+    const std::vector<size_t> on_red = notes_on_pad(chords, 0, red);
+    REQUIRE(on_red.size() == 1);
+    CHECK(same_pad(two[on_red[0]], red));
+    CHECK_FALSE(same_pad(two[on_red[0] == 0 ? 1 : 0], red));
+    CHECK(notes_on_pad(chords, 0, note_of(chords, 576, NoteColor::Yellow)).empty());
+    CHECK_THROWS_AS(notes_on_pad(chords, chords.chords.size(), red), std::out_of_range);
+}
+
+TEST_CASE("pad_press_order_failure: presses on one pad keep chart order strictly, each inside its window") {
+    const ChordTimes kicks = drums_at_speed("  9600 = N 0 0\n  9792 = N 0 0\n", kMaxSpeedPercent);
+    REQUIRE(kicks.chords.size() == 2);
+    const double a_ms = kicks.ms[0];
+    const double s_ms = kicks.ms[1];
+    // Both windows cover the gap, so every time below but the last case's is
+    // inside each press's own window.
+    REQUIRE(closes_ms(kicks, 0) >= s_ms);
+    REQUIRE(opens_ms(kicks, 1) <= a_ms);
+    const double first = a_ms + (s_ms - a_ms) / 3.0;
+    const double second = a_ms + 2.0 * (s_ms - a_ms) / 3.0;
+
+    // In chart order with room between: no failure, in either list order.
+    CHECK_FALSE(pad_press_order_failure(kicks, {PlacedHit{0, first, {}}, PlacedHit{1, second, {}}}).has_value());
+    CHECK_FALSE(pad_press_order_failure(kicks, {PlacedHit{1, second, {}}, PlacedHit{0, first, {}}}).has_value());
+    // Equal times: the later chord is not strictly after.
+    CHECK(pad_press_order_failure(kicks, {PlacedHit{0, first, {}}, PlacedHit{1, first, {}}}) ==
+          std::optional<int>(1));
+    // Swapped times: the later chord is pressed first.
+    CHECK(pad_press_order_failure(kicks, {PlacedHit{0, second, {}}, PlacedHit{1, first, {}}}) ==
+          std::optional<int>(1));
+    // A press on its window's edge is inside; one past it is not.
+    CHECK_FALSE(pad_press_order_failure(kicks, {PlacedHit{0, opens_ms(kicks, 0), {}}}).has_value());
+    CHECK(pad_press_order_failure(kicks, {PlacedHit{0, opens_ms(kicks, 0) - 1.0, {}}, PlacedHit{1, s_ms, {}}}) ==
+          std::optional<int>(0));
+    CHECK(pad_press_order_failure(kicks, {PlacedHit{0, first, {}}, PlacedHit{1, closes_ms(kicks, 1) + 1.0, {}}}) ==
+          std::optional<int>(1));
+    CHECK_THROWS_AS(pad_press_order_failure(kicks, {PlacedHit{2, s_ms, {}}}), std::out_of_range);
 }
 
 TEST_CASE("same_pad_walk: a place that is not in the list is refused") {

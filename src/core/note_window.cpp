@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "core/pad_order.h"      // chords_share_pad, same_pad_walk, PlacedHit
-#include "core/scoring.h"        // sqin_forces_sqout
+#include "core/scoring.h"        // sqin_forces_sqout, sqout_late_notes
 #include "core/squeeze_split.h"  // squeeze_geometry, squeeze_judge_times
 
 namespace hydra {
@@ -146,9 +146,12 @@ bool same_pad_chord_in_reach(const ChordTimes& chords, size_t place) {
 
 // The overlap check: the place of the chord same_pad_walk finds cannot be hit
 // with the squeeze's two hits at the even split, or unset when every one can,
-// the bound says none is in reach, or there is no placement.
+// the bound says none is in reach, or there is no placement. A squeeze-out's
+// squeezed hit names the gems the squeeze-out rule pays outside
+// (sqout_late_notes), the ones really hit late; every other hit names none,
+// which walks every note.
 std::optional<int> overlap_failure(const Activation& act, size_t k, const ChordTimes& chords,
-                                   const SongTiming* timing) {
+                                   const SongTiming* timing, core::SqOutRule sqout_rule) {
     if (!timing) return std::nullopt;
     const std::optional<SqueezeGeometry> g = squeeze_geometry(act, k, chords, *timing);
     if (!g) return std::nullopt;
@@ -156,8 +159,10 @@ std::optional<int> overlap_failure(const Activation& act, size_t k, const ChordT
         !same_pad_chord_in_reach(chords, static_cast<size_t>(g->squeeze_chord)))
         return std::nullopt;
     const SqueezeJudgeTimes t = squeeze_judge_times(*g);
-    const PlacedHit anchor{t.anchor_chord, t.anchor_judge_ms};
-    const PlacedHit squeezed{t.squeeze_chord, t.squeeze_judge_ms};
+    const PlacedHit anchor{t.anchor_chord, t.anchor_judge_ms, {}};
+    PlacedHit squeezed{t.squeeze_chord, t.squeeze_judge_ms, {}};
+    if (!is_sqin_squeeze(act.sqinouts[k]))
+        squeezed.notes = sqout_late_notes(chords.chords[static_cast<size_t>(t.squeeze_chord)], sqout_rule);
     if (const std::optional<int> c = same_pad_walk(chords, anchor, squeezed)) return c;
     return same_pad_walk(chords, squeezed, anchor);
 }
@@ -174,7 +179,7 @@ bool squeeze_forces_sqout(const Activation& act, size_t k, const ChordTimes& cho
 }  // namespace
 
 std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, const ChordTimes& chords,
-                                              const SongTiming* timing) {
+                                              const SongTiming* timing, core::SqOutRule sqout_rule) {
     if (k >= act.sqinouts.size()) return std::nullopt;
     const SPSqueeze& q = act.sqinouts[k];
     const std::optional<PricedScale> priced = squeeze_multiplier(act, k);
@@ -192,7 +197,7 @@ std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, c
     out.safe_ms = squeeze_safe_ms(*anchor, priced->ratio, *squeezed, q.difficulty());
     // A short sum reads short whatever the checks say, so they are not asked.
     if (safe_is_short(out.safe_ms)) return out;
-    out.overlap_chord = overlap_failure(act, k, chords, timing);
+    out.overlap_chord = overlap_failure(act, k, chords, timing, sqout_rule);
     out.forces_sqout = squeeze_forces_sqout(act, k, chords, *squeezed_tick);
     return out;
 }
