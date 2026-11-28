@@ -604,7 +604,7 @@ TEST_CASE("schedule from engine: a skip_fill pad avoids a later chord whose wind
     const Song shut = fill_with_kick_at(3300);
     const ChordTimes shut_chords = chord_times(shut);
     REQUIRE(first_judge_ms(shut_chords.ms[5], shut_chords.sides_ms[5]) > shut_chords.ms[4]);
-    const uint32_t kick = lane_bit(shut.sequence[5].chord.note_list(true).front());
+    const uint32_t kick = lane_bit(shut.sequence[5].chord.note_list(true)[0]);
     REQUIRE(skip_pad(shut) == kick);
 
     // The case: chord 5's window has opened by chord 4's time (equal is
