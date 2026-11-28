@@ -1,6 +1,6 @@
 # Session index
 
-13 sessions are kept locally and have no line here.
+14 sessions are kept locally and have no line here.
 
 - 2026-08-09 62055a3c Freeze error diagnosis (2026-08-09) | batch-running, library, path, report-table, performance, tests | Ended with the freeze fixed, the library analyzed to 18,022 records, and a sortable path report with a score column. The conversation shows no commit, so the changes sit in the working tree.
 - 2026-08-10 571ec5d5 Hydra uncapped starpower version (2026-08-10) | sp-cap, path, performance, batch-running | Ended at 12:42 UTC with all six big charts finishing uncapped, the slowest in 98.8 seconds.
@@ -634,8 +634,10 @@
 - 2026-11-27 ca700872 Trigger test: resume-handoff command (2026-11-27) | squeeze, planning, agents | Ended with the handoff's facts checked and found to hold, but the handoff out of date, and a question left unanswered.
 - 2026-11-27 4f683527 Trigger test: ci-failure command (2026-11-27) | ci, tests | Ended with both CI causes traced and fixed on main by earlier commits; no CI run is failing now.
 - 2026-11-27 0a29dbcd Re-run run-miss traces on the fixed agent (2026-11-27) | agents, tests, press-schedule | Ended with both re-run traces reported: ls3-run1 passed, and live-3 failed on two causes it did not trace.
-- 2026-11-27 a08f8813 Two-rule placement plan handoff (2026-11-27) | squeeze, press-schedule, transfer-scale, performance, planning, agents | The session ended at 19:34 UTC with the two-rule build stopped, because Safe paths was far too slow, and with two handoffs written for later sessions.
+- 2026-11-27 a08f8813 Two-rule placement plan handoff (2026-11-27) | squeeze, press-schedule, transfer-scale, performance, planning, agents | The session ended at 19:34 UTC with the two-rule build stopped, because Safe paths was far too slow, and with two handoffs written for later sessions. [stale]
 - 2026-11-27 63d89b5e Hail the Sun 5000% optimal score (2026-11-27) | clone-hero, press-schedule, squeeze, timing-step, optimal-path, planning | Ended at 22:30 UTC with the engine work merged into local main without tests, the 10 ms run held, and a handoff committed for the next session. [write-back]
+- 2026-11-27 a0c7f524 Schedule from engine and MS10 run handoff (2026-11-27) | press-schedule, squeeze, activation, planning, agents | Ended at 00:03 UTC with a new handoff, written after the user said stop and create handoff. T1 was merged to main, and T2 (the schedule rewrite) was not started.
+- 2026-11-28 a495479b Schedule from engine T2 onward handoff (2026-11-28) | press-schedule, activation, squeeze, planning, agents | Ended by writing a handoff for planning a different press design, committed on branch claude/handoff-press-schedule-bands (commit cbacb01db). No planner, scout or live run was started.
 
 ## Proposed tags
 
