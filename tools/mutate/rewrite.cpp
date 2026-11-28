@@ -1,10 +1,5 @@
 #include "rewrite.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -197,61 +192,63 @@ std::string posix_of(const fs::path& p) { return p.generic_u8string(); }
 fs::path absolute_of(const std::string& utf8, const fs::path& base) {
     fs::path p = as_path(utf8);
     if (p.is_relative()) p = base / p;
-    return fs::absolute(p).lexically_normal();
+    return fs::absolute(hydra::os_path(utf8_of(p))).lexically_normal();
 }
 
-// Whether two names are the same name to Windows' file system, which ignores
-// case.
-bool same_name(const std::wstring& a, const std::wstring& b) {
-    return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()), TRUE) ==
-           CSTR_EQUAL;
-}
-
-std::vector<std::wstring> parts_of(const fs::path& p) {
-    std::vector<std::wstring> out;
-    for (const fs::path& part : p) {
-        const std::wstring w = part.wstring();
-        if (w.empty() || w == L"\\" || w == L"/" || w == L".") continue;
-        out.push_back(w);
+// The names of `p`'s folders and file below `folder`, outermost first, or
+// nothing when `p` is not inside it. hydra::same_folder says when the walk up
+// from `p` has reached `folder`.
+std::optional<std::vector<std::string>> names_below(const fs::path& p, const fs::path& folder) {
+    const std::string top = utf8_of(folder);
+    std::vector<std::string> names;
+    std::string here = utf8_of(p);
+    for (;;) {
+        // Both are absolute and normal, so a folder holding `p` is never
+        // spelled shorter than `folder`. Stopping there also keeps a bare
+        // drive such as "C:", which Windows reads as that drive's current
+        // folder, from ever being compared.
+        if (here.size() < top.size()) return std::nullopt;
+        if (hydra::same_folder(here, top)) return std::vector<std::string>(names.rbegin(), names.rend());
+        const std::string up = hydra::parent_folder(here);
+        if (up.empty() || up.size() >= here.size()) return std::nullopt;
+        names.push_back(here.substr(up.size() + 1));
+        here = up;
     }
-    return out;
 }
 
-// The parts of `p` below `folder`, or nothing when `p` is not inside it.
-// Both are absolute and normal.
-std::optional<std::vector<std::wstring>> parts_below(const fs::path& p, const fs::path& folder) {
-    const std::vector<std::wstring> pp = parts_of(p);
-    const std::vector<std::wstring> fp = parts_of(folder);
-    if (pp.size() < fp.size()) return std::nullopt;
-    for (size_t i = 0; i < fp.size(); ++i)
-        if (!same_name(pp[i], fp[i])) return std::nullopt;
-    return std::vector<std::wstring>(pp.begin() + static_cast<std::ptrdiff_t>(fp.size()), pp.end());
-}
-
-bool inside(const fs::path& p, const fs::path& folder) { return parts_below(p, folder).has_value(); }
+bool inside(const fs::path& p, const fs::path& folder) { return names_below(p, folder).has_value(); }
 
 // `file` relative to `root`, each part spelled as its folder lists it, with
 // forward slashes. The mutation build matches a copy to its source by this
 // path, and CMake compares it with the case the source list uses.
 std::string true_case_rel(const fs::path& file, const fs::path& root) {
-    const std::optional<std::vector<std::wstring>> below = parts_below(file, root);
+    const std::optional<std::vector<std::string>> below = names_below(file, root);
     if (!below) throw RewriteError("rewrite: " + utf8_of(file) + " lies outside --root " + utf8_of(root));
-    fs::path here = root;
+    std::string here = utf8_of(root);
     std::string rel;
-    for (const std::wstring& part : *below) {
-        std::wstring name = part;
-        for (const hydra::DirEntry& e : hydra::list_dir(utf8_of(here))) {
-            const std::wstring listed = hydra::utf8_to_wide(e.name);
-            if (same_name(listed, part)) {
-                name = listed;
+    for (const std::string& part : *below) {
+        std::string name = part;
+        for (const hydra::DirEntry& e : hydra::list_dir(here)) {
+            if (hydra::same_folder(hydra::join_folder(here, e.name), hydra::join_folder(here, part))) {
+                name = e.name;
                 break;
             }
         }
-        here /= fs::path(name);
+        here = hydra::join_folder(here, name);
         if (!rel.empty()) rel += '/';
-        rel += hydra::wide_to_utf8(name);
+        rel += name;
     }
     return rel;
+}
+
+bool is_file(const std::string& utf8) {
+    std::error_code ec;
+    return fs::is_regular_file(hydra::os_path(utf8), ec);
+}
+
+bool is_folder(const std::string& utf8) {
+    std::error_code ec;
+    return fs::is_directory(hydra::os_path(utf8), ec);
 }
 
 void write_file(const std::string& utf8_path, const std::string& text) {
@@ -268,10 +265,10 @@ void write_file(const std::string& utf8_path, const std::string& text) {
 void clear_old_copies(const fs::path& out) {
     const fs::path mutated = out / "mutated";
     const std::string mutated_utf8 = utf8_of(mutated);
-    if (!hydra::is_directory_utf8(mutated_utf8)) return;
+    if (!is_folder(mutated_utf8)) return;
     std::set<std::string> old;
     const std::string listing = utf8_of(out / "mutants.json");
-    if (hydra::file_exists_utf8(listing)) {
+    if (is_file(listing)) {
         try {
             const nlohmann::json j = nlohmann::json::parse(hydra::read_file_text(listing));
             if (j.contains("copies"))
@@ -282,10 +279,10 @@ void clear_old_copies(const fs::path& out) {
     }
     const fs::path base = hydra::os_path(mutated_utf8);
     std::vector<std::string> present;
-    std::vector<fs::path> dirs;
-    for (const fs::directory_entry& e : fs::recursive_directory_iterator(base)) {
+    std::vector<std::string> dirs;
+    for (const fs::directory_entry& e : fs::recursive_directory_iterator(hydra::os_path(mutated_utf8))) {
         if (e.is_directory()) {
-            dirs.push_back(e.path());
+            dirs.push_back(utf8_of(e.path()));
         } else {
             present.push_back(e.path().lexically_relative(base).generic_u8string());
         }
@@ -302,15 +299,16 @@ void clear_old_copies(const fs::path& out) {
                            ", so it will not remove them: " + unknown + ". Remove them by hand, or name another --out.");
     for (const std::string& rel : present) {
         std::error_code ec;
-        if (!fs::remove(base / fs::u8path(rel), ec) || ec)
-            throw RewriteError("rewrite: cannot remove the old copy " + mutated_utf8 + "/" + rel);
+        const std::string old_copy = utf8_of(mutated / fs::u8path(rel));
+        if (!fs::remove(hydra::os_path(old_copy), ec) || ec)
+            throw RewriteError("rewrite: cannot remove the old copy " + old_copy);
     }
-    std::sort(dirs.begin(), dirs.end(), [](const fs::path& a, const fs::path& b) {
-        return std::distance(a.begin(), a.end()) > std::distance(b.begin(), b.end());
-    });
-    for (const fs::path& d : dirs) {
+    // Deepest first, so a folder whose folders are gone is empty by its turn.
+    std::sort(dirs.begin(), dirs.end(),
+              [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
+    for (const std::string& d : dirs) {
         std::error_code ec;
-        if (fs::is_empty(d, ec) && !ec) fs::remove(d, ec);
+        if (fs::is_empty(hydra::os_path(d), ec) && !ec) fs::remove(hydra::os_path(d), ec);
     }
 }
 
@@ -641,8 +639,7 @@ Listing rewrite(const std::vector<std::string>& files, const std::string& out_ut
     for (const std::string& f : files) {
         const fs::path p = absolute_of(f, root);
         const std::string pu = utf8_of(p);
-        if (!hydra::file_exists_utf8(pu) || hydra::is_directory_utf8(pu))
-            throw RewriteError("rewrite: no such file " + pu);
+        if (!is_file(pu)) throw RewriteError("rewrite: no such file " + pu);
         if (!inside(p, root)) throw RewriteError("rewrite: " + pu + " lies outside --root " + utf8_of(root));
         if (inside(p, out)) throw RewriteError("rewrite: " + pu + " lies inside --out " + utf8_of(out));
         const std::string rel = true_case_rel(p, root);
@@ -674,7 +671,7 @@ Listing rewrite(const std::vector<std::string>& files, const std::string& out_ut
         if (plan.planted.empty()) continue;
         next += static_cast<int>(plan.planted.size());
         const fs::path copy_path = mutated / fs::u8path(rel);
-        if (parts_below(copy_path, src) && parts_below(src, copy_path))
+        if (hydra::same_folder(utf8_of(copy_path), utf8_of(src)))
             throw RewriteError("rewrite: the copy of " + rel + " would overwrite it");
         // Listed before it is written, so a run that stops part way still
         // names every copy it left, and the next run can clear them.

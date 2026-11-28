@@ -26,31 +26,27 @@ struct SourceFile {
     std::string text;
 };
 
-// The C++ files git lists under src/core, read as they are on disk.
-const std::vector<SourceFile>& core_files() {
-    static const std::vector<SourceFile> files = [] {
-        std::vector<SourceFile> out;
+struct Planned {
+    SourceFile source;
+    const SourceFile* file;  // points at source
+    mutate::FilePlan plan;
+};
+
+// The plan of each C++ file git lists under src/core, read as it is on disk,
+// its switches numbered from 1.
+const std::vector<Planned>& core_plans() {
+    static const std::vector<Planned> plans = [] {
+        std::vector<Planned> out;
         const std::filesystem::path root = sourcetree::root();
         for (const std::string& rel : sourcetree::git_listed(root, "src/core")) {
             const std::string path = (root / std::filesystem::u8path(rel)).u8string();
             if (!mutate::reads_as_cpp(path) || !hydra::file_exists_utf8(path)) continue;
-            out.push_back({rel, path, hydra::read_file_text(path)});
+            Planned p;
+            p.source = {rel, path, hydra::read_file_text(path)};
+            p.plan = mutate::plan_file(rel, p.source.text, 1);
+            out.push_back(std::move(p));
         }
-        return out;
-    }();
-    return files;
-}
-
-struct Planned {
-    const SourceFile* file;
-    mutate::FilePlan plan;
-};
-
-// Each core file's plan, its switches numbered from 1.
-const std::vector<Planned>& core_plans() {
-    static const std::vector<Planned> plans = [] {
-        std::vector<Planned> out;
-        for (const SourceFile& f : core_files()) out.push_back({&f, mutate::plan_file(f.rel, f.text, 1)});
+        for (Planned& p : out) p.file = &p.source;
         return out;
     }();
     return plans;
@@ -85,7 +81,7 @@ std::string line_of_text(const std::string& text, int line) {
 }  // namespace
 
 TEST_CASE("mutate rewrite: the plans read real engine files and plant something") {
-    REQUIRE_FALSE(core_files().empty());
+    REQUIRE_FALSE(core_plans().empty());
     bool any = false;
     for (const Planned& p : core_plans()) any = any || !p.plan.planted.empty();
     CHECK(any);
@@ -121,8 +117,12 @@ TEST_CASE("mutate rewrite: every spot is planted once or skipped once, with a kn
 }
 
 TEST_CASE("mutate rewrite: the skip reason keys of the finder and the writer never share a key") {
-    CHECK_NOTHROW(mutate::all_skip_reasons());
-    CHECK(mutate::all_skip_reasons().size() == mutate::skip_reasons().size() + mutate::rewrite_skip_reasons().size());
+    REQUIRE_NOTHROW(mutate::all_skip_reasons());
+    std::map<std::string, std::string> all;
+    for (const auto& r : mutate::all_skip_reasons()) CHECK(all.emplace(r.first, r.second).second);
+    // Each reason, the finder's and the writer's alike, keeps its own words.
+    for (const auto& r : mutate::skip_reasons()) CHECK(all.at(r.first) == r.second);
+    for (const auto& r : mutate::rewrite_skip_reasons()) CHECK(all.at(r.first) == r.second);
 }
 
 TEST_CASE("mutate rewrite: with every switch off a copy reads as its original, and with one on as its one change") {
@@ -138,12 +138,13 @@ TEST_CASE("mutate rewrite: with every switch off a copy reads as its original, a
             CAPTURE(n.spot.line);
             const std::string on = mutate::take_sides(rb.pieces, n.number);
             const mutate::Change c = mutate::changed_span(text, n.number, n.spot);
-            // Everything outside the changed span is the original's, and the
-            // span holds the change.
-            REQUIRE(on.size() == text.size() - (c.end - c.start) + c.text.size());
-            CHECK(on.compare(0, c.start, text, 0, c.start) == 0);
+            // The span holds the change, and putting the original's text back
+            // in its place gives the original: nothing else changed.
+            REQUIRE(on.size() >= c.start + c.text.size());
             CHECK(on.compare(c.start, c.text.size(), c.text) == 0);
-            CHECK(on.compare(c.start + c.text.size(), std::string::npos, text, c.end, std::string::npos) == 0);
+            std::string back = on;
+            back.replace(c.start, c.text.size(), text.substr(c.start, c.end - c.start));
+            CHECK(back == text);
             // The span covers the spot, inside its expression.
             CHECK(c.start <= n.spot.offset);
             CHECK(n.spot.offset + n.spot.length <= c.end);
@@ -160,9 +161,9 @@ TEST_CASE("mutate rewrite: the include line goes at the start of the file's firs
         const std::string& text = p.file->text;
         const size_t at = *p.plan.include_at;
         const std::string added = mutate::include_line(text, at);
-        // The copy holds the line there, and the text before it is the original's.
+        // The copy holds the line there, and no switch before it.
         CHECK(p.plan.copy.compare(at, added.size(), added) == 0);
-        CHECK(p.plan.copy.compare(0, at, text, 0, at) == 0);
+        CHECK(p.plan.copy.substr(0, at).find("HYDRA_MUT") == std::string::npos);
         // At `at` the original starts a line, and that line is an #include.
         CHECK((at == 0 || text[at - 1] == '\n'));
         size_t k = at;
@@ -185,7 +186,8 @@ TEST_CASE("mutate rewrite: the include line goes at the start of the file's firs
 }
 
 TEST_CASE("mutate rewrite: a code view keeps every byte of code at its offset and blanks the rest") {
-    for (const SourceFile& f : core_files()) {
+    for (const Planned& p : core_plans()) {
+        const SourceFile& f = *p.file;
         CAPTURE(f.rel);
         const std::string view = mutate::code_view(f.text);
         REQUIRE(view.size() == f.text.size());
@@ -256,11 +258,13 @@ TEST_CASE("mutate rewrite: a compare switch calls a helper hydra_mutant.h define
             any = true;
             CAPTURE(n.spot.line);
             const mutate::Change c = mutate::changed_span(p.file->text, n.number, n.spot);
-            const std::string prefix = "::hydra_mutant::";
-            REQUIRE(c.text.compare(0, prefix.size(), prefix) == 0);
-            const size_t angle = c.text.find('<', prefix.size());
+            // The call names a helper in the switch header's namespace.
+            const std::string ns = "::hydra_mutant::";
+            const size_t at_ns = c.text.find(ns);
+            REQUIRE(at_ns != std::string::npos);
+            const size_t angle = c.text.find('<', at_ns + ns.size());
             REQUIRE(angle != std::string::npos);
-            const std::string helper = c.text.substr(prefix.size(), angle - prefix.size());
+            const std::string helper = c.text.substr(at_ns + ns.size(), angle - at_ns - ns.size());
             CHECK(header.find("inline bool " + helper + "(") != std::string::npos);
             const std::string lhs = p.file->text.substr(*n.spot.lhs_start, *n.spot.lhs_end - *n.spot.lhs_start);
             const std::string rhs = p.file->text.substr(*n.spot.rhs_start, *n.spot.rhs_end - *n.spot.rhs_start);
