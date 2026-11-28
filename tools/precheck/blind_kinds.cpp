@@ -1,9 +1,11 @@
 #include "blind_kinds.h"
 
 #include <algorithm>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 
+#include "blind_records.h"
 #include "core/strutil.h"
 #include "definitions.h"
 #include "text.h"
@@ -632,6 +634,134 @@ BodySort sort_hit(const std::string& code, size_t word_end, const HookShape& hoo
     }
     r.note = "the replacement is neither a lambda nor a helper call: " + arg;
     return r;
+}
+
+namespace {
+
+constexpr HitOutcome kAllOutcomes[] = {HitOutcome::FakeData,      HitOutcome::ForcedWait,
+                                       HitOutcome::ForcedFailure, HitOutcome::MidStep,
+                                       HitOutcome::ReplacesNothing, HitOutcome::Unsorted};
+
+const std::string& empty_cell() {
+    static const std::string empty;
+    return empty;
+}
+
+std::vector<std::string> split_tabs(const std::string& line) {
+    std::vector<std::string> out;
+    size_t from = 0;
+    for (;;) {
+        const size_t tab = line.find('\t', from);
+        out.push_back(line.substr(from, tab == std::string::npos ? std::string::npos : tab - from));
+        if (tab == std::string::npos) return out;
+        from = tab + 1;
+    }
+}
+
+}  // namespace
+
+std::optional<HitOutcome> outcome_from_name(const std::string& name) {
+    for (const HitOutcome o : kAllOutcomes)
+        if (name == outcome_name(o)) return o;
+    return std::nullopt;
+}
+
+bool is_flaw_kind(HitOutcome outcome) {
+    return outcome != HitOutcome::ReplacesNothing && outcome != HitOutcome::Unsorted;
+}
+
+std::optional<size_t> Table::column(const std::string& name) const {
+    const auto it = std::find(columns.begin(), columns.end(), name);
+    if (it == columns.end()) return std::nullopt;
+    return static_cast<size_t>(it - columns.begin());
+}
+
+const std::string& Table::cell(size_t row, size_t col) const {
+    if (row >= rows.size() || col >= rows[row].size()) return empty_cell();
+    return rows[row][col];
+}
+
+Table parse_table(const std::string& text) {
+    Table t;
+    std::vector<std::string> lines;
+    size_t from = 0;
+    while (from <= text.size()) {
+        const size_t nl = text.find('\n', from);
+        std::string line = text.substr(from, nl == std::string::npos ? std::string::npos : nl - from);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(std::move(line));
+        if (nl == std::string::npos) break;
+        from = nl + 1;
+    }
+    if (!lines.empty() && lines.back().empty()) lines.pop_back();
+    if (lines.empty()) return t;
+    t.columns = split_tabs(lines[0]);
+    for (size_t i = 1; i < lines.size(); ++i) t.rows.push_back(split_tabs(lines[i]));
+    return t;
+}
+
+std::vector<std::string> split_list(const std::string& cell) {
+    std::vector<std::string> out;
+    size_t from = 0;
+    for (;;) {
+        const size_t bar = cell.find('|', from);
+        std::string part =
+            hydra::trim(std::string_view(cell).substr(from, bar == std::string::npos ? std::string::npos : bar - from));
+        if (!part.empty()) out.push_back(std::move(part));
+        if (bar == std::string::npos) return out;
+        from = bar + 1;
+    }
+}
+
+KindAnswers read_answers(const Table& table) {
+    const auto kind_col = table.column("kind");
+    const auto answer_col = table.column("answer");
+    if (!kind_col || !answer_col) throw std::invalid_argument("answers.tsv has no column kind or answer");
+    const auto except_col = table.column("exceptions");
+    KindAnswers out;
+    for (size_t r = 0; r < table.rows.size(); ++r) {
+        const std::string kind = hydra::trim(table.cell(r, *kind_col));
+        const std::string answer = hydra::trim(table.cell(r, *answer_col));
+        const auto outcome = outcome_from_name(kind);
+        if (!outcome || !is_flaw_kind(*outcome))
+            throw std::invalid_argument("answers.tsv names a kind that is not one of the four: " + kind);
+        if (answer != kContradicted && answer != kTheRecordStands && answer != kNotAnswered)
+            throw std::invalid_argument("answers.tsv gives " + kind + " an answer that is not one of \"" +
+                                        kContradicted + "\", \"" + kTheRecordStands + "\", \"" + kNotAnswered +
+                                        "\": " + answer);
+        KindAnswer a;
+        a.answer = answer;
+        if (except_col)
+            for (auto& name : split_list(table.cell(r, *except_col))) a.exceptions.insert(std::move(name));
+        out[kind] = std::move(a);
+    }
+    return out;
+}
+
+std::string answer_for(const std::string& kind, const std::string& test, const KindAnswers& answers) {
+    const auto it = answers.find(kind);
+    if (it == answers.end()) return kNotAnswered;
+    const KindAnswer& a = it->second;
+    if (a.answer != kNotAnswered && a.exceptions.count(test))
+        return a.answer == kContradicted ? kTheRecordStands : kContradicted;
+    return a.answer;
+}
+
+std::string answered_result(const std::string& state, const std::vector<std::string>& kinds,
+                            const std::string& test, const KindAnswers& answers) {
+    if (state != flag_word(RecordFlag::Flagged)) return state;
+    bool any = false;
+    bool all_stand = true;
+    for (const std::string& kind : kinds) {
+        const auto outcome = outcome_from_name(kind);
+        if (!outcome || !is_flaw_kind(*outcome)) continue;
+        any = true;
+        const std::string got = answer_for(kind, test, answers);
+        if (got == kContradicted) return kContradicted;
+        if (got != kTheRecordStands) all_stand = false;
+    }
+    if (any && all_stand) return kStandInFoundRecordStands;
+    return state;
 }
 
 }  // namespace precheck

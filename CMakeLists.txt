@@ -1051,6 +1051,7 @@ add_library(hydra_precheck_lib STATIC
     tools/precheck/blind_strip.cpp
     tools/precheck/blind_records.cpp
     tools/precheck/blind_kinds.cpp
+    tools/precheck/blind_bars.cpp
     tools/precheck/blind_formats.cpp
     tools/precheck/text.h
     # The single-owner scan's engine, the one reader of the scan rows. It is

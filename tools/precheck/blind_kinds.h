@@ -163,4 +163,70 @@ BodySort sort_hit(const std::string& code, size_t word_end, const HookShape& hoo
                   bool scoped_hook, const std::set<std::string>& defined,
                   const std::vector<std::string>& helper_files);
 
+// The outcome whose name (outcome_name) is `name`, or nothing.
+std::optional<HitOutcome> outcome_from_name(const std::string& name);
+
+// Whether `outcome` is one of the four kinds of flaw, not "replaces nothing"
+// or "unsorted".
+bool is_flaw_kind(HitOutcome outcome);
+
+// A tab-separated table as the recheck writes them (hits.tsv, joined.tsv,
+// matched.tsv and the others): a header line of column names, then one row
+// per line. Cells hold no quoting; a tab always ends a cell.
+struct Table {
+    std::vector<std::string> columns;
+    std::vector<std::vector<std::string>> rows;
+    // The index of the column named `name`, or nothing.
+    std::optional<size_t> column(const std::string& name) const;
+    // Row `row`'s cell in the column at `col`, or "" when the row is short.
+    const std::string& cell(size_t row, size_t col) const;
+};
+
+// `text` read as a Table. A "\r" before each line break is dropped, and so
+// is a last line that is empty.
+Table parse_table(const std::string& text);
+
+// The parts of a list cell, which the recheck joins with " | " (the kinds,
+// hits and records of a joined.tsv row, an answer's exceptions), each part
+// trimmed, empty parts left out.
+std::vector<std::string> split_list(const std::string& cell);
+
+// The words of the user's answers and of a test's result, as the recheck
+// plan's T3 writes them ("--answers" and the joined table).
+inline constexpr const char* kContradicted = "contradicted";
+inline constexpr const char* kTheRecordStands = "the record stands";
+inline constexpr const char* kNotAnswered = "not answered";
+inline constexpr const char* kNoRecord = "no record";
+inline constexpr const char* kStandInFoundRecordStands = "stand-in found, record stands";
+inline constexpr const char* kOpenStatus = "open";
+
+// The user's answer for one kind of flaw, and the tests the user named where
+// it does not hold.
+struct KindAnswer {
+    std::string answer = kNotAnswered;
+    std::set<std::string> exceptions;
+};
+
+// Kind name to its answer. A kind with no row is not answered.
+using KindAnswers = std::map<std::string, KindAnswer>;
+
+// The answers of `table`, which has the columns "kind", "answer" and
+// optionally "exceptions" (split_list). Throws std::invalid_argument when a
+// column is missing, a kind is not one of the four, or an answer is not
+// "contradicted", "the record stands" or "not answered".
+KindAnswers read_answers(const Table& table);
+
+// The answer kind `kind` has for the test `test`: a test the user named is
+// given the other answer, unless the kind is not answered.
+std::string answer_for(const std::string& kind, const std::string& test, const KindAnswers& answers);
+
+// A test's result through the answers, by the plan's rule. A test whose
+// state is not "flagged" keeps its state. A flagged one is "contradicted"
+// when at least one of its kinds is answered "contradicted" for it, and
+// "stand-in found, record stands" when it has a kind and every one is
+// answered "the record stands" for it; otherwise it stays "flagged". Names
+// in `kinds` that are not one of the four kinds of flaw never move it.
+std::string answered_result(const std::string& state, const std::vector<std::string>& kinds,
+                            const std::string& test, const KindAnswers& answers);
+
 }  // namespace precheck
