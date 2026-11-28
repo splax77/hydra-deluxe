@@ -236,7 +236,7 @@ Acceptance:
 - The ten digit pictures, the two bar pictures and `layouts.json` are byte-identical to the side repo's. The reviewer compares hashes. `digits.json` differs from the side repo's by exactly the three removed keys; the reviewer reads the diff.
 - A test in `hydra_tests`, compiled with the tool's reader source the way `hydra_tests` already compiles a tool's file (row P27; whether TW1's wall allows it for this tool is row U7, and if it refuses, the executor stops and reports that), gives the digit reader each of the ten pictures in `tools/fcvideo/data/`. Each must be read as the digit its file name gives. It fails if a picture is swapped or damaged in the copy, or if the reader cannot tell two digits apart. It does not prove the reader on a moving frame; only CMP-V does.
 - The same test checks that each picture's width and height are the ones `digits.json` states, read from the file by key.
-- The two bar pictures get the hash check and no reader test. A grep of the side repo's Python files and README for `bar_classic` and `bar_current` found no line that reads them. If the executor finds no use for them either, it stops and reports that, and they do not move.
+- The two bar pictures (`bar_classic.png` and `bar_current.png`, in the side repo's `refs` folder) get the hash check and no reader test. They are read: `resultscreen.py` lists every file in that folder as a reference tile for the end screen (row P29). They move into `tools/fcvideo/data/` for VR3's `results.*` to read as its reference tiles. That `refs` folder holds only these two pictures; it is not the regression list, which is `refs.json`.
 - Any test of how the score box is found reads `hydra_replay score` output made in the test from a `testdata/input` chart. Its expected values come from the owner SM0's row M8 names, called in the test.
 - No test of this task opens a video file, and no file it owns names a video path or id (S5). The reviewer greps the task's files for `refs.json`, `ytdl`, `source_video`, `.mkv`, `.webm` and `.mp4`. Every hit is read, and none may name one particular video.
 - Reading a real frame has no test. Its one check on real data is CMP-V.
@@ -245,7 +245,7 @@ Acceptance:
 
 One executor. Waits for: TW1 merged. Runs beside VR1. Owns `tools/fcvideo/results.*`, `tools/fcvideo/report.*`, `tools/fcvideo/album.*` and `tools/fcvideo/winocr.ps1`. It owns no `refs.*` file: the tool has no regression runner.
 
-The end screen's fields are written as read. A field that cannot be read is written as unread. The album split uses the section markers from `score`'s file and the sibling `song.ini` files (V-O19, tool-owned).
+Its reference tiles are the two bar pictures VR2 moved into `tools/fcvideo/data/` (row P29). The end screen's fields are written as read. A field that cannot be read is written as unread. The album split uses the section markers from `score`'s file and the sibling `song.ini` files (V-O19, tool-owned).
 
 Acceptance:
 
@@ -366,7 +366,7 @@ For the user to approve.
 | `hydra_fcvideo` has no `refs` command | "`hydra_fcvideo`, the walled tool" | VR3 | VR3's grep of its files and `main.cpp` |
 | `refs.json` is not copied, and `digits.json` moves without its three video keys | "`hydra_fcvideo`, the walled tool" | VR2 | VR2's hash compare, its grep for `refs.json` and its read of the `digits.json` diff |
 | The digit reader reads each copied picture as its digit | VR2 | VR2 | VR2's ten-picture test and its size check against `digits.json` |
-| The bar pictures move only if something reads them | VR2 | VR2 | The executor's stop and report |
+| The two bar pictures move, because the end-screen reader uses them as reference tiles (row P29) | VR2 | VR2, VR3 | VR2's hash compare; VR3's reviewer names the line where `results.*` reads them |
 | A test of the score-box step reads real `score` output | VR2 | VR2 | VR2's test makes the output from a `testdata/input` chart and calls M8's owner |
 | A missing video or program fails and never skips | VR1 | VR1 | VR1's missing-file test on a path where no file exists |
 | The two tools are compared once, before SR3, on videos that are on the machine that day | CMP-V | CMP-V | CMP-V's table, one line per video run, in its report to the user |
@@ -413,6 +413,7 @@ For the user to approve.
 | P26: The Python reads `source_video` only to print it. | code | `C:\Users\Patrick\Downloads\Hydra\video-tools\ocr.py:256` `where = digitset.meta().get("source_video", "?")` | checked 2026-11-28; a grep of the repo's Python for the three key names hit only `digitset.py`, `digitset_test.py` and `ocr.py`, each inside a message; the lines around them were not read |
 | P27: `hydra_tests` already compiles a source file of a tool under `tools/`. | code | `CMakeLists.txt:1025` `target_sources(hydra_tests PRIVATE tools/hydra_mcp/win_process.cpp)` | checked 2026-11-28 |
 | P28: The Python tool can be told to ignore its cache. | code | `C:\Users\Patrick\Downloads\Hydra\video-tools\fcvideo.py:2979` `p.add_argument("--no-cache", action="store_true",` | checked 2026-11-28 |
+| P29: The end-screen reader uses the two bar pictures, by listing the side repo's `refs` folder. | code | `C:\Users\Patrick\Downloads\Hydra\video-tools\resultscreen.py:38` `REFS = os.path.join(HERE, "refs")` and `resultscreen.py:128` `for name in sorted(os.listdir(REFS)):` | checked 2026-11-28; the folder holds `bar_classic.png` and `bar_current.png` only |
 | U1: The labels under "The user's answers that bind this plan" are the user's. | unchecked | Quoted in the brief only; `docs/sessions/index.md` holds no card for this session yet. | PRE1 |
 | U2: TW1's wall lets a tool link `hydra_platform`, and `hydra_replay` is on its exception list. | unchecked | TW1 is not merged. Its case and list were read on its own branch, which names no place on this branch to cite; on main, `CMakeLists.txt` shows `hydra_mcp` linking `hydra_platform` already. | VR1 |
 | U3: The owner-wall plan's AL2 does not refuse a new engine header in `hydra_replay`. | unchecked | AL2 is on an unmerged branch and was not read; `CMakeLists.txt` on this branch holds no such gate. | VF1 |
