@@ -8,8 +8,11 @@
 
 #include "mcp_server.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -247,9 +250,10 @@ std::string divert_standard_handles() {
     const int null_fd = _open("NUL", _O_RDONLY | _O_BINARY);
     if (null_fd < 0 || _dup2(null_fd, _fileno(stdin)) != 0) failed += " stdin's descriptor;";
     if (null_fd >= 0) _close(null_fd);
-    const HANDLE null_in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                       OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (null_in == INVALID_HANDLE_VALUE || SetStdHandle(STD_INPUT_HANDLE, null_in) == 0) failed += " stdin's handle;";
+    // The Win32 handle follows the descriptor, which now reads the null device.
+    const intptr_t null_in = _get_osfhandle(_fileno(stdin));
+    if (null_in == -1 || SetStdHandle(STD_INPUT_HANDLE, reinterpret_cast<HANDLE>(null_in)) == 0)
+        failed += " stdin's handle;";
     return failed;
 }
 
@@ -266,7 +270,8 @@ public:
         size_t done = 0;
         while (done < line.size()) {
             const size_t left = line.size() - done;
-            const DWORD chunk = left > 0x10000000u ? 0x10000000u : static_cast<DWORD>(left);
+            // WriteFile takes a DWORD count, so a longer line goes in pieces.
+            const DWORD chunk = static_cast<DWORD>(std::min<size_t>(left, std::numeric_limits<DWORD>::max()));
             DWORD wrote = 0;
             if (WriteFile(out_, line.data() + done, chunk, &wrote, nullptr) == 0 || wrote == 0) {
                 broken_ = true;
@@ -337,7 +342,7 @@ int Server::run_stdio() {
         }
         if (is_tools_call_request(message)) {
             // On its own thread, as mcp/server/mcpserver/utilities/func_metadata.py:164
-            // runs a tool, so a long call holds up neither other calls nor the exit.
+            // runs a tool, so a long call holds up no other message.
             join_finished(calls);
             auto finished = std::make_shared<std::atomic<bool>>(false);
             std::thread thread([this, &writer, finished, message = std::move(message)] {

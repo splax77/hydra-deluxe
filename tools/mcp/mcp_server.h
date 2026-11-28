@@ -79,7 +79,8 @@ public:
     // process's own stdout points at stderr and its stdin at the null device,
     // so stray prints and child processes that inherit them never reach the
     // protocol channel. Each tools/call runs on its own thread, so a long call
-    // holds up neither other calls nor the exit. Returns 1, with a line on
+    // holds up no other message; it does hold up the return after stdin
+    // closes, until its handler finishes. Returns 1, with a line on
     // stderr, if the standard handles cannot be taken over.
     int run_stdio();
 
