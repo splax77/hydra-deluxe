@@ -36,6 +36,10 @@ public:
 constexpr int64_t kExitPassed = 0;
 constexpr int64_t kExitFailed = 1;
 
+// Writes `text` to the file `utf8_path` in a run folder, whole. Throws
+// ScoreError when it cannot.
+void write_run_file(const std::string& utf8_path, const std::string& text);
+
 // The longest one bug run may take before it counts as stuck, given its own
 // clean time (clean_seconds). The user chose this rule for the mutation tool,
 // "own time plus 5s", in session 60c3a576 (docs/sessions/2026-11-16-60c3a576.md);

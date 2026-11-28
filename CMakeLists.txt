@@ -1113,10 +1113,17 @@ add_library(hydra_mutate_lib STATIC
     tools/mutate/score.cpp
     tools/mutate/runner.cpp
     tools/mutate/report.cpp
+    tools/mutate/gate.cpp
 )
 target_include_directories(hydra_mutate_lib PUBLIC tools third_party/json)
 target_link_libraries(hydra_mutate_lib PUBLIC hydra_platform PRIVATE hydra_warnings)
 target_link_libraries(hydra_tests PRIVATE hydra_mutate_lib)
+# hydra_mutate: the tool's command line (tools/mutate/main.cpp says each
+# command). Its gate starts hydra_precheck --added-lines beside it, so building
+# it builds the precheck too.
+add_executable(hydra_mutate tools/mutate/main.cpp)
+target_link_libraries(hydra_mutate PRIVATE hydra_mutate_lib hydra_warnings)
+add_dependencies(hydra_mutate hydra_precheck)
 
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new

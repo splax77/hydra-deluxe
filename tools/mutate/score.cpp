@@ -185,6 +185,8 @@ const ojson& field(const ojson& j, const char* key, const std::string& path) {
 
 }  // namespace
 
+void write_run_file(const std::string& utf8_path, const std::string& text) { write_file(utf8_path, text); }
+
 double test_timeout_seconds(double clean) { return clean + kStuckMarginSeconds; }
 
 const std::string& time_limit_rule() {
