@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "core/strutil.h"
+#include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "json.hpp"
 #include "pointers/cites.h"
@@ -53,12 +55,8 @@ std::string absolute_form(const std::string& p) {
     return windows_form(hydra::wide_to_utf8(full.wstring()));
 }
 
-bool ends_with(const std::string& s, const char* tail) {
-    const std::string t(tail);
-    return s.size() >= t.size() && s.compare(s.size() - t.size(), t.size(), t) == 0;
-}
-
-bool starts_with(const std::string& s, const std::string& head) { return s.compare(0, head.size(), head) == 0; }
+using hydra::ends_with;
+using hydra::starts_with;
 
 // Whether `path` sits somewhere below `folder`.
 bool inside(const std::string& folder, const std::string& path) {
@@ -215,7 +213,7 @@ Args parse(const std::vector<std::string>& args) {
                 a.gates = *value;
             break;
         }
-        if (!matched) throw std::invalid_argument("unrecognized arguments: " + arg);
+        if (!matched) throw std::invalid_argument(hydra::unknown_option_line(arg));
     }
     return a;
 }

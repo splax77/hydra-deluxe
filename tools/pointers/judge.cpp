@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <functional>
 
+#include "core/strutil.h"
 #include "core/winstr.h"
 #include "pointers/doc_names.h"
 #include "precheck/git_text.h"
@@ -231,7 +232,7 @@ std::string Judge::broken(const std::string& written_name) {
         [&](const std::string& k) { return k == written; },
         [&](const std::string& k) {
             return k.size() > written.size() && k[k.size() - written.size() - 1] == '/' &&
-                   k.compare(k.size() - written.size(), written.size(), written) == 0;
+                   hydra::ends_with(k, written);
         },
         [&](const std::string& k) { return file_part(k) == base; },
     };
