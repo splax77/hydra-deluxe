@@ -142,7 +142,10 @@ Options parse_options(const std::vector<std::string>& args) {
         else if (a == "--bars") o.bars = value();
         else if (a == "--copy") o.copy = value();
         else if (a == "--kinds") {
-            for (int k = 0; k < 5; ++k) o.kinds.push_back(value());
+            for (const char* what : {"copy", "seams", "coverage", "matched", "out"}) {
+                (void)what;
+                o.kinds.push_back(value());
+            }
         } else if (a == "--answers") o.answers = value();
         else if (a == "--at") o.at = value();
         else if (a == "--help" || a == "-h") o.help = true;
