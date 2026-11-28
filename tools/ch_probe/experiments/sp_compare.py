@@ -399,13 +399,15 @@ def gap_summary(rows: list, gap_ms: float,
 
 
 def _check_phrase_rises(report: Report, rows: list, chords: list,
-                        amount_col: str, max_col: str, reach: dict) -> None:
+                        amount_col: str, max_col: str, reach: dict,
+                        derived: _Derived | None = None) -> None:
     """A phrase-end chord's rise is the first rise that belongs to it: one
     inside its stretch, from its first press (`reach`, from run_reach) to
     where _stretch_end says the next chord's stretch starts. Each rise
     belongs to one chord, so two close phrase ends cannot take each other's.
     A phrase end with no rise whose meter was already full at its first press
     gets _full_meter_note instead of an OFF line."""
+    derived = derived or _Derived(chords, reach, rows)
     used_steps = set()
     full_sizes = []
     rise_rows = _rise_rows(rows, amount_col)
@@ -419,7 +421,7 @@ def _check_phrase_rises(report: Report, rows: list, chords: list,
                          f"gives this phrase end no press, so no rise can be its own",
                          phrase_end=chord["index"])
             continue
-        hi, _ = _stretch_end(chords, k, reach)
+        hi, _ = _stretch_end(chords, k, reach, derived)
         step = next((i for i in rise_rows if lo <= _ms(rows[i]) < hi), None)
         if step is None:
             full = _full_meter_note(rows, clocks, chord, lo, amount_col, max_col,
@@ -431,7 +433,7 @@ def _check_phrase_rises(report: Report, rows: list, chords: list,
             hint = _early_rise_hint(rows, rise_rows, used_steps, prev_press, lo, amount_col)
             report.check(False, f"phrase rise after {_chord_label(chord)}: "
                          f"missing (no rise from {format_ms(lo)} up to "
-                         f"{_stretch_end_text(chords, k, reach)}){hint}",
+                         f"{_stretch_end_text(chords, k, reach, derived)}){hint}",
                          phrase_end=chord["index"])
             continue
         used_steps.add(step)
@@ -519,34 +521,56 @@ def _check_sp_max(report: Report, rows: list, max_col: str,
     report.check(values == [want], f"sp_max {shown}; {beside}")
 
 
-_WIDEST_LEAD: dict = {}
-
-
 def _widest_lead(chords: list, reach: dict) -> float:
     """How far before its chord the earliest press in `reach` lands, over
-    every chord. It reads every chord, so it is worked out once per chord
-    list and reach: a full run asks _landed_index once per game event."""
-    key = (id(chords), id(reach))
-    held = _WIDEST_LEAD.get(key)
-    if held is None or held[0] is not chords or held[1] is not reach:
-        lead = max([0.0] + [c["ms"] - reach[c["index"]].earliest_ms
-                            for c in chords if c["index"] in reach])
-        held = (chords, reach, lead)
-        _WIDEST_LEAD[key] = held
-    return held[2]
+    every chord. It reads every chord."""
+    return max([0.0] + [c["ms"] - reach[c["index"]].earliest_ms
+                        for c in chords if c["index"] in reach])
 
 
-def _landed_index(chords: list, chord_ms: list, at_ms: float, reach: dict) -> int:
+class _Derived:
+    """What compare reads from the chords, the reach and the rows on every
+    event, worked out once for one call of compare: each chord's ms, the
+    widest early press, for each position the chord with the earliest first
+    press among the chords from there on (_stretch_end), and the rows' clocks
+    when they never go back. A full run asks for these once per game event,
+    so a function that wants them takes this as `derived`; without it, it
+    works them out itself, from the chords it was given."""
+
+    def __init__(self, chords: list, reach: dict, rows: list | None = None):
+        self.ms = [c["ms"] for c in chords]
+        self.lead = _widest_lead(chords, reach)
+        # after[j]: the chord with the earliest first press among chords[j:]
+        # (the first of equals), None when none has a press.
+        self.after: list = [None] * (len(chords) + 1)
+        best = None
+        for j in range(len(chords) - 1, -1, -1):
+            c = chords[j]
+            if c["index"] in reach and (best is None or reach[c["index"]].earliest_ms
+                                        <= reach[best["index"]].earliest_ms):
+                best = c
+            self.after[j] = best
+        self.clocks = None
+        if rows is not None:
+            clocks = [_ms(r) for r in rows]
+            if all(clocks[i] <= clocks[i + 1] for i in range(len(clocks) - 1)):
+                self.clocks = clocks
+
+
+def _landed_index(chords: list, chord_ms: list, at_ms: float, reach: dict,
+                  derived: _Derived | None = None) -> int:
     """The position in `chords` of the chord a game event at `at_ms` belongs
     to, or -1 when it belongs to none: the latest chord whose first press
     (press_reach) is at or before the event (D354 item 4). A chord with no
     press has no first press, so no event belongs to it. This is the one
-    place that says which chord an event belongs to."""
+    place that says which chord an event belongs to. `derived` carries the
+    widest early press when the caller asks about many events."""
     def too_late(chord: dict) -> bool:
         first = _first_press_ms(reach, chord)
         return first is None or first > at_ms
     # No chord after the one the widest early press reaches can qualify.
-    i = bisect.bisect_right(chord_ms, at_ms + _widest_lead(chords, reach)) - 1
+    lead = derived.lead if derived is not None else _widest_lead(chords, reach)
+    i = bisect.bisect_right(chord_ms, at_ms + lead) - 1
     while i >= 0 and too_late(chords[i]):
         i -= 1
     return i
@@ -560,40 +584,49 @@ def _first_press_ms(reach: dict, chord: dict) -> float | None:
     return None if found is None else found.earliest_ms
 
 
-def _landed_chord(chords: list, chord_ms: list, at_ms: float, reach: dict):
+def _landed_chord(chords: list, chord_ms: list, at_ms: float, reach: dict,
+                  derived: _Derived | None = None):
     """The chord _landed_index gives for an event at `at_ms`, or None."""
-    i = _landed_index(chords, chord_ms, at_ms, reach)
+    i = _landed_index(chords, chord_ms, at_ms, reach, derived)
     return chords[i] if i >= 0 else None
 
 
-def _stretch_end(chords: list, k: int, reach: dict) -> tuple:
+def _stretch_end(chords: list, k: int, reach: dict,
+                 derived: _Derived | None = None) -> tuple:
     """Where the stretch of events that belong to the chord at position `k`
     (-1: to no chord) ends, as (ms, chord): the earliest first press among
     the chords after it, since from that press on _landed_index gives a later
     chord. (math.inf, None) for the song's last chord, or when no chord after
     it has a press, whose stretch runs to the last row."""
-    later = [c for c in chords[k + 1:] if c["index"] in reach]
-    if not later:
+    if derived is None:
+        derived = _Derived(chords, reach)
+    nxt = derived.after[k + 1]
+    if nxt is None:
         return math.inf, None
-    nxt = min(later, key=lambda c: reach[c["index"]].earliest_ms)
     return reach[nxt["index"]].earliest_ms, nxt
 
 
-def _stretch_end_text(chords: list, k: int, reach: dict) -> str:
+def _stretch_end_text(chords: list, k: int, reach: dict,
+                      derived: _Derived | None = None) -> str:
     """_stretch_end as the report prints it."""
-    end_ms, nxt = _stretch_end(chords, k, reach)
+    end_ms, nxt = _stretch_end(chords, k, reach, derived)
     if nxt is None:
         return "the last row"
     return f"chord {nxt['index']}'s first press at {format_ms(end_ms)}"
 
 
-def _rows_until(rows: list, start_row: int, end_ms: float) -> list:
-    """The rows from `start_row` on whose clock is before `end_ms`."""
+def _rows_until(rows: list, start_row: int, end_ms: float,
+                clocks: list | None = None) -> list:
+    """The rows from `start_row` on whose clock is before `end_ms`. `clocks`,
+    the rows' clocks when they never go back, finds the end by bisection."""
+    if clocks is not None:
+        return rows[start_row:max(start_row, bisect.bisect_left(clocks, end_ms, start_row))]
     return [r for r in rows[start_row:] if _ms(r) < end_ms]
 
 
 def _check_activation(report: Report, rows: list, act: _Activation,
-                      deact_ms: float | None, chords: list, reach: dict) -> None:
+                      deact_ms: float | None, chords: list, reach: dict,
+                      derived: _Derived | None = None) -> None:
     """One activation's checks. `deact_ms` is the path activation's
     `deact_ms` (its deactivation node), None when the path has no activation
     to match it. The doubling and the end time are looked for from the flip
@@ -603,15 +636,16 @@ def _check_activation(report: Report, rows: list, act: _Activation,
     n = act.number
     flip = rows[act.flip_row]
     flip_ms = _ms(flip)
-    chord_ms = [c["ms"] for c in chords]
+    derived = derived or _Derived(chords, reach, rows)
+    chord_ms = derived.ms
 
     if act.flip_row == 0:
         report.check(False, f"  activation {n} was already on at the watch's first row "
                      f"({format_ms(flip_ms)}); its start was not seen")
         return
-    flip_chord = _landed_index(chords, chord_ms, flip_ms, reach)
-    flip_end_ms, _ = _stretch_end(chords, flip_chord, reach)
-    window = _rows_until(rows, act.flip_row, flip_end_ms)
+    flip_chord = _landed_index(chords, chord_ms, flip_ms, reach, derived)
+    flip_end_ms, _ = _stretch_end(chords, flip_chord, reach, derived)
+    window = _rows_until(rows, act.flip_row, flip_end_ms, derived.clocks)
     base = rows[act.flip_row - 1]["sp_mult_u32"]
     doubled = next((r for r in window if r["sp_mult_u32"] == base * sp_multiplier()), None)
     if doubled is not None:
@@ -655,9 +689,9 @@ def _check_activation(report: Report, rows: list, act: _Activation,
                     f"{format_ms(drop_ms)}, difference {drop_ms - deact_ms:+.1f} ms")
 
     held = last_active["sp_mult_u32"]
-    end_chord = _landed_index(chords, chord_ms, end_ms, reach)
-    end_stretch_ms, _ = _stretch_end(chords, end_chord, reach)
-    near_end = _rows_until(rows, act.drop_row - 1, end_stretch_ms)
+    end_chord = _landed_index(chords, chord_ms, end_ms, reach, derived)
+    end_stretch_ms, _ = _stretch_end(chords, end_chord, reach, derived)
+    near_end = _rows_until(rows, act.drop_row - 1, end_stretch_ms, derived.clocks)
     halved = next((r for r in near_end if r["sp_mult_u32"] * sp_multiplier() == held), None)
     if halved is not None:
         report.check(True, f"  activation {n} multiplier halves at the end: {held} -> "
@@ -666,11 +700,12 @@ def _check_activation(report: Report, rows: list, act: _Activation,
         seen = sorted({r["sp_mult_u32"] for r in near_end})
         report.check(False, f"  activation {n} multiplier halves at the end: {held} "
                      f"before, {seen} up to "
-                     f"{_stretch_end_text(chords, end_chord, reach)}")
+                     f"{_stretch_end_text(chords, end_chord, reach, derived)}")
 
 
 def _check_end_chord(report: Report, rows: list, act: _Activation, want: dict,
-                     chords: list, reach: dict) -> None:
+                     chords: list, reach: dict,
+                     derived: _Derived | None = None) -> None:
     """The last chord the game paid inside this Star Power against Hydra's
     deactivation chord (D319 item 2). The game's is the chord the game's end
     time belongs to (_landed_chord); Hydra's is the last chord its score JSON
@@ -688,7 +723,8 @@ def _check_end_chord(report: Report, rows: list, act: _Activation, want: dict,
                      f"Hydra's deactivation: {_chord_label(deact)}")
         return
     end_ms = C.s_to_ms(rows[act.drop_row - 1]["sp_end_s"])
-    game = _landed_chord(chords, [c["ms"] for c in chords], end_ms, reach)
+    derived = derived or _Derived(chords, reach)
+    game = _landed_chord(chords, derived.ms, end_ms, reach, derived)
     game_text = _chord_label(game) if game is not None else "none"
     report.check(game is not None and game["index"] == deact["index"],
                  f"  activation {n} end chord: game end {format_ms(end_ms)}, the game's "
@@ -697,11 +733,12 @@ def _check_end_chord(report: Report, rows: list, act: _Activation, want: dict,
 
 
 def _check_activations(report: Report, rows: list, score: dict,
-                       reach: dict) -> float | None:
+                       reach: dict, derived: _Derived | None = None) -> float | None:
     """The per-activation checks. Returns the clock ms at which the game's
     activations first part from the path's, or None when they never do."""
     chords = score["chords"]
-    chord_ms = [c["ms"] for c in chords]
+    derived = derived or _Derived(chords, reach, rows)
+    chord_ms = derived.ms
     by_tick = {c["tick"]: c for c in chords}
     path = score["activations"]
     game = find_activations(rows)
@@ -723,14 +760,14 @@ def _check_activations(report: Report, rows: list, score: dict,
         flip_ms = _ms(rows[act.flip_row])
         report.note(f"Activation {act.number} at clock {format_ms(flip_ms)}:")
         _check_activation(report, rows, act, want["deact_ms"] if want else None,
-                          chords, reach)
+                          chords, reach, derived)
 
-        landed = _landed_chord(chords, chord_ms, flip_ms, reach)
+        landed = _landed_chord(chords, chord_ms, flip_ms, reach, derived)
         landed_tick = landed["tick"] if landed else None
         if want is not None and landed_tick == want["act_tick"]:
             report.check(True, f"  activation {act.number} on the path's chord: "
                          f"{_chord_label(landed)}")
-            _check_end_chord(report, rows, act, want, chords, reach)
+            _check_end_chord(report, rows, act, want, chords, reach, derived)
             continue
 
         landed_text = (f"tick {landed_tick}" if landed is not None
@@ -912,9 +949,10 @@ def _compare_into(report: Report, rows: list, score: dict, resolution: int,
                         f"the checks assume one pass through the song")
             break
 
-    _check_phrase_rises(report, rows, chords, amount_col, max_col, reach)
+    derived = _Derived(chords, reach, rows)
+    _check_phrase_rises(report, rows, chords, amount_col, max_col, reach, derived)
     _check_sp_max(report, rows, max_col, resolution, sp_bar_ticks)
-    parted_ms = _check_activations(report, rows, score, reach)
+    parted_ms = _check_activations(report, rows, score, reach, derived)
     _check_multipliers(report, rows, chords, parted_ms, reach)
     _slip_note(report, chords, parted_ms, reach)
 

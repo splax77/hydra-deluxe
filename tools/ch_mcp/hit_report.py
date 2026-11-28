@@ -125,20 +125,20 @@ def _hit_note_ms(row: TraceRow) -> float:
     return s_to_ms(float(row.values["note_time_s"]))
 
 
-_TIMES: dict = {}
+def chord_times(chords: Sequence[play_chart.Chord]) -> List[float]:
+    """The ms of each chord, in order. A report that asks note_chord once per
+    hit row lists them once and passes them in."""
+    return [c.ms for c in chords]
 
 
-def note_chord(chords: Sequence[play_chart.Chord], note_ms: float) -> play_chart.Chord:
+def note_chord(chords: Sequence[play_chart.Chord], note_ms: float,
+               times: Optional[Sequence[float]] = None) -> play_chart.Chord:
     """The schedule chord whose ms is nearest a note's time; the earlier of
     two as near. The game's note time and Hydra's chord ms come from two
     computations of one chart time, so they are compared by nearness, not
-    equality. The chord times are listed once per chord list, because a
-    traced run asks this once for each of its hit rows."""
-    cached = _TIMES.get(id(chords))
-    if cached is None or cached[0] is not chords:
-        cached = (chords, [c.ms for c in chords])
-        _TIMES[id(chords)] = cached
-    times = cached[1]
+    equality. `times` is chord_times(chords) when the caller has it."""
+    if times is None:
+        times = chord_times(chords)
     i = bisect.bisect_left(times, note_ms)
     near = [k for k in (i - 1, i) if 0 <= k < len(chords)]
     return chords[min(near, key=lambda k: (abs(times[k] - note_ms), k))]
@@ -165,11 +165,12 @@ def _at(row: TraceRow) -> str:
     return f"frame {row.frame}, clock {sp_compare.format_ms(row.clock_ms)}"
 
 
-def row_text(row: TraceRow, chords: Sequence[play_chart.Chord]) -> str:
+def row_text(row: TraceRow, chords: Sequence[play_chart.Chord],
+             times: Optional[Sequence[float]] = None) -> str:
     """One trace row as the report prints it, with the cells it carries."""
     v = row.values
     if row.kind == HIT:
-        chord = note_chord(chords, _hit_note_ms(row))
+        chord = note_chord(chords, _hit_note_ms(row), times)
         return (f"hit: chord {chord.index}'s note at {sp_compare.format_ms(_hit_note_ms(row))}, "
                 f"pad 0x{_int(v['pad']):X}, flags 0x{_int(v['flags']):X}, pads pressed "
                 f"0x{_int(v['engine_pads']):X}; {_at(row)}")
@@ -188,10 +189,11 @@ def steal_lines(hits: Sequence[TraceRow], granted: set, by_frame: dict,
     """Each hit, not a grant, whose note's chord is not one its frame's
     presses were sent for."""
     out = []
+    times = chord_times(chords)
     for row in hits:
         if _is_grant(row, granted):
             continue
-        chord = note_chord(chords, _hit_note_ms(row))
+        chord = note_chord(chords, _hit_note_ms(row), times)
         presses = by_frame.get(row.frame)
         if presses and chord.index in presses:
             continue
@@ -205,7 +207,8 @@ def steal_lines(hits: Sequence[TraceRow], granted: set, by_frame: dict,
 def grant_lines(hits: Sequence[TraceRow], granted: set,
                 chords: Sequence[play_chart.Chord]) -> List[str]:
     """Each hit the miss handler granted, as a grant, not a press."""
-    return ["granted, not pressed: " + row_text(row, chords)
+    times = chord_times(chords)
+    return ["granted, not pressed: " + row_text(row, chords, times)
             for row in hits if _is_grant(row, granted)]
 
 
@@ -251,19 +254,26 @@ def off_phrase_lines(report: sp_compare.Report, score_chords: Sequence[dict], re
     own, in clock order."""
     if not off_phrase_ends(report, score_chords):
         return []
-    chord_ms = [c["ms"] for c in score_chords]
-    landed = [(sp_compare._landed_index(score_chords, chord_ms, r.clock_ms, reach), r)
-              for r in sorted(rows, key=lambda r: (r.clock_ms, r.frame))]
+    derived = sp_compare._Derived(score_chords, reach)
+    times = chord_times(chords)
+    ordered = sorted(rows, key=lambda r: (r.clock_ms, r.frame))
+    # The rows of each chord position, each with its place in clock order.
+    at_chord: dict = {}
+    for n, r in enumerate(ordered):
+        at = sp_compare._landed_index(score_chords, derived.ms, r.clock_ms, reach, derived)
+        at_chord.setdefault(at, []).append((n, r))
     ends = [k for k, c in enumerate(score_chords) if c["is_sp_phrase_end"]]
     out = []
     for k in off_phrase_ends(report, score_chords):
-        before = max((e for e in ends if e < k), default=-1)
-        inside = [r for at, r in landed if before < at <= k]
+        e = bisect.bisect_left(ends, k) - 1
+        before = ends[e] if e >= 0 else -1
+        found = [nr for at in range(before + 1, k + 1) for nr in at_chord.get(at, ())]
+        inside = [r for _, r in sorted(found, key=lambda nr: nr[0])]
         start = ("the song's start" if before < 0
                  else f"phrase end chord {score_chords[before]['index']}")
         out.append(f"phrase end chord {score_chords[k]['index']} (OFF in sp_compare): "
                    f"{len(inside)} rows after {start}")
-        out.extend("  " + row_text(r, chords) for r in inside)
+        out.extend("  " + row_text(r, chords, times) for r in inside)
     return out
 
 
