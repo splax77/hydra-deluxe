@@ -791,3 +791,75 @@ TEST_CASE("ch agents: the import check catches a file reader added to a real age
         CHECK(hydra::starts_with(f[0], kMenuAgent + ":" + std::to_string(n) + ": "));
     }
 }
+
+// ------------------------------------------- reading by name, and no address
+// Ported from the by-name and launch cases of the former Python test of the
+// agents. An agent reads a field by its name and never by a raw offset (the
+// user's rulings 2 and 5 of 2026-10-30 allow writes and method calls, not
+// reads by offset). The launch agent holds no address: every RVA arrives in
+// its arm message, from launch_patch.json.
+
+namespace {
+
+const char* const kLaunchPatch = "tools/ch_mcp/launch_patch.json";
+const std::string kLaunchCore = "launch_core.ts";
+
+// Every line of an agent that reads by raw offset, as (line number, line).
+std::vector<std::pair<int, std::string>> offset_read_findings(const std::string& text) {
+    static const std::regex rx(R"(add\(0x)", kRx);
+    std::vector<std::pair<int, std::string>> found;
+    for (std::sregex_iterator it(text.begin(), text.end(), rx), end; it != end; ++it) {
+        const int n = line_number(text, static_cast<size_t>(it->position(0)));
+        found.push_back({n, line_at(text, n)});
+    }
+    return found;
+}
+
+// Every hex number written in `text`, as the line it sits on.
+std::vector<std::string> hex_literal_lines(const std::string& text) {
+    static const std::regex rx(R"(\b0x[0-9A-Fa-f]+\b)", kRx);
+    std::vector<std::string> found;
+    for (std::sregex_iterator it(text.begin(), text.end(), rx), end; it != end; ++it)
+        found.push_back(line_at(text, line_number(text, static_cast<size_t>(it->position(0)))));
+    return found;
+}
+
+}  // namespace
+
+TEST_CASE("ch agents: no agent reads by offset") {
+    const std::vector<Agent> all = agents();
+    for (const char* name : {"clock.ts", "state.ts", "menu.ts", "kit.ts"}) agent_named(all, name);
+    for (const Agent& a : all) {
+        CAPTURE(a.name);
+        CHECK(offset_read_findings(a.text).empty());
+    }
+}
+
+TEST_CASE("ch agents: the offset check catches a read added to a real agent") {
+    const std::string clock = agent_named(agents(), "clock.ts").text;
+    REQUIRE(offset_read_findings(clock).empty());
+    const std::string bad = "const v = gm.handle.add(0x70).readDouble();";
+    std::string text = clock;
+    if (!text.empty() && text.back() != '\n') text += '\n';
+    text += bad + "\n";
+    CHECK(offset_read_findings(text) ==
+          std::vector<std::pair<int, std::string>>{{line_number(text, text.size() - 1), bad}});
+}
+
+TEST_CASE("ch agents: launch.ts's list is launch_patch.json's calls, and neither launch file holds an address") {
+    const std::vector<Agent> all = agents();
+    const std::string& launch = agent_named(all, kLaunchListed).text;
+    const std::string& core = agent_named(all, kLaunchCore).text;
+    const nlohmann::json data =
+        nlohmann::json::parse(hydra::read_file_text((sourcetree::root() / fs::u8path(kLaunchPatch)).u8string()));
+    std::vector<std::string> named;
+    for (const nlohmann::json& c : data.at("calls")) named.push_back(c.at("name").get<std::string>());
+    REQUIRE_FALSE(named.empty());
+    CHECK(allowed_calls(launch) == named);
+    CHECK(allowed_calls(core).empty());
+    CHECK(hex_literal_lines(launch).empty());
+    CHECK(hex_literal_lines(core).empty());
+    // The check reads a hex number when one is there.
+    CHECK(hex_literal_lines(launch + "\nconst at = 0xFE5F50;\n") ==
+          std::vector<std::string>{"const at = 0xFE5F50;"});
+}
