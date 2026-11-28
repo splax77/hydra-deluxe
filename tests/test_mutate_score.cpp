@@ -8,6 +8,7 @@
 #include "doctest.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <set>
