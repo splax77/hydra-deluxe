@@ -674,10 +674,11 @@ TEST_CASE("schedule: each activation carries its two ends from their own accesso
                 CHECK(j["window_end_tick"].is_null());
             }
             if (deact != window_end) ++differ;
-            for (const auto& [key, value] : j.items()) {
+            for (auto it = j.begin(); it != j.end(); ++it) {
+                const std::string key = it.key();
                 if (key.find("end") == std::string::npos || ends.count(key) > 0) continue;
                 INFO(key);
-                CHECK((value.is_array() || value.is_object()));
+                CHECK((it->is_array() || it->is_object()));
             }
         }
     });
