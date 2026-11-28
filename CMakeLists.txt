@@ -975,6 +975,7 @@ add_library(hydra_precheck_lib STATIC
     tools/precheck/changed_names.cpp
     tools/precheck/test_pick.cpp
     tools/precheck/blind_copy.cpp
+    tools/precheck/blind_seams.cpp
     tools/precheck/text.h
     # The single-owner scan's engine, the one reader of the scan rows. It is
     # compiled here only; hydra_tests' scan gets it by linking this library.

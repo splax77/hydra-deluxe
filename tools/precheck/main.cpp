@@ -8,6 +8,7 @@
 //   hydra_precheck [--repo <folder>] --tests [range]
 //   hydra_precheck [--repo <folder>] --changed-tests [range]
 //   hydra_precheck [--repo <folder>] --blind-copy <commit> <dest> [--preamble <file>]
+//   hydra_precheck [--repo <folder>] --seams <file>
 //
 // --range defaults to main...HEAD and --repo to the current folder. A single
 // bare argument is read as the range. It never writes to the repository.
@@ -16,6 +17,8 @@
 // touches that test_file and is_cpp (range.h) both accept. A file the range
 // deletes is not printed.
 // --blind-copy writes the blind auditor's copy of a commit (blind_copy.h).
+// --seams prints each line of a C++ file, a path under --repo, that a seam
+// form finds, as "<line> | <label>, <label>" (blind_seams.h).
 
 #include <fcntl.h>
 #include <io.h>
@@ -33,6 +36,7 @@
 #include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "precheck/blind_copy.h"
+#include "precheck/blind_seams.h"
 #include "precheck/check_rows.h"
 #include "precheck/checks.h"
 #include "precheck/code_mask.h"
@@ -56,6 +60,7 @@ struct Options {
     bool changed_tests = false;
     std::vector<std::string> blind_copy;  // the commit and the destination, when given
     std::optional<std::string> preamble;
+    std::string seams_file;
     bool help = false;
 };
 
@@ -66,7 +71,8 @@ const char* const kUsage =
     "       hydra_precheck --code-mask <file>\n"
     "       hydra_precheck [--repo <folder>] --tests [range]\n"
     "       hydra_precheck [--repo <folder>] --changed-tests [range]\n"
-    "       hydra_precheck [--repo <folder>] --blind-copy <commit> <dest> [--preamble <file>]\n";
+    "       hydra_precheck [--repo <folder>] --blind-copy <commit> <dest> [--preamble <file>]\n"
+    "       hydra_precheck [--repo <folder>] --seams <file>\n";
 
 Options parse_options(const std::vector<std::string>& args) {
     Options o;
@@ -91,6 +97,7 @@ Options parse_options(const std::vector<std::string>& args) {
             o.blind_copy.push_back(value());
             o.blind_copy.push_back(value());
         } else if (a == "--preamble") o.preamble = value();
+        else if (a == "--seams") o.seams_file = value();
         else if (a == "--help" || a == "-h") o.help = true;
         else if (!a.empty() && a[0] == '-') throw std::invalid_argument(hydra::unknown_option_line(a));
         else if (!o.range_given) {
@@ -102,13 +109,32 @@ Options parse_options(const std::vector<std::string>& args) {
     if (o.preamble && o.blind_copy.empty()) throw std::invalid_argument("--preamble goes with --blind-copy");
     if (!o.blind_copy.empty() && (o.tests || o.changed_tests || o.range_given || o.whole_tree))
         throw std::invalid_argument("--blind-copy takes a commit and a destination, not a range or another mode");
+    if (!o.seams_file.empty() &&
+        (o.tests || o.changed_tests || o.range_given || o.whole_tree || !o.blind_copy.empty()))
+        throw std::invalid_argument("--seams takes one file, not a range or another mode");
     return o;
 }
 
-int print_code_mask(const std::string& file) {
+std::string read_whole(const std::string& file) {
     std::ifstream in(hydra::os_path(file), std::ios::binary);
     if (!in) throw std::runtime_error("cannot read " + file);
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+// One line per line of `file` (a path under `repo`) that a seam form finds.
+int print_seams(const std::string& repo, const std::string& file) {
+    const std::vector<precheck::SeamForm> forms =
+        precheck::parse_seam_forms(read_whole(hydra::join_folder(repo, precheck::kSeamFormsFile)));
+    for (const precheck::SeamHit& h : precheck::find_seams(read_whole(hydra::join_folder(repo, file)), file, forms)) {
+        std::cout << h.line << " | ";
+        for (size_t i = 0; i < h.labels.size(); ++i) std::cout << (i ? ", " : "") << h.labels[i];
+        std::cout << "\n";
+    }
+    return 0;
+}
+
+int print_code_mask(const std::string& file) {
+    const std::string text = read_whole(file);
     const std::optional<std::string> masked = precheck::code_mask(text, file);
     if (!masked) throw std::runtime_error("--code-mask reads C++ and Python files only, not " + file);
     std::cout << *masked;
@@ -142,6 +168,7 @@ int run(const Options& o) {
         return 0;
     }
     if (!o.code_mask_file.empty()) return print_code_mask(o.code_mask_file);
+    if (!o.seams_file.empty()) return print_seams(o.repo, o.seams_file);
 
     const std::set<int> disabled = parse_disable(o.disable);
     Repo repo(o.repo);
