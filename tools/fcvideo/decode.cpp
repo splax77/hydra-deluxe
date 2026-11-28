@@ -38,11 +38,16 @@ public:
         SetHandleInformation(err_read_, HANDLE_FLAG_INHERIT, 0);
         HANDLE in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
                                 OPEN_EXISTING, 0, nullptr);
+        if (in == INVALID_HANDLE_VALUE) {
+            CloseHandle(out_write);
+            CloseHandle(err_write);
+            throw RunError("could not open the null device to start " + p.ffmpeg);
+        }
         std::vector<std::wstring> wargs;
         for (const std::string& a : args) wargs.push_back(hydra::utf8_to_wide(a));
         hydra::app::ChildStdio stdio{in, out_write, err_write};
         try {
-            process_ = hydra::app::start_child_process(hydra::utf8_to_wide(p.ffmpeg), wargs, &stdio);
+            process_ = hydra::app::start_child_process(hydra::win32_path(p.ffmpeg), wargs, &stdio);
         } catch (const std::exception& e) {
             CloseHandle(in);
             CloseHandle(out_write);

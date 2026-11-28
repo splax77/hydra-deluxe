@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <filesystem>
+#include <system_error>
 #include <cstdio>
 #include <numeric>
 #include <sstream>
@@ -389,7 +391,8 @@ Alignment align(const Programs& p, const std::string& video, const VideoInfo& in
         if (pr.unread.empty() && declared_speed != 1.0) {
             write_wav(wav, raw, kRate);
             raw = decode_audio(p, wav, 0, 0, std::llround(kStretchS * kRate), kRate, 1.0 / declared_speed);
-            DeleteFileW(hydra::utf8_to_wide(wav).c_str());
+            std::error_code ignored;
+            std::filesystem::remove(hydra::os_path(wav), ignored);
         }
         if (pr.unread.empty()) stretches[i] = to_float(raw);
         wave.probes.push_back(pr);
