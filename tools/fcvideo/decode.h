@@ -23,8 +23,8 @@ struct RunError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// Where ffmpeg is. ffprobe is not always installed beside it (C:\ytdl holds
-// ffmpeg.exe alone), so ffmpeg answers the stream questions too.
+// Where ffmpeg is. ffprobe is not always installed beside it (a download of
+// ffmpeg.exe alone has none), so ffmpeg answers the stream questions too.
 struct Programs {
     std::string ffmpeg;
 };

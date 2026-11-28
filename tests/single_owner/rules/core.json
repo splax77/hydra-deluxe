@@ -162,6 +162,10 @@
         {
           "file": "tools/mutate/runner.cpp",
           "why": "command_word converts one doctest argument for the child's command line, not a path; its paths go through win32_path and os_path"
+        },
+        {
+          "file": "tools/fcvideo/decode.cpp",
+          "why": "wide_args converts ffmpeg's command-line text (options, filters and the video's name that ffmpeg itself opens), not a path this program opens; the ffmpeg program's own path goes through win32_path"
         }
       ],
       "must_match": [
@@ -186,6 +190,12 @@
       "owner_files": [
         "src/platform/core/winstr.cpp",
         "src/platform/core/winstr.h"
+      ],
+      "exempt": [
+        {
+          "file": "tools/fcvideo/decode.cpp",
+          "why": "it opens the null device NUL, a device name and no file, which win32_path's long-path prefix would break; its paths go through win32_path"
+        }
       ],
       "must_match": [
         "HANDLE h = CreateFileW(w.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);",

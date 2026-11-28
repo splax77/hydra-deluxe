@@ -153,7 +153,7 @@ TEST_CASE("fcvideo hud: the score search finds the pixels that change with a dig
         for (int y = 5; y < 10; ++y)
             for (int x = 10; x < 15; ++x) g.px[static_cast<size_t>(y) * w + x] = 50.0f + tens;
         // A flashing pad: a block at x 30-35 that flips every step, digit or not.
-        const float flash = (i % 2) ? 200.0f : 20.0f;
+        const float flash = (i % 2) ? 180.0f : 20.0f;
         for (int y = 2; y < 18; ++y)
             for (int x = 30; x < 36; ++x) g.px[static_cast<size_t>(y) * w + x] = flash;
         means.push_back(g);

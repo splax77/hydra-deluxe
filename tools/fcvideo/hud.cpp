@@ -6,6 +6,10 @@ namespace fcvideo {
 
 namespace {
 
+// How many decimal places a score total can have: the most digits an int64_t
+// holds. A limit of the number type, not a fact about the game.
+constexpr int kMaxPlaces = 19;
+
 Rect rect_from(const nlohmann::json& a, const std::string& path, const std::string& what) {
     if (!a.is_array() || a.size() != 4) throw RunError(path + ": " + what + " is not [x, y, w, h]");
     return Rect{a[0].get<int>(), a[1].get<int>(), a[2].get<int>(), a[3].get<int>()};
@@ -85,7 +89,7 @@ std::vector<QuietStretch> quiet_stretches(const std::vector<ShownTotal>& chords,
 
 uint32_t changed_places(int64_t a, int64_t b) {
     uint32_t mask = 0;
-    for (int p = 0; p < 19 && (a > 0 || b > 0 || p == 0); ++p) {
+    for (int p = 0; p < kMaxPlaces && (a > 0 || b > 0 || p == 0); ++p) {
         // Place p is drawn when it is the ones place or the total reaches it.
         const bool drawn_a = p == 0 || a > 0, drawn_b = p == 0 || b > 0;
         if (drawn_a != drawn_b || (a % 10) != (b % 10)) mask |= 1u << p;
@@ -112,7 +116,7 @@ ScoreActivity score_activity(const std::vector<Grey>& means, const std::vector<Q
     std::vector<uint32_t> masks;
     for (size_t i = 1; i < steps; ++i) masks.push_back(changed_places(stretches[i - 1].shown, stretches[i].shown));
 
-    for (int p = 0; p < 19; ++p) {
+    for (int p = 0; p < kMaxPlaces; ++p) {
         size_t on = 0, off = 0;
         for (uint32_t m : masks) {
             if ((m >> p) & 1u)
