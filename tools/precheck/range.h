@@ -28,6 +28,8 @@ bool is_cpp_implementation(const std::string& file);
 // the extension's case as the scan does; only test_file and skipped_file
 // ignore case.
 bool is_py(const std::string& file);
+// Is this a TypeScript file (the Frida agents)? Asked of the same function.
+bool is_ts(const std::string& file);
 // Is this a test file? Any file that is not a test is production code.
 bool test_file(const std::string& file);
 // Is this one of the scan's own files, whose strings and literals are pattern
