@@ -846,8 +846,6 @@ constexpr const char* kListSep = " | ";
 constexpr const char* kQuoteSep = " || ";
 constexpr const char* kTestCaseWord = "yes";
 
-bool is_newest_copy(const std::string& cell) { return cell == "yes" || cell == "tie"; }
-
 // The column `name` of `table`, or a refusal that names `file`.
 size_t need_column(const Table& table, const std::string& name, const char* file) {
     const auto col = table.column(name);
@@ -886,6 +884,11 @@ std::string clean_cell(const std::string& cell) {
 }
 
 }  // namespace
+
+bool is_newest_copy(const std::string& cell) {
+    static const std::set<std::string> kNewestWords = {"yes", "tie"};
+    return kNewestWords.count(cell) != 0;
+}
 
 const std::vector<std::string>& hit_columns() {
     static const std::vector<std::string> cols = {"hit",       "via",     "hook", "declared type", "body read",

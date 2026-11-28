@@ -273,6 +273,11 @@ struct HitRow {
     std::string note;
 };
 
+// Whether a matched.tsv "newest copy" cell (blind_records.h,
+// NewestPick::newest) names one of a test's newest records, alone ("yes") or
+// in a tie ("tie").
+bool is_newest_copy(const std::string& cell);
+
 // The columns of hits.tsv and joined.tsv, in order.
 const std::vector<std::string>& hit_columns();
 const std::vector<std::string>& joined_columns();
