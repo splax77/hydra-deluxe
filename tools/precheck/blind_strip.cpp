@@ -199,8 +199,7 @@ BlindStrip blind_strip() {
         std::string out = strip_comments(bytes, *reading);
         const std::vector<int> leaks = comment_leaks(out, *reading);
         if (!leaks.empty()) {
-            std::string what = "a comment is left on line";
-            what += leaks.size() == 1 ? " " : "s ";
+            std::string what = "comment text is left after the strip, at line: ";
             for (size_t i = 0; i < leaks.size(); ++i) what += (i ? ", " : "") + std::to_string(leaks[i]);
             throw std::runtime_error(what);
         }
