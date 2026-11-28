@@ -25,7 +25,9 @@ struct CannotCheck : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// The plan's B2: the seven update tests of records/C13.md lines 551-664.
+// The plan's B2: the seven update tests of records/C13.md lines 551-664
+// (docs/superpowers/plans/2026-11-20-script-first-recheck.md, bar B2, removed;
+// `git show 4aa54d316:docs/superpowers/plans/2026-11-20-script-first-recheck.md`).
 constexpr const char* kB2File = "C13.md";
 constexpr int kB2First = 551;
 constexpr int kB2Last = 664;

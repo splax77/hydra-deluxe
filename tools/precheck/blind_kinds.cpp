@@ -935,8 +935,11 @@ namespace {
 
 // How many lines a hit line may be followed through (a ScopedHook statement
 // to its hook's line, a member to its initialiser, a wrapper to the hits in
-// its definition) before the sorter stops. It ends a chain that leads back
-// to itself; the depth is the one the K1 task's brief set.
+// its definition) before the sorter stops. It protects against a chain that
+// leads back to itself, such as a wrapper whose definition holds a hit on the
+// wrapper's own line, which would follow forever. A real chain is a wrapper
+// to a statement in its definition to that statement's hook, three hops at
+// most, so the limit only has to sit above that.
 constexpr int kMaxFollow = 6;
 
 // What every followed line is read against: the copy, coverage.tsv's
