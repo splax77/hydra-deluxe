@@ -33,6 +33,11 @@ These are labels the user clicked in this session. They are not filed rulings, a
 1. "Allow hydra_platform". `hydra_platform` is the one Hydra library a walled tool may link, with its include path narrowed to its own headers. Every other Hydra library and any include path into `src/` is refused. TW1's wall case enforces it.
 2. "Tools own them". An owner-map row that is not about the game is answered inside the rebuilt tool itself. That covers facts read raw from the running game, the machine, files, git, and a tool's own output format. Game facts are read raw and never worked out from a chart. Rows that are game or Hydra questions come back to the user one at a time.
 3. "Hold for CH1". Not used by this plan; it concerns TS1b.
+4. "keep it" (Question 1, typed). The far list stays, rebuilt as `hydra_replay far-squeezes`. SQ1 goes ahead.
+5. "Keep 10,000 ms" (the reach). A squeeze-in lists every phrase whose last note falls after the Star Power end and no more than 10,000 ms after it, with a per-run option to change that. A squeeze-out lists every phrase collected during the window.
+6. "Drop it (Recommended)" (Question 2). "Required frontend" is dropped. The far list prints only the engine's figures for each phrase: the gap, the effective size with its tier and verdict (`effective_backend_ms`, `tier_for`), and the even split (`equal_room_lead_ms`).
+
+Question 3 and SM0's rows M1 to M8 are still open.
 
 The parent plan's answers also hold: "Both go" (both side repos lose their Python), "Replace, then delete", and "Yes, refuse it" (agents cannot start Python).
 
