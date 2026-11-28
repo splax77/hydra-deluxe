@@ -247,6 +247,16 @@ Pass: the game's recorded score equals 38,880,215 and the settings line passes. 
 
 ## Questions
 
+**Answered 2026-11-27, session 39b8f4a1-c2d8-4077-8702-485c969b4fe4.** The user chose in a question box:
+1. "Yes, that's fine": the early cymbal stays. A gem with no aim goes on the first read inside its band.
+2. "Press late (Recommended)": a gem whose whole band a long frame skipped is still pressed on the next read, and the run report names it.
+3. "Keep the stop (Recommended)": the schedule writes no file and names the chord.
+4. "Stop (Recommended)": a squeeze Hydra marks not feasible stops the schedule.
+5. "Bring it back (Recommended)": a chord's gems are grouped lower multiplier first where it crosses a multiplier step, in the engine's `Chord::note_list(true)` order (owner-map row O6, engine half), and stay one press otherwise.
+6. Not asked: the user's D269 call 4 settles it ("there should never be two different answers for where star power ends. ever."). End bands read the one end, the deactivation node each payment names. On an early squeeze-out the squeezed-out chord is the first note Hydra counts after that end, not a second end. In the old schedule, activation 5's chord 1343 sits exactly on its deactivation node (5,350.414 ms) and has no payment, while the squeezed-out chord 1342 (5,348.876 ms) takes `late_gem_band`. The engine comment on `Activation::window_end_tick()` (`src/core/model.h:730`), "where this window's Star Power is over as played", is wording to look at separately. It is not a plan question.
+
+The questions as they were put follow.
+
 1. A note on a Star Power end, or just after one, goes down on the first read inside its band, as you chose. Where no earlier note on its pad holds it back, that is a full window early: chord 9981's green cymbal is hit about 48 ms before its place, while chords near 9964 are playing, and its kick and red are hit about 2.6 ms before the end. 251 chords sit on an end and 112 just after. Hydra's score does not change. Is the early cymbal what you want to see?
 2. When a long frame skips a note's whole band, should the bot still press the note on the next read, or leave it unpressed? Pressing late keeps the combo where the note's window is still open, but a note that had to land before a Star Power end is then paid without Star Power. Leaving it is a miss and breaks the combo. Today the bot presses late. Either way the run report names the note. A real case: chord 9980's kick, red and blue cymbal are aimed 2.899 ms before the end, so one read step over 2.9 ms carries them past it. Live-6 had steps of 6.9, 7.8 and 16.4 ms (cause 16 and row D10).
 3. Before commit 52d2d6b90, when the schedule could not put a press where Hydra counted it, it still wrote the file and listed the points it expected to lose. Now it writes no file and names the chord. Nobody asked you. Keep the stop, or bring back the list?
