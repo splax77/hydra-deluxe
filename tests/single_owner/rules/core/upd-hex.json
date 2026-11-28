@@ -2,14 +2,14 @@
   "rules": [
     {
       "question": "How are hash or digest bytes written as lowercase hex?",
-      "owner": "hex_lower in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "hex_lower in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "hex_lower",
       "date": "2026-10-22",
       "decision": "derive-once review rule (docs/agents/derive-once-review.md), UPD-T2b-R",
       "added_by": "upd-t2b-review",
       "pattern": "\"0123456789abcdef\"\\s*;",
-      "owner_files": ["src/core/strutil.cpp"],
+      "owner_files": ["src/platform/core/strutil.cpp"],
       "scope": ["src"],
       "must_match": [
         "static const char* kHexDigits = \"0123456789abcdef\";",

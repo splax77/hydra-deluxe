@@ -1007,8 +1007,8 @@
     },
     {
       "question": "What does a tool print for an option it does not know?",
-      "owner": "unknown_option_line in src/core/unknown_option.h",
-      "owner_file": "src/core/unknown_option.h",
+      "owner": "unknown_option_line in src/platform/core/unknown_option.h",
+      "owner_file": "src/platform/core/unknown_option.h",
       "owner_symbol": "unknown_option_line",
       "date": "2026-10-30",
       "decision": "D271 item 6 (one line, one helper) and D276 item 5 (the wording)",
@@ -1027,7 +1027,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/unknown_option.h",
+          "file": "src/platform/core/unknown_option.h",
           "line_text": "return \"Unknown option: \" + option;",
           "why": "unknown_option_line, the owner"
         }
@@ -1335,8 +1335,8 @@
     },
     {
       "question": "What text turns an INI setting on or off?",
-      "owner": "parse_bool in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "parse_bool in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "parse_bool",
       "date": "2026-10-04",
       "decision": "audit finding 68 (code-only: on/off text is 0 or 1 only), phase 7 task SE1",
@@ -1353,12 +1353,12 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "if (text == \"1\") return true;",
           "why": "parse_bool, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "if (text == \"0\") return false;",
           "why": "parse_bool, the owner"
         }
@@ -1528,8 +1528,8 @@
     },
     {
       "question": "How is text compared ignoring ASCII case, and which bytes are whitespace?",
-      "owner": "lower_ascii, equals_ci, starts_with(_ci), ends_with(_ci) and is_ascii_space in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "lower_ascii, equals_ci, starts_with(_ci), ends_with(_ci) and is_ascii_space in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "lower_ascii",
       "date": "2026-10-04",
       "decision": "audit finding 201; phase 6 task J2-1 (D53)",
@@ -1548,37 +1548,37 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "char lower_ascii(char c) {",
           "why": "lower_ascii, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool is_ascii_space(char c) {",
           "why": "is_ascii_space, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool equals_ci(std::string_view a, std::string_view b) {",
           "why": "equals_ci, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool starts_with(std::string_view s, std::string_view prefix) {",
           "why": "starts_with, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool starts_with_ci(std::string_view s, std::string_view prefix) {",
           "why": "starts_with_ci, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool ends_with(std::string_view s, std::string_view suffix) {",
           "why": "ends_with, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool ends_with_ci(std::string_view s, std::string_view suffix) {",
           "why": "ends_with_ci, the owner"
         },
@@ -1592,8 +1592,8 @@
     },
     {
       "question": "How is a scanned path keyed in the scan snapshot?",
-      "owner": "relative_slash_path in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "relative_slash_path in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "relative_slash_path",
       "date": "2026-10-04",
       "decision": "audit finding 274; phase 6 task J2-1 (D53, D54)",
@@ -1616,7 +1616,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "path = path.substr(root.size() + 1);",
           "why": "relative_slash_path, the owner"
         }
@@ -1630,8 +1630,8 @@
     },
     {
       "question": "Does a string end with a tail?",
-      "owner": "ends_with and ends_with_ci in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "ends_with and ends_with_ci in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "ends_with",
       "date": "2026-10-08",
       "decision": "derive-once review of RW-T7 (finding 1)",
@@ -1651,12 +1651,12 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;",
           "why": "ends_with, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "return s.size() >= suffix.size() && equals_ci(s.substr(s.size() - suffix.size()), suffix);",
           "why": "ends_with_ci, the owner"
         }

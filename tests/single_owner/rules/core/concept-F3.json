@@ -2,8 +2,8 @@
   "rules": [
     {
       "question": "What text is a decimal number in a hand-edited file?",
-      "owner": "parse_finite_number in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "parse_finite_number in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "parse_finite_number",
       "date": "2026-10-11",
       "decision": "D114 item 8 (M73, concept audit 2026-10-11)",
@@ -23,8 +23,8 @@
     },
     {
       "question": "What text is a number of seconds in a GUI test command (timeout, wait)?",
-      "owner": "parse_finite_number in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "parse_finite_number in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "parse_finite_number",
       "date": "2026-10-14",
       "decision": "ADR 0030: timeout and wait take a finite number and nothing else, read as every Hydra number is (D114 item 8)",
