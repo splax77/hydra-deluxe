@@ -280,7 +280,7 @@ struct HitRow {
 // One file of a blind copy (blind_copy.h), read once. Its view's `code` is
 // the masked code every step reads, and the view's line_of turns an offset in
 // it into a line.
-struct CopyFile {
+struct KindsFile {
     std::string path;               // the repo path, without the copy's leading "code/"
     View view;                      // views.h
     std::vector<Definition> defs;   // definitions.h, names only
@@ -298,7 +298,7 @@ public:
     explicit KindsCopy(std::string root);
     // The file at repo path `path` under the copy's code/, or null when the
     // copy holds no such file.
-    const CopyFile* file(const std::string& path);
+    const KindsFile* file(const std::string& path);
     // The C++ files (range.h, is_cpp) under the copy's code/<folder>, as repo
     // paths: a folder's own files in byte order, then each subfolder's in
     // byte order of its name.
@@ -314,7 +314,7 @@ public:
 
 private:
     std::string root_;
-    std::map<std::string, std::optional<CopyFile>> files_;
+    std::map<std::string, std::optional<KindsFile>> files_;
     std::optional<std::map<std::string, std::string>> aliases_;
     std::optional<std::vector<std::string>> test_headers_;
 };
@@ -335,7 +335,7 @@ private:
 // function around the hit gives one row per call of that function in the
 // copy's tests/, each with that call's place as its via cell, sorted by the
 // argument the call hands; a call already followed is not followed again.
-std::vector<HitRow> sort_hit(KindsCopy& copy, const CopyFile& file, size_t word_begin, const std::string& hook,
+std::vector<HitRow> sort_hit(KindsCopy& copy, const KindsFile& file, size_t word_begin, const std::string& hook,
                              const std::optional<HookShape>& shape, HitRow row);
 
 // The hit lines of a seams.tsv, as (file, line), in that order.
@@ -357,7 +357,7 @@ using HitLines = std::set<std::pair<std::string, int>>;
 // declares a variable of a type (step 5, a wrapper) takes the rows of each
 // line of `hit_lines` inside the type's definition and the paired file's
 // units that name it with "::", each once. Definitions are the copy's
-// top_units (CopyFile::units). A line is followed only so far, then is one
+// top_units (KindsFile::units). A line is followed only so far, then is one
 // unsorted row.
 std::vector<HitRow> sort_hit_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
                                   const HitLines& hit_lines, const std::string& path, int line);

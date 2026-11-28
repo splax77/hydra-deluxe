@@ -672,7 +672,7 @@ HitRow unsorted(HitRow row, std::string note) {
 // For a hook word at `pos` that no "(" follows: the span of the next argument
 // of the ScopedHook-installing call the word is the first argument of (an
 // empty span at its ")" when it has none), or nothing.
-std::optional<Span> wrapped_replacement(KindsCopy& copy, const CopyFile& f, size_t pos) {
+std::optional<Span> wrapped_replacement(KindsCopy& copy, const KindsFile& f, size_t pos) {
     const std::string& code = f.view.code;
     const auto open = open_before(code, pos);
     if (!open || (code[*open] != '(' && code[*open] != '{')) return std::nullopt;
@@ -689,10 +689,10 @@ std::optional<Span> wrapped_replacement(KindsCopy& copy, const CopyFile& f, size
     bool ok = ident == "ScopedHook" || ident == "emplace" || word_before(code, a) == "ScopedHook";
     if (!ok) {
         // A member's initialiser: the member is declared as a ScopedHook.
-        const std::regex decl("(?:std::optional\\s*<\\s*ScopedHook\\s*>|ScopedHook)\\s+" + ident + "\\s*;");
-        std::vector<const CopyFile*> files{&f};
+        const std::regex decl(R"((?:std::optional\s*<\s*ScopedHook\s*>|ScopedHook)\s+)" + ident + R"(\s*;)");
+        std::vector<const KindsFile*> files{&f};
         for (const std::string& p : copy.paired(f.path)) files.push_back(copy.file(p));
-        for (const CopyFile* g : files) ok = ok || (g && std::regex_search(g->view.code, decl));
+        for (const KindsFile* g : files) ok = ok || (g && std::regex_search(g->view.code, decl));
     }
     if (!ok) return std::nullopt;
     if (first_end >= *close) return Span{*close, *close};
@@ -700,7 +700,7 @@ std::optional<Span> wrapped_replacement(KindsCopy& copy, const CopyFile& f, size
 }
 
 // `row` sorted by the body of `lam`, read in `g`.
-HitRow sorted_by_body(const CopyFile& g, const Lambda& lam, const std::string& hook, HitRow row) {
+HitRow sorted_by_body(const KindsFile& g, const Lambda& lam, const std::string& hook, HitRow row) {
     row.body = g.path + ":" + std::to_string(g.view.line_of(lam.body_begin - 1)) + "-" +
                std::to_string(g.view.line_of(lam.body_end));
     const BodySort s = sort_body(g.view.code, lam, hook, g.defined);
@@ -715,12 +715,12 @@ bool is_identifier(const std::string& s) {
     return std::all_of(s.begin(), s.end(), word_char);
 }
 
-std::vector<HitRow> sort_replacement(KindsCopy& copy, const CopyFile& f, Span span, const std::string& hook,
+std::vector<HitRow> sort_replacement(KindsCopy& copy, const KindsFile& f, Span span, const std::string& hook,
                                      const HitRow& row, std::set<std::string>& followed);
 
 // The replacement `name` is a parameter of the function around `line` of
 // `f`: one row per call of that function in the copy's tests/.
-std::vector<HitRow> per_caller(KindsCopy& copy, const CopyFile& f, int line, const std::string& name,
+std::vector<HitRow> per_caller(KindsCopy& copy, const KindsFile& f, int line, const std::string& name,
                                const std::string& hook, const HitRow& row, std::set<std::string>& followed) {
     const Definition* around = nullptr;
     for (const Definition& d : f.defs) {
@@ -752,7 +752,7 @@ std::vector<HitRow> per_caller(KindsCopy& copy, const CopyFile& f, int line, con
 
     std::vector<HitRow> rows;
     for (const std::string& p : copy.cpp_files_under("tests")) {
-        const CopyFile* g = copy.file(p);
+        const KindsFile* g = copy.file(p);
         if (!g) continue;
         const std::string& gc = g->view.code;
         for (size_t i = gc.find(fn); i != std::string::npos; i = gc.find(fn, i + 1)) {
@@ -779,7 +779,7 @@ std::vector<HitRow> per_caller(KindsCopy& copy, const CopyFile& f, int line, con
 }
 
 // Step 3 for the replacement at `span` of `f`'s masked code.
-std::vector<HitRow> sort_replacement(KindsCopy& copy, const CopyFile& f, Span span, const std::string& hook,
+std::vector<HitRow> sort_replacement(KindsCopy& copy, const KindsFile& f, Span span, const std::string& hook,
                                      const HitRow& row, std::set<std::string>& followed) {
     const std::string& code = f.view.code;
     const std::string e = hydra::trim(code.substr(span.first, span.second - span.first));
@@ -800,7 +800,7 @@ std::vector<HitRow> sort_replacement(KindsCopy& copy, const CopyFile& f, Span sp
         }
         bool defined = false;
         for (const std::string& p : places) {
-            const CopyFile* g = copy.file(p);
+            const KindsFile* g = copy.file(p);
             if (!g) continue;
             defined = defined || g->defined.count(name) != 0;
             if (const auto lam = helper_lambda(g->view.code, name)) return {sorted_by_body(*g, *lam, hook, row)};
@@ -839,13 +839,13 @@ std::optional<int> line_number_of(const std::string& text) {
 
 KindsCopy::KindsCopy(std::string root) : root_(std::move(root)) {}
 
-const CopyFile* KindsCopy::file(const std::string& path) {
+const KindsFile* KindsCopy::file(const std::string& path) {
     auto it = files_.find(path);
     if (it == files_.end()) {
-        std::optional<CopyFile> got;
+        std::optional<KindsFile> got;
         const auto real = copy_file(root_, "code/" + path);
         if (real && hydra::file_exists_utf8(*real) && !hydra::is_directory_utf8(*real)) {
-            CopyFile f;
+            KindsFile f;
             f.path = path;
             f.view = make_view(tip_text_form(hydra::read_file_text(*real)), view_lang(path));
             if (is_cpp(path)) {
@@ -874,7 +874,7 @@ const std::map<std::string, std::string>& KindsCopy::aliases() {
         std::map<std::string, std::string> all;
         for (const std::string& p : cpp_files_under("src")) {
             if (!is_cpp_header(p)) continue;
-            if (const CopyFile* f = file(p)) {
+            if (const KindsFile* f = file(p)) {
                 for (const auto& [name, type] : using_aliases(f->view.code)) all.emplace(name, one_space(type));
             }
         }
@@ -901,7 +901,7 @@ std::vector<std::string> KindsCopy::paired(const std::string& path) {
     return {other};
 }
 
-std::vector<HitRow> sort_hit(KindsCopy& copy, const CopyFile& file, size_t word_begin, const std::string& hook,
+std::vector<HitRow> sort_hit(KindsCopy& copy, const KindsFile& file, size_t word_begin, const std::string& hook,
                              const std::optional<HookShape>& shape, HitRow row) {
     row.hook = hook;
     const std::string& code = file.view.code;
@@ -957,14 +957,14 @@ std::regex_constants::match_flag_type from_at(size_t a) {
 
 // The offsets of `u`, a unit of `f`: the start of its first line to the end
 // of its last.
-Span unit_span(const CopyFile& f, const Unit& u) {
+Span unit_span(const KindsFile& f, const Unit& u) {
     const size_t a = f.view.line_starts[static_cast<size_t>(u.start - 1)];
     const size_t b = f.view.line_starts[static_cast<size_t>(u.end - 1)] + f.view.line(f.view.code, u.end).size();
     return {a, b};
 }
 
 // The unit of `f` that holds line `line`, or null.
-const Unit* unit_at(const CopyFile& f, int line) {
+const Unit* unit_at(const KindsFile& f, int line) {
     for (const Unit& u : f.units)
         if (u.start <= line && line <= u.end) return &u;
     return nullptr;
@@ -990,15 +990,15 @@ bool head_names(const std::string& head, const std::string& name) {
 
 // The definitions with a body named `name` (head_names), in `near`, its
 // paired file, then the copy's tests/ headers, each file once.
-std::vector<std::pair<const CopyFile*, const Unit*>> find_units(KindsCopy& copy, const std::string& name,
+std::vector<std::pair<const KindsFile*, const Unit*>> find_units(KindsCopy& copy, const std::string& name,
                                                                 const std::string& near) {
     std::vector<std::string> places{near};
     for (const std::string& p : copy.paired(near)) places.push_back(p);
     for (const std::string& p : copy.test_headers())
         if (std::find(places.begin(), places.end(), p) == places.end()) places.push_back(p);
-    std::vector<std::pair<const CopyFile*, const Unit*>> out;
+    std::vector<std::pair<const KindsFile*, const Unit*>> out;
     for (const std::string& p : places) {
-        const CopyFile* g = copy.file(p);
+        const KindsFile* g = copy.file(p);
         if (!g) continue;
         for (const Unit& u : g->units) {
             const size_t brace = u.code.find('{');
@@ -1013,7 +1013,7 @@ std::vector<std::pair<const CopyFile*, const Unit*>> find_units(KindsCopy& copy,
 // The code of the statement that starts at the start of line `line` of `f`:
 // up to its ";" outside every bracket, or to the bracket that closes one
 // opened before the line, or to the file's end.
-std::string statement_from(const CopyFile& f, int line) {
+std::string statement_from(const KindsFile& f, int line) {
     const std::string& code = f.view.code;
     const size_t s = f.view.line_starts[static_cast<size_t>(line - 1)];
     int depth = 0;
@@ -1052,15 +1052,15 @@ std::string hook_word_of(const std::string& first) {
 // its initialiser's hook: an initialiser or .emplace of that name in the unit
 // around the line, or in a unit of the paired file with the same name that
 // names it with "::" (a constructor defined in the class's .cpp).
-std::vector<HitRow> member(const Follow& fo, const CopyFile& f, int line, const std::string& name, int depth,
+std::vector<HitRow> member(const Follow& fo, const KindsFile& f, int line, const std::string& name, int depth,
                            HitRow row) {
-    const std::regex init("\\b" + name + "\\s*(?:\\.emplace\\s*\\(|[({])");
-    std::vector<std::pair<const CopyFile*, Span>> places;
+    const std::regex init(R"(\b)" + name + R"(\s*(?:\.emplace\s*\(|[({]))");
+    std::vector<std::pair<const KindsFile*, Span>> places;
     if (const Unit* u = unit_at(f, line)) {
         places.emplace_back(&f, unit_span(f, *u));
-        const std::regex qualified("\\b" + u->name + "\\s*::");
+        const std::regex qualified(R"(\b)" + u->name + R"(\s*::)");
         for (const std::string& p : fo.copy.paired(f.path)) {
-            const CopyFile* g = fo.copy.file(p);
+            const KindsFile* g = fo.copy.file(p);
             if (!g) continue;
             for (const Unit& gu : g->units)
                 if (gu.name == u->name && std::regex_search(gu.code, qualified)) places.emplace_back(g, unit_span(*g, gu));
@@ -1094,7 +1094,7 @@ std::vector<HitRow> member(const Follow& fo, const CopyFile& f, int line, const 
 
 // A line that gets its ScopedHook from the helper `name` takes the rows of
 // the hook word the helper's `return ScopedHook(<hook>, ...)` names.
-std::vector<HitRow> from_hook_helper(const Follow& fo, const CopyFile& f, const std::string& name, int depth,
+std::vector<HitRow> from_hook_helper(const Follow& fo, const KindsFile& f, const std::string& name, int depth,
                                      HitRow row) {
     static const std::regex returned(R"(\breturn\s+ScopedHook\s*[({])");
     for (const auto& [g, u] : find_units(fo.copy, name, f.path)) {
@@ -1120,20 +1120,20 @@ std::vector<HitRow> from_hook_helper(const Follow& fo, const CopyFile& f, const 
 // of every hit line inside the type's first definition that holds one (with
 // the paired file's units that name it with "::"), each line's row once per
 // place it was read through, outcome and body.
-std::vector<HitRow> wrapper(const Follow& fo, const CopyFile& f, int line, const std::string& name, int depth,
+std::vector<HitRow> wrapper(const Follow& fo, const KindsFile& f, int line, const std::string& name, int depth,
                             HitRow row) {
     struct Range {
-        const CopyFile* file;
+        const KindsFile* file;
         int first;
         int last;
     };
-    const std::regex qualified("\\b" + name + "\\s*::");
+    const std::regex qualified(R"(\b)" + name + R"(\s*::)");
     std::vector<HitRow> rows;
     std::set<std::tuple<std::string, std::string, std::string>> seen;
     for (const auto& [g, u] : find_units(fo.copy, name, f.path)) {
         std::vector<Range> ranges{{g, u->start, u->end}};
         for (const std::string& p : fo.copy.paired(g->path)) {
-            const CopyFile* h = fo.copy.file(p);
+            const KindsFile* h = fo.copy.file(p);
             if (!h) continue;
             for (const Unit& hu : h->units)
                 if (std::regex_search(hu.code.substr(0, hu.code.find('{')), qualified))
@@ -1160,7 +1160,7 @@ std::vector<HitRow> wrapper(const Follow& fo, const CopyFile& f, int line, const
 // Step 4: a hit line with no hook word, `line` of `f`, takes the kind of the
 // hook it belongs to (the recheck plan's "Step 4"). A selected-> assignment
 // hands the code a value with no hook at all, so it is fake data.
-std::vector<HitRow> sort_no_hook(const Follow& fo, const CopyFile& f, int line, int depth, HitRow row) {
+std::vector<HitRow> sort_no_hook(const Follow& fo, const KindsFile& f, int line, int depth, HitRow row) {
     static const std::regex selected(R"(selected->\w+\s*=[^=])");
     static const std::regex member_decl(
         R"(^\s*(?:const\s+)?(?:std::optional\s*<\s*ScopedHook\s*>|ScopedHook)\s+(\w+)\s*;)");
@@ -1203,7 +1203,7 @@ std::vector<HitRow> sort_line(const Follow& fo, const std::string& path, int lin
     HitRow row;
     row.hit = path + ":" + std::to_string(line);
     row.via = via;
-    const CopyFile* f = copy.file(path);
+    const KindsFile* f = copy.file(path);
     if (!f) return {unsorted(row, "file not in the copy")};
     if (depth > kMaxFollow) return {unsorted(row, "followed too far")};
     if (line < 1 || line > f->view.line_count()) return {unsorted(row, "the file has no such line")};
@@ -1213,7 +1213,7 @@ std::vector<HitRow> sort_line(const Follow& fo, const std::string& path, int lin
     if (const auto it = declared_at.find(word->second); it != declared_at.end()) {
         const size_t colon = it->second.rfind(':');
         if (colon != std::string::npos) {
-            const CopyFile* d = copy.file(it->second.substr(0, colon));
+            const KindsFile* d = copy.file(it->second.substr(0, colon));
             const auto n = line_number_of(it->second.substr(colon + 1));
             if (d && n) shape = read_hook_declaration(d->view.code, *n, word->second, copy.aliases());
         }
