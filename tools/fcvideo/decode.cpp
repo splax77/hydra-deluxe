@@ -25,6 +25,14 @@ namespace fcvideo {
 
 namespace {
 
+// ffmpeg's arguments as Windows takes them; both ways of running ffmpeg below
+// call this.
+std::vector<std::wstring> wide_args(const std::vector<std::string>& args) {
+    std::vector<std::wstring> wargs;
+    for (const std::string& a : args) wargs.push_back(hydra::utf8_to_wide(a));
+    return wargs;
+}
+
 // ffmpeg running with its output read a piece at a time, for a pass the
 // reader may stop part-way (run_ffmpeg below runs a pass to its end). Standard
 // input is the null device. The error text is read on its own thread so a
@@ -45,8 +53,7 @@ public:
             CloseHandle(err_write);
             throw RunError("could not open the null device to start " + p.ffmpeg);
         }
-        std::vector<std::wstring> wargs;
-        for (const std::string& a : args) wargs.push_back(hydra::utf8_to_wide(a));
+        const std::vector<std::wstring> wargs = wide_args(args);
         hydra::app::ChildStdio stdio{in, out_write, err_write};
         try {
             process_ = hydra::app::start_child_process(hydra::win32_path(p.ffmpeg), wargs, &stdio);
@@ -125,10 +132,8 @@ private:
 // ffmpeg run to its end through hydra_platform's run_program, for a pass whose
 // whole output is wanted at once. The streaming passes use Ffmpeg above.
 hydra::app::ProgramOutput run_ffmpeg(const Programs& p, const std::vector<std::string>& args) {
-    std::vector<std::wstring> wargs;
-    for (const std::string& a : args) wargs.push_back(hydra::utf8_to_wide(a));
     try {
-        return hydra::app::run_program(hydra::win32_path(p.ffmpeg), wargs);
+        return hydra::app::run_program(hydra::win32_path(p.ffmpeg), wide_args(args));
     } catch (const std::exception& e) {
         throw RunError("could not start " + p.ffmpeg + ": " + e.what());
     }
