@@ -688,16 +688,19 @@ def kit_press(agent: FA.LiveAgent, *, request_lock: Optional[threading.Lock] = N
 #   frame_probe seconds, clock_addr, elements, read, hold_frames, cap_s,
 #               write_at (FRAME_PROBE_WRITE_ATS; required, no default)
 # The agent answers any other type as unknown. An entry: seq, index (the
-# chord), at_ms (the time it should be judged at), elements (each id and
-# value, as a press message's), after_seq (null on a head), and the band and
-# window play_entry carries, which the agent does not read.
-# press_schedule.ts's contract block says what each means.
+# chord), at_ms (its aim, or null for a press with none), band (absent when
+# the press has none), elements (each id and value, as a press message's),
+# after_seq (null on a head), and the window play_entry carries, which the
+# agent does not read. press_schedule.ts's contract block says what each
+# means and how the agent picks a read from them.
 #
 # The agent's events, sent with no id: either one event payload with a
 # `kind`, or {"type": "play_events", "events": [event, ...]} for a frame's batch
 # (kit.ts, task IG2, picks which). Event kinds (the event's `kind`):
 #   skipped  seqs, count, clock_ms   (once, on the first frame)
-#   sent     seq, index, clock_ms_at_press, down_frame, up_frame, down_ms,
+#   past_band  seq, index, band, clock_ms   (on the read a press goes down
+#            on, when that read is past its band's back edge)
+#   sent    seq, index, clock_ms_at_press, down_frame, up_frame, down_ms,
 #            up_ms, score_before, score_after (null when play stopped first),
 #            frame_gap_ms (null on the first read), step_ms and
 #            predicted_judge_ms (both null: the pad read predicts nothing),
@@ -725,6 +728,7 @@ FRAME_PROBE_TYPE = "frame_probe"
 PLAY_EVENTS_TYPE = "play_events"
 EVENT_SKIPPED = "skipped"
 EVENT_SENT = "sent"
+EVENT_PAST_BAND = "past_band"
 EVENT_STOP = "stop"
 # Made here from a batch's `error`; the agent sends no event of this kind.
 EVENT_ERROR = "agent_error"
@@ -830,15 +834,16 @@ FRAME_PROBE_MARKS = (
 
 def play_entry(seq: int, press: Any, after_seq: Optional[int]) -> dict:
     """One `play` entry for a play_chart.Press: its `seq`, its chord, its
-    judge target (Press.at_ms, with no offset: D339 item 5), its band and its
-    chord's window when it has them, its kit elements at its `axes`, and for
-    a later order group the seq of the group it follows. It sends no send
-    time and no gap: the agent presses on the first pad read at or past
-    at_ms. The band and window are the schedule's engine values, carried for
-    the record; the agent decides nothing from them."""
+    aim (Press.at_ms, with no offset: D339 item 5, or None when the press's
+    aim_ms is None), its band and its chord's window when it has them, its
+    kit elements at its `axes`, and for a later order group the seq of the
+    group it follows. It sends no send time and no gap. The aim and band are
+    the schedule's engine values, and press_schedule.ts picks the read from
+    them; the window is carried for the record."""
     elements = press_message([lane_element(lane) for lane in press.lanes],
                              values=press.axes)["elements"]
-    entry = {"seq": seq, "index": press.index, "at_ms": press.at_ms, "elements": elements,
+    at_ms = None if press.aim_ms is None else press.at_ms
+    entry = {"seq": seq, "index": press.index, "at_ms": at_ms, "elements": elements,
              "after_seq": after_seq}
     if press.band is not None:
         entry["band"] = dict(press.band)

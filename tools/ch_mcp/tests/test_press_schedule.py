@@ -80,9 +80,10 @@ def band(from_ms, to_ms, from_strict=False):
 
 
 def entry(seq, at_ms, pad=SNARE, *, index=None, band=None, window=None, after_seq=None):
-    """One schedule entry. Its chord index is its seq unless given. A `band`
-    or `window` (a (front, back) pair) is carried as kit_tools.play_entry
-    carries them; the scheduler reads neither."""
+    """One schedule entry. Its chord index is its seq unless given; `at_ms`
+    None is an entry with no aim. A `band` or `window` (a (front, back) pair)
+    is carried as kit_tools.play_entry carries them; the scheduler reads the
+    band and not the window."""
     e = {
         "seq": seq,
         "index": seq if index is None else index,
@@ -177,10 +178,14 @@ def stop_event(result):
 
 
 def press_events(out):
-    """Every press event of a run, in order: every event but the skip and
-    the stop."""
+    """Every press event of a run, in order: every event but the skip, the
+    stop and the past-band reports."""
     return [e for r in out for e in r.get("events", [])
-            if e["kind"] not in ("skipped", "stop")]
+            if e["kind"] not in ("skipped", "stop", "past_band")]
+
+
+def past_band_events(out):
+    return [e for r in out for e in r.get("events", []) if e["kind"] == "past_band"]
 
 
 def press_event(out, seq):
@@ -230,7 +235,8 @@ class PadReadPickTest(unittest.TestCase):
     """Task FT3's acceptance lines (docs/superpowers/plans/
     2026-11-26-frame-tied-press.md): each press goes down on the first pad
     read at or past its target, and reports that read's clock as its judged
-    time. The band and window an entry carries decide nothing."""
+    time. Here every band starts at or before its aim, so the aim decides;
+    BandRuleTest has the cases where the band does."""
 
     def assert_first_read_at_or_past(self, out, ops, entries):
         clocks = [op["clock_ms"] for op in ops]
@@ -272,19 +278,22 @@ class PadReadPickTest(unittest.TestCase):
                 out = run(play(entries, start_lead_ms=1.0), ops, stop_after=True)
                 self.assert_first_read_at_or_past(out, ops, entries)
 
-    def test_a_press_whose_band_and_window_no_read_lands_in_goes_on_the_first_read_past_its_aim(self):
+    def test_a_press_whose_band_and_window_no_read_lands_in_goes_late_and_is_named(self):
         # 10.0 ms reads from 1000.0: the band 1003.0 to 1006.0 and the window
         # 1002.0 to 1008.0 lie between the reads 1000.0 and 1010.0, so no read
         # lands in either. The press still goes down on 1010.0, the first read
-        # at or past its aim 1004.0, and nothing says it was dropped. It
-        # fails if a drop or a fallback branch comes back.
+        # at or past its aim 1004.0 (answer 2 of the band plan: press late),
+        # and a past_band event on that read names it, its band and the clock.
         ops = ticks(1000.0, 10.0, 6)
         e = entry(1, 1004.0, band=band(1003.0, 1006.0), window=(1002.0, 1008.0))
         out = run(play([e], start_lead_ms=1.0), ops, stop_after=True)
         self.assertEqual(written(out[0]), [])
         self.assertEqual(down_clock(out, ops, 1), 1010.0)
         events = [ev for r in out for ev in r["events"]]
-        self.assertEqual([ev["kind"] for ev in events], ["skipped", "sent", "stop"])
+        self.assertEqual([ev["kind"] for ev in events], ["skipped", "past_band", "sent", "stop"])
+        self.assertEqual(past_band_events(out), [
+            {"kind": "past_band", "seq": 1, "index": 1, "band": e["band"], "clock_ms": 1010.0}])
+        self.assertEqual(past_band_events([out[down_op(out, 1)]]), past_band_events(out))
         self.assertEqual(press_event(out, 1)["judged_ms"], 1010.0)
         for ev in events:
             for gone in ("no_frame_in_band", "judged_in_band", "agent_note"):
@@ -293,7 +302,7 @@ class PadReadPickTest(unittest.TestCase):
     def test_on_run_threes_slow_stretch_a_press_between_two_reads_goes_on_the_later_one(self):
         # Each press's band and window lie strictly between two logged reads,
         # so no read lands in them; each is still sent, on the first read at
-        # or past its aim.
+        # or past its aim, and named past its band.
         rows = slow_stretch()
         ops = reads_at(rows)
         entries = []
@@ -305,6 +314,8 @@ class PadReadPickTest(unittest.TestCase):
         out = run(play(entries, start_lead_ms=1.0), ops, stop_after=True)
         self.assertEqual(sorted(e["kind"] for e in press_events(out)), ["sent"] * len(entries))
         self.assert_first_read_at_or_past(out, ops, entries)
+        self.assertEqual(sorted(e["seq"] for e in past_band_events(out)),
+                         [e["seq"] for e in entries])
 
     def pad_gap(self, path, pad):
         ops = ticks(999.0, 1.0, 10)
@@ -402,17 +413,18 @@ class FramePickTest(unittest.TestCase):
         self.assertEqual(down_clock(out, ops, 1), 999.0)
         self.assertEqual(down_clock(out, ops, 2), 1002.0)
 
-    def test_two_presses_due_on_one_read_go_in_aim_order_and_a_later_group_one_read_after(self):
+    def test_two_presses_due_on_one_read_go_in_chart_order_and_a_later_group_one_read_after(self):
         # Both heads are due on the read at 1002.0 (aims 1000.5 and 1000.0),
-        # on one pad, GetButtonDown path: the earlier aim takes the read and
-        # the other waits for the pad. The kick group after the first head
-        # goes on the read after the first head's down read, with its pad free.
+        # on one pad, GetButtonDown path: chord 1, the earlier in the chart,
+        # takes the read though its aim is later, and chord 2 waits for the
+        # pad. The kick group after chord 2's head goes on the read after
+        # that head's down read, with its pad free.
         ops = ticks(996.0, 3.0, 10)
         out = run(play([entry(1, 1000.5, SNARE), entry(2, 1000.0, SNARE),
                         entry(3, 1000.0, KICK, index=2, after_seq=2)],
                        start_lead_ms=1.0), ops, stop_after=True)
-        self.assertEqual(down_clock(out, ops, 2), 1002.0)
-        self.assertEqual(down_clock(out, ops, 1), 1005.0)
+        self.assertEqual(down_clock(out, ops, 1), 1002.0)
+        self.assertEqual(down_clock(out, ops, 2), 1005.0)
         self.assertEqual(down_op(out, 3), down_op(out, 2) + 1)
 
     def later_group_frames(self, step_ms):
@@ -464,6 +476,109 @@ class FramePickTest(unittest.TestCase):
             e = {**entry(1, 1000.0), key: 1000.0}
             out = run_raw(play([e]), [])
             self.assertIn(f'gives "{key}"', out[-1]["error"])
+
+
+@unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
+class BandRuleTest(unittest.TestCase):
+    """Task T3 of docs/plans/2026-11-27-press-schedule-bands.md: an entry goes
+    down on the first pad read inside its band, at or past its aim when it
+    has one, and after its order allows."""
+
+    def down_at(self, entries, ops, **numbers):
+        out = run(play(entries, start_lead_ms=1.0, **numbers), ops, stop_after=True)
+        return out, {e["seq"]: down_clock(out, ops, e["seq"]) for e in entries}
+
+    def test_an_aimed_gem_goes_on_the_first_read_at_or_past_its_aim_inside_its_band(self):
+        # 1.0 ms reads from 990.0; the band opens at 995.0, the aim is 1000.5.
+        # The reads 995.0 to 1000.0 are inside the band and before the aim,
+        # and send nothing; 1001.0 sends it.
+        ops = ticks(990.0, 1.0, 30)
+        out, got = self.down_at([entry(1, 1000.5, band=band(995.0, 1010.0))], ops)
+        self.assertEqual(got[1], 1001.0)
+        self.assertEqual(down_op(out, 1), [op["clock_ms"] for op in ops].index(1001.0))
+        self.assertEqual(past_band_events(out), [])
+
+    def test_a_gem_with_no_aim_goes_on_the_first_read_inside_its_band(self):
+        ops = ticks(990.0, 1.0, 30)
+        # A front between two reads: the read after it.
+        self.assertEqual(self.down_at([entry(1, None, band=band(1000.5, 1010.0))], ops)[1][1],
+                         1001.0)
+        # A front on a read is inside the band.
+        self.assertEqual(self.down_at([entry(1, None, band=band(1001.0, 1010.0))], ops)[1][1],
+                         1001.0)
+        # A strict front on a read is not: the read after it.
+        self.assertEqual(
+            self.down_at([entry(1, None, band=band(1001.0, 1010.0, True))], ops)[1][1], 1002.0)
+
+    def test_an_aim_before_a_strict_front_waits_for_the_first_read_past_the_front(self):
+        # A squeeze-out's late gem: its aim is its band's strict front.
+        ops = ticks(990.0, 1.0, 30)
+        got = self.down_at([entry(1, 1001.0, band=band(1001.0, 1010.0, True))], ops)[1]
+        self.assertEqual(got[1], 1002.0)
+
+    def test_an_entry_with_no_aim_and_no_band_is_refused(self):
+        out = run_raw(play([entry(1, None)]), ticks(990.0, 1.0, 3))
+        self.assertIn('no "at_ms" and no "band"', out[-1]["error"])
+
+    def pad_wait(self, path, pad):
+        # Chord 1 on `pad` aims at 1005.0. Chord 2 on the same pad has no aim
+        # and a band open from 997.0, past the start lead after the first
+        # read, so only its pad order holds it back.
+        ops = ticks(995.0, 1.0, 30)
+        entries = [entry(1, 1005.0, pad, band=band(997.0,1020.0)),
+                   entry(2, None, pad, band=band(997.0,1020.0))]
+        return self.down_at(entries, ops, pad_path=path)[1]
+
+    def test_a_gem_waits_for_the_earlier_gem_on_its_pad_by_the_pad_paths_rule(self):
+        self.assertEqual(self.pad_wait(PAD_DOWN, SNARE), {1: 1005.0, 2: 1006.0})
+        self.assertEqual(self.pad_wait(PAD_HELD, SNARE), {1: 1005.0, 2: 1007.0})
+        for path in (PAD_DOWN, PAD_HELD):
+            with self.subTest(path=path):
+                self.assertEqual(self.pad_wait(path, KICK), {1: 1005.0, 2: 1006.0})
+
+    def test_a_gem_on_another_pad_does_not_wait(self):
+        ops = ticks(995.0, 1.0, 30)
+        got = self.down_at([entry(1, 1005.0, SNARE, band=band(997.0,1020.0)),
+                            entry(2, None, TOM, band=band(997.0,1020.0))], ops)[1]
+        self.assertEqual(got, {1: 1005.0, 2: 997.0})
+
+    def test_the_activating_gem_goes_before_the_chords_other_gems(self):
+        # The chord's other gems have no aim and a band open long before the
+        # activating gem's aim; they still go on the read after it.
+        ops = ticks(995.0, 1.0, 30)
+        got = self.down_at([entry(1, 1005.0, SNARE, index=7, band=band(997.0,1020.0)),
+                            entry(2, None, TOM, index=7, band=band(997.0,1020.0),
+                                  after_seq=1)], ops)[1]
+        self.assertEqual(got, {1: 1005.0, 2: 1006.0})
+
+    def test_a_long_frame_that_skips_a_whole_band_presses_late_and_names_it(self):
+        # The longest step of run 3's slow stretch; the band lies strictly
+        # inside it, so the first read inside or past it is the read after.
+        rows = slow_stretch()
+        k = max(range(len(rows) - 1), key=lambda i: rows[i + 1][1] - rows[i][1])
+        a, b = rows[k][1], rows[k + 1][1]
+        self.assertGreater(k, 0)
+        gem = entry(1, None, band=band(a + 0.25 * (b - a), a + 0.5 * (b - a)))
+        ops = reads_at(rows)
+        out = run(play([gem], start_lead_ms=0.0), ops, stop_after=True)
+        self.assertEqual(down_clock(out, ops, 1), b)
+        self.assertEqual(press_event(out, 1)["kind"], "sent")
+        self.assertEqual(past_band_events(out), [
+            {"kind": "past_band", "seq": 1, "index": 1, "band": gem["band"], "clock_ms": b}])
+
+    def test_each_read_decides_from_its_own_clock_and_no_later_one(self):
+        # The same first reads, followed by two different futures: every
+        # step up to the fork returns the same thing in both runs, so no step
+        # depended on a clock it was not handed.
+        entries = [entry(1, 1003.0, SNARE, band=band(997.0,1010.0)),
+                   entry(2, None, SNARE, band=band(997.0,1010.0)),
+                   entry(3, None, TOM, index=1, band=band(1000.5, 1004.0), after_seq=1)]
+        shared = ticks(995.0, 1.0, 10)
+        futures = (ticks(1005.0, 1.0, 10, first_frame=20, wall0=5030.0),
+                   [step(20, 1400.0, 5030.0), step(21, 1401.0, 5033.0)])
+        outs = [run(play(entries, start_lead_ms=1.0), shared + f) for f in futures]
+        self.assertEqual(outs[0][:len(shared)], outs[1][:len(shared)])
+        self.assertTrue(any(written(r) for r in outs[0][:len(shared)]))
 
 
 @unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")

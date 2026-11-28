@@ -39,10 +39,22 @@
 // a press answered on this read is judged at. Nothing is predicted, and how
 // long a frame takes changes nothing.
 //
-// A head goes down on the first pad read whose clock is at or past its at_ms,
-// as the filed in-game timing ruling has it. at_ms is the schedule's engine
-// aim, and the scheduler tests no band or window against a read: every head
-// is sent, however late its first read at or past at_ms comes.
+// An entry goes down on the first pad read that is inside its band, at or
+// past its at_ms when it has one, and after its order allows (the rule of
+// docs/plans/2026-11-27-press-schedule-bands.md, "The press rule"). The band
+// and the aim are the schedule's engine values; the scheduler only tests the
+// read it is on against them, and works out no band of its own. An entry
+// with no band is tested against its at_ms alone.
+//
+// A read past the band's back edge still sends the entry: a long frame that
+// skipped the whole band presses it late, on the next read its order allows,
+// and a "past_band" event names it (the user's answer 2 in that plan).
+//
+// Its order is two things. A later group of a chord goes down only on a read
+// after the group it follows went down, so the activating gem goes first
+// (SC-38). And on each kit element the entries go down in chart order, by
+// chord index: an entry waits while an earlier entry on one of its elements
+// is still pending.
 //
 // A press is answered "down" on one read and goes back up on the next. When
 // a pad may go down again is the game's rule (IN-119): on the GetButtonDown
@@ -57,17 +69,19 @@
 // time in song ms:
 //   seq             the entry's sequence number, unique in the schedule
 //   index           its chord's index
-//   at_ms           the time it should be judged at (the schedule's chord
-//                   time plus its aim_ms)
+//   at_ms           its aim: the earliest time it should be judged at, or
+//                   null for an entry the schedule gives no aim (it then
+//                   goes on the first read inside its band, and needs one)
+//   band            {from_ms, to_ms, from_strict}, or absent: the song times
+//                   a read may judge it at. to_ms is inside; from_ms is
+//                   inside unless from_strict
 //   elements        the kit elements it presses, each {id, value}, as the
 //                   kit's press message carries them; a number is also the
 //                   strength GetAxis is answered with
 //   after_seq       for a later order group, the seq of the group it goes
-//                   down the read after; null for a head. A later group
-//                   fires on the first read after that group's down read
-//                   whose pads are free
-// The message may also carry an entry's band and window (kit_tools.play_entry
-// says what it sends); the scheduler reads neither.
+//                   down the read after; null for a head
+// The message may also carry an entry's window (kit_tools.play_entry says
+// what it sends); the scheduler does not read it.
 //
 // What step() and stop() return (Step):
 //   write           [{seq, elements}] answered down on this read
@@ -78,6 +92,9 @@
 //   "skipped"  once, on the first read: seqs (the skipped entries' seqs,
 //              ascending),
 //              count (how many), clock_ms (the first read's clock)
+//   "past_band" on the read an entry goes down on, when that read's clock
+//              is past its band's back edge: seq, index, band (as the
+//              entry gave it) and clock_ms (the read's clock)
 //   "sent"     one per entry that went down, once its score after is read,
 //              or play stopped: seq, index, clock_ms_at_press (the clock of
 //              its down read), down_frame and up_frame (the game frame of
@@ -110,12 +127,44 @@ export interface Element {
     value: number | boolean;
 }
 
+export interface Band {
+    from_ms: number;
+    to_ms: number;
+    from_strict: boolean;
+}
+
 export interface Entry {
     seq: number;
     index: number;
-    at_ms: number;
+    at_ms: number | null;
+    band: Band | null;
     elements: Element[];
     after_seq: number | null;
+}
+
+// The first song time a read could send `e` at: its aim, or its band's front
+// edge when that is later or it has no aim. The queues are ordered by it; a
+// read at it may still be outside a strict front, which insideFront tests.
+function startMs(e: Entry): number {
+    if (e.band === null) {
+        return e.at_ms as number;
+    }
+    return e.at_ms === null ? e.band.from_ms : Math.max(e.at_ms, e.band.from_ms);
+}
+
+// Whether a read at `nowMs` is at or past `e`'s aim and not before its band.
+function mayGoAt(e: Entry, nowMs: number): boolean {
+    if (e.at_ms !== null && nowMs < e.at_ms) {
+        return false;
+    }
+    if (e.band === null) {
+        return true;
+    }
+    return e.band.from_strict ? nowMs > e.band.from_ms : nowMs >= e.band.from_ms;
+}
+
+function pastBand(e: Entry, nowMs: number): boolean {
+    return e.band !== null && nowMs > e.band.to_ms;
 }
 
 // The two Rewired reads slot 53 may ask the pads with (IN-118).
@@ -165,6 +214,8 @@ interface Slot {
     // Its place in `slots`' order, which the releases and reports of one
     // frame keep.
     order: number;
+    // Element id -> the entry before it on that element in chart order.
+    padBefore: Map<number, Slot>;
 }
 
 // The entry keys of older contracts. A sender that still gives one was built
@@ -249,12 +300,39 @@ function readEntry(raw: unknown): Entry {
             fail(`${where} gives "${gone}", which the scheduler no longer reads; see the contract above`);
         }
     }
+    const atMs = maybeNumber(o, "at_ms", where);
+    const band = readBand(o.band, where);
+    if (atMs === null && band === null) {
+        fail(`${where} has no "at_ms" and no "band", so no read can be picked for it`);
+    }
     return {
         seq, index,
-        at_ms: needNumber(o, "at_ms", where),
+        at_ms: atMs,
+        band,
         elements: checked,
         after_seq: maybeNumber(o, "after_seq", where),
     };
+}
+
+// An entry's band as the message gave it, or null when it gives none.
+function readBand(raw: unknown, where: string): Band | null {
+    if (raw === undefined || raw === null) {
+        return null;
+    }
+    if (typeof raw !== "object") {
+        fail(`${where} has a "band" that is not an object: ${JSON.stringify(raw)}`);
+    }
+    const b = raw as { [key: string]: unknown };
+    const fromMs = needNumber(b, "from_ms", `the band of ${where}`);
+    const toMs = needNumber(b, "to_ms", `the band of ${where}`);
+    if (typeof b.from_strict !== "boolean") {
+        fail(`the band of ${where} needs a true or false "from_strict": `
+             + JSON.stringify(b.from_strict));
+    }
+    if (toMs < fromMs) {
+        fail(`the band of ${where} ends at ${toMs} before it starts at ${fromMs}`);
+    }
+    return { from_ms: fromMs, to_ms: toMs, from_strict: b.from_strict as boolean };
 }
 
 function readEntries(raw: unknown): Entry[] {
@@ -276,14 +354,55 @@ function freshSlot(entry: Entry, order: number): Slot {
     return {
         entry, state: "pending", outcome: null, clockMs: null, downFrame: null, downMs: null,
         upFrame: null, upMs: null, scoreBefore: null, frameGapMs: null,
-        downRead: null, judgedMs: null, order,
+        downRead: null, judgedMs: null, order, padBefore: new Map(),
     };
 }
 
-// Pending entries in the order they are looked at: by planned judge time, so a
-// head always comes before its later groups, then by seq.
+// Pending entries in the order they are looked at: by the first time a read
+// could send them, then by seq.
 function byPlan(a: Slot, b: Slot): number {
-    return a.entry.at_ms - b.entry.at_ms || a.entry.seq - b.entry.seq;
+    return startMs(a.entry) - startMs(b.entry) || a.entry.seq - b.entry.seq;
+}
+
+// Chart order on one element: by chord index, then by seq.
+function byChart(a: Slot, b: Slot): number {
+    return a.entry.index - b.entry.index || a.entry.seq - b.entry.seq;
+}
+
+// Fills each slot's padBefore from the chart order of every element.
+function linkPads(slots: Iterable<Slot>): void {
+    const onElement = new Map<number, Slot[]>();
+    for (const s of slots) {
+        for (const el of s.entry.elements) {
+            const list = onElement.get(el.id);
+            if (list === undefined) {
+                onElement.set(el.id, [s]);
+            } else {
+                list.push(s);
+            }
+        }
+    }
+    for (const [id, list] of onElement) {
+        list.sort(byChart);
+        for (let k = 1; k < list.length; k++) {
+            list[k].padBefore.set(id, list[k - 1]);
+        }
+    }
+}
+
+// Whether an entry before `s` on one of its elements is still pending. A
+// skipped entry is passed over to the one before it.
+function waitsOnPad(s: Slot): boolean {
+    for (const [id, first] of s.padBefore) {
+        let p: Slot | undefined = first;
+        while (p !== undefined && p.outcome === "skipped") {
+            p = p.padBefore.get(id);
+        }
+        if (p !== undefined && p.state === "pending") {
+            return true;
+        }
+    }
+    return false;
 }
 
 function byOrder(a: Slot, b: Slot): number {
@@ -355,6 +474,7 @@ export class PressSchedule {
         const entries = readEntries(c.entries);
         this.slots = new Map(entries.map((e, i): [number, Slot] => [e.seq, freshSlot(e, i)]));
         this.checkHeads(this.slots);
+        linkPads(this.slots.values());
         this.held = new Map();
         this.startWall = null;
         this.lastWall = null;
@@ -425,12 +545,12 @@ export class PressSchedule {
     }
 
     // The pending slots that may act on this read, by plan: the heads whose
-    // at_ms the read's clock has reached, and the later groups whose head is
-    // settled.
+    // startMs the read's clock has reached, and the later groups whose head
+    // is settled.
     candidates(nowMs: number): Slot[] {
         const live: Slot[] = [];
         let j = this.headsFrom;
-        while (j < this.heads.length && this.heads[j].entry.at_ms <= nowMs) {
+        while (j < this.heads.length && startMs(this.heads[j].entry) <= nowMs) {
             this.examined += 1;
             if (this.heads[j].state === "pending") {
                 live.push(this.heads[j]);
@@ -535,6 +655,9 @@ export class PressSchedule {
             const s = pending[i];
             this.examined += 1;
             const e = s.entry;
+            if (!mayGoAt(e, now)) {
+                continue;
+            }
             if (e.after_seq !== null) {
                 // A later group goes down the read after the group it
                 // follows, so the game scores the groups in order (SC-38 on
@@ -549,6 +672,9 @@ export class PressSchedule {
                 }
             }
             if (e.elements.some((el) => this.held.has(el.id) || busy.has(el.id))) {
+                continue;
+            }
+            if (waitsOnPad(s)) {
                 continue;
             }
             s.state = "down";
@@ -567,6 +693,10 @@ export class PressSchedule {
                 busy.add(el.id);
             }
             out.write.push({ seq: e.seq, elements: e.elements });
+            if (pastBand(e, now)) {
+                out.events.push({ kind: "past_band", seq: e.seq, index: e.index, band: e.band,
+                                  clock_ms: clockMs });
+            }
             this.settle(s);
         }
 
@@ -640,7 +770,7 @@ export class PressSchedule {
         };
         for (const s of this.heads) {
             this.examined += 1;
-            if (!(s.entry.at_ms < clockMs + this.startLeadMs)) {
+            if (!(startMs(s.entry) < clockMs + this.startLeadMs)) {
                 break;
             }
             skip(s);
