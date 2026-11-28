@@ -310,7 +310,7 @@ std::optional<std::string> traced_name(const std::string& text, size_t at) {
             for (const std::smatch& m : unprefixed_matches(text, call)) {
                 // The declaration itself is no call.
                 const std::string before = text.substr(0, static_cast<size_t>(m.position(0)));
-                const size_t last = before.find_last_not_of(" \t\n");
+                const size_t last = before.find_last_not_of(" \t\r\n");
                 static const std::string kw = "function";
                 if (last != std::string::npos && last + 1 >= kw.size() && before.substr(last + 1 - kw.size(), kw.size()) == kw)
                     continue;
@@ -663,7 +663,7 @@ TEST_CASE("ch agents: kit.ts's list holds exactly the names in kit_methods.json"
     const size_t at = body.find("\"" + gone + "\"");
     REQUIRE(at != std::string::npos);
     size_t e = at + gone.size() + 2;
-    while (e < body.size() && (body[e] == ',' || body[e] == ' ' || body[e] == '\n')) ++e;
+    while (e < body.size() && (body[e] == ',' || body[e] == ' ' || body[e] == '\r' || body[e] == '\n')) ++e;
     body.erase(at, e - at);
     const std::string cut = kit.substr(0, static_cast<size_t>(m.position(1))) + body +
                             kit.substr(static_cast<size_t>(m.position(1) + m.length(1)));
