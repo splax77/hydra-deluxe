@@ -2106,7 +2106,7 @@ TEST_CASE("schedule: every end-band press runs from its window's front edge to i
     CHECK(seen.count("sp_end") == 1);
 }
 
-TEST_CASE("schedule: a chord paid inside that falls after an end moved earlier stops the schedule") {
+TEST_CASE("schedule: a chord paid inside that falls after an end moved earlier takes end_band at that end") {
     // The overfill shape with the squeeze-out's end one tick after chord 5
     // (tick 3073), so the anchor's early lead moves the final end before
     // chord 5's own time. Chord 4 (Yellow, tick 3068) sits between that moved
@@ -2114,8 +2114,8 @@ TEST_CASE("schedule: a chord paid inside that falls after an end moved earlier s
     // chord at tick 3080, past the end, gives chord 5 a near neighbour on
     // each side, so its side is narrow and the lead long. Both chords 3 and 4
     // are paid inside by the window. SP-29 pays chord 4 inside only if it is
-    // judged by the moved end, and no engine owner times that, so the
-    // schedule stops naming chord 4.
+    // judged by the moved end, and its window reaches past that end, so its
+    // one press is banded by end_band at it.
     Overfill o{plain_song({0, 768, 1536, 2304, 3068, 3072, 3080}), Activation{}};
     o.song.sequence[4].chord = Chord{};
     o.song.sequence[4].chord.add_note(NoteColor::Yellow);
@@ -2150,10 +2150,23 @@ TEST_CASE("schedule: a chord paid inside that falls after an end moved earlier s
     const double moved_end = schedule::squeeze_end_at_lead_ms(*g, t.lead_ms);
     REQUIRE(r.chords.at(3).ms < moved_end);
     REQUIRE(r.chords.at(4).ms > moved_end);
-    const std::string stop = schedule_stop(o.song, {&o.act}, r);
-    REQUIRE_FALSE(stop.empty());
-    CHECK(stop.find("chord 4 is paid inside the activation at") != std::string::npos);
-    CHECK(stop.find("no engine owner times it") != std::string::npos);
+    const json s = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules());
+    // Chord 4's one press is an sp_end press timed from activation 0's end.
+    std::vector<json> chord4;
+    for (const json& p : s["presses"])
+        if (p["chord"].get<int>() == 4) chord4.push_back(p);
+    REQUIRE(chord4.size() == 1);
+    CHECK(chord4[0]["rule"] == "sp_end");
+    CHECK(chord4[0]["timed_from_end"].get<size_t>() == 0);
+    // Its band is end_band at the moved end, and its own time is past that
+    // band's last point, so it has no aim.
+    const schedule::Band want = schedule::end_band(r.chords.at(4).ms, chord_times(o.song).sides_ms.at(4), moved_end);
+    const json& band = chord4[0]["band"];
+    CHECK(band["from_ms"].get<double>() == doctest::Approx(want.from_ms));
+    CHECK(band["to_ms"].get<double>() == doctest::Approx(want.to_ms));
+    CHECK(band["from_strict"].get<bool>() == want.from_strict);
+    REQUIRE(r.chords.at(4).ms >= want.to_ms);
+    CHECK(chord4[0]["aim_ms"].is_null());
 }
 
 TEST_CASE("schedule: Pitch Dark's timed squeezes keep the equal-room split") {

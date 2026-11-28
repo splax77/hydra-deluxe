@@ -284,6 +284,29 @@ std::string stop_line(const Song& song, const std::vector<const Activation*>& ac
 
 bool says(const std::string& line, const std::string& part) { return line.find(part) != std::string::npos; }
 
+// The first stored path of the corpus chart `chart`, at settings `cfg`: its
+// song, its activations in walk order, its replay and the song's chords.
+struct FirstPath {
+    const Song* song = nullptr;
+    std::vector<const Activation*> acts;
+    PathReplay pr;
+    ChordTimes chords;
+};
+
+FirstPath first_stored_path(const std::string& chart, const app::AnalysisSettings& cfg) {
+    REQUIRE_FALSE(chart.empty());
+    const Song& song = corpus::song(chart, cfg.reading());
+    const HydraRecord& rec = corpus::analyzed(chart, cfg);
+    REQUIRE_FALSE(rec.all_paths().empty());
+    const Path& path = *rec.all_paths().front();
+    FirstPath out;
+    out.song = &song;
+    for (const Activation& a : path.walk_activations()) out.acts.push_back(&a);
+    out.pr = replay_stored_path(song, path, cfg.rules);
+    out.chords = chord_times(song);
+    return out;
+}
+
 }  // namespace
 
 // ---- corpus cases ---------------------------------------------------------
@@ -565,13 +588,14 @@ TEST_CASE("schedule from engine: an anchor that is also an end stops naming the 
     CHECK(says(line, "chord 2 leads a squeeze and is also a squeeze or an end"));
 }
 
-TEST_CASE("schedule from engine: a chord paid inside after an end a lead moved earlier stops naming the chord") {
+TEST_CASE("schedule from engine: a chord paid inside after an end a lead moved earlier takes end_band with no aim") {
     // The squeeze-out's end is one tick after chord 5 (tick 3073), so the
     // clamp's early lead moves the final end before chord 5's own time.
     // Chord 4 (Yellow, tick 3068) is paid inside by the window and sits after
-    // that moved end without sitting on it (inside_moved_end): no engine owner
-    // times it. A Blue chord at tick 3080 gives chord 5 a near neighbour on
-    // each side.
+    // that moved end. Its window reaches past that end, so its press takes
+    // end_band at it, and with its chart time past the band's last point it
+    // carries no aim. A Blue chord at tick 3080 gives chord 5 a near
+    // neighbour on each side.
     Song song = plain_song({0, 768, 1536, 2304, 3068, 3072, 3080});
     song.sequence[4].chord = Chord{};
     song.sequence[4].chord.add_note(NoteColor::Yellow);
@@ -590,11 +614,31 @@ TEST_CASE("schedule from engine: a chord paid inside after an end a lead moved e
     const ReplayResult replay = replay_path(song, {w});
     REQUIRE(replay.chords.size() == 7);
     REQUIRE_FALSE(replay.chords[4].paid_by.empty());
-    const std::string line = stop_line(song, {&act}, replay, core::default_rules());
-    INFO(line);
-    REQUIRE_FALSE(line.empty());
-    CHECK(says(line, "chord 4 is paid inside the activation"));
-    CHECK(says(line, "without sitting on that end"));
+    // The moved end, from the engine's own lead for the squeeze
+    // (squeeze_judge_times, squeeze_end_at_lead_ms).
+    const ChordTimes chords = chord_times(song);
+    const std::optional<SqueezeGeometry> g = squeeze_geometry(act, 0, chords, song.timing());
+    REQUIRE(g.has_value());
+    const SqueezeJudgeTimes t = squeeze_judge_times(*g);
+    REQUIRE(t.lead_ms > 0.0);
+    const double moved_end = squeeze_end_at_lead_ms(*g, t.lead_ms);
+    REQUIRE(replay.chords[4].ms > moved_end);
+    REQUIRE(last_judge_ms(replay.chords[4].ms, chords.sides_ms[4]) > moved_end);
+
+    const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules());
+    std::vector<json> chord4;
+    for (const json& p : s["presses"])
+        if (p["chord"].get<int>() == 4) chord4.push_back(p);
+    REQUIRE(chord4.size() == 1);
+    CHECK(chord4[0]["rule"] == "sp_end");
+    CHECK(chord4[0]["gems"].get<std::vector<size_t>>() == std::vector<size_t>{0});
+    const Band want = end_band(replay.chords[4].ms, chords.sides_ms[4], moved_end);
+    const json& band = chord4[0]["band"];
+    CHECK(band["from_ms"].get<double>() == doctest::Approx(want.from_ms));
+    CHECK(band["to_ms"].get<double>() == doctest::Approx(want.to_ms));
+    CHECK(band["from_strict"].get<bool>() == want.from_strict);
+    REQUIRE(replay.chords[4].ms >= want.to_ms);
+    CHECK(chord4[0]["aim_ms"].is_null());
 }
 
 TEST_CASE("schedule from engine: feasible is the engine row's is_short for every squeeze, timed or not") {
@@ -611,16 +655,11 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
     for (const char* name : {"Mike Orlando - Tapped Out", "The Faceless - The Spiraling Void",
                              "Venetian Snares - Epidermis"}) {
         INFO(name);
-        const std::string chart = corpus::chart_named(name);
-        REQUIRE_FALSE(chart.empty());
-        const Song& song = corpus::song(chart, cfg.reading());
-        const HydraRecord& rec = corpus::analyzed(chart, cfg);
-        REQUIRE_FALSE(rec.all_paths().empty());
-        const Path& path = *rec.all_paths().front();
-        std::vector<const Activation*> acts;
-        for (const Activation& a : path.walk_activations()) acts.push_back(&a);
-        const PathReplay pr = replay_stored_path(song, path, cfg.rules);
-        const ChordTimes chords = chord_times(song);
+        const FirstPath fp = first_stored_path(corpus::chart_named(name), cfg);
+        const Song& song = *fp.song;
+        const std::vector<const Activation*>& acts = fp.acts;
+        const PathReplay& pr = fp.pr;
+        const ChordTimes& chords = fp.chords;
 
         // The first squeeze in path order the engine's row marks short, by
         // the words the stop names it with.
@@ -656,16 +695,11 @@ TEST_CASE("schedule from engine: a squeeze Hydra marks not feasible stops the sc
     // the schedule writes no file: it stops naming that squeeze's chord, its
     // anchor chord and the row's safe sum. Fails if the schedule times it.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
-    const std::string chart = corpus::chart_named("Mike Orlando - Tapped Out");
-    REQUIRE_FALSE(chart.empty());
-    const Song& song = corpus::song(chart, cfg.reading());
-    const HydraRecord& rec = corpus::analyzed(chart, cfg);
-    REQUIRE_FALSE(rec.all_paths().empty());
-    const Path& path = *rec.all_paths().front();
-    std::vector<const Activation*> acts;
-    for (const Activation& a : path.walk_activations()) acts.push_back(&a);
-    const PathReplay pr = replay_stored_path(song, path, cfg.rules);
-    const ChordTimes chords = chord_times(song);
+    const FirstPath fp = first_stored_path(corpus::chart_named("Mike Orlando - Tapped Out"), cfg);
+    const Song& song = *fp.song;
+    const std::vector<const Activation*>& acts = fp.acts;
+    const PathReplay& pr = fp.pr;
+    const ChordTimes& chords = fp.chords;
 
     // The engine's answer: each squeeze whose row reads short, by the words
     // the stop names it with.

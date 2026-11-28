@@ -8,7 +8,6 @@
 #include <stdexcept>
 
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
-#include "core/backend_value.h"   // paid_by_sp_walk, the pay at an end
 #include "core/pad_order.h"       // pad_press_order_failure (TM-50)
 #include "core/scoring.h"         // sqout_late_notes
 #include "core/squeeze_rating.h"  // steady_spans, step_transfer_scale
@@ -656,20 +655,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             const Band band = end_band(c.ms, side, e->second);
             add_groups(i, groups, band_aim_ms(band, c.ms), band, "sp_end", e->first);
             continue;
-        }
-
-        // A chord paid inside whose own time falls after an end its anchor's
-        // lead moved earlier, without sitting on that end, has no engine
-        // owner for its time.
-        for (const ReplayPayment& pay : c.paid_by) {
-            const size_t a = act_of(pay.act_tick, i);
-            if (final_shift[a] >= 0.0) continue;
-            if (chords.at(pay.act_tick) == std::optional<int>(ci)) continue;
-            const double moved_end = ms_of(pay.deact_tick) + final_shift[a];
-            if (!core::paid_by_sp_walk(offset_from_sp_end(c.ms, moved_end)))
-                stop(chord_name(i) + " is paid inside the activation at " + tick_text(pay.act_tick) +
-                     ", and its own time falls after that activation's end as its anchor's lead moves it earlier, "
-                     "without sitting on that end; no engine owner times it");
         }
         add_groups(i, groups, band_aim_ms(window, c.ms), window, "plain");
     }
