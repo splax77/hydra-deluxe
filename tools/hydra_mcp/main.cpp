@@ -30,13 +30,16 @@
 #include <tuple>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "core/winstr.h"
 #include "json.hpp"
 #include "mcp_server.h"
 #include "sqlite3.h"
+#include "store/side_files.h"
 #include "win_process.h"
 
 namespace fs = std::filesystem;
@@ -84,7 +87,6 @@ constexpr const wchar_t* kScratchSubfolder = L"claude";
 // -wal and -shm files are not on the list: the database copy already holds
 // what they hold (copy_database).
 const char* const kSnapshotFiles[] = {"hydra.db", "hydra_settings.ini", "hydra_ui.ini"};
-constexpr const char* kWalSuffix = "-wal";
 constexpr const char* kNoSession = "no session; call hydra_start";
 
 // The file in the repo's git common dir that a window session's record goes
@@ -291,19 +293,11 @@ fs::path git_common_dir(const fs::path& repo) {
     return utf8_path(trim(git(repo, {L"rev-parse", L"--path-format=absolute", L"--git-common-dir"})));
 }
 
-std::wstring folded(const fs::path& p) {
-    std::error_code ec;
-    fs::path c = fs::weakly_canonical(p, ec);
-    if (ec) c = p;
-    std::wstring s = c.make_preferred().native();
-    while (s.size() > 3 && (s.back() == L'\\' || s.back() == L'/')) s.pop_back();
-    CharLowerBuffW(s.data(), static_cast<DWORD>(s.size()));
-    return s;
-}
-
 // True when a and b name one folder, spelled either way Windows and git spell
-// it (slashes, case).
-bool same_path(const fs::path& a, const fs::path& b) { return folded(a) == folded(b); }
+// it (slashes, case): hydra::same_folder's answer.
+bool same_path(const fs::path& a, const fs::path& b) {
+    return hydra::same_folder(path_utf8(a), path_utf8(b));
+}
 
 // ---------------------------------------------------------------------------
 // The snapshot.
@@ -318,17 +312,18 @@ struct SnapshotRefused {
 // reads the database through a read-only connection and writes every
 // committed row into dest, those still in the -wal too.
 std::string copy_database(const fs::path& src, const fs::path& dest) {
-    const fs::path wal = fs::path(src.native() + widen(kWalSuffix));
-    if (!fs::is_regular_file(wal)) {
+    // with_side_files lists the file first, then its log.
+    const fs::path wal = utf8_path(hydra::store::with_side_files(path_utf8(src))[1]);
+    if (!fs::is_regular_file(hydra::os_path(wal))) {
         // No -wal: nothing has the database open, so a plain copy is whole.
         // The backup would be wrong here: a read-only open of a WAL database
         // with no -wal and -shm beside it creates them, which writes to the
         // library folder, and fails where that folder is not writable (the
         // "Read-Only Databases" section of https://www.sqlite.org/wal.html).
-        if (!CopyFileW(src.c_str(), dest.c_str(), FALSE))
+        if (!CopyFileW(hydra::win32_path(src.native()).c_str(), hydra::win32_path(dest.native()).c_str(),
+                       FALSE))
             throw SnapshotRefused{"could not copy " + path_utf8(src)};
-        return "copied as a plain file (no " + path_utf8(src.filename()) + kWalSuffix +
-               ", so nothing has it open)";
+        return "copied as a plain file (no " + path_utf8(wal.filename()) + ", so nothing has it open)";
     }
     sqlite3* source = nullptr;
     sqlite3* target = nullptr;
@@ -338,9 +333,12 @@ std::string copy_database(const fs::path& src, const fs::path& dest) {
         if (source) sqlite3_close(source);
         throw SnapshotRefused{msg};
     };
-    if (sqlite3_open_v2(path_utf8(src).c_str(), &source, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK)
+    // SQLite takes a UTF-8 path and hands it to the wide Windows calls, so a
+    // long one goes in win32_path's form.
+    if (sqlite3_open_v2(narrow(hydra::win32_path(src.native())).c_str(), &source, SQLITE_OPEN_READONLY,
+                        nullptr) != SQLITE_OK)
         fail(source, "SQLite could not open " + path_utf8(src));
-    if (sqlite3_open_v2(path_utf8(dest).c_str(), &target,
+    if (sqlite3_open_v2(narrow(hydra::win32_path(dest.native())).c_str(), &target,
                         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) != SQLITE_OK)
         fail(target, "SQLite could not create " + path_utf8(dest));
     sqlite3_backup* b = sqlite3_backup_init(target, "main", source, "main");
@@ -372,27 +370,34 @@ Snapshot snapshot_library(const std::optional<std::string>& library_dir, const f
     else if (auto e = env(kLibraryDirEnv); e && !e->empty()) lib = utf8_path(*e);
     else lib = kDefaultLibraryDir;
     const std::string db = kSnapshotFiles[0];
-    if (!fs::is_regular_file(lib / db)) throw SnapshotRefused{"no " + db + " in " + path_utf8(lib)};
+    if (!fs::is_regular_file(hydra::os_path(lib / db)))
+        throw SnapshotRefused{"no " + db + " in " + path_utf8(lib)};
     std::error_code ec;
-    fs::create_directories(dest, ec);
+    fs::create_directories(hydra::os_path(dest), ec);
     Snapshot snap;
     std::vector<std::string> lines{"snapshot of " + path_utf8(lib) + ", taken " + local_time(nullptr) + ":"};
     for (const char* name : kSnapshotFiles) {
         const fs::path src = lib / name;
-        if (!fs::is_regular_file(src)) {
+        if (!fs::is_regular_file(hydra::os_path(src))) {
             lines.push_back(std::string("  ") + name + ": not present");
             continue;
         }
         std::string how;
         if (name == db) {
             how = copy_database(src, dest / name);
-        } else if (!CopyFileW(src.c_str(), (dest / name).c_str(), FALSE)) {
+        } else if (!CopyFileW(hydra::win32_path(src.native()).c_str(),
+                              hydra::win32_path((dest / name).native()).c_str(), FALSE)) {
             throw SnapshotRefused{"could not copy " + path_utf8(src)};
         }
         WIN32_FILE_ATTRIBUTE_DATA a{};
-        GetFileAttributesExW(src.c_str(), GetFileExInfoStandard, &a);
-        const unsigned long long bytes =
-            (static_cast<unsigned long long>(a.nFileSizeHigh) << 32) | a.nFileSizeLow;
+        GetFileAttributesExW(hydra::win32_path(src.native()).c_str(), GetFileExInfoStandard, &a);
+        // The size from the owner; the attribute read above is for the time only.
+        unsigned long long bytes = 0;
+        try {
+            bytes = hydra::file_size_bytes(path_utf8(src));
+        } catch (const std::runtime_error&) {
+            throw SnapshotRefused{"could not read the size of " + path_utf8(src)};
+        }
         std::string line = std::string("  ") + name + ": " + with_commas(bytes) + " bytes, modified " +
                            local_time(&a.ftLastWriteTime);
         if (!how.empty()) line += ", " + how;
@@ -468,7 +473,7 @@ public:
             return join(notes);
         }
         const fs::path exe = exe_dir / (mode == "headless" ? kHeadlessExe : kWindowExe);
-        if (!fs::is_regular_file(exe)) {
+        if (!fs::is_regular_file(hydra::os_path(exe))) {
             notes.push_back(path_utf8(exe.filename()) + " is not built (looked in " + path_utf8(exe_dir) +
                             "). Ask the main session to build the " +
                             (mode == "headless" ? "hydra_uitest" : "Hydra") + " target.");
@@ -478,7 +483,7 @@ public:
         const std::wstring tag = std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(count_);
         const fs::path scratch = temp_root() / (L"hydra_live_" + tag);
         std::error_code ec;
-        if (fs::exists(scratch, ec)) fs::remove_all(scratch, ec);
+        if (fs::exists(hydra::os_path(scratch), ec)) fs::remove_all(hydra::os_path(scratch), ec);
         // The pipe's full name: Hydra opens exactly this and never builds one.
         const std::wstring pipe_name = L"\\\\.\\pipe\\hydra-live-" + tag;
         std::vector<std::wstring> args{exe.native(), L"--live", L"--pipe", pipe_name};
@@ -488,7 +493,7 @@ public:
                 snap = snapshot_library(library_dir, scratch);
             } catch (const SnapshotRefused& e) {
                 // A failed copy refuses too: no snapshot is better than a half one.
-                fs::remove_all(scratch, ec);
+                fs::remove_all(hydra::os_path(scratch), ec);
                 notes.push_back("refused: " + e.message);
                 return join(notes);
             }
@@ -497,7 +502,7 @@ public:
             if (auto p = snap.get("hydra_settings.ini")) args.insert(args.end(), {L"--ini", p->native()});
             if (auto p = snap.get("hydra_ui.ini")) args.insert(args.end(), {L"--ui-ini", p->native()});
         }
-        fs::create_directories(scratch, ec);
+        fs::create_directories(hydra::os_path(scratch), ec);
         args.insert(args.end(), {L"--shots", scratch.native()});
         // Hydra.exe has no console, so it is pointed at a log in the same
         // fresh folder: a log there can only be this run's, even if the
@@ -640,7 +645,7 @@ private:
         const fs::path tree = utf8_path(*worktree);
         if (worktree->empty() || !tree.is_absolute())
             throw TreeRefused{"worktree '" + *worktree + "' is not an absolute path; " + want};
-        if (!fs::is_directory(tree)) throw TreeRefused{"worktree " + *worktree + " is not a folder; " + want};
+        if (!fs::is_directory(hydra::os_path(tree))) throw TreeRefused{"worktree " + *worktree + " is not a folder; " + want};
         fs::path top;
         try {
             top = utf8_path(trim(git(tree, {L"rev-parse", L"--show-toplevel"})));
@@ -767,7 +772,7 @@ private:
             rec["started"] = s.started;
             rec["stopped"] = now_stamp();
             const fs::path path = common / kRealappFile;
-            std::ofstream f(path, std::ios::app | std::ios::binary);
+            std::ofstream f(hydra::os_path(path), std::ios::app | std::ios::binary);
             f << rec.dump() << "\n";
             f.close();
             if (!f) return "\nno real-app record written: could not write " + path_utf8(path);
@@ -785,7 +790,7 @@ private:
     std::string cleanup(const Session& s) const {
         if (s.keep) return "; kept " + path_utf8(s.scratch);
         std::error_code ec;
-        fs::remove_all(s.scratch, ec);
+        fs::remove_all(hydra::os_path(s.scratch), ec);
         if (ec) return "; could not delete " + path_utf8(s.scratch) + ": " + ec.message();
         return "";
     }
@@ -823,7 +828,7 @@ private:
             lines.push_back("Hydra exited with code " + describe_exit(code.value_or(0)) + "." + stopped +
                             no_record(s));
         }
-        std::ifstream f(s.log_path, std::ios::binary);
+        std::ifstream f(hydra::os_path(s.log_path), std::ios::binary);
         if (!f) {
             lines.push_back("no log written: " + path_utf8(s.log_path) + " does not exist");
         } else {
@@ -836,7 +841,7 @@ private:
                 for (std::size_t i = from; i < all.size(); ++i) lines.push_back("  " + all[i]);
             }
         }
-        if (s.crash_dump && fs::is_regular_file(*s.crash_dump))
+        if (s.crash_dump && fs::is_regular_file(hydra::os_path(*s.crash_dump)))
             lines.push_back("crash dump: " + path_utf8(*s.crash_dump));
         // The helper's scratch folder stays after a crash or a kill, so the
         // log can be read. The SessionStart cleanup sweep removes it later;

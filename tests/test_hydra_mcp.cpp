@@ -17,10 +17,13 @@
 #include <deque>
 #include <filesystem>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "app/launch_program.h"
+#include "core/winstr.h"
 #include "json.hpp"
 #include "temp_util.h"
 
@@ -52,24 +55,20 @@ public:
         REQUIRE(CreatePipe(&out_r_, &out_w, &sa, 0));
         SetHandleInformation(in_w_, HANDLE_FLAG_INHERIT, 0);
         SetHandleInformation(out_r_, HANDLE_FLAG_INHERIT, 0);
-        HANDLE err = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
-        STARTUPINFOW si{};
-        si.cb = sizeof(si);
-        si.dwFlags = STARTF_USESTDHANDLES;
-        si.hStdInput = in_r;
-        si.hStdOutput = out_w;
-        si.hStdError = err;
+        HANDLE err = CreateFileW(hydra::win32_path(std::wstring(L"NUL")).c_str(), GENERIC_WRITE,
+                                 FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
         const std::wstring exe = fs::path(HYDRA_MCP_EXE).wstring();
-        std::wstring cmd = hydra_mcp::command_line({exe});
-        PROCESS_INFORMATION pi{};
-        const BOOL ok = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-                                       nullptr, nullptr, &si, &pi);
+        const hydra::app::ChildStdio stdio{in_r, out_w, err};
+        std::string start_error;
+        try {
+            process_ = static_cast<HANDLE>(hydra::app::start_program(exe, {}, &stdio));
+        } catch (const std::runtime_error& e) {
+            start_error = e.what();
+        }
         CloseHandle(in_r);
         CloseHandle(out_w);
         CloseHandle(err);
-        REQUIRE_MESSAGE(ok, "could not start " << HYDRA_MCP_EXE);
-        CloseHandle(pi.hThread);
-        process_ = pi.hProcess;
+        REQUIRE_MESSAGE(process_ != nullptr, "could not start " << HYDRA_MCP_EXE << ": " << start_error);
         reader_ = std::thread([this] { read_loop(); });
         const json init = request("initialize", {{"protocolVersion", "2025-06-18"},
                                                  {"capabilities", json::object()},

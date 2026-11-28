@@ -2,30 +2,19 @@
 
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <thread>
+
+#include "app/launch_program.h"
+#include "core/winstr.h"
 
 namespace hydra_mcp {
 
 namespace fs = std::filesystem;
 
-std::wstring widen(std::string_view utf8) {
-    if (utf8.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
-                                      nullptr, 0);
-    std::wstring out(static_cast<std::size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), out.data(), n);
-    return out;
-}
+std::wstring widen(std::string_view utf8) { return hydra::utf8_to_wide(std::string(utf8)); }
 
-std::string narrow(std::wstring_view wide) {
-    if (wide.empty()) return {};
-    const int n = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
-                                      nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<std::size_t>(n), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), n,
-                        nullptr, nullptr);
-    return out;
-}
+std::string narrow(std::wstring_view wide) { return hydra::wide_to_utf8(std::wstring(wide)); }
 
 std::string path_utf8(const fs::path& p) { return narrow(p.native()); }
 fs::path utf8_path(std::string_view utf8) { return fs::path(widen(utf8)); }
@@ -91,32 +80,6 @@ std::string first_code_points(std::string_view utf8, std::size_t n) {
     return std::string(utf8);
 }
 
-std::wstring command_line(const std::vector<std::wstring>& argv) {
-    std::wstring cmd;
-    for (const std::wstring& arg : argv) {
-        if (!cmd.empty()) cmd += L' ';
-        if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
-            cmd += arg;
-            continue;
-        }
-        cmd += L'"';
-        std::size_t backslashes = 0;
-        for (wchar_t ch : arg) {
-            if (ch == L'\\') {
-                ++backslashes;
-                continue;
-            }
-            if (ch == L'"') cmd.append(backslashes * 2 + 1, L'\\');
-            else cmd.append(backslashes, L'\\');
-            backslashes = 0;
-            cmd += ch;
-        }
-        cmd.append(backslashes * 2, L'\\');
-        cmd += L'"';
-    }
-    return cmd;
-}
-
 namespace {
 
 std::string windows_error(DWORD code) {
@@ -133,8 +96,8 @@ std::string windows_error(DWORD code) {
 
 HANDLE inheritable_null(DWORD access) {
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
-    return CreateFileW(L"NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0,
-                       nullptr);
+    return CreateFileW(hydra::win32_path(std::wstring(L"NUL")).c_str(), access,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
 }
 
 struct HandleCloser {
@@ -144,37 +107,13 @@ struct HandleCloser {
 };
 using Handle = std::unique_ptr<void, HandleCloser>;
 
-// CreateProcessW with exactly `inherit` passed down, and no console window.
-// Fills `pi`; returns the Windows error code, 0 on success.
-DWORD create_process(const std::vector<std::wstring>& argv, HANDLE in, HANDLE out, HANDLE err,
-                     PROCESS_INFORMATION& pi) {
-    std::vector<HANDLE> inherit{in, out};
-    if (err != out) inherit.push_back(err);
-    SIZE_T size = 0;
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
-    std::vector<unsigned char> storage(size);
-    auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
-    if (!InitializeProcThreadAttributeList(attrs, 1, 0, &size)) return GetLastError();
-    if (!UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit.data(),
-                                   inherit.size() * sizeof(HANDLE), nullptr, nullptr)) {
-        const DWORD e = GetLastError();
-        DeleteProcThreadAttributeList(attrs);
-        return e;
-    }
-    STARTUPINFOEXW si{};
-    si.StartupInfo.cb = sizeof(si);
-    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    si.StartupInfo.hStdInput = in;
-    si.StartupInfo.hStdOutput = out;
-    si.StartupInfo.hStdError = err;
-    si.lpAttributeList = attrs;
-    std::wstring cmd = command_line(argv);
-    const BOOL ok = CreateProcessW(argv[0].c_str(), cmd.data(), nullptr, nullptr, TRUE,
-                                   CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr,
-                                   nullptr, &si.StartupInfo, &pi);
-    const DWORD e = ok ? 0 : GetLastError();
-    DeleteProcThreadAttributeList(attrs);
-    return e;
+// argv[0] started by hydra::app::start_program with exactly these three
+// handles passed down. The process HANDLE; throws std::runtime_error with
+// Windows' reason when it cannot start.
+HANDLE start_child(const std::vector<std::wstring>& argv, HANDLE in, HANDLE out, HANDLE err) {
+    const hydra::app::ChildStdio stdio{in, out, err};
+    return static_cast<HANDLE>(hydra::app::start_program(
+        argv[0], std::vector<std::wstring>(argv.begin() + 1, argv.end()), &stdio));
 }
 
 }  // namespace
@@ -186,19 +125,20 @@ Child::~Child() {
 std::optional<std::string> Child::start(const std::vector<std::wstring>& argv,
                                         const fs::path& output_file) {
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
-    Handle out(CreateFileW(output_file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                           &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+    Handle out(CreateFileW(hydra::win32_path(output_file.native()).c_str(), GENERIC_WRITE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr));
     if (out.get() == INVALID_HANDLE_VALUE)
         return "could not create " + path_utf8(output_file) + ": " + windows_error(GetLastError());
     Handle in(inheritable_null(GENERIC_READ));
     if (in.get() == INVALID_HANDLE_VALUE)
         return "could not open the null device: " + windows_error(GetLastError());
-    PROCESS_INFORMATION pi{};
-    const DWORD e = create_process(argv, in.get(), out.get(), out.get(), pi);
-    if (e != 0) return "could not start " + narrow(argv[0]) + ": " + windows_error(e);
-    CloseHandle(pi.hThread);
-    process_ = pi.hProcess;
-    pid_ = pi.dwProcessId;
+    try {
+        process_ = start_child(argv, in.get(), out.get(), out.get());
+    } catch (const std::runtime_error& e) {
+        return "could not start " + narrow(argv[0]) + ": " + e.what();
+    }
+    pid_ = GetProcessId(process_);
     return std::nullopt;
 }
 
@@ -230,17 +170,17 @@ Captured run_capture(const std::vector<std::wstring>& argv, DWORD cap_ms) {
     SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
     SetHandleInformation(err_r, HANDLE_FLAG_INHERIT, 0);
     Handle in(inheritable_null(GENERIC_READ));
-    PROCESS_INFORMATION pi{};
-    const DWORD e = create_process(argv, in.get(), out_w, err_w, pi);
+    HANDLE started = nullptr;
+    try {
+        started = start_child(argv, in.get(), out_w, err_w);
+    } catch (const std::runtime_error& e) {
+        c.start_error = e.what();
+    }
     ow.reset();
     ew.reset();
-    if (e != 0) {
-        c.start_error = windows_error(e);
-        return c;
-    }
+    if (!started) return c;
     c.started = true;
-    CloseHandle(pi.hThread);
-    Handle process(pi.hProcess);
+    Handle process(started);
     const auto drain = [](HANDLE h, std::string& into) {
         char buf[4096];
         DWORD n = 0;
@@ -249,16 +189,16 @@ Captured run_capture(const std::vector<std::wstring>& argv, DWORD cap_ms) {
     std::string out, err;
     std::thread t_out(drain, out_r, std::ref(out));
     std::thread t_err(drain, err_r, std::ref(err));
-    if (WaitForSingleObject(pi.hProcess, cap_ms) != WAIT_OBJECT_0) {
+    if (WaitForSingleObject(started, cap_ms) != WAIT_OBJECT_0) {
         c.timed_out = true;
-        TerminateProcess(pi.hProcess, 1);
-        WaitForSingleObject(pi.hProcess, INFINITE);
+        TerminateProcess(started, 1);
+        WaitForSingleObject(started, INFINITE);
     }
     // A grandchild that kept the write ends open would hold the readers; the
     // reads end once every holder exits.
     t_out.join();
     t_err.join();
-    GetExitCodeProcess(pi.hProcess, &c.exit_code);
+    GetExitCodeProcess(started, &c.exit_code);
     c.out = valid_utf8(out);
     c.err = valid_utf8(err);
     return c;
@@ -271,8 +211,8 @@ PipeClient::~PipeClient() {
 
 bool PipeClient::open(const std::wstring& name) {
     close();
-    HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                           FILE_FLAG_OVERLAPPED, nullptr);
+    HANDLE h = CreateFileW(hydra::win32_path(name).c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                           nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     pipe_ = h;
     if (!event_) event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);

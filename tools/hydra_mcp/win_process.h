@@ -1,6 +1,8 @@
 // Windows plumbing for hydra_mcp: text conversion, starting a child process,
 // capturing a short command's output, and a named pipe read by line with a
-// time cap. None of it knows what Hydra is or what a command means.
+// time cap. None of it knows what Hydra is or what a command means. The text
+// conversion, long paths and starting a program are hydra_platform's owners
+// (core/winstr.h, app/launch_program.h); this file calls them.
 
 #pragma once
 
@@ -21,6 +23,7 @@
 
 namespace hydra_mcp {
 
+// hydra::utf8_to_wide and hydra::wide_to_utf8, taking views.
 std::wstring widen(std::string_view utf8);
 std::string narrow(std::wstring_view wide);
 std::string path_utf8(const std::filesystem::path& p);
@@ -33,10 +36,6 @@ std::string valid_utf8(std::string_view bytes);
 // The number of code points in a UTF-8 string, and its first `n` code points.
 std::size_t code_points(std::string_view utf8);
 std::string first_code_points(std::string_view utf8, std::size_t n);
-
-// One argv joined into a CreateProcess command line, each argument quoted
-// the way the C runtime's parser reads it back.
-std::wstring command_line(const std::vector<std::wstring>& argv);
 
 // A process the helper started. Owns its handle.
 class Child {
