@@ -21,6 +21,7 @@
 #include "mutate/score.h"
 #include "source_tree.h"
 #include "temp_util.h"
+#include "text_split.h"  // printed_lines
 
 namespace {
 
@@ -63,18 +64,6 @@ void report_write(const std::string& utf8_path, const std::string& text) {
     REQUIRE(f != nullptr);
     std::fwrite(text.data(), 1, text.size(), f);
     std::fclose(f);
-}
-
-std::vector<std::string> report_lines(const std::string& text) {
-    std::vector<std::string> out;
-    size_t at = 0;
-    while (at < text.size()) {
-        size_t end = text.find('\n', at);
-        if (end == std::string::npos) end = text.size();
-        out.push_back(text.substr(at, end - at));
-        at = end + 1;
-    }
-    return out;
 }
 
 bool starts(const std::string& s, const std::string& head) { return s.compare(0, head.size(), head) == 0; }
@@ -179,9 +168,9 @@ TEST_CASE("mutate report: tests.txt puts the tests that caught fewest first, and
 
 TEST_CASE("mutate report: the three files say the counts of one result") {
     const mutate::Report& r = kept_report();
-    const std::vector<std::string> report = report_lines(mutate::report_text(r));
-    const std::vector<std::string> bugs = report_lines(mutate::bugs_text(r));
-    const std::vector<std::string> tests = report_lines(mutate::tests_text(r));
+    const std::vector<std::string> report = printed_lines(mutate::report_text(r));
+    const std::vector<std::string> bugs = printed_lines(mutate::bugs_text(r));
+    const std::vector<std::string> tests = printed_lines(mutate::tests_text(r));
 
     const std::string runs_line = "Bug runs: " + std::to_string(r.bugs.size()) + ": ";
     CHECK(std::count_if(report.begin(), report.end(), [&](const std::string& l) { return starts(l, runs_line); }) == 1);

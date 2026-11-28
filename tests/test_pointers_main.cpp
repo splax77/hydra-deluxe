@@ -25,6 +25,7 @@
 #include "precheck/git_text.h"
 #include "source_tree.h"
 #include "temp_util.h"
+#include "text_split.h"  // printed_lines
 
 namespace {
 
@@ -123,20 +124,6 @@ bool all_ascii(const std::string& s) {
     for (unsigned char c : s)
         if (c >= 0x80) return false;
     return true;
-}
-
-// The lines a run printed, each without its line feed; the line feed that
-// ends the last one starts no line of its own.
-std::vector<std::string> printed_lines(const std::string& text) {
-    std::vector<std::string> out;
-    size_t at = 0;
-    while (at < text.size()) {
-        size_t stop = text.find('\n', at);
-        if (stop == std::string::npos) stop = text.size();
-        out.push_back(text.substr(at, stop - at));
-        at = stop + 1;
-    }
-    return out;
 }
 
 }  // namespace
