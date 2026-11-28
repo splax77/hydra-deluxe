@@ -874,24 +874,6 @@ void check_equal_room_split(const schedule::SqueezeGeometry& g, const schedule::
           doctest::Approx(s.squeeze_band.to_ms - (g.squeeze_ms + s.squeeze_aim_ms)));
 }
 
-// One chord alone on the kick pad at `ms` with side `side_ms`, for the
-// far-press check: with no neighbour, a press of it is refused only when it
-// leaves its own window.
-std::vector<schedule::PadChord> lone_kick_chord(double ms, double side_ms) {
-    std::vector<schedule::PadChord> one(1);
-    one[0].index = 0;
-    one[0].ms = ms;
-    one[0].side_ms = side_ms;
-    one[0].chart_pads = {schedule::Pad{NoteColor::Kick, false}};
-    return one;
-}
-
-// Whether a press of the lone chord `one` judged at `judge_ms` stays in its
-// window (far_press_refusal gives no line).
-bool lone_press_inside(const std::vector<schedule::PadChord>& one, double judge_ms) {
-    return !schedule::far_press_refusal(one, 0, judge_ms, judge_ms, one[0].chart_pads).has_value();
-}
-
 // Freak's overfill shape on a hand-built chart (120 BPM, 2.604 ms a tick):
 // Red chords at ticks 0, 768, 1536, 2304, 3072 and 3840; the activation on
 // chord 1, the cap clamping on chord 2's phrase, and chord 4 (Red and Kick)
@@ -937,8 +919,6 @@ TEST_CASE("schedule: the equal-room split on Freak's clamped squeeze") {
     const Overfill o = overfill();
     const ReplayResult r = replay_path(o.song, {});
     const json sch = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules());
-    INFO(sch["refusals"].dump());
-    CHECK(sch["refusals"].empty());  // and no "not planned yet" line
     const std::vector<json> anchor = presses_of(sch, 2, "anchor");
     REQUIRE(anchor.size() == 1);
     CHECK(anchor[0]["aim_ms"].get<double>() < 0.0);
@@ -1063,15 +1043,12 @@ TEST_CASE("schedule: a squeeze that needs no timing is pressed plain") {
 
 TEST_CASE("schedule: a squeeze the game cannot make is not feasible") {
     // A 200 ms gap against two 53.59 ms sides: both rooms negative, and that
-    // is a feasibility, not a refusal. Whether the file calls it feasible is
+    // is a feasibility, not a stop. Whether the file calls it feasible is
     // the safe-sum test's ("feasible is Hydra's safe sum").
     const schedule::SqueezeGeometry too_wide = sqout(53.59, 1000.0, 53.59, 1200.0, 1.0);
     const schedule::SqueezeSplit s = schedule::split_squeeze(too_wide);
     CHECK(s.anchor_room_ms < 0.0);
     CHECK(s.squeeze_room_ms < 0.0);
-    std::vector<std::string> refusals;
-    CHECK(schedule::anchor_lead_ms({too_wide}, refusals).has_value());
-    CHECK(refusals.empty());
     // With equal sides the lead does not read the sides, so both rooms move
     // one for one with them, and no margin of the schedule's own sits between.
     const schedule::SqueezeSplit base = schedule::split_squeeze(sqout(40.0, 1000.0, 40.0, 1025.0, 1.0));
@@ -1088,31 +1065,14 @@ TEST_CASE("schedule: a split that would press the anchor the other way takes lea
     // there, so that is the lead.
     const schedule::SqueezeGeometry g = sqout(20.0, 1000.0, 60.0, 1010.0, 1.0);
     REQUIRE(schedule::equal_room_lead_ms(g) < 0.0);
-    std::vector<std::string> refusals;
-    const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
-    INFO((refusals.empty() ? std::string() : refusals[0]));
-    REQUIRE(lead.has_value());
-    CHECK(*lead == 0.0);
-    CHECK(refusals.empty());
-    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *lead);
+    const schedule::SqueezeJudgeTimes t = schedule::squeeze_judge_times(g);
+    CHECK(t.lead_ms == 0.0);
+    CHECK(t.anchor_judge_ms == g.anchor_ms);  // judged on its own time, the plain press
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, t.lead_ms);
     CHECK(s.anchor_aim_ms == 0.0);
     CHECK(s.planned_end_ms == g.end_ms);  // the plain press moves no end
     CHECK(s.anchor_room_ms >= 0.0);
     CHECK(s.squeeze_room_ms >= 0.0);
-}
-
-TEST_CASE("schedule: an other-way split whose lead zero leaves no room is refused") {
-    // The same sides with the end before the squeeze chord's whole window:
-    // at lead zero the end stays there, outside the window the squeeze
-    // press's room is measured in, so that press has none.
-    const schedule::SqueezeGeometry g = sqout(20.0, 1000.0, 60.0, 930.0, 1.0);
-    REQUIRE(schedule::equal_room_lead_ms(g) < 0.0);
-    REQUIRE(schedule::split_at_lead(g, 0.0).squeeze_room_ms < 0.0);
-    std::vector<std::string> refusals;
-    CHECK_FALSE(schedule::anchor_lead_ms({g}, refusals).has_value());
-    REQUIRE(refusals.size() == 1);
-    CHECK(refusals[0].find("the other way") != std::string::npos);
-    CHECK(refusals[0].find("so one press has none") != std::string::npos);
 }
 
 TEST_CASE("schedule: a timed squeeze-in is banded from its window's front edge to its own end") {
@@ -1149,17 +1109,11 @@ TEST_CASE("schedule: a timed squeeze-in is banded from its window's front edge t
 }
 
 TEST_CASE("schedule: every press row carries its chord's window edges") {
-    // The last judge time is the window's back edge, the latest a press may
-    // be judged and still hit: judged then it stays in, 1 ms later it leaves.
-    // The first is the front edge, the same side the other way.
-    const std::vector<schedule::PadChord> one = lone_kick_chord(1000.0, 50.0);
-    const double last = schedule::last_judge_ms(one[0].ms, one[0].side_ms);
-    CHECK(lone_press_inside(one, last));
-    CHECK_FALSE(lone_press_inside(one, last + 1.0));
-    const double first = schedule::first_judge_ms(one[0].ms, one[0].side_ms);
-    CHECK(lone_press_inside(one, first));
-    CHECK_FALSE(lone_press_inside(one, first - 1.0));
-    CHECK(one[0].ms - first == doctest::Approx(last - one[0].ms));
+    // The first judge time is the window's front edge and the last its back
+    // edge, the same side either way of the chord's time.
+    const double last = schedule::last_judge_ms(1000.0, 50.0);
+    const double first = schedule::first_judge_ms(1000.0, 50.0);
+    CHECK(1000.0 - first == doctest::Approx(last - 1000.0));
     // Every press in the file carries its chord's two edges and a band inside
     // them, and every chord of the overfill shape is pressed.
     const Overfill o = overfill();
@@ -1180,120 +1134,17 @@ TEST_CASE("schedule: every press row carries its chord's window edges") {
     }
 }
 
-TEST_CASE("schedule: the far-press check covers a press's whole band") {
-    // Two Snare chords: chord 0 at 1,000 ms with a 50 ms side, and chord 1 at
-    // 1,080 ms with a 50 ms side. Chord 0 gets no press on the pad, so its
-    // note stays unhit. A press of chord 1 aimed at 1,080 ms is clear of chord
-    // 0's window (which ends at 1,050 ms), but a band reaching back to
-    // 1,040 ms has its far edge inside it, so it is refused. The test fails
-    // if the check reads only the target.
-    const schedule::Pad snare{NoteColor::Red, false};
-    std::vector<schedule::PadChord> two(2);
-    two[0].index = 0;
-    two[0].ms = 1000.0;
-    two[0].side_ms = 50.0;
-    two[0].chart_pads = {snare};
-    two[1].index = 1;
-    two[1].ms = 1080.0;
-    two[1].side_ms = 50.0;
-    two[1].chart_pads = {snare};
-    CHECK_FALSE(schedule::far_press_refusal(two, 1, 1080.0, 1080.0, {snare}).has_value());
-    const std::optional<std::string> r = schedule::far_press_refusal(two, 1, 1040.0, 1080.0, {snare});
-    REQUIRE(r.has_value());
-    CHECK(r->find("chord 0") != std::string::npos);
-    // Once chord 0's own press on the pad is surely judged before the band
-    // starts, the band is clear.
-    two[0].sends = {schedule::PadSend{snare, 1000.0, 1000.0}};
-    CHECK_FALSE(schedule::far_press_refusal(two, 1, 1040.0, 1080.0, {snare}).has_value());
-    // A press of chord 0 that may still be judged as late as the band's
-    // start leaves the earlier note unhit then.
-    two[0].sends = {schedule::PadSend{snare, 990.0, 1040.0}};
-    CHECK(schedule::far_press_refusal(two, 1, 1040.0, 1080.0, {snare}).has_value());
-}
-
-TEST_CASE("schedule: an activation that needs both directions is refused naming both chords") {
-    schedule::SqueezeGeometry out = sqout(60.0, 1000.0, 60.0, 1030.0, 1.0);
-    out.anchor_chord = 5;
-    out.squeeze_chord = 17;
-    schedule::SqueezeGeometry in = out;
-    in.anchor_press = Press::Late;  // a timed squeeze-in's anchor
-    in.squeeze_chord = 23;
-    in.squeeze_ms = 1040.0;
-    std::vector<std::string> refusals;
-    CHECK_FALSE(schedule::anchor_lead_ms({out, in}, refusals).has_value());
-    REQUIRE(refusals.size() == 1);
-    // The line names the anchor, the chord it would go early for and the one
-    // it would go late for.
-    CHECK(refusals[0].find("anchor chord " + std::to_string(out.anchor_chord)) != std::string::npos);
-    CHECK(refusals[0].find("early for chord " + std::to_string(out.squeeze_chord)) != std::string::npos);
-    CHECK(refusals[0].find("late for chord " + std::to_string(in.squeeze_chord)) != std::string::npos);
-}
-
 TEST_CASE("schedule: a squeeze-out that needs a 40 ms lead plans at equal room") {
     // A squeeze-out 80 ms past its end's chord with 50 ms sides needs the
     // anchor 40 ms early (ratio 1), and each press keeps 10 ms. The lead's
     // move across tempo changes is pinned on the two-tempo map near the end
     // of this file.
     schedule::SqueezeGeometry g = sqout(50.0, 1000.0, 50.0, 1080.0, 1.0);
-    std::vector<std::string> refusals;
-    const std::optional<double> lead = schedule::anchor_lead_ms({g}, refusals);
-    REQUIRE(lead.has_value());
-    CHECK(*lead == doctest::Approx(40.0));
-    CHECK(refusals.empty());
-    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *lead);
+    const schedule::SqueezeJudgeTimes t = schedule::squeeze_judge_times(g);
+    CHECK(t.lead_ms == doctest::Approx(40.0));
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, t.lead_ms);
     CHECK(s.anchor_room_ms == doctest::Approx(10.0));
     CHECK(s.squeeze_room_ms == doctest::Approx(10.0));
-}
-
-TEST_CASE("schedule: a press that reaches a neighbour on its pad is refused naming both chords") {
-    // Two kick chords 100 ms apart, each with the side core::chord_sides_ms
-    // gives it.
-    const std::vector<double> sides = chord_sides_ms({1000.0, 1100.0});
-    std::vector<schedule::PadChord> pair(2);
-    const schedule::Pad kick_pad{NoteColor::Kick, false};
-    for (size_t i = 0; i < 2; ++i) {
-        pair[i].index = 10 + static_cast<int>(i);
-        pair[i].ms = 1000.0 + 100.0 * static_cast<double>(i);
-        pair[i].side_ms = sides[i];
-        pair[i].chart_pads = {kick_pad};
-    }
-    const std::vector<schedule::Pad> kick = {kick_pad};
-    // The first chord judged at its own time: the second judged 60 ms early
-    // lands inside the first's window after the first is hit, so it passes.
-    pair[0].sends = {{kick_pad, pair[0].ms, pair[0].ms}};
-    const double early_judge = pair[1].ms - 60.0;
-    CHECK_FALSE(schedule::far_press_refusal(pair, 1, early_judge, early_judge, kick).has_value());
-    // The first chord not pressed: the second's press would take it. Refused,
-    // naming both chords.
-    pair[0].sends.clear();
-    const std::optional<std::string> r = schedule::far_press_refusal(pair, 1, early_judge, early_judge, kick);
-    REQUIRE(r.has_value());
-    CHECK(r->find("chord " + std::to_string(pair[1].index)) != std::string::npos);
-    CHECK(r->find("chord " + std::to_string(pair[0].index)) != std::string::npos);
-}
-
-TEST_CASE("schedule: a late gem that pays less than an inside gem is refused") {
-    // Place 0 is late at x1, place 1 inside at x2: no press order pays that.
-    const int chord = 7;
-    const std::vector<int> mults = {1, 2};
-    std::vector<std::string> refusals;
-    CHECK_FALSE(schedule::squeeze_out_inside_groups(chord, mults, {0, 1}, {0}, refusals).has_value());
-    REQUIRE(refusals.size() == 1);
-    // The line names the chord and both multipliers.
-    CHECK(refusals[0].find("chord " + std::to_string(chord)) != std::string::npos);
-    CHECK(refusals[0].find("x" + std::to_string(mults[0])) != std::string::npos);
-    CHECK(refusals[0].find("x" + std::to_string(mults[1])) != std::string::npos);
-    refusals.clear();
-    const auto ok = schedule::squeeze_out_inside_groups(chord, {2, 2, 1}, {0, 1, 2}, {0}, refusals);
-    REQUIRE(ok.has_value());
-    CHECK(refusals.empty());
-    // The inside gems go as one press; no multiplier splits them.
-    CHECK(*ok == std::vector<std::vector<size_t>>{{1, 2}});
-    // Only the gems the player sends go inside: a declined chord that keeps
-    // places 0 and 2 presses place 2 alone inside.
-    const auto kept = schedule::squeeze_out_inside_groups(chord, {2, 2, 1}, {0, 2}, {0}, refusals);
-    REQUIRE(kept.has_value());
-    CHECK(*kept == std::vector<std::vector<size_t>>{{2}});
 }
 
 TEST_CASE("schedule: press groups") {
