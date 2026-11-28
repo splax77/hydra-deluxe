@@ -1,7 +1,8 @@
 // Splits a source file's text into code, comments and string literals, so a
 // test that reads the repo's own sources can tell a name the code uses from a
-// name a comment or a string only mentions. It knows C++, Python, PowerShell
-// and YAML (they differ in comment markers and string escapes). It is a
+// name a comment or a string only mentions. It knows C++, Python, PowerShell,
+// YAML and TypeScript (they differ in comment markers and string escapes;
+// language_of_extension says which files are read as which). It is a
 // lexer for this repo's tests, not a compiler: it does not expand macros, and
 // it ends a broken single-line string at the end of its line instead of
 // running on through the file.
@@ -17,7 +18,7 @@
 
 namespace codelex {
 
-enum class Lang { Cpp, Python, PowerShell, Yaml };
+enum class Lang { Cpp, Python, PowerShell, Yaml, TypeScript };
 enum class Kind { Code, Comment, String };
 
 // One run of text of one kind: text.substr(begin, end - begin). A string
@@ -341,6 +342,147 @@ inline std::vector<Piece> split_yaml(const std::string& t) {
     });
 }
 
+// Whether a "/" at `at` opens a regular expression literal rather than
+// dividing: the last thing before it (past spaces) is the start of the text,
+// an operator or opening bracket, or the word return or typeof. After a name,
+// a number or a closing bracket it divides.
+inline bool ts_regex_starts(const std::string& t, size_t at) {
+    size_t j = at;
+    while (j > 0 && (t[j - 1] == ' ' || t[j - 1] == '\t')) --j;
+    if (j == 0 || t[j - 1] == '\n' || t[j - 1] == '\r') return true;
+    const char p = t[j - 1];
+    if (std::string("(,=:[!&|?{};+-*%<>~^").find(p) != std::string::npos) return true;
+    size_t b = j;
+    while (b > 0 && ident_char(t[b - 1])) --b;
+    const std::string word = t.substr(b, j - b);
+    return word == "return" || word == "typeof";
+}
+
+// The end of a regular expression literal whose "/" is at `open`: one past
+// its closing "/" and any flags, or the end of the line when the line ends
+// first. A "/" inside [...] or after a backslash does not close it.
+inline size_t ts_regex_end(const std::string& t, size_t open) {
+    size_t i = open + 1;
+    bool in_class = false;
+    while (i < t.size()) {
+        const char c = t[i];
+        if (c == '\n') return i;
+        if (c == '\\' && i + 1 < t.size()) {
+            i += 2;
+            continue;
+        }
+        if (c == '[') in_class = true;
+        else if (c == ']') in_class = false;
+        else if (c == '/' && !in_class) {
+            ++i;
+            while (i < t.size() && ident_char(t[i])) ++i;
+            return i;
+        }
+        ++i;
+    }
+    return i;
+}
+
+// TypeScript, as the Frida agents under tools/ch_mcp/agent write it: // and
+// /* */ comments, '...' and "..." strings with backslash escapes, regular
+// expression literals (read as strings), and `...` template strings, which
+// may span lines. A template's ${...} parts are code, read the same way, so a
+// call written inside one is code; the template text around them is string.
+inline std::vector<Piece> split_typescript(const std::string& t) {
+    std::vector<Piece> out;
+    size_t i = 0;
+    size_t code_from = 0;
+    // One entry per ${ still open: how many { the code inside it has opened.
+    std::vector<int> open_braces;
+    auto flush_code = [&](size_t upto) { add(out, Kind::Code, code_from, upto); };
+    // Reads template text from `from` (just past a ` or the } that closes a
+    // ${) up to and including the closing ` or the next ${, and adds it as
+    // string. Pushes an entry when it stops at ${.
+    auto template_text = [&](size_t from) {
+        size_t j = from;
+        while (j < t.size()) {
+            if (t[j] == '\\' && j + 1 < t.size()) {
+                j += 2;
+                continue;
+            }
+            if (t[j] == '`') {
+                ++j;
+                break;
+            }
+            if (t[j] == '$' && j + 1 < t.size() && t[j + 1] == '{') {
+                j += 2;
+                open_braces.push_back(0);
+                break;
+            }
+            ++j;
+        }
+        return j;
+    };
+    while (i < t.size()) {
+        const char c = t[i];
+        const char n = i + 1 < t.size() ? t[i + 1] : '\0';
+        if (c == '/' && n == '/') {
+            flush_code(i);
+            const size_t e = line_end(t, i);
+            add(out, Kind::Comment, i, e);
+            i = code_from = e;
+            continue;
+        }
+        if (c == '/' && n == '*') {
+            flush_code(i);
+            size_t e = t.find("*/", i + 2);
+            e = e == std::string::npos ? t.size() : e + 2;
+            add(out, Kind::Comment, i, e);
+            i = code_from = e;
+            continue;
+        }
+        if (c == '/' && ts_regex_starts(t, i)) {
+            flush_code(i);
+            const size_t e = ts_regex_end(t, i);
+            add(out, Kind::String, i, e);
+            i = code_from = e;
+            continue;
+        }
+        if (ident_char(c)) {
+            while (i < t.size() && ident_char(t[i])) ++i;
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            flush_code(i);
+            const size_t e = quoted_end(t, i, c);
+            add(out, Kind::String, i, e);
+            i = code_from = e;
+            continue;
+        }
+        if (c == '`') {
+            flush_code(i);
+            const size_t e = template_text(i + 1);
+            add(out, Kind::String, i, e);
+            i = code_from = e;
+            continue;
+        }
+        if (!open_braces.empty()) {
+            if (c == '{') {
+                ++open_braces.back();
+            } else if (c == '}') {
+                if (open_braces.back() == 0) {
+                    // This } closes a ${: the template's text goes on.
+                    open_braces.pop_back();
+                    flush_code(i);
+                    const size_t e = template_text(i + 1);
+                    add(out, Kind::String, i, e);
+                    i = code_from = e;
+                    continue;
+                }
+                --open_braces.back();
+            }
+        }
+        ++i;
+    }
+    flush_code(t.size());
+    return out;
+}
+
 }  // namespace detail
 
 // The language a file is read in, by its extension (with the dot, as
@@ -351,6 +493,7 @@ inline std::optional<Lang> language_of_extension(const std::string& ext) {
     if (ext == ".py") return Lang::Python;
     if (ext == ".ps1" || ext == ".psm1") return Lang::PowerShell;
     if (ext == ".yml" || ext == ".yaml") return Lang::Yaml;
+    if (ext == ".ts") return Lang::TypeScript;
     return std::nullopt;
 }
 
@@ -361,6 +504,7 @@ inline std::vector<Piece> split(const std::string& text, Lang lang) {
         case Lang::Python: return detail::split_python(text);
         case Lang::PowerShell: return detail::split_powershell(text);
         case Lang::Yaml: return detail::split_yaml(text);
+        case Lang::TypeScript: return detail::split_typescript(text);
     }
     return {};
 }
