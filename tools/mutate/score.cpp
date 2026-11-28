@@ -8,6 +8,11 @@
 #include <set>
 #include <utility>
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include "core/winstr.h"
 
 namespace mutate {
@@ -29,12 +34,11 @@ const std::string& crash_tag() {
 }
 
 // An NTSTATUS whose two top bits are set has error severity (Microsoft's
-// NTSTATUS documentation, [MS-ERREF] 2.3). A process an unhandled exception
-// or a fast fail ends exits with such a code, such as 0xC0000005 or 0xC0000409.
-constexpr int64_t kNtstatusError = 0xC0000000LL;
-// STATUS_CONTROL_C_EXIT: the process was stopped with Ctrl+C, so it did not
-// crash.
-constexpr int64_t kNtstatusControlCExit = 0xC000013ALL;
+// NTSTATUS documentation, [MS-ERREF] 2.3); winnt.h names those bits. A process
+// an unhandled exception or a fast fail ends exits with such a code.
+constexpr int64_t kNtstatusError = static_cast<int64_t>(ERROR_SEVERITY_ERROR);
+// The process was stopped with Ctrl+C, so it did not crash.
+constexpr int64_t kNtstatusControlCExit = static_cast<int64_t>(STATUS_CONTROL_C_EXIT);
 
 // The exit code of an abort no handler stops: abort calls _exit(3) when
 // Windows error reporting is off (Microsoft's abort documentation, Remarks),

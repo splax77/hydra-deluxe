@@ -98,10 +98,6 @@ bool is_failed_in(const mutate::ListenerFile& parsed, const std::string& tid) {
     return it != parsed.tests.end() && !it->second.passed;
 }
 
-bool listed_in(const std::vector<std::string>& items, const std::string& item) {
-    return std::find(items.begin(), items.end(), item) != items.end();
-}
-
 // The first kept bug run whose files and exit code meet `pick`.
 template <class Pick>
 std::optional<KeptBugRun> first_run(Pick pick) {
@@ -139,23 +135,24 @@ TEST_CASE("mutate score: every kept bug run gets one state, and its red tests ar
         const auto red_here = [&](const std::string& tid) {
             return is_failed_in(parsed, tid) || (r.crash && r.crash->test == tid);
         };
-        const auto& reach = m.reach.count(run.number) ? m.reach.at(run.number) : std::vector<std::string>();
+        std::set<std::string> reach;
+        if (m.reach.count(run.number)) reach.insert(m.reach.at(run.number).begin(), m.reach.at(run.number).end());
+        const std::set<std::string> no_bug(m.red_with_no_bug.begin(), m.red_with_no_bug.end());
         const bool outside = std::find(m.outside.begin(), m.outside.end(), run.number) != m.outside.end();
         for (const mutate::CaughtBy& c : r.red.caught_by) {
             CHECK(red_here(c.test));
-            CHECK_FALSE(listed_in(m.red_with_no_bug, c.test));
+            CHECK(no_bug.count(c.test) == 0);
             const auto it = parsed.tests.find(c.test);
             const bool noted = it != parsed.tests.end() &&
-                std::find(it->second.switches.begin(), it->second.switches.end(), run.number) !=
-                    it->second.switches.end();
-            CHECK((listed_in(reach, c.test) || outside || noted));
+                std::count(it->second.switches.begin(), it->second.switches.end(), run.number) > 0;
+            CHECK((reach.count(c.test) > 0 || outside || noted));
         }
         std::vector<std::string> indirect = r.red.caught_through_shared_state;
         indirect.insert(indirect.end(), r.red.red_unexplained.begin(), r.red.red_unexplained.end());
         for (const std::string& tid : indirect) {
             CHECK(red_here(tid));
-            CHECK_FALSE(listed_in(m.red_with_no_bug, tid));
-            CHECK_FALSE(listed_in(reach, tid));
+            CHECK(no_bug.count(tid) == 0);
+            CHECK(reach.count(tid) == 0);
         }
     }
 }
@@ -243,7 +240,7 @@ TEST_CASE("mutate score: a cut, missing or refused listener file is never counte
     const mutate::BugResult refused = mutate::bug_result(run->number, m, files, &whole, run->exit_code, run->seconds,
                                                          false, log, refusal);
     CHECK(refused.state == "incomplete");
-    CHECK(listed_in(refused.why, refusal));
+    CHECK(std::count(refused.why.begin(), refused.why.end(), refusal) == 1);
 }
 
 TEST_CASE("mutate score: a run the time limit stopped is timed out whatever its file shows") {
@@ -260,7 +257,8 @@ TEST_CASE("mutate score: a run the time limit stopped is timed out whatever its 
     CHECK(r.has_running_at_limit);
     REQUIRE(r.red_in_file.has_value());
     CHECK_FALSE(r.red_in_file->empty());
-    for (const std::string& tid : parsed.order) CHECK(listed_in(*r.red_in_file, tid) == is_failed_in(parsed, tid));
+    const std::set<std::string> red_listed(r.red_in_file->begin(), r.red_in_file->end());
+    for (const std::string& tid : parsed.order) CHECK((red_listed.count(tid) > 0) == is_failed_in(parsed, tid));
 
     const mutate::BugResult blind = mutate::bug_result(run->number, m, files, nullptr, std::nullopt, run->seconds, true);
     CHECK(blind.state == "timed_out");
