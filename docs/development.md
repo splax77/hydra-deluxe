@@ -986,6 +986,25 @@ the gate, catches a test weakened by deletion.
 A refused test is a failed test, handled the way
 `docs/agents/derive-once-review.md`, "For the orchestrator", says.
 
+### Two studies of a finished run
+
+Two more commands read a finished run folder and decide no verdict. Every
+bug state, red test, catch and clean time they print is the one the report
+already holds. `tools/mutate/studies.h` says what each does.
+
+```
+build-cpp\Release\hydra_mutate.exe first-use tools\mutate\first_use_lines.txt build-mutation\runs\<run> <out.md> [--mutants <mutants.json>]
+build-cpp\Release\hydra_mutate.exe timeout-split build-mutation\runs\<run> <repo root> --fast-below <seconds>
+```
+
+`first-use` reads the copied test lines in `tools/mutate/first_use_lines.txt`
+and writes `<out.md>`: each line beside the test it sits in and what the run
+says that test caught. A line outside every `TEST_CASE` (in a helper) gets no
+test and is marked so. `timeout-split` prints the run's timed-out bugs split
+two ways: by the test that was running when the limit stopped them against
+the clean-time line `--fast-below` gives, and by whether that test reaches a
+shared wait from `tests/wait_util.h`.
+
 ### What the report says
 
 `hydra_mutate report` writes three files, and every count in them comes from one
