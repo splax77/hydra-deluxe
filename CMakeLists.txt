@@ -1101,6 +1101,28 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"
 )
 
+# ---- hydra_doc_shrink: shrinks the public pages' screenshots -------------
+# tools/doc_shots.ps1 runs it on the pictures it takes. It re-saves each PNG
+# losslessly, crops the ones it is told to, and checks the sizes against the
+# user's limits. It links no Hydra library but hydra_platform, whose owners it
+# calls for the command line, file paths and the unknown-option line; so it
+# sees no chart and no engine. The re-save core is a library, so a test can
+# call the same code the exe runs. png_shrink.cpp holds its own static
+# stb_image build (PNG decode, from third_party/stb), so it never clashes with
+# hydra_image's in a binary that holds both; miniz writes the PNG.
+add_library(hydra_doc_shrink_lib STATIC tools/doc_shots/png_shrink.cpp tools/doc_shots/png_shrink.h)
+target_include_directories(hydra_doc_shrink_lib PUBLIC tools/doc_shots PRIVATE third_party/stb)
+target_link_libraries(hydra_doc_shrink_lib PRIVATE miniz hydra_warnings)
+add_executable(hydra_doc_shrink tools/doc_shots/shrink_main.cpp)
+target_link_libraries(hydra_doc_shrink PRIVATE hydra_doc_shrink_lib hydra_platform hydra_warnings)
+# tests/test_doc_shrink.cpp calls the re-save core and runs the exe itself on
+# copies of docs/images, so building the tests builds the exe first.
+target_link_libraries(hydra_tests PRIVATE hydra_doc_shrink_lib)
+add_dependencies(hydra_tests hydra_doc_shrink)
+target_compile_definitions(hydra_tests PRIVATE
+    HYDRA_DOC_SHRINK_EXE="$<TARGET_FILE:hydra_doc_shrink>"
+)
+
 # ---- hydra_mutate_lib: the mutation tool's spot finder, copy writer, runner,
 # scoring and report ----------------------------------------------------------
 # It links no Hydra library but hydra_platform, whose owners it calls for
