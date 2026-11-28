@@ -307,7 +307,7 @@ GradeResult own_seams(const std::string& copy, const std::vector<SliceRange>& ra
     for (const SliceRange& r : ranges)
         if (seen.insert(r.path).second) scope.push_back(read_scope_file(copy, r.path, forms));
     const size_t slice_count = scope.size();
-    static const std::regex include(R"(^\s*#\s*include\s+"([^"]+)")");
+    static const std::regex include(R"re(^\s*#\s*include\s+"([^"]+)")re");
     for (size_t i = 0; i < slice_count; ++i) {
         std::vector<std::string> found;
         for (int n = 1; n <= scope[i].view.line_count(); ++n) {

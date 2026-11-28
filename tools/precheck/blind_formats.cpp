@@ -793,7 +793,7 @@ public:
                     while (!name.empty() && name.front() == '"') name.erase(0, 1);
                     while (!name.empty() && name.back() == '"') name.pop_back();
                     if (!in_code(c->path, name))
-                        err(section->line, "test name is not code in " + c->path + ": " + quoted(section->name));
+                        err(section->line, "test name is not code in " + c->path + ": " + precheck::quoted(section->name));
                 }
             } else if (kl.key == "check") {
                 ++result.checks;
@@ -1009,17 +1009,17 @@ public:
             const std::string where = name + ":" + std::to_string(kind_line);
             if (body.size() == 1 && body[0] == kNotTraced) return;
             if (body.empty()) {
-                err(where, "the trace of " + quoted(*kind) + " has no case and no \"" + kNotTraced + "\" line");
+                err(where, "the trace of " + precheck::quoted(*kind) + " has no case and no \"" + kNotTraced + "\" line");
                 return;
             }
             if (std::find(body.begin(), body.end(), kNotTraced) != body.end()) {
-                err(where, "the trace of " + quoted(*kind) + " holds \"" + kNotTraced + "\" beside other lines");
+                err(where, "the trace of " + precheck::quoted(*kind) + " holds \"" + kNotTraced + "\" beside other lines");
                 return;
             }
             bool whole = body.size() % 3 == 0;
             for (size_t i = 0; whole && i < body.size(); ++i) whole = body[i] == case_keys()[i % 3];
             if (!whole)
-                err(where, "the trace of " + quoted(*kind) + " is not whole cases of " + kReturns + ", " + kReadFrom +
+                err(where, "the trace of " + precheck::quoted(*kind) + " is not whole cases of " + kReturns + ", " + kReadFrom +
                                ", " + kChanges + ", in that order");
         };
         const std::vector<std::string> lines = universal_lines(hydra::read_file_text(path));
@@ -1038,7 +1038,7 @@ public:
                 const auto seen = std::find_if(traced.begin(), traced.end(),
                                                [&](const auto& t) { return t.first == *kind; });
                 if (seen != traced.end())
-                    err(where, quoted(*kind) + " is traced twice; the first is at " + seen->second.first + ":" +
+                    err(where, precheck::quoted(*kind) + " is traced twice; the first is at " + seen->second.first + ":" +
                                    std::to_string(seen->second.second));
                 else
                     traced.push_back({*kind, {name, n}});
