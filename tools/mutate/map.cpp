@@ -243,11 +243,11 @@ TestFiles files_for(int n, const TestMap& m, const TestFiles& test_files) {
         const std::set<std::string> named(test_files->begin(), test_files->end());
         return std::vector<std::string>(named.begin(), named.end());
     }
-    std::set<std::string> files;
+    std::set<std::string> holding;  // the test files that hold a reaching test
     const auto reached = m.reach.find(n);
     if (reached != m.reach.end())
-        for (const std::string& id : reached->second) files.insert(m.tests.at(id).file);
-    return std::vector<std::string>(files.begin(), files.end());
+        for (const std::string& id : reached->second) holding.insert(m.tests.at(id).file);
+    return std::vector<std::string>(holding.begin(), holding.end());
 }
 
 std::vector<std::string> filter_arg(const TestFiles& files) {
