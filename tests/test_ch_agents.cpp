@@ -311,7 +311,8 @@ std::optional<std::string> traced_name(const std::string& text, size_t at) {
                 // The declaration itself is no call.
                 const std::string before = text.substr(0, static_cast<size_t>(m.position(0)));
                 const size_t last = before.find_last_not_of(" \t\n");
-                if (last != std::string::npos && hydra::ends_with(before.substr(0, last + 1), "function"))
+                static const std::string kw = "function";
+                if (last != std::string::npos && last + 1 >= kw.size() && before.substr(last + 1 - kw.size(), kw.size()) == kw)
                     continue;
                 const size_t m_end = static_cast<size_t>(m.position(0) + m.length(0));
                 const size_t arg_end = close_of(text, m_end - 1, '(', ')') - 1;
@@ -484,13 +485,15 @@ bool allowed_import(const std::string& spec) {
     };
     if (hydra::starts_with(spec, "./")) {
         const std::string rest = spec.substr(2);
-        if (!plain_name(rest) || !hydra::ends_with(rest, ".js")) return false;
-        const std::string ts = rest.substr(0, rest.size() - 3) + ".ts";
-        return fs::is_regular_file(root / fs::u8path(kAgentDir) / fs::u8path(ts));
+        if (!plain_name(rest)) return false;
+        fs::path built = fs::u8path(rest);
+        if (built.extension() != ".js") return false;
+        const fs::path source = root / fs::u8path(kAgentDir) / built.replace_extension(".ts");
+        return fs::is_regular_file(source);
     }
     if (hydra::starts_with(spec, "../")) {
         const std::string rest = spec.substr(3);
-        if (!plain_name(rest) || !hydra::ends_with(rest, ".json")) return false;
+        if (!plain_name(rest) || fs::u8path(rest).extension() != ".json") return false;
         return fs::is_regular_file(root / fs::u8path(kDataDir) / fs::u8path(rest));
     }
     return false;
