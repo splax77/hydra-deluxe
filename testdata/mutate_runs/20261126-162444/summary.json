@@ -1,0 +1,455 @@
+{
+ "switches_listed": 222,
+ "spots_skipped": 258,
+ "switches_reached": 126,
+ "switches_reached_by_no_test": [
+  6,
+  7,
+  8,
+  28,
+  29,
+  30,
+  31,
+  32,
+  33,
+  34,
+  35,
+  41,
+  42,
+  46,
+  52,
+  56,
+  57,
+  58,
+  59,
+  60,
+  61,
+  62,
+  63,
+  64,
+  65,
+  66,
+  67,
+  68,
+  69,
+  70,
+  71,
+  73,
+  80,
+  81,
+  82,
+  83,
+  84,
+  85,
+  87,
+  88,
+  89,
+  90,
+  91,
+  92,
+  93,
+  94,
+  95,
+  96,
+  97,
+  98,
+  99,
+  100,
+  101,
+  102,
+  103,
+  104,
+  105,
+  106,
+  109,
+  110,
+  112,
+  115,
+  116,
+  117,
+  118,
+  120,
+  121,
+  122,
+  126,
+  128,
+  129,
+  130,
+  131,
+  132,
+  133,
+  136,
+  141,
+  142,
+  143,
+  144,
+  145,
+  146,
+  147,
+  148,
+  149,
+  154,
+  155,
+  166,
+  167,
+  168,
+  169,
+  170,
+  171,
+  172,
+  175,
+  216
+ ],
+ "switches_noted_outside_any_test": [],
+ "tests_in_mapping_run": 48,
+ "red_with_no_bug": 0,
+ "mapping_run_seconds": 3.618,
+ "mapping_run_exit_code": 0,
+ "time_limit": {
+  "rule": "each bug run's clean time (clean_seconds) plus 5 s (test_timeout_seconds)",
+  "lowest_seconds": 8.393,
+  "highest_seconds": 8.393
+ },
+ "processes": 8,
+ "bug_runs": 126,
+ "bug_runs_by_state": {
+  "caught": 53,
+  "survived": 59,
+  "crashed": 14
+ },
+ "bugs_found": 67,
+ "bug_runs_crashed": [
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "how": "the process ended with exit code 0xC0000409",
+   "number": 38
+  },
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "how": "the process ended with exit code 0xC0000409",
+   "number": 39
+  },
+  {
+   "test": "tests\\test_replay.cpp:367 every tied variant stores what a search pricing it alone stores",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 114
+  },
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 119
+  },
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 161
+  },
+  {
+   "test": "tests\\test_replay.cpp:1220 result block: an empty record writes a null score and an empty bestpath",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 162
+  },
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 163
+  },
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 184
+  },
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 185
+  },
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 187
+  },
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 192
+  },
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 193
+  },
+  {
+   "test": "tests\\test_replay.cpp:1468 a typed squeeze-out offset resolves to the phrase chord",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 201
+  },
+  {
+   "test": "tests\\test_replay.cpp:1468 a typed squeeze-out offset resolves to the phrase chord",
+   "how": "doctest caught it: SIGSEGV - Segmentation violation signal",
+   "number": 202
+  }
+ ],
+ "bug_runs_incomplete": [],
+ "bug_runs_timed_out": [],
+ "bugs_caught_only_through_shared_state": [
+  140
+ ],
+ "caught_through_shared_state": [
+  {
+   "number": 16,
+   "test": "tests\\test_replay.cpp:367 every tied variant stores what a search pricing it alone stores"
+  },
+  {
+   "number": 16,
+   "test": "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill"
+  },
+  {
+   "number": 17,
+   "test": "tests\\test_replay.cpp:367 every tied variant stores what a search pricing it alone stores"
+  },
+  {
+   "number": 17,
+   "test": "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill"
+  },
+  {
+   "number": 18,
+   "test": "tests\\test_replay.cpp:367 every tied variant stores what a search pricing it alone stores"
+  },
+  {
+   "number": 18,
+   "test": "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:367 every tied variant stores what a search pricing it alone stores"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:455 a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:495 replay: the base score is the stored path's, on every corpus path"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:514 replay: each chord carries its table row's Star Power values, scores_only too"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:603 replay: the carried window values price every corpus chord as the replay did"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:699 replay: the squeeze-out warning names a candidate chord exactly when the replay paid it"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:764 a path JSON names the squeezed-out chord by its tick, the offset only for older dumps"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:818 windows read from a path JSON match the ones read from the record"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:1021 paths_json: a constant tempo gives end ratios of 1 and no change on any side"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:1287 a window ending on a phrase note with no offset is flagged"
+  },
+  {
+   "number": 45,
+   "test": "tests\\test_replay.cpp:1382 per-note sp points sum to the chord's sp points"
+  },
+  {
+   "number": 72,
+   "test": "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill"
+  },
+  {
+   "number": 72,
+   "test": "tests\\test_replay.cpp:455 a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths"
+  },
+  {
+   "number": 72,
+   "test": "tests\\test_replay.cpp:495 replay: the base score is the stored path's, on every corpus path"
+  },
+  {
+   "number": 72,
+   "test": "tests\\test_replay.cpp:514 replay: each chord carries its table row's Star Power values, scores_only too"
+  },
+  {
+   "number": 72,
+   "test": "tests\\test_replay.cpp:603 replay: the carried window values price every corpus chord as the replay did"
+  },
+  {
+   "number": 72,
+   "test": "tests\\test_replay.cpp:699 replay: the squeeze-out warning names a candidate chord exactly when the replay paid it"
+  },
+  {
+   "number": 72,
+   "test": "tests\\test_replay.cpp:764 a path JSON names the squeezed-out chord by its tick, the offset only for older dumps"
+  },
+  {
+   "number": 72,
+   "test": "tests\\test_replay.cpp:818 windows read from a path JSON match the ones read from the record"
+  },
+  {
+   "number": 72,
+   "test": "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use"
+  },
+  {
+   "number": 72,
+   "test": "tests\\test_replay.cpp:2078 replay: scores_only leaves chord_code and notes empty and every score the same"
+  },
+  {
+   "number": 79,
+   "test": "tests\\test_replay.cpp:455 a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths"
+  },
+  {
+   "number": 79,
+   "test": "tests\\test_replay.cpp:495 replay: the base score is the stored path's, on every corpus path"
+  },
+  {
+   "number": 79,
+   "test": "tests\\test_replay.cpp:514 replay: each chord carries its table row's Star Power values, scores_only too"
+  },
+  {
+   "number": 79,
+   "test": "tests\\test_replay.cpp:603 replay: the carried window values price every corpus chord as the replay did"
+  },
+  {
+   "number": 79,
+   "test": "tests\\test_replay.cpp:699 replay: the squeeze-out warning names a candidate chord exactly when the replay paid it"
+  },
+  {
+   "number": 79,
+   "test": "tests\\test_replay.cpp:764 a path JSON names the squeezed-out chord by its tick, the offset only for older dumps"
+  },
+  {
+   "number": 79,
+   "test": "tests\\test_replay.cpp:818 windows read from a path JSON match the ones read from the record"
+  },
+  {
+   "number": 79,
+   "test": "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use"
+  },
+  {
+   "number": 79,
+   "test": "tests\\test_replay.cpp:2078 replay: scores_only leaves chord_code and notes empty and every score the same"
+  },
+  {
+   "number": 140,
+   "test": "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use"
+  },
+  {
+   "number": 150,
+   "test": "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill"
+  },
+  {
+   "number": 150,
+   "test": "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use"
+  },
+  {
+   "number": 151,
+   "test": "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill"
+  },
+  {
+   "number": 151,
+   "test": "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use"
+  },
+  {
+   "number": 152,
+   "test": "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill"
+  },
+  {
+   "number": 152,
+   "test": "tests\\test_replay.cpp:455 a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths"
+  },
+  {
+   "number": 152,
+   "test": "tests\\test_replay.cpp:495 replay: the base score is the stored path's, on every corpus path"
+  },
+  {
+   "number": 152,
+   "test": "tests\\test_replay.cpp:514 replay: each chord carries its table row's Star Power values, scores_only too"
+  },
+  {
+   "number": 152,
+   "test": "tests\\test_replay.cpp:603 replay: the carried window values price every corpus chord as the replay did"
+  },
+  {
+   "number": 152,
+   "test": "tests\\test_replay.cpp:699 replay: the squeeze-out warning names a candidate chord exactly when the replay paid it"
+  },
+  {
+   "number": 152,
+   "test": "tests\\test_replay.cpp:764 a path JSON names the squeezed-out chord by its tick, the offset only for older dumps"
+  },
+  {
+   "number": 152,
+   "test": "tests\\test_replay.cpp:818 windows read from a path JSON match the ones read from the record"
+  },
+  {
+   "number": 152,
+   "test": "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use"
+  },
+  {
+   "number": 152,
+   "test": "tests\\test_replay.cpp:2078 replay: scores_only leaves chord_code and notes empty and every score the same"
+  },
+  {
+   "number": 153,
+   "test": "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill"
+  },
+  {
+   "number": 153,
+   "test": "tests\\test_replay.cpp:455 a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths"
+  },
+  {
+   "number": 153,
+   "test": "tests\\test_replay.cpp:495 replay: the base score is the stored path's, on every corpus path"
+  },
+  {
+   "number": 153,
+   "test": "tests\\test_replay.cpp:514 replay: each chord carries its table row's Star Power values, scores_only too"
+  },
+  {
+   "number": 153,
+   "test": "tests\\test_replay.cpp:603 replay: the carried window values price every corpus chord as the replay did"
+  },
+  {
+   "number": 153,
+   "test": "tests\\test_replay.cpp:699 replay: the squeeze-out warning names a candidate chord exactly when the replay paid it"
+  },
+  {
+   "number": 153,
+   "test": "tests\\test_replay.cpp:764 a path JSON names the squeezed-out chord by its tick, the offset only for older dumps"
+  },
+  {
+   "number": 153,
+   "test": "tests\\test_replay.cpp:818 windows read from a path JSON match the ones read from the record"
+  },
+  {
+   "number": 153,
+   "test": "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use"
+  },
+  {
+   "number": 153,
+   "test": "tests\\test_replay.cpp:2078 replay: scores_only leaves chord_code and notes empty and every score the same"
+  }
+ ],
+ "errors_red_unexplained": [],
+ "bug_run_seconds_total": 373.367,
+ "bug_phase_wall_seconds": 47.927
+}

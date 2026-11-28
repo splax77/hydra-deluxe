@@ -1101,6 +1101,33 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"
 )
 
+# ---- hydra_mutate_lib: the mutation tool's spot finder, copy writer, runner,
+# scoring and report ----------------------------------------------------------
+# It links no Hydra library but hydra_platform, whose owners it calls for
+# paths, files and starting a program, so it sees no chart and no engine
+# (plan G4). The code lexer it reads code with is header-only. third_party/json
+# reads and writes mutants.json and the run folder's files; tools/ is public so
+# a caller names a header as "mutate/<name>.h". tests/test_mutate_*.cpp test it
+# on hydra_tests.
+add_library(hydra_mutate_lib STATIC
+    tools/mutate/find.cpp
+    tools/mutate/rewrite.cpp
+    tools/mutate/map.cpp
+    tools/mutate/score.cpp
+    tools/mutate/runner.cpp
+    tools/mutate/report.cpp
+    tools/mutate/gate.cpp
+)
+target_include_directories(hydra_mutate_lib PUBLIC tools third_party/json)
+target_link_libraries(hydra_mutate_lib PUBLIC hydra_platform PRIVATE hydra_warnings)
+target_link_libraries(hydra_tests PRIVATE hydra_mutate_lib)
+# hydra_mutate: the tool's command line (tools/mutate/main.cpp says each
+# command). Its gate starts hydra_precheck --added-lines beside it, so building
+# it builds the precheck too.
+add_executable(hydra_mutate tools/mutate/main.cpp)
+target_link_libraries(hydra_mutate PRIVATE hydra_mutate_lib hydra_warnings)
+add_dependencies(hydra_mutate hydra_precheck)
+
 # ---- hydra_compare_db: whether two database files hold the same rows ------
 # An upkeep tool (docs/development.md, "Proving identical results"). It reads
 # Hydra's own store files, so it links hydra_store and opens, compiles and
@@ -1155,7 +1182,7 @@ endforeach()
 # original has in the repo, and this build compiles each copy in place of its
 # original. A file with no copy compiles from its usual place. The switches the
 # copies use come from tools/mutate/hydra_mutant.h, which each copy includes
-# by name on a line the tool adds (tools/mutate/rewrite.py says where), so
+# by name on a line the tool adds (tools/mutate/rewrite.h says where), so
 # tools/mutate goes on each copy's include path. The copies' own folder holds
 # none of the original's neighbours, so each copy also gets its original's
 # folder on its include path.

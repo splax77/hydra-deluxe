@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <iterator>
 #include <sstream>
+#include <stdexcept>
 
 #include "code_lexer.h"
 #include "core/strutil.h"
@@ -227,6 +228,21 @@ std::vector<int> AddedLines::lines(const std::string& file, int count) const {
 std::vector<std::string> AddedLines::files() const {
     std::vector<std::string> out;
     for (const auto& kv : sets_) out.push_back(kv.first);
+    return out;
+}
+
+std::string AddedLines::listing_text() const {
+    std::string out;
+    for (const auto& [file, lines] : sets_) {
+        if (!lines) throw std::logic_error("added lines: " + file + " has every line added, so no list of lines");
+        out += file + "\t";
+        bool first = true;
+        for (const int l : *lines) {
+            out += (first ? "" : ",") + std::to_string(l);
+            first = false;
+        }
+        out += "\n";
+    }
     return out;
 }
 

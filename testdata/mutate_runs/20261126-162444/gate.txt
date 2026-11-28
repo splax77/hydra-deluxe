@@ -1,0 +1,327 @@
+Mutation gate on run 20261126-162444, range main...HEAD.
+passed: tests\test_replay.cpp:455 a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths: caught 35 of the planted bugs; it reaches 60
+  bug 1: src/core/model.cpp line 19, `==` becomes `!=`; caught in its run; caught by this test
+  bug 2: src/core/model.cpp line 19, `||` becomes `&&`; caught in its run; caught by this test
+  bug 3: src/core/model.cpp line 19, `==` becomes `!=`; caught in its run; caught by this test
+  bug 4: src/core/model.cpp line 19, `||` becomes `&&`; survived its run
+  bug 5: src/core/model.cpp line 20, `==` becomes `!=`; caught in its run; caught by this test
+  bug 9: src/core/model.cpp line 72, `==` becomes `!=`; caught in its run; caught by this test
+  bug 10: src/core/model.cpp line 72, `&&` becomes `||`; survived its run
+  bug 11: src/core/model.cpp line 72, `==` becomes `!=`; caught in its run; caught by this test
+  bug 12: src/core/model.cpp line 72, `&&` becomes `||`; survived its run
+  bug 13: src/core/model.cpp line 73, `==` becomes `!=`; caught in its run; caught by this test
+  bug 14: src/core/model.cpp line 73, `&&` becomes `||`; survived its run
+  bug 15: src/core/model.cpp line 73, `==` becomes `!=`; caught in its run; caught by this test
+  bug 16: src/core/model.cpp line 93, `==` becomes `!=`; caught in its run; caught by this test
+  bug 17: src/core/model.cpp line 93, `||` becomes `&&`; caught in its run; caught by this test
+  bug 18: src/core/model.cpp line 97, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 19: src/core/model.cpp line 100, `==` becomes `!=`; caught in its run; caught by this test
+  bug 20: src/core/model.cpp line 105, `==` becomes `!=`; survived its run
+  bug 21: src/core/model.cpp line 121, `<` becomes `<=`; caught in its run; caught by this test
+  bug 22: src/core/model.cpp line 122, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 23: src/core/model.cpp line 131, `!=` becomes `==`; caught in its run; caught by this test
+  bug 24: src/core/model.cpp line 132, `&&` becomes `||`; caught in its run; caught by this test
+  bug 25: src/core/model.cpp line 135, `!=` becomes `==`; caught in its run; caught by this test
+  bug 26: src/core/model.cpp line 139, `==` becomes `!=`; survived its run
+  bug 27: src/core/model.cpp line 140, `==` becomes `!=`; survived its run
+  bug 36: src/core/model.cpp line 171, `!` becomes `(bool)`; survived its run
+  bug 37: src/core/model.cpp line 174, `<` becomes `<=`; caught in its run
+  bug 38: src/core/model.cpp line 178, `>` becomes `>=`; crashed in its run
+  bug 39: src/core/model.cpp line 178, `&&` becomes `||`; crashed in its run
+  bug 40: src/core/model.cpp line 178, `<` becomes `<=`; survived its run
+  bug 45: src/core/model.cpp line 277, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 72: src/core/model.cpp line 357, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 79: src/core/model.cpp line 400, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 150: src/core/model.cpp line 832, `==` becomes `!=`; caught in its run; caught by this test
+  bug 151: src/core/model.cpp line 836, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 152: src/core/model.cpp line 846, `==` becomes `!=`; caught in its run; caught by this test
+  bug 153: src/core/model.cpp line 855, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 161: src/core/model.cpp line 907, `<` becomes `<=`; crashed in its run
+  bug 162: src/core/model.cpp line 909, `!` becomes `(bool)`; crashed in its run; caught by this test
+  bug 163: src/core/model.cpp line 913, `<` becomes `<=`; crashed in its run
+  bug 173: src/core/replay.cpp line 72, `!=` becomes `==`; survived its run
+  bug 174: src/core/replay.cpp line 72, `<` becomes `<=`; survived its run
+  bug 176: src/core/replay.cpp line 93, `!` becomes `(bool)`; caught in its run
+  bug 179: src/core/replay.cpp line 136, `<` becomes `<=`; caught in its run; caught by this test
+  bug 180: src/core/replay.cpp line 145, `!` becomes `(bool)`; caught in its run
+  bug 181: src/core/replay.cpp line 158, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 182: src/core/replay.cpp line 162, `!=` becomes `==`; caught in its run; caught by this test
+  bug 183: src/core/replay.cpp line 166, `<` becomes `<=`; caught in its run; caught by this test
+  bug 184: src/core/replay.cpp line 179, `<` becomes `<=`; crashed in its run
+  bug 185: src/core/replay.cpp line 179, `&&` becomes `||`; crashed in its run
+  bug 186: src/core/replay.cpp line 179, `>=` becomes `>`; caught in its run
+  bug 187: src/core/replay.cpp line 190, `<` becomes `<=`; crashed in its run
+  bug 188: src/core/replay.cpp line 217, `||` becomes `&&`; survived its run
+  bug 189: src/core/replay.cpp line 217, `!` becomes `(bool)`; survived its run
+  bug 190: src/core/replay.cpp line 217, `||` becomes `&&`; survived its run
+  bug 191: src/core/replay.cpp line 220, `>` becomes `>=`; caught in its run; caught by this test
+  bug 192: src/core/replay.cpp line 237, `<` becomes `<=`; crashed in its run
+  bug 193: src/core/replay.cpp line 237, `&&` becomes `||`; crashed in its run
+  bug 194: src/core/replay.cpp line 237, `<` becomes `<=`; caught in its run; caught by this test
+  bug 195: src/core/replay.cpp line 240, `>=` becomes `>`; survived its run
+  bug 196: src/core/replay.cpp line 240, `||` becomes `&&`; survived its run
+  bug 197: src/core/replay.cpp line 240, `>` becomes `>=`; caught in its run; caught by this test
+  bug 198: src/core/replay.cpp line 245, `==` becomes `!=`; caught in its run
+  bug 199: src/core/replay.cpp line 287, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 214: src/core/replay.cpp line 419, `&&` becomes `||`; caught in its run; caught by this test
+  bug 215: src/core/replay.cpp line 419, `!` becomes `(bool)`; caught in its run; caught by this test
+passed: tests\test_replay.cpp:495 replay: the base score is the stored path's, on every corpus path: caught 31 of the planted bugs; it reaches 60
+  bug 1: src/core/model.cpp line 19, `==` becomes `!=`; caught in its run; caught by this test
+  bug 2: src/core/model.cpp line 19, `||` becomes `&&`; caught in its run; caught by this test
+  bug 3: src/core/model.cpp line 19, `==` becomes `!=`; caught in its run; caught by this test
+  bug 4: src/core/model.cpp line 19, `||` becomes `&&`; survived its run
+  bug 5: src/core/model.cpp line 20, `==` becomes `!=`; caught in its run; caught by this test
+  bug 9: src/core/model.cpp line 72, `==` becomes `!=`; caught in its run; caught by this test
+  bug 10: src/core/model.cpp line 72, `&&` becomes `||`; survived its run
+  bug 11: src/core/model.cpp line 72, `==` becomes `!=`; caught in its run; caught by this test
+  bug 12: src/core/model.cpp line 72, `&&` becomes `||`; survived its run
+  bug 13: src/core/model.cpp line 73, `==` becomes `!=`; caught in its run; caught by this test
+  bug 14: src/core/model.cpp line 73, `&&` becomes `||`; survived its run
+  bug 15: src/core/model.cpp line 73, `==` becomes `!=`; caught in its run; caught by this test
+  bug 16: src/core/model.cpp line 93, `==` becomes `!=`; caught in its run; caught by this test
+  bug 17: src/core/model.cpp line 93, `||` becomes `&&`; caught in its run; caught by this test
+  bug 18: src/core/model.cpp line 97, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 19: src/core/model.cpp line 100, `==` becomes `!=`; caught in its run; caught by this test
+  bug 20: src/core/model.cpp line 105, `==` becomes `!=`; survived its run
+  bug 21: src/core/model.cpp line 121, `<` becomes `<=`; caught in its run; caught by this test
+  bug 22: src/core/model.cpp line 122, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 23: src/core/model.cpp line 131, `!=` becomes `==`; caught in its run; caught by this test
+  bug 24: src/core/model.cpp line 132, `&&` becomes `||`; caught in its run; caught by this test
+  bug 25: src/core/model.cpp line 135, `!=` becomes `==`; caught in its run; caught by this test
+  bug 26: src/core/model.cpp line 139, `==` becomes `!=`; survived its run
+  bug 27: src/core/model.cpp line 140, `==` becomes `!=`; survived its run
+  bug 36: src/core/model.cpp line 171, `!` becomes `(bool)`; survived its run
+  bug 37: src/core/model.cpp line 174, `<` becomes `<=`; caught in its run
+  bug 38: src/core/model.cpp line 178, `>` becomes `>=`; crashed in its run
+  bug 39: src/core/model.cpp line 178, `&&` becomes `||`; crashed in its run
+  bug 40: src/core/model.cpp line 178, `<` becomes `<=`; survived its run
+  bug 45: src/core/model.cpp line 277, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 72: src/core/model.cpp line 357, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 79: src/core/model.cpp line 400, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 150: src/core/model.cpp line 832, `==` becomes `!=`; caught in its run; caught by this test
+  bug 151: src/core/model.cpp line 836, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 152: src/core/model.cpp line 846, `==` becomes `!=`; caught in its run; caught by this test
+  bug 153: src/core/model.cpp line 855, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 161: src/core/model.cpp line 907, `<` becomes `<=`; crashed in its run
+  bug 162: src/core/model.cpp line 909, `!` becomes `(bool)`; crashed in its run; caught by this test
+  bug 163: src/core/model.cpp line 913, `<` becomes `<=`; crashed in its run
+  bug 173: src/core/replay.cpp line 72, `!=` becomes `==`; survived its run
+  bug 174: src/core/replay.cpp line 72, `<` becomes `<=`; survived its run
+  bug 176: src/core/replay.cpp line 93, `!` becomes `(bool)`; caught in its run
+  bug 179: src/core/replay.cpp line 136, `<` becomes `<=`; caught in its run; caught by this test
+  bug 180: src/core/replay.cpp line 145, `!` becomes `(bool)`; caught in its run
+  bug 181: src/core/replay.cpp line 158, `!` becomes `(bool)`; caught in its run
+  bug 182: src/core/replay.cpp line 162, `!=` becomes `==`; caught in its run; caught by this test
+  bug 183: src/core/replay.cpp line 166, `<` becomes `<=`; caught in its run
+  bug 184: src/core/replay.cpp line 179, `<` becomes `<=`; crashed in its run
+  bug 185: src/core/replay.cpp line 179, `&&` becomes `||`; crashed in its run
+  bug 186: src/core/replay.cpp line 179, `>=` becomes `>`; caught in its run
+  bug 187: src/core/replay.cpp line 190, `<` becomes `<=`; crashed in its run
+  bug 188: src/core/replay.cpp line 217, `||` becomes `&&`; survived its run
+  bug 189: src/core/replay.cpp line 217, `!` becomes `(bool)`; survived its run
+  bug 190: src/core/replay.cpp line 217, `||` becomes `&&`; survived its run
+  bug 191: src/core/replay.cpp line 220, `>` becomes `>=`; caught in its run
+  bug 192: src/core/replay.cpp line 237, `<` becomes `<=`; crashed in its run
+  bug 193: src/core/replay.cpp line 237, `&&` becomes `||`; crashed in its run
+  bug 194: src/core/replay.cpp line 237, `<` becomes `<=`; caught in its run; caught by this test
+  bug 195: src/core/replay.cpp line 240, `>=` becomes `>`; survived its run
+  bug 196: src/core/replay.cpp line 240, `||` becomes `&&`; survived its run
+  bug 197: src/core/replay.cpp line 240, `>` becomes `>=`; caught in its run; caught by this test
+  bug 198: src/core/replay.cpp line 245, `==` becomes `!=`; caught in its run
+  bug 199: src/core/replay.cpp line 287, `!` becomes `(bool)`; caught in its run
+  bug 214: src/core/replay.cpp line 419, `&&` becomes `||`; caught in its run; caught by this test
+  bug 215: src/core/replay.cpp line 419, `!` becomes `(bool)`; caught in its run; caught by this test
+passed: tests\test_replay.cpp:514 replay: each chord carries its table row's Star Power values, scores_only too: caught 32 of the planted bugs; it reaches 60
+  bug 1: src/core/model.cpp line 19, `==` becomes `!=`; caught in its run; caught by this test
+  bug 2: src/core/model.cpp line 19, `||` becomes `&&`; caught in its run; caught by this test
+  bug 3: src/core/model.cpp line 19, `==` becomes `!=`; caught in its run; caught by this test
+  bug 4: src/core/model.cpp line 19, `||` becomes `&&`; survived its run
+  bug 5: src/core/model.cpp line 20, `==` becomes `!=`; caught in its run; caught by this test
+  bug 9: src/core/model.cpp line 72, `==` becomes `!=`; caught in its run; caught by this test
+  bug 10: src/core/model.cpp line 72, `&&` becomes `||`; survived its run
+  bug 11: src/core/model.cpp line 72, `==` becomes `!=`; caught in its run; caught by this test
+  bug 12: src/core/model.cpp line 72, `&&` becomes `||`; survived its run
+  bug 13: src/core/model.cpp line 73, `==` becomes `!=`; caught in its run; caught by this test
+  bug 14: src/core/model.cpp line 73, `&&` becomes `||`; survived its run
+  bug 15: src/core/model.cpp line 73, `==` becomes `!=`; caught in its run; caught by this test
+  bug 16: src/core/model.cpp line 93, `==` becomes `!=`; caught in its run; caught by this test
+  bug 17: src/core/model.cpp line 93, `||` becomes `&&`; caught in its run; caught by this test
+  bug 18: src/core/model.cpp line 97, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 19: src/core/model.cpp line 100, `==` becomes `!=`; caught in its run; caught by this test
+  bug 20: src/core/model.cpp line 105, `==` becomes `!=`; survived its run
+  bug 21: src/core/model.cpp line 121, `<` becomes `<=`; caught in its run; caught by this test
+  bug 22: src/core/model.cpp line 122, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 23: src/core/model.cpp line 131, `!=` becomes `==`; caught in its run; caught by this test
+  bug 24: src/core/model.cpp line 132, `&&` becomes `||`; caught in its run; caught by this test
+  bug 25: src/core/model.cpp line 135, `!=` becomes `==`; caught in its run; caught by this test
+  bug 26: src/core/model.cpp line 139, `==` becomes `!=`; survived its run
+  bug 27: src/core/model.cpp line 140, `==` becomes `!=`; survived its run
+  bug 36: src/core/model.cpp line 171, `!` becomes `(bool)`; survived its run
+  bug 37: src/core/model.cpp line 174, `<` becomes `<=`; caught in its run
+  bug 38: src/core/model.cpp line 178, `>` becomes `>=`; crashed in its run
+  bug 39: src/core/model.cpp line 178, `&&` becomes `||`; crashed in its run
+  bug 40: src/core/model.cpp line 178, `<` becomes `<=`; survived its run
+  bug 45: src/core/model.cpp line 277, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 72: src/core/model.cpp line 357, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 79: src/core/model.cpp line 400, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 150: src/core/model.cpp line 832, `==` becomes `!=`; caught in its run; caught by this test
+  bug 151: src/core/model.cpp line 836, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 152: src/core/model.cpp line 846, `==` becomes `!=`; caught in its run; caught by this test
+  bug 153: src/core/model.cpp line 855, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 161: src/core/model.cpp line 907, `<` becomes `<=`; crashed in its run
+  bug 162: src/core/model.cpp line 909, `!` becomes `(bool)`; crashed in its run; caught by this test
+  bug 163: src/core/model.cpp line 913, `<` becomes `<=`; crashed in its run
+  bug 173: src/core/replay.cpp line 72, `!=` becomes `==`; survived its run
+  bug 174: src/core/replay.cpp line 72, `<` becomes `<=`; survived its run
+  bug 176: src/core/replay.cpp line 93, `!` becomes `(bool)`; caught in its run
+  bug 179: src/core/replay.cpp line 136, `<` becomes `<=`; caught in its run; caught by this test
+  bug 180: src/core/replay.cpp line 145, `!` becomes `(bool)`; caught in its run
+  bug 181: src/core/replay.cpp line 158, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 182: src/core/replay.cpp line 162, `!=` becomes `==`; caught in its run; caught by this test
+  bug 183: src/core/replay.cpp line 166, `<` becomes `<=`; caught in its run
+  bug 184: src/core/replay.cpp line 179, `<` becomes `<=`; crashed in its run
+  bug 185: src/core/replay.cpp line 179, `&&` becomes `||`; crashed in its run
+  bug 186: src/core/replay.cpp line 179, `>=` becomes `>`; caught in its run
+  bug 187: src/core/replay.cpp line 190, `<` becomes `<=`; crashed in its run
+  bug 188: src/core/replay.cpp line 217, `||` becomes `&&`; survived its run
+  bug 189: src/core/replay.cpp line 217, `!` becomes `(bool)`; survived its run
+  bug 190: src/core/replay.cpp line 217, `||` becomes `&&`; survived its run
+  bug 191: src/core/replay.cpp line 220, `>` becomes `>=`; caught in its run
+  bug 192: src/core/replay.cpp line 237, `<` becomes `<=`; crashed in its run
+  bug 193: src/core/replay.cpp line 237, `&&` becomes `||`; crashed in its run
+  bug 194: src/core/replay.cpp line 237, `<` becomes `<=`; caught in its run; caught by this test
+  bug 195: src/core/replay.cpp line 240, `>=` becomes `>`; survived its run
+  bug 196: src/core/replay.cpp line 240, `||` becomes `&&`; survived its run
+  bug 197: src/core/replay.cpp line 240, `>` becomes `>=`; caught in its run; caught by this test
+  bug 198: src/core/replay.cpp line 245, `==` becomes `!=`; caught in its run
+  bug 199: src/core/replay.cpp line 287, `!` becomes `(bool)`; caught in its run
+  bug 214: src/core/replay.cpp line 419, `&&` becomes `||`; caught in its run; caught by this test
+  bug 215: src/core/replay.cpp line 419, `!` becomes `(bool)`; caught in its run; caught by this test
+passed: tests\test_replay.cpp:603 replay: the carried window values price every corpus chord as the replay did: caught 33 of the planted bugs; it reaches 60
+  bug 1: src/core/model.cpp line 19, `==` becomes `!=`; caught in its run; caught by this test
+  bug 2: src/core/model.cpp line 19, `||` becomes `&&`; caught in its run; caught by this test
+  bug 3: src/core/model.cpp line 19, `==` becomes `!=`; caught in its run; caught by this test
+  bug 4: src/core/model.cpp line 19, `||` becomes `&&`; survived its run
+  bug 5: src/core/model.cpp line 20, `==` becomes `!=`; caught in its run; caught by this test
+  bug 9: src/core/model.cpp line 72, `==` becomes `!=`; caught in its run; caught by this test
+  bug 10: src/core/model.cpp line 72, `&&` becomes `||`; survived its run
+  bug 11: src/core/model.cpp line 72, `==` becomes `!=`; caught in its run; caught by this test
+  bug 12: src/core/model.cpp line 72, `&&` becomes `||`; survived its run
+  bug 13: src/core/model.cpp line 73, `==` becomes `!=`; caught in its run; caught by this test
+  bug 14: src/core/model.cpp line 73, `&&` becomes `||`; survived its run
+  bug 15: src/core/model.cpp line 73, `==` becomes `!=`; caught in its run; caught by this test
+  bug 16: src/core/model.cpp line 93, `==` becomes `!=`; caught in its run; caught by this test
+  bug 17: src/core/model.cpp line 93, `||` becomes `&&`; caught in its run; caught by this test
+  bug 18: src/core/model.cpp line 97, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 19: src/core/model.cpp line 100, `==` becomes `!=`; caught in its run; caught by this test
+  bug 20: src/core/model.cpp line 105, `==` becomes `!=`; survived its run
+  bug 21: src/core/model.cpp line 121, `<` becomes `<=`; caught in its run; caught by this test
+  bug 22: src/core/model.cpp line 122, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 23: src/core/model.cpp line 131, `!=` becomes `==`; caught in its run; caught by this test
+  bug 24: src/core/model.cpp line 132, `&&` becomes `||`; caught in its run; caught by this test
+  bug 25: src/core/model.cpp line 135, `!=` becomes `==`; caught in its run; caught by this test
+  bug 26: src/core/model.cpp line 139, `==` becomes `!=`; survived its run
+  bug 27: src/core/model.cpp line 140, `==` becomes `!=`; survived its run
+  bug 36: src/core/model.cpp line 171, `!` becomes `(bool)`; survived its run
+  bug 37: src/core/model.cpp line 174, `<` becomes `<=`; caught in its run
+  bug 38: src/core/model.cpp line 178, `>` becomes `>=`; crashed in its run
+  bug 39: src/core/model.cpp line 178, `&&` becomes `||`; crashed in its run
+  bug 40: src/core/model.cpp line 178, `<` becomes `<=`; survived its run
+  bug 45: src/core/model.cpp line 277, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 72: src/core/model.cpp line 357, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 79: src/core/model.cpp line 400, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 150: src/core/model.cpp line 832, `==` becomes `!=`; caught in its run; caught by this test
+  bug 151: src/core/model.cpp line 836, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 152: src/core/model.cpp line 846, `==` becomes `!=`; caught in its run; caught by this test
+  bug 153: src/core/model.cpp line 855, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 161: src/core/model.cpp line 907, `<` becomes `<=`; crashed in its run
+  bug 162: src/core/model.cpp line 909, `!` becomes `(bool)`; crashed in its run; caught by this test
+  bug 163: src/core/model.cpp line 913, `<` becomes `<=`; crashed in its run
+  bug 173: src/core/replay.cpp line 72, `!=` becomes `==`; survived its run
+  bug 174: src/core/replay.cpp line 72, `<` becomes `<=`; survived its run
+  bug 176: src/core/replay.cpp line 93, `!` becomes `(bool)`; caught in its run
+  bug 179: src/core/replay.cpp line 136, `<` becomes `<=`; caught in its run; caught by this test
+  bug 180: src/core/replay.cpp line 145, `!` becomes `(bool)`; caught in its run
+  bug 181: src/core/replay.cpp line 158, `!` becomes `(bool)`; caught in its run
+  bug 182: src/core/replay.cpp line 162, `!=` becomes `==`; caught in its run; caught by this test
+  bug 183: src/core/replay.cpp line 166, `<` becomes `<=`; caught in its run
+  bug 184: src/core/replay.cpp line 179, `<` becomes `<=`; crashed in its run
+  bug 185: src/core/replay.cpp line 179, `&&` becomes `||`; crashed in its run
+  bug 186: src/core/replay.cpp line 179, `>=` becomes `>`; caught in its run; caught by this test
+  bug 187: src/core/replay.cpp line 190, `<` becomes `<=`; crashed in its run
+  bug 188: src/core/replay.cpp line 217, `||` becomes `&&`; survived its run
+  bug 189: src/core/replay.cpp line 217, `!` becomes `(bool)`; survived its run
+  bug 190: src/core/replay.cpp line 217, `||` becomes `&&`; survived its run
+  bug 191: src/core/replay.cpp line 220, `>` becomes `>=`; caught in its run
+  bug 192: src/core/replay.cpp line 237, `<` becomes `<=`; crashed in its run
+  bug 193: src/core/replay.cpp line 237, `&&` becomes `||`; crashed in its run
+  bug 194: src/core/replay.cpp line 237, `<` becomes `<=`; caught in its run; caught by this test
+  bug 195: src/core/replay.cpp line 240, `>=` becomes `>`; survived its run
+  bug 196: src/core/replay.cpp line 240, `||` becomes `&&`; survived its run
+  bug 197: src/core/replay.cpp line 240, `>` becomes `>=`; caught in its run; caught by this test
+  bug 198: src/core/replay.cpp line 245, `==` becomes `!=`; caught in its run
+  bug 199: src/core/replay.cpp line 287, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 214: src/core/replay.cpp line 419, `&&` becomes `||`; caught in its run; caught by this test
+  bug 215: src/core/replay.cpp line 419, `!` becomes `(bool)`; caught in its run; caught by this test
+passed: tests\test_replay.cpp:626 replay: the carried window values price forced points as the replay did: caught 21 of the planted bugs; it reaches 60
+  bug 9: src/core/model.cpp line 72, `==` becomes `!=`; caught in its run; caught by this test
+  bug 10: src/core/model.cpp line 72, `&&` becomes `||`; survived its run
+  bug 11: src/core/model.cpp line 72, `==` becomes `!=`; caught in its run; caught by this test
+  bug 12: src/core/model.cpp line 72, `&&` becomes `||`; survived its run
+  bug 13: src/core/model.cpp line 73, `==` becomes `!=`; caught in its run; caught by this test
+  bug 14: src/core/model.cpp line 73, `&&` becomes `||`; survived its run
+  bug 15: src/core/model.cpp line 73, `==` becomes `!=`; caught in its run; caught by this test
+  bug 20: src/core/model.cpp line 105, `==` becomes `!=`; survived its run
+  bug 21: src/core/model.cpp line 121, `<` becomes `<=`; caught in its run; caught by this test
+  bug 22: src/core/model.cpp line 122, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 23: src/core/model.cpp line 131, `!=` becomes `==`; caught in its run; caught by this test
+  bug 24: src/core/model.cpp line 132, `&&` becomes `||`; caught in its run; caught by this test
+  bug 26: src/core/model.cpp line 139, `==` becomes `!=`; survived its run
+  bug 27: src/core/model.cpp line 140, `==` becomes `!=`; survived its run
+  bug 36: src/core/model.cpp line 171, `!` becomes `(bool)`; survived its run
+  bug 37: src/core/model.cpp line 174, `<` becomes `<=`; caught in its run
+  bug 38: src/core/model.cpp line 178, `>` becomes `>=`; crashed in its run
+  bug 39: src/core/model.cpp line 178, `&&` becomes `||`; crashed in its run
+  bug 40: src/core/model.cpp line 178, `<` becomes `<=`; survived its run
+  bug 45: src/core/model.cpp line 277, `!` becomes `(bool)`; caught in its run
+  bug 47: src/core/model.cpp line 294, `||` becomes `&&`; survived its run
+  bug 48: src/core/model.cpp line 294, `!` becomes `(bool)`; survived its run
+  bug 49: src/core/model.cpp line 294, `||` becomes `&&`; survived its run
+  bug 50: src/core/model.cpp line 294, `!` becomes `(bool)`; survived its run
+  bug 51: src/core/model.cpp line 294, `false` becomes `true`; survived its run
+  bug 72: src/core/model.cpp line 357, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 74: src/core/model.cpp line 390, `!` becomes `(bool)`; survived its run
+  bug 75: src/core/model.cpp line 390, `false` becomes `true`; survived its run
+  bug 134: src/core/model.cpp line 758, `+` becomes `-`; caught in its run
+  bug 135: src/core/model.cpp line 758, `>` becomes `>=`; caught in its run
+  bug 137: src/core/model.cpp line 782, `>=` becomes `>`; survived its run
+  bug 138: src/core/model.cpp line 782, `||` becomes `&&`; survived its run
+  bug 139: src/core/model.cpp line 783, `==` becomes `!=`; survived its run
+  bug 140: src/core/model.cpp line 788, `==` becomes `!=`; caught in its run
+  bug 150: src/core/model.cpp line 832, `==` becomes `!=`; caught in its run; caught by this test
+  bug 151: src/core/model.cpp line 836, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 152: src/core/model.cpp line 846, `==` becomes `!=`; caught in its run; caught by this test
+  bug 153: src/core/model.cpp line 855, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 176: src/core/replay.cpp line 93, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 177: src/core/replay.cpp line 94, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 178: src/core/replay.cpp line 97, `!` becomes `(bool)`; survived its run
+  bug 179: src/core/replay.cpp line 136, `<` becomes `<=`; caught in its run; caught by this test
+  bug 180: src/core/replay.cpp line 145, `!` becomes `(bool)`; caught in its run
+  bug 181: src/core/replay.cpp line 158, `!` becomes `(bool)`; caught in its run
+  bug 182: src/core/replay.cpp line 162, `!=` becomes `==`; caught in its run; caught by this test
+  bug 183: src/core/replay.cpp line 166, `<` becomes `<=`; caught in its run
+  bug 184: src/core/replay.cpp line 179, `<` becomes `<=`; crashed in its run
+  bug 185: src/core/replay.cpp line 179, `&&` becomes `||`; crashed in its run
+  bug 186: src/core/replay.cpp line 179, `>=` becomes `>`; caught in its run; caught by this test
+  bug 187: src/core/replay.cpp line 190, `<` becomes `<=`; crashed in its run
+  bug 188: src/core/replay.cpp line 217, `||` becomes `&&`; survived its run
+  bug 189: src/core/replay.cpp line 217, `!` becomes `(bool)`; survived its run
+  bug 190: src/core/replay.cpp line 217, `||` becomes `&&`; survived its run
+  bug 191: src/core/replay.cpp line 220, `>` becomes `>=`; caught in its run
+  bug 192: src/core/replay.cpp line 237, `<` becomes `<=`; crashed in its run
+  bug 193: src/core/replay.cpp line 237, `&&` becomes `||`; crashed in its run
+  bug 194: src/core/replay.cpp line 237, `<` becomes `<=`; caught in its run
+  bug 199: src/core/replay.cpp line 287, `!` becomes `(bool)`; caught in its run; caught by this test
+  bug 214: src/core/replay.cpp line 419, `&&` becomes `||`; caught in its run; caught by this test
+  bug 215: src/core/replay.cpp line 419, `!` becomes `(bool)`; caught in its run; caught by this test
+gate: 0 refused, 5 passed, 0 not judged.

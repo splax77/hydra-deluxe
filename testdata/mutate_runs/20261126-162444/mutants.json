@@ -1,0 +1,4996 @@
+{
+ "format": 1,
+ "complete": true,
+ "root": "C:/Users/Patrick/Downloads/Hydra/hydra-test/worktrees/rt-e1",
+ "kinds": {
+  "compare": "flip a comparison",
+  "and_or": "swap and and or",
+  "drop_not": "drop a not",
+  "plus_one": "a binary + 1 becomes - 1",
+  "return_bool": "flip a returned true or false"
+ },
+ "skip_reasons": {
+  "preprocessor": "on a preprocessor line, or its expression spans one",
+  "operator_name": "the name of an overloaded operator, as in operator==",
+  "template_bracket": "a < or > without a space on both sides, likely a template bracket",
+  "unspaced_and_or": "&& or || without a space on both sides, likely a reference declarator",
+  "brace": "a brace inside or right beside the expression (a lambda or a braced initializer)",
+  "case": "in a case label, which needs a constant",
+  "template": "inside a template, which may need a constant",
+  "constexpr": "inside constexpr code, which needs a constant",
+  "consteval": "inside consteval code, which needs a constant",
+  "static_assert": "inside a static_assert, which needs a constant",
+  "requires": "inside a requires clause, which needs a constant",
+  "noexcept": "inside a noexcept condition, which needs a constant",
+  "enum": "inside an enum, whose values need a constant",
+  "array_size": "in an array size, which needs a constant",
+  "const_init": "in the initializer of a const, which may be used as a constant",
+  "bit_field": "in a bit-field width, which needs a constant",
+  "no_bound": "the walk reached the start or end of the file without a bound",
+  "operand_unknown": "a comparison's side holds a token the operand walk cannot place, or comes out empty",
+  "chained_compare": "a comparison of the same level sits to its left, so its left side is itself a comparison",
+  "not_copied": "in a file the mutation build takes no copy of (it takes only .c and .cpp sources)",
+  "crossing": "its expression crosses another spot's expression, so no wrapping holds both",
+  "no_include": "in a file with no #include line, so the tool has no place to include the switches",
+  "include_in_if": "in a file whose first #include sits inside an #if block, so no place to include the switches is sure to be compiled",
+  "before_include": "it comes before the file's first #include, where the switches are not yet included"
+ },
+ "copies": [
+  "src/core/model.cpp",
+  "src/core/replay.cpp"
+ ],
+ "mutants": [
+  {
+   "number": 1,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 19,
+   "copy_lines": [
+    20,
+    22
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 11
+  },
+  {
+   "number": 2,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 19,
+   "copy_lines": [
+    20,
+    23
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 12
+  },
+  {
+   "number": 3,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 19,
+   "copy_lines": [
+    20,
+    24
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 13
+  },
+  {
+   "number": 4,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 19,
+   "copy_lines": [
+    20,
+    25
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 14
+  },
+  {
+   "number": 5,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 20,
+   "copy_lines": [
+    20,
+    26
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 15
+  },
+  {
+   "number": 6,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 44,
+   "copy_lines": [
+    50,
+    50
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 16
+  },
+  {
+   "number": 7,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 62,
+   "copy_lines": [
+    68,
+    68
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 21
+  },
+  {
+   "number": 8,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 64,
+   "copy_lines": [
+    70,
+    70
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 22
+  },
+  {
+   "number": 9,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 72,
+   "copy_lines": [
+    78,
+    80
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 24
+  },
+  {
+   "number": 10,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 72,
+   "copy_lines": [
+    78,
+    81
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 25
+  },
+  {
+   "number": 11,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 72,
+   "copy_lines": [
+    78,
+    82
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 26
+  },
+  {
+   "number": 12,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 72,
+   "copy_lines": [
+    78,
+    83
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 27
+  },
+  {
+   "number": 13,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 73,
+   "copy_lines": [
+    78,
+    84
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 28
+  },
+  {
+   "number": 14,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 73,
+   "copy_lines": [
+    78,
+    85
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 29
+  },
+  {
+   "number": 15,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 73,
+   "copy_lines": [
+    78,
+    86
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 30
+  },
+  {
+   "number": 16,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 93,
+   "copy_lines": [
+    106,
+    106
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 31
+  },
+  {
+   "number": 17,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 93,
+   "copy_lines": [
+    106,
+    106
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 32
+  },
+  {
+   "number": 18,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 97,
+   "copy_lines": [
+    110,
+    110
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 33
+  },
+  {
+   "number": 19,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 100,
+   "copy_lines": [
+    113,
+    113
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 34
+  },
+  {
+   "number": 20,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 105,
+   "copy_lines": [
+    118,
+    118
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 35
+  },
+  {
+   "number": 21,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 121,
+   "copy_lines": [
+    134,
+    134
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 36
+  },
+  {
+   "number": 22,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 122,
+   "copy_lines": [
+    135,
+    135
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 37
+  },
+  {
+   "number": 23,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 131,
+   "copy_lines": [
+    144,
+    144
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 38
+  },
+  {
+   "number": 24,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 132,
+   "copy_lines": [
+    145,
+    145
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 39
+  },
+  {
+   "number": 25,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 135,
+   "copy_lines": [
+    148,
+    148
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 40
+  },
+  {
+   "number": 26,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 139,
+   "copy_lines": [
+    152,
+    152
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 41
+  },
+  {
+   "number": 27,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 140,
+   "copy_lines": [
+    153,
+    153
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 42
+  },
+  {
+   "number": 28,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 151,
+   "copy_lines": [
+    164,
+    164
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 46
+  },
+  {
+   "number": 29,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 152,
+   "copy_lines": [
+    165,
+    165
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 47
+  },
+  {
+   "number": 30,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 152,
+   "copy_lines": [
+    165,
+    165
+   ],
+   "kind": "return_bool",
+   "change": "`false` becomes `true`",
+   "spot": 48
+  },
+  {
+   "number": 31,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 153,
+   "copy_lines": [
+    166,
+    166
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 49
+  },
+  {
+   "number": 32,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 153,
+   "copy_lines": [
+    166,
+    166
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 50
+  },
+  {
+   "number": 33,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 153,
+   "copy_lines": [
+    166,
+    166
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 51
+  },
+  {
+   "number": 34,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 154,
+   "copy_lines": [
+    167,
+    167
+   ],
+   "kind": "return_bool",
+   "change": "`false` becomes `true`",
+   "spot": 52
+  },
+  {
+   "number": 35,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 156,
+   "copy_lines": [
+    169,
+    169
+   ],
+   "kind": "return_bool",
+   "change": "`true` becomes `false`",
+   "spot": 53
+  },
+  {
+   "number": 36,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 171,
+   "copy_lines": [
+    184,
+    184
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 62
+  },
+  {
+   "number": 37,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 174,
+   "copy_lines": [
+    187,
+    187
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 63
+  },
+  {
+   "number": 38,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 178,
+   "copy_lines": [
+    191,
+    191
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 64
+  },
+  {
+   "number": 39,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 178,
+   "copy_lines": [
+    191,
+    191
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 65
+  },
+  {
+   "number": 40,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 178,
+   "copy_lines": [
+    191,
+    191
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 66
+  },
+  {
+   "number": 41,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 206,
+   "copy_lines": [
+    219,
+    219
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 73
+  },
+  {
+   "number": 42,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 241,
+   "copy_lines": [
+    254,
+    254
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 78
+  },
+  {
+   "number": 43,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 268,
+   "copy_lines": [
+    281,
+    281
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 81
+  },
+  {
+   "number": 44,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 268,
+   "copy_lines": [
+    281,
+    281
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 82
+  },
+  {
+   "number": 45,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 277,
+   "copy_lines": [
+    290,
+    290
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 85
+  },
+  {
+   "number": 46,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 284,
+   "copy_lines": [
+    297,
+    297
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 86
+  },
+  {
+   "number": 47,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 294,
+   "copy_lines": [
+    307,
+    307
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 89
+  },
+  {
+   "number": 48,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 294,
+   "copy_lines": [
+    307,
+    307
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 90
+  },
+  {
+   "number": 49,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 294,
+   "copy_lines": [
+    307,
+    307
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 91
+  },
+  {
+   "number": 50,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 294,
+   "copy_lines": [
+    307,
+    307
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 92
+  },
+  {
+   "number": 51,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 294,
+   "copy_lines": [
+    307,
+    307
+   ],
+   "kind": "return_bool",
+   "change": "`false` becomes `true`",
+   "spot": 93
+  },
+  {
+   "number": 52,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 296,
+   "copy_lines": [
+    309,
+    309
+   ],
+   "kind": "return_bool",
+   "change": "`true` becomes `false`",
+   "spot": 94
+  },
+  {
+   "number": 53,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 306,
+   "copy_lines": [
+    319,
+    319
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 95
+  },
+  {
+   "number": 54,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 311,
+   "copy_lines": [
+    324,
+    324
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 96
+  },
+  {
+   "number": 55,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 316,
+   "copy_lines": [
+    329,
+    329
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 97
+  },
+  {
+   "number": 56,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 331,
+   "copy_lines": [
+    344,
+    344
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 100
+  },
+  {
+   "number": 57,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 332,
+   "copy_lines": [
+    345,
+    345
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 101
+  },
+  {
+   "number": 58,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 333,
+   "copy_lines": [
+    346,
+    346
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 102
+  },
+  {
+   "number": 59,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 333,
+   "copy_lines": [
+    346,
+    346
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 103
+  },
+  {
+   "number": 60,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 333,
+   "copy_lines": [
+    346,
+    346
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 104
+  },
+  {
+   "number": 61,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 351,
+   "copy_lines": [
+    364,
+    368
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 109
+  },
+  {
+   "number": 62,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 351,
+   "copy_lines": [
+    364,
+    370
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 110
+  },
+  {
+   "number": 63,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 351,
+   "copy_lines": [
+    364,
+    372
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 111
+  },
+  {
+   "number": 64,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 351,
+   "copy_lines": [
+    364,
+    374
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 112
+  },
+  {
+   "number": 65,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 351,
+   "copy_lines": [
+    364,
+    376
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 113
+  },
+  {
+   "number": 66,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 351,
+   "copy_lines": [
+    364,
+    378
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 114
+  },
+  {
+   "number": 67,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 352,
+   "copy_lines": [
+    364,
+    380
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 115
+  },
+  {
+   "number": 68,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 352,
+   "copy_lines": [
+    364,
+    382
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 116
+  },
+  {
+   "number": 69,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 352,
+   "copy_lines": [
+    364,
+    384
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 117
+  },
+  {
+   "number": 70,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 352,
+   "copy_lines": [
+    364,
+    386
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 118
+  },
+  {
+   "number": 71,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 353,
+   "copy_lines": [
+    364,
+    388
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 119
+  },
+  {
+   "number": 72,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 357,
+   "copy_lines": [
+    392,
+    392
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 120
+  },
+  {
+   "number": 73,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 375,
+   "copy_lines": [
+    410,
+    410
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 125
+  },
+  {
+   "number": 74,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 390,
+   "copy_lines": [
+    425,
+    425
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 126
+  },
+  {
+   "number": 75,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 390,
+   "copy_lines": [
+    425,
+    425
+   ],
+   "kind": "return_bool",
+   "change": "`false` becomes `true`",
+   "spot": 127
+  },
+  {
+   "number": 76,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 395,
+   "copy_lines": [
+    430,
+    430
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 130
+  },
+  {
+   "number": 77,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 395,
+   "copy_lines": [
+    430,
+    430
+   ],
+   "kind": "return_bool",
+   "change": "`true` becomes `false`",
+   "spot": 131
+  },
+  {
+   "number": 78,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 396,
+   "copy_lines": [
+    431,
+    431
+   ],
+   "kind": "return_bool",
+   "change": "`false` becomes `true`",
+   "spot": 132
+  },
+  {
+   "number": 79,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 400,
+   "copy_lines": [
+    435,
+    435
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 133
+  },
+  {
+   "number": 80,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 424,
+   "copy_lines": [
+    459,
+    459
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 142
+  },
+  {
+   "number": 81,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 433,
+   "copy_lines": [
+    468,
+    468
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 145
+  },
+  {
+   "number": 82,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 434,
+   "copy_lines": [
+    469,
+    469
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 146
+  },
+  {
+   "number": 83,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 441,
+   "copy_lines": [
+    476,
+    476
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 147
+  },
+  {
+   "number": 84,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 445,
+   "copy_lines": [
+    480,
+    480
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 148
+  },
+  {
+   "number": 85,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 462,
+   "copy_lines": [
+    497,
+    497
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 151
+  },
+  {
+   "number": 86,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 499,
+   "copy_lines": [
+    534,
+    534
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 154
+  },
+  {
+   "number": 87,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 511,
+   "copy_lines": [
+    546,
+    546
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 159
+  },
+  {
+   "number": 88,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 514,
+   "copy_lines": [
+    549,
+    549
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 160
+  },
+  {
+   "number": 89,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 515,
+   "copy_lines": [
+    550,
+    550
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 161
+  },
+  {
+   "number": 90,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 529,
+   "copy_lines": [
+    564,
+    564
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 168
+  },
+  {
+   "number": 91,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 529,
+   "copy_lines": [
+    564,
+    564
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 169
+  },
+  {
+   "number": 92,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 529,
+   "copy_lines": [
+    564,
+    564
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 170
+  },
+  {
+   "number": 93,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 529,
+   "copy_lines": [
+    564,
+    564
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 171
+  },
+  {
+   "number": 94,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 529,
+   "copy_lines": [
+    564,
+    564
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 172
+  },
+  {
+   "number": 95,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 529,
+   "copy_lines": [
+    564,
+    564
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 173
+  },
+  {
+   "number": 96,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 532,
+   "copy_lines": [
+    567,
+    567
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 174
+  },
+  {
+   "number": 97,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 532,
+   "copy_lines": [
+    567,
+    567
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 175
+  },
+  {
+   "number": 98,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 532,
+   "copy_lines": [
+    567,
+    567
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 176
+  },
+  {
+   "number": 99,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 535,
+   "copy_lines": [
+    570,
+    570
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 177
+  },
+  {
+   "number": 100,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 535,
+   "copy_lines": [
+    570,
+    570
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 178
+  },
+  {
+   "number": 101,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 535,
+   "copy_lines": [
+    570,
+    570
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 179
+  },
+  {
+   "number": 102,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 535,
+   "copy_lines": [
+    570,
+    570
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 180
+  },
+  {
+   "number": 103,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 542,
+   "copy_lines": [
+    577,
+    577
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 185
+  },
+  {
+   "number": 104,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 544,
+   "copy_lines": [
+    579,
+    579
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 186
+  },
+  {
+   "number": 105,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 544,
+   "copy_lines": [
+    579,
+    579
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 187
+  },
+  {
+   "number": 106,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 544,
+   "copy_lines": [
+    579,
+    579
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 188
+  },
+  {
+   "number": 107,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 550,
+   "copy_lines": [
+    585,
+    585
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 189
+  },
+  {
+   "number": 108,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 550,
+   "copy_lines": [
+    585,
+    585
+   ],
+   "kind": "return_bool",
+   "change": "`false` becomes `true`",
+   "spot": 190
+  },
+  {
+   "number": 109,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 556,
+   "copy_lines": [
+    591,
+    591
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 193
+  },
+  {
+   "number": 110,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 574,
+   "copy_lines": [
+    609,
+    609
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 196
+  },
+  {
+   "number": 111,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 588,
+   "copy_lines": [
+    623,
+    623
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 201
+  },
+  {
+   "number": 112,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 592,
+   "copy_lines": [
+    627,
+    627
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 204
+  },
+  {
+   "number": 113,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 601,
+   "copy_lines": [
+    636,
+    636
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 205
+  },
+  {
+   "number": 114,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 604,
+   "copy_lines": [
+    639,
+    639
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 206
+  },
+  {
+   "number": 115,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 614,
+   "copy_lines": [
+    649,
+    649
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 211
+  },
+  {
+   "number": 116,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 616,
+   "copy_lines": [
+    651,
+    651
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 212
+  },
+  {
+   "number": 117,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 628,
+   "copy_lines": [
+    663,
+    663
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 213
+  },
+  {
+   "number": 118,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 640,
+   "copy_lines": [
+    675,
+    675
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 214
+  },
+  {
+   "number": 119,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 673,
+   "copy_lines": [
+    708,
+    708
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 219
+  },
+  {
+   "number": 120,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 692,
+   "copy_lines": [
+    727,
+    727
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 224
+  },
+  {
+   "number": 121,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 692,
+   "copy_lines": [
+    727,
+    727
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 225
+  },
+  {
+   "number": 122,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 692,
+   "copy_lines": [
+    727,
+    727
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 226
+  },
+  {
+   "number": 123,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 700,
+   "copy_lines": [
+    735,
+    735
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 227
+  },
+  {
+   "number": 124,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 700,
+   "copy_lines": [
+    735,
+    735
+   ],
+   "kind": "return_bool",
+   "change": "`false` becomes `true`",
+   "spot": 228
+  },
+  {
+   "number": 125,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 701,
+   "copy_lines": [
+    736,
+    736
+   ],
+   "kind": "return_bool",
+   "change": "`true` becomes `false`",
+   "spot": 229
+  },
+  {
+   "number": 126,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 706,
+   "copy_lines": [
+    741,
+    741
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 232
+  },
+  {
+   "number": 127,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 711,
+   "copy_lines": [
+    746,
+    746
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 239
+  },
+  {
+   "number": 128,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 730,
+   "copy_lines": [
+    765,
+    765
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 250
+  },
+  {
+   "number": 129,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 730,
+   "copy_lines": [
+    765,
+    765
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 251
+  },
+  {
+   "number": 130,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 730,
+   "copy_lines": [
+    765,
+    765
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 252
+  },
+  {
+   "number": 131,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 739,
+   "copy_lines": [
+    774,
+    774
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 255
+  },
+  {
+   "number": 132,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 741,
+   "copy_lines": [
+    776,
+    776
+   ],
+   "kind": "compare",
+   "change": "`>=` becomes `>`",
+   "spot": 256
+  },
+  {
+   "number": 133,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 741,
+   "copy_lines": [
+    776,
+    776
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 257
+  },
+  {
+   "number": 134,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 758,
+   "copy_lines": [
+    793,
+    793
+   ],
+   "kind": "plus_one",
+   "change": "`+` becomes `-`",
+   "spot": 268
+  },
+  {
+   "number": 135,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 758,
+   "copy_lines": [
+    793,
+    793
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 269
+  },
+  {
+   "number": 136,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 772,
+   "copy_lines": [
+    807,
+    807
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 276
+  },
+  {
+   "number": 137,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 782,
+   "copy_lines": [
+    817,
+    817
+   ],
+   "kind": "compare",
+   "change": "`>=` becomes `>`",
+   "spot": 281
+  },
+  {
+   "number": 138,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 782,
+   "copy_lines": [
+    817,
+    817
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 282
+  },
+  {
+   "number": 139,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 783,
+   "copy_lines": [
+    818,
+    818
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 283
+  },
+  {
+   "number": 140,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 788,
+   "copy_lines": [
+    823,
+    823
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 285
+  },
+  {
+   "number": 141,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 794,
+   "copy_lines": [
+    829,
+    829
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 292
+  },
+  {
+   "number": 142,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 816,
+   "copy_lines": [
+    851,
+    851
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 299
+  },
+  {
+   "number": 143,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 821,
+   "copy_lines": [
+    856,
+    856
+   ],
+   "kind": "compare",
+   "change": "`>=` becomes `>`",
+   "spot": 302
+  },
+  {
+   "number": 144,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 822,
+   "copy_lines": [
+    857,
+    857
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 303
+  },
+  {
+   "number": 145,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 825,
+   "copy_lines": [
+    860,
+    860
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 306
+  },
+  {
+   "number": 146,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 825,
+   "copy_lines": [
+    860,
+    860
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 307
+  },
+  {
+   "number": 147,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 825,
+   "copy_lines": [
+    860,
+    860
+   ],
+   "kind": "plus_one",
+   "change": "`+` becomes `-`",
+   "spot": 308
+  },
+  {
+   "number": 148,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 825,
+   "copy_lines": [
+    860,
+    860
+   ],
+   "kind": "compare",
+   "change": "`>=` becomes `>`",
+   "spot": 309
+  },
+  {
+   "number": 149,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 826,
+   "copy_lines": [
+    861,
+    861
+   ],
+   "kind": "plus_one",
+   "change": "`+` becomes `-`",
+   "spot": 310
+  },
+  {
+   "number": 150,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 832,
+   "copy_lines": [
+    867,
+    867
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 311
+  },
+  {
+   "number": 151,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 836,
+   "copy_lines": [
+    871,
+    871
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 312
+  },
+  {
+   "number": 152,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 846,
+   "copy_lines": [
+    881,
+    882
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 313
+  },
+  {
+   "number": 153,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 855,
+   "copy_lines": [
+    890,
+    890
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 314
+  },
+  {
+   "number": 154,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 872,
+   "copy_lines": [
+    907,
+    907
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 319
+  },
+  {
+   "number": 155,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 874,
+   "copy_lines": [
+    909,
+    909
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 320
+  },
+  {
+   "number": 156,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 882,
+   "copy_lines": [
+    917,
+    917
+   ],
+   "kind": "return_bool",
+   "change": "`false` becomes `true`",
+   "spot": 321
+  },
+  {
+   "number": 157,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 884,
+   "copy_lines": [
+    919,
+    919
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 322
+  },
+  {
+   "number": 158,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 884,
+   "copy_lines": [
+    919,
+    919
+   ],
+   "kind": "return_bool",
+   "change": "`false` becomes `true`",
+   "spot": 323
+  },
+  {
+   "number": 159,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 885,
+   "copy_lines": [
+    920,
+    920
+   ],
+   "kind": "return_bool",
+   "change": "`true` becomes `false`",
+   "spot": 324
+  },
+  {
+   "number": 160,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 895,
+   "copy_lines": [
+    930,
+    930
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 325
+  },
+  {
+   "number": 161,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 907,
+   "copy_lines": [
+    942,
+    942
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 338
+  },
+  {
+   "number": 162,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 909,
+   "copy_lines": [
+    944,
+    944
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 339
+  },
+  {
+   "number": 163,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 913,
+   "copy_lines": [
+    948,
+    948
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 342
+  },
+  {
+   "number": 164,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 935,
+   "copy_lines": [
+    970,
+    970
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 351
+  },
+  {
+   "number": 165,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 935,
+   "copy_lines": [
+    970,
+    970
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 352
+  },
+  {
+   "number": 166,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 941,
+   "copy_lines": [
+    976,
+    976
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 353
+  },
+  {
+   "number": 167,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 949,
+   "copy_lines": [
+    984,
+    984
+   ],
+   "kind": "compare",
+   "change": "`>=` becomes `>`",
+   "spot": 360
+  },
+  {
+   "number": 168,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 951,
+   "copy_lines": [
+    986,
+    986
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 363
+  },
+  {
+   "number": 169,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 951,
+   "copy_lines": [
+    986,
+    986
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 364
+  },
+  {
+   "number": 170,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 951,
+   "copy_lines": [
+    986,
+    986
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 365
+  },
+  {
+   "number": 171,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 959,
+   "copy_lines": [
+    994,
+    994
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 366
+  },
+  {
+   "number": 172,
+   "file": "src/core/model.cpp",
+   "copy": "src/core/model.cpp",
+   "line": 963,
+   "copy_lines": [
+    998,
+    998
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 367
+  },
+  {
+   "number": 173,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 72,
+   "copy_lines": [
+    73,
+    73
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 23
+  },
+  {
+   "number": 174,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 72,
+   "copy_lines": [
+    73,
+    73
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 24
+  },
+  {
+   "number": 175,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 73,
+   "copy_lines": [
+    74,
+    74
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 25
+  },
+  {
+   "number": 176,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 93,
+   "copy_lines": [
+    94,
+    94
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 30
+  },
+  {
+   "number": 177,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 94,
+   "copy_lines": [
+    95,
+    95
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 31
+  },
+  {
+   "number": 178,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 97,
+   "copy_lines": [
+    98,
+    98
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 32
+  },
+  {
+   "number": 179,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 136,
+   "copy_lines": [
+    137,
+    137
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 37
+  },
+  {
+   "number": 180,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 145,
+   "copy_lines": [
+    146,
+    146
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 40
+  },
+  {
+   "number": 181,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 158,
+   "copy_lines": [
+    159,
+    159
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 41
+  },
+  {
+   "number": 182,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 162,
+   "copy_lines": [
+    163,
+    163
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 42
+  },
+  {
+   "number": 183,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 166,
+   "copy_lines": [
+    167,
+    167
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 43
+  },
+  {
+   "number": 184,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 179,
+   "copy_lines": [
+    180,
+    180
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 44
+  },
+  {
+   "number": 185,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 179,
+   "copy_lines": [
+    180,
+    180
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 45
+  },
+  {
+   "number": 186,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 179,
+   "copy_lines": [
+    180,
+    180
+   ],
+   "kind": "compare",
+   "change": "`>=` becomes `>`",
+   "spot": 46
+  },
+  {
+   "number": 187,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 190,
+   "copy_lines": [
+    191,
+    191
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 47
+  },
+  {
+   "number": 188,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 217,
+   "copy_lines": [
+    218,
+    218
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 50
+  },
+  {
+   "number": 189,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 217,
+   "copy_lines": [
+    218,
+    218
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 51
+  },
+  {
+   "number": 190,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 217,
+   "copy_lines": [
+    218,
+    218
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 52
+  },
+  {
+   "number": 191,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 220,
+   "copy_lines": [
+    221,
+    221
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 53
+  },
+  {
+   "number": 192,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 237,
+   "copy_lines": [
+    238,
+    238
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 54
+  },
+  {
+   "number": 193,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 237,
+   "copy_lines": [
+    238,
+    238
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 55
+  },
+  {
+   "number": 194,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 237,
+   "copy_lines": [
+    238,
+    238
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 56
+  },
+  {
+   "number": 195,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 240,
+   "copy_lines": [
+    241,
+    241
+   ],
+   "kind": "compare",
+   "change": "`>=` becomes `>`",
+   "spot": 57
+  },
+  {
+   "number": 196,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 240,
+   "copy_lines": [
+    241,
+    241
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 58
+  },
+  {
+   "number": 197,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 240,
+   "copy_lines": [
+    241,
+    241
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 59
+  },
+  {
+   "number": 198,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 245,
+   "copy_lines": [
+    246,
+    246
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 60
+  },
+  {
+   "number": 199,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 287,
+   "copy_lines": [
+    288,
+    288
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 71
+  },
+  {
+   "number": 200,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 318,
+   "copy_lines": [
+    319,
+    319
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 72
+  },
+  {
+   "number": 201,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 332,
+   "copy_lines": [
+    333,
+    333
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 75
+  },
+  {
+   "number": 202,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 332,
+   "copy_lines": [
+    333,
+    333
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 76
+  },
+  {
+   "number": 203,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 332,
+   "copy_lines": [
+    333,
+    333
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 77
+  },
+  {
+   "number": 204,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 335,
+   "copy_lines": [
+    336,
+    336
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 78
+  },
+  {
+   "number": 205,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 346,
+   "copy_lines": [
+    347,
+    347
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 81
+  },
+  {
+   "number": 206,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 354,
+   "copy_lines": [
+    355,
+    355
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 82
+  },
+  {
+   "number": 207,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 356,
+   "copy_lines": [
+    357,
+    357
+   ],
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 83
+  },
+  {
+   "number": 208,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 357,
+   "copy_lines": [
+    358,
+    358
+   ],
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 84
+  },
+  {
+   "number": 209,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 357,
+   "copy_lines": [
+    358,
+    358
+   ],
+   "kind": "plus_one",
+   "change": "`+` becomes `-`",
+   "spot": 85
+  },
+  {
+   "number": 210,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 357,
+   "copy_lines": [
+    358,
+    358
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 86
+  },
+  {
+   "number": 211,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 375,
+   "copy_lines": [
+    376,
+    376
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 88
+  },
+  {
+   "number": 212,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 399,
+   "copy_lines": [
+    400,
+    400
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 91
+  },
+  {
+   "number": 213,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 402,
+   "copy_lines": [
+    403,
+    403
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 92
+  },
+  {
+   "number": 214,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 419,
+   "copy_lines": [
+    420,
+    420
+   ],
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 93
+  },
+  {
+   "number": 215,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 419,
+   "copy_lines": [
+    420,
+    420
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 94
+  },
+  {
+   "number": 216,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 423,
+   "copy_lines": [
+    424,
+    424
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 97
+  },
+  {
+   "number": 217,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 437,
+   "copy_lines": [
+    438,
+    438
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 104
+  },
+  {
+   "number": 218,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 451,
+   "copy_lines": [
+    452,
+    452
+   ],
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 105
+  },
+  {
+   "number": 219,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 452,
+   "copy_lines": [
+    453,
+    453
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 106
+  },
+  {
+   "number": 220,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 452,
+   "copy_lines": [
+    453,
+    453
+   ],
+   "kind": "and_or",
+   "change": "`||` becomes `&&`",
+   "spot": 107
+  },
+  {
+   "number": 221,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 452,
+   "copy_lines": [
+    453,
+    453
+   ],
+   "kind": "drop_not",
+   "change": "`!` becomes `(bool)`",
+   "spot": 108
+  },
+  {
+   "number": 222,
+   "file": "src/core/replay.cpp",
+   "copy": "src/core/replay.cpp",
+   "line": 463,
+   "copy_lines": [
+    464,
+    464
+   ],
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 109
+  }
+ ],
+ "skipped": [
+  {
+   "file": "src/core/model.cpp",
+   "line": 3,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 1,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 3,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 2,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 4,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 3,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 4,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 4,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 5,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 5,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 5,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 6,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 6,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 7,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 6,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 8,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 7,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 9,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 7,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 10,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 46,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 17,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 46,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 18,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 46,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 19,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 46,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 20,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 71,
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 23,
+   "reason": "operator_name"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 142,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 43,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 142,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 44,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 150,
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 45,
+   "reason": "operator_name"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 159,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 54,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 159,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 55,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 160,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 56,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 160,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 57,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 163,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 58,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 163,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 59,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 164,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 60,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 164,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 61,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 187,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 67,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 187,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 68,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 189,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 69,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 189,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 70,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 204,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 71,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 204,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 72,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 224,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 74,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 224,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 75,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 225,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 76,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 225,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 77,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 254,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 79,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 254,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 80,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 276,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 83,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 276,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 84,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 293,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 87,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 293,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 88,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 330,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 98,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 330,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 99,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 342,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 105,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 342,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 106,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 344,
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 107,
+   "reason": "brace"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 350,
+   "kind": "compare",
+   "change": "`==` becomes `!=`",
+   "spot": 108,
+   "reason": "operator_name"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 363,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 121,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 363,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 122,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 371,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 123,
+   "reason": "const_init"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 371,
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 124,
+   "reason": "const_init"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 393,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 128,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 393,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 129,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 413,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 134,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 413,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 135,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 414,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 136,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 414,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 137,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 420,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 138,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 420,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 139,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 422,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 140,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 422,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 141,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 431,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 143,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 431,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 144,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 457,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 149,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 457,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 150,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 498,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 152,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 498,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 153,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 503,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 155,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 503,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 156,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 504,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 157,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 504,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 158,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 519,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 162,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 519,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 163,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 523,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 164,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 523,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 165,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 524,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 166,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 524,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 167,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 540,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 181,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 540,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 182,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 541,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 183,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 541,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 184,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 555,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 191,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 555,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 192,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 567,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 194,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 567,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 195,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 583,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 197,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 583,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 198,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 585,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 199,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 585,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 200,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 590,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 202,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 590,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 203,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 611,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 207,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 611,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 208,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 612,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 209,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 612,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 210,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 652,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 215,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 652,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 216,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 671,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 217,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 671,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 218,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 688,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 220,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 688,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 221,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 689,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 222,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 689,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 223,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 705,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 230,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 705,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 231,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 709,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 233,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 709,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 234,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 709,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 235,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 709,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 236,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 710,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 237,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 710,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 238,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 715,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 240,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 715,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 241,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 717,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 242,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 717,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 243,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 723,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 244,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 723,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 245,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 728,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 246,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 728,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 247,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 729,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 248,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 729,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 249,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 734,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 253,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 734,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 254,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 747,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 258,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 747,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 259,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 748,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 260,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 748,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 261,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 749,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 262,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 749,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 263,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 757,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 264,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 757,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 265,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 757,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 266,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 757,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 267,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 765,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 270,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 765,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 271,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 770,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 272,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 770,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 273,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 771,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 274,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 771,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 275,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 776,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 277,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 776,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 278,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 781,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 279,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 781,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 280,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 787,
+   "kind": "plus_one",
+   "change": "`+` becomes `-`",
+   "spot": 284,
+   "reason": "const_init"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 789,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 286,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 789,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 287,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 792,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 288,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 792,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 289,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 793,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 290,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 793,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 291,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 807,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 293,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 807,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 294,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 814,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 295,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 814,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 296,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 815,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 297,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 815,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 298,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 820,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 300,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 820,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 301,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 824,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 304,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 824,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 305,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 864,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 315,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 864,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 316,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 870,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 317,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 870,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 318,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 896,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 326,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 896,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 327,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 896,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 328,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 896,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 329,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 904,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 330,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 904,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 331,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 904,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 332,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 904,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 333,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 905,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 334,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 905,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 335,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 906,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 336,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 906,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 337,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 912,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 340,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 912,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 341,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 920,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 343,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 920,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 344,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 924,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 345,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 924,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 346,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 928,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 347,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 928,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 348,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 934,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 349,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 934,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 350,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 943,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 354,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 943,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 355,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 944,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 356,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 944,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 357,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 949,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 358,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 949,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 359,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 950,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 361,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/model.cpp",
+   "line": 950,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 362,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 3,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 1,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 3,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 2,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 4,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 3,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 4,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 4,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 5,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 5,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 5,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 6,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 6,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 7,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 6,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 8,
+   "reason": "preprocessor"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 24,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 9,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 24,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 10,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 26,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 11,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 26,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 12,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 29,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 13,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 29,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 14,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 30,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 15,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 30,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 16,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 38,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 17,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 38,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 18,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 45,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 19,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 45,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 20,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 49,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 21,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 49,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 22,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 87,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 26,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 87,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 27,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 89,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 28,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 89,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 29,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 103,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 33,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 103,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 34,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 133,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 35,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 133,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 36,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 141,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 38,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 141,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 39,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 216,
+   "kind": "and_or",
+   "change": "`&&` becomes `||`",
+   "spot": 48,
+   "reason": "const_init"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 216,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 49,
+   "reason": "const_init"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 275,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 61,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 275,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 62,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 276,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 63,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 276,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 64,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 283,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 65,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 283,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 66,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 284,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 67,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 284,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 68,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 286,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 69,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 286,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 70,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 328,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 73,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 328,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 74,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 344,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 79,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 344,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 80,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 374,
+   "kind": "compare",
+   "change": "`!=` becomes `==`",
+   "spot": 87,
+   "reason": "const_init"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 397,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 89,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 397,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 90,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 422,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 95,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 422,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 96,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 429,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 98,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 429,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 99,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 431,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 100,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 431,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 101,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 433,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 102,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 433,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 103,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 476,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 110,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 476,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 111,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 477,
+   "kind": "compare",
+   "change": "`<` becomes `<=`",
+   "spot": 112,
+   "reason": "template_bracket"
+  },
+  {
+   "file": "src/core/replay.cpp",
+   "line": 477,
+   "kind": "compare",
+   "change": "`>` becomes `>=`",
+   "spot": 113,
+   "reason": "template_bracket"
+  }
+ ]
+}

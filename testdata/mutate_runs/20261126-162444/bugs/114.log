@@ -1,0 +1,31 @@
+[doctest] doctest version is "2.4.11"
+[doctest] run with "--help" for options
+===============================================================================
+tests\test_replay.cpp(103):
+TEST CASE:  replay reproduces the engine's score for every corpus path
+
+tests\test_replay.cpp(133): MESSAGE: defaults: 98 charts, 0 with no part, 387 paths
+  logged: c.name := defaults
+
+tests\test_replay.cpp(133): MESSAGE: CH 1.0 fill rule: 98 charts, 0 with no part, 387 paths
+  logged: c.name := CH 1.0 fill rule
+
+tests\test_replay.cpp(133): MESSAGE: Hard: 68 charts, 30 with no part, 299 paths
+  logged: c.name := Hard
+
+===============================================================================
+tests\test_replay.cpp(367):
+TEST CASE:  every tied variant stores what a search pricing it alone stores
+
+tests\test_replay.cpp(384): MESSAGE: cap 4, score range 4: compared 13 of 13 variants against a lone search, 0 differ, 0 skipped, 0 charts with no notes at these settings
+  logged: cap 4, score range 4
+
+tests\test_replay.cpp(384): MESSAGE: cap 4, score range 40: compared 298 of 298 variants against a lone search, 0 differ, 0 skipped, 0 charts with no notes at these settings
+  logged: cap 4, score range 40
+
+tests\test_replay.cpp(367): FATAL ERROR: test case CRASHED: SIGSEGV - Segmentation violation signal
+
+===============================================================================
+[doctest] test cases:    6 |    5 passed | 1 failed | 2387 skipped
+[doctest] assertions: 1709 | 1709 passed | 0 failed |
+[doctest] Status: FAILURE!
