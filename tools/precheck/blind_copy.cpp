@@ -1,7 +1,6 @@
 #include "blind_copy.h"
 
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -9,6 +8,7 @@
 #include <set>
 #include <system_error>
 
+#include "core/strutil.h"
 #include "core/winstr.h"
 
 namespace precheck {
@@ -59,10 +59,7 @@ std::string extension_of(const std::string& path) {
     const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
     const size_t dot = name.rfind('.');
     if (dot == std::string::npos) return "";
-    std::string ext = name.substr(dot);
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return ext;
+    return hydra::to_lower_ascii(name.substr(dot));
 }
 
 size_t line_breaks(const std::string& bytes) {
@@ -71,10 +68,9 @@ size_t line_breaks(const std::string& bytes) {
 
 // `dest` joined with a repo path, in the OS's separators.
 std::string under(const std::string& dest, const std::string& repo_path) {
-    std::string out = dest;
-    if (!out.empty() && out.back() != '\\' && out.back() != '/') out += '\\';
-    for (const char c : repo_path) out += c == '/' ? '\\' : c;
-    return out;
+    std::string name = repo_path;
+    std::replace(name.begin(), name.end(), '/', '\\');
+    return hydra::join_folder(dest, name);
 }
 
 void make_folders(const std::string& folder) {
@@ -84,8 +80,8 @@ void make_folders(const std::string& folder) {
 }
 
 void write_file(const std::string& file, const std::string& bytes) {
-    const size_t slash = file.find_last_of("\\/");
-    if (slash != std::string::npos) make_folders(file.substr(0, slash));
+    const std::string folder = hydra::parent_folder(file);
+    if (!folder.empty()) make_folders(folder);
     std::ofstream out(hydra::os_path(file), std::ios::binary | std::ios::trunc);
     if (!out) throw BlindCopyError("cannot write " + file);
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -167,8 +163,8 @@ BlindCopyCounts make_blind_copy(Repo& repo, const std::string& commit, const std
                                 const std::optional<std::string>& preamble, const BlindStrip& strip) {
     {
         std::error_code ec;
-        const fs::path d = hydra::os_path(dest);
-        if (fs::exists(d, ec) && !(fs::is_directory(d, ec) && fs::is_empty(d, ec)))
+        if (fs::exists(hydra::os_path(dest), ec) &&
+            !(fs::is_directory(hydra::os_path(dest), ec) && fs::is_empty(hydra::os_path(dest), ec)))
             throw BlindCopyError("the destination is not an empty folder: " + dest);
     }
     const std::string rev = repo.resolve_commit(commit);
