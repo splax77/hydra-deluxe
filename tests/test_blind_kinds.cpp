@@ -1,9 +1,12 @@
 // The kinds step's tables, read from the recheck's kept files: the joined
 // table, kinds.md and the printed summary, built from the kept hits.tsv,
 // seams.tsv, matched.tsv and answers.tsv, must equal the kept files the
-// script-first recheck wrote from those same inputs.
+// script-first recheck wrote from those same inputs. The end-to-end case
+// sorts a blind copy of the base commit itself and needs the kept hits.tsv,
+// joined.tsv and kinds.md back.
 #include "doctest.h"
 
+#include <map>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -12,10 +15,13 @@
 #include <vector>
 
 #include "blind_test_util.h"
+#include "precheck/blind_copy.h"
 #include "precheck/blind_kinds.h"
+#include "precheck/blind_strip.h"
 #include "precheck/code_mask.h"
 #include "precheck/git_text.h"
 #include "source_tree.h"
+#include "temp_util.h"
 
 using namespace precheck;
 using blind_test::file_lines;
@@ -168,6 +174,108 @@ TEST_CASE("blind kinds step 1: the declared type text of real hooks is the kept 
     CHECK(param_type_text("int") == "int");
     CHECK(param_type_text("const Foo") == "const Foo");
     CHECK(param_type_text("std::optional<bool> installed = {}") == "std::optional<bool>");
+}
+
+namespace {
+
+// The blind copy of kKindsBase, the commit the kept hits were read at, made
+// once in a temp folder and shared.
+struct BaseCopy {
+    std::string dest;
+    BaseCopy() : dest(testtemp::temp_dir("blind_kinds_copy")) {
+        testtemp::remove_dir(dest);
+        Repo repo(sourcetree::root().u8string());
+        make_blind_copy(repo, kKindsBase, dest, std::nullopt, blind_strip());
+    }
+    ~BaseCopy() { testtemp::remove_dir(dest); }
+};
+
+const BaseCopy& base_copy() {
+    static const BaseCopy copy;
+    return copy;
+}
+
+// The kept coverage.tsv's hooks, each name to its declared_at cell.
+std::map<std::string, std::string> kept_declared_at() {
+    const Table coverage = parse_table(kept("coverage.tsv"));
+    const size_t name = *coverage.column("name");
+    const size_t at = *coverage.column("declared_at");
+    std::map<std::string, std::string> out;
+    for (size_t r = 0; r < coverage.rows.size(); ++r) out[coverage.cell(r, name)] = coverage.cell(r, at);
+    return out;
+}
+
+// The kept hits.tsv's rows whose hit is `hit`, in file order, as table rows.
+std::vector<std::vector<std::string>> kept_rows_of(const std::string& hit) {
+    const Table hits = parse_table(kept("hits.tsv"));
+    const size_t h = *hits.column("hit");
+    std::vector<std::vector<std::string>> out;
+    for (size_t r = 0; r < hits.rows.size(); ++r)
+        if (hits.cell(r, h) == hit) out.push_back(hits.rows[r]);
+    return out;
+}
+
+// The rows sort_hit_line gives the hit line `path`:`line` of the base copy,
+// as hits.tsv's table rows.
+std::vector<std::vector<std::string>> sorted_rows_of(const std::string& path, int line) {
+    KindsCopy copy(base_copy().dest);
+    return hits_table(sort_hit_line(copy, kept_declared_at(), path, line)).rows;
+}
+
+}  // namespace
+
+TEST_CASE("blind kinds step 4: a selected-> assignment is fake data with no hook, as the kept rows say") {
+    // tests/test_app_click.cpp:1044 assigns through selected-> and names no hook word.
+    const std::vector<std::vector<std::string>> want = kept_rows_of("tests/test_app_click.cpp:1044");
+    REQUIRE(want.size() == 1);
+    const std::vector<std::vector<std::string>> got = sorted_rows_of("tests/test_app_click.cpp", 1044);
+    CHECK(got == want);
+    const Table hits = parse_table(kept("hits.tsv"));
+    CHECK(want[0][*hits.column("outcome")] == outcome_name(HitOutcome::FakeData));
+}
+
+TEST_CASE("blind kinds step 4: a ScopedHook line whose hook word is on a later line takes that line's rows") {
+    // tests/app_state_fixtures.h:165 opens a ScopedHook statement whose hook
+    // word, set_view_analyzer_for_test, is on line 166.
+    const std::vector<std::vector<std::string>> want = kept_rows_of("tests/app_state_fixtures.h:165");
+    REQUIRE(!want.empty());
+    const std::vector<std::vector<std::string>> got = sorted_rows_of("tests/app_state_fixtures.h", 165);
+    CHECK(got == want);
+    const Table hits = parse_table(kept("hits.tsv"));
+    for (const auto& r : got) CHECK(r[*hits.column("via")] == "tests/app_state_fixtures.h:166");
+}
+
+TEST_CASE("blind kinds end to end: the copy at the base sorts into the kept hits.tsv, joined.tsv and kinds.md") {
+    const Table seams = parse_table(kept("seams.tsv"));
+    KindsCopy copy(base_copy().dest);
+    size_t hit_lines = 0;
+    const std::vector<HitRow> rows = sort_seam_hits(copy, seams, parse_table(kept("coverage.tsv")), hit_lines);
+    CHECK(hit_lines == seam_hit_lines(seams));
+
+    // hits.tsv, row for row.
+    const Table want_hits = parse_table(kept("hits.tsv"));
+    const Table got_hits = parse_table(table_text(hits_table(rows)));
+    CHECK(got_hits.columns == want_hits.columns);
+    for (size_t r = 0; r < want_hits.rows.size() && r < got_hits.rows.size(); ++r) {
+        INFO("hits row " << r + 1 << ": " << want_hits.cell(r, 0));
+        CHECK(got_hits.rows[r] == want_hits.rows[r]);
+    }
+    REQUIRE(got_hits.rows.size() == want_hits.rows.size());
+
+    // joined.tsv, from the sorted rows, with the kept answers and changed cells.
+    const Table want_joined = parse_table(kept("joined.tsv"));
+    const KindAnswers answers = read_answers(parse_table(kept("answers.tsv")));
+    const Table joined = join_tests(seams, rows, parse_table(kept("matched.tsv")), changed_in(want_joined), &answers);
+    CHECK(joined.columns == want_joined.columns);
+    REQUIRE(joined.rows.size() == want_joined.rows.size());
+    for (size_t r = 0; r < want_joined.rows.size(); ++r) {
+        INFO("joined row " << r + 1 << ": " << want_joined.cell(r, 0));
+        CHECK(joined.rows[r] == want_joined.rows[r]);
+    }
+
+    // kinds.md and the printed lines.
+    CHECK(file_lines(kinds_markdown(rows, joined)) == file_lines(kept("kinds.md")));
+    CHECK(file_lines(kinds_summary(hit_lines, rows) + results_line(joined)) == file_lines(kept("ls3-output.txt")));
 }
 
 TEST_CASE("blind kinds: a hits table missing a column is refused") {

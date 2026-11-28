@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "blind_grade.h"
 #include "definitions.h"
 #include "views.h"
 
@@ -283,6 +284,10 @@ struct CopyFile {
     View view;                      // views.h
     std::vector<Definition> defs;   // definitions.h, names only
     std::set<std::string> defined;  // the names of defs
+    // Its top-level definitions (blind_grade.h top_units), a test case's
+    // named by the test; steps 4 and 5 find a class, a helper or a wrapper
+    // by them.
+    std::vector<Unit> units;
 };
 
 // The files of a blind copy, each read the first time a step asks for it.
@@ -336,7 +341,12 @@ std::vector<HitRow> sort_hit(KindsCopy& copy, const CopyFile& file, size_t word_
 // the first hook word on the line (hook_word_in), its declaration read at
 // the place `declared_at` (coverage.tsv's name to "<path>:<line>") gives,
 // through the copy's aliases, then sort_hit. A line with no hook word is
-// step 4's, which this does not read yet: it is one unsorted row.
+// step 4's. A selected-> assignment is fake data. A ScopedHook statement
+// whose hook word sits on a later line is that line's rows, with this line as
+// their hit and the later line as their via cell; a line is followed this way
+// only so far, then is one unsorted row. A ScopedHook member, a ScopedHook
+// helper and a wrapper need the copy's top-level definitions, which this file
+// does not read yet: each is one unsorted row that says so.
 std::vector<HitRow> sort_hit_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
                                   const std::string& path, int line);
 

@@ -927,15 +927,99 @@ std::vector<HitRow> sort_hit(KindsCopy& copy, const CopyFile& file, size_t word_
     return sort_replacement(copy, file, *repl, hook, row, followed);
 }
 
-std::vector<HitRow> sort_hit_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
-                                  const std::string& path, int line) {
+namespace {
+
+// How many lines a hit line may be followed through (a ScopedHook statement
+// to its hook's line, a member to its initialiser, a wrapper to the hits in
+// its definition) before the sorter stops. It ends a chain that leads back
+// to itself; the depth is the one the K1 task's brief set.
+constexpr int kMaxFollow = 6;
+
+std::vector<HitRow> sort_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
+                              const std::string& path, int line, int depth, const std::string& via);
+
+// The code of the statement that starts at the start of line `line` of `f`:
+// up to its ";" outside every bracket, or to the bracket that closes one
+// opened before the line, or to the file's end.
+std::string statement_from(const CopyFile& f, int line) {
+    const std::string& code = f.view.code;
+    const size_t s = f.view.line_starts[static_cast<size_t>(line - 1)];
+    int depth = 0;
+    for (size_t j = s; j < code.size(); ++j) {
+        const char c = code[j];
+        if (closer_of(c)) {
+            ++depth;
+        } else if (is_closer(c)) {
+            if (--depth < 0) return code.substr(s, j - s);
+        } else if (c == ';' && depth == 0) {
+            return code.substr(s, j - s);
+        }
+    }
+    return code.substr(s);
+}
+
+// The rows `rows` of a line that `hit` was followed to, as rows of `hit`: the
+// via cell is `via`, or else the line followed to.
+std::vector<HitRow> as_rows_of(const std::string& hit, const std::string& via, std::vector<HitRow> rows) {
+    for (HitRow& r : rows) {
+        r.via = via.empty() ? r.hit : via;
+        r.hit = hit;
+    }
+    return rows;
+}
+
+// Step 4: a hit line with no hook word, `line` of `f`, takes the kind of the
+// hook it belongs to (the recheck plan's "Step 4"). A selected-> assignment
+// hands the code a value with no hook at all, so it is fake data.
+std::vector<HitRow> sort_no_hook(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
+                                 const CopyFile& f, int line, int depth, HitRow row) {
+    static const std::regex selected(R"(selected->\w+\s*=[^=])");
+    static const std::regex member_decl(
+        R"(^\s*(?:const\s+)?(?:std::optional\s*<\s*ScopedHook\s*>|ScopedHook)\s+(\w+)\s*;)");
+    static const std::regex hook_fn_head(R"(^\s*(?:static\s+|inline\s+)*ScopedHook\s+(\w+)\s*\()");
+    static const std::regex hook_from_helper(R"(ScopedHook\s+\w+\s*=\s*([\w:]+)\s*\()");
+    static const std::regex wrapper(R"(^\s*(?:const\s+)?([A-Z]\w*)\s+\w+\s*(?:[;({]|$))");
+    const std::string text = f.view.line(f.view.code, line);
+    std::smatch m;
+    if (std::regex_search(text, selected)) {
+        row.hook = "selected->";
+        row.outcome = outcome_name(HitOutcome::FakeData);
+        row.note = "a selected-> assignment";
+        return {row};
+    }
+    // A member, a helper's ScopedHook and a wrapper are found through the
+    // copy's top-level definitions, which this file has no reader of yet.
+    if (std::regex_search(text, m, member_decl))
+        return {unsorted(row, "a ScopedHook member; matching it to its initialiser is not built")};
+    if (std::regex_search(text, m, hook_fn_head) && text.substr(0, text.find('(')).find('=') == std::string::npos)
+        return {unsorted(row, "a ScopedHook helper's header; following it to the helper is not built")};
+    const std::string st = statement_from(f, line);
+    if (std::regex_search(st, m, hook_from_helper))
+        return {unsorted(row, "a ScopedHook from a helper; following it to the helper is not built")};
+    if (has_word(text, "ScopedHook")) {
+        // The statement's hook word sits on a later line.
+        if (const auto word = hook_word_in(st)) {
+            const int target = f.view.line_of(f.view.line_starts[static_cast<size_t>(line - 1)] + word->first);
+            return as_rows_of(row.hit, row.via, sort_line(copy, declared_at, f.path, target, depth + 1, ""));
+        }
+        return {unsorted(row, "a ScopedHook statement with no hook word")};
+    }
+    if (std::regex_search(text, m, wrapper))
+        return {unsorted(row, m[1].str() + " may be a wrapper; reading its definition is not built")};
+    return {unsorted(row, "no hook word and no shape the rule names")};
+}
+
+std::vector<HitRow> sort_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
+                              const std::string& path, int line, int depth, const std::string& via) {
     HitRow row;
     row.hit = path + ":" + std::to_string(line);
+    row.via = via;
     const CopyFile* f = copy.file(path);
     if (!f) return {unsorted(row, "file not in the copy")};
+    if (depth > kMaxFollow) return {unsorted(row, "followed too far")};
     if (line < 1 || line > f->view.line_count()) return {unsorted(row, "the file has no such line")};
     const auto word = hook_word_in(f->view.line(f->view.code, line));
-    if (!word) return {unsorted(row, "no hook word on the line; step 4, which reads such lines, is not built")};
+    if (!word) return sort_no_hook(copy, declared_at, *f, line, depth, std::move(row));
     std::optional<HookShape> shape;
     if (const auto it = declared_at.find(word->second); it != declared_at.end()) {
         const size_t colon = it->second.rfind(':');
@@ -946,6 +1030,13 @@ std::vector<HitRow> sort_hit_line(KindsCopy& copy, const std::map<std::string, s
         }
     }
     return sort_hit(copy, *f, f->view.line_starts[line - 1] + word->first, word->second, shape, std::move(row));
+}
+
+}  // namespace
+
+std::vector<HitRow> sort_hit_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
+                                  const std::string& path, int line) {
+    return sort_line(copy, declared_at, path, line, 0, "");
 }
 
 namespace {
