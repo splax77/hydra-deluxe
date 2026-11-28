@@ -45,14 +45,6 @@ std::vector<std::string> strings_of(const ojson& j, const char* key, const std::
     return field_as<std::vector<std::string>>(j, key, path);
 }
 
-void write_file(const std::string& utf8_path, const std::string& text) {
-    std::FILE* f = hydra::fopen_utf8(utf8_path, L"wb");
-    if (f == nullptr) throw ReportError("report: cannot write " + utf8_path);
-    const size_t wrote = text.empty() ? 0 : std::fwrite(text.data(), 1, text.size(), f);
-    const bool closed = std::fclose(f) == 0;
-    if (wrote != text.size() || !closed) throw ReportError("report: cannot write all of " + utf8_path);
-}
-
 std::string join(const std::vector<std::string>& items, const std::string& sep) {
     std::string out;
     for (size_t i = 0; i < items.size(); ++i) out += (i ? sep : std::string()) + items[i];
@@ -448,9 +440,9 @@ Report write_report(const std::string& run_dir, const std::string& mutants_path,
     std::error_code ec;
     fs::create_directories(hydra::os_path(out), ec);
     if (ec) throw ReportError("report: cannot make " + out + ": " + ec.message());
-    write_file(utf8_of(as_path(out) / "report.txt"), report_text(r));
-    write_file(utf8_of(as_path(out) / "bugs.txt"), bugs_text(r));
-    write_file(utf8_of(as_path(out) / "tests.txt"), tests_text(r));
+    write_run_file(utf8_of(as_path(out) / "report.txt"), report_text(r));
+    write_run_file(utf8_of(as_path(out) / "bugs.txt"), bugs_text(r));
+    write_run_file(utf8_of(as_path(out) / "tests.txt"), tests_text(r));
     return r;
 }
 

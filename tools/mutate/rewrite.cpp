@@ -11,6 +11,7 @@
 #include "../../tests/code_lexer.h"
 #include "core/winstr.h"
 #include "json.hpp"
+#include "score.h"
 
 namespace mutate {
 
@@ -249,16 +250,6 @@ bool is_file(const std::string& utf8) {
 bool is_folder(const std::string& utf8) {
     std::error_code ec;
     return fs::is_directory(hydra::os_path(utf8), ec);
-}
-
-void write_file(const std::string& utf8_path, const std::string& text) {
-    std::error_code ec;
-    fs::create_directories(hydra::os_path(utf8_of(as_path(utf8_path).parent_path())), ec);
-    std::FILE* f = hydra::fopen_utf8(utf8_path, L"wb");
-    if (f == nullptr) throw RewriteError("rewrite: cannot write " + utf8_path);
-    const size_t wrote = text.empty() ? 0 : std::fwrite(text.data(), 1, text.size(), f);
-    const bool closed = std::fclose(f) == 0;
-    if (wrote != text.size() || !closed) throw RewriteError("rewrite: cannot write all of " + utf8_path);
 }
 
 // Removes the copies the last run listed; stops on any file it did not write.
@@ -676,8 +667,8 @@ Listing rewrite(const std::vector<std::string>& files, const std::string& out_ut
         // Listed before it is written, so a run that stops part way still
         // names every copy it left, and the next run can clear them.
         listing.copies.push_back(rel);
-        write_file(listing_path, listing_json(listing, false));
-        write_file(utf8_of(copy_path), plan.copy);
+        write_run_file(listing_path, listing_json(listing, false));
+        write_run_file(utf8_of(copy_path), plan.copy);
         const std::string written = hydra::read_file_text(utf8_of(copy_path));
         if (written != plan.copy) throw RewriteError("rewrite: " + utf8_of(copy_path) + " did not read back as written");
         const ReadBack rb = check_copy(written, text, plan.planted, *plan.include_at);
@@ -692,8 +683,8 @@ Listing rewrite(const std::vector<std::string>& files, const std::string& out_ut
                                        n.spot.kind, n.spot.change, n.spot.number});
         }
     }
-    write_file(utf8_of(out / "skipped.txt"), skipped_text(listing));
-    write_file(listing_path, listing_json(listing, true));
+    write_run_file(utf8_of(out / "skipped.txt"), skipped_text(listing));
+    write_run_file(listing_path, listing_json(listing, true));
     return listing;
 }
 

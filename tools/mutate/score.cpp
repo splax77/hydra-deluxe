@@ -156,14 +156,6 @@ ojson parse_json_file(const std::string& path, const std::string& text) {
     }
 }
 
-void write_file(const std::string& utf8_path, const std::string& text) {
-    std::FILE* f = hydra::fopen_utf8(utf8_path, L"wb");
-    if (f == nullptr) throw ScoreError("score: cannot write " + utf8_path);
-    const size_t wrote = text.empty() ? 0 : std::fwrite(text.data(), 1, text.size(), f);
-    const bool closed = std::fclose(f) == 0;
-    if (wrote != text.size() || !closed) throw ScoreError("score: cannot write all of " + utf8_path);
-}
-
 TestFiles files_of_json(const ojson& j, const std::string& where) {
     if (j.is_null()) return std::nullopt;
     if (!j.is_array()) throw ScoreError("score: " + where + " is not a list of test files");
@@ -185,7 +177,15 @@ const ojson& field(const ojson& j, const char* key, const std::string& path) {
 
 }  // namespace
 
-void write_run_file(const std::string& utf8_path, const std::string& text) { write_file(utf8_path, text); }
+void write_run_file(const std::string& utf8_path, const std::string& text) {
+    std::error_code ec;
+    fs::create_directories(hydra::os_path(utf8_of(as_path(utf8_path).parent_path())), ec);
+    std::FILE* f = hydra::fopen_utf8(utf8_path, L"wb");
+    if (f == nullptr) throw ScoreError("score: cannot write " + utf8_path);
+    const size_t wrote = text.empty() ? 0 : std::fwrite(text.data(), 1, text.size(), f);
+    const bool closed = std::fclose(f) == 0;
+    if (wrote != text.size() || !closed) throw ScoreError("score: cannot write all of " + utf8_path);
+}
 
 double test_timeout_seconds(double clean) { return clean + kStuckMarginSeconds; }
 
@@ -533,7 +533,7 @@ std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& 
                                         field(old, "timed_out", path).get<bool>(), read);
         if (old.contains("clean_seconds")) r.clean_seconds = old.at("clean_seconds").get<double>();
         if (old.contains("time_limit_seconds")) r.time_limit_seconds = old.at("time_limit_seconds").get<double>();
-        write_file(path, json_file_text(to_json(r)));
+        write_run_file(path, json_file_text(to_json(r)));
         results.push_back(std::move(r));
     }
 
@@ -553,7 +553,7 @@ std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& 
                                         field(old, "processes", summary_path).get<int>(), results,
                                         field(old, "bug_phase_wall_seconds", summary_path).get<double>(),
                                         time_limit);
-        write_file(summary_path, json_file_text(summary));
+        write_run_file(summary_path, json_file_text(summary));
     }
     return results;
 }

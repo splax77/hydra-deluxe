@@ -24,6 +24,7 @@
 #include "core/winstr.h"
 #include "json.hpp"
 #include "rewrite.h"
+#include "score.h"
 
 namespace mutate {
 
@@ -97,14 +98,6 @@ Handle null_input() {
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) throw RunError("runner: cannot open the null device: " + windows_reason(GetLastError()));
     return Handle(h);
-}
-
-void write_file(const std::string& utf8_path, const std::string& text) {
-    std::FILE* f = hydra::fopen_utf8(utf8_path, L"wb");
-    if (f == nullptr) throw RunError("runner: cannot write " + utf8_path);
-    const size_t wrote = text.empty() ? 0 : std::fwrite(text.data(), 1, text.size(), f);
-    const bool closed = std::fclose(f) == 0;
-    if (wrote != text.size() || !closed) throw RunError("runner: cannot write all of " + utf8_path);
 }
 
 void delete_if_there(const std::string& utf8_path) {
@@ -211,7 +204,7 @@ BugResult run_bug(int n, const MappedRun& mapped, const std::string& exe, const 
                                     read_run_file);
     r.clean_seconds = std::round(clean * 1000.0) / 1000.0;
     r.time_limit_seconds = std::round(limit * 1000.0) / 1000.0;
-    write_file(utf8_of(bugs_dir / (std::to_string(n) + ".json")), json_file_text(to_json(r)));
+    write_run_file(utf8_of(bugs_dir / (std::to_string(n) + ".json")), json_file_text(to_json(r)));
     return r;
 }
 
@@ -503,10 +496,10 @@ std::string run(const RunOptions& options) {
         const std::set<std::string> unique(options.test_files->begin(), options.test_files->end());
         stored["test_files"] = std::vector<std::string>(unique.begin(), unique.end());
     }
-    write_file(utf8_of(run_dir / "map.json"), json_file_text(stored));
+    write_run_file(utf8_of(run_dir / "map.json"), json_file_text(stored));
     std::string red_text;
     for (const std::string& t : mapped.m.red_with_no_bug) red_text += t + "\n";
-    write_file(utf8_of(run_dir / "red_with_no_bug.txt"), red_text);
+    write_run_file(utf8_of(run_dir / "red_with_no_bug.txt"), red_text);
 
     const std::vector<int> reached = reached_switches(mapped.m);
     std::printf("runner: mapping run %zu tests in %.1f s; %zu red with no bug; %zu of %zu switches reached\n",
@@ -538,7 +531,7 @@ std::string run(const RunOptions& options) {
     }
     const ojson summary = summarize(listing, mapped.m, mapped.map_seconds, mapped.map_exit, processes, results, wall,
                                     time_limit_record(limits));
-    write_file(utf8_of(run_dir / "summary.json"), json_file_text(summary));
+    write_run_file(utf8_of(run_dir / "summary.json"), json_file_text(summary));
     std::printf("runner: %s; %zu red through shared state; %zu red with no cause the run shows; results in %s\n",
                 summary.at("bug_runs_by_state").dump().c_str(), summary.at("caught_through_shared_state").size(),
                 summary.at("errors_red_unexplained").size(), utf8_of(run_dir).c_str());
@@ -639,7 +632,7 @@ std::vector<BugResult> resume(const ResumeOptions& options) {
     ojson summary = summarize(listing, mapped.m, mapped.map_seconds, mapped.map_exit, processes, results, wall,
                               time_limit_record(limits));
     summary["resumed_bug_runs"] = left.size();
-    write_file(utf8_of(run_dir / "summary.json"), json_file_text(summary));
+    write_run_file(utf8_of(run_dir / "summary.json"), json_file_text(summary));
     std::printf("runner: %zu bug runs in %s: %s\n", results.size(), run_text.c_str(), states_text(results).c_str());
     std::fflush(stdout);
     return results;

@@ -1168,7 +1168,7 @@ endforeach()
 # original has in the repo, and this build compiles each copy in place of its
 # original. A file with no copy compiles from its usual place. The switches the
 # copies use come from tools/mutate/hydra_mutant.h, which each copy includes
-# by name on a line the tool adds (tools/mutate/rewrite.py says where), so
+# by name on a line the tool adds (tools/mutate/rewrite.h says where), so
 # tools/mutate goes on each copy's include path. The copies' own folder holds
 # none of the original's neighbours, so each copy also gets its original's
 # folder on its include path.
