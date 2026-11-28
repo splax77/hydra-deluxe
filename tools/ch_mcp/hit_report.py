@@ -121,12 +121,20 @@ def _hit_note_ms(row: TraceRow) -> float:
     return s_to_ms(float(row.values["note_time_s"]))
 
 
+_TIMES: dict = {}
+
+
 def note_chord(chords: Sequence[play_chart.Chord], note_ms: float) -> play_chart.Chord:
     """The schedule chord whose ms is nearest a note's time; the earlier of
     two as near. The game's note time and Hydra's chord ms come from two
     computations of one chart time, so they are compared by nearness, not
-    equality."""
-    times = [c.ms for c in chords]
+    equality. The chord times are listed once per chord list, because a
+    traced run asks this once for each of its hit rows."""
+    cached = _TIMES.get(id(chords))
+    if cached is None or cached[0] is not chords:
+        cached = (chords, [c.ms for c in chords])
+        _TIMES[id(chords)] = cached
+    times = cached[1]
     i = bisect.bisect_left(times, note_ms)
     near = [k for k in (i - 1, i) if 0 <= k < len(chords)]
     return chords[min(near, key=lambda k: (abs(times[k] - note_ms), k))]
