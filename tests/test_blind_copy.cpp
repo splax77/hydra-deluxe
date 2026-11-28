@@ -15,6 +15,7 @@
 
 #include "core/winstr.h"
 #include "corpus_util.h"
+#include "handoff_test_util.h"
 #include "precheck/blind_copy.h"
 #include "precheck/blind_strip.h"
 #include "precheck/git_text.h"
@@ -28,6 +29,7 @@
 
 namespace fs = std::filesystem;
 using namespace precheck;
+using handofftest::repo_root;
 using precheck_fixture::ExeOutput;
 using precheck_fixture::run_precheck_exe;
 
@@ -39,12 +41,6 @@ namespace {
 // charts, audio, images and docs, so every fate and every comment form the
 // command knows meets a real file.
 const char* const kCommit = "d279823520ede2b23a899b62e533c632cffac067";
-
-// This repo's root, as the command's --repo takes it.
-const std::string& repo_root() {
-    static const std::string root = sourcetree::root().u8string();
-    return root;
-}
 
 // A file the copy is handed as its preamble: a real doc of this repo.
 std::string preamble_path() { return hydra::join_folder(repo_root(), "docs\\agents\\brief-preamble.md"); }
