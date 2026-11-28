@@ -261,13 +261,20 @@ OFF_MARK = "OFF  "
 @dataclass
 class Report:
     """The report's lines. A check's line is marked on or OFF the path; the
-    marks are clues and decide nothing (D354 item 6)."""
+    marks are clues and decide nothing (D354 item 6). `off_phrase_ends` holds
+    the score `index` of each phrase-end chord whose rise line is marked OFF,
+    in the order the lines were made, so a reader never parses the text."""
     lines: list = field(default_factory=list)
     on_path: int = 0
     off_path: int = 0
+    off_phrase_ends: list = field(default_factory=list)
 
-    def check(self, on: bool, text: str) -> None:
+    def check(self, on: bool, text: str, phrase_end: int | None = None) -> None:
+        """Add a marked line; `phrase_end` is the chord index of the phrase
+        end the line is about, recorded when the line is OFF."""
         self.lines.append((ON_MARK if on else OFF_MARK) + text)
+        if not on and phrase_end is not None:
+            self.off_phrase_ends.append(phrase_end)
         if on:
             self.on_path += 1
         else:
@@ -409,7 +416,8 @@ def _check_phrase_rises(report: Report, rows: list, chords: list,
         lo = _first_press_ms(reach, chord)
         if lo is None:
             report.check(False, f"phrase rise after {_chord_label(chord)}: the schedule "
-                         f"gives this phrase end no press, so no rise can be its own")
+                         f"gives this phrase end no press, so no rise can be its own",
+                         phrase_end=chord["index"])
             continue
         hi, _ = _stretch_end(chords, k, reach)
         step = next((i for i in rise_rows if lo <= _ms(rows[i]) < hi), None)
@@ -423,7 +431,8 @@ def _check_phrase_rises(report: Report, rows: list, chords: list,
             hint = _early_rise_hint(rows, rise_rows, used_steps, prev_press, lo, amount_col)
             report.check(False, f"phrase rise after {_chord_label(chord)}: "
                          f"missing (no rise from {format_ms(lo)} up to "
-                         f"{_stretch_end_text(chords, k, reach)}){hint}")
+                         f"{_stretch_end_text(chords, k, reach)}){hint}",
+                         phrase_end=chord["index"])
             continue
         used_steps.add(step)
         before = rows[step - 1][amount_col]

@@ -267,6 +267,25 @@ def miss_trace_reply(message):
             "other_engine": 0, "errors": 0, "first_error": None}
 
 
+def hit_trace_reply(message, rows=None):
+    """The kit agent's replies to the hit trace messages (kit_tools' hit
+    trace contract), with the stop handing back `rows`, a dict of kind to
+    its rows, and no calls of a kind it lacks."""
+    from tools.ch_mcp import kit_tools as KT
+    columns = {kind: list(fields) for kind, fields in KT.HIT_TRACE_FIELDS.items()}
+    if message["type"] == KT.HIT_TRACE_START_TYPE:
+        return {"hooked": {kind: f"0x{i + 1:x}" for i, kind in enumerate(columns)},
+                "columns": columns}
+    if message["type"] == KT.HIT_TRACE_COUNT_TYPE:
+        return {"hooked": True, "counts": {kind: 0 for kind in columns}, "other_engine": 0,
+                "null_note": 0, "errors": 0}
+    rows = rows or {}
+    return {"stopped": True,
+            "kinds": {kind: {"columns": c, "rows": rows.get(kind, [])}
+                      for kind, c in columns.items()},
+            "other_engine": 0, "null_note": 0, "errors": 0, "first_error": None}
+
+
 class FakeLiveInGame:
     """play_chart.live_in_game: records each player it is handed, then plays
     through `play`, a fake that takes live_play's keywords with no driver."""
@@ -1466,6 +1485,16 @@ class GameToolsTest(unittest.TestCase):
         return columns, [dict(zip(columns, line[2:].split(", ")))
                          for line in lines[header + 1:]]
 
+    def test_the_status_counts_a_skipped_fills_wrong_pad_press_apart(self):
+        rows = _press_rows(*PITCH_DARK_RUN, "press-1-chords-61-64.csv")
+        sent = [r["index"] for r in rows if r["send"] == play_chart.SENT]
+        counted = self._ended_status(rows, play_chart.RunResult(
+            stop="done", sent=len(sent), skip_fill=2, rows=list(rows)))
+        self.assertIn(f"sent {len(sent)}, wrong-pad presses for skipped fills 2", counted)
+        none = self._ended_status(rows, play_chart.RunResult(
+            stop="done", sent=len(sent), rows=list(rows)))
+        self.assertFalse([line for line in none if "wrong-pad" in line], none)
+
     def test_the_status_counts_a_declined_chord_apart_from_the_misses(self):
         # pitch-dark-ratios-run1's rows of chords 61 to 64 (PITCH_DARK_RUN):
         # the player declined chord 62. The result counts them as play_chords
@@ -1572,6 +1601,9 @@ class GameToolsTest(unittest.TestCase):
 
         def miss_trace(self, message):
             return miss_trace_reply(message)
+
+        def hit_trace(self, message):
+            return hit_trace_reply(message)
 
         def pad_read(self, block):
             return pad_read_reply(block)
@@ -2864,6 +2896,167 @@ class GameToolsTest(unittest.TestCase):
         path = self._session_file(t, GT.MISS_LOG_PREFIX, 1)
         self.assertFalse(os.path.exists(path))
         self.assertIn(f"miss trace missing, not written to {path}", t.tools.ch_play_status())
+
+    # -- the hit trace ------------------------------------------------------------------
+
+    def _hit_trace_rig(self, replies=None, live_play=None):
+        """A chained-start rig whose kit player notes, in one list, each pad
+        read, each miss and hit trace message by its type, and the play's
+        start and end. Each hit trace message is answered from `replies`, a
+        dict of message type to a reply or to an exception to raise (a type
+        it lacks gets hit_trace_reply). Returns the rig and the list."""
+        replies = replies or {}
+        order = []
+
+        def pad_read(_player, block):
+            order.append("pad read")
+            return pad_read_reply(block)
+
+        def miss_trace(_player, message):
+            order.append(message["type"])
+            return miss_trace_reply(message)
+
+        def hit_trace(_player, message):
+            order.append(message["type"])
+            answer = replies.get(message["type"])
+            if isinstance(answer, Exception):
+                raise answer
+            return answer if answer is not None else hit_trace_reply(message)
+
+        for name, fn in (("pad_read", pad_read), ("miss_trace", miss_trace),
+                         ("hit_trace", hit_trace)):
+            patch = mock.patch.object(self.ChainPlayer, name, fn)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        def played(chords, *, on_press, **kw):
+            order.append("play")
+            kw["find_engine"]("a proc")
+            on_press(ROWS[0])
+            order.append("play end")
+            return play_chart.RunResult(stop="done")
+        t, _events, _seen = self._chain_rig(live_play=live_play or played)
+        return t, order
+
+    def test_the_hit_trace_starts_after_the_pad_read_and_stops_when_the_play_ends(self):
+        from tools.ch_mcp import kit_tools as KT
+        t, order = self._hit_trace_rig()
+        lines = self._run(t, hit_trace=True).splitlines()
+        hit = [m for m in order if m.startswith("hit_trace_")]
+        # One start and one stop; the count is the reply's line.
+        self.assertEqual([m for m in hit if m != KT.HIT_TRACE_COUNT_TYPE],
+                         [KT.HIT_TRACE_START_TYPE, KT.HIT_TRACE_STOP_TYPE], order)
+        self.assertLess(order.index("pad read"), order.index(KT.HIT_TRACE_START_TYPE))
+        self.assertLess(order.index(KT.HIT_TRACE_START_TYPE), order.index("play"))
+        self.assertLess(order.index("play end"), order.index(KT.HIT_TRACE_STOP_TYPE))
+        said = [line for line in lines if line.startswith("hit trace: ok, ")]
+        self.assertEqual(len(said), 1, lines)
+        at = {line.split(":")[0]: i for i, line in enumerate(lines)}
+        self.assertLess(at["pad read"], at["hit trace"])
+        self.assertLess(at["miss trace"], at["hit trace"])
+
+    def test_with_the_hit_trace_off_no_hit_trace_message_is_sent(self):
+        base = self.tmp
+        self.addCleanup(setattr, self, "tmp", base)
+        for i, kw in enumerate(({}, {"hit_trace": False})):
+            with self.subTest(kw=kw):
+                self.tmp = os.path.join(base, f"case {i}")
+                os.makedirs(self.tmp)
+                t, order = self._hit_trace_rig()
+                reply = self._run(t, **kw)
+                self.assertFalse([m for m in order if m.startswith("hit_trace_")], order)
+                self.assertNotIn("hit trace", reply)
+                self.assertIsNone(t.tools._play.hit_path)
+                self.assertNotIn("hit trace", t.tools.ch_play_status())
+                self.assertFalse(os.path.exists(self._session_file(t, GT.HIT_LOG_PREFIX, 1)))
+
+    def test_a_hit_trace_start_the_agent_refuses_stops_the_run_before_the_first_press(self):
+        from tools.ch_mcp import kit_tools as KT
+        words = "hit_trace_start: the drum hit method's first bytes are 4C 8B, not 40 53"
+        t, order = self._hit_trace_rig(
+            {KT.HIT_TRACE_START_TYPE: FA.ReadFailed("agent error", words)})
+        reply = self._run(t, hit_trace=True)
+        lines = reply.splitlines()
+        self.assertTrue([line for line in lines if line.startswith("hit trace: FAILED")], reply)
+        self.assertIn(words, reply)
+        self.assertNotIn("play", order)
+        self.assertIsNone(t.tools._play)
+        self.assertTrue(t.tools._run_parts.kit.player.closed)
+        self.assertIn("kit teardown: all checks ok", lines)
+        self.assertIn("watcher ended: stopped", lines)
+
+    def test_a_hit_trace_started_with_other_columns_is_stopped_at_once(self):
+        from tools.ch_mcp import kit_tools as KT
+        start = hit_trace_reply({"type": KT.HIT_TRACE_START_TYPE})
+        start["columns"]["overhit"] = start["columns"]["overhit"][:-1]
+        t, order = self._hit_trace_rig({KT.HIT_TRACE_START_TYPE: start})
+        reply = self._run(t, hit_trace=True)
+        self.assertEqual([m for m in order if m.startswith("hit_trace_")],
+                         [KT.HIT_TRACE_START_TYPE, KT.HIT_TRACE_STOP_TYPE])
+        self.assertTrue([line for line in reply.splitlines()
+                         if line.startswith("hit trace: FAILED")], reply)
+        self.assertIn("its hooks are out", reply)
+        self.assertNotIn("play", order)
+        self.assertIsNone(t.tools._play)
+
+    def test_a_run_writes_one_csv_row_for_each_row_the_agent_handed_back(self):
+        from tools.ch_mcp import kit_tools as KT
+        # Two rows of each kind, each as long as its kind's field list.
+        rows = {kind: [[n * 10 + i for i in range(len(fields))] for n in (1, 2)]
+                for kind, fields in KT.HIT_TRACE_FIELDS.items()}
+        stop = hit_trace_reply({"type": KT.HIT_TRACE_STOP_TYPE}, rows)
+        t, order = self._hit_trace_rig({KT.HIT_TRACE_STOP_TYPE: stop})
+        self._run(t, hit_trace=True)
+        path = self._session_file(t, GT.HIT_LOG_PREFIX, 1)
+        self.assertEqual(t.tools._play.hit_path, path)
+        self.assertEqual(order.count(KT.HIT_TRACE_STOP_TYPE), 1)
+        with open(path, newline="", encoding="utf-8") as f:
+            table = list(csv.DictReader(f))
+        self.assertEqual(len(table), 2 * len(KT.HIT_TRACE_FIELDS))
+        for kind, fields in KT.HIT_TRACE_FIELDS.items():
+            with self.subTest(kind=kind):
+                written = [r for r in table if r[GT.HIT_KIND_COLUMN] == kind]
+                # Each row holds the agent's values under its own kind's
+                # field names, in the agent's order, and leaves the other
+                # kinds' fields empty.
+                self.assertEqual([[int(r[f]) for f in fields] for r in written], rows[kind])
+                others = set(GT.hit_csv_columns()) - set(fields) - {GT.HIT_KIND_COLUMN}
+                self.assertEqual({r[f] for r in written for f in others}, {""} if others else set())
+        self.assertIn(f"hit trace: {path} (8 rows: 2 hit, 2 overhit, 2 combo_break, "
+                      "2 activation)", t.tools.ch_play_status())
+
+    def test_a_hit_trace_still_in_when_the_run_is_stopped_mid_play_is_taken_out(self):
+        from tools.ch_mcp import kit_tools as KT
+        started = threading.Event()
+
+        def holds(chords, *, on_press, should_stop, **kw):
+            kw["find_engine"]("a proc")
+            on_press(ROWS[0])
+            started.set()
+            deadline = time.monotonic() + THREAD_CAP_S
+            while not should_stop():
+                if time.monotonic() > deadline:
+                    return play_chart.RunResult(stop="test cap")
+                time.sleep(0.01)
+            return play_chart.RunResult(stop="stopped")
+        t, order = self._hit_trace_rig(live_play=holds)
+        t.tools.ch_run_chart(t.r.song, self._score_json(), self._schedule_json(), "System",
+                             hit_trace=True)
+        self.assertTrue(started.wait(THREAD_CAP_S))
+        self.assertNotIn(KT.HIT_TRACE_STOP_TYPE, order)
+        self.assertIn("play session told to stop", t.tools.ch_stop().splitlines())
+        t.tools._play.thread.join(THREAD_CAP_S)
+        self.assertFalse(t.tools._play.running())
+        self.assertEqual(order.count(KT.HIT_TRACE_STOP_TYPE), 1, order)
+        self.assertTrue(t.tools._run_parts.kit.player.closed)
+
+    def test_a_hit_trace_the_agent_has_none_of_writes_no_file(self):
+        from tools.ch_mcp import kit_tools as KT
+        t, _order = self._hit_trace_rig({KT.HIT_TRACE_STOP_TYPE: {"stopped": False}})
+        self._run(t, hit_trace=True)
+        path = self._session_file(t, GT.HIT_LOG_PREFIX, 1)
+        self.assertFalse(os.path.exists(path))
+        self.assertIn(f"hit trace missing, not written to {path}", t.tools.ch_play_status())
 
     def _frame_clock_rig(self, *results):
         """A chained-start rig whose plays, one per ch_run_chart, end with

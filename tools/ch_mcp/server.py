@@ -436,7 +436,7 @@ def build_server(helper: Optional[Helper] = None):
     @server.tool()
     def ch_run_chart(song_folder: str, score_json: str, schedule_json: str,
                      kit_player: str | None = None, path_index: int = 0,
-                     probes_json: str | None = None) -> str:
+                     probes_json: str | None = None, hit_trace: bool = False) -> str:
         """Start a run in one call, so the first press can beat the first
         note: ch_attach, a check that the game has the schedule's song
         loaded, ch_kit_setup on kit_player, the Star Power watch and the
@@ -459,10 +459,14 @@ def build_server(helper: Optional[Helper] = None):
         names is pressed at the lead it gives, its press row carries the asked
         lead in the probe column, and the reply adds the "probes:" line after
         the play's. A probes file ch_edge_probe would refuse is refused here
-        before the attach, with nothing started. Read the run with
+        before the attach, with nothing started. hit_trace=True also hooks
+        the drum hit, the overhit, the combo break and the activation before
+        the play (the "hit trace" line), and writes their rows to
+        hits-<n>.csv in the session folder when the play ends; a hook the kit
+        agent refuses stops the run before the first press. Read the run with
         ch_play_status and ch_sp_watch_status."""
         return capped(h.game.ch_run_chart(song_folder, score_json, schedule_json, kit_player,
-                                          path_index, probes_json))
+                                          path_index, probes_json, hit_trace))
 
     @server.tool()
     def ch_edge_probe(song_folder: str, score_json: str, schedule_json: str,

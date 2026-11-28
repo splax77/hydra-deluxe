@@ -22,8 +22,9 @@ lead a probe press asked for (`probe`, edge_probe.py); each is blank on a row
 it does not apply to. RETIME_PRESS_COLUMNS hold the `retimed` column of an
 older press log, one of the words beside play_chart.RETIMED_LATE; no new row
 writes it. SEND_COLUMN
-says whether play_chart sent the press, declined its chord or dropped it
-(play_chart.SENT, DECLINED, DROPPED). TIMING_PRESS_COLUMNS say how long each
+says whether play_chart sent the press, declined its chord, dropped it or
+sent a skipped fill's wrong-pad press (play_chart.SENT, DECLINED, DROPPED,
+SKIP_FILL). TIMING_PRESS_COLUMNS say how long each
 step of a message took, in ms, on the first row of each message, so a stall
 names its step (PS3 of docs/superpowers/plans/2026-11-12-player-stall-fixes.md);
 play_chart.play_chords says what each one times. The header holds them as
