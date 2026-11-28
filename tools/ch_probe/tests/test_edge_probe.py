@@ -13,6 +13,7 @@ ch_edge_probe run on the Edge Walk Pair chart). No test opens the game.
 from __future__ import annotations
 
 import csv
+import dataclasses
 import json
 import os
 import re
@@ -169,6 +170,23 @@ class EdgeProbeTest(unittest.TestCase):
             edge_probe.probe_chords(chords, [edge_probe.Probe(squeeze.index, 10.0)])
         self.assertEqual(str(caught.exception),
                          edge_probe._timed_by_another_rule([squeeze.index]))
+
+    def test_a_chord_with_a_press_that_has_no_aim_is_refused_and_only_it_is_named(self):
+        # Such a press goes on the first read inside its band, so a probe lead
+        # cannot place it. One plain chord's presses are made aimless the way
+        # the schedule writer gives them: no aim, no room, a band.
+        chords = _freak_chords()
+        first, other = self._two_plain_chords(chords)
+        aimless = [dataclasses.replace(
+            press, aim_ms=None, room_ms=None,
+            band={"from_ms": press.chart_ms - 40.0, "to_ms": press.chart_ms + 40.0,
+                  "from_strict": False}) for press in first.presses]
+        chords = [dataclasses.replace(c, presses=tuple(aimless)) if c.index == first.index else c
+                  for c in chords]
+        with self.assertRaises(ValueError) as caught:
+            edge_probe.probe_chords(chords, [edge_probe.Probe(first.index, 10.0),
+                                             edge_probe.Probe(other.index, 10.0)])
+        self.assertEqual(str(caught.exception), edge_probe._placed_by_band([first.index]))
 
     def test_a_plain_chord_of_a_real_schedule_is_pressed_at_its_lead(self):
         chords = _freak_chords()
