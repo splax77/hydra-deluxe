@@ -1100,6 +1100,17 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"
 )
 
+# ---- hydra_compare_db: whether two database files hold the same rows ------
+# An upkeep tool (docs/development.md, "Proving identical results"). It reads
+# Hydra's own store files, so it links hydra_store and opens, compiles and
+# steps each query through the store's own calls; tests/layering/
+# tool_wall_exceptions.json lists it.
+add_executable(hydra_compare_db tools/compare_db/compare_db_main.cpp tools/compare_db/db_compare.cpp
+    tools/compare_db/key_rules.cpp tools/compare_db/summary_only.cpp)
+target_link_libraries(hydra_compare_db PRIVATE hydra_store hydra_warnings)
+# tests/test_compare_db.cpp runs the comparison on real database files.
+target_sources(hydra_tests PRIVATE tools/compare_db/db_compare.cpp tools/compare_db/key_rules.cpp tools/compare_db/summary_only.cpp)
+
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
 # target; tests/fuzz/harness.h owns the parsers and the body each exe runs.
