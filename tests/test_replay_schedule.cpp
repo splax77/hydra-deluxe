@@ -813,7 +813,7 @@ TEST_CASE("schedule: nothing under src/ reads the schedule") {
     CHECK_MESSAGE(first_hit.empty(), first_hit);
 }
 
-// ---- TC2: the aims, rooms, fallbacks and refusals ---------------------------
+// ---- TC2: the aims and rooms -------------------------------------------------
 
 namespace {
 
@@ -985,9 +985,15 @@ TEST_CASE("schedule: feasible is Hydra's safe sum, short below zero") {
         if (!ends) continue;
         const bool small_safe = !ends->is_short() && ends->safe_ms < 5.0;
         if (!(small_safe && !saw_safe) && !(ends->is_short() && !saw_short)) continue;
-        const json sch = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
+        // A shape the schedule stops on (it throws) writes no file, so it is
+        // no case for this check; the stop tests further down cover stops.
+        json sch;
+        if (!thrown_by([&] {
+                 sch = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
+             }).empty())
+            continue;
         const json& q = sch["activations"][0]["squeezes"][0];
-        if (!q.contains("anchor_room_ms")) continue;  // the split was refused for another reason
+        if (!q.contains("anchor_room_ms")) continue;  // needs no timing: no split
         INFO("chord tick " << chord_tick << " safe " << ends->safe_ms);
         CHECK(q["feasible"].get<bool>() == !ends->is_short());
         CHECK(q["safe_ms"].get<double>() == ends->safe_ms);
@@ -1259,7 +1265,7 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     // side. With no gap and equal sides the equal-room lead is exactly zero:
     // the anchor is judged on its own time, which moves no end, and the
     // squeeze press alone sits on the far side of the end. That is a press,
-    // not one the other way, so it is planned and not refused.
+    // not one the other way, so it is planned.
     //
     // The overfill shape with its clamped end moved onto chord 4's own tick
     // is the squeeze-out: every side there is the cap, so the sides are equal.
@@ -1994,8 +2000,7 @@ namespace {
 // its first stored path with a timed squeeze-in, built as the corpus sweeps
 // build theirs. Its schedule from hydra_replay
 // (testdata/replay/test_pitch_dark_ratio-schedule.json) holds two such
-// presses, each timed from the read after its anchor; a path with none
-// fails here at once.
+// presses; a path with none fails here at once.
 struct PitchDark {
     const Song* song = nullptr;
     std::vector<const Activation*> acts;
@@ -2023,40 +2028,6 @@ PitchDark pitch_dark() {
         return pd;
     }
     throw std::runtime_error("no stored Pitch Dark path has a timed squeeze-in");
-}
-
-// The overfill shape with a third step: the clamp on chord 2 sets an end at
-// tick 2950, chord 3 collects to the final end at tick 3082, and chord 4
-// (Red and Kick) is squeezed out of that final end. So the read after chord
-// 2 sees the clamp's end and the squeeze-out's own end is the final one, a
-// step later. `change_at` puts a tempo change (120 to 150 BPM) on that tick.
-// The stored ratio is what the engine would store, step_transfer_scale of
-// the last step.
-Overfill three_step_overfill(std::optional<int64_t> change_at) {
-    Song song(192);
-    song.bpm_changes[0] = 120.0;
-    if (change_at) song.bpm_changes[*change_at] = 150.0;
-    song.build_timing();
-    for (int64_t tick : {0, 768, 1536, 2304, 3072, 3840}) {
-        SongTimestamp ts;
-        ts.timecode = song.timecode(tick);
-        ts.chord.add_note(NoteColor::Red);
-        song.sequence.push_back(ts);
-    }
-    Overfill o{std::move(song), Activation{}};
-    o.song.sequence[4].chord.add_note(NoteColor::Kick);
-    o.act.timecode = o.song.timecode(768);
-    o.act.bank_rise_ticks = {0, 768};
-    o.act.sp_end_steps = {{768, 2900, SpEndKind::Activation},
-                          {1536, 2950, SpEndKind::Clamped},
-                          {2304, 3082, SpEndKind::Collected}};
-    SPSqueeze out{};
-    out.kind = SqueezeKind::SqOut;
-    out.offset_ms = o.song.timecode(3072).ms() - o.song.timecode(3082).ms();
-    o.act.sqinouts.push_back(out);
-    o.act.sqout_tick = 3072;
-    o.act.transfer_post = step_transfer_scale(o.act, 2, o.song.timing());
-    return o;
 }
 
 }  // namespace
