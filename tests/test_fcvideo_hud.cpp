@@ -13,16 +13,13 @@
 #include "../tools/fcvideo/digits.h"
 #include "../tools/fcvideo/disc.h"
 #include "../tools/fcvideo/hud.h"
-
-#ifndef HYDRA_TESTDATA_DIR
-#error "HYDRA_TESTDATA_DIR must be defined (see CMakeLists.txt)"
-#endif
+#include "source_tree.h"
 
 using namespace fcvideo;
 
 namespace {
 
-const std::string kDataDir = std::string(HYDRA_TESTDATA_DIR) + "/../tools/fcvideo/data";
+const std::string kDataDir = (sourcetree::root() / "tools" / "fcvideo" / "data").u8string();
 
 // Draws digit pictures into a blank box at the grid's cells, ones first.
 Grey draw_number(const std::string& digits_right_to_left_skip, const ScoreGrid& grid, const DigitSet& set,
