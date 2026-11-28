@@ -3,12 +3,18 @@
 // was run on.
 #include "doctest.h"
 
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "blind_test_util.h"
+#include "precheck/blind_copy.h"
 #include "precheck/blind_grade.h"
+#include "precheck/blind_strip.h"
+#include "precheck/git_text.h"
+#include "source_tree.h"
+#include "temp_util.h"
 
 using namespace precheck;
 
@@ -52,6 +58,61 @@ TEST_CASE("blind grade: the kept grade's slice ranges read back, with and withou
     REQUIRE(bare.size() == 2);
     CHECK(bare[0].path == got[0].path);
     CHECK(bare[1].path == got[1].path);
+}
+
+namespace {
+
+// The commit the kept grade was run on. The kept grade's slice files have its
+// line counts (557 and 1388 lines): 3ed0e6e15 is the last commit before
+// uitest_details.cpp lost five lines, and the kept grade's harness lines
+// (uitest_harness.h:196, uitest_harness.cpp:206, 213 and 353) are its seams.
+const char* const kGradedCommit = "3ed0e6e1584c16df138e51394828f8a3b502d2eb";
+
+// The blind copy of kGradedCommit, made once in a temp folder and shared.
+struct GradedCopy {
+    std::string dest;
+    GradedCopy() : dest(testtemp::temp_dir("blind_grade_copy")) {
+        testtemp::remove_dir(dest);
+        Repo repo(sourcetree::root().u8string());
+        make_blind_copy(repo, kGradedCommit, dest, std::nullopt, blind_strip());
+    }
+    ~GradedCopy() { testtemp::remove_dir(dest); }
+};
+
+const GradedCopy& graded_copy() {
+    static const GradedCopy copy;
+    return copy;
+}
+
+// The kept grade's "test:" and "hit:" lines, each cut before its last " | "
+// field: the facts-section and found fields, the only ones the facts decide.
+// Also its "hits:" line.
+std::vector<std::string> owner_lines(const std::string& report) {
+    std::vector<std::string> out;
+    for (const std::string& l : blind_test::file_lines(report)) {
+        if (l.rfind("test: ", 0) == 0 || l.rfind("hit: ", 0) == 0) out.push_back(l.substr(0, l.rfind(" | ")));
+        else if (l.rfind("hits: ", 0) == 0) out.push_back(l);
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("blind grade: on the kept grade's copy and slice, every test and seam line comes out the same") {
+    const std::string kept = blind_test::repo_file(kKeptGrade);
+    const std::vector<SliceRange> ranges = parse_slice_ranges(kept_ranges_argument());
+    const std::vector<SeamForm> forms = parse_seam_forms(blind_test::repo_file(kSeamFormsFile));
+    const GradeResult got = own_seams(graded_copy().dest, ranges, forms);
+    const std::vector<std::string> want = owner_lines(kept);
+    const std::vector<std::string> have = owner_lines(grade_report(got, ranges));
+    REQUIRE(want.size() == 75);  // 8 tests, 66 hits and the count line
+    for (size_t i = 0; i < want.size() || i < have.size(); ++i) {
+        CAPTURE(i);
+        CHECK((i < have.size() ? have[i] : std::string("<none>")) == (i < want.size() ? want[i] : std::string("<none>")));
+    }
+    // With no facts read, nothing is found and no test has a section.
+    for (const GradedHit& h : got.hits) CHECK_FALSE(h.found);
+    for (const GradedTest& t : got.tests) CHECK_FALSE(t.has_section);
 }
 
 TEST_CASE("blind grade: a range with no lines, or its lines the wrong way round, is refused") {

@@ -1,8 +1,20 @@
-// The seam grader: does a blind auditor's facts file name each seam in the
-// slice of the copy it was given? A seam is a line a form of the forms file
-// finds (blind_seams.h); the test that owns it is the test case whose lines
-// hold it (blind_tests.h); a facts section is read by blind_formats.h's
-// lenient reader. This file adds no seam form and no facts rule of its own.
+// hydra_precheck --grade-seams, the seam grader: does a blind auditor's facts
+// file name each seam the tests of its slice lean on? A seam is a line a form
+// of the forms file finds (blind_seams.h); a test case is blind_tests.h's; a
+// facts section is read by blind_formats.h's lenient reader. This file adds no
+// seam form and no facts rule of its own.
+//
+// A test is a test case, a UI test, or a top-level unit of a slice file that
+// no other unit of the slice names. A UI test is a function whose head takes
+// an ImGuiTestContext*, the form the Dear ImGui test engine runs, that another
+// unit of the slice lists in a { "<name>", <function> } entry or a
+// register_test(<engine>, "<name>", <function>) call; that listing unit is no
+// test. A test owns each seam on its own lines and in each helper its body
+// names, directly or through another helper of the slice. It also owns the
+// seams of a helper, type or macro outside the slice that it or one of those
+// helpers names, when that is defined in a slice file, in a tests/ header a
+// slice file includes, or in the .cpp beside such a header; those are read
+// one step only, so a seam two steps out is owned by no test.
 #pragma once
 
 #include <string>
@@ -27,17 +39,20 @@ struct SliceRange {
 // naming the part that has another shape or a first line after its last.
 std::vector<SliceRange> parse_slice_ranges(const std::string& arg);
 
-// One test case of the slice: a test case of a slice file whose first line
-// is inside one of that file's ranges, and whether a facts section is its.
+// One test of the slice. `test` holds its name (empty when the unit has none)
+// and its lines. `listed` is false for a unit with no name or no body, which
+// the report leaves off its test lines though it still owns its seams.
 struct GradedTest {
     std::string path;
     TestCaseSpan test;
+    bool listed = true;
     bool has_section = false;
 };
 
-// One seam line inside a range: the test that owns it (its index in
-// GradeResult::tests, or -1 when no test case of the slice holds the line),
-// the labels of the forms that find it, and whether the facts cite it.
+// One seam line a test owns, or one inside a range that no test owns: the
+// test (its index in GradeResult::tests, or -1), the labels of the forms that
+// find it, and whether the facts cite it. One line can be owned by several
+// tests, once each.
 struct GradedHit {
     int test = -1;
     std::string path;
@@ -48,24 +63,34 @@ struct GradedHit {
 
 struct GradeResult {
     std::vector<std::pair<std::string, long long>> line_counts;  // each slice file, in range order
-    std::vector<GradedTest> tests;
-    std::vector<GradedHit> hits;  // in slice file order, then line order
+    std::vector<GradedTest> tests;                              // in slice file order, then line order
+    // Each test's hits in test order: first its lines inside the ranges, in
+    // file and line order, then the lines it reaches outside them, by the
+    // byte order of the reached unit's name, then scope file order, then
+    // line. Last, the lines inside the ranges no test owns.
+    std::vector<GradedHit> hits;
 };
 
-// Grades the facts file `facts` against the copy whose root (the folder that
-// holds code/) is `copy`. A facts section is a test's when its location cites
-// a line of the test's file inside the test's lines, or, when it has no
-// location or one in the same file, when its heading with spaces and quotes
-// cut from both ends is the test's name. A hit is found when an input of one
-// of its test's sections has a seam source (blind_formats.h seam_sources) and
-// a line cite that covers the hit's line. A hit no test owns is never found.
-// Throws std::invalid_argument when a slice file is not in the copy or is not
-// C++, and std::runtime_error when the facts file cannot be read.
+// The tests of the slice and the seams each owns, with no facts read: every
+// has_section and found is false. `copy` is the copy's root (the folder that
+// holds code/). Throws std::invalid_argument when a slice file is not in the
+// copy or is not C++.
+GradeResult own_seams(const std::string& copy, const std::vector<SliceRange>& ranges,
+                      const std::vector<SeamForm>& forms);
+
+// own_seams, graded against the facts file `facts`. A facts section is a
+// test's when its location cites a line of the test's file inside the test's
+// lines, or, when it has no location or one in the same file, when its
+// heading with spaces and quotes cut from both ends is the test's name. A hit
+// is found when an input of one of its test's sections has a seam source
+// (blind_formats.h seam_sources) and a line cite that covers the hit's line.
+// A hit no test owns is never found. Throws std::runtime_error when the facts
+// file cannot be read.
 GradeResult grade_seams(const std::string& copy, const std::vector<SliceRange>& ranges, const std::string& facts,
                         const std::vector<SeamForm>& forms);
 
-// The grader's report: a line per slice file, per test and per hit, then the
-// counts and a line per missed hit.
+// The grader's report: a line per slice file, per listed test and per hit,
+// then the counts and a line per missed hit.
 std::string grade_report(const GradeResult& result, const std::vector<SliceRange>& ranges);
 
 }  // namespace precheck

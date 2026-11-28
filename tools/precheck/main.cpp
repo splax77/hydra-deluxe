@@ -9,6 +9,7 @@
 //   hydra_precheck [--repo <folder>] --changed-tests [range]
 //   hydra_precheck [--repo <folder>] --blind-copy <commit> <dest> [--preamble <file>]
 //   hydra_precheck [--repo <folder>] --seams <file>
+//   hydra_precheck [--repo <folder>] --grade-seams <copy> <slice ranges> <facts>
 //
 // --range defaults to main...HEAD and --repo to the current folder. A single
 // bare argument is read as the range. It never writes to the repository.
@@ -19,6 +20,10 @@
 // --blind-copy writes the blind auditor's copy of a commit (blind_copy.h).
 // --seams prints each line of a C++ file, a path under --repo, that a seam
 // form finds, as "<line> | <label>, <label>" (blind_seams.h).
+// --grade-seams grades a blind auditor's facts file against the seams the
+// tests of its slice own, in the copy whose root is <copy>; <slice ranges> is
+// one or more <path>:<first>-<last> joined by "," (blind_grade.h). The forms
+// are read from --repo.
 
 #include <fcntl.h>
 #include <io.h>
@@ -36,6 +41,7 @@
 #include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "precheck/blind_copy.h"
+#include "precheck/blind_grade.h"
 #include "precheck/blind_seams.h"
 #include "precheck/blind_strip.h"
 #include "precheck/check_rows.h"
@@ -62,6 +68,7 @@ struct Options {
     std::vector<std::string> blind_copy;  // the commit and the destination, when given
     std::optional<std::string> preamble;
     std::string seams_file;
+    std::vector<std::string> grade_seams;  // the copy, the slice ranges and the facts file, when given
     bool help = false;
 };
 
@@ -73,7 +80,8 @@ const char* const kUsage =
     "       hydra_precheck [--repo <folder>] --tests [range]\n"
     "       hydra_precheck [--repo <folder>] --changed-tests [range]\n"
     "       hydra_precheck [--repo <folder>] --blind-copy <commit> <dest> [--preamble <file>]\n"
-    "       hydra_precheck [--repo <folder>] --seams <file>\n";
+    "       hydra_precheck [--repo <folder>] --seams <file>\n"
+    "       hydra_precheck [--repo <folder>] --grade-seams <copy> <slice ranges> <facts>\n";
 
 Options parse_options(const std::vector<std::string>& args) {
     Options o;
@@ -99,7 +107,11 @@ Options parse_options(const std::vector<std::string>& args) {
             o.blind_copy.push_back(value());
         } else if (a == "--preamble") o.preamble = value();
         else if (a == "--seams") o.seams_file = value();
-        else if (a == "--help" || a == "-h") o.help = true;
+        else if (a == "--grade-seams") {
+            o.grade_seams.push_back(value());
+            o.grade_seams.push_back(value());
+            o.grade_seams.push_back(value());
+        } else if (a == "--help" || a == "-h") o.help = true;
         else if (!a.empty() && a[0] == '-') throw std::invalid_argument(hydra::unknown_option_line(a));
         else if (!o.range_given) {
             o.range = a;
@@ -113,6 +125,9 @@ Options parse_options(const std::vector<std::string>& args) {
     if (!o.seams_file.empty() &&
         (o.tests || o.changed_tests || o.range_given || o.whole_tree || !o.blind_copy.empty()))
         throw std::invalid_argument("--seams takes one file, not a range or another mode");
+    if (!o.grade_seams.empty() && (o.tests || o.changed_tests || o.range_given || o.whole_tree ||
+                                   !o.blind_copy.empty() || !o.seams_file.empty()))
+        throw std::invalid_argument("--grade-seams takes a copy, slice ranges and a facts file, not a range or another mode");
     return o;
 }
 
@@ -131,6 +146,17 @@ int print_seams(const std::string& repo, const std::string& file) {
         for (size_t i = 0; i < h.labels.size(); ++i) std::cout << (i ? ", " : "") << h.labels[i];
         std::cout << "\n";
     }
+    return 0;
+}
+
+// The seam grader's report on the facts file `facts`, written for the copy
+// whose root is `copy` and the slice `ranges`.
+int print_seam_grade(const std::string& repo, const std::string& copy, const std::string& ranges,
+                     const std::string& facts) {
+    const std::vector<precheck::SeamForm> forms =
+        precheck::parse_seam_forms(read_whole(hydra::join_folder(repo, precheck::kSeamFormsFile)));
+    const std::vector<precheck::SliceRange> slice = precheck::parse_slice_ranges(ranges);
+    std::cout << precheck::grade_report(precheck::grade_seams(copy, slice, facts, forms), slice);
     return 0;
 }
 
@@ -170,6 +196,8 @@ int run(const Options& o) {
     }
     if (!o.code_mask_file.empty()) return print_code_mask(o.code_mask_file);
     if (!o.seams_file.empty()) return print_seams(o.repo, o.seams_file);
+    if (!o.grade_seams.empty())
+        return print_seam_grade(o.repo, o.grade_seams[0], o.grade_seams[1], o.grade_seams[2]);
 
     const std::set<int> disabled = parse_disable(o.disable);
     Repo repo(o.repo);
