@@ -1047,6 +1047,7 @@ add_library(hydra_precheck_lib STATIC
     tools/precheck/blind_copy.cpp
     tools/precheck/blind_seams.cpp
     tools/precheck/blind_tests.cpp
+    tools/precheck/blind_grade.cpp
     tools/precheck/blind_strip.cpp
     tools/precheck/blind_records.cpp
     tools/precheck/blind_kinds.cpp

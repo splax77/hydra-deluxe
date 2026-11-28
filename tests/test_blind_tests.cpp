@@ -2,35 +2,18 @@
 // test files of this checkout.
 #include "doctest.h"
 
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include "core/strutil.h"
-#include "corpus_util.h"
+#include "blind_test_util.h"
 #include "precheck/blind_tests.h"
-#include "source_tree.h"
 
 using namespace precheck;
+using blind_test::file_lines;
+using blind_test::repo_file;
 
 namespace {
-
-// The bytes of a file of this checkout, by its repo path.
-std::string repo_file(const std::string& path) {
-    return corpus::read_bytes(hydra::join_folder(sourcetree::root().u8string(), path));
-}
-
-// Each line of `text`, without its line break or a carriage return before it.
-std::vector<std::string> file_lines(const std::string& text) {
-    std::vector<std::string> out;
-    std::istringstream in(text);
-    for (std::string l; std::getline(in, l);) {
-        if (!l.empty() && l.back() == '\r') l.pop_back();
-        out.push_back(l);
-    }
-    return out;
-}
 
 // A second reading of the same file, by lines: a test case starts on a line
 // that begins TEST_CASE( and ends on the next line that is "}" alone. It

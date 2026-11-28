@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "blind_test_util.h"
 #include "core/strutil.h"
 #include "core/winstr.h"
 #include "corpus_util.h"
@@ -22,28 +23,14 @@
 using namespace precheck;
 using precheck_fixture::ExeOutput;
 using precheck_fixture::run_precheck_exe;
+using blind_test::file_lines;
+using blind_test::repo_file;
 
 namespace {
-
-// The bytes of a file of this checkout, by its repo path.
-std::string repo_file(const std::string& path) {
-    return corpus::read_bytes(hydra::join_folder(sourcetree::root().u8string(), path));
-}
 
 const std::vector<SeamForm>& forms() {
     static const std::vector<SeamForm> f = parse_seam_forms(repo_file(kSeamFormsFile));
     return f;
-}
-
-// Each line of `text`, without its line break or a carriage return before it.
-std::vector<std::string> file_lines(const std::string& text) {
-    std::vector<std::string> out;
-    std::istringstream in(text);
-    for (std::string l; std::getline(in, l);) {
-        if (!l.empty() && l.back() == '\r') l.pop_back();
-        out.push_back(l);
-    }
-    return out;
 }
 
 bool has_label(const SeamHit& h, const std::string& label) {
