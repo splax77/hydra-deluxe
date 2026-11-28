@@ -4,7 +4,8 @@
 //
 // Every input is a real repo file: the pictures in docs/images, and one
 // testdata/input chart for a file that is not a PNG. The checked-in pictures
-// are only ever read; every run works on copies in a temp folder.
+// are only ever read; every run works on copies in a temp folder. The chart
+// is corpus::believer_notes, used only as bytes that are not a PNG.
 //
 // Pixels are compared through hydra_image's decoder (src/image/decode.h), a
 // separate stb_image build from the one inside png_shrink.cpp, so a picture is
@@ -44,12 +45,10 @@ namespace {
 constexpr std::uint64_t kUserFileLimit = 500 * 1024;
 constexpr std::uint64_t kUserFolderLimit = 4 * 1024 * 1024;
 
+// The checked-in doc pictures' folder, docs/images.
 std::string images_dir() {
     return hydra::wide_to_utf8((sourcetree::root() / "docs" / "images").wstring());
 }
-
-// A real file that is not a PNG: one chart of the corpus.
-std::string corpus_chart() { return corpus::believer_notes(); }
 
 // The checked-in pictures, by file name, sorted. Every one of them is a
 // picture the doc step takes (docs/agents/doc-screenshots.md).
@@ -194,7 +193,7 @@ TEST_CASE("doc_shrink: shrink_png refuses a cut row outside the picture") {
 }
 
 TEST_CASE("doc_shrink: shrink_png refuses a file that is not a PNG") {
-    const std::vector<std::uint8_t> chart = hydra::read_file_bytes(corpus_chart());
+    const std::vector<std::uint8_t> chart = hydra::read_file_bytes(corpus::believer_notes());
     REQUIRE_FALSE(chart.empty());
     const doc_shots::ShrinkResult r = doc_shots::shrink_png(chart.data(), chart.size(), std::nullopt);
     CHECK(r.error == doc_shots::ShrinkError::not_a_png);
@@ -345,7 +344,7 @@ TEST_CASE("doc_shrink: the exe fails a bad input and writes nothing") {
 
 TEST_CASE("doc_shrink: the exe fails when one picture is not a PNG, and writes none of them") {
     const std::string dir = fresh_copy("not_png");
-    fs::copy_file(hydra::os_path(corpus_chart()), hydra::os_path(dir + "/notes.png"));
+    fs::copy_file(hydra::os_path(corpus::believer_notes()), hydra::os_path(dir + "/notes.png"));
     const auto untouched = folder_bytes(dir);
 
     const ShrinkRun run = run_shrink({dir});
@@ -361,7 +360,7 @@ TEST_CASE("doc_shrink: the exe fails a folder with no PNG in it, and one that is
     testtemp::remove_dir(empty);
     fs::create_directories(hydra::os_path(empty));
     // A real file that is not a picture, so the folder is not bare.
-    fs::copy_file(hydra::os_path(corpus_chart()), hydra::os_path(empty + "/notes.chart"));
+    fs::copy_file(hydra::os_path(corpus::believer_notes()), hydra::os_path(empty + "/notes.chart"));
 
     const ShrinkRun run = run_shrink({empty});
     CHECK(run.code == 1);
