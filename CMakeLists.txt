@@ -1009,6 +1009,39 @@ add_dependencies(hydra_tests hydra_gen_section_names)
 target_compile_definitions(hydra_tests PRIVATE
     HYDRA_GEN_SECTION_NAMES_EXE="$<TARGET_FILE:hydra_gen_section_names>")
 
+# ---- hydra_fcvideo: reads a recorded run off its video (on demand) -------
+# Decodes the video through ffmpeg, lines its audio up with the song's and
+# writes what it read, raw, to a readings file that hydra_replay reads. It
+# links no Hydra library but hydra_platform, whose owners it calls for paths,
+# arguments and starting a program; so it sees no chart and no engine.
+# third_party/json reads and writes its JSON, and stb_image (built static
+# inside digits.cpp, so it clashes with no other copy) reads the digit
+# pictures. hydra_fcvideo_lib holds every file but the command line, so
+# tests/test_fcvideo*.cpp test it on hydra_tests; its own folder stays private,
+# because its header names (decode.h, report.h) are also other tools' names,
+# and a test names a header as "../tools/fcvideo/<name>.h". The exe is left
+# out of the default build; the lib is built with hydra_tests.
+add_library(hydra_fcvideo_lib STATIC
+    tools/fcvideo/decode.cpp
+    tools/fcvideo/align.cpp
+    tools/fcvideo/digits.cpp
+    tools/fcvideo/disc.cpp
+    tools/fcvideo/hud.cpp
+    tools/fcvideo/endscreen.cpp
+    tools/fcvideo/report.cpp
+    tools/fcvideo/album.cpp)
+target_include_directories(hydra_fcvideo_lib PRIVATE tools/fcvideo third_party/stb PUBLIC third_party/json)
+target_link_libraries(hydra_fcvideo_lib PUBLIC hydra_platform PRIVATE hydra_warnings)
+target_link_libraries(hydra_tests PRIVATE hydra_fcvideo_lib)
+add_executable(hydra_fcvideo EXCLUDE_FROM_ALL tools/fcvideo/main.cpp)
+target_link_libraries(hydra_fcvideo PRIVATE hydra_fcvideo_lib hydra_warnings)
+target_include_directories(hydra_fcvideo PRIVATE tools/fcvideo)
+# winocr.ps1 reads the end screen; it sits beside the exe, where main.cpp
+# looks for it.
+add_custom_command(TARGET hydra_fcvideo POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/tools/fcvideo/winocr.ps1 $<TARGET_FILE_DIR:hydra_fcvideo>/winocr.ps1)
+
 # ---- CLI end-to-end tests ------------------------------------------------
 # tests/test_cli.cpp (one of the globbed sources above) runs the two console
 # tools and hydra_replay as real processes, so building the tests builds the

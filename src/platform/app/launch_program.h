@@ -46,6 +46,23 @@ void* start_child_process(const std::wstring& exe, const std::vector<std::wstrin
 // handle is closed at once. Throws as start_child_process does.
 void launch_program(const std::wstring& exe, const std::vector<std::wstring>& args);
 
+// What a finished program printed, and its exit code.
+struct ProgramOutput {
+    std::string out;  // its standard output, as bytes
+    std::string err;  // its standard error; empty when merged into `out`
+    unsigned long exit_code = 0;
+};
+
+// Starts `exe` through start_child_process, reads its output and its error to
+// their ends, waits for it to exit and returns what it printed. Its input is a
+// pipe already closed, so a read of its input ends at once. With
+// `merge_error`, the error goes to the same pipe as the output and arrives in
+// `out`, in the order the program wrote them. No time limit: it waits as long
+// as the program runs. Throws std::runtime_error when the pipes cannot be made
+// or the program cannot start, as start_child_process does.
+ProgramOutput run_program(const std::wstring& exe, const std::vector<std::wstring>& args,
+                          bool merge_error = false);
+
 }  // namespace hydra::app
 
 #endif  // HYDRA_APP_LAUNCH_PROGRAM_H
