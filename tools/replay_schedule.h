@@ -83,8 +83,7 @@ nlohmann::json band_json(const Band& band);
 // any of them needs, so each other one keeps more room than the split gives
 // it, worked out at the end squeeze_end_at_lead_ms gives, so the moved
 // anchor may cross any tempo or time signature change. No steady span caps
-// it: the player converts a read around the planned ends (EndLink below).
-// When that lead is below zero, the lead is zero, kept only while every
+// it. When that lead is below zero, the lead is zero, kept only while every
 // squeeze on the anchor has room on both presses. Unset, with a plain-words
 // line in `refusals`, when the squeezes need it pressed both early and late,
 // or when lead zero leaves a press no room.
@@ -92,30 +91,20 @@ std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_
                                      std::vector<std::string>& refusals);
 
 // ---- the two ends of a timed press ----------------------------------------
-// Design points 3 and 4 of
-// `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`).
-// A press timed from an end has two ends in play: the read end, the one the player
-// reads after the anchor chord, and the own end, the one the press must land
+// A press timed from an end has two ends in play: the read end, the end in
+// force after the anchor chord, and the own end, the one the press must land
 // before or after. Both move with the same anchor press, each by the engine's
-// rule (end_at_lead_ms, core/squeeze_rating.h), so an error at the read end
-// around the planned read converts to an error at the own end around the
-// planned own end by the conversion, the slope of one against the other at
-// the plan. The player does the one sum with these numbers (own_end_now_ms
-// in tools/ch_probe/experiments/play_chart.py); the schedule writes it as
-// own_at_read_ms and runs it backwards in read_at_own_ms.
+// rule (end_at_lead_ms, core/squeeze_rating.h). The file carries none of this:
+// the player plays each press at its aim and re-aims nothing during the run.
+// The link stays inside the schedule only because the same-pad floor, the
+// refusal cascade and the Star Power end presses still ask whether a press is
+// timed from an end.
 struct EndLink {
     double read_stored_end_ms = 0.0;  // the read end as stored
     double aim_end_ms = 0.0;          // the read the press's aim assumed
     double own_stored_end_ms = 0.0;   // the own end as stored
     double own_end_ms = 0.0;          // the own end the press's aim assumed
     TransferScale conversion;         // plan_conversion: the own end's slope against the read's at the plan
-    // The reads over which the conversion holds: the planned read end, less
-    // and plus how far a read may stray before the read end or the own end
-    // leaves its steady span around its planned place (steady_spans_at_ms,
-    // the own end's span carried into read terms by the conversion). A side
-    // with no change on it is unset.
-    std::optional<double> read_low_ms;
-    std::optional<double> read_high_ms;
 };
 
 // The step a conversion's slope is measured over, in ms of the anchor's
@@ -137,44 +126,19 @@ double end_at_offset_ms(int64_t anchor_tick, int64_t end_tick, double offset_ms,
 std::optional<TransferScale> plan_conversion(int64_t read_anchor_tick, int64_t read_tick, int64_t own_anchor_tick,
                                              int64_t own_tick, double offset_ms, const SongTiming& timing);
 
-// Sets link.read_low_ms and link.read_high_ms from its planned ends and its
-// conversion (see EndLink).
-void read_range_around_plan(EndLink& link, const SongTiming& timing);
-
-// The own end of `link` once the read lands at `read_ms`: the planned own end
-// plus the conversion times the read's error around the planned read, the
-// late side for a read at or after it. The player's own_end_now_ms
-// (tools/ch_probe/experiments/play_chart.py) works the same sum from the
-// file's numbers.
-double own_at_read_ms(const EndLink& link, double read_ms);
-
-// The read at which the own end of `link` reaches `own_ms`: own_at_read_ms
-// solved for the read, the late side when `own_ms` is at or after the planned
-// own end.
-double read_at_own_ms(const EndLink& link, double own_ms);
-
-// The live fallbacks' thresholds, in own-end terms: the own end at or past
-// which a squeeze-out's late gem has no band left in its window, and the own
-// end before which a squeeze-in's band has none. Each is an edge of the
-// chord's window and nothing else. The file writes each in read terms,
-// through read_at_own_ms.
-double sqout_fallback_after_ms(double chord_ms, double side_ms);
-double sqin_fallback_before_ms(double chord_ms, double side_ms);
-
 // The groups a chord's gems `places` (into its Chord::note_list(true) order)
-// are pressed in, in firing order: `first` (an activation's activating note)
-// alone first, then by `multipliers`, the lowest first. Empty `places` gives
-// one empty group: a declined chord that sends nothing is still one press.
-std::vector<std::vector<size_t>> press_groups(const std::vector<int>& multipliers,
-                                              const std::vector<size_t>& places,
-                                              std::optional<size_t> first);
+// are pressed in, in firing order: `first`, the gem Chord::activation_note
+// names on an activation's chord, alone first, then every other gem in one
+// group. Empty `places` gives one empty group: a declined chord that sends
+// nothing is still one press.
+std::vector<std::vector<size_t>> press_groups(const std::vector<size_t>& places, std::optional<size_t> first);
 
-// A squeeze-out chord's inside groups: the gems the player sends (`places`,
+// A squeeze-out chord's inside group: the gems the player sends (`places`,
 // every gem, or a declined chord's kept gems) but the late ones (`late`, the
-// places sqout_late_notes in core/scoring.h names), lowest multiplier first.
-// Empty when every sent gem is late. Unset, with a line in `refusals`, when a
-// late gem pays less than an inside gem: the late gems go last, so no press
-// gives that order.
+// places sqout_late_notes in core/scoring.h names), as one group; the late
+// gems go in their own later press. Empty when every sent gem is late. Unset,
+// with a line in `refusals`, when a late gem pays less than an inside gem
+// (`multipliers`): the late gems go last, so no press gives that order.
 std::optional<std::vector<std::vector<size_t>>> squeeze_out_inside_groups(
     int chord, const std::vector<int>& multipliers, const std::vector<size_t>& places,
     const std::vector<size_t>& late, std::vector<std::string>& refusals);
@@ -369,11 +333,14 @@ const char* replay_build();
 // app::song_length_ms (D255), or null when it gives none.
 nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& song);
 
-// One activation's geometry: its chord, nominal and final ends, the point the
-// meter reached the activation level (Activation::sp_ready_tick), every
-// SP-end step with its anchor (Activation::end_anchor_tick), the chord the
-// player reads the end after (read_end_after, the final end's anchor) and
-// every squeeze with its own end, anchor, stored ratios and steady spans.
+// One activation's geometry: its chord, its two ends, each under its own key
+// and read from its own accessor ("deact_tick", the deactivation node the
+// offsets and press timing measure from, Activation::deact_tick; and
+// "window_end_tick", where Star Power is over as played,
+// Activation::window_end_tick), the point the meter reached the activation
+// level (Activation::sp_ready_tick), every SP-end step with its anchor
+// (Activation::end_anchor_tick) and every squeeze with its own end, anchor,
+// stored ratios and steady spans.
 // A fact the record does not hold is written null and its refusal line is
 // added to `refusals`; nothing is worked out again. `chords` names each
 // chord in the file by its place (chord_times).
@@ -382,16 +349,10 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
 
 // The whole schedule for one path: "constants", "activations", "chords",
 // "squeezes" inside each activation (each with its split and "feasible"),
-// "presses" in firing order and "refusals". A chord the player reads the
-// game's end after carries "reads", each with the step it sees, that step's
-// scale and the end planned there; a press timed from an end names the
-// activation ("timed_from_end"), the read it is retimed from
-// ("end_read_after") and the EndLink fields ("aim_end_ms", "own_end_ms",
-// "read_stored_end_ms", "own_stored_end_ms", "conversion", and
-// "read_range_ms" as [read_low_ms, read_high_ms], null on an open side), with
-// "conversion_from": "plan" saying the conversion is taken around the planned
-// ends, not the stored ones; its fallback
-// thresholds are in read terms. Every press row's "aim_ms" is its judge target
+// "presses" in firing order and "refusals". Each chord's gems carry "pad",
+// the gem's lane_bit (core/model.h), the one answer to which pad it is. A
+// press timed from an end names the activation ("timed_from_end"); no press
+// carries a read of the end to re-aim from. Every press row's "aim_ms" is its judge target
 // off its chord's time, "band" (band_json) where it may be judged,
 // "window_from_ms" and "window_to_ms" its chord's window edges, "group" its
 // place among its chord's groups and "follows" the group it goes down the

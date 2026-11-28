@@ -165,10 +165,7 @@ std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_
     //
     // No tempo or time signature change caps the lead. Every end moves by
     // the engine's rule at the lead (end_shift_ms), across any change the
-    // moved press or a moved end crosses. The player turns a read into an own
-    // end by the slope of one against the other at the plan (end_link's
-    // plan_conversion), so only a read's error around the plan must stay
-    // inside a steady span, and the file's read_range_ms bounds that.
+    // moved press or a moved end crosses.
     const double chosen = floored_lead_ms(lead);
     if (chosen == lead) return lead;
     // Away from equal room one press gains room and the other loses it, so a
@@ -208,79 +205,26 @@ std::optional<TransferScale> plan_conversion(int64_t read_anchor_tick, int64_t r
                          (own(offset_ms + h) - own(offset_ms)) / read_late};
 }
 
-void read_range_around_plan(EndLink& link, const SongTiming& timing) {
-    const auto [read_before, read_after] = steady_spans_at_ms(link.aim_end_ms, timing);
-    const auto [own_before, own_after] = steady_spans_at_ms(link.own_end_ms, timing);
-    // The read error that takes the own end to its span's edge, in read terms.
-    // A side whose conversion is not above zero never moves the own end that
-    // way, so its own span bounds nothing.
-    auto in_read = [](const std::optional<double>& own_span, double c) -> std::optional<double> {
-        if (!own_span || !(c > 0.0)) return std::nullopt;
-        return *own_span / c;
-    };
-    auto nearer = [](std::optional<double> x, std::optional<double> y) -> std::optional<double> {
-        if (!x) return y;
-        if (!y) return x;
-        return std::min(*x, *y);
-    };
-    const std::optional<double> low = nearer(read_before, in_read(own_before, link.conversion.early));
-    const std::optional<double> high = nearer(read_after, in_read(own_after, link.conversion.late));
-    link.read_low_ms = low ? std::optional<double>(link.aim_end_ms - *low) : std::nullopt;
-    link.read_high_ms = high ? std::optional<double>(link.aim_end_ms + *high) : std::nullopt;
-}
-
-double own_at_read_ms(const EndLink& link, double read_ms) {
-    const double c = read_ms >= link.aim_end_ms ? link.conversion.late : link.conversion.early;
-    return link.own_end_ms + c * (read_ms - link.aim_end_ms);
-}
-
-// own_at_read_ms solved for the read. The own end moves the read's way, so
-// an own end at or after the planned one is on the late side.
-double read_at_own_ms(const EndLink& link, double own_ms) {
-    const double c = own_ms >= link.own_end_ms ? link.conversion.late : link.conversion.early;
-    return link.aim_end_ms + (own_ms - link.own_end_ms) / c;
-}
-
-// The late gem's band runs from its own end to its window's back edge, so it
-// is empty once the end reaches that edge.
-double sqout_fallback_after_ms(double chord_ms, double side_ms) { return last_judge_ms(chord_ms, side_ms); }
-
-// A squeeze-in's band runs from its window's front edge to its own end, so
-// it is empty once the end is before that edge.
-double sqin_fallback_before_ms(double chord_ms, double side_ms) { return first_judge_ms(chord_ms, side_ms); }
-
-// _order_groups in tools/ch_probe/experiments/play_chart.py, moved: "An
-// activation's chord presses its activating_gem first; the rest go in groups
-// by multipliers, the lower multiplier first." The user's "Only where it
-// matters" is why a chord whose gems share one multiplier stays one group.
-std::vector<std::vector<size_t>> press_groups(const std::vector<int>& multipliers,
-                                              const std::vector<size_t>& places,
-                                              std::optional<size_t> first) {
-    std::vector<std::vector<size_t>> groups;
+// The activating gem goes first because Chord::activation_note names the gem
+// the game activates on. No engine owner groups the other gems, so they go
+// as one press.
+std::vector<std::vector<size_t>> press_groups(const std::vector<size_t>& places, std::optional<size_t> first) {
     if (places.empty()) return std::vector<std::vector<size_t>>(1);
+    std::vector<std::vector<size_t>> groups;
     std::vector<size_t> rest;
     for (size_t p : places)
         if (!first || p != *first) rest.push_back(p);
     if (first && std::find(places.begin(), places.end(), *first) != places.end()) groups.push_back({*first});
-    std::set<int> levels;
-    for (size_t p : rest) levels.insert(multipliers[p]);
-    for (int m : levels) {
-        std::vector<size_t> g;
-        for (size_t p : rest)
-            if (multipliers[p] == m) g.push_back(p);
-        groups.push_back(std::move(g));
-    }
+    if (!rest.empty()) groups.push_back(std::move(rest));
     return groups;
 }
 
-// _squeeze_out_inside_groups in play_chart.py, moved: "every gem but the late
-// one (place 0 ...), the lower multiplier first. The late gem goes after them
-// all, so a late gem the score file pays at a lower multiplier than an inside
-// gem is an order no press gives." Design point 5 of
-// docs/superpowers/plans/2026-11-07-player-limits.md and the user's answer to
-// its question 5 say why that is Hydra's question, not the player's. The
-// late gems are the ones the loaded rules pay outside (sqout_late_notes), not
-// a fixed place.
+// The late gems go after the inside ones, so a late gem the score file pays
+// at a lower multiplier than an inside gem is an order no press gives.
+// Design point 5 of docs/superpowers/plans/2026-11-07-player-limits.md and the
+// user's answer to its question 5 say why that is Hydra's question, not the
+// player's. The late gems are the ones the loaded rules pay outside
+// (sqout_late_notes), not a fixed place.
 std::optional<std::vector<std::vector<size_t>>> squeeze_out_inside_groups(
     int chord, const std::vector<int>& multipliers, const std::vector<size_t>& places,
     const std::vector<size_t>& late, std::vector<std::string>& refusals) {
@@ -288,7 +232,7 @@ std::optional<std::vector<std::vector<size_t>>> squeeze_out_inside_groups(
     for (size_t p : places)
         if (std::find(late.begin(), late.end(), p) == late.end()) inside.push_back(p);
     if (inside.empty()) return std::vector<std::vector<size_t>>{};
-    if (late.empty()) return press_groups(multipliers, inside, std::nullopt);
+    if (late.empty()) return std::vector<std::vector<size_t>>{inside};
     int lowest_late = multipliers[late.front()];
     for (size_t p : late) lowest_late = std::min(lowest_late, multipliers[p]);
     int highest = lowest_late;
@@ -300,7 +244,7 @@ std::optional<std::vector<std::vector<size_t>>> squeeze_out_inside_groups(
                            "question about Hydra's path for the user, not a player bug");
         return std::nullopt;
     }
-    return press_groups(multipliers, inside, std::nullopt);
+    return std::vector<std::vector<size_t>>{inside};
 }
 
 // TM-50: the game gives a press inside two unhit same-pad windows to the
@@ -560,9 +504,11 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
                                        {"anchor_chord", or_null(chords.at(anchor))}});
     }
 
-    const std::optional<int64_t> nominal = act.nominal_end();
+    // One accessor per question (core/model.h): deact_tick is the node the
+    // offsets and press timing measure from, window_end_tick where Star Power
+    // is over as played.
     const std::optional<int64_t> deact = act.deact_tick();
-    const std::optional<int64_t> read_after = act.deact_anchor_tick();
+    const std::optional<int64_t> window_end = act.window_end_tick();
     if (!deact) refusals.push_back(who + " has no SP-end steps, so its end is not known");
     const std::optional<int64_t> ready = act.sp_ready_tick();
     if (!ready)
@@ -622,12 +568,10 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
         {"chord", or_null(chords.at(act_tick))},
         {"sp_ready_tick", ready ? nlohmann::json(*ready) : nlohmann::json(nullptr)},
         {"sp_ready_ms", ready ? nlohmann::json(ms_of(*ready)) : nlohmann::json(nullptr)},
-        {"nominal_end_tick", nominal ? nlohmann::json(*nominal) : nlohmann::json(nullptr)},
-        {"nominal_end_ms", nominal ? nlohmann::json(ms_of(*nominal)) : nlohmann::json(nullptr)},
         {"deact_tick", deact ? nlohmann::json(*deact) : nlohmann::json(nullptr)},
         {"deact_ms", deact ? nlohmann::json(ms_of(*deact)) : nlohmann::json(nullptr)},
-        {"read_end_after_tick", read_after ? nlohmann::json(*read_after) : nlohmann::json(nullptr)},
-        {"read_end_after", read_after ? or_null(chords.at(*read_after)) : nlohmann::json(nullptr)},
+        {"window_end_tick", window_end ? nlohmann::json(*window_end) : nlohmann::json(nullptr)},
+        {"window_end_ms", window_end ? nlohmann::json(ms_of(*window_end)) : nlohmann::json(nullptr)},
         {"end_ratio", scale_json(act.transfer_post)},
         {"skipped_fill_ticks", act.skipped_fill_ticks},
         {"skipped_fills", skipped_fills},
@@ -717,10 +661,18 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     nlohmann::json chord_list = nlohmann::json::array();
     for (size_t i = 0; i < replay.chords.size(); ++i) {
         const ReplayChord& c = replay.chords[i];
+        // ReplayChord::notes is in Chord::note_list(true) order, so place k is
+        // the same gem in both; lane_bit is the one answer to its pad.
+        const std::vector<ChordNote> chart_notes = song.sequence[i].chord.notes(true);
+        if (chart_notes.size() != c.notes.size())
+            throw std::runtime_error("chord " + std::to_string(c.index) + " has " + std::to_string(c.notes.size()) +
+                                     " gems in the replay and " + std::to_string(chart_notes.size()) +
+                                     " in the song, so the two inputs are not of one chart");
         nlohmann::json gems = nlohmann::json::array();
         for (size_t k = 0; k < c.notes.size(); ++k) {
             nlohmann::json g = replay_note_json(c.notes[k]);
             g["place"] = k;
+            g["pad"] = lane_bit(chart_notes[k]);
             gems.push_back(std::move(g));
         }
         nlohmann::json paid = nlohmann::json::array();
@@ -743,7 +695,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         if (is_declined) {
             row["kept_gems"] = sent[i];
         }
-        row["reads"] = nlohmann::json::array();
         chord_list.push_back(std::move(row));
     }
 
@@ -869,8 +820,11 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // final end moves with, and after every chord that leads a squeeze. Each
     // read sees the end in force after that chord's step; its planned value
     // is that end moved by the chord's press judged at its aim, at that same
-    // step's own scale (step_transfer_scale; design point 2 of
-    // `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`)).
+    // step's own scale (step_transfer_scale). The file writes no read: the
+    // player re-aims nothing during the run. The plan stays here only for the
+    // same-pad floor, the refusal cascade, the "may not move" facts and the
+    // Star Power end presses, which still ask which presses are timed from an
+    // end.
     struct ReadPlan {
         double stored_ms = 0.0;
         double planned_ms = 0.0;
@@ -929,11 +883,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 lead_of.count(x) > 0 ? (anchor_goes_early(way_of[x]) ? -lead_of[x] : lead_of[x]) : 0.0;
             read_plan[{a, x}] = ReadPlan{stored, stored + shift, act.end_anchor_tick(*step),
                                          act.sp_end_steps[*step].end_tick, offset};
-            chord_list[static_cast<size_t>(x)]["reads"].push_back(nlohmann::json{{"activation", a},
-                                                                                {"step", *step},
-                                                                                {"ratio", scale_json(*scale)},
-                                                                                {"stored_end_ms", stored},
-                                                                                {"planned_end_ms", stored + shift}});
         }
         // The final end moves with its anchor's lead, early or late, at the
         // last step's own scale. A plain-pressed anchor leaves it as stored:
@@ -972,7 +921,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         l.own_stored_end_ms = own_stored_ms;
         l.own_end_ms = own_ms;
         l.conversion = *c;
-        read_range_around_plan(l, timing);
         return l;
     };
     // The final end's link, for a chord aimed at activation `a`'s final end.
@@ -1000,9 +948,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         std::optional<size_t> follows;   // the group it goes down the frame after
         const char* rule = "plain";
         std::optional<size_t> act;       // timed_from_end
-        std::optional<int> read_after;   // the chord whose read it is retimed from
-        std::optional<EndLink> link;     // the two ends, for a press timed from an end
-        nlohmann::json fallback;         // null: none
+        std::optional<int> read_after;   // the chord whose read it is timed from (not written)
+        std::optional<EndLink> link;     // the two ends, for a press timed from an end (not written)
         bool checked = false;            // the far-press check reads it
         // Judged strictly after this time: the latest an earlier chord's
         // press on one of its pads may be judged (same_pad_floor).
@@ -1041,8 +988,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     };
     // A press aimed at the middle of `band`, off the chord at `chord_ms`.
     auto middle_aim = [](const Band& band, double chord_ms) { return band_middle_ms(band) - chord_ms; };
-    // The activating note goes first on an activation's chord (row P27:
-    // Chord::activation_note names it).
+    // The activating note goes first on an activation's chord
+    // (Chord::activation_note names it).
     auto flagged = [&](size_t i) -> std::optional<size_t> {
         const ReplayChord& c = replay.chords[i];
         if (act_number.count(c.tick) == 0 || c.notes.empty()) return std::nullopt;
@@ -1069,7 +1016,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         }();
         if (nothing_to_send && !timed_squeeze_out) continue;
         const double side = sides[i];
-        const std::vector<std::vector<size_t>> groups = press_groups(mults[i], sent[i], flagged(i));
+        const std::vector<std::vector<size_t>> groups = press_groups(sent[i], flagged(i));
         const bool on_end = final_ends.count(c.tick) > 0;
 
         if (lead_of.count(ci) > 0) {
@@ -1106,8 +1053,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                                     std::to_string(anchor) + ", and that read is not planned, so it is not pressed");
                 continue;
             }
-            // Each threshold is worked out on the own end; the file writes
-            // it in read terms, where the player compares it (design point 4).
             // The squeeze's kind picks the scoring rule here: a squeeze-out's
             // late gems are the ones the rules pay outside (sqout_late_notes).
             if (acts[a]->sqinouts[k].kind == SqueezeKind::SqOut) {
@@ -1154,36 +1099,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 late.read_after = anchor;
                 late.link = link;
                 late.checked = true;
-                // Once the own end reaches the window's back edge the late
-                // gem's band is empty, so it is paid inside and the row says
-                // retimed=inside. It joins the last inside group; with none,
-                // it takes an end-band of its own, from the window's front
-                // edge to its own end.
-                late.fallback = nlohmann::json{
-                    {"if_end_after_ms", read_at_own_ms(*link, sqout_fallback_after_ms(c.ms, side))},
-                    {"retimed", "inside"}};
-                if (inside->empty()) {
-                    late.fallback["action"] = "end_band";
-                    late.fallback["band"] = band_json(inside_band);
-                    late.fallback["aim_ms"] = middle_aim(inside_band, c.ms);
-                } else {
-                    late.fallback["action"] = "join_group";
-                    late.fallback["join_gems"] = inside->back();
-                }
                 presses.push_back(std::move(late));
             } else {
-                const size_t first = presses.size();
-                add_groups(i, press_groups(mults[i], sent[i], std::nullopt), s.squeeze_aim_ms, s.squeeze_band,
-                           true, "squeeze_in", a, anchor, link);
-                // Once the own end is before the window's front edge the
-                // band is empty, so the chord is pressed plain at its own
-                // time, where it scores and the combo holds.
-                for (size_t p = first; p < presses.size(); ++p)
-                    presses[p].fallback = nlohmann::json{
-                        {"if_end_before_ms", read_at_own_ms(*link, sqin_fallback_before_ms(c.ms, side))},
-                        {"action", "plain"},
-                        {"aim_ms", 0.0},
-                        {"retimed", "plain"}};
+                add_groups(i, press_groups(sent[i], std::nullopt), s.squeeze_aim_ms, s.squeeze_band, true,
+                           "squeeze_in", a, anchor, link);
             }
             continue;
         }
@@ -1876,21 +1795,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                            {"window_to_ms", last_judge_ms(c.ms, side)},
                            {"rule", p.rule},
                            {"timed_from_end", p.act ? nlohmann::json(*p.act) : nlohmann::json(nullptr)},
-                           {"end_read_after", or_null(p.read_after)},
-                           {"aim_end_ms", p.link ? nlohmann::json(p.link->aim_end_ms) : nlohmann::json(nullptr)},
-                           {"own_end_ms", p.link ? nlohmann::json(p.link->own_end_ms) : nlohmann::json(nullptr)},
-                           {"read_stored_end_ms",
-                            p.link ? nlohmann::json(p.link->read_stored_end_ms) : nlohmann::json(nullptr)},
-                           {"own_stored_end_ms",
-                            p.link ? nlohmann::json(p.link->own_stored_end_ms) : nlohmann::json(nullptr)},
-                           {"conversion", p.link ? scale_json(p.link->conversion) : nlohmann::json(nullptr)},
-                           {"conversion_from", p.link ? nlohmann::json("plan") : nlohmann::json(nullptr)},
-                           {"read_range_ms", p.link ? nlohmann::json::array({or_null(p.link->read_low_ms),
-                                                                             or_null(p.link->read_high_ms)})
-                                                    : nlohmann::json(nullptr)},
-                           {"room_ms", press_room_ms(p.aim_ms, side)},
-                           {"judge_after_ms", or_null(p.judge_after_ms)}};
-        if (!p.fallback.is_null()) row["fallback"] = p.fallback;
+                           {"room_ms", press_room_ms(p.aim_ms, side)}};
         press_list.push_back(std::move(row));
     }
     for (size_t i = 0; i < n; ++i) chord_list[i]["refused"] = refused.count(i) > 0;
