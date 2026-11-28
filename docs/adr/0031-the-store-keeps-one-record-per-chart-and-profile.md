@@ -189,7 +189,7 @@ whole library (D249). Two things in this ADR changed with that.
 `records` gained two nullable columns, `failure_kind` (an `ErrorKind` name)
 and `failure_text` (what the thrower said). A chart whose own content stops
 the analysis is saved as a record with no paths and those two columns set;
-`remembered_failure` in src/core/error_kind.h names the four kinds kept.
+`remembered_failure` in src/platform/core/error_kind.h names the four kinds kept.
 Both columns are NULL on every ordinary record, and a real save clears them.
 The sentence a screen shows is worded from the kind when it is shown, so no
 stored wording goes out of date. A 2.8.0 file without the columns is a kind

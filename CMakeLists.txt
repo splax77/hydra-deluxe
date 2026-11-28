@@ -326,23 +326,29 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 
 # ---- hydra_platform: Windows and file plumbing, and nothing of the game ---
 # Long paths, file sizes and UTF-8 (core/winstr), the error kinds its throws
-# carry (core/error_kind.h), starting a program (app/launch_program) and a
-# database's side files (store/side_files). Each file stays in the folder of
-# the library that calls it most. No file here includes a chart, engine, song,
-# search or store-schema header, so a tool that links this alone, such as
-# hydra_mcp, calls these owners and still cannot see a chart (plan G4).
+# carry (core/error_kind.h), the string helpers (core/strutil), the
+# unknown-option line (core/unknown_option.h), starting a program
+# (app/launch_program) and a database's side files (store/side_files). The files live under src/platform,
+# in subfolders named for the library that calls them most, so an include
+# line names them as "core/winstr.h" and the like, beside the engine's own
+# core, app and store headers. No file here includes
+# a chart, engine, song, search or store-schema header, and src/platform holds
+# nothing else, so a tool that links this alone, such as hydra_mcp, calls
+# these owners and still cannot see a chart (plan G4).
 add_library(hydra_platform STATIC
-    src/core/winstr.cpp
-    src/core/error_kind.h
-    src/app/launch_program.cpp
-    src/store/side_files.cpp
+    src/platform/core/winstr.cpp
+    src/platform/core/error_kind.h
+    src/platform/core/strutil.cpp
+    src/platform/core/unknown_option.h
+    src/platform/app/launch_program.cpp
+    src/platform/store/side_files.cpp
 )
-target_include_directories(hydra_platform PUBLIC src)
+target_include_directories(hydra_platform PUBLIC src/platform)
 # shell32: winstr.cpp splits every entry point's Unicode command line with
 # CommandLineToArgvW.
 target_link_libraries(hydra_platform PRIVATE shell32 hydra_warnings)
 
-# ---- hydra_core: the chart model, Song, scoring, replay and strings -------
+# ---- hydra_core: the chart model, Song, scoring and replay ----------------
 add_library(hydra_core STATIC
     src/core/timing.cpp
     src/core/song.cpp
@@ -355,14 +361,12 @@ add_library(hydra_core STATIC
     src/core/squeeze_rating.cpp
     src/core/stars.cpp
     src/core/replay.cpp
-    src/core/strutil.cpp
     src/core/audio_sniff.cpp
     src/core/app_version.h
     src/core/backend_value.h
     src/core/bounds.h
     src/core/little_endian.h
     src/core/sqout_chord.h
-    src/core/unknown_option.h
     src/core/version.h
 )
 target_include_directories(hydra_core PUBLIC src)
@@ -938,6 +942,20 @@ target_include_directories(hydra_replay PRIVATE tests third_party/json)
 target_compile_definitions(hydra_replay PRIVATE
     HYDRA_INPUT_DIR="${CMAKE_SOURCE_DIR}/testdata/input"
 )
+
+# ---- hydra_gen_section_names: writes the section-name table (on demand) --
+# Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it
+# rewrites src/parse/section_names_table.cpp. It reads one text file and
+# writes another, so it links no Hydra library but hydra_platform, whose
+# owners it calls for its arguments, the read and the output path; so it sees
+# no chart and no engine.
+add_executable(hydra_gen_section_names EXCLUDE_FROM_ALL tools/gen_section_names.cpp)
+target_link_libraries(hydra_gen_section_names PRIVATE hydra_platform hydra_warnings)
+# tests/test_gen_section_names.cpp runs it on the real list, so building the
+# tests builds it first and tells the test where it is.
+add_dependencies(hydra_tests hydra_gen_section_names)
+target_compile_definitions(hydra_tests PRIVATE
+    HYDRA_GEN_SECTION_NAMES_EXE="$<TARGET_FILE:hydra_gen_section_names>")
 
 # ---- CLI end-to-end tests ------------------------------------------------
 # tests/test_cli.cpp (one of the globbed sources above) runs the two console
