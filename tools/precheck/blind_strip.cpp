@@ -141,6 +141,23 @@ std::optional<CommentReading> comment_reading(const std::string& path) {
     // The slice list's reader is the file(STRINGS) call in CMakeLists.txt that
     // reads tests/shards.txt; this form follows which lines it skips.
     if (path == "tests/shards.txt") return CommentReading{CommentForm::HashAtStart};
+    // The seam forms' reader is parse_seam_forms in blind_seams.cpp, which
+    // skips a line that starts with '#'.
+    if (path == "tools/blind_copy/seam_patterns.txt") return CommentReading{CommentForm::HashAtStart};
+    // The first-use lines' reader is read_entries in tools/mutate/first_use.py,
+    // which skips a line that starts with '#'.
+    if (path == "tools/mutate/first_use_lines.txt") return CommentReading{CommentForm::HashAtStart};
+    // hydra_uitest --script reads a script through command_line in
+    // tests/ui/uitest_script.cpp, which skips a line whose first character
+    // after blanks is '#'.
+    if (path.rfind("tests/ui/scripts/", 0) == 0 && ext == ".txt") return CommentReading{CommentForm::HashAfterBlanks};
+    // tools/doc_shots.ps1 trims each line of the shot list and skips one
+    // that then starts with '#'.
+    if (path == "tools/doc_shots/shots.txt") return CommentReading{CommentForm::HashAfterBlanks};
+    // A .mjs file is JavaScript that Node runs. TypeScript's comments,
+    // strings, regular expressions and templates are JavaScript's, so the
+    // lexer's TypeScript reading reads it.
+    if (ext == ".mjs") return CommentReading{CommentForm::Lexed, codelex::Lang::TypeScript};
     // The fuzz targets' dictionaries (-dict=). Their reader is libFuzzer's
     // ParseDictionaryFile (compiler-rt/lib/fuzzer/FuzzerUtil.cpp); this form
     // follows which lines it skips as comments.

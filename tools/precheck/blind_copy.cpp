@@ -52,6 +52,30 @@ const std::set<std::string>& left_out_extensions() {
     return exts;
 }
 
+// Folders of recorded output: what a run of Clone Hero, a probe or a grader
+// printed, kept as a test's or a tool's input. A program wrote every .txt and
+// .cs file in them, so none holds a comment that explains the code, and a
+// reader such as tools/ch_mcp/tests/test_mono_facts.py reads the comments of
+// the recorded dump testdata/ch_runs/ch-dumps-6142/6142/dump-param-markers.cs
+// as data.
+const std::vector<std::string>& recorded_folders() {
+    static const std::vector<std::string> folders = {
+        "testdata/ch_runs/", "tools/ch_probe/experiments/results/", "tools/blind_copy/fixtures/"};
+    return folders;
+}
+const std::set<std::string>& recorded_extensions() {
+    static const std::set<std::string> exts = {".txt", ".cs"};
+    return exts;
+}
+
+// Text files whose one reader takes every line as data and skips none as a
+// comment: edge_listed in tests/test_song_parse.cpp reads list.txt, and
+// read_test_public_key in tests/update_reply.h reads the key's hex digits.
+const std::set<std::string>& plain_data_files() {
+    static const std::set<std::string> files = {"testdata/parse_edge/list.txt", "testdata/update/test-public-key.txt"};
+    return files;
+}
+
 // The file name's text from its last dot, in lower case: ".cpp" for
 // "a/b.CPP", ".gitkeep" for "a/.gitkeep", empty for a name with no dot.
 std::string extension_of(const std::string& path) {
@@ -128,7 +152,15 @@ BlindFate blind_fate(const std::string& path, const BlindStrip& strip) {
     if (strip.reads && strip.reads(path)) return BlindFate::Stripped;
     const std::string ext = extension_of(path);
     if (left_out_extensions().count(ext)) return BlindFate::LeftOut;
+    // A README.txt is a doc written in plain text.
+    const size_t slash = path.rfind('/');
+    if (hydra::to_lower_ascii(slash == std::string::npos ? path : path.substr(slash + 1)) == "readme.txt")
+        return BlindFate::LeftOut;
     if (data_extensions().count(ext)) return BlindFate::Copied;
+    if (plain_data_files().count(path)) return BlindFate::Copied;
+    if (recorded_extensions().count(ext))
+        for (const std::string& f : recorded_folders())
+            if (path.compare(0, f.size(), f) == 0) return BlindFate::Copied;
     return BlindFate::Unknown;
 }
 
