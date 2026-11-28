@@ -87,6 +87,31 @@ def _schedule_of(score):
             "presses": presses}
 
 
+# The chord of _DUMP that skip_fill_doc makes a skipped fill: kick, yellow
+# cymbal and green cymbal.
+SKIP_FILL_CHORD = 45
+
+
+def skip_fill_doc():
+    """_schedule_of over _DUMP with chord SKIP_FILL_CHORD made a skipped fill,
+    in the shape tools/replay_schedule.cpp writes one: the chord is declined,
+    its press keeps the kick and the yellow cymbal and leaves the green
+    cymbal out, and a `skip_fill` press with no gems carries its one pad as a
+    gem's three keys. The pad (the red tom, lane bit 0x2 by lane_bit in
+    src/core/model.cpp) is a hand-picked test input, not the schedule's pick.
+    The press has the chord's time as its judge target and its kept press's
+    band."""
+    doc = _schedule_of(_DUMP)
+    (row,) = [c for c in doc["chords"] if c["index"] == SKIP_FILL_CHORD]
+    row["declined"] = True
+    (kept,) = [p for p in doc["presses"] if p["chord"] == SKIP_FILL_CHORD]
+    kept["gems"] = [0, 1]
+    skip = dict(kept, gems=[], group=1, band=dict(kept["band"]), rule=play_chart.SKIP_FILL,
+                pad=0x2, color="Red", cymbal=False)
+    doc["presses"].insert(doc["presses"].index(kept) + 1, skip)
+    return doc
+
+
 def _write_and_load(doc, loader):
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "schedule.json")
@@ -277,6 +302,114 @@ class LoadScheduleTest(unittest.TestCase):
                          [(chord["index"], chord["ms"]) for chord in chords])
 
 
+class SkipFillPressTest(unittest.TestCase):
+    """A skipped fill's wrong-pad press (task A3 of
+    docs/plans/2026-11-28-press-schedule-skip-and-margin.md) has no gems, so
+    its lane comes from its own row's pad, and the run counts it apart."""
+
+    def skip_entry(self, doc):
+        (entry,) = [p for p in doc["presses"] if p["rule"] == play_chart.SKIP_FILL]
+        return entry
+
+    def test_its_one_lane_is_the_rows_pad_read_through_the_gems_table(self):
+        # It fails if the lane is read from the chord's gems, or if the
+        # press's time, band or rule is not read as written.
+        doc = skip_fill_doc()
+        entry = self.skip_entry(doc)
+        chords = _write_and_load(doc, play_chart.load_schedule).chords
+        (chord,) = [c for c in chords if c.index == SKIP_FILL_CHORD]
+        (press,) = [p for p in chord.presses if p.rule == play_chart.SKIP_FILL]
+        self.assertEqual(press.lanes,
+                         [play_chart._KEY_FOR_PAD[(entry["color"], entry["cymbal"])]])
+        self.assertNotIn(press.lanes[0], chord.lanes)
+        self.assertEqual(press.dynamics, [])
+        self.assertTrue(press.declined)
+        self.assertEqual(press.at_ms, chord.ms + entry["aim_ms"])
+        self.assertEqual(press.band, entry["band"])
+        self.assertEqual((press.window_from_ms, press.window_to_ms),
+                         (entry["window_from_ms"], entry["window_to_ms"]))
+        # The kept press still sends its own gems.
+        (kept,) = [p for p in chord.presses if p.rule != play_chart.SKIP_FILL]
+        self.assertEqual(kept.lanes, [chord.lanes[g] for g in
+                                      next(p for p in doc["presses"]
+                                           if p["chord"] == SKIP_FILL_CHORD
+                                           and p["rule"] != play_chart.SKIP_FILL)["gems"]])
+
+    def test_one_that_names_a_gem_is_refused(self):
+        doc = skip_fill_doc()
+        self.skip_entry(doc)["gems"] = [2]
+        with self.assertRaises(ValueError) as caught:
+            _write_and_load(doc, play_chart.load_schedule)
+        self.assertIn(f"chord {SKIP_FILL_CHORD}", str(caught.exception))
+        self.assertIn(play_chart.SKIP_FILL, str(caught.exception))
+
+    def test_one_without_its_pad_keys_is_refused_naming_the_key(self):
+        doc = skip_fill_doc()
+        del self.skip_entry(doc)["color"]
+        with self.assertRaises(ValueError) as caught:
+            _write_and_load(doc, play_chart.load_schedule)
+        self.assertIn("`color`", str(caught.exception))
+
+    def test_with_axes_leaves_it_a_plain_press(self):
+        # It has no dynamic, so no strength is worked out for it; every other
+        # press gets one per gem.
+        class _NoThreshold:
+            def dyn_threshold(self):
+                raise AssertionError("no ghost gem, so the threshold is never read")
+        chords = _write_and_load(skip_fill_doc(), play_chart.load_schedule).chords
+        moved, threshold = play_chart.with_axes(chords, _NoThreshold())
+        self.assertIsNone(threshold)
+        presses = [p for c in moved for p in c.presses]
+        (skip,) = [p for p in presses if p.rule == play_chart.SKIP_FILL]
+        self.assertIsNone(skip.axes)
+        for p in presses:
+            if p is not skip:
+                self.assertEqual(len(p.axes), len(p.lanes), p.index)
+
+    def test_the_kit_route_logs_it_as_skip_fill_and_counts_it_apart(self):
+        # The agent reports every press. It fails if the row says declined or
+        # sent, if the run counts the press with either, or if the written
+        # log loses the word.
+        from tools.ch_mcp import kit_tools as K
+        chords = _write_and_load(skip_fill_doc(), play_chart.load_schedule).chords
+        plan = play_chart.press_plan(chords)
+        (skip_seq,) = [k for k, p in enumerate(plan) if p.rule == play_chart.SKIP_FILL]
+        player = _FakeKitPlayer([_press_event(k, p.index) for k, p in enumerate(plan)]
+                                + [_stop_event()])
+        out = io.StringIO()
+        result = play_chart.play_in_game(chords, player, clock_addr=1, score_addr=2, out=out)
+        self.assertEqual(result.stop, "stopped", result.message)
+        # The entry carries the row's pad, its aim and its band.
+        (play,) = player.posts
+        entry = play["entries"][skip_seq]
+        self.assertEqual([e["id"] for e in entry["elements"]],
+                         [K.lane_element(lane).id for lane in plan[skip_seq].lanes])
+        self.assertEqual(entry["at_ms"], plan[skip_seq].at_ms)
+        self.assertEqual(entry["band"], plan[skip_seq].band)
+        sends = [row[overlay_logs.SEND_COLUMN] for row in result.rows]
+        self.assertEqual(sends[skip_seq], play_chart.SKIP_FILL)
+        self.assertEqual(sends.count(play_chart.SKIP_FILL), 1)
+        self.assertEqual(result.skip_fill, 1)
+        self.assertEqual(result.declined, sum(1 for p in plan if p.declined
+                                              and p.rule != play_chart.SKIP_FILL))
+        self.assertEqual(result.sent, sum(1 for p in plan if not p.declined))
+        self.assertIn(play_chart.SKIP_FILL, out.getvalue())
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "press.csv")
+            play_chart.write_press_log(path, result.rows)
+            with open(path, encoding="utf-8", newline="") as f:
+                logged = [r[overlay_logs.SEND_COLUMN] for r in csv.DictReader(f)]
+        self.assertEqual(logged, sends)
+
+    def test_send_word_asks_skip_fill_before_declined(self):
+        chords = _write_and_load(skip_fill_doc(), play_chart.load_schedule).chords
+        (chord,) = [c for c in chords if c.index == SKIP_FILL_CHORD]
+        words = {p.rule: play_chart.send_word(p) for p in chord.presses}
+        self.assertEqual(words[play_chart.SKIP_FILL], play_chart.SKIP_FILL)
+        self.assertEqual(words["plain"], play_chart.DECLINED)
+        self.assertEqual(play_chart.send_word(chord.presses[1], dropped=True), play_chart.DROPPED)
+
+
 class SharedPiecesTest(unittest.TestCase):
     """play_chart runs on the tracked modules, not private copies."""
 
@@ -418,8 +551,9 @@ def _pressless_declined(chords, recording):
     """The chords of `chords` whose row says declined and that have no
     press (D354 item 1: a skipped fill with no gem left), at a time inside
     the recording's song clock, in order."""
+    from tools.ch_probe import constants as C
     with open(recording, encoding="utf-8", newline="") as f:
-        clocks = [float(r["clock_s"]) * 1000 for r in csv.DictReader(f)]
+        clocks = [C.s_to_ms(float(r["clock_s"])) for r in csv.DictReader(f)]
     return [c for c in chords if c.declined and not c.presses
             and clocks[0] <= c.ms <= clocks[-1]]
 
