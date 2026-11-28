@@ -65,9 +65,15 @@ One new pair of files, `src/core/hit_needs.h` and `.cpp`, holds one function. Gi
 | ready late | That note is judged late enough for a passed-over fill not to appear. | O4, O9 | ready |
 | paid inside | A chord Star Power paid is judged by that window's end. | O18 (`deact_tick` only), O19, O20 | ready |
 | same-pad order | Presses on one pad stay in chart order, each in its own window. | O25, O26 | ready |
+| earlier window not yet open | A press does not go before the opening of every earlier chord's window. | O36 (player-side), O27 | added by MG, in the player-side section |
+| after the end | A chord Hydra counts outside Star Power is judged after the end. | O37 (player-side), O18 (`deact_tick` only), O20 | added by MG, in the player-side section |
 | no answer | The engine holds nothing for a question this chord raises. The entry names the question. | none | ready |
 
-Two entries on one chord that both bound when it is judged are not combined. The writer stops and names the chord and both owners. M1 reports how many such chords the Hail The Sun path has, and they go to the user.
+Two engine entries that bound the same side of one chord's judge time (two ends, or two fronts) are not combined. The writer stops and names the chord and both owners. M1 reports how many such chords the Hail The Sun path has, and they go to the user. The only intersections the writer makes are the two player-side bounds below (O36 and O37), which narrow a band after the fact; a band left empty stops the schedule the same way.
+
+The activation-note-first entry holds O24's value, the activation's `frontend_sp_points`, unchanged. The entry exists on every activation chord (it needs only O1 and O3), so the writer needs no condition to put the activating gem first. The value tells the file, the dry run and the hit report what that order is worth. Today's `press_groups` already puts the activating gem first on every activation and never reads `frontend_sp_points` (row O24), so S1 changes no press. How far apart the two presses go is the player's (SC-41), named in "Out of scope".
+
+The pay-order entry holds the engine's own order: the gems of `ReplayNote` in list order, each with `ReplayNote::multiplier` (row O23). Which gems share one press frame is today's `press_groups` rule, moved unchanged by S1. No engine owner names it (row O23's "Schedule today" cell), and its comment cites the user's "Only where it matters". The plan adds no new frame rule. That one rule still lives in the schedule, so the promise "holds no band, aim or order rule" means no rule beyond it.
 
 The list is in `src/core` because it is a statement about the path, and the engine is where the path lives. No Hydra screen reads it in this plan.
 
@@ -103,7 +109,7 @@ The branch's new tests are dropped too. Several run on charts written for the te
 
 Both plan files are on main. F1 removes them when this work finishes.
 
-From `docs/plans/2026-11-27-press-schedule-bands.md`, this plan replaces the whole section "The press rule, worked out from the owner map" and these Promise map rows: "Each gem's band comes from one engine owner", "A paid note whose window reaches past its end takes a band that stops at that end", "Which end an end band reads is the user's answer, not the plan's", "A note inside its band aims at its chart time", "A late gem aims at its band's front; a note on or after its band's last point has no aim", and "The schedule walks nothing, overlaps nothing and takes no middle". Its answer to its own Question 6 ("Not asked: the user's D269 call 4 settles it") is replaced by Question 1 here. Its T3 and T4 rows, the kit agent and the dry run, stand.
+From `docs/plans/2026-11-27-press-schedule-bands.md`, this plan replaces the whole section "The press rule, worked out from the owner map" and these Promise map rows: "Each gem's band comes from one engine owner", "A paid note whose window reaches past its end takes a band that stops at that end", "Which end an end band reads is the user's answer, not the plan's", "A note inside its band aims at its chart time", "A late gem aims at its band's front; a note on or after its band's last point has no aim", and "The schedule walks nothing, overlaps nothing and takes no middle". Its answer to its own Question 6 ("Not asked: the user's D269 call 4 settles it") is replaced by "Where a banded press aims: the middle of its band" under "Settled" here. Its T3 and T4 rows, the kit agent and the dry run, stand.
 
 From `docs/plans/2026-11-28-press-schedule-skip-and-margin.md`, this plan replaces all of Part B and its Promise map rows from "The margin is 5 ms, the user's number, typed once" down to "On one pad the press that does not carry the margin loses its aim", plus M1's Part B counts. Part A (the wrong-pad press) and Part C (the hit trace) stand. Their code is on main.
 
@@ -133,9 +139,9 @@ Acceptance: the report gives one line per chord with both times, or says which f
 
 ### S1: the hit needs list, and the schedule as its writer
 
-Owns `src/core/hit_needs.h`, `src/core/hit_needs.cpp`, `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_hit_needs.cpp`, and the two CMake lists that name sources and tests. Uses owner rows O1 to O4, O7, O8, O10 to O17, O20, O21, O23 to O27 and O33.
+Owns `src/core/hit_needs.h`, `src/core/hit_needs.cpp`, `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_hit_needs.cpp`, and `CMakeLists.txt` (only its core source list, at line 332; test files are picked up by the glob at line 771, so no test list is edited). Uses owner rows O1 to O4, O7, O8, O10 to O17, O20, O21, O23 to O27 and O33.
 
-It adds the list with every kind marked "ready" in the table. The paid-inside and aim code moves into the list as it is today, calls unchanged, with a comment that names Questions 1 and 2. It rewrites `schedule_json` as a writer over the list. The wrong-pad press moves into the user's section unchanged. It changes no press.
+It adds the list with every kind marked "ready" in the table. The paid-inside, aim and press-frame code (`press_groups`) moves into the list as it is today, calls unchanged, with a comment that names the two "Settled" answers A1 and B1 carry out. It rewrites `schedule_json` as a writer over the list. The wrong-pad press moves into the user's section unchanged. It changes no press.
 
 Acceptance:
 
@@ -168,20 +174,21 @@ Acceptance: outside the keys E1 adds and the build stamp, the two files are equa
 
 Runs beside S1. Owns `src/core/model.h`, `src/core/model.cpp`, `src/search/engine.cpp`, `src/store/stored_versions.h` if the record's stored layout changes, and `tests/test_own_fill_offset.cpp`. Uses owner row O35.
 
-The search works the own fill's figure out at `src/search/engine.cpp:1290` and drops it when a fill was passed over (row C12). CO1 keeps that same value on the activation, in a new field, filled by that same line and by `Engine::own_early_fill`. It changes no existing field, so `Activation::e_offset` and every screen read as before. If keeping the field changes a stored layout or a stamp, the executor stops and reports before changing either; that is the user's call.
+The search works the own fill's figure out at `src/search/engine.cpp:1290` and drops it when a fill was passed over (row C12). CO1 keeps that same value on the activation, in a new field, filled by that same line and by `Engine::own_early_fill`. It also keeps the deadline in ms that figure was measured against (`e.activation_fill_deadline_ms` for the own fill; for each passed-over fill, the deadline the search held when it passed that fill over), in a second new field, so E2 reads each deadline and never rebuilds one as ready time plus figure, which would be a second owner of `fill_e_offset`'s inverse (row C8). If the search does not hold a passed-over fill's deadline at that point, the executor stops and reports (row U12). It changes no existing field, so `Activation::e_offset` and every screen read as before. If keeping the field changes a stored layout or a stamp, the executor stops and reports before changing either; that is the user's call.
 
 Acceptance:
 
 - For every corpus activation with no passed-over fill, the new field equals `Activation::e_offset`.
 - For every corpus activation, the new field is never below minus the activation's `e_window_ms`, because the search refuses such a fill (`fill_refuses`). The test asks `fill_refuses` and types no number.
 - The test fails by name if the corpus holds no activation that passed over a fill.
+- For every corpus activation, each carried deadline equals `activation_fill_deadline_ms` asked in the test for that fill, or the executor stops and reports (rows U8, U12).
 - The reviewer confirms no path text, badge or stored figure changed.
 
 ### E2: the ready note's two needs
 
-Waits for: M0, CO1. Uses owner rows O4, O5, O6, O8, O9, O22 and O35, and premise rows U8 and D3.
+Waits for: A1 (which waits for B1 and M0), CO1. Owns `src/core/hit_needs.h`, `src/core/hit_needs.cpp`, `tools/replay_schedule.cpp`, `tools/replay_schedule.h` and `tests/test_ready_note.cpp`. Uses owner rows O4, O5, O6, O8, O9, O22 and O35, and premise rows U8, U12 and D3.
 
-It adds the "ready early" and "ready late" kinds. Ready early applies to an activation with no passed-over fill whose `early_fill_needs_timing` is true. The ready chord is the one on `sp_ready_tick`, and every gem of it shares the need, because the phrase's bar arrives when its last chord is hit (O22). The limit is the fill's deadline. Ready late applies to each passed-over fill whose gem is not left out; the limit is that fill's deadline. An activation that passed over a fill reads its own fill's figure from CO1's field, and gets the ready-early need when `early_fill_needs_timing` is true of it. A record with that field unset is a "no answer" entry.
+It adds the "ready early" and "ready late" kinds. The limit of each is the deadline CO1 carries for that fill, read as it is (row O6). Ready early applies to an activation with no passed-over fill whose `early_fill_needs_timing` is true. The ready chord is the one on `sp_ready_tick`, and every gem of it shares the need, because the phrase's bar arrives when its last chord is hit (O22). Ready late applies to each passed-over fill whose gem is not left out. An activation that passed over a fill reads its own fill's figure from CO1's field, and gets the ready-early need when `early_fill_needs_timing` is true of it. A record whose CO1 fields are unset gets a "no answer" entry. That stop is covered by S1's corpus test, which already requires a stop exactly when such an entry exists; E2 adds no test on a record made by hand.
 
 The press aims at the middle of its band (A1), and MG gives it the margin.
 
@@ -195,19 +202,19 @@ Acceptance:
 
 ### B1: a paid chord is judged by the one end
 
-Waits for: M0. Uses owner rows O18, O19 and O20.
+Waits for: M0. Owns `src/core/hit_needs.h`, `src/core/hit_needs.cpp`, `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tools/ch_probe/experiments/play_chart.py`, `tools/ch_probe/tests/test_play_chart.py` and `tests/test_paid_end.cpp`. Uses owner rows O18, O19 and O20, and premise rows U10 and U13.
 
-It removes the schedule-made test "this chord's last judge point is later than the end" (row C16). Every chord in `ReplayChord::paid_by` gets `end_band` at `deact_tick`, the end its payment names, as its anchor's lead moves it. The schedule stops reading `window_end_tick` and stops writing `ends_sp`, `window_end_tick` and `window_end_ms`. `end_band` already returns the whole window when the end is past the window, so no test of the plan's own is needed (row C5). The file then prints one end per activation.
+It removes the schedule-made test "this chord's last judge point is later than the end" (row C16). Every chord in `ReplayChord::paid_by` gets `end_band` at `deact_tick`, the end its payment names, as its anchor's lead moves it. The schedule stops reading `window_end_tick` and stops writing `window_end_tick` and `window_end_ms`. The chord key `ends_sp` stays, because `tools/ch_probe/experiments/play_chart.py` reads it on every chord (row U10); it is now true on the chord at `deact_tick`, and the ch_probe reader and its test change only if that needs it. `end_band` already returns the whole window when the end is past the window, so no test of the plan's own is needed (row C5). The file then prints one end per activation.
 
 Acceptance:
 
 - For every corpus chord with a payment, its band equals `end_band` called in the test with that end.
 - No key of the file holds a second end. The reviewer reads `activation_json` for it.
-- A Grep of `tools/replay_schedule.cpp` and `src/core/hit_needs.cpp` finds no `window_end_tick`. The player and the dry run are checked for a reader of the three removed keys first; a reader found is reported, not patched.
+- A Grep of `tools/replay_schedule.cpp` and `src/core/hit_needs.cpp` finds no `window_end_tick`. Before the keys go, the executor greps `tools` and `tests` for a reader of `window_end_tick` and `window_end_ms` besides the schedule's own files (row U13); one found is reported, not patched.
 
 ### A1: one owner for where a press aims
 
-Waits for: B1 (same files). Uses owner row O29.
+Waits for: B1 (same files). Owns `src/core/hit_needs.cpp`, `tools/replay_schedule.cpp`, `tools/replay_schedule.h` and `tests/test_press_aim.cpp`. Uses owner row O29.
 
 Every banded press aims at `band_middle_ms` of its band. `band_aim_ms` is removed from the code, and with it the press that has no aim.
 
@@ -219,16 +226,17 @@ Acceptance:
 
 ### MG: the user's 5 ms
 
-Waits for: A1, B1, E2. Uses owner rows O32, O34, O36 and O37.
+Waits for: E2 (which waits for A1, B1 and M0). Owns `src/core/hit_needs.cpp`, `tools/replay_schedule.cpp`, `tools/replay_schedule.h` and `tests/test_press_margin.cpp`. Uses owner rows O27, O32, O34, O36 and O37.
 
 It adds `kSqueezeMarginMs` once, in the user's section, with the two filed lines beside it. It applies it to a squeeze's presses and to the ready note's early hit (row U9, answer B), and to no other press. It adds no pass that moves one press to make room for another.
 
-It also writes the player-side section's two schedule rules, each beside its Clone Hero block id. For O36, a press whose band opens before an earlier chord's window has opened takes that opening as its band's front, read from `first_judge_ms` of the earlier chord. For O37, a chord with no payment whose window opens before a Star Power end is judged after that end. Each is one bound on one press. A press whose band is empty after its bounds stops the schedule, naming the chord and the bounds. O32 stays in the player and is only named in the section's comment.
+It also writes the player-side section's two schedule rules, each beside its Clone Hero block id. For O36, a press whose band opens before the latest opening of any earlier chord's window takes that latest opening as its band's front, each opening read from `first_judge_ms` (row O27). For O37, a chord with no payment whose window opens before a Star Power end is judged after that end. Each is one bound on one press. A press whose band is empty after its bounds stops the schedule, naming the chord and the bounds. O32 stays in the player and is only named in the section's comment.
 
 Acceptance:
 
 - For every corpus press the margin covers, its aim is at least the constant, read by name, clear of each limit its need entry names. The limits are read from the entry, not worked out in the test.
 - A press that cannot be that clear stops the schedule, naming the chord and both limits.
+- For every corpus press, its band's front is at or after `first_judge_ms` of every earlier chord (O36), and for every corpus chord with no payment whose window opens before its activation's `deact_tick`, its band's front is after that end (O37). Each is asked of the owner in the test, not worked out.
 - A Grep finds no `reach_from`, `hold_front` or second copy of the number.
 
 ### M1: build, make the schedule, dry run it on LS2's frame log
@@ -359,7 +367,7 @@ For the user to approve.
 
 | Promise | Plan line | Task | The check that proves it |
 |---|---|---|---|
-| The schedule holds no band, aim or order rule of its own | "The schedule becomes a writer" | S1 | The reviewer's read of the calls, and the corpus test that every press belongs to an entry |
+| The schedule holds no band, aim or press-time rule of its own; the one frame rule it keeps is `press_groups`, moved unchanged | "The schedule becomes a writer", the pay-order paragraph | S1 | The reviewer's read of the calls, and the corpus test that every press belongs to an entry |
 | A chord the engine gives no answer for stops the schedule, and is never a plain press | "It is never a plain press" | S1 | The corpus test: a stop exactly when a "no answer" entry exists, and `plain` only on a chord with nothing bounding it |
 | Each entry is one owner's value, unchanged | "that owner's value, unchanged" | S1 | The corpus test that calls each owner directly |
 | S1 changes no press | "It changes no press" | M0 | The file comparison on path 4 |
@@ -367,16 +375,17 @@ For the user to approve.
 | The file carries the early-fill and frontend facts | E1 | E1 | The corpus test against each accessor |
 | A ready note is judged before its fill's deadline when the path needs the fill | E2 | E2, LS1 | The corpus band test against `activation_fill_deadline_ms`; LS1's pass line |
 | A ready note is judged at or after a passed-over fill's deadline when that fill must not appear | E2 | E2 | The corpus band test |
-| An own-fill figure the record lacks stops the schedule | E2 | E2 | The corpus "no answer" test |
-| The schedule knows one Star Power end | B1 | B1 | The band test and the reviewer's read of `activation_json` |
-| One function answers where a press aims | A1 | A1 | The Grep and the corpus aim test |
+| A record lacking the own-fill figure or deadline stops the schedule | E2 | S1, E2 | S1's corpus stop test, which holds for the new entries; E2 adds no hand-made record |
+| The file prints one Star Power end per activation | "Press timing reads `deact_tick` only" | B1 | The band test and the reviewer's read of `activation_json` |
+| One owner answers where a press aims: `band_middle_ms` | "Where a banded press aims" | A1 | The Grep and the corpus aim test |
 | The margin is the user's number, typed once, on the presses the user names | MG | MG | The corpus test reads the constant by name; the Grep |
 | No pass moves one press to make room for another | MG | MG | The Grep for the branch's names; the reviewer's read |
 | The wrong-pad press is unchanged | "moves there unchanged" | S1, M0 | The existing skip-fill tests; M0's comparison |
 | Every new test runs on a real chart and asks the engine for its expected value | "The tasks" | S1, E1, E2, B1, A1, MG | The reviewer reads each new test for a hand-built chart, record or typed number |
 | A test cannot pass because the corpus has no case | each "fails by name" line | S1, E1, E2 | The named failure in each test |
 | The unmerged branch is never merged | "The branch is dropped" | F1 | `git branch --merged main` does not list it |
-| A waiting task does not start before its question or row is answered | "Read this first" | E2, B1, A1, MG | Each `Waits for:` line; the main session's dispatch |
+| A waiting task does not start before the task it waits for is done, so tasks that own the same file never run at once | each `Waits for:` line | E2, B1, A1, MG | Each `Waits for:` and `Owns` line; the main session's dispatch |
+| The activation note goes first on every activation chord, and its entry holds `frontend_sp_points` | "The activation-note-first entry" | S1, E1 | The corpus test against `Activation::frontend_sp_points` |
 | The game activates on every planned chord | LS1 | LS1 | The hit report |
 | The recorded score equals Hydra's | LS2 | LS2 | `ch_compare`'s score line |
 | A failed live run is not repeated | LS1 | LS1 | The cap of one run |
@@ -445,5 +454,7 @@ For the user to approve.
 | U9: The user's answers A and B of 2026-11-28, the session f741bc1a quote, and the "how many times" answer are as the main session's message gives them. | unchecked | `docs/sessions/index.md`, which holds no card for this session yet | PRE0 |
 | C26: `band_aim_ms`, the "no aim" rule, lives in the schedule tool, not the engine. | code | `tools/replay_schedule.cpp:76` `std::optional<double> band_aim_ms(const Band& band, double chord_ms) {` | checked 2026-11-28 |
 | D6: The Star Power page has a block, proven in the game's code, headed "A queued end turns Star Power off before the frame's hits". | data | `SP-29` | checked 2026-11-28 |
-| U10: The player and the dry run read none of `ends_sp`, `window_end_tick` and `window_end_ms`. | unchecked | `tools/ch_mcp/agent/press_schedule.ts`, of which only the band lines were read | B1 |
+| U10: `play_chart.py` reads `ends_sp` from every chord row. | code | `tools/ch_probe/experiments/play_chart.py:355` `ends_sp=row["ends_sp"]` | checked 2026-11-28 |
+| U12: The search holds the deadline of each fill it passes over when it records that fill's figure. | unchecked | `src/search/engine.cpp:1290`, which holds the own fill's deadline only; a passed-over figure comes from `p.skipped_e_offset` | CO1 |
+| U13: Nothing besides the schedule's own files reads `window_end_tick` or `window_end_ms`. | unchecked | `tools/ch_probe/experiments/play_chart.py`, whose only read is U10's `ends_sp`; a grep of `tools/ch_mcp`, `tools/*.py` and `tools/*.ps1` found none | B1 |
 | U11: Keeping the own-fill figure on the activation changes no stored layout or stamp. | unchecked | `src/store/stored_versions.h`, not opened | CO1 |
