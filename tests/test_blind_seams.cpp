@@ -25,12 +25,10 @@ using precheck_fixture::run_precheck_exe;
 
 namespace {
 
-const std::string& repo_root() {
-    static const std::string root = sourcetree::root().u8string();
-    return root;
+// The bytes of a file of this checkout, by its repo path.
+std::string repo_file(const std::string& path) {
+    return corpus::read_bytes(hydra::join_folder(sourcetree::root().u8string(), path));
 }
-
-std::string repo_file(const std::string& path) { return corpus::read_bytes(hydra::join_folder(repo_root(), path)); }
 
 const std::vector<SeamForm>& forms() {
     static const std::vector<SeamForm> f = parse_seam_forms(repo_file(kSeamFormsFile));
@@ -38,7 +36,7 @@ const std::vector<SeamForm>& forms() {
 }
 
 // Each line of `text`, without its line break or a carriage return before it.
-std::vector<std::string> lines_of(const std::string& text) {
+std::vector<std::string> file_lines(const std::string& text) {
     std::vector<std::string> out;
     std::istringstream in(text);
     for (std::string l; std::getline(in, l);) {
@@ -61,7 +59,7 @@ TEST_CASE("blind seams: every form reads as a regex and finds its own example li
     for (const SeamForm& f : forms()) {
         CAPTURE(f.label);
         const std::string text = repo_file(f.example_file);
-        const std::vector<std::string> lines = lines_of(text);
+        const std::vector<std::string> lines = file_lines(text);
         std::vector<int> example_at;
         for (size_t i = 0; i < lines.size(); ++i)
             if (hydra::trim(lines[i]) == f.example) example_at.push_back(static_cast<int>(i) + 1);
@@ -92,7 +90,7 @@ TEST_CASE("blind seams: the file that defines ScopedHook holds no seam") {
     const std::vector<SeamHit> hits = find_seams(text, file, forms());
     for (const SeamHit& h : hits) {
         CAPTURE(h.line);
-        CAPTURE(lines_of(text)[h.line - 1]);
+        CAPTURE(file_lines(text)[h.line - 1]);
     }
     CHECK(hits.empty());
 }
@@ -100,7 +98,7 @@ TEST_CASE("blind seams: the file that defines ScopedHook holds no seam") {
 TEST_CASE("blind seams: the command prints the finder's lines for a real test file") {
     for (const SeamForm& f : forms()) {
         CAPTURE(f.example_file);
-        const ExeOutput run = run_precheck_exe({"--repo", repo_root(), "--seams", f.example_file});
+        const ExeOutput run = run_precheck_exe({"--repo", sourcetree::root().u8string(), "--seams", f.example_file});
         REQUIRE(run.exit_code == 0);
         std::string want;
         for (const SeamHit& h : find_seams(repo_file(f.example_file), f.example_file, forms())) {
@@ -115,6 +113,6 @@ TEST_CASE("blind seams: the command prints the finder's lines for a real test fi
 
 TEST_CASE("blind seams: a file codelex does not read as C++ is refused") {
     CHECK_THROWS_AS(find_seams(repo_file(kSeamFormsFile), kSeamFormsFile, forms()), std::invalid_argument);
-    const ExeOutput run = run_precheck_exe({"--repo", repo_root(), "--seams", kSeamFormsFile});
+    const ExeOutput run = run_precheck_exe({"--repo", sourcetree::root().u8string(), "--seams", kSeamFormsFile});
     CHECK(run.exit_code != 0);
 }
