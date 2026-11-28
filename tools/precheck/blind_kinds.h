@@ -141,4 +141,26 @@ struct BodySort {
 BodySort sort_body(const std::string& code, const Lambda& lambda, const std::string& hook,
                    const std::set<std::string>& defined);
 
+// The lambda that the helper function `name`, defined in `code`, returns:
+// the first definition of `name` (its name, its parameter list, any const,
+// noexcept or override, then "{"), and the first "return [" in its body that
+// reads as a lambda. Nothing when `code` defines no such helper.
+std::optional<Lambda> helper_lambda(const std::string& code, const std::string& name);
+
+// Steps 2 and 3 for one hit: the hook word whose last character is just
+// before `word_end` in `code`, the masked code of the hit's file, declared
+// as `hook`. The replacement is the first argument of the text the hit hands
+// the hook (replacement_text). When "," follows the word, the word is an
+// argument of an enclosing call, and the hit is sorted only when
+// `scoped_hook` says the caller found that call installs a ScopedHook
+// (step 4); otherwise it is unsorted, because the hook is passed on with no
+// replacement beside it. A replacement that is a lambda is sorted by its
+// body. One that calls a helper is sorted by the lambda the helper returns,
+// looked up first in `code` and then in each of `helper_files` (the masked
+// code of the tests/ headers) in order. Any other replacement is unsorted.
+// `defined` is as in sort_body.
+BodySort sort_hit(const std::string& code, size_t word_end, const HookShape& hook,
+                  bool scoped_hook, const std::set<std::string>& defined,
+                  const std::vector<std::string>& helper_files);
+
 }  // namespace precheck

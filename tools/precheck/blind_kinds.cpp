@@ -561,4 +561,77 @@ BodySort sort_body(const std::string& code, const Lambda& lambda, const std::str
     return r;
 }
 
+std::optional<Lambda> helper_lambda(const std::string& code, const std::string& name) {
+    if (name.empty()) return std::nullopt;
+    for (size_t i = code.find(name); i != std::string::npos; i = code.find(name, i + 1)) {
+        if (!word_at(code, i, name)) continue;
+        const size_t open = skip_space(code, i + name.size());
+        if (open >= code.size() || code[open] != '(') continue;
+        const auto close = close_bracket(code, open);
+        if (!close) continue;
+        size_t j = skip_space(code, *close + 1);
+        for (const char* word : {"const", "noexcept", "override"}) {
+            if (word_at(code, j, word)) j = skip_space(code, j + std::string_view(word).size());
+        }
+        if (j >= code.size() || code[j] != '{') continue;
+        const auto body_close = close_bracket(code, j);
+        if (!body_close) continue;
+        const std::string_view ret = "return";
+        for (size_t r = code.find(ret, j); r != std::string::npos && r < *body_close;
+             r = code.find(ret, r + 1)) {
+            if (!word_at(code, r, ret)) continue;
+            const size_t b = skip_space(code, r + ret.size());
+            if (b < code.size() && code[b] == '[') {
+                if (auto lam = read_lambda(code, b)) return lam;
+            }
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+BodySort sort_hit(const std::string& code, size_t word_end, const HookShape& hook,
+                  bool scoped_hook, const std::set<std::string>& defined,
+                  const std::vector<std::string>& helper_files) {
+    BodySort r;
+    const size_t next = skip_space(code, word_end);
+    if (next < code.size() && code[next] == ',' && !scoped_hook) {
+        r.note = "the hook is passed on as an argument, with no replacement beside it";
+        return r;
+    }
+    const auto span = replacement_text(code, word_end);
+    if (!span) {
+        r.note = "no replacement follows the hook";
+        return r;
+    }
+    const auto parts = split_top(code.substr(span->first, span->second - span->first), ',', false);
+    const std::string arg = parts.empty() ? std::string() : parts[0];
+    if (const auto settled = sort_by_type(hook, arg)) {
+        r.outcome = *settled;
+        r.note = "the hook's type settles it";
+        return r;
+    }
+    const size_t first = skip_space(code, span->first);
+    if (first < span->second && code[first] == '[') {
+        if (const auto lam = read_lambda(code, first)) return sort_body(code, *lam, hook.name, defined);
+        r.note = "the replacement does not read as a lambda: " + arg;
+        return r;
+    }
+    const auto call = whole_call(arg);
+    if (call && call->name.find("::") == std::string::npos) {
+        if (const auto lam = helper_lambda(code, call->name)) {
+            return sort_body(code, *lam, hook.name, defined);
+        }
+        for (const auto& other : helper_files) {
+            if (const auto lam = helper_lambda(other, call->name)) {
+                return sort_body(other, *lam, hook.name, defined);
+            }
+        }
+        r.note = "no helper named " + call->name + " that returns a lambda was found";
+        return r;
+    }
+    r.note = "the replacement is neither a lambda nor a helper call: " + arg;
+    return r;
+}
+
 }  // namespace precheck
