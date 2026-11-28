@@ -74,7 +74,7 @@ Result: PASS 17, REOPEN 1 (L-F25-19), GONE confirmed 1 (L-F20-06, counted in the
 
 ### L-F25-18
 **Verdict**: PASS
-**Homes read**: H/docs/agents/clone-hero-mcp.md:53 names `C:\Clone Hero\songs\Hydra Probe\Edge Walk Pair`; H/tools/ch_probe/tests/edge_walk_pair_schedule.json:1 uses the same path; H/tools/ch_probe/probe_songs.py:63-68 `EDGE_WALK = "Edge Walk"`, `NAME_PREFIX = "Hydra Probe - "`; the folder exists on disk (ls of C:\Clone Hero\songs\Hydra Probe lists Edge Walk and Edge Walk Pair). Searched tools and docs for "Walk Pair": hits are the schedule, the doc, docs/audit/2026-11-12-mid-no-pro/make_probes.py (reads the folder's song.ogg) and plans.
+**Homes read**: H/docs/agents/clone-hero-mcp.md:53 names `C:\Clone Hero\songs\Hydra Probe\Edge Walk Pair`; H/tools/ch_probe/tests/edge_walk_pair_schedule.json:1 uses the same path; H/tools/ch_probe/probe_songs.py:63-68 `EDGE_WALK = "Edge Walk"`, `NAME_PREFIX = "Hydra Probe - "`; the folder exists on disk (ls of C:\Clone Hero\songs\Hydra Probe lists Edge Walk and Edge Walk Pair). Searched tools and docs for "Walk Pair": hits are the schedule, the doc, `docs/audit/2026-11-12-mid-no-pro/make_probes.py` (removed; `git show 24e2e2541:docs/audit/2026-11-12-mid-no-pro/make_probes.py`) (reads the folder's song.ogg) and plans.
 **Why**: Doc and schedule agree and the folder exists. The audit row (exits.md:487) compared the doc to the plain Edge Walk name, a different chart. No program writes the Pair folder, but nothing claims one does.
 
 ### L-F25-19

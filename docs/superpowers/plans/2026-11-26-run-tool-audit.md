@@ -134,7 +134,7 @@ Acceptance: every ledger row has exactly one exit and its evidence. A script or 
 
 ### T6: check every closure
 
-Fresh read-only scouts on Sonnet check every row that left by exit 1, 3 or 4, about ten closures each. No checker found or verified the row it checks. Each returns PASS, REOPEN or GONE. Before writing "no ruling found", a checker searches the session cards as well as the decision log. Then the main session greps every exit 3 quote in its cited file, with `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` or by hand. A quote that is not there turns PASS into REOPEN, with no exceptions. One checking round only; a REOPEN becomes a question and is not rechecked.
+Fresh read-only scouts on Sonnet check every row that left by exit 1, 3 or 4, about ten closures each. No checker found or verified the row it checks. Each returns PASS, REOPEN or GONE. Before writing "no ruling found", a checker searches the session cards as well as the decision log. Then the main session greps every exit 3 quote in its cited file, with `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` (removed; `git show 24e2e2541:docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`) or by hand. A quote that is not there turns PASS into REOPEN, with no exceptions. One checking round only; a REOPEN becomes a question and is not rechecked.
 
 Acceptance: every closure has a verdict, and every exit 3 quote was found by the grep. The grep's output is kept in `log.md`.
 

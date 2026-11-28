@@ -6,4 +6,4 @@ Lines 30 to 38 read the class's static field 0x0, which 0x2F4300 set to the `sco
 
 The class has four more methods of the same shape (0x2F4510, 0x2F5EF0, 0x2F7250, 0x2F7830). Each writes a different first integer (-81, 0x84, 0x49 and -79) and then calls the same record writer. Which file each one writes, and when, was not read.
 
-Who calls it, direct callers only (byte scan with `docs/audit/2026-11-08-clone-hero-unknowns/W8c/xref.py`, output in `xref_IN-55.out.txt` there): 0x2F3BD0, 0x2F5A40 and 0x2F6A60, all in class 1205. 0x2F5A40 is the one the score add path calls (`song_entry_add_score_358560.asm` line 40).
+Who calls it, direct callers only (byte scan with `docs/audit/2026-11-08-clone-hero-unknowns/W8c/xref.py` (removed; `git show 24e2e2541:docs/audit/2026-11-08-clone-hero-unknowns/W8c/xref.py`), output in `xref_IN-55.out.txt` there): 0x2F3BD0, 0x2F5A40 and 0x2F6A60, all in class 1205. 0x2F5A40 is the one the score add path calls (`song_entry_add_score_358560.asm` line 40).
