@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-#include "album.h"
+#include "../tools/fcvideo/album.h"
+#include "../tools/fcvideo/endscreen.h"
 #include "audio_chart_fixtures.h"  // write_text_file
-#include "endscreen.h"
 #include "temp_util.h"
 
 #include "core/winstr.h"

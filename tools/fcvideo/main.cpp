@@ -10,18 +10,25 @@
 #include <chrono>
 #include <cstdio>
 #include <exception>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "album.h"
 #include "align.h"
 #include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "decode.h"
+#include "digits.h"  // read_json_file
+#include "endscreen.h"
 #include "json.hpp"
+#include "report.h"
 
 #define FCVIDEO_COMMANDS(X)                                                                          \
     X(read, "read <video> --stem <song audio> [--stem ...] --out <readings.json> [--speed <fraction>]" \
-            " [--ffmpeg <ffmpeg.exe>]")
+            " [--ffmpeg <ffmpeg.exe>] [--end-screen <frame.png>]"                                    \
+            " [--score <hydra_replay score.json> --album <album chart folder>]")                     \
+    X(report, "report <video-check.json> --out <report.md> --title <heading>")
 
 namespace fcvideo {
 
@@ -91,10 +98,33 @@ nlohmann::ordered_json probes_json(const std::vector<Probe>& probes) {
     return out;
 }
 
+// winocr.ps1, which the build copies beside the exe (CMakeLists.txt).
+std::string winocr_script() { return hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), "winocr.ps1"); }
+
+// The end-screen block: the frame read as it is, or every field unread when
+// no frame was given.
+nlohmann::ordered_json end_screen_block(const std::string& frame) {
+    if (frame.empty()) {
+        EndScreen e;
+        e.unread_reason = "no end-screen frame was given (--end-screen)";
+        return end_screen_json(e);
+    }
+    return end_screen_json(read_end_screen(winocr_script(), frame));
+}
+
+// The album split from `hydra_replay score`'s sections and the song.ini files
+// beside the album chart. The chart's end is not in the score file, so the
+// last song's end is left unknown.
+nlohmann::ordered_json album_block(const std::string& score_path, const std::string& album_folder) {
+    std::vector<AlbumSong> songs = split_songs(sections_from_score(read_json_file(score_path)), std::nullopt);
+    name_songs(songs, read_siblings(album_folder));
+    return album_json(songs);
+}
+
 }  // namespace
 
 int run_read(const std::vector<std::string>& args) {
-    std::string video, out, ffmpeg;
+    std::string video, out, ffmpeg, end_screen, score, album;
     std::vector<std::string> stems;
     double speed = 1.0;
     for (size_t i = 0; i < args.size(); ++i) {
@@ -107,6 +137,9 @@ int run_read(const std::vector<std::string>& args) {
         else if (a == "--out") out = value();
         else if (a == "--speed") speed = parse_fraction(a, value());
         else if (a == "--ffmpeg") ffmpeg = value();
+        else if (a == "--end-screen") end_screen = value();
+        else if (a == "--score") score = value();
+        else if (a == "--album") album = value();
         else if (!a.empty() && a[0] == '-') throw UsageError(hydra::unknown_option_line(a));
         else if (video.empty()) video = a;
         else throw UsageError("read takes one video, and was given a second: " + a);
@@ -114,6 +147,10 @@ int run_read(const std::vector<std::string>& args) {
     if (video.empty()) throw UsageError("read needs a video");
     if (stems.empty()) throw UsageError("read needs the song's audio (--stem)");
     if (out.empty()) throw UsageError("read needs --out <readings.json>");
+    if (album.empty() != score.empty()) throw UsageError("--album and --score go together: the split needs both");
+    // Checked before the alignment, so a mistyped path ends the run at once.
+    if (!end_screen.empty()) require_file(end_screen, "end-screen frame");
+    if (!score.empty()) require_file(score, "score file");
 
     const Programs programs = find_programs(ffmpeg);
     const VideoInfo info = probe_video(programs, video);
@@ -137,12 +174,36 @@ int run_read(const std::vector<std::string>& args) {
     a["probes"] = probes_json(al.probes);
     if (!al.waveform_probes.empty()) a["waveform_probes"] = probes_json(al.waveform_probes);
     doc["alignment"] = std::move(a);
+    doc["end_screen"] = end_screen_block(end_screen);
+    if (!album.empty()) doc["album"] = album_block(score, album);
     doc["timings"] = {{"align_s", align_s}};
     write_json(out, doc);
 
     std::printf("aligned by %s: song starts %.1f ms into the video, playback speed %.4fx, drift %.1f ms over the "
                 "song (%d probes agree)\n",
                 al.method.c_str(), al.offset_ms, al.speed_traced, al.drift_ms, al.agreeing);
+    return 0;
+}
+
+int run_report(const std::vector<std::string>& args) {
+    std::string check, out, title;
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string& a = args[i];
+        auto value = [&]() -> const std::string& {
+            if (i + 1 >= args.size()) throw UsageError(a + " needs a value");
+            return args[++i];
+        };
+        if (a == "--out") out = value();
+        else if (a == "--title") title = value();
+        else if (!a.empty() && a[0] == '-') throw UsageError(hydra::unknown_option_line(a));
+        else if (check.empty()) check = a;
+        else throw UsageError("report takes one video-check file, and was given a second: " + a);
+    }
+    if (check.empty()) throw UsageError("report needs video-check's JSON");
+    if (out.empty()) throw UsageError("report needs --out <report.md>");
+    if (title.empty()) throw UsageError("report needs --title <heading>");
+    write_report(check, out, title);
+    std::printf("wrote %s\n", out.c_str());
     return 0;
 }
 
