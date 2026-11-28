@@ -996,6 +996,19 @@ add_library(hydra_mcp_protocol STATIC tools/mcp/mcp_server.cpp)
 target_include_directories(hydra_mcp_protocol PUBLIC tools/mcp third_party/json)
 target_link_libraries(hydra_mcp_protocol PRIVATE hydra_warnings)
 
+# ---- hydra_mcp: the MCP server that drives Hydra's GUI -------------------
+# The helper of docs/adr/0030-hydra-owns-every-live-command-rule.md: it
+# launches hydra_uitest or Hydra.exe and carries lines over the live pipe.
+# It links no Hydra library; sqlite3 (third-party) takes the library
+# snapshot. tests/test_hydra_mcp.cpp runs it against the real hydra_uitest.
+add_executable(hydra_mcp tools/hydra_mcp/main.cpp tools/hydra_mcp/win_process.cpp)
+target_link_libraries(hydra_mcp PRIVATE hydra_mcp_protocol sqlite3 hydra_warnings)
+add_dependencies(hydra_tests hydra_mcp hydra_uitest)
+target_compile_definitions(hydra_tests PRIVATE
+    HYDRA_MCP_EXE="$<TARGET_FILE:hydra_mcp>"
+    HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"
+)
+
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
 # target; tests/fuzz/harness.h owns the parsers and the body each exe runs.
