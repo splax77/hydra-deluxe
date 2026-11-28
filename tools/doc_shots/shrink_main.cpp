@@ -19,14 +19,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
-#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
+#include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "png_shrink.h"
 
@@ -108,25 +107,14 @@ std::string refusal(const std::string& name, const doc_shots::ShrinkResult& r,
     return name + " failed for a reason this tool does not name";
 }
 
-// Writes the new file beside the old one, then moves it over the old one, so a
-// failed write never leaves a half-written picture. Empty on success.
+// Writes the new file over the old one. The pictures are checked in, so git
+// holds the old file if a write fails partway. Empty on success.
 std::string replace_file(const std::string& path, const std::vector<unsigned char>& bytes) {
-    const std::string temp = path + ".shrink-tmp";
-    std::FILE* f = hydra::fopen_utf8(temp, L"wb");
-    if (f == nullptr) return "could not open " + temp + " to write";
+    std::FILE* f = hydra::fopen_utf8(path, L"wb");
+    if (f == nullptr) return "could not open " + path + " to write";
     const std::size_t wrote = std::fwrite(bytes.data(), 1, bytes.size(), f);
     const bool closed = std::fclose(f) == 0;
-    std::error_code ec;
-    if (wrote != bytes.size() || !closed) {
-        std::filesystem::remove(hydra::os_path(temp), ec);
-        return "could not write " + temp;
-    }
-    std::filesystem::rename(hydra::os_path(temp), hydra::os_path(path), ec);
-    if (ec) {
-        std::error_code ignored;
-        std::filesystem::remove(hydra::os_path(temp), ignored);
-        return "could not replace " + path + ": " + ec.message();
-    }
+    if (wrote != bytes.size() || !closed) return "could not write " + path;
     return {};
 }
 
@@ -152,7 +140,7 @@ int run() {
         } else if (arg.rfind("--below=", 0) == 0) {
             value = arg.substr(std::string("--below=").size());
         } else if (!arg.empty() && arg[0] == '-') {
-            return usage("unknown option " + arg);
+            return usage(hydra::unknown_option_line(arg));
         } else {
             if (folder) return usage("one images folder, got a second: " + arg);
             folder = arg;
@@ -169,11 +157,9 @@ int run() {
         }
     }
     if (!folder) return usage("no images folder given");
-    if (!hydra::is_directory_utf8(*folder)) {
-        say_error(*folder + " is not a folder");
-        return kExitFailed;
-    }
 
+    // A folder that is missing or cannot be read lists nothing, so it stops
+    // the run below as a folder with no pictures.
     std::vector<Picture> pictures;
     for (const hydra::DirEntry& e : hydra::list_dir(*folder)) {
         if (e.is_dir || !is_png_name(e.name)) continue;
