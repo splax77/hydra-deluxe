@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "core/strutil.h"
 #include "core/winstr.h"
 #include "mutate/report.h"
 #include "mutate/score.h"
@@ -233,7 +234,7 @@ TEST_CASE("mutate studies: timeout-split counts exactly the bugs whose file stor
     const std::string text = mutate::split_text(g, w, 1.0);
     // The text's first line counts the bugs the groups hold.
     const size_t grouped = g.red_already.size() + g.fast.size() + g.slow.size() + g.between.size() + g.no_result.size();
-    CHECK(text.rfind("Timed-out bugs: " + std::to_string(grouped) + ".\n", 0) == 0);
+    CHECK(hydra::starts_with(text, "Timed-out bugs: " + std::to_string(grouped) + ".\n"));
 }
 
 TEST_CASE("mutate studies: every wait is a function tests/wait_util.h defines") {
