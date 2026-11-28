@@ -1,0 +1,10 @@
+{
+  "tool_wall_exceptions": [
+    {"target": "hydra_bench", "why": "the engine timing harness: it times the engine and the app's library read"},
+    {"target": "hydra_replay", "why": "the path scorer: it prices Star Power paths and dumps the paths the engine finds"},
+    {"target": "hydra_replay_json", "why": "the dump and target JSON shapes hydra_replay writes and reads"},
+    {"target": "hydra_precheck_lib", "why": "the derive-once precheck's code and the single-owner scan's engine, linked to hydra_core"},
+    {"target": "hydra_precheck", "why": "the precheck exe, over hydra_precheck_lib"},
+    {"target": "hydra_tests", "why": "the test runner: it tests Hydra's code, and compiles tools/hydra_mcp/win_process.cpp to read the live pipe"}
+  ]
+}

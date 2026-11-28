@@ -12,11 +12,11 @@
       "anchor": "is_directory_utf8(",
       "exempt": [
         {
-          "file": "src/core/winstr.h",
+          "file": "src/platform/core/winstr.h",
           "why": "declares is_directory_utf8, the disk check every caller uses"
         },
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "why": "defines is_directory_utf8, the disk check every caller uses"
         },
         {

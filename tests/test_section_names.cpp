@@ -1,6 +1,6 @@
 // Practice-section names as Clone Hero shows them (D115). The list is
 // Clone Hero 1.1.0.6142's, kept in data/ and turned into
-// src/parse/section_names_table.cpp by tools/gen_section_names.py.
+// src/parse/section_names_table.cpp by tools/gen_section_names.cpp (hydra_gen_section_names).
 #include "doctest.h"
 
 #include <fstream>

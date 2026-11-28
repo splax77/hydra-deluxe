@@ -72,8 +72,8 @@ class RewriteSrc(unittest.TestCase):
                 self.assertRegex(original[at:], r"^[ \t]*#[ \t]*include\b")
                 self.assertNotRegex(mask[:at], r"(?m)^[ \t]*#[ \t]*include\b")
         # The file the first switched build failed on: its #define must come first.
-        self.assertIn("src/core/winstr.cpp", self.listing["copies"])
-        winstr = rewrite.read_text(self.out / "mutated" / "src" / "core" / "winstr.cpp")
+        self.assertIn("src/platform/core/winstr.cpp", self.listing["copies"])
+        winstr = rewrite.read_text(self.out / "mutated" / "src" / "platform" / "core" / "winstr.cpp")
         self.assertLess(winstr.index("#define _CRT_SECURE_NO_WARNINGS"), winstr.index(rewrite.INCLUDE_TEXT))
 
     def test_a_file_skipped_for_its_include_skips_every_spot(self):

@@ -2,8 +2,8 @@
   "rules": [
     {
       "question": "How is \"this step was asked to stop\" thrown?",
-      "owner": "Cancelled in src/core/error_kind.h",
-      "owner_file": "src/core/error_kind.h",
+      "owner": "Cancelled in src/platform/core/error_kind.h",
+      "owner_file": "src/platform/core/error_kind.h",
       "owner_symbol": "Cancelled",
       "date": "2026-10-11",
       "decision": "concept audit M79 (D114 fix wave, task F4)",
@@ -22,7 +22,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/error_kind.h",
+          "file": "src/platform/core/error_kind.h",
           "line_text": ": KindedError(ErrorKind::Cancelled, what) {}",
           "why": "Cancelled, the owner"
         }
