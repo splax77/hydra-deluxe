@@ -12,20 +12,20 @@ Part B. Each press a squeeze needs placed is aimed 5 ms clear of each real limit
 
 Part C. A hit trace rides along on a run. It records which note each press took, every combo break, every overhit and every activation. It is run first on LS1's own schedule, so the 7 lost phrases with no known cause can be traced before anything else changes.
 
-One thing needs the user's answer before Part B's task starts (Question 1): at 114 places the 5 ms margin and chart order on one pad cannot both hold. Question 2 files the user's two corrections so the plan can cite them.
+The plan asks the user nothing. Where the 5 ms margin and chart order on one pad meet, the schedule's own order guard and the kit agent already answer it, and the user's words settle the rest (see "Where the margin meets chart order on one pad").
 
 ## What the user asked for
 
-Three lines are filed under `## Confirmed` in `docs/agents/rulings/clone-hero.md` on main (rows G1 to G3).
+Five lines are filed under `## Confirmed` in `docs/agents/rulings/clone-hero.md` on main (rows G1 to G3, U7, U8).
 
 1. On skipped fills: "this is actually an issue that can come up at normal speed as well, and the way to handle it is to intentionally play the wrong note when you want to skip a fill. that wrong note will satisfy the activation note's hit window"
 2. On presses aimed right at an SP end: "you can just... aim for a bigger window? you dont have to cut it so close"
 3. On the number: "for the squeeze window, i will allow one arbitrary number - aim for a 5ms safety margin"
 
-Two more lines corrected the first version of this plan. The revision brief quotes them, and the session's transcript holds them. They are in no rulings file yet (rows U7 and U8, Question 2).
+Two more lines corrected the first version of this plan. They are filed too (rows U7 and U8).
 
-4. On the margin: "i asked for a safety margin of 5ms. that means 5ms on top of whatever the squeeze already calls for. i don't know why you chose to interpret it as aim for a fixed 5ms on everything. that doesnt even make sense. completely braindead strategy"
-5. On the wrong pad: "why do you need new code for this? hydra already knows what the activation chord is. you just need to pick something different"
+4. On the margin (governs Part B, whole): "i asked for a safety margin of 5ms. that means 5ms on top of whatever the squeeze already calls for. i don't know why you chose to interpret it as aim for a fixed 5ms on everything. that doesnt even make sense."
+5. On the wrong pad (governs Part A): "why do you need new code for this? hydra already knows what the activation chord is. you just need to pick something different"
 
 ## What LS1 showed, checked against its files
 
@@ -99,6 +99,8 @@ The front is written as the band's front and not as an aim, for a reason in the 
 
 A press that cannot be 5 ms clear of both its limits stops the schedule. The stop names the chord and the two limits. On the LS1 schedule no press is stopped by its own two limits (row R11).
 
+When two presses on one pad both want the same margin, the next section says which keeps it.
+
 ### The ten chords
 
 All ten are presses that must be judged by an end. None is a late gem. The numbers are from LS1's schedule (row R10). "Goes from" is the first song time the press may go down.
@@ -126,17 +128,22 @@ The late kicks of the six squeeze-outs in the table each move from their end to 
 
 The first plan said the margin left band middles and the engine's judge times unchanged. Under this rule that holds for a stronger reason: the engine is not touched. `end_band`, `late_gem_band`, `window_band` and the squeeze split are as they are. No squeeze's judge time moves. No Hydra screen reads a band or a press, so nothing Hydra shows changes.
 
-What moves is in the schedule's file only. 781 of the 5,475 presses near an end change: 391 aims go earlier by up to 4.99 ms, 26 late-gem aims go 5 ms later, and 364 band fronts go 5 to 27.55 ms later (row R11). A plain press, an anchor and a squeeze that needs no timing keep their band and aim.
+What moves is in the schedule's file only. 781 of the 5,475 presses near an end change: 391 aims go earlier by up to 4.99 ms, 26 late-gem aims go 5 ms later, and 364 band fronts go 5 to 27.55 ms later (row R11). On top of that, 115 presses lose their aim to keep chart order beside a margin holder (row R13). A plain press, an anchor and a squeeze that needs no timing keep their band and aim.
 
-### Where the margin and chart order on one pad cannot both hold
+### Where the margin meets chart order on one pad
 
-This is Question 1. Two chords on one pad can both sit inside the last 5 ms before the same end. Both then get the same aim, 5 ms before the end. The guard asks for each press on a pad to be strictly after the one before it (row C28), so it stops the schedule. That happens at 109 places. The first is chords 2164 and 2165, both with a red note, both moved to 8,198.34 ms.
+Two same-pad presses can both want the last 5 ms before one end. Chords 2164 and 2165 are both red, both judged by the end at 8,203.34 ms (chord 2166), and both would aim at 8,198.34 ms. The game hits notes on one pad in chart order, so the later press must be judged strictly after the earlier (TM-50). In the other direction, a squeeze-out's late gem moved 5 ms after its end can land after the next chord's press on the same pad: chord 15136's kick aims at 56,460.19 ms, and chord 15137's kick would aim at 56,457.85 ms.
 
-At 5 more places a late gem aimed 5 ms after its end lands after the next chord's press on the same pad. The first is chord 15136's kick at 56,460.19 ms, with chord 15137's kick at 56,457.85 ms.
+The user's words settle it. The margin is 5 ms on top of whatever the squeeze already calls for (row U7), and chart order on one pad is part of what the squeeze calls for (TM-50). So the press the squeeze depends on keeps its 5 ms, and the other press on that pad needs no aim of its own, because order on one pad already has two owners and neither uses a gap in milliseconds (row C32):
 
-And 174 of the 364 presses with no aim wait behind a same-pad press that now aims 5 ms or less before their own end. Each goes down on a later read than that press, so less than 5 ms before its end. Chords 53575 and 61912 of the table are two of them (row R11).
+- The schedule's guard, `pad_press_order_failure`, takes only presses that have an aim and asks each to be strictly after the one before (row C28).
+- The kit agent sends a press with no aim on the first read inside its band, and holds it while an earlier press on one of its pads is still pending (row C27).
 
-The user's words and the code do not say what these presses should do. Task B1 waits for the answer.
+The rule is one line. On one pad, taken in chart order, when an aimed press is not strictly after the aimed press before it, the one that does not carry the margin loses its aim and keeps its band. The margin holders are the late gems and the presses judged by an end. Where two end-judged presses meet, the earlier one loses its aim, so the last press before the end aims 5 ms before it and each earlier one goes down before it, on the first read inside its band. Where a late gem comes first, the later press loses its aim and goes down on the read after the late gem's press. Chords 2164 and 2165 give 2165 the aim 8,198.34 ms and 2164 none. Chords 15136 and 15137 give 15136 its aim and 15137 none. A press that loses its aim keeps the band front of "The rule", so it never goes down before an earlier chord's window is open (cause 22).
+
+The plan does not make up a gap between presses. The header comments of `tools/replay_schedule.h` and `tools/replay_schedule.cpp` say the schedule keeps no millisecond constant of its own; B1 changes them to name the user's 5 ms as the one exception.
+
+On LS1's schedule this was worked by script from the file's chart times, sides and bands (row R13). 115 presses lose their aim: 107 end-judged and 8 plain. After that, no press is outside its own window or past its end, no press the squeeze depends on is pushed off its aim, and no end-judged press is judged later than 5 ms before its end. The model treats the gap between two same-pad presses as no time, because the file holds none; the kit agent's reads are what separate them in the run. LS1 has no press outside its window, so no run risk is added for this. If M1's file has one, the schedule stops and names the chord, as "The rule" says.
 
 ## Part C: the hit trace
 
@@ -215,7 +222,7 @@ Acceptance, each a case in `test_hit_report.py`, on rows written for the real re
 
 ### A2: the schedule writes one wrong-pad press for each left-out fill gem
 
-Executor (Opus), C++. Branch `claude/psb2-schedule`, cut from main. Owned files: `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`, `docs/clone-hero/03-timing.md`, `docs/clone-hero/04-fills.md`. Tests it may run: none, they need a build. Blockers: Question 2, because row O8 rests on the unfiled quote of row U8. Uses rows O1, O2, O3, O5, O6, O7, O8 and premises C1 to C4, C11, C12, C29 to C31, D1 to D4, G1, U8.
+Executor (Opus), C++. Branch `claude/psb2-schedule`, cut from main. Owned files: `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`, `docs/clone-hero/03-timing.md`, `docs/clone-hero/04-fills.md`. Tests it may run: none, they need a build. No blockers. Uses rows O1, O2, O3, O5, O6, O7, O8 and premises C1 to C4, C11, C12, C29 to C31, D1 to D4, G1, U8.
 
 For each chord `fill_gem_left_out` names, the schedule writes one more press row: rule `skip_fill`, no gems, one pad, aim 0, and the fill chord's `window_band`. The pad is picked as "Which pad" says, by calls to `first_judge_ms`, `last_judge_ms`, `lane_bit` and `Chord::activation_note`. The task adds no function to `src/core`. The gem itself is still left out, and the chord row's `declined` and `kept_gems` stay as they are.
 
@@ -233,9 +240,9 @@ Acceptance, each a test in `tests/test_schedule_from_engine.cpp` on real charts 
 
 ### B1: the margin, in the schedule
 
-Executor (Opus), C++. Same branch, after A2. Owned files: `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`, `docs/agents/clone-hero-mcp.md`. Tests it may run: none, they need a build. Blockers: A2, Question 1, and Question 2 for row U7. Uses rows O4, O5, O9, O10, O11 and premises C5 to C10, C27, C28, C30, G2, G3, U7.
+Executor (Opus), C++. Same branch, after A2. Owned files: `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`, `docs/agents/clone-hero-mcp.md`. Tests it may run: none, they need a build. Blockers: A2. Uses rows O4, O5, O9, O10, O11, O13, O14 and premises C5 to C10, C27, C28, C30, C32, G2, G3, U7.
 
-One constant in `tools/replay_schedule.h` holds the 5 ms, with the user's words beside it. The schedule applies "The rule" of Part B where it works out each banded press's aim and band. The schedule's `constants` object carries the constant out, so no reader types it again. `src/core` is not changed.
+One constant in `tools/replay_schedule.h` holds the 5 ms, with the user's words beside it. The header comments there and in `tools/replay_schedule.cpp` that say the schedule keeps no millisecond constant name it as the one exception. The schedule applies "The rule" of Part B and the same-pad line of "Where the margin meets chart order on one pad" where it works out each banded press's aim and band. It adds no gap between presses. The schedule's `constants` object carries the constant out, so no reader types it again. `src/core` is not changed.
 
 Acceptance, each a test in `tests/test_schedule_from_engine.cpp` over `testdata/input` unless it says otherwise. Every test reads the constant by name and never types 5. Each corpus test fails by name if the corpus holds no press of its kind.
 
@@ -244,6 +251,8 @@ Acceptance, each a test in `tests/test_schedule_from_engine.cpp` over `testdata/
 - Every press banded by `end_band` whose chart time is on or past the end has no aim, and its band's front is the constant after the latest `first_judge_ms` among its own chord and every earlier chord. A chart written for the test copies the shape of chords 32382 and 32383: a chord with a shorter side just before a squeeze-out. The test fails if the earlier chord's opening is dropped, and fails if the own front edge is dropped.
 - Every aim and every band the schedule writes lies inside its chord's `window_band`.
 - Every `plain`, `anchor` and `needs_no_timing` press has the band and aim the schedule gives it on main. The test compares with the owners (`window_band`, the split's anchor target), not with a saved file.
+- On one pad, taken in chart order, no two aimed presses are out of order or equal, and the aimless one of any pair is the one that does not carry the margin: for two end-judged presses the earlier, for a late gem followed by another press the later. One chart written for the test copies chords 2164 and 2165 (two same-pad presses within the constant of one end) and a second copies chords 15136 and 15137 (a late gem before a plain press on its pad). The test runs the schedule's own guard over the written file and gets no failure. It fails if the later press of the first pair loses its aim, and fails if a press that keeps its aim is judged later than the constant before its end.
+- A press that loses its aim keeps a band front at the constant after the latest `first_judge_ms` among its own chord and every earlier chord, and its band's back edge is unchanged.
 - A press that cannot be the constant clear of both its limits stops the schedule, and the stop names the chord and both limits. One chart written for it has the end less than twice the constant after the earliest point. A second has a late gem whose earliest point is less than the constant before its window's back edge.
 - The tests in `tests/test_replay_schedule.cpp` that pin a late gem's aim to its band's front are rewritten to the rule above.
 - `src/core`, `src/app`, `src/ui` and `src/pathbuilder` are not in the diff. The reviewer checks. That is the check that no engine judge time and no screen moves.
@@ -273,7 +282,7 @@ Acceptance:
 
 - The schedule writes a file, its replay is faithful and its total is the dump's. A stop goes to the user with the chord it names.
 - The file holds 355 `skip_fill` presses, one on each chord the LS1 schedule marks `declined`. A different count is reported, not adjusted.
-- The file's presses near an end match Part B's counts: 26 late gems, 391 moved aims and 364 moved band fronts, and the ten chords of the table read as the table says. A difference is reported, not adjusted.
+- The file's presses near an end match Part B's counts: 26 late gems, 391 moved aims and 364 moved band fronts, 115 presses that lost their aim to same-pad order, and the ten chords of the table read as the table says. A difference is reported, not adjusted.
 - The dry run exits zero, or every gem it names is shown to the user before LS2.
 - The report lists every press with no aim that waits behind a same-pad press aimed less than the constant before its own end. The go request for LS2 names them (run cause 22).
 
@@ -281,7 +290,7 @@ Acceptance:
 
 The main session shows this list in each go request. Causes 1 to 25 are the earlier plan's and still stand, except where a line below changes one.
 
-- Cause 22, now seen. A press sent before an earlier chord's window opens reaches no note and is an overhit. It cost two notes in LS1. Under Part B all eight presses that were exposed go no earlier than 5 ms after that window opens: chords 32383, 55466, 1041, 29414, 53575, 61912, 88129 and 97304. Chords 80649 and 94841 aim 46.82 and 50.79 ms after it. What stays open is the other side: 174 presses with no aim wait behind a same-pad press and can go down less than 5 ms before their end, or after it (Question 1).
+- Cause 22, now seen. A press sent before an earlier chord's window opens reaches no note and is an overhit. It cost two notes in LS1. Under Part B all eight presses that were exposed go no earlier than 5 ms after that window opens: chords 32383, 55466, 1041, 29414, 53575, 61912, 88129 and 97304. Chords 80649 and 94841 aim 46.82 and 50.79 ms after it. The other side is closed on this path: no press with no aim goes down later than 5 ms before its end, because the same-pad press ahead of it is moved earlier or loses its own aim (row R13). It stays open only if M1's file shows otherwise, and M1 lists any such press.
 - Cause 25, now measured. In LS1 the game activated 379 times against 306 planned.
 
 New with this plan:
@@ -327,9 +336,7 @@ Pass: the game's recorded score equals the schedule's replay total and the setti
 
 ## Questions
 
-1. **Two presses on one pad inside the last 5 ms before an end.** At 109 places on this path two chords with a note on the same pad both sit less than 5 ms before the same Star Power end. The first is chords 2164 and 2165, both with a red note, with the end at 8,203.34 ms. The game hits notes on one pad in chart order (TM-50), so both presses cannot be 5 ms before the end. At 5 more places a squeeze-out's late gem, moved 5 ms after its end, lands after the next chord's press on its pad (first: the kicks of chords 15136 and 15137). And 174 presses with no aim wait behind a same-pad press that aims 5 ms or less before their own end. What should these presses do? As the plan stands the schedule stops at chord 2165 and writes no file, so there is no LS2.
-
-2. **File the two corrections.** Quotes 4 and 5 under "What the user asked for" are in no rulings file and no session card, so no plan row can cite them yet. File them? Nothing on screen or in a run changes.
+None. The user's rulings 4 and 5 are filed (rows U7, U8) and settle Parts A and B. The same-pad order under the margin is answered by the schedule's guard and the kit agent (row C32), and the count that would have been a run risk is zero on LS1 (row R13).
 
 ## Out of scope
 
@@ -358,7 +365,8 @@ The brief asked the planner to write this map. Every row names an owner or the c
 | O10: How far clear of a real squeeze limit should a press aim? | The number is the user's, filed. Each limit has its owner: the end, O4; the press's own window, O5; an earlier chord's window opening, O11. | The user: "for the squeeze window, i will allow one arbitrary number - aim for a 5ms safety margin" | found: the ruling gives the number, the owners give the limits |
 | O11: Can the game reach this chord yet, or is an earlier chord's window still closed? | `first_judge_ms`, `src/core/note_window.h:64`, asked of each earlier chord. A chord's window has opened when the clock is at or past that time. TM-50 states the game's walk exit. | "The earliest and latest song time a press of the chord at `chord_ms` with side `side_ms` may be judged at and still hit it (TM-27: equal is inside)." TM-50: "The walk also ends at the first chord whose window has not opened, so a chord past it is not in the array that update and no press can reach it." | found, by call |
 | O12: Did the game credit this phrase? | `_check_phrase_rises`, `tools/ch_probe/experiments/sp_compare.py:394` | "phrase rises: each phrase-end chord's own rise in the SP amount" | found, tool only |
-| O13: Are the presses on one pad in chart order? | `pad_press_order_failure`, `src/core/pad_order.h:108-114`, for the schedule's aimed presses. The kit agent keeps the same order in the run for every press. | "it returns the place of the first chord whose press is outside its own window ... or is not strictly after the press before it" | found; where it meets the margin is Question 1 |
+| O13: Are the presses on one pad in chart order? | `pad_press_order_failure`, `src/core/pad_order.h:108-114`, for the schedule's aimed presses. The kit agent keeps the same order in the run for every press. | "it returns the place of the first chord whose press is outside its own window ... or is not strictly after the press before it" | found; where it meets the margin, "Where the margin meets chart order on one pad" |
+| O14: Who puts presses on one pad in chart order inside a run, and with what gap between them? | The kit agent: `waitsOnPad`, `tools/ch_mcp/agent/press_schedule.ts:393-405`, and the schedule's guard (O13). Neither holds a millisecond gap: the guard asks "strictly after", the kit agent waits for the earlier press to be settled. A grep of `tools/replay_schedule.*`, `src/core/pad_order.*` and `tools/ch_mcp/agent/press_schedule.ts` for a same-pad step found none. | "an entry waits while an earlier entry on one of its elements is still pending." | found; no gap exists, so the plan adds none |
 
 ## Promise map
 
@@ -382,6 +390,7 @@ The brief asked the planner to write this map. Every row names an owner or the c
 | A press that cannot be 5 ms clear of both limits stops the schedule and names the chord | "The rule" | B1 | two tests on charts written for them |
 | The engine is not touched, so no judge time and no screen moves | "What moves" | A2, B1 | reviewer checks `src/core`, `src/app`, `src/ui` and `src/pathbuilder` are not in either diff |
 | The ten chords read as the table says, and the counts of moved presses hold | "The ten chords" | M1 | M1 reads them from the new file and reports any difference |
+| On one pad the press that does not carry the margin loses its aim, so no two presses are equal or out of order and no gap is made up | "Where the margin meets chart order on one pad" | B1 | written charts shaped like chords 2164/2165 and 15136/15137, the guard run over the file; M1 reads the 115 |
 | The player and dry run carry a press with no gem, and the scheduler is unchanged | A3 | A3 | the four test files; reviewer checks the diff |
 | The hit trace holds no address of its own and refuses on a mismatch | Part C | C1 | reviewer's grep; the two refusals read against `misstrace.ts` |
 | The hit trace replaces no return address | Part C | C1 | reviewer's grep for `onLeave` |
@@ -394,7 +403,7 @@ The brief asked the planner to write this map. Every row names an owner or the c
 | The six ready-but-missed gems are explained or not | Part A | LS1 | LS1's report gives each one's flag word |
 | The trace's cost in frame time is measured before LS2 relies on it | Part C | LS1 | LS1's report gives the frame steps beside psb-ls1's |
 | The schedule holds 355 wrong-pad presses for this path | M1 | M1 | M1 counts them against the LS1 schedule's `declined` chords |
-| Every press that same-pad order holds to under 5 ms before its end is named before LS2 | Run cause 22 | M1 | M1's report line and the LS2 go request |
+| Every press with no aim that waits behind a same-pad press is judged no later than 5 ms before its end | Run cause 22 | M1 | M1's report line lists any that is not; the go request for LS2 names them |
 | Every known run risk is shown before each run | Known causes | LS1, LS2 | the go request holds the list |
 | No step chains two never-tried calls | The live steps | PRE1 | each `Calls:` line; PRE1 splits LS1 if a seen marker fails |
 | A failed run is not repeated | LS1, LS2 | LS1, LS2 | each step's cap of one run |
@@ -438,6 +447,7 @@ The brief asked the planner to write this map. Every row names an owner or the c
 | C29: `same_pad_walk` walks the pads of notes the moved chord has, and throws on a note place the chord lacks. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\src\core\pad_order.cpp:73-76` `is not in the moved chord` | checked 2026-11-28 |
 | C30: A window opens at the chord's time less its side and closes at the chord's time plus its side. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\src\core\note_window.cpp:49-50` `double first_judge_ms(double chord_ms, double side_ms) { return chord_ms - side_ms; }` | checked 2026-11-28 |
 | C31: `window_band` is a chord's whole window. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\src\core\squeeze_split.cpp:95-96` `Band window_band(double chord_ms, double side_ms) {` | checked 2026-11-28 |
+| C32: Neither the schedule, its guard nor the kit agent holds a millisecond gap between same-pad presses. | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\replay_schedule.h:17-18` `The schedule keeps no millisecond constant of its` and `C:\Users\Patrick\Downloads\Hydra\hydra-test\src\core\pad_order.cpp:155` `before && !(*before < h.judge_ms)` and `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_mcp\agent\press_schedule.ts:393-405` `waitsOnPad` | checked 2026-11-28, a grep of the three files for a pad step found none |
 | D1: A press goes to the first unhit note on its pad in the open windows, and the walk stops at the first chord whose window has not opened. | data | `TM-50` `The walk also ends at the first chord whose window has not opened` | checked 2026-11-28 |
 | D2: A pad no note took goes to a fill's activation gem in the window, when Star Power can activate, and the gem is hit without activating. | data | `TM-50` `it is then hit through slot 11 without activating` and `SP-20` `A press on the wrong pad while a fill-end note is in the window also hits that note, without activating.` | checked 2026-11-27 |
 | D3: A press on the gem's own pad, while Star Power can activate, activates and then hits the gem. | data | `TM-50` `first calls the activation (slot 14, FL-31) and then hits the note` | checked 2026-11-28 |
@@ -458,12 +468,13 @@ The brief asked the planner to write this map. Every row names an owner or the c
 | R8: The schedule bands 5,475 presses near an end: 5,432 `sp_end`, 16 `squeeze_out_inside`, 26 `squeeze_out_late` and 1 `squeeze_in`. 364 have no aim, 391 more aim less than 5 ms before their band's last point, and the narrowest band and the smallest anchor room are 43.70 ms. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\schedule.json` | checked 2026-11-28, the rule counts, 364 and 391 counted again by script; the 43.70 is the 2026-11-27 count |
 | R9: LS1's last traced miss was on frame 1,284,865. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\misses-1.csv` | checked 2026-11-27 |
 | R10: The ten chords' gems, rules, chart times, window edges, band edges and earlier chords' window fronts are as "The ten chords" gives them. In each of the six squeeze-outs the cymbals are `squeeze_out_inside` with no aim and the kick is `squeeze_out_late`. Each of chords 1041, 29414, 53575, 61912, 88129 and 97304 has an earlier press on one of its pads that is due after its new band front. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\schedule.json` | checked 2026-11-28, read by script, each chord's rows printed |
-| R11: Under Part B's rule on this schedule: 26 late gems move 5 ms later, all 26 limited by their end, the least room to a window back 38.70 ms (chord 92196); 391 aims move earlier by 0.05 to 4.99 ms; 364 band fronts move later, 356 by 5 ms and 8 by 7.11 to 27.55 ms; 340 of the 364 wait on an earlier same-pad press past their new front, 174 of them on one aimed 5 ms or less before their own end; no press has its own two limits under 10 ms apart; 109 same-pad pairs get one aim and 5 more come out of chart order. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\schedule.json` | checked 2026-11-28, worked by script from the file's chart times, sides and bands; the new schedule does not exist yet, and M1 reads these again from it |
+| R11: Under Part B's rule on this schedule: 26 late gems move 5 ms later, all 26 limited by their end, the least room to a window back 38.70 ms (chord 92196); 391 aims move earlier by 0.05 to 4.99 ms; 364 band fronts move later, 356 by 5 ms and 8 by 7.11 to 27.55 ms; 340 of the 364 wait on an earlier same-pad press past their new front, 174 of them on one aimed 5 ms or less before their own end (row R13 settles these); no press has its own two limits under 10 ms apart. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\schedule.json` | checked 2026-11-28, worked by script from the file's chart times, sides and bands; the new schedule does not exist yet, and M1 reads these again from it |
 | R12: At the 355 left-out chords' chart times, a fixed pad outside the chord is on a later chord with an open window at 2 fills for pad 0x8, 47 for the kick, 48 for 0x10, 49 for 0x80, 54 for 0x4, 107 for 0x40, 121 for 0x20 and 270 for red; chord 2435 has red and pad 0x40 and its window opens at 8,974.82 ms; every fill has a free pad, the fewest is 1 at 8 fills, with the kick counted or not; no fill has an earlier chord with a press still due. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\schedule.json` | checked 2026-11-28, counted by script |
+| R13: Under Part B's rule and the same-pad line, worked on LS1's schedule: 115 presses lose their aim (107 end-judged, 8 plain); after that no press is outside its own window or past its end, none the squeeze depends on is pushed off its aim, and none judged by an end is judged later than 5 ms before it. Chords 2164 (no aim) and 2165 (aim 8,198.34); 15136 (aim 56,460.19) and 15137 (no aim). The model treats the gap between two same-pad presses as no time, since the file holds none. | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\schedule.json` | checked 2026-11-28, worked by script from the file's chart times, sides and bands; M1 reads it again from the new file |
 | U2: The six ready-but-missed fill gems carried no activation flag, because the game never spawned their fills. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\misses-1.csv` holds no flag column | LS1; blocks nothing |
 | U3: The 200 left-out gems with no miss row were each hit by a later press on their pad, and the 73 extra activations came from those hits. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\press-1.csv` does not say which note a press took | LS1; blocks nothing |
 | U4: The hit trace's hooks do not lengthen the game's frames enough to move presses. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\frame_clock-1.csv` is the run without it | LS1; blocks nothing |
 | U5: The psb-ls1 run was made with `ch_start(human=True)`, `ch_run_chart`, `ch_wait_stats` and `ch_stop`. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\psb-ls1\launch-20261127-230602.jsonl` shows a launch at speed 5000 and names no tool call | PRE1 |
 | U6: The first bytes of the four hooked methods, and the names of the note's flag field and the engine's pressed-pads field, as the dump and the DLL give them. | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-test\tools\ch_mcp\miss_trace.json` holds them only for the miss handler | C1 |
-| U7: The user said the margin is 5 ms on top of whatever the squeeze already calls for (quote 4). | unchecked | `C:\Users\Patrick\.claude\projects\C--Users-Patrick-Downloads-Hydra-hydra-test\f9168c5d-7bc2-4d96-9801-f74e80492779.jsonl` holds the words; `C:\Users\Patrick\Downloads\Hydra\hydra-test\docs\agents\rulings\clone-hero.md` does not | question 2 |
-| U8: The user said the wrong pad needs no new code, only a different pick (quote 5). | unchecked | `C:\Users\Patrick\.claude\projects\C--Users-Patrick-Downloads-Hydra-hydra-test\f9168c5d-7bc2-4d96-9801-f74e80492779.jsonl` holds the words; `C:\Users\Patrick\Downloads\Hydra\hydra-test\docs\agents\rulings\clone-hero.md` does not | question 2 |
+| U7: The user said the margin is 5 ms on top of whatever the squeeze already calls for. | ruling | `C:\Users\Patrick\Downloads\Hydra\hydra-test\docs\agents\rulings\clone-hero.md:68` `that means 5ms on top of whatever the squeeze already calls for` | checked 2026-11-28 |
+| U8: The user said the wrong pad needs no new code, only a different pick. | ruling | `C:\Users\Patrick\Downloads\Hydra\hydra-test\docs\agents\rulings\clone-hero.md:69` `hydra already knows what the activation chord is. you just need to pick something different` | checked 2026-11-28 |
