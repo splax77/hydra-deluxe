@@ -924,6 +924,47 @@ target_compile_definitions(hydra_replay PRIVATE
     HYDRA_INPUT_DIR="${CMAKE_SOURCE_DIR}/testdata/input"
 )
 
+# ---- frida_probe: frida-core from C++ (not a test; built on demand) -------
+# Attaches to a process through frida-core and reads one module's base
+# address; tools/frida_probe/main.cpp says what it prints. frida-core comes as
+# a prebuilt devkit that is never committed. The build step below downloads it
+# into this build folder and refuses it unless its SHA-256 is the pinned one
+# (tools/frida_probe/fetch_devkit.cmake). Only building frida_probe runs that
+# step, so an ordinary build, and CI, never download it.
+set(FRIDA_DEVKIT_VERSION 17.18.0)
+set(FRIDA_DEVKIT_URL
+    "https://github.com/frida/frida/releases/download/${FRIDA_DEVKIT_VERSION}/frida-core-devkit-${FRIDA_DEVKIT_VERSION}-windows-x86_64.tar.xz")
+# PLACEHOLDER, not a hash: nobody has pinned the devkit's SHA-256 yet. The
+# fetch step refuses to download anything while this line holds no 64-digit
+# hex hash. Put the hash Frida publishes for the file above here, and say in
+# the commit where it was read.
+set(FRIDA_DEVKIT_SHA256 "PLACEHOLDER_SHA256_NOT_PINNED")
+set(FRIDA_DEVKIT_DIR "${CMAKE_BINARY_DIR}/_deps/frida-core-devkit-${FRIDA_DEVKIT_VERSION}")
+# The stamp's name holds the pin, so a changed pin runs the check again.
+set(FRIDA_DEVKIT_STAMP "${FRIDA_DEVKIT_DIR}/checked-${FRIDA_DEVKIT_SHA256}.stamp")
+add_custom_command(
+    OUTPUT "${FRIDA_DEVKIT_STAMP}"
+    BYPRODUCTS "${FRIDA_DEVKIT_DIR}/frida-core.h" "${FRIDA_DEVKIT_DIR}/frida-core.lib"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${FRIDA_DEVKIT_DIR}"
+    COMMAND "${CMAKE_COMMAND}"
+            "-DFRIDA_DEVKIT_URL=${FRIDA_DEVKIT_URL}"
+            "-DFRIDA_DEVKIT_SHA256=${FRIDA_DEVKIT_SHA256}"
+            "-DFRIDA_DEVKIT_ARCHIVE=${FRIDA_DEVKIT_DIR}/frida-core-devkit-${FRIDA_DEVKIT_VERSION}-windows-x86_64.tar.xz"
+            "-DFRIDA_DEVKIT_DIR=${FRIDA_DEVKIT_DIR}"
+            "-DFRIDA_DEVKIT_STAMP=${FRIDA_DEVKIT_STAMP}"
+            -P "${CMAKE_SOURCE_DIR}/tools/frida_probe/fetch_devkit.cmake"
+    DEPENDS "${CMAKE_SOURCE_DIR}/tools/frida_probe/fetch_devkit.cmake"
+    COMMENT "Fetching and checking the frida-core devkit ${FRIDA_DEVKIT_VERSION}"
+    VERBATIM)
+add_custom_target(frida_devkit DEPENDS "${FRIDA_DEVKIT_STAMP}")
+add_executable(frida_probe EXCLUDE_FROM_ALL tools/frida_probe/main.cpp)
+add_dependencies(frida_probe frida_devkit)
+# SYSTEM: frida-core.h carries GLib's headers, which are not ours to hold to
+# the /W4 /WX of hydra_warnings.
+target_include_directories(frida_probe SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
+target_include_directories(frida_probe PRIVATE third_party/json)
+target_link_libraries(frida_probe PRIVATE hydra_warnings "${FRIDA_DEVKIT_DIR}/frida-core.lib")
+
 # ---- CLI end-to-end tests ------------------------------------------------
 # tests/test_cli.cpp (one of the globbed sources above) runs the two console
 # tools and hydra_replay as real processes, so building the tests builds the
