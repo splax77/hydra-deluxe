@@ -1,6 +1,6 @@
 """The runner of hydra_mutate: one mapping run, then one fresh process per bug.
 
-The rewriter (rewrite.py) writes the switched copies and mutants.json into
+The rewriter (hydra_mutate rewrite) writes the switched copies and mutants.json into
 the mutation build folder, and the main session builds hydra_tests from them
 with the mutation preset. This script then drives that one build:
 
@@ -78,7 +78,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-MUTANTS_FORMAT = 1  # the mutants.json format rewrite.py writes (its FORMAT)
+MUTANTS_FORMAT = 1  # the mutants.json format hydra_mutate rewrite writes (its FORMAT)
 
 # hydra_tests' exit codes: doctest's own 0 (all passed) and 1 (some failed).
 # Any other code (tests/run_guard.h's refusal, a crash the C runtime ends)
@@ -102,8 +102,7 @@ def test_timeout_seconds(baseline_seconds: float) -> float:
     in session 60c3a576 ("own time plus 5s"), for this tool in place of the
     PIT formula of D82 item 3 (docs/audit/2026-10-03-fix-decisions.md).
     `baseline_seconds` is how long the same tests took with every switch
-    off; clean_seconds says how run.py adds it up. tools/mutate/py_mutate.py
-    calls this too, with its own clean time of the modules a bug run loads.
+    off; clean_seconds says how run.py adds it up.
     """
     return baseline_seconds + 5.0
 
@@ -116,9 +115,9 @@ TIME_LIMIT_RULE = "each bug run's clean time (clean_seconds) plus 5 s (test_time
 
 
 def read_mutants(path: Path) -> dict:
-    """mutants.json as rewrite.py wrote it; stops on a missing, partial or other-format file."""
+    """mutants.json as hydra_mutate rewrite wrote it; stops on a missing, partial or other-format file."""
     if not path.is_file():
-        raise RunError(f"run.py: no {path}; run tools/mutate/rewrite.py and build first")
+        raise RunError(f"run.py: no {path}; run hydra_mutate rewrite and build first")
     listing = json.loads(path.read_text(encoding="utf-8"))
     if listing.get("format") != MUTANTS_FORMAT:
         raise RunError(f"run.py: {path} is format {listing.get('format')}, not {MUTANTS_FORMAT}")
