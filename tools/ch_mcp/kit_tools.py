@@ -1085,6 +1085,12 @@ HIT_TRACE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hit_t
 HIT_TRACE_START_TYPE = "hit_trace_start"
 HIT_TRACE_COUNT_TYPE = "hit_trace_count"
 HIT_TRACE_STOP_TYPE = "hit_trace_stop"
+# How long hit_trace_stop gets to answer. Its reply holds every row of the play
+# (about 142,000 hit rows of 7 numbers in a full song, several megabytes of
+# JSON), which the agent builds and sends in one message and Python reads, so
+# KIT_PRESS_CAP_S, sized for one press, would cut it off. It is a ceiling: a
+# gone agent still fails at once through the session's own check.
+HIT_TRACE_STOP_CAP_S = 60
 HIT_TRACE_FIELDS = {
     "hit": ("note_time_s", "pad", "flags", "state_at_entry", "engine_pads",
             "engine_clock_s", "frame"),
@@ -1264,9 +1270,12 @@ class GamePlayer:
     def hit_trace(self, message: dict) -> dict:
         """Post one hit trace message (hit_trace_start_message, or
         {"type": HIT_TRACE_COUNT_TYPE} or {"type": HIT_TRACE_STOP_TYPE}) and
-        return the agent's reply, the way miss_trace does."""
+        return the agent's reply, the way miss_trace does; the stop gets
+        HIT_TRACE_STOP_CAP_S, the rest KIT_PRESS_CAP_S."""
+        stop = message.get("type") == HIT_TRACE_STOP_TYPE
         with self._lock:
-            return self._agent.request(message, KIT_PRESS_CAP_S)
+            return self._agent.request(message,
+                                       HIT_TRACE_STOP_CAP_S if stop else KIT_PRESS_CAP_S)
 
     def close(self) -> None:
         self._agent.listen(None)

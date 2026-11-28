@@ -1585,6 +1585,15 @@ class FakeListenAgent:
 
 
 class GamePlayerTest(unittest.TestCase):
+    def test_the_hit_trace_stop_waits_longer_than_a_press_for_its_big_reply(self):
+        agent = FakeListenAgent()
+        player = K.GamePlayer(agent)
+        player.hit_trace({"type": K.HIT_TRACE_COUNT_TYPE})
+        player.hit_trace({"type": K.HIT_TRACE_STOP_TYPE})
+        self.assertEqual([cap for _m, cap in agent.requests],
+                         [K.KIT_PRESS_CAP_S, K.HIT_TRACE_STOP_CAP_S])
+        self.assertGreater(K.HIT_TRACE_STOP_CAP_S, K.KIT_PRESS_CAP_S)
+
     def test_events_queue_in_the_order_the_agent_sent_them(self):
         agent = FakeListenAgent()
         player = K.GamePlayer(agent)
