@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/strutil.h"
 #include "handoff/git_lookup.h"
 #include "handoff/handoff_scrape.h"
 #include "handoff_test_util.h"
@@ -22,7 +23,7 @@
 namespace {
 
 using handofftest::replaced;
-using handofftest::starts_with;
+using hydra::starts_with;
 
 // The commit that added the preview-score handoff, and the handoff's path.
 // The handoff has no Claims table, so it is read in scrape mode.

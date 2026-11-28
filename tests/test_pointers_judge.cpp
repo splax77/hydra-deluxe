@@ -14,7 +14,9 @@
 #include <string>
 #include <vector>
 
+#include "core/strutil.h"
 #include "core/winstr.h"
+#include "handoff_test_util.h"
 #include "precheck/git_text.h"
 #include "source_tree.h"
 #include "temp_util.h"
@@ -23,7 +25,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-std::string repo_root() { return sourcetree::root().u8string(); }
+using handofftest::repo_root;
 
 std::string repo_path(const std::string& rel) { return hydra::join_folder(repo_root(), rel); }
 
@@ -69,7 +71,7 @@ std::string git_show_path(const std::string& line) {
     return line.substr(colon + 1, line.find('`', colon) - colon - 1);
 }
 
-bool starts_with(const std::string& s, const std::string& head) { return s.compare(0, head.size(), head) == 0; }
+using hydra::starts_with;
 
 }  // namespace
 

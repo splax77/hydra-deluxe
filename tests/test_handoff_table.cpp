@@ -11,17 +11,18 @@
 #include <string_view>
 #include <vector>
 
+#include "core/strutil.h"
 #include "handoff/git_lookup.h"
 #include "handoff/handoff_table.h"
-#include "pointers/doc_names.h"
 #include "handoff_test_util.h"
+#include "pointers/doc_names.h"
 #include "source_tree.h"
 
 namespace {
 
 using handofftest::committed_handoff;
 using handofftest::replaced;
-using handofftest::starts_with;
+using hydra::starts_with;
 
 // A handoff whose Claims table holds path, state and ruling rows.
 std::string docs_gaps_handoff() {

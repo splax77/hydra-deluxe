@@ -13,16 +13,15 @@
 
 namespace handofftest {
 
+// This repo's work tree, as UTF-8.
+inline std::string repo_root() { return sourcetree::root().u8string(); }
+
 // A handoff as it was committed, read with `git show <rev>` where rev is
 // `<commit>:<path>`.
 inline std::string committed_handoff(const std::string& rev) {
     const doctext::GitRun r = doctext::run_git(sourcetree::root().u8string(), {"show", rev});
     REQUIRE(r.exit_code == 0);
     return r.out;
-}
-
-inline bool starts_with(std::string_view s, std::string_view prefix) {
-    return s.substr(0, prefix.size()) == prefix;
 }
 
 // The text with its first `from` replaced by `to`.

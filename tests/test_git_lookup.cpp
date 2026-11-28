@@ -14,6 +14,7 @@
 
 #include "core/winstr.h"
 #include "handoff/git_lookup.h"
+#include "handoff_test_util.h"
 #include "precheck/git_text.h"
 #include "precheck_fixture.h"
 #include "source_tree.h"
@@ -21,7 +22,7 @@
 
 namespace {
 
-std::string repo_root() { return sourcetree::root().u8string(); }
+using handofftest::repo_root;
 
 // The full hash git gives a revision of this repo.
 std::string rev(const std::string& dir, const std::string& name) {
