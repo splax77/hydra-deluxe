@@ -30,8 +30,10 @@ Usage:
         --press-log press-1.csv --schedule schedule.json
         --watch sp_watch-1.csv --score score.json --resolution 192 [--width 64]
 
-Exit code 0 once the report printed, whatever it lists; 2 when a file could
-not be read, with the reason as the last line.
+While it runs it prints one line per finished step to stderr, with the
+seconds so far. Exit code 0 once the report printed, whatever it lists; 2
+when a file could not be read, with the reason as the last line; 3 when it
+is still running after TIME_LIMIT_S.
 """
 
 from __future__ import annotations
@@ -41,6 +43,8 @@ import bisect
 import csv
 import os
 import sys
+import threading
+import time
 from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
@@ -215,13 +219,17 @@ def break_lines(breaks: Sequence[TraceRow], misses: Sequence[TraceRow],
                 overhits: Sequence[TraceRow]) -> List[str]:
     """Each combo break beside the misses and overhits on its frame, or
     named unexplained when its frame has neither."""
+    on_frame: dict = {}
+    for m in misses:
+        if m.values["outcome"] == KT.MISS_OUTCOME_MISSED:
+            on_frame.setdefault(m.frame, []).append(
+                f"the miss of the note at {sp_compare.format_ms(float(m.values['note_time_ms']))} "
+                f"on pad {m.values['pad']}")
+    for o in overhits:
+        on_frame.setdefault(o.frame, []).append(f"the overhit of pads 0x{_int(o.values['pads']):X}")
     out = []
     for row in breaks:
-        beside = [f"the miss of the note at {sp_compare.format_ms(float(m.values['note_time_ms']))} "
-                  f"on pad {m.values['pad']}" for m in misses
-                  if m.frame == row.frame and m.values["outcome"] == KT.MISS_OUTCOME_MISSED]
-        beside += [f"the overhit of pads 0x{_int(o.values['pads']):X}" for o in overhits
-                   if o.frame == row.frame]
+        beside = on_frame.get(row.frame, [])
         head = (f"streak {row.values['streak_before']} broken at "
                 f"{sp_compare.format_ms(row.clock_ms)} (frame {row.frame})")
         out.append(f"{head}: beside {'; '.join(beside)}" if beside
@@ -241,6 +249,8 @@ def off_phrase_lines(report: sp_compare.Report, score_chords: Sequence[dict], re
     """For each OFF phrase end, every trace row whose chord
     (sp_compare._landed_index) lies after the phrase end before it, up to its
     own, in clock order."""
+    if not off_phrase_ends(report, score_chords):
+        return []
     chord_ms = [c["ms"] for c in score_chords]
     landed = [(sp_compare._landed_index(score_chords, chord_ms, r.clock_ms, reach), r)
               for r in sorted(rows, key=lambda r: (r.clock_ms, r.frame))]
@@ -261,33 +271,75 @@ def _section(title: str, lines: List[str]) -> List[str]:
     return [f"{title}: {len(lines) if lines else 'none'}"] + ["  " + line for line in lines]
 
 
+class Stages:
+    """Prints one line per finished step, with the seconds since the report
+    started, so a long report shows where it is while it runs."""
+
+    def __init__(self, out=None):
+        self.out = out
+        self.start = time.monotonic()
+
+    def done(self, what: str) -> None:
+        if self.out is not None:
+            print(f"[{time.monotonic() - self.start:6.1f} s] {what}", file=self.out, flush=True)
+
+
 def report(*, hits_csv: str, misses_csv: str, press_log: str, schedule_json: str,
            watch_csv: str, score_json: str, resolution: int,
-           width: int = sp_compare.DEFAULT_WIDTH) -> str:
+           width: int = sp_compare.DEFAULT_WIDTH, stages: Optional[Stages] = None) -> str:
     """The whole report as text. Raises what the readers raise for a file
-    they cannot read."""
+    they cannot read. `stages`, when given, gets a line after each step."""
+    st = stages or Stages()
     trace = load_hit_rows(hits_csv)
+    st.done(f"read {len(trace)} hit trace rows")
     misses = load_miss_rows(misses_csv)
+    st.done(f"read {len(misses)} miss trace rows")
     by_frame = presses_by_frame(press_log)
+    st.done(f"read the press log ({len(by_frame)} frames with a press)")
     chords = play_chart.load_schedule(schedule_json).chords
+    st.done(f"read the schedule ({len(chords)} chords)")
     of = {kind: [r for r in trace if r.kind == kind] for kind in KT.HIT_TRACE_FIELDS}
     granted = _granted(misses)
     reach, _source = sp_compare.run_reach(schedule_json, press_log)
+    st.done("worked out each chord's press reach")
     score = sp_compare.load_score(score_json)
+    st.done("read the score")
     sp = sp_compare.compare(sp_compare.load_watch_rows(watch_csv), score,
                             resolution=resolution, width=width, reach=reach)
+    st.done("ran sp_compare")
     lines = [f"Hit report: {len(of[HIT])} hits, {len(of[OVERHIT])} overhits, "
              f"{len(of[BREAK])} combo breaks, {len(of[ACTIVATION])} activations, "
              f"{len(misses)} miss trace rows"]
     lines += _section("Hits on a chord no press of their frame was sent for",
                       steal_lines(of[HIT], granted, by_frame, chords))
+    st.done("listed the hits on another chord")
     lines += _section("Hits the miss handler granted", grant_lines(of[HIT], granted, chords))
     lines += _section("Overhits", overhit_lines(of[OVERHIT], by_frame))
     lines += _section("Combo breaks", break_lines(of[BREAK], misses, of[OVERHIT]))
+    st.done("listed the grants, overhits and combo breaks")
     off = off_phrase_lines(sp, score["chords"], reach, trace + misses, chords)
     lines += [f"Phrases sp_compare marks OFF: "
               f"{len(off_phrase_ends(sp, score['chords'])) or 'none'}"] + off
+    st.done("listed the OFF phrases")
     return "\n".join(lines)
+
+
+# The user's limit for one report: a report still running after it has
+# failed and needs a new design, not more time.
+TIME_LIMIT_S = 60.0
+
+
+def _stop_at_limit(limit_s: float) -> threading.Timer:
+    """A timer that ends the process with exit code 3 once `limit_s` has
+    passed, saying so, whatever step the report is in."""
+    def over() -> None:
+        print(f"hit report not made: still running after the {limit_s:g} s limit",
+              file=sys.stderr, flush=True)
+        os._exit(3)
+    timer = threading.Timer(limit_s, over)
+    timer.daemon = True
+    timer.start()
+    return timer
 
 
 def main(argv=None) -> int:
@@ -303,13 +355,17 @@ def main(argv=None) -> int:
     ap.add_argument("--width", type=int, choices=(32, 64), default=sp_compare.DEFAULT_WIDTH,
                     help="which sp_amount and sp_max columns sp_compare reads")
     args = ap.parse_args(argv)
+    timer = _stop_at_limit(TIME_LIMIT_S)
     try:
         text = report(hits_csv=args.hits, misses_csv=args.misses, press_log=args.press_log,
                       schedule_json=args.schedule, watch_csv=args.watch,
-                      score_json=args.score, resolution=args.resolution, width=args.width)
+                      score_json=args.score, resolution=args.resolution, width=args.width,
+                      stages=Stages(sys.stderr))
     except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        timer.cancel()
         print(f"hit report not made: {type(e).__name__}: {e}")
         return 2
+    timer.cancel()
     print(text)
     return 0
 

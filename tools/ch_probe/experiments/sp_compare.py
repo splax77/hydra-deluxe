@@ -519,6 +519,23 @@ def _check_sp_max(report: Report, rows: list, max_col: str,
     report.check(values == [want], f"sp_max {shown}; {beside}")
 
 
+_WIDEST_LEAD: dict = {}
+
+
+def _widest_lead(chords: list, reach: dict) -> float:
+    """How far before its chord the earliest press in `reach` lands, over
+    every chord. It reads every chord, so it is worked out once per chord
+    list and reach: a full run asks _landed_index once per game event."""
+    key = (id(chords), id(reach))
+    held = _WIDEST_LEAD.get(key)
+    if held is None or held[0] is not chords or held[1] is not reach:
+        lead = max([0.0] + [c["ms"] - reach[c["index"]].earliest_ms
+                            for c in chords if c["index"] in reach])
+        held = (chords, reach, lead)
+        _WIDEST_LEAD[key] = held
+    return held[2]
+
+
 def _landed_index(chords: list, chord_ms: list, at_ms: float, reach: dict) -> int:
     """The position in `chords` of the chord a game event at `at_ms` belongs
     to, or -1 when it belongs to none: the latest chord whose first press
@@ -529,9 +546,7 @@ def _landed_index(chords: list, chord_ms: list, at_ms: float, reach: dict) -> in
         first = _first_press_ms(reach, chord)
         return first is None or first > at_ms
     # No chord after the one the widest early press reaches can qualify.
-    widest_lead = max([0.0] + [c["ms"] - reach[c["index"]].earliest_ms
-                               for c in chords if c["index"] in reach])
-    i = bisect.bisect_right(chord_ms, at_ms + widest_lead) - 1
+    i = bisect.bisect_right(chord_ms, at_ms + _widest_lead(chords, reach)) - 1
     while i >= 0 and too_late(chords[i]):
         i -= 1
     return i
