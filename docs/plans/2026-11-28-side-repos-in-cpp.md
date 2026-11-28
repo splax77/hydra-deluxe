@@ -2,17 +2,19 @@
 
 Written 2026-11-28 by a planning agent, task NP-SR2-plan, session 445c375e-faf9-42a2-96b8-c3ea08a99909. Nothing here has started. Every task waits for the user's yes.
 
+Revised 2026-11-28 by a planning agent, task NP-SR2-novideo-plan, same session, after the user typed: "i cleaned out my videos folder a while ago, there shouldnt be any code that relies on a specific video existing". The revision removes the regression list, task V0 and every test or proof that needed a named video. The main session decided the proof standard written here.
+
 This is task SR2 of the parent plan, `docs/plans/2026-11-28-no-python.md` on branch `claude/no-python-plan`. It is the C++ design that replaces the Python in `C:\Users\Patrick\Downloads\Hydra\video-tools` and `C:\Users\Patrick\Downloads\Hydra\squeeze-tools`.
 
 ## Read this first
 
-Four things decide how much of this plan can start.
+Four things decide how much of this plan can start or how it is proved.
 
 **The squeeze tool's whole job has no engine owner.** `squeeze_scout.py` exists to list Star Power phrases farther than 500 ms from a Star Power end. Hydra's engine stops at 500 ms on purpose (row P1). No engine code answers "which far phrases could still be squeezed, and how hard". The scout found none and the verifier confirmed it (row S-O24). So the squeeze tool's rebuild waits for question 1. Nothing is written to fill the gap.
 
 **The video tool splits cleanly in two, but its middle is missing from the map.** Reading pixels and audio is one half, and it goes behind the wall. The other half decides game things: which activations the player used, where each Star Power window ended, what each lost point was. The scout's map has rows for the engine values that half reads, but no rows for the questions it answers with them. The scout said so in its notes. A planner may not fill those rows, so task SM0 sends a scout for them, and the Hydra-side check command waits.
 
-**The nine reference videos are not at the paths `refs.json` names.** `refs.json` puts all nine under `C:\ytdl\videos`. That folder holds 15 files today and none of the nine (row P20). The parent plan's switch test needs every one of them. Task V0 is the main session finding them before any comparison is planned around them.
+**Nothing relies on a specific video existing.** The user cleaned out the videos folder, and the plan no longer asks whether any video the Python's regression list `refs.json` names is still on the machine. So `hydra_fcvideo` has no `refs` command. Nothing in Hydra reads `refs.json`, and no code, test or data file names a video path or a video id. `refs.json` is not copied into Hydra; it goes with the Python in SR3. The video tool's tests use only real inputs that live in the repo, and no test opens a video file. The comparison with the Python, CMP-V, is a one-off check the main session runs before SR3 on whatever videos are in `C:\ytdl\videos` that day.
 
 **One scout row was out of date.** The scout marked "where does the Star Power end move to at each collected phrase" as `carry out`, because `hydra_replay dump` does not write the steps. `hydra_replay schedule` already writes them (row P6). So that carry-out task is not needed.
 
@@ -122,7 +124,7 @@ M6 to M8 were added by the plan's reviewer: the steps below answer these questio
 
 The split follows one test: could this code be written by someone who has never seen a chart?
 
-**Behind the wall, in `hydra_fcvideo`.** Decoding frames. Lining the video's audio up with the song's audio files, which gives an offset, a speed and a drift. Finding the score box and the disc box. Reading the score's digits. Reading the disc's number and its colour. Reading the end-of-song screen. The cache. The timings table. The report's layout. The regression runner. The album split by section names and `song.ini` files (row V-O19, tool-owned). The disc colours, the picture's shift from the music, and the end screen's text (rows V-O20, V-O21, V-O22) are read raw off the video and written down as read.
+**Behind the wall, in `hydra_fcvideo`.** Decoding frames. Lining the video's audio up with the song's audio files, which gives an offset, a speed and a drift. Finding the score box and the disc box. Reading the score's digits. Reading the disc's number and its colour. Reading the end-of-song screen. The cache. The timings table. The report's layout. The album split by section names and `song.ini` files (row V-O19, tool-owned). The disc colours, the picture's shift from the music, and the end screen's text (rows V-O20, V-O21, V-O22) are read raw off the video and written down as read.
 
 **On Hydra's side, in `hydra_replay`.** Every row V-O1 to V-O17 and S-O1 to S-O23. The tool never holds one of those values as a number of its own. The flat 85 ms, the 25% to 95% speed list, the second notes-file rule, the second stem rule, the Expert pitch numbers, the drum-track fallback and the second chart reader all go, with the Python that holds them.
 
@@ -134,9 +136,9 @@ This is the thinnest part of the wall, so I state it plainly. The Python finds t
 
 It lives in `tools/fcvideo/`. It links `hydra_platform`, `third_party/json` and the PNG reader in `third_party/stb`. Its include path holds its own folder and `hydra_platform`'s headers. It starts `ffmpeg` and `hydra_replay` through `hydra_platform`'s program starter (row P10), which is the one place Hydra starts a program. `ffmpeg` is the same outside program the Python starts today (row P13). The end-screen text is read by `winocr.ps1`, a PowerShell file that moves over as it is; it is not Python.
 
-It has three commands. `read` takes a video and a chart search and writes the readings file. `report` takes `video-check`'s JSON and writes the Markdown report, copying each value as given. `refs` re-runs the cases in `refs.json` and prints PASS or FAIL for each.
+It has two commands. `read` takes a video and a chart search and writes the readings file. `report` takes `video-check`'s JSON and writes the Markdown report, copying each value as given. It has no `refs` command and no regression runner. The only video it ever opens is the one typed on its command line.
 
-The data files move into `tools/fcvideo/data/`: `refs.json`, `layouts.json`, the ten digit pictures with `digits.json`, and the two bar pictures.
+The data files move into `tools/fcvideo/data/`: `layouts.json`, the ten digit pictures with `digits.json`, and the two bar pictures. `refs.json` does not move. The pictures and `layouts.json` are copied byte for byte; the pictures are real crops of the game's screen. `digits.json` is the one file that cannot be copied byte for byte, because its `source_video` and `source_cache` keys name one video by file name and id, and its `source_md5` key is that video's hash (row P25). It moves with those three keys removed and every other key unchanged. The Python reads the three only to print them in messages (row P26), so the C++ tool loses nothing it needs.
 
 The cache is the tool's own format. The Python's `.fcvideo.npz` caches are not read by the C++ tool. So the first C++ run of every video is a cold run.
 
@@ -154,7 +156,7 @@ The cache is the tool's own format. The Python's `.fcvideo.npz` caches are not r
 
 Every place where the Python held a second copy that differs from the engine is a place a result can move. The scouts found eight. The hit window is a flat 85 ms in the Python and per note in the engine. The Python falls back to any `.mid` or `.chart`; the engine does not. The Python skips the crowd stem; the engine skips only preview. The Python tries speeds 25% to 95%; the engine allows 10% to 5000%. The Python's tier edges use "less than"; the engine gives each edge to the band below (row P8). The Python hard-codes Expert pitches. The Python falls back to the busiest track when no drums track is named. The Python refuses a folder holding both notes files.
 
-None of these is settled by this plan. Each one that moves a number shows up in CMP-V or CMP-S, is traced to its line, and is shown to the user before the switch.
+None of these is settled by this plan. Each one that moves a number on a video CMP-V runs, or on a chart CMP-S runs, is traced to its line and shown to the user before the switch. CMP-V runs only the videos on the machine that day, so a difference none of them reaches is not seen by it.
 
 ## Relation to other plans
 
@@ -168,12 +170,13 @@ SR3 is the parent plan's task and stays there. Its callers are listed under "SR3
 
 ## Global Constraints
 
-The parent plan's G1 to G8 hold. This plan adds four.
+The parent plan's G1 to G8 hold, with G3 as the parent plan now words it: a video tool's tests run only on real inputs that live in the repo. This plan adds five.
 
 - S1. `hydra_fcvideo` links no Hydra library but `hydra_platform`, and has no include path into `src/` beyond `hydra_platform`'s own headers.
-- S2. No expected number in `refs.json` is changed to make a case pass.
+- S2. No number is changed to make the C++ tool and the Python tool agree in CMP-V. Not in either tool's code, and not in a data file.
 - S3. No rule is copied from the Python. A step that needs a rule with no owner row stops and goes to the user.
 - S4. The Python in each side repo is deleted only by SR3, after that repo's comparison has been shown to the user.
+- S5. No code, test or data file in Hydra names a video path or a video id, and nothing in Hydra reads `refs.json`. No test opens a video file.
 
 ## Builds
 
@@ -188,14 +191,6 @@ Executors are Opus agents, each in its own worktree cut from main. Scouts are re
 The main session. Depends on nothing.
 
 Acceptance: a fixed-string grep finds "Allow hydra_platform" and "Tools own them" in this session's card under `docs/sessions/`. Settles row U1.
-
-### V0: find the nine reference videos
-
-The main session. Depends on nothing. Cap: 15 minutes.
-
-For each case in `refs.json` it records whether the video file, its `.fcvideo.npz` cache and its `.fcreport.json` exist, and where.
-
-Acceptance: a nine-line list, one per case, each `found` with its full path or `missing`. A missing video is reported to the user as a fact that blocks that case in CMP-V. Nothing is downloaded and no path in `refs.json` is changed by this task. Settles row P20.
 
 ### SM0: the rows the video map lacks
 
@@ -226,7 +221,8 @@ Acceptance:
 
 - TW1's case passes on `hydra_fcvideo` with no exception row (S1). The main session runs it red once with `hydra_core` added to the tool's link line and passes the red line to the reviewer.
 - A missing `ffmpeg` or a missing video ends the run with a message naming the file. It never skips.
-- Its proof on real data is CMP-V's cold run. There is no `hydra_tests` case for decoding, because no real video is in the repo and none is made up (G3).
+- The missing-video case is a test: `read` is given a path the test builds under its own temporary folder, where no file exists. It needs no video and names none (S5).
+- Decoding and audio alignment have no test, because each needs a video, and no test opens one (S5) or makes one up (G3). Their one check on real data is CMP-V. That gap is listed under "Out of scope" for the user to approve.
 
 ### VR2: find the HUD, read the score and the disc
 
@@ -237,19 +233,23 @@ The readings file holds, per frame read: the video time, the song time from VR1'
 Acceptance:
 
 - The reviewer reads the readings file's field list and confirms no field states a game answer.
-- The digit pictures and `layouts.json` are byte-identical to the side repo's. The reviewer compares hashes.
-- Its proof on real data is CMP-V's cold run.
+- The ten digit pictures, the two bar pictures and `layouts.json` are byte-identical to the side repo's. The reviewer compares hashes. `digits.json` differs from the side repo's by exactly the three removed keys; the reviewer reads the diff.
+- A test in `hydra_tests`, compiled with the tool's reader source the way `hydra_tests` already compiles a tool's file (row P27; whether TW1's wall allows it for this tool is row U7, and if it refuses, the executor stops and reports that), gives the digit reader each of the ten pictures in `tools/fcvideo/data/`. Each must be read as the digit its file name gives. It fails if a picture is swapped or damaged in the copy, or if the reader cannot tell two digits apart. It does not prove the reader on a moving frame; only CMP-V does.
+- The same test checks that each picture's width and height are the ones `digits.json` states, read from the file by key.
+- The two bar pictures get the hash check and no reader test. A grep of the side repo's Python files and README for `bar_classic` and `bar_current` found no line that reads them. If the executor finds no use for them either, it stops and reports that, and they do not move.
+- Any test of how the score box is found reads `hydra_replay score` output made in the test from a `testdata/input` chart. Its expected values come from the owner SM0's row M8 names, called in the test.
+- No test of this task opens a video file, and no file it owns names a video path or id (S5). The reviewer greps the task's files for `refs.json`, `ytdl`, `source_video`, `.mkv`, `.webm` and `.mp4`. Every hit is read, and none may name one particular video.
+- Reading a real frame has no test. Its one check on real data is CMP-V.
 
-### VR3: the end screen, the report text and the regression runner
+### VR3: the end screen and the report text
 
-One executor. Waits for: TW1 merged. Runs beside VR1. Owns `tools/fcvideo/results.*`, `tools/fcvideo/report.*`, `tools/fcvideo/refs.*`, `tools/fcvideo/album.*` and `tools/fcvideo/winocr.ps1`.
+One executor. Waits for: TW1 merged. Runs beside VR1. Owns `tools/fcvideo/results.*`, `tools/fcvideo/report.*`, `tools/fcvideo/album.*` and `tools/fcvideo/winocr.ps1`. It owns no `refs.*` file: the tool has no regression runner.
 
 The end screen's fields are written as read. A field that cannot be read is written as unread. The album split uses the section markers from `score`'s file and the sibling `song.ini` files (V-O19, tool-owned).
 
 Acceptance:
 
-- `refs` fails a case whose video is missing. It never skips one and never passes one it did not run.
-- `refs` reads `losses`, `total` and `refuse` from `refs.json` and compares them with the report it just wrote. It holds no expected number of its own (S2). The reviewer greps the source for each of the nine totals and finds none.
+- The tool has no `refs` command. The reviewer runs VR2's grep over this task's files and `tools/fcvideo/main.cpp`, and finds no `refs` command, no read of `refs.json` and no video path or id (S5).
 - `report` prints each value of `video-check`'s JSON as given. The reviewer reads it for any sum, difference or comparison and finds none.
 
 ### VC1: `hydra_replay video-check`
@@ -262,7 +262,8 @@ Acceptance:
 
 - For each row it uses, the reviewer names the call in the source and confirms no second copy of the rule beside it.
 - A row with no owner is not built. The command prints that the answer is not available and names the row.
-- Its proof on real data is CMP-V. No refs chart is in `testdata/input` (row U4), so CI cannot run it; see "Out of scope".
+- Its one check on real data is CMP-V. `video-check` needs a readings file, a readings file comes from a video, and no test opens a video (S5). So CI cannot run it; see "Out of scope".
+- The reviewer runs VR2's grep over this task's two files and finds no video path or id (S5).
 
 ### SQ1: `hydra_replay far-squeezes`
 
@@ -276,18 +277,22 @@ Acceptance, if built, on `testdata/input/test_folded_sqin` and the other corpus 
 - Each listed tier equals `tier_for` on the listed effective ms, called in the test. A squeeze exactly on an edge gets the band below.
 - The command reads no chart file itself. The reviewer greps `tools/replay_far.cpp` for a file open and finds none outside Hydra's loader.
 
-### CMP-V: the per-video comparison
+### CMP-V: the one-off video comparison
 
-The main session. Waits for: V0, the first build, VC1's build.
+The main session, once, before SR3. Waits for: the first build, VC1's build. It is not a test, it is not repeated, and nothing in the repo records which videos it used.
 
-For each case V0 found, it runs `py check_refs.py --cold <case>` and `hydra_fcvideo refs --cold <case>` on the same file. It compares the loss count, the loss total, the list of losses and the alignment offset. Cap: one run of each tool per case, and 30 minutes of tracing per difference; a difference not traced by then is reported as untraced.
+It lists the video files in `C:\ytdl\videos` at that time and picks from them when it runs. Five full videos were listed there on 2026-11-28, each with a cut clip and a project file beside it. The check does not depend on that number or on any one of them. For each video it picks, it finds the chart with `hydra_replay find`, then runs the Python tool (`py fcvideo.py --no-cache`, row P28) and the C++ tool (`hydra_fcvideo read`, `hydra_replay video-check`, `hydra_fcvideo report`) on that same file. It compares the loss count, the loss total, the list of losses and the alignment offset. The videos are named only in its report to the user. The Python runs need nothing this plan builds, so they may be made early, for question 3's example. The C++ runs wait for the two builds.
+
+Cap: one run of each tool per video, and 30 minutes of tracing per difference. A difference not traced by then is reported as untraced.
 
 Acceptance:
 
-- A table with one line per case: both tools' loss count and total, and PASS or FAIL against `refs.json`.
+- A table in the report to the user with one line per video run: both tools' loss count and total, and whether they agree.
 - Every difference has its cause named as a file and line on each side. The table is shown to the user before SR3.
-- `git diff` on `refs.json`'s numbers is empty (S2).
-- A case V0 marked missing is listed as not compared. SR3 does not start while one is, unless the user says so.
+- No number is changed to make the two tools agree (S2). The report gives the commit each tool ran from, and `git status --short` shows no changed tracked file in Hydra or in `video-tools` when the check ends.
+- A video neither tool can run on, for example one with no matching chart in the library, is listed as not compared, with the reason.
+- If neither tool can run on any video there, or the folder holds none, the main session tells the user that before SR3. SR3 then waits for the user.
+- No path, name or id of a video it used is written into any tracked file (S5). The same `git status --short` shows it.
 - Its report repeats the grep of the hooks repo's `skills`, `agents` and `commands` folders and the memory folder for the three script names, and compares the hits with "SR3's callers". A hit that list lacks is added before SR3 starts.
 
 ### CMP-S: the squeeze comparison
@@ -300,13 +305,13 @@ Acceptance: every difference is traced to its line on each side and shown to the
 
 ## The live steps
 
-None. No step of this plan touches the running game. CMP-V and CMP-S read video files and chart files.
+None. No step of this plan touches the running game. CMP-V reads video files and chart files, and CMP-S reads chart files.
 
 ## SR3's callers
 
 These are the files SR3 must rewrite. I found them by grepping the hooks repo's `skills`, `agents` and `commands` folders, the memory folder and Hydra's tracked files.
 
-The skill `C:\Users\Patrick\.claude\skills\analyzing-sp-squeezes\SKILL.md` runs `squeeze_scout.py` at line 15, `fcvideo.py` at lines 42 and 53, and `check_refs.py` at line 61 (row P17). Line 62 tells sessions how to share `fcvideo.py`.
+The skill `C:\Users\Patrick\.claude\skills\analyzing-sp-squeezes\SKILL.md` runs `squeeze_scout.py` at line 15, `fcvideo.py` at lines 42 and 53, and `check_refs.py` at line 61 (row P17). Line 62 tells sessions how to share `fcvideo.py`. SR3 removes the `check_refs.py` line and puts nothing in its place, because no C++ command replaces it.
 
 Three memory notes name the scripts: `fc-video-workflow.md` (lines 3, 11 and 13), `sp-squeeze-mechanics.md` (line 24) and `video-decode-ceilings.md`. `MEMORY.md` line 48 names `fcvideo.py` and `check_refs.py` (row P18). Six files under the memory `archive` folder also name them; they are not indexed and I did not open them.
 
@@ -330,7 +335,7 @@ Before this is asked, the main session adds one far phrase from a real chart exa
 
 Today `fcvideo.py` compares the player's activation points with each path in `hydra_replay dump` by its own rule: an exact match on activation ticks, and failing that the closest path. No engine code answers "is this path one of the found paths". The nearest, `keep_target_paths`, filters a target search and does not claim this question. Keep: the engine gets an owner, and what counts as "the same path" is yours to say. Drop: the report names the played activations and the best path's score and does not say whether they match.
 
-Before this is asked, the main session adds the line a real report prints for one refs video today.
+Before this is asked, the main session adds the line a real report prints today for one video the CMP-V run used. CMP-V's Python runs need no C++, so the main session may make them first, to get this line before VC1 starts.
 
 **Rows still to come.** SM0's rows M1 to M5 may add questions. Each `none` row that is a game question is asked the same way, one at a time, before VC1 starts.
 
@@ -338,7 +343,8 @@ Before this is asked, the main session adds the line a real report prints for on
 
 For the user to approve.
 
-- A CI test of `video-check` or of the reader. No refs chart and no real video is in the repo. The proof is CMP-V on this machine. Checking a commercial chart or a recorded frame into `testdata` is the user's call.
+- Any test of decoding, of audio alignment, of reading a real frame, of the end screen or of `video-check`. Each needs a video, and no test opens one. Their only check is CMP-V, once, on this machine, on the videos there that day. After SR3 nothing checks them again. Checking a recorded frame into `testdata` is the user's call.
+- A regression list. `refs.json` and `check_refs.py` go with the Python in SR3 and nothing replaces them.
 - Reading the Python's `.fcvideo.npz` caches from C++. The C++ tool keeps its own cache.
 - SR3 itself: rewriting the callers and deleting the Python. It is the parent plan's task.
 - Removing either side repo's folder from the disk.
@@ -355,13 +361,19 @@ For the user to approve.
 | The report text computes nothing | VR3 | VR3 | The reviewer's read of `report` for any sum, difference or comparison |
 | No rule is copied from the Python, and no gap is filled | S3 | SM0, VC1, SQ1 | SM0's `none` rows go to the user; VC1 prints "not available" for a row with no owner; SQ1 waits for question 1 |
 | The rows the map lacks get a scout, not a planner's guess | "Rows the video map lacks" | SM0 | SM0's eight rows, each with an owner quoted or a search named |
-| No test uses a made-up frame or chart | G3 | VF1, SQ1, VR1, CMP-V | VF1 and SQ1 name `testdata/input`; VR1 to VR3 and VC1 name CMP-V's real videos |
-| A missing video or program fails and never skips | VR1, VR3 | VR1, VR3 | VR1's missing-file message; VR3's missing-video FAIL |
-| Each refs video is compared in C++ and Python before the switch | CMP-V | CMP-V | CMP-V's nine-line table |
+| No test uses a made-up frame or chart | G3 | VF1, SQ1, VR1, VR2 | VF1 and SQ1 name `testdata/input`; VR2's tests name the copied pictures, `digits.json` and `score` output on corpus charts; VR1's missing-file test builds no video |
+| No code, test or data file names a video path or id; nothing reads `refs.json`; no test opens a video | S5; "Read this first" | VR1, VR2, VR3, VC1, CMP-V | The reviewer's grep in VR2, VR3 and VC1; VR1's missing-video test names no video; CMP-V's clean `git status --short` |
+| `hydra_fcvideo` has no `refs` command | "`hydra_fcvideo`, the walled tool" | VR3 | VR3's grep of its files and `main.cpp` |
+| `refs.json` is not copied, and `digits.json` moves without its three video keys | "`hydra_fcvideo`, the walled tool" | VR2 | VR2's hash compare, its grep for `refs.json` and its read of the `digits.json` diff |
+| The digit reader reads each copied picture as its digit | VR2 | VR2 | VR2's ten-picture test and its size check against `digits.json` |
+| The bar pictures move only if something reads them | VR2 | VR2 | The executor's stop and report |
+| A test of the score-box step reads real `score` output | VR2 | VR2 | VR2's test makes the output from a `testdata/input` chart and calls M8's owner |
+| A missing video or program fails and never skips | VR1 | VR1 | VR1's missing-file test on a path where no file exists |
+| The two tools are compared once, before SR3, on videos that are on the machine that day | CMP-V | CMP-V | CMP-V's table, one line per video run, in its report to the user |
 | Every difference is traced and shown to the user | CMP-V, CMP-S | CMP-V, CMP-S | The file and line on each side, per difference; untraced ones named as such |
-| No expected number is changed | S2 | VR3, CMP-V | VR3's grep for the nine totals; CMP-V's empty diff on `refs.json` |
-| The nine videos are found before the comparison is planned around them | "Read this first" | V0 | V0's nine-line list |
-| A case that cannot be compared holds the switch | CMP-V | CMP-V | CMP-V lists it as not compared; SR3 waits |
+| No number is changed to make the two tools agree | S2 | CMP-V | CMP-V's report names each tool's commit, and `git status --short` is clean in both repos |
+| A video that cannot be compared is listed, and having none compared holds the switch | CMP-V | CMP-V | CMP-V lists it as not compared with the reason; with none compared, the user is told and SR3 waits for the user |
+| Question 3's example comes from a video CMP-V used | Question 3 | CMP-V | The question's text holds a line from one of CMP-V's Python reports |
 | The Python is deleted only after the comparison is shown | S4 | CMP-V, CMP-S | Both tasks end before SR3; SR3 is the parent's task |
 | `find` adds no second notes-file or stem rule | VF1 | VF1 | VF1's two tests against `pick_notes_file` and `is_song_stem` |
 | A tier on an edge gets the band below | SQ1 | SQ1 | SQ1's test against `tier_for` |
@@ -394,14 +406,16 @@ For the user to approve.
 | P17: The skill runs the squeeze scout and the video tool by path. | code | `C:\Users\Patrick\.claude\skills\analyzing-sp-squeezes\SKILL.md:15` `py C:\Users\Patrick\Downloads\Hydra\squeeze-tools\squeeze_scout.py "<chart name>"` | checked 2026-11-28 |
 | P18: The memory index names the video scripts. | code | `C:\Users\Patrick\.claude\projects\C--Users-Patrick-Downloads-Hydra-hydra-test\memory\MEMORY.md:48` `fcvideo.py + hydra_replay, check_refs.py, --legacy-fills for CH 1.0.` | checked 2026-11-28 |
 | P19: Hydra files name the tools without running them. | code | `tools/replay_json.h:46` `// reads one element of it back, and fcvideo reads the rest.` and `tests/test_replay.cpp:934` `// fcvideo, which lives outside this repo, reads these activation` | checked 2026-11-28 |
-| P20: The nine videos `refs.json` names are on this machine with their caches and reports. | unchecked | `C:\Users\Patrick\Downloads\Hydra\video-tools\refs.json` names each under the videos folder of the ytdl drive folder. A listing of that folder showed 15 files, none with a name the file gives, and no cache or report file. Other folders were not searched. | V0 |
-| P21: `refs.json` holds nine cases, eight with a loss count and total and one that must be refused, and forbids editing a number. | code | `C:\Users\Patrick\Downloads\Hydra\video-tools\refs.json:2` `never edit a number here to make a case pass` and `C:\Users\Patrick\Downloads\Hydra\video-tools\refs.json:107` `"refuse": true` | checked 2026-11-28; the whole file was read |
 | P22: The repo already holds a PNG reader. | code | `CMakeLists.txt:311` `# ---- hydra_image: the single stb_image TU (shared PNG/JPEG decode) --------` | checked 2026-11-28 |
 | P23: The engine's notes-file rule, stem rule, speed limits and search rule are where the map says. | code | `src/parse/chart_files.h:56` `// the notes file, when a song has both: the first notes.mid wins; with none,` and `src/app/preview_source.h:178` `is a song stem: an audio file (is_audio_filename) whose` and `src/core/model.h:134` `inline constexpr int kMinSpeedPercent = 10;` and `src/app/library_query.h:1` `// The library search box's rules, in one place: how text is folded for` | checked 2026-11-28 |
 | P24: The Python's flat hit window is 85 ms, and the engine says its 85 is not the game's hit window. | code | `C:\Users\Patrick\Downloads\Hydra\video-tools\analyze.py:35` `HIT_WINDOW_MS = 85.0` and `src/core/model.h:116` `constexpr double kTimingStepMs = 85.0;` and `src/core/note_window.h:4` `// Clone Hero sizes each note's window from the gaps to its two neighbours.` | checked 2026-11-28 |
+| P25: The side repo's `digits.json` names one video by file name and id, and holds its hash. | code | `C:\Users\Patrick\Downloads\Hydra\video-tools\digits\digits.json:2` `"source_video": "Swim to the Moon Pro Drums FC [OoE7PMv-ekk].mkv",` and `C:\Users\Patrick\Downloads\Hydra\video-tools\digits\digits.json:3` `"source_md5": "2125e2d16d115bf2f621038af79cce50",` | checked 2026-11-28; the keys were grepped, the rest of the file was not read |
+| P26: The Python reads `source_video` only to print it. | code | `C:\Users\Patrick\Downloads\Hydra\video-tools\ocr.py:256` `where = digitset.meta().get("source_video", "?")` | checked 2026-11-28; a grep of the repo's Python for the three key names hit only `digitset.py`, `digitset_test.py` and `ocr.py`, each inside a message; the lines around them were not read |
+| P27: `hydra_tests` already compiles a source file of a tool under `tools/`. | code | `CMakeLists.txt:1025` `target_sources(hydra_tests PRIVATE tools/hydra_mcp/win_process.cpp)` | checked 2026-11-28 |
+| P28: The Python tool can be told to ignore its cache. | code | `C:\Users\Patrick\Downloads\Hydra\video-tools\fcvideo.py:2979` `p.add_argument("--no-cache", action="store_true",` | checked 2026-11-28 |
 | U1: The labels under "The user's answers that bind this plan" are the user's. | unchecked | Quoted in the brief only; `docs/sessions/index.md` holds no card for this session yet. | PRE1 |
 | U2: TW1's wall lets a tool link `hydra_platform`, and `hydra_replay` is on its exception list. | unchecked | TW1 is not merged. Its case and list were read on its own branch, which names no place on this branch to cite; on main, `CMakeLists.txt` shows `hydra_mcp` linking `hydra_platform` already. | VR1 |
 | U3: The owner-wall plan's AL2 does not refuse a new engine header in `hydra_replay`. | unchecked | AL2 is on an unmerged branch and was not read; `CMakeLists.txt` on this branch holds no such gate. | VF1 |
-| U4: No refs chart is in `testdata/input`. | unchecked | The folder lists six entries, common and five test charts; a folder cannot be cited by line, and `C:\Users\Patrick\Downloads\Hydra\video-tools\refs.json` gives each chart by hash only. | VC1 |
 | U5: A walled tool may compile `third_party/stb` and `third_party/json` under TW1's case. | unchecked | TW1's rule for third-party folders was not read; `CMakeLists.txt` shows other targets including the JSON folder. | VR1 |
 | U6: A test helper scans `testdata/input` into a library `LibraryQuery` can search. | unchecked | Not searched for; `src/app/library_query.h` was read at its first line only. | VF1 |
+| U7: TW1's wall lets `hydra_tests` compile a source file of the walled `hydra_fcvideo`. | unchecked | TW1's case was not read for test targets; `CMakeLists.txt` shows `hydra_tests` compiling a `hydra_mcp` file today (row P27). | VR2 |
