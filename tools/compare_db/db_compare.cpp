@@ -81,12 +81,6 @@ int64_t single_integer(sqlite3* db, const std::string& sql) {
     return s.integer(0);
 }
 
-// A path SQLite can hand to the wide Windows calls at any length: SQLite
-// takes UTF-8, so win32_path's form goes back to UTF-8.
-std::string sqlite_path(const std::string& utf8_path) {
-    return hydra::wide_to_utf8(hydra::win32_path(utf8_path));
-}
-
 // Reads the file's table list once, so a file that is not a database fails
 // here with SQLite's own words rather than in the middle of the report.
 void check_readable(sqlite3* db, const char* schema, const std::string& shown) {
@@ -113,7 +107,11 @@ FilePair::FilePair(const std::string& a_utf8_path, const std::string& b_utf8_pat
     // SQLITE_OPEN_READONLY without SQLITE_OPEN_URI: the path is a plain file
     // name, and ATTACH opens file B with the same flags (attachFunc in
     // sqlite3.c starts from db->openFlags), so both files are read-only.
-    if (sqlite3_open_v2(sqlite_path(a_utf8_path).c_str(), &db_, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+    // SQLite takes a UTF-8 path and hands it to the wide Windows calls, so
+    // each path goes in win32_path's form, back in UTF-8.
+    const std::string b_path = hydra::wide_to_utf8(hydra::win32_path(b_utf8_path));
+    if (sqlite3_open_v2(hydra::wide_to_utf8(hydra::win32_path(a_utf8_path)).c_str(), &db_, SQLITE_OPEN_READONLY,
+                        nullptr) != SQLITE_OK) {
         const std::string msg = db_ ? sqlite3_errmsg(db_) : "out of memory";
         sqlite3_close(db_);
         db_ = nullptr;
@@ -122,7 +120,7 @@ FilePair::FilePair(const std::string& a_utf8_path, const std::string& b_utf8_pat
     try {
         check_readable(db_, kSchemaA, a_utf8_path);
         Statement attach(db_, std::string("ATTACH DATABASE ?1 AS ") + kSchemaB);
-        attach.bind(1, sqlite_path(b_utf8_path));
+        attach.bind(1, b_path);
         try {
             attach.step();
         } catch (const CompareError&) {
