@@ -29,6 +29,7 @@ if _REPO_ROOT not in sys.path:
 from tools.ch_mcp import kit_tools as K  # noqa: E402
 from tools.ch_mcp.agent import frame_dry_run as D  # noqa: E402
 from tools.ch_probe.experiments import play_chart  # noqa: E402
+from tools.ch_probe.input_driver import Lane  # noqa: E402
 
 SOURCE = os.path.join(_REPO_ROOT, "testdata", "ch_runs", "efl-prep", "schedule.json")
 # A checked-in schedule with lone presses on one pad; SOURCE presses only the
@@ -398,6 +399,79 @@ class NamedGemsTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("NAMED", text)
         self.assertIn("0 gems named", text)
+
+
+def _add_skip_fill(chord: int):
+    """An edit for _cut: chord `chord` of SOURCE (a lone kick) made a skipped
+    fill, with a `skip_fill` press in the shape tools/replay_schedule.cpp
+    writes one: no gems, its pad as a gem's three keys, the chord's time as
+    its judge target and the chord's window as its band. The red tom (lane
+    bit 0x2 by lane_bit in src/core/model.cpp) is a hand-picked test input."""
+    def edit(doc):
+        for row in doc["chords"]:
+            if row["index"] == chord:
+                row["declined"] = True
+        (kept,) = [p for p in doc["presses"] if p["chord"] == chord]
+        skip = dict(kept, gems=[], group=1, follows=None, aim_ms=0.0,
+                    band={"from_ms": kept["window_from_ms"], "to_ms": kept["window_to_ms"],
+                          "from_strict": False},
+                    rule=play_chart.SKIP_FILL, pad=0x2, color="Red", cymbal=False)
+        doc["presses"].insert(doc["presses"].index(kept) + 1, skip)
+    return edit
+
+
+@unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
+class SkipFillNamedTest(unittest.TestCase):
+    """The dry run names a skipped fill's wrong-pad press (task A3 of
+    docs/plans/2026-11-28-press-schedule-skip-and-margin.md) read outside its
+    band or never pressed, the way it names any other press."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        with open(SOURCE, encoding="utf-8") as f:
+            self.first = [c["index"] for c in json.load(f)["chords"][:3]]
+
+    def cut(self, chord: int):
+        schedule = _cut(SOURCE, set(self.first), self.dir, _add_skip_fill(chord))
+        play = D.play_message(schedule, "GetButtonDown")
+        red = K.lane_element(Lane.RED).id
+        (skip,) = [e for e in play["entries"] if e["index"] == chord
+                   and [el["id"] for el in e["elements"]] == [red]]
+        return schedule, play, skip
+
+    def report(self, schedule: str, clocks) -> tuple:
+        buf = io.StringIO()
+        code = D.report(schedule, "GetButtonDown", frames=_write_log(self.dir, clocks), out=buf)
+        return code, [ln for ln in buf.getvalue().splitlines() if "NAMED" in ln]
+
+    def test_a_skip_fill_press_read_past_its_band_is_named(self):
+        schedule, play, skip = self.cut(self.first[1])
+        band = skip["band"]
+        clocks = [c for c in _even_clocks(play, D.start_clock_ms(play))
+                  if not band["from_ms"] - 10 * STEP_MS < c < band["to_ms"] + 10 * STEP_MS]
+        read = first_read_at_or_past(clocks, skip["at_ms"])
+        self.assertGreater(read, band["to_ms"])
+        code, named = self.report(schedule, clocks)
+        self.assertEqual(code, 1)
+        (line,) = [ln for ln in named if f"seq {skip['seq']}," in ln]
+        self.assertIn(_pad_name(skip["elements"][0]["id"]), line)
+        self.assertIn(f"read {read:.3f} ms", line)
+        self.assertIn("read outside its band", line)
+
+    def test_a_skip_fill_press_never_pressed_is_named(self):
+        # The log starts on the press's aim, inside the start lead, so the
+        # scheduler skips it.
+        schedule, play, skip = self.cut(self.first[0])
+        code, named = self.report(schedule, _even_clocks(play, skip["at_ms"]))
+        self.assertEqual(code, 1)
+        (line,) = [ln for ln in named if f"seq {skip['seq']}," in ln]
+        self.assertIn("never pressed", line)
+
+    def test_a_run_that_presses_it_inside_its_band_names_nothing(self):
+        schedule, play, _skip = self.cut(self.first[1])
+        code, named = self.report(schedule, _even_clocks(play, D.start_clock_ms(play)))
+        self.assertEqual((code, named), (0, []))
 
 
 def _run_folder() -> str:
