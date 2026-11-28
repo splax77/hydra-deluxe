@@ -94,6 +94,9 @@ Words keyword_before_unary() {
 // `&` makes it unary.
 const Words kKeywordBeforeUnary = keyword_before_unary();
 
+// The number the plus_one kind's `+` must add: that kind is an off-by-one.
+const std::string kPlusOneOperand = "1";
+
 // Multi-character punctuation, tried in this order before a single character.
 const std::vector<std::string> kLongPunct = {"<=>", "<<=", ">>=", "->*", "...", "::", "->", "++", "--", "<<",
                                              ">>",  "<=",  ">=",  "==",  "!=",  "&&", "||", "+=", "-=", "*=",
@@ -553,7 +556,7 @@ public:
             } else if (punct && kind_matches("drop_not", t.text)) {
                 out.push_back({i, "drop_not", std::nullopt});
             } else if (punct && kind_matches("plus_one", t.text) && next && next->kind == TokKind::Num &&
-                       next->text == "1" && prev &&
+                       next->text == kPlusOneOperand && prev &&
                        (prev->kind == TokKind::Word || prev->kind == TokKind::Num || prev->text == ")" ||
                         prev->text == "]") &&
                        prev->text != "return" && prev->text != "case") {

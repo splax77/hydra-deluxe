@@ -4,6 +4,11 @@
 
 #include "doctest.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include <cctype>
 #include <filesystem>
 #include <map>
@@ -221,7 +226,7 @@ TEST_CASE("mutate find: character offsets count what Windows decodes") {
         for (const size_t to : ends) {
             const std::wstring wide = hydra::utf8_to_wide(f.text.substr(from, to - from));
             for (const wchar_t w : wide)
-                if (w < 0xD800 || w > 0xDBFF) ++chars;  // a pair counts once, at its second unit
+                if (!IS_HIGH_SURROGATE(w)) ++chars;  // a pair counts once, at its second unit
             CHECK(mutate::char_offset(f.text, to) == chars);
             from = to;
         }
