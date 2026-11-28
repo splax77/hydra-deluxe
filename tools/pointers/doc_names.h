@@ -89,4 +89,24 @@ bool is_absolute(const std::string& name);
 // the punctuation that ends a sentence taken off its end.
 std::vector<std::string> absolute_paths(const std::string& line);
 
+// The cells of one table row (GitHub's table extension), each trimmed, with
+// an escaped bar (\|) turned back into a bar.
+std::vector<std::string> split_row(const std::string& line);
+
+// Whether the page has a heading that is exactly `## Claims`, the heading
+// docs/agents/handoff.md gives a handoff's claims.
+bool has_claims_heading(const std::string& page);
+
+// One body row of a table in the `## Claims` section: its line, counted from
+// 1, and its cells.
+struct ClaimsRow {
+    int line = 0;
+    std::vector<std::string> cells;
+};
+
+// Every body row of every table in the `## Claims` section, in page order.
+// The section runs to the next heading of level one or two. Nothing inside a
+// fenced code block counts.
+std::vector<ClaimsRow> claims_rows(const std::string& page);
+
 }  // namespace docnames

@@ -1056,6 +1056,33 @@ target_sources(hydra_tests PRIVATE
 )
 add_dependencies(hydra_tests hydra_pointers)
 
+# ---- hydra_check_handoff: the handoff checker -----------------------------
+# Checks the facts a handoff names against a repo (docs/agents/handoff.md).
+# It reads names with hydra_pointers' tokeniser (tools/pointers/doc_names),
+# the document checkers' one, and starts git through precheck's process
+# launcher, compiled in from its own file because hydra_precheck_lib links
+# hydra_core. It links no Hydra library but hydra_platform, so it sees no
+# chart and no engine.
+add_executable(hydra_check_handoff
+    tools/handoff/check_handoff_main.cpp
+    tools/handoff/git_lookup.cpp
+    tools/handoff/handoff_table.cpp
+    tools/handoff/handoff_scrape.cpp
+    tools/pointers/doc_names.cpp
+    tools/precheck/git_text.cpp
+)
+# Callers include its headers as "handoff/<name>.h".
+target_include_directories(hydra_check_handoff PRIVATE tools)
+target_link_libraries(hydra_check_handoff PRIVATE hydra_platform hydra_warnings)
+# The tests call the same check code the exe runs; doc_names.cpp is already
+# in hydra_tests from the block above.
+target_sources(hydra_tests PRIVATE
+    tools/handoff/git_lookup.cpp
+    tools/handoff/handoff_table.cpp
+    tools/handoff/handoff_scrape.cpp
+)
+add_dependencies(hydra_tests hydra_check_handoff)
+
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
 # target; tests/fuzz/harness.h owns the parsers and the body each exe runs.

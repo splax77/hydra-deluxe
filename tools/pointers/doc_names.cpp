@@ -9,8 +9,11 @@
 #include <windows.h>  // GetStringTypeW
 
 #include <algorithm>
+#include <optional>
 #include <regex>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/winstr.h"
 
@@ -325,10 +328,222 @@ std::vector<std::string> absolute_paths(const std::string& line_utf8) {
     return out;
 }
 
+namespace {
+
+// The markdown blocks a page is read by. The sections named are from the
+// CommonMark spec 0.31.2 (spec.commonmark.org) and the GitHub Flavored
+// Markdown spec 0.29-gfm (github.github.com/gfm), because GitHub is where
+// these pages are rendered.
+
+// CommonMark's "space or tab" (2.1). A line here holds no line ending.
+bool is_space_or_tab(char c) { return c == ' ' || c == '\t'; }
+
+std::string_view trim_blank(std::string_view s) {
+    while (!s.empty() && is_space_or_tab(s.front())) s.remove_prefix(1);
+    while (!s.empty() && is_space_or_tab(s.back())) s.remove_suffix(1);
+    return s;
+}
+
+// The spec's own markers, written out as the text they are. An indented code
+// block starts with four spaces (CommonMark 4.4), so a line indented that far
+// opens no fence and no heading. A fence is three or more of one fence
+// character (4.5). A heading has at most six #s (4.2), so a line that starts
+// with seven is no heading.
+constexpr std::string_view kIndentedCode = "    ";
+constexpr std::string_view kBacktickFence = "```";
+constexpr std::string_view kTildeFence = "~~~";
+constexpr std::string_view kTooManyHashes = "#######";
+
+bool starts(std::string_view s, std::string_view prefix) { return s.substr(0, prefix.size()) == prefix; }
+
+// The page's lines, each without its line ending.
+std::vector<std::string_view> split_lines(std::string_view text) {
+    std::vector<std::string_view> out;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view line = text.substr(at, end - at);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        out.push_back(line);
+        at = end + 1;
+    }
+    return out;
+}
+
+// How many spaces a line starts with, or nothing when it starts an indented
+// code block.
+std::optional<size_t> block_indent(std::string_view line) {
+    if (starts(line, kIndentedCode)) return std::nullopt;
+    size_t n = 0;
+    while (n < line.size() && line[n] == ' ') ++n;
+    return n;
+}
+
+// A code fence line (CommonMark 4.5): its character and its length.
+struct Fence {
+    char ch = 0;
+    size_t length = 0;
+};
+
+std::optional<Fence> fence_of(std::string_view line) {
+    const std::optional<size_t> indent = block_indent(line);
+    if (!indent) return std::nullopt;
+    std::string_view rest = line.substr(*indent);
+    if (!starts(rest, kBacktickFence) && !starts(rest, kTildeFence)) return std::nullopt;
+    const char ch = rest[0];
+    size_t n = 0;
+    while (n < rest.size() && rest[n] == ch) ++n;
+    // A backtick fence's info string may not hold a backtick.
+    if (ch == '`' && rest.substr(n).find('`') != std::string_view::npos) return std::nullopt;
+    return Fence{ch, n};
+}
+
+// Whether `line` closes the fence `open` (CommonMark 4.5): the same
+// character, at least as many, and nothing after but spaces.
+bool closes(const Fence& open, std::string_view line) {
+    const std::optional<Fence> f = fence_of(line);
+    if (!f || f->ch != open.ch || f->length < open.length) return false;
+    const size_t indent = *block_indent(line);
+    return trim_blank(line.substr(indent + f->length)).empty();
+}
+
+// An ATX heading (CommonMark 4.2): its level and its text, with the closing
+// run of #s taken off.
+struct Heading {
+    int level = 0;
+    std::string_view text;
+};
+
+std::optional<Heading> heading_of(std::string_view line) {
+    const std::optional<size_t> indent = block_indent(line);
+    if (!indent) return std::nullopt;
+    std::string_view rest = line.substr(*indent);
+    if (starts(rest, kTooManyHashes)) return std::nullopt;
+    size_t n = 0;
+    while (n < rest.size() && rest[n] == '#') ++n;
+    if (n == 0) return std::nullopt;
+    if (n < rest.size() && !is_space_or_tab(rest[n])) return std::nullopt;
+    std::string_view text = trim_blank(rest.substr(n));
+    // A closing run of #s counts only after a space, or as the whole text.
+    size_t end = text.size();
+    while (end > 0 && text[end - 1] == '#') --end;
+    if (end == 0)
+        text = {};
+    else if (end < text.size() && is_space_or_tab(text[end - 1]))
+        text = trim_blank(text.substr(0, end));
+    return Heading{static_cast<int>(n), text};
+}
+
+// A delimiter row (GFM 4.10): every cell is dashes, with a colon allowed at
+// either end. `cells` gets how many cells it has.
+bool is_delimiter_row(std::string_view line, size_t* cells) {
+    if (line.find('-') == std::string_view::npos) return false;
+    const std::vector<std::string> parts = split_row(std::string(line));
+    for (const std::string& p : parts) {
+        std::string_view c = p;
+        if (!c.empty() && c.front() == ':') c.remove_prefix(1);
+        if (!c.empty() && c.back() == ':') c.remove_suffix(1);
+        if (c.empty()) return false;
+        for (char ch : c)
+            if (ch != '-') return false;
+    }
+    *cells = parts.size();
+    return true;
+}
+
+// Whether a table's run of body rows stops at `line` (GFM 4.10: an empty
+// line, or the start of another block).
+bool ends_table(std::string_view line) {
+    if (trim_blank(line).empty()) return true;
+    if (heading_of(line) || fence_of(line)) return true;
+    const std::optional<size_t> indent = block_indent(line);
+    return indent && line.substr(*indent).substr(0, 1) == ">";
+}
+
+// Whether `h` is the heading docs/agents/handoff.md names.
+bool is_claims(const Heading& h) { return h.level == 2 && h.text == "Claims"; }
+
+}  // namespace
+
+std::vector<std::string> split_row(const std::string& line) {
+    // GFM 4.10: the outer bars are optional, a bar splits cells, and a
+    // backslash before a bar keeps it in its cell, inside a code span too.
+    std::string_view s = trim_blank(line);
+    if (!s.empty() && s.front() == '|') s.remove_prefix(1);
+    if (!s.empty() && s.back() == '|' && !(s.size() >= 2 && s[s.size() - 2] == '\\')) s.remove_suffix(1);
+    std::vector<std::string> cells;
+    std::string cell;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '|') {
+            cell += '|';
+            ++i;
+        } else if (s[i] == '|') {
+            cells.emplace_back(trim_blank(cell));
+            cell.clear();
+        } else {
+            cell += s[i];
+        }
+    }
+    cells.emplace_back(trim_blank(cell));
+    return cells;
+}
+
+bool has_claims_heading(const std::string& page) {
+    std::optional<Fence> open;
+    for (std::string_view line : split_lines(page)) {
+        if (open) {
+            if (closes(*open, line)) open.reset();
+            continue;
+        }
+        if ((open = fence_of(line))) continue;
+        const std::optional<Heading> h = heading_of(line);
+        if (h && is_claims(*h)) return true;
+    }
+    return false;
+}
+
+std::vector<ClaimsRow> claims_rows(const std::string& page) {
+    std::vector<ClaimsRow> out;
+    const std::vector<std::string_view> lines = split_lines(page);
+    std::optional<Fence> open;
+    bool inside = false;
+    // Whether the lines being read are a table's body rows.
+    bool in_table = false;
+    for (size_t n = 0; n < lines.size(); ++n) {
+        const std::string_view line = lines[n];
+        if (open) {
+            if (closes(*open, line)) open.reset();
+            continue;
+        }
+        if (in_table) {
+            if (!ends_table(line)) {
+                out.push_back(ClaimsRow{static_cast<int>(n) + 1, split_row(std::string(line))});
+                continue;
+            }
+            in_table = false;
+        }
+        if ((open = fence_of(line))) continue;
+        if (const std::optional<Heading> h = heading_of(line)) {
+            if (h->level <= 2) inside = is_claims(*h);
+            continue;
+        }
+        if (!inside || line.find('|') == std::string_view::npos || n + 1 >= lines.size()) continue;
+        // A table starts at a header row with a delimiter row of as many
+        // cells right under it.
+        size_t delim_cells = 0;
+        if (is_delimiter_row(lines[n + 1], &delim_cells) && delim_cells == split_row(std::string(line)).size()) {
+            ++n;
+            in_table = true;
+        }
+    }
+    return out;
+}
+
 std::vector<DocName> doc_names(const std::string& page) {
     const std::wstring text = wide(page);
     std::vector<DocName> out;
-    bool fenced = false;
+    std::optional<Fence> fence;
     int number = 0;
     for (size_t at = 0; at <= text.size();) {
         size_t stop = text.find(L'\n', at);
@@ -340,12 +555,18 @@ std::vector<DocName> doc_names(const std::string& page) {
         ++number;
         if (last && line.empty()) break;
 
-        std::wstring_view lead = line;
-        while (!lead.empty() && is_space(lead.front())) lead.remove_prefix(1);
-        if (lead.substr(0, 3) == L"```" || lead.substr(0, 3) == L"~~~") {
-            fenced = !fenced;
+        // A fence's own lines hold no names. Inside a fence the bare words
+        // are still read.
+        const std::string narrow_line = narrow(line);
+        if (fence) {
+            if (closes(*fence, narrow_line)) {
+                fence.reset();
+                continue;
+            }
+        } else if ((fence = fence_of(narrow_line))) {
             continue;
         }
+        const bool fenced = fence.has_value();
 
         std::vector<DocName> found;
         std::wstring rest(line);
