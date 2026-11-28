@@ -646,7 +646,16 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                              std::to_string(lowest_late) + ", lower than an inside gem's " +
                              std::to_string(highest_inside) +
                              "; the late gems go after the inside ones, so no press order pays both");
-                    const Band inside_band = end_band(c.ms, side, s.aim_end_ms);
+                    // The inside gems are judged by the one end every payment
+                    // names: the deactivation node as its anchor's lead moves
+                    // it (end_of). The split's end must be that same end, or
+                    // Star Power would have two ends.
+                    const double inside_end = ms_of(*acts[a]->deact_tick()) + final_shift[a];
+                    if (inside_end != s.aim_end_ms)
+                        stop(chord_name(i) + " is a squeeze-out whose inside gems are paid by the end at " +
+                             std::to_string(inside_end) + " ms, and its squeeze split puts the end at " +
+                             std::to_string(s.aim_end_ms) + " ms; no press is judged by two ends");
+                    const Band inside_band = end_band(c.ms, side, inside_end);
                     add_groups(i, press_groups(mults, inside, std::nullopt), band_aim_ms(inside_band, c.ms),
                                inside_band, "squeeze_out_inside", a);
                 }

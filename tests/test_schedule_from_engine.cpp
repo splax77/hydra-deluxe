@@ -224,7 +224,14 @@ Band owner_band(const CorpusSchedule& cs, const PathFacts& f, size_t i, const js
     if (f.anchor_of.count(i) > 0) return window_band(ms, side);
     if (const auto sq = f.squeezed_of.find(i); sq != f.squeezed_of.end()) {
         const SqueezeSplit& s = f.timed[sq->second].split;
-        if (press.at("rule").get<std::string>() == "squeeze_out_inside") return end_band(ms, side, s.aim_end_ms);
+        if (press.at("rule").get<std::string>() == "squeeze_out_inside") {
+            // The one end every payment names: the deactivation node as its
+            // anchor's lead moves it. The split's end must equal it.
+            const size_t a = f.timed[sq->second].act;
+            const double end = cs.song->timing().timecode(*cs.acts[a]->deact_tick()).ms() + f.final_shift[a];
+            CHECK(end == s.aim_end_ms);
+            return end_band(ms, side, end);
+        }
         return s.squeeze_band;
     }
     if (f.squeeze_chords.count(i) > 0) return window_band(ms, side);
@@ -461,6 +468,39 @@ TEST_CASE("schedule from engine: a same-pad stream before an end note keeps its 
 
 // ---- the stop cases, on charts the test writes ---------------------------
 
+TEST_CASE("schedule from engine: the pad-order guard stops an anchor judged before the Red press behind it") {
+    // Chord 2 (Red, tick 1535) sits one tick before chord 3 (Red, tick 1536),
+    // the clamp that leads chord 4's squeeze-out early. The schedule gives
+    // chord 2 its chart time and places nothing for it, so the engine's anchor
+    // judge time for chord 3 falls before it: on the Red pad chord 3's press is
+    // not strictly after the press before it, and pad_press_order_failure
+    // names chord 3. Fails if the guard lets that order through or its stop
+    // names no condition or no press before.
+    Song song = plain_song({0, 768, 1535, 1536, 3072, 3840});
+    song.sequence[4].chord.add_note(NoteColor::Kick);
+    Activation act =
+        activation_at(song, 768, {{768, 3000, SpEndKind::Activation}, {1536, 3082, SpEndKind::Clamped}});
+    act.sqinouts.push_back(squeeze_out(song, 3072, 3082));
+    act.sqout_tick = 3072;
+    REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(1536));
+    const ReplayResult replay = replay_path(song, {});
+    REQUIRE(replay.chords.size() == 6);
+    const ChordTimes chords = chord_times(song);
+    const std::optional<SqueezeGeometry> g = squeeze_geometry(act, 0, chords, song.timing());
+    REQUIRE(g.has_value());
+    const SqueezeJudgeTimes t = squeeze_judge_times(*g);
+    REQUIRE(t.anchor_chord == 3);
+    REQUIRE(t.anchor_judge_ms <= replay.chords[2].ms);  // the engine's own anchor time, before chord 2
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules());
+    INFO(line);
+    REQUIRE_FALSE(line.empty());
+    CHECK(says(line, "chord 3's press on pad"));
+    CHECK(says(line, "pad_press_order_failure"));
+    CHECK(says(line, "anchor press"));
+    CHECK(says(line, "is not strictly after the press before it"));
+    CHECK(says(line, "the press before it on that pad is chord 2's plain press"));
+}
+
 TEST_CASE("schedule from engine: two squeezes on one anchor stop the schedule naming the chords") {
     // Two timed squeeze-ins, chord 4 (tick 3010) against the end at tick 3000
     // and chord 5 (tick 3330) against the end at tick 3320. No clamp, so the
@@ -568,6 +608,7 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
     // with a short row reads feasible, because then the stop names a later
     // squeeze or none.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int charts_with_no_timing_short = 0;
     for (const char* name : {"Mike Orlando - Tapped Out", "The Faceless - The Spiraling Void",
                              "Venetian Snares - Epidermis"}) {
         INFO(name);
@@ -603,6 +644,7 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
         }
         INFO("a no-timing squeeze reads short first: " << no_timing_short);
         REQUIRE(first_short.has_value());
+        if (no_timing_short) ++charts_with_no_timing_short;
 
         const std::string line = stop_line(song, acts, pr.result, cfg.rules);
         INFO(line);
@@ -610,6 +652,9 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
         CHECK(says(line, "Hydra marks it not feasible"));
         CHECK(says(line, *first_short));
     }
+    // At least one chart's first short squeeze needs no timing, so the case
+    // the task names (a no-timing squeeze with a short row) is the one tested.
+    CHECK(charts_with_no_timing_short > 0);
 }
 
 TEST_CASE("schedule from engine: a squeeze Hydra marks not feasible stops the schedule naming the chord") {
