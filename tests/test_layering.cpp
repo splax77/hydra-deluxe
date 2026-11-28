@@ -614,8 +614,29 @@ std::string joined(const std::vector<std::string>& lines) {
 // include folder counts as well as a link, because a folder into src/ lets an
 // engine header resolve with no link at all.
 // tests/layering/tool_wall_exceptions.json lists the targets let through.
+//
+// One Hydra library is let through for every tool: hydra_platform, the file,
+// path and process plumbing that holds nothing of the game (CMakeLists.txt
+// says what it holds). A tool may link it and compile with the include
+// folders it hands out, as long as no other target has a source under those
+// folders; so a platform folder wide enough to reach an engine header still
+// breaks the wall.
+const std::string kPlatformLib = "hydra_platform";
 
 bool into_src(const std::string& folder) { return folder == "src" || folder.rfind("src/", 0) == 0; }
+
+// Whether `folder` is one hydra_platform hands out and only hydra_platform's
+// own sources sit under it.
+bool platform_only_folder(const BuildModel& m, const std::string& folder) {
+    auto dirs = m.include_dirs.find(kPlatformLib);
+    if (dirs == m.include_dirs.end()) return false;
+    const std::vector<std::string>& pub = dirs->second.pub;
+    if (std::find(pub.begin(), pub.end(), folder) == pub.end()) return false;
+    const std::string top = folder + "/";
+    for (const std::string& t : m.targets_under(top, false))
+        if (t != kPlatformLib) return false;
+    return true;
+}
 
 // Each target with a source under tools/ that breaks the wall, with one line
 // per way it does.
@@ -625,10 +646,13 @@ std::map<std::string, std::vector<std::string>> wall_breaches(const BuildModel& 
     for (const std::string& tool : m.targets_under("tools/", false)) {
         std::vector<std::string> why;
         if (hydra_libs.count(tool)) why.push_back(tool + ": compiles code under src/ itself");
-        for (const std::string& l : m.linked(tool))
-            if (hydra_libs.count(l)) why.push_back(tool + ": links " + l + ", a library with code under src/");
+        const std::set<std::string> linked = m.linked(tool);
+        for (const std::string& l : linked)
+            if (hydra_libs.count(l) && l != kPlatformLib)
+                why.push_back(tool + ": links " + l + ", a library with code under src/");
+        const bool links_platform = linked.count(kPlatformLib) > 0;
         for (const std::string& f : m.folders(tool))
-            if (into_src(f))
+            if (into_src(f) && !(links_platform && platform_only_folder(m, f)))
                 why.push_back(tool + ": compiles with include folder " + f + ", so an engine header resolves");
         if (!why.empty()) out[tool] = std::move(why);
     }
@@ -696,13 +720,13 @@ const std::vector<WallException>& wall_exceptions() {
     return rows;
 }
 
-// A made-up build for the wall: an engine library and a platform library that
-// hands out src as an include folder, a third-party library, and tools that
+// A made-up build for the wall: an engine library, hydra_platform handing out
+// a folder only its own sources sit in, a third-party library, and tools that
 // link each of them, one through a PRIVATE link of a tools library.
 const char* const kMadeUpWallCMake = R"(
 add_library(engine STATIC src/core/model.cpp)
-add_library(platform STATIC src/core/winstr.cpp)
-target_include_directories(platform PUBLIC src)
+add_library(hydra_platform STATIC src/platform/core/winstr.cpp)
+target_include_directories(hydra_platform PUBLIC src/platform)
 add_library(vendor STATIC third_party/v/v.c)
 target_include_directories(vendor PUBLIC third_party/v)
 add_library(proto STATIC tools/mcp/proto.cpp)
@@ -711,7 +735,11 @@ target_link_libraries(proto PRIVATE vendor)
 add_executable(walled tools/walled/main.cpp)
 target_link_libraries(walled PRIVATE proto vendor)
 add_executable(via_platform tools/p/main.cpp)
-target_link_libraries(via_platform PRIVATE platform)
+target_link_libraries(via_platform PRIVATE hydra_platform)
+add_executable(platform_and_engine tools/pe/main.cpp)
+target_link_libraries(platform_and_engine PRIVATE hydra_platform engine)
+add_executable(platform_folder_unlinked tools/pf/main.cpp)
+target_include_directories(platform_folder_unlinked PRIVATE src/platform)
 add_library(tool_lib STATIC tools/lib/a.cpp)
 target_link_libraries(tool_lib PRIVATE engine)
 add_executable(via_tool_lib tools/lib/main.cpp)
@@ -721,6 +749,16 @@ add_executable(folder_only tools/f/main.cpp)
 target_include_directories(folder_only PRIVATE src/core)
 add_executable(app src/ui/main.cpp)
 target_link_libraries(app PRIVATE engine)
+)";
+
+// The same tool linking hydra_platform alone, where hydra_platform hands out
+// src, which holds the engine, and src/platform, where an engine source sits.
+const char* const kMadeUpWidePlatformCMake = R"(
+add_library(engine STATIC src/platform/model.cpp)
+add_library(hydra_platform STATIC src/platform/winstr.cpp)
+target_include_directories(hydra_platform PUBLIC src src/platform)
+add_executable(via_platform tools/p/main.cpp)
+target_link_libraries(via_platform PRIVATE hydra_platform)
 )";
 
 // A made-up build: three libraries in one PUBLIC chain and one PRIVATE link,
@@ -815,30 +853,44 @@ TEST_CASE("layering: the CMake reader, pinned on a made-up file") {
 TEST_CASE("layering: the tool wall, pinned on a made-up file") {
     const BuildModel m = read_build(kMadeUpWallCMake);
 
+    // walled and via_platform pass: linking hydra_platform and compiling with
+    // its own folder is allowed. Anything else of src/ beside it is not, and
+    // neither is hydra_platform's folder named without the link.
     CHECK(joined(unlisted_breaches(m, {})) ==
           "folder_only: compiles with include folder src/core, so an engine header resolves\n"
           "own_src: compiles code under src/ itself\n"
+          "platform_and_engine: links engine, a library with code under src/\n"
+          "platform_folder_unlinked: compiles with include folder src/platform, so an engine header resolves\n"
           "tool_lib: links engine, a library with code under src/\n"
-          "via_platform: links platform, a library with code under src/\n"
-          "via_platform: compiles with include folder src, so an engine header resolves\n"
           "via_tool_lib: links engine, a library with code under src/\n"
-          "targets that break the wall: folder_only, own_src, tool_lib, via_platform, via_tool_lib\n");
+          "targets that break the wall: folder_only, own_src, platform_and_engine, platform_folder_unlinked, "
+          "tool_lib, via_tool_lib\n");
     CHECK(unlisted_breaches(m, {{"folder_only", "x"},
                                 {"own_src", "x"},
+                                {"platform_and_engine", "x"},
+                                {"platform_folder_unlinked", "x"},
                                 {"tool_lib", "x"},
-                                {"via_platform", "x"},
                                 {"via_tool_lib", "x"}})
               .empty());
 
     CHECK(joined(spare_wall_rows(m, {{"walled", "x"},
+                                     {"via_platform", "x"},
                                      {"app", "x"},
                                      {"nothing_here", "x"},
-                                     {"via_platform", "x"},
-                                     {"via_platform", "x"}})) ==
+                                     {"own_src", "x"},
+                                     {"own_src", "x"}})) ==
           "tool_wall_exceptions.json: row \"walled\" lets through a target that would pass without it\n"
+          "tool_wall_exceptions.json: row \"via_platform\" lets through a target that would pass without it\n"
           "tool_wall_exceptions.json: row \"app\" names a target with no source under tools/\n"
           "tool_wall_exceptions.json: row \"nothing_here\" names no target CMakeLists.txt defines\n"
-          "tool_wall_exceptions.json: row \"via_platform\" is a second row for that target\n");
+          "tool_wall_exceptions.json: row \"own_src\" is a second row for that target\n");
+
+    // A hydra_platform folder that reaches anything but its own sources
+    // breaks the wall for a tool that links hydra_platform alone.
+    CHECK(joined(unlisted_breaches(read_build(kMadeUpWidePlatformCMake), {})) ==
+          "via_platform: compiles with include folder src, so an engine header resolves\n"
+          "via_platform: compiles with include folder src/platform, so an engine header resolves\n"
+          "targets that break the wall: via_platform\n");
 }
 
 // A new target with a source under tools/ reaches no Hydra code unless a row
