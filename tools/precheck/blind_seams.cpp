@@ -9,6 +9,7 @@
 #include "code_lexer.h"
 #include "code_mask.h"
 #include "core/strutil.h"
+#include "git_text.h"
 
 namespace precheck {
 
@@ -21,15 +22,10 @@ constexpr const char* kFieldSep = " | ";
 
 std::vector<SeamForm> parse_seam_forms(const std::string& text) {
     std::vector<SeamForm> out;
-    size_t at = 0;
-    int number = 0;
-    while (at <= text.size()) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string::npos) nl = text.size();
-        std::string line = text.substr(at, nl - at);
-        at = nl + 1;
-        ++number;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+    const std::vector<std::string> lines = split_lines(text);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const int number = static_cast<int>(i) + 1;
+        const std::string& line = lines[i];
         if (hydra::trim(line).empty() || hydra::starts_with(line, "#")) continue;
         // The last field is a line of code and may hold the separator, so
         // only the first three are cut.
@@ -70,17 +66,11 @@ std::vector<SeamHit> find_seams(const std::string& text, const std::string& file
     if (!masked) throw std::invalid_argument("the seam finder reads C++ files only, not " + file);
 
     std::vector<SeamHit> out;
-    size_t at = 0;
-    int number = 0;
-    while (at <= masked->size()) {
-        size_t nl = masked->find('\n', at);
-        if (nl == std::string::npos) nl = masked->size();
-        std::string line = masked->substr(at, nl - at);
-        at = nl + 1;
-        ++number;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+    const std::vector<std::string> lines = split_lines(*masked);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const std::string& line = lines[i];
         SeamHit hit;
-        hit.line = number;
+        hit.line = static_cast<int>(i) + 1;
         for (const SeamForm& f : forms)
             if (std::regex_search(line, f.regex)) hit.labels.push_back(f.label);
         if (!hit.labels.empty()) out.push_back(std::move(hit));

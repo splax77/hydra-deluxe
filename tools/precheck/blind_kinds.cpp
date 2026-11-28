@@ -1316,17 +1316,7 @@ const std::string& Table::cell(size_t row, size_t col) const {
 
 Table parse_table(const std::string& text) {
     Table t;
-    std::vector<std::string> lines;
-    size_t from = 0;
-    while (from <= text.size()) {
-        const size_t nl = text.find('\n', from);
-        std::string line = text.substr(from, nl == std::string::npos ? std::string::npos : nl - from);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        lines.push_back(std::move(line));
-        if (nl == std::string::npos) break;
-        from = nl + 1;
-    }
-    if (!lines.empty() && lines.back().empty()) lines.pop_back();
+    const std::vector<std::string> lines = split_lines(text);
     if (lines.empty()) return t;
     t.columns = split_tabs(lines[0]);
     for (size_t i = 1; i < lines.size(); ++i) t.rows.push_back(split_tabs(lines[i]));

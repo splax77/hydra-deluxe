@@ -10,7 +10,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -75,10 +74,10 @@ struct Manifest {
 
 Manifest read_manifest(const std::string& file) {
     Manifest m;
-    std::istringstream in(corpus::read_bytes(file));
-    std::string line;
-    std::getline(in, m.header);
-    while (std::getline(in, line)) {
+    const std::vector<std::string> lines = split_lines(corpus::read_bytes(file));
+    if (!lines.empty()) m.header = lines[0];
+    for (size_t i = 1; i < lines.size(); ++i) {
+        const std::string& line = lines[i];
         const size_t tab = line.find('\t');
         REQUIRE_MESSAGE(tab != std::string::npos, "a manifest line with no tab: " << line);
         m.rows.emplace_back(line.substr(0, tab), line.substr(tab + 1));

@@ -21,7 +21,6 @@
 #include "temp_util.h"
 
 using namespace precheck;
-using blind_test::file_lines;
 using blind_test::kept;
 using blind_test::kKept;
 
@@ -65,7 +64,7 @@ struct KeptCopy {
         const Table t = parse_table(hydra::read_file_text(path(name)));
         const auto col = t.column(column);
         REQUIRE(col.has_value());
-        std::vector<std::string> lines = file_lines(hydra::read_file_text(path(name)));
+        std::vector<std::string> lines = split_lines(hydra::read_file_text(path(name)));
         for (size_t i = 1; i < lines.size(); ++i) {
             if (lines[i].rfind(first + "\t", 0) != 0) continue;
             std::vector<std::string> cells = t.rows[i - 1];
@@ -104,7 +103,7 @@ std::vector<std::string> joined_row(const Table& joined, const std::string& test
 TEST_CASE("blind bars: the kept recheck files pass every bar with the lines the recheck printed") {
     // ls4-output.txt is the recheck's own last run of the bar on these files.
     std::vector<std::string> printed;
-    for (const std::string& line : file_lines(kept("ls4-output.txt")))
+    for (const std::string& line : split_lines(kept("ls4-output.txt")))
         if (!line.empty()) printed.push_back(line);
     Repo repo(checkout());
     const std::vector<BarVerdict> got = check_bars(bar_files_in(kept_folder()), bar_names(), &repo);
@@ -133,7 +132,7 @@ TEST_CASE("blind bars: B1 fails when a test with a hit loses its joined row") {
     KeptCopy c("b1");
     const Table joined = parse_table(kept("joined.tsv"));
     const std::string first = joined.rows.at(0).at(0);
-    const std::vector<std::string> lines = file_lines(kept("joined.tsv"));
+    const std::vector<std::string> lines = split_lines(kept("joined.tsv"));
     std::string text;
     for (size_t i = 0; i < lines.size(); ++i)
         if (i != 1) text += lines[i] + "\n";
@@ -203,7 +202,7 @@ TEST_CASE("blind bars: B7 fails when an unmatched record is in neither file") {
     KeptCopy c("b7");
     const Table un = parse_table(kept("unmatched.tsv"));
     const std::string record = un.rows.at(0).at(0);
-    const std::vector<std::string> lines = file_lines(kept("unmatched.tsv"));
+    const std::vector<std::string> lines = split_lines(kept("unmatched.tsv"));
     std::string text;
     for (size_t i = 0; i < lines.size(); ++i)
         if (i != 1) text += lines[i] + "\n";

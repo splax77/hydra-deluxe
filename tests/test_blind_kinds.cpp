@@ -24,7 +24,6 @@
 #include "temp_util.h"
 
 using namespace precheck;
-using blind_test::file_lines;
 using blind_test::kept;
 
 namespace {
@@ -89,8 +88,8 @@ TEST_CASE("blind kinds: with no answers a test keeps its state, and with no chan
 TEST_CASE("blind kinds: kinds.md from the kept hits and joined table is the kept kinds.md") {
     const std::string got = kinds_markdown(read_hit_rows(parse_table(kept("hits.tsv"))),
                                            parse_table(kept("joined.tsv")));
-    const std::vector<std::string> want = file_lines(kept("kinds.md"));
-    const std::vector<std::string> lines = file_lines(got);
+    const std::vector<std::string> want = split_lines(kept("kinds.md"));
+    const std::vector<std::string> lines = split_lines(got);
     REQUIRE(lines.size() == want.size());
     for (size_t i = 0; i < want.size(); ++i) {
         INFO("kinds.md line " << i + 1);
@@ -104,7 +103,7 @@ TEST_CASE("blind kinds: the summary and results lines are the ones the recheck's
     const std::vector<HitRow> rows = read_hit_rows(parse_table(kept("hits.tsv")));
     const std::string printed = kinds_summary(seam_hit_lines(parse_table(kept("seams.tsv"))), rows) +
                                 results_line(parse_table(kept("joined.tsv")));
-    CHECK(file_lines(printed) == file_lines(kept("ls3-output.txt")));
+    CHECK(split_lines(printed) == split_lines(kept("ls3-output.txt")));
 }
 
 namespace {
@@ -117,7 +116,7 @@ std::string masked_at_base(Repo& repo, const std::string& path) {
 }
 
 std::string masked_line(Repo& repo, const std::string& path, size_t line) {
-    const std::vector<std::string> lines = file_lines(masked_at_base(repo, path));
+    const std::vector<std::string> lines = split_lines(masked_at_base(repo, path));
     REQUIRE(line <= lines.size());
     return lines[line - 1];
 }
@@ -306,8 +305,8 @@ TEST_CASE("blind kinds end to end: the copy at the base sorts into the kept hits
     }
 
     // kinds.md and the printed lines.
-    CHECK(file_lines(kinds_markdown(rows, joined)) == file_lines(kept("kinds.md")));
-    CHECK(file_lines(kinds_summary(hit_lines, rows) + results_line(joined)) == file_lines(kept("ls3-output.txt")));
+    CHECK(split_lines(kinds_markdown(rows, joined)) == split_lines(kept("kinds.md")));
+    CHECK(split_lines(kinds_summary(hit_lines, rows) + results_line(joined)) == split_lines(kept("ls3-output.txt")));
 }
 
 TEST_CASE("blind kinds: a hits table missing a column is refused") {

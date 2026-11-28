@@ -76,19 +76,6 @@ Read table(const std::string& path, const std::vector<std::string>& need) {
     return r;
 }
 
-std::vector<std::string> text_lines(const std::string& text) {
-    std::vector<std::string> out;
-    size_t from = 0;
-    for (;;) {
-        const size_t nl = text.find('\n', from);
-        std::string line = text.substr(from, nl == std::string::npos ? std::string::npos : nl - from);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        out.push_back(std::move(line));
-        if (nl == std::string::npos) return out;
-        from = nl + 1;
-    }
-}
-
 // The "## " sections of a markdown file, in order, each with its lines.
 using Sections = std::vector<std::pair<std::string, std::vector<std::string>>>;
 
@@ -284,7 +271,7 @@ BarVerdict b3(const BarFiles& f) {
     // are the six outcomes and nothing else, each once.
     if (!f.kinds_md.empty() && hydra::file_exists_utf8(f.kinds_md)) {
         std::set<std::string> seen;
-        for (const auto& [head, body] : sections(text_lines(file_text(f.kinds_md)))) {
+        for (const auto& [head, body] : sections(split_lines(file_text(f.kinds_md)))) {
             if (!contains(outcomes, head))
                 bad.push_back("kinds.md has a section \"" + head + "\", which splits or renames a kind");
             else if (!seen.insert(head).second)
@@ -316,14 +303,14 @@ private:
         if (!record && !f_.copy.empty()) {
             const std::string real = hydra::join_folder(hydra::join_folder(f_.copy, "code"), without_code_prefix(path));
             if (!hydra::file_exists_utf8(real)) return std::nullopt;
-            return text_lines(hydra::read_file_text(real));
+            return split_lines(hydra::read_file_text(real));
         }
         if (!repo_) return std::nullopt;
         const std::string rev = record ? kRecordsCommit : f_.code_commit;
         const std::string in_repo = record ? std::string(kRecordsFolder) + base_name(path) : without_code_prefix(path);
         const auto raw = repo_->files().raw(rev, in_repo);
         if (!raw) return std::nullopt;
-        return text_lines(tip_text_form(*raw));
+        return split_lines(tip_text_form(*raw));
     }
 
     const BarFiles& f_;
@@ -332,9 +319,9 @@ private:
 };
 
 BarVerdict b4(const BarFiles& f, Repo* repo) {
-    const Sections q = sections(text_lines(file_text(f.questions)));
+    const Sections q = sections(split_lines(file_text(f.questions)));
     Sections km;
-    if (!f.kinds_md.empty() && hydra::file_exists_utf8(f.kinds_md)) km = sections(text_lines(file_text(f.kinds_md)));
+    if (!f.kinds_md.empty() && hydra::file_exists_utf8(f.kinds_md)) km = sections(split_lines(file_text(f.kinds_md)));
     const std::vector<std::string> kinds = kind_names();
     std::vector<std::string> bad;
     std::vector<std::string> heads;
@@ -408,7 +395,7 @@ BarVerdict b5(const BarFiles& f) {
     }
     for (const auto& [path, name] : {std::make_pair(f.kinds_md, "kinds.md"), std::make_pair(f.questions, "questions.md")}) {
         if (path.empty() || !hydra::file_exists_utf8(path)) continue;
-        const std::vector<std::string> lines = text_lines(file_text(path));
+        const std::vector<std::string> lines = split_lines(file_text(path));
         for (size_t i = 0; i < lines.size(); ++i) {
             if (!hydra::starts_with_ci(lines[i], "status:")) continue;
             const std::string s = hydra::trim(std::string_view(lines[i]).substr(7));
@@ -422,7 +409,7 @@ BarVerdict b5(const BarFiles& f) {
 BarVerdict b6(const BarFiles& f) {
     const Read cov = table(f.coverage, {"name", "state"});
     const Read hits = table(f.hits, {"hit", "outcome"});
-    const std::vector<std::string> md = text_lines(file_text(f.questions));
+    const std::vector<std::string> md = split_lines(file_text(f.questions));
     const std::vector<std::string> listed_v = field(md, "uncovered");
     const std::set<std::string> listed(listed_v.begin(), listed_v.end());
     std::vector<std::string> bad;

@@ -11,6 +11,7 @@
 #include "core/strutil.h"
 #include "core/winstr.h"
 #include "precheck/blind_seams.h"
+#include "precheck/git_text.h"
 #include "precheck_fixture.h"
 #include "source_tree.h"
 
@@ -21,7 +22,6 @@
 using namespace precheck;
 using precheck_fixture::ExeOutput;
 using precheck_fixture::run_precheck_exe;
-using blind_test::file_lines;
 using blind_test::repo_file;
 
 namespace {
@@ -44,7 +44,7 @@ TEST_CASE("blind seams: every form reads as a regex and finds its own example li
     for (const SeamForm& f : forms()) {
         CAPTURE(f.label);
         const std::string text = repo_file(f.example_file);
-        const std::vector<std::string> lines = file_lines(text);
+        const std::vector<std::string> lines = split_lines(text);
         std::vector<int> example_at;
         for (size_t i = 0; i < lines.size(); ++i)
             if (hydra::trim(lines[i]) == f.example) example_at.push_back(static_cast<int>(i) + 1);
@@ -75,7 +75,7 @@ TEST_CASE("blind seams: the file that defines ScopedHook holds no seam") {
     const std::vector<SeamHit> hits = find_seams(text, file, forms());
     for (const SeamHit& h : hits) {
         CAPTURE(h.line);
-        CAPTURE(file_lines(text)[h.line - 1]);
+        CAPTURE(split_lines(text)[h.line - 1]);
     }
     CHECK(hits.empty());
 }

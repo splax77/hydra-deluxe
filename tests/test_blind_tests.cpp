@@ -8,9 +8,9 @@
 
 #include "blind_test_util.h"
 #include "precheck/blind_tests.h"
+#include "precheck/git_text.h"
 
 using namespace precheck;
-using blind_test::file_lines;
 using blind_test::repo_file;
 
 namespace {
@@ -42,7 +42,7 @@ void check_against_lines(const std::string& path) {
     CAPTURE(path);
     const std::string text = repo_file(path);
     const std::vector<TestCaseSpan> got = test_cases(text, path);
-    const std::vector<LineSpan> want = line_spans(file_lines(text));
+    const std::vector<LineSpan> want = line_spans(split_lines(text));
     REQUIRE_FALSE(want.empty());
     REQUIRE(got.size() == want.size());
     for (size_t i = 0; i < got.size(); ++i) {
@@ -70,7 +70,7 @@ TEST_CASE("blind tests: a file's test cases and their lines, and none from a TES
 TEST_CASE("blind tests: a name written as two joined literals reads as one string") {
     const std::string path = "tests/test_activation_rows.cpp";
     const std::string text = repo_file(path);
-    const std::vector<std::string> lines = file_lines(text);
+    const std::vector<std::string> lines = split_lines(text);
     // The case at the line that starts with its first literal.
     int start = 0;
     for (size_t i = 0; i < lines.size(); ++i)

@@ -28,7 +28,7 @@ const std::string kRangeField = " | range: ";
 // "slice file: <path> | lines: <n> | range: <a>-<b>" line gives <path>:<a>-<b>.
 std::string kept_ranges_argument() {
     std::string arg;
-    for (const std::string& l : blind_test::file_lines(blind_test::repo_file(kKeptGrade))) {
+    for (const std::string& l : split_lines(blind_test::repo_file(kKeptGrade))) {
         if (l.rfind(kSliceHead, 0) != 0) continue;
         const std::string path = l.substr(kSliceHead.size(), l.find(" | ") - kSliceHead.size());
         const std::string span = l.substr(l.find(kRangeField) + kRangeField.size());
@@ -89,7 +89,7 @@ const GradedCopy& graded_copy() {
 // Also its "hits:" line.
 std::vector<std::string> owner_lines(const std::string& report) {
     std::vector<std::string> out;
-    for (const std::string& l : blind_test::file_lines(report)) {
+    for (const std::string& l : split_lines(report)) {
         if (l.rfind("test: ", 0) == 0 || l.rfind("hit: ", 0) == 0) out.push_back(l.substr(0, l.rfind(" | ")));
         else if (l.rfind("hits: ", 0) == 0) out.push_back(l);
     }

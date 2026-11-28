@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "core/strutil.h"
+#include "git_text.h"
 
 namespace precheck {
 
@@ -265,20 +266,6 @@ AuditRecord open_record(const std::string& name, int line, const std::string& ti
         else rec.note = "no heading above names a file";
     }
     return rec;
-}
-
-std::vector<std::string> split_lines(const std::string& text) {
-    std::vector<std::string> out;
-    size_t at = 0;
-    while (true) {
-        size_t nl = text.find('\n', at);
-        std::string line = text.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        out.push_back(std::move(line));
-        if (nl == std::string::npos) break;
-        at = nl + 1;
-    }
-    return out;
 }
 
 }  // namespace

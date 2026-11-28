@@ -20,6 +20,7 @@
 #include "code_lexer.h"
 #include "core/strutil.h"
 #include "core/winstr.h"
+#include "git_text.h"
 
 namespace precheck {
 
@@ -187,16 +188,12 @@ std::vector<std::string> facts_lines(const std::string& text) {
     return out;
 }
 
-// The comparison file's lines, numbered as an editor numbers them: only \n
-// ends a line, a \r before it is dropped, no line after a final break, and a
-// UTF-8 byte order mark at the start is not text.
+// The comparison file's lines, numbered as an editor numbers them: the lines
+// split_lines gives, after a UTF-8 byte order mark at the start is dropped,
+// because the mark is not text.
 std::vector<std::string> editor_lines(std::string text) {
     if (text.rfind("\xEF\xBB\xBF", 0) == 0) text.erase(0, 3);
-    std::vector<std::string> lines = split_on(text, "\n");
-    if (!lines.empty() && lines.back().empty()) lines.pop_back();
-    for (std::string& ln : lines)
-        if (!ln.empty() && ln.back() == '\r') ln.pop_back();
-    return lines;
+    return split_lines(text);
 }
 
 std::string base_name(const std::string& path) {
