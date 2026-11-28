@@ -423,25 +423,25 @@ ProcessRun run_tests(const std::string& exe, const std::vector<std::string>& arg
         const double ms = std::max(0.0, *limit * 1000.0 - std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
         wait_ms = static_cast<DWORD>(std::min(ms, static_cast<double>(INFINITE - 1)));
     }
-    ProcessRun run;
+    ProcessRun ended;
     const DWORD waited = WaitForSingleObject(process.get(), wait_ms);
     if (waited == WAIT_TIMEOUT) {
         TerminateJobObject(job.get(), 1);
         WaitForSingleObject(process.get(), INFINITE);
-        run.timed_out = true;
+        ended.timed_out = true;
     } else if (waited != WAIT_OBJECT_0) {
         const DWORD code = GetLastError();
         TerminateJobObject(job.get(), 1);
         throw RunError("runner: cannot wait for " + exe + ": " + windows_reason(code));
     }
-    run.seconds = std::chrono::duration<double>(Clock::now() - t0).count();
-    if (!run.timed_out) {
+    ended.seconds = std::chrono::duration<double>(Clock::now() - t0).count();
+    if (!ended.timed_out) {
         DWORD code = 0;
         if (!GetExitCodeProcess(process.get(), &code))
             throw RunError("runner: cannot read the exit code of " + exe + ": " + windows_reason(GetLastError()));
-        run.exit_code = static_cast<int64_t>(code);
+        ended.exit_code = static_cast<int64_t>(code);
     }
-    return run;
+    return ended;
 }
 
 std::string run(const RunOptions& options) {
