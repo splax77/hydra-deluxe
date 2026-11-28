@@ -1,0 +1,54 @@
+{
+ "number": 206,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 4.146,
+ "timed_out": false,
+ "state": "caught",
+ "why": [],
+ "crash": null,
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:1468 a typed squeeze-out offset resolves to the phrase chord",
+   "checks": [],
+   "exceptions": [
+    "window 0:3072: the SqOut offset -93.73 ms is equally close to the phrase chords at tick 3036 (-93.75 ms). Type an offset nearer the one you mean. Not priced."
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:1506 a typed squeeze-out on a chord the engine never squeezes out is refused",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1520
+    ]
+   ],
+   "exceptions": [
+    "window 0:3072: the SqOut offset -93.73 ms is equally close to the phrase chords at tick 3036 (-93.75 ms). Type an offset nearer the one you mean. Not priced."
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:1533 a typed squeeze-out offset halfway between two phrase chords is refused",
+   "checks": [],
+   "exceptions": [
+    "window 0:3072: the SqOut offset 0.01 ms is equally close to the phrase chords at tick 3108 (93.75 ms). Type an offset nearer the one you mean. Not priced."
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:1560 a typed squeeze-out on a phrase banked before the activation is refused",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1572
+    ]
+   ],
+   "exceptions": []
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

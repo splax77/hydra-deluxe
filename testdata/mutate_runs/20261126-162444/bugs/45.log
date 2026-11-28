@@ -1,0 +1,111 @@
+[doctest] doctest version is "2.4.11"
+[doctest] run with "--help" for options
+===============================================================================
+tests\test_replay.cpp(103):
+TEST CASE:  replay reproduces the engine's score for every corpus path
+
+tests\test_replay.cpp(103): ERROR: test case THREW exception: set_lane_flag:  has no flag
+  logged: c.name := defaults
+
+===============================================================================
+tests\test_replay.cpp(256):
+TEST CASE:  targeted search reproduces every corpus path
+
+tests\test_replay.cpp(256): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(367):
+TEST CASE:  every tied variant stores what a search pricing it alone stores
+
+tests\test_replay.cpp(367): ERROR: test case THREW exception: set_lane_flag:  has no flag
+  logged: cap 4, score range 4
+
+===============================================================================
+tests\test_replay.cpp(390):
+TEST CASE:  targeted search rejects a tick that is not a fill
+
+tests\test_replay.cpp(390): ERROR: test case THREW exception: set_lane_flag:  has no flag
+  logged: path := C:/Users/Patrick/Downloads/Hydra/hydra-test/worktrees/rt-e1/testdata/input\common\IB24\T2\Area 11 - Knightmare Frame\notes.mid
+
+===============================================================================
+tests\test_replay.cpp(455):
+TEST CASE:  a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths
+
+tests\test_replay.cpp(455): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(495):
+TEST CASE:  replay: the base score is the stored path's, on every corpus path
+
+tests\test_replay.cpp(495): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(514):
+TEST CASE:  replay: each chord carries its table row's Star Power values, scores_only too
+
+tests\test_replay.cpp(514): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(603):
+TEST CASE:  replay: the carried window values price every corpus chord as the replay did
+
+tests\test_replay.cpp(603): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(699):
+TEST CASE:  replay: the squeeze-out warning names a candidate chord exactly when the replay paid it
+
+tests\test_replay.cpp(699): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(764):
+TEST CASE:  a path JSON names the squeezed-out chord by its tick, the offset only for older dumps
+
+tests\test_replay.cpp(764): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(818):
+TEST CASE:  windows read from a path JSON match the ones read from the record
+
+tests\test_replay.cpp(818): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(909):
+TEST CASE:  paths_json writes every field the dump readers use
+
+tests\test_replay.cpp(909): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(1021):
+TEST CASE:  paths_json: a constant tempo gives end ratios of 1 and no change on any side
+
+tests\test_replay.cpp(1021): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(1287):
+TEST CASE:  a window ending on a phrase note with no offset is flagged
+
+tests\test_replay.cpp(1287): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(1382):
+TEST CASE:  per-note sp points sum to the chord's sp points
+
+tests\test_replay.cpp(1382): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(2018):
+TEST CASE:  replay multipliers agree with the combo on every corpus chord
+
+tests\test_replay.cpp(2018): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+tests\test_replay.cpp(2078):
+TEST CASE:  replay: scores_only leaves chord_code and notes empty and every score the same
+
+tests\test_replay.cpp(2078): ERROR: test case THREW exception: set_lane_flag:  has no flag
+
+===============================================================================
+[doctest] test cases:    48 |    31 passed | 17 failed | 2345 skipped
+[doctest] assertions: 50797 | 50797 passed |  0 failed |
+[doctest] Status: FAILURE!

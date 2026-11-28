@@ -1,0 +1,32 @@
+{
+ "number": 134,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 4.195,
+ "timed_out": false,
+ "state": "caught",
+ "why": [],
+ "crash": null,
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:1154 paths_json: a clamped end is anchored on its collecting note",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1164
+    ],
+    [
+     "tests\\test_replay.cpp",
+     1165
+    ]
+   ],
+   "exceptions": []
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

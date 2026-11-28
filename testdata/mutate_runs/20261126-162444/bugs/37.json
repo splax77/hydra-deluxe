@@ -1,0 +1,56 @@
+{
+ "number": 37,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 5.626,
+ "timed_out": false,
+ "state": "caught",
+ "why": [],
+ "crash": null,
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:1859 category_scores prices a dynamic cymbal's bonus at its own note",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1868
+    ],
+    [
+     "tests\\test_replay.cpp",
+     1888
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1893 replay copies each note's dynamics bonus",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1912
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1941 chord_score_table: each row is its chord priced by category_scores, on a hand-built chart",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     2000
+    ],
+    [
+     "tests\\test_replay.cpp",
+     2001
+    ]
+   ],
+   "exceptions": []
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

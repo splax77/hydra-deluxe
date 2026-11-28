@@ -943,6 +943,58 @@ target_compile_definitions(hydra_replay PRIVATE
     HYDRA_INPUT_DIR="${CMAKE_SOURCE_DIR}/testdata/input"
 )
 
+# ---- frida_probe: frida-core from C++ (not a test; built on demand) -------
+# Attaches to a process through frida-core and reads one module's base
+# address; tools/frida_probe/main.cpp says what it prints. frida-core comes as
+# a prebuilt devkit that is never committed. The build step below downloads it
+# into this build folder and refuses it unless its SHA-256 is the pinned one
+# (tools/frida_probe/fetch_devkit.cmake). Only building frida_probe runs that
+# step, so an ordinary build, and CI, never download it.
+set(FRIDA_DEVKIT_VERSION 17.18.0)
+set(FRIDA_DEVKIT_URL
+    "https://github.com/frida/frida/releases/download/${FRIDA_DEVKIT_VERSION}/frida-core-devkit-${FRIDA_DEVKIT_VERSION}-windows-x86_64.tar.xz")
+# The SHA-256 GitHub lists beside the file on Frida's 17.18.0 release page,
+# read there by the user on 2026-11-28.
+set(FRIDA_DEVKIT_SHA256 "5fb67c41dae5a2ca78dc07e52280f23e80ebb9c71fcc9d4208fde3bb5f0b756c")
+set(FRIDA_DEVKIT_DIR "${CMAKE_BINARY_DIR}/_deps/frida-core-devkit-${FRIDA_DEVKIT_VERSION}")
+# The stamp's name holds the pin, so a changed pin runs the check again.
+set(FRIDA_DEVKIT_STAMP "${FRIDA_DEVKIT_DIR}/checked-${FRIDA_DEVKIT_SHA256}.stamp")
+add_custom_command(
+    OUTPUT "${FRIDA_DEVKIT_STAMP}"
+    BYPRODUCTS "${FRIDA_DEVKIT_DIR}/frida-core.h" "${FRIDA_DEVKIT_DIR}/frida-core.lib"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${FRIDA_DEVKIT_DIR}"
+    COMMAND "${CMAKE_COMMAND}"
+            "-DFRIDA_DEVKIT_URL=${FRIDA_DEVKIT_URL}"
+            "-DFRIDA_DEVKIT_SHA256=${FRIDA_DEVKIT_SHA256}"
+            "-DFRIDA_DEVKIT_ARCHIVE=${FRIDA_DEVKIT_DIR}/frida-core-devkit-${FRIDA_DEVKIT_VERSION}-windows-x86_64.tar.xz"
+            "-DFRIDA_DEVKIT_DIR=${FRIDA_DEVKIT_DIR}"
+            "-DFRIDA_DEVKIT_STAMP=${FRIDA_DEVKIT_STAMP}"
+            -P "${CMAKE_SOURCE_DIR}/tools/frida_probe/fetch_devkit.cmake"
+    DEPENDS "${CMAKE_SOURCE_DIR}/tools/frida_probe/fetch_devkit.cmake"
+    COMMENT "Fetching and checking the frida-core devkit ${FRIDA_DEVKIT_VERSION}"
+    VERBATIM)
+add_custom_target(frida_devkit DEPENDS "${FRIDA_DEVKIT_STAMP}")
+add_executable(frida_probe EXCLUDE_FROM_ALL tools/frida_probe/main.cpp)
+add_dependencies(frida_probe frida_devkit)
+# SYSTEM: frida-core.h carries GLib's headers, which are not ours to hold to
+# the /W4 /WX of hydra_warnings.
+target_include_directories(frida_probe SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
+target_include_directories(frida_probe PRIVATE third_party/json)
+# The system libraries frida-core needs come from the #pragma comment(lib)
+# lines at the top of the devkit's frida-core.h. That list leaves out setupapi,
+# which frida-core.lib's fruity device monitor calls (the SetupDi* functions),
+# so it is linked here.
+# hydra_platform: the child copy is started through launch_program, the one
+# place a program is started.
+target_link_libraries(frida_probe PRIVATE hydra_platform hydra_warnings
+    "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
+# frida_probe keeps Hydra's DLL C runtime, because hydra_platform is built with
+# it and its objects refuse a link with any other. frida-core.lib was built
+# against the static C runtime, but it only asks for it by name (a
+# DEFAULTLIB:LIBCMT line), so dropping that name leaves one C runtime in the
+# link instead of two (LNK4098).
+target_link_options(frida_probe PRIVATE /NODEFAULTLIB:LIBCMT)
+
 # ---- hydra_gen_section_names: writes the section-name table (on demand) --
 # Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it
 # rewrites src/parse/section_names_table.cpp. It reads one text file and
@@ -1012,10 +1064,13 @@ target_compile_definitions(hydra_tests PRIVATE
 )
 
 # ---- hydra_replay_json: the dump/target JSON shapes (tools only) ----------
-# hydra_replay writes and reads these, and tests/test_replay pins them. The
-# app never reads a path as JSON, so this stays out of hydra_app, and core/
-# stays free of the JSON library.
-add_library(hydra_replay_json STATIC tools/replay_json.cpp tools/replay_schedule.cpp)
+# hydra_replay writes and reads these, and tests/test_replay pins them; `find`
+# and `far-squeezes` live here too, so tests/test_replay_find and
+# tests/test_replay_far call the code the exe runs. The app never reads a path
+# as JSON, so this stays out of hydra_app, and core/ stays free of the JSON
+# library.
+add_library(hydra_replay_json STATIC tools/replay_json.cpp tools/replay_schedule.cpp
+    tools/replay_find.cpp tools/replay_far.cpp)
 target_include_directories(hydra_replay_json PUBLIC tools third_party/json)
 target_link_libraries(hydra_replay_json PUBLIC hydra_app PRIVATE hydra_warnings)
 target_link_libraries(hydra_replay PRIVATE hydra_replay_json)
@@ -1101,6 +1156,44 @@ target_sources(hydra_tests PRIVATE
 )
 add_dependencies(hydra_tests hydra_check_handoff)
 
+# ---- hydra_mutate_lib: the mutation tool's spot finder, copy writer, runner,
+# scoring and report ----------------------------------------------------------
+# It links no Hydra library but hydra_platform, whose owners it calls for
+# paths, files and starting a program, so it sees no chart and no engine
+# (plan G4). The code lexer it reads code with is header-only. third_party/json
+# reads and writes mutants.json and the run folder's files; tools/ is public so
+# a caller names a header as "mutate/<name>.h". tests/test_mutate_*.cpp test it
+# on hydra_tests.
+add_library(hydra_mutate_lib STATIC
+    tools/mutate/find.cpp
+    tools/mutate/rewrite.cpp
+    tools/mutate/map.cpp
+    tools/mutate/score.cpp
+    tools/mutate/runner.cpp
+    tools/mutate/report.cpp
+    tools/mutate/gate.cpp
+)
+target_include_directories(hydra_mutate_lib PUBLIC tools third_party/json)
+target_link_libraries(hydra_mutate_lib PUBLIC hydra_platform PRIVATE hydra_warnings)
+target_link_libraries(hydra_tests PRIVATE hydra_mutate_lib)
+# hydra_mutate: the tool's command line (tools/mutate/main.cpp says each
+# command). Its gate starts hydra_precheck --added-lines beside it, so building
+# it builds the precheck too.
+add_executable(hydra_mutate tools/mutate/main.cpp)
+target_link_libraries(hydra_mutate PRIVATE hydra_mutate_lib hydra_warnings)
+add_dependencies(hydra_mutate hydra_precheck)
+
+# ---- hydra_compare_db: whether two database files hold the same rows ------
+# An upkeep tool (docs/development.md, "Proving identical results"). It reads
+# Hydra's own store files, so it links hydra_store and opens, compiles and
+# steps each query through the store's own calls; tests/layering/
+# tool_wall_exceptions.json lists it.
+add_executable(hydra_compare_db tools/compare_db/compare_db_main.cpp tools/compare_db/db_compare.cpp
+    tools/compare_db/key_rules.cpp tools/compare_db/summary_only.cpp)
+target_link_libraries(hydra_compare_db PRIVATE hydra_store hydra_warnings)
+# tests/test_compare_db.cpp runs the comparison on real database files.
+target_sources(hydra_tests PRIVATE tools/compare_db/db_compare.cpp tools/compare_db/key_rules.cpp tools/compare_db/summary_only.cpp)
+
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
 # target; tests/fuzz/harness.h owns the parsers and the body each exe runs.
@@ -1144,7 +1237,7 @@ endforeach()
 # original has in the repo, and this build compiles each copy in place of its
 # original. A file with no copy compiles from its usual place. The switches the
 # copies use come from tools/mutate/hydra_mutant.h, which each copy includes
-# by name on a line the tool adds (tools/mutate/rewrite.py says where), so
+# by name on a line the tool adds (tools/mutate/rewrite.h says where), so
 # tools/mutate goes on each copy's include path. The copies' own folder holds
 # none of the original's neighbours, so each copy also gets its original's
 # folder on its include path.

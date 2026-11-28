@@ -1,0 +1,119 @@
+{
+ "number": 150,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 0.639,
+ "timed_out": false,
+ "state": "caught",
+ "why": [],
+ "crash": null,
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -312.500000 ms at tick 27648"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:256 targeted search reproduces every corpus path",
+   "checks": [],
+   "exceptions": [
+    "set_sqout: no backend row on tick 128160"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:367 every tied variant stores what a search pricing it alone stores",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -312.500000 ms at tick 27648"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:455 a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -312.500000 ms at tick 27648"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:495 replay: the base score is the stored path's, on every corpus path",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -312.500000 ms at tick 27648"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:514 replay: each chord carries its table row's Star Power values, scores_only too",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -312.500000 ms at tick 27648"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:603 replay: the carried window values price every corpus chord as the replay did",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -312.500000 ms at tick 27648"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:626 replay: the carried window values price forced points as the replay did",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 120.000000 ms differs from its row's -490.000000 ms at tick 24768"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:699 replay: the squeeze-out warning names a candidate chord exactly when the replay paid it",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -312.500000 ms at tick 27648"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:764 a path JSON names the squeezed-out chord by its tick, the offset only for older dumps",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -312.500000 ms at tick 27648"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:818 windows read from a path JSON match the ones read from the record",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -312.500000 ms at tick 27648"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:870 a dump carries each window's SqIn phrases back to the replay",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 114.375000 ms differs from its row's -360.000000 ms at tick 18360"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:1021 paths_json: a constant tempo gives end ratios of 1 and no change on any side",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -481.283422 ms at tick 69000"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:2078 replay: scores_only leaves chord_code and notes empty and every score the same",
+   "checks": [],
+   "exceptions": [
+    "rebuild: the search's SqOut offset 0.000000 ms differs from its row's -312.500000 ms at tick 27648"
+   ]
+  }
+ ],
+ "caught_through_shared_state": [
+  "tests\\test_replay.cpp:390 targeted search rejects a tick that is not a fill",
+  "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use"
+ ],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

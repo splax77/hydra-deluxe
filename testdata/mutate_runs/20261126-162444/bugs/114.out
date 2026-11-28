@@ -1,0 +1,13 @@
+start	replay reproduces the engine's score for every corpus path	tests\\test_replay.cpp	103
+test	replay reproduces the engine's score for every corpus path	tests\\test_replay.cpp	103	passed	50,49,48,47,51,5,4,3,2,1,45,36,37,40,39,38,74,75,134,135,138,137,139,140,157,158,159,161,162,163,199,151,215,214,173,174,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188,53,54,44,43,76,77,79,156,55,152,150,153,72,119,78,197,196,195,198
+start	replay: combo_after is the combo once the chord is hit	tests\\test_replay.cpp	147
+test	replay: combo_after is the combo once the chord is hit	tests\\test_replay.cpp	147	passed	36,37,40,39,38,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,181,182,183,186,185,184,187,191,194,193,192
+start	replay: a solo's bonus reaches the on-screen total on the section's last chord	tests\\test_replay.cpp	176
+test	replay: a solo's bonus reaches the on-screen total on the section's last chord	tests\\test_replay.cpp	176	passed	50,49,48,47,51,36,37,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,181,182,183,186,185,184,187,191,194,193,192,197,196,195,198
+start	solo_figures: each solo's bonus is what the replay pays over it	tests\\test_replay.cpp	219
+test	solo_figures: each solo's bonus is what the replay pays over it	tests\\test_replay.cpp	219	passed	36,37,40,39,38,179,180,21,22,23,15,14,13,12,11,10,9,24,26,27,20,17,16,5,4,3,2,1,18,19,25,181,182,183,186,185,184,187,191,194,193,192,197,196,195,198
+start	targeted search reproduces every corpus path	tests\\test_replay.cpp	256
+test	targeted search reproduces every corpus path	tests\\test_replay.cpp	256	passed	161,162,163,36,37,40,39,38,74,75,134,135,199,151,215,214,173,174,176,179,180,21,22,23,15,14,13,12,11,10,9,24,17,16,5,4,3,2,1,18,19,25,26,27,20,181,182,183,186,185,184,187,191,194,193,192,190,189,188,138,137,139,140,152,150,153,72,76,77,79,78,197,196,195,198,50,49,48,47,51,45,53,54,44,43,55
+start	every tied variant stores what a search pricing it alone stores	tests\\test_replay.cpp	367
+exception	every tied variant stores what a search pricing it alone stores	SIGSEGV - Segmentation violation signal
+test	every tied variant stores what a search pricing it alone stores	tests\\test_replay.cpp	367	failed	161,162,163,36,37,40,39,38,74,75,76,77,79,134,135,138,137,139,140,152,151,150,153,72,78,157,158,159,119,156,123,107,108,124,125,113,111,114
