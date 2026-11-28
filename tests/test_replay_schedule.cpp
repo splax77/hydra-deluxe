@@ -2062,35 +2062,24 @@ Overfill three_step_overfill(std::optional<int64_t> change_at) {
 }  // namespace
 
 TEST_CASE("schedule: every end-band press runs from its window's front edge to its own end") {
-    // A chord on a final end, each inside group of a squeeze-out, a chord
-    // paid inside before a moved end and a squeeze-in: each band runs from
-    // the front edge of its chord's window, or strictly after an earlier
-    // same-pad press it must wait for, to the end it must beat, and its
-    // target is the band's middle. A chord paid inside before a moved end is
-    // banded only when its own time is after that end.
+    // A chord paid on a final end, each inside group of a squeeze-out and a
+    // squeeze-in: each band is end_band's, from the front edge of its
+    // chord's window to the end it must beat, and its target is the band's
+    // middle.
     std::set<std::string> seen;
     auto check = [&](const json& sch) {
         for (const json& p : sch["presses"]) {
             const std::string rule = p["rule"].get<std::string>();
-            if (rule != "sp_end" && rule != "squeeze_out_inside" && rule != "inside_moved_end" &&
-                rule != "squeeze_in")
-                continue;
+            if (rule != "sp_end" && rule != "squeeze_out_inside" && rule != "squeeze_in") continue;
             seen.insert(rule);
             INFO("chord " << p["chord"].get<int>() << " " << rule);
             const double ms = sch["chords"][p["chord"].get<size_t>()]["ms"].get<double>();
             const json& band = p["band"];
-            // A press that must wait for an earlier same-pad press (TM-50's
-            // floor) starts strictly after that press instead, still inside
-            // its window.
-            if (band["from_strict"].get<bool>()) {
-                CHECK(band["from_ms"].get<double>() >= p["window_from_ms"].get<double>());
-            } else {
-                CHECK(band["from_ms"].get<double>() == doctest::Approx(p["window_from_ms"].get<double>()));
-            }
+            CHECK_FALSE(band["from_strict"].get<bool>());
+            CHECK(band["from_ms"].get<double>() == doctest::Approx(p["window_from_ms"].get<double>()));
             CHECK(band["to_ms"].get<double>() <= p["window_to_ms"].get<double>());
             CHECK(ms + p["aim_ms"].get<double>() ==
                   doctest::Approx((band["from_ms"].get<double>() + band["to_ms"].get<double>()) / 2.0));
-            if (rule == "inside_moved_end") CHECK(ms > band["to_ms"].get<double>());
         }
     };
     check(pitch_dark().sch);
@@ -2108,16 +2097,16 @@ TEST_CASE("schedule: every end-band press runs from its window's front edge to i
     CHECK(seen.count("sp_end") == 1);
 }
 
-TEST_CASE("schedule: a chord paid inside before a moved end is banded only when it is after that end") {
+TEST_CASE("schedule: a chord paid inside that falls after an end moved earlier stops the schedule") {
     // The overfill shape with the squeeze-out's end one tick after chord 5
     // (tick 3073), so the anchor's early lead moves the final end before
     // chord 5's own time. Chord 4 (Yellow, tick 3068) sits between that moved
     // end and chord 5; chord 3 (Red, tick 2304) sits well before it. A Blue
     // chord at tick 3080, past the end, gives chord 5 a near neighbour on
     // each side, so its side is narrow and the lead long. Both chords 3 and 4
-    // are paid inside by the window; SP-29 pays chord 4 inside only if it is
-    // judged by the moved end, so it gets the end-band row, and chord 3 is
-    // pressed plain at its own time.
+    // are paid inside by the window. SP-29 pays chord 4 inside only if it is
+    // judged by the moved end, and no engine owner times that, so the
+    // schedule stops naming chord 4.
     Overfill o{plain_song({0, 768, 1536, 2304, 3068, 3072, 3080}), Activation{}};
     o.song.sequence[4].chord = Chord{};
     o.song.sequence[4].chord.add_note(NoteColor::Yellow);
@@ -2138,40 +2127,29 @@ TEST_CASE("schedule: a chord paid inside before a moved end is banded only when 
     w.act_tick = 768;
     w.deact_tick = end_tick;
     w.sqout_tick = 3072;
-    const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {w}), core::default_rules());
-    INFO(s["refusals"].dump());
-    CHECK(s["refusals"].empty());
-    // The moved end is the squeeze-out's own end, the final one, as chord 2's
-    // lead plans it (the split's planned_end_ms): earlier than stored.
-    const double moved_end = s["activations"][0]["squeezes"][0]["planned_end_ms"].get<double>();
-    REQUIRE(moved_end < o.song.timecode(end_tick).ms());
-    const double ms3 = s["chords"][3]["ms"].get<double>();
-    const double ms4 = s["chords"][4]["ms"].get<double>();
-    // Both chords are paid inside by the activation, one on each side of the
-    // moved end.
-    REQUIRE_FALSE(s["chords"][3]["paid_by"].empty());
-    REQUIRE_FALSE(s["chords"][4]["paid_by"].empty());
-    REQUIRE(ms3 < moved_end);
-    REQUIRE(ms4 > moved_end);
-    // Chord 4, after the moved end: one end-band row, judged by that end.
-    const std::vector<json> banded = presses_of(s, 4, "inside_moved_end");
-    REQUIRE(banded.size() == 1);
-    CHECK(presses_of(s, 4, "plain").empty());
-    CHECK(banded[0]["band"]["to_ms"].get<double>() == doctest::Approx(moved_end));
-    CHECK(banded[0]["band"]["from_ms"].get<double>() == doctest::Approx(banded[0]["window_from_ms"].get<double>()));
-    // Chord 3, before the moved end: plain, at its own time, in its window.
-    CHECK(presses_of(s, 3, "inside_moved_end").empty());
-    const std::vector<json> plain = presses_of(s, 3, "plain");
-    REQUIRE(plain.size() == 1);
-    CHECK(plain[0]["aim_ms"].get<double>() == 0.0);
-    CHECK(plain[0]["band"]["from_ms"].get<double>() == plain[0]["window_from_ms"].get<double>());
-    CHECK(plain[0]["band"]["to_ms"].get<double>() == plain[0]["window_to_ms"].get<double>());
+    const ReplayResult r = replay_path(o.song, {w});
+    // The case's premises, read from their owners: both chords are paid
+    // inside by the window, and the anchor's lead moves the end (the
+    // squeeze-out's own end, the final one) earlier than chord 4's own time
+    // (squeeze_judge_times, squeeze_end_at_lead_ms).
+    REQUIRE_FALSE(r.chords.at(3).paid_by.empty());
+    REQUIRE_FALSE(r.chords.at(4).paid_by.empty());
+    const std::optional<schedule::SqueezeGeometry> g = squeeze_geometry(o.act, 0, chord_times(o.song), o.song.timing());
+    REQUIRE(g.has_value());
+    const schedule::SqueezeJudgeTimes t = schedule::squeeze_judge_times(*g);
+    REQUIRE(t.lead_ms > 0.0);
+    const double moved_end = schedule::squeeze_end_at_lead_ms(*g, t.lead_ms);
+    REQUIRE(r.chords.at(3).ms < moved_end);
+    REQUIRE(r.chords.at(4).ms > moved_end);
+    const std::string stop = schedule_stop(o.song, {&o.act}, r);
+    REQUIRE_FALSE(stop.empty());
+    CHECK(stop.find("chord 4 is paid inside the activation at") != std::string::npos);
+    CHECK(stop.find("no engine owner times it") != std::string::npos);
 }
 
 TEST_CASE("schedule: Pitch Dark's timed squeezes keep the equal-room split") {
     const PitchDark pd = pitch_dark();
     const json& sch = pd.sch;
-    INFO(sch["refusals"].dump());
 
     // Pitch Dark's timed squeezes keep the equal-room split: where an anchor
     // leads one squeeze alone, both rooms are equal, each is press_room_ms of
@@ -2211,49 +2189,20 @@ TEST_CASE("schedule: Pitch Dark's timed squeezes keep the equal-room split") {
     CHECK(squeeze_ins > 0);
 }
 
-TEST_CASE("schedule: a narrow squeeze-in plans at its equal-room lead, whatever its read end does") {
+TEST_CASE("schedule: a narrow squeeze-in plans at its equal-room lead") {
     // The hand-built squeeze-in of the mirror case above, with its squeeze
-    // side narrowed to 30 ms. The lead reads only the squeeze's own end: a
-    // read end the lead moves far, past a tempo change, no longer cuts it.
+    // side narrowed to 30 ms. The lead squeeze_judge_times plays is the
+    // equal-room lead, and the two rooms stay equal there.
     schedule::SqueezeGeometry g = hand_built_squeeze_in();
     g.squeeze_side_ms = 30.0;
     const double lead = schedule::equal_room_lead_ms(g);
     REQUIRE(lead > 0.0);
-    std::vector<std::string> refusals;
-    const std::optional<double> got = schedule::anchor_lead_ms({g}, refusals);
-    INFO((refusals.empty() ? std::string() : refusals[0]));
-    REQUIRE(got.has_value());
-    CHECK(*got == lead);
-    CHECK(refusals.empty());
-    const schedule::SqueezeSplit s = schedule::split_at_lead(g, *got);
+    const schedule::SqueezeJudgeTimes t = schedule::squeeze_judge_times(g);
+    CHECK(t.lead_ms == lead);
+    const schedule::SqueezeSplit s = schedule::split_at_lead(g, t.lead_ms);
     CHECK(s.anchor_room_ms >= 0.0);
     CHECK(s.squeeze_room_ms >= 0.0);
     CHECK(s.anchor_room_ms == doctest::Approx(s.squeeze_room_ms));
-}
-
-TEST_CASE("schedule: a tempo change on an end splits the conversion's sides only at a plan on it") {
-    // The change on the own end's tick: that end's scale has two sides, the
-    // read end's has one, so at offset 0 the slopes' sides differ, each the
-    // step ratios' quotient.
-    {
-        const Overfill o = three_step_overfill(int64_t{3082});
-        const SongTiming& timing = o.song.timing();
-        const std::optional<TransferScale> own = step_transfer_scale(o.act, 2, timing);
-        const std::optional<TransferScale> read = step_transfer_scale(o.act, 1, timing);
-        REQUIRE(own.has_value());
-        REQUIRE(read.has_value());
-        REQUIRE(own->early != own->late);
-        auto conversion_at = [&](double offset) {
-            return schedule::plan_conversion(o.act.end_anchor_tick(1), o.act.sp_end_steps[1].end_tick,
-                                             o.act.end_anchor_tick(2), o.act.sp_end_steps[2].end_tick, offset,
-                                             timing);
-        };
-        const std::optional<TransferScale> at_zero = conversion_at(0.0);
-        REQUIRE(at_zero.has_value());
-        CHECK(at_zero->early != doctest::Approx(at_zero->late));
-        CHECK(at_zero->early == doctest::Approx(own->early / read->early));
-        CHECK(at_zero->late == doctest::Approx(own->late / read->late));
-    }
 }
 
 // ---- same-pad floors (TM-50) -------------------------------------------------
