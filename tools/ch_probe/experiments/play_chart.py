@@ -80,51 +80,20 @@ DECLINED = "declined"
 # column: question 4 of docs/superpowers/plans/2026-11-08-player-freak-fixes.md.
 DROPPED = "dropped"
 
-# What an activation's press row says in `end_read_ms` when the game's Star
-# Power was off right after the press, so the plan's times stand.
-NO_ACTIVATION_READ = "no activation read"
-
 # The words for the two routes a chart is played by: the virtual kit inside
 # the game (live_in_game) or keys sent to the focused game window
 # (live_play). ch_play_chart's `route` and score_compare's `--route` take them.
 ROUTE_KIT = "kit"
 ROUTE_KEYS = "keys"
 
-# What a press row says in `retimed` about a press the schedule gave a
-# `fallback` (design point 5 of
-# docs/superpowers/plans/2026-11-08-replay-press-schedule.md): a squeeze-out's
-# late gem kept after the read end, that gem moved in with its chord's last
-# inside group (the block's `join_group`), or a squeeze-in pressed plain (the
-# block's `plain`). A squeeze-in that keeps its squeeze press leaves it blank.
-# A read outside the press's `read_range_ms` makes it `range` (design point 5
-# of `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`)):
-# the press took its fallback, or stayed where the schedule put it.
+# The words an older press log's `retimed` column holds, from when the
+# player moved timed presses by the game's stored end (overlay_logs and
+# score_compare still read such logs). No press is moved now, so no new row
+# writes the column.
 RETIMED_LATE = "late"
 RETIMED_INSIDE = "inside"
 RETIMED_PLAIN = "plain"
 RETIMED_RANGE = "range"
-
-# The `action` words of a fallback block, as tools/replay_schedule.cpp writes
-# them: the late gem joins its chord's last inside group, takes an end-band of
-# its own (a squeeze-out with no inside group), or the press goes plain.
-FALLBACK_JOIN = "join_group"
-FALLBACK_END_BAND = "end_band"
-FALLBACK_PLAIN = "plain"
-FALLBACK_ACTIONS = (FALLBACK_JOIN, FALLBACK_END_BAND, FALLBACK_PLAIN)
-
-# The fields every press with an `end_read_after` carries for retime_from_end
-# (design point 3 of
-# `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`)).
-# load_schedule refuses a file whose press lacks one; only `read_range_ms`
-# may be null, which means the file names no range to check.
-END_FIELDS = ("own_end_ms", "read_stored_end_ms", "own_stored_end_ms", "conversion",
-              "read_range_ms")
-
-# The `conversion_from` word of a file whose conversion and read range are
-# taken around the planned ends (tools/replay_schedule.cpp, end_link). A file
-# without the key is older: its conversion is taken around the stored ends,
-# and own_end_now_ms plays it that way.
-CONVERSION_FROM_PLAN = "plan"
 
 # The score is read this long after a press: a dense chart's next chord comes
 # sooner than constants.INPUT_SETTLE_MS. The 5 ms is an engineering choice;
@@ -160,26 +129,13 @@ class Press:
     means). `index` is the entry's `chord` and `chart_ms` that chord's `ms`.
     `lanes` and `dynamics` are the keys and dynamics of the entry's `gems`,
     in the same order, and `axes` their strengths once with_axes has worked
-    them out. `declined` is the chord's. `planned_end_ms`, on the first press
-    of a chord whose `reads` names an activation, is that read's
-    `planned_end_ms`: play_chords reads the game's end after it. `retimed`
-    is what retime_from_end did with the press's `fallback` (a RETIMED_
-    word), None until it ran on a press with one. `seq` is the number
-    play_in_game gives the press in the kit agent's schedule, None
-    elsewhere.
-    `conversion` is the entry's `{early, late}` as a dict and
-    `read_range_ms` its `[low, high]` as a tuple. `band` is the entry's
-    `{from_ms, to_ms, from_strict}` as a dict, or None for a press the
-    player sends with no band (the band is then its window). `group` and
-    `follows` are the entry's order group and the group it follows (None for
-    a head). `no_frame_in_band` is True on a press retime_from_end found no
-    band for: its own end now lies before its window's front edge, so it
-    goes down on the window's first frame (design (c) of the squeeze timing
-    plan, "When no frame can land"). `judge_after_ms` is the entry's floor:
-    the press must be judged strictly after it, because an earlier chord's
-    press on one of its pads may be judged until then (TM-50); None when the
-    entry has none, and an older file without the key has none. The other
-    fields are the entry's own, under the same names."""
+    them out. `declined` is the chord's. `seq` is the number play_in_game
+    gives the press in the kit agent's schedule, None elsewhere. `band` is
+    the entry's `{from_ms, to_ms, from_strict}` as a dict. A press built
+    outside load_schedule (edge_probe's) may have no band or window. `group`
+    and `follows` are the entry's order group and the group it follows (None
+    for a head). The other fields are the entry's own, under the same names:
+    `room_ms` is None exactly when `aim_ms` is."""
     index: int
     chart_ms: float
     # None for a press the schedule gives no aim (kit_tools' contract block
@@ -195,21 +151,9 @@ class Press:
     window_to_ms: Optional[float] = None
     group: int = 0
     follows: Optional[int] = None
-    no_frame_in_band: bool = False
     timed_from_end: Optional[int] = None
-    end_read_after: Optional[int] = None
-    aim_end_ms: Optional[float] = None
-    own_end_ms: Optional[float] = None
-    read_stored_end_ms: Optional[float] = None
-    own_stored_end_ms: Optional[float] = None
-    conversion: Optional[Mapping[str, float]] = None
-    conversion_from: Optional[str] = None
-    read_range_ms: Optional[Tuple[Optional[float], Optional[float]]] = None
-    fallback: Optional[Mapping] = None
-    planned_end_ms: Optional[float] = None
-    retimed: Optional[str] = None
+    room_ms: Optional[float] = None
     seq: Optional[int] = None
-    judge_after_ms: Optional[float] = None
 
     @property
     def lead_ms(self) -> Optional[float]:
@@ -237,17 +181,6 @@ class Press:
                              f"so no read can place it")
         return self.band["from_ms"]
 
-    @property
-    def no_frame_aim_ms(self) -> Optional[float]:
-        """Where the kit agent aims a banded press once a pad read has come
-        past its band: the judge time of the press's `plain` fallback (a
-        squeeze-in is pressed plain, at its chord's time, once its band is
-        lost), None for every other press, which then takes that first read
-        past its band."""
-        if self.band is None or self.fallback is None or self.fallback.get("action") != FALLBACK_PLAIN:
-            return None
-        return self.chart_ms + self.fallback["aim_ms"]
-
 
 @dataclass(frozen=True)
 class Chord:
@@ -268,13 +201,13 @@ class Chord:
 @dataclass(frozen=True)
 class Activation:
     """One entry of the schedule's `activations` list: its `index`, the
-    `chord` it starts on, the chord it reads its end after
-    (`read_end_after`), and `sp_ready_ms`, when Hydra has the meter ready
-    for it (None when the file gives none)."""
+    `chord` it starts on, `sp_ready_ms`, when Hydra has the meter ready for
+    it, and `clamp_tick`, the engine's Activation::clamp_tick() (None when
+    the engine gives none)."""
     index: int
     chord: Optional[int]
-    read_end_after: Optional[int]
     sp_ready_ms: Optional[float]
+    clamp_tick: Optional[int]
 
 
 @dataclass(frozen=True)
@@ -325,12 +258,10 @@ def no_chords_refusal(path: str) -> str:
 
 
 def load_schedule(path: str) -> Schedule:
-    """The schedule file at `path`, read as written. Raises ValueError,
-    quoting the file, when its `refusals` list is not empty or a squeeze in
-    it is not `feasible` (question 5 of
-    docs/superpowers/plans/2026-11-08-replay-press-schedule.md), and when a
-    chord reads the game's end for more than one activation, which no
-    play_chords read covers.
+    """The schedule file at `path`, read as written (schedule_json in
+    tools/replay_schedule.cpp owns every key). Raises ValueError, quoting
+    the file, when a squeeze in it is not `feasible` (question 5 of
+    docs/superpowers/plans/2026-11-08-replay-press-schedule.md).
 
     It also raises ValueError, naming the key, for a file without a key it
     reads (D318 item 2), for a null `song_length_ms` (the run's end, D321
@@ -339,8 +270,6 @@ def load_schedule(path: str) -> Schedule:
     not hold."""
     with open(path, encoding="utf-8") as f:
         doc = _Fields(json.load(f), path, "the file")
-    if doc["refusals"]:
-        raise ValueError(f"{path} refuses to play this path: " + "; ".join(doc["refusals"]))
     rows = [_Fields(row, path, f"entry {k} of `chords`")
             for k, row in enumerate(doc["chords"])]
     if not rows:
@@ -359,9 +288,10 @@ def load_schedule(path: str) -> Schedule:
         for k, raw in enumerate(act["squeezes"]):
             q = _Fields(raw, path, f"squeeze {k} of activation {shown}")
             if not q["feasible"]:
-                infeasible.append(f"chord {q['chord']} (activation {shown}, {q['kind']}, "
-                                  f"anchor room {q['anchor_room_ms']:g} ms, squeeze room "
-                                  f"{q['squeeze_room_ms']:g} ms, safe sum {q['safe_ms']:g} ms)")
+                # `safe_ms` is null when the engine gives the squeeze no row.
+                safe = q["safe_ms"]
+                infeasible.append(f"chord {q['chord']} (activation {shown}, {q['kind']}, safe sum "
+                                  + ("not known" if safe is None else f"{safe:g} ms") + ")")
     if infeasible:
         # The speed the file was made at, as hydra_replay schedule records it.
         speed = doc["speed_percent"]
@@ -396,29 +326,18 @@ def load_schedule(path: str) -> Schedule:
             band=_band(entry["band"], path, f"entry {k} of `presses`"),
             window_from_ms=entry["window_from_ms"], window_to_ms=entry["window_to_ms"],
             group=entry["group"], follows=entry["follows"],
-            timed_from_end=entry["timed_from_end"],
-            end_read_after=entry["end_read_after"], aim_end_ms=entry["aim_end_ms"],
-            fallback=entry.get("fallback"), judge_after_ms=entry.get("judge_after_ms"),
-            **_end_fields(entry, path, k)))
+            timed_from_end=entry["timed_from_end"], room_ms=entry["room_ms"]))
     chords = []
     for row in rows:
         presses = presses_of[row["index"]]
-        reads = row["reads"]
-        if len(reads) > 1:
-            raise ValueError(f"{path}: chord {row['index']} reads the end of "
-                             f"{len(reads)} activations; play_chords reads one")
-        if reads and presses:
-            first = min(range(len(presses)), key=lambda k: presses[k].plan_ms)
-            read = _Fields(reads[0], path, f"the end read of chord {row['index']}")
-            presses[first] = replace(presses[first], planned_end_ms=read["planned_end_ms"])
         gems = gems_of[row["index"]]
         chords.append(Chord(
             index=row["index"], tick=row["tick"], ms=row["ms"],
             lanes=[_KEY_FOR_PAD[(gem["color"], gem["cymbal"])] for gem in gems],
             dynamics=[gem["dynamic"] for gem in gems],
             declined=row["declined"], ends_sp=row["ends_sp"], presses=tuple(presses)))
-    activations = [Activation(act["index"], act["chord"], act["read_end_after"],
-                              act["sp_ready_ms"]) for act in acts]
+    activations = [Activation(act["index"], act["chord"], act["sp_ready_ms"],
+                              act["clamp_tick"]) for act in acts]
     return Schedule(chords, activations, song_length_ms)
 
 
@@ -430,291 +349,10 @@ def _band(raw, path: str, where: str) -> dict:
             "from_strict": band["from_strict"]}
 
 
-def end_band(from_ms: float, to_ms: float, from_strict: bool) -> dict:
-    """A band in the schedule's shape, for a band the player moves."""
-    return {"from_ms": from_ms, "to_ms": to_ms, "from_strict": from_strict}
-
-
-def band_middle_ms(band: Mapping) -> float:
-    """The middle of `band`: where a banded press is aimed, so it keeps the
-    same room from each edge (design (c) of the squeeze timing plan)."""
-    return (band["from_ms"] + band["to_ms"]) / 2.0
-
-
-def _end_fields(entry: _Fields, path: str, k: int) -> dict:
-    """The END_FIELDS of press entry `k`, as Press keywords: all None for a
-    press with no `end_read_after`, which retime_from_end never moves.
-    Raises ValueError naming the field when a press with one lacks a field,
-    holds null where a number belongs, or has a `conversion` without both
-    sides, so a file older than the fields is never played."""
-    if entry["end_read_after"] is None:
-        return {}
-    where = f"entry {k} of `presses`"
-    fields = {name: entry[name] for name in END_FIELDS}
-    for name in END_FIELDS:
-        if fields[name] is None and name != "read_range_ms":
-            raise ValueError(f"{path}: {where} has a null `{name}`; make the file again "
-                             f"with hydra_replay schedule")
-    conversion = _Fields(fields["conversion"], path, f"the `conversion` of {where}")
-    fields["conversion"] = {side: conversion[side] for side in ("early", "late")}
-    if fields["read_range_ms"] is not None:
-        low, high = fields["read_range_ms"]
-        fields["read_range_ms"] = (low, high)
-    conversion_from = entry.get("conversion_from")
-    if conversion_from not in (None, CONVERSION_FROM_PLAN):
-        raise ValueError(f"{path}: {where} has `conversion_from` {conversion_from!r}, which this "
-                         f"player does not know; make the file again with hydra_replay schedule")
-    if conversion_from == CONVERSION_FROM_PLAN and entry["aim_end_ms"] is None:
-        raise ValueError(f"{path}: {where} has a null `aim_end_ms`; make the file again "
-                         f"with hydra_replay schedule")
-    fields["conversion_from"] = conversion_from
-    return fields
-
-
-def _conversion_base(press: Press) -> Tuple[float, float]:
-    """The read end and the own end `press`'s conversion is taken around: the
-    planned ones (`aim_end_ms`, `own_end_ms`) for a file that says
-    `conversion_from: plan`, else the stored ones, as an older file's
-    conversion was worked out."""
-    if press.conversion_from == CONVERSION_FROM_PLAN:
-        return press.aim_end_ms, press.own_end_ms
-    return press.read_stored_end_ms, press.own_stored_end_ms
-
-
-def own_end_now_ms(press: Press, read_end_ms: float) -> float:
-    """Where `press`'s own end is once the game's read end is `read_end_ms`:
-    the base own end plus the conversion times the read's error around the
-    base read end, the late side for a read at or after it
-    (_conversion_base names the base). Every number in the sum is the file's;
-    the schedule (tools/replay_schedule.cpp, own_at_read_ms) worked out the
-    conversion."""
-    base_read_ms, base_own_ms = _conversion_base(press)
-    side = "late" if read_end_ms >= base_read_ms else "early"
-    return base_own_ms + press.conversion[side] * (read_end_ms - base_read_ms)
-
-
-def _in_read_range(press: Press, read_end_ms: float) -> bool:
-    """Whether `read_end_ms` lies inside `press`'s `read_range_ms`, ends
-    included. A press with no range is always inside. A null side means no
-    tempo or time signature change on that side of the read end (the
-    schedule writes `steady_spans`' null), so that side is open."""
-    if press.read_range_ms is None:
-        return True
-    low, high = press.read_range_ms
-    return ((low is None or low <= read_end_ms)
-            and (high is None or read_end_ms <= high))
-
-
 def press_plan(chords: Sequence[Chord]) -> List[Press]:
     """Every press of `chords`, in the order they fire. The schedule worked
     each one out; this only sorts them by Press.plan_ms."""
     return sorted((p for chord in chords for p in chord.presses), key=lambda p: p.plan_ms)
-
-
-def retime_from_end(presses: Sequence[Press], read_after: int, read_end_ms: float,
-                    chord_lanes: Optional[Mapping[int, Sequence[int]]] = None) -> List[Press]:
-    """`presses` in firing order, with every press the schedule times from
-    the end read after chord `read_after` (Press.end_read_after) moved by how
-    far its own end moved: own_end_now_ms of the game's stored end,
-    `read_end_ms`, minus the press's `own_end_ms`. Design point 1 of
-    docs/superpowers/plans/2026-11-07-player-limits.md says why the read
-    moves at all (the game stamps an activation with the clock of the frame
-    that read the press); design point 3 of
-    `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`)
-    says why the move goes through the file's conversion. A moved press carries
-    the read as its `aim_end_ms` and its own end now as its `own_end_ms`.
-
-    The move is of the press's band, and the press is aimed at its middle
-    (design (c) of the squeeze timing plan): moved_band says which edge is
-    the end. A press whose end-band the read leaves empty (its own end now
-    before its window's front edge) is sent with no band, aimed at that
-    edge, so the agent puts it on the window's first frame, and is marked
-    Press.no_frame_in_band: the note is hit and paid without Star Power.
-
-    A moved press with a `fallback` then does what the block says (design
-    point 5 of docs/superpowers/plans/2026-11-08-replay-press-schedule.md),
-    and Press.retimed says which. The block's thresholds are in read terms,
-    so the read is compared with them as it is. A read end past
-    `if_end_after_ms` gives up the late gem's own band: `join_group` puts it
-    in one press with its chord's group of `join_gems` (indexes into the
-    chord's lanes, from `chord_lanes` by chord index), which keeps that
-    group's own moved press and band, and `end_band` gives it an end-band
-    of its own, from its window's front edge to its own end now. A read end
-    before `if_end_before_ms` makes the press `plain`, at the block's
-    `aim_ms`, with its window as its band. A read end equal to a threshold
-    keeps the press.
-
-    A read outside a press's `read_range_ms` (design point 5 of the
-    2026-11-13 plan) moves nothing: the press takes its fallback's action
-    whatever the thresholds say (`plain` at the block's `aim_ms`, the late
-    gem joining its group, or the block's own end-band), or stays where the
-    schedule put it when it has none, and every such press is
-    RETIMED_RANGE.
-
-    Raises ValueError for a moved press without the END_FIELDS the sum
-    reads or without a band, a block with another action, or a `join_gems`
-    group no press holds, each a bug in the schedule."""
-    moved: List[Tuple[Press, Optional[float]]] = []
-    for p in presses:
-        if p.end_read_after != read_after:
-            moved.append((p, None))
-            continue
-        missing = [name for name in END_FIELDS
-                   if name != "read_range_ms" and getattr(p, name) is None]
-        if missing:
-            raise ValueError(f"chord {p.index} is timed from the end read after chord "
-                             f"{read_after} but has no {', '.join(missing)}")
-        block = p.fallback
-        if block is not None and block.get("action") not in FALLBACK_ACTIONS:
-            raise ValueError(f"chord {p.index}'s fallback has action {block.get('action')!r}, "
-                             f"which play_chords does not know")
-        if p.band is None or p.window_from_ms is None or p.window_to_ms is None:
-            raise ValueError(f"chord {p.index} is timed from the end read after chord "
-                             f"{read_after} but has no band or window")
-        if not _in_read_range(p, read_end_ms):
-            moved.append((replace(p, retimed=RETIMED_RANGE), None))
-            continue
-        own_now_ms = own_end_now_ms(p, read_end_ms)
-        moved.append((replace(moved_band(p, own_now_ms), aim_end_ms=read_end_ms,
-                              own_end_ms=own_now_ms), own_now_ms))
-    out: List[Press] = []
-    joins: List[Tuple[Press, Mapping]] = []
-    for p, own_now_ms in moved:
-        block = p.fallback
-        if p.end_read_after != read_after or block is None:
-            out.append(p)
-        elif own_now_ms is None:
-            # Outside the read's range: the fallback's action, unmoved.
-            if block["action"] == FALLBACK_JOIN:
-                joins.append((p, block))
-            elif block["action"] == FALLBACK_END_BAND:
-                band = _floored(p, dict(block["band"]))
-                out.append(_after_floor(p) if band is None else replace(
-                    p, band=band, aim_ms=(block["aim_ms"] if band == block["band"]
-                                          else band_middle_ms(band) - p.chart_ms)))
-            else:
-                out.append(_plain_at(p, block["aim_ms"]))
-        elif block["action"] in (FALLBACK_JOIN, FALLBACK_END_BAND):
-            if read_end_ms > block["if_end_after_ms"]:
-                late = replace(p, retimed=block["retimed"])
-                if block["action"] == FALLBACK_JOIN:
-                    joins.append((late, block))
-                else:
-                    out.append(_ending_at(late, own_now_ms))
-            else:
-                out.append(replace(p, retimed=RETIMED_LATE))
-        elif read_end_ms < block["if_end_before_ms"]:
-            plain = _plain_at(replace(p, no_frame_in_band=False), block["aim_ms"])
-            out.append(replace(plain, retimed=block["retimed"]))
-        else:
-            out.append(p)
-    for late, block in joins:
-        if not block["join_gems"]:
-            out.append(late)
-            continue
-        lanes = chord_lanes[late.index] if chord_lanes is not None else None
-        want = None if lanes is None else sorted(lanes[g] for g in block["join_gems"])
-        k = next((k for k, q in enumerate(out) if q.index == late.index
-                  and q.end_read_after == read_after and sorted(q.lanes) == want), None)
-        if k is None:
-            raise ValueError(f"chord {late.index}'s late gem joins gems {block['join_gems']}, "
-                             f"which no press of it holds")
-        group = out[k]
-        axes = (None if group.axes is None or late.axes is None
-                else list(group.axes) + list(late.axes))
-        out[k] = replace(group, lanes=list(group.lanes) + list(late.lanes),
-                         dynamics=list(group.dynamics) + list(late.dynamics), axes=axes,
-                         retimed=late.retimed)
-    return sorted(out, key=lambda p: p.plan_ms)
-
-
-def _floored(p: Press, band: dict) -> Optional[dict]:
-    """`band` judged strictly after `p`'s judge_after_ms: its start moves up
-    to the floor, strict there, when the floor is at or past it (floored_band
-    in tools/replay_schedule.cpp). None when that leaves no judge time."""
-    floor = p.judge_after_ms
-    if floor is None or floor < band["from_ms"]:
-        return band
-    if floor >= band["to_ms"]:
-        return None
-    return end_band(floor, band["to_ms"], True)
-
-
-def _after_floor(p: Press) -> Press:
-    """`p` once its floored band holds no judge time: it still may not go
-    at or before its floor, so it goes in the rest of its window after the
-    floor, aimed at the floor so the agent puts it on the first frame after
-    it, and says no_frame_in_band. Raises ValueError when the floor is at or
-    past the window's back edge, which the schedule never writes."""
-    if p.judge_after_ms >= p.window_to_ms:
-        raise ValueError(f"chord {p.index} must be judged after {p.judge_after_ms} ms, at or "
-                         f"past its window's back edge {p.window_to_ms} ms")
-    return replace(p, band=end_band(p.judge_after_ms, p.window_to_ms, True),
-                   aim_ms=p.judge_after_ms - p.chart_ms, no_frame_in_band=True)
-
-
-def _plain_at(p: Press, aim_ms: float) -> Press:
-    """`p` as a plain press at `aim_ms` with its window as its band, the
-    window cut at its floor when it has one. An aim at or before the floor
-    moves to the floor, so the agent takes the first frame after it."""
-    band = _floored(p, _window_band(p))
-    if band is None:
-        return _after_floor(p)
-    if p.judge_after_ms is not None:
-        aim_ms = max(aim_ms, p.judge_after_ms - p.chart_ms)
-    return replace(p, aim_ms=aim_ms, band=band)
-
-
-def _window_band(p: Press) -> dict:
-    """`p`'s chord's window as a band: a plain press's band."""
-    return end_band(p.window_from_ms, p.window_to_ms, False)
-
-
-def _ending_at(p: Press, own_now_ms: float) -> Press:
-    """`p` with an end-band from its window's front edge to `own_now_ms`,
-    which stops at the window's back edge when the end lies past it (as the
-    schedule's own end-band does), cut at its floor, aimed at its middle.
-    When `own_now_ms` is before the front edge the band is empty: the press
-    goes with no band, aimed at the front edge so the agent puts it on the
-    window's first frame, and says no_frame_in_band. A press with a floor
-    whose band is empty goes as _after_floor says instead."""
-    band = None
-    if own_now_ms >= p.window_from_ms:
-        band = _floored(p, end_band(p.window_from_ms, min(own_now_ms, p.window_to_ms), False))
-    if band is None:
-        if p.judge_after_ms is not None:
-            return _after_floor(p)
-        return replace(p, band=None, aim_ms=p.window_from_ms - p.chart_ms,
-                       no_frame_in_band=True)
-    return replace(p, band=band, aim_ms=band_middle_ms(band) - p.chart_ms,
-                   no_frame_in_band=False)
-
-
-def moved_band(p: Press, own_now_ms: float) -> Press:
-    """`p` with its band moved to its own end now, `own_now_ms`, and aimed
-    at the new band's middle. The schedule marks which edge of the band is
-    the end: a strict lower edge is one (a hit on the end's own frame is
-    paid inside, SP-29), so a late gem's band runs from its own end now,
-    strict, to its window's back edge; every other band's upper edge is the
-    end, and _ending_at moves it. Either band is cut at the press's floor
-    (judge_after_ms)."""
-    if p.band["from_strict"]:
-        if own_now_ms >= p.window_to_ms:
-            # A strict band that starts at the back edge holds no judge time:
-            # the press goes aimed at the back edge so the agent puts it on
-            # the window's last frame, and says no_frame_in_band. With a
-            # floor its band is the window after the floor, so that frame is
-            # never one at or before it.
-            band = None
-            if p.judge_after_ms is not None:
-                band = end_band(p.judge_after_ms, p.window_to_ms, True)
-            return replace(p, band=band, aim_ms=p.window_to_ms - p.chart_ms,
-                           no_frame_in_band=True)
-        band = _floored(p, end_band(own_now_ms, p.window_to_ms, True))
-        if band is None:
-            return _after_floor(p)
-        return replace(p, band=band, aim_ms=band_middle_ms(band) - p.chart_ms)
-    return _ending_at(p, own_now_ms)
 
 
 def press_messages(presses: Sequence[Press]) -> List[Tuple[Press, List[Press]]]:
@@ -898,21 +536,10 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
                 should_stop: Optional[Callable[[], bool]] = None,
                 out: Optional[TextIO] = None,
                 cap_s: float = RUN_CAP_S,
-                read_sp_end: Optional[Callable[[], Optional[float]]] = None,
                 kit: bool = False) -> RunResult:
     """Fire press_plan's presses of `chords` from where the song clock is
     now, in the order they fire, as press_messages groups them, and log a
-    row per press.
-
-    `read_sp_end`, when given, reads the game's Star Power end in song
-    seconds, None while Star Power is off (EngineModel.sp_end). After a
-    message whose first press carries Press.planned_end_ms (the first press
-    of each chord the schedule's `reads` names, so the activation's chord and
-    its `read_end_after` chord each get a read) it is read once: the first
-    row's `end_read_ms` holds the end in ms, and retime_from_end moves the
-    later presses timed from the end read after that chord and applies their
-    fallbacks; or the row says NO_ACTIVATION_READ and the plan stands. A row
-    of a press retime_from_end marked says so in `retimed`.
+    row per press. No press moves once the run starts.
 
     `clock` reads the song clock (live.ReadsSongClock), `read_score` reads the
     engine's score and `press` sends one chord's keys and their `axes`. Each
@@ -940,8 +567,8 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
 
     A message read past the back edge of its first press's chord window
     (Press.window_to_ms) is not sent (design point 5 of
-    docs/superpowers/plans/2026-11-08-player-freak-fixes.md): it reads no end
-    and no score after, and its rows say DROPPED in the send column with the
+    docs/superpowers/plans/2026-11-08-player-freak-fixes.md): it reads no
+    score after, and its rows say DROPPED in the send column with the
     clock it was dropped at.
 
     The first row of each message carries overlay_logs.TIMING_PRESS_COLUMNS,
@@ -949,9 +576,9 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
     (PS3 of docs/superpowers/plans/2026-11-12-player-stall-fixes.md).
     `wait_read_max_ms` is the slowest single clock read of the wait for the
     message, and `wait_oversleep_max_ms` the most a sleep of that wait ran
-    past what it asked. `press_took_ms` is the press call, `reply_check_took_ms`
-    the kit reply's check, and `end_read_took_ms` the Star Power end read with
-    its retime; each is left out when its step did not run. `score_read_took_ms`
+    past what it asked. `press_took_ms` is the press call and
+    `reply_check_took_ms` the kit reply's check; each is left out when its
+    step did not run. `score_read_took_ms`
     adds up the score read before the press and the one after it, without the
     SCORE_READ_DELAY_S sleep between them. `prev_handoff_took_ms` is how long
     `on_press` took for the message before, since a row is handed over before
@@ -978,7 +605,6 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
         raise ValueError(f"chords {aimless} have a press with no aim, which play_chords "
                          f"cannot time; play the schedule in game")
     plan = press_messages(press_plan(chords))
-    chord_lanes = {c.index: c.lanes for c in chords}
     presses = list(plan)
     notes_ms = [head.at_ms for head, _later in presses]
     result = RunResult()
@@ -1032,7 +658,6 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
                 print(f"\n  Song {e}. Re-syncing.", file=out)
                 raw_s, _est = clock.read()
                 stopped = live.StoppedCheck(raw_s, now())
-                # The song starts over, so a retimed plan does too.
                 presses = list(plan)
                 notes_ms = [head.at_ms for head, _later in presses]
                 cursor = live.first_note_index(notes_ms, C.s_to_ms(raw_s))
@@ -1091,21 +716,6 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
                 if gap is not None:
                     raise ReplyMissing(f"the kit's reply to chord {chord.index}'s press {gap}")
 
-            end_read = None
-            if chord.planned_end_ms is not None and read_sp_end is not None and not dropped:
-                began = now()
-                end_s = read_sp_end()
-                if end_s is None:
-                    end_read = NO_ACTIVATION_READ
-                else:
-                    end_read = C.s_to_ms(end_s)
-                    rest = [p for head, rest_later in presses[cursor + 1:]
-                            for p in [head, *rest_later]]
-                    presses[cursor + 1:] = press_messages(retime_from_end(
-                        rest, chord.index, end_read, chord_lanes))
-                    notes_ms = [head.at_ms for head, _later in presses]
-                steps_ms["end_read_took_ms"] = took_ms(began)
-
             # Nothing was sent for a dropped message, so the fresh read stands.
             if dropped:
                 score_after = score_before
@@ -1142,12 +752,8 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
                     "wall_s_at_read": wall_s_at_read,
                     "wall_s_at_reply": wall_s_at_reply,
                 }
-                if part.retimed is not None:
-                    row["retimed"] = part.retimed
                 if k == 0:
                     row["scored_between"] = score_before - last_score
-                    if end_read is not None:
-                        row["end_read_ms"] = end_read
                     row["wait_read_max_ms"] = timed_wait.read_max_ms
                     row["wait_oversleep_max_ms"] = timed_wait.oversleep_max_ms
                     row.update(steps_ms)
@@ -1210,11 +816,6 @@ def engine_addresses(engine) -> Tuple[int, int]:
     return engine._addr(C.OFF_SONG_CLOCK), engine._addr(C.OFF_SCORE)
 
 
-# The fields play_in_game needs on a past_band event. kit_tools' contract
-# block names what the agent sends; kit_tools holds no tuple of them.
-PAST_BAND_EVENT_FIELDS = ("seq", "index", "band", "clock_ms")
-
-
 def past_band_note(event: Mapping) -> str:
     """The `agent_note` of a press the kit agent sent a past_band `event`
     for: the event's kind, then the band it gave and the read's clock, in
@@ -1231,8 +832,7 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
                  on_press: Optional[Callable[[dict], object]] = None,
                  should_stop: Optional[Callable[[], bool]] = None,
                  out: Optional[TextIO] = None,
-                 cap_s: float = RUN_CAP_S,
-                 read_sp_end: Optional[Callable[[], Optional[float]]] = None) -> RunResult:
+                 cap_s: float = RUN_CAP_S) -> RunResult:
     """Hand press_plan's presses of `chords` to the kit agent in one `play`
     message and make a press-log row of each event it reports, as
     play_chords would for the same press (design points 1 to 5 of
@@ -1256,8 +856,7 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
     band's back edge) carries that event's `band` and `clock_ms` in the
     row's `past_band`, and its `agent_note` names them (past_band_note); the
     run's message names every chord that had one. Every other row's
-    `agent_note` is empty. `read_sp_end` is not read: the agent takes no
-    retime, so nothing here moves a press once the play is sent.
+    `agent_note` is empty. Nothing here moves a press once the play is sent.
 
     The agent's stop reasons map onto play_chords' stop words: done is
     STOP_DONE, and past_end, stopped, cap and frozen keep their own word;
@@ -1394,7 +993,7 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
         if kind not in (K.EVENT_SENT, K.EVENT_PAST_BAND):
             return fail("reply", f"the kit agent sent an event this run does not know: "
                                  f"{event!r}")
-        fields = K.PRESS_EVENT_FIELDS if kind == K.EVENT_SENT else PAST_BAND_EVENT_FIELDS
+        fields = K.PRESS_EVENT_FIELDS if kind == K.EVENT_SENT else K.PAST_BAND_EVENT_FIELDS
         lacking = [f for f in fields if f not in event]
         if lacking:
             return fail("reply", f"the kit agent's {kind} event lacks {', '.join(lacking)}: "
@@ -1646,7 +1245,7 @@ def live_play(chords: Sequence[Chord], *,
         clock = SongClock(engine.song_clock, max_fill_s=0.0)
         return play_chords(chords, clock, engine.score, press,
                            on_press=on_press, should_stop=should_stop, out=out,
-                           cap_s=cap_s, read_sp_end=engine.sp_end)
+                           cap_s=cap_s)
     finally:
         proc.close()
 

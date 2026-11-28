@@ -744,6 +744,8 @@ STOP_REASONS = (STOP_REASON_DONE, STOP_REASON_PAST_END, STOP_REASON_STOPPED,
 PRESS_EVENT_FIELDS = ("seq", "index", "clock_ms_at_press", "down_frame", "up_frame",
                       "down_ms", "up_ms", "score_before", "score_after",
                       "frame_gap_ms", "step_ms", "predicted_judge_ms", "judged_ms")
+# The fields every past_band event must hold.
+PAST_BAND_EVENT_FIELDS = ("seq", "index", "band", "clock_ms")
 # The frame clock log's message, its fields, and the layout of its binary
 # data. The layout words match kit.ts's FRAME_CLOCK_LAYOUT; a message naming
 # any other layout is refused, never guessed at.

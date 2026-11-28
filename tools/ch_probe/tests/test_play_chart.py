@@ -3232,5 +3232,55 @@ class PlanConversionTest(unittest.TestCase):
         self.assertIn("`conversion_from`", str(caught.exception))
 
 
+# A cut of a schedule file the reviewed hydra_replay schedule wrote in the
+# band format, for "Hail The Sun - Discography (2025)" on the 10 ms path: every
+# chord with a press that has no aim, every chord a squeeze names, those
+# chords' presses whole, and every activation whole. The full file is 60 MB.
+_HAIL_CUT_SCHEDULE = os.path.join(_HERE, "hail_ms10_schedule_cut.json")
+
+
+class BandFormatScheduleTest(unittest.TestCase):
+    """load_schedule reads a file in the format tools/replay_schedule.cpp
+    writes now: presses with a band, an aim or none, and a room only beside
+    an aim, and activations with a clamp_tick."""
+
+    def setUp(self):
+        with open(_HAIL_CUT_SCHEDULE, encoding="utf-8") as f:
+            self.doc = json.load(f)
+        self.schedule = play_chart.load_schedule(_HAIL_CUT_SCHEDULE)
+        self.presses = [p for c in self.schedule.chords for p in c.presses]
+
+    def test_every_press_with_no_aim_is_read_with_none(self):
+        aimless = [p for p in self.presses if p.aim_ms is None]
+        # The full file holds 364 presses with no aim, and the cut keeps
+        # every chord that has one.
+        self.assertEqual(len(aimless), 364)
+        raw = [e for e in self.doc["presses"] if e["aim_ms"] is None]
+        self.assertEqual(sorted(p.index for p in aimless), sorted(e["chord"] for e in raw))
+        for p in aimless:
+            self.assertIsNone(p.at_ms)
+            self.assertIsNone(p.room_ms)
+            # press_plan places a press with no aim by its band's front edge.
+            self.assertEqual(p.plan_ms, p.band["from_ms"])
+        self.assertEqual(len(play_chart.press_plan(self.schedule.chords)), len(self.presses))
+
+    def test_each_activation_keeps_its_clamp_tick(self):
+        self.assertEqual([a.clamp_tick for a in self.schedule.activations],
+                         [a["clamp_tick"] for a in self.doc["activations"]])
+
+    def test_a_press_without_a_key_the_writer_always_writes_is_refused(self):
+        for key in ("room_ms", "band", "timed_from_end"):
+            doc = json.loads(json.dumps(self.doc))
+            del doc["presses"][0][key]
+            with self.assertRaises(ValueError) as caught:
+                _write_and_load(doc, play_chart.load_schedule)
+            self.assertIn(f"`{key}`", str(caught.exception))
+        doc = json.loads(json.dumps(self.doc))
+        del doc["activations"][0]["clamp_tick"]
+        with self.assertRaises(ValueError) as caught:
+            _write_and_load(doc, play_chart.load_schedule)
+        self.assertIn("`clamp_tick`", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

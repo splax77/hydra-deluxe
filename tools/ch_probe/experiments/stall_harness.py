@@ -624,10 +624,6 @@ def _play_pass(n: int, chords, tracker: StepTracker, sink: _Sink, folder: str,
         with tracker.step_of(STEP_SCORE_READ):
             return 0
 
-    def read_sp_end():
-        with tracker.step_of(STEP_END_READ):
-            return None
-
     def sleep(seconds: float) -> None:
         name = (STEP_WAIT_OVERSLEEP if tracker.last_step == STEP_WAIT_READ
                 else STEP_SCORE_DELAY)
@@ -652,7 +648,7 @@ def _play_pass(n: int, chords, tracker: StepTracker, sink: _Sink, folder: str,
     try:
         result = play_chart.play_chords(
             chords, TimedClock(), read_score, press, now=now, sleep=sleep,
-            on_press=on_press, out=printed, cap_s=cap_s, read_sp_end=read_sp_end, kit=True)
+            on_press=on_press, out=printed, cap_s=cap_s, kit=True)
     finally:
         kit_tools.reply_gap = real_gap
         tracker.leave(then=None)
@@ -669,14 +665,12 @@ class GameReport:
     the agent's reports of each seq as play_in_game took them (a sent or
     skipped event each), and `fires` the fake game's writes of
     each seq. `posts` holds each message play_in_game posted, as (type,
-    seconds since the pass began). `end_reads` holds when each end read
-    returned, on the same clock. `latest_take_ms` is the most any sent
+    seconds since the pass began). `latest_take_ms` is the most any sent
     event waited, from its press's down to play_in_game taking it, both in
     epoch time: a forced block shows there."""
     reported: Dict[int, int] = field(default_factory=dict)
     fires: Dict[int, int] = field(default_factory=dict)
     posts: List[Tuple[str, float]] = field(default_factory=list)
-    end_reads: List[float] = field(default_factory=list)
     latest_take_ms: float = 0.0
 
 
@@ -709,20 +703,9 @@ class _TappedPlayer:
         return self._player.alive()
 
 
-def planned_ends(chords) -> List[float]:
-    """The Star Power end each end read of `chords` gets in a game-timed
-    pass, in the order the reads come: the end the schedule planned
-    (Press.planned_end_ms), as if the game stored just that."""
-    return [p.planned_end_ms for p in play_chart.press_plan(chords)
-            if p.planned_end_ms is not None]
-
-
 def _game_pass(n: int, chords, tracker: StepTracker, sink: _Sink, folder: str,
-               cap_s: float, out: Callable[[str], None],
-               end_read_block_s: Optional[float] = None):
-    """One pass of play_chart.play_in_game on the fake game. With
-    `end_read_block_s`, the first end read blocks that long before it
-    returns, on play_in_game's thread."""
+               cap_s: float, out: Callable[[str], None]):
+    """One pass of play_chart.play_in_game on the fake game."""
     now = time.perf_counter
     began = now()
     report = GameReport()
@@ -737,16 +720,6 @@ def _game_pass(n: int, chords, tracker: StepTracker, sink: _Sink, folder: str,
                          out=out)
     agent.start(kit_tools.READ_CAP_S)
     player = kit_tools.GamePlayer(agent)
-    ends = iter(planned_ends(chords))
-    blocks = [end_read_block_s] if end_read_block_s is not None else []
-
-    def read_sp_end() -> Optional[float]:
-        with tracker.step_of(STEP_END_READ):
-            if blocks:
-                time.sleep(blocks.pop())
-            end_ms = next(ends, None)
-            report.end_reads.append(now() - began)
-            return None if end_ms is None else C.ms_to_s(end_ms)
 
     def on_press(row: dict) -> None:
         with tracker.step_of(STEP_HANDOFF):
@@ -758,7 +731,7 @@ def _game_pass(n: int, chords, tracker: StepTracker, sink: _Sink, folder: str,
         result = play_chart.play_in_game(
             chords, _TappedPlayer(player, report, lambda: now() - began),
             clock_addr=1, score_addr=1, now=now, on_press=on_press, out=printed,
-            cap_s=cap_s, read_sp_end=read_sp_end)
+            cap_s=cap_s)
         stats = agent.request({"type": FAKE_STATS_TYPE}, kit_tools.READ_CAP_S)
         report.fires = {int(seq): count for seq, count in stats["fires"].items()}
     finally:
@@ -782,24 +755,18 @@ class PassReport:
 
 def play_once(chords, *, timing: str, sink: str, folder: str, cap_s: float,
               force_stall_ms: Optional[float] = None,
-              end_read_block_ms: Optional[float] = None,
               out: Callable[[str], None] = print,
               reply_s: float = FAKE_KIT_REPLY_S) -> PassReport:
     """Play `chords` once with `timing`, through `sink`, with the forced
-    block of --force-stall-ms on the first press-log row and, for a
-    game-timed pass, `end_read_block_ms` on the first end read."""
+    block of --force-stall-ms on the first press-log row."""
     os.makedirs(folder, exist_ok=True)
     tracker = StepTracker()
     press_log = _Sink(sink, os.path.join(folder, "press-1.csv"))
     with _forced_block(force_stall_ms):
         if timing == TIMING_GAME:
-            block_s = None if end_read_block_ms is None else C.ms_to_s(end_read_block_ms)
             result, log_line, _kit, game = _game_pass(1, chords, tracker, press_log, folder,
-                                                      cap_s, out, block_s)
+                                                      cap_s, out)
         else:
-            if end_read_block_ms is not None:
-                raise ValueError("an end read block needs the game timing, the only "
-                                 "timing that reads the Star Power end")
             result, log_line, _kit = _play_pass(1, chords, tracker, press_log, folder,
                                                 cap_s, reply_s, out)
             game = None

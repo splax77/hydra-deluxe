@@ -347,36 +347,6 @@ def _number(value) -> Optional[float]:
         return None
 
 
-def activation_end_lines(rows: Sequence[dict], ends: dict) -> List[str]:
-    """One line per read of the game's Star Power end, keyed by the chord it
-    was read after: the first row of that chord carries the end the game
-    stored (`end_read_ms`, which play_chart.play_chords writes after each
-    chord the schedule's `reads` names). Each line gives the planned end
-    from `ends` (planned_ends), the game's, and how far apart they are. A
-    value that is not a number is printed as the row gives it. Rows without
-    the column give nothing."""
-    lines = []
-    seen = set()
-    for row in rows:
-        value = row.get("end_read_ms")
-        if value is None or value == "" or row["index"] in seen:
-            continue
-        seen.add(row["index"])
-        planned = ends.get(row["index"])
-        head = f"end read after chord {row['index']}: " + (
-            "" if planned is None else f"end planned {planned:,.1f} ms, ")
-        game = _number(value)
-        if game is None:
-            lines.append(head + f"game end not read ({value})")
-        elif planned is None:
-            lines.append(head + f"game {game:,.1f} ms")
-        else:
-            gap = game - planned
-            lines.append(head + f"game {game:,.1f} ms "
-                         f"({abs(gap):.1f} {'later' if gap >= 0 else 'earlier'})")
-    return lines
-
-
 def scored_between_lines(rows: Sequence[dict]) -> List[str]:
     """Who the points scored between presses go to (`scored_between`, which
     play_chart writes on the row after them): each amount to the latest
@@ -404,12 +374,12 @@ def scored_between_lines(rows: Sequence[dict]) -> List[str]:
 
 def squeeze_lines(chords: Sequence[play_chart.Chord], doc: dict) -> List[str]:
     """What the reply says about the squeezes of the schedule `doc`: one line
-    naming each squeeze chord and when each of its presses fires against the
-    end it must land before or after (Press.own_end_ms, which is not the
-    end the player reads when the two sit at different ratios), or that it
-    needs no timing, then anchor_lines. `chords` are the same file's, as
-    play_chart.load_schedule read them. Nothing is worked out here but the
-    gap between a press and its end. Empty when the file has no squeeze."""
+    naming each squeeze chord and, for each of its presses, the judge time
+    the file aims it at (or that it has no aim, and goes on the first read
+    inside its band) and the band it must land in, or that it needs no
+    timing, then anchor_lines. `chords` are the same file's, as
+    play_chart.load_schedule read them. Every number is the file's. Empty
+    when the file has no squeeze."""
     squeezes = _squeezes(doc)
     if not squeezes:
         return []
@@ -423,11 +393,13 @@ def squeeze_lines(chords: Sequence[play_chart.Chord], doc: dict) -> List[str]:
             continue
         clauses = []
         for press in by_index[q["chord"]]:
-            gap_ms = press.own_end_ms - press.at_ms
-            when = (f"{_ms_text(abs(gap_ms))} ms {'before' if gap_ms >= 0 else 'after'}"
-                    + ("" if clauses else " the end"))
+            band = press.band
+            front = "(" if band["from_strict"] else "["
+            when = ("no aim" if press.at_ms is None
+                    else f"aimed at {_ms_text(press.at_ms)} ms")
             gems = "" if q["kind"] == "SqIn" else _gem_words(press.lanes) + " "
-            clauses.append(gems + when)
+            clauses.append(gems + when + f", band {front}{_ms_text(band['from_ms'])}, "
+                                         f"{_ms_text(band['to_ms'])}] ms")
         items.append(f"chord {q['chord']} {short} ({'; '.join(clauses)})")
     return ["squeezes: " + ", ".join(items)] + anchor_lines(doc)
 
@@ -655,10 +627,6 @@ class _PlaySession:
     log_note: Optional[str] = None
     # The press log's writer while the run makes rows; None with no log.
     writer: Optional[play_chart.PressLogWriter] = None
-    # The end the schedule plans for each chord the game's end is read after
-    # (Press.planned_end_ms), by that chord's index, which the status's end
-    # lines set against the game's.
-    planned_ends: dict = dataclasses.field(default_factory=dict)
     # Called on each press row before it is kept: ch_edge_probe's
     # edge_probe.ProbeRun.mark_row. None keeps the rows as they come.
     mark_row: Optional[Callable[[dict], None]] = None
@@ -1688,9 +1656,6 @@ class GameTools:
 
     def _start_play(self, play: _PlaySession, chords: Sequence[play_chart.Chord]) -> None:
         """Make `play` the session and start its thread."""
-        play.planned_ends = {press.index: press.planned_end_ms
-                             for chord in chords for press in chord.presses
-                             if press.planned_end_ms is not None}
         play.thread = threading.Thread(target=self._play_body, args=(play, chords),
                                        name="ch_play_chart", daemon=True)
         self._play = play
@@ -2292,7 +2257,6 @@ class GameTools:
                     lines.append(f"the song clock jumped back during the run: the counts above "
                                  f"cover the part after the jump; the rows below keep all "
                                  f"{len(rows)} presses")
-        lines.extend(activation_end_lines(rows, play.planned_ends))
         lines.extend(scored_between_lines(rows))
         lines.extend(edge_probe.probe_row_lines(rows))
         if not rows:
