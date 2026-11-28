@@ -764,4 +764,286 @@ std::string answered_result(const std::string& state, const std::vector<std::str
     return state;
 }
 
+namespace {
+
+constexpr const char* kListSep = " | ";
+constexpr const char* kQuoteSep = " || ";
+constexpr const char* kTestCaseWord = "yes";
+
+bool is_newest_copy(const std::string& cell) { return cell == "yes" || cell == "tie"; }
+
+// The column `name` of `table`, or a refusal that names `file`.
+size_t need_column(const Table& table, const std::string& name, const char* file) {
+    const auto col = table.column(name);
+    if (!col) throw std::invalid_argument(std::string(file) + " has no column " + name);
+    return *col;
+}
+
+std::string joined_list(const std::vector<std::string>& parts, const char* sep) {
+    std::string out;
+    for (size_t i = 0; i < parts.size(); ++i) {
+        if (i) out += sep;
+        out += parts[i];
+    }
+    return out;
+}
+
+// The parts of `cell` cut at each " | ", untrimmed, as the joined table's
+// outcomes cell is read back.
+bool list_holds(const std::string& cell, const std::string& part) {
+    const std::string sep = kListSep;
+    size_t from = 0;
+    for (;;) {
+        const size_t at = cell.find(sep, from);
+        const size_t end = at == std::string::npos ? cell.size() : at;
+        if (cell.substr(from, end - from) == part) return true;
+        if (at == std::string::npos) return false;
+        from = at + sep.size();
+    }
+}
+
+std::string clean_cell(const std::string& cell) {
+    std::string out = cell;
+    for (char& c : out)
+        if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+    return out;
+}
+
+}  // namespace
+
+const std::vector<std::string>& hit_columns() {
+    static const std::vector<std::string> cols = {"hit",       "via",     "hook", "declared type", "body read",
+                                                  "outcome",   "mark",    "note", "status"};
+    return cols;
+}
+
+const std::vector<std::string>& joined_columns() {
+    static const std::vector<std::string> cols = {
+        "test",    "test file", "test line", "state",  "result",
+        "kinds",   "outcomes",  "hits",      "records", "line 9",
+        "line 11", std::string("file changed since ") + kKindsBase, "status"};
+    return cols;
+}
+
+std::vector<HitRow> read_hit_rows(const Table& table) {
+    const auto& c = hit_columns();
+    size_t col[8];
+    for (size_t i = 0; i < 8; ++i) col[i] = need_column(table, c[i], "hits.tsv");
+    std::vector<HitRow> out;
+    for (size_t r = 0; r < table.rows.size(); ++r) {
+        HitRow h;
+        h.hit = table.cell(r, col[0]);
+        h.via = table.cell(r, col[1]);
+        h.hook = table.cell(r, col[2]);
+        h.declared = table.cell(r, col[3]);
+        h.body = table.cell(r, col[4]);
+        h.outcome = table.cell(r, col[5]);
+        h.mark = table.cell(r, col[6]);
+        h.note = table.cell(r, col[7]);
+        out.push_back(std::move(h));
+    }
+    return out;
+}
+
+Table hits_table(const std::vector<HitRow>& rows) {
+    Table t;
+    t.columns = hit_columns();
+    for (const HitRow& h : rows)
+        t.rows.push_back({h.hit, h.via, h.hook, h.declared, h.body, h.outcome, h.mark, h.note, kOpenStatus});
+    return t;
+}
+
+std::string table_text(const Table& table) {
+    std::string out;
+    auto line = [&](const std::vector<std::string>& cells) {
+        for (size_t i = 0; i < cells.size(); ++i) {
+            if (i) out += '\t';
+            out += clean_cell(cells[i]);
+        }
+        out += '\n';
+    };
+    line(table.columns);
+    for (const auto& row : table.rows) line(row);
+    return out;
+}
+
+Table join_tests(const Table& seams, const std::vector<HitRow>& rows, const Table& matched,
+                 const std::optional<std::set<std::string>>& changed, const KindAnswers* answers) {
+    const size_t s_test = need_column(seams, "test", "seams.tsv");
+    const size_t s_file = need_column(seams, "test_file", "seams.tsv");
+    const size_t s_line = need_column(seams, "test_line", "seams.tsv");
+    const size_t s_case = need_column(seams, "test_case", "seams.tsv");
+    const size_t s_hfile = need_column(seams, "hit_file", "seams.tsv");
+    const size_t s_hline = need_column(seams, "hit_line", "seams.tsv");
+    const size_t m_name = need_column(matched, "test name", "matched.tsv");
+    const size_t m_file = need_column(matched, "test file", "matched.tsv");
+    const size_t m_newest = need_column(matched, "newest copy", "matched.tsv");
+    const size_t m_state = need_column(matched, "test state", "matched.tsv");
+    const size_t m_record = need_column(matched, "record", "matched.tsv");
+    const size_t m_line9 = need_column(matched, "line 9", "matched.tsv");
+    const size_t m_line11 = need_column(matched, "line 11", "matched.tsv");
+
+    struct TestHits {
+        std::string name, file, line;
+        std::vector<std::string> hits;
+    };
+    std::vector<TestHits> tests;
+    std::map<std::pair<std::string, std::string>, size_t> test_at;
+    for (size_t r = 0; r < seams.rows.size(); ++r) {
+        if (seams.cell(r, s_case) != kTestCaseWord) continue;
+        const auto key = std::make_pair(seams.cell(r, s_test), seams.cell(r, s_file));
+        auto it = test_at.find(key);
+        if (it == test_at.end()) {
+            it = test_at.emplace(key, tests.size()).first;
+            tests.push_back({key.first, key.second, seams.cell(r, s_line), {}});
+        }
+        const std::string hit = seams.cell(r, s_hfile) + ":" + seams.cell(r, s_hline);
+        auto& hits = tests[it->second].hits;
+        if (std::find(hits.begin(), hits.end(), hit) == hits.end()) hits.push_back(hit);
+    }
+
+    std::map<std::string, std::vector<const HitRow*>> by_hit;
+    for (const HitRow& h : rows) by_hit[h.hit].push_back(&h);
+
+    std::map<std::pair<std::string, std::string>, std::vector<size_t>> records;
+    for (size_t r = 0; r < matched.rows.size(); ++r) {
+        if (matched.cell(r, m_name).empty()) continue;
+        std::string file = matched.cell(r, m_file);
+        if (hydra::starts_with(file, "code/")) file = file.substr(5);
+        records[{matched.cell(r, m_name), file}].push_back(r);
+    }
+
+    Table out;
+    out.columns = joined_columns();
+    for (const TestHits& t : tests) {
+        std::vector<std::string> outcomes;
+        for (const std::string& hit : t.hits) {
+            const auto it = by_hit.find(hit);
+            if (it == by_hit.end()) continue;
+            for (const HitRow* h : it->second)
+                if (std::find(outcomes.begin(), outcomes.end(), h->outcome) == outcomes.end())
+                    outcomes.push_back(h->outcome);
+        }
+        std::vector<std::string> kinds, ordered;
+        for (const HitOutcome o : kAllOutcomes) {
+            const std::string name = outcome_name(o);
+            if (std::find(outcomes.begin(), outcomes.end(), name) == outcomes.end()) continue;
+            ordered.push_back(name);
+            if (is_flaw_kind(o)) kinds.push_back(name);
+        }
+        std::vector<size_t> newest;
+        const auto rec = records.find({t.name, t.file});
+        if (rec != records.end()) {
+            for (const size_t r : rec->second)
+                if (is_newest_copy(matched.cell(r, m_newest))) newest.push_back(r);
+            if (newest.empty()) newest = rec->second;
+        }
+        const std::string state = newest.empty() ? std::string(kNoRecord) : matched.cell(newest[0], m_state);
+        const std::string result = answers ? answered_result(state, kinds, t.name, *answers) : state;
+        std::vector<std::string> recs, line9, line11;
+        for (const size_t r : newest) {
+            recs.push_back(matched.cell(r, m_record));
+            line9.push_back(matched.cell(r, m_line9));
+            line11.push_back(matched.cell(r, m_line11));
+        }
+        const std::string diff = !changed ? std::string() : (changed->count(t.file) ? "yes" : "no");
+        out.rows.push_back({t.name, t.file, t.line, state, result, joined_list(kinds, kListSep),
+                            joined_list(ordered, kListSep), joined_list(t.hits, kListSep),
+                            joined_list(recs, kListSep), joined_list(line9, kQuoteSep),
+                            joined_list(line11, kQuoteSep), diff, kOpenStatus});
+    }
+    return out;
+}
+
+std::string kinds_markdown(const std::vector<HitRow>& rows, const Table& joined) {
+    const size_t j_test = need_column(joined, "test", "joined.tsv");
+    const size_t j_file = need_column(joined, "test file", "joined.tsv");
+    const size_t j_line = need_column(joined, "test line", "joined.tsv");
+    const size_t j_state = need_column(joined, "state", "joined.tsv");
+    const size_t j_outcomes = need_column(joined, "outcomes", "joined.tsv");
+    const std::string flagged = flag_word(RecordFlag::Flagged);
+    const std::string unsorted = outcome_name(HitOutcome::Unsorted);
+
+    std::string out = "# Kinds of flaw\n\n";
+    for (const HitOutcome o : kAllOutcomes) {
+        const std::string name = outcome_name(o);
+        std::vector<const HitRow*> mine;
+        std::set<std::string> lines;
+        for (const HitRow& h : rows)
+            if (h.outcome == name) {
+                mine.push_back(&h);
+                lines.insert(h.hit);
+            }
+        std::vector<size_t> tests;
+        size_t flagged_count = 0;
+        for (size_t r = 0; r < joined.rows.size(); ++r) {
+            if (!list_holds(joined.cell(r, j_outcomes), name)) continue;
+            tests.push_back(r);
+            if (joined.cell(r, j_state) == flagged) ++flagged_count;
+        }
+        out += "## " + name + "\n\nhit rows: " + std::to_string(mine.size()) +
+               "\nhit lines: " + std::to_string(lines.size()) + "\ntests: " + std::to_string(tests.size()) +
+               "\nflagged records: " + std::to_string(flagged_count) + "\n\n";
+        for (const size_t r : tests)
+            out += "- test: " + joined.cell(r, j_test) + " | " + joined.cell(r, j_file) + ":" +
+                   joined.cell(r, j_line) + " | " + joined.cell(r, j_state) + "\n";
+        std::vector<const HitRow*> listed;
+        for (const HitRow* h : mine)
+            if (name == unsorted || !h->mark.empty()) listed.push_back(h);
+        if (!listed.empty()) out += "\n";
+        for (const HitRow* h : listed) {
+            out += "- hit: " + h->hit + (h->via.empty() ? "" : " via " + h->via) +
+                   " | body: " + (h->body.empty() ? std::string("none read") : h->body) + " | " +
+                   (h->mark.empty() ? "" : "mark: " + h->mark + " | ") + "note: " + h->note + "\n";
+        }
+        out += "\n";
+    }
+    // The text ends with the last section's blank line given once.
+    out.pop_back();
+    return out;
+}
+
+std::string kinds_summary(size_t hit_lines, const std::vector<HitRow>& rows) {
+    std::string out = "hit lines read: " + std::to_string(hit_lines) + "\nrows written: " +
+                      std::to_string(rows.size()) + "\n";
+    std::map<std::string, std::set<std::string>> outcomes_at;
+    size_t marked = 0;
+    for (const HitRow& h : rows) {
+        outcomes_at[h.hit].insert(h.outcome);
+        if (!h.mark.empty()) ++marked;
+    }
+    for (const HitOutcome o : kAllOutcomes) {
+        const std::string name = outcome_name(o);
+        size_t count = 0;
+        std::set<std::string> lines;
+        for (const HitRow& h : rows)
+            if (h.outcome == name) {
+                ++count;
+                lines.insert(h.hit);
+            }
+        out += "outcome: " + name + " | rows: " + std::to_string(count) + " | hit lines: " +
+               std::to_string(lines.size()) + "\n";
+    }
+    size_t split = 0;
+    for (const auto& [hit, outcomes] : outcomes_at)
+        if (outcomes.size() > 1) ++split;
+    out += "hit lines with more than one outcome: " + std::to_string(split) + "\n";
+    out += "marked rows: " + std::to_string(marked) + "\n";
+    return out;
+}
+
+std::string results_line(const Table& joined) {
+    const size_t j_result = need_column(joined, "result", "joined.tsv");
+    std::map<std::string, size_t> counts;
+    for (size_t r = 0; r < joined.rows.size(); ++r) ++counts[joined.cell(r, j_result)];
+    std::string out = "results: ";
+    bool first = true;
+    for (const auto& [result, count] : counts) {
+        if (!first) out += ", ";
+        first = false;
+        out += result + " " + std::to_string(count);
+    }
+    return out + "\n";
+}
+
 }  // namespace precheck

@@ -229,4 +229,65 @@ std::string answer_for(const std::string& kind, const std::string& test, const K
 std::string answered_result(const std::string& state, const std::vector<std::string>& kinds,
                             const std::string& test, const KindAnswers& answers);
 
+// The commit the joined table says each test file has changed since: the
+// copy the old test audit's records were read against.
+inline constexpr const char* kKindsBase = "539c6de0";
+
+// One row of hits.tsv: a hit line and what it was read through. A hit line
+// has more than one row when it is a wrapper or a helper's parameter.
+struct HitRow {
+    std::string hit;       // "<file>:<line>" of the hit
+    std::string via;       // the line it was read through, or empty
+    std::string hook;      // the hook word, or empty
+    std::string declared;  // the hook's declared type as read
+    std::string body;      // "<file>:<first>-<last>" of the body read, or empty
+    std::string outcome;   // outcome_name of the outcome
+    std::string mark;
+    std::string note;
+};
+
+// The columns of hits.tsv and joined.tsv, in order.
+const std::vector<std::string>& hit_columns();
+const std::vector<std::string>& joined_columns();
+
+// The rows of `table`, a hits.tsv. Throws std::invalid_argument when one of
+// hit_columns is missing.
+std::vector<HitRow> read_hit_rows(const Table& table);
+
+// `rows` as hits.tsv's table, every row's status "open".
+Table hits_table(const std::vector<HitRow>& rows);
+
+// `table` as the recheck writes it: each line its cells joined by tabs, each
+// line ended by "\n". A tab or a line break inside a cell becomes a space.
+std::string table_text(const Table& table);
+
+// The joined table: one row per test that owns a hit, in the order `seams`
+// (a seams.tsv) first names it among its rows whose test_case is "yes". Its
+// hits are its seams rows' "<hit_file>:<hit_line>", each once, in order; its
+// outcomes are those of `rows` at those hits, in outcome order, and its kinds
+// the four kinds of flaw among them. Its records are the `matched` rows
+// (a matched.tsv) of the same test name and test file (less a leading
+// "code/"): those whose newest copy is "yes" or "tie", or all of them when
+// none is. Its state is the first such record's test state, or "no record";
+// its result is answered_result through `answers`, or the state when
+// `answers` is null. Its changed cell is "yes" or "no" by whether `changed`
+// holds the test file, or empty when `changed` is nothing.
+Table join_tests(const Table& seams, const std::vector<HitRow>& rows, const Table& matched,
+                 const std::optional<std::set<std::string>>& changed, const KindAnswers* answers);
+
+// kinds.md: one section per outcome, in outcome order, with its hit rows,
+// hit lines, tests (rows of `joined` whose outcomes hold it) and their
+// flagged records, then each such test, then each hit row of the outcome
+// that is unsorted or marked.
+std::string kinds_markdown(const std::vector<HitRow>& rows, const Table& joined);
+
+// What the kinds step prints: the hit lines read (`hit_lines`), the rows
+// written, each outcome's rows and hit lines, the hit lines with more than
+// one outcome and the marked rows, a line each.
+std::string kinds_summary(size_t hit_lines, const std::vector<HitRow>& rows);
+
+// The "results:" line: each result in `joined` with its count, in byte
+// order, ", " joined, ended by "\n".
+std::string results_line(const Table& joined);
+
 }  // namespace precheck
