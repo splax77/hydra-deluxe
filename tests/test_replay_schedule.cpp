@@ -167,8 +167,7 @@ void for_each_corpus_activation_json(const app::AnalysisSettings& cfg, const Act
 TEST_CASE("schedule: every end step names its anchor") {
     // On the corpus: an end is measured from the latest clamped step at or
     // before it, else from the activation's own chord. Each step the file
-    // writes names that anchor, Activation::end_anchor_tick agrees, and the
-    // final end is read after the last step's anchor.
+    // writes names that anchor, and Activation::end_anchor_tick agrees.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     for_each_corpus_activation_json(cfg, [&](const std::string& path, const Activation& act, const json& j,
                                         const std::vector<std::string>&) {
@@ -184,11 +183,6 @@ TEST_CASE("schedule: every end step names its anchor") {
             CHECK(steps[s]["end_tick"].get<int64_t>() == st.end_tick);
             CHECK(steps[s]["anchor_tick"].get<int64_t>() == anchor);
             CHECK(act.end_anchor_tick(s) == anchor);
-        }
-        if (act.sp_end_steps.empty()) {
-            CHECK(j["read_end_after_tick"].is_null());
-        } else {
-            CHECK(j["read_end_after_tick"].get<int64_t>() == anchor);
         }
     });
 }
@@ -544,6 +538,188 @@ TEST_CASE("schedule: each span ends at its activation's one Star Power end, move
     CHECK(early_sqouts > 0);
 }
 
+TEST_CASE("schedule: every gem's pad is lane_bit of that gem") {
+    // On every corpus path: each chord row's gem at place k is the song
+    // chord's Chord::notes(true)[k], and its "pad" is lane_bit of that note,
+    // the engine's one answer to which pad a gem is. Fails if the schedule
+    // works a pad out of colour and cymbal, or drops the field.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int gems = 0;
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song& song,
+                                      const std::vector<const Activation*>&, const PathReplay&, const json& s) {
+        INFO(path);
+        for (size_t i = 0; i < s["chords"].size(); ++i) {
+            const std::vector<ChordNote> notes = song.sequence[i].chord.notes(true);
+            const json& row = s["chords"][i]["gems"];
+            REQUIRE(row.size() == notes.size());
+            for (size_t k = 0; k < notes.size(); ++k) {
+                INFO("chord " << i << " gem " << k);
+                REQUIRE(row[k].contains("pad"));
+                CHECK(row[k]["pad"].get<uint32_t>() == lane_bit(notes[k]));
+                ++gems;
+            }
+        }
+    });
+    CHECK(gems > 0);
+}
+
+TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's late gems last") {
+    // On every corpus path. An activation chord pressed by a plain-kind rule
+    // sends the gem Chord::activation_note names alone in its first press and
+    // every other gem in one press after it. A squeeze-out's late press holds
+    // exactly sqout_late_notes under the path's rules, and comes after its
+    // inside press. Any other chord goes as one press: no rule splits a
+    // chord's gems by multiplier.
+    const std::set<std::string> squeeze_rules{"squeeze_out_inside", "squeeze_out_late", "squeeze_in"};
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int act_chords = 0;
+    int late_presses = 0;
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song& song,
+                                      const std::vector<const Activation*>& acts, const PathReplay& pr,
+                                      const json& s) {
+        INFO(path);
+        std::set<int64_t> act_ticks;
+        for (const Activation* a : acts) act_ticks.insert(a->timecode.ticks());
+        std::map<int, std::vector<const json*>> presses;  // chord -> its presses, in firing order
+        for (const json& p : s["presses"]) presses[p["chord"].get<int>()].push_back(&p);
+        for (const auto& [ci, list] : presses) {
+            const size_t i = static_cast<size_t>(ci);
+            const Chord& chord = song.sequence[i].chord;
+            const std::string first_rule = list.front()->at("rule").get<std::string>();
+            INFO("chord " << ci << " " << first_rule);
+            if (squeeze_rules.count(first_rule) > 0) {
+                for (size_t k = 0; k < list.size(); ++k) {
+                    if (list[k]->at("rule") != "squeeze_out_late") continue;
+                    ++late_presses;
+                    CHECK(list[k]->at("gems").get<std::vector<size_t>>() ==
+                          sqout_late_notes(chord, cfg.rules.sqout_rule));
+                    for (size_t m = k + 1; m < list.size(); ++m)
+                        CHECK(list[m]->at("rule") != "squeeze_out_inside");
+                }
+                continue;
+            }
+            if (act_ticks.count(pr.result.chords[i].tick) > 0) {
+                ++act_chords;
+                const std::vector<ChordNote> notes = chord.notes(true);
+                const ChordNote& top = chord.activation_note();
+                const std::vector<size_t> head = list.front()->at("gems").get<std::vector<size_t>>();
+                REQUIRE(head.size() == 1);
+                CHECK(notes.at(head[0]).colortype == top.colortype);
+                CHECK(list.size() <= 2);
+            } else {
+                CHECK(list.size() == 1);
+            }
+        }
+    });
+    CHECK(act_chords > 0);
+    CHECK(late_presses > 0);
+}
+
+TEST_CASE("schedule: no chord is pressed as inside Star Power unless its paid_by says so") {
+    // On every corpus path: the presses that judge a chord by a Star Power
+    // end so that window pays it ("sp_end" and "inside_moved_end") are only
+    // on chords whose paid_by, the replay's own answer (paid_by_sp), names a
+    // window. Fails if a time test of the schedule's own picks such a chord.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int inside = 0;
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>&,
+                                      const PathReplay& pr, const json& s) {
+        INFO(path);
+        for (const json& p : s["presses"]) {
+            const std::string rule = p["rule"].get<std::string>();
+            if (rule != "sp_end" && rule != "inside_moved_end") continue;
+            ++inside;
+            const size_t i = p["chord"].get<size_t>();
+            INFO("chord " << i << " " << rule);
+            CHECK_FALSE(pr.result.chords.at(i).paid_by.empty());
+        }
+    });
+    CHECK(inside > 0);
+}
+
+TEST_CASE("schedule: each activation carries its two ends from their own accessors and no third") {
+    // On every corpus activation: "deact_tick" is Activation::deact_tick(),
+    // the node the offsets and press timing measure from, and
+    // "window_end_tick" is Activation::window_end_tick(), where Star Power is
+    // over as played. No other end value sits on the activation: every other
+    // key naming an end is a list or an object (its steps, its ratio). Fails
+    // if one question is answered from the other accessor, or a third end
+    // comes back.
+    const std::set<std::string> ends{"deact_tick", "deact_ms", "window_end_tick", "window_end_ms"};
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int seen = 0;
+    int differ = 0;
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song& song,
+                                      const std::vector<const Activation*>& acts, const PathReplay&,
+                                      const json& s) {
+        INFO(path);
+        REQUIRE(s["activations"].size() == acts.size());
+        for (size_t a = 0; a < acts.size(); ++a) {
+            const json& j = s["activations"][a];
+            const Activation& act = *acts[a];
+            INFO("activation " << a);
+            ++seen;
+            const std::optional<int64_t> deact = act.deact_tick();
+            const std::optional<int64_t> window_end = act.window_end_tick();
+            if (deact) {
+                CHECK(j["deact_tick"].get<int64_t>() == *deact);
+                CHECK(j["deact_ms"].get<double>() == song.timing().timecode(*deact).ms());
+            } else {
+                CHECK(j["deact_tick"].is_null());
+            }
+            if (window_end) {
+                CHECK(j["window_end_tick"].get<int64_t>() == *window_end);
+                CHECK(j["window_end_ms"].get<double>() == song.timing().timecode(*window_end).ms());
+            } else {
+                CHECK(j["window_end_tick"].is_null());
+            }
+            if (deact != window_end) ++differ;
+            for (const auto& [key, value] : j.items()) {
+                if (key.find("end") == std::string::npos || ends.count(key) > 0) continue;
+                INFO(key);
+                CHECK((value.is_array() || value.is_object()));
+            }
+        }
+    });
+    CHECK(seen > 0);
+    // An early squeeze-out is where the two accessors give different ticks,
+    // so a key filled from the wrong one shows.
+    CHECK(differ > 0);
+}
+
+TEST_CASE("schedule: no press carries a live re-aim key") {
+    // The player plays each press at its aim and re-aims nothing during the
+    // run, so no press row carries a read of the end, a read range, a
+    // fallback or a same-pad floor time, no chord row lists end reads, and no
+    // activation names a chord to read its end after. Checked on every corpus
+    // path, Pitch Dark's timed squeezes among them. Fails if any of them
+    // comes back.
+    const std::vector<std::string> press_keys{"fallback",           "read_range_ms",     "end_read_after",
+                                              "judge_after_ms",     "aim_end_ms",        "own_end_ms",
+                                              "read_stored_end_ms", "own_stored_end_ms", "conversion",
+                                              "conversion_from"};
+    int presses = 0;
+    auto check = [&](const json& s) {
+        for (const json& p : s["presses"]) {
+            ++presses;
+            for (const std::string& key : press_keys) {
+                INFO("chord " << p["chord"].get<int>() << " " << p["rule"].get<std::string>() << " " << key);
+                CHECK_FALSE(p.contains(key));
+            }
+        }
+        for (const json& row : s["chords"]) CHECK_FALSE(row.contains("reads"));
+        for (const json& a : s["activations"])
+            for (const char* key : {"read_end_after", "read_end_after_tick"}) CHECK_FALSE(a.contains(key));
+    };
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>&,
+                                      const PathReplay&, const json& s) {
+        INFO(path);
+        check(s);
+    });
+    CHECK(presses > 0);
+}
+
 TEST_CASE("schedule: the window constants are written") {
     // The constants the file writes are the game's window edges and formula
     // constants, core/note_window.h's, and nothing of the schedule's own.
@@ -821,22 +997,16 @@ TEST_CASE("schedule: the equal-room split on Freak's clamped squeeze") {
     CHECK(presses_of(sch, 1, "anchor").empty());
     REQUIRE(presses_of(sch, 1, "plain").size() == 1);
     CHECK(presses_of(sch, 1, "plain")[0]["aim_ms"].get<double>() == 0.0);
-    // The read after chord 2 sees the clamped end (the step on chord 2, whose
-    // end tick is 3082), planned where the squeeze's split plans it.
+    // The clamped end (tick 3082) moves earlier with chord 2's early lead,
+    // where the squeeze's split plans it.
     const json& q = sch["activations"][0]["squeezes"][0];
-    const json& reads = sch["chords"][2]["reads"];
-    REQUIRE(reads.size() == 1);
-    CHECK(reads[0]["stored_end_ms"].get<double>() == doctest::Approx(o.song.timecode(o.act.sp_end_steps.back().end_tick).ms()));
-    CHECK(reads[0]["planned_end_ms"].get<double>() == doctest::Approx(q["planned_end_ms"].get<double>()));
-    CHECK(reads[0]["planned_end_ms"].get<double>() < reads[0]["stored_end_ms"].get<double>());
+    CHECK(q["planned_end_ms"].get<double>() < o.song.timecode(o.act.sp_end_steps.back().end_tick).ms());
     // The squeeze-out chord: the late gem (place 0) is banded after the end
-    // the read plans, retimed from the read after chord 2.
+    // the split plans, timed from activation 0's end.
     const std::vector<json> late = presses_of(sch, 4, "squeeze_out_late");
     REQUIRE(late.size() == 1);
     CHECK(late[0]["gems"].get<std::vector<size_t>>() == std::vector<size_t>{0});
-    CHECK(late[0]["aim_end_ms"].get<double>() == doctest::Approx(reads[0]["planned_end_ms"].get<double>()));
-    CHECK(late[0]["band"]["from_ms"].get<double>() == doctest::Approx(late[0]["aim_end_ms"].get<double>()));
-    CHECK(late[0]["end_read_after"].get<int>() == 2);
+    CHECK(late[0]["band"]["from_ms"].get<double>() == doctest::Approx(q["aim_end_ms"].get<double>()));
     CHECK(late[0]["timed_from_end"].get<size_t>() == 0);
     CHECK(q["anchor_room_ms"].get<double>() == doctest::Approx(q["squeeze_room_ms"].get<double>()));
     // Feasible is Hydra's safe sum for this squeeze.
@@ -997,50 +1167,9 @@ TEST_CASE("schedule: an other-way split whose lead zero leaves no room is refuse
     CHECK(refusals[0].find("so one press has none") != std::string::npos);
 }
 
-TEST_CASE("schedule: the fallback block") {
-    // Each threshold is an edge of the chord's window, where the press's band
-    // runs out. One chord at 1,000 ms with a 50 ms side, alone on its pad
-    // (whole numbers, so each edge is exact in a double).
-    const std::vector<schedule::PadChord> one = lone_kick_chord(1000.0, 50.0);
-    // A squeeze-out's late gem is judged after its end. At the threshold the
-    // end sits on the window's back edge, the last judge time still inside.
-    const double after = schedule::sqout_fallback_after_ms(one[0].ms, one[0].side_ms);
-    CHECK(after == schedule::last_judge_ms(one[0].ms, one[0].side_ms));
-    CHECK(lone_press_inside(one, after));
-    CHECK_FALSE(lone_press_inside(one, after + 1.0));
-    // A squeeze-in is judged by its end. At the threshold the end sits on the
-    // window's front edge, the first judge time inside.
-    const double before = schedule::sqin_fallback_before_ms(one[0].ms, one[0].side_ms);
-    CHECK(before == schedule::first_judge_ms(one[0].ms, one[0].side_ms));
-    CHECK(lone_press_inside(one, before));
-    CHECK_FALSE(lone_press_inside(one, before - 1.0));
-
-    // The overfill shape's two-gem squeeze-out: the late press's block names
-    // the last inside group's gems.
-    {
-        const Overfill o = overfill();
-        const ReplayResult r = replay_path(o.song, {});
-        const json s = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules());
-        const std::vector<json> late = presses_of(s, 4, "squeeze_out_late");
-        const std::vector<json> inside = presses_of(s, 4, "squeeze_out_inside");
-        REQUIRE(late.size() == 1);
-        REQUIRE(inside.size() == 1);
-        const json& fb = late[0]["fallback"];
-        CHECK(fb["action"] == "join_group");
-        CHECK(fb["retimed"] == "inside");
-        CHECK(fb["join_gems"] == inside[0]["gems"]);
-        CHECK_FALSE(fb.contains("before_end_ms"));
-        const json& row = s["chords"][4];
-        CHECK(fb["if_end_after_ms"].get<double>() ==
-              doctest::Approx(schedule::sqout_fallback_after_ms(row["ms"].get<double>(), row["side_ms"].get<double>())));
-        // A plain press carries no block.
-        REQUIRE(presses_of(s, 0, "plain").size() == 1);
-        CHECK_FALSE(presses_of(s, 0, "plain")[0].contains("fallback"));
-    }
-
+TEST_CASE("schedule: a timed squeeze-in is banded from its window's front edge to its own end") {
     // A hand-built timed squeeze-in: chord 4 at tick 3010 sits 10 ticks past
-    // the activation's end at tick 3000. Its fallback, if the end comes in
-    // before the threshold, is a plain press.
+    // the activation's end at tick 3000.
     {
         const Song song = plain_song({0, 768, 1536, 2304, 3010, 3840});
         Activation act;
@@ -1056,18 +1185,13 @@ TEST_CASE("schedule: the fallback block") {
         const json s = schedule::schedule_json(song, {&act}, r, core::default_rules());
         const std::vector<json> p = presses_of(s, 4, "squeeze_in");
         REQUIRE(p.size() == 1);
-        const json& fb = p[0]["fallback"];
-        CHECK(fb["action"] == "plain");
-        CHECK(fb["retimed"] == "plain");
-        CHECK(fb["aim_ms"].get<double>() == 0.0);
         const json& row = s["chords"][4];
-        CHECK(fb["if_end_before_ms"].get<double>() ==
-              doctest::Approx(schedule::sqin_fallback_before_ms(row["ms"].get<double>(), row["side_ms"].get<double>())));
-        // Its band runs from its window's front edge to its own end, and it
-        // aims at the middle.
+        // Its band runs from its window's front edge to its own end as the
+        // split plans it, and it aims at the middle.
+        const json& q = s["activations"][0]["squeezes"][0];
         const json& band = p[0]["band"];
         CHECK(band["from_ms"].get<double>() == doctest::Approx(p[0]["window_from_ms"].get<double>()));
-        CHECK(band["to_ms"].get<double>() == doctest::Approx(p[0]["own_end_ms"].get<double>()));
+        CHECK(band["to_ms"].get<double>() == doctest::Approx(q["aim_end_ms"].get<double>()));
         CHECK(row["ms"].get<double>() + p[0]["aim_ms"].get<double>() ==
               doctest::Approx((band["from_ms"].get<double>() + band["to_ms"].get<double>()) / 2.0));
         // The activation leads it late.
@@ -1106,21 +1230,6 @@ TEST_CASE("schedule: every press row carries its chord's window edges") {
         CHECK(p["band"]["to_ms"].get<double>() <= p["window_to_ms"].get<double>() + 1e-9);
         CHECK_FALSE(p.contains("last_send_ms"));
     }
-}
-
-TEST_CASE("schedule: a squeeze-in's threshold moves with its window and nothing else") {
-    // The threshold holds no fixed lead and no frame: moving the chord moves
-    // it by the same amount, widening the side moves it earlier by the same
-    // amount, and it is the window's front edge itself.
-    const double base = schedule::sqin_fallback_before_ms(1000.0, 50.0);
-    CHECK(schedule::sqin_fallback_before_ms(1037.5, 50.0) == doctest::Approx(base + 37.5));
-    CHECK(schedule::sqin_fallback_before_ms(1000.0, 61.25) == doctest::Approx(base - 11.25));
-    CHECK(schedule::sqin_fallback_before_ms(1037.5, 61.25) == doctest::Approx(base + 37.5 - 11.25));
-    CHECK(base == schedule::first_judge_ms(1000.0, 50.0));
-    // The squeeze-out's threshold the same way, at the back edge.
-    const double out = schedule::sqout_fallback_after_ms(1000.0, 50.0);
-    CHECK(schedule::sqout_fallback_after_ms(1037.5, 61.25) == doctest::Approx(out + 37.5 + 11.25));
-    CHECK(out == schedule::last_judge_ms(1000.0, 50.0));
 }
 
 TEST_CASE("schedule: the far-press check covers a press's whole band") {
@@ -1230,7 +1339,8 @@ TEST_CASE("schedule: a late gem that pays less than an inside gem is refused") {
     const auto ok = schedule::squeeze_out_inside_groups(chord, {2, 2, 1}, {0, 1, 2}, {0}, refusals);
     REQUIRE(ok.has_value());
     CHECK(refusals.empty());
-    CHECK(*ok == std::vector<std::vector<size_t>>{{2}, {1}});
+    // The inside gems go as one press; no multiplier splits them.
+    CHECK(*ok == std::vector<std::vector<size_t>>{{1, 2}});
     // Only the gems the player sends go inside: a declined chord that keeps
     // places 0 and 2 presses place 2 alone inside.
     const auto kept = schedule::squeeze_out_inside_groups(chord, {2, 2, 1}, {0, 2}, {0}, refusals);
@@ -1239,13 +1349,14 @@ TEST_CASE("schedule: a late gem that pays less than an inside gem is refused") {
 }
 
 TEST_CASE("schedule: press groups") {
-    // Places: 0 the flagged green cymbal (x2), 1 an x1 gem, 2 an x2 gem.
-    CHECK(schedule::press_groups({2, 1, 2}, {0, 1, 2}, size_t{0}) ==
-          std::vector<std::vector<size_t>>{{0}, {1}, {2}});
-    // No flagged gem and one multiplier: one group.
-    CHECK(schedule::press_groups({1, 1}, {0, 1}, std::nullopt) == std::vector<std::vector<size_t>>{{0, 1}});
+    // Places: 0 the flagged activation gem, then 1 and 2. The flagged gem
+    // goes alone first and the rest as one press.
+    CHECK(schedule::press_groups({0, 1, 2}, size_t{0}) == std::vector<std::vector<size_t>>{{0}, {1, 2}});
+    CHECK(schedule::press_groups({0, 1, 2}, size_t{2}) == std::vector<std::vector<size_t>>{{2}, {0, 1}});
+    // No flagged gem: one group.
+    CHECK(schedule::press_groups({0, 1}, std::nullopt) == std::vector<std::vector<size_t>>{{0, 1}});
     // A declined chord that sends nothing is still one press.
-    CHECK(schedule::press_groups({1, 1}, {}, std::nullopt) == std::vector<std::vector<size_t>>(1));
+    CHECK(schedule::press_groups({}, std::nullopt) == std::vector<std::vector<size_t>>(1));
 
     // In the file: an activation chord of Red, Green and Kick at one
     // multiplier presses Green (its activation note) first, then the rest the
@@ -1275,7 +1386,7 @@ TEST_CASE("schedule: press groups") {
     const std::vector<json> late = presses_of(s, 4, "squeeze_out_late");
     REQUIRE(inside.size() == 1);
     REQUIRE(late.size() == 1);
-    CHECK(inside[0]["band"]["to_ms"].get<double>() == doctest::Approx(late[0]["aim_end_ms"].get<double>()));
+    CHECK(inside[0]["band"]["to_ms"].get<double>() == doctest::Approx(late[0]["band"]["from_ms"].get<double>()));
     CHECK(inside[0]["band"]["from_ms"].get<double>() == doctest::Approx(inside[0]["window_from_ms"].get<double>()));
     CHECK(s["chords"][4]["ms"].get<double>() + inside[0]["aim_ms"].get<double>() ==
           doctest::Approx((inside[0]["band"]["from_ms"].get<double>() + inside[0]["band"]["to_ms"].get<double>()) /
@@ -1287,23 +1398,6 @@ TEST_CASE("schedule: press groups") {
         (p["rule"] == "squeeze_out_inside" ? inside_at : late_at) = k;
     }
     CHECK(inside_at < late_at);
-}
-
-TEST_CASE("schedule: a plain press plans the end as stored") {
-    // A plain activation: the read after its chord is the step's stored end
-    // (tick 3000). The press is judged at its chord's own time, so the end is
-    // planned where it is stored, with no frame or lead in it.
-    const Song song = plain_song({0, 768, 1536});
-    Activation act;
-    act.timecode = song.timecode(768);
-    act.sp_end_steps = {{768, 3000, SpEndKind::Activation}};
-    act.transfer_post = TransferScale{1.0, 1.0};
-    const ReplayResult r = replay_path(song, {});
-    const json s = schedule::schedule_json(song, {&act}, r, core::default_rules());
-    const json& reads = s["chords"][1]["reads"];
-    REQUIRE(reads.size() == 1);
-    CHECK(reads[0]["stored_end_ms"].get<double>() == doctest::Approx(song.timecode(act.sp_end_steps.front().end_tick).ms()));
-    CHECK(reads[0]["planned_end_ms"].get<double>() == reads[0]["stored_end_ms"].get<double>());
 }
 
 namespace {
@@ -1576,7 +1670,7 @@ TEST_CASE("schedule: the late press holds sqout_late_notes") {
     CHECK(late_whole[0]["aim_ms"] == late_first[0]["aim_ms"]);
 }
 
-TEST_CASE("schedule: a squeeze-out with no inside group gives its late gem an end-band fallback") {
+TEST_CASE("schedule: a squeeze-out with no inside gem is one late press") {
     // Under whole_chord, the overfill's two-gem chord 4 ...
     const Overfill o = overfill();
     const json whole = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}),
@@ -1592,18 +1686,8 @@ TEST_CASE("schedule: a squeeze-out with no inside group gives its late gem an en
         CHECK(presses_of(*s, 4, "squeeze_out_inside").empty());
         const std::vector<json> late = presses_of(*s, 4, "squeeze_out_late");
         REQUIRE(late.size() == 1);
-        // With nothing to join, the late gem's fallback is an end-band of its
-        // own: from its window's front edge to its own end, aimed at the
-        // middle, paid inside. It holds no before_end_ms.
-        const json& fb = late[0]["fallback"];
-        CHECK(fb["action"] == "end_band");
-        CHECK(fb["retimed"] == "inside");
-        CHECK_FALSE(fb.contains("join_gems"));
-        CHECK_FALSE(fb.contains("before_end_ms"));
-        CHECK(fb["band"]["from_ms"].get<double>() == doctest::Approx(late[0]["window_from_ms"].get<double>()));
-        CHECK(fb["band"]["to_ms"].get<double>() == doctest::Approx(late[0]["own_end_ms"].get<double>()));
-        CHECK((*s)["chords"][4]["ms"].get<double>() + fb["aim_ms"].get<double>() ==
-              doctest::Approx((fb["band"]["from_ms"].get<double>() + fb["band"]["to_ms"].get<double>()) / 2.0));
+        // It carries no live fallback: the player plays it as written.
+        CHECK_FALSE(late[0].contains("fallback"));
     }
     CHECK(presses_of(one_gem, 4, "squeeze_out_late")[0]["gems"].get<std::vector<size_t>>() ==
           std::vector<size_t>{0});
@@ -1611,7 +1695,7 @@ TEST_CASE("schedule: a squeeze-out with no inside group gives its late gem an en
 
 TEST_CASE("schedule: under first_note the late press is the first gem and the rest go inside") {
     // The overfill shape: chord 4, Red and Kick, squeezed out. The late
-    // gem's fallback joins the inside group, so it lists the inside gems.
+    // press holds the late gems and the inside press every other gem.
     const Overfill o = overfill();
     const ReplayResult r = replay_path(o.song, {});
     const json s = schedule::schedule_json(o.song, {&o.act}, r, rules_with(core::SqOutRule::FirstNote));
@@ -1619,7 +1703,11 @@ TEST_CASE("schedule: under first_note the late press is the first gem and the re
     const std::vector<json> inside = presses_of(s, 4, "squeeze_out_inside");
     REQUIRE(late.size() == 1);
     REQUIRE(inside.size() == 1);
-    CHECK(late[0]["fallback"]["join_gems"] == inside[0]["gems"]);
+    const std::vector<size_t> late_gems =
+        sqout_late_notes(o.song.sequence[4].chord, core::SqOutRule::FirstNote);
+    CHECK(late[0]["gems"].get<std::vector<size_t>>() == late_gems);
+    for (const json& g : inside[0]["gems"])
+        CHECK(std::find(late_gems.begin(), late_gems.end(), g.get<size_t>()) == late_gems.end());
 
     // On the corpus under the app's default rules (first_note): every late
     // press holds the gems sqout_late_notes names for its chord, and no
@@ -1865,10 +1953,6 @@ TEST_CASE("schedule: a squeeze whose anchor is refused is refused with it") {
     CHECK(s["chords"][4]["refused"].get<bool>());
     CHECK_FALSE(has_press(s, 4));
     CHECK(refusal_says(s, {"chord 4", "read after chord 2", "that chord is refused"}));
-    // No written press is timed from a read after a refused chord.
-    for (const json& p : s["presses"])
-        if (!p["end_read_after"].is_null())
-            CHECK_FALSE(s["chords"][p["end_read_after"].get<size_t>()]["refused"].get<bool>());
 }
 
 TEST_CASE("schedule: a squeeze with no stored ratio is refused by name") {
@@ -2107,7 +2191,6 @@ TEST_CASE("schedule: a squeeze-out that is also a skipped fill") {
         REQUIRE(inside.size() == 1);
         CHECK(late[0]["gems"].get<std::vector<size_t>>() == late_gems);
         CHECK(inside[0]["gems"].get<std::vector<size_t>>() == inside_gems);
-        CHECK(late[0]["fallback"]["join_gems"] == inside[0]["gems"]);
     }
 
     // A chord whose late gem is the activation note the fill leaves out:
@@ -2250,9 +2333,7 @@ TEST_CASE("schedule: the first press group is the activation note") {
     REQUIRE(seen > 0);
 }
 
-// ---- T2: each read at its own step's scale, and the two ends of a press ----
-// `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`),
-// task T2.
+// ---- presses timed from an end ---------------------------------------------
 
 namespace {
 
@@ -2290,21 +2371,6 @@ PitchDark pitch_dark() {
         return pd;
     }
     throw std::runtime_error("no stored Pitch Dark path has a timed squeeze-in");
-}
-
-// The one read after `chord`.
-const json& read_after(const json& sch, int chord) {
-    const json& reads = sch["chords"][static_cast<size_t>(chord)]["reads"];
-    if (reads.size() != 1) throw std::runtime_error("chord " + std::to_string(chord) + " has no single read");
-    return reads[0];
-}
-
-// The own end the player's sum gives for a read of `read_ms` on press `p`
-// (retime_from_end in tools/ch_probe/experiments/play_chart.py does it live).
-double own_end_at_read(const json& p, double read_ms) {
-    const double aim = p["aim_end_ms"].get<double>();
-    const double c = p["conversion"][read_ms >= aim ? "late" : "early"].get<double>();
-    return p["own_end_ms"].get<double>() + c * (read_ms - aim);
 }
 
 // The overfill shape with a third step: the clamp on chord 2 sets an end at
@@ -2362,20 +2428,17 @@ TEST_CASE("schedule: every end-band press runs from its window's front edge to i
             const double ms = sch["chords"][p["chord"].get<size_t>()]["ms"].get<double>();
             const json& band = p["band"];
             // A press that must wait for an earlier same-pad press (TM-50's
-            // floor) starts strictly after that press instead.
-            if (p["judge_after_ms"].is_null()) {
-                CHECK(band["from_ms"].get<double>() == doctest::Approx(p["window_from_ms"].get<double>()));
-                CHECK_FALSE(band["from_strict"].get<bool>());
-            } else {
-                CHECK(band["from_ms"].get<double>() == doctest::Approx(p["judge_after_ms"].get<double>()));
+            // floor) starts strictly after that press instead, still inside
+            // its window.
+            if (band["from_strict"].get<bool>()) {
                 CHECK(band["from_ms"].get<double>() >= p["window_from_ms"].get<double>());
-                CHECK(band["from_strict"].get<bool>());
+            } else {
+                CHECK(band["from_ms"].get<double>() == doctest::Approx(p["window_from_ms"].get<double>()));
             }
-            CHECK(band["to_ms"].get<double>() ==
-                  doctest::Approx(std::min(p["own_end_ms"].get<double>(), p["window_to_ms"].get<double>())));
+            CHECK(band["to_ms"].get<double>() <= p["window_to_ms"].get<double>());
             CHECK(ms + p["aim_ms"].get<double>() ==
                   doctest::Approx((band["from_ms"].get<double>() + band["to_ms"].get<double>()) / 2.0));
-            if (rule == "inside_moved_end") CHECK(ms > p["own_end_ms"].get<double>());
+            if (rule == "inside_moved_end") CHECK(ms > band["to_ms"].get<double>());
         }
     };
     check(pitch_dark().sch);
@@ -2426,12 +2489,10 @@ TEST_CASE("schedule: a chord paid inside before a moved end is banded only when 
     const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {w}), core::default_rules());
     INFO(s["refusals"].dump());
     CHECK(s["refusals"].empty());
-    // The moved end is the read after chord 2, the anchor the clamp names,
-    // as the anchor's lead plans it: earlier than stored.
-    const json& reads = s["chords"][2]["reads"];
-    REQUIRE(reads.size() == 1);
-    const double moved_end = reads[0]["planned_end_ms"].get<double>();
-    REQUIRE(moved_end < reads[0]["stored_end_ms"].get<double>());
+    // The moved end is the squeeze-out's own end, the final one, as chord 2's
+    // lead plans it (the split's planned_end_ms): earlier than stored.
+    const double moved_end = s["activations"][0]["squeezes"][0]["planned_end_ms"].get<double>();
+    REQUIRE(moved_end < o.song.timecode(end_tick).ms());
     const double ms3 = s["chords"][3]["ms"].get<double>();
     const double ms4 = s["chords"][4]["ms"].get<double>();
     // Both chords are paid inside by the activation, one on each side of the
@@ -2455,87 +2516,10 @@ TEST_CASE("schedule: a chord paid inside before a moved end is banded only when 
     CHECK(plain[0]["band"]["to_ms"].get<double>() == plain[0]["window_to_ms"].get<double>());
 }
 
-TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
+TEST_CASE("schedule: Pitch Dark's timed squeezes keep the equal-room split") {
     const PitchDark pd = pitch_dark();
     const json& sch = pd.sch;
     INFO(sch["refusals"].dump());
-    const SongTiming& timing = pd.song->timing();
-
-    // Every read is priced at its own step's scale (step_transfer_scale of
-    // the step it names), and a read after a plain-pressed chord, judged at
-    // its own time, is planned at its stored end.
-    std::set<int> led;
-    std::map<int, double> anchor_aim;  // a led chord's planned judge offset, later positive
-    for (const json& p : sch["presses"])
-        if (p["rule"] == "anchor") {
-            led.insert(p["chord"].get<int>());
-            anchor_aim[p["chord"].get<int>()] = p["aim_ms"].get<double>();
-        }
-    for (size_t x = 0; x < sch["chords"].size(); ++x) {
-        for (const json& r : sch["chords"][x]["reads"]) {
-            INFO("the read after chord " << x);
-            const Activation& act = *pd.acts.at(r["activation"].get<size_t>());
-            const size_t step = r["step"].get<size_t>();
-            const std::optional<TransferScale> own = step_transfer_scale(act, step, timing);
-            REQUIRE(own.has_value());
-            CHECK(r["ratio"]["early"].get<double>() == own->early);
-            CHECK(r["ratio"]["late"].get<double>() == own->late);
-            CHECK(r["stored_end_ms"].get<double>() ==
-                  doctest::Approx(timing.timecode(act.sp_end_steps.at(step).end_tick).ms()));
-            if (led.count(static_cast<int>(x)) == 0) {
-                CHECK(r["planned_end_ms"].get<double>() == r["stored_end_ms"].get<double>());
-            }
-        }
-    }
-
-    // Every press timed from an end: its aim assumes the read after the chord
-    // it names, as planned when that chord is led and else as planned or as
-    // stored; its read end is that read's stored end, and its own end follows
-    // from the read it assumed through its conversion (the player's sum).
-    int timed = 0;
-    for (const json& p : sch["presses"]) {
-        if (p["end_read_after"].is_null()) continue;
-        ++timed;
-        INFO("chord " << p["chord"].get<int>() << " " << p["rule"].get<std::string>());
-        const json& r = read_after(sch, p["end_read_after"].get<int>());
-        const double aim_end = p["aim_end_ms"].get<double>();
-        CHECK((aim_end == r["planned_end_ms"].get<double>() || aim_end == r["stored_end_ms"].get<double>()));
-        if (led.count(p["end_read_after"].get<int>()) > 0) {
-            CHECK(aim_end == r["planned_end_ms"].get<double>());
-        }
-        CHECK(p["read_stored_end_ms"].get<double>() == r["stored_end_ms"].get<double>());
-        CHECK(p["own_end_ms"].get<double>() == doctest::Approx(own_end_at_read(p, p["aim_end_ms"].get<double>())));
-        const json& row = sch["chords"][p["chord"].get<size_t>()];
-        if (p["rule"] == "squeeze_in") {
-            // Its plain fallback's threshold is in read terms: fed back
-            // through the conversion it gives the own-terms threshold.
-            const double read_threshold = p["fallback"]["if_end_before_ms"].get<double>();
-            CHECK(own_end_at_read(p, read_threshold) ==
-                  doctest::Approx(schedule::sqin_fallback_before_ms(row["ms"].get<double>(),
-                                                                    row["side_ms"].get<double>())));
-        }
-        CHECK(p["conversion_from"] == "plan");
-        if (p["rule"] == "sp_end") {
-            // A press on the final end converts a read of the read's step to
-            // the final end by the slope of one against the other at the
-            // planned judge offset of the chord the read follows
-            // (plan_conversion): the anchor's aim when that chord is led,
-            // its own time when it is pressed plain.
-            const Activation& act = *pd.acts.at(r["activation"].get<size_t>());
-            const size_t step = r["step"].get<size_t>();
-            const size_t last = act.sp_end_steps.size() - 1;
-            const int x = p["end_read_after"].get<int>();
-            const double offset = led.count(x) > 0 ? anchor_aim.at(x) : 0.0;
-            const std::optional<TransferScale> c =
-                schedule::plan_conversion(act.end_anchor_tick(step), act.sp_end_steps.at(step).end_tick,
-                                          act.end_anchor_tick(last), act.sp_end_steps.at(last).end_tick, offset,
-                                          timing);
-            REQUIRE(c.has_value());
-            CHECK(p["conversion"]["early"].get<double>() == doctest::Approx(c->early));
-            CHECK(p["conversion"]["late"].get<double>() == doctest::Approx(c->late));
-        }
-    }
-    CHECK(timed > 0);  // pitch_dark() chose a path with a timed squeeze-in
 
     // Pitch Dark's timed squeezes keep the equal-room split: where an anchor
     // leads one squeeze alone, both rooms are equal, each is press_room_ms of
@@ -2573,76 +2557,12 @@ TEST_CASE("schedule: Pitch Dark prices each read at its own step's scale") {
         }
     }
     CHECK(squeeze_ins > 0);
-
-    // Every press with no end carries none of the end fields.
-    for (const json& p : sch["presses"]) {
-        if (!p["end_read_after"].is_null()) continue;
-        CHECK(p["own_end_ms"].is_null());
-        CHECK(p["conversion"].is_null());
-        CHECK(p["conversion_from"].is_null());
-    }
-}
-
-TEST_CASE("schedule: Pitch Dark's read range is the steady span around its planned ends") {
-    const PitchDark pd = pitch_dark();
-    const json& sch = pd.sch;
-    INFO(sch["refusals"].dump());
-
-    // Each timed press's read range runs around the read its aim assumed,
-    // as far as a read may stray before the read end or the own end leaves
-    // its steady span around its planned place (steady_spans_at_ms), the own
-    // end's span carried into read terms by the conversion's side. Each side
-    // is null where no tempo change bounds it. A press with no end has none.
-    const SongTiming& timing = pd.song->timing();
-    auto nearer = [](std::optional<double> a, std::optional<double> b) -> std::optional<double> {
-        if (!a) return b;
-        if (!b) return a;
-        return std::min(*a, *b);
-    };
-    auto in_read = [](std::optional<double> own_span, double c) -> std::optional<double> {
-        if (!own_span || !(c > 0.0)) return std::nullopt;
-        return *own_span / c;
-    };
-    int timed = 0;
-    for (const json& p : sch["presses"]) {
-        INFO("chord " << p["chord"].get<int>() << " " << p["rule"].get<std::string>());
-        if (p["end_read_after"].is_null()) {
-            CHECK(p["read_range_ms"].is_null());
-            continue;
-        }
-        ++timed;
-        const double aim_end = p["aim_end_ms"].get<double>();
-        const auto [read_before, read_after_span] = steady_spans_at_ms(aim_end, timing);
-        const auto [own_before, own_after] = steady_spans_at_ms(p["own_end_ms"].get<double>(), timing);
-        const std::optional<double> low =
-            nearer(read_before, in_read(own_before, p["conversion"]["early"].get<double>()));
-        const std::optional<double> high =
-            nearer(read_after_span, in_read(own_after, p["conversion"]["late"].get<double>()));
-        const json& range = p["read_range_ms"];
-        REQUIRE(range.is_array());
-        REQUIRE(range.size() == 2);
-        if (low) {
-            CHECK(range[0].get<double>() == doctest::Approx(aim_end - *low));
-        } else {
-            CHECK(range[0].is_null());
-        }
-        if (high) {
-            CHECK(range[1].get<double>() == doctest::Approx(aim_end + *high));
-        } else {
-            CHECK(range[1].is_null());
-        }
-    }
-    CHECK(timed > 0);  // pitch_dark() chose a path with a timed squeeze-in
 }
 
 TEST_CASE("schedule: a narrow squeeze-in plans at its equal-room lead, whatever its read end does") {
     // The hand-built squeeze-in of the mirror case above, with its squeeze
     // side narrowed to 30 ms. The lead reads only the squeeze's own end: a
     // read end the lead moves far, past a tempo change, no longer cuts it.
-    // What bounds the read instead is the range around the planned read
-    // (read_range_around_plan), and the player converts a read there by the
-    // slope at the plan (plan_conversion); the tests at the end of this file
-    // pin both.
     schedule::SqueezeGeometry g = hand_built_squeeze_in();
     g.squeeze_side_ms = 30.0;
     const double lead = schedule::equal_room_lead_ms(g);
@@ -2662,18 +2582,10 @@ TEST_CASE("schedule: a narrow squeeze-in plans at its equal-room lead, whatever 
 TEST_CASE("schedule: a tempo change on an end splits the conversion's sides only at a plan on it") {
     // The change on the own end's tick: that end's scale has two sides, the
     // read end's has one, so at offset 0 the slopes' sides differ, each the
-    // step ratios' quotient. The file's conversion is the slope at the
-    // anchor's planned offset (plan_conversion), where the moved own end may
-    // sit off the change and both sides agree.
+    // step ratios' quotient.
     {
         const Overfill o = three_step_overfill(int64_t{3082});
         const SongTiming& timing = o.song.timing();
-        const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
-        INFO(s["refusals"].dump());
-        const std::vector<json> late = presses_of(s, 4, "squeeze_out_late");
-        REQUIRE(late.size() == 1);
-        CHECK(late[0]["end_read_after"].get<int>() == 2);
-        CHECK(read_after(s, 2)["step"].get<size_t>() == 1);
         const std::optional<TransferScale> own = step_transfer_scale(o.act, 2, timing);
         const std::optional<TransferScale> read = step_transfer_scale(o.act, 1, timing);
         REQUIRE(own.has_value());
@@ -2689,52 +2601,7 @@ TEST_CASE("schedule: a tempo change on an end splits the conversion's sides only
         CHECK(at_zero->early != doctest::Approx(at_zero->late));
         CHECK(at_zero->early == doctest::Approx(own->early / read->early));
         CHECK(at_zero->late == doctest::Approx(own->late / read->late));
-        // The file converts at chord 2's aim when it leads, at its own time
-        // when it is pressed plain.
-        const std::vector<json> anchor = presses_of(s, 2, "anchor");
-        const std::optional<TransferScale> at_plan =
-            conversion_at(anchor.empty() ? 0.0 : anchor[0]["aim_ms"].get<double>());
-        REQUIRE(at_plan.has_value());
-        const json& conv = late[0]["conversion"];
-        CHECK(conv["early"].get<double>() == doctest::Approx(at_plan->early));
-        CHECK(conv["late"].get<double>() == doctest::Approx(at_plan->late));
     }
-    // A change on the anchor's tick moves both ends alike, so it cancels in
-    // the conversion; with no change at all the sides are 1.
-    for (const std::optional<int64_t> change : {std::optional<int64_t>{1536}, std::optional<int64_t>{}}) {
-        const Overfill o = three_step_overfill(change);
-        const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
-        INFO(s["refusals"].dump());
-        const std::vector<json> late = presses_of(s, 4, "squeeze_out_late");
-        REQUIRE(late.size() == 1);
-        const json& conv = late[0]["conversion"];
-        CHECK(conv["early"].get<double>() == doctest::Approx(conv["late"].get<double>()));
-    }
-}
-
-TEST_CASE("schedule: read_at_own_ms runs the conversion backwards on its own side") {
-    // The read that gives an own end is the stored read plus the own end's
-    // distance from the stored own end, divided by the conversion's side for
-    // that distance. The sides differ, so a wrong pick shows.
-    schedule::EndLink l;
-    const double read_stored = 1000.0;
-    const double own_stored = 2000.0;
-    const TransferScale sides{0.5, 2.0};
-    l.aim_end_ms = read_stored;
-    l.own_end_ms = own_stored;
-    l.conversion = sides;
-    // At or after the own stored end: the late side.
-    const double after = own_stored + 10.0;
-    CHECK(schedule::read_at_own_ms(l, after) == doctest::Approx(read_stored + (after - own_stored) / sides.late));
-    CHECK(schedule::read_at_own_ms(l, own_stored) == doctest::Approx(read_stored));
-    // Before it: the early side.
-    const double before = own_stored - 10.0;
-    CHECK(schedule::read_at_own_ms(l, before) == doctest::Approx(read_stored + (before - own_stored) / sides.early));
-    // Two ends of one step: the conversion moves the read one for one, on
-    // both sides.
-    l.conversion = TransferScale{1.0, 1.0};
-    CHECK(schedule::read_at_own_ms(l, after) == doctest::Approx(read_stored + (after - own_stored)));
-    CHECK(schedule::read_at_own_ms(l, before) == doctest::Approx(read_stored + (before - own_stored)));
 }
 
 // ---- same-pad floors (TM-50) -------------------------------------------------
@@ -2987,11 +2854,8 @@ namespace {
 constexpr int64_t kSlowAgainTick = 3076;
 constexpr int64_t kReadTick = 2900;
 
-// The read end at tick 2900 and the own end at tick 3072, both moved by the
-// anchor on tick 768 judged `offset_ms` off its time.
-double read_end_at(double offset_ms, const SongTiming& timing) {
-    return schedule::end_at_offset_ms(768, kReadTick, offset_ms, timing);
-}
+// The own end at tick 3072, moved by the anchor on tick 768 judged
+// `offset_ms` off its time.
 double own_end_at(double offset_ms, const SongTiming& timing) {
     return schedule::end_at_offset_ms(768, 3072, offset_ms, timing);
 }
@@ -3018,39 +2882,6 @@ TEST_CASE("schedule: a lead that moves the own end past a tempo change plans, co
     REQUIRE(at_zero.has_value());
     CHECK(at_zero->early == doctest::Approx(1.0));
     CHECK(at_zero->late == doctest::Approx(1.0));
-}
-
-TEST_CASE("schedule: a read inside the range around the plan gives the engine's own end") {
-    const SongTiming timing = two_tempo_timing(kSlowAgainTick);
-    const schedule::SqueezeGeometry g = squeeze_in_across_change(timing, 70.0);
-    const double lead = schedule::equal_room_lead_ms(g);
-    schedule::EndLink link;
-    link.read_stored_end_ms = read_end_at(0.0, timing);
-    link.aim_end_ms = read_end_at(lead, timing);
-    link.own_stored_end_ms = own_end_at(0.0, timing);
-    link.own_end_ms = own_end_at(lead, timing);
-    const std::optional<TransferScale> c = schedule::plan_conversion(768, kReadTick, 768, 3072, lead, timing);
-    REQUIRE(c.has_value());
-    link.conversion = *c;
-    schedule::read_range_around_plan(link, timing);
-
-    // The press lands 3 ms off its aim either way: the read it gives, fed
-    // through the conversion, is the engine's own end at that offset, and
-    // read_at_own_ms runs it back.
-    for (const double miss : {-3.0, 3.0}) {
-        INFO("the anchor judged " << miss << " ms off its aim");
-        const double read = read_end_at(lead + miss, timing);
-        CHECK((!link.read_low_ms || read >= *link.read_low_ms));
-        CHECK((!link.read_high_ms || read <= *link.read_high_ms));
-        CHECK(schedule::own_at_read_ms(link, read) == doctest::Approx(own_end_at(lead + miss, timing)));
-        CHECK(schedule::read_at_own_ms(link, own_end_at(lead + miss, timing)) == doctest::Approx(read));
-    }
-    // The range's early edge is the read at which the own end, carried back
-    // by the conversion, reaches the change at tick 3076: past it the own
-    // end moves at the other tempo and the conversion stops holding.
-    REQUIRE(link.read_low_ms.has_value());
-    CHECK(schedule::own_at_read_ms(link, *link.read_low_ms) ==
-          doctest::Approx(timing.timecode(kSlowAgainTick).ms()));
 }
 
 TEST_CASE("schedule: a lead with no room still refuses on a map with tempo changes") {
@@ -3558,9 +3389,6 @@ TEST_CASE("schedule: on every corpus path every written press has room inside it
             CHECK(p["room_ms"].get<double>() ==
                   doctest::Approx(schedule::press_room_ms(p["aim_ms"].get<double>(), side)));
             CHECK(p["room_ms"].get<double>() > 0.0);
-            // A press timed from a read after a chord needs that chord pressed.
-            if (!p["end_read_after"].is_null())
-                CHECK_FALSE(s["chords"][p["end_read_after"].get<size_t>()]["refused"].get<bool>());
             if (rule == "sp_end" || rule == "squeeze_out_inside" || rule == "inside_moved_end" ||
                 rule == "squeeze_in" || rule == "squeeze_out_late") {
                 const schedule::Band band{p["band"]["from_ms"].get<double>(), p["band"]["to_ms"].get<double>(),
