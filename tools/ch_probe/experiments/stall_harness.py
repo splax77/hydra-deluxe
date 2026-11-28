@@ -109,7 +109,6 @@ STEP_WAIT_READ = "wait_read"
 STEP_WAIT_OVERSLEEP = "wait_oversleep"
 STEP_PRESS = "press"
 STEP_REPLY_CHECK = "reply_check"
-STEP_END_READ = "end_read"
 STEP_SCORE_READ = "score_read"
 STEP_HANDOFF = "handoff"
 STEP_SCORE_DELAY = "score_delay"
@@ -594,7 +593,9 @@ class _Clock:
 
 
 def _first_press_s(chords) -> float:
-    first = play_chart.press_plan(chords)[0].at_ms
+    # plan_ms: a first press with no aim has no at_ms, and its band's front
+    # edge is the first time it can be judged.
+    first = play_chart.press_plan(chords)[0].plan_ms
     # Twice the skip window, so play_chords never skips the first press.
     return C.ms_to_s(first - 2 * live.START_LEAD_MS)
 

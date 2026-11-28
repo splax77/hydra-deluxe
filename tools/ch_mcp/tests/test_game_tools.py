@@ -66,7 +66,7 @@ from tools.ch_probe import input_driver  # noqa: E402
 from tools.ch_probe.process import ProcessNotFoundError, _find_pid_by_name  # noqa: E402
 from tools.ch_probe.experiments import edge_probe, play_chart  # noqa: E402
 from tools.ch_probe.experiments.overlay_logs import (  # noqa: E402
-    KIT_PRESS_COLUMNS, PRESS_LOG_COLUMNS, TIMING_PRESS_COLUMNS)
+    KIT_PRESS_COLUMNS, PRESS_LOG_COLUMNS, TIMING_LOG_COLUMNS, TIMING_PRESS_COLUMNS)
 from tools.ch_probe.tests.test_play_chart import (  # noqa: E402
     _GHOST_SCHEDULE, _RecordedThresholdEngine,
     _schedule_of)
@@ -1523,16 +1523,16 @@ class GameToolsTest(unittest.TestCase):
 
     def test_the_status_rows_show_the_timing_columns(self):
         # D335 item 2: the timing columns go into the status rows as well as
-        # the file. These rows read no end, so they carry no end_read_took_ms,
-        # and the status leaves out that column as it does every column no
+        # the file. The log's header also keeps the timing columns no new row
+        # writes, and the status leaves those out as it does every column no
         # row carries.
         rows = self._held_rows()
-        carried = [c for c in TIMING_PRESS_COLUMNS if any(c in r for r in rows)]
+        carried = [c for c in TIMING_LOG_COLUMNS if any(c in r for r in rows)]
         self.assertTrue(carried)
-        self.assertFalse([r for r in rows if "end_read_took_ms" in r])
+        self.assertTrue([c for c in TIMING_LOG_COLUMNS if c not in carried])
         columns, listed = self._row_fields(self._ended_status(
             rows, play_chart.RunResult(stop="done", sent=len(rows), rows=list(rows))))
-        self.assertEqual([c for c in columns if c in TIMING_PRESS_COLUMNS], carried)
+        self.assertEqual([c for c in columns if c in TIMING_LOG_COLUMNS], carried)
         self.assertEqual([[f[c] for c in carried] for f in listed],
                          [[r.get(c, "") for c in carried] for r in reversed(rows)])
 

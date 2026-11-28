@@ -230,7 +230,7 @@ class StallHarnessTest(unittest.TestCase):
 
     def test_the_step_names_are_the_timing_columns(self):
         steps = (SH.STEP_WAIT_READ, SH.STEP_WAIT_OVERSLEEP, SH.STEP_PRESS,
-                 SH.STEP_REPLY_CHECK, SH.STEP_END_READ, SH.STEP_SCORE_READ, SH.STEP_HANDOFF)
+                 SH.STEP_REPLY_CHECK, SH.STEP_SCORE_READ, SH.STEP_HANDOFF)
         self.assertEqual(len(steps), len(overlay_logs.TIMING_PRESS_COLUMNS))
         for step, column in zip(steps, overlay_logs.TIMING_PRESS_COLUMNS):
             self.assertIn(step, column)

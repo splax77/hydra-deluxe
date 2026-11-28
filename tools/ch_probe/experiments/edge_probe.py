@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from tools.ch_probe.experiments import play_chart
 
@@ -102,12 +102,22 @@ def _first_presses(chords: Sequence[play_chart.Chord]) -> Dict[int, play_chart.P
     return first
 
 
-def _fire_times(chords: Sequence[play_chart.Chord]) -> Dict[int, List[float]]:
-    """Every press time press_plan gives each chord, by `index`."""
-    times: Dict[int, List[float]] = {}
+def _fire_times(chords: Sequence[play_chart.Chord]) -> Dict[int, List[Tuple[float, Optional[float], Optional[Mapping]]]]:
+    """Every press press_plan gives each chord, by `index`, as what times
+    it: (Press.plan_ms, Press.at_ms, band). A press with no aim has no
+    at_ms and goes on the first read inside its band, so its band is part of
+    its time."""
+    times: Dict[int, List[Tuple[float, Optional[float], Optional[Mapping]]]] = {}
     for press in play_chart.press_plan(chords):
-        times.setdefault(press.index, []).append(press.at_ms)
+        times.setdefault(press.index, []).append((press.plan_ms, press.at_ms, press.band))
     return times
+
+
+def _same_time(a, b) -> bool:
+    """Whether two _fire_times entries time a press the same way."""
+    (plan_a, at_a, band_a), (plan_b, at_b, band_b) = a, b
+    return (abs(plan_a - plan_b) <= _SAME_MS and (at_a is None) == (at_b is None)
+            and band_a == band_b)
 
 
 def probe_chords(chords: Sequence[play_chart.Chord],
@@ -115,9 +125,9 @@ def probe_chords(chords: Sequence[play_chart.Chord],
     """`chords` with each probe chord moved so press_plan presses it at the
     probe's lead, and the ProbeRun that puts the real times back on the rows.
     Raises ValueError for a probe chord not in `chords`, for one with a press
-    the schedule times from a Star Power end (Press.timed_from_end) or that
-    the move does not land at the probe's lead, and for a move that would
-    shift another chord's press."""
+    the schedule times from a Star Power end (Press.timed_from_end), gives no
+    aim, or that the move does not land at the probe's lead, and for a move
+    that would shift another chord's press."""
     by_index = {chord.index: chord for chord in chords}
     missing = [p.index for p in probes if p.index not in by_index]
     if missing:
@@ -128,6 +138,10 @@ def probe_chords(chords: Sequence[play_chart.Chord],
                              for press in by_index[p.index].presses))
     if from_end:
         raise ValueError(_timed_by_another_rule(from_end))
+    aimless = sorted(p.index for p in probes
+                     if any(press.aim_ms is None for press in by_index[p.index].presses))
+    if aimless:
+        raise ValueError(_placed_by_band(aimless))
     first = _first_presses(chords)
     leads = {p.index: p.lead_ms for p in probes}
     # A press fires at its chord's time plus its aim, so moving the chord and
@@ -140,14 +154,14 @@ def probe_chords(chords: Sequence[play_chart.Chord],
     before, after = _fire_times(chords), _fire_times(moved)
     wrong = sorted(index for index in after
                    if index in shifts
-                   and abs(after[index][0] - (by_index[index].ms - leads[index])) > _SAME_MS)
+                   and abs(after[index][0][1] - (by_index[index].ms - leads[index])) > _SAME_MS)
     if wrong:
         raise ValueError(_timed_by_another_rule(wrong))
     changed = sorted(index for index in before
                      if index not in shifts
                      and (len(before[index]) != len(after.get(index, []))
-                          or any(abs(a - b) > _SAME_MS
-                                 for a, b in zip(before[index], after[index]))))
+                          or not all(_same_time(a, b)
+                                     for a, b in zip(before[index], after[index]))))
     if changed:
         raise ValueError(f"the probes would move the presses of chords "
                          f"{', '.join(map(str, changed))}, which are not probes")
@@ -171,6 +185,12 @@ def _timed_by_another_rule(indexes: Sequence[int]) -> str:
     return (f"probe chords {', '.join(map(str, indexes))} are timed by another "
             f"rule, not from their own time (a squeeze is timed from its "
             f"Star Power end), so no probe lead can be given to them")
+
+
+def _placed_by_band(indexes: Sequence[int]) -> str:
+    return (f"probe chords {', '.join(map(str, indexes))} have a press with no aim, "
+            f"which goes on the first read inside its band, so no probe lead can be "
+            f"given to them")
 
 
 ON_TIME = "on time"

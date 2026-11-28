@@ -95,25 +95,38 @@ from tools.ch_mcp.compare_scorestats import not_compared_line
 # side of its plan, so run_reach takes the judged times when the run recorded
 # them.
 class PressReach(NamedTuple):
-    """The song clock of a chord's first and last press (run_reach)."""
+    """The song clock of a chord's first and last press (run_reach); a
+    planned press with no aim counts from its band's front edge to its back
+    edge (_planned_span)."""
     earliest_ms: float
     latest_ms: float
 
 
-def _widen(reach: dict, index: int, at_ms: float) -> None:
-    lo, hi = reach.get(index, (at_ms, at_ms))
-    reach[index] = PressReach(min(lo, at_ms), max(hi, at_ms))
+def _widen(reach: dict, index: int, from_ms: float, to_ms: float) -> None:
+    lo, hi = reach.get(index, (from_ms, to_ms))
+    reach[index] = PressReach(min(lo, from_ms), max(hi, to_ms))
+
+
+def _planned_span(press: play_chart.Press) -> tuple:
+    """(from, to) of the song times the schedule lets `press` be judged at:
+    its judge target (Press.at_ms) at both ends, or, for a press with no aim,
+    which goes on the first read inside its band, the band's two edges. The
+    front edge is Press.plan_ms either way."""
+    if press.at_ms is not None:
+        return press.at_ms, press.at_ms
+    return press.plan_ms, press.band["to_ms"]
 
 
 def press_reach(schedule_path: str) -> dict:
     """Each chord's PressReach by its `index`, from press_plan over
     play_chart.load_schedule of the path's `hydra_replay schedule` file: the
-    times the presses were planned for. load_schedule's ValueError, for a
+    times the presses were planned for, a press with no aim reaching across
+    its whole band (_planned_span). load_schedule's ValueError, for a
     schedule that refuses the path, is passed on."""
     chords = play_chart.load_schedule(schedule_path).chords
     reach = {}
     for press in play_chart.press_plan(chords):
-        _widen(reach, press.index, press.at_ms)
+        _widen(reach, press.index, *_planned_span(press))
     return reach
 
 
@@ -137,7 +150,7 @@ def run_reach(schedule_path: str, press_log_path: str | None) -> tuple:
     judged = {}
     for press in load_press_log(press_log_path):
         if press.judged_ms:
-            _widen(judged, press.index, float(press.judged_ms))
+            _widen(judged, press.index, float(press.judged_ms), float(press.judged_ms))
     if not judged:
         return planned, (f"press times: planned, from the schedule (press_reach); "
                          f"the press log {press_log_path} has no judged_ms on any "
@@ -393,7 +406,11 @@ def _check_phrase_rises(report: Report, rows: list, chords: list,
     for k, chord in enumerate(chords):
         if not chord["is_sp_phrase_end"]:
             continue
-        lo = reach[chord["index"]].earliest_ms
+        lo = _first_press_ms(reach, chord)
+        if lo is None:
+            report.check(False, f"phrase rise after {_chord_label(chord)}: the schedule "
+                         f"gives this phrase end no press, so no rise can be its own")
+            continue
         hi, _ = _stretch_end(chords, k, reach)
         step = next((i for i in rise_rows if lo <= _ms(rows[i]) < hi), None)
         if step is None:
@@ -402,7 +419,7 @@ def _check_phrase_rises(report: Report, rows: list, chords: list,
             if full is not None:
                 report.note(full)
                 continue
-            prev_press = reach[chords[k - 1]["index"]].earliest_ms if k > 0 else None
+            prev_press = _first_press_ms(reach, chords[k - 1]) if k > 0 else None
             hint = _early_rise_hint(rows, rise_rows, used_steps, prev_press, lo, amount_col)
             report.check(False, f"phrase rise after {_chord_label(chord)}: "
                          f"missing (no rise from {format_ms(lo)} up to "
@@ -437,7 +454,7 @@ def _early_rise_hint(rows: list, rise_rows: list, used_steps: set,
     """For a missing rise: the latest rise no phrase end took that shows in
     the chord before, from that chord's first press `before` up to this
     chord's first press `lo`, as text to append, or "" (also when there is no
-    chord before). Such a rise is often the chord's own, credited before the
+    chord before, or the chord before has no press). Such a rise is often the chord's own, credited before the
     reach the report used (a press judged before its planned time)."""
     if before is None:
         return ""
@@ -496,16 +513,27 @@ def _check_sp_max(report: Report, rows: list, max_col: str,
 def _landed_index(chords: list, chord_ms: list, at_ms: float, reach: dict) -> int:
     """The position in `chords` of the chord a game event at `at_ms` belongs
     to, or -1 when it belongs to none: the latest chord whose first press
-    (press_reach) is at or before the event (D354 item 4). This is the one
+    (press_reach) is at or before the event (D354 item 4). A chord with no
+    press has no first press, so no event belongs to it. This is the one
     place that says which chord an event belongs to."""
-    def earliest(chord: dict) -> float:
-        return reach[chord["index"]].earliest_ms
+    def too_late(chord: dict) -> bool:
+        first = _first_press_ms(reach, chord)
+        return first is None or first > at_ms
     # No chord after the one the widest early press reaches can qualify.
-    widest_lead = max([0.0] + [c["ms"] - earliest(c) for c in chords])
+    widest_lead = max([0.0] + [c["ms"] - reach[c["index"]].earliest_ms
+                               for c in chords if c["index"] in reach])
     i = bisect.bisect_right(chord_ms, at_ms + widest_lead) - 1
-    while i >= 0 and earliest(chords[i]) > at_ms:
+    while i >= 0 and too_late(chords[i]):
         i -= 1
     return i
+
+
+def _first_press_ms(reach: dict, chord: dict) -> float | None:
+    """The song time of `chord`'s first press in `reach`, or None for a chord
+    the reach holds no press of (replay_schedule.cpp gives a declined chord
+    with nothing to send none)."""
+    found = reach.get(chord["index"])
+    return None if found is None else found.earliest_ms
 
 
 def _landed_chord(chords: list, chord_ms: list, at_ms: float, reach: dict):
@@ -518,9 +546,9 @@ def _stretch_end(chords: list, k: int, reach: dict) -> tuple:
     """Where the stretch of events that belong to the chord at position `k`
     (-1: to no chord) ends, as (ms, chord): the earliest first press among
     the chords after it, since from that press on _landed_index gives a later
-    chord. (math.inf, None) for the song's last chord, whose stretch runs to
-    the last row."""
-    later = chords[k + 1:]
+    chord. (math.inf, None) for the song's last chord, or when no chord after
+    it has a press, whose stretch runs to the last row."""
+    later = [c for c in chords[k + 1:] if c["index"] in reach]
     if not later:
         return math.inf, None
     nxt = min(later, key=lambda c: reach[c["index"]].earliest_ms)
@@ -719,12 +747,13 @@ def _check_multipliers(report: Report, rows: list, chords: list,
     final row. One chord of
     lag either way is allowed, because a 4 ms poll can land on either side of
     a credit. A chord with no row from its first press (press_reach) on is
-    not compared."""
+    not compared, and nor is a chord with no press."""
     clocks = [_ms(r) for r in rows]
     compared = matched = 0
     first_fail = None
     fails = 0
     skipped_before = 0
+    unpressed = 0
     stopped_at = None
     for i, chord in enumerate(chords):
         landed = _points_landed_row(rows, clocks, chord) if i + 1 == len(chords) else None
@@ -738,7 +767,11 @@ def _check_multipliers(report: Report, rows: list, chords: list,
             stopped_at = chord
             break
         j = landed if landed is not None else bisect.bisect_left(clocks, sample_ms) - 1
-        if j < 0 or clocks[j] < reach[chord["index"]].earliest_ms:
+        first = _first_press_ms(reach, chord)
+        if first is None:
+            unpressed += 1
+            continue
+        if j < 0 or clocks[j] < first:
             skipped_before += 1
             continue
         game = rows[j]["sp_mult_u32"]
@@ -765,6 +798,9 @@ def _check_multipliers(report: Report, rows: list, chords: list,
     if skipped_before:
         report.note(f"Multiplier not compared on {skipped_before} chords with no "
                     f"watcher row between them and the next chord")
+    if unpressed:
+        report.note(f"Multiplier not compared on {unpressed} chords the schedule gives "
+                    f"no press, since no press credits them")
     if stopped_at is not None:
         parted = _landed_chord(chords, [c["ms"] for c in chords], parted_ms, reach)
         where = (f"chord {parted['index']}" if parted is not None

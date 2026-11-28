@@ -26,7 +26,9 @@ says whether play_chart sent the press, declined its chord or dropped it
 (play_chart.SENT, DECLINED, DROPPED). TIMING_PRESS_COLUMNS say how long each
 step of a message took, in ms, on the first row of each message, so a stall
 names its step (PS3 of docs/superpowers/plans/2026-11-12-player-stall-fixes.md);
-play_chart.play_chords says what each one times. IN_GAME_PRESS_COLUMNS are
+play_chart.play_chords says what each one times. The header holds them as
+TIMING_LOG_COLUMNS, which also keep END_READ_TIMING_COLUMNS, an older
+player's; no new row writes those. IN_GAME_PRESS_COLUMNS are
 what the kit agent reports about a press it timed on the game's frames
 (play_chart.play_in_game says what each holds); they are blank on rows
 play_chords wrote, and the timing columns are blank on rows play_in_game
@@ -132,7 +134,11 @@ RETIME_PRESS_COLUMNS = (
     "retimed",
 )
 
-TIMING_PRESS_COLUMNS = (
+# The timing columns as a press log's header holds them. END_READ_TIMING_COLUMNS
+# are an older player's: it timed a read of the Star Power end, which the
+# player no longer makes, so no new row writes them, but the header keeps
+# them so the logs written before still load.
+TIMING_LOG_COLUMNS = (
     "wait_read_max_ms",
     "wait_oversleep_max_ms",
     "press_took_ms",
@@ -141,6 +147,12 @@ TIMING_PRESS_COLUMNS = (
     "score_read_took_ms",
     "prev_handoff_took_ms",
 )
+
+END_READ_TIMING_COLUMNS = (
+    "end_read_took_ms",
+)
+
+TIMING_PRESS_COLUMNS = tuple(c for c in TIMING_LOG_COLUMNS if c not in END_READ_TIMING_COLUMNS)
 
 IN_GAME_PRESS_COLUMNS = (
     "frame_gap_ms",
@@ -158,7 +170,7 @@ PRESS_COLUMNS_WITH_HIT = PRESS_COLUMNS_WITHOUT_RETIME + RETIME_PRESS_COLUMNS
 PRESS_COLUMNS_BEFORE_TIMING = tuple(SEND_COLUMN if c == HIT_COLUMN else c
                                     for c in PRESS_COLUMNS_WITH_HIT)
 
-PRESS_COLUMNS_BEFORE_IN_GAME = PRESS_COLUMNS_BEFORE_TIMING + TIMING_PRESS_COLUMNS
+PRESS_COLUMNS_BEFORE_IN_GAME = PRESS_COLUMNS_BEFORE_TIMING + TIMING_LOG_COLUMNS
 
 FRAME_PICK_PRESS_COLUMNS = (
     "step_ms",

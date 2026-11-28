@@ -1299,12 +1299,18 @@ class PressReachTest(unittest.TestCase):
 
     def test_mouths_740_reaches_its_late_kick_press(self):
         # Every chord's reach holds each of its presses and runs from its
-        # earliest press to its latest. Chord 740 is pressed both before and
-        # after its own ms in the schedule, so its reach spans the ms.
+        # earliest press to its latest. Chord 740's inside gems may be pressed
+        # anywhere in a band that opens before its own ms, and its late kick
+        # is aimed at or past the ms, so its reach runs from before the ms to
+        # the kick's aim.
         reach, presses = self._assert_reach_spans_presses(_MOUTHS[1])
         chord = self._chord(_MOUTHS[0], 740)
+        kick = [p for p in play_chart.press_plan(play_chart.load_schedule(_MOUTHS[1]).chords)
+                if p.index == 740 and p.rule == "squeeze_out_late"]
+        self.assertEqual(len(kick), 1, kick)
         self.assertLess(min(presses[740]), chord["ms"])
-        self.assertGreater(max(presses[740]), chord["ms"])
+        self.assertGreaterEqual(kick[0].at_ms, chord["ms"])
+        self.assertEqual(reach[740].latest_ms, kick[0].at_ms)
 
     # Rows of hydra-data/ch-mcp-runs/2026-11-07/ls-r1-run1's sp_watch-1.csv,
     # copied unchanged (data rows 26287 to 26301, clock 118.39 s to 118.46 s):
@@ -1347,11 +1353,15 @@ class PressReachTest(unittest.TestCase):
     def _assert_reach_spans_presses(self, schedule_path):
         """Every press of the schedule's plan (play_chart.press_plan) lies in
         its chord's reach, and each reach's two ends are presses of that
-        chord. The chords' press times, by index."""
+        chord. A press with no aim may be judged anywhere in its band, so
+        both its band's edges count as its times. The chords' press times,
+        by index."""
         reach = sp_compare.press_reach(schedule_path)
         presses = {}
         for press in play_chart.press_plan(play_chart.load_schedule(schedule_path).chords):
-            presses.setdefault(press.index, []).append(press.at_ms)
+            times = ([press.at_ms] if press.at_ms is not None
+                     else [press.band["from_ms"], press.band["to_ms"]])
+            presses.setdefault(press.index, []).extend(times)
         self.assertEqual(set(reach), set(presses))
         for index, times in presses.items():
             for at in times:
@@ -1408,13 +1418,38 @@ class PressReachTest(unittest.TestCase):
             f"OFF  phrase rise after {sp_compare._chord_label(chord)}: missing")]), 1,
             early)
 
+    def test_a_chord_the_schedule_gives_no_press_takes_no_event(self):
+        # A declined chord with nothing to send has no press in the schedule,
+        # so it has no reach, and an event at its own ms belongs to the
+        # latest chord before it that is pressed by then.
+        reach = sp_compare.press_reach(_BOMBER[1])
+        chords = _fixture_chords(_BOMBER[0])
+        unpressed = [k for k, c in enumerate(chords) if c["index"] not in reach]
+        self.assertTrue(unpressed)
+        chord_ms = [c["ms"] for c in chords]
+        for k in unpressed:
+            at = chords[k]["ms"]
+            got = sp_compare._landed_index(chords, chord_ms, at, reach)
+            with self.subTest(chord=chords[k]["index"]):
+                self.assertNotEqual(got, k)
+                self.assertLessEqual(reach[chords[got]["index"]].earliest_ms, at)
+                self.assertFalse(any(reach[c["index"]].earliest_ms <= at
+                                     for c in chords[got + 1:] if c["index"] in reach))
+
     def test_senri_with_no_squeeze_reaches_its_one_press(self):
-        # Chords 267 (plain) and 268 (sp_end) each have one press, so their
-        # earliest and latest reach are that press.
-        reach, presses = self._assert_reach_spans_presses(_fixture("senri_schedule.json"))
-        for index in (267, 268):
-            self.assertEqual(len(presses[index]), 1, presses[index])
-            self.assertEqual(reach[index], (presses[index][0], presses[index][0]))
+        # Chords 267 (plain) and 268 (sp_end) each have one press. 267's is
+        # aimed, so its earliest and latest reach are that aim. 268's has no
+        # aim and may be judged anywhere in its band, so its reach is the
+        # band, front edge to back.
+        path = _fixture("senri_schedule.json")
+        reach, _presses = self._assert_reach_spans_presses(path)
+        plan = play_chart.press_plan(play_chart.load_schedule(path).chords)
+        [plain] = [p for p in plan if p.index == 267]
+        [end] = [p for p in plan if p.index == 268]
+        self.assertIsNotNone(plain.at_ms)
+        self.assertEqual(reach[267], (plain.at_ms, plain.at_ms))
+        self.assertIsNone(end.at_ms)
+        self.assertEqual(reach[268], (end.band["from_ms"], end.band["to_ms"]))
 
 
 def _samples(*pairs):

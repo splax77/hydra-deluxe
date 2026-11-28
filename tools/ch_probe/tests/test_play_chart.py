@@ -412,6 +412,21 @@ _F1_BEFORE_FIRST_CHORD = os.path.join(_F1_RUN, "sp_watch-1-clock-2.9-4.3.csv")
 _F1_MID_SONG = os.path.join(_F1_RUN, "sp_watch-1-clock-20.0-22.6.csv")
 # The same log's stretch around chord 134, a declined chord that keeps no gem.
 _F1_DECLINED = os.path.join(_F1_RUN, "sp_watch-1-clock-30.0-31.6.csv")
+
+
+def _pressless_declined(chords, recording):
+    """The chords of `chords` whose row says declined and that have no
+    press (D354 item 1: a skipped fill with no gem left), at a time inside
+    the recording's song clock, in order."""
+    with open(recording, encoding="utf-8", newline="") as f:
+        clocks = [float(r["clock_s"]) * 1000 for r in csv.DictReader(f)]
+    return [c for c in chords if c.declined and not c.presses
+            and clocks[0] <= c.ms <= clocks[-1]]
+
+
+def _chord_after(chords, index):
+    """The first chord after chord `index` that has a press."""
+    return next(c for c in chords if c.index > index and c.presses)
 # The first 30 kit press replies of the real run
 # hydra-data/ch-mcp-runs/2026-11-07/ls-e-run1 (kit-1.jsonl), as kit.ts sent them.
 _E_REPLIES = os.path.join(_REPO_ROOT, "testdata", "ch_runs", "ls-e-run1",
@@ -892,37 +907,34 @@ class WallColumnsTest(unittest.TestCase):
             self.assertLessEqual(row["wall_s_at_read"], before)
             self.assertLessEqual(after, row["wall_s_at_reply"])
 
-    def test_a_chord_that_sends_no_press_still_gets_both_stamps(self):
-        # Chord 134 of the Freak schedule is declined and keeps no gem. On the
-        # recorded clock around it, the run sends it no press, and its row
-        # still has both wall stamps, read first.
-        declined = [p.index for p in _presses_of(_freak_chords()) if p.declined and not p.lanes]
-        self.assertIn(134, declined)
+    def test_a_declined_chord_with_no_press_gets_no_row_and_no_empty_send(self):
+        # D354 item 1: the schedule writes no press for a skipped fill with
+        # no gem left, and its chord row still says declined. On the
+        # recorded clock around such a chord, the run sends nothing for it
+        # (no empty press) and writes it no row, and every row it writes has
+        # both wall stamps, read first.
+        declined = _pressless_declined(_freak_chords(), _F1_DECLINED)
+        self.assertTrue(declined)
         pressed = []
 
         def press(lanes, _axes=None, then=()):
             pressed.append(list(lanes))
 
         # The cap ends the run once the recording's clock passes the back
-        # edge of chord 134's window, which comes before the recording ends.
-        from tools.ch_probe import constants as C
-        last_send_s = C.ms_to_s(next(p.window_to_ms for p in _presses_of(_freak_chords())
-                                     if p.index == 134))
-        with open(_F1_DECLINED, encoding="utf-8", newline="") as f:
-            recorded = [(float(r["wall_s"]), float(r["clock_s"])) for r in csv.DictReader(f)]
-        past = [wall for wall, clock in recorded if clock >= last_send_s]
-        self.assertTrue(past)
-        cap_s = past[0] - recorded[0][0]
+        # edge of the window of the chord after the last such chord, which
+        # comes before the recording ends.
+        after = _chord_after(_freak_chords(), declined[-1].index)
+        last_send_ms = max(p.window_to_ms for p in after.presses)
         result, _sent, _out, _took, _chords = _play_recorded(
-            _F1_DECLINED, press=press, cap_s=cap_s)
+            _F1_DECLINED, press=press, cap_s=_cap_until_clock_passes(_F1_DECLINED, last_send_ms))
         self.assertEqual(result.stop, "cap")
-        rows = _rows_of(result, 134)
-        self.assertEqual(len(rows), 1)
-        row = rows[0]
-        self.assertEqual(row[play_chart.SEND_COLUMN], play_chart.DECLINED)
+        self.assertTrue(_rows_of(result, after.index))
+        for chord in declined:
+            self.assertEqual(_rows_of(result, chord.index), [])
         self.assertNotIn([], pressed)
-        self.assertEqual(len(pressed), len(_pressed_rows(result)) - 1)
-        self.assertLessEqual(row["wall_s_at_read"], row["wall_s_at_reply"])
+        self.assertEqual(len(pressed), len(_pressed_rows(result)))
+        for row in result.rows:
+            self.assertLessEqual(row["wall_s_at_read"], row["wall_s_at_reply"])
 
     def test_the_wall_clock_is_the_watchs_and_now_stays_the_timer(self):
         parameters = inspect.signature(play_chart.play_chords).parameters
@@ -1270,31 +1282,36 @@ class ScoredBetweenTest(unittest.TestCase):
     """The points the game scores between presses go in the later row's
     `scored_between`, and the row's own step starts from the fresh read
     (design point 9 of the player-limits plan). The run plays the Freak
-    schedule on the recorded clock and score around its declined chord 134,
-    and stops once the clock passes chord 135's last send."""
+    schedule on the recorded clock and score around its last declined chord
+    with no press (D354 item 1), and stops once the clock passes the last
+    send of the chord after it."""
 
     def _run(self):
-        last_send_ms = next(p.window_to_ms for p in _presses_of(_freak_chords())
-                            if p.index == 135)
+        declined = _pressless_declined(_freak_chords(), _F1_DECLINED)
+        self.assertTrue(declined)
+        after = _chord_after(_freak_chords(), declined[-1].index)
+        last_send_ms = max(p.window_to_ms for p in after.presses)
         result, _sent, _out, _took, _chords = _play_recorded(
             _F1_DECLINED, cap_s=_cap_until_clock_passes(_F1_DECLINED, last_send_ms))
         self.assertEqual(result.stop, "cap")
-        return result
+        return result, after
 
     def test_a_rise_between_presses_is_the_later_rows_scored_between(self):
-        result = self._run()
+        result, after = self._run()
         firsts = [r for r in result.rows if "scored_between" in r]
         self.assertGreater(len(firsts), 1)
         # Each message's first row counts from the score the one before ended on.
         for before, row in zip(firsts, firsts[1:]):
             self.assertEqual(row["scored_between"], row["score_before"] - before["score_after"])
-        # The recording's score rises at clock 31.05 s, after chord 134's
-        # reads and before chord 135's, so the rise is 135's.
-        (declined,) = _rows_of(result, 134)
-        self.assertEqual(declined[play_chart.SEND_COLUMN], play_chart.DECLINED)
-        (row,) = _rows_of(result, 135)
+        # The game credits the declined chord, which has no press and so no
+        # row, between the presses around it: the recording's score rises
+        # after the row before it and before the chord after it is pressed,
+        # so the rise is that later chord's scored_between.
+        first_after = next(k for k, r in enumerate(firsts) if r["index"] == after.index)
+        self.assertGreater(first_after, 0)
+        row, before = firsts[first_after], firsts[first_after - 1]
         self.assertGreater(row["scored_between"], 0)
-        self.assertEqual(row["score_before"], declined["score_after"] + row["scored_between"])
+        self.assertEqual(row["score_before"], before["score_after"] + row["scored_between"])
 
     def test_the_status_credits_the_pending_declined_chord(self):
         from tools.ch_mcp import game_tools
@@ -1310,7 +1327,7 @@ class ScoredBetweenTest(unittest.TestCase):
         self.assertRegex(line, rf"\b{declined}\b.*\b{amount}\b.*\b{granted['index']}\b")
 
     def test_the_new_columns_reach_the_press_log(self):
-        result = self._run()
+        result, _after = self._run()
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "press.csv")
             play_chart.write_press_log(path, result.rows)
@@ -1858,9 +1875,9 @@ class SplitChordTimesTest(unittest.TestCase):
     def test_only_the_first_row_of_a_split_chord_carries_the_times(self):
         first, *rest = self._split_rows()
         timing = set(overlay_logs.TIMING_PRESS_COLUMNS)
-        # The message pressed and checked its reply; play_chords reads no
-        # end, and no on_press was given.
-        ran = timing - {"prev_handoff_took_ms", "end_read_took_ms"}
+        # The message pressed and checked its reply, and no on_press was
+        # given.
+        ran = timing - {"prev_handoff_took_ms"}
         self.assertEqual(timing & set(first), ran)
         for row in rest:
             self.assertEqual(timing & set(row), set())
