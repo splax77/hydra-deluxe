@@ -29,6 +29,7 @@
 
 #include <fcntl.h>
 #include <io.h>
+#include <share.h>
 
 namespace mcp {
 
@@ -247,7 +248,8 @@ std::string divert_standard_handles() {
     std::fflush(stdout);
     if (_dup2(_fileno(stderr), _fileno(stdout)) != 0) failed += " stdout's descriptor;";
     if (SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE)) == 0) failed += " stdout's handle;";
-    const int null_fd = _open("NUL", _O_RDONLY | _O_BINARY);
+    int null_fd = -1;
+    if (_sopen_s(&null_fd, "NUL", _O_RDONLY | _O_BINARY, _SH_DENYNO, 0) != 0) null_fd = -1;
     if (null_fd < 0 || _dup2(null_fd, _fileno(stdin)) != 0) failed += " stdin's descriptor;";
     if (null_fd >= 0) _close(null_fd);
     // The Win32 handle follows the descriptor, which now reads the null device.
