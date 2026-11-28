@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "audio_chart_fixtures.h"
 #include "blind_test_util.h"
 #include "core/winstr.h"
 #include "precheck/blind_bars.h"
@@ -26,21 +27,16 @@ namespace {
 
 const char* const kKept = "docs/audit/2026-11-20-script-first-recheck";
 
-const std::string& repo_root() {
-    static const std::string root = sourcetree::root().u8string();
-    return root;
-}
+std::string checkout() { return sourcetree::root().u8string(); }
 
-std::string kept_folder() { return hydra::join_folder(repo_root(), kKept); }
+std::string kept_folder() { return hydra::join_folder(checkout(), kKept); }
 
 std::string kept(const std::string& name) { return repo_file(std::string(kKept) + "/" + name); }
 
 const char* const kFiles[] = {"seams.tsv",   "coverage.tsv",  "hits.tsv",     "joined.tsv", "kinds.md",
                               "matched.tsv", "unmatched.tsv", "questions.md", "answers.tsv"};
 
-void write_text(const std::string& path, const std::string& text) {
-    testtemp::write_bytes(path, std::vector<uint8_t>(text.begin(), text.end()));
-}
+using audiochart::write_text_file;
 
 // The kept files copied into a fresh temp folder, which goes when the case ends.
 struct KeptCopy {
@@ -48,7 +44,7 @@ struct KeptCopy {
     explicit KeptCopy(const std::string& tag) : dir(testtemp::temp_dir("blind_bars_" + tag)) {
         testtemp::remove_dir(dir);
         std::filesystem::create_directories(hydra::os_path(dir));
-        for (const char* name : kFiles) write_text(hydra::join_folder(dir, name), kept(name));
+        for (const char* name : kFiles) write_text_file(hydra::join_folder(dir, name), kept(name));
     }
     ~KeptCopy() { testtemp::remove_dir(dir); }
 
@@ -61,7 +57,7 @@ struct KeptCopy {
         const size_t at = text.find(from);
         REQUIRE_MESSAGE(at != std::string::npos, name << " holds no \"" << from << "\"");
         text.replace(at, from.size(), to);
-        write_text(path(name), text);
+        write_text_file(path(name), text);
     }
 
     // Sets the cell in column `column` of the first row of `name` whose
@@ -82,14 +78,14 @@ struct KeptCopy {
             lines[i] = joined;
             std::string text;
             for (const std::string& l : lines) text += l + "\n";
-            write_text(path(name), text);
+            write_text_file(path(name), text);
             return;
         }
         FAIL(name << " has no row whose first cell is " << first);
     }
 
     BarVerdict check(const std::string& bar) const {
-        Repo repo(repo_root());
+        Repo repo(checkout());
         const std::vector<BarVerdict> got = check_bars(bar_files_in(dir), {bar}, &repo);
         REQUIRE(got.size() == 1);
         return got[0];
@@ -112,7 +108,7 @@ TEST_CASE("blind bars: the kept recheck files pass every bar with the lines the 
     std::vector<std::string> printed;
     for (const std::string& line : file_lines(kept("ls4-output.txt")))
         if (!line.empty()) printed.push_back(line);
-    Repo repo(repo_root());
+    Repo repo(checkout());
     const std::vector<BarVerdict> got = check_bars(bar_files_in(kept_folder()), bar_names(), &repo);
     REQUIRE(got.size() == bar_names().size());
     REQUIRE(printed.size() == got.size());
@@ -123,7 +119,7 @@ TEST_CASE("blind bars: the kept recheck files pass every bar with the lines the 
 }
 
 TEST_CASE("blind bars: a bar that is not one of the eight is refused") {
-    Repo repo(repo_root());
+    Repo repo(checkout());
     CHECK_THROWS_AS(check_bars(bar_files_in(kept_folder()), {"B9"}, &repo), std::invalid_argument);
 }
 
@@ -143,7 +139,7 @@ TEST_CASE("blind bars: B1 fails when a test with a hit loses its joined row") {
     std::string text;
     for (size_t i = 0; i < lines.size(); ++i)
         if (i != 1) text += lines[i] + "\n";
-    write_text(c.path("joined.tsv"), text);
+    write_text_file(c.path("joined.tsv"), text);
     const BarVerdict v = c.check("B1");
     CHECK_FALSE(v.passed);
     CHECK(v.line.find(first + " (") != std::string::npos);
@@ -198,7 +194,7 @@ TEST_CASE("blind bars: B5 fails on a status that is not open, and names a claim 
 
 TEST_CASE("blind bars: B6 fails when an unsorted hit is named in no question") {
     KeptCopy c("b6");
-    c.replace("questions.md", "unsorted: tests/test_app_click.cpp:494\n", "");
+    c.replace("questions.md", "unsorted: tests/test_app_click.cpp:494", "");
     const BarVerdict v = c.check("B6");
     CHECK_FALSE(v.passed);
     CHECK(v.line.find("the unsorted hit tests/test_app_click.cpp:494 is named in 0 questions, not one") !=
@@ -213,7 +209,7 @@ TEST_CASE("blind bars: B7 fails when an unmatched record is in neither file") {
     std::string text;
     for (size_t i = 0; i < lines.size(); ++i)
         if (i != 1) text += lines[i] + "\n";
-    write_text(c.path("unmatched.tsv"), text);
+    write_text_file(c.path("unmatched.tsv"), text);
     const BarVerdict v = c.check("B7");
     CHECK_FALSE(v.passed);
     CHECK(v.line.find(record + " is in neither file") != std::string::npos);
@@ -221,7 +217,7 @@ TEST_CASE("blind bars: B7 fails when an unmatched record is in neither file") {
 
 TEST_CASE("blind bars: B8 fails when a test is contradicted with no answer behind it") {
     KeptCopy c("b8");
-    write_text(c.path("answers.tsv"), "kind\tanswer\texceptions\n");
+    write_text_file(c.path("answers.tsv"), "kind\tanswer\texceptions\n");
     const BarVerdict v = c.check("B8");
     CHECK_FALSE(v.passed);
     CHECK(v.line.find("is contradicted with no answer that makes it so") != std::string::npos);

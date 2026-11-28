@@ -39,6 +39,17 @@ constexpr const char* kMoved = "same test, moved";
 // The claim words B5 names in a status that is not "open".
 constexpr const char* kClaimWords[] = {"by design", "on purpose", "deliberately", "kept"};
 
+// seams.tsv's test_case word for a row whose owner is a test case.
+constexpr const char* kTestCaseWord = "yes";
+
+// Whether `cell`, a matched.tsv "newest copy" cell (blind_records.h,
+// NewestPick::newest), names a test's newest record: one of its newest
+// copies, alone or in a tie.
+bool newest_copy(const std::string& cell) {
+    static const std::set<std::string> kNewestWords = {"yes", "tie"};
+    return kNewestWords.count(cell) != 0;
+}
+
 // How many of a bar's problems its line names before it counts the rest.
 constexpr size_t kNamed = 10;
 
@@ -133,7 +144,7 @@ std::string without_code_prefix(const std::string& path) {
 std::set<TestKey> tests_with_hits(const Read& seams) {
     std::set<TestKey> out;
     for (size_t r = 0; r < seams.size(); ++r)
-        if (seams.at(r, "test_case") == "yes") out.emplace(seams.at(r, "test"), seams.at(r, "test_file"));
+        if (seams.at(r, "test_case") == kTestCaseWord) out.emplace(seams.at(r, "test"), seams.at(r, "test_file"));
     return out;
 }
 
@@ -218,8 +229,7 @@ BarVerdict b2(const BarFiles& f) {
     // does hold must agree with it.
     std::map<TestKey, std::string> state;
     for (size_t r = 0; r < matched.size(); ++r) {
-        const std::string& newest = matched.at(r, "newest copy");
-        if (newest == "yes" || newest == "tie")
+        if (newest_copy(matched.at(r, "newest copy")))
             state.emplace(TestKey{matched.at(r, "test name"), without_code_prefix(matched.at(r, "test file"))},
                           matched.at(r, "test state"));
     }
@@ -473,8 +483,7 @@ BarVerdict b7(const BarFiles& f) {
         const Read m = table(f.matched, {"record", "match", "test name", "test file", "newest copy"});
         for (size_t r = 0; r < m.size(); ++r) {
             const TestKey key{m.at(r, "test name"), without_code_prefix(m.at(r, "test file"))};
-            const std::string& newest = m.at(r, "newest copy");
-            if (!joined_state(m.at(r, "match")) || (newest != "yes" && newest != "tie") || !hit.count(key)) continue;
+            if (!joined_state(m.at(r, "match")) || !newest_copy(m.at(r, "newest copy")) || !hit.count(key)) continue;
             if (!contains(records[key], m.at(r, "record")))
                 bad.push_back(m.at(r, "record") + " is joined to " + key.first + " but is not in its row of joined.tsv");
         }
