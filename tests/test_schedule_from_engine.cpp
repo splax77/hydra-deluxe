@@ -464,7 +464,7 @@ struct SkipPress {
     const json* row = nullptr;
 };
 
-// Every skip_fill press of `cs`, with its chord's place.
+// Every skip_fill press of a path's facts `f`, with its chord's place.
 std::vector<SkipPress> skip_presses(const PathFacts& f) {
     std::vector<SkipPress> out;
     for (const auto& [i, list] : f.presses)
@@ -488,8 +488,8 @@ double widest_side(const ChordTimes& chords) {
     return out;
 }
 
-// The press of `s` for chord index `chord` under rule `rule`, all of them.
-std::vector<const json*> rows_of(const json& s, int chord, const std::string& rule) {
+// Every press row of `s` for chord index `chord` under rule `rule`.
+std::vector<const json*> chord_presses_under(const json& s, int chord, const std::string& rule) {
     std::vector<const json*> out;
     for (const json& p : s.at("presses"))
         if (p.at("chord").get<int>() == chord && p.at("rule").get<std::string>() == rule) out.push_back(&p);
@@ -623,7 +623,7 @@ TEST_CASE("schedule from engine: a passed-over fill that needs an early hit gets
             ++checked;
             const int idx = row.at("index").get<int>();
             INFO("chord " << idx);
-            CHECK(rows_of(cs.schedule, idx, "skip_fill").empty());
+            CHECK(chord_presses_under(cs.schedule, idx, "skip_fill").empty());
         }
     }
     CHECK_MESSAGE(checked > 0, "no corpus path passes over a fill that needs an early hit");
@@ -662,13 +662,13 @@ TEST_CASE("schedule from engine: a skip_fill pad avoids an earlier chord whose p
     // The case's premises, from the file and the window's owner: chord 4's
     // late press is due at or after chord 5's time, and chord 4's window is
     // still open then.
-    const std::vector<const json*> late = rows_of(s, 4, "squeeze_out_late");
+    const std::vector<const json*> late = chord_presses_under(s, 4, "squeeze_out_late");
     REQUIRE(late.size() == 1);
     REQUIRE_FALSE(late[0]->at("aim_ms").is_null());
     REQUIRE(replay.chords[4].ms + late[0]->at("aim_ms").get<double>() >= fill_ms);
     REQUIRE(last_judge_ms(replay.chords[4].ms, chords.sides_ms[4]) >= fill_ms);
 
-    const std::vector<const json*> skip = rows_of(s, 5, "skip_fill");
+    const std::vector<const json*> skip = chord_presses_under(s, 5, "skip_fill");
     REQUIRE(skip.size() == 1);
     const uint32_t pad = skip[0]->at("pad").get<uint32_t>();
     CHECK(pad != lane_bit(kick));
