@@ -38,8 +38,14 @@ struct FoundChart {
     store::ChartTimingMeta timing;   // the stated length and delay
 };
 
+// The library `find` searches: a scan of `roots` (discover_charts) when any
+// are given, else the saved library in the store at `db`.
+std::vector<store::ChartLibraryEntry> find_library(const std::vector<std::string>& roots,
+                                                   const std::string& db);
+
 // The rows of `library` that `request` means: for a search, every row the
-// library search box shows for that text; for a hash, every row carrying it.
+// library search box shows for that text; for a hash, every row carrying it
+// exactly as typed.
 // It reads no analysis records, so it hands query_matches no best-path facts.
 // Throws std::runtime_error with the search box's own sentences when the
 // search has a bad filter value.

@@ -1,18 +1,18 @@
-// Tests for hydra_replay find (tools/replay_find.h): on a library scanned
-// from testdata\input, its notes file, its stems and its search matches are
-// each the answer of the owner the app asks, called here.
+// Tests for hydra_replay find (tools/replay_find.h): on the library find
+// scans from testdata\input, its notes file, its stems and its search matches
+// are each the answer of the owner the app asks, called here.
 
 #include "doctest.h"
 
 #include <algorithm>
-#include <cctype>
+#include <cstddef>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include "app/analysis.h"       // discover_charts, read_chart_timing_meta
+#include "app/analysis.h"       // read_chart_timing_meta
 #include "app/library_query.h"  // parse_library_query, make_searchable, query_matches, search_tips
 #include "app/preview_source.h" // is_song_stem
 #include "core/stars.h"         // kMaxStars: the top of the stars: filter
@@ -25,15 +25,10 @@ using namespace hydra;
 
 namespace {
 
-// The rows a library scan of the corpus saves, read once.
-const std::vector<store::ChartLibraryEntry>& corpus_library() {
-    static const std::vector<store::ChartLibraryEntry> entries = [] {
-        auto scan = app::discover_charts({corpus::root()});
-        if (!scan.second.empty())
-            throw std::runtime_error("corpus scan error: " + scan.second.front());
-        return scan.first;
-    }();
-    return entries;
+// find's own scan of the corpus, read once.
+const std::vector<store::ChartLibraryEntry>& scanned_corpus() {
+    static const std::vector<store::ChartLibraryEntry> rows = find_library({corpus::root()}, "");
+    return rows;
 }
 
 // The names of the files (not folders) in `folder`, in listing order: the
@@ -45,17 +40,15 @@ std::vector<std::string> file_names_in(const std::string& folder) {
     return names;
 }
 
-std::vector<std::string> notespaths_of(const std::vector<store::ChartLibraryEntry>& rows) {
-    std::vector<std::string> out;
-    for (const store::ChartLibraryEntry& e : rows) out.push_back(e.notespath);
-    return out;
+bool same_chart(const store::ChartLibraryEntry& a, const store::ChartLibraryEntry& b) {
+    return a.notespath == b.notespath;
 }
 
 }  // namespace
 
 TEST_CASE("replay find: a folder chart's notes file is the one pick_notes_file takes from its folder") {
     int folder_charts = 0;
-    for (const store::ChartLibraryEntry& e : corpus_library()) {
+    for (const store::ChartLibraryEntry& e : scanned_corpus()) {
         const FoundChart c = found_chart(e);
         if (c.container) continue;
         ++folder_charts;
@@ -73,7 +66,7 @@ TEST_CASE("replay find: a folder chart's notes file is the one pick_notes_file t
 }
 
 TEST_CASE("replay find: a folder chart's stems are exactly the files is_song_stem accepts") {
-    for (const store::ChartLibraryEntry& e : corpus_library()) {
+    for (const store::ChartLibraryEntry& e : scanned_corpus()) {
         const FoundChart c = found_chart(e);
         if (c.container) {
             CHECK(c.stems.empty());
@@ -91,7 +84,7 @@ TEST_CASE("replay find: a folder chart's stems are exactly the files is_song_ste
 }
 
 TEST_CASE("replay find: a search returns the rows the library search box matches") {
-    const std::vector<store::ChartLibraryEntry>& library = corpus_library();
+    const std::vector<store::ChartLibraryEntry>& library = scanned_corpus();
     REQUIRE_FALSE(library.empty());
     int searched = 0;
     for (const app::SearchTip& tip : app::search_tips()) {
@@ -107,7 +100,7 @@ TEST_CASE("replay find: a search returns the rows the library search box matches
                     app::RowFacts{}))
                 want.push_back(e);
         const std::vector<store::ChartLibraryEntry> got = find_rows(library, FindRequest{text, ""});
-        CHECK(notespaths_of(got) == notespaths_of(want));
+        CHECK(std::equal(got.begin(), got.end(), want.begin(), want.end(), same_chart));
         CHECK_FALSE(got.empty());  // each tip's example matches a corpus row
         ++searched;
     }
@@ -119,32 +112,33 @@ TEST_CASE("replay find: a search returns the rows the library search box matches
         const std::string title = app::strip_rich_tags(e.title);
         if (title.find('"') != std::string::npos) continue;  // a quote would end the phrase
         CAPTURE(e.notespath);
-        const std::vector<std::string> by_title =
-            notespaths_of(find_rows(library, FindRequest{"\"" + title + "\"", ""}));
-        CHECK(std::find(by_title.begin(), by_title.end(), e.notespath) != by_title.end());
+        const std::vector<store::ChartLibraryEntry> by_title =
+            find_rows(library, FindRequest{"\"" + title + "\"", ""});
+        CHECK(std::any_of(by_title.begin(), by_title.end(),
+                          [&](const store::ChartLibraryEntry& f) { return same_chart(f, e); }));
     }
 }
 
-TEST_CASE("replay find: a hash in any letter case returns every row carrying it") {
-    const std::vector<store::ChartLibraryEntry>& library = corpus_library();
+TEST_CASE("replay find: a hash returns every row carrying it") {
+    const std::vector<store::ChartLibraryEntry>& library = scanned_corpus();
     REQUIRE_FALSE(library.empty());
-    const store::ChartLibraryEntry& first = library.front();
-    std::string upper = first.md5;
-    std::transform(upper.begin(), upper.end(), upper.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
-    const std::vector<store::ChartLibraryEntry> got = find_rows(library, FindRequest{"", upper});
-    size_t carrying = 0;
-    for (const store::ChartLibraryEntry& e : library) carrying += e.md5 == first.md5 ? 1 : 0;
-    CHECK(got.size() == carrying);
-    for (const store::ChartLibraryEntry& e : got) CHECK(e.md5 == first.md5);
-    const std::vector<std::string> paths = notespaths_of(got);
-    CHECK(std::find(paths.begin(), paths.end(), first.notespath) != paths.end());
+    for (const store::ChartLibraryEntry& e : library) {
+        CAPTURE(e.notespath);
+        const std::vector<store::ChartLibraryEntry> got = find_rows(library, FindRequest{"", e.md5});
+        CHECK(std::all_of(got.begin(), got.end(),
+                          [&](const store::ChartLibraryEntry& f) { return f.md5 == e.md5; }));
+        CHECK(std::count_if(library.begin(), library.end(),
+                            [&](const store::ChartLibraryEntry& f) { return f.md5 == e.md5; }) ==
+              static_cast<std::ptrdiff_t>(got.size()));
+        CHECK(std::any_of(got.begin(), got.end(),
+                          [&](const store::ChartLibraryEntry& f) { return same_chart(f, e); }));
+    }
 }
 
 TEST_CASE("replay find: a search with a bad filter value is refused with the search box's sentence") {
     const std::string text = "stars:" + std::to_string(kMaxStars + 1);
     const app::LibraryQuery q = app::parse_library_query(text);
     REQUIRE_FALSE(q.errors.empty());
-    CHECK_THROWS_WITH_AS(find_rows(corpus_library(), FindRequest{text, ""}), q.errors.front().c_str(),
-                         std::runtime_error);
+    CHECK_THROWS_WITH_AS(find_rows(scanned_corpus(), FindRequest{text, ""}),
+                         q.errors.front().c_str(), std::runtime_error);
 }

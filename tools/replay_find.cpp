@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "app/analysis.h"       // discover_charts, chart_timing_meta, normalize_chart_hash
+#include "app/analysis.h"       // discover_charts, chart_timing_meta
 #include "app/config.h"         // db_path, open_store
 #include "app/library_query.h"  // parse_library_query, make_searchable, query_matches
 #include "core/unknown_option.h"
@@ -47,9 +47,9 @@ json found_chart_json(const FoundChart& c) {
                 {"delay_ms", optional_ms(c.timing.delay_ms)}};
 }
 
-// The library `find` searches: a scan of `roots` when any are given, the
-// way the app's Scan library reads them, else the saved library in `db`.
-std::vector<store::ChartLibraryEntry> library_rows(const std::vector<std::string>& roots,
+}  // namespace
+
+std::vector<store::ChartLibraryEntry> find_library(const std::vector<std::string>& roots,
                                                    const std::string& db) {
     if (!roots.empty()) {
         auto scan = app::discover_charts(roots);
@@ -62,15 +62,14 @@ std::vector<store::ChartLibraryEntry> library_rows(const std::vector<std::string
     return store->list_chart_library(0, -1);  // -1 = no limit
 }
 
-}  // namespace
-
 std::vector<store::ChartLibraryEntry> find_rows(
     const std::vector<store::ChartLibraryEntry>& library, const FindRequest& request) {
     std::vector<store::ChartLibraryEntry> out;
     if (!request.md5.empty()) {
-        const std::string md5 = app::normalize_chart_hash(request.md5);
+        // Compared as typed: a song id is lowercased only at the leaderboard
+        // boundary (the scan row for normalize_chart_hash's callers).
         for (const store::ChartLibraryEntry& e : library)
-            if (e.md5 == md5) out.push_back(e);
+            if (e.md5 == request.md5) out.push_back(e);
         return out;
     }
     const app::LibraryQuery q = app::parse_library_query(request.search);
@@ -166,7 +165,7 @@ int run_find(const std::vector<std::string>& args, const EmitJson& emit) {
 
     std::vector<FoundChart> found;
     for (store::ChartLibraryEntry& e :
-         find_rows(library_rows(roots, db ? *db : app::db_path()), request))
+         find_rows(find_library(roots, db ? *db : app::db_path()), request))
         found.push_back(found_chart(std::move(e)));
     emit(find_json(request, found), out, pretty);
     return 0;
