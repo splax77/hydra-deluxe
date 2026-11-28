@@ -210,7 +210,7 @@ There are no live steps in this plan, so it has no `## The live steps` section a
 | P13: the reference has four labels, the seven-line block shape, and 392 blocks of which 103 are Unknown and 34 "Hydra assumes" | code | `docs/clone-hero/README.md` lines 19 to 26, 53 to 64, 110 to 124 | checked 2026-11-08 |
 | P14: transcripts are not a source ("arent kept long term...") | ruling | `docs/clone-hero/README.md` line 32 | checked 2026-11-08 |
 | P15: the audit method has four exits, a calibration stage, a closure check by a fresh agent and a quote grep; its scope rulings are quoted there | code | `docs/agents/audit-method.md` lines 19 to 28, 36, 44 to 46, 79 to 89 | checked 2026-11-08 |
-| P16: `checkquotes.py` exists | code | `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` (removed; `git show 24e2e2541:docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`), present today | checked 2026-11-08 |
+| P16: `checkquotes.py` exists | unchecked | the file is deleted (capability 9 of the no-python plan); it was at docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py in commit 24e2e2541, named in `docs/superpowers/plans/2026-11-08-clone-hero-docs-gaps-search.md` | unchecked |
 | P17: a plan with no `### LS` heading needs no `Calls:` line | code | `docs/agents/premise-map.md` lines 50 to 52 | checked 2026-11-08 |
 | P18: the `scout` agent type runs on Sonnet, is read-only by instruction and cannot launch agents | code | `C:\Users\Patrick\.claude\agents\scout.md` lines 2 to 9 | checked 2026-11-08 |
 | P19: read-only scouts run on Sonnet or Haiku | code | `docs/agents/agent-rules.md` line 8 | checked 2026-11-08 |
