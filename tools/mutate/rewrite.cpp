@@ -211,7 +211,7 @@ std::optional<std::vector<std::string>> names_below(const fs::path& p, const fs:
         if (hydra::same_folder(here, top)) return std::vector<std::string>(names.rbegin(), names.rend());
         const std::string up = hydra::parent_folder(here);
         if (up.empty() || up.size() >= here.size()) return std::nullopt;
-        names.push_back(here.substr(up.size() + 1));
+        names.push_back(as_path(here).filename().u8string());
         here = up;
     }
 }
