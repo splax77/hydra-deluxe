@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import collections
 import csv
+import io
 import json
 import os
 import shutil
@@ -241,6 +242,160 @@ class SamePadReadsTest(unittest.TestCase):
         r0, r1, r2 = self.reads
         self.assertEqual(self.second_press(t)["judged_ms"], r1)
         self.assertEqual(len(D.press_lines(t)), 2)
+
+
+def _cut(src: str, keep, folder: str, edit=None) -> str:
+    """`src` cut down to the chords in `keep` and their presses, written as
+    input in `folder`; `edit(doc)` changes the cut file before it is written."""
+    with open(src, encoding="utf-8") as f:
+        doc = json.load(f)
+    doc["chords"] = [c for c in doc["chords"] if c["index"] in keep]
+    doc["presses"] = [p for p in doc["presses"] if p["chord"] in keep]
+    if edit is not None:
+        edit(doc)
+    path = os.path.join(folder, "schedule.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(doc, f)
+    return path
+
+
+def _even_clocks(play: dict, start: float) -> list:
+    end = max(e["window_to_ms"] for e in play["entries"]) + 2000.0
+    return [start + k * STEP_MS for k in range(int((end - start) / STEP_MS))]
+
+
+def _write_log(folder: str, clocks) -> str:
+    path = os.path.join(folder, "frame_clock.csv")
+    play_chart.write_frame_clock_log(path, [(100 + n, c, 0) for n, c in enumerate(clocks)])
+    return path
+
+
+def _pad_name(element_id: int) -> str:
+    (name,) = [n for n, e in K.KIT_ELEMENTS.items() if e.id == element_id]
+    return name
+
+
+@unittest.skipIf(NODE is None, "node is not on PATH, so press_schedule.ts cannot run")
+class NamedGemsTest(unittest.TestCase):
+    """Task T4 of docs/plans/2026-11-27-press-schedule-bands.md: the dry run
+    names every gem read outside the band the schedule wrote, never pressed,
+    read before the activating gem of an activation that pays it, or read out
+    of chart order on its pad, and exits 1 when it names one."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def efl_cut(self) -> str:
+        with open(SOURCE, encoding="utf-8") as f:
+            keep = {c["index"] for c in json.load(f)["chords"][:3]}
+        return _cut(SOURCE, keep, self.dir)
+
+    def report(self, schedule: str, csv_path: str):
+        buf = io.StringIO()
+        code = D.report(schedule, "GetButtonDown", frames=csv_path, out=buf)
+        return code, buf.getvalue()
+
+    def named(self, text: str, chord: int) -> list:
+        return [ln for ln in text.splitlines() if "NAMED" in ln and f"chord {chord}," in ln]
+
+    def test_a_read_past_its_band_is_named_with_chord_pad_read_and_band(self):
+        schedule = self.efl_cut()
+        play = D.play_message(schedule, "GetButtonDown")
+        middle = sorted(play["entries"], key=lambda e: e["at_ms"])[1]
+        band = middle["band"]
+        # Even reads with none from ten steps before the band to ten after.
+        clocks = [c for c in _even_clocks(play, D.start_clock_ms(play))
+                  if not band["from_ms"] - 10 * STEP_MS < c < band["to_ms"] + 10 * STEP_MS]
+        read = first_read_at_or_past(clocks, middle["at_ms"])
+        self.assertGreater(read, band["to_ms"])
+        code, text = self.report(schedule, _write_log(self.dir, clocks))
+        self.assertEqual(code, 1)
+        (line,) = self.named(text, middle["index"])
+        self.assertIn(f"seq {middle['seq']},", line)
+        self.assertIn(_pad_name(middle["elements"][0]["id"]), line)
+        self.assertIn(f"read {read:.3f} ms", line)
+        self.assertIn(f"{band['from_ms']:.3f}, {band['to_ms']:.3f}]", line)
+        self.assertIn("read outside its band", line)
+
+    def test_a_gem_left_unpressed_is_named(self):
+        # The log starts on the first press's aim, inside the start lead, so
+        # the scheduler skips that press.
+        schedule = self.efl_cut()
+        play = D.play_message(schedule, "GetButtonDown")
+        first = min(play["entries"], key=lambda e: e["at_ms"])
+        code, text = self.report(schedule, _write_log(self.dir,
+                                                      _even_clocks(play, first["at_ms"])))
+        self.assertEqual(code, 1)
+        (line,) = self.named(text, first["index"])
+        self.assertIn(f"seq {first['seq']},", line)
+        self.assertIn("read none ms", line)
+        self.assertIn("never pressed", line)
+
+    def test_a_gem_read_one_read_before_its_activating_gem_is_named(self):
+        # Activation 1 of PAD_SOURCE starts on chord 437 and pays chord 438,
+        # on another pad. The cut file aims 437's activating gem one read
+        # step after 438's time, so on even reads 438 goes down one read
+        # before it.
+        with open(PAD_SOURCE, encoding="utf-8") as f:
+            doc = json.load(f)
+        act = doc["activations"][1]
+        start_chord = act["chord"]
+        ms = {c["index"]: c["ms"] for c in doc["chords"]}
+        paid = start_chord + 1
+        self.assertIn(act["index"], [p["activation"] for c in doc["chords"]
+                                     if c["index"] == paid for p in c["paid_by"]])
+
+        def aim_late(d):
+            for p in d["presses"]:
+                if p["chord"] == start_chord and p["follows"] is None:
+                    p["aim_ms"] = ms[paid] - ms[start_chord] + STEP_MS
+
+        schedule = _cut(PAD_SOURCE, {start_chord, paid}, self.dir, aim_late)
+        play = D.play_message(schedule, "GetButtonDown")
+        code, text = self.report(schedule, _write_log(
+            self.dir, _even_clocks(play, D.start_clock_ms(play))))
+        self.assertEqual(code, 1)
+        t = D.run_frames(play, csv_path=os.path.join(self.dir, "frame_clock.csv"))
+        head = next(e for e in play["entries"]
+                    if e["index"] == start_chord and e["after_seq"] is None)
+        gem = next(e for e in play["entries"] if e["index"] == paid)
+        read = {n["seq"]: n["judged_ms"] for n in t["presses"]}
+        self.assertEqual(read[head["seq"]] - read[gem["seq"]], STEP_MS)
+        lines = [ln for ln in self.named(text, paid) if "activating gem" in ln]
+        self.assertEqual(len(lines), 1)
+        self.assertIn(f"activation {play_chart.shown_number(act['index'])} "
+                      f"(seq {head['seq']}", lines[0])
+        self.assertIn(f"read {read[gem['seq']]:.3f} ms", lines[0])
+
+    def test_a_pad_whose_gems_go_down_out_of_chart_order_is_named(self):
+        # The scheduler keeps chart order on a pad, so no frame list breaks
+        # it: the case runs the real scheduler on two lone yellow cymbals of
+        # PAD_SOURCE and then swaps the two reads in its tally, the input
+        # named_lines checks.
+        schedule = _cut(PAD_SOURCE, {145, 146}, self.dir)
+        play = D.play_message(schedule, "GetButtonDown")
+        (a,) = [e for e in play["entries"] if e["index"] == 145]
+        (b,) = [e for e in play["entries"] if e["index"] == 146]
+        self.assertEqual(a["elements"][0]["id"], b["elements"][0]["id"])
+        t = D.run_frames(play, even_step_ms=STEP_MS)
+        self.assertEqual(D.named_lines(t, play, schedule), [])
+        pa, pb = (next(n for n in t["presses"] if n["seq"] == e["seq"]) for e in (a, b))
+        pa["judged_ms"], pb["judged_ms"] = pb["judged_ms"], pa["judged_ms"]
+        lines = [ln for ln in D.named_lines(t, play, schedule) if "on its pad" in ln]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("chord 146,", lines[0])
+        self.assertIn(f"read {pb['judged_ms']:.3f} ms", lines[0])
+        self.assertIn(f"chord 145 on its pad (seq {a['seq']}", lines[0])
+
+    def test_a_run_inside_every_band_and_in_order_names_nothing_and_exits_zero(self):
+        schedule = self.efl_cut()
+        play = D.play_message(schedule, "GetButtonDown")
+        code, text = self.report(schedule, _write_log(
+            self.dir, _even_clocks(play, D.start_clock_ms(play))))
+        self.assertEqual(code, 0)
+        self.assertNotIn("NAMED", text)
+        self.assertIn("0 gems named", text)
 
 
 def _run_folder() -> str:
