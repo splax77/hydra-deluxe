@@ -37,11 +37,13 @@ struct ChildStdio {
 // nothing. Returns the process HANDLE, which the caller closes. Throws
 // std::runtime_error carrying Windows' reason when it cannot start; a screen
 // shows it through plain_error_line (app/user_messages.h).
-void* start_program(const std::wstring& exe, const std::vector<std::wstring>& args,
-                    const ChildStdio* stdio = nullptr);
+// (report_files.h's start_program is a different start: through the shell,
+// for a program Hydra hands over to.)
+void* start_child_process(const std::wstring& exe, const std::vector<std::wstring>& args,
+                          const ChildStdio* stdio = nullptr);
 
-// start_program without stdio, for a program nobody waits on: the handle is
-// closed at once. Throws as start_program does.
+// start_child_process without stdio, for a program nobody waits on: the
+// handle is closed at once. Throws as start_child_process does.
 void launch_program(const std::wstring& exe, const std::vector<std::wstring>& args);
 
 }  // namespace hydra::app

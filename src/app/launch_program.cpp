@@ -98,8 +98,8 @@ private:
 
 }  // namespace
 
-void* start_program(const std::wstring& exe, const std::vector<std::wstring>& args,
-                    const ChildStdio* stdio) {
+void* start_child_process(const std::wstring& exe, const std::vector<std::wstring>& args,
+                          const ChildStdio* stdio) {
     std::wstring cmd = command_line(exe, args);
     STARTUPINFOEXW si{};
     si.StartupInfo.cb = sizeof si.StartupInfo;
@@ -129,7 +129,7 @@ void* start_program(const std::wstring& exe, const std::vector<std::wstring>& ar
 }
 
 void launch_program(const std::wstring& exe, const std::vector<std::wstring>& args) {
-    CloseHandle(static_cast<HANDLE>(start_program(exe, args)));
+    CloseHandle(static_cast<HANDLE>(start_child_process(exe, args)));
 }
 
 }  // namespace hydra::app

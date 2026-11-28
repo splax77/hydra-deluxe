@@ -107,12 +107,12 @@ struct HandleCloser {
 };
 using Handle = std::unique_ptr<void, HandleCloser>;
 
-// argv[0] started by hydra::app::start_program with exactly these three
+// argv[0] started by hydra::app::start_child_process with exactly these three
 // handles passed down. The process HANDLE; throws std::runtime_error with
 // Windows' reason when it cannot start.
 HANDLE start_child(const std::vector<std::wstring>& argv, HANDLE in, HANDLE out, HANDLE err) {
     const hydra::app::ChildStdio stdio{in, out, err};
-    return static_cast<HANDLE>(hydra::app::start_program(
+    return static_cast<HANDLE>(hydra::app::start_child_process(
         argv[0], std::vector<std::wstring>(argv.begin() + 1, argv.end()), &stdio));
 }
 

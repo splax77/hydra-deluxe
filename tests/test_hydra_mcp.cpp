@@ -61,7 +61,7 @@ public:
         const hydra::app::ChildStdio stdio{in_r, out_w, err};
         std::string start_error;
         try {
-            process_ = static_cast<HANDLE>(hydra::app::start_program(exe, {}, &stdio));
+            process_ = static_cast<HANDLE>(hydra::app::start_child_process(exe, {}, &stdio));
         } catch (const std::runtime_error& e) {
             start_error = e.what();
         }
