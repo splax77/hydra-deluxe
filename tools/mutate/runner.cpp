@@ -34,8 +34,9 @@ using ojson = nlohmann::ordered_json;
 using Clock = std::chrono::steady_clock;
 
 // The longest command line CreateProcessW takes, in characters, counting the
-// closing null (the Win32 CreateProcessW documentation, lpCommandLine).
-constexpr size_t kMaxCommandLine = 32767;
+// closing null. The CreateProcessW documentation (lpCommandLine) gives the
+// same count as winnt.h's UNICODE_STRING_MAX_CHARS.
+constexpr size_t kMaxCommandLine = UNICODE_STRING_MAX_CHARS;
 
 // How long the runner waits between two tries at a locked file.
 constexpr DWORD kLockedFileRetryMs = 250;
@@ -45,7 +46,11 @@ std::string utf8_of(const fs::path& p) { return p.u8string(); }
 
 // A path made absolute against the runner's own folder, so it still names the
 // same file once the children's folder is set.
-std::string absolute_utf8(const std::string& utf8) { return utf8_of(fs::absolute(as_path(utf8)).lexically_normal()); }
+std::string absolute_utf8(const std::string& utf8) { return utf8_of(fs::absolute(hydra::os_path(utf8))); }
+
+// One doctest argument as UTF-16 text. It is a command-line word, never handed
+// to a file call, so it takes no path form.
+std::wstring command_word(const std::string& utf8) { return hydra::utf8_to_wide(utf8); }
 
 std::string windows_reason(DWORD code) { return std::system_category().message(static_cast<int>(code)); }
 
@@ -88,7 +93,7 @@ Handle child_file(const std::string& utf8_path) {
 // The null device, as the child's standard input.
 Handle null_input() {
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
-    HANDLE h = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
+    HANDLE h = CreateFileW(hydra::win32_path(std::wstring(L"NUL")).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) throw RunError("runner: cannot open the null device: " + windows_reason(GetLastError()));
     return Handle(h);
@@ -162,8 +167,9 @@ std::string run_folder_name() {
 // the runner's environment as it is then. One child starts at a time.
 std::mutex g_start_mutex;
 
-void set_env(const wchar_t* name, const std::optional<std::string>& value) {
-    const BOOL ok = SetEnvironmentVariableW(name, value ? hydra::utf8_to_wide(*value).c_str() : nullptr);
+// Sets the variable `name` to `value`, or removes it when none.
+void set_env(const wchar_t* name, const std::optional<std::wstring>& value) {
+    const BOOL ok = SetEnvironmentVariableW(name, value ? value->c_str() : nullptr);
     if (!ok && value) throw RunError("runner: cannot set " + hydra::wide_to_utf8(name) + ": " + windows_reason(GetLastError()));
 }
 
@@ -301,11 +307,10 @@ Listing read_listing(const std::string& mutants_json_utf8) {
 }
 
 std::optional<std::string> read_run_file(const std::string& utf8_path) {
-    const std::wstring path = hydra::win32_path(utf8_path);
     const Clock::time_point deadline =
         Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(kLockedFileWaitSeconds));
     for (;;) {
-        Handle f(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        Handle f(CreateFileW(hydra::win32_path(utf8_path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (f) {
             std::string bytes;
@@ -366,9 +371,9 @@ std::string check_build(const std::string& build_utf8) {
 ProcessRun run_tests(const std::string& exe, const std::vector<std::string>& args, const std::string& out_file,
                      const std::string& log_file, const std::string& cwd, std::optional<int> mutant,
                      std::optional<double> limit, const std::optional<std::string>& err_file) {
-    const std::wstring wexe = hydra::utf8_to_wide(exe);
+    const std::wstring wexe = hydra::win32_path(exe);
     std::vector<std::wstring> wargs;
-    for (const std::string& a : args) wargs.push_back(hydra::utf8_to_wide(a));
+    for (const std::string& a : args) wargs.push_back(command_word(a));
     if (hydra::app::command_line(wexe, wargs).size() + 1 > kMaxCommandLine)
         throw RunError("runner: the command line for " + out_file + " is longer than Windows takes");
     delete_if_there(out_file);
@@ -391,8 +396,10 @@ ProcessRun run_tests(const std::string& exe, const std::vector<std::string>& arg
     {
         std::lock_guard<std::mutex> lock(g_start_mutex);
         enter_folder(cwd);
-        set_env(L"HYDRA_MUTANT", mutant ? std::optional<std::string>(std::to_string(*mutant)) : std::nullopt);
-        set_env(L"HYDRA_MUTANT_OUT", out_file);
+        set_env(L"HYDRA_MUTANT", mutant ? std::optional<std::wstring>(std::to_wstring(*mutant)) : std::nullopt);
+        // The listener opens this path itself (fopen_s in listener.cpp), so it
+        // gets the form a Windows file call takes at any length.
+        set_env(L"HYDRA_MUTANT_OUT", hydra::win32_path(out_file));
         t0 = Clock::now();
         try {
             process = Handle(static_cast<HANDLE>(hydra::app::start_child_process(wexe, wargs, &stdio)));
