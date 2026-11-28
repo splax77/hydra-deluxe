@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "code_lexer.h"
+#include "core/strutil.h"
 #include "core/winstr.h"
 #include "json.hpp"
 #include "source_tree.h"
@@ -40,17 +41,6 @@ const char* const kKitMethods = "tools/ch_mcp/kit_methods.json";
 
 // ---------------------------------------------------------------- reading
 
-// A file's text with each "\r\n" read as "\n", so offsets and line numbers
-// are the same on a checkout with either line ending.
-std::string read_text(const fs::path& p) {
-    std::string t = hydra::read_file_text(p.u8string());
-    std::string out;
-    out.reserve(t.size());
-    for (size_t i = 0; i < t.size(); ++i)
-        if (!(t[i] == '\r' && i + 1 < t.size() && t[i + 1] == '\n')) out += t[i];
-    return out;
-}
-
 struct Agent {
     std::string name;  // file name, such as "kit.ts"
     std::string text;
@@ -63,14 +53,14 @@ std::vector<Agent> agents() {
     std::vector<Agent> out;
     const std::string prefix = std::string(kAgentDir) + "/";
     for (const std::string& rel : sourcetree::git_listed(sourcetree::root(), kAgentDir)) {
-        if (rel.compare(0, prefix.size(), prefix) != 0) continue;
+        if (!hydra::starts_with(rel, prefix)) continue;
         const std::string name = rel.substr(prefix.size());
         if (name.find('/') != std::string::npos) continue;
         if (codelex::language_of_extension(fs::u8path(name).extension().string()) != codelex::Lang::TypeScript)
             continue;
         const fs::path p = sourcetree::root() / fs::u8path(rel);
         if (!fs::is_regular_file(p)) continue;
-        out.push_back({name, read_text(p)});
+        out.push_back({name, hydra::read_file_text(p.u8string())});
     }
     REQUIRE_FALSE(out.empty());
     return out;
@@ -86,13 +76,6 @@ int line_number(const std::string& text, size_t at) {
     return 1 + static_cast<int>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(at), '\n'));
 }
 
-std::string trimmed(const std::string& s) {
-    const size_t b = s.find_first_not_of(" \t");
-    if (b == std::string::npos) return "";
-    const size_t e = s.find_last_not_of(" \t");
-    return s.substr(b, e - b + 1);
-}
-
 // Line n (1-based) of text, trimmed.
 std::string line_at(const std::string& text, int n) {
     size_t b = 0;
@@ -103,7 +86,7 @@ std::string line_at(const std::string& text, int n) {
     if (b == std::string::npos) return "";
     size_t e = text.find('\n', b);
     if (e == std::string::npos) e = text.size();
-    return trimmed(text.substr(b, e - b));
+    return hydra::trim(text.substr(b, e - b));
 }
 
 // The text with the lexer's comments, and with strings too when
@@ -242,9 +225,10 @@ std::optional<Scope> enclosing_function(const std::string& text, size_t at) {
     return best;
 }
 
-// The index of the ";" that ends the statement running from `start`, outside
-// any bracket, or the end of the text.
-size_t statement_end(const std::string& text, size_t start) {
+// The end of an assignment's right side running from `start`: the index of
+// the ";" that ends it outside any bracket, of a closing bracket it did not
+// open, or the end of the text.
+size_t rhs_end(const std::string& text, size_t start) {
     int depth = 0;
     for (size_t i = start; i < text.size(); ++i) {
         const char c = text[i];
@@ -315,7 +299,7 @@ std::optional<std::string> traced_name(const std::string& text, size_t at) {
     const std::regex assign(name + R"(\s*(?::[^=;()]*)?=(?![=>]))", kRx);
     for (const std::smatch& m : unprefixed_matches(body, assign)) {
         const size_t rhs = lo + static_cast<size_t>(m.position(0) + m.length(0));
-        const std::optional<std::string> chain = whole_chain(text.substr(rhs, statement_end(text, rhs) - rhs));
+        const std::optional<std::string> chain = whole_chain(text.substr(rhs, rhs_end(text, rhs) - rhs));
         if (!chain) return std::nullopt;
         names.push_back(*chain);
     }
@@ -327,7 +311,7 @@ std::optional<std::string> traced_name(const std::string& text, size_t at) {
                 // The declaration itself is no call.
                 const std::string before = text.substr(0, static_cast<size_t>(m.position(0)));
                 const size_t last = before.find_last_not_of(" \t\n");
-                if (last != std::string::npos && last + 1 >= 8 && before.compare(last + 1 - 8, 8, "function") == 0)
+                if (last != std::string::npos && hydra::ends_with(before.substr(0, last + 1), "function"))
                     continue;
                 const size_t m_end = static_cast<size_t>(m.position(0) + m.length(0));
                 const size_t arg_end = close_of(text, m_end - 1, '(', ')') - 1;
@@ -498,15 +482,15 @@ bool allowed_import(const std::string& spec) {
         return !s.empty() && s.find('/') == std::string::npos && s.find('\\') == std::string::npos &&
                s.find("..") == std::string::npos;
     };
-    if (spec.rfind("./", 0) == 0) {
+    if (hydra::starts_with(spec, "./")) {
         const std::string rest = spec.substr(2);
-        if (!plain_name(rest) || rest.size() <= 3 || rest.compare(rest.size() - 3, 3, ".js") != 0) return false;
+        if (!plain_name(rest) || !hydra::ends_with(rest, ".js")) return false;
         const std::string ts = rest.substr(0, rest.size() - 3) + ".ts";
         return fs::is_regular_file(root / fs::u8path(kAgentDir) / fs::u8path(ts));
     }
-    if (spec.rfind("../", 0) == 0) {
+    if (hydra::starts_with(spec, "../")) {
         const std::string rest = spec.substr(3);
-        if (!plain_name(rest) || rest.size() <= 5 || rest.compare(rest.size() - 5, 5, ".json") != 0) return false;
+        if (!plain_name(rest) || !hydra::ends_with(rest, ".json")) return false;
         return fs::is_regular_file(root / fs::u8path(kDataDir) / fs::u8path(rest));
     }
     return false;
@@ -557,10 +541,9 @@ std::vector<std::string> import_findings(const Agent& a) {
     return found;
 }
 
-std::string joined(const std::vector<std::string>& lines) {
-    std::string out;
-    for (const std::string& l : lines) out += l + "\n";
-    return out;
+// Fails the case once for each finding, naming it.
+void no_findings(const std::vector<std::string>& found) {
+    for (const std::string& f : found) FAIL_CHECK(f);
 }
 
 // The agents with `line` added at the end of `name`, and the added line's
@@ -579,7 +562,7 @@ std::pair<std::vector<Agent>, int> with_line(std::vector<Agent> all, const std::
 std::vector<std::string> only(const std::vector<Agent>& all, const std::string& name) {
     std::vector<std::string> out;
     for (const std::string& f : call_findings(all))
-        if (f.rfind(name + ":", 0) == 0) out.push_back(f);
+        if (hydra::starts_with(f, name + ":")) out.push_back(f);
     return out;
 }
 
@@ -626,7 +609,7 @@ TEST_CASE("ch agents: every game call is on its file's own list") {
         CHECK_FALSE(allowed_calls(agent_named(all, name).text).empty());
     }
     const std::vector<std::string> found = call_findings(all);
-    CHECK_MESSAGE(found.empty(), joined(found));
+    no_findings(found);
 }
 
 TEST_CASE("ch agents: the call check catches an unlisted call added to a real agent") {
@@ -650,7 +633,7 @@ TEST_CASE("ch agents: the call check catches an unlisted call added to a real ag
         const auto [texts, n] = with_line(all, kMenuAgent, "const stray = someValue.invoke(true);");
         const std::vector<std::string> f = only(texts, kMenuAgent);
         REQUIRE(f.size() == 1);
-        CHECK(f[0].rfind(kMenuAgent + ":" + std::to_string(n) + ": .invoke( on a method not looked up", 0) == 0);
+        CHECK(hydra::starts_with(f[0], kMenuAgent + ":" + std::to_string(n) + ": .invoke( on a method not looked up"));
     }
     {
         // A lookup in menu.ts by a name its list lacks.
@@ -665,7 +648,7 @@ TEST_CASE("ch agents: kit.ts's list holds exactly the names in kit_methods.json"
     const std::string& kit = agent_named(all, kKitAgent).text;
     const nlohmann::json data = kit_methods();
     const std::vector<std::string> found = kit_methods_findings(kit, data);
-    CHECK_MESSAGE(found.empty(), joined(found));
+    no_findings(found);
 
     // The same check with the list's first name taken out of kit.ts.
     const std::vector<std::string> listed = allowed_calls(kit);
@@ -719,7 +702,7 @@ TEST_CASE("ch agents: an agent imports only the bridge, its siblings and tools/c
     std::vector<std::string> found;
     for (const Agent& a : all)
         for (std::string& f : import_findings(a)) found.push_back(std::move(f));
-    CHECK_MESSAGE(found.empty(), joined(found));
+    no_findings(found);
 }
 
 TEST_CASE("ch agents: the import check catches a file reader added to a real agent") {
@@ -739,6 +722,6 @@ TEST_CASE("ch agents: the import check catches a file reader added to a real age
         const int n = line_number(a.text, a.text.size() - 1);
         const std::vector<std::string> f = import_findings(a);
         REQUIRE(f.size() == 1);
-        CHECK(f[0].rfind(kMenuAgent + ":" + std::to_string(n) + ": ", 0) == 0);
+        CHECK(hydra::starts_with(f[0], kMenuAgent + ":" + std::to_string(n) + ": "));
     }
 }
