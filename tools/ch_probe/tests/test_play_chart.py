@@ -75,18 +75,16 @@ def _schedule_of(score):
         gems = [dict(gem, place=k) for k, gem in enumerate(chord["notes"])]
         chords.append({"index": chord["index"], "tick": chord.get("tick", 0),
                        "ms": chord["ms"], "side_ms": 50.0, "gems": gems,
-                       "ends_sp": False, "declined": False, "paid_by": [],
-                       "reads": [], "refused": False})
+                       "ends_sp": False, "declined": False, "paid_by": []})
         presses.append({"chord": chord["index"], "gems": list(range(len(gems))),
                         "aim_ms": 0.0, "group": 0, "follows": None, "rule": "plain",
-                        "timed_from_end": None, "end_read_after": None,
-                        "aim_end_ms": None, "room_ms": 50.0,
+                        "timed_from_end": None, "room_ms": 50.0,
                         "band": {"from_ms": chord["ms"] - 50.0, "to_ms": chord["ms"] + 50.0,
                                  "from_strict": False},
                         "window_from_ms": chord["ms"] - 50.0,
                         "window_to_ms": chord["ms"] + 50.0})
     return {"song_length_ms": 200000.0, "activations": [], "chords": chords,
-            "presses": presses, "refusals": []}
+            "presses": presses}
 
 
 def _write_and_load(doc, loader):
@@ -105,16 +103,6 @@ def _load_chords(score=None):
 def _read_json(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
-
-
-def _unit_end_fields(aim_end_ms):
-    """play_chart.END_FIELDS for a press whose read end is its own end, as
-    hand-picked test inputs: every end at `aim_end_ms`, conversion 1 on both
-    sides and no range. With these retime_from_end moves a press one for one,
-    as it did before the fields existed."""
-    return {"own_end_ms": aim_end_ms, "read_stored_end_ms": aim_end_ms,
-            "own_stored_end_ms": aim_end_ms, "conversion": {"early": 1.0, "late": 1.0},
-            "read_range_ms": None}
 
 
 _FREAK_SCHEDULE = os.path.join(_HERE, "freak_limits_schedule.json")
@@ -138,58 +126,45 @@ class LoadScheduleTest(unittest.TestCase):
             for press, entry in zip(chord.presses, entries):
                 self.assertEqual(press.aim_ms, entry["aim_ms"])
                 # The judge target, the band and the window edges are read
-                # as written; a later group names the group it follows.
-                self.assertEqual(press.at_ms, chord.ms + entry["aim_ms"])
+                # as written; a later group names the group it follows. A
+                # press with no aim has no judge target.
+                self.assertEqual(press.at_ms, None if entry["aim_ms"] is None
+                                 else chord.ms + entry["aim_ms"])
                 self.assertEqual(press.band, entry["band"])
                 self.assertEqual(press.window_from_ms, entry["window_from_ms"])
                 self.assertEqual(press.window_to_ms, entry["window_to_ms"])
                 self.assertEqual(press.group, entry["group"])
                 self.assertEqual(press.follows, entry["follows"])
-                self.assertEqual(press.fallback, entry.get("fallback"))
                 self.assertEqual(press.timed_from_end, entry["timed_from_end"])
-                self.assertEqual(press.end_read_after, entry["end_read_after"])
-                self.assertEqual(press.aim_end_ms, entry["aim_end_ms"])
+                self.assertEqual(press.room_ms, entry["room_ms"])
                 self.assertEqual(press.lanes, [chord.lanes[g] for g in entry["gems"]])
+        # The Freak file holds presses with no aim, so the None side is read.
+        self.assertTrue([p for p in loaded if p.aim_ms is None])
 
-    def test_each_press_keeps_its_rule_and_the_end_read_lands_on_the_first_press(self):
-        # Every press keeps the rule the file gives it. A chord whose `reads`
-        # names an end read hands that read's planned end to its earliest
-        # press only, the one play_chords reads the game's end after.
+    def test_each_press_keeps_its_rule(self):
+        # Every press keeps the rule the file gives it, in the file's order.
         doc = _read_json(_FREAK_SCHEDULE)
-        rows = {row["index"]: row for row in doc["chords"]}
         entries = {}
         for entry in doc["presses"]:
             entries.setdefault(entry["chord"], []).append(entry)
-        read_chords = 0
         for chord in play_chart.load_schedule(_FREAK_SCHEDULE).chords:
             mine = entries.get(chord.index, [])
             self.assertEqual([p.rule for p in chord.presses], [e["rule"] for e in mine],
                              chord.index)
-            reads = rows[chord.index]["reads"]
-            if not reads or not mine:
-                self.assertTrue(all(p.planned_end_ms is None for p in chord.presses),
-                                chord.index)
-                continue
-            read_chords += 1
-            first = min(range(len(mine)), key=lambda k: rows[chord.index]["ms"] + mine[k]["aim_ms"])
-            self.assertEqual([p.planned_end_ms for p in chord.presses],
-                             [reads[0]["planned_end_ms"] if k == first else None
-                              for k in range(len(mine))], chord.index)
-        # The Freak file reads an end after chord 263's anchor press.
-        self.assertGreater(read_chords, 0)
 
     def test_a_declined_chord_sends_its_kept_gems(self):
         # Every chord the file marks declined (a skipped fill) sends the gems
-        # its `kept_gems` names and no other, and each of its presses is
-        # marked declined. tools/replay_schedule.cpp picks the kept gems.
+        # its file presses name and no other, and each of its presses is
+        # marked declined. tools/replay_schedule.cpp picks which gems those
+        # presses keep.
         doc = _read_json(_FREAK_SCHEDULE)
-        rows = {row["index"]: row for row in doc["chords"]}
         declined = [c for c in play_chart.load_schedule(_FREAK_SCHEDULE).chords if c.declined]
         # The Freak path passes over fills: the file has declined chords.
         self.assertEqual(len(declined), sum(1 for row in doc["chords"] if row["declined"]))
         self.assertTrue(declined)
         for chord in declined:
-            kept = [chord.lanes[g] for g in rows[chord.index]["kept_gems"]]
+            kept = [chord.lanes[g] for e in doc["presses"] if e["chord"] == chord.index
+                    for g in e["gems"]]
             self.assertEqual(sorted(lane for p in chord.presses for lane in p.lanes),
                              sorted(kept), chord.index)
             self.assertTrue(all(p.declined for p in chord.presses), chord.index)
@@ -201,36 +176,20 @@ class LoadScheduleTest(unittest.TestCase):
         self.assertEqual(len(schedule.activations), len(doc["activations"]))
         for act, entry in zip(schedule.activations, doc["activations"]):
             self.assertEqual(act.sp_ready_ms, entry["sp_ready_ms"])
-            self.assertEqual(act.read_end_after, entry["read_end_after"])
+            self.assertEqual(act.chord, entry["chord"])
+            self.assertEqual(act.clamp_tick, entry["clamp_tick"])
 
     def test_press_plan_returns_the_presses_in_firing_order(self):
+        # Firing order is Press.plan_ms: the judge target, or a press with
+        # no aim's band front edge.
         chords = play_chart.load_schedule(_FREAK_SCHEDULE).chords
         plan = play_chart.press_plan(chords)
-        self.assertEqual(sorted(plan, key=lambda p: p.at_ms), plan)
+        self.assertEqual(sorted(plan, key=lambda p: p.plan_ms), plan)
         self.assertEqual(len(plan), len(_read_json(_FREAK_SCHEDULE)["presses"]))
-
-    def test_a_refusal_in_the_file_stops_the_load_quoting_it(self):
-        # The real Freak file loads; the same file with refusals in it does
-        # not, and the error names the file and keeps every refusal, not only
-        # the first.
-        doc = _read_json(_FREAK_SCHEDULE)
-        self.assertEqual(doc["refusals"], [])
-        play_chart.load_schedule(_FREAK_SCHEDULE)
-        doc["refusals"] = ["no chord at skipped fill A", "no chord at skipped fill B"]
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "refused_schedule.json")
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(doc, f)
-            with self.assertRaises(ValueError) as caught:
-                play_chart.load_schedule(path)
-        message = str(caught.exception)
-        self.assertIn(path, message)
-        for refusal in doc["refusals"]:
-            self.assertIn(refusal, message)
 
     def test_an_infeasible_squeeze_stops_the_load_naming_it(self):
         doc = _schedule_of(_DUMP)
-        doc["activations"] = [{"index": 0, "chord": 38, "read_end_after": 38,
+        doc["activations"] = [{"index": 0, "chord": 38, "clamp_tick": None,
                                "sp_ready_ms": None, "squeezes": [
                                    {"chord": 91, "kind": "SqOut", "feasible": False,
                                     "anchor_room_ms": -1.5, "squeeze_room_ms": -2.5,
@@ -258,11 +217,11 @@ class LoadScheduleTest(unittest.TestCase):
         infeasible squeeze."""
         doc = _schedule_of(_DUMP)
         doc["activations"] = [
-            {"index": 0, "chord": 38, "read_end_after": 38, "sp_ready_ms": None,
+            {"index": 0, "chord": 38, "clamp_tick": None, "sp_ready_ms": None,
              "squeezes": [{"chord": 45, "kind": "SqOut", "feasible": True,
                            "anchor_room_ms": 1.5, "squeeze_room_ms": 2.5,
                            "safe_ms": 4.0}]},
-            {"index": 1, "chord": 91, "read_end_after": 91, "sp_ready_ms": None,
+            {"index": 1, "chord": 91, "clamp_tick": None, "sp_ready_ms": None,
              "squeezes": [{"chord": 95, "kind": "SqIn", "feasible": False,
                            "anchor_room_ms": -1.5, "squeeze_room_ms": -2.5,
                            "safe_ms": -4.0}]}]
@@ -567,8 +526,29 @@ def _recorded_end_ms(path, chart_ms):
     return None if end_s is None else C.s_to_ms(end_s)
 
 
+def _keys_route_chords(chords):
+    """`chords` without the chords that hold a press with no aim. The keys
+    route (play_chords) refuses those, and only the kit agent presses them
+    (KitEntryTest covers that route, and the refusal), so a test of the keys
+    route's own behaviour plays a real schedule with them taken out. No
+    press gets an aim it was not given."""
+    return [c for c in chords if all(p.aim_ms is not None for p in c.presses)]
+
+
 def _freak_chords():
-    return play_chart.load_schedule(_FREAK_SCHEDULE).chords
+    """The Freak schedule's chords, cut for the keys route (_keys_route_chords)."""
+    return _keys_route_chords(play_chart.load_schedule(_FREAK_SCHEDULE).chords)
+
+
+def _mouths_chords():
+    """The Mouths schedule's chords, cut for the keys route (_keys_route_chords)."""
+    return _keys_route_chords(play_chart.load_schedule(_MOUTHS_SCHEDULE).chords)
+
+
+def _press_of_all(chords, index):
+    """Chord `index`'s presses in `chords`, in firing order."""
+    return sorted((p for c in chords if c.index == index for p in c.presses),
+                  key=lambda p: p.plan_ms)
 
 
 def _plan_parts(chords):
@@ -578,16 +558,13 @@ def _plan_parts(chords):
             for p in (head, *later)]
 
 
-def _play_recorded(path, sent=None, chords=None, press=None, read_end=False, **kwargs):
-    """play_chords over `chords` (the Freak schedule when None) on the
-    recording at `path`, on the recording's own timer (_RecordedGame's
-    `now` and `sleep`). The default `press` only notes each chord's keys in
-    `sent`, since no key may reach a window from a test. With `read_end`,
-    the run reads the game's end from the recording too. The time it gives
-    back is how long the run took on that timer."""
+def _play_recorded(path, sent=None, chords=None, press=None, **kwargs):
+    """play_chords over `chords` (the Freak schedule's, _freak_chords, when
+    None) on the recording at `path`, on the recording's own timer
+    (_RecordedGame's `now` and `sleep`). The default `press` only notes each
+    chord's keys in `sent`, since no key may reach a window from a test. The
+    time it gives back is how long the run took on that timer."""
     game = _RecordedGame(path)
-    if read_end:
-        kwargs["read_sp_end"] = game.read_sp_end
     sent = [] if sent is None else sent
     chords = _freak_chords() if chords is None else chords
     if press is None:
@@ -1099,14 +1076,13 @@ class PressLogWriterTest(unittest.TestCase):
 _MOUTHS_SCHEDULE = os.path.join(_HERE, "mouths_refine_schedule.json")
 
 
-def _play_schedule(chords, read_sp_end=None):
+def _play_schedule(chords):
     """A run of `chords` on the fakes, from a second before the first chord."""
     wall = _FakeTime()
     game = _FakeGame()
     result = play_chart.play_chords(
         chords, _FakeSongClock(wall, start_s=chords[0].ms / 1000 - 1.0), game.read_score,
-        game.press, now=wall.now, sleep=wall.sleep, out=io.StringIO(), cap_s=600.0,
-        read_sp_end=read_sp_end)
+        game.press, now=wall.now, sleep=wall.sleep, out=io.StringIO(), cap_s=600.0)
     return result, game
 
 
@@ -1221,7 +1197,9 @@ class SplitSendTest(unittest.TestCase):
         messages = {}
         # (chord, group) -> the key of the message that holds that group.
         holder = {}
-        for entry in sorted(_read_json(_MOUTHS_SCHEDULE)["presses"],
+        # The file's presses of the chords the keys route played.
+        for entry in sorted((e for e in _read_json(_MOUTHS_SCHEDULE)["presses"]
+                             if e["chord"] in lanes),
                             key=lambda e: (e["chord"], e["group"])):
             groups = [lanes[entry["chord"]][g] for g in entry["gems"]]
             if entry["follows"] is None:
@@ -1347,92 +1325,6 @@ class ScoredBetweenTest(unittest.TestCase):
         self.assertTrue([r for r in result.rows if "scored_between" in r])
         for row, written in zip(result.rows, table):
             self.assertEqual(written, {c: str(row[c]) if c in row else "" for c in header})
-
-
-class ReadEndTest(unittest.TestCase):
-    """play_chords reads the game's end after each chord whose `reads` names
-    an activation, and retime_from_end moves the presses the schedule times
-    from that read (their `end_read_after`), on the Freak fixture schedule
-    (design point 1 of the player-limits plan)."""
-
-    def _chords(self):
-        return play_chart.load_schedule(_FREAK_SCHEDULE).chords
-
-    # A hand-picked test input: how much later than the file planned the
-    # game's end reads at every read.
-    READ_LATE_MS = 3.0
-
-    def test_an_end_read_later_moves_each_press_timed_from_it_by_its_own_end(self):
-        from tools.ch_probe import constants as C
-        chords = self._chords()
-        doc = _read_json(_FREAK_SCHEDULE)
-        planned = {row["index"]: row["reads"][0]["planned_end_ms"]
-                   for row in doc["chords"] if row["reads"]}
-        read_ms = {index: ms + self.READ_LATE_MS for index, ms in planned.items()}
-        # The run reads the game's end after each read chord in turn.
-        later = iter([C.ms_to_s(read_ms[index]) for index in sorted(read_ms)])
-        result, _game = _play_schedule(chords, lambda: next(later))
-        self.assertEqual(result.stop, "done")
-        # Each chord the file's `reads` lists holds its read; no other row does.
-        reads = {r["index"]: r["end_read_ms"] for r in result.rows if "end_read_ms" in r}
-        self.assertEqual(set(reads), set(read_ms))
-        for index, ms in reads.items():
-            self.assertAlmostEqual(ms, read_ms[index], delta=0.01, msg=index)
-        # Each row leads by its press's aim with the sign turned. A press
-        # timed from a read has its band moved to its own end now, which
-        # play_chart.own_end_now_ms works out from the file's fields, and is
-        # aimed at the band's middle.
-        plan = {(p.index, p.aim_ms): p for p in play_chart.press_plan(chords)}
-        entries = {}
-        for entry in doc["presses"]:
-            entries.setdefault(entry["chord"], []).append(entry)
-        timed = 0
-        for index, mine in entries.items():
-            leads = []
-            for e in mine:
-                aim = e["aim_ms"]
-                if e["end_read_after"] is not None:
-                    timed += 1
-                    read = read_ms[e["end_read_after"]]
-                    # A late gem's fallback acts only on a read past its
-                    # if_end_after_ms; below that the press keeps its move.
-                    block = e.get("fallback")
-                    if block is not None:
-                        self.assertIn(block["action"], ("join_group", "end_band"), index)
-                        self.assertLessEqual(read, block["if_end_after_ms"], index)
-                    low, high = e["read_range_ms"] or (None, None)
-                    self.assertTrue((low is None or low <= read) and (high is None or read <= high))
-                    press = plan[(index, e["aim_ms"])]
-                    band = _band_for(press, play_chart.own_end_now_ms(press, read))
-                    aim = (band["from_ms"] + band["to_ms"]) / 2 - press.chart_ms
-                leads.append(-aim)
-            got = [r["lead_ms"] for r in _rows_of(result, index)]
-            self.assertEqual(len(got), len(leads), index)
-            for g, want in zip(sorted(got), sorted(leads)):
-                self.assertAlmostEqual(g, want, places=6, msg=index)
-        self.assertTrue(timed)
-
-    def test_retime_from_end_moves_only_that_activations_presses(self):
-        # The Freak plan, with chord 263's end read 3 ms after the end the
-        # file planned for it.
-        plan = play_chart.press_plan(self._chords())
-        (reader,) = [p for p in plan if p.index == 263 and p.planned_end_ms is not None]
-        read_ms = reader.planned_end_ms + 3.0
-        moved = play_chart.retime_from_end(plan, 263, read_ms)
-        self.assertEqual(len(moved), len(plan))
-        own = [p for p in moved if p.end_read_after == 263]
-        self.assertTrue(own)
-        # The presses timed from that read carry it and fire at a new time.
-        before = {(p.index, p.group): p for p in plan}
-        for p in own:
-            self.assertEqual(p.aim_end_ms, read_ms)
-            self.assertNotEqual(p.at_ms, before[(p.index, p.group)].at_ms)
-        # Every other press, those of the other activations among them, is
-        # the plan's own.
-        others = [p for p in moved if p.end_read_after != 263]
-        self.assertTrue([p for p in others if p.end_read_after is not None])
-        self.assertEqual(sorted(others, key=lambda p: p.at_ms),
-                         [p for p in plan if p.end_read_after != 263])
 
 
 class LivePressTest(unittest.TestCase):
@@ -1566,631 +1458,6 @@ def _press_of(chords, index, rule=None):
     return found[0]
 
 
-def _band_for(press, own_now_ms):
-    """The band design (c) of the squeeze timing plan gives `press`, timed
-    from an end, once its own end is `own_now_ms`. A late gem (the schedule
-    marks its lower edge strict) runs from its own end to its window's back
-    edge; every other press runs from its window's front edge to its own
-    end, stopped at the back edge. None when that band is empty."""
-    if press.band["from_strict"]:
-        return {"from_ms": own_now_ms, "to_ms": press.window_to_ms, "from_strict": True}
-    if own_now_ms < press.window_from_ms:
-        return None
-    return {"from_ms": press.window_from_ms, "to_ms": min(own_now_ms, press.window_to_ms),
-            "from_strict": False}
-
-
-def _assert_aimed_in_band(test, press, moved, own_now_ms):
-    """`moved`, `press` after a read put its own end at `own_now_ms`,
-    carries _band_for's band and is aimed at its middle; with no band it
-    is aimed at its window's front edge and says no_frame_in_band."""
-    band = _band_for(press, own_now_ms)
-    test.assertEqual(moved.band, band, press.index)
-    if band is None:
-        test.assertEqual(moved.at_ms, press.window_from_ms, press.index)
-        test.assertTrue(moved.no_frame_in_band, press.index)
-    else:
-        test.assertAlmostEqual(moved.at_ms, (band["from_ms"] + band["to_ms"]) / 2,
-                               delta=1e-9, msg=press.index)
-        test.assertFalse(moved.no_frame_in_band, press.index)
-
-
-def _reads(chords, overrides):
-    """A read_sp_end for a run of `chords`: each read gives the planned end
-    of the chord it is read after, in seconds, except the chords in
-    `overrides`, whose read gives that many ms instead (a float, read as
-    exactly that ms by _clock_s_at)."""
-    planned = [p for p in play_chart.press_plan(chords) if p.planned_end_ms is not None]
-    ends = [overrides.get(p.index, p.planned_end_ms) for p in planned]
-    values = iter([_clock_s_at(ms) for ms in ends])
-    return lambda: next(values)
-
-
-class ReadAfterAnchorTest(unittest.TestCase):
-    """play_chords reads the game's end after each chord the schedule's
-    `reads` names, the activation's own and its `read_end_after` chord, and
-    retime_from_end moves each press timed from a read by how far its own
-    end moves, own_end_now_ms of that read minus the press's `own_end_ms`
-    (design points 4 and 7 of
-    docs/superpowers/plans/2026-11-08-replay-press-schedule.md and design
-    point 3 of
-    `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`)).
-    On the Freak
-    fixture, activation 0 starts on chord 232 and is read again after 263;
-    387's late press is timed from the read after 263."""
-
-    def _chords(self):
-        return play_chart.load_schedule(_FREAK_SCHEDULE).chords
-
-    def _run(self, overrides):
-        chords = self._chords()
-        result, game = _play_schedule(chords, _reads(chords, overrides))
-        self.assertEqual(result.stop, "done")
-        return result
-
-    def test_the_end_is_read_after_the_anchor_chord_not_only_the_activation(self):
-        # The file's activation 0 starts on one chord and names the anchor
-        # chord after which its end is read again; 387's late gem is timed
-        # from that second read. The two reads are the real run ls-f1-run1's
-        # ends after each chord, and they differ.
-        chords = self._chords()
-        (act,) = [a for a in _read_json(_FREAK_SCHEDULE)["activations"] if a["index"] == 0]
-        start, anchor = act["chord"], act["read_end_after"]
-        late = _press_of(chords, 387)
-        self.assertEqual(late.end_read_after, anchor)
-        chord_ms = {c.index: c.ms for c in chords}
-        recorded = {start: _recorded_end_ms(_F1_READ_232, chord_ms[start]),
-                    anchor: _recorded_end_ms(_F1_READ_263, chord_ms[anchor])}
-        self.assertNotAlmostEqual(recorded[start], recorded[anchor], delta=1.0)
-        result = self._run(recorded)
-        # The run reads after every chord the plan reads after, and logs the
-        # game's answer.
-        reads = {r["index"]: r["end_read_ms"] for r in result.rows if "end_read_ms" in r}
-        planned = {p.index for p in play_chart.press_plan(chords) if p.planned_end_ms is not None}
-        self.assertEqual(set(reads), planned)
-        for index, read_ms in recorded.items():
-            self.assertAlmostEqual(reads[index], read_ms, delta=1e-6, msg=index)
-        # 387's band moves to its own end at the anchor's read, not the
-        # start's, and the press is aimed at the band's middle.
-        def lead_at(read_ms):
-            band = _band_for(late, play_chart.own_end_now_ms(late, read_ms))
-            return late.chart_ms - (band["from_ms"] + band["to_ms"]) / 2
-        (row,) = _rows_of(result, 387)
-        self.assertAlmostEqual(row["lead_ms"], lead_at(recorded[anchor]), places=6)
-        self.assertNotAlmostEqual(row["lead_ms"], lead_at(recorded[start]), delta=1.0)
-        # The start's read moves nothing: the anchor's presses keep the file's aims.
-        self.assertEqual([round(r["lead_ms"], 6) for r in _rows_of(result, anchor)],
-                         [round(-p.aim_ms, 6) for p in _press_of_all(chords, anchor)])
-
-    def test_a_read_equal_to_aim_end_moves_nothing(self):
-        # retime_from_end, the move play_chords makes after each read, given
-        # the end the Freak file plans for the read after 263: 387's late
-        # press keeps the file's aim and fires when the file says.
-        late = _press_of(self._chords(), 387)
-        self.assertEqual(late.end_read_after, 263)
-        (moved,) = play_chart.retime_from_end([late], 263, late.aim_end_ms)
-        self.assertEqual((moved.aim_ms, moved.at_ms), (late.aim_ms, late.at_ms))
-
-    def test_each_press_moves_by_its_own_end(self):
-        # Mouths chords 431 (a squeeze-in) and 465 (an sp_end press) are both
-        # timed from the read after 340, each with its own end fields in the
-        # file. The read is the real run ls-r1-run1's end after 340. Each
-        # press's own end moves from the file's stored own end by the file's
-        # ratio for the read's side of the stored read end, and the press's
-        # band moves with its own end, the press aimed at its middle.
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        squeeze, sp_end = _press_of(chords, 431), _press_of(chords, 465)
-        after = squeeze.end_read_after
-        self.assertEqual(sp_end.end_read_after, after)
-        (reader_ms,) = [c.ms for c in chords if c.index == after]
-        read_ms = _recorded_end_ms(_R1_READ_340, reader_ms)
-        raw = {e["chord"]: e for e in _read_json(_MOUTHS_SCHEDULE)["presses"]
-               if e["chord"] in (squeeze.index, sp_end.index)}
-        moved = {p.index: p for p in play_chart.retime_from_end([squeeze, sp_end], after, read_ms)}
-        shifts = {}
-        for press in (squeeze, sp_end):
-            file = raw[press.index]
-            side = "late" if read_ms >= file["read_stored_end_ms"] else "early"
-            now = moved[press.index]
-            self.assertIsNone(now.retimed, press.index)
-            self.assertAlmostEqual(now.own_end_ms - file["own_stored_end_ms"],
-                                   file["conversion"][side] * (read_ms - file["read_stored_end_ms"]),
-                                   delta=1e-9, msg=press.index)
-            shifts[press.index] = now.at_ms - press.at_ms
-            _assert_aimed_in_band(self, press, now, now.own_end_ms)
-        # Each press moved by its own end, not the other press's.
-        self.assertNotAlmostEqual(shifts[squeeze.index], shifts[sp_end.index], delta=1e-6)
-
-    def test_no_activation_read_leaves_the_plan(self):
-        # In the real run ls-f1-run1 no Star Power was active when the
-        # schedule reads the end after chord 1302, and chord 1369's press is
-        # timed from that read. The run plays the recording's clock, score
-        # and end from before 1302 until the clock passes 1369's last send.
-        chords = self._chords()
-        late = _press_of(chords, 1369)
-        self.assertEqual(late.end_read_after, 1302)
-        (reader_ms,) = [c.ms for c in chords if c.index == 1302]
-        self.assertIsNone(_recorded_end_ms(_F1_NO_READ_1302, reader_ms))
-        result, _sent, _out, _took, _chords = _play_recorded(
-            _F1_NO_READ_1302, chords=chords, read_end=True,
-            cap_s=_cap_until_clock_passes(_F1_NO_READ_1302, late.window_to_ms))
-        self.assertEqual(result.stop, "cap")
-        self.assertEqual([r["end_read_ms"] for r in _rows_of(result, 1302) if "end_read_ms" in r],
-                         [play_chart.NO_ACTIVATION_READ])
-        (row,) = _rows_of(result, 1369)
-        self.assertEqual(row["lead_ms"], -late.aim_ms)
-        self.assertNotIn("retimed", row)
-
-
-def _press_of_all(chords, index):
-    """Chord `index`'s presses in `chords`, in firing order."""
-    return sorted((p for c in chords if c.index == index for p in c.presses),
-                  key=lambda p: p.at_ms)
-
-
-class FallbackTest(unittest.TestCase):
-    """A moved press with a `fallback` does what the block says at the
-    block's threshold, and its row says so in `retimed` (design point 5 of
-    docs/superpowers/plans/2026-11-08-replay-press-schedule.md, and its
-    question 3 (a) for the squeeze-in). The fixtures give the thresholds:
-    Freak 387's and 1144's `if_end_after_ms`, Mouths 740's (whose late gem
-    joins gems 1 and 2) and Mouths 431's `if_end_before_ms`. The reads after
-    Freak 263 and Mouths 340 and 704 are the ends real runs recorded."""
-
-    def _run(self, path, overrides):
-        chords = play_chart.load_schedule(path).chords
-        result, game = _play_schedule(chords, _reads(chords, overrides))
-        self.assertEqual(result.stop, "done")
-        return chords, result, game
-
-    def test_a_recorded_read_later_than_planned_moves_the_late_gem_by_its_own_end(self):
-        # The real run ls-f1-run1's end after Freak chord 263, which chord
-        # 387's late gem is timed from: later than the file planned, and
-        # before the gem's threshold, so the gem stays late and moves.
-        chords = play_chart.load_schedule(_FREAK_SCHEDULE).chords
-        late = _press_of(chords, 387)
-        self.assertEqual(late.end_read_after, 263)
-        (reader_ms,) = [c.ms for c in chords if c.index == 263]
-        read_ms = _recorded_end_ms(_F1_READ_263, reader_ms)
-        self.assertGreater(read_ms, late.aim_end_ms)
-        self.assertLess(read_ms, late.fallback["if_end_after_ms"])
-        (moved,) = [p for p in play_chart.retime_from_end(play_chart.press_plan(chords), 263,
-                                                          read_ms) if p.index == 387]
-        self.assertEqual(moved.retimed, play_chart.RETIMED_LATE)
-        _assert_aimed_in_band(self, late, moved, play_chart.own_end_now_ms(late, read_ms))
-        self.assertGreater(moved.at_ms, late.at_ms)
-
-    def test_a_read_end_past_the_threshold_gives_a_lone_late_gem_an_end_band(self):
-        # A read after Freak chord 1062, which chord 1144's late gem is
-        # timed from, 5 ms past the gem's threshold (a hand-picked input:
-        # the end the real run ls-f1-run1 read there is before the
-        # judge-time schedule's threshold). Its chord
-        # has no inside group, so its block is `end_band`: the gem goes down
-        # alone, on a band from its window's front edge to its own end as
-        # the read moved it, aimed at the band's middle, and its row carries
-        # the block's word. (A read before a threshold is the two
-        # recorded-read tests' case.)
-        chords = play_chart.load_schedule(_FREAK_SCHEDULE).chords
-        late = _press_of(chords, 1144)
-        block = late.fallback
-        self.assertEqual(block["action"], play_chart.FALLBACK_END_BAND)
-        self.assertNotIn("before_end_ms", block)
-        read_ms = block["if_end_after_ms"] + 5.0
-        self.assertTrue(play_chart._in_read_range(late, read_ms))
-        _c, past, _g = self._run(_FREAK_SCHEDULE, {late.end_read_after: read_ms})
-        (row,) = _rows_of(past, 1144)
-        self.assertEqual(row["retimed"], block["retimed"])
-        own_now_ms = play_chart.own_end_now_ms(late, read_ms)
-        self.assertNotAlmostEqual(own_now_ms, late.own_end_ms, delta=1.0)
-        to_ms = min(own_now_ms, late.window_to_ms)
-        self.assertAlmostEqual(row["lead_ms"],
-                               late.chart_ms - (late.window_from_ms + to_ms) / 2, delta=1e-6)
-
-    def test_a_recorded_read_before_the_threshold_keeps_the_late_gem_apart(self):
-        # The real run ls-r1-run1's end after Mouths chord 704, which chord
-        # 740's late gem is timed from: before the gem's threshold, so it
-        # stays late, out of the inside group its fallback names.
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        late = _press_of(chords, 740, "squeeze_out_late")
-        inside = _press_of(chords, 740, "squeeze_out_inside")
-        self.assertEqual(late.end_read_after, 704)
-        (reader_ms,) = [c.ms for c in chords if c.index == 704]
-        read_ms = _recorded_end_ms(_R1_READ_704, reader_ms)
-        self.assertLess(read_ms, late.fallback["if_end_after_ms"])
-        moved = {p.rule: p for p in play_chart.retime_from_end([inside, late], 704, read_ms)}
-        self.assertEqual(moved[late.rule].retimed, play_chart.RETIMED_LATE)
-        self.assertEqual(moved[late.rule].lanes, late.lanes)
-        _assert_aimed_in_band(self, late, moved[late.rule],
-                              play_chart.own_end_now_ms(late, read_ms))
-        self.assertIsNone(moved[inside.rule].retimed)
-        self.assertEqual(moved[inside.rule].lanes, inside.lanes)
-
-    def test_a_squeeze_in_with_a_recorded_read_past_its_threshold_stays_timed(self):
-        # The real run ls-r1-run1's end after Mouths chord 340, which chord
-        # 431's squeeze-in is timed from: not before the threshold its plain
-        # fallback names, so its band moves to its own end and it is not
-        # pressed plain.
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        squeeze = _press_of(chords, 431)
-        self.assertEqual(squeeze.end_read_after, 340)
-        (reader_ms,) = [c.ms for c in chords if c.index == 340]
-        read_ms = _recorded_end_ms(_R1_READ_340, reader_ms)
-        self.assertGreaterEqual(read_ms, squeeze.fallback["if_end_before_ms"])
-        (moved,) = play_chart.retime_from_end([squeeze], 340, read_ms)
-        self.assertIsNone(moved.retimed)
-        _assert_aimed_in_band(self, squeeze, moved, play_chart.own_end_now_ms(squeeze, read_ms))
-
-    def test_a_block_with_another_action_is_refused(self):
-        # A test input: an action name the schedule writer never writes.
-        action = "drop"
-        late = _press_of(play_chart.load_schedule(_FREAK_SCHEDULE).chords, 1144)
-        import dataclasses
-        odd = dataclasses.replace(late, fallback={**late.fallback, "action": action})
-        with self.assertRaises(ValueError) as caught:
-            play_chart.retime_from_end([odd], late.end_read_after, late.aim_end_ms)
-        # The refusal names the chord and the action it does not know.
-        said = str(caught.exception)
-        self.assertRegex(said, rf"\b{late.index}\b")
-        self.assertIn(repr(action), said)
-
-def _timed_press(index=5, chart_ms=1010.0, lanes=(Lane.RED,), read_after=4, side_ms=50.0,
-                 rule="sp_end", **fields):
-    """A hand-built end-band press timed from the read after chord
-    `read_after`, with hand-picked test inputs: a window `side_ms` either
-    side of `chart_ms`, and a band from the window's front edge to the
-    press's `own_end_ms`, aimed at its middle. `fields` gives its
-    END_FIELDS, `aim_end_ms` and `fallback`."""
-    window_from, window_to = chart_ms - side_ms, chart_ms + side_ms
-    band = {"from_ms": window_from, "to_ms": min(fields["own_end_ms"], window_to),
-            "from_strict": False}
-    return play_chart.Press(
-        index=index, chart_ms=chart_ms, aim_ms=(band["from_ms"] + band["to_ms"]) / 2 - chart_ms,
-        lanes=list(lanes), dynamics=["none"] * len(lanes), axes=None, declined=False,
-        rule=rule, band=band, window_from_ms=window_from, window_to_ms=window_to,
-        end_read_after=read_after, **fields)
-
-
-class ConversionRetimeTest(unittest.TestCase):
-    """retime_from_end moves a press by how far its own end moved, through
-    the file's conversion, never one for one with the read (design points 3
-    and 5 of
-    `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`))."""
-
-    def test_pitch_dark_chord_644_moves_by_the_conversion(self):
-        # Chord 644's squeeze-in in hydra_replay's Pitch Dark schedule, moved
-        # by the end the real run pitch-dark-run1 read after the chord it is
-        # timed from. Its ratio is not one for one, so its own end moves by
-        # the file's ratio times how far the read is from the stored read end.
-        chords = play_chart.load_schedule(_PITCH_DARK_SCHEDULE).chords
-        press = _press_of(chords, 644, "squeeze_in")
-        (file,) = [e for e in _read_json(_PITCH_DARK_SCHEDULE)["presses"]
-                   if e["chord"] == press.index and e["rule"] == press.rule]
-        with open(_PD_READ_466, encoding="utf-8", newline="") as f:
-            (logged,) = [r for r in csv.DictReader(f) if int(r["index"]) == press.end_read_after]
-        read_ms = float(logged["end_read_ms"])
-        side = "late" if read_ms >= file["read_stored_end_ms"] else "early"
-        self.assertNotAlmostEqual(file["conversion"][side], 1.0, delta=1e-3)
-        (moved,) = play_chart.retime_from_end([press], press.end_read_after, read_ms)
-        self.assertIsNone(moved.retimed)
-        self.assertEqual(moved.aim_end_ms, read_ms)
-        self.assertAlmostEqual(moved.own_end_ms - file["own_stored_end_ms"],
-                               file["conversion"][side] * (read_ms - file["read_stored_end_ms"]),
-                               delta=1e-9)
-        _assert_aimed_in_band(self, press, moved, moved.own_end_ms)
-        # Not one for one with the read: that would move its own end by the
-        # read minus the planned read.
-        self.assertNotAlmostEqual(moved.own_end_ms - file["own_end_ms"],
-                                  read_ms - file["aim_end_ms"], delta=0.1)
-
-    def _sided(self, **more):
-        # The press's own end, 1000 ms, sits inside its window (960 to
-        # 1060 ms), so a read either side moves the band's upper edge.
-        return _timed_press(aim_end_ms=500.0, own_end_ms=1000.0, read_stored_end_ms=500.0,
-                            own_stored_end_ms=1000.0, conversion={"early": 0.5, "late": 2.0},
-                            read_range_ms=None, **more)
-
-    def test_a_read_before_the_stored_end_takes_early_and_after_takes_late(self):
-        press = self._sided()
-        # 10 ms early at 0.5 puts the own end 5 ms earlier; 10 ms late at 2
-        # puts it 20 ms later. The band's upper edge is the own end.
-        (early,) = play_chart.retime_from_end([press], 4, 490.0)
-        self.assertAlmostEqual(early.band["to_ms"], 995.0, delta=1e-9)
-        _assert_aimed_in_band(self, press, early, 995.0)
-        (late,) = play_chart.retime_from_end([press], 4, 510.0)
-        self.assertAlmostEqual(late.band["to_ms"], 1020.0, delta=1e-9)
-        _assert_aimed_in_band(self, press, late, 1020.0)
-        (at,) = play_chart.retime_from_end([press], 4, 500.0)
-        self.assertEqual((at.at_ms, at.band), (press.at_ms, press.band))
-
-
-class SamePadFloorTest(unittest.TestCase):
-    """A press with a judge_after_ms (TM-50: an earlier chord's press on the
-    same pad may be judged until then) is never sent at or before that time,
-    whatever band retime_from_end rebuilds. Every number is a hand-picked
-    test input: the window is 960 to 1060 ms and the floor 980 ms."""
-
-    FLOOR = 980.0
-
-    def _press(self, **more):
-        fields = dict(aim_end_ms=1000.0, own_end_ms=1000.0, read_stored_end_ms=1000.0,
-                      own_stored_end_ms=1000.0, conversion={"early": 1.0, "late": 1.0},
-                      read_range_ms=None, judge_after_ms=self.FLOOR)
-        fields.update(more)
-        return _timed_press(**fields)
-
-    def _after_floor(self, moved):
-        self.assertIsNotNone(moved.band)
-        self.assertEqual(moved.band["from_ms"], self.FLOOR)
-        self.assertTrue(moved.band["from_strict"])
-        self.assertGreaterEqual(moved.at_ms, self.FLOOR)
-
-    def test_the_load_reads_the_floor_and_an_older_file_has_none(self):
-        chords = play_chart.load_schedule(_PITCH_DARK_SCHEDULE).chords
-        self.assertTrue(all(p.judge_after_ms is None for c in chords for p in c.presses))
-
-    def test_an_end_band_starts_at_the_floor_strict_and_aims_at_its_middle(self):
-        (moved,) = play_chart.retime_from_end([self._press()], 4, 1010.0)
-        self._after_floor(moved)
-        self.assertEqual(moved.band["to_ms"], 1010.0)
-        self.assertAlmostEqual(moved.at_ms, (self.FLOOR + 1010.0) / 2, delta=1e-9)
-        self.assertFalse(moved.no_frame_in_band)
-
-    def test_an_end_before_the_floor_goes_after_the_floor_not_at_the_front_edge(self):
-        # The read puts the own end at 970 ms: inside the window, before the
-        # floor, so the floored band is empty.
-        (moved,) = play_chart.retime_from_end([self._press()], 4, 970.0)
-        self._after_floor(moved)
-        self.assertEqual(moved.band["to_ms"], moved.window_to_ms)
-        self.assertEqual(moved.at_ms, self.FLOOR)
-        self.assertTrue(moved.no_frame_in_band)
-        # Without a floor the same read keeps its end-band from the front edge.
-        (plain,) = play_chart.retime_from_end([self._press(judge_after_ms=None)], 4, 970.0)
-        self.assertEqual(plain.band["from_ms"], plain.window_from_ms)
-
-    def test_a_late_gem_band_starts_at_the_floor_when_its_end_is_before_it(self):
-        press = self._press(rule="squeeze_out_late", own_end_ms=970.0, own_stored_end_ms=970.0)
-        press = play_chart.replace(press, band={"from_ms": 970.0, "to_ms": press.window_to_ms,
-                                                 "from_strict": True})
-        (moved,) = play_chart.retime_from_end([press], 4, 1000.0)
-        self._after_floor(moved)
-        self.assertEqual(moved.band["to_ms"], press.window_to_ms)
-
-    def test_a_plain_fallback_is_cut_at_the_floor(self):
-        block = {"if_end_before_ms": 990.0, "action": "plain", "aim_ms": 0.0, "retimed": "plain"}
-        press = self._press(rule="squeeze_in", fallback=block)
-        # The read puts the own end at 965 ms, before the threshold: plain.
-        (moved,) = play_chart.retime_from_end([press], 4, 965.0)
-        self.assertEqual(moved.retimed, "plain")
-        self._after_floor(moved)
-        self.assertEqual(moved.at_ms, moved.chart_ms)
-        # An aim at or before the floor moves to the floor.
-        early = self._press(rule="squeeze_in", fallback=dict(block, aim_ms=-40.0))
-        (moved,) = play_chart.retime_from_end([early], 4, 965.0)
-        self._after_floor(moved)
-        self.assertEqual(moved.at_ms, self.FLOOR)
-
-    def test_a_read_outside_its_range_takes_the_fallback_cut_at_the_floor(self):
-        block = {"if_end_before_ms": 990.0, "action": "plain", "aim_ms": -40.0, "retimed": "plain"}
-        press = self._press(rule="squeeze_in", fallback=block, read_range_ms=(995.0, 1005.0))
-        (moved,) = play_chart.retime_from_end([press], 4, 900.0)
-        self.assertEqual(moved.retimed, play_chart.RETIMED_RANGE)
-        self._after_floor(moved)
-
-
-
-class ReadRangeTest(unittest.TestCase):
-    """A read inside a press's `read_range_ms` moves it by the sum; one
-    outside takes its written fallback, or leaves it where the schedule put
-    it, and says `range` (design point 5 of
-    `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`)).
-    Every number is a hand-picked test input."""
-
-    RANGE = (990.0, 1010.0)
-
-    def _press(self, **more):
-        fields = dict(aim_end_ms=1000.0, own_end_ms=1000.0, read_stored_end_ms=1000.0,
-                      own_stored_end_ms=1000.0, conversion={"early": 1.0, "late": 1.0},
-                      read_range_ms=self.RANGE)
-        fields.update(more)
-        return _timed_press(**fields)
-
-    def test_a_read_just_inside_moves_by_the_sum(self):
-        press = self._press()
-        for read_ms in self.RANGE:
-            with self.subTest(read_ms):
-                (moved,) = play_chart.retime_from_end([press], 4, read_ms)
-                # Conversion 1: the own end moves with the read, and the
-                # band's upper edge with it.
-                _assert_aimed_in_band(self, press, moved, read_ms)
-                self.assertNotEqual(moved.at_ms, press.at_ms)
-                self.assertIsNone(moved.retimed)
-
-    def test_a_null_side_is_open(self):
-        for low, high, read_ms in ((None, 1010.0, -1e9), (990.0, None, 1e9)):
-            with self.subTest(low=low, high=high):
-                press = self._press(read_range_ms=(low, high))
-                (moved,) = play_chart.retime_from_end([press], 4, read_ms)
-                self.assertIsNone(moved.retimed)
-                (kept,) = play_chart.retime_from_end(
-                    [press], 4, 1010.01 if high is not None else 989.99)
-                self.assertEqual(kept.retimed, play_chart.RETIMED_RANGE)
-
-    def test_a_press_with_no_fallback_stays_unmoved(self):
-        press = self._press()
-        for read_ms in (self.RANGE[0] - 0.01, self.RANGE[1] + 0.01):
-            with self.subTest(read_ms):
-                (kept,) = play_chart.retime_from_end([press], 4, read_ms)
-                self.assertEqual(kept.at_ms, press.at_ms)
-                self.assertEqual(kept.retimed, play_chart.RETIMED_RANGE)
-
-    def test_a_squeeze_in_outside_is_pressed_plain(self):
-        # The Mouths fixture's squeeze-in, read just past its range's high
-        # side. The read is past the block's threshold too, so the threshold
-        # alone would leave it timed from the end: only the range sends it
-        # plain, at the block's aim.
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        press = _press_of(chords, 431, "squeeze_in")
-        block = press.fallback
-        read_ms = press.read_range_ms[1] + 0.01
-        self.assertEqual(block["action"], "plain")
-        self.assertGreater(read_ms, block["if_end_before_ms"])
-        (plain,) = play_chart.retime_from_end([press], press.end_read_after, read_ms)
-        self.assertEqual((plain.aim_ms, plain.retimed), (block["aim_ms"], play_chart.RETIMED_RANGE))
-
-    def test_a_squeeze_outs_late_gem_outside_joins_its_group(self):
-        # The Mouths fixture's squeeze-out at chord 740, read just below its
-        # range's low side. The read is below the late gem's threshold, so
-        # the threshold alone would leave the gem late: only the range joins
-        # it to its group, at the group's time.
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        group = _press_of(chords, 740, "squeeze_out_inside")
-        late = _press_of(chords, 740, "squeeze_out_late")
-        self.assertEqual(late.fallback["action"], "join_group")
-        read_ms = late.read_range_ms[0] - 0.01
-        self.assertLess(read_ms, late.fallback["if_end_after_ms"])
-        lanes = {c.index: c.lanes for c in chords}
-        (joined,) = play_chart.retime_from_end([group, late], late.end_read_after, read_ms,
-                                               lanes)
-        self.assertEqual(sorted(joined.lanes), sorted(group.lanes + late.lanes))
-        self.assertEqual(joined.at_ms, group.at_ms)
-        self.assertEqual(joined.retimed, play_chart.RETIMED_RANGE)
-
-
-class EndFieldsLoadTest(unittest.TestCase):
-    """load_schedule refuses a press with an `end_read_after` that lacks a
-    field of play_chart.END_FIELDS, naming it, so a file older than the
-    fields is never played (task T3 of
-    `docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md` (removed; `git show 48401572:docs/superpowers/plans/2026-11-13-schedule-reads-hydra-ratios.md`))."""
-
-    def _doc(self):
-        doc = _schedule_of(_DUMP)
-        doc["presses"][1].update({"end_read_after": 38, "aim_end_ms": 13000.0,
-                                  "own_end_ms": 13010.0, "read_stored_end_ms": 12990.0,
-                                  "own_stored_end_ms": 13005.0,
-                                  "conversion": {"early": 0.5, "late": 2.0},
-                                  "read_range_ms": [12900.0, 13100.0]})
-        return doc
-
-    def test_the_fields_are_read(self):
-        # The Mouths fixture's press at chord 465 has a different conversion
-        # on each side. What the run does with the loaded fields: a read at
-        # the file's stored read end puts the press's own end at the file's
-        # stored own end, a read either side of it moves the own end at that
-        # side's ratio, and a read past the range moves nothing.
-        raw = next(e for e in _read_json(_MOUTHS_SCHEDULE)["presses"] if e["chord"] == 465)
-        self.assertNotEqual(raw["conversion"]["early"], raw["conversion"]["late"])
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        press = _press_of(chords, 465)
-        after = press.end_read_after
-
-        def own_end_after(read_ms):
-            (moved,) = play_chart.retime_from_end([press], after, read_ms)
-            self.assertIsNone(moved.retimed)
-            _assert_aimed_in_band(self, press, moved, moved.own_end_ms)
-            return moved.own_end_ms
-
-        stored = raw["read_stored_end_ms"]
-        self.assertAlmostEqual(own_end_after(stored), raw["own_stored_end_ms"], delta=1e-9)
-        for side, step_ms in (("early", -10.0), ("late", 10.0)):
-            with self.subTest(side):
-                moved_ms = own_end_after(stored + step_ms) - raw["own_stored_end_ms"]
-                self.assertAlmostEqual(moved_ms, raw["conversion"][side] * step_ms, delta=1e-9)
-        (kept,) = play_chart.retime_from_end([press], after, raw["read_range_ms"][1] + 0.01)
-        self.assertEqual((kept.at_ms, kept.retimed), (press.at_ms, play_chart.RETIMED_RANGE))
-        # A press with no end_read_after is never moved by a read.
-        plain = next(p for c in chords for p in c.presses if p.end_read_after is None)
-        (unmoved,) = play_chart.retime_from_end([plain], after, stored + 10.0)
-        self.assertEqual(unmoved, plain)
-
-    def test_a_null_range_is_read_as_no_range(self):
-        doc = self._doc()
-        doc["presses"][1]["read_range_ms"] = None
-        chords = _write_and_load(doc, play_chart.load_schedule).chords
-        press = next(p for c in chords for p in c.presses if p.index == 41)
-        self.assertIsNone(press.read_range_ms)
-
-    def _refused(self, edit):
-        """The refusal of the Mouths fixture with `edit(entry)` applied to
-        its press at chord 465, an end-timed press, and that press's entry
-        number in `presses`. The intact fixture loads."""
-        play_chart.load_schedule(_MOUTHS_SCHEDULE)
-        doc = _read_json(_MOUTHS_SCHEDULE)
-        k = next(k for k, e in enumerate(doc["presses"]) if e["chord"] == 465)
-        self.assertIsNotNone(doc["presses"][k]["end_read_after"])
-        edit(doc["presses"][k])
-        with self.assertRaises(ValueError) as caught:
-            _write_and_load(doc, play_chart.load_schedule)
-        return str(caught.exception), k
-
-    def assert_names(self, message, k, key):
-        # The refusal names the press's entry and the field, so the reader
-        # knows which value the file lacks.
-        self.assertRegex(message, rf"\bentry {k}\b")
-        self.assertIn(f"`{key}`", message)
-
-    def test_each_missing_field_is_named(self):
-        for key in play_chart.END_FIELDS:
-            with self.subTest(key):
-                message, k = self._refused(lambda entry: entry.pop(key))
-                self.assert_names(message, k, key)
-
-    def test_a_null_number_and_a_one_sided_conversion_are_named(self):
-        # read_range_ms is the one field a null is allowed in.
-        for key in (name for name in play_chart.END_FIELDS if name != "read_range_ms"):
-            with self.subTest(key):
-                message, k = self._refused(lambda entry: entry.update({key: None}))
-                self.assert_names(message, k, key)
-                self.assertRegex(message, r"\bnull\b")
-        message, k = self._refused(lambda entry: entry["conversion"].pop("late"))
-        self.assert_names(message, k, "late")
-
-
-class RetimedColumnTest(unittest.TestCase):
-    """play_chords puts `retimed` on the rows of the presses retime_from_end
-    marked, and on no other row."""
-
-    def test_only_the_marked_rows_carry_it(self):
-        # The Freak run on the real run ls-f1-run1's end after chord 263, a
-        # read 5 ms past chord 1144's threshold after chord 1062 (a
-        # hand-picked input, so both sides of a threshold are in the run),
-        # and the plan's ends after the rest. The rows marked are those of
-        # the file's presses with a fallback block, each with the word for
-        # its read's side of the block's threshold.
-        chords = play_chart.load_schedule(_FREAK_SCHEDULE).chords
-        chord_ms = {c.index: c.ms for c in chords}
-        recorded = {263: _recorded_end_ms(_F1_READ_263, chord_ms[263]),
-                    1062: _press_of(chords, 1144).fallback["if_end_after_ms"] + 5.0}
-        read_ms = {p.index: p.planned_end_ms for p in play_chart.press_plan(chords)
-                   if p.planned_end_ms is not None}
-        read_ms.update(recorded)
-        result, _game = _play_schedule(chords, _reads(chords, recorded))
-        want = {}
-        for entry in _read_json(_FREAK_SCHEDULE)["presses"]:
-            block = entry.get("fallback")
-            if block is None:
-                continue
-            self.assertIn(block["action"], ("join_group", "end_band"), entry["chord"])
-            past = read_ms[entry["end_read_after"]] > block["if_end_after_ms"]
-            want[entry["chord"]] = block["retimed"] if past else play_chart.RETIMED_LATE
-        # Both sides of a threshold are in the run.
-        self.assertEqual(set(want.values()), {play_chart.RETIMED_LATE, play_chart.RETIMED_INSIDE})
-        marked = {r["index"]: r["retimed"] for r in result.rows if "retimed" in r}
-        self.assertEqual(marked, want)
-
-    def test_the_words_are_the_ones_the_schedule_writes(self):
-        # Every "retimed" word a fallback in a hydra_replay schedule file
-        # carries is one of play_chart's words.
-        words = {play_chart.RETIMED_LATE, play_chart.RETIMED_INSIDE,
-                 play_chart.RETIMED_PLAIN, play_chart.RETIMED_RANGE}
-        written = set()
-        for path in (_FREAK_SCHEDULE, _MOUTHS_SCHEDULE):
-            for entry in _read_json(path)["presses"]:
-                if entry.get("fallback") and "retimed" in entry["fallback"]:
-                    written.add(entry["fallback"]["retimed"])
-        self.assertTrue(written)
-        self.assertLessEqual(written, words)
-
-
 # --- what is missing stops the run (task F4 of
 # docs/superpowers/plans/2026-11-08-player-audit-fixes.md) -------------------------
 
@@ -2226,7 +1493,7 @@ class ReplyStopTest(unittest.TestCase):
         # first press. The kit's real reply to a one-group press has no
         # `groups` list, so it is not a reply to this press.
         from tools.ch_mcp.kit_tools import reply_gap
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
+        chords = _mouths_chords()
         reply = _e_replies()[0]
         self.assertNotIn("groups", reply)
         head, later = next((h, l) for h, l in play_chart.press_messages(
@@ -2393,7 +1660,9 @@ class MainExitTest(unittest.TestCase):
         mid_ms = C.s_to_ms(_RecordedGame(_F1_MID_SONG).read()[0])
 
         def on(path, chords, **kwargs):
-            return _play_recorded(path, chords=chords, **kwargs)[0]
+            # main hands over the whole file's chords; the keys route plays
+            # them without the ones it refuses (_keys_route_chords).
+            return _play_recorded(path, chords=_keys_route_chords(chords), **kwargs)[0]
 
         stops = {
             # The whole recording comes before the first chord.
@@ -2555,7 +1824,7 @@ def _play_mouths_split_chord(press):
     (_F1_SPLIT_CHORD), stopped once the clock passes that chord's last
     send. Returns the result, the chords, and the split chord's first press
     and later presses."""
-    chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
+    chords = _mouths_chords()
     head, later = next((h, l) for h, l in play_chart.press_messages(
         play_chart.press_plan(chords)) if l)
     result, _sent, _out, _took, _chords = _play_recorded(
@@ -2589,11 +1858,9 @@ class SplitChordTimesTest(unittest.TestCase):
     def test_only_the_first_row_of_a_split_chord_carries_the_times(self):
         first, *rest = self._split_rows()
         timing = set(overlay_logs.TIMING_PRESS_COLUMNS)
-        # The message pressed and checked its reply; it reads an end only
-        # when the schedule plans one after it, and no on_press was given.
-        ran = timing - {"prev_handoff_took_ms"}
-        if self.head.planned_end_ms is None:
-            ran -= {"end_read_took_ms"}
+        # The message pressed and checked its reply; play_chords reads no
+        # end, and no on_press was given.
+        ran = timing - {"prev_handoff_took_ms", "end_read_took_ms"}
         self.assertEqual(timing & set(first), ran)
         for row in rest:
             self.assertEqual(timing & set(row), set())
@@ -2615,181 +1882,6 @@ class SplitChordTimesTest(unittest.TestCase):
 
 # --- the judge-time schedule: T3 of the squeeze timing plan
 # (docs/superpowers/plans/2026-11-21-squeeze-timing-fix.md) ----------------------
-
-# Three hand-picked read offsets, in ms from the end the file planned: one
-# earlier and two later. Each test checks the reads stay inside the press's
-# read range and short of its fallback threshold.
-_READ_OFFSETS_MS = (-6.0, 3.0, 9.0)
-
-
-class LateGemBandTest(unittest.TestCase):
-    """A kept late gem's band runs from its own end as the read moved it,
-    strict, to its window's back edge, and the gem is aimed at the middle."""
-
-    def test_the_target_is_midway_between_the_own_end_now_and_the_back_edge(self):
-        # Mouths chord 740's late gem, read at three ends. It fails if the
-        # gem still sat a fixed lag after its end (the target would move one
-        # for one with the end) or kept the file's planned end (it would not
-        # move at all).
-        from tools.ch_mcp import kit_tools as K
-        late = _press_of(play_chart.load_schedule(_MOUTHS_SCHEDULE).chords, 740,
-                         "squeeze_out_late")
-        seen = []
-        for offset in _READ_OFFSETS_MS:
-            with self.subTest(offset):
-                read_ms = late.aim_end_ms + offset
-                self.assertTrue(play_chart._in_read_range(late, read_ms))
-                self.assertLessEqual(read_ms, late.fallback["if_end_after_ms"])
-                (moved,) = play_chart.retime_from_end([late], late.end_read_after, read_ms)
-                own_now = play_chart.own_end_now_ms(late, read_ms)
-                self.assertEqual(moved.retimed, play_chart.RETIMED_LATE)
-                self.assertEqual(moved.band, {"from_ms": own_now, "to_ms": late.window_to_ms,
-                                              "from_strict": True})
-                self.assertAlmostEqual(moved.at_ms - own_now, late.window_to_ms - moved.at_ms,
-                                       delta=1e-9)
-                # The entry the agent gets carries that target and band.
-                entry = K.play_entry(7, moved, None)
-                self.assertEqual((entry["at_ms"], entry["band"]), (moved.at_ms, moved.band))
-                seen.append((own_now, moved.at_ms))
-        for (own_a, at_a), (own_b, at_b) in zip(seen, seen[1:]):
-            self.assertNotAlmostEqual(own_a, own_b, delta=1.0)
-            self.assertAlmostEqual(at_b - at_a, (own_b - own_a) / 2, delta=1e-9)
-
-    def test_a_read_at_the_threshold_leaves_the_gem_no_band_and_says_so(self):
-        # Read exactly at the threshold the gem's own end is the window's
-        # back edge, so its strict band holds no judge time. It fails if the
-        # gem kept an empty band without no_frame_in_band.
-        late = _press_of(play_chart.load_schedule(_MOUTHS_SCHEDULE).chords, 740,
-                         "squeeze_out_late")
-        read_ms = late.fallback["if_end_after_ms"]
-        self.assertTrue(play_chart._in_read_range(late, read_ms))
-        (moved,) = play_chart.retime_from_end([late], late.end_read_after, read_ms)
-        self.assertAlmostEqual(play_chart.own_end_now_ms(late, read_ms), late.window_to_ms,
-                               delta=1e-6)
-        self.assertEqual(moved.retimed, play_chart.RETIMED_LATE)
-        self.assertIsNone(moved.band)
-        self.assertTrue(moved.no_frame_in_band)
-        self.assertAlmostEqual(moved.at_ms, late.window_to_ms, delta=1e-6)
-
-    def test_a_read_past_the_threshold_joins_the_inside_group(self):
-        # Mouths chord 740, with the read after 704 5 ms past the late gem's
-        # threshold (a hand-picked input). The gem goes down in one press
-        # with its chord's last inside group, which keeps that group's own
-        # moved band, and the run's row for it says retimed=inside.
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        inside = _press_of(chords, 740, "squeeze_out_inside")
-        late = _press_of(chords, 740, "squeeze_out_late")
-        read_ms = late.fallback["if_end_after_ms"] + 5.0
-        self.assertTrue(play_chart._in_read_range(late, read_ms))
-        lanes = {c.index: c.lanes for c in chords}
-        (joined,) = play_chart.retime_from_end([inside, late], 704, read_ms, lanes)
-        self.assertEqual(sorted(joined.lanes), sorted(inside.lanes + late.lanes))
-        self.assertEqual(joined.retimed, play_chart.RETIMED_INSIDE)
-        _assert_aimed_in_band(self, inside, joined, play_chart.own_end_now_ms(inside, read_ms))
-        result, _game = _play_schedule(chords, _reads(chords, {704: read_ms}))
-        self.assertEqual(result.stop, "done")
-        (row,) = _rows_of(result, 740)
-        self.assertEqual(row["retimed"], play_chart.RETIMED_INSIDE)
-
-    def test_a_lone_late_gem_past_its_threshold_takes_an_end_band_to_its_own_end(self):
-        # Freak chord 387's late gem has no inside group. Read past its
-        # threshold at three ends, it gets a band from its window's front
-        # edge to its own end now, stopped at the back edge, aimed at the
-        # middle; no block of the file and no line of the player names
-        # `before_end_ms`, the retired fixed distance before the end.
-        late = _press_of(play_chart.load_schedule(_FREAK_SCHEDULE).chords, 387)
-        self.assertEqual(late.fallback["action"], play_chart.FALLBACK_END_BAND)
-        for path in (_FREAK_SCHEDULE, _MOUTHS_SCHEDULE):
-            for entry in _read_json(path)["presses"]:
-                self.assertNotIn("before_end_ms", entry.get("fallback") or {}, entry["chord"])
-        self.assertNotRegex(inspect.getsource(play_chart), r"\bbefore_end_ms\b")
-        for past_ms in (0.5, 4.0, 12.0):
-            with self.subTest(past_ms):
-                read_ms = late.fallback["if_end_after_ms"] + past_ms
-                self.assertTrue(play_chart._in_read_range(late, read_ms))
-                (moved,) = play_chart.retime_from_end([late], late.end_read_after, read_ms)
-                own_now = play_chart.own_end_now_ms(late, read_ms)
-                self.assertEqual(moved.retimed, play_chart.RETIMED_INSIDE)
-                to_ms = min(own_now, late.window_to_ms)
-                self.assertEqual(moved.band, {"from_ms": late.window_from_ms, "to_ms": to_ms,
-                                              "from_strict": False})
-                self.assertAlmostEqual(moved.at_ms, (late.window_from_ms + to_ms) / 2, delta=1e-9)
-
-
-class EndBandPressTest(unittest.TestCase):
-    """Each of the four end-band presses (a chord on a final end, a
-    squeeze-out's inside group, a squeeze-in, and a chord paid inside
-    before an end that moved earlier) has its band's upper edge moved to
-    its own end as the read moved it, its lower edge kept at its window's
-    front edge, and is aimed at the middle."""
-
-    def _presses(self):
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        # No committed fixture has a chord paid inside before a moved end,
-        # so that one is hand-built, with hand-picked times.
-        moved_end = _timed_press(rule="inside_moved_end", aim_end_ms=1000.0, own_end_ms=1000.0,
-                                 read_stored_end_ms=1000.0, own_stored_end_ms=1000.0,
-                                 conversion={"early": 1.0, "late": 1.0}, read_range_ms=None)
-        return {"sp_end": _press_of(chords, 465), "inside": _press_of(chords, 740,
-                                                                        "squeeze_out_inside"),
-                "squeeze_in": _press_of(chords, 431), "inside_moved_end": moved_end}
-
-    def test_each_band_moves_to_its_own_end_now_and_the_target_to_its_middle(self):
-        # It fails if a press still moved by a fixed lead before its end
-        # (the target would not be the middle) or kept the schedule's planned
-        # end (the upper edge would not move).
-        for name, press in self._presses().items():
-            self.assertFalse(press.band["from_strict"], name)
-            seen = []
-            for offset in _READ_OFFSETS_MS:
-                with self.subTest(name, offset=offset):
-                    read_ms = press.aim_end_ms + offset
-                    self.assertTrue(play_chart._in_read_range(press, read_ms))
-                    own_now = play_chart.own_end_now_ms(press, read_ms)
-                    self.assertTrue(press.window_from_ms < own_now < press.window_to_ms)
-                    (moved,) = play_chart.retime_from_end([press], press.end_read_after, read_ms)
-                    self.assertIsNone(moved.retimed)
-                    self.assertEqual(moved.band, {"from_ms": press.window_from_ms,
-                                                  "to_ms": own_now, "from_strict": False})
-                    self.assertNotEqual(moved.band["to_ms"], press.band["to_ms"])
-                    self.assertAlmostEqual(moved.at_ms, (press.window_from_ms + own_now) / 2,
-                                           delta=1e-9)
-                    seen.append((own_now, moved.at_ms))
-            for (own_a, at_a), (own_b, at_b) in zip(seen, seen[1:]):
-                self.assertAlmostEqual(at_b - at_a, (own_b - own_a) / 2, delta=1e-9, msg=name)
-
-    def test_an_end_before_the_window_leaves_no_band_and_says_so(self):
-        # A chord on a final end whose own end the read puts before its
-        # window's front edge has no band left: it goes to the agent aimed
-        # at that edge, so it is hit on the window's first frame and paid
-        # without Star Power, and it is marked no_frame_in_band.
-        press = self._presses()["sp_end"]
-        read_ms = press.aim_end_ms - (press.own_end_ms - press.window_from_ms) - 5.0
-        self.assertTrue(play_chart._in_read_range(press, read_ms))
-        self.assertLess(play_chart.own_end_now_ms(press, read_ms), press.window_from_ms)
-        (moved,) = play_chart.retime_from_end([press], press.end_read_after, read_ms)
-        self.assertIsNone(moved.band)
-        self.assertEqual(moved.at_ms, press.window_from_ms)
-        self.assertTrue(moved.no_frame_in_band)
-
-    def test_a_squeeze_in_read_before_its_threshold_is_pressed_plain(self):
-        # Mouths chord 431's squeeze-in, with the read after 340 1 ms before
-        # its threshold (a hand-picked input): pressed at its chord's own
-        # time with its window as its band, and its row says retimed=plain.
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        squeeze = _press_of(chords, 431)
-        read_ms = squeeze.fallback["if_end_before_ms"] - 1.0
-        self.assertTrue(play_chart._in_read_range(squeeze, read_ms))
-        (plain,) = play_chart.retime_from_end([squeeze], 340, read_ms)
-        self.assertEqual(plain.retimed, play_chart.RETIMED_PLAIN)
-        self.assertEqual(plain.at_ms, squeeze.chart_ms + squeeze.fallback["aim_ms"])
-        self.assertEqual(plain.band, {"from_ms": squeeze.window_from_ms,
-                                      "to_ms": squeeze.window_to_ms, "from_strict": False})
-        result, _game = _play_schedule(chords, _reads(chords, {340: read_ms}))
-        self.assertEqual(result.stop, "done")
-        (row,) = _rows_of(result, 431)
-        self.assertEqual(row["retimed"], play_chart.RETIMED_PLAIN)
-
 
 class PressMessagesByGroupTest(unittest.TestCase):
     """press_messages joins a later group to the message that holds the
@@ -2978,7 +2070,7 @@ class EdgeProbeTargetTest(unittest.TestCase):
         from tools.ch_probe.experiments import edge_probe
         chords = _freak_chords()
         chord = next(c for c in chords if len(c.presses) == 1 and not c.declined
-                     and c.presses[0].rule == "plain" and c.presses[0].end_read_after is None
+                     and c.presses[0].rule == "plain" and c.presses[0].timed_from_end is None
                      and c.ms > 10000.0)
         moved, run = edge_probe.probe_chords(chords, [edge_probe.Probe(chord.index, 10.0)])
         (press,) = [p for c in moved if c.index == chord.index for p in c.presses]
@@ -3045,14 +2137,13 @@ class KitEntryTest(unittest.TestCase):
         return player, result
 
     def test_the_entries_hold_judge_targets_and_bands_and_no_send_time(self):
-        # The Mouths plan, with the event of the press its end is first read
-        # after: the play message is the only post, as the agent takes no
-        # retime. It fails if an entry still holds `last_send_ms` or a gap in
-        # ms, or if the run posts anything after the play.
+        # The Mouths plan, with the event of its first press: the play
+        # message is the only post, as the agent takes no retime. It fails if
+        # an entry still holds `last_send_ms` or a gap in ms, or if the run
+        # posts anything after the play.
         chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
         plan = play_chart.press_plan(chords)
-        seq, reader = next((k, p) for k, p in enumerate(plan) if p.planned_end_ms is not None)
-        player, result = self._run(chords, [_press_event(seq, reader.index), _stop_event()])
+        player, result = self._run(chords, [_press_event(0, plan[0].index), _stop_event()])
         self.assertEqual(result.stop, "stopped")
         (play,) = player.posts
         self.assertEqual(len(play["entries"]), len(plan))
@@ -3070,7 +2161,7 @@ class KitEntryTest(unittest.TestCase):
         # time or the judge time that really followed.
         chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
         plan = play_chart.press_plan(chords)
-        seq = next(k for k, p in enumerate(plan) if p.planned_end_ms is None)
+        seq = 0
         event = _press_event(seq, plan[seq].index, step_ms=0.75, predicted_judge_ms=1001.5,
                              judged_ms=1002.25)
         _player, result = self._run(chords, [event, _stop_event()])
@@ -3129,17 +2220,14 @@ class KitEntryTest(unittest.TestCase):
             self.assertEqual(result.rows, [])
 
     def test_a_press_with_no_aim_is_sent_with_a_null_aim_and_logged(self):
-        # A hand-built file whose second chord's press has no aim and whose
-        # end is read after it (a hand-picked planned end). It fails if the
-        # load or the plan needs an aim, if the entry gives one, or if the
-        # row cannot be written.
+        # A hand-built file whose second chord's press has no aim, and so
+        # no room. It fails if the load or the plan needs an aim, if the
+        # entry gives one, or if the row cannot be written.
         doc = _schedule_of(_DUMP)
-        doc["presses"][1]["aim_ms"] = None
-        doc["chords"][1]["reads"] = [{"planned_end_ms": doc["chords"][1]["ms"] + 5.0}]
+        doc["presses"][1].update(aim_ms=None, room_ms=None)
         chords = _write_and_load(doc, play_chart.load_schedule).chords
         (aimless,) = chords[1].presses
         self.assertIsNone(aimless.at_ms)
-        self.assertEqual(aimless.planned_end_ms, doc["chords"][1]["reads"][0]["planned_end_ms"])
         plan = play_chart.press_plan(chords)
         seq = next(k for k, p in enumerate(plan) if p.index == aimless.index)
         player, result = self._run(chords, [_press_event(seq, aimless.index), _stop_event()])
@@ -3167,69 +2255,6 @@ class KitEntryTest(unittest.TestCase):
                                    out=io.StringIO())
         self.assertIn(str(chords[1].index), str(caught.exception))
         self.assertEqual(sent, [])
-
-
-class PlanConversionTest(unittest.TestCase):
-    """A file that says `conversion_from: plan` converts a read around the
-    planned ends; one without the key is older and converts around the stored
-    ends, as it always did. Every number is a hand-picked test input: the
-    planned read is 520 ms and the planned own end 1000 ms, while the stored
-    ends are 500 and 990 ms, so the two bases give different own ends."""
-
-    def _press(self, **more):
-        fields = dict(aim_end_ms=520.0, own_end_ms=1000.0, read_stored_end_ms=500.0,
-                      own_stored_end_ms=990.0, conversion={"early": 0.5, "late": 2.0},
-                      read_range_ms=None)
-        fields.update(more)
-        return _timed_press(**fields)
-
-    def test_a_plan_file_converts_around_the_planned_ends(self):
-        press = self._press(conversion_from=play_chart.CONVERSION_FROM_PLAN)
-        # 10 ms after the planned read at 2 is 20 ms after the planned own end.
-        self.assertAlmostEqual(play_chart.own_end_now_ms(press, 530.0), 1020.0, delta=1e-9)
-        # 10 ms before it at 0.5 is 5 ms before.
-        self.assertAlmostEqual(play_chart.own_end_now_ms(press, 510.0), 995.0, delta=1e-9)
-        # The planned read gives the planned own end.
-        self.assertAlmostEqual(play_chart.own_end_now_ms(press, 520.0), 1000.0, delta=1e-9)
-        (late,) = play_chart.retime_from_end([press], 4, 530.0)
-        self.assertAlmostEqual(late.own_end_ms, 1020.0, delta=1e-9)
-
-    def test_an_older_file_still_converts_around_the_stored_ends(self):
-        press = self._press()
-        self.assertIsNone(press.conversion_from)
-        # 30 ms after the stored read at 2 is 60 ms after the stored own end.
-        self.assertAlmostEqual(play_chart.own_end_now_ms(press, 530.0), 1050.0, delta=1e-9)
-        # 10 ms before the stored read at 0.5 is 5 ms before the stored own end.
-        self.assertAlmostEqual(play_chart.own_end_now_ms(press, 490.0), 985.0, delta=1e-9)
-
-    def test_a_read_outside_the_range_around_the_plan_is_not_converted(self):
-        press = self._press(conversion_from=play_chart.CONVERSION_FROM_PLAN,
-                            read_range_ms=(515.0, 525.0))
-        (inside,) = play_chart.retime_from_end([press], 4, 524.0)
-        self.assertNotEqual(inside.retimed, play_chart.RETIMED_RANGE)
-        (outside,) = play_chart.retime_from_end([press], 4, 526.0)
-        self.assertEqual(outside.retimed, play_chart.RETIMED_RANGE)
-
-    def _fixture_press_entry(self, doc):
-        return next(e for e in doc["presses"] if e["chord"] == 465)
-
-    def test_the_older_checked_in_fixture_loads_as_stored_end(self):
-        doc = _read_json(_MOUTHS_SCHEDULE)
-        self.assertNotIn("conversion_from", self._fixture_press_entry(doc))
-        chords = _write_and_load(doc, play_chart.load_schedule).chords
-        press = next(p for c in chords for p in c.presses if p.index == 465)
-        self.assertIsNone(press.conversion_from)
-
-    def test_a_plan_marker_loads_and_an_unknown_one_is_refused(self):
-        doc = _read_json(_MOUTHS_SCHEDULE)
-        self._fixture_press_entry(doc)["conversion_from"] = play_chart.CONVERSION_FROM_PLAN
-        chords = _write_and_load(doc, play_chart.load_schedule).chords
-        press = next(p for c in chords for p in c.presses if p.index == 465)
-        self.assertEqual(press.conversion_from, play_chart.CONVERSION_FROM_PLAN)
-        self._fixture_press_entry(doc)["conversion_from"] = "stored"
-        with self.assertRaises(ValueError) as caught:
-            _write_and_load(doc, play_chart.load_schedule)
-        self.assertIn("`conversion_from`", str(caught.exception))
 
 
 # A cut of a schedule file the reviewed hydra_replay schedule wrote in the
