@@ -96,7 +96,7 @@ inline std::vector<std::string> source_files(const std::filesystem::path& root) 
 // Calls visit(path, rel) for every file source_files lists under `root` that
 // is a regular file on disk (a tracked file deleted in the work tree is
 // skipped), in that order. rel is the file's repo-relative path with forward
-// slashes, such as "src/core/winstr.cpp"; its first part is the top folder.
+// slashes, such as "src/platform/core/winstr.cpp"; its first part is the top folder.
 template <typename Visit>
 void for_each_source_file(const std::filesystem::path& root, Visit&& visit) {
     namespace fs = std::filesystem;

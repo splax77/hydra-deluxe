@@ -6,7 +6,7 @@ programs that declare themselves long-path aware. Chart packs nest deep enough
 to hit it. On 2026-10-03 one chart in the user's library sat at 335 characters,
 and the library scan didn't see it at all.
 
-The fix lives in one place. `win32_path` in `src/core/winstr.cpp` takes a
+The fix lives in one place. `win32_path` in `src/platform/core/winstr.cpp` takes a
 path and hands back one Windows will accept at any length. A short path comes
 back unchanged. A long one is made full first, because Windows stops resolving
 `.`, `..` and `/` once the prefix is on. Then it gets the `\\?\` prefix

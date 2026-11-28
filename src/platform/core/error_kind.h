@@ -3,8 +3,9 @@
 // switch on ErrorKind is the one owner of those sentences). The error's text
 // stays the raw detail for the small details line and the CLI.
 //
-// It lives in core because the throwers live in every folder below app/, and
-// none of them includes app/.
+// It lives in hydra_platform, the library under all the others, because the
+// throwers live in every folder below app/ and in winstr.cpp, and none of
+// them includes app/.
 
 #ifndef HYDRA_CORE_ERROR_KIND_H
 #define HYDRA_CORE_ERROR_KIND_H
