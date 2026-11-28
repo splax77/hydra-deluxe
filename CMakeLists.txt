@@ -1009,6 +1009,19 @@ add_dependencies(hydra_tests hydra_gen_section_names)
 target_compile_definitions(hydra_tests PRIVATE
     HYDRA_GEN_SECTION_NAMES_EXE="$<TARGET_FILE:hydra_gen_section_names>")
 
+# ---- hydra_fcvideo: reads a recorded run off its video (on demand) -------
+# Decodes the video through ffmpeg, lines its audio up with the song's and
+# writes what it read, raw, to a readings file that hydra_replay reads. It
+# links no Hydra library but hydra_platform, whose owners it calls for paths,
+# arguments and starting a program; so it sees no chart and no engine.
+# third_party/json writes the readings file. Left out of the default build.
+add_executable(hydra_fcvideo EXCLUDE_FROM_ALL
+    tools/fcvideo/main.cpp
+    tools/fcvideo/decode.cpp
+    tools/fcvideo/align.cpp)
+target_link_libraries(hydra_fcvideo PRIVATE hydra_platform hydra_warnings)
+target_include_directories(hydra_fcvideo PRIVATE tools/fcvideo third_party/json)
+
 # ---- CLI end-to-end tests ------------------------------------------------
 # tests/test_cli.cpp (one of the globbed sources above) runs the two console
 # tools and hydra_replay as real processes, so building the tests builds the
