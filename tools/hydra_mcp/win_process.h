@@ -23,10 +23,13 @@
 
 namespace hydra_mcp {
 
-// hydra::utf8_to_wide and hydra::wide_to_utf8, taking views.
+// hydra::utf8_to_wide and hydra::wide_to_utf8, taking views. widen is for
+// text that is not a path, such as a variable name or a command-line word.
 std::wstring widen(std::string_view utf8);
 std::string narrow(std::wstring_view wide);
 std::string path_utf8(const std::filesystem::path& p);
+// A UTF-8 path as hydra::os_path makes it, the form a Windows file call takes.
+// A message shows the UTF-8 text the path came from, as Hydra's own messages do.
 std::filesystem::path utf8_path(std::string_view utf8);
 
 // `bytes` with every byte sequence that is not UTF-8 replaced by U+FFFD, so

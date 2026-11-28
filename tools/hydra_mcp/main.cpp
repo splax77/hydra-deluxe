@@ -289,14 +289,9 @@ std::string git(const fs::path& repo, const std::vector<std::wstring>& args) {
     return r.out;
 }
 
-fs::path git_common_dir(const fs::path& repo) {
-    return utf8_path(trim(git(repo, {L"rev-parse", L"--path-format=absolute", L"--git-common-dir"})));
-}
-
-// True when a and b name one folder, spelled either way Windows and git spell
-// it (slashes, case): hydra::same_folder's answer.
-bool same_path(const fs::path& a, const fs::path& b) {
-    return hydra::same_folder(path_utf8(a), path_utf8(b));
+// The git common dir as git spells it, the text a message shows.
+std::string git_common_dir(const fs::path& repo) {
+    return trim(git(repo, {L"rev-parse", L"--path-format=absolute", L"--git-common-dir"}));
 }
 
 // ---------------------------------------------------------------------------
@@ -311,9 +306,10 @@ struct SnapshotRefused {
 // copied, for the report. With a -wal file beside it, SQLite's online backup
 // reads the database through a read-only connection and writes every
 // committed row into dest, those still in the -wal too.
-std::string copy_database(const fs::path& src, const fs::path& dest) {
+// src_shown is src as the messages show it.
+std::string copy_database(const fs::path& src, const std::string& src_shown, const fs::path& dest) {
     // with_side_files lists the file first, then its log.
-    const fs::path wal = utf8_path(hydra::store::with_side_files(path_utf8(src))[1]);
+    const fs::path wal = utf8_path(hydra::store::with_side_files(src_shown)[1]);
     if (!fs::is_regular_file(hydra::os_path(wal))) {
         // No -wal: nothing has the database open, so a plain copy is whole.
         // The backup would be wrong here: a read-only open of a WAL database
@@ -322,7 +318,7 @@ std::string copy_database(const fs::path& src, const fs::path& dest) {
         // "Read-Only Databases" section of https://www.sqlite.org/wal.html).
         if (!CopyFileW(hydra::win32_path(src.native()).c_str(), hydra::win32_path(dest.native()).c_str(),
                        FALSE))
-            throw SnapshotRefused{"could not copy " + path_utf8(src)};
+            throw SnapshotRefused{"could not copy " + src_shown};
         return "copied as a plain file (no " + path_utf8(wal.filename()) + ", so nothing has it open)";
     }
     sqlite3* source = nullptr;
@@ -337,14 +333,14 @@ std::string copy_database(const fs::path& src, const fs::path& dest) {
     // long one goes in win32_path's form.
     if (sqlite3_open_v2(narrow(hydra::win32_path(src.native())).c_str(), &source, SQLITE_OPEN_READONLY,
                         nullptr) != SQLITE_OK)
-        fail(source, "SQLite could not open " + path_utf8(src));
+        fail(source, "SQLite could not open " + src_shown);
     if (sqlite3_open_v2(narrow(hydra::win32_path(dest.native())).c_str(), &target,
                         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) != SQLITE_OK)
         fail(target, "SQLite could not create " + path_utf8(dest));
     sqlite3_backup* b = sqlite3_backup_init(target, "main", source, "main");
-    if (!b) fail(target, "SQLite could not back up " + path_utf8(src));
+    if (!b) fail(target, "SQLite could not back up " + src_shown);
     sqlite3_backup_step(b, -1);
-    if (sqlite3_backup_finish(b) != SQLITE_OK) fail(target, "SQLite could not back up " + path_utf8(src));
+    if (sqlite3_backup_finish(b) != SQLITE_OK) fail(target, "SQLite could not back up " + src_shown);
     sqlite3_close(target);
     sqlite3_close(source);
     return "copied with SQLite's backup";
@@ -365,18 +361,20 @@ struct Snapshot {
 // else the installed folder. It only reads that folder, and Hydra may have it
 // open.
 Snapshot snapshot_library(const std::optional<std::string>& library_dir, const fs::path& dest) {
-    fs::path lib;
-    if (library_dir && !library_dir->empty()) lib = utf8_path(*library_dir);
-    else if (auto e = env(kLibraryDirEnv); e && !e->empty()) lib = utf8_path(*e);
-    else lib = kDefaultLibraryDir;
+    std::string shown;  // the folder as it was given, for the messages
+    if (library_dir && !library_dir->empty()) shown = *library_dir;
+    else if (auto e = env(kLibraryDirEnv); e && !e->empty()) shown = *e;
+    else shown = narrow(kDefaultLibraryDir);
+    const fs::path lib = utf8_path(shown);
     const std::string db = kSnapshotFiles[0];
     if (!fs::is_regular_file(hydra::os_path(lib / db)))
-        throw SnapshotRefused{"no " + db + " in " + path_utf8(lib)};
+        throw SnapshotRefused{"no " + db + " in " + shown};
     std::error_code ec;
     fs::create_directories(hydra::os_path(dest), ec);
     Snapshot snap;
-    std::vector<std::string> lines{"snapshot of " + path_utf8(lib) + ", taken " + local_time(nullptr) + ":"};
+    std::vector<std::string> lines{"snapshot of " + shown + ", taken " + local_time(nullptr) + ":"};
     for (const char* name : kSnapshotFiles) {
+        const std::string src_shown = hydra::join_folder(shown, name);
         const fs::path src = lib / name;
         if (!fs::is_regular_file(hydra::os_path(src))) {
             lines.push_back(std::string("  ") + name + ": not present");
@@ -384,19 +382,19 @@ Snapshot snapshot_library(const std::optional<std::string>& library_dir, const f
         }
         std::string how;
         if (name == db) {
-            how = copy_database(src, dest / name);
+            how = copy_database(src, src_shown, dest / name);
         } else if (!CopyFileW(hydra::win32_path(src.native()).c_str(),
                               hydra::win32_path((dest / name).native()).c_str(), FALSE)) {
-            throw SnapshotRefused{"could not copy " + path_utf8(src)};
+            throw SnapshotRefused{"could not copy " + src_shown};
         }
         WIN32_FILE_ATTRIBUTE_DATA a{};
         GetFileAttributesExW(hydra::win32_path(src.native()).c_str(), GetFileExInfoStandard, &a);
         // The size from the owner; the attribute read above is for the time only.
         unsigned long long bytes = 0;
         try {
-            bytes = hydra::file_size_bytes(path_utf8(src));
+            bytes = hydra::file_size_bytes(src_shown);
         } catch (const std::runtime_error&) {
-            throw SnapshotRefused{"could not read the size of " + path_utf8(src)};
+            throw SnapshotRefused{"could not read the size of " + src_shown};
         }
         std::string line = std::string("  ") + name + ": " + with_commas(bytes) + " bytes, modified " +
                            local_time(&a.ftLastWriteTime);
@@ -419,9 +417,10 @@ struct Session {
     std::wstring pipe_name;
     fs::path stdout_path;  // the child's stdout and stderr
     // Where the process's output goes. Until the hello line names it, the
-    // file the helper itself pointed the output at.
-    fs::path log_path;
-    std::optional<fs::path> crash_dump;  // the hello line's; none when it names none
+    // file the helper itself pointed the output at. Both are UTF-8 text, as
+    // the messages show them; a file call takes utf8_path of them.
+    std::string log_path;
+    std::optional<std::string> crash_dump;  // the hello line's; none when it names none
     bool keep = false;
     hydra_mcp::PipeClient pipe;
     json hello;           // null until the hello line came
@@ -519,7 +518,7 @@ public:
         s->scratch = scratch;
         s->pipe_name = pipe_name;
         s->stdout_path = stdout_path;
-        s->log_path = log_path;
+        s->log_path = path_utf8(log_path);
         s->keep = keep;
         s->proc = std::make_unique<hydra_mcp::Child>();
         // The child never inherits this helper's stdin and stdout: they are
@@ -545,7 +544,7 @@ public:
             "  engine scratch: " + (h.contains("scratch") ? json_text(h["scratch"]) : std::string("?")),
             "  wait cap: " + fmt_g(ss.timeout) +
                 " s, unless a hydra_wait_idle or hydra_wait_text call gives its own",
-            "  log: " + path_utf8(ss.log_path),
+            "  log: " + ss.log_path,
             "  helper scratch: " + path_utf8(scratch) + (keep ? " (kept after stop)" : "")};
         if (tree_line) lines.push_back(*tree_line);
         lines.insert(lines.end(), notes.begin(), notes.end());
@@ -646,23 +645,25 @@ private:
         if (worktree->empty() || !tree.is_absolute())
             throw TreeRefused{"worktree '" + *worktree + "' is not an absolute path; " + want};
         if (!fs::is_directory(hydra::os_path(tree))) throw TreeRefused{"worktree " + *worktree + " is not a folder; " + want};
-        fs::path top;
+        // git's answers stay as git spells them: hydra::same_folder compares
+        // them, and the messages show them.
+        std::string top;
         try {
-            top = utf8_path(trim(git(tree, {L"rev-parse", L"--show-toplevel"})));
+            top = trim(git(tree, {L"rev-parse", L"--show-toplevel"}));
         } catch (const GitError& e) {
             throw TreeRefused{"worktree " + *worktree + " is not a git worktree (" + e.message + "); " + want};
         }
-        if (!same_path(top, tree))
-            throw TreeRefused{"worktree " + *worktree + " is inside the worktree " + path_utf8(top) +
-                              ", not its top folder; pass " + path_utf8(top)};
-        fs::path mine;
+        if (!hydra::same_folder(top, *worktree))
+            throw TreeRefused{"worktree " + *worktree + " is inside the worktree " + top +
+                              ", not its top folder; pass " + top};
+        std::string mine;
         try {
             mine = git_common_dir(repo_);
         } catch (const GitError& e) {
             throw TreeRefused{"this helper's own repo " + path_utf8(repo_) +
                               " has no git common dir to compare with (" + e.message + ")"};
         }
-        fs::path theirs;
+        std::string theirs;
         std::string commit;
         try {
             theirs = git_common_dir(tree);
@@ -670,10 +671,11 @@ private:
         } catch (const GitError& e) {
             throw TreeRefused{"worktree " + *worktree + ": " + e.message + "; " + want};
         }
-        if (!same_path(theirs, mine))
+        if (!hydra::same_folder(theirs, mine))
             throw TreeRefused{"worktree " + *worktree + " belongs to another repo (git common dir " +
-                              path_utf8(theirs) + "), so its record would miss " +
-                              path_utf8(mine / kRealappFile) + ", the file the ref gate reads; " + want};
+                              theirs + "), so its record would miss " +
+                              hydra::join_folder(mine, kRealappFile) + ", the file the ref gate reads; " +
+                              want};
         return {tree / kExeSubdir, tree,
                 "  tree: " + *worktree + ", at commit " + commit +
                     "; a window session's real-app record names this tree's HEAD and cleanliness"
@@ -716,8 +718,8 @@ private:
         // empty crash_dump means nothing writes one.
         const std::string log = s.hello["log"].get<std::string>();
         const std::string dump = s.hello["crash_dump"].get<std::string>();
-        s.log_path = log.empty() ? s.stdout_path : utf8_path(log);
-        if (!dump.empty()) s.crash_dump = utf8_path(dump);
+        s.log_path = log.empty() ? path_utf8(s.stdout_path) : log;
+        if (!dump.empty()) s.crash_dump = dump;
     }
 
     std::string stop_session(bool keep_window) {
@@ -758,7 +760,7 @@ private:
     std::string record(const Session& s) {
         if (s.mode != "window" || s.hello.is_null()) return "";
         try {
-            const fs::path common = git_common_dir(s.repo);
+            const std::string common = git_common_dir(s.repo);
             const std::string commit = trim(git(s.repo, {L"rev-parse", L"HEAD"}));
             const std::string tree = trim(git(s.repo, {L"rev-parse", L"HEAD^{tree}"}));
             const bool dirty = !git(s.repo, {L"status", L"--porcelain"}).empty();
@@ -771,12 +773,12 @@ private:
             rec["shots"] = s.shots;
             rec["started"] = s.started;
             rec["stopped"] = now_stamp();
-            const fs::path path = common / kRealappFile;
+            const std::string path = hydra::join_folder(common, kRealappFile);
             std::ofstream f(hydra::os_path(path), std::ios::app | std::ios::binary);
             f << rec.dump() << "\n";
             f.close();
-            if (!f) return "\nno real-app record written: could not write " + path_utf8(path);
-            return "\nreal-app record for commit " + commit + " added to " + path_utf8(path);
+            if (!f) return "\nno real-app record written: could not write " + path;
+            return "\nreal-app record for commit " + commit + " added to " + path;
         } catch (const GitError& e) {
             return "\nno real-app record written: " + e.message;
         }
@@ -828,21 +830,21 @@ private:
             lines.push_back("Hydra exited with code " + describe_exit(code.value_or(0)) + "." + stopped +
                             no_record(s));
         }
-        std::ifstream f(hydra::os_path(s.log_path), std::ios::binary);
+        std::ifstream f(utf8_path(s.log_path), std::ios::binary);
         if (!f) {
-            lines.push_back("no log written: " + path_utf8(s.log_path) + " does not exist");
+            lines.push_back("no log written: " + s.log_path + " does not exist");
         } else {
             std::stringstream ss;
             ss << f.rdbuf();
             std::vector<std::string> all = split_lines(hydra_mcp::valid_utf8(ss.str()));
             if (!all.empty()) {
-                lines.push_back("last lines of " + path_utf8(s.log_path) + ":");
+                lines.push_back("last lines of " + s.log_path + ":");
                 const std::size_t from = all.size() > kLogTailLines ? all.size() - kLogTailLines : 0;
                 for (std::size_t i = from; i < all.size(); ++i) lines.push_back("  " + all[i]);
             }
         }
-        if (s.crash_dump && fs::is_regular_file(hydra::os_path(*s.crash_dump)))
-            lines.push_back("crash dump: " + path_utf8(*s.crash_dump));
+        if (s.crash_dump && fs::is_regular_file(utf8_path(*s.crash_dump)))
+            lines.push_back("crash dump: " + *s.crash_dump);
         // The helper's scratch folder stays after a crash or a kill, so the
         // log can be read. The SessionStart cleanup sweep removes it later;
         // $ScratchAgeDays in cleanup_sweep.ps1 owns that age.

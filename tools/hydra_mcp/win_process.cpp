@@ -17,7 +17,7 @@ std::wstring widen(std::string_view utf8) { return hydra::utf8_to_wide(std::stri
 std::string narrow(std::wstring_view wide) { return hydra::wide_to_utf8(std::wstring(wide)); }
 
 std::string path_utf8(const fs::path& p) { return narrow(p.native()); }
-fs::path utf8_path(std::string_view utf8) { return fs::path(widen(utf8)); }
+fs::path utf8_path(std::string_view utf8) { return hydra::os_path(std::string(utf8)); }
 
 namespace {
 

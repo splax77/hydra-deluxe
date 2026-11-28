@@ -232,13 +232,33 @@ TEST_CASE("hydra_mcp returns Hydra's text for open, text and stop as Hydra sent 
     const std::string started = mcp.call("hydra_start", {{"mode", "headless"}});
     REQUIRE_MESSAGE(started.rfind("started a ", 0) == 0, started);
 
-    const json raw_open = raw.send(std::string("open ") + kSong);
+    // A headless session starts on an empty database, and an empty library
+    // draws no search box for open to type into, so both sessions scan the
+    // corpus first, the way docs/agents/ui-testing.md's command file does.
+    // Every step must succeed: a failed line's text carries the test
+    // engine's log, whose frame numbers differ from one session to another.
+    const auto raw_ok = [&](const std::string& line) {
+        const json r = raw.send(line);
+        REQUIRE_MESSAGE(r["ok"].get<bool>(), r.dump());
+        return r;
+    };
+    raw_ok("click Scan library");
+    raw_ok("wait-idle");
+    raw_ok("click //Scanning charts/Continue");
+    mcp.call("hydra_click", {{"ref", "Scan library"}});
+    mcp.call("hydra_wait_idle");
+    mcp.call("hydra_click", {{"ref", "//Scanning charts/Continue"}});
+
+    const json raw_open = raw_ok(std::string("open ") + kSong);
     CHECK(mcp.call("hydra_open_song", {{"title", kSong}}) == raw_open["text"].get<std::string>());
 
-    const json raw_text = raw.send("text");
+    // Both screens settle before they are read.
+    raw_ok("wait-idle");
+    mcp.call("hydra_wait_idle");
+    const json raw_text = raw_ok("text");
     CHECK(mcp.call("hydra_text") == raw_text["text"].get<std::string>());
 
-    const json raw_filtered = raw.send(std::string("text | ") + kSong);
+    const json raw_filtered = raw_ok(std::string("text | ") + kSong);
     CHECK(mcp.call("hydra_text", {{"contains", kSong}}) == raw_filtered["text"].get<std::string>());
 
     // A plain stop of a headless session is a clean exit.

@@ -154,6 +154,10 @@
         {
           "file": "tools/precheck/git_text.cpp",
           "why": "it builds git's command line (revisions, options, the folder given to git -C), not a path the program opens"
+        },
+        {
+          "file": "tools/hydra_mcp/win_process.cpp",
+          "why": "its widen converts text, not paths: environment variable names, script arguments and pipe tags; its paths go through os_path"
         }
       ],
       "must_match": [
