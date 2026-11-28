@@ -109,7 +109,7 @@ TEST_CASE("mutate map: a bug run's failed checks and exceptions belong to tests 
     for (const char* bug : {"bugs/1.out", "bugs/11.out", "bugs/114.out"}) {
         CAPTURE(bug);
         const mutate::ListenerFile p = mutate::parse_listener(run_file(bug));
-        CHECK_FALSE(p.checks.empty() && p.exceptions.empty());
+        CHECK_FALSE((p.checks.empty() && p.exceptions.empty()));
         for (const auto& checked : p.checks) {
             REQUIRE(p.tests.count(checked.first) == 1);
             CHECK_FALSE(p.tests.at(checked.first).passed);
