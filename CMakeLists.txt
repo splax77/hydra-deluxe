@@ -326,8 +326,9 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 
 # ---- hydra_platform: Windows and file plumbing, and nothing of the game ---
 # Long paths, file sizes and UTF-8 (core/winstr), the error kinds its throws
-# carry (core/error_kind.h), starting a program (app/launch_program) and a
-# database's side files (store/side_files). The files live under src/platform,
+# carry (core/error_kind.h), the string helpers (core/strutil), the
+# unknown-option line (core/unknown_option.h), starting a program
+# (app/launch_program) and a database's side files (store/side_files). The files live under src/platform,
 # in subfolders named for the library that calls them most, so an include
 # line names them as "core/winstr.h" and the like, beside the engine's own
 # core, app and store headers. No file here includes
@@ -337,6 +338,8 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 add_library(hydra_platform STATIC
     src/platform/core/winstr.cpp
     src/platform/core/error_kind.h
+    src/platform/core/strutil.cpp
+    src/platform/core/unknown_option.h
     src/platform/app/launch_program.cpp
     src/platform/store/side_files.cpp
 )
@@ -345,7 +348,7 @@ target_include_directories(hydra_platform PUBLIC src/platform)
 # CommandLineToArgvW.
 target_link_libraries(hydra_platform PRIVATE shell32 hydra_warnings)
 
-# ---- hydra_core: the chart model, Song, scoring, replay and strings -------
+# ---- hydra_core: the chart model, Song, scoring and replay ----------------
 add_library(hydra_core STATIC
     src/core/timing.cpp
     src/core/song.cpp
@@ -358,14 +361,12 @@ add_library(hydra_core STATIC
     src/core/squeeze_rating.cpp
     src/core/stars.cpp
     src/core/replay.cpp
-    src/core/strutil.cpp
     src/core/audio_sniff.cpp
     src/core/app_version.h
     src/core/backend_value.h
     src/core/bounds.h
     src/core/little_endian.h
     src/core/sqout_chord.h
-    src/core/unknown_option.h
     src/core/version.h
 )
 target_include_directories(hydra_core PUBLIC src)

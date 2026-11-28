@@ -430,7 +430,7 @@ toolbar, the path report window and the song panel all show
 command-line tool stops instead: `app::load_tool_rules` (src/app/rules_file.h)
 loads the rules for every tool and prints `ini_file_tool_text`, the tools'
 sentence and then the loader's line. Numbers in the file are read through
-`parse_finite_number` (src/core/strutil.h), so "nan", "inf" and hex are
+`parse_finite_number` (src/platform/core/strutil.h), so "nan", "inf" and hex are
 errors (D114 item 8). What the loader refuses, and the wording it shares with
 hydra_settings.ini, is under Settings files.
 

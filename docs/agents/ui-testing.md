@@ -90,7 +90,7 @@ screenshot stars.png
 | `quit` | end the run here. In a script that is a pass |
 | `#` | comment |
 
-`timeout` and `wait` take a plain number of seconds, 0 or more, and nothing else. What counts as a plain number is `hydra::parse_finite_number`'s rule (`src/core/strutil.h`). So `timeout 90s`, `wait abc` and a bare `wait` fail, naming what they were given.
+`timeout` and `wait` take a plain number of seconds, 0 or more, and nothing else. What counts as a plain number is `hydra::parse_finite_number`'s rule (`src/platform/core/strutil.h`). So `timeout 90s`, `wait abc` and a bare `wait` fail, naming what they were given.
 
 A bar with nothing after it (a line ending in ` |`) is the same as a bar with empty text. So `text |` and `dump Hydra |` filter on nothing and keep every line. `split_bar` in `tests/ui/uitest_commands.cpp` is the one place a line is split at its bar.
 
