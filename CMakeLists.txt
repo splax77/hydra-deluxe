@@ -1009,6 +1009,39 @@ add_dependencies(hydra_tests hydra_gen_section_names)
 target_compile_definitions(hydra_tests PRIVATE
     HYDRA_GEN_SECTION_NAMES_EXE="$<TARGET_FILE:hydra_gen_section_names>")
 
+# ---- hydra_fcvideo: reads a recorded run off its video (on demand) -------
+# Decodes the video through ffmpeg, lines its audio up with the song's and
+# writes what it read, raw, to a readings file that hydra_replay reads. It
+# links no Hydra library but hydra_platform, whose owners it calls for paths,
+# arguments and starting a program; so it sees no chart and no engine.
+# third_party/json reads and writes its JSON, and stb_image (built static
+# inside digits.cpp, so it clashes with no other copy) reads the digit
+# pictures. hydra_fcvideo_lib holds every file but the command line, so
+# tests/test_fcvideo*.cpp test it on hydra_tests; its own folder stays private,
+# because its header names (decode.h, report.h) are also other tools' names,
+# and a test names a header as "../tools/fcvideo/<name>.h". The exe is left
+# out of the default build; the lib is built with hydra_tests.
+add_library(hydra_fcvideo_lib STATIC
+    tools/fcvideo/decode.cpp
+    tools/fcvideo/align.cpp
+    tools/fcvideo/digits.cpp
+    tools/fcvideo/disc.cpp
+    tools/fcvideo/hud.cpp
+    tools/fcvideo/endscreen.cpp
+    tools/fcvideo/report.cpp
+    tools/fcvideo/album.cpp)
+target_include_directories(hydra_fcvideo_lib PRIVATE tools/fcvideo third_party/stb PUBLIC third_party/json)
+target_link_libraries(hydra_fcvideo_lib PUBLIC hydra_platform PRIVATE hydra_warnings)
+target_link_libraries(hydra_tests PRIVATE hydra_fcvideo_lib)
+add_executable(hydra_fcvideo EXCLUDE_FROM_ALL tools/fcvideo/main.cpp)
+target_link_libraries(hydra_fcvideo PRIVATE hydra_fcvideo_lib hydra_warnings)
+target_include_directories(hydra_fcvideo PRIVATE tools/fcvideo)
+# winocr.ps1 reads the end screen; it sits beside the exe, where main.cpp
+# looks for it.
+add_custom_command(TARGET hydra_fcvideo POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/tools/fcvideo/winocr.ps1 $<TARGET_FILE_DIR:hydra_fcvideo>/winocr.ps1)
+
 # ---- CLI end-to-end tests ------------------------------------------------
 # tests/test_cli.cpp (one of the globbed sources above) runs the two console
 # tools and hydra_replay as real processes, so building the tests builds the
@@ -1073,10 +1106,13 @@ target_compile_definitions(hydra_tests PRIVATE
 )
 
 # ---- hydra_replay_json: the dump/target JSON shapes (tools only) ----------
-# hydra_replay writes and reads these, and tests/test_replay pins them. The
-# app never reads a path as JSON, so this stays out of hydra_app, and core/
-# stays free of the JSON library.
-add_library(hydra_replay_json STATIC tools/replay_json.cpp tools/replay_schedule.cpp)
+# hydra_replay writes and reads these, and tests/test_replay pins them; `find`
+# and `far-squeezes` live here too, so tests/test_replay_find and
+# tests/test_replay_far call the code the exe runs. The app never reads a path
+# as JSON, so this stays out of hydra_app, and core/ stays free of the JSON
+# library.
+add_library(hydra_replay_json STATIC tools/replay_json.cpp tools/replay_schedule.cpp
+    tools/replay_find.cpp tools/replay_far.cpp)
 target_include_directories(hydra_replay_json PUBLIC tools third_party/json)
 target_link_libraries(hydra_replay_json PUBLIC hydra_app PRIVATE hydra_warnings)
 target_link_libraries(hydra_replay PRIVATE hydra_replay_json)
@@ -1106,6 +1142,122 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_MCP_EXE="$<TARGET_FILE:hydra_mcp>"
     HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"
 )
+
+# ---- hydra_pointers: the agent docs' file pointers (a developer tool) -----
+# It lists the file pointers in the agent docs and memory notes that no longer
+# lead to a live file, and the lines that cite a handoff. It links no Hydra
+# library but hydra_platform (UTF-8 and Windows strings), so it sees no chart
+# and no engine. It reads git through precheck's one git reader, compiled in
+# here from its own file, because hydra_precheck_lib links hydra_core.
+add_executable(hydra_pointers
+    tools/pointers/main.cpp
+    tools/pointers/check.cpp
+    tools/pointers/cites.cpp
+    tools/pointers/doc_names.cpp
+    tools/pointers/judge.cpp
+    tools/precheck/git_text.cpp
+)
+# Callers include its headers as "pointers/<name>.h" and git's reader as
+# "precheck/git_text.h"; third_party/json writes the session-start reply.
+target_include_directories(hydra_pointers PRIVATE tools third_party/json)
+target_link_libraries(hydra_pointers PRIVATE hydra_platform hydra_warnings)
+# The tests call the same check code the exe runs; hydra_tests gets git's
+# reader from hydra_precheck_lib. Building the tests builds the tool too.
+target_sources(hydra_tests PRIVATE
+    tools/pointers/check.cpp
+    tools/pointers/cites.cpp
+    tools/pointers/doc_names.cpp
+    tools/pointers/judge.cpp
+)
+add_dependencies(hydra_tests hydra_pointers)
+
+# ---- hydra_check_handoff: the handoff checker -----------------------------
+# Checks the facts a handoff names against a repo (docs/agents/handoff.md).
+# It reads names with hydra_pointers' tokeniser (tools/pointers/doc_names),
+# the document checkers' one, and starts git through precheck's process
+# launcher, compiled in from its own file because hydra_precheck_lib links
+# hydra_core. It links no Hydra library but hydra_platform, so it sees no
+# chart and no engine.
+add_executable(hydra_check_handoff
+    tools/handoff/check_handoff_main.cpp
+    tools/handoff/git_lookup.cpp
+    tools/handoff/handoff_table.cpp
+    tools/handoff/handoff_scrape.cpp
+    tools/pointers/doc_names.cpp
+    tools/precheck/git_text.cpp
+)
+# Callers include its headers as "handoff/<name>.h".
+target_include_directories(hydra_check_handoff PRIVATE tools)
+target_link_libraries(hydra_check_handoff PRIVATE hydra_platform hydra_warnings)
+# The tests call the same check code the exe runs; doc_names.cpp is already
+# in hydra_tests from the block above.
+target_sources(hydra_tests PRIVATE
+    tools/handoff/git_lookup.cpp
+    tools/handoff/handoff_table.cpp
+    tools/handoff/handoff_scrape.cpp
+)
+add_dependencies(hydra_tests hydra_check_handoff)
+
+# ---- hydra_doc_shrink: shrinks the public pages' screenshots -------------
+# tools/doc_shots.ps1 runs it on the pictures it takes. It re-saves each PNG
+# losslessly, crops the ones it is told to, and checks the sizes against the
+# user's limits. It links no Hydra library but hydra_platform, whose owners it
+# calls for the command line, file paths and the unknown-option line; so it
+# sees no chart and no engine. The re-save core is a library, so a test can
+# call the same code the exe runs. png_shrink.cpp holds its own static
+# stb_image build (PNG decode, from third_party/stb), so it never clashes with
+# hydra_image's in a binary that holds both; miniz writes the PNG.
+add_library(hydra_doc_shrink_lib STATIC tools/doc_shots/png_shrink.cpp tools/doc_shots/png_shrink.h)
+target_include_directories(hydra_doc_shrink_lib PUBLIC tools/doc_shots PRIVATE third_party/stb)
+target_link_libraries(hydra_doc_shrink_lib PRIVATE miniz hydra_warnings)
+add_executable(hydra_doc_shrink tools/doc_shots/shrink_main.cpp)
+target_link_libraries(hydra_doc_shrink PRIVATE hydra_doc_shrink_lib hydra_platform hydra_warnings)
+# tests/test_doc_shrink.cpp calls the re-save core and runs the exe itself on
+# copies of docs/images, so building the tests builds the exe first.
+target_link_libraries(hydra_tests PRIVATE hydra_doc_shrink_lib)
+add_dependencies(hydra_tests hydra_doc_shrink)
+target_compile_definitions(hydra_tests PRIVATE
+    HYDRA_DOC_SHRINK_EXE="$<TARGET_FILE:hydra_doc_shrink>"
+)
+
+# ---- hydra_mutate_lib: the mutation tool's spot finder, copy writer, runner,
+# scoring and report ----------------------------------------------------------
+# It links no Hydra library but hydra_platform, whose owners it calls for
+# paths, files and starting a program, so it sees no chart and no engine
+# (plan G4). The code lexer it reads code with is header-only. third_party/json
+# reads and writes mutants.json and the run folder's files; tools/ is public so
+# a caller names a header as "mutate/<name>.h". tests/test_mutate_*.cpp test it
+# on hydra_tests.
+add_library(hydra_mutate_lib STATIC
+    tools/mutate/find.cpp
+    tools/mutate/rewrite.cpp
+    tools/mutate/map.cpp
+    tools/mutate/score.cpp
+    tools/mutate/runner.cpp
+    tools/mutate/report.cpp
+    tools/mutate/gate.cpp
+    tools/mutate/studies.cpp
+)
+target_include_directories(hydra_mutate_lib PUBLIC tools third_party/json)
+target_link_libraries(hydra_mutate_lib PUBLIC hydra_platform PRIVATE hydra_warnings)
+target_link_libraries(hydra_tests PRIVATE hydra_mutate_lib)
+# hydra_mutate: the tool's command line (tools/mutate/main.cpp says each
+# command). Its gate starts hydra_precheck --added-lines beside it, so building
+# it builds the precheck too.
+add_executable(hydra_mutate tools/mutate/main.cpp)
+target_link_libraries(hydra_mutate PRIVATE hydra_mutate_lib hydra_warnings)
+add_dependencies(hydra_mutate hydra_precheck)
+
+# ---- hydra_compare_db: whether two database files hold the same rows ------
+# An upkeep tool (docs/development.md, "Proving identical results"). It reads
+# Hydra's own store files, so it links hydra_store and opens, compiles and
+# steps each query through the store's own calls; tests/layering/
+# tool_wall_exceptions.json lists it.
+add_executable(hydra_compare_db tools/compare_db/compare_db_main.cpp tools/compare_db/db_compare.cpp
+    tools/compare_db/key_rules.cpp tools/compare_db/summary_only.cpp)
+target_link_libraries(hydra_compare_db PRIVATE hydra_store hydra_warnings)
+# tests/test_compare_db.cpp runs the comparison on real database files.
+target_sources(hydra_tests PRIVATE tools/compare_db/db_compare.cpp tools/compare_db/key_rules.cpp tools/compare_db/summary_only.cpp)
 
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
@@ -1150,7 +1302,7 @@ endforeach()
 # original has in the repo, and this build compiles each copy in place of its
 # original. A file with no copy compiles from its usual place. The switches the
 # copies use come from tools/mutate/hydra_mutant.h, which each copy includes
-# by name on a line the tool adds (tools/mutate/rewrite.py says where), so
+# by name on a line the tool adds (tools/mutate/rewrite.h says where), so
 # tools/mutate goes on each copy's include path. The copies' own folder holds
 # none of the original's neighbours, so each copy also gets its original's
 # folder on its include path.

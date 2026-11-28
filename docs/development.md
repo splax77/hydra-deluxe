@@ -299,7 +299,7 @@ the peak below the segment heap's but made the run slower, so no setting gave
 both less memory and the CPU gain.
 
 mimalloc changed nothing stored. A fresh-database run with it, compared with
-`tools/compare_db.py` against the baseline, matched in every table: results
+table by table against the baseline, matched in every table: results
 18,811 rows, paths 90,674, path_refs 90,674, songmeta 18,811, dynamics 18,811,
 charts 19,436, meta 3, with 0 rows different. That run took 11.3 s with a peak
 of 811 MB. The report recommended not shipping it; the user chose to ship it
@@ -320,7 +320,7 @@ lossless round-trips over that corpus. GUI changes are checked headlessly with
 The Python and PowerShell tools have their own tests. Run them from the
 repository root:
 
-    py -m pytest tools/ch_probe/tests tools/test_compare_db.py tools/test_hydra_ui_mcp.py -q
+    py -m pytest tools/ch_probe/tests tools/test_hydra_ui_mcp.py -q
 
 The pytest runs need no C++ build. The MCP test also needs
 `py -m pip install mcp`, and its real-exe cases skip until
@@ -608,17 +608,37 @@ Some changes, such as speedups, must leave every stored result exactly as it
 was. Three tools prove that, by comparing a run of the old build (A) with a
 run of the new one (B) over the same charts.
 
-`tools\compare_db.py A.db B.db` compares two databases table by table. It
-prints one line per table, "N rows compared, M differ", lists the first few
-keys that differ, and exits 1 if any table differs. It knows the record
-tables (`profiles`, `records` and `record_paths`, ADR 0031) and matches their
-rows across the two files by each profile's own columns. It leaves out the ids
-each file numbers for itself, such as a profile's id or an old file's
-`result_id`, which only records the order worker threads finished in; the
-script's own header lists them.
+`hydra_compare_db.exe A.db B.db` compares two databases table by table. It is
+built from `tools\compare_db\`. It prints one line per table, "N rows
+compared, M differ", and lists the first few keys that differ. A table only
+one file holds prints as "only in A" or "only in B", and columns only one
+file holds are listed under their table. It reads each file's tables,
+columns and keys from the file itself.
+
+It exits 0 when every table is the same in both files, 1 when any table
+differs, and 2 when the command line is wrong, a file can't be read, or the
+rows can't be matched. One case of exit 2 is two files whose `profiles`
+tables are keyed by different columns, which happens only across store
+versions: the tool refuses to match their rows rather than call them
+different.
+
+It leaves out the ids each file numbers for itself, such as a profile's id
+or an old file's `result_id`, which only records the order worker threads
+finished in. A row holding such an id is matched by the unique columns of
+the row it names instead. `tools\compare_db\key_rules.h` says which ids those
+are. A table with no primary key, such as `charts`, is compared as a whole
+set of rows: each row must appear the same number of times in both files.
+Row order is not compared, with one exception. When a chart (one md5) has
+more than one row in a file, the first row in save order names it (D63), so
+for each such chart both files must have the same first row. A chart named
+by a different copy prints as a `naming copy differs` line under `charts`,
+and counts as a difference (exit 1), with or without `--summary-only`.
+
 A baseline made before the store kept summaries only (ADR 0026) has tables a
 new file no longer has. Add `--summary-only` to compare just what the new
-store keeps; the script's own header says which tables and columns that is.
+store keeps. The report then starts with a "skipped tables" line and names
+any skipped column under its table; `tools\compare_db\summary_only.cpp` says
+which tables and columns those are.
 
 `hydra_bench --engine <folder>` and `hydra_bench --parse <folder>` print one
 digest over a whole folder: the first over every chart's whole engine result
@@ -635,8 +655,87 @@ a result fails that test.
 whole-library runs never share the machine. A caller that finds the lock
 busy for too long gets exit code 3 and should retry later.
 
-The full recipe, with the commands for each comparison, is in the header of
-`tools\compare_db.py`.
+### The recipe
+
+This recipe comes from the speedups plan,
+`docs/superpowers/plans/2026-10-06-perf-speedups.md` (removed; `git show 444631e6:docs/superpowers/plans/2026-10-06-perf-speedups.md`),
+section "Proving identical results". Two rules come first, because they
+override it.
+
+First, one run is the whole correctness check. A fresh-database
+`hydra_batch` run, compared table by table with `hydra_compare_db` against the
+baseline's fresh database, goes through the scan, the parse, the dynamics
+count, the engine and the writer, so it covers every stored table. Extra
+engine and parse hashes, other-difficulty parses, rescans and real-database
+re-analyses only re-check the same output; below, those are the per-chart
+hashes, the scan comparison and the `--redo` run used as a check. The
+`--redo` run still times a speedup. The user called them "completely
+unnecessary" (`docs/agents/rulings/tests-and-runs.md`).
+
+Second, `hydra_batch` given no chart folder refuses to run unless it also
+gets `--whole-library` (`src/cli/batch_scope.h` owns that rule). A
+whole-library run needs the user's explicit permission in chat first
+(`CLAUDE.md`, agent rule 8). That covers every run below over the user's
+library: the fresh-database run, the `--redo` run and the `hydra_bench` runs
+over `C:\Clone Hero`. Each happens only when the user allows it. Without that,
+run the same compare on the checked-in corpus by naming `testdata\input` as
+the chart folder.
+
+A speedup counts only if the output is identical.
+
+The exes. Two sets: the baseline and the task's. The main session builds the
+baseline once at dispatch, from the exact commit the wave forks from, in a
+detached throwaway worktree through `tools/build_slot.ps1`, under its build
+pass, and copies `hydra_batch.exe` and `hydra_bench.exe` to
+`C:\Users\Patrick\.claude\hooks\state\bench\baseline-<short hash>\`, so every
+task compares against the same baseline. The main session also builds the
+task's `hydra_batch` and `hydra_bench` by `-Target` in the task's worktree,
+because agents never build (`hydra_bench` is EXCLUDE_FROM_ALL, so a plain
+build never rebuilds it).
+
+The settings. `hydra_batch` and `hydra_bench` read `hydra_settings.ini` from
+the folder they run in. Both exe folders get a copy of the installed
+`C:\Program Files\Hydra\hydra_settings.ini` with its `dm_last_user` line
+removed, and the brief has the agent confirm, by reading the ini against the
+key table in `src/app/config.cpp`, that it says Expert, Pro Drums on, 2x Bass
+on, depth 4 scores, Path limit 10 ms, SP cap 4 and the folder `C:\Clone Hero`.
+Never guess a key name.
+
+Fresh-database run. Through the lock, `hydra_batch.exe --db <scratch>\A.db`
+with no folder argument (D79 item 1: with no folder arguments the tool scans
+the ini's folders and saves the library, so the `charts` table is written
+too), once per exe set. Then `hydra_compare_db.exe A.db B.db`. The expected
+line for each table is "N rows compared, 0 differ". Any difference is a
+finding to report, never something to fix by loosening the comparison.
+
+Per-chart hashes. `hydra_bench --engine "C:\Clone Hero" --out rows.txt`
+prints one hash over every prepared row (structure, nodes, best path,
+summary) and writes a per-chart line; `hydra_bench --parse "C:\Clone Hero"
+--out parse.tsv` does the same for the whole parsed song plus its dynamics
+blob, and records a failure's exception type and message. Both are
+single-threaded. Run baseline and task through the lock and compare the
+printed hash and the per-chart files. Always A against B from the same
+harness build.
+
+Scan comparison. `hydra_bench --scan "C:\Clone Hero" --db <scratch>\scanA.db`
+for each exe set, then `hydra_compare_db.exe scanA.db scanB.db`. A second run
+on the same database exercises the rescan cache; compare that too.
+
+Real database with `--redo`. Timing of analysis runs on a copy of the user's
+real GUI database, never only on a fresh one, because a fresh database once
+hid a 69-second slowdown. Hydra is usually running, so the copy is taken
+through SQLite's backup API, which reads a consistent snapshot while the live
+connection keeps writing, and leaves a single-file copy with no `-wal`:
+`py -c "import sqlite3; s = sqlite3.connect(r'file:C:/Program Files/Hydra/hydra.db?mode=ro', uri=True); d = sqlite3.connect(r'<scratch>\real.db'); s.backup(d); d.close(); s.close()"`.
+Keep that copy pristine and copy it again for each run. Then
+`hydra_batch.exe --db <copy> --redo` through the lock.
+
+The lock. `pwsh -NoProfile -File tools\bench_run.ps1 -Label "<task>-<what>"
+-Script <your timing .ps1>`. It waits for the lock and for compilers and other
+Hydra processes to quiet down, runs the script, and logs the run with the
+compilers-busy count. Call it with the PowerShell tool's timeout at 600000 ms
+and keep each timing script under five minutes. Exit code 3 means the lock
+stayed busy: do other work and retry.
 
 ## The merge test picker
 
@@ -703,25 +802,28 @@ reading it.
 ### Running it
 
 Every step below is the main session's, because two of them build or run
-`hydra_tests` (agent rule 14). Run them from the root of the checkout that
-holds the tool.
+`hydra_tests` (agent rule 14). The tool is `hydra_mutate.exe`, built into
+`build-cpp\Release\` with the normal build; building it builds
+`hydra_precheck` too. Run each command from the root of the checkout that
+holds the code, because the tool reads every relative folder from the
+current folder. `tools/mutate/main.cpp` says each command and each default,
+and `hydra_mutate --help` prints them.
 
-First, write the switched copies. `rewrite.py` reads the source files you
-name and writes a copy of each into `build-mutation\mutated\`, with every
-planted bug behind its switch. It also writes `mutants.json`, the list of
-switches, and `skipped.txt`, the spots it would not touch and why. The
-originals in `src\` are never written.
+First, write the switched copies. The `rewrite` command reads the source
+files you name and writes a copy of each into `build-mutation\mutated\`,
+with every planted bug behind its switch. It also writes `mutants.json`, the
+list of switches, and `skipped.txt`, the spots it would not touch and why.
+The originals in `src\` are never written.
 
 ```
-py -I tools/mutate/rewrite.py src/core/stars.cpp [more files...]
+build-cpp\Release\hydra_mutate.exe rewrite src/core/stars.cpp [more files...]
 ```
 
-It finds the spots through `find.py`, which asks `hydra_precheck --code-mask`
-which characters are code, so the main checkout's `hydra_precheck` must be
-built. The kinds of bug are `KINDS` in `find.py`. The reasons a spot is
-skipped are `SKIP_REASONS` there and `REWRITE_SKIP_REASONS` in `rewrite.py`.
-`--out`, `--root` and `--precheck` change the folders; `--help` says each
-default.
+It finds the spots with the spot finder in `tools/mutate/find.h`, which asks
+the repo's one code lexer which bytes are code. The kinds of bug are
+`kinds()` in `find.h`. The reasons a spot is skipped are `skip_reasons()`
+there and `rewrite_skip_reasons()` in `rewrite.h`. `--out` and `--root`
+change the folders.
 
 Second, build once with the `mutation` preset, through a build pass asked for
 with `preset` set to `mutation`, `repo` set to the folder the copies were
@@ -741,8 +843,8 @@ lines to the user.
 Third, the mapping run and the bug runs. One command does both:
 
 ```
-py -I tools/mutate/run.py
-py -I tools/mutate/run.py --processes 4
+build-cpp\Release\hydra_mutate.exe run
+build-cpp\Release\hydra_mutate.exe run --processes 4
 ```
 
 The mapping run starts `hydra_tests.exe` once with every switch off. It
@@ -750,65 +852,54 @@ records which test reaches which switch. A test that fails in it is "red
 with no bug" and is left out of every bug's verdict. Then each reached
 switch gets its own fresh `hydra_tests.exe`, with that one switch on and only
 the test files that hold a reaching test (`files_for` and `filter_arg` in
-`run.py` say which). `--processes` sets how many run side by side; with no
-number it reads the machine's physical core count. `--map-only` stops after
-the mapping run. `--out` names the run folder, which must not exist yet; the
-default is a new dated folder under `build-mutation\runs\`. `run.py` never
-builds. It stops if `hydra_tests.exe` is older than `mutants.json`.
+`tools/mutate/map.h` say which). `--processes` sets how many run side by
+side; without it the tool reads the machine's physical core count.
+`--map-only` stops after the mapping run. `--out` names the run folder, which
+must not exist yet; the default is a new dated folder under
+`build-mutation\runs\`. `--build` names the mutation build folder when it is
+not `build-mutation`. The tool never builds. It stops if `hydra_tests.exe` is
+older than `mutants.json`. `tools/mutate/runner.h` lists every file a run
+writes.
 
 To score an old run folder again with the current rules, without running
-anything, give `--rescore` the folder:
+anything, give `rescore` the folder:
 
 ```
-py -I tools/mutate/run.py --rescore build-mutation\runs\<run>
+build-cpp\Release\hydra_mutate.exe rescore build-mutation\runs\<run>
 ```
 
-It takes no other flag but `--build`. The `rescore` function in `run.py`
-says what it reads and what it rewrites.
+It takes no other option but `--build`. The `rescore` function in
+`tools/mutate/score.h` says what it reads and what it rewrites.
 
-To finish a run that stopped part way, give `--resume` its folder:
+To finish a run that stopped part way, give `resume` its folder:
 
 ```
-py -I tools/mutate/run.py --resume build-mutation\runs\<run>
+build-cpp\Release\hydra_mutate.exe resume build-mutation\runs\<run>
 ```
 
 It runs only the reached bugs that have no result json yet, with the
 folder's own mapping run, so each gets the files and the time limit it would
 have had. It takes `--build` and `--processes`, and stops if
-`hydra_tests.exe` was built after the run's mapping run. It writes `summary.json` from every bug json; the wall time
-and process count in it are the resumed part's, and `resumed_bug_runs` says
-how many bugs it ran. The `resume`
-function in `run.py` says the rest.
+`hydra_tests.exe` was built after the run's mapping run. It writes
+`summary.json` from every bug json; the wall time and process count in it
+are the resumed part's, and `resumed_bug_runs` says how many bugs it ran.
+The `resume` function in `tools/mutate/runner.h` says the rest.
 
 Last, write the report from the run folder:
 
 ```
-py -I tools/mutate/report.py build-mutation\runs\<run>
+build-cpp\Release\hydra_mutate.exe report build-mutation\runs\<run>
 ```
 
 It finds `mutants.json` two folders above the run folder, which is where
-`run.py`'s default folder puts it. Give `--mutants` if the run went elsewhere,
+`run`'s default folder puts it. Give `--mutants` if the run went elsewhere,
 and `--out` to write the report somewhere other than the run folder. The
-report never works out a verdict. Each bug's verdict is the one `run.py`
-stored, and `bug_result` in `run.py` is the one place that decides it. If the
-report refuses a bug's state, score the run again with `--rescore` first.
+report never works out a verdict. Each bug's verdict is the one the run
+stored, and `bug_result` in `tools/mutate/score.h` is the one place that
+decides it. If the report refuses a bug's state, score the run again with
+`rescore` first.
 
-The Python half, `py_mutate.py`, does the same for a folder of Python code,
-such as `tools` or the hooks folder (its path is in
-`docs/agents/this-machine.md`). It needs no build. It copies the folder into
-the run folder and rewrites only the copy, so the real folder is only read.
-It runs the folder's own unittest files against the copy: one mapping run,
-then one fresh process per reached bug.
-
-```
-py -I tools/mutate/py_mutate.py --target tools --out <run folder> --mutate check_handoff.py --tests test_check_handoff
-```
-
-`--target` and `--out` are required. `--mutate` names only some `.py` files,
-`--tests` names only some test modules, `--processes` sets how many run side
-by side (one unless you say), and `--map-only` stops after the mapping run.
-It writes its own report, `summary.txt`, in the run folder; `report.py`
-reads only the C++ runs.
+The tool plants bugs only in C++ code.
 
 ### The gate on a change's new tests
 
@@ -816,8 +907,8 @@ The gate asks one question of the tests a change added or changed: did
 each one catch a planted bug? It runs after the build and tests pass.
 Every step is the main session's. The C++ side needs one build, and the gate
 reads results only a built `hydra_tests` writes (agent rule 14). The gate
-never decides what "caught" means. It reads the verdicts `run.py` stored, and
-`bug_result` in `run.py` is the one place that decides them.
+never decides what "caught" means. It reads the verdicts the run stored, and
+`bug_result` in `tools/mutate/score.h` is the one place that decides them.
 
 For a change that holds a C++ test file, the steps go in this order.
 
@@ -829,7 +920,7 @@ rule for what a test file is. A file the range deletes is not printed.
 build-cpp\Release\hydra_precheck.exe --repo <folder> --changed-tests main...<tip>
 ```
 
-Second, write the switched copies with `rewrite.py`, as "Running it" says.
+Second, write the switched copies with `hydra_mutate rewrite`, as "Running it" says.
 It switches only the source files you name on its command line, and it has
 no default list. A test reaches a planted bug only through a source file you
 named, so name every source file the change's tests check. A test that
@@ -851,57 +942,25 @@ registered, with backslashes as doctest prints it on Windows, for example
 slashes, so swap them.
 
 ```
-py -I tools/mutate/run.py --test-files tests\test_a.cpp [more test files...]
+build-cpp\Release\hydra_mutate.exe run --test-files tests\test_a.cpp [more test files...]
 ```
 
 Last, run the gate on the run folder, the change's range and the same test
 files. `--files` takes either kind of slash. The gate judges only the tests
 whose own line in the run's test list falls on a line the range added. A
-test runs from its own line to the next test's line in the same file.
+test runs from its own line to the next test's line in the same file. The
+gate gets the added lines by starting `hydra_precheck --added-lines` on the
+range, and keeps that output as `added_lines.txt` beside `gate.txt`.
 
 ```
-py -I tools/mutate/gate.py cpp build-mutation\runs\<run> --range main...<tip> --files tests/test_a.cpp [more test files...]
+build-cpp\Release\hydra_mutate.exe gate build-mutation\runs\<run> --range main...<tip> --files tests/test_a.cpp [more test files...]
 ```
 
-`--repo <checkout>` names the checkout when it is not the one holding the
-script, `--mutants <mutants.json>` names the build's list of switches when it
-is not two folders above the run folder, and `--out <folder>` moves
-`gate.txt`.
-
-For Python tests there is no build. Run `py_mutate.py` on the folder the
-tests live in, as its own docstring says, then run the gate on its run
-folder. Give `--target` the same folder you gave `py_mutate.py`, as a path
-in the checkout. A Python test name carries no line, so the gate judges
-every test of a test module the range added a line to, and its output says
-so. Give it the change's Python test files; a file the range added no line to
-is reported as "unchanged".
-
-`py_mutate.py` names each test module by its path under `--target`, so a
-test in `tools/ch_probe/tests` is `ch_probe.tests.test_watch_window` with
-`--target tools`. Such a test may still import through the package root, as
-`from tools.ch_probe import probe_songs`: the copy keeps the target's folder
-name, so the import finds the copy, not the checkout. A test may also read
-files beside the target, found from its own `__file__`, such as
-`testdata/`. For the length of the run, each of the target's sibling folders
-is reachable beside the copy through a link (a directory junction on
-Windows), and each sibling file is copied there. `link_siblings` in
-`py_mutate.py` says which are left out. A write through a link is refused
-with a `PermissionError` in every Python process that holds the switches,
-so a test that writes into a sibling folder in a normal run is red with no
-bug here. The guard covers only a Python process that holds the switches: a
-program that is not Python, or a Python process that never loads the
-rewritten code, which a test starts, can still write through a link into
-the checkout. The links are gone when the run ends, so a later delete of the run
-folder cannot follow them into the checkout. When the mapping run writes
-nothing, `py_mutate.py` prints the last error line of its log. A bug run whose test
-process ends before it writes a line, such as one that breaks a module as it
-loads, has no result file. `bug_result` in `run.py` says what that run is,
-and the gate does not count a run it calls incomplete.
-
-```
-py -I tools/mutate/py_mutate.py --target tools --out <run folder> --mutate ch_probe/experiments/watch_window.py --tests ch_probe.tests.test_watch_window
-py -I tools/mutate/gate.py py <run folder> --range main...<tip> --files tools/test_a.py [more test files...] --target tools
-```
+`--repo <checkout>` names the checkout when it is not the current folder,
+`--mutants <mutants.json>` names the build's list of switches when it is not
+two folders above the run folder, `--out <folder>` moves `gate.txt`, and
+`--precheck <hydra_precheck.exe>` names the precheck when it is not the one
+beside `hydra_mutate.exe`.
 
 The gate prints one line per judged test, then one line for each file it
 could not look into, then a last line with the counts. The lines start with
@@ -931,9 +990,28 @@ the gate, catches a test weakened by deletion.
 A refused test is a failed test, handled the way
 `docs/agents/derive-once-review.md`, "For the orchestrator", says.
 
+### Two studies of a finished run
+
+Two more commands read a finished run folder and decide no verdict. Every
+bug state, red test, catch and clean time they print is the one the report
+already holds. `tools/mutate/studies.h` says what each does.
+
+```
+build-cpp\Release\hydra_mutate.exe first-use tools\mutate\first_use_lines.txt build-mutation\runs\<run> <out.md> [--mutants <mutants.json>]
+build-cpp\Release\hydra_mutate.exe timeout-split build-mutation\runs\<run> <repo root> --fast-below <seconds>
+```
+
+`first-use` reads the copied test lines in `tools/mutate/first_use_lines.txt`
+and writes `<out.md>`: each line beside the test it sits in and what the run
+says that test caught. A line outside every `TEST_CASE` (in a helper) gets no
+test and is marked so. `timeout-split` prints the run's timed-out bugs split
+two ways: by the test that was running when the limit stopped them against
+the clean-time line `--fast-below` gives, and by whether that test reaches a
+shared wait from `tests/wait_util.h`.
+
 ### What the report says
 
-`report.py` writes three files, and every count in them comes from one
+`hydra_mutate report` writes three files, and every count in them comes from one
 result, so they cannot disagree.
 
 `report.txt` opens with the report's limits. Then it gives the counts, then
@@ -958,7 +1036,7 @@ run took, and every test that caught the bug, with the check lines that
 failed. A test can catch a bug it does not reach itself, "through state an
 earlier test left". That happens when an earlier test in the same process
 ran the bug and left something behind that the later test reads, such as the
-corpus cache in `tests/corpus_util.h`. `sort_red_tests` in `run.py` decides
+corpus cache in `tests/corpus_util.h`. `sort_red_tests` in `tools/mutate/score.h` decides
 which kind of catch each red test is.
 
 `tests.txt` has one line per test: how many bugs it caught and how many it
@@ -967,22 +1045,21 @@ reaches. The tests that caught no bug come first.
 ### Its limits
 
 Each verdict comes from one run of its bug. So the report says "caught in
-its run" or "survived its run" (`STATE_WORDS` in `report.py`). A survivor is
+its run" or "survived its run" (`state_words()` in `tools/mutate/report.h`). A survivor is
 not run again. A bug in threaded code, or one that reads past the end of
 memory, may land either way in another run, because the result then depends
 on thread timing or on what memory held.
 
 A run that passes its time limit is stopped and counts as caught. The limit
 is the run's own clean time plus 5 seconds, the rule the user chose ("own
-time plus 5s"). Its one home is `test_timeout_seconds` in `run.py`. A bug
+time plus 5s"). Its one home is `test_timeout_seconds` in `tools/mutate/score.h`. A bug
 run's clean time is how long the tests it runs took with every bug off.
 The mapping run runs with doctest's `--duration=true`, so its console
 output gives each test's own time, and `clean_seconds` adds up the times of
 the tests in the bug's files. A bug that runs every file uses the whole
 mapping run's time. Each bug's json holds its `clean_seconds` and
 `time_limit_seconds`, and `summary.json` gives the rule and the lowest and
-highest limit. The Python half calls the same function with the time its
-chosen test modules took in its own mapping run.
+highest limit.
 
 The clean times come from the mapping run, one process alone, but bug runs
 go side by side, and a test runs slower when others share the machine. On
@@ -997,7 +1074,7 @@ counted as caught the same way. The user chose to keep the default width
 and accept this ("Keep 8, accept it"); `--processes 1` is the run with no
 such slowdown.
 
-A crash counts as caught too. `find_crash` in `run.py` says what proves a
+A crash counts as caught too. `find_crash` in `tools/mutate/score.h` says what proves a
 crash. The test the program died in is sorted by `sort_red_tests` like any
 other red test, so it is credited the same way a test that failed would be.
 

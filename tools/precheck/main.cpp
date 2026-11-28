@@ -7,6 +7,7 @@
 //   hydra_precheck --code-mask <file>
 //   hydra_precheck [--repo <folder>] --tests [range]
 //   hydra_precheck [--repo <folder>] --changed-tests [range]
+//   hydra_precheck [--repo <folder>] --added-lines [range]
 //   hydra_precheck [--repo <folder>] --blind-copy <commit> <dest> [--preamble <file>]
 //   hydra_precheck [--repo <folder>] --seams <file>
 //   hydra_precheck [--repo <folder>] --grade-seams <copy> <slice ranges> <facts>
@@ -20,6 +21,11 @@
 // --changed-tests prints, one per line in byte order, each file the range
 // touches that test_file and is_cpp (range.h) both accept. A file the range
 // deletes is not printed.
+// --added-lines prints, one line per file the range's diff touches under
+// code_folders() and in byte order, "<file>\t<line>,<line>,..." with the
+// lines AddedLines (range.h) reads from the diff, the list empty when the
+// range added none to the file. hydra_mutate's gate reads it. It takes no
+// --whole-tree, where every line counts and no diff is read.
 // --blind-copy writes the blind auditor's copy of a commit (blind_copy.h).
 // --seams prints each line of a C++ file, a path under --repo, that a seam
 // form finds, as "<line> | <label>, <label>" (blind_seams.h).
@@ -83,6 +89,7 @@ struct Options {
     bool list_checks = false;
     bool tests = false;
     bool changed_tests = false;
+    bool added_lines = false;
     std::vector<std::string> blind_copy;  // the commit and the destination, when given
     std::optional<std::string> preamble;
     std::string seams_file;
@@ -103,6 +110,7 @@ const char* const kUsage =
     "       hydra_precheck --code-mask <file>\n"
     "       hydra_precheck [--repo <folder>] --tests [range]\n"
     "       hydra_precheck [--repo <folder>] --changed-tests [range]\n"
+    "       hydra_precheck [--repo <folder>] --added-lines [range]\n"
     "       hydra_precheck [--repo <folder>] --blind-copy <commit> <dest> [--preamble <file>]\n"
     "       hydra_precheck [--repo <folder>] --seams <file>\n"
     "       hydra_precheck [--repo <folder>] --grade-seams <copy> <slice ranges> <facts>\n"
@@ -129,6 +137,7 @@ Options parse_options(const std::vector<std::string>& args) {
         else if (a == "--list-checks") o.list_checks = true;
         else if (a == "--tests") o.tests = true;
         else if (a == "--changed-tests") o.changed_tests = true;
+        else if (a == "--added-lines") o.added_lines = true;
         else if (a == "--blind-copy") {
             o.blind_copy.push_back(value());
             o.blind_copy.push_back(value());
@@ -155,22 +164,26 @@ Options parse_options(const std::vector<std::string>& args) {
             o.range_given = true;
         } else throw std::invalid_argument("one range only, not also '" + a + "'");
     }
-    if (o.tests && o.changed_tests) throw std::invalid_argument("--tests and --changed-tests are two modes; give one");
+    if (int(o.tests) + int(o.changed_tests) + int(o.added_lines) > 1)
+        throw std::invalid_argument("--tests, --changed-tests and --added-lines are three modes; give one");
+    if (o.added_lines && o.whole_tree)
+        throw std::invalid_argument("--added-lines reads a range's diff; it takes no --whole-tree");
+    const bool range_mode = o.tests || o.changed_tests || o.added_lines;
     if (o.preamble && o.blind_copy.empty()) throw std::invalid_argument("--preamble goes with --blind-copy");
-    if (!o.blind_copy.empty() && (o.tests || o.changed_tests || o.range_given || o.whole_tree))
+    if (!o.blind_copy.empty() && (range_mode || o.range_given || o.whole_tree))
         throw std::invalid_argument("--blind-copy takes a commit and a destination, not a range or another mode");
     if (!o.seams_file.empty() &&
-        (o.tests || o.changed_tests || o.range_given || o.whole_tree || !o.blind_copy.empty()))
+        (range_mode || o.range_given || o.whole_tree || !o.blind_copy.empty()))
         throw std::invalid_argument("--seams takes one file, not a range or another mode");
-    if (!o.grade_seams.empty() && (o.tests || o.changed_tests || o.range_given || o.whole_tree ||
+    if (!o.grade_seams.empty() && (range_mode || o.range_given || o.whole_tree ||
                                    !o.blind_copy.empty() || !o.seams_file.empty()))
         throw std::invalid_argument("--grade-seams takes a copy, slice ranges and a facts file, not a range or another mode");
     if ((o.bars || o.copy) && o.check_bars.empty()) throw std::invalid_argument("--bars and --copy go with --check-bars");
-    if (!o.check_bars.empty() && (o.tests || o.changed_tests || o.range_given || o.whole_tree ||
+    if (!o.check_bars.empty() && (range_mode || o.range_given || o.whole_tree ||
                                   !o.blind_copy.empty() || !o.seams_file.empty() || !o.grade_seams.empty()))
         throw std::invalid_argument("--check-bars takes a folder, not a range or another mode");
     if ((o.answers || o.at) && o.kinds.empty()) throw std::invalid_argument("--answers and --at go with --kinds");
-    if (!o.kinds.empty() && (o.tests || o.changed_tests || o.range_given || o.whole_tree || !o.blind_copy.empty() ||
+    if (!o.kinds.empty() && (range_mode || o.range_given || o.whole_tree || !o.blind_copy.empty() ||
                              !o.seams_file.empty() || !o.grade_seams.empty() || !o.check_bars.empty()))
         throw std::invalid_argument("--kinds takes a copy, three tables and a folder, not a range or another mode");
     return o;
@@ -293,6 +306,13 @@ int print_changed_tests(const precheck::Repo& repo, const precheck::Range& range
     return 0;
 }
 
+// The lines the range's diff adds, as AddedLines::listing_text gives them.
+// parse_options refuses --whole-tree here, so every file has its list.
+int print_added_lines(const precheck::Repo& repo, const precheck::Range& range) {
+    std::cout << precheck::AddedLines::from_diff(repo, range.base, range.tip).listing_text();
+    return 0;
+}
+
 int run(const Options& o) {
     using namespace precheck;
     if (o.help) {
@@ -324,6 +344,7 @@ int run(const Options& o) {
         return 0;
     }
     if (o.changed_tests) return print_changed_tests(repo, range);
+    if (o.added_lines) return print_added_lines(repo, range);
     const std::vector<std::string> files = all_files(repo, range.tip);
     const AddedLines added = range_added(repo, range, files);
 

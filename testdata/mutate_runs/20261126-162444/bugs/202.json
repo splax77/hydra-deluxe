@@ -1,0 +1,28 @@
+{
+ "number": 202,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 3.464,
+ "timed_out": false,
+ "state": "crashed",
+ "why": [],
+ "crash": {
+  "test": "tests\\test_replay.cpp:1468 a typed squeeze-out offset resolves to the phrase chord",
+  "how": "doctest caught it: SIGSEGV - Segmentation violation signal"
+ },
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:1468 a typed squeeze-out offset resolves to the phrase chord",
+   "checks": [],
+   "exceptions": [
+    "SIGSEGV - Segmentation violation signal"
+   ]
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

@@ -101,6 +101,10 @@
           "why": "hydra_replay dumps every path of the analysis as JSON; it saves no record."
         },
         {
+          "file": "tools/replay_far.cpp",
+          "why": "hydra_replay far-squeezes reads one path of the analysis, as dump does; it saves no record."
+        },
+        {
           "file": "tools/bench.cpp",
           "why": "The benchmark prints how many paths an analysis found; it saves no record through this walk."
         }

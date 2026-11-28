@@ -400,7 +400,7 @@ jobs:
       # exe, so the real-exe tests in tools/test_hydra_ui_mcp.py skip here;
       # why_no_live() in that file decides when they run.
       - name: Run the Python tool tests
-        run: py -m pytest tools/ch_probe/tests tools/test_compare_db.py tools/test_hydra_ui_mcp.py -q
+        run: py -m pytest tools/ch_probe/tests tools/test_hydra_ui_mcp.py -q
 
       # Self-test of tools/ci_build_folder.ps1, the script behind the saved
       # build folder. Its header says what it checks.

@@ -1,0 +1,19 @@
+{
+ "number": 140,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 4.335,
+ "timed_out": false,
+ "state": "caught",
+ "why": [],
+ "crash": null,
+ "caught_by": [],
+ "caught_through_shared_state": [
+  "tests\\test_replay.cpp:909 paths_json writes every field the dump readers use"
+ ],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

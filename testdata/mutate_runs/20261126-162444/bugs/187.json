@@ -1,0 +1,28 @@
+{
+ "number": 187,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 0.047,
+ "timed_out": false,
+ "state": "crashed",
+ "why": [],
+ "crash": {
+  "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+  "how": "doctest caught it: SIGSEGV - Segmentation violation signal"
+ },
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "checks": [],
+   "exceptions": [
+    "SIGSEGV - Segmentation violation signal"
+   ]
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}

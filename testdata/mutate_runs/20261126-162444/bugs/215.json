@@ -1,0 +1,282 @@
+{
+ "number": 215,
+ "files": [
+  "tests\\test_replay.cpp"
+ ],
+ "exit_code": 1,
+ "seconds": 1.55,
+ "timed_out": false,
+ "state": "caught",
+ "why": [],
+ "crash": null,
+ "caught_by": [
+  {
+   "test": "tests\\test_replay.cpp:103 replay reproduces the engine's score for every corpus path",
+   "checks": [],
+   "exceptions": [
+    "window 23040:27648 has a SqOut offset but no SqOut chord; resolve it with resolve_window_sqout first"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:256 targeted search reproduces every corpus path",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ],
+    [
+     "tests\\test_replay.cpp",
+     294
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:455 a squeezed-out chord SP pays nothing shows the plain multiplier, on corpus paths",
+   "checks": [],
+   "exceptions": [
+    "window 23040:27648 has a SqOut offset but no SqOut chord; resolve it with resolve_window_sqout first"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:495 replay: the base score is the stored path's, on every corpus path",
+   "checks": [],
+   "exceptions": [
+    "window 23040:27648 has a SqOut offset but no SqOut chord; resolve it with resolve_window_sqout first"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:514 replay: each chord carries its table row's Star Power values, scores_only too",
+   "checks": [],
+   "exceptions": [
+    "window 23040:27648 has a SqOut offset but no SqOut chord; resolve it with resolve_window_sqout first"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:603 replay: the carried window values price every corpus chord as the replay did",
+   "checks": [],
+   "exceptions": [
+    "window 23040:27648 has a SqOut offset but no SqOut chord; resolve it with resolve_window_sqout first"
+   ]
+  },
+  {
+   "test": "tests\\test_replay.cpp:626 replay: the carried window values price forced points as the replay did",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     646
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:1468 a typed squeeze-out offset resolves to the phrase chord",
+   "checks": [
+    [
+     "tests\\test_replay.cpp",
+     1486
+    ],
+    [
+     "tests\\test_replay.cpp",
+     1497
+    ]
+   ],
+   "exceptions": []
+  },
+  {
+   "test": "tests\\test_replay.cpp:2078 replay: scores_only leaves chord_code and notes empty and every score the same",
+   "checks": [],
+   "exceptions": [
+    "window 23040:27648 has a SqOut offset but no SqOut chord; resolve it with resolve_window_sqout first"
+   ]
+  }
+ ],
+ "caught_through_shared_state": [],
+ "red_unexplained": [],
+ "clean_seconds": 3.393,
+ "time_limit_seconds": 8.393
+}
