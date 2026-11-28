@@ -1,0 +1,129 @@
+// The kind of flaw a seam hit is: what the test's stand-in does to the real
+// step it replaces. A seam is a line where a test swaps a production
+// function, or a production value, for its own (blind_seams.h finds them).
+// The kinds and the rule that sorts a hit into one are the script-first
+// recheck plan's, "The kinds of flaw" and "How a script gives each hit its
+// kind" (docs/superpowers/plans/2026-11-20-script-first-recheck.md, read at
+// commit 4aa54d316). This file holds that rule's step 2, which the hook's
+// declared type settles, and step 3, which reads the replacement's body. It
+// takes the hook's declaration and the hit's file text from its caller.
+//
+// Every text this file reads is a file's masked code (code_mask.h): comments
+// and the inside of string literals are spaces, so a bracket, a "return" or
+// a "throw" in a comment or a string is never read.
+#pragma once
+
+#include <cstddef>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace precheck {
+
+// The six outcomes a hit can have: the four kinds of flaw, a hit that
+// replaces nothing, and one the rule cannot sort.
+enum class HitOutcome {
+    FakeData,         // hands the code a value in place of the real one
+    ForcedWait,       // holds a real step until the test lets it go
+    ForcedFailure,    // makes a real step fail or throw
+    MidStep,          // runs the test's own code in the middle of a step
+    ReplacesNothing,  // a getter, a cleared hook, the real function passed through
+    Unsorted,         // a shape the rule does not settle
+};
+
+// The outcome as the recheck's tables write it: "fake data", "forced wait",
+// "forced failure", "test code run mid-step", "replaces nothing", "unsorted".
+const char* outcome_name(HitOutcome outcome);
+
+// The hook a hit names, as its declaration in src/ reads.
+struct HookShape {
+    std::string name;            // the hook word, without its namespace
+    bool has_param = false;      // the declaration takes a parameter
+    bool returns_void = true;    // its return type is void
+    bool param_is_function = false;  // its first parameter is a function type
+};
+
+// Whether `type`, a declared parameter type, is a function type:
+// std::function, or a function pointer. A name in `aliases` (a `using` name
+// mapped to what it names) is read through to what it names, as often as it
+// takes, and a name that leads back to itself is not a function type. A
+// leading const, a trailing & or && and std::optional<...> around the type
+// are read through too.
+bool is_function_type(const std::string& type, const std::map<std::string, std::string>& aliases);
+
+// Step 2: the outcome the hook's type alone settles, or nothing when the
+// replacement's body must be read. `argument` is the text the hit hands the
+// hook (replacement_text below), trimmed. In order, the first that fits:
+// a hook with no parameter and a non-void return is a getter (replaces
+// nothing); a hook whose name starts "fail_" is a forced failure; a hook
+// handed "{}" is cleared (replaces nothing); a hook whose parameter is not a
+// function type takes a plain value (fake data).
+std::optional<HitOutcome> sort_by_type(const HookShape& hook, const std::string& argument);
+
+// The offset of the bracket that closes the "(", "[" or "{" at `open` in
+// `code`, or nothing when `open` is not one of those or it never closes.
+// A closer of the wrong kind before the match ends the search with nothing.
+std::optional<size_t> close_bracket(const std::string& code, size_t open);
+
+// `text` cut at each `sep` that sits outside every bracket pair, each part
+// trimmed. Angle brackets count as a pair only when `angles` is true.
+std::vector<std::string> split_top(const std::string& text, char sep, bool angles);
+
+// The text a hit hands its hook, read from the hook word's end, `word_end`,
+// in `code`. When "(" follows the word, it is the inside of that call. When
+// "," follows, the word is the first argument of a call such as
+// ScopedHook(<hook>, <replacement>), and the text is the rest of that call
+// up to its ")". Nothing when neither follows or the call never closes.
+// The span is [first, second) in `code`.
+std::optional<std::pair<size_t, size_t>> replacement_text(const std::string& code, size_t word_end);
+
+// A lambda read from its "[" on.
+struct Lambda {
+    std::string captures;             // the text inside [ ]
+    std::vector<std::string> params;  // each parameter's name, in order
+    size_t body_begin = 0;            // the offset just after its "{"
+    size_t body_end = 0;              // the offset of its "}"
+};
+
+// The lambda whose "[" is the first character from `begin` on that is not a
+// space, read in `code`, or nothing when no lambda starts there or one of its
+// brackets never closes. A parameter with no name (a type alone) has an empty
+// entry, so the count of params is the count of parameters.
+std::optional<Lambda> read_lambda(const std::string& code, size_t begin);
+
+// What step 3 found in a replacement's body.
+struct BodySort {
+    HitOutcome outcome = HitOutcome::Unsorted;
+    std::string note;  // which line of the rule fit, and what it read
+    std::string mark;  // what the body does beyond its kind, "; " joined, or empty
+};
+
+// Step 3: sort the body of `lambda`, read in `code`, that replaces `hook`.
+// `defined` is the names of the functions the hit's file defines (the
+// definition finder, definitions.h): with a default capture ([&] or [=]),
+// a called name that is not among them is a name the lambda captured.
+//
+// A lambda nested in the body (a wait's condition, say) is not the
+// replacement's own code, so its inside is left out. The real function's own
+// answer is a `return` of a hydra:: function called with arguments that are
+// each one of the lambda's parameters, a std::move(...) around one read
+// through. The first line that fits wins:
+//   1. its only statement is a throw: forced failure;
+//   - it returns the answer of a call to a name the lambda captured: unsorted;
+//   2. it returns any other value, or the hook is set_downloader and the body
+//      is more than one throw: fake data;
+//   3. it calls a wait (wait_until, any wait_ call, sleep_for or .wait():
+//      forced wait;
+//   4. its only statement returns the real function's own answer: replaces
+//      nothing;
+//   5. a body that returns no value and throws nothing: test code run
+//      mid-step. Any other body (the real answer and more, or a throw and
+//      more, with no wait) is unsorted.
+// A fake-data body that also waits or throws is marked, and so is a waiting
+// body that throws or also calls a plain function that is not a wait.
+BodySort sort_body(const std::string& code, const Lambda& lambda, const std::string& hook,
+                   const std::set<std::string>& defined);
+
+}  // namespace precheck

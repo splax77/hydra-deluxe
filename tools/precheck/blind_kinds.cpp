@@ -1,0 +1,482 @@
+#include "blind_kinds.h"
+
+#include <string_view>
+#include <utility>
+
+#include "core/strutil.h"
+#include "definitions.h"
+#include "text.h"
+
+namespace precheck {
+
+namespace {
+
+constexpr std::string_view kDownloader = "set_downloader";
+
+char closer_of(char open) {
+    switch (open) {
+        case '(': return ')';
+        case '[': return ']';
+        case '{': return '}';
+        default: return 0;
+    }
+}
+
+bool is_closer(char c) { return c == ')' || c == ']' || c == '}'; }
+
+// The word that ends just before `end` in `s` (letters, digits, underscores),
+// or empty.
+std::string word_before(const std::string& s, size_t end) {
+    size_t b = end;
+    while (b > 0 && word_char(s[b - 1])) --b;
+    return s.substr(b, end - b);
+}
+
+// Whether the word starting at `i` in `s` is exactly `word`, with no word
+// character on either side.
+bool word_at(const std::string& s, size_t i, std::string_view word) {
+    if (s.compare(i, word.size(), word) != 0) return false;
+    if (i > 0 && word_char(s[i - 1])) return false;
+    const size_t e = i + word.size();
+    return e >= s.size() || !word_char(s[e]);
+}
+
+// Whether the word `word` appears anywhere in `s` as a whole word.
+bool has_word(const std::string& s, std::string_view word) {
+    for (size_t i = s.find(word); i != std::string::npos; i = s.find(word, i + 1)) {
+        if (word_at(s, i, word)) return true;
+    }
+    return false;
+}
+
+// `e` with one std::move( ... ) around it read through.
+std::string strip_move(const std::string& e) {
+    const std::string t = hydra::trim(e);
+    const std::string head = "std::move";
+    if (!hydra::starts_with(t, head)) return t;
+    const size_t open = skip_space(t, head.size());
+    if (open >= t.size() || t[open] != '(') return t;
+    const auto close = close_bracket(t, open);
+    if (!close || skip_space(t, *close + 1) != t.size()) return t;
+    return hydra::trim(t.substr(open + 1, *close - open - 1));
+}
+
+// A call that makes up the whole of `e`: its name (with any "::" qualifier)
+// and the text inside its brackets. Nothing when `e` is not one whole call.
+struct WholeCall {
+    std::string name;
+    std::string args;
+};
+std::optional<WholeCall> whole_call(const std::string& e) {
+    size_t i = 0;
+    while (i < e.size() && (word_char(e[i]) || e[i] == ':')) ++i;
+    if (i == 0 || !ident_start(e[0])) return std::nullopt;
+    const size_t open = skip_space(e, i);
+    if (open >= e.size() || e[open] != '(') return std::nullopt;
+    const auto close = close_bracket(e, open);
+    if (!close || skip_space(e, *close + 1) != e.size()) return std::nullopt;
+    return WholeCall{e.substr(0, i), e.substr(open + 1, *close - open - 1)};
+}
+
+// `body` with the inside of every lambda nested in it turned into spaces,
+// line breaks kept. A lambda here is a "[...]" followed, after an optional
+// "(...)", "mutable" and "-> type", by "{".
+std::string blank_nested(const std::string& body) {
+    std::string out = body;
+    size_t i = 0;
+    while ((i = body.find('[', i)) != std::string::npos) {
+        const auto lam = read_lambda(body, i);
+        if (!lam) {
+            ++i;
+            continue;
+        }
+        for (size_t k = lam->body_begin; k < lam->body_end; ++k) {
+            if (out[k] != '\n') out[k] = ' ';
+        }
+        i = lam->body_end;
+    }
+    return out;
+}
+
+// The statements of `body` at its top level: each ends at a ";" outside every
+// bracket, or at a "}" that closes a block at the top level. Each is trimmed;
+// empty ones are left out.
+std::vector<std::string> statements(const std::string& body) {
+    std::vector<std::string> out;
+    int depth = 0;
+    std::string cur;
+    auto push = [&](std::string s) {
+        s = hydra::trim(s);
+        if (!s.empty()) out.push_back(std::move(s));
+    };
+    for (char c : body) {
+        if (closer_of(c)) ++depth;
+        else if (is_closer(c)) --depth;
+        if (c == ';' && depth == 0) {
+            push(cur);
+            cur.clear();
+        } else if (c == '}' && depth == 0) {
+            cur += c;
+            push(cur);
+            cur.clear();
+        } else {
+            cur += c;
+        }
+    }
+    push(cur);
+    return out;
+}
+
+// The expression of every "return <expr>;" in `body` whose expression is not
+// empty, trimmed, in order. A bare "return;" hands nothing back.
+std::vector<std::string> returned_values(const std::string& body) {
+    std::vector<std::string> out;
+    const std::string_view word = "return";
+    for (size_t i = body.find(word); i != std::string::npos; i = body.find(word, i + 1)) {
+        if (!word_at(body, i, word)) continue;
+        int depth = 0;
+        size_t k = i + word.size();
+        for (; k < body.size(); ++k) {
+            const char c = body[k];
+            if (closer_of(c)) ++depth;
+            else if (is_closer(c)) --depth;
+            else if (c == ';' && depth == 0) break;
+            if (depth < 0) break;
+        }
+        const std::string e = hydra::trim(body.substr(i + word.size(), k - i - word.size()));
+        if (!e.empty()) out.push_back(e);
+    }
+    return out;
+}
+
+// Whether a called name is a wait's: any wait_ call, sleep_for, or wait
+// (which counts only as a member, ".wait(").
+bool is_wait_name(const std::string& name) {
+    return hydra::starts_with(name, "wait_") || name == "sleep_for" || name == "wait";
+}
+
+// One call found in a body: its name and whether it is a free call (not a
+// member after "." or "->", not qualified by "::", not a declaration after a
+// type word).
+struct FoundCall {
+    std::string name;
+    bool free = false;
+    bool member = false;
+};
+std::vector<FoundCall> calls_in(const std::string& s) {
+    std::vector<FoundCall> out;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (!ident_start(s[i]) || (i > 0 && word_char(s[i - 1]))) continue;
+        size_t e = i;
+        while (e < s.size() && word_char(s[e])) ++e;
+        const size_t open = skip_space(s, e);
+        if (open < s.size() && s[open] == '(') {
+            FoundCall c;
+            c.name = s.substr(i, e - i);
+            size_t k = i;
+            while (k > 0 && hydra::is_ascii_space(s[k - 1])) --k;
+            const char before = k > 0 ? s[k - 1] : '\0';
+            c.member = before == '.' || (before == '>' && k > 1 && s[k - 2] == '-');
+            if (before == '.' || before == ':' || before == '>') {
+                c.free = false;
+            } else if (k > 0 && word_char(before)) {
+                const std::string w = word_before(s, k);
+                c.free = w == "return" || w == "throw" || w == "else" || w == "do";
+            } else {
+                c.free = true;
+            }
+            out.push_back(std::move(c));
+        }
+        i = e - 1;
+    }
+    return out;
+}
+
+bool waits(const std::string& body) {
+    for (const auto& c : calls_in(body)) {
+        if (is_wait_name(c.name) && (c.name != "wait" || c.member)) return true;
+    }
+    return false;
+}
+
+// The names a capture list names, each without any "= init" or "&".
+std::set<std::string> capture_names(const std::string& captures) {
+    std::set<std::string> out;
+    for (const auto& part : split_top(captures, ',', false)) {
+        std::string p = part;
+        const size_t eq = p.find('=');
+        if (eq != std::string::npos) p = p.substr(0, eq);
+        size_t b = 0;
+        while (b < p.size() && !ident_start(p[b])) ++b;
+        size_t e = b;
+        while (e < p.size() && word_char(p[e])) ++e;
+        if (e > b) out.insert(p.substr(b, e - b));
+    }
+    return out;
+}
+
+// Whether the capture list has a default capture, "&" or "=" alone.
+bool has_default_capture(const std::string& captures) {
+    for (const auto& part : split_top(captures, ',', false)) {
+        if (part == "&" || part == "=") return true;
+    }
+    return false;
+}
+
+// The name a parameter declares: its last word, after any "= default" is
+// cut, or empty when it is a type alone (one word, or ends in a bracket, a
+// "*" or a "&").
+std::string param_name(const std::string& param) {
+    std::string p = param;
+    const size_t eq = p.find('=');
+    if (eq != std::string::npos) p = hydra::trim(p.substr(0, eq));
+    if (p.empty() || !word_char(p.back())) return {};
+    const std::string last = word_before(p, p.size());
+    const std::string rest = hydra::trim(p.substr(0, p.size() - last.size()));
+    if (rest.empty() || is_cpp_keyword(last)) return {};
+    return last;
+}
+
+}  // namespace
+
+const char* outcome_name(HitOutcome outcome) {
+    switch (outcome) {
+        case HitOutcome::FakeData: return "fake data";
+        case HitOutcome::ForcedWait: return "forced wait";
+        case HitOutcome::ForcedFailure: return "forced failure";
+        case HitOutcome::MidStep: return "test code run mid-step";
+        case HitOutcome::ReplacesNothing: return "replaces nothing";
+        case HitOutcome::Unsorted: return "unsorted";
+    }
+    return "unsorted";
+}
+
+std::optional<size_t> close_bracket(const std::string& code, size_t open) {
+    if (open >= code.size() || !closer_of(code[open])) return std::nullopt;
+    std::vector<char> want{closer_of(code[open])};
+    for (size_t i = open + 1; i < code.size(); ++i) {
+        const char c = code[i];
+        if (const char cl = closer_of(c)) {
+            want.push_back(cl);
+        } else if (is_closer(c)) {
+            if (c != want.back()) return std::nullopt;
+            want.pop_back();
+            if (want.empty()) return i;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<std::string> split_top(const std::string& text, char sep, bool angles) {
+    std::vector<std::string> out;
+    int depth = 0;
+    std::string cur;
+    for (char c : text) {
+        if (closer_of(c) || (angles && c == '<')) ++depth;
+        else if (is_closer(c) || (angles && c == '>')) --depth;
+        if (c == sep && depth == 0) {
+            out.push_back(hydra::trim(cur));
+            cur.clear();
+        } else {
+            cur += c;
+        }
+    }
+    if (!hydra::trim(cur).empty() || !out.empty()) out.push_back(hydra::trim(cur));
+    return out;
+}
+
+bool is_function_type(const std::string& type, const std::map<std::string, std::string>& aliases) {
+    std::string t = hydra::trim(type);
+    std::set<std::string> seen;
+    for (;;) {
+        if (hydra::starts_with(t, "const ")) t = hydra::trim(t.substr(6));
+        while (!t.empty() && (t.back() == '&' || t.back() == ' ')) t.pop_back();
+        if (hydra::starts_with(t, "std::optional")) {
+            const size_t lt = t.find('<');
+            const size_t gt = t.rfind('>');
+            if (lt == std::string::npos || gt == std::string::npos || gt < lt) return false;
+            t = hydra::trim(t.substr(lt + 1, gt - lt - 1));
+            continue;
+        }
+        if (hydra::starts_with(t, "std::function")) return true;
+        if (t.find("(*") != std::string::npos) return true;
+        // An alias is looked up by its last name part, so a qualified use
+        // such as PreviewController::AudioDeviceFactory finds its using.
+        const size_t colon = t.rfind("::");
+        const std::string key = colon == std::string::npos ? t : t.substr(colon + 2);
+        const auto it = aliases.find(key);
+        if (it == aliases.end() || !seen.insert(key).second) return false;
+        t = hydra::trim(it->second);
+    }
+}
+
+std::optional<HitOutcome> sort_by_type(const HookShape& hook, const std::string& argument) {
+    if (!hook.has_param && !hook.returns_void) return HitOutcome::ReplacesNothing;
+    if (hydra::starts_with(hook.name, "fail_")) return HitOutcome::ForcedFailure;
+    if (hydra::trim(argument) == "{}") return HitOutcome::ReplacesNothing;
+    if (hook.has_param && !hook.param_is_function) return HitOutcome::FakeData;
+    return std::nullopt;
+}
+
+std::optional<std::pair<size_t, size_t>> replacement_text(const std::string& code, size_t word_end) {
+    const size_t next = skip_space(code, word_end);
+    if (next >= code.size()) return std::nullopt;
+    if (code[next] == '(') {
+        const auto close = close_bracket(code, next);
+        if (!close) return std::nullopt;
+        return std::make_pair(next + 1, *close);
+    }
+    if (code[next] != ',') return std::nullopt;
+    int depth = 0;
+    for (size_t i = next + 1; i < code.size(); ++i) {
+        const char c = code[i];
+        if (closer_of(c)) {
+            ++depth;
+        } else if (is_closer(c)) {
+            if (depth == 0) {
+                if (c != ')') return std::nullopt;
+                return std::make_pair(next + 1, i);
+            }
+            --depth;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<Lambda> read_lambda(const std::string& code, size_t begin) {
+    const size_t open = skip_space(code, begin);
+    if (open >= code.size() || code[open] != '[') return std::nullopt;
+    // An array index ("a[i]") is not a lambda: a lambda's "[" never follows
+    // a word, a ")" or a "]".
+    size_t k = open;
+    while (k > 0 && hydra::is_ascii_space(code[k - 1])) --k;
+    if (k > 0 && (word_char(code[k - 1]) || code[k - 1] == ')' || code[k - 1] == ']')) {
+        const std::string w = word_before(code, k);
+        if (w != "return") return std::nullopt;
+    }
+    const auto cap_close = close_bracket(code, open);
+    if (!cap_close) return std::nullopt;
+    Lambda lam;
+    lam.captures = hydra::trim(code.substr(open + 1, *cap_close - open - 1));
+    size_t j = skip_space(code, *cap_close + 1);
+    if (j < code.size() && code[j] == '(') {
+        const auto pc = close_bracket(code, j);
+        if (!pc) return std::nullopt;
+        for (const auto& p : split_top(code.substr(j + 1, *pc - j - 1), ',', true)) {
+            lam.params.push_back(param_name(p));
+        }
+        j = skip_space(code, *pc + 1);
+    }
+    for (const char* word : {"mutable", "noexcept"}) {
+        if (word_at(code, j, word)) j = skip_space(code, j + std::string_view(word).size());
+    }
+    if (code.compare(j, 2, "->") == 0) {
+        // The return type runs to the body's "{", outside any bracket.
+        int depth = 0;
+        for (j += 2; j < code.size(); ++j) {
+            const char c = code[j];
+            if (c == '{' && depth == 0) break;
+            if (c == '(' || c == '<' || c == '[') ++depth;
+            else if (c == ')' || c == '>' || c == ']') --depth;
+            else if (c == ';' || c == '}') return std::nullopt;
+        }
+    }
+    if (j >= code.size() || code[j] != '{') return std::nullopt;
+    const auto body_close = close_bracket(code, j);
+    if (!body_close) return std::nullopt;
+    lam.body_begin = j + 1;
+    lam.body_end = *body_close;
+    return lam;
+}
+
+BodySort sort_body(const std::string& code, const Lambda& lambda, const std::string& hook,
+                   const std::set<std::string>& defined) {
+    const std::string body =
+        blank_nested(code.substr(lambda.body_begin, lambda.body_end - lambda.body_begin));
+    const auto stmts = statements(body);
+    const bool only_throw = stmts.size() == 1 && word_at(stmts[0], 0, "throw");
+    const std::set<std::string> params(lambda.params.begin(), lambda.params.end());
+    const std::set<std::string> caps = capture_names(lambda.captures);
+    const bool default_cap = has_default_capture(lambda.captures);
+
+    std::vector<std::string> real, captured, other;
+    std::set<std::string> real_names;
+    for (const auto& e : returned_values(body)) {
+        const std::string e2 = strip_move(e);
+        const auto call = whole_call(e2);
+        if (call && hydra::starts_with(call->name, "hydra::")) {
+            const auto args = split_top(call->args, ',', true);
+            bool all_params = !args.empty();
+            for (const auto& a : args) all_params = all_params && params.count(strip_move(a)) != 0;
+            if (all_params) {
+                real.push_back(e);
+                const size_t colon = call->name.rfind("::");
+                real_names.insert(call->name.substr(colon + 2));
+                continue;
+            }
+        }
+        if (call && call->name.find("::") == std::string::npos &&
+            (caps.count(call->name) != 0 || (default_cap && defined.count(call->name) == 0))) {
+            captured.push_back(e);
+            continue;
+        }
+        other.push_back(e);
+    }
+
+    const bool does_wait = waits(body);
+    const bool throws = has_word(body, "throw");
+    const bool line2 = !other.empty() || (hook == kDownloader && !only_throw);
+    std::set<std::string> other_calls;
+    for (const auto& c : calls_in(body)) {
+        if (!c.free || is_wait_name(c.name) || is_cpp_keyword(c.name) || real_names.count(c.name)) {
+            continue;
+        }
+        if (c.name == "sizeof" || c.name == "decltype" || c.name == "alignof" ||
+            hydra::ends_with(c.name, "_cast")) {
+            continue;
+        }
+        other_calls.insert(c.name);
+    }
+
+    BodySort r;
+    std::vector<std::string> marks;
+    if (only_throw) {
+        r.outcome = HitOutcome::ForcedFailure;
+        r.note = "the body is one throw";
+    } else if (!captured.empty()) {
+        r.outcome = HitOutcome::Unsorted;
+        r.note = "it returns the answer of a name the lambda captured: return " + captured[0];
+    } else if (line2) {
+        r.outcome = HitOutcome::FakeData;
+        r.note = other.empty()
+                     ? "a downloader whose body does more than throw"
+                     : "it returns a value that is not the real function's answer: return " + other[0];
+        if (does_wait) marks.push_back("waits, then hands back a test value");
+        if (throws) marks.push_back("can also throw");
+    } else if (does_wait) {
+        r.outcome = HitOutcome::ForcedWait;
+        r.note = real.empty() ? "it waits" : "it waits, then returns the real function's answer";
+        if (throws) marks.push_back("waits, then throws");
+        if (!other_calls.empty()) {
+            std::string list;
+            for (const auto& n : other_calls) list += (list.empty() ? "" : ", ") + n;
+            marks.push_back("waits and also calls " + list);
+        }
+    } else if (stmts.size() == 1 && !real.empty()) {
+        r.outcome = HitOutcome::ReplacesNothing;
+        r.note = "it only returns the real function's answer";
+    } else if (!real.empty()) {
+        r.outcome = HitOutcome::Unsorted;
+        r.note = "it returns the real function's answer and does more, with no wait";
+    } else if (throws) {
+        r.outcome = HitOutcome::Unsorted;
+        r.note = "it throws and does more, with no wait";
+    } else {
+        r.outcome = HitOutcome::MidStep;
+        r.note = "a body that returns no value and neither waits nor throws";
+    }
+    for (const auto& m : marks) r.mark += (r.mark.empty() ? "" : "; ") + m;
+    return r;
+}
+
+}  // namespace precheck
