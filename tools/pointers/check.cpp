@@ -58,13 +58,6 @@ std::string absolute_form(const std::string& p) {
 using hydra::ends_with;
 using hydra::starts_with;
 
-// Whether `path` sits somewhere below `folder`.
-bool inside(const std::string& folder, const std::string& path) {
-    for (std::string p = hydra::parent_folder(path); !p.empty(); p = hydra::parent_folder(p))
-        if (hydra::same_folder(p, folder)) return true;
-    return false;
-}
-
 // A folder's entries, sorted by name.
 std::vector<hydra::DirEntry> sorted_entries(const std::string& folder) {
     std::vector<hydra::DirEntry> entries = hydra::list_dir(folder);

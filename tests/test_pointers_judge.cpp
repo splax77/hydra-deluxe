@@ -172,6 +172,21 @@ TEST_CASE("exact_case compares every part below the root with the folder's own s
     CHECK_FALSE(pointers::exact_case(repo_root(), "docs/agents/handoff.md.gone"));
 }
 
+TEST_CASE("a folder holds only what sits below it, whatever the current folder is") {
+    // The current folder is the case that once went wrong: a bare drive at
+    // the top of the walk was read as the current folder.
+    const std::string cwd = hydra::wide_to_utf8(fs::current_path().wstring());
+    REQUIRE(cwd.size() > 2);
+    REQUIRE(cwd[1] == ':');
+    REQUIRE_FALSE(hydra::parent_folder(cwd).empty());  // the current folder is not a drive's root
+    const std::string drive = cwd.substr(0, 2);
+    const std::string elsewhere = drive + "\\hydra_test_pointers_no_such_folder\\note.md";
+    CHECK_FALSE(pointers::inside(cwd, elsewhere));
+    CHECK(pointers::inside(drive + "\\", elsewhere));
+    CHECK(pointers::inside(cwd, hydra::join_folder(cwd, "note.md")));
+    CHECK_FALSE(pointers::inside(cwd, cwd));
+}
+
 TEST_CASE("a hook name is a bare script name in a hook script's language") {
     CHECK(pointers::is_hook_name("judge_hook.py"));
     CHECK(pointers::is_hook_name("judge_hook.PS1"));

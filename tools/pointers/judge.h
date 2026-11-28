@@ -39,6 +39,10 @@ struct Places {
 // parts below `root` are compared; `root`'s own spelling is the caller's.
 bool exact_case(const std::string& root, const std::string& rel);
 
+// Whether `path` sits somewhere below `folder`, each folder above it compared
+// by hydra::same_folder. The folder itself is not below itself.
+bool inside(const std::string& folder, const std::string& path);
+
 // Whether a name is the bare name of a hook script: no folder in it, and one
 // of the extensions hook scripts are written in.
 bool is_hook_name(const std::string& name);

@@ -157,6 +157,17 @@ bool exact_case(const std::string& root, const std::string& rel) {
     return true;
 }
 
+bool inside(const std::string& folder, const std::string& path) {
+    for (std::string p = hydra::parent_folder(path); !p.empty(); p = hydra::parent_folder(p)) {
+        // The walk ends at a bare drive ("C:"). Windows reads a bare drive as
+        // that drive's current folder, not its root, so the root is "C:\".
+        const bool drive = p.back() == ':';
+        if (hydra::same_folder(drive ? p + "\\" : p, folder)) return true;
+        if (drive) break;
+    }
+    return false;
+}
+
 bool is_hook_name(const std::string& name) {
     if (docnames::has_separator(name)) return false;
     const size_t dot = name.rfind('.');
@@ -206,13 +217,7 @@ bool Judge::has_fallback(const std::string& name, const std::string& line) {
 }
 
 std::optional<std::string> Judge::live(const std::string& full) const {
-    std::string folder = hydra::parent_folder(full);
-    while (!folder.empty()) {
-        if (hydra::same_folder(folder, old_hooks_)) return "retired";
-        const std::string up = hydra::parent_folder(folder);
-        if (up == folder) break;
-        folder = up;
-    }
+    if (inside(old_hooks_, full)) return "retired";
     return std::nullopt;
 }
 

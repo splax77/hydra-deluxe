@@ -158,14 +158,20 @@ TEST_CASE("the repo's remote owner and name look like a path and are turned down
     CHECK(!docnames::names_file(slug, {slug}));
 }
 
-TEST_CASE("an agent id or a session id in a real commit message is not read as a commit") {
+TEST_CASE("an agent id or a session id in a real commit trailer is not read as a commit") {
+    // Only the trailer lines are read. A commit's prose can name an id with
+    // no "session" or "agent" word before it ("and a08f8813's stamp"), and no
+    // tokeniser can tell that from a commit by the words around it, so the
+    // prose is no test of the id rule (doc_names in pointers/doc_names.h).
     const std::vector<std::string> bodies = tokens_repo_git({"log", "-n", "200", "--format=%B"});
     std::string text;
-    for (const std::string& line : bodies) text += line + "\n";
     std::set<std::string> ids;
     for (const std::string& line : bodies)
         for (const char* key : {"Agent: ", "Session: "})
-            if (line.rfind(key, 0) == 0) ids.insert(line.substr(std::string(key).size()));
+            if (line.rfind(key, 0) == 0) {
+                ids.insert(line.substr(std::string(key).size()));
+                text += line + "\n";
+            }
     // At least one agent id that is all lower-case hex, so the id rule is the
     // only thing keeping it out.
     bool hex_agent = false;
