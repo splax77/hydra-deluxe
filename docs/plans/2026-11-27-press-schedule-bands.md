@@ -206,7 +206,7 @@ The main session shows this list in the go request for LS1. Causes 1 to 17 are t
 7. The game's late hit side against Hydra's window is an open question (Q-32).
 8. About 85 multiplier resets in an earlier 5000% run have no confirmed cause.
 9. The one squeeze-in (chord 73003) has four earlier red notes still open at its hit.
-10. Only a clock exactly on the end pays a hit doubled on the end. No run has done it.
+10. Only a clock exactly on the end pays a hit doubled on the end. This design presses before the end instead (the `end_band` rule), so it applies only where a long frame carries an end gem to the end itself.
 11. The game's end is a decimal time and Hydra's is a whole tick. They can differ by about 1.7 ms.
 12. In one run a phrase collected during Star Power did not move the end.
 13. Six early activations once ended 33 to 83 ms early, cause unknown. Chord 9957's is one.
@@ -223,6 +223,7 @@ New with this design:
 21. If a collecting note that clamps an end is pressed early, the game's end moves earlier than Hydra's. T5 checks no early gem sits on a clamp.
 22. Eight end presses have a window front earlier than the chord before them. The game may hold such a press back until the earlier chord's window opens, or count it as an excess hit that breaks the combo. Not settled.
 23. The game's bot has no early half of the window. If the run starts as a bot instead of a human player, every early press misses.
+25. The game's Star Power can drift from Hydra's plan, and a drift carries forward. Then a passed-over fill gem becomes a real miss, because the game spares an unhit fill gem only while its Star Power can activate (FL-31, FL-46). This path passes over 375 fills. In `pad-timing\live-2` (2026-11-26), 13 of the 181 phrases whose last chord was pressed earned no Star Power, though no gem in them was recorded missed. Chords 2670 to 2678 are one example: all nine pressed, the meter stayed at 0. A loss shortens the activation that phrase was meant for. This is traced for two of cause 13's six early ends. Activation 11 (chord 3148) lost chord 2678's phrase and started with 10,800 meter where Hydra planned a full 14,400. Activation 34 (chord 12748) lost its own squeeze-in, chord 12819, so its end stayed on the first step, 46,073.9 ms in the game against 46,074.4 planned. The other four (chords 5235, 9957, 10402 and 17293) have not been traced one by one. Activation 29 (chord 10402) shows a meter drop between phrases, from 7,200 to 3,600, that no planned activation explains. Nine of the 13 phrases end on a squeeze chord (1342, 2678, 4437, 5072, 5396, 12819, 12892, 20561 and 20662). Press earliness does not explain it: 53 phrases the game did credit had a press over 12 ms early. Why the game skipped them is not settled. The base hit credits a phrase only when two conditions hold that nobody has read: `r14b` and the byte at `+0x196` (`docs/audit/drum-lanes/play/f20f63f0_base_hit.asm` lines 206 to 209, SP-35). Live-6, which pressed every gem with the newer press code, earned all 961 phrases. Before LS1, the main session reads what those two conditions are, and LS1's report compares every phrase's credit with Hydra's.
 24. Runs of same-pad notes closer than the read step, such as the 45 reds 1.53 ms apart before chord 4957, can run past the end when a read step is longer than their spacing.
 
 ## The live steps
