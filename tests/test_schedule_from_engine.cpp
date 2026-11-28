@@ -557,6 +557,61 @@ TEST_CASE("schedule from engine: a chord paid inside after an end a lead moved e
     CHECK(says(line, "without sitting on that end"));
 }
 
+TEST_CASE("schedule from engine: feasible is the engine row's is_short for every squeeze, timed or not") {
+    // On the first stored path of three corpus charts that each hold a
+    // squeeze Hydra's row reads short: each squeeze's "feasible" is
+    // !is_short() of its row (squeeze_window_ends), or true where the engine
+    // gives no row, for a squeeze that needs no timing as for a timed one. A
+    // squeeze that is not feasible stops the schedule, so the file is not
+    // written: the stop must name the first squeeze in path order whose
+    // feasible is false, and no earlier squeeze. Fails if a no-timing squeeze
+    // with a short row reads feasible, because then the stop names a later
+    // squeeze or none.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    for (const char* name : {"Mike Orlando - Tapped Out", "The Faceless - The Spiraling Void",
+                             "Venetian Snares - Epidermis"}) {
+        INFO(name);
+        const std::string chart = corpus::chart_named(name);
+        REQUIRE_FALSE(chart.empty());
+        const Song& song = corpus::song(chart, cfg.reading());
+        const HydraRecord& rec = corpus::analyzed(chart, cfg);
+        REQUIRE_FALSE(rec.all_paths().empty());
+        const Path& path = *rec.all_paths().front();
+        std::vector<const Activation*> acts;
+        for (const Activation& a : path.walk_activations()) acts.push_back(&a);
+        const PathReplay pr = replay_stored_path(song, path, cfg.rules);
+        const ChordTimes chords = chord_times(song);
+
+        // The first squeeze in path order the engine's row marks short, by
+        // the words the stop names it with.
+        std::optional<std::string> first_short;
+        bool no_timing_short = false;
+        for (const Activation* a : acts) {
+            for (size_t k = 0; k < a->sqinouts.size() && !first_short; ++k) {
+                const std::optional<WindowEnds> row =
+                    squeeze_window_ends(*a, k, chords, &song.timing(), cfg.rules.sqout_rule);
+                const bool feasible = row ? !row->is_short() : true;
+                if (feasible) continue;
+                if (a->sqinouts[k].needs_no_timing()) no_timing_short = true;
+                const std::optional<int> cs = chords.at(*a->squeeze_chord_tick(k));
+                REQUIRE(cs.has_value());
+                first_short = "chord " + std::to_string(pr.result.chords.at(static_cast<size_t>(*cs)).index) +
+                              " is the activation at tick " + std::to_string(a->timecode.ticks()) + "'s squeeze " +
+                              std::to_string(k) + " (";
+            }
+            if (first_short) break;
+        }
+        INFO("a no-timing squeeze reads short first: " << no_timing_short);
+        REQUIRE(first_short.has_value());
+
+        const std::string line = stop_line(song, acts, pr.result, cfg.rules);
+        INFO(line);
+        REQUIRE_FALSE(line.empty());
+        CHECK(says(line, "Hydra marks it not feasible"));
+        CHECK(says(line, *first_short));
+    }
+}
+
 TEST_CASE("schedule from engine: a squeeze Hydra marks not feasible stops the schedule naming the chord") {
     // Mike Orlando - Tapped Out's first stored path at the app's default
     // settings holds a squeeze whose Dynamic Hit Window row reads short

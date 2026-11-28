@@ -409,9 +409,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             row["safe_ms"] = ends ? nlohmann::json(ends->safe_ms) : nlohmann::json(nullptr);
             bool feasible = false;
             if (act.sqinouts[k].needs_no_timing()) {
-                // No press is moved, so no overlap check runs; the one check
-                // left is the forced squeezed-out chord (WindowEnds::forces_sqout).
-                feasible = !(ends && ends->forces_sqout);
+                // The row's one answer (WindowEnds::is_short), the same call
+                // a timed squeeze makes; a squeeze the engine gives no row
+                // for has nothing that marks it short.
+                feasible = ends ? !ends->is_short() : true;
             } else {
                 if (!ends)
                     stop(what + " has no safe sum (squeeze_window_ends gives none), so whether it fits is not known");
