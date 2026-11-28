@@ -326,14 +326,16 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 
 # ---- hydra_platform: Windows and file plumbing, and nothing of the game ---
 # Long paths, file sizes and UTF-8 (core/winstr), the error kinds its throws
-# carry (core/error_kind.h), starting a program (app/launch_program) and a
-# database's side files (store/side_files). Each file stays in the folder of
-# the library that calls it most. No file here includes a chart, engine, song,
+# carry (core/error_kind.h), starting a program (app/launch_program), a
+# database's side files (store/side_files) and the line a tool prints for an
+# option it does not know (core/unknown_option.h). Each file stays in the
+# folder of the library that calls it most. No file here includes a chart, engine, song,
 # search or store-schema header, so a tool that links this alone, such as
 # hydra_mcp, calls these owners and still cannot see a chart (plan G4).
 add_library(hydra_platform STATIC
     src/core/winstr.cpp
     src/core/error_kind.h
+    src/core/unknown_option.h
     src/app/launch_program.cpp
     src/store/side_files.cpp
 )
@@ -362,7 +364,6 @@ add_library(hydra_core STATIC
     src/core/bounds.h
     src/core/little_endian.h
     src/core/sqout_chord.h
-    src/core/unknown_option.h
     src/core/version.h
 )
 target_include_directories(hydra_core PUBLIC src)
@@ -1027,6 +1028,21 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_MCP_EXE="$<TARGET_FILE:hydra_mcp>"
     HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"
 )
+
+# ---- hydra_doc_shrink: shrinks the public pages' screenshots -------------
+# tools/doc_shots.ps1 runs it on the pictures it takes. It re-saves each PNG
+# losslessly, crops the ones it is told to, and checks the sizes against the
+# user's limits. It links no Hydra library but hydra_platform, whose owners it
+# calls for the command line, file paths and the unknown-option line; so it
+# sees no chart and no engine. The re-save core is a library, so a test can
+# call the same code the exe runs. png_shrink.cpp holds its own static
+# stb_image build (PNG decode, from third_party/stb), so it never clashes with
+# hydra_image's in a binary that holds both; miniz writes the PNG.
+add_library(hydra_doc_shrink_lib STATIC tools/doc_shots/png_shrink.cpp tools/doc_shots/png_shrink.h)
+target_include_directories(hydra_doc_shrink_lib PUBLIC tools/doc_shots PRIVATE third_party/stb)
+target_link_libraries(hydra_doc_shrink_lib PRIVATE miniz hydra_warnings)
+add_executable(hydra_doc_shrink tools/doc_shots/shrink_main.cpp)
+target_link_libraries(hydra_doc_shrink PRIVATE hydra_doc_shrink_lib hydra_platform hydra_warnings)
 
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
