@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -16,6 +15,7 @@
 #include <vector>
 
 #include "core/winstr.h"
+#include "corpus_util.h"
 #include "precheck/blind_copy.h"
 #include "precheck/blind_strip.h"
 #include "precheck/git_text.h"
@@ -41,16 +41,14 @@ namespace {
 // command knows meets a real file.
 const char* const kCommit = "d279823520ede2b23a899b62e533c632cffac067";
 
-std::string source_root() { return sourcetree::root().u8string(); }
+// This repo's root, as the command's --repo takes it.
+const std::string& repo_root() {
+    static const std::string root = sourcetree::root().u8string();
+    return root;
+}
 
 // A file the copy is handed as its preamble: a real doc of this repo.
-std::string preamble_path() { return hydra::join_folder(source_root(), "docs\\agents\\brief-preamble.md"); }
-
-std::string read_bytes(const std::string& file) {
-    std::ifstream in(hydra::os_path(file), std::ios::binary);
-    REQUIRE_MESSAGE(in, "cannot read " << file);
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-}
+std::string preamble_path() { return hydra::join_folder(repo_root(), "docs\\agents\\brief-preamble.md"); }
 
 // `dest` joined with a repo path ("/" separators), in the OS's separators.
 std::string under(const std::string& dest, const std::string& repo_path) {
@@ -77,7 +75,7 @@ struct Manifest {
 
 Manifest read_manifest(const std::string& file) {
     Manifest m;
-    std::istringstream in(read_bytes(file));
+    std::istringstream in(corpus::read_bytes(file));
     std::string line;
     std::getline(in, m.header);
     while (std::getline(in, line)) {
@@ -96,7 +94,7 @@ struct RealCopy {
     RealCopy() : dest(testtemp::temp_dir("blind_copy_real")) {
         // The command takes a missing or empty folder; a missing one it makes.
         testtemp::remove_dir(dest);
-        run = run_precheck_exe({"--repo", source_root(), "--blind-copy", kCommit, dest, "--preamble", preamble_path()});
+        run = run_precheck_exe({"--repo", repo_root(), "--blind-copy", kCommit, dest, "--preamble", preamble_path()});
     }
     ~RealCopy() { testtemp::remove_dir(dest); }
 };
@@ -118,7 +116,7 @@ const RealCopy& finished_copy() {
 
 TEST_CASE("precheck --blind-copy: the manifest lists each file of the copied folders once, with the fate the copy gives it") {
     const RealCopy& c = finished_copy();
-    Repo repo(source_root());
+    Repo repo(repo_root());
     const std::string rev = repo.resolve_commit(kCommit);
     const BlindStrip strip = blind_strip();
 
@@ -168,12 +166,12 @@ TEST_CASE("precheck --blind-copy: code/ holds exactly the stripped and copied fi
 
 TEST_CASE("precheck --blind-copy: the preamble is copied byte for byte") {
     const RealCopy& c = finished_copy();
-    CHECK(read_bytes(under(c.dest, "BLIND-PREAMBLE.md")) == read_bytes(preamble_path()));
+    CHECK(corpus::read_bytes(under(c.dest, "BLIND-PREAMBLE.md")) == corpus::read_bytes(preamble_path()));
 }
 
 TEST_CASE("precheck --blind-copy: a copied file is the commit's bytes") {
     const RealCopy& c = finished_copy();
-    Repo repo(source_root());
+    Repo repo(repo_root());
     const std::string rev = repo.resolve_commit(kCommit);
     const std::string code = under(c.dest, "code");
     int copied = 0;
@@ -182,7 +180,7 @@ TEST_CASE("precheck --blind-copy: a copied file is the commit's bytes") {
         INFO(path);
         const std::optional<std::string> at_commit = repo.files().raw(rev, path);
         REQUIRE(at_commit);
-        CHECK(read_bytes(under(code, path)) == *at_commit);
+        CHECK(corpus::read_bytes(under(code, path)) == *at_commit);
         ++copied;
     }
     CHECK(copied > 0);
@@ -193,7 +191,7 @@ TEST_CASE("precheck --blind-copy: a copied file is the commit's bytes") {
 // line keeps its number and every byte outside a comment keeps its place.
 TEST_CASE("precheck --blind-copy: a stripped file is the commit's file with its comments blanked and its lines kept") {
     const RealCopy& c = finished_copy();
-    Repo repo(source_root());
+    Repo repo(repo_root());
     const std::string rev = repo.resolve_commit(kCommit);
     const std::string code = under(c.dest, "code");
     int stripped = 0;
@@ -206,7 +204,7 @@ TEST_CASE("precheck --blind-copy: a stripped file is the commit's file with its 
         REQUIRE(at_commit);
         const std::optional<CommentReading> reading = comment_reading(path);
         REQUIRE(reading);
-        const std::string copy = read_bytes(under(code, path));
+        const std::string copy = corpus::read_bytes(under(code, path));
         REQUIRE(copy.size() == at_commit->size());
 
         std::vector<bool> in_comment(at_commit->size(), false);
@@ -237,7 +235,7 @@ TEST_CASE("precheck --blind-copy: a stripped file is the commit's file with its 
 
 TEST_CASE("precheck --blind-copy: a doc or a file outside the copied folders is not written") {
     const RealCopy& c = finished_copy();
-    Repo repo(source_root());
+    Repo repo(repo_root());
     const std::string rev = repo.resolve_commit(kCommit);
     const std::set<std::string> written = files_under(under(c.dest, "code"));
     const BlindStrip strip = blind_strip();
@@ -261,26 +259,26 @@ TEST_CASE("precheck --blind-copy: a destination that already holds a file stops 
     testtemp::remove_dir(dest);
     fs::create_directories(hydra::os_path(dest));
     // The one file in the destination is a real doc of this repo.
-    const std::string held = read_bytes(preamble_path());
+    const std::string held = corpus::read_bytes(preamble_path());
     {
         std::ofstream out(hydra::os_path(under(dest, "held.md")), std::ios::binary);
         out.write(held.data(), static_cast<std::streamsize>(held.size()));
     }
-    const ExeOutput r = run_precheck_exe({"--repo", source_root(), "--blind-copy", kCommit, dest});
+    const ExeOutput r = run_precheck_exe({"--repo", repo_root(), "--blind-copy", kCommit, dest});
     CHECK(r.exit_code == 1);
     CHECK_FALSE(r.err.empty());
     CHECK(files_under(dest) == std::set<std::string>{"held.md"});
-    CHECK(read_bytes(under(dest, "held.md")) == held);
+    CHECK(corpus::read_bytes(under(dest, "held.md")) == held);
     testtemp::remove_dir(dest);
 }
 
 TEST_CASE("precheck --blind-copy: --preamble without --blind-copy, or with a range, is refused") {
-    const ExeOutput alone = run_precheck_exe({"--repo", source_root(), "--preamble", preamble_path()});
+    const ExeOutput alone = run_precheck_exe({"--repo", repo_root(), "--preamble", preamble_path()});
     CHECK(alone.exit_code != 0);
     const std::string dest = testtemp::temp_dir("blind_copy_refused");
     testtemp::remove_dir(dest);
     const ExeOutput with_range =
-        run_precheck_exe({"--repo", source_root(), "--blind-copy", kCommit, dest, "--range", "main...HEAD"});
+        run_precheck_exe({"--repo", repo_root(), "--blind-copy", kCommit, dest, "--range", "main...HEAD"});
     CHECK(with_range.exit_code != 0);
     // A refused command writes nothing.
     CHECK_FALSE(fs::exists(hydra::os_path(dest)));
