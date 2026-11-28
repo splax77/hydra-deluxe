@@ -934,11 +934,9 @@ target_compile_definitions(hydra_replay PRIVATE
 set(FRIDA_DEVKIT_VERSION 17.18.0)
 set(FRIDA_DEVKIT_URL
     "https://github.com/frida/frida/releases/download/${FRIDA_DEVKIT_VERSION}/frida-core-devkit-${FRIDA_DEVKIT_VERSION}-windows-x86_64.tar.xz")
-# PLACEHOLDER, not a hash: nobody has pinned the devkit's SHA-256 yet. The
-# fetch step refuses to download anything while this line holds no 64-digit
-# hex hash. Put the hash Frida publishes for the file above here, and say in
-# the commit where it was read.
-set(FRIDA_DEVKIT_SHA256 "PLACEHOLDER_SHA256_NOT_PINNED")
+# The SHA-256 GitHub lists beside the file on Frida's 17.18.0 release page,
+# read there by the user on 2026-11-28.
+set(FRIDA_DEVKIT_SHA256 "5fb67c41dae5a2ca78dc07e52280f23e80ebb9c71fcc9d4208fde3bb5f0b756c")
 set(FRIDA_DEVKIT_DIR "${CMAKE_BINARY_DIR}/_deps/frida-core-devkit-${FRIDA_DEVKIT_VERSION}")
 # The stamp's name holds the pin, so a changed pin runs the check again.
 set(FRIDA_DEVKIT_STAMP "${FRIDA_DEVKIT_DIR}/checked-${FRIDA_DEVKIT_SHA256}.stamp")
