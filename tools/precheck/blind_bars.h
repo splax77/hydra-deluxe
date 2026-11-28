@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 
+#include "blind_kinds.h"
+
 namespace precheck {
 
 class Repo;
@@ -39,7 +41,7 @@ struct BarFiles {
     // holds the copied files, or, when it is empty, the file at
     // `code_commit` in the repo handed to check_bars.
     std::string copy;
-    std::string code_commit = "539c6de0";
+    std::string code_commit = kKindsBase;
 };
 
 // Each file under its own name in `folder`: seams.tsv, coverage.tsv,

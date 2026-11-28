@@ -844,7 +844,6 @@ namespace {
 
 constexpr const char* kListSep = " | ";
 constexpr const char* kQuoteSep = " || ";
-constexpr const char* kTestCaseWord = "yes";
 
 // The column `name` of `table`, or a refusal that names `file`.
 size_t need_column(const Table& table, const std::string& name, const char* file) {

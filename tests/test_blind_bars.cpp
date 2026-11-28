@@ -22,17 +22,14 @@
 
 using namespace precheck;
 using blind_test::file_lines;
-using blind_test::repo_file;
+using blind_test::kept;
+using blind_test::kKept;
 
 namespace {
-
-const char* const kKept = "docs/audit/2026-11-20-script-first-recheck";
 
 std::string checkout() { return sourcetree::root().u8string(); }
 
 std::string kept_folder() { return hydra::join_folder(checkout(), kKept); }
-
-std::string kept(const std::string& name) { return repo_file(std::string(kKept) + "/" + name); }
 
 const char* const kFiles[] = {"seams.tsv",   "coverage.tsv",  "hits.tsv",     "joined.tsv", "kinds.md",
                               "matched.tsv", "unmatched.tsv", "questions.md", "answers.tsv"};

@@ -260,6 +260,9 @@ std::pair<bool, std::string> declared_type_text(const std::string& type,
 // copy the old test audit's records were read against.
 inline constexpr const char* kKindsBase = "539c6de0";
 
+// seams.tsv's test_case word for a row whose owner is a test case.
+inline constexpr const char* kTestCaseWord = "yes";
+
 // One row of hits.tsv: a hit line and what it was read through. A hit line
 // has more than one row when it is a wrapper or a helper's parameter.
 struct HitRow {

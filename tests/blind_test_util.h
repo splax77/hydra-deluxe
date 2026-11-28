@@ -1,5 +1,5 @@
 // Helpers the blind copy tool's tests share: a file of this checkout by its
-// repo path, and a text's lines.
+// repo path, a text's lines, and the recheck's kept files.
 #pragma once
 
 #include <sstream>
@@ -27,5 +27,12 @@ inline std::vector<std::string> file_lines(const std::string& text) {
     }
     return out;
 }
+
+// The folder of the script-first recheck's kept files, the real output of its
+// run, by its repo path.
+inline constexpr const char* kKept = "docs/audit/2026-11-20-script-first-recheck";
+
+// The bytes of the kept file `name`.
+inline std::string kept(const std::string& name) { return repo_file(std::string(kKept) + "/" + name); }
 
 }  // namespace blind_test

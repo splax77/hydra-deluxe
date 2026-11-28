@@ -19,13 +19,9 @@
 
 using namespace precheck;
 using blind_test::file_lines;
-using blind_test::repo_file;
+using blind_test::kept;
 
 namespace {
-
-const char* const kKept = "docs/audit/2026-11-20-script-first-recheck";
-
-std::string kept(const std::string& name) { return repo_file(std::string(kKept) + "/" + name); }
 
 // The kept joined.tsv's own "file changed since" cells: the recheck's run
 // read them with git between the base and a commit it did not record, so the
@@ -107,11 +103,9 @@ TEST_CASE("blind kinds: the summary and results lines are the ones the recheck's
 
 namespace {
 
-const char* const kBase = "539c6de0";
-
 // The masked code of `path` at the base commit the kept hits were read at.
 std::string masked_at_base(Repo& repo, const std::string& path) {
-    const auto code = code_mask(repo.files().text(kBase, path), path);
+    const auto code = code_mask(repo.files().text(kKindsBase, path), path);
     REQUIRE(code.has_value());
     return *code;
 }
