@@ -128,7 +128,8 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // "window_from_ms" and "window_to_ms" its chord's window edges, "rule" which
 // engine answer timed it, "group" its place among its chord's groups and
 // "follows" the group it goes down the frame after, or null. Each squeeze
-// carries "safe_ms", Hydra's safe sum, and "feasible" from it. A declined
+// carries "safe_ms", Hydra's safe sum, and "feasible" from it; a squeeze that
+// is not feasible throws, naming its chord, its anchor and the sum. A declined
 // chord whose "kept_gems" is empty has nothing to send, so it gets no press
 // (D354 item 1). Throws std::runtime_error naming the chord on every case
 // with no engine owner, and when the planned presses break chart order on a
