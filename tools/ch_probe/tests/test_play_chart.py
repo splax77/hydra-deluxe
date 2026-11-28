@@ -3022,9 +3022,8 @@ def _press_event(seq, index, **over):
     from tools.ch_mcp import kit_tools as K
     event = {"kind": K.EVENT_SENT, "seq": seq, "index": index, "clock_ms_at_press": 1000.0,
              "down_frame": 10, "up_frame": 12, "down_ms": 5000.0, "up_ms": 5006.0,
-             "score_before": 0, "score_after": 100, "frame_gap_ms": 3.0, "agent_note": "",
-             "step_ms": 3.0, "predicted_judge_ms": 1006.0, "judged_ms": 1007.5,
-             "judged_in_band": True, "no_frame_in_band": False}
+             "score_before": 0, "score_after": 100, "frame_gap_ms": 3.0,
+             "step_ms": 3.0, "predicted_judge_ms": 1006.0, "judged_ms": 1007.5}
     event.update(over)
     assert set(K.PRESS_EVENT_FIELDS) <= set(event)
     return event
@@ -3039,26 +3038,23 @@ class KitEntryTest(unittest.TestCase):
     """play_in_game sends the agent judge targets and bands, never a send
     time, and makes each row from the agent's event."""
 
-    def _run(self, chords, events, read_sp_end=None):
+    def _run(self, chords, events):
         player = _FakeKitPlayer(events)
         result = play_chart.play_in_game(chords, player, clock_addr=1, score_addr=2,
-                                         out=io.StringIO(), read_sp_end=read_sp_end)
+                                         out=io.StringIO())
         return player, result
 
     def test_the_entries_hold_judge_targets_and_bands_and_no_send_time(self):
         # The Mouths plan, with the event of the press its end is first read
-        # after and an end read 3 ms later than planned (a hand-picked
-        # input): the play message and the retime that follows. It fails if
-        # an entry still holds `last_send_ms` or a gap in ms.
-        from tools.ch_probe import constants as C
+        # after: the play message is the only post, as the agent takes no
+        # retime. It fails if an entry still holds `last_send_ms` or a gap in
+        # ms, or if the run posts anything after the play.
         chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
         plan = play_chart.press_plan(chords)
         seq, reader = next((k, p) for k, p in enumerate(plan) if p.planned_end_ms is not None)
-        read_ms = reader.planned_end_ms + 3.0
-        player, result = self._run(chords, [_press_event(seq, reader.index), _stop_event()],
-                                   read_sp_end=lambda: C.ms_to_s(read_ms))
+        player, result = self._run(chords, [_press_event(seq, reader.index), _stop_event()])
         self.assertEqual(result.stop, "stopped")
-        play, retime = player.posts[0], player.posts[1]
+        (play,) = player.posts
         self.assertEqual(len(play["entries"]), len(plan))
         seq_of = {(p.index, p.group): k for k, p in enumerate(plan)}
         for entry, p in zip(play["entries"], plan):
@@ -3068,60 +3064,6 @@ class KitEntryTest(unittest.TestCase):
             self.assertEqual(entry["window_to_ms"], p.window_to_ms)
             self.assertEqual(entry["after_seq"], None if p.follows is None
                              else seq_of[(p.index, p.follows)])
-        # The retime moves the presses timed from that read to the middle of
-        # their moved bands, still with no send time.
-        moved = 0
-        for entry in retime["entries"]:
-            self.assertFalse({"last_send_ms", "after_ms", "send_ms"} & set(entry), entry)
-            p = plan[entry["seq"]]
-            if p.end_read_after != reader.index:
-                self.assertEqual(entry["at_ms"], p.at_ms)
-                continue
-            moved += 1
-            band = _band_for(p, play_chart.own_end_now_ms(p, C.s_to_ms(C.ms_to_s(read_ms))))
-            self.assertEqual(entry["band"], band)
-            self.assertAlmostEqual(entry["at_ms"], (band["from_ms"] + band["to_ms"]) / 2,
-                                   delta=1e-9)
-        self.assertTrue(moved)
-
-    def test_each_retime_carries_only_the_presses_its_read_changed(self):
-        # The Mouths plan, with the events of the presses its first two ends
-        # are read after, and each end read late by a hand-picked amount: 3 ms
-        # for the first, and for the second far enough to pass its late
-        # gem's join threshold (the schedule's fallback block), so that read
-        # also takes a press out. It fails if a retime carries a press its
-        # read did not change, as when it carried every unreported press.
-        from tools.ch_mcp import kit_tools as K
-        from tools.ch_probe import constants as C
-        chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        plan = play_chart.press_plan(chords)
-        readers = [(k, p) for k, p in enumerate(plan) if p.planned_end_ms is not None][:2]
-        timed = {r.index: sorted(k for k, p in enumerate(plan) if p.end_read_after == r.index)
-                 for _, r in readers}
-        (join_seq,) = [k for k in timed[readers[1][1].index]
-                       if (plan[k].fallback or {}).get("action") == play_chart.FALLBACK_JOIN]
-        late_ms = {readers[0][1].index: 3.0,
-                   readers[1][1].index: plan[join_seq].fallback["if_end_after_ms"]
-                   - readers[1][1].planned_end_ms + 10.0}
-        reads = iter([C.ms_to_s(r.planned_end_ms + late_ms[r.index]) for _, r in readers])
-        events = [_press_event(k, r.index) for k, r in readers] + [_stop_event()]
-        player, result = self._run(chords, events, read_sp_end=lambda: next(reads))
-        self.assertEqual(result.stop, "stopped", result.message)
-        retimes = [m for m in player.posts if m["type"] == K.RETIME_TYPE]
-        self.assertEqual([m["read_after"] for m in retimes], [r.index for _, r in readers])
-        first, second = retimes
-        # The first read takes nothing out, so it carries every press timed
-        # from it; the second takes out the late gem's press, which joins its
-        # group, and carries the rest of its presses.
-        self.assertEqual(first["remove"], [])
-        self.assertEqual(sorted(e["seq"] for e in first["entries"]), timed[readers[0][1].index])
-        self.assertEqual(second["remove"], [join_seq])
-        self.assertEqual(sorted(e["seq"] for e in second["entries"]),
-                         [k for k in timed[readers[1][1].index] if k != join_seq])
-        # The group the late gem joined carries its gems too.
-        (group,) = [e for e in second["entries"] if e["index"] == plan[join_seq].index]
-        self.assertEqual(len(group["elements"]),
-                         len(plan[group["seq"]].lanes) + len(plan[join_seq].lanes))
 
     def test_a_row_holds_the_events_step_and_judge_times(self):
         # It fails if the row left out the frame step, the predicted judge
@@ -3143,58 +3085,88 @@ class KitEntryTest(unittest.TestCase):
         self.assertEqual((logged["step_ms"], logged["predicted_judge_ms"], logged["judged_ms"]),
                          ("0.75", "1001.5", "1002.25"))
 
-    def test_no_frame_in_band_shows_on_the_row(self):
-        # A late gem (740), a squeeze-in (431) and a chord on a final end
-        # (465) of the Mouths plan, each reported by the agent with
-        # no_frame_in_band; one of them also says retime_missed, which keeps
-        # its place beside it. A plain press reported without it has an
-        # empty note.
+    def _past_band_event(self, p, seq, clock_ms):
+        from tools.ch_mcp import kit_tools as K
+        return {"kind": K.EVENT_PAST_BAND, "seq": seq, "index": p.index, "band": p.band,
+                "clock_ms": clock_ms}
+
+    def test_a_past_band_event_is_named_on_its_press_row_and_in_the_message(self):
+        # Two plain presses of the Mouths plan. The agent says the first went
+        # down on a read 1 ms past its band's back edge (a hand-picked read
+        # clock), then sends both presses. It fails if the row loses the
+        # band or the read clock, if the other row carries a note, or if the
+        # run's message leaves out the chord.
         from tools.ch_mcp import kit_tools as K
         chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
         plan = play_chart.press_plan(chords)
-        seqs = {name: next(k for k, p in enumerate(plan) if p.index == index and p.rule == rule)
-                for name, index, rule in (("late", 740, "squeeze_out_late"),
-                                          ("squeeze_in", 431, "squeeze_in"),
-                                          ("final_end", 465, "sp_end"))}
-        plain = next(k for k, p in enumerate(plan) if p.rule == "plain")
-        events = [_press_event(seqs["late"], 740, no_frame_in_band=True),
-                  _press_event(seqs["squeeze_in"], 431, no_frame_in_band=True,
-                               agent_note=K.NOTE_RETIME_MISSED),
-                  _press_event(seqs["final_end"], 465, no_frame_in_band=True),
-                  _press_event(plain, plan[plain].index), _stop_event()]
+        first, second = [k for k, p in enumerate(plan) if p.rule == "plain"][:2]
+        late_ms = plan[first].band["to_ms"] + 1.0
+        late = self._past_band_event(plan[first], first, late_ms)
+        events = [late, _press_event(first, plan[first].index, clock_ms_at_press=late_ms),
+                  _press_event(second, plan[second].index), _stop_event()]
         _player, result = self._run(chords, events)
-        notes = {r["index"]: r["agent_note"] for r in result.rows}
-        self.assertEqual(notes[740], K.NOTE_NO_FRAME_IN_BAND)
-        self.assertEqual(notes[431], f"{K.NOTE_RETIME_MISSED} {K.NOTE_NO_FRAME_IN_BAND}")
-        self.assertEqual(notes[465], K.NOTE_NO_FRAME_IN_BAND)
-        self.assertEqual(notes[plan[plain].index], "")
-        # None of these presses had its band emptied by a read, so no row
-        # carries the player's word.
-        self.assertFalse(any(K.NOTE_BAND_EMPTIED_BY_READ in n for n in notes.values()))
+        self.assertEqual(result.stop, "stopped", result.message)
+        row, other = result.rows
+        self.assertEqual(row["past_band"], {"band": plan[first].band, "clock_ms": late_ms})
+        self.assertEqual(row["agent_note"], play_chart.past_band_note(late))
+        for number in (plan[first].band["from_ms"], plan[first].band["to_ms"], late_ms):
+            self.assertIn(str(number), row["agent_note"])
+        self.assertNotIn("past_band", other)
+        self.assertEqual(other["agent_note"], "")
+        self.assertIn(f"{K.EVENT_PAST_BAND} on chords {plan[first].index}:", result.message)
 
-    def test_a_press_the_read_left_no_band_says_so_on_its_row(self):
-        # Chord 465 as retime_from_end leaves it when the read puts its own
-        # end before its window: the agent's event says nothing, and the row
-        # says the player's word for it, never the picker's.
-        from tools.ch_mcp import kit_tools as K
+    def test_a_past_band_event_the_run_cannot_place_stops_it_as_reply(self):
+        # A past_band event for a seq no entry holds, one missing its band,
+        # and a second one for the same press each end the run as "reply".
         chords = play_chart.load_schedule(_MOUTHS_SCHEDULE).chords
-        marked = [replace_press(c, 465) for c in chords]
-        plan = play_chart.press_plan(marked)
-        seq = next(k for k, p in enumerate(plan) if p.index == 465)
-        _player, result = self._run(marked, [_press_event(seq, 465), _stop_event()])
+        plan = play_chart.press_plan(chords)
+        seq = next(k for k, p in enumerate(plan) if p.rule == "plain")
+        event = self._past_band_event(plan[seq], seq, plan[seq].band["to_ms"] + 1.0)
+        lacking = {k: v for k, v in event.items() if k != "band"}
+        for events in ([dict(event, seq=len(plan))], [lacking], [event, dict(event)]):
+            _player, result = self._run(chords, events)
+            self.assertEqual(result.stop, "reply", events)
+            self.assertEqual(result.rows, [])
+
+    def test_a_press_with_no_aim_is_sent_with_a_null_aim_and_logged(self):
+        # A hand-built file whose second chord's press has no aim and whose
+        # end is read after it (a hand-picked planned end). It fails if the
+        # load or the plan needs an aim, if the entry gives one, or if the
+        # row cannot be written.
+        doc = _schedule_of(_DUMP)
+        doc["presses"][1]["aim_ms"] = None
+        doc["chords"][1]["reads"] = [{"planned_end_ms": doc["chords"][1]["ms"] + 5.0}]
+        chords = _write_and_load(doc, play_chart.load_schedule).chords
+        (aimless,) = chords[1].presses
+        self.assertIsNone(aimless.at_ms)
+        self.assertEqual(aimless.planned_end_ms, doc["chords"][1]["reads"][0]["planned_end_ms"])
+        plan = play_chart.press_plan(chords)
+        seq = next(k for k, p in enumerate(plan) if p.index == aimless.index)
+        player, result = self._run(chords, [_press_event(seq, aimless.index), _stop_event()])
+        entry = player.posts[0]["entries"][seq]
+        self.assertIsNone(entry["at_ms"])
+        self.assertEqual(entry["band"], aimless.band)
         (row,) = result.rows
-        self.assertEqual(row["agent_note"], K.NOTE_BAND_EMPTIED_BY_READ)
+        self.assertIsNone(row["lead_ms"])
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "press.csv")
+            play_chart.write_press_log(path, result.rows)
+            with open(path, encoding="utf-8", newline="") as f:
+                (logged,) = list(csv.DictReader(f))
+        self.assertEqual(int(logged["index"]), aimless.index)
 
-
-def replace_press(chord, index):
-    """`chord`, with its presses marked no_frame_in_band and their band
-    taken away when it is chord `index`, as retime_from_end leaves a press
-    whose end-band the read left empty."""
-    import dataclasses
-    if chord.index != index:
-        return chord
-    return dataclasses.replace(chord, presses=tuple(
-        dataclasses.replace(p, band=None, no_frame_in_band=True) for p in chord.presses))
+    def test_the_keys_route_refuses_a_press_with_no_aim(self):
+        # play_chords waits for each press's judge target, so a press with
+        # none is refused by chord before anything is sent.
+        doc = _schedule_of(_DUMP)
+        doc["presses"][1]["aim_ms"] = None
+        chords = _write_and_load(doc, play_chart.load_schedule).chords
+        sent = []
+        with self.assertRaises(ValueError) as caught:
+            play_chart.play_chords(chords, None, None, lambda *a, **k: sent.append(a),
+                                   out=io.StringIO())
+        self.assertIn(str(chords[1].index), str(caught.exception))
+        self.assertEqual(sent, [])
 
 
 class PlanConversionTest(unittest.TestCase):

@@ -166,8 +166,7 @@ class Press:
     is what retime_from_end did with the press's `fallback` (a RETIMED_
     word), None until it ran on a press with one. `seq` is the number
     play_in_game gives the press in the kit agent's schedule, None
-    elsewhere; replace() keeps it, so a press retime_from_end moves keeps
-    its seq and the agent can tell it from one that already fired.
+    elsewhere.
     `conversion` is the entry's `{early, late}` as a dict and
     `read_range_ms` its `[low, high]` as a tuple. `band` is the entry's
     `{from_ms, to_ms, from_strict}` as a dict, or None for a press the
@@ -183,7 +182,9 @@ class Press:
     fields are the entry's own, under the same names."""
     index: int
     chart_ms: float
-    aim_ms: float
+    # None for a press the schedule gives no aim (kit_tools' contract block
+    # says how the kit agent presses one).
+    aim_ms: Optional[float]
     lanes: List[int]
     dynamics: List[str]
     axes: Optional[List[float]]
@@ -211,17 +212,30 @@ class Press:
     judge_after_ms: Optional[float] = None
 
     @property
-    def lead_ms(self) -> float:
+    def lead_ms(self) -> Optional[float]:
         """How far before its chord's time the press fires: the schedule's
         `aim_ms` (negative for an early press) with its sign turned, as
-        live.wait_until takes it."""
-        return -self.aim_ms
+        live.wait_until takes it. None for a press with no aim."""
+        return None if self.aim_ms is None else -self.aim_ms
 
     @property
-    def at_ms(self) -> float:
+    def at_ms(self) -> Optional[float]:
         """The song time the press should be judged at: the schedule's
-        judge target, not a send time."""
-        return self.chart_ms + self.aim_ms
+        judge target, not a send time. None for a press with no aim."""
+        return None if self.aim_ms is None else self.chart_ms + self.aim_ms
+
+    @property
+    def plan_ms(self) -> float:
+        """The song time press_plan orders the press by: its judge target,
+        or for a press with no aim its band's front edge, the first time the
+        schedule lets it be judged. Raises ValueError for a press with
+        neither, which no read could place."""
+        if self.aim_ms is not None:
+            return self.at_ms
+        if self.band is None:
+            raise ValueError(f"chord {self.index}'s {self.rule} press has no aim and no band, "
+                             f"so no read can place it")
+        return self.band["from_ms"]
 
     @property
     def no_frame_aim_ms(self) -> Optional[float]:
@@ -394,7 +408,7 @@ def load_schedule(path: str) -> Schedule:
             raise ValueError(f"{path}: chord {row['index']} reads the end of "
                              f"{len(reads)} activations; play_chords reads one")
         if reads and presses:
-            first = min(range(len(presses)), key=lambda k: presses[k].at_ms)
+            first = min(range(len(presses)), key=lambda k: presses[k].plan_ms)
             read = _Fields(reads[0], path, f"the end read of chord {row['index']}")
             presses[first] = replace(presses[first], planned_end_ms=read["planned_end_ms"])
         gems = gems_of[row["index"]]
@@ -493,8 +507,8 @@ def _in_read_range(press: Press, read_end_ms: float) -> bool:
 
 def press_plan(chords: Sequence[Chord]) -> List[Press]:
     """Every press of `chords`, in the order they fire. The schedule worked
-    each one out; this only sorts them by the clock they fire at."""
-    return sorted((p for chord in chords for p in chord.presses), key=lambda p: p.at_ms)
+    each one out; this only sorts them by Press.plan_ms."""
+    return sorted((p for chord in chords for p in chord.presses), key=lambda p: p.plan_ms)
 
 
 def retime_from_end(presses: Sequence[Press], read_after: int, read_end_ms: float,
@@ -611,7 +625,7 @@ def retime_from_end(presses: Sequence[Press], read_after: int, read_end_ms: floa
         out[k] = replace(group, lanes=list(group.lanes) + list(late.lanes),
                          dynamics=list(group.dynamics) + list(late.dynamics), axes=axes,
                          retimed=late.retimed)
-    return sorted(out, key=lambda p: p.at_ms)
+    return sorted(out, key=lambda p: p.plan_ms)
 
 
 def _floored(p: Press, band: dict) -> Optional[dict]:
@@ -712,7 +726,7 @@ def press_messages(presses: Sequence[Press]) -> List[Tuple[Press, List[Press]]]:
     would be a bug in the schedule."""
     messages: List[Tuple[Press, List[Press]]] = []
     later = []
-    for press in sorted(presses, key=lambda p: p.at_ms):
+    for press in sorted(presses, key=lambda p: p.plan_ms):
         if press.follows is None:
             messages.append((press, []))
         else:
@@ -957,6 +971,12 @@ def play_chords(chords: Sequence[Chord], clock, read_score: Callable[[], int],
         # Imported here because kit_tools imports game_tools, which imports
         # this module.
         from tools.ch_mcp.kit_tools import reply_gap
+    aimless = sorted({p.index for c in chords for p in c.presses if p.aim_ms is None})
+    if aimless:
+        # This route waits for each press's judge target, and these have
+        # none; only the kit agent presses them (live_in_game).
+        raise ValueError(f"chords {aimless} have a press with no aim, which play_chords "
+                         f"cannot time; play the schedule in game")
     plan = press_messages(press_plan(chords))
     chord_lanes = {c.index: c.lanes for c in chords}
     presses = list(plan)
@@ -1190,6 +1210,22 @@ def engine_addresses(engine) -> Tuple[int, int]:
     return engine._addr(C.OFF_SONG_CLOCK), engine._addr(C.OFF_SCORE)
 
 
+# The fields play_in_game needs on a past_band event. kit_tools' contract
+# block names what the agent sends; kit_tools holds no tuple of them.
+PAST_BAND_EVENT_FIELDS = ("seq", "index", "band", "clock_ms")
+
+
+def past_band_note(event: Mapping) -> str:
+    """The `agent_note` of a press the kit agent sent a past_band `event`
+    for: the event's kind, then the band it gave and the read's clock, in
+    song ms. A strict front edge is shown with "(", an inside one with
+    "["; the back edge is always inside."""
+    band = event["band"]
+    front = "(" if band["from_strict"] else "["
+    return (f"{event['kind']} band {front}{band['from_ms']}, {band['to_ms']}] "
+            f"read {event['clock_ms']}")
+
+
 def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr: int,
                  now: Callable[[], float] = time.perf_counter,
                  on_press: Optional[Callable[[dict], object]] = None,
@@ -1208,56 +1244,41 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
     field.
 
     `player` is a kit_tools.GamePlayer (post, events, alive). A row's
-    `clock_ms_at_press` is the clock of the pad read the press went down on,
-    or was dropped on, and `judged_ms` is that same clock for a press that
-    went down; `score_before` is the score at that read and
+    `clock_ms_at_press` and `judged_ms` are the clock of the pad read the
+    press went down on; `score_before` is the score at that read and
     `score_after` the agent's read after the release. `wall_s_at_read` and
     `wall_s_at_reply` are the down and up times the agent stamped, in
-    seconds. The timing columns stay empty; `frame_gap_ms` and `agent_note`
-    hold the event's frame gap and note. `scored_between` is counted as
-    play_chords counts it, on the first row of each message.
+    seconds. The timing columns stay empty; `frame_gap_ms` holds the event's
+    frame gap. `scored_between` is counted as play_chords counts it, on the
+    first row of each message.
 
-    After the event of a press carrying Press.planned_end_ms, `read_sp_end`
-    is read once, and retime_from_end moves the presses not yet reported;
-    what that changed goes to the agent in one `retime` message
-    (kit_tools.retime_message says what it carries), each press under the
-    seq it already had (Press.seq).
+    A press the agent sent a past_band event for (its down read was past its
+    band's back edge) carries that event's `band` and `clock_ms` in the
+    row's `past_band`, and its `agent_note` names them (past_band_note); the
+    run's message names every chord that had one. Every other row's
+    `agent_note` is empty. `read_sp_end` is not read: the agent takes no
+    retime, so nothing here moves a press once the play is sent.
 
     The agent's stop reasons map onto play_chords' stop words: done is
     STOP_DONE, and past_end, stopped, cap and frozen keep their own word;
     jumped_back sends the original plan again and starts the counts over. An
-    event this run cannot place (an unknown seq, kind or reason, or a sent
-    or dropped event missing a field, or an error the agent reports) ends
-    the run as "reply" after a `stop_play`; a lost session ends it as
-    "lost". A stop event's `cause` and `lift_error` go in the run's message,
-    and a "done" that carries either ends as "reply". `should_stop` is asked
-    while no event comes, and a True sends `stop_play`. A `retime_missed`
-    note is named in the run's message.
-
-    A retime the agent refuses after its play has ended (the end read was
-    slow, so the agent's stop is already queued) changes nothing the agent
-    plays: the run reads the queued events as the agent sent them, ends with
-    the stop word their stop gives, and names the refused retime in the
-    run's message. Any other failure of a retime's post ends the run as
-    "reply".
+    event this run cannot place (an unknown seq, kind or reason, a sent or
+    past_band event missing a field, or an error the agent reports) ends the
+    run as "reply" after a `stop_play`; a lost session ends it as "lost". A
+    stop event's `cause` and `lift_error` go in the run's message, and a
+    "done" that carries either ends as "reply". `should_stop` is asked while
+    no event comes, and a True sends `stop_play`.
 
     It reads no frame clock log: RunResult.frame_plays says how many the
     agent owes, and collect_frame_clock waits for them."""
-    from collections import deque
-    from tools.ch_mcp import frida_attach as FA
     from tools.ch_mcp import kit_tools as K
     out = sys.stdout if out is None else out
-    chord_lanes = {c.index: c.lanes for c in chords}
-    # Each press keeps its seq for the whole run, whatever retime_from_end
-    # does to it, so a retime of a press that already fired (its event still
-    # unread here) names a seq the agent knows and ignores.
     plan = [replace(p, seq=k) for k, p in enumerate(press_plan(chords))]
 
-    def entries_for(presses: Sequence[Press], context: Sequence[Press] = ()) -> List[dict]:
+    def entries_for(presses: Sequence[Press]) -> List[dict]:
         # A later group's after_seq is its head's seq, which press_messages
-        # finds among `presses` and `context` (the presses already reported).
-        head_of = {id(q): head for head, later in press_messages([*context, *presses])
-                   for q in later}
+        # finds among `presses`.
+        head_of = {id(q): head for head, later in press_messages(presses) for q in later}
         return [K.play_entry(p.seq, p, head_of[id(p)].seq if id(p) in head_of else None)
                 for p in presses]
 
@@ -1273,31 +1294,18 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
     # A frame clock log still queued now is an earlier run's, late past its
     # cap; the agent sends this run's after this run's stop.
     player.drop_frame_clocks()
-    every_seq = dict(by_seq)
     result = RunResult()
     reported: set = set()
-    missed: List[int] = []
-    # Why each refused retime of a play that had ended was refused.
-    refused: List[str] = []
-    # Events taken off player.events to look for the agent's stop, read
-    # before any new one.
-    backlog: deque = deque()
+    # Each past_band event by its seq, kept for the sent event of that press,
+    # which the agent sends after it.
+    past_band: dict = {}
+    # The chords whose press went down past its band, in report order.
+    past_chords: List[int] = []
     last_score: Optional[int] = None
     stopping_since: Optional[float] = None
     # How many of the agent's plays have ended in a stop event so far
     # (RunResult.frame_plays).
     plays_ended = 0
-
-    def play_ended() -> bool:
-        # The agent sends its stop before it answers any later message, and
-        # Frida hands both over in that order, so when a retime is refused
-        # because the play ended, its stop is already queued.
-        while True:
-            try:
-                backlog.append(player.events.get_nowait())
-            except queue.Empty:
-                break
-        return any(isinstance(e, dict) and e.get("kind") == K.EVENT_STOP for e in backlog)
 
     def fail(stop: str, message: str) -> RunResult:
         try:
@@ -1310,8 +1318,7 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
 
     while True:
         try:
-            event = (backlog.popleft() if backlog
-                     else player.events.get(timeout=K.KIT_EVENT_WAIT_S))
+            event = player.events.get(timeout=K.KIT_EVENT_WAIT_S)
         except queue.Empty:
             if not player.alive():
                 result.stop, result.message = "lost", "lost the kit agent's session"
@@ -1344,10 +1351,9 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
             if reason == K.STOP_REASON_JUMPED_BACK:
                 print("\n  Song clock jumped back. Re-syncing.", file=out)
                 by_seq = start()
-                every_seq.update(by_seq)
-                result, reported, missed, last_score = (
-                    RunResult(jumped_back=result.jumped_back + 1), set(), [], None)
-                refused = []
+                result, reported, last_score = (
+                    RunResult(jumped_back=result.jumped_back + 1), set(), None)
+                past_band, past_chords = {}, []
                 continue
             words = {K.STOP_REASON_DONE: STOP_DONE, K.STOP_REASON_PAST_END: "past_end",
                      K.STOP_REASON_STOPPED: "stopped", K.STOP_REASON_CAP: "cap",
@@ -1377,37 +1383,36 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
                              f"{lift_error}")
             if (cause or lift_error) and result.stop == STOP_DONE:
                 result.stop = "reply"
-            if missed:
-                notes.append(f"{K.NOTE_RETIME_MISSED} on chords "
-                             f"{', '.join(str(every_seq[s].index) for s in missed)}: each fired "
-                             f"at its planned time before its retime arrived")
-            notes.extend(refused)
+            if past_chords:
+                notes.append(f"{K.EVENT_PAST_BAND} on chords "
+                             f"{', '.join(str(i) for i in past_chords)}: each went down on a "
+                             f"read past its band's back edge")
             result.message = "; ".join(notes)
             return result
         if kind == K.EVENT_ERROR:
             return fail("reply", f"the kit agent reported an error: {event.get('error')}")
-        if kind not in (K.EVENT_SENT, K.EVENT_DROPPED):
+        if kind not in (K.EVENT_SENT, K.EVENT_PAST_BAND):
             return fail("reply", f"the kit agent sent an event this run does not know: "
                                  f"{event!r}")
-        lacking = [f for f in K.PRESS_EVENT_FIELDS if f not in event]
+        fields = K.PRESS_EVENT_FIELDS if kind == K.EVENT_SENT else PAST_BAND_EVENT_FIELDS
+        lacking = [f for f in fields if f not in event]
         if lacking:
             return fail("reply", f"the kit agent's {kind} event lacks {', '.join(lacking)}: "
                                  f"{event!r}")
         seq = event["seq"]
-        if seq not in every_seq:
+        if seq not in by_seq:
             return fail("reply", f"the kit agent reported seq {seq!r}, which no entry holds")
-        part = every_seq[seq]
+        part = by_seq[seq]
+        if kind == K.EVENT_PAST_BAND:
+            if seq in reported or seq in past_band:
+                return fail("reply", f"the kit agent sent a {kind} event for seq {seq}, "
+                                     f"which it already reported: {event!r}")
+            past_band[seq] = event
+            continue
         reported.add(seq)
-        dropped = kind == K.EVENT_DROPPED
-        send = DROPPED if dropped else DECLINED if part.declined else SENT
-        retime_note = event["agent_note"] or ""
-        # Each no-frame cause writes its own word, beside retime_missed: the
-        # agent's picker its event flag, the player its Press flag (a read end
-        # that left the press no band). Both are written when both are set.
-        note = " ".join(n for n in (
-            retime_note,
-            K.NOTE_NO_FRAME_IN_BAND if event["no_frame_in_band"] else "",
-            K.NOTE_BAND_EMPTIED_BY_READ if part.no_frame_in_band else "") if n)
+        send = DECLINED if part.declined else SENT
+        late = past_band.pop(seq, None)
+        note = "" if late is None else past_band_note(late)
         row = {
             "index": part.index, "chart_ms": part.chart_ms,
             "clock_ms_at_press": event["clock_ms_at_press"], "lead_ms": part.lead_ms,
@@ -1419,81 +1424,28 @@ def play_in_game(chords: Sequence[Chord], player, *, clock_addr: int, score_addr
         }
         if event["frame_gap_ms"] is not None:
             row["frame_gap_ms"] = event["frame_gap_ms"]
-        row.update({key: event[key] for key in ("step_ms", "predicted_judge_ms", "judged_ms")
+        row.update({key: event[key] for key in ("step_ms", "predicted_judge_ms", "judged_ms",
+                                                "down_frame", "up_frame", "down_ms", "up_ms")
                     if event[key] is not None})
-        if not dropped:
-            row.update({key: event[key] for key in ("down_frame", "up_frame",
-                                                    "down_ms", "up_ms")
-                        if event[key] is not None})
-            row["wall_s_at_read"] = C.ms_to_s(event["down_ms"])
-            if event["up_ms"] is not None:
-                row["wall_s_at_reply"] = C.ms_to_s(event["up_ms"])
-        if part.retimed is not None:
-            row["retimed"] = part.retimed
+        row["wall_s_at_read"] = C.ms_to_s(event["down_ms"])
+        if event["up_ms"] is not None:
+            row["wall_s_at_reply"] = C.ms_to_s(event["up_ms"])
+        if late is not None:
+            row["past_band"] = {"band": late["band"], "clock_ms": late["clock_ms"]}
+            if part.index not in past_chords:
+                past_chords.append(part.index)
         if part.follows is None:
             # The first row of a message, as play_chords counts it.
             row["scored_between"] = (0 if last_score is None
                                      else event["score_before"] - last_score)
-            if dropped:
-                result.dropped += 1
-            elif part.declined:
+            if part.declined:
                 result.declined += 1
             else:
                 result.sent += 1
         last_score = row["score_after"]
-        if retime_note == K.NOTE_RETIME_MISSED:
-            missed.append(seq)
-        post_failure: Optional[str] = None
-        if part.planned_end_ms is not None and read_sp_end is not None and not dropped:
-            # Every end read posts one retime, even one that changes nothing,
-            # because the retime's arrival is what clears retime_missed for
-            # this read (IG1's contract). K.retime_message says what it
-            # carries: only what this read changed, as the agent keeps the
-            # rest of what the play message gave it.
-            end_s = read_sp_end()
-            rest = sorted((p for s, p in by_seq.items() if s not in reported),
-                          key=lambda p: p.at_ms)
-            if end_s is None:
-                row["end_read_ms"] = NO_ACTIVATION_READ
-                moved = rest
-            else:
-                row["end_read_ms"] = C.s_to_ms(end_s)
-                moved = retime_from_end(rest, part.index, row["end_read_ms"], chord_lanes)
-            changed = [p for p in moved if p is not by_seq[p.seq] and p != by_seq[p.seq]]
-            kept = {p.seq for p in moved}
-            removed = [p.seq for p in rest if p.seq not in kept]
-            changed_seqs = {p.seq for p in changed}
-            # A later group's head is a press of its own chord, so the presses
-            # of the chords this read touched are all entries_for needs to
-            # find each changed group's head, and to refuse a removed press
-            # another group follows.
-            touched = {p.index for p in changed} | {by_seq[s].index for s in removed}
-            entries = entries_for(changed, [p for s, p in by_seq.items()
-                                            if p.index in touched and s not in changed_seqs
-                                            and (s in kept or s in reported)])
-            played_by_seq, played_every_seq = by_seq, dict(every_seq)
-            by_seq = {s: p for s, p in by_seq.items() if s in reported or s in kept}
-            by_seq.update({p.seq: p for p in changed})
-            every_seq.update({p.seq: p for p in changed})
-            try:
-                player.post(K.retime_message(part.index, entries, removed))
-            except Exception as e:  # each failure is said in the run's message
-                if (isinstance(e, FA.ReadFailed) and e.reason == FA.END_AGENT_ERROR
-                        and play_ended()):
-                    # The agent's play ended on the presses as they were, so
-                    # the rows still queued are made from those.
-                    by_seq, every_seq = played_by_seq, played_every_seq
-                    refused.append(f"the retime after chord {part.index}'s end read was "
-                                   f"refused because the kit agent's play had already "
-                                   f"ended: {e}")
-                else:
-                    post_failure = (f"the retime after chord {part.index}'s end read "
-                                    f"failed: {e}")
         result.rows.append(row)
         if on_press is not None:
             on_press(row)
-        if post_failure is not None:
-            return fail("reply", post_failure)
         if send != SENT or result.sent <= 30 or result.sent % 20 == 0 or row["agent_note"]:
             print(f"  {result.sent:4d}  {C.ms_to_s(part.chart_ms):7.2f}  "
                   f"{C.ms_to_s(row['clock_ms_at_press']):7.2f}  {send:8} {note}",
@@ -1708,8 +1660,8 @@ def live_in_game(chords: Sequence[Chord], *, player,
                  cap_s: float = RUN_CAP_S) -> RunResult:
     """The kit route: open the game read-only, find the engine, work out the
     strengths (with_axes), and hand the run to play_in_game on `player` (a
-    kit_tools.GamePlayer), with the engine's clock and score addresses and
-    its Star Power end read, so each press is decided inside the game's own
+    kit_tools.GamePlayer), with the engine's clock and score addresses, so
+    each press is decided inside the game's own
     pad reads. `find_engine` is where a caller runs anything the play needs
     once the song is found, such as ch_play_chart's pad read. After the
     play, live_in_game waits for the play's frame clock logs
@@ -1733,7 +1685,7 @@ def live_in_game(chords: Sequence[Chord], *, player,
         clock_addr, score_addr = engine_addresses(engine)
         result = play_in_game(chords, player, clock_addr=clock_addr, score_addr=score_addr,
                               on_press=on_press, should_stop=should_stop, out=out,
-                              cap_s=cap_s, read_sp_end=engine.sp_end)
+                              cap_s=cap_s)
         result.dyn_threshold = threshold
         return collect_frame_clock(result, player)
     finally:
@@ -1782,7 +1734,7 @@ def main(argv: Optional[Sequence[str]] = None, *,
         print(f"Stopped before the song's end ({result.stop}): {result.message}", file=out)
         return 1
     if result.message:
-        # A run can end "done" and still carry notes, such as a refused retime.
+        # A run can end "done" and still carry notes.
         print(f"  Notes: {result.message}", file=out)
     print("Done.", file=out)
     return 0
