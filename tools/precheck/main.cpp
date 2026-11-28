@@ -7,6 +7,7 @@
 //   hydra_precheck --code-mask <file>
 //   hydra_precheck [--repo <folder>] --tests [range]
 //   hydra_precheck [--repo <folder>] --changed-tests [range]
+//   hydra_precheck [--repo <folder>] --blind-copy <commit> <dest> [--preamble <file>]
 //
 // --range defaults to main...HEAD and --repo to the current folder. A single
 // bare argument is read as the range. It never writes to the repository.
@@ -14,6 +15,7 @@
 // --changed-tests prints, one per line in byte order, each file the range
 // touches that test_file and is_cpp (range.h) both accept. A file the range
 // deletes is not printed.
+// --blind-copy writes the blind auditor's copy of a commit (blind_copy.h).
 
 #include <fcntl.h>
 #include <io.h>
@@ -30,6 +32,7 @@
 
 #include "core/unknown_option.h"
 #include "core/winstr.h"
+#include "precheck/blind_copy.h"
 #include "precheck/check_rows.h"
 #include "precheck/checks.h"
 #include "precheck/code_mask.h"
@@ -51,6 +54,8 @@ struct Options {
     bool list_checks = false;
     bool tests = false;
     bool changed_tests = false;
+    std::vector<std::string> blind_copy;  // the commit and the destination, when given
+    std::optional<std::string> preamble;
     bool help = false;
 };
 
@@ -60,7 +65,8 @@ const char* const kUsage =
     "       hydra_precheck --list-checks\n"
     "       hydra_precheck --code-mask <file>\n"
     "       hydra_precheck [--repo <folder>] --tests [range]\n"
-    "       hydra_precheck [--repo <folder>] --changed-tests [range]\n";
+    "       hydra_precheck [--repo <folder>] --changed-tests [range]\n"
+    "       hydra_precheck [--repo <folder>] --blind-copy <commit> <dest> [--preamble <file>]\n";
 
 Options parse_options(const std::vector<std::string>& args) {
     Options o;
@@ -81,6 +87,10 @@ Options parse_options(const std::vector<std::string>& args) {
         else if (a == "--list-checks") o.list_checks = true;
         else if (a == "--tests") o.tests = true;
         else if (a == "--changed-tests") o.changed_tests = true;
+        else if (a == "--blind-copy") {
+            o.blind_copy.push_back(value());
+            o.blind_copy.push_back(value());
+        } else if (a == "--preamble") o.preamble = value();
         else if (a == "--help" || a == "-h") o.help = true;
         else if (!a.empty() && a[0] == '-') throw std::invalid_argument(hydra::unknown_option_line(a));
         else if (!o.range_given) {
@@ -89,6 +99,9 @@ Options parse_options(const std::vector<std::string>& args) {
         } else throw std::invalid_argument("one range only, not also '" + a + "'");
     }
     if (o.tests && o.changed_tests) throw std::invalid_argument("--tests and --changed-tests are two modes; give one");
+    if (o.preamble && o.blind_copy.empty()) throw std::invalid_argument("--preamble goes with --blind-copy");
+    if (!o.blind_copy.empty() && (o.tests || o.changed_tests || o.range_given || o.whole_tree))
+        throw std::invalid_argument("--blind-copy takes a commit and a destination, not a range or another mode");
     return o;
 }
 
@@ -132,6 +145,12 @@ int run(const Options& o) {
 
     const std::set<int> disabled = parse_disable(o.disable);
     Repo repo(o.repo);
+    if (!o.blind_copy.empty()) {
+        const BlindCopyCounts c = make_blind_copy(repo, o.blind_copy[0], o.blind_copy[1], o.preamble, BlindStrip{});
+        std::cout << "blind copy: stripped " << c.stripped << ", copied " << c.copied << ", left out " << c.left_out
+                  << "\n";
+        return 0;
+    }
     const Range range = resolve_range(repo, o.range, o.whole_tree, o.rules_at);
     if (o.tests) {
         for (const std::string& line : pick_lines(pick_tests(repo, range))) std::cout << line << "\n";
