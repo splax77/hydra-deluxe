@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -81,9 +82,11 @@ std::vector<SliceRange> parse_slice_ranges(const std::string& arg) {
 GradeResult grade_seams(const std::string& copy, const std::vector<SliceRange>& ranges, const std::string& facts,
                         const std::vector<SeamForm>& forms) {
     const std::vector<FactsSection> sections = read_facts_lenient(facts);
+    // Each slice file once, in the order its first range names it.
     std::vector<std::string> files;
+    std::set<std::string> seen;
     for (const SliceRange& r : ranges)
-        if (std::find(files.begin(), files.end(), r.path) == files.end()) files.push_back(r.path);
+        if (seen.insert(r.path).second) files.push_back(r.path);
 
     GradeResult result;
     for (const std::string& path : files) {

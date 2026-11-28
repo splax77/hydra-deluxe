@@ -3,7 +3,6 @@
 #include "doctest.h"
 
 #include <regex>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -11,7 +10,6 @@
 #include "blind_test_util.h"
 #include "core/strutil.h"
 #include "core/winstr.h"
-#include "corpus_util.h"
 #include "precheck/blind_seams.h"
 #include "precheck_fixture.h"
 #include "source_tree.h"
