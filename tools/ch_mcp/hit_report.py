@@ -58,9 +58,6 @@ from tools.ch_probe.experiments.score_compare import load_press_log  # noqa: E40
 HIT, OVERHIT, BREAK, ACTIVATION = "hit", "overhit", "combo_break", "activation"
 # The miss trace's rows join the other kinds in the OFF phrase lists.
 MISS = "miss"
-# The start of the line sp_compare._check_phrase_rises writes for a phrase
-# end's rise; with sp_compare._chord_label after it, it names one phrase end.
-PHRASE_RISE_LINE = "phrase rise after "
 
 
 @dataclass(frozen=True)
@@ -225,12 +222,10 @@ def break_lines(breaks: Sequence[TraceRow], misses: Sequence[TraceRow],
 
 
 def off_phrase_ends(report: sp_compare.Report, score_chords: Sequence[dict]) -> List[int]:
-    """The positions in `score_chords` of the phrase ends whose rise line
-    sp_compare's report marks OFF."""
-    off = {line for line in report.lines if line.startswith(sp_compare.OFF_MARK)}
-    return [k for k, c in enumerate(score_chords) if c["is_sp_phrase_end"]
-            and any(line.startswith(sp_compare.OFF_MARK + PHRASE_RISE_LINE
-                                    + sp_compare._chord_label(c) + ":") for line in off)]
+    """The positions in `score_chords` of the phrase ends sp_compare's report
+    records as OFF (Report.off_phrase_ends, by chord index)."""
+    off = set(report.off_phrase_ends)
+    return [k for k, c in enumerate(score_chords) if c["index"] in off]
 
 
 def off_phrase_lines(report: sp_compare.Report, score_chords: Sequence[dict], reach: dict,

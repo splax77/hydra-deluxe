@@ -2407,7 +2407,9 @@ class GameTools:
                     messages = f"{result.sent} message{'' if result.sent == 1 else 's'}"
                     presses = f"{presses_sent} press{'' if presses_sent == 1 else 'es'}"
                     sent = f"sent {messages} ({presses}) for {chords}"
-                lines.append(sent + (f", declined {result.declined}" if result.declined else ""))
+                lines.append(sent + (f", declined {result.declined}" if result.declined else "")
+                             + (f", wrong-pad presses for skipped fills {result.skip_fill}"
+                                if result.skip_fill else ""))
                 lines.append(dropped_line(rows))
                 if jumped:
                     lines.append(f"the song clock jumped back during the run: the counts above "

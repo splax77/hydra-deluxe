@@ -1485,6 +1485,16 @@ class GameToolsTest(unittest.TestCase):
         return columns, [dict(zip(columns, line[2:].split(", ")))
                          for line in lines[header + 1:]]
 
+    def test_the_status_counts_a_skipped_fills_wrong_pad_press_apart(self):
+        rows = _press_rows(*PITCH_DARK_RUN, "press-1-chords-61-64.csv")
+        sent = [r["index"] for r in rows if r["send"] == play_chart.SENT]
+        counted = self._ended_status(rows, play_chart.RunResult(
+            stop="done", sent=len(sent), skip_fill=2, rows=list(rows)))
+        self.assertIn(f"sent {len(sent)}, wrong-pad presses for skipped fills 2", counted)
+        none = self._ended_status(rows, play_chart.RunResult(
+            stop="done", sent=len(sent), rows=list(rows)))
+        self.assertFalse([line for line in none if "wrong-pad" in line], none)
+
     def test_the_status_counts_a_declined_chord_apart_from_the_misses(self):
         # pitch-dark-ratios-run1's rows of chords 61 to 64 (PITCH_DARK_RUN):
         # the player declined chord 62. The result counts them as play_chords

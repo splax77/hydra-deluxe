@@ -347,6 +347,19 @@ class RealRunTest(unittest.TestCase):
         self.assertIn(f"from {sp_compare.format_ms(self.reach[end['index']].earliest_ms)}",
                       line[0])
 
+    def test_a_phrase_end_with_no_rise_is_recorded_in_off_phrase_ends(self):
+        end = next(c for c in self.rise_score["chords"] if c["is_sp_phrase_end"])
+        missing = self.compare(self._rise_cut_before_the_rise(), self.rise_score)
+        self.assertEqual(missing.off_phrase_ends, [end["index"]], missing.text())
+
+    def test_a_phrase_end_with_a_rise_is_not_recorded_in_off_phrase_ends(self):
+        report = sp_compare.Report()
+        report.check(True, "phrase rise after chord 4: +1", phrase_end=4)
+        report.check(False, "another check that is OFF, about no phrase end")
+        self.assertEqual(report.off_phrase_ends, [])
+        report.check(False, "phrase rise after chord 7: missing", phrase_end=7)
+        self.assertEqual(report.off_phrase_ends, [7])
+
     def test_flag_never_sets_fails(self):
         # The act3 piece up to the row before the flag sets: a watch that
         # stopped before the game activated.
