@@ -73,6 +73,52 @@ nlohmann::json band_json(const Band& band) {
     return nlohmann::json{{"from_ms", band.from_ms}, {"to_ms", band.to_ms}, {"from_strict", band.from_strict}};
 }
 
+namespace {
+
+// A gem's band with both edges' strictness: core's Band holds the front
+// edge's, and a same-pad walk's span (WalkSpan) may also make the back edge
+// strict, which `to_strict` holds.
+struct GemBand {
+    Band band;
+    bool to_strict = false;
+};
+
+bool same_band(const GemBand& a, const GemBand& b) {
+    return a.band.from_ms == b.band.from_ms && a.band.to_ms == b.band.to_ms &&
+           a.band.from_strict == b.band.from_strict && a.to_strict == b.to_strict;
+}
+
+// Where both bands allow a press: the later front edge and the earlier back
+// edge. Where both bands share an edge, the stricter one holds.
+GemBand overlap_band(const GemBand& a, const GemBand& b) {
+    GemBand out;
+    if (a.band.from_ms != b.band.from_ms) {
+        const GemBand& later = a.band.from_ms > b.band.from_ms ? a : b;
+        out.band.from_ms = later.band.from_ms;
+        out.band.from_strict = later.band.from_strict;
+    } else {
+        out.band.from_ms = a.band.from_ms;
+        out.band.from_strict = a.band.from_strict || b.band.from_strict;
+    }
+    if (a.band.to_ms != b.band.to_ms) {
+        const GemBand& earlier = a.band.to_ms < b.band.to_ms ? a : b;
+        out.band.to_ms = earlier.band.to_ms;
+        out.to_strict = earlier.to_strict;
+    } else {
+        out.band.to_ms = a.band.to_ms;
+        out.to_strict = a.to_strict || b.to_strict;
+    }
+    return out;
+}
+
+// Whether no time is left inside `b`.
+bool band_is_empty(const GemBand& b) {
+    if (b.band.from_ms != b.band.to_ms) return b.band.from_ms > b.band.to_ms;
+    return b.band.from_strict || b.to_strict;
+}
+
+}  // namespace
+
 // ---- a declined chord ------------------------------------------------------
 
 // Chord::activation_note owns the pad order (the one FL-09 on
@@ -494,9 +540,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     };
 
     // ---- rule 8's presses: each chord the press loop times by its end
-    // Its band is the one end_band gives for that end, and it is aimed at the
-    // band's middle (band_middle_ms). An anchor or a squeeze is timed by its
-    // own branch, so it is not one of these.
+    // Its own band is the one end_band gives for that end. A gem of it that
+    // also waits behind a moved hit takes the overlap of that band and its
+    // spans (gem_band below). An anchor or a squeeze is timed by its own
+    // branch, so it is not one of these.
     struct EndPress {
         size_t act = 0;
         Band band;
@@ -513,14 +560,52 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // A moved hit is walked exactly as the engine's overlap check walks a
     // squeeze's (overlap_failure in core/note_window.cpp), so the schedule
     // and the check ask one question. A walk that finds a chord it cannot hit
-    // stops the schedule. Each span the walk returns gives the gems of its
-    // chord on the walked pad (notes_on_pad) their own press, aimed at the
-    // span's middle.
-    struct Wait {
-        Band band;
-        bool to_strict = false;
+    // stops the schedule. Each span the walk returns is one more band for the
+    // gems of its chord on the walked pad (notes_on_pad).
+    //
+    // A gem's press counts only where every band the engine gives it allows,
+    // so its band is the overlap (overlap_band) of its own band and every
+    // span it was given, and it aims at that overlap's middle. Its own band
+    // is its end_band for a rule-8 gem and its window_band otherwise.
+    using GemKey = std::pair<size_t, size_t>;      // (chord, gem place)
+    std::map<GemKey, std::vector<GemBand>> given;  // the spans each gem was given
+    auto own_band = [&](size_t p) {
+        const auto e = end_presses.find(p);
+        return GemBand{e != end_presses.end() ? e->second.band : window_band(replay.chords[p].ms, sides[p]), false};
     };
-    std::map<std::pair<size_t, size_t>, Wait> waits;  // (chord, gem place) -> its span
+    auto band_text = [](const GemBand& b) {
+        return std::string(b.band.from_strict ? "after " : "from ") + std::to_string(b.band.from_ms) +
+               (b.to_strict ? " to before " : " to ") + std::to_string(b.band.to_ms) + " ms";
+    };
+    // The overlap of a gem's bands; a gem with no room left in it cannot be
+    // pressed where it counts, so the schedule stops.
+    auto gem_band = [&](size_t p, size_t gem) {
+        GemBand out = own_band(p);
+        const auto g = given.find(GemKey{p, gem});
+        if (g == given.end()) return out;
+        for (const GemBand& s : g->second) out = overlap_band(out, s);
+        if (band_is_empty(out)) {
+            std::string all = band_text(own_band(p));
+            for (const GemBand& s : g->second) all += "; " + band_text(s);
+            stop(chord_name(p) + "'s gem " + std::to_string(gem) + " has no time every band it is given allows (" +
+                 all + "), so it cannot be pressed where it counts");
+        }
+        return out;
+    };
+    // Whether a gem is a moved hit of its own: every rule-8 gem is one, and
+    // so is a gem whose overlap differs from each of its bands taken alone,
+    // because then the overlap is what moves its aim.
+    auto moved_by_bands = [&](size_t p, size_t gem, const GemBand& final_band) {
+        if (end_presses.count(p) > 0) return true;
+        const auto g = given.find(GemKey{p, gem});
+        if (g == given.end()) return false;
+        if (same_band(final_band, own_band(p))) return false;
+        for (const GemBand& s : g->second)
+            if (same_band(final_band, s)) return false;
+        return true;
+    };
+    // The chords whose own walk has run, at the aims their bands gave then.
+    std::set<size_t> settled;
     auto walk_moved = [&](const PlacedHit& moved, const std::optional<PlacedHit>& other, const std::string& why) {
         std::vector<WalkSpan> spans;
         if (const std::optional<int> f = same_pad_walk(chords, moved, other, &spans))
@@ -531,21 +616,31 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         for (const WalkSpan& s : spans) {
             if (s.is_other) continue;
             const size_t p = static_cast<size_t>(s.chord_place);
-            const Wait w{Band{s.start_ms, s.end_ms, s.start_strict}, s.end_strict};
+            const GemBand w{Band{s.start_ms, s.end_ms, s.start_strict}, s.end_strict};
             for (size_t gem : notes_on_pad(chords, p, moved_notes[s.pad_note])) {
                 if (!sends(p, gem)) continue;  // a skipped fill leaves this gem out
-                const auto [it, fresh] = waits.emplace(std::pair<size_t, size_t>{p, gem}, w);
-                const Wait& had = it->second;
-                if (!fresh && (had.band.from_ms != w.band.from_ms || had.band.to_ms != w.band.to_ms ||
-                               had.band.from_strict != w.band.from_strict || had.to_strict != w.to_strict))
-                    stop(chord_name(p) + "'s gem " + std::to_string(gem) +
-                         " waits behind two moved hits with two spans, " + std::to_string(had.band.from_ms) +
-                         " to " + std::to_string(had.band.to_ms) + " ms and " + std::to_string(w.band.from_ms) +
-                         " to " + std::to_string(w.band.to_ms) + " ms; no engine owner picks one");
+                if (settled.count(p) == 0) {
+                    given[GemKey{p, gem}].push_back(w);
+                    continue;
+                }
+                // A chord whose walk already ran used its band as it was then.
+                // A span that changes the band of a gem that walks gives that
+                // walk a new aim, and one pass cannot redo it.
+                const GemBand before = gem_band(p, gem);
+                const bool walked_before = moved_by_bands(p, gem, before);
+                given[GemKey{p, gem}].push_back(w);
+                const GemBand after = gem_band(p, gem);
+                if (!same_band(before, after) && (walked_before || moved_by_bands(p, gem, after)))
+                    stop(chord_name(p) + "'s gem " + std::to_string(gem) + " was settled at its band " +
+                         band_text(before) + ", and " + chord_name(static_cast<size_t>(moved.chord_place)) +
+                         "'s walk, run later, changes it to " + band_text(after) +
+                         ", which moves a walked hit; settling both needs another pass, and no rule bounds "
+                         "the passes");
             }
         }
     };
     // Each squeeze's two hits, each walked with the other as its other hit.
+    // Their judge times are squeeze_judge_times', which no band moves.
     for (const Timed& q : timed) {
         const PlacedHit anchor{q.t.anchor_chord, q.t.anchor_judge_ms, {}};
         PlacedHit squeezed{q.t.squeeze_chord, q.t.squeeze_judge_ms, {}};
@@ -554,22 +649,41 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         walk_moved(anchor, squeezed, "for its squeeze");
         walk_moved(squeezed, anchor, "for its squeeze");
     }
-    // Each rule-8 press is a hit moved to its aim, with every note of its
-    // chord hit there (an empty note list names every note) and no other hit.
-    for (const auto& [i, e] : end_presses)
-        walk_moved(PlacedHit{static_cast<int>(i), band_middle_ms(e.band), {}}, std::nullopt,
-                   "for its Star Power end");
     // A waiting chord that another rule also times has two times.
-    for (const auto& [key, w] : waits) {
-        const size_t p = key.first;
+    auto check_waiting = [&](size_t p, size_t gem) {
         const int cp = static_cast<int>(p);
         if (by_anchor.count(cp) > 0) stop(chord_name(p) + " waits behind a moved hit and is also an anchor; no rule times both");
         if (squeeze_at.count(cp) > 0) stop(chord_name(p) + " waits behind a moved hit and is also a squeeze; no rule times both");
-        if (rule8_end(p))
-            stop(chord_name(p) + " waits behind a moved hit and is also paid on a Star Power end; no rule times both");
-        if (flagged(p) == std::optional<size_t>(key.second))
-            stop(chord_name(p) + "'s waiting gem " + std::to_string(key.second) +
+        if (flagged(p) == std::optional<size_t>(gem))
+            stop(chord_name(p) + "'s waiting gem " + std::to_string(gem) +
                  " is the activating gem Chord::activation_note names, which goes first; no rule times both");
+    };
+    // Every other moved hit, latest chord first, each walked at the aim its
+    // final band gives, with the gems hit there and no other hit. A walk
+    // moved early gives spans only to earlier chords, which have not walked
+    // yet; a span that reaches a chord already walked is checked above.
+    for (size_t i = n; i-- > 0;) {
+        const int ci = static_cast<int>(i);
+        if (by_anchor.count(ci) > 0 || squeeze_at.count(ci) > 0 || gets_no_press(i)) continue;
+        std::vector<std::pair<GemBand, std::vector<size_t>>> hits;  // a band and its gems that walk
+        for (size_t gem : sent[i]) {
+            if (given.count(GemKey{i, gem}) > 0) check_waiting(i, gem);
+            const GemBand b = gem_band(i, gem);
+            if (!moved_by_bands(i, gem, b)) continue;
+            const auto same = std::find_if(hits.begin(), hits.end(), [&](const auto& x) { return same_band(x.first, b); });
+            if (same == hits.end()) hits.push_back({b, {gem}});
+            else same->second.push_back(gem);
+        }
+        for (const auto& [b, gems] : hits)
+            walk_moved(PlacedHit{ci, band_middle_ms(b.band), gems}, std::nullopt,
+                       end_presses.count(i) > 0 ? "for its Star Power end" : "at the overlap of its spans");
+        settled.insert(i);
+    }
+    // Each waiting gem's final band.
+    std::map<GemKey, GemBand> waits;
+    for (const auto& [key, spans] : given) {
+        check_waiting(key.first, key.second);
+        waits[key] = gem_band(key.first, key.second);
     }
 
     // ---- the presses, chord by chord
@@ -624,21 +738,37 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         // The gems that wait behind a moved hit go in their own presses, one
         // per span; the rest keep this chord's own press.
         std::vector<size_t> own_gems;
-        std::vector<std::pair<Wait, std::vector<size_t>>> waiting;
+        std::vector<std::pair<GemBand, std::vector<size_t>>> waiting;
         for (size_t gem : sent[i]) {
             const auto w = waits.find({i, gem});
             if (w == waits.end()) {
                 own_gems.push_back(gem);
                 continue;
             }
-            const auto same = std::find_if(waiting.begin(), waiting.end(), [&](const auto& x) {
-                return x.first.band.from_ms == w->second.band.from_ms && x.first.band.to_ms == w->second.band.to_ms &&
-                       x.first.band.from_strict == w->second.band.from_strict && x.first.to_strict == w->second.to_strict;
-            });
+            const auto same = std::find_if(waiting.begin(), waiting.end(),
+                                           [&](const auto& x) { return same_band(x.first, w->second); });
             if (same == waiting.end()) waiting.push_back({w->second, {gem}});
             else same->second.push_back(gem);
         }
         const std::vector<std::vector<size_t>> groups = press_groups(own_gems, flagged(i));
+        // The waiting gems' presses, one per final band, after the chord's
+        // own groups.
+        auto add_waiting = [&](const char* rule, std::optional<size_t> act) {
+            size_t group = own_gems.empty() && !waiting.empty() ? 0 : groups.size();
+            for (const auto& [w, gems] : waiting) {
+                Press p;
+                p.chord = i;
+                p.gems = gems;
+                p.aim_ms = middle_aim(w.band, c.ms);
+                p.band = w.band;
+                p.to_strict = w.to_strict;
+                p.group = group++;
+                p.rule = rule;
+                p.act = act;
+                p.off_time = true;
+                presses.push_back(std::move(p));
+            }
+        };
 
         if (by_anchor.count(ci) > 0) {
             if (squeeze_at.count(ci) > 0 || on_end || rule8_end(i))
@@ -694,8 +824,11 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         }
 
         if (const auto e = end_presses.find(i); e != end_presses.end()) {
+            // The gems given no span take the end band alone; each waiting
+            // gem's final band already holds it (gem_band).
             const Band& band = e->second.band;
-            add_groups(i, groups, middle_aim(band, c.ms), band, "sp_end", e->second.act, true);
+            if (!own_gems.empty() || waiting.empty()) add_groups(i, groups, middle_aim(band, c.ms), band, "sp_end", e->second.act, true);
+            add_waiting("sp_end", e->second.act);
             continue;
         }
 
@@ -713,19 +846,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                      "without sitting on that end; no engine owner times it");
         }
         if (!own_gems.empty() || waiting.empty()) add_groups(i, groups, 0.0, std::nullopt, "plain");
-        size_t group = own_gems.empty() && !waiting.empty() ? 0 : groups.size();
-        for (const auto& [w, gems] : waiting) {
-            Press p;
-            p.chord = i;
-            p.gems = gems;
-            p.aim_ms = middle_aim(w.band, c.ms);
-            p.band = w.band;
-            p.to_strict = w.to_strict;
-            p.group = group++;
-            p.rule = "same_pad_wait";
-            p.off_time = true;
-            presses.push_back(std::move(p));
-        }
+        add_waiting("same_pad_wait", std::nullopt);
     }
 
     // ---- a press aimed off its chord's time keeps the pay Hydra's path gave
