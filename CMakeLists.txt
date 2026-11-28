@@ -1065,11 +1065,12 @@ target_compile_definitions(hydra_tests PRIVATE
 
 # ---- hydra_replay_json: the dump/target JSON shapes (tools only) ----------
 # hydra_replay writes and reads these, and tests/test_replay pins them; `find`
-# lives here too, so tests/test_replay_find calls the code the exe runs. The
-# app never reads a path as JSON, so this stays out of hydra_app, and core/
-# stays free of the JSON library.
+# and `far-squeezes` live here too, so tests/test_replay_find and
+# tests/test_replay_far call the code the exe runs. The app never reads a path
+# as JSON, so this stays out of hydra_app, and core/ stays free of the JSON
+# library.
 add_library(hydra_replay_json STATIC tools/replay_json.cpp tools/replay_schedule.cpp
-    tools/replay_find.cpp)
+    tools/replay_find.cpp tools/replay_far.cpp)
 target_include_directories(hydra_replay_json PUBLIC tools third_party/json)
 target_link_libraries(hydra_replay_json PUBLIC hydra_app PRIVATE hydra_warnings)
 target_link_libraries(hydra_replay PRIVATE hydra_replay_json)

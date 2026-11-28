@@ -58,6 +58,7 @@
 #include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "replay_json.h"
+#include "replay_far.h"
 #include "replay_find.h"
 #include "replay_schedule.h"
 #include "corpus_util.h"
@@ -123,6 +124,7 @@ void usage() {
         "                     [--speed N] [--safe-paths]\n"
         "  hydra_replay selfcheck [--chart <file>] [--verbose]\n"
         "%s\n"
+        "%s\n"
         "schedule writes the press schedule the auto-player sends for one path of\n"
         "a dump: each activation's SP-end steps and the chord each end moves with,\n"
         "each squeeze's end, anchor and stored ratios, and each chord's window side,\n"
@@ -181,7 +183,7 @@ void usage() {
         "Every command takes --rules <file>: the rule choices to price under\n"
         "(default: hydra_rules.ini next to the exe). A bad file exits with 2.\n"
         "JSON is printed compact by default; --pretty indents it.\n",
-        hydra::find_usage(), kSqueezeWindowMs);
+        hydra::find_usage(), hydra::far_usage(), kSqueezeWindowMs);
 }
 
 // ---- strict flag numbers -------------------------------------------------
@@ -873,6 +875,15 @@ int main() {
     if (args[1] == "find") {
         try {
             return hydra::run_find(args, emit);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "error: %s\n", e.what());
+            return 1;
+        }
+    }
+    // far-squeezes reads its own options from the whole command line.
+    if (args[1] == "far-squeezes") {
+        try {
+            return hydra::run_far(args, emit);
         } catch (const std::exception& e) {
             std::fprintf(stderr, "error: %s\n", e.what());
             return 1;
