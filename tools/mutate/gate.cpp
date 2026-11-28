@@ -26,9 +26,6 @@ std::string test_words(const TestRecord& t) {
     return gate_path(t.file) + ":" + std::to_string(t.line) + " \"" + t.name + "\"";
 }
 
-std::string plural(size_t n, const std::string& one, const std::string& many) {
-    return std::to_string(n) + " " + (n == 1 ? one : many);
-}
 
 }  // namespace
 
@@ -120,22 +117,21 @@ GateResult judge(const Report& r, const AddedByFile& added, const std::vector<st
             }
             const std::vector<int> counted = counted_bugs(r, t);
             if (!t.caught.empty()) {
-                g.test_lines.push_back("passed: " + words + ": it caught " + plural(t.caught.size(), "bug", "bugs") +
-                                       " and reaches " + plural(t.reaches.size(), "planted bug", "planted bugs"));
+                g.test_lines.push_back("passed: " + words + ": planted bugs caught " +
+                                       std::to_string(t.caught.size()) + ", reached " +
+                                       std::to_string(t.reaches.size()));
                 ++g.passed;
                 continue;
             }
             if (counted.empty()) {
-                g.test_lines.push_back("not judged: " + words + ": it reaches " +
-                                       plural(t.reaches.size(), "planted bug", "planted bugs") +
-                                       " and none has a run that counted");
+                g.test_lines.push_back("not judged: " + words + ": planted bugs reached " +
+                                       std::to_string(t.reaches.size()) + ", none with a run that counted");
                 ++g.not_judged;
                 continue;
             }
             RefusedTest refused;
-            refused.line = "refused: " + words + ": it reaches " +
-                           plural(counted.size(), "planted bug", "planted bugs") +
-                           " with a counted run and caught none; gate.txt lists them";
+            refused.line = "refused: " + words + ": planted bugs with a counted run reached " +
+                           std::to_string(counted.size()) + ", caught none; gate.txt lists them";
             refused.bugs = counted;
             g.test_lines.push_back(refused.line);
             g.refused.push_back(std::move(refused));

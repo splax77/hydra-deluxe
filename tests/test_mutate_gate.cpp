@@ -111,8 +111,8 @@ TEST_CASE("mutate gate: each judged test's counts are the report's own") {
         for (const std::string& l : g.test_lines)
             if (hydra::starts_with(l, head)) {
                 const mutate::ReportTest& rt = r.tests.at(id);
-                CHECK(l.find("it caught " + std::to_string(rt.caught.size()) + " bug") != std::string::npos);
-                CHECK(l.find("reaches " + std::to_string(rt.reaches.size()) + " planted bug") != std::string::npos);
+                CHECK(l.substr(l.rfind(": ")) == ": planted bugs caught " + std::to_string(rt.caught.size()) +
+                                                     ", reached " + std::to_string(rt.reaches.size()));
                 ++checked;
             }
     }
