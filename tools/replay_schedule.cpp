@@ -81,14 +81,6 @@ std::optional<double> band_aim_ms(const Band& band, double chord_ms) {
     return 0.0;
 }
 
-namespace {
-// Whether no time is left inside `band` (its `to_ms` is always inside).
-bool band_is_empty(const Band& band) {
-    if (band.from_ms != band.to_ms) return band.from_ms > band.to_ms;
-    return band.from_strict;
-}
-}  // namespace
-
 // ---- a declined chord ------------------------------------------------------
 
 // Chord::activation_note owns the pad order (the one FL-09 on
@@ -560,20 +552,12 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         std::optional<size_t> act;       // timed_from_end
     };
     std::vector<Press> presses;
-    auto band_text = [](const Band& b) {
-        return std::string(b.from_strict ? "after " : "from ") + std::to_string(b.from_ms) + " to " +
-               std::to_string(b.to_ms) + " ms";
-    };
     // Every group of one chord in one call shares its aim and band. A later
     // group goes down the frame after the group before it, so the game
     // scores the gems in the groups' order (SC-38 on
-    // docs/clone-hero/06-scoring.md): its row names that group. A band with
-    // no time in it cannot be pressed where it counts, so the schedule stops.
+    // docs/clone-hero/06-scoring.md): its row names that group.
     auto add_groups = [&](size_t i, const std::vector<std::vector<size_t>>& groups, std::optional<double> aim_ms,
                           const Band& band, const char* rule, std::optional<size_t> act = std::nullopt) {
-        if (band_is_empty(band))
-            stop(chord_name(i) + "'s " + rule + " band, " + band_text(band) +
-                 ", holds no time, so it cannot be pressed where it counts");
         for (size_t g = 0; g < groups.size(); ++g) {
             Press p;
             p.chord = i;
@@ -634,18 +618,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 for (size_t g : sent[i])
                     if (std::find(late_gems.begin(), late_gems.end(), g) == late_gems.end()) inside.push_back(g);
                 if (!inside.empty()) {
-                    // The late gems go after every inside gem, so a late gem
-                    // paid at a lower multiplier than an inside gem is an
-                    // order no press gives (press_groups goes lower first).
-                    int lowest_late = mults.at(late_gems.front());
-                    for (size_t g : late_gems) lowest_late = std::min(lowest_late, mults.at(g));
-                    int highest_inside = mults.at(inside.front());
-                    for (size_t g : inside) highest_inside = std::max(highest_inside, mults.at(g));
-                    if (lowest_late < highest_inside)
-                        stop(chord_name(i) + " is a squeeze-out whose late gem is paid at multiplier " +
-                             std::to_string(lowest_late) + ", lower than an inside gem's " +
-                             std::to_string(highest_inside) +
-                             "; the late gems go after the inside ones, so no press order pays both");
                     // The inside gems are judged by the one end every payment
                     // names: the deactivation node as its anchor's lead moves
                     // it (end_of). The split's end must be that same end, or
@@ -661,9 +633,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 }
                 // The late press goes after the end, not the frame after the
                 // inside groups, so it names no group to follow.
-                if (band_is_empty(s.squeeze_band))
-                    stop(chord_name(i) + "'s squeeze_out_late band, " + band_text(s.squeeze_band) +
-                         ", holds no time, so it cannot be pressed where it counts");
                 Press late;
                 late.chord = i;
                 late.gems = late_gems;
@@ -682,11 +651,17 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             continue;
         }
 
-        // A chord paid inside before an end, whose own time falls after that
-        // end as its anchor's lead moves it earlier, without sitting on it,
-        // has no engine owner for its time.
+        const std::vector<std::vector<size_t>> groups = press_groups(mults, sent[i], flagged(i));
+        if (const auto e = end_of(i)) {
+            const Band band = end_band(c.ms, side, e->second);
+            add_groups(i, groups, band_aim_ms(band, c.ms), band, "sp_end", e->first);
+            continue;
+        }
+
+        // A chord paid inside whose own time falls after an end its anchor's
+        // lead moved earlier, without sitting on that end, has no engine
+        // owner for its time.
         for (const ReplayPayment& pay : c.paid_by) {
-            if (pay.offset_ms >= 0.0) continue;
             const size_t a = act_of(pay.act_tick, i);
             if (final_shift[a] >= 0.0) continue;
             if (chords.at(pay.act_tick) == std::optional<int>(ci)) continue;
@@ -695,12 +670,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 stop(chord_name(i) + " is paid inside the activation at " + tick_text(pay.act_tick) +
                      ", and its own time falls after that activation's end as its anchor's lead moves it earlier, "
                      "without sitting on that end; no engine owner times it");
-        }
-        const std::vector<std::vector<size_t>> groups = press_groups(mults, sent[i], flagged(i));
-        if (const auto e = end_of(i)) {
-            const Band band = end_band(c.ms, side, e->second);
-            add_groups(i, groups, band_aim_ms(band, c.ms), band, "sp_end", e->first);
-            continue;
         }
         add_groups(i, groups, band_aim_ms(window, c.ms), window, "plain");
     }
