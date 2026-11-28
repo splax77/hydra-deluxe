@@ -16,7 +16,10 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.abspath(os.path.join(_HERE, "..", "..", ".."))
@@ -30,7 +33,7 @@ from tools.ch_probe.constants import ms_to_s  # noqa: E402
 from tools.ch_probe.experiments import play_chart, sp_compare  # noqa: E402
 from tools.ch_probe.experiments.overlay_logs import PRESS_LOG_COLUMNS, WATCH_COLUMNS  # noqa: E402
 from tools.ch_probe.tests.test_play_chart import _schedule_of  # noqa: E402
-from tools.ch_probe.tests.test_sp_compare import RESOLUTION, SCORE, build_rows  # noqa: E402
+from tools.ch_probe.tests.test_sp_compare import RESOLUTION, SCORE, _chord, build_rows  # noqa: E402
 
 MISS_BLOCK = KT.load_miss_trace()
 # Two pad words from miss_trace.json, by their names there.
@@ -74,7 +77,7 @@ class Run:
     """One run's files in a temporary folder."""
 
     def __init__(self, folder, *, hits=(), overhits=(), breaks=(), activations=(),
-                 misses=(), rise_skip=()):
+                 misses=(), rise_skip=(), score=SCORE):
         self.hits = os.path.join(folder, "hits-1.csv")
         GT.write_hit_log(self.hits, GT.hit_csv_rows(
             {HR.HIT: list(hits), HR.OVERHIT: list(overhits), HR.BREAK: list(breaks),
@@ -86,7 +89,7 @@ class Run:
         with open(self.press_log, "w", encoding="utf-8", newline="") as f:
             w = csv.DictWriter(f, fieldnames=PRESS_LOG_COLUMNS, extrasaction="ignore")
             w.writeheader()
-            for c in SCORE["chords"]:
+            for c in score["chords"]:
                 w.writerow({"index": c["index"], "chart_ms": c["ms"],
                             "clock_ms_at_press": c["ms"], "score_before": 0,
                             "score_after": 0, "send": "sent",
@@ -94,10 +97,10 @@ class Run:
                             "judged_ms": repr(c["ms"] + 1)})
         self.schedule = os.path.join(folder, "schedule.json")
         with open(self.schedule, "w", encoding="utf-8") as f:
-            json.dump(_schedule_of(SCORE), f)
+            json.dump(_schedule_of(score), f)
         self.score = os.path.join(folder, "score.json")
         with open(self.score, "w", encoding="utf-8") as f:
-            json.dump(SCORE, f)
+            json.dump(score, f)
         self.watch = os.path.join(folder, "sp_watch-1.csv")
         with open(self.watch, "w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
@@ -227,6 +230,59 @@ class HitReportTest(unittest.TestCase):
                       "Hits the miss handler granted", "Overhits", "Combo breaks",
                       "Phrases sp_compare marks OFF"):
             self.assertIn(f"{title}: none", text)
+
+    def test_a_long_run_is_reported_well_inside_the_time_budget(self):
+        # 20000 chords and a hit for each, with every third chord a phrase end
+        # the fake watch never raises the meter for, so sp_compare marks them
+        # OFF. A step that reads every chord or row once per hit row, once per
+        # phrase end or once per OFF phrase takes minutes here.
+        count = 20000
+        big = {"chords": [_chord(i, i * 10, 1000.0 + i * 10, 1, phrase_end=i % 3 == 2)
+                          for i in range(count)],
+               "activations": []}
+        hits = [{"note_time_s": ms_to_s(c["ms"]), "pad": RED, "flags": 0,
+                 "state_at_entry": 0, "engine_pads": RED,
+                 "engine_clock_s": ms_to_s(c["ms"] + 1), "frame": frame_of(c["index"])}
+                for c in big["chords"]]
+        run = Run(self.folder, hits=hits, score=big)
+        began = time.monotonic()
+        code, text = run_main(run)
+        took = time.monotonic() - began
+        self.assertEqual(code, 0, text)
+        self.assertIn(f"Hit report: {count} hits", text)
+        self.assertNotIn("Phrases sp_compare marks OFF: none", text)
+        self.assertLess(took, 10.0)
+
+    def test_a_report_still_running_at_the_time_limit_ends_the_process_with_exit_three(self):
+        run = Run(self.folder)
+        ended = threading.Event()
+        codes = []
+
+        def end_process(code):
+            codes.append(code)
+            ended.set()
+
+        def slow_report(**_):
+            self.assertTrue(ended.wait(10.0), "the limit never ended the process")
+            return "late"
+
+        err = io.StringIO()
+        with mock.patch.object(HR, "TIME_LIMIT_S", 0.2), \
+                mock.patch.object(HR.os, "_exit", end_process), \
+                mock.patch.object(HR, "report", slow_report), \
+                contextlib.redirect_stderr(err):
+            run_main(run)
+        self.assertEqual(codes, [3])
+        self.assertIn("still running after the 0.2 s limit", err.getvalue())
+
+    def test_a_report_that_finishes_in_time_leaves_no_exit_behind(self):
+        run = Run(self.folder, hits=[hit(c["index"]) for c in SCORE["chords"]])
+        codes = []
+        with mock.patch.object(HR, "TIME_LIMIT_S", 0.5), \
+                mock.patch.object(HR.os, "_exit", codes.append):
+            code, _ = run_main(run)
+            time.sleep(0.8)
+        self.assertEqual((code, codes), (0, []))
 
     def test_a_hit_trace_with_another_header_is_refused_with_exit_two(self):
         run = Run(self.folder)
