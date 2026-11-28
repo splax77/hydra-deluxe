@@ -2,18 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
-#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
-#include <tuple>
 
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
-#include "core/backend_value.h"   // paid_by_sp_walk and backend_row_value, the SP edge and price at an end
-#include "core/pad_order.h"       // same_pad, the one test of whether two notes share a pad (TM-50)
+#include "core/backend_value.h"   // paid_by_sp and paid_by_sp_walk, the SP edge and pay at an end
+#include "core/pad_order.h"       // same_pad_walk, notes_on_pad and pad_press_order_failure (TM-50)
 #include "core/scoring.h"         // sqout_late_notes, forced_on
-#include "core/squeeze_rating.h"  // steady_spans
+#include "core/squeeze_rating.h"  // steady_spans, step_transfer_scale
 
 namespace hydra::schedule {
 
@@ -113,97 +110,6 @@ void check_skipped_fill_figures(const Activation& act) {
 }  // namespace
 
 // ---- the aims ----------------------------------------------------------------
-// The even split, the end a lead moves (end_shift_ms), the halving
-// (last_lead_that_fits) and which way an anchor goes (anchor_goes_early) are
-// core/squeeze_split.h's; the schedule calls them.
-
-namespace {
-// Whether two pads are one pad: the engine's same_pad (core/pad_order.h) asked
-// of a note on each, so the schedule adds no pad test of its own.
-bool same_pad_as(const Pad& a, const Pad& b) {
-    auto note_on = [](const Pad& p) {
-        return ChordNote{p.first, NoteDynamicType::Normal,
-                         p.second ? NoteCymbalType::Cymbal : NoteCymbalType::Normal};
-    };
-    return same_pad(note_on(a), note_on(b));
-}
-
-bool has_pad(const std::vector<Pad>& list, const Pad& p) {
-    return std::any_of(list.begin(), list.end(), [&](const Pad& q) { return same_pad_as(q, p); });
-}
-}  // namespace
-
-std::optional<double> anchor_lead_ms(const std::vector<SqueezeGeometry>& on_one_anchor,
-                                     std::vector<std::string>& refusals) {
-    if (on_one_anchor.empty()) return std::nullopt;
-    const SqueezeGeometry* early = nullptr;
-    const SqueezeGeometry* late = nullptr;
-    for (const SqueezeGeometry& g : on_one_anchor) (anchor_goes_early(g.anchor_press) ? early : late) = &g;
-    const int anchor = on_one_anchor.front().anchor_chord;
-    if (early && late) {
-        refusals.push_back("anchor chord " + std::to_string(anchor) + " would have to be pressed early for chord " +
-                           std::to_string(early->squeeze_chord) + " and late for chord " +
-                           std::to_string(late->squeeze_chord) + "; no press does both");
-        return std::nullopt;
-    }
-    const SqueezeGeometry* need = nullptr;
-    double lead = 0.0;
-    for (const SqueezeGeometry& g : on_one_anchor) {
-        const double l = equal_room_lead_ms(g);
-        if (!need || l > lead) {
-            need = &g;
-            lead = l;
-        }
-    }
-    const char* way = anchor_goes_early(need->anchor_press) ? "early" : "late";
-    // Equal room is a choice, not a requirement: any lead from zero up that
-    // leaves both presses room is a split the player can time. So the lead is
-    // the one closest to equal room.
-    //
-    // A lead below zero is floored at zero (floored_lead_ms). A lead of zero
-    // moves no end on either side, so it is the plain press.
-    //
-    // No tempo or time signature change caps the lead. Every end moves by
-    // the engine's rule at the lead (end_shift_ms), across any change the
-    // moved press or a moved end crosses.
-    const double chosen = floored_lead_ms(lead);
-    if (chosen == lead) return lead;
-    // Away from equal room one press gains room and the other loses it, so a
-    // moved lead is kept only when every squeeze on the anchor still has
-    // room on both presses (press_room_ms, as split_at_lead measures it).
-    const std::string why = "the equal-room lead " + std::to_string(lead) +
-                            " ms would press it the other way, so the lead is 0 ms";
-    for (const SqueezeGeometry& g : on_one_anchor) {
-        const SqueezeSplit s = split_at_lead(g, chosen);
-        if (s.anchor_room_ms < 0.0 || s.squeeze_room_ms < 0.0) {
-            refusals.push_back("anchor chord " + std::to_string(anchor) + " cannot be timed " + way + " for chord " +
-                               std::to_string(g.squeeze_chord) + ": " + why + ", and at that lead the anchor's room is " +
-                               std::to_string(s.anchor_room_ms) + " ms and the squeeze press's room is " +
-                               std::to_string(s.squeeze_room_ms) + " ms, so one press has none");
-            return std::nullopt;
-        }
-    }
-    return chosen;
-}
-
-double end_at_offset_ms(int64_t anchor_tick, int64_t end_tick, double offset_ms, const SongTiming& timing) {
-    return offset_ms < 0.0 ? hydra::end_at_lead_ms(anchor_tick, end_tick, Press::Early, -offset_ms, timing)
-                           : hydra::end_at_lead_ms(anchor_tick, end_tick, Press::Late, offset_ms, timing);
-}
-
-std::optional<TransferScale> plan_conversion(int64_t read_anchor_tick, int64_t read_tick, int64_t own_anchor_tick,
-                                             int64_t own_tick, double offset_ms, const SongTiming& timing) {
-    auto read = [&](double u) { return end_at_offset_ms(read_anchor_tick, read_tick, u, timing); };
-    auto own = [&](double u) { return end_at_offset_ms(own_anchor_tick, own_tick, u, timing); };
-    // The engine's rule moves each end in straight pieces, so the slope just
-    // to one side of the plan is the slope over the whole piece there.
-    const double h = kPlanSlopeStepMs;
-    const double read_late = read(offset_ms + h) - read(offset_ms);
-    const double read_early = read(offset_ms) - read(offset_ms - h);
-    if (!(read_late > 0.0) || !(read_early > 0.0)) return std::nullopt;
-    return TransferScale{(own(offset_ms) - own(offset_ms - h)) / read_early,
-                         (own(offset_ms + h) - own(offset_ms)) / read_late};
-}
 
 // The activating gem goes first because Chord::activation_note names the gem
 // the game activates on. No engine owner groups the other gems, so they go
@@ -219,261 +125,6 @@ std::vector<std::vector<size_t>> press_groups(const std::vector<size_t>& places,
     return groups;
 }
 
-// The late gems go after the inside ones, so a late gem the score file pays
-// at a lower multiplier than an inside gem is an order no press gives.
-// Design point 5 of docs/superpowers/plans/2026-11-07-player-limits.md and the
-// user's answer to its question 5 say why that is Hydra's question, not the
-// player's. The late gems are the ones the loaded rules pay outside
-// (sqout_late_notes), not a fixed place.
-std::optional<std::vector<std::vector<size_t>>> squeeze_out_inside_groups(
-    int chord, const std::vector<int>& multipliers, const std::vector<size_t>& places,
-    const std::vector<size_t>& late, std::vector<std::string>& refusals) {
-    std::vector<size_t> inside;
-    for (size_t p : places)
-        if (std::find(late.begin(), late.end(), p) == late.end()) inside.push_back(p);
-    if (inside.empty()) return std::vector<std::vector<size_t>>{};
-    if (late.empty()) return std::vector<std::vector<size_t>>{inside};
-    int lowest_late = multipliers[late.front()];
-    for (size_t p : late) lowest_late = std::min(lowest_late, multipliers[p]);
-    int highest = lowest_late;
-    for (size_t p : inside) highest = std::max(highest, multipliers[p]);
-    if (highest > lowest_late) {
-        refusals.push_back("chord " + std::to_string(chord) + " is a squeeze-out whose late gem pays x" +
-                           std::to_string(lowest_late) + " and an inside gem x" + std::to_string(highest) +
-                           ": Hydra assumes an order no press gives, since the late gem goes last; this is a "
-                           "question about Hydra's path for the user, not a player bug");
-        return std::nullopt;
-    }
-    return std::vector<std::vector<size_t>>{inside};
-}
-
-// TM-50: the game gives a press inside two unhit same-pad windows to the
-// earlier note. So a press is safe from an earlier chord only when that
-// chord's own press on the pad is judged before it can be; one that may be
-// judged in the same frame lands with it, while the earlier note is still
-// unhit. The press may be judged anywhere from `from_ms` to `to_ms`, so the
-// whole of that range is checked.
-std::optional<std::string> far_press_refusal(const std::vector<PadChord>& chords, size_t place, double from_ms,
-                                             double to_ms, const std::vector<Pad>& pads,
-                                             std::optional<double> judge_after_ms, bool pressed_only) {
-    const PadChord& own = chords[place];
-    // Compared with the window's own edges, worked out by the same functions
-    // that build every band, so a band edge on the window's edge is inside it.
-    // Measuring |t - chord| against the side instead rounds an edge one bit
-    // past it.
-    auto in_own = [&](double t) {
-        return t >= first_judge_ms(own.ms, own.side_ms) && t <= last_judge_ms(own.ms, own.side_ms);
-    };
-    auto meets = [&](const PadChord& c) {
-        return from_ms <= last_judge_ms(c.ms, c.side_ms) && to_ms >= first_judge_ms(c.ms, c.side_ms);
-    };
-    // No chord's side is wider than one with no neighbours (TM-19), so the
-    // walk back stops at the first chord that far from the earliest judge time.
-    const double widest_side = window_side_ms(std::nullopt, std::nullopt);
-    const std::string who = "a press of chord " + std::to_string(own.index) + " judged from " +
-                            std::to_string(from_ms) + " to " + std::to_string(to_ms) + " ms";
-    if (!in_own(from_ms) || !in_own(to_ms))
-        return who + " leaves its own window (" + std::to_string(own.side_ms) + " ms a side)";
-    for (const Pad& pad : pads) {
-        for (size_t i = place; i-- > 0;) {
-            const PadChord& before = chords[i];
-            if (from_ms - before.ms > widest_side) break;
-            if (!has_pad(before.chart_pads, pad) || !meets(before)) continue;
-            std::optional<double> pressed_ms;
-            for (const PadSend& s : before.sends)
-                if (same_pad_as(s.pad, pad) && (!pressed_ms || s.to_ms < *pressed_ms)) pressed_ms = s.to_ms;
-            if (!pressed_ms && pressed_only) continue;
-            if (pressed_ms && *pressed_ms < from_ms) continue;
-            if (pressed_ms && judge_after_ms && *pressed_ms <= *judge_after_ms) continue;
-            const std::string pad_name = color_str(pad.first) + std::string(pad.second ? " cymbal" : "");
-            return who + " lands inside the window of chord " + std::to_string(before.index) +
-                   ", an earlier note on its " + pad_name + " pad that is still unhit then: " +
-                   (pressed_ms ? "the player's press of it may be judged as late as " +
-                                     std::to_string(*pressed_ms) + " ms"
-                               : std::string("the player sends it no press on that pad"));
-        }
-    }
-    return std::nullopt;
-}
-
-std::optional<SamePadFloor> same_pad_floor(const std::vector<PadChord>& chords, size_t place, const Band& band,
-                                           const std::vector<Pad>& pads) {
-    std::optional<SamePadFloor> out;
-    // The same walk back as far_press_refusal's.
-    const double widest_side = window_side_ms(std::nullopt, std::nullopt);
-    for (const Pad& pad : pads) {
-        for (size_t i = place; i-- > 0;) {
-            const PadChord& before = chords[i];
-            if (band.from_ms - before.ms > widest_side) break;
-            if (!has_pad(before.chart_pads, pad)) continue;
-            if (band.from_ms > last_judge_ms(before.ms, before.side_ms) ||
-                band.to_ms < first_judge_ms(before.ms, before.side_ms))
-                continue;
-            // The first press on the pad is the one that hits the note.
-            std::optional<double> pressed_ms;
-            for (const PadSend& s : before.sends)
-                if (same_pad_as(s.pad, pad) && (!pressed_ms || s.to_ms < *pressed_ms)) pressed_ms = s.to_ms;
-            if (!pressed_ms || *pressed_ms < band.from_ms) continue;
-            if (!out || *pressed_ms > out->after_ms) out = SamePadFloor{*pressed_ms, i};
-        }
-    }
-    return out;
-}
-
-Band floored_band(const Band& band, double after_ms) {
-    if (after_ms < band.from_ms) return band;
-    return Band{after_ms, band.to_ms, true};
-}
-
-bool band_empty(const Band& band) { return band.from_strict ? band.from_ms >= band.to_ms : band.from_ms > band.to_ms; }
-
-// A press's room in a run is its distance to the nearest thing it must stay
-// clear of: its slot's two edges, the press before it (or `after_ms`) and the
-// press after it (or `target_to_ms`). The user chose that each moved press
-// gets the most room its job allows, aimed at the middle of its stretch, and
-// that a stretch with no room is refused, never pressed at its edge (Stop
-// ST1 of docs/superpowers/plans/2026-11-26-probe-miss-fixes.md, PF3).
-//
-// At a given room `place` puts each press as early as that room lets it, so
-// when it does not fit, no placement with that room does. A larger room only
-// puts every press later and every latest time earlier, so whether it fits
-// fails once and stays failed, and the largest room that fits is found by
-// halving (last_lead_that_fits). At that room each press may go anywhere
-// from its earliest placement to its latest one (the same walk run back from
-// the target), and it takes the point nearest the middle of its stretch.
-// A room too small to show in a double at these times adds nothing to them,
-// so at any room above zero each press is checked, as placed, to land
-// strictly after what its room is measured from, strictly before its slot's
-// end and strictly before the target, not only to have been given that room.
-// Otherwise a slot whose two edges are equal would fit a room that rounds
-// away. Room zero is only the halving's lower bound, which is never returned.
-std::optional<std::vector<double>> chain_judge_times(const std::vector<ChainSlot>& slots, double target_to_ms,
-                                                     std::optional<double> after_ms) {
-    if (slots.empty()) return std::vector<double>{};
-    // Where the first slot's room is measured from.
-    const double start = after_ms ? std::max(slots.front().from_ms, *after_ms) : slots.front().from_ms;
-    auto place = [&](double room, std::vector<double>* out) {
-        double t = 0.0;
-        for (size_t m = 0; m < slots.size(); ++m) {
-            // What this press's room is measured from: its slot's start or
-            // the press before it, whichever is later.
-            const double base = m == 0 ? start : std::max(slots[m].from_ms, t);
-            t = base + room;
-            if (t > slots[m].to_ms - room) return false;
-            if (room > 0.0 && !(t > base && t < slots[m].to_ms)) return false;
-            if (out) out->push_back(t);
-        }
-        return target_to_ms - t >= room && (room == 0.0 || target_to_ms > t);
-    };
-    if (!place(0.0, nullptr)) return std::nullopt;
-    const double most = std::max(0.0, target_to_ms - start);
-    const double room = last_lead_that_fits(0.0, most, [&](double r) { return place(r, nullptr); });
-    if (!(room > 0.0)) return std::nullopt;
-    std::vector<double> earliest;
-    place(room, &earliest);
-    // The latest each press may go at that room, walked back from the target.
-    std::vector<double> latest(slots.size(), 0.0);
-    for (size_t m = slots.size(); m-- > 0;) {
-        const double next = m + 1 == slots.size() ? target_to_ms : latest[m + 1];
-        latest[m] = std::min(slots[m].to_ms, next) - room;
-    }
-    // Each press's stretch: its slot, after `after_ms`, before the target.
-    std::vector<double> times;
-    for (size_t m = 0; m < slots.size(); ++m) {
-        const double lo_edge = after_ms ? std::max(slots[m].from_ms, *after_ms) : slots[m].from_ms;
-        const double middle = (lo_edge + std::min(slots[m].to_ms, target_to_ms)) / 2.0;
-        const double lo = m == 0 ? earliest[0] : std::max(earliest[m], times.back() + room);
-        times.push_back(std::max(lo, std::min(middle, latest[m])));
-    }
-    // A rounding that breaks the order or a slot keeps the earliest placement,
-    // which place checked.
-    for (size_t m = 0; m < slots.size(); ++m) {
-        const double before = m == 0 ? start : std::max(slots[m].from_ms, times[m - 1]);
-        if (!(times[m] > before && times[m] < slots[m].to_ms)) return earliest;
-    }
-    if (!(target_to_ms > times.back())) return earliest;
-    return times;
-}
-
-std::optional<std::vector<double>> span_judge_times(const std::vector<SpanSlot>& span, double target_to_ms) {
-    std::vector<double> times(span.size(), 0.0);
-    std::optional<double> after;  // the latest the kept chord before a run may be judged
-    size_t run_start = 0;
-    // Places the moved chords from `run_start` up to `end`, before `before_ms`.
-    auto place_run = [&](size_t end, double before_ms) {
-        std::vector<ChainSlot> slots;
-        for (size_t k = run_start; k < end; ++k) slots.push_back(ChainSlot{span[k].from_ms, span[k].to_ms});
-        if (slots.empty()) return true;
-        const std::optional<std::vector<double>> t = chain_judge_times(slots, before_ms, after);
-        if (!t) return false;
-        std::copy(t->begin(), t->end(), times.begin() + static_cast<std::ptrdiff_t>(run_start));
-        return true;
-    };
-    for (size_t k = 0; k < span.size(); ++k) {
-        if (!span[k].kept) continue;
-        if (!place_run(k, span[k].from_ms)) return std::nullopt;
-        times[k] = span[k].to_ms;
-        after = span[k].to_ms;
-        run_start = k + 1;
-    }
-    if (run_start == span.size()) {
-        if (after && !(target_to_ms > *after)) return std::nullopt;
-        return times;
-    }
-    if (!place_run(span.size(), target_to_ms)) return std::nullopt;
-    return times;
-}
-
-std::optional<std::string> early_move_refusal(const EarlyMoveFacts& f) {
-    const std::string who =
-        "chord " + std::to_string(f.chord) + "'s press cannot move " + (f.late ? "late" : "early") + ": ";
-    if (!f.pressed) return who + "the schedule sends it no press";
-    if (f.rule == "anchor") return who + "it is an anchor, so its time moves a Star Power end";
-    if (f.rule == "needs_no_timing" || f.rule.rfind("squeeze", 0) == 0) return who + "it is a squeeze press";
-    if (f.rule == "sp_end" || f.rule == "inside_moved_end")
-        return who + "it is an SP-end press, judged by a Star Power end";
-    if (f.rule != "plain") return who + "it is a " + f.rule + " press, so another rule times it";
-    if (f.activates) return who + "an activation is on its chord";
-    if (f.end_read) return who + "the player reads a Star Power end after it, so its time moves that read";
-    if (f.on_end) return who + "a Star Power end is on its chord";
-    if (f.moves_end) return who + "a Star Power end moves with its time";
-    if (f.phrase_changes_side)
-        return who + "it ends a Star Power phrase, and the move takes it across an activation's start or end, "
-                     "so it changes whether Star Power collects that phrase";
-    return std::nullopt;
-}
-
-bool judged_inside(const SpSpan& span, double judge_ms) {
-    return judge_ms > span.start_ms && core::paid_by_sp_walk(offset_from_sp_end(judge_ms, span.end_ms));
-}
-
-std::vector<PayChange> pay_changes(double planned_ms, double judge_ms, const std::vector<SpSpan>& spans,
-                                   const ReplayChord& chord, double leeway_ms) {
-    std::vector<PayChange> out;
-    for (const SpSpan& s : spans) {
-        const core::SqOutPosition pos = core::sqout_position(chord.tick, s.squeezed_out_chord_tick);
-        const int forced = forced_on(s.forced, chord.tick);
-        auto price = [&](double offset_ms) -> int64_t {
-            return core::backend_row_value(offset_ms, chord.sp_value, chord.sqout_sp_value, pos, leeway_ms, forced);
-        };
-        // The start edge is the span's own; the end is the engine's price.
-        auto priced_at = [&](double ms) -> int64_t {
-            return ms > s.start_ms ? price(offset_from_sp_end(ms, s.end_ms)) : 0;
-        };
-        const int64_t now = priced_at(judge_ms);
-        if (now == priced_at(planned_ms)) continue;
-        int64_t paid = 0;
-        for (const ReplayPayment& p : chord.paid_by)
-            if (p.act_tick == s.act_tick) {
-                paid = price(p.offset_ms);
-                break;
-            }
-        if (now == paid) continue;
-        out.push_back(PayChange{s.activation, now > paid, now - paid});
-    }
-    return out;
-}
-
 // ---- the file --------------------------------------------------------------
 
 nlohmann::json replay_note_json(const ReplayNote& n) {
@@ -485,8 +136,7 @@ nlohmann::json replay_note_json(const ReplayNote& n) {
                           {"dynamic", dynamic_str(n.dynamic)}};
 }
 
-nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
-                               const SongTiming& timing, std::vector<std::string>& refusals) {
+nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, const SongTiming& timing) {
     const int64_t act_tick = act.timecode.ticks();
     const std::string who = "the activation at " + tick_text(act_tick);
     auto ms_of = [&](int64_t tick) { return timing.timecode(tick).ms(); };
@@ -509,12 +159,12 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
     // is over as played.
     const std::optional<int64_t> deact = act.deact_tick();
     const std::optional<int64_t> window_end = act.window_end_tick();
-    if (!deact) refusals.push_back(who + " has no SP-end steps, so its end is not known");
+    if (!deact) throw std::runtime_error(who + " has no SP-end steps, so its end is not known");
     const std::optional<int64_t> ready = act.sp_ready_tick();
     if (!ready)
-        refusals.push_back(who + " has " + std::to_string(act.sp_meter()) +
-                           " stored bar arrivals, fewer than the activation level of " +
-                           std::to_string(kSpActivationBars) + ", so when its meter was ready is not known");
+        throw std::runtime_error(who + " has " + std::to_string(act.sp_meter()) +
+                                 " stored bar arrivals, fewer than the activation level of " +
+                                 std::to_string(kSpActivationBars) + ", so when its meter was ready is not known");
 
     nlohmann::json squeezes = nlohmann::json::array();
     for (size_t k = 0; k < act.sqinouts.size(); ++k) {
@@ -523,8 +173,8 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
         const std::optional<int64_t> anchor = act.squeeze_anchor_tick(k);
         const std::optional<int64_t> chord_tick = act.squeeze_chord_tick(k);
         const std::string what = who + "'s " + q.type_name() + " " + std::to_string(k);
-        if (!chord_tick) refusals.push_back(what + " names no chord in the record");
-        if (!end || !anchor) refusals.push_back(what + " has no end in the record");
+        if (!chord_tick) throw std::runtime_error(what + " names no chord in the record");
+        if (!end || !anchor) throw std::runtime_error(what + " has no end in the record");
 
         // The ratios as stored; stored_scale owns which one is this squeeze's.
         const std::optional<TransferScale>& ratio = stored_scale(act, k);
@@ -532,22 +182,22 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
             // stored_scale returns the field itself, so the field it names is
             // read from its answer, not picked again by kind.
             const char* field = &ratio == &act.transfer_post ? "Activation::transfer_post" : "SPSqueeze::transfer";
-            refusals.push_back(what + " has no stored ratio (" + field + " is unset), so its lead cannot be planned");
+            throw std::runtime_error(what + " has no stored ratio (" + field +
+                                     " is unset), so its lead cannot be planned");
         }
 
         nlohmann::json one{{"index", k},
                            {"kind", q.type_name()},
                            {"offset_ms", q.offset()},
-                           {"chord_tick", chord_tick ? nlohmann::json(*chord_tick) : nlohmann::json(nullptr)},
-                           {"chord", chord_tick ? or_null(chords.at(*chord_tick)) : nlohmann::json(nullptr)},
-                           {"end_tick", end ? nlohmann::json(*end) : nlohmann::json(nullptr)},
-                           {"end_ms", end ? nlohmann::json(ms_of(*end)) : nlohmann::json(nullptr)},
-                           {"anchor_tick", anchor ? nlohmann::json(*anchor) : nlohmann::json(nullptr)},
-                           {"anchor_chord", anchor ? or_null(chords.at(*anchor)) : nlohmann::json(nullptr)},
+                           {"chord_tick", *chord_tick},
+                           {"chord", or_null(chords.at(*chord_tick))},
+                           {"end_tick", *end},
+                           {"end_ms", ms_of(*end)},
+                           {"anchor_tick", *anchor},
+                           {"anchor_chord", or_null(chords.at(*anchor))},
                            {"ratio", scale_json(ratio)},
                            {"needs_no_timing", q.needs_no_timing()}};
-        one["steady"] = end && anchor ? spans_json(steady_spans(*anchor, *end, timing))
-                                      : nlohmann::json(nullptr);
+        one["steady"] = spans_json(steady_spans(*anchor, *end, timing));
         squeezes.push_back(std::move(one));
     }
 
@@ -566,10 +216,10 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords,
     return nlohmann::json{
         {"act_tick", act_tick},
         {"chord", or_null(chords.at(act_tick))},
-        {"sp_ready_tick", ready ? nlohmann::json(*ready) : nlohmann::json(nullptr)},
-        {"sp_ready_ms", ready ? nlohmann::json(ms_of(*ready)) : nlohmann::json(nullptr)},
-        {"deact_tick", deact ? nlohmann::json(*deact) : nlohmann::json(nullptr)},
-        {"deact_ms", deact ? nlohmann::json(ms_of(*deact)) : nlohmann::json(nullptr)},
+        {"sp_ready_tick", *ready},
+        {"sp_ready_ms", ms_of(*ready)},
+        {"deact_tick", *deact},
+        {"deact_ms", ms_of(*deact)},
         {"window_end_tick", window_end ? nlohmann::json(*window_end) : nlohmann::json(nullptr)},
         {"window_end_ms", window_end ? nlohmann::json(ms_of(*window_end)) : nlohmann::json(nullptr)},
         {"end_ratio", scale_json(act.transfer_post)},
@@ -588,19 +238,13 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 }
 
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
-                             const ReplayResult& replay, const core::Rules& rules,
-                             std::vector<SpSpan>* spans_out) {
+                             const ReplayResult& replay, const core::Rules& rules) {
     const ChordTimes chords = chord_times(song);
-    std::vector<std::string> refusals;
-    // The chords the schedule drops and says why. Every branch that drops one
-    // goes through refuse_chord, so its row says refused and a line says why.
-    // A declined chord with nothing to send gets no press and is not one of
-    // these, unless it is a timed squeeze-out (see the press loop).
-    std::set<size_t> refused;
-    auto refuse_chord = [&](size_t chord, std::string line) {
-        refusals.push_back(std::move(line));
-        refused.insert(chord);
-    };
+    const SongTiming& timing = song.timing();
+    auto ms_of = [&](int64_t tick) { return timing.timecode(tick).ms(); };
+    // Every case with no engine owner stops the schedule: it throws, so
+    // hydra_replay writes no file and names the chord.
+    auto stop = [](const std::string& line) { throw std::runtime_error(line); };
 
     nlohmann::json act_list = nlohmann::json::array();
     std::map<int64_t, size_t> act_number;  // act tick -> place in path order
@@ -617,7 +261,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     for (size_t a = 0; a < acts.size(); ++a) {
         const Activation& act = *acts[a];
         check_skipped_fill_figures(act);
-        nlohmann::json one = activation_json(act, chords, song.timing(), refusals);
+        nlohmann::json one = activation_json(act, chords, timing);
         one["index"] = a;
         act_list.push_back(std::move(one));
         act_number[act.timecode.ticks()] = a;
@@ -633,41 +277,32 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     const std::vector<double>& sides = chords.sides_ms;
     const size_t n = replay.chords.size();
     if (n > sides.size())
-        throw std::runtime_error("the replay has " + std::to_string(n) + " chords and the song " +
-                                 std::to_string(sides.size()) + ", so the two inputs are not of one chart");
+        stop("the replay has " + std::to_string(n) + " chords and the song " + std::to_string(sides.size()) +
+             ", so the two inputs are not of one chart");
 
-    // Each chord's gem multipliers, its pads, and the gems the player sends:
-    // every gem, or a declined chord's kept gems.
-    std::vector<std::vector<int>> mults(n);
+    // The gems the player sends for each chord: every gem, or a declined
+    // chord's kept gems.
     std::vector<std::vector<size_t>> sent(n);
-    std::vector<PadChord> pad_chords(n);
     for (size_t i = 0; i < n; ++i) {
         const ReplayChord& c = replay.chords[i];
-        PadChord& pc = pad_chords[i];
-        pc.index = c.index;
-        pc.ms = c.ms;
-        pc.side_ms = sides[i];
-        for (const ReplayNote& note : c.notes) {
-            mults[i].push_back(note.multiplier);
-            pc.chart_pads.push_back({note.color, note.cymbal});
-        }
         if (declined.count(c.tick) > 0) {
             sent[i] = kept_gems(song.sequence[i].chord, c.notes).places;
         } else {
             for (size_t k = 0; k < c.notes.size(); ++k) sent[i].push_back(k);
         }
     }
+    auto sends = [&](size_t i, size_t gem) { return std::find(sent[i].begin(), sent[i].end(), gem) != sent[i].end(); };
 
     nlohmann::json chord_list = nlohmann::json::array();
-    for (size_t i = 0; i < replay.chords.size(); ++i) {
+    for (size_t i = 0; i < n; ++i) {
         const ReplayChord& c = replay.chords[i];
         // ReplayChord::notes is in Chord::note_list(true) order, so place k is
         // the same gem in both; lane_bit is the one answer to its pad.
         const std::vector<ChordNote> chart_notes = song.sequence[i].chord.notes(true);
         if (chart_notes.size() != c.notes.size())
-            throw std::runtime_error("chord " + std::to_string(c.index) + " has " + std::to_string(c.notes.size()) +
-                                     " gems in the replay and " + std::to_string(chart_notes.size()) +
-                                     " in the song, so the two inputs are not of one chart");
+            stop("chord " + std::to_string(c.index) + " has " + std::to_string(c.notes.size()) +
+                 " gems in the replay and " + std::to_string(chart_notes.size()) +
+                 " in the song, so the two inputs are not of one chart");
         nlohmann::json gems = nlohmann::json::array();
         for (size_t k = 0; k < c.notes.size(); ++k) {
             nlohmann::json g = replay_note_json(c.notes[k]);
@@ -701,88 +336,57 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // Every skipped fill must sit on a chord, or the two inputs are not of
     // one chart.
     for (int64_t t : passed_over)
-        if (!chords.at(t))
-            refusals.push_back("no chord at skipped fill " + tick_text(t));
+        if (!chords.at(t)) stop("no chord at skipped fill " + tick_text(t) + ", so the two inputs are not of one chart");
 
-    const SongTiming& timing = song.timing();
-    auto ms_of = [&](int64_t tick) { return timing.timecode(tick).ms(); };
     auto valid = [&](int chord) { return chord >= 0 && static_cast<size_t>(chord) < n; };
-    // The step whose end the player reads after the chord at `tick`: the last
-    // step on that chord, the end in force after it. Unset when none is.
-    auto step_on = [](const Activation& act, int64_t tick) -> std::optional<size_t> {
-        std::optional<size_t> step;
-        for (size_t s = 0; s < act.sp_end_steps.size(); ++s)
-            if (act.sp_end_steps[s].tick == tick) step = s;
-        return step;
-    };
+    auto chord_name = [&](size_t i) { return "chord " + std::to_string(replay.chords[i].index); };
 
-    // ---- each timed squeeze's geometry, grouped by the chord that leads it
+    // ---- each squeeze: its two judge times, its split and its anchor
+    // The two hits are judged where the engine's split puts them
+    // (squeeze_judge_times), and the squeeze press's band is the split's at
+    // that same lead (split_at_lead).
     struct Timed {
         size_t act;
         size_t k;
-        size_t own_step;  // Activation::squeeze_end_step: the step of its own end
         SqueezeGeometry g;
-        std::optional<SqueezeSplit> split;
+        SqueezeJudgeTimes t;
+        SqueezeSplit split;
     };
     std::vector<Timed> timed;
-    std::map<int, std::vector<size_t>> by_anchor;               // anchor chord -> timed
-    std::map<int, std::pair<size_t, size_t>> squeeze_at;        // squeeze chord -> (activation, squeeze)
-    std::map<std::pair<size_t, size_t>, size_t> timed_of;       // (activation, squeeze) -> timed
+    std::map<int, size_t> by_anchor;                         // anchor chord -> its one timed squeeze
+    std::map<int, std::pair<size_t, size_t>> squeeze_at;     // squeeze chord -> (activation, squeeze)
+    std::map<std::pair<size_t, size_t>, size_t> timed_of;    // (activation, squeeze) -> timed
     for (size_t a = 0; a < acts.size(); ++a) {
         const Activation& act = *acts[a];
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-            // activation_json read these off the engine and wrote a line for
-            // each null. A squeeze chord with no end or anchor is not pressed
-            // at all, rather than pressed as if it were no squeeze.
-            const nlohmann::json& q = act_list[a]["squeezes"][k];
+            // activation_json stopped on a squeeze with no chord, end or anchor.
             const std::string what = "the activation at " + tick_text(act.timecode.ticks()) + "'s squeeze " +
                                      std::to_string(k);
-            if (q["chord"].is_null() || q["anchor_chord"].is_null() || q["end_tick"].is_null()) {
-                if (!q["chord"].is_null() && valid(q["chord"].get<int>()))
-                    refuse_chord(q["chord"].get<size_t>(),
-                                 "chord " + std::to_string(q["chord"].get<int>()) + " is " + what +
-                                     ", which has no end or anchor in the record, so it is not pressed");
-                continue;
-            }
-            const int cs = q["chord"].get<int>();
-            const int ca = q["anchor_chord"].get<int>();
-            if (!valid(cs) || !valid(ca)) {
-                const std::string line = "chord " + std::to_string(cs) + " is " + what + ", led by chord " +
-                                         std::to_string(ca) + ", and one of them is not among the replay's " +
-                                         std::to_string(n) + " chords, so the two inputs are not of one chart";
-                if (valid(cs)) refuse_chord(static_cast<size_t>(cs), line);
-                else refusals.push_back(line);
-                continue;
-            }
-            if (squeeze_at.count(cs) > 0) {
-                refusals.push_back("chord " + std::to_string(cs) + " is two squeezes; no rule times both");
-                continue;
-            }
-            squeeze_at[cs] = {a, k};
-            // Unset for a squeeze that needs no timing, and when the stored
-            // scale is (activation_json's refusal names it).
+            const std::optional<int> cs = chords.at(*act.squeeze_chord_tick(k));
+            const std::optional<int> ca = chords.at(*act.squeeze_anchor_tick(k));
+            if (!cs || !ca || !valid(*cs) || !valid(*ca))
+                stop(what + " names a squeezed or anchor tick with no chord among the replay's " +
+                     std::to_string(n) + " chords, so the two inputs are not of one chart");
+            if (squeeze_at.count(*cs) > 0) stop(chord_name(static_cast<size_t>(*cs)) + " is two squeezes; no rule times both");
+            squeeze_at[*cs] = {a, k};
+            if (act.sqinouts[k].needs_no_timing()) continue;
             const std::optional<SqueezeGeometry> g = squeeze_geometry(act, k, chords, timing);
-            if (!g) continue;
-            // Set whenever the geometry is (squeeze_geometry reads it).
-            const std::optional<size_t> own_step = act.squeeze_end_step(k);
+            if (!g)
+                stop(chord_name(static_cast<size_t>(*cs)) + " is " + what +
+                     ", which needs timing, and the engine builds no geometry for it (squeeze_geometry), so its "
+                     "press time is not known");
+            if (const auto other = by_anchor.find(g->anchor_chord); other != by_anchor.end())
+                stop("anchor " + chord_name(static_cast<size_t>(g->anchor_chord)) + " leads two squeezes, " +
+                     chord_name(static_cast<size_t>(timed[other->second].g.squeeze_chord)) + " and " +
+                     chord_name(static_cast<size_t>(g->squeeze_chord)) +
+                     "; no engine owner times one anchor for both");
+            const SqueezeJudgeTimes t = squeeze_judge_times(*g);
             timed_of[{a, k}] = timed.size();
-            by_anchor[ca].push_back(timed.size());
-            timed.push_back({a, k, *own_step, *g, std::nullopt});
+            by_anchor[g->anchor_chord] = timed.size();
+            timed.push_back({a, k, *g, t, split_at_lead(*g, t.lead_ms)});
         }
     }
 
-    // ---- one lead per anchor, then each squeeze's split at it
-    std::map<int, double> lead_of;
-    std::map<int, Press> way_of;  // anchor chord -> the anchor's press
-    for (const auto& [anchor, list] : by_anchor) {
-        std::vector<SqueezeGeometry> geos;
-        for (size_t t : list) geos.push_back(timed[t].g);
-        const std::optional<double> lead = anchor_lead_ms(geos, refusals);
-        if (!lead) continue;
-        lead_of[anchor] = *lead;
-        way_of[anchor] = geos.front().anchor_press;
-        for (size_t t : list) timed[t].split = split_at_lead(timed[t].g, *lead);
-    }
     for (size_t a = 0; a < acts.size(); ++a) {
         for (size_t k = 0; k < acts[a]->sqinouts.size(); ++k) {
             nlohmann::json& q = act_list[a]["squeezes"][k];
@@ -796,198 +400,76 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 q["feasible"] = !(ends && ends->forces_sqout);
                 continue;
             }
-            const auto it = timed_of.find({a, k});
-            if (it == timed_of.end() || !timed[it->second].split) {
-                q["feasible"] = false;  // a refusal says why
-                continue;
-            }
             if (!ends)
-                refusals.push_back("the activation at " + tick_text(acts[a]->timecode.ticks()) + "'s squeeze " +
-                                   std::to_string(k) +
-                                   " has no safe sum (squeeze_window_ends gives none), so it is not feasible");
-            const SqueezeSplit& s = *timed[it->second].split;
+                stop("the activation at " + tick_text(acts[a]->timecode.ticks()) + "'s squeeze " + std::to_string(k) +
+                     " has no safe sum (squeeze_window_ends gives none), so whether it fits is not known");
+            const SqueezeSplit& s = timed[timed_of.at({a, k})].split;
             q["anchor_aim_ms"] = s.anchor_aim_ms;
             q["squeeze_aim_ms"] = s.squeeze_aim_ms;
             q["anchor_room_ms"] = s.anchor_room_ms;
             q["squeeze_room_ms"] = s.squeeze_room_ms;
             q["planned_end_ms"] = s.planned_end_ms;
             q["aim_end_ms"] = s.aim_end_ms;
-            q["feasible"] = ends.has_value() && !ends->is_short();
+            q["feasible"] = !ends->is_short();
         }
     }
 
-    // ---- the reads: after the activation's own press, after the chord its
-    // final end moves with, and after every chord that leads a squeeze. Each
-    // read sees the end in force after that chord's step; its planned value
-    // is that end moved by the chord's press judged at its aim, at that same
-    // step's own scale (step_transfer_scale). The file writes no read: the
-    // player re-aims nothing during the run. The plan stays here only for the
-    // same-pad floor, the refusal cascade, the "may not move" facts and the
-    // Star Power end presses, which still ask which presses are timed from an
-    // end.
-    struct ReadPlan {
-        double stored_ms = 0.0;
-        double planned_ms = 0.0;
-        int64_t anchor_tick = 0;   // Activation::end_anchor_tick of the read's step
-        int64_t end_tick = 0;      // the read step's end
-        double offset_ms = 0.0;    // the planned judge offset of chord x, later positive
-    };
-    std::map<std::pair<size_t, int>, ReadPlan> read_plan;  // (activation, chord) -> its read
-    // How far the final end moves with its anchor's lead, at the last step's
-    // own scale, and whether a lead moves it at all.
+    // ---- each activation's final end as its anchor's lead moves it
+    // The final end moves with its anchor's lead, early or late, at the last
+    // step's own scale (end_shift_ms). A plain-pressed anchor leaves it as
+    // stored.
     std::vector<double> final_shift(acts.size(), 0.0);
-    std::vector<bool> final_led(acts.size(), false);
     std::vector<std::optional<int>> final_anchor(acts.size());
-    std::map<int64_t, size_t> end_act;  // final end tick -> activation
     for (size_t a = 0; a < acts.size(); ++a) {
         const Activation& act = *acts[a];
-        if (const std::optional<int64_t> d = act.deact_tick()) end_act[*d] = a;
         if (const std::optional<int64_t> t = act.deact_anchor_tick()) final_anchor[a] = chords.at(*t);
-        std::set<int> read_chords;
-        if (const std::optional<int> c = chords.at(act.timecode.ticks())) read_chords.insert(*c);
-        if (final_anchor[a]) read_chords.insert(*final_anchor[a]);
-        for (const Timed& t : timed)
-            if (t.act == a) read_chords.insert(t.g.anchor_chord);
-        for (int x : read_chords) {
-            if (!valid(x)) {
-                refusals.push_back("the end of the activation at " + tick_text(act.timecode.ticks()) +
-                                   " is read after chord " + std::to_string(x) + ", which is not among the replay's " +
-                                   std::to_string(n) + " chords, so that read is not planned");
-                continue;
-            }
-            const int64_t tick = replay.chords[static_cast<size_t>(x)].tick;
-            const std::optional<size_t> step = step_on(act, tick);
-            if (!step) {
-                refusals.push_back("the activation at " + tick_text(act.timecode.ticks()) +
-                                   " has no SP-end step on chord " + std::to_string(x) +
-                                   ", so the end read after it cannot be planned");
-                continue;
-            }
-            const std::optional<TransferScale> scale = step_transfer_scale(act, *step, timing);
-            if (!scale) {
-                refusals.push_back("the activation at " + tick_text(act.timecode.ticks()) +
-                                   " has no scale for its SP-end step " + std::to_string(*step) +
-                                   " (step_transfer_scale gives none), so the end read after chord " +
-                                   std::to_string(x) + " cannot be planned");
-                continue;
-            }
-            const double stored = ms_of(act.sp_end_steps[*step].end_tick);
-            // A led chord moves the end as its lead does; a plain press is
-            // judged at its chord's own time, so it leaves the end as stored.
-            const double shift =
-                lead_of.count(x) > 0
-                    ? end_shift_ms(way_of[x], moving_side(way_of[x], *scale), &timing, act.end_anchor_tick(*step),
-                                   act.sp_end_steps[*step].end_tick, lead_of[x])
-                    : 0.0;
-            const double offset =
-                lead_of.count(x) > 0 ? (anchor_goes_early(way_of[x]) ? -lead_of[x] : lead_of[x]) : 0.0;
-            read_plan[{a, x}] = ReadPlan{stored, stored + shift, act.end_anchor_tick(*step),
-                                         act.sp_end_steps[*step].end_tick, offset};
+        if (!final_anchor[a] || by_anchor.count(*final_anchor[a]) == 0 || act.sp_end_steps.empty()) continue;
+        const Timed& led = timed[by_anchor.at(*final_anchor[a])];
+        const size_t last = act.sp_end_steps.size() - 1;
+        const std::optional<TransferScale> own = step_transfer_scale(act, last, timing);
+        if (!own) {
+            if (led.t.lead_ms > 0.0)
+                stop("the activation at " + tick_text(act.timecode.ticks()) + "'s final end moves with anchor " +
+                     chord_name(static_cast<size_t>(*final_anchor[a])) +
+                     ", which is led off its time, and its last SP-end step has no scale (step_transfer_scale "
+                     "gives none), so where that end lands is not known");
+            continue;
         }
-        // The final end moves with its anchor's lead, early or late, at the
-        // last step's own scale. A plain-pressed anchor leaves it as stored:
-        // the read carries how far that press really landed off its time.
-        if (final_anchor[a] && lead_of.count(*final_anchor[a]) > 0 && !act.sp_end_steps.empty()) {
-            const int x = *final_anchor[a];
-            if (const std::optional<TransferScale> own =
-                    step_transfer_scale(act, act.sp_end_steps.size() - 1, timing)) {
-                const size_t last = act.sp_end_steps.size() - 1;
-                final_shift[a] = end_shift_ms(way_of[x], moving_side(way_of[x], *own), &timing,
-                                              act.end_anchor_tick(last), act.sp_end_steps[last].end_tick, lead_of[x]);
-                final_led[a] = true;
-            }
-        }
+        const Press way = led.g.anchor_press;
+        final_shift[a] = end_shift_ms(way, moving_side(way, *own), &timing, act.end_anchor_tick(last),
+                                      act.sp_end_steps[last].end_tick, led.t.lead_ms);
     }
-
-    // A press timed from activation `a`'s read after chord `x`, aimed at its
-    // own end, the end of step `own_step` (stored at `own_stored_ms`, planned
-    // at `own_ms`). With `moved` the press assumed the read as planned; without,
-    // the read as stored, as the own end is. Unset when that read is not
-    // planned, the own step has no scale, or the read does not move with
-    // chord x's press (plan_conversion).
-    auto end_link = [&](size_t a, int x, size_t own_step, double own_stored_ms, double own_ms,
-                        bool moved) -> std::optional<EndLink> {
-        const auto it = read_plan.find({a, x});
-        if (it == read_plan.end()) return std::nullopt;
-        if (!step_transfer_scale(*acts[a], own_step, timing)) return std::nullopt;
-        const ReadPlan& r = it->second;
-        const std::optional<TransferScale> c =
-            plan_conversion(r.anchor_tick, r.end_tick, acts[a]->end_anchor_tick(own_step),
-                            acts[a]->sp_end_steps[own_step].end_tick, moved ? r.offset_ms : 0.0, timing);
-        if (!c) return std::nullopt;
-        EndLink l;
-        l.read_stored_end_ms = r.stored_ms;
-        l.aim_end_ms = moved ? r.planned_ms : r.stored_ms;
-        l.own_stored_end_ms = own_stored_ms;
-        l.own_end_ms = own_ms;
-        l.conversion = *c;
-        return l;
-    };
-    // The final end's link, for a chord aimed at activation `a`'s final end.
-    auto final_link = [&](size_t a) -> std::optional<EndLink> {
-        const std::optional<int64_t> d = acts[a]->deact_tick();
-        if (!final_anchor[a] || !d) return std::nullopt;
-        const double stored = ms_of(*d);
-        return end_link(a, *final_anchor[a], acts[a]->sp_end_steps.size() - 1, stored, stored + final_shift[a],
-                        final_led[a]);
+    // The activation a payment names, by its place in path order.
+    auto act_of = [&](int64_t act_tick, size_t i) {
+        const auto an = act_number.find(act_tick);
+        if (an == act_number.end())
+            stop(chord_name(i) + " is paid by a window at " + tick_text(act_tick) +
+                 " that is not one of the path's activations, so the two inputs are not of one path");
+        return an->second;
     };
 
-    // ---- the presses, chord by chord
-    // A press's aim is its judge target off its chord's time. Its band is
-    // where it may be judged: its window for a press aimed at a point (the
-    // kit agent takes the first pad read at or past the aim), or the band it
-    // is aimed at the middle of (the same first read, which must be inside
-    // it).
-    struct Press {
-        size_t chord = 0;
-        std::vector<size_t> gems;
-        double aim_ms = 0.0;
-        Band band;
-        bool banded = false;             // aimed at the middle of `band`
-        size_t group = 0;                // its place among its chord's groups
-        std::optional<size_t> follows;   // the group it goes down the frame after
-        const char* rule = "plain";
-        std::optional<size_t> act;       // timed_from_end
-        std::optional<int> read_after;   // the chord whose read it is timed from (not written)
-        std::optional<EndLink> link;     // the two ends, for a press timed from an end (not written)
-        bool checked = false;            // the far-press check reads it
-        // Judged strictly after this time: the latest an earlier chord's
-        // press on one of its pads may be judged (same_pad_floor).
-        std::optional<double> judge_after_ms;
-        // The range the far-press check asks about: the whole band when the
-        // press may land anywhere in it, else its aim.
-        double judged_from_ms(double chord_ms) const { return banded ? band.from_ms : chord_ms + aim_ms; }
-        double judged_to_ms(double chord_ms) const { return banded ? band.to_ms : chord_ms + aim_ms; }
-    };
-    std::vector<Press> presses;
-    // Every group of one chord shares its aim and band. A later group goes
-    // down the frame after the group before it, so the game scores the gems
-    // in the groups' order (SC-38 on docs/clone-hero/06-scoring.md): its row
-    // names that group and carries no gap of its own.
-    auto add_groups = [&](size_t i, const std::vector<std::vector<size_t>>& groups, double aim_ms,
-                          std::optional<Band> band, bool checked, const char* rule,
-                          std::optional<size_t> act = std::nullopt, std::optional<int> read_after = std::nullopt,
-                          std::optional<EndLink> link = std::nullopt) {
-        const ReplayChord& c = replay.chords[i];
-        for (size_t g = 0; g < groups.size(); ++g) {
-            Press p;
-            p.chord = i;
-            p.gems = groups[g];
-            p.aim_ms = aim_ms;
-            p.band = band ? *band : window_band(c.ms, sides[i]);
-            p.banded = band.has_value();
-            p.group = g;
-            if (g > 0) p.follows = g - 1;
-            p.rule = rule;
-            p.act = act;
-            p.read_after = read_after;
-            p.link = link;
-            p.checked = checked || g > 0;
-            presses.push_back(std::move(p));
+    // ---- rule 8: a chord paid inside on a Star Power end, or just after it
+    // A payment whose offset is zero or more (on the end, or after it under
+    // the leeway) must be judged by that end, as its anchor's lead moved it.
+    // Unset when no payment is; the activation and that end otherwise.
+    auto rule8_end = [&](size_t i) -> std::optional<std::pair<size_t, double>> {
+        std::optional<std::pair<size_t, double>> out;
+        for (const ReplayPayment& p : replay.chords[i].paid_by) {
+            if (p.offset_ms < 0.0) continue;
+            const size_t a = act_of(p.act_tick, i);
+            if (acts[a]->deact_tick() != std::optional<int64_t>(p.deact_tick))
+                stop(chord_name(i) + "'s payment names the end at " + tick_text(p.deact_tick) +
+                     ", and its activation's deactivation node is another tick; the replay and the path give two "
+                     "ends");
+            const double end = ms_of(p.deact_tick) + final_shift[a];
+            if (out && out->second != end)
+                stop(chord_name(i) + " is paid on two Star Power ends, at " + std::to_string(out->second) + " and " +
+                     std::to_string(end) + " ms; no press is judged by both");
+            out = std::pair<size_t, double>{a, end};
         }
+        return out;
     };
-    // A press aimed at the middle of `band`, off the chord at `chord_ms`.
-    auto middle_aim = [](const Band& band, double chord_ms) { return band_middle_ms(band) - chord_ms; };
+
     // The activating note goes first on an activation's chord
     // (Chord::activation_note names it).
     auto flagged = [&](size_t i) -> std::optional<size_t> {
@@ -998,15 +480,111 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             if (c.notes[k].color == top) return k;
         return std::nullopt;
     };
+
+    // ---- the notes that wait behind a moved hit (TM-50)
+    // Each squeeze's two hits are walked exactly as the engine's overlap
+    // check walks them (overlap_failure in core/note_window.cpp), with the
+    // same notes named, so the schedule and the check ask one question. Each
+    // span the walk returns gives the gems of its chord on the walked pad
+    // (notes_on_pad) their own press, aimed at the span's middle.
+    struct Wait {
+        Band band;
+        bool to_strict = false;
+    };
+    std::map<std::pair<size_t, size_t>, Wait> waits;  // (chord, gem place) -> its span
+    for (const Timed& q : timed) {
+        const PlacedHit anchor{q.t.anchor_chord, q.t.anchor_judge_ms, {}};
+        PlacedHit squeezed{q.t.squeeze_chord, q.t.squeeze_judge_ms, {}};
+        if (!is_sqin_squeeze(acts[q.act]->sqinouts[q.k]))
+            squeezed.notes = sqout_late_notes(chords.chords[static_cast<size_t>(q.t.squeeze_chord)], rules.sqout_rule);
+        for (const auto& [moved, other] : {std::pair<PlacedHit, PlacedHit>{anchor, squeezed},
+                                           std::pair<PlacedHit, PlacedHit>{squeezed, anchor}}) {
+            std::vector<WalkSpan> spans;
+            if (const std::optional<int> f = same_pad_walk(chords, moved, other, &spans))
+                stop(chord_name(static_cast<size_t>(*f)) + " cannot be hit inside its own window in chart order on "
+                     "its pad once " + chord_name(static_cast<size_t>(moved.chord_place)) + " is judged at " +
+                     std::to_string(moved.judge_ms) + " ms for its squeeze (same_pad_walk)");
+            const Chord::NoteList moved_notes = chords.chords[static_cast<size_t>(moved.chord_place)].note_list(true);
+            for (const WalkSpan& s : spans) {
+                if (s.is_other) continue;
+                const size_t p = static_cast<size_t>(s.chord_place);
+                const Wait w{Band{s.start_ms, s.end_ms, s.start_strict}, s.end_strict};
+                for (size_t gem : notes_on_pad(chords, p, moved_notes[s.pad_note])) {
+                    if (!sends(p, gem)) continue;  // a skipped fill leaves this gem out
+                    const auto [it, fresh] = waits.emplace(std::pair<size_t, size_t>{p, gem}, w);
+                    const Wait& had = it->second;
+                    if (!fresh && (had.band.from_ms != w.band.from_ms || had.band.to_ms != w.band.to_ms ||
+                                   had.band.from_strict != w.band.from_strict || had.to_strict != w.to_strict))
+                        stop(chord_name(p) + "'s gem " + std::to_string(gem) +
+                             " waits behind two moved hits with two spans, " + std::to_string(had.band.from_ms) +
+                             " to " + std::to_string(had.band.to_ms) + " ms and " + std::to_string(w.band.from_ms) +
+                             " to " + std::to_string(w.band.to_ms) + " ms; no engine owner picks one");
+                }
+            }
+        }
+    }
+    // A waiting chord that another rule also times has two times.
+    for (const auto& [key, w] : waits) {
+        const size_t p = key.first;
+        const int cp = static_cast<int>(p);
+        if (by_anchor.count(cp) > 0) stop(chord_name(p) + " waits behind a moved hit and is also an anchor; no rule times both");
+        if (squeeze_at.count(cp) > 0) stop(chord_name(p) + " waits behind a moved hit and is also a squeeze; no rule times both");
+        if (rule8_end(p))
+            stop(chord_name(p) + " waits behind a moved hit and is also paid on a Star Power end; no rule times both");
+        if (flagged(p) == std::optional<size_t>(key.second))
+            stop(chord_name(p) + "'s waiting gem " + std::to_string(key.second) +
+                 " is the activating gem Chord::activation_note names, which goes first; no rule times both");
+    }
+
+    // ---- the presses, chord by chord
+    // A press's aim is its judge target off its chord's time. Its band is
+    // where it may be judged: its window for a press aimed at a point (the
+    // kit agent takes the first pad read at or past the aim), or the band it
+    // is aimed at the middle of.
+    struct Press {
+        size_t chord = 0;
+        std::vector<size_t> gems;
+        double aim_ms = 0.0;
+        Band band;
+        bool to_strict = false;          // the band's end may not be judged on
+        size_t group = 0;                // its place among its chord's groups
+        std::optional<size_t> follows;   // the group it goes down the frame after
+        const char* rule = "plain";
+        std::optional<size_t> act;       // timed_from_end
+        bool off_time = false;           // aimed off its chord's time by the span or an end
+    };
+    std::vector<Press> presses;
+    // Every group of one chord shares its aim and band. A later group goes
+    // down the frame after the group before it, so the game scores the gems
+    // in the groups' order (SC-38 on docs/clone-hero/06-scoring.md): its row
+    // names that group and carries no gap of its own.
+    auto add_groups = [&](size_t i, const std::vector<std::vector<size_t>>& groups, double aim_ms,
+                          std::optional<Band> band, const char* rule, std::optional<size_t> act = std::nullopt,
+                          bool off_time = false) {
+        const ReplayChord& c = replay.chords[i];
+        for (size_t g = 0; g < groups.size(); ++g) {
+            Press p;
+            p.chord = i;
+            p.gems = groups[g];
+            p.aim_ms = aim_ms;
+            p.band = band ? *band : window_band(c.ms, sides[i]);
+            p.group = g;
+            if (g > 0) p.follows = g - 1;
+            p.rule = rule;
+            p.act = act;
+            p.off_time = off_time;
+            presses.push_back(std::move(p));
+        }
+    };
+    // A press aimed at the middle of `band`, off the chord at `chord_ms`.
+    auto middle_aim = [](const Band& band, double chord_ms) { return band_middle_ms(band) - chord_ms; };
     for (size_t i = 0; i < n; ++i) {
-        if (refused.count(i) > 0) continue;  // its line is written already
         const ReplayChord& c = replay.chords[i];
         const int ci = static_cast<int>(i);
         // A skipped fill with no gem left to send gets no press (D354 item
         // 1); its chord row already says it is declined. A timed squeeze-out
-        // is the one exception: it goes on to the squeeze branch, whose
-        // refusals name why it is not pressed (the fill leaves out its late
-        // gem), and a refused chord gets no press either.
+        // is the one exception: it goes on to the squeeze branch, which stops
+        // when the fill leaves out its late gem.
         const bool nothing_to_send = declined.count(c.tick) > 0 && sent[i].empty();
         const bool timed_squeeze_out = [&] {
             const auto sq = squeeze_at.find(ci);
@@ -1016,781 +594,174 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         }();
         if (nothing_to_send && !timed_squeeze_out) continue;
         const double side = sides[i];
-        const std::vector<std::vector<size_t>> groups = press_groups(sent[i], flagged(i));
         const bool on_end = final_ends.count(c.tick) > 0;
 
-        if (lead_of.count(ci) > 0) {
-            if (squeeze_at.count(ci) > 0 || on_end) {
-                refuse_chord(i, "chord " + std::to_string(ci) +
-                                    " leads a squeeze and is also a squeeze or an end; no rule times both");
+        // The gems that wait behind a moved hit go in their own presses, one
+        // per span; the rest keep this chord's own press.
+        std::vector<size_t> own_gems;
+        std::vector<std::pair<Wait, std::vector<size_t>>> waiting;
+        for (size_t gem : sent[i]) {
+            const auto w = waits.find({i, gem});
+            if (w == waits.end()) {
+                own_gems.push_back(gem);
                 continue;
             }
-            const double l = lead_of[ci];
-            add_groups(i, groups, anchor_goes_early(way_of[ci]) ? -l : l, std::nullopt, true, "anchor");
+            const auto same = std::find_if(waiting.begin(), waiting.end(), [&](const auto& x) {
+                return x.first.band.from_ms == w->second.band.from_ms && x.first.band.to_ms == w->second.band.to_ms &&
+                       x.first.band.from_strict == w->second.band.from_strict && x.first.to_strict == w->second.to_strict;
+            });
+            if (same == waiting.end()) waiting.push_back({w->second, {gem}});
+            else same->second.push_back(gem);
+        }
+        const std::vector<std::vector<size_t>> groups = press_groups(own_gems, flagged(i));
+
+        if (by_anchor.count(ci) > 0) {
+            if (squeeze_at.count(ci) > 0 || on_end || rule8_end(i))
+                stop(chord_name(i) + " leads a squeeze and is also a squeeze or an end; no rule times both");
+            const Timed& t = timed[by_anchor.at(ci)];
+            add_groups(i, groups, t.t.anchor_judge_ms - c.ms, std::nullopt, "anchor");
             continue;
         }
 
         if (squeeze_at.count(ci) > 0) {
             const auto [a, k] = squeeze_at[ci];
-            const auto it = timed_of.find({a, k});
             if (acts[a]->sqinouts[k].needs_no_timing()) {
-                add_groups(i, groups, 0.0, std::nullopt, false, "needs_no_timing");
+                add_groups(i, groups, 0.0, std::nullopt, "needs_no_timing");
                 continue;
             }
-            if (it == timed_of.end() || !timed[it->second].split) {
-                // A line above says why: no stored ratio, or no lead for its
-                // anchor.
-                refuse_chord(i, "chord " + std::to_string(ci) +
-                                    " is a squeeze the schedule could not split, so it is not pressed");
-                continue;
-            }
-            const Timed& t = timed[it->second];
-            const SqueezeSplit& s = *t.split;
-            const int anchor = t.g.anchor_chord;
-            const std::optional<EndLink> link = end_link(a, anchor, t.own_step, t.g.end_ms, s.aim_end_ms, true);
-            if (!link) {
-                refuse_chord(i, "chord " + std::to_string(ci) + " is a squeeze timed from the end read after chord " +
-                                    std::to_string(anchor) + ", and that read is not planned, so it is not pressed");
-                continue;
-            }
-            // The squeeze's kind picks the scoring rule here: a squeeze-out's
-            // late gems are the ones the rules pay outside (sqout_late_notes).
+            const Timed& t = timed[timed_of.at({a, k})];
+            const SqueezeSplit& s = t.split;
             if (acts[a]->sqinouts[k].kind == SqueezeKind::SqOut) {
-                // The late gems are the ones the rules pay outside, by their
-                // place in Chord::note_list(true), the order of
-                // ReplayChord::notes.
-                const std::vector<size_t> late_gems =
-                    sqout_late_notes(song.sequence[i].chord, rules.sqout_rule);
+                // The late gems are the ones the rules pay outside
+                // (sqout_late_notes), by their place in Chord::note_list(true),
+                // the order of ReplayChord::notes.
+                const std::vector<size_t> late_gems = sqout_late_notes(song.sequence[i].chord, rules.sqout_rule);
                 // A squeeze-out that is also a skipped fill sends only its
-                // kept gems (kept_gems). When the gem the fill leaves out is
-                // a late one, no press both skips the fill and pays the gem
-                // outside.
-                const bool late_left_out = std::any_of(late_gems.begin(), late_gems.end(), [&](size_t g) {
-                    return std::find(sent[i].begin(), sent[i].end(), g) == sent[i].end();
-                });
-                if (late_left_out) {
-                    refuse_chord(i, "chord " + std::to_string(ci) +
-                                        " is a squeeze-out and a skipped fill, and its late gem is the "
-                                        "activation note the fill leaves out, so no press both skips the fill "
-                                        "and pays that gem outside Star Power");
-                    continue;
+                // kept gems (kept_gems). When the gem the fill leaves out is a
+                // late one, no press both skips the fill and pays it outside.
+                for (size_t g : late_gems)
+                    if (!sends(i, g))
+                        stop(chord_name(i) + " is a squeeze-out and a skipped fill, and its late gem " +
+                             std::to_string(g) + " is the activation note the fill leaves out, so no press both "
+                             "skips the fill and pays that gem outside Star Power");
+                // Every other sent gem is judged by the squeeze's end, aimed
+                // at the middle of the band from the window's front edge to it.
+                std::vector<size_t> inside;
+                for (size_t g : sent[i])
+                    if (std::find(late_gems.begin(), late_gems.end(), g) == late_gems.end()) inside.push_back(g);
+                if (!inside.empty()) {
+                    const Band inside_band = end_band(c.ms, side, s.aim_end_ms);
+                    add_groups(i, std::vector<std::vector<size_t>>{inside}, middle_aim(inside_band, c.ms), inside_band, "squeeze_out_inside", a);
                 }
-                const std::optional<std::vector<std::vector<size_t>>> inside =
-                    squeeze_out_inside_groups(ci, mults[i], sent[i], late_gems, refusals);
-                if (!inside) {
-                    refused.insert(i);  // squeeze_out_inside_groups wrote the line
-                    continue;
-                }
-                // The inside groups are judged by the end, aimed at the
-                // middle of their band from the window's front edge to it.
-                const Band inside_band = end_band(c.ms, side, s.aim_end_ms);
-                if (!inside->empty())
-                    add_groups(i, *inside, middle_aim(inside_band, c.ms), inside_band, true, "squeeze_out_inside",
-                               a, anchor, link);
                 Press late;
                 late.chord = i;
                 late.gems = late_gems;
                 late.aim_ms = s.squeeze_aim_ms;
                 late.band = s.squeeze_band;
-                late.banded = true;
-                late.group = inside->size();
+                late.group = inside.empty() ? 0 : 1;
                 late.rule = "squeeze_out_late";
                 late.act = a;
-                late.read_after = anchor;
-                late.link = link;
-                late.checked = true;
                 presses.push_back(std::move(late));
             } else {
-                add_groups(i, press_groups(sent[i], std::nullopt), s.squeeze_aim_ms, s.squeeze_band, true,
-                           "squeeze_in", a, anchor, link);
+                add_groups(i, press_groups(sent[i], std::nullopt), s.squeeze_aim_ms, s.squeeze_band, "squeeze_in", a);
             }
             continue;
         }
 
-        // A chord on a final end (when its activation does not squeeze out)
-        // is judged by that end, as its anchor's lead moved it.
-        if (on_end && acts[end_act[c.tick]]->sqout_tick == std::nullopt) {
-            const size_t a = end_act[c.tick];
-            if (const std::optional<EndLink> link = final_link(a)) {
-                const Band band = end_band(c.ms, side, ms_of(c.tick) + final_shift[a]);
-                add_groups(i, groups, middle_aim(band, c.ms), band, true, "sp_end", a, *final_anchor[a], link);
-                continue;
-            }
+        if (const std::optional<std::pair<size_t, double>> end = rule8_end(i)) {
+            const Band band = end_band(c.ms, side, end->second);
+            add_groups(i, groups, middle_aim(band, c.ms), band, "sp_end", end->first, true);
+            continue;
         }
 
-        // A chord paid inside, before an end a lead moved earlier, is judged
-        // by that end when its own time is after it: SP-29 would pay a hit at
-        // its own time without Star Power.
-        bool placed = false;
+        // A chord paid inside whose own time falls after an end its anchor's
+        // lead moved earlier, without sitting on that end, has no engine
+        // owner for its time.
         for (const ReplayPayment& pay : c.paid_by) {
-            const auto an = act_number.find(pay.act_tick);
-            if (an == act_number.end()) continue;
-            const size_t a = an->second;
-            if (final_shift[a] >= 0.0 || !final_anchor[a]) continue;
+            const size_t a = act_of(pay.act_tick, i);
+            if (final_shift[a] >= 0.0) continue;
             if (chords.at(pay.act_tick) == std::optional<int>(ci)) continue;
-            const std::optional<int64_t> d = acts[a]->deact_tick();
-            if (!d) continue;
-            const double moved_end = ms_of(*d) + final_shift[a];
-            if (core::paid_by_sp_walk(offset_from_sp_end(c.ms, moved_end))) continue;
-            const std::optional<EndLink> link = final_link(a);
-            if (!link) continue;
-            const Band band = end_band(c.ms, side, moved_end);
-            add_groups(i, groups, middle_aim(band, c.ms), band, true, "inside_moved_end", a, *final_anchor[a], link);
-            placed = true;
-            break;
+            const double moved_end = ms_of(pay.deact_tick) + final_shift[a];
+            if (!core::paid_by_sp_walk(offset_from_sp_end(c.ms, moved_end)))
+                stop(chord_name(i) + " is paid inside the activation at " + tick_text(pay.act_tick) +
+                     ", and its own time falls after that activation's end as its anchor's lead moves it earlier, "
+                     "without sitting on that end; no engine owner times it");
         }
-        if (!placed) add_groups(i, groups, 0.0, std::nullopt, false, "plain");
+        if (!own_gems.empty() || waiting.empty()) add_groups(i, groups, 0.0, std::nullopt, "plain");
+        size_t group = own_gems.empty() && !waiting.empty() ? 0 : groups.size();
+        for (const auto& [w, gems] : waiting) {
+            Press p;
+            p.chord = i;
+            p.gems = gems;
+            p.aim_ms = middle_aim(w.band, c.ms);
+            p.band = w.band;
+            p.to_strict = w.to_strict;
+            p.group = group++;
+            p.rule = "same_pad_wait";
+            p.off_time = true;
+            presses.push_back(std::move(p));
+        }
     }
 
-    // ---- rooms, windows, bands and the far-press check
-    std::stable_sort(presses.begin(), presses.end(), [&](const Press& x, const Press& y) {
-        return replay.chords[x.chord].ms + x.aim_ms < replay.chords[y.chord].ms + y.aim_ms;
-    });
-    // ---- same-pad order (TM-50). The game gives a press inside the windows
-    // of two unhit notes on one pad to the earlier note, so on one pad the
-    // notes are hit in chart order. A press timed from an end read may have a
-    // band that starts before an earlier chord's press on one of its pads is
-    // judged: when the band has room after that press, the press is judged
-    // strictly after it (judge_after_ms) and aims at the floored band's
-    // middle. When it has none, and when an anchor led early lands in an
-    // earlier same-pad chord's window before that chord is judged, every
-    // earlier chord on its pads that would still be unhit moves early, in
-    // chart order (move_in_order). A chord whose time changes Star Power
-    // itself does not move (early_move_refusal): it stays put inside the run,
-    // which is placed around it, and a run that does not fit refuses the
-    // later chord, saying why. Once a chord's own time is settled, a press of
-    // it judged after that time, such as an anchor led late, moves the later
-    // same-pad chords it would take late, in chart order (move_later_in_order).
-    auto fill_sends = [&] {
-        for (PadChord& pc : pad_chords) pc.sends.clear();
-        for (const Press& p : presses) {
-            if (refused.count(p.chord) > 0) continue;
-            const double ms = replay.chords[p.chord].ms;
-            for (size_t g : p.gems)
-                pad_chords[p.chord].sends.push_back(
-                    {pad_chords[p.chord].chart_pads[g], p.judged_from_ms(ms), p.judged_to_ms(ms)});
-        }
-    };
-    std::set<int> read_after_chords;
-    for (const auto& [key, plan] : read_plan) read_after_chords.insert(key.second);
-    // The chords an SP-end step's end moves with (Activation::end_anchor_tick).
-    std::set<size_t> end_movers;
-    for (const Activation* act : acts)
-        for (size_t s = 0; s < act->sp_end_steps.size(); ++s)
-            if (const std::optional<int> x = chords.at(act->end_anchor_tick(s)); x && valid(*x))
-                end_movers.insert(static_cast<size_t>(*x));
-    std::map<size_t, std::vector<size_t>> presses_of;  // chord -> its presses
-    for (size_t k = 0; k < presses.size(); ++k) presses_of[presses[k].chord].push_back(k);
-    // The time chord `j`'s presses are judged at now (every group of a chord
-    // shares its aim).
-    auto judged_ms = [&](size_t j) { return replay.chords[j].ms + presses[presses_of.at(j).front()].aim_ms; };
-    auto pads_of = [&](size_t j) {
-        std::vector<Pad> pads;
-        for (size_t k : presses_of.at(j))
-            for (size_t g : presses[k].gems) pads.push_back(pad_chords[j].chart_pads[g]);
-        return pads;
-    };
-    // Each activation as the presses play it: from its chord's press to the
-    // one time its Star Power ends (Activation::deact_tick, SP-27 and SP-28 on
-    // docs/clone-hero/05-star-power.md), moved as its anchor's lead moves that
-    // time (SP-39), priced with the squeezed-out chord and forced points the
-    // replay used for its window. A squeezed-out chord is pressed late so it
-    // lands after that time; it never moves the end. An activation with no end
-    // has a refusal line already.
-    std::vector<SpSpan> spans;
-    for (size_t a = 0; a < acts.size(); ++a) {
-        const std::optional<int64_t> end = acts[a]->deact_tick();
-        if (!end) continue;
-        const int64_t act_tick = acts[a]->timecode.ticks();
-        double start = ms_of(act_tick);
-        if (const std::optional<int> x = chords.at(act_tick); x && presses_of.count(static_cast<size_t>(*x)) > 0)
-            start = judged_ms(static_cast<size_t>(*x));
-        SpSpan span{a, act_tick, start, ms_of(*end) + final_shift[a], final_shift[a]};
-        const auto w = std::find_if(replay.windows.begin(), replay.windows.end(),
-                                    [&](const ReplayWindowPrice& x) { return x.act_tick == act_tick; });
-        if (w != replay.windows.end()) {
-            span.squeezed_out_chord_tick = w->sqout_tick;
-            span.forced = w->forced;
-        }
-        spans.push_back(std::move(span));
-    }
-    if (spans_out) *spans_out = spans;
-    auto changes_side = [&](double planned, double judge) {
-        return std::any_of(spans.begin(), spans.end(), [&](const SpSpan& s) {
-            return judged_inside(s, planned) != judged_inside(s, judge);
-        });
-    };
-    auto facts_of = [&](size_t j) {
-        EarlyMoveFacts f;
-        const ReplayChord& e = replay.chords[j];
-        f.chord = e.index;
-        const auto it = presses_of.find(j);
-        f.pressed = it != presses_of.end() && refused.count(j) == 0;
-        if (f.pressed)
-            for (size_t q : it->second)
-                if (std::string(presses[q].rule) != "plain") {
-                    f.rule = presses[q].rule;
-                    break;
-                }
-        f.activates = act_number.count(e.tick) > 0;
-        f.end_read = read_after_chords.count(static_cast<int>(j)) > 0;
-        f.on_end = final_ends.count(e.tick) > 0;
-        f.moves_end = end_movers.count(j) > 0;
-        return f;
-    };
-    // Chord `j` judged at `t`: every press of it aims there, and the check
-    // sees its pads sent at that time.
-    auto place_chord = [&](size_t j, double t) {
-        pad_chords[j].sends.clear();
-        for (size_t q : presses_of.at(j)) {
-            presses[q].aim_ms = t - replay.chords[j].ms;
-            presses[q].checked = true;  // it now may meet its own earlier chords
-            for (size_t g : presses[q].gems) pad_chords[j].sends.push_back({pad_chords[j].chart_pads[g], t, t});
-        }
-    };
-    // Every chord a run has moved, and the time it is judged at once moved.
-    std::map<size_t, double> moved_to;
-    // The earliest and latest chord `j`'s presses may be judged.
-    auto judge_range = [&](size_t j) {
-        const double ms = replay.chords[j].ms;
-        double from = std::numeric_limits<double>::infinity();
-        double to = -std::numeric_limits<double>::infinity();
-        for (size_t q : presses_of.at(j)) {
-            from = std::min(from, presses[q].judged_from_ms(ms));
-            to = std::max(to, presses[q].judged_to_ms(ms));
-        }
-        return std::pair<double, double>{from, to};
-    };
-    // A press timed from an end read, whose band its own pass below floors
-    // after the earlier same-pad presses.
-    auto floors_own_band = [&](size_t j) {
-        const std::vector<size_t>& qs = presses_of.at(j);
-        return std::any_of(qs.begin(), qs.end(), [&](size_t q) { return presses[q].banded && presses[q].link; });
-    };
-    // What a run saves of each chord it moves, so a refused run puts every
-    // chord back where it was.
-    struct Saved {
-        size_t chord;
-        double judged_ms;  // before this run
-        std::vector<std::pair<double, bool>> presses;  // each press's aim and checked
-        std::vector<PadSend> sends;
-    };
-    auto save = [&](size_t j) {
-        Saved s{j, judged_ms(j), {}, pad_chords[j].sends};
-        for (size_t q : presses_of.at(j)) s.presses.push_back({presses[q].aim_ms, presses[q].checked});
-        return s;
-    };
-    auto undo = [&](const std::vector<Saved>& saved) {
-        for (auto s = saved.rbegin(); s != saved.rend(); ++s) {
-            const std::vector<size_t>& qs = presses_of.at(s->chord);
-            for (size_t k = 0; k < qs.size(); ++k) {
-                presses[qs[k]].aim_ms = s->presses[k].first;
-                presses[qs[k]].checked = s->presses[k].second;
-            }
-            pad_chords[s->chord].sends = s->sends;
-        }
-    };
-    auto names_of = [&](const std::vector<size_t>& list) {
-        std::string out;
-        for (size_t m : list) out += (out.empty() ? "" : ", ") + std::to_string(replay.chords[m].index);
-        return out;
-    };
-    // A moved run's chords whose move takes a Star Power phrase's last note
-    // across an activation's start or end: the reason the first one may not
-    // move, or unset.
-    auto phrase_refusal = [&](size_t m, double t, bool late) {
-        EarlyMoveFacts f = facts_of(m);
-        f.late = late;
-        f.phrase_changes_side = replay.chords[m].is_sp_phrase_end && changes_side(replay.chords[m].ms, t);
-        return early_move_refusal(f);
-    };
-    // Moves the earlier chords a press of chord `i` needs hit before it,
-    // starting with `first`, so each is judged strictly after the one before
-    // it in chart order and the last by `to_ms`, the latest that press may be
-    // judged. A moved chord's own earlier same-pad chords that would still be
-    // unhit join the run, and so do the ones `target_blocker` still names for
-    // the press itself, as far back as needed. A chord whose time changes
-    // Star Power itself (early_move_refusal) stays put inside the run, and the
-    // chords around it are placed before and after it (span_judge_times).
-    // Unset when the run is placed; else the line that refuses chord `i`,
-    // starting with `need`, and every chord is back where it was.
-    auto move_in_order = [&](size_t i, double to_ms, size_t first,
-                             const std::function<std::optional<size_t>()>& target_blocker,
-                             const std::string& need) -> std::optional<std::string> {
-        std::vector<Saved> saved;
-        std::vector<size_t> members;  // chart places, in chart order
-        std::map<size_t, std::string> kept;  // members that stay put, and why
-        auto refuse = [&](const std::string& why) -> std::optional<std::string> {
-            undo(saved);
-            return need + "; " + why;
-        };
-        std::optional<size_t> next = first;
-        for (size_t tries = 0; next; ++tries) {
-            const size_t j = *next;
-            next.reset();
-            if (tries > i || std::find(members.begin(), members.end(), j) != members.end())
-                return refuse("chord " + std::to_string(replay.chords[j].index) +
-                              " still lies in its way after the earlier chords " + names_of(members) + " moved");
-            const EarlyMoveFacts fj = facts_of(j);
-            if (!fj.pressed) return refuse(*early_move_refusal(fj));
-            if (std::optional<std::string> why = early_move_refusal(fj))
-                kept[j] = *why;
-            else
-                saved.push_back(save(j));
-            members.insert(std::upper_bound(members.begin(), members.end(), j), j);
-            std::vector<SpanSlot> span;
-            for (size_t m : members) {
-                if (kept.count(m) > 0) {
-                    const auto [from, to] = judge_range(m);
-                    span.push_back(SpanSlot{from, to, true});
-                    continue;
-                }
-                const auto was = std::find_if(saved.begin(), saved.end(), [&](const Saved& x) { return x.chord == m; });
-                span.push_back(SpanSlot{first_judge_ms(replay.chords[m].ms, sides[m]),
-                                        std::min(last_judge_ms(replay.chords[m].ms, sides[m]), was->judged_ms),
-                                        false});
-            }
-            const std::optional<std::vector<double>> times = span_judge_times(span, to_ms);
-            if (!times) {
-                std::string around;
-                for (const auto& [m, why] : kept)
-                    around += "; chord " + std::to_string(replay.chords[m].index) + " stays put, judged from " +
-                              std::to_string(judge_range(m).first) + " to " + std::to_string(judge_range(m).second) +
-                              " ms, because " + why;
-                return refuse("the earlier chords " + names_of(members) + " on its pads cannot all be judged before " +
-                              std::to_string(to_ms) + " ms in chart order, each inside its own window, no later "
-                              "than it is judged now, and strictly after the one before it" + around);
-            }
-            for (size_t k = 0; k < members.size(); ++k)
-                if (kept.count(members[k]) == 0) place_chord(members[k], (*times)[k]);
-            for (size_t k = 0; k < members.size(); ++k)
-                if (kept.count(members[k]) == 0)
-                    if (std::optional<std::string> why = phrase_refusal(members[k], (*times)[k], false))
-                        return refuse(*why);
-            // A moved chord now lands earlier, maybe inside the window of an
-            // earlier chord on one of its pads that is still unhit then.
-            for (size_t k = members.size(); k-- > 0 && !next;) {
-                const size_t m = members[k];
-                if (kept.count(m) > 0) continue;
-                const double t = (*times)[k];
-                const std::vector<Pad> pads = pads_of(m);
-                const std::optional<std::string> r = far_press_refusal(pad_chords, m, t, t, pads);
-                if (!r) continue;
-                const std::optional<SamePadFloor> b = same_pad_floor(pad_chords, m, Band{t, t, false}, pads);
-                if (!b) return refuse(*r);
-                next = b->place;
-            }
-            if (!next) next = target_blocker();
-        }
-        for (size_t m : members)
-            if (kept.count(m) == 0) moved_to[m] = judged_ms(m);
-        return std::nullopt;
-    };
-    // A chord refused by a run, and the line that says why.
-    struct RunRefusal {
-        size_t chord = 0;
-        std::string line;
-    };
-    // Moves the later chords a press of chord `i` judged after its own time
-    // would take: on one pad the game gives a press to the earliest unhit
-    // note whose window holds it (TM-50), so a later same-pad chord pressed
-    // no later than chord `i` is judged would hit chord `i`'s note instead.
-    // Each such chord moves late, in chart order, strictly after chord `i`'s
-    // latest judge time and the one before it, inside its own window; a moved
-    // chord's other gems move with it, and the later chords it would take in
-    // turn join the run, as far forward as needed. A later chord on its pads
-    // that another rule times (early_move_refusal names why) stays put in the
-    // span, and the run is placed around it (span_judge_times). The run ends
-    // before the next later press on its pads: for a press timed from an end
-    // read, before its band's end, since its own pass floors that band after
-    // the run; for any other, before the earliest it may be judged. When that
-    // next press is a plain one, it joins the run while that gives the run's
-    // presses more room, the measure chain_judge_times already makes as large
-    // as it can; with no later press in reach, the run ends inside its last
-    // chord's window. Unset when nothing needs to move or the run is placed;
-    // else the chord that cannot be placed and why, and every chord is back
-    // where it was.
-    auto move_later_in_order = [&](size_t i) -> std::optional<RunRefusal> {
-        const std::pair<double, double> own = judge_range(i);
-        const double i_from = own.first;
-        const double i_to = own.second;
-        if (!(i_to > replay.chords[i].ms)) return std::nullopt;
-        const double widest_side = window_side_ms(std::nullopt, std::nullopt);
-        const std::string late_press = "chord " + std::to_string(replay.chords[i].index) +
-                                       "'s press may be judged as late as " + std::to_string(i_to) +
-                                       " ms, after its own time, and the game gives a later same-pad press "
-                                       "judged no later than that to its note";
-        std::vector<Saved> saved;
-        std::vector<size_t> members;  // chart places, in chart order
-        auto in_run = [&](size_t j) { return j == i || std::find(members.begin(), members.end(), j) != members.end(); };
-        auto stays_put = [&](size_t j) {
-            EarlyMoveFacts f = facts_of(j);
-            f.late = true;
-            return early_move_refusal(f);
-        };
-        // The later chords, past chord `i`, on the pads of chord `i` and of
-        // `run`, that the schedule presses.
-        auto later_on_pads = [&](const std::vector<size_t>& run, double reach, const std::function<void(size_t)>& visit) {
-            std::vector<Pad> run_pads = pads_of(i);
-            for (size_t m : run)
-                for (const Pad& p : pads_of(m)) run_pads.push_back(p);
-            for (size_t j = i + 1; j < n && replay.chords[j].ms - widest_side <= reach; ++j) {
-                if (refused.count(j) > 0 || presses_of.count(j) == 0) continue;
-                const std::vector<Pad> pads = pads_of(j);
-                if (std::any_of(pads.begin(), pads.end(), [&](const Pad& p) {
-                        return has_pad(run_pads, p);
-                    }))
-                    visit(j);
-            }
-        };
-        auto cap_of = [&](const std::vector<size_t>& run) {
-            double cap = i_to;
-            for (size_t m : run) cap = std::max(cap, last_judge_ms(replay.chords[m].ms, sides[m]));
-            return cap;
-        };
-        // The span for `run`: chord `i` kept, then each moved chord and each
-        // later chord on its pads that stays put, up to its last chord, in
-        // chart order.
-        struct Span {
-            std::vector<size_t> chords;
-            std::vector<SpanSlot> slots;
-        };
-        auto span_of = [&](const std::vector<size_t>& run) {
-            Span s;
-            s.chords.push_back(i);
-            s.slots.push_back(SpanSlot{i_from, i_to, true});
-            const size_t last = run.empty() ? i : run.back();
-            later_on_pads(run, cap_of(run), [&](size_t j) {
-                if (j > last) return;
-                const bool moved = std::find(run.begin(), run.end(), j) != run.end();
-                if (!moved && !stays_put(j)) return;
-                s.chords.push_back(j);
-                if (moved) {
-                    s.slots.push_back(SpanSlot{first_judge_ms(replay.chords[j].ms, sides[j]),
-                                               last_judge_ms(replay.chords[j].ms, sides[j]), false});
-                } else {
-                    const std::pair<double, double> r = judge_range(j);
-                    s.slots.push_back(SpanSlot{r.first, r.second, true});
-                }
-            });
-            return s;
-        };
-        // The next later press after `run`'s last chord, and the time the run
-        // ends before; unset chord when none is in reach.
-        struct Next {
-            std::optional<size_t> chord;
-            double before_ms = 0.0;
-        };
-        auto next_of = [&](const std::vector<size_t>& run) {
-            Next out{std::nullopt, cap_of(run)};
-            const size_t last = run.empty() ? i : run.back();
-            later_on_pads(run, out.before_ms, [&](size_t j) {
-                if (j <= last || out.chord) return;
-                const std::pair<double, double> r = judge_range(j);
-                out.chord = j;
-                out.before_ms = stays_put(j) && floors_own_band(j) ? r.second : r.first;
-            });
-            return out;
-        };
-        // The smallest room a placement leaves: from each press to the next,
-        // the earliest a kept one may be judged, and from the last to the
-        // end, and each moved press's room inside its own slot, the room
-        // chain_judge_times makes as large as it can.
-        auto room_of = [](const Span& s, const std::vector<double>& t, double before_ms) {
-            double room = before_ms - t.back();
-            for (size_t k = 1; k < t.size(); ++k) {
-                room = std::min(room, (s.slots[k].kept ? s.slots[k].from_ms : t[k]) - t[k - 1]);
-                if (!s.slots[k].kept)
-                    room = std::min({room, t[k] - s.slots[k].from_ms, s.slots[k].to_ms - t[k]});
-            }
-            return room;
-        };
-        // The chords the run as placed must take in: each later one a run
-        // chord would take, and each earlier one past chord `i` whose window a
-        // moved chord now lands in before that chord is judged.
-        auto taken_by_run = [&] {
-            std::vector<size_t> taken;
-            auto take = [&](size_t j) {
-                if (std::find(taken.begin(), taken.end(), j) == taken.end()) taken.push_back(j);
-            };
-            later_on_pads(members, cap_of(members), [&](size_t j) {
-                if (in_run(j) || stays_put(j)) return;
-                const std::pair<double, double> r = judge_range(j);
-                const std::optional<SamePadFloor> f =
-                    same_pad_floor(pad_chords, j, Band{r.first, r.second, false}, pads_of(j));
-                if (f && in_run(f->place)) take(j);
-            });
-            for (size_t m : members) {
-                const double t = judged_ms(m);
-                const std::vector<Pad> pads = pads_of(m);
-                if (!far_press_refusal(pad_chords, m, t, t, pads)) continue;
-                const std::optional<SamePadFloor> f = same_pad_floor(pad_chords, m, Band{t, t, false}, pads);
-                if (f && f->place > i && !in_run(f->place) && !stays_put(f->place)) take(f->place);
-            }
-            return taken;
-        };
-        auto join = [&](size_t j) {
-            saved.push_back(save(j));
-            members.insert(std::upper_bound(members.begin(), members.end(), j), j);
-        };
-        for (size_t tries = 0; tries <= n; ++tries) {
-            if (members.empty()) {
-                const std::vector<size_t> taken = taken_by_run();
-                if (taken.empty()) return std::nullopt;
-                for (size_t j : taken) join(j);
-                continue;
-            }
-            const Span span = span_of(members);
-            const Next next = next_of(members);
-            const std::optional<std::vector<double>> times = span_judge_times(span.slots, next.before_ms);
-            // A plain next press joins when the run gets more room with it.
-            if (next.chord && !stays_put(*next.chord)) {
-                std::vector<size_t> grown = members;
-                grown.insert(std::upper_bound(grown.begin(), grown.end(), *next.chord), *next.chord);
-                const Span wider = span_of(grown);
-                const Next after = next_of(grown);
-                const std::optional<std::vector<double>> t = span_judge_times(wider.slots, after.before_ms);
-                if (t && (!times || room_of(wider, *t, after.before_ms) > room_of(span, *times, next.before_ms))) {
-                    join(*next.chord);
-                    continue;
-                }
-            }
-            if (!times) {
-                undo(saved);
-                for (size_t k = 1; k < span.chords.size(); ++k)
-                    if (span.slots[k].kept)
-                        return RunRefusal{span.chords[k],
-                                          late_press + ", so the later chords " + names_of(members) +
-                                              " on its pads move late, and they cannot all be judged after it in "
-                                              "chart order, each inside its own window and strictly after the one "
-                                              "before it, around chord " + std::to_string(replay.chords[span.chords[k]].index) +
-                                              ", which stays put: " + *stays_put(span.chords[k])};
-                if (next.chord && stays_put(*next.chord))
-                    return RunRefusal{*next.chord,
-                                      late_press + ", so the later chords " + names_of(members) +
-                                          " on its pads move late, and they cannot all be judged after it and "
-                                          "before " + std::to_string(next.before_ms) + " ms, when chord " +
-                                          std::to_string(replay.chords[*next.chord].index) +
-                                          "'s press must follow them, in chart order, each inside its own window "
-                                          "and strictly after the one before it; " + *stays_put(*next.chord)};
-                // The first chord whose window closes by then cannot be
-                // judged after it at all; else the run is too dense, and its
-                // last chord is the one left without room.
-                size_t worst = members.back();
-                for (size_t m : members)
-                    if (last_judge_ms(replay.chords[m].ms, sides[m]) <= i_to) {
-                        worst = m;
-                        break;
-                    }
-                return RunRefusal{worst, late_press + ", so the later chords " + names_of(members) +
-                                             " on its pads move late, and they cannot all be judged after it in "
-                                             "chart order, each inside its own window and strictly after the one "
-                                             "before it: chord " + std::to_string(replay.chords[worst].index) +
-                                             " is left without room"};
-            }
-            for (size_t k = 1; k < span.chords.size(); ++k)
-                if (!span.slots[k].kept) place_chord(span.chords[k], (*times)[k]);
-            for (size_t k = 1; k < span.chords.size(); ++k)
-                if (!span.slots[k].kept)
-                    if (std::optional<std::string> why = phrase_refusal(span.chords[k], (*times)[k], true)) {
-                        undo(saved);
-                        return RunRefusal{span.chords[k], late_press + "; " + *why};
-                    }
-            // Placed, the run may now take later chords it did not before.
-            const std::vector<size_t> taken = taken_by_run();
-            if (taken.empty()) {
-                for (size_t m : members) moved_to[m] = judged_ms(m);
-                return std::nullopt;
-            }
-            for (size_t j : taken) join(j);
-        }
-        undo(saved);
-        return RunRefusal{members.back(), late_press + ", and the later chords " + names_of(members) +
-                                              " it takes keep taking more"};
-    };
-    fill_sends();
-    for (const auto& entry : presses_of) {
-        // Named, not bound, so the lambdas below may capture it (C++17).
-        const size_t i = entry.first;
-        const std::vector<size_t>& ks = entry.second;
-        if (refused.count(i) > 0) continue;
-        const ReplayChord& c = replay.chords[i];
-        const std::vector<Pad> pads = pads_of(i);
-        // One floor for the whole chord, the latest any of its timed presses
-        // must wait for, so every group of it, and a late gem that joins one,
-        // waits the same.
-        std::optional<double> floor;
-        std::optional<std::string> refusal;
-        bool banded = false;
-        for (size_t k : ks) {
-            if (!presses[k].banded || !presses[k].link) continue;
-            banded = true;
-            const Band band = presses[k].band;
-            // The earlier chord the band ends before, while it is unhit.
-            auto blocker = [&]() -> std::optional<size_t> {
-                const std::optional<SamePadFloor> f = same_pad_floor(pad_chords, i, band, pads);
-                if (f && band_empty(floored_band(band, f->after_ms))) return f->place;
-                return std::nullopt;
-            };
-            if (const std::optional<size_t> b = blocker()) {
-                const std::optional<SamePadFloor> f = same_pad_floor(pad_chords, i, band, pads);
-                refusal = move_in_order(
-                    i, band.to_ms, *b, blocker,
-                    "chord " + std::to_string(c.index) + "'s band, from " + std::to_string(band.from_ms) + " to " +
-                        std::to_string(band.to_ms) + " ms, ends before the earlier chord " +
-                        std::to_string(replay.chords[*b].index) + "'s press on the same pad may be judged (" +
-                        std::to_string(f->after_ms) +
-                        " ms), and the game gives a press inside both windows to the earlier note");
-                if (refusal) break;
-            }
-            if (const std::optional<SamePadFloor> f = same_pad_floor(pad_chords, i, band, pads))
-                floor = std::max(floor.value_or(f->after_ms), f->after_ms);
-        }
-        // A press aimed at a point the check reads, such as an anchor led
-        // early, that lands inside an earlier same-pad chord's window before
-        // that chord's press may be judged.
-        const bool point = !banded && std::any_of(ks.begin(), ks.end(), [&](size_t k) { return presses[k].checked; });
-        if (!refusal && point) {
-            const double t = judged_ms(i);
-            auto blocker = [&]() -> std::optional<size_t> {
-                if (!far_press_refusal(pad_chords, i, t, t, pads)) return std::nullopt;
-                const std::optional<SamePadFloor> f = same_pad_floor(pad_chords, i, Band{t, t, false}, pads);
-                if (!f) return std::nullopt;  // the far-press check below refuses it, saying why
-                return f->place;
-            };
-            if (const std::optional<size_t> b = blocker()) {
-                const std::optional<SamePadFloor> f = same_pad_floor(pad_chords, i, Band{t, t, false}, pads);
-                refusal = move_in_order(
-                    i, t, *b, blocker,
-                    "a press of chord " + std::to_string(c.index) + " judged at " + std::to_string(t) +
-                        " ms lands inside the window of the earlier chord " +
-                        std::to_string(replay.chords[*b].index) + " on the same pad, whose press may be judged " +
-                        "as late as " + std::to_string(f->after_ms) +
-                        " ms, and the game gives a press inside both windows to the earlier note");
-            }
-        }
-        if (refusal) {
-            refuse_chord(i, std::move(*refusal));
-            fill_sends();
-            continue;
-        }
-        if (floor) {
-            for (size_t k : ks) {
-                Press& p = presses[k];
-                if (!p.banded || !p.link) continue;
-                if (band_empty(floored_band(p.band, *floor))) {
-                    refusal = "chord " + std::to_string(c.index) + " must be judged after " +
-                              std::to_string(*floor) +
-                              " ms, when an earlier chord's press on the same pad may be judged, but one of its "
-                              "groups' band ends at " + std::to_string(p.band.to_ms) + " ms";
-                    break;
-                }
-            }
-            if (refusal) {
-                refuse_chord(i, std::move(*refusal));
-                fill_sends();
-                continue;
-            }
-            for (size_t k : ks) {
-                Press& p = presses[k];
-                if (!p.banded || !p.link) continue;
-                p.band = floored_band(p.band, *floor);
-                p.aim_ms = middle_aim(p.band, c.ms);
-                p.judge_after_ms = *floor;
-            }
-            fill_sends();
-        }
-        // With its own time settled, a press judged after it moves the later
-        // same-pad chords it would take. Each refusal drops one later chord,
-        // so this runs at most once per chord, plus one.
-        while (std::optional<RunRefusal> r = move_later_in_order(i)) {
-            refuse_chord(r->chord, std::move(r->line));
-            fill_sends();
-        }
-    }
-    std::stable_sort(presses.begin(), presses.end(), [&](const Press& x, const Press& y) {
-        return replay.chords[x.chord].ms + x.aim_ms < replay.chords[y.chord].ms + y.aim_ms;
-    });
-
-    // A press with no room is not written: its chord is refused, naming the
-    // stretch and why it is empty (the user's answer to Stop ST1, PF3 of
-    // docs/superpowers/plans/2026-11-26-probe-miss-fixes.md). A banded press's
-    // stretch is its band; any other press's is its chord's window, and its
-    // room there is press_room_ms, the row's room_ms.
+    // ---- a press aimed off its chord's time keeps the pay Hydra's path gave
+    // Each window is asked the replay's own question (core::paid_by_sp, with
+    // the values replay_path priced it with, ReplayWindowPrice) at the press's
+    // judge time, against the window's end as its anchor's lead moves it. A
+    // window that opened by the chord's tick may pay it; an answer that
+    // differs from the chord's paid_by has no engine owner.
     for (const Press& p : presses) {
-        if (refused.count(p.chord) > 0) continue;
+        if (!p.off_time) continue;
         const ReplayChord& c = replay.chords[p.chord];
-        const double side = sides[p.chord];
-        const std::string who = "chord " + std::to_string(c.index) + "'s " + p.rule + " press";
-        if (p.banded && (band_empty(p.band) || !(p.band.to_ms > p.band.from_ms))) {
-            refuse_chord(p.chord, who + " has no room: its band runs from " + std::to_string(p.band.from_ms) +
-                                      " to " + std::to_string(p.band.to_ms) + " ms, " +
-                                      (band_empty(p.band) ? "so it holds no judge time" : "a single judge time") +
-                                      ", so no aim is clear of both its edges");
-            continue;
+        const double judge = c.ms + p.aim_ms;
+        for (const ReplayWindowPrice& w : replay.windows) {
+            if (c.tick < w.act_tick) continue;
+            const size_t a = act_of(w.act_tick, p.chord);
+            const double offset = offset_from_sp_end(judge, w.deact_ms + final_shift[a]);
+            const bool paid =
+                core::paid_by_sp(offset, c.sp_value, c.sqout_sp_value, core::sqout_position(c.tick, w.sqout_tick),
+                                 rules.backend_leeway_ms, forced_on(w.forced, c.tick));
+            const bool listed = std::any_of(c.paid_by.begin(), c.paid_by.end(), [&](const ReplayPayment& x) {
+                return x.act_tick == w.act_tick && x.deact_tick == w.deact_tick;
+            });
+            if (paid != listed)
+                stop(chord_name(p.chord) + "'s " + p.rule + " press judged at " + std::to_string(judge) +
+                     " ms is " + (paid ? "paid" : "not paid") + " by the activation at " + tick_text(w.act_tick) +
+                     ", and Hydra's path " + (listed ? "pays" : "does not pay") +
+                     " it there; no engine owner prices the move");
         }
-        if (!(press_room_ms(p.aim_ms, side) > 0.0))
-            refuse_chord(p.chord, who + " has no room: it is aimed at " + std::to_string(c.ms + p.aim_ms) +
-                                      " ms, and its window runs from " + std::to_string(first_judge_ms(c.ms, side)) +
-                                      " to " + std::to_string(last_judge_ms(c.ms, side)) +
-                                      " ms, so the aim is on or past the window's edge");
     }
 
-    // A refused press drops its whole chord, and a dropped chord no longer
-    // hits its own notes, which can leave a later press inside an unhit
-    // window. So the check runs again on what is left until it refuses
-    // nothing more: each pass that refuses drops at least one chord, so it
-    // runs at most once per chord, plus one.
-    // A press timed from the end read after a chord, such as a squeeze timed
-    // from its anchor's lead, loses that timing when the chord is refused:
-    // the chord is not pressed, so the read it was planned on never happens.
-    // Its own chord is refused with it, in the same passes.
-    for (bool more = true; more;) {
-        more = false;
-        for (const Press& p : presses) {
-            if (refused.count(p.chord) > 0 || !p.read_after) continue;
-            if (*p.read_after < 0 || refused.count(static_cast<size_t>(*p.read_after)) == 0) continue;
-            refuse_chord(p.chord, "chord " + std::to_string(replay.chords[p.chord].index) + "'s " + p.rule +
-                                      " press is timed from the end read after chord " +
-                                      std::to_string(*p.read_after) +
-                                      ", and that chord is refused, so it is not pressed");
-            more = true;
-        }
-        for (PadChord& pc : pad_chords) pc.sends.clear();
-        for (const Press& p : presses) {
-            if (refused.count(p.chord) > 0) continue;
-            const double ms = replay.chords[p.chord].ms;
-            for (size_t g : p.gems)
-                pad_chords[p.chord].sends.push_back(
-                    {pad_chords[p.chord].chart_pads[g], p.judged_from_ms(ms), p.judged_to_ms(ms)});
-        }
-        // A press the check does not read in full, such as a plain press at
-        // its own time, is still checked against the earlier presses: one
-        // judged late would take it (TM-50).
-        for (const Press& p : presses) {
-            if (p.gems.empty() || refused.count(p.chord) > 0) continue;
-            std::vector<Pad> pads;
-            for (size_t g : p.gems) pads.push_back(pad_chords[p.chord].chart_pads[g]);
-            const double ms = replay.chords[p.chord].ms;
-            if (std::optional<std::string> r =
-                    far_press_refusal(pad_chords, p.chord, p.judged_from_ms(ms), p.judged_to_ms(ms), pads,
-                                      p.judge_after_ms, !p.checked)) {
-                refuse_chord(p.chord, std::move(*r));
-                more = true;
-            }
-        }
+    // ---- the guard: on each pad, every press inside its own window and
+    // strictly after the one before it in chart order
+    // (pad_press_order_failure, the one home of TM-50).
+    std::map<uint32_t, std::vector<PlacedHit>> by_pad;
+    for (const Press& p : presses) {
+        const Chord::NoteList notes = chords.chords[p.chord].note_list(true);
+        for (size_t g : p.gems)
+            by_pad[lane_bit(notes[g])].push_back(
+                PlacedHit{static_cast<int>(p.chord), replay.chords[p.chord].ms + p.aim_ms, {}});
     }
+    for (const auto& [pad, hits] : by_pad)
+        if (const std::optional<int> f = pad_press_order_failure(chords, hits))
+            stop(chord_name(static_cast<size_t>(*f)) + "'s press on pad " + std::to_string(pad) +
+                 " is outside its own window or not strictly after the press before it on that pad in chart order "
+                 "(pad_press_order_failure)");
+
+    std::stable_sort(presses.begin(), presses.end(), [&](const Press& x, const Press& y) {
+        return replay.chords[x.chord].ms + x.aim_ms < replay.chords[y.chord].ms + y.aim_ms;
+    });
     nlohmann::json press_list = nlohmann::json::array();
     for (const Press& p : presses) {
-        if (refused.count(p.chord) > 0) continue;  // a refused far press is never written
         const ReplayChord& c = replay.chords[p.chord];
         const double side = sides[p.chord];
+        nlohmann::json band = band_json(p.band);
+        band["to_strict"] = p.to_strict;
         nlohmann::json row{{"chord", c.index},
                            {"gems", p.gems},
                            {"aim_ms", p.aim_ms},
                            {"group", p.group},
                            {"follows", p.follows ? nlohmann::json(*p.follows) : nlohmann::json(nullptr)},
-                           {"band", band_json(p.band)},
+                           {"band", band},
                            {"window_from_ms", first_judge_ms(c.ms, side)},
                            {"window_to_ms", last_judge_ms(c.ms, side)},
                            {"rule", p.rule},
@@ -1798,34 +769,12 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                            {"room_ms", press_room_ms(p.aim_ms, side)}};
         press_list.push_back(std::move(row));
     }
-    for (size_t i = 0; i < n; ++i) chord_list[i]["refused"] = refused.count(i) > 0;
-
-    // Each moved chord whose Star Power pay the move changes, at the points
-    // the engine prices that pay at (pay_changes).
-    nlohmann::json overage = nlohmann::json::array();
-    int64_t overage_points = 0;
-    for (const auto& [j, judge] : moved_to) {
-        if (refused.count(j) > 0) continue;
-        const ReplayChord& e = replay.chords[j];
-        for (const PayChange& pc : pay_changes(e.ms, judge, spans, e, rules.backend_leeway_ms)) {
-            overage.push_back(nlohmann::json{{"chord", e.index},
-                                             {"planned_judge_ms", e.ms},
-                                             {"judge_ms", judge},
-                                             {"activation", pc.activation},
-                                             {"pay", pc.into_sp ? "into_sp" : "out_of_sp"},
-                                             {"points", pc.points}});
-            overage_points += pc.points;
-        }
-    }
 
     return nlohmann::json{{"hydra_replay_build", replay_build()},
                           {"constants", constants_json()},
                           {"activations", act_list},
                           {"chords", chord_list},
-                          {"presses", press_list},
-                          {"refusals", refusals},
-                          {"overage", overage},
-                          {"overage_points", overage_points}};
+                          {"presses", press_list}};
 }
 
 // ---- the command's refusals ------------------------------------------------
