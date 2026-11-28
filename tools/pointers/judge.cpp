@@ -237,12 +237,12 @@ std::string Judge::broken(const std::string& written_name) {
         [&](const std::string& k) { return file_part(k) == base; },
     };
     for (const auto& test : tests) {
-        std::vector<std::string> near;
+        std::vector<std::string> matches;
         for (const auto& [key, shown] : index())
-            if (test(key)) near.push_back(shown);
-        if (near.empty()) continue;
-        std::string out = "found at " + near[0];
-        if (near.size() > 1) out += " and " + std::to_string(near.size() - 1) + " more";
+            if (test(key)) matches.push_back(shown);
+        if (matches.empty()) continue;
+        std::string out = "found at " + matches[0];
+        if (matches.size() > 1) out += " and " + std::to_string(matches.size() - 1) + " more";
         return out;
     }
     if (old_names().count(base)) return "retired";
