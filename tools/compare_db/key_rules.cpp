@@ -1,7 +1,6 @@
 #include "key_rules.h"
 
 #include <algorithm>
-#include <cctype>
 #include <utility>
 #include <vector>
 
@@ -59,24 +58,17 @@ bool contains(const std::vector<std::string>& names, const std::string& name) {
     return std::find(names.begin(), names.end(), name) != names.end();
 }
 
-std::string upper(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return s;
-}
-
 // The file's name for itself in an error: A or B.
 const char* shown(const char* schema) { return std::string(schema) == kSchemaA ? "A" : "B"; }
 
 // The columns of the one UNIQUE constraint `table` declares in one file, in
-// the constraint's order. A table with an INTEGER PRIMARY KEY has its number
-// as that key, so the UNIQUE constraint is what the file says tells two of
-// its rows apart.
+// the constraint's order. The table's number is its whole primary key, so the
+// UNIQUE constraint is what the file says tells two of its rows apart.
 std::vector<std::string> unique_columns(const FilePair& pair, const char* schema, const NumberedTable& numbered) {
     const std::string table = numbered.table;
-    const auto key = text_rows(pair, "SELECT name, type FROM pragma_table_info(?1, ?2) WHERE pk > 0", {table, schema});
-    if (key.size() != 1 || key[0][0] != numbered.id_column || upper(key[0][1]) != "INTEGER")
+    if (primary_key(pair, schema, table) != std::vector<std::string>{numbered.id_column})
         throw CompareError(table + " in file " + shown(schema) + ": " + numbered.id_column +
-                           " is not the table's INTEGER PRIMARY KEY, so its rows can't be matched");
+                           " is not the table's whole primary key, so its rows can't be matched");
     const auto indexes =
         text_rows(pair, "SELECT name FROM pragma_index_list(?1, ?2) WHERE origin = 'u'", {table, schema});
     if (indexes.size() != 1)

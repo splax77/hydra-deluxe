@@ -23,7 +23,7 @@ namespace compare_db {
 // A table whose rows the file numbers for itself.
 struct NumberedTable {
     const char* table;          // the table that hands out the numbers
-    const char* id_column;      // its INTEGER PRIMARY KEY, the number
+    const char* id_column;      // its whole primary key, the number
     const char* referenced_as;  // the column other tables hold the number in
 };
 
@@ -43,7 +43,7 @@ inline constexpr NumberedTable kNumberedTables[] = {
 // columns of the row it names, each called `<column>.<unique column>` (for
 // instance `profile_id.chartmode`), in its compared values and in its key.
 // Throws CompareError when the files can't be matched this way: a numbered
-// table whose number is not its INTEGER PRIMARY KEY, that has no single
+// table whose number is not its whole primary key, that has no single
 // UNIQUE constraint, or whose UNIQUE columns differ between the files, or a
 // table holding the number when only one file has the numbered table.
 TableSpec keyed_spec(const FilePair& pair, const std::string& table);
