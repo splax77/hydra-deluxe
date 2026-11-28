@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "album.h"
+#include "audio_chart_fixtures.h"  // write_text_file
 #include "endscreen.h"
 #include "refs.h"
 #include "temp_util.h"
@@ -19,9 +20,7 @@
 
 namespace {
 
-void write_text(const std::string& path, const std::string& text) {
-    testtemp::write_bytes(path, std::vector<uint8_t>(text.begin(), text.end()));
-}
+using audiochart::write_text_file;
 
 // A refs.json with one case per (name, video) pair, each expecting a loss
 // count, so the runner has something it would compare.
@@ -32,7 +31,7 @@ std::string refs_file(const std::string& dir, const std::vector<std::pair<std::s
         doc["cases"].push_back({{"name", name}, {"video", video}, {"flags", nlohmann::ordered_json::array()},
                                 {"losses", 1}});
     const std::string path = hydra::join_folder(dir, "refs.json");
-    write_text(path, doc.dump());
+    write_text_file(path, doc.dump());
     return path;
 }
 
@@ -59,7 +58,7 @@ TEST_CASE("refs fails a case whose run stops, carrying the reason") {
     const std::string dir = testtemp::temp_dir("fcvideo_refs_stop");
     // Any file that exists stands as the video: the runner below never reads it.
     const std::string video = hydra::join_folder(dir, "present.mkv");
-    write_text(video, "x");
+    write_text_file(video, "x");
     const auto cases = fcvideo::load_refs(refs_file(dir, {{"stops", video}}));
     const auto results = fcvideo::run_refs(cases, {}, false, [](const fcvideo::RefCase&, bool) -> fcvideo::CaseRun {
         throw std::runtime_error("ffmpeg not found");
@@ -107,10 +106,10 @@ TEST_CASE("album songs take their names from the song.ini beside the album chart
     const std::string first = hydra::join_folder(root, "First");
     for (const std::string& d : {album, closer, farther, first})
         std::filesystem::create_directories(hydra::os_path(d));
-    write_text(hydra::join_folder(album, "song.ini"), "[song]\nname = The Album\ntrack = 1\n");
-    write_text(hydra::join_folder(first, "song.ini"), "[song]\nname = Opener\ntrack = 1\n");
-    write_text(hydra::join_folder(closer, "song.ini"), "[song]\nname = Near\ntrack = 2\nsong_length = 100500\n");
-    write_text(hydra::join_folder(farther, "song.ini"), "[song]\nname = Far\ntrack = 2\nsong_length = 150000\n");
+    write_text_file(hydra::join_folder(album, "song.ini"), "[song]\nname = The Album\ntrack = 1\n");
+    write_text_file(hydra::join_folder(first, "song.ini"), "[song]\nname = Opener\ntrack = 1\n");
+    write_text_file(hydra::join_folder(closer, "song.ini"), "[song]\nname = Near\ntrack = 2\nsong_length = 100500\n");
+    write_text_file(hydra::join_folder(farther, "song.ini"), "[song]\nname = Far\ntrack = 2\nsong_length = 150000\n");
 
     std::vector<fcvideo::AlbumSong> songs(3);
     songs[0].number = 1;
