@@ -677,8 +677,14 @@ std::string python_float_text(double v) {
     std::string digits = sci.substr(0, e);
     digits.erase(std::remove(digits.begin(), digits.end(), '.'), digits.end());
     const int exp = std::atoi(sci.c_str() + e + 1);
+    // Python's repr writes a float in plain digits from 1e-4 up to below 1e16
+    // and with an exponent outside that (format_float_short in CPython's
+    // Python/pystrtod.c, with float_repr_style "short"). These two exponents
+    // are that rule's own, not a figure of this tool.
+    constexpr int kPlainFromExponent = -4;
+    constexpr int kPlainBelowExponent = 16;
     std::string out;
-    if (exp >= -4 && exp < 16) {
+    if (exp >= kPlainFromExponent && exp < kPlainBelowExponent) {
         if (exp >= 0) {
             std::string whole = digits.substr(0, std::min<size_t>(digits.size(), static_cast<size_t>(exp) + 1));
             while (whole.size() < static_cast<size_t>(exp) + 1) whole += '0';
@@ -688,8 +694,11 @@ std::string python_float_text(double v) {
             out = "0." + std::string(static_cast<size_t>(-exp - 1), '0') + digits;
         }
     } else {
+        // The exponent has at least two digits, as C's printf writes it.
+        std::string exp_digits = std::to_string(std::abs(exp));
+        if (exp_digits.size() == 1) exp_digits.insert(0, "0");
         out = digits.substr(0, 1) + (digits.size() > 1 ? "." + digits.substr(1) : "") + "e" + (exp < 0 ? "-" : "+") +
-              (std::abs(exp) < 10 ? "0" : "") + std::to_string(std::abs(exp));
+              exp_digits;
     }
     return (neg ? "-" : "") + out;
 }

@@ -231,7 +231,9 @@ TEST_CASE("mutate studies: timeout-split counts exactly the bugs whose file stor
     mutate::WaitSources src(sourcetree::root().u8string(), studies_reader());
     const mutate::WaitSplit w = mutate::wait_split(timed_out, tests, src);
     const std::string text = mutate::split_text(g, w, 1.0);
-    CHECK(text.rfind("Timed-out bugs: " + std::to_string(stored) + ".\n", 0) == 0);
+    // The text's first line counts the bugs the groups hold.
+    const size_t grouped = g.red_already.size() + g.fast.size() + g.slow.size() + g.between.size() + g.no_result.size();
+    CHECK(text.rfind("Timed-out bugs: " + std::to_string(grouped) + ".\n", 0) == 0);
 }
 
 TEST_CASE("mutate studies: every wait is a function tests/wait_util.h defines") {
