@@ -97,6 +97,9 @@ private:
     std::unique_ptr<CatFileBatch> files_;
 };
 
+// A program's stdout as lines, in the form run_git returns them.
+std::vector<std::string> split_lines(const std::string& out);
+
 // Runs `git -C <dir> <args>`, as Repo::git does, before a Repo exists.
 std::vector<std::string> run_git(const std::string& dir, const std::vector<std::string>& args);
 

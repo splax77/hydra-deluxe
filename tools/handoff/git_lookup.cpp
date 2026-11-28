@@ -24,20 +24,6 @@ std::string trimmed(const std::string& s) {
     return s.substr(b, e - b + 1);
 }
 
-std::vector<std::string> lines_of(const std::string& out) {
-    std::vector<std::string> lines;
-    size_t at = 0;
-    while (at < out.size()) {
-        size_t nl = out.find('\n', at);
-        if (nl == std::string::npos) nl = out.size();
-        std::string line = out.substr(at, nl - at);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        lines.push_back(std::move(line));
-        at = nl + 1;
-    }
-    return lines;
-}
-
 std::string shown(const std::vector<std::string>& args) {
     std::string s = "git";
     for (const std::string& a : args) s += " " + a;
@@ -77,7 +63,7 @@ GitRun run_git(const std::string& dir, const std::vector<std::string>& args) {
 
 GitRepo::GitRepo(const std::string& folder) {
     const GitRun r = run_git(folder, {"rev-parse", "--show-toplevel"});
-    const std::vector<std::string> lines = lines_of(r.out);
+    const std::vector<std::string> lines = precheck::split_lines(r.out);
     if (r.exit_code != 0 || lines.empty() || lines.front().empty())
         throw RepoError("not inside a git work tree: " + folder + " (" + trimmed(r.err) + ")");
     root_ = lines.front();
@@ -110,7 +96,7 @@ bool GitRepo::branch_exists(std::string_view name) const {
     if (r.exit_code != 0) throw RepoError(shown(args) + " failed: " + trimmed(r.err));
     const std::string heads = "refs/heads/";
     const std::string remotes = "refs/remotes/";
-    for (const std::string& line : lines_of(r.out)) {
+    for (const std::string& line : precheck::split_lines(r.out)) {
         // A ref name holds no space, so the first space ends it, and what
         // follows is the ref it points at when it is a symbolic one.
         const size_t space = line.find(' ');

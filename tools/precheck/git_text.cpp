@@ -51,6 +51,8 @@ std::string trimmed(const std::string& s) {
     return s.substr(b, e - b + 1);
 }
 
+}  // namespace
+
 std::vector<std::string> split_lines(const std::string& out) {
     std::vector<std::string> lines;
     size_t at = 0;
@@ -64,8 +66,6 @@ std::vector<std::string> split_lines(const std::string& out) {
     }
     return lines;
 }
-
-}  // namespace
 
 struct ChildProcess::Impl {
     HANDLE process = nullptr;
