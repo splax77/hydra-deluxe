@@ -299,7 +299,7 @@ the peak below the segment heap's but made the run slower, so no setting gave
 both less memory and the CPU gain.
 
 mimalloc changed nothing stored. A fresh-database run with it, compared with
-`tools/compare_db.py` against the baseline, matched in every table: results
+table by table against the baseline, matched in every table: results
 18,811 rows, paths 90,674, path_refs 90,674, songmeta 18,811, dynamics 18,811,
 charts 19,436, meta 3, with 0 rows different. That run took 11.3 s with a peak
 of 811 MB. The report recommended not shipping it; the user chose to ship it
