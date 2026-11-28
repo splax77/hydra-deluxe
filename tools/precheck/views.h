@@ -40,8 +40,8 @@ View make_view(const std::string& text, codelex::Lang lang);
 // quotes around it. Nothing when the piece has no inside to blank.
 std::optional<std::pair<size_t, size_t>> string_inside(const std::string& text, const codelex::Piece& p);
 
-// Which lexer a file's views use: Python for is_py files, C++ for every
-// other file.
+// Which lexer a file's views use: Python for is_py files, TypeScript for
+// is_ts files, C++ for every other file.
 codelex::Lang view_lang(const std::string& path);
 
 // The views of files at revisions, each built once. Files come through the

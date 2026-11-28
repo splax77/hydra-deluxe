@@ -118,7 +118,7 @@ shows (`RecordRow::best_path_text`); nothing else picks a best path again.
 `RecordStore::save` writes a record, and `RecordStore::lookup` and
 `RecordStore::lookup_one` read one with its status. A record may instead be
 a stored failure: a chart whose own content stops the analysis
-(`remembered_failure` in src/core/error_kind.h says which kinds) is saved as
+(`remembered_failure` in src/platform/core/error_kind.h says which kinds) is saved as
 a record with no paths and its `failure_kind` and `failure_text` set, built
 by `store::failure_record` and written by the same `RecordStore::save`. Its
 song id is its file's hash, so a changed file is a new chart and is tried
@@ -411,7 +411,7 @@ src/ui/paths_tab.cpp, say why beside them.
 
 **Plain error**:
 What a failure reads as: one short sentence picked by the error's kind
-(`ErrorKind` in src/core/error_kind.h), never by its words, with the raw text
+(`ErrorKind` in src/platform/core/error_kind.h), never by its words, with the raw text
 kept for a small details line. `plain_error` in src/app/user_messages.h gives
 the sentence through the one switch, `kind_sentence`, and `plain_error_detail`
 the raw text, which is empty when the sentence already quotes it, so no screen
@@ -430,7 +430,7 @@ toolbar, the path report window and the song panel all show
 command-line tool stops instead: `app::load_tool_rules` (src/app/rules_file.h)
 loads the rules for every tool and prints `ini_file_tool_text`, the tools'
 sentence and then the loader's line. Numbers in the file are read through
-`parse_finite_number` (src/core/strutil.h), so "nan", "inf" and hex are
+`parse_finite_number` (src/platform/core/strutil.h), so "nan", "inf" and hex are
 errors (D114 item 8). What the loader refuses, and the wording it shares with
 hydra_settings.ini, is under Settings files.
 
@@ -473,7 +473,7 @@ return and the Cancel flag in one place: a run that returned whole is done
 even when a Cancel came after its last step, so a report keeps it. The click's
 analysis is the one exception, written beside its reader,
 `AppState::update_view_job` (D114 item 21). A step asked to stop throws
-`hydra::Cancelled` (src/core/error_kind.h) or a type derived from it, and a
+`hydra::Cancelled` (src/platform/core/error_kind.h) or a type derived from it, and a
 report build stopped by Cancel is marked through `ReportSlot::mark_cancelled`.
 
 **Update check**:
