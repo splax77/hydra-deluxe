@@ -19,9 +19,9 @@ reads around a press: the points the game scored between the last press and
 this one (`scored_between`, which play_chart.play_chords works out), the Star
 Power end the game stored after an activation's press (`end_read_ms`), and the
 lead a probe press asked for (`probe`, edge_probe.py); each is blank on a row
-it does not apply to. RETIME_PRESS_COLUMNS hold what the retime after an
-end read did to a timed press (`retimed`, the Press.retimed word in
-play_chart.py: late, inside or plain), blank on every other row. SEND_COLUMN
+it does not apply to. RETIME_PRESS_COLUMNS hold the `retimed` column of an
+older press log, one of the words beside play_chart.RETIMED_LATE; no new row
+writes it. SEND_COLUMN
 says whether play_chart sent the press, declined its chord or dropped it
 (play_chart.SENT, DECLINED, DROPPED). TIMING_PRESS_COLUMNS say how long each
 step of a message took, in ms, on the first row of each message, so a stall

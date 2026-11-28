@@ -166,10 +166,12 @@ class SamePadReadsTest(unittest.TestCase):
             doc = json.load(f)
         pads = {K.KIT_ELEMENTS[p].id for p in self.PADS}
         play = D.play_message(PAD_SOURCE, "GetButtonDown")
-        # A press alone on its chord, on one of PADS, with a band and window.
+        # A press alone on its chord, on one of PADS, with an aim, a band and
+        # a window. The reads below are placed from the aim.
         alone = collections.Counter(e["index"] for e in play["entries"])
         single = sorted((e for e in play["entries"]
                          if alone[e["index"]] == 1 and len(e["elements"]) == 1
+                         and e["at_ms"] is not None
                          and e["elements"][0]["id"] in pads and "band" in e
                          and "window_to_ms" in e),
                         key=lambda e: e["at_ms"])
