@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "db_compare.h"
 #include "key_rules.h"
@@ -48,7 +49,7 @@ int main() {
             continue;
         }
         if (!arg.empty() && arg[0] == '-') {
-            std::cerr << "hydra_compare_db: unknown option " << arg << "\n";
+            std::cerr << hydra::unknown_option_line(arg) << "\n";
             print_usage(std::cerr);
             return kExitError;
         }

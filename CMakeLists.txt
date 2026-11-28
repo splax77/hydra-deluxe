@@ -1047,12 +1047,12 @@ target_compile_definitions(hydra_tests PRIVATE
 
 # ---- hydra_compare_db: whether two database files hold the same rows ------
 # An upkeep tool (docs/development.md, "Proving identical results"). It reads
-# each file's own tables and columns through sqlite3 (third-party) and links
-# no Hydra library but hydra_platform, for the Unicode command line and long
-# paths; so it sees no chart and no engine (plan G4).
+# Hydra's own store files, so it links hydra_store and opens, compiles and
+# steps each query through the store's own calls; tests/layering/
+# tool_wall_exceptions.json lists it.
 add_executable(hydra_compare_db tools/compare_db/compare_db_main.cpp tools/compare_db/db_compare.cpp
     tools/compare_db/key_rules.cpp tools/compare_db/summary_only.cpp)
-target_link_libraries(hydra_compare_db PRIVATE hydra_platform sqlite3 hydra_warnings)
+target_link_libraries(hydra_compare_db PRIVATE hydra_store hydra_warnings)
 # tests/test_compare_db.cpp runs the comparison on real database files.
 target_sources(hydra_tests PRIVATE tools/compare_db/db_compare.cpp tools/compare_db/key_rules.cpp tools/compare_db/summary_only.cpp)
 

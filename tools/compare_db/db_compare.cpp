@@ -7,41 +7,20 @@
 #include <sqlite3.h>
 
 #include "core/winstr.h"
+#include "store/record_store.h"
 
 namespace compare_db {
 
-Statement::Statement(sqlite3* db, const std::string& sql) : db_(db) {
-    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt_, nullptr) != SQLITE_OK)
-        throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db));
+using hydra::store::bind_text;
+using hydra::store::prepare_read;
+using hydra::store::Stmt;
+using hydra::store::step_row;
+
+std::string column_string(sqlite3_stmt* s, int column) {
+    const unsigned char* t = sqlite3_column_text(s, column);
+    const int n = sqlite3_column_bytes(s, column);
+    return t ? std::string(reinterpret_cast<const char*>(t), static_cast<size_t>(n)) : std::string();
 }
-
-Statement::~Statement() { sqlite3_finalize(stmt_); }
-
-void Statement::bind(int index, const std::string& text) {
-    if (sqlite3_bind_text(stmt_, index, text.c_str(), -1, SQLITE_TRANSIENT) != SQLITE_OK)
-        throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db_));
-}
-
-void Statement::bind(int index, int64_t value) {
-    if (sqlite3_bind_int64(stmt_, index, value) != SQLITE_OK)
-        throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db_));
-}
-
-bool Statement::step() {
-    const int rc = sqlite3_step(stmt_);
-    if (rc == SQLITE_ROW) return true;
-    if (rc == SQLITE_DONE) return false;
-    throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db_));
-}
-
-std::string Statement::text(int column) const {
-    const unsigned char* t = sqlite3_column_text(stmt_, column);
-    return t ? reinterpret_cast<const char*>(t) : std::string();
-}
-
-int64_t Statement::integer(int column) const { return sqlite3_column_int64(stmt_, column); }
-
-int Statement::columns() const { return sqlite3_column_count(stmt_); }
 
 std::string quote_ident(const std::string& name) {
     std::string out = "\"";
@@ -69,19 +48,19 @@ bool contains(const std::vector<std::string>& names, const std::string& name) {
 namespace {
 
 int64_t single_integer(sqlite3* db, const std::string& sql) {
-    Statement s(db, sql);
-    if (!s.step()) throw CompareError("query returned no row: " + sql);
-    return s.integer(0);
+    Stmt s = prepare_read(db, sql.c_str());
+    if (!step_row(s)) throw CompareError("query returned no row: " + sql);
+    return sqlite3_column_int64(s, 0);
 }
 
 // Reads the file's table list once, so a file that is not a database fails
 // here with SQLite's own words rather than in the middle of the report.
 void check_readable(sqlite3* db, const char* schema, const std::string& shown) {
     try {
-        Statement s(db, std::string("SELECT count(*) FROM ") + schema + ".sqlite_master");
-        while (s.step()) {
+        Stmt s = prepare_read(db, (std::string("SELECT count(*) FROM ") + schema + ".sqlite_master").c_str());
+        while (step_row(s)) {
         }
-    } catch (const CompareError& e) {
+    } catch (const std::runtime_error& e) {
         throw CompareError("can't read " + shown + ": " + e.what());
     }
 }
@@ -100,11 +79,11 @@ FilePair::FilePair(const std::string& a_utf8_path, const std::string& b_utf8_pat
     // SQLITE_OPEN_READONLY without SQLITE_OPEN_URI: the path is a plain file
     // name, and ATTACH opens file B with the same flags (attachFunc in
     // sqlite3.c starts from db->openFlags), so both files are read-only.
-    // SQLite takes a UTF-8 path and hands it to the wide Windows calls, so
-    // each path goes in win32_path's form, back in UTF-8.
+    // File A opens through the store's open_sqlite. ATTACH takes file B's
+    // path as SQL text, so it goes in win32_path's form, back in UTF-8, the
+    // form open_sqlite hands SQLite for file A.
     const std::string b_path = hydra::wide_to_utf8(hydra::win32_path(b_utf8_path));
-    if (sqlite3_open_v2(hydra::wide_to_utf8(hydra::win32_path(a_utf8_path)).c_str(), &db_, SQLITE_OPEN_READONLY,
-                        nullptr) != SQLITE_OK) {
+    if (hydra::store::open_sqlite(a_utf8_path, &db_, SQLITE_OPEN_READONLY) != SQLITE_OK) {
         const std::string msg = db_ ? sqlite3_errmsg(db_) : "out of memory";
         sqlite3_close(db_);
         db_ = nullptr;
@@ -112,11 +91,13 @@ FilePair::FilePair(const std::string& a_utf8_path, const std::string& b_utf8_pat
     }
     try {
         check_readable(db_, kSchemaA, a_utf8_path);
-        Statement attach(db_, std::string("ATTACH DATABASE ?1 AS ") + kSchemaB);
-        attach.bind(1, b_path);
+        // ATTACH counts as a read for prepare_read: sqlite3_stmt_readonly is
+        // true for it (sqlite3.h), since it writes nothing to either file.
+        Stmt attach = prepare_read(db_, (std::string("ATTACH DATABASE ?1 AS ") + kSchemaB).c_str());
+        bind_text(attach, 1, b_path);
         try {
-            attach.step();
-        } catch (const CompareError&) {
+            step_row(attach);
+        } catch (const std::runtime_error&) {
             throw CompareError("can't open " + b_utf8_path + ": " + sqlite3_errmsg(db_));
         }
         check_readable(db_, kSchemaB, b_utf8_path);
@@ -130,29 +111,30 @@ FilePair::FilePair(const std::string& a_utf8_path, const std::string& b_utf8_pat
 FilePair::~FilePair() { sqlite3_close(db_); }
 
 std::vector<std::string> table_names(const FilePair& pair, const char* schema) {
-    Statement s(pair.db(), std::string("SELECT name FROM ") + schema +
-                               ".sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
-                               " ORDER BY name");
+    const std::string sql = std::string("SELECT name FROM ") + schema +
+                            ".sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
+                            " ORDER BY name";
+    Stmt s = prepare_read(pair.db(), sql.c_str());
     std::vector<std::string> names;
-    while (s.step()) names.push_back(s.text(0));
+    while (step_row(s)) names.push_back(column_string(s, 0));
     return names;
 }
 
 std::vector<std::string> column_names(const FilePair& pair, const char* schema, const std::string& table) {
-    Statement s(pair.db(), "SELECT name FROM pragma_table_info(?1, ?2) ORDER BY cid");
-    s.bind(1, table);
-    s.bind(2, std::string(schema));
+    Stmt s = prepare_read(pair.db(), "SELECT name FROM pragma_table_info(?1, ?2) ORDER BY cid");
+    bind_text(s, 1, table);
+    bind_text(s, 2, schema);
     std::vector<std::string> names;
-    while (s.step()) names.push_back(s.text(0));
+    while (step_row(s)) names.push_back(column_string(s, 0));
     return names;
 }
 
 std::vector<std::string> primary_key(const FilePair& pair, const char* schema, const std::string& table) {
-    Statement s(pair.db(), "SELECT name FROM pragma_table_info(?1, ?2) WHERE pk > 0 ORDER BY pk");
-    s.bind(1, table);
-    s.bind(2, std::string(schema));
+    Stmt s = prepare_read(pair.db(), "SELECT name FROM pragma_table_info(?1, ?2) WHERE pk > 0 ORDER BY pk");
+    bind_text(s, 1, table);
+    bind_text(s, 2, schema);
     std::vector<std::string> names;
-    while (s.step()) names.push_back(s.text(0));
+    while (step_row(s)) names.push_back(column_string(s, 0));
     return names;
 }
 
@@ -223,13 +205,16 @@ TableResult compare_table(const FilePair& pair, const TableSpec& spec, size_t ma
     if (result.rows_differ > 0 && max_keys > 0) {
         std::vector<std::string> shown;
         for (const std::string& k : key_quoted) shown.push_back("quote(" + k + ")");
-        Statement s(pair.db(), "SELECT " + join(shown, ", ") + " FROM (SELECT DISTINCT " + keys + " FROM (" +
-                                   differing + ")) ORDER BY " + keys + " LIMIT ?1");
-        s.bind(1, static_cast<int64_t>(max_keys));
+        const std::string sql = "SELECT " + join(shown, ", ") + " FROM (SELECT DISTINCT " + keys + " FROM (" +
+                                differing + ")) ORDER BY " + keys + " LIMIT ?1";
+        Stmt s = prepare_read(pair.db(), sql.c_str());
+        sqlite3_bind_int64(s, 1, static_cast<sqlite3_int64>(max_keys));
         const std::vector<std::string>& key_names = whole_row ? spec.columns : spec.key;
-        while (s.step()) {
+        while (step_row(s)) {
             std::vector<std::string> parts;
-            for (int i = 0; i < s.columns(); ++i) parts.push_back(key_names[static_cast<size_t>(i)] + "=" + s.text(i));
+            const int columns = sqlite3_column_count(s);
+            for (int i = 0; i < columns; ++i)
+                parts.push_back(key_names[static_cast<size_t>(i)] + "=" + column_string(s, i));
             result.differing_keys.push_back(join(parts, ", "));
         }
     }

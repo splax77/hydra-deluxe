@@ -4,18 +4,23 @@
 #include <utility>
 #include <vector>
 
+#include <sqlite3.h>
+
+#include "store/record_store.h"
+
 namespace compare_db {
 namespace {
 
 // Each row's text values of a query whose parameters are all text.
 std::vector<std::vector<std::string>> text_rows(const FilePair& pair, const std::string& sql,
                                                 const std::vector<std::string>& params) {
-    Statement s(pair.db(), sql);
-    for (size_t i = 0; i < params.size(); ++i) s.bind(static_cast<int>(i + 1), params[i]);
+    hydra::store::Stmt s = hydra::store::prepare_read(pair.db(), sql.c_str());
+    for (size_t i = 0; i < params.size(); ++i) hydra::store::bind_text(s, static_cast<int>(i + 1), params[i]);
     std::vector<std::vector<std::string>> rows;
-    while (s.step()) {
+    const int columns = sqlite3_column_count(s);
+    while (hydra::store::step_row(s)) {
         std::vector<std::string> row;
-        for (int c = 0; c < s.columns(); ++c) row.push_back(s.text(c));
+        for (int c = 0; c < columns; ++c) row.push_back(column_string(s, c));
         rows.push_back(std::move(row));
     }
     return rows;

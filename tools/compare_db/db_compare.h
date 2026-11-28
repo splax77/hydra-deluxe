@@ -21,8 +21,9 @@ struct sqlite3_stmt;
 
 namespace compare_db {
 
-// A file that can't be opened or read as a database, or a query that fails.
-// The tool reports it and exits with its error code, never with a verdict.
+// A file that can't be opened or read as a database, or two files whose rows
+// can't be matched. The tool reports it and exits with its error code, never
+// with a verdict.
 struct CompareError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
@@ -46,30 +47,12 @@ private:
 inline constexpr const char* kSchemaA = "main";
 inline constexpr const char* kSchemaB = "b";
 
-// A prepared statement on the pair's connection that finalizes itself. Every
-// query the tool runs goes through it, so a failed compile, bind or step is
-// one CompareError (the tool's exit 2) wherever it happens.
-class Statement {
-public:
-    Statement(sqlite3* db, const std::string& sql);
-    ~Statement();
-    Statement(const Statement&) = delete;
-    Statement& operator=(const Statement&) = delete;
+// Every query the tool runs is compiled with the store's prepare_read and
+// stepped with its step_row (store/record_store.h), so a query that fails
+// throws the store's own error, which the tool reports with its exit 2.
 
-    void bind(int index, const std::string& text);
-    void bind(int index, int64_t value);
-
-    // True while a row is ready; false once the statement is done.
-    bool step();
-
-    std::string text(int column) const;
-    int64_t integer(int column) const;
-    int columns() const;
-
-private:
-    sqlite3* db_;
-    sqlite3_stmt* stmt_ = nullptr;
-};
+// One column of the row a statement holds, as text; empty for NULL.
+std::string column_string(sqlite3_stmt* s, int column);
 
 // An SQL identifier, quoted so any table or column name reads as itself.
 std::string quote_ident(const std::string& name);
