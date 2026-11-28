@@ -2841,7 +2841,7 @@ class GameToolsTest(unittest.TestCase):
         hit = int(block["state_hit"], 16)
         missed = int(block["state_missed"], 16)
         stop = {"stopped": True, "columns": list(KT.MISS_ROW_FIELDS),
-                "rows": [[1.5, 2, 0, missed, 1.6, 10], [2.0, 4, 0, hit, 2.1, 20]],
+                "rows": [[1.5, 2, 0x800, 0, missed, 1.6, 10], [2.0, 4, 0, 0, hit, 2.1, 20]],
                 "other_engine": 0, "errors": 0, "first_error": None}
         t, sent = self._miss_trace_rig({KT.MISS_TRACE_STOP_TYPE: stop})
         reply = self._run(t)
@@ -2852,6 +2852,7 @@ class GameToolsTest(unittest.TestCase):
             table = list(csv.DictReader(f))
         self.assertEqual([r["outcome"] for r in table],
                          [KT.MISS_OUTCOME_MISSED, KT.MISS_OUTCOME_GRANTED])
+        self.assertEqual([r["flags"] for r in table], ["0x800", "0x0"])
         self.assertIn(f"miss trace: {path} (2 calls: 1 missed, 1 granted, 0 neither)",
                       t.tools.ch_play_status())
         self.assertNotIn("FAILED", reply)

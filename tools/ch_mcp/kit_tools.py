@@ -992,7 +992,7 @@ MISS_TRACE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "miss
 MISS_TRACE_START_TYPE = "miss_trace_start"
 MISS_TRACE_COUNT_TYPE = "miss_trace_count"
 MISS_TRACE_STOP_TYPE = "miss_trace_stop"
-MISS_ROW_FIELDS = ("note_time_s", "pad", "state_at_entry", "state_after",
+MISS_ROW_FIELDS = ("note_time_s", "pad", "flags", "state_at_entry", "state_after",
                    "engine_clock_s", "frame")
 # The CSV's columns: the agent's fields, then what miss_csv_rows works out
 # from them with miss_trace.json's words.
@@ -1001,7 +1001,7 @@ MISS_OUTCOME_GRANTED = "granted"
 # Neither bit set once the handler returned: the drum hit's early return
 # (IN-104), or a state that could not be read.
 MISS_OUTCOME_NEITHER = "neither"
-MISS_CSV_COLUMNS = ("note_time_ms", "pad", "pad_word", "cymbal", "outcome",
+MISS_CSV_COLUMNS = ("note_time_ms", "pad", "pad_word", "flags", "cymbal", "outcome",
                     "state_at_entry", "state_after", "engine_clock_ms", "frame")
 
 
@@ -1050,6 +1050,7 @@ def miss_csv_rows(reply: dict, block: dict) -> List[dict]:
             "note_time_ms": s_to_ms(v["note_time_s"]),
             "pad": " + ".join(name for bit, name in sorted(pads.items()) if pad & bit) or "",
             "pad_word": f"0x{pad:X}",
+            "flags": f"0x{v['flags']:X}",
             "cymbal": 1 if pad & cymbal else 0,
             "outcome": miss_outcome(v["state_after"], block),
             "state_at_entry": f"0x{v['state_at_entry']:X}",
@@ -1067,6 +1068,78 @@ def write_miss_log(path: str, rows: Sequence[dict]) -> None:
         w = csv.DictWriter(f, fieldnames=MISS_CSV_COLUMNS)
         w.writeheader()
         w.writerows(rows)
+
+
+# --- the hit trace: the contract with the kit agent ----------------------------
+# ch_run_chart can hook four drum engine methods for its play: the drum hit,
+# the overhit, the combo break and the activation
+# (docs/clone-hero/07-internals.md, IN-122). Messages Python posts:
+#   hit_trace_start  block (hit_trace.json whole), note (miss_trace.json's
+#                    note block), engine_addr, clock_addr: hooked, columns
+#   hit_trace_count  (no fields): hooked, counts, other_engine, null_note, errors
+#   hit_trace_stop   (no fields): stopped, kinds, other_engine, null_note,
+#                    errors, first_error
+# Each kind's rows hold HIT_TRACE_FIELDS[kind] in order; hittrace.ts's row
+# field lists must match, and a reply naming other columns is refused.
+HIT_TRACE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hit_trace.json")
+HIT_TRACE_START_TYPE = "hit_trace_start"
+HIT_TRACE_COUNT_TYPE = "hit_trace_count"
+HIT_TRACE_STOP_TYPE = "hit_trace_stop"
+# How long hit_trace_stop gets to answer. Its reply holds every row of the play
+# (about 142,000 hit rows of 7 numbers in a full song, several megabytes of
+# JSON), which the agent builds and sends in one message and Python reads, so
+# KIT_PRESS_CAP_S, sized for one press, would cut it off. It is a ceiling: a
+# gone agent still fails at once through the session's own check.
+HIT_TRACE_STOP_CAP_S = 60
+HIT_TRACE_FIELDS = {
+    "hit": ("note_time_s", "pad", "flags", "state_at_entry", "engine_pads",
+            "engine_clock_s", "frame"),
+    "overhit": ("pads", "engine_clock_s", "frame"),
+    "combo_break": ("streak_before", "engine_clock_s", "frame"),
+    "activation": ("meter", "engine_clock_s", "frame"),
+}
+# The keys of miss_trace.json the hit trace's note block carries.
+_NOTE_BLOCK_KEYS = ("note_image", "note_class", "note_fields")
+
+
+def load_hit_trace(path: str = HIT_TRACE_FILE) -> dict:
+    """hit_trace.json, as the start message carries it."""
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def hit_trace_start_message(block: dict, miss_block: dict, engine_addr: int,
+                            clock_addr: int) -> dict:
+    """The hit trace's start: `block` is hit_trace.json, and the note's class
+    and fields come from `miss_block` (miss_trace.json), their one home."""
+    return {"type": HIT_TRACE_START_TYPE, "block": block,
+            "note": {k: miss_block[k] for k in _NOTE_BLOCK_KEYS},
+            "engine_addr": engine_addr, "clock_addr": clock_addr}
+
+
+def hit_trace_rows(reply: dict) -> Dict[str, List[dict]]:
+    """The rows of a hit_trace_stop reply, by kind, each a dict keyed by its
+    field names, in the order the agent saw the calls. Raises ValueError when
+    the reply's kinds are not HIT_TRACE_FIELDS's, a kind's columns differ from
+    its field list, or a row is not that long."""
+    kinds = reply.get("kinds") or {}
+    if set(kinds) != set(HIT_TRACE_FIELDS):
+        raise ValueError(f"the hit trace's kinds are {sorted(kinds)}, not "
+                         f"{sorted(HIT_TRACE_FIELDS)}")
+    out: Dict[str, List[dict]] = {}
+    for kind, fields in HIT_TRACE_FIELDS.items():
+        columns = tuple(kinds[kind].get("columns") or ())
+        if columns != fields:
+            raise ValueError(f"the hit trace's {kind} columns are {list(columns)}, not "
+                             f"{list(fields)}")
+        rows = []
+        for row in kinds[kind].get("rows") or []:
+            if len(row) != len(fields):
+                raise ValueError(f"a hit trace {kind} row holds {len(row)} values, not "
+                                 f"{len(fields)}: {row!r}")
+            rows.append(dict(zip(fields, row)))
+        out[kind] = rows
+    return out
 
 
 def miss_counts_text(rows: Sequence[dict]) -> str:
@@ -1193,6 +1266,16 @@ class GamePlayer:
         Raises frida_attach.ReadFailed as the request does."""
         with self._lock:
             return self._agent.request(message, KIT_PRESS_CAP_S)
+
+    def hit_trace(self, message: dict) -> dict:
+        """Post one hit trace message (hit_trace_start_message, or
+        {"type": HIT_TRACE_COUNT_TYPE} or {"type": HIT_TRACE_STOP_TYPE}) and
+        return the agent's reply, the way miss_trace does; the stop gets
+        HIT_TRACE_STOP_CAP_S, the rest KIT_PRESS_CAP_S."""
+        stop = message.get("type") == HIT_TRACE_STOP_TYPE
+        with self._lock:
+            return self._agent.request(message,
+                                       HIT_TRACE_STOP_CAP_S if stop else KIT_PRESS_CAP_S)
 
     def close(self) -> None:
         self._agent.listen(None)

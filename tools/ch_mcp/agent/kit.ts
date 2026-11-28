@@ -42,7 +42,10 @@ import "frida-il2cpp-bridge";
 import { GAME_MANAGER, isDestroyed, nextGameManagerUpdate } from "./gamemanager.js";
 import { MISS_ROW_FIELDS, missTraceCount, missTraceIn, startMissTrace,
          stopMissTrace } from "./misstrace.js";
-import type { MissBlock } from "./misstrace.js";
+import type { MissBlock, NoteBlock } from "./misstrace.js";
+import { HIT_TRACE_COLUMNS, hitTraceCount, hitTraceIn, startHitTrace,
+         stopHitTrace } from "./hittrace.js";
+import type { HitBlock } from "./hittrace.js";
 import { PressSchedule } from "./press_schedule.js";
 import { PAD_PATH_DOWN, PAD_PATH_HELD } from "./press_schedule.js";
 import type { PlayConfig, Step } from "./press_schedule.js";
@@ -849,6 +852,14 @@ function teardown(m: Message) {
         step(checks, "miss trace out", () => {
             const done = stopMissTrace();
             return `hook out, ${done.rows === undefined ? 0 : done.rows.length} rows dropped`;
+        });
+    }
+    if (hitTraceIn()) {
+        step(checks, "hit trace out", () => {
+            const done = stopHitTrace();
+            const kinds = done.kinds === undefined ? {} : done.kinds;
+            const dropped = Object.values(kinds).reduce((n, k) => n + k.rows.length, 0);
+            return `hooks out, ${dropped} rows dropped`;
         });
     }
     if (kit !== null) {
@@ -1893,6 +1904,23 @@ function missTraceStart(m: Message) {
     return { hooked: at, columns: MISS_ROW_FIELDS };
 }
 
+// The hit trace's start (hittrace.ts): the block is hit_trace.json whole, the
+// note block is miss_trace.json's, and the run's engine and clock come as
+// addresses.
+function hitTraceStart(m: Message) {
+    const block = m.block as HitBlock;
+    const note = m.note as NoteBlock;
+    if (typeof block !== "object" || block === null) {
+        throw new Error("hit_trace_start needs a \"block\"");
+    }
+    if (typeof note !== "object" || note === null) {
+        throw new Error("hit_trace_start needs a \"note\"");
+    }
+    const at = startHitTrace(block, note, needAddress(m, "engine_addr"),
+                             needAddress(m, "clock_addr"), frameCount);
+    return { hooked: at, columns: HIT_TRACE_COLUMNS };
+}
+
 // The first message LiveAgent.start posts is a read; the kit answers it with
 // its status.
 function answer(m: Message): Promise<object> {
@@ -1925,6 +1953,12 @@ function answer(m: Message): Promise<object> {
             return settled(() => missTraceCount());
         case "miss_trace_stop":
             return settled(() => stopMissTrace());
+        case "hit_trace_start":
+            return settled(() => hitTraceStart(m));
+        case "hit_trace_count":
+            return settled(() => hitTraceCount());
+        case "hit_trace_stop":
+            return settled(() => stopHitTrace());
         default:
             return Promise.reject(new Error(`unknown message type ${m.type}`));
     }
