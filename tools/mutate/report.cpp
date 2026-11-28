@@ -45,12 +45,6 @@ std::vector<std::string> strings_of(const ojson& j, const char* key, const std::
     return field_as<std::vector<std::string>>(j, key, path);
 }
 
-std::string join(const std::vector<std::string>& items, const std::string& sep) {
-    std::string out;
-    for (size_t i = 0; i < items.size(); ++i) out += (i ? sep : std::string()) + items[i];
-    return out;
-}
-
 // A state's key with its underscores read as spaces, as the counts name it.
 std::string spaced(std::string s) {
     std::replace(s.begin(), s.end(), '_', ' ');

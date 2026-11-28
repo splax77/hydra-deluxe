@@ -247,6 +247,17 @@ TEST_CASE("mutate studies: every wait is a function tests/wait_util.h defines") 
     }
 }
 
+TEST_CASE("mutate studies: the line's figure prints as Python's repr writes it, at both ends of the plain range") {
+    CHECK(mutate::python_float_text(2.0) == "2.0");
+    CHECK(mutate::python_float_text(0.5) == "0.5");
+    CHECK(mutate::python_float_text(1.25) == "1.25");
+    CHECK(mutate::python_float_text(30.0) == "30.0");
+    CHECK(mutate::python_float_text(0.0001) == "0.0001");
+    CHECK(mutate::python_float_text(1e-05) == "1e-05");
+    CHECK(mutate::python_float_text(1e15) == "1000000000000000.0");
+    CHECK(mutate::python_float_text(1e16) == "1e+16");
+}
+
 TEST_CASE("mutate studies: the line's figure prints as text that reads back to it") {
     for (const double v : {2.0, 0.5, 1.25, 30.0, 0.001, 1e-05, 1e16, 123456.789}) {
         CAPTURE(v);

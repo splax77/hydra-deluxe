@@ -188,6 +188,10 @@ nlohmann::ordered_json summarize(const ListingCounts& listing, const TestMap& m,
 // was a folder with no map.json, whose mapping run stopped before any bug ran.
 TestFiles stored_test_files(const std::string& run_dir, const ReadRunFile& read);
 
+// The items with `sep` between them. The one joiner of the mutate tool's
+// files, report and studies included.
+std::string join(const std::vector<std::string>& items, const std::string& sep);
+
 // One test of a run folder's map.json, as the runner wrote it: its id, file,
 // registered line and own clean seconds (none when the map gave it none).
 struct StoredMapTest {

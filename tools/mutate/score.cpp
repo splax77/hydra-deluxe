@@ -128,12 +128,6 @@ std::vector<std::string> red_in(const ListenerFile& parsed) {
     return out;
 }
 
-std::string join(const std::vector<std::string>& items, const std::string& sep) {
-    std::string out;
-    for (size_t i = 0; i < items.size(); ++i) out += (i ? sep : std::string()) + items[i];
-    return out;
-}
-
 ojson files_json(const TestFiles& files) {
     if (!files) return nullptr;
     ojson out = ojson::array();
@@ -176,6 +170,12 @@ const ojson& field(const ojson& j, const char* key, const std::string& path) {
 }
 
 }  // namespace
+
+std::string join(const std::vector<std::string>& items, const std::string& sep) {
+    std::string out;
+    for (size_t i = 0; i < items.size(); ++i) out += (i ? sep : std::string()) + items[i];
+    return out;
+}
 
 void write_run_file(const std::string& utf8_path, const std::string& text) {
     std::error_code ec;

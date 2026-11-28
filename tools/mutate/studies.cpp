@@ -76,12 +76,6 @@ std::vector<std::string> split_newlines(const std::string& t) {
     }
 }
 
-std::string join(const std::vector<std::string>& parts, const std::string& sep) {
-    std::string out;
-    for (size_t i = 0; i < parts.size(); ++i) out += (i ? sep : "") + parts[i];
-    return out;
-}
-
 std::string join_numbers(const std::vector<int>& ns, const std::string& sep) {
     std::vector<std::string> parts;
     for (const int n : ns) parts.push_back(std::to_string(n));
