@@ -79,7 +79,7 @@ struct FarActivation {
     int64_t act_tick = 0;
     double act_ms = 0.0;
     std::optional<int64_t> deact_tick;   // Activation::deact_tick
-    std::optional<int64_t> sqout_tick;   // Activation::sqout_tick, the path's own squeeze-out
+    std::optional<int64_t> squeezed_out_tick;  // Activation::sqout_tick, the path's own squeeze-out
     std::vector<FarPhrase> phrases;
 };
 

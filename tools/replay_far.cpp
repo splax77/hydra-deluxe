@@ -125,9 +125,9 @@ std::vector<FarActivation> far_squeezes(const Song& song, const Path& path, doub
         fa.act_tick = act.timecode.ticks();
         fa.act_ms = act.timecode.ms();
         fa.deact_tick = act.deact_tick();
-        fa.sqout_tick = act.sqout_tick;
+        fa.squeezed_out_tick = act.sqout_tick;
         const std::vector<SpEndStep>& steps = act.sp_end_steps;
-        if (steps.empty()) {
+        if (steps.empty() || !fa.deact_tick) {
             out.push_back(std::move(fa));
             continue;
         }
@@ -136,9 +136,10 @@ std::vector<FarActivation> far_squeezes(const Song& song, const Path& path, doub
         for (size_t k = 1; k < steps.size(); ++k)
             fa.phrases.push_back(far_phrase(song, chords, act, SqueezeKind::SqOut, steps[k].tick, k - 1, k));
         // Squeeze-ins: every phrase chord past the deactivation node, out to
-        // the reach.
+        // the reach. The node is the last step's end, so that step's anchor
+        // and scale are the ones that move it.
         const size_t last = steps.size() - 1;
-        const int64_t d = steps[last].end_tick;
+        const int64_t d = *fa.deact_tick;
         const double d_ms = song.timing().timecode(d).ms();
         for (const SongTimestamp& ts : song.sequence) {
             if (!ts.flag_sp || !core::after_sp_end(ts.timecode.ticks(), d)) continue;
@@ -160,7 +161,7 @@ json far_json(const std::vector<FarActivation>& acts) {
                            {"act_tick", a.act_tick},
                            {"act_ms", a.act_ms},
                            {"deact_tick", optional_json(a.deact_tick)},
-                           {"sqout_tick", optional_json(a.sqout_tick)},
+                           {"sqout_tick", optional_json(a.squeezed_out_tick)},
                            {"phrases", phrases}});
     }
     return arr;
