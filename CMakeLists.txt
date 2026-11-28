@@ -1194,6 +1194,7 @@ add_library(hydra_mutate_lib STATIC
     tools/mutate/runner.cpp
     tools/mutate/report.cpp
     tools/mutate/gate.cpp
+    tools/mutate/studies.cpp
 )
 target_include_directories(hydra_mutate_lib PUBLIC tools third_party/json)
 target_link_libraries(hydra_mutate_lib PUBLIC hydra_platform PRIVATE hydra_warnings)

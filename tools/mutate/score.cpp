@@ -128,12 +128,6 @@ std::vector<std::string> red_in(const ListenerFile& parsed) {
     return out;
 }
 
-std::string join(const std::vector<std::string>& items, const std::string& sep) {
-    std::string out;
-    for (size_t i = 0; i < items.size(); ++i) out += (i ? sep : std::string()) + items[i];
-    return out;
-}
-
 ojson files_json(const TestFiles& files) {
     if (!files) return nullptr;
     ojson out = ojson::array();
@@ -176,6 +170,12 @@ const ojson& field(const ojson& j, const char* key, const std::string& path) {
 }
 
 }  // namespace
+
+std::string join(const std::vector<std::string>& items, const std::string& sep) {
+    std::string out;
+    for (size_t i = 0; i < items.size(); ++i) out += (i ? sep : std::string()) + items[i];
+    return out;
+}
 
 void write_run_file(const std::string& utf8_path, const std::string& text) {
     std::error_code ec;
@@ -487,6 +487,25 @@ TestFiles stored_test_files(const std::string& run_dir, const ReadRunFile& read)
     const ojson j = parse_json_file(path, *text);
     if (!j.is_object() || !j.contains("test_files")) return std::nullopt;
     return files_of_json(j.at("test_files"), path + " test_files");
+}
+
+std::map<std::string, StoredMapTest> stored_map_tests(const std::string& run_dir, const ReadRunFile& read) {
+    const std::string path = utf8_of(as_path(run_dir) / "map.json");
+    const std::optional<std::string> text = read(path);
+    if (!text) throw ScoreError("score: no " + path + "; " + run_dir + " is not a run folder");
+    const ojson j = parse_json_file(path, *text);
+    const ojson& tests = field(j, "tests", path);
+    if (!tests.is_array()) throw ScoreError("score: " + path + " tests is not a list");
+    std::map<std::string, StoredMapTest> out;
+    for (const ojson& t : tests) {
+        StoredMapTest s;
+        s.id = field(t, "id", path).get<std::string>();
+        s.file = field(t, "file", path).get<std::string>();
+        s.line = field(t, "line", path).get<int>();
+        if (t.contains("seconds")) s.seconds = t.at("seconds").get<double>();
+        out[s.id] = s;
+    }
+    return out;
 }
 
 std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& listing, const ReadRunFile& read) {

@@ -11,6 +11,11 @@
 //   hydra_mutate gate <run folder> --range <range> --files <file>...
 //                     [--repo <checkout>] [--mutants <mutants.json>]
 //                     [--out <folder>] [--precheck <hydra_precheck.exe>]
+//   hydra_mutate first-use <first_use_lines.txt> <run folder> <out.md>
+//                          [--mutants <mutants.json>]
+//   hydra_mutate timeout-split <run folder> <repo root> --fast-below <seconds>
+//
+// first-use and timeout-split are the two studies of studies.h.
 //
 // Every relative folder is read from the current folder, which is meant to be
 // the root of the checkout the mutation build was made from: --root and
@@ -33,6 +38,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -48,6 +54,7 @@
 #include "mutate/rewrite.h"
 #include "mutate/runner.h"
 #include "mutate/score.h"
+#include "mutate/studies.h"
 
 namespace {
 
@@ -61,6 +68,9 @@ const char* const kUsage =
     "       hydra_mutate gate <run folder> --range <range> --files <file>...\n"
     "                         [--repo <checkout>] [--mutants <mutants.json>]\n"
     "                         [--out <folder>] [--precheck <hydra_precheck.exe>]\n"
+    "       hydra_mutate first-use <first_use_lines.txt> <run folder> <out.md>\n"
+    "                              [--mutants <mutants.json>]\n"
+    "       hydra_mutate timeout-split <run folder> <repo root> --fast-below <seconds>\n"
     "Defaults: --root and --repo the current folder; --build and rewrite's --out\n"
     "build-mutation in it; --mutants two folders above the run folder; --out of\n"
     "report and gate the run folder; --precheck hydra_precheck.exe beside this exe.\n";
@@ -79,6 +89,7 @@ struct Options {
     std::vector<std::string> positional;
     std::optional<std::string> out, root, build, mutants, repo, range, precheck;
     std::optional<int> processes;
+    std::optional<double> fast_below;
     bool map_only = false;
     std::optional<std::vector<std::string>> test_files;
     std::optional<std::vector<std::string>> files;
@@ -93,6 +104,14 @@ int parse_processes(const std::string& text) {
     return static_cast<int>(*v);
 }
 
+// A number of seconds an option names. Any finite number is taken: the
+// option's figure is the caller's, with no line built in.
+double parse_seconds(const std::string& option, const std::string& text) {
+    const std::optional<double> v = hydra::parse_finite_number(text);
+    if (!v) throw UsageError(option + " takes a number of seconds, not '" + text + "'");
+    return *v;
+}
+
 // The options each command takes, by name.
 bool takes(const std::string& command, const std::string& option) {
     static const std::vector<std::pair<std::string, std::vector<std::string>>> table = {
@@ -102,6 +121,8 @@ bool takes(const std::string& command, const std::string& option) {
         {"resume", {"--build", "--processes"}},
         {"report", {"--mutants", "--out"}},
         {"gate", {"--range", "--files", "--repo", "--mutants", "--out", "--precheck"}},
+        {"first-use", {"--mutants"}},
+        {"timeout-split", {"--fast-below"}},
     };
     for (const auto& [name, options] : table)
         if (name == command) {
@@ -109,7 +130,8 @@ bool takes(const std::string& command, const std::string& option) {
                 if (o == option) return true;
             return false;
         }
-    throw UsageError("no command '" + command + "'; give rewrite, run, rescore, resume, report or gate");
+    throw UsageError("no command '" + command +
+                     "'; give rewrite, run, rescore, resume, report, gate, first-use or timeout-split");
 }
 
 Options parse_options(const std::vector<std::string>& args) {
@@ -148,6 +170,7 @@ Options parse_options(const std::vector<std::string>& args) {
         else if (a == "--range") set(o.range, value());
         else if (a == "--precheck") set(o.precheck, value());
         else if (a == "--processes") set(o.processes, parse_processes(value()));
+        else if (a == "--fast-below") set(o.fast_below, parse_seconds(a, value()));
         else if (a == "--map-only") o.map_only = true;
         else if (a == "--test-files") set(o.test_files, names());
         else if (a == "--files") set(o.files, names());
@@ -262,7 +285,42 @@ int do_gate(const Options& o) {
     return g.refused.empty() ? 0 : 1;
 }
 
+int do_first_use(const Options& o) {
+    if (o.positional.size() != 3)
+        throw UsageError("first-use takes the lines file, the run folder and the table to write, not " +
+                         std::to_string(o.positional.size()) + " names");
+    const std::string& lines_path = o.positional[0];
+    const std::string& dir = o.positional[1];
+    const std::optional<std::string> lines_text = mutate::read_run_file(lines_path);
+    if (!lines_text) throw mutate::StudyError("first-use: no " + lines_path);
+    const mutate::FirstUseLines lines = mutate::read_first_use_lines(*lines_text);
+    const mutate::Report r = mutate::build_report(dir, mutants_of(o, dir), mutate::read_run_file);
+    // The test files the table names are read from the current folder, the
+    // checkout root, as --repo's default is.
+    const std::vector<mutate::FirstUseRow> rows = mutate::first_use_rows(lines.entries, r, ".", mutate::read_run_file);
+    mutate::write_run_file(o.positional[2], mutate::first_use_table(rows, lines.not_placed, r.run));
+    std::cout << mutate::first_use_summary(rows, lines.not_placed.size());
+    return 0;
+}
+
+int do_timeout_split(const Options& o) {
+    if (o.positional.size() != 2)
+        throw UsageError("timeout-split takes the run folder and the repo root, not " +
+                         std::to_string(o.positional.size()) + " names");
+    if (!o.fast_below) throw UsageError("timeout-split needs --fast-below");
+    const std::string& dir = o.positional[0];
+    const std::map<std::string, mutate::StoredMapTest> tests = mutate::stored_map_tests(dir, mutate::read_run_file);
+    const std::map<int, mutate::BugResult> bugs = mutate::load_bugs(dir, mutate::read_run_file);
+    const std::vector<const mutate::BugResult*> timed_out = mutate::timed_out_bugs(bugs);
+    mutate::WaitSources src(o.positional[1], mutate::read_run_file);
+    std::cout << mutate::split_text(mutate::split_groups(timed_out, tests, *o.fast_below),
+                                    mutate::wait_split(timed_out, tests, src), *o.fast_below);
+    return 0;
+}
+
 int run_command(const Options& o) {
+    if (o.command == "first-use") return do_first_use(o);
+    if (o.command == "timeout-split") return do_timeout_split(o);
     if (o.command == "rewrite") return do_rewrite(o);
     if (o.command == "run") return do_run(o);
     if (o.command == "rescore") return do_rescore(o);

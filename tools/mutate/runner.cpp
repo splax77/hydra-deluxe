@@ -562,9 +562,8 @@ std::vector<BugResult> resume(const ResumeOptions& options) {
     mapped.test_files = stored_test_files(run_text, read_run_file);
     const ojson stored = parse_json(map_json, required_file(map_json, "no " + map_json));
     std::map<std::string, double> durations;
-    for (const ojson& t : field(stored, "tests", map_json)) {
-        if (t.contains("seconds")) durations[field(t, "id", map_json).get<std::string>()] = t.at("seconds").get<double>();
-    }
+    for (const auto& [id, t] : stored_map_tests(run_text, read_run_file))
+        if (t.seconds) durations[id] = *t.seconds;
     add_test_seconds(mapped.m, durations);
     mapped.map_seconds = field(stored, "seconds", map_json).get<double>();
     mapped.map_exit = field(stored, "exit_code", map_json).get<int64_t>();

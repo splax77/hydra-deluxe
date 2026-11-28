@@ -45,12 +45,6 @@ std::vector<std::string> strings_of(const ojson& j, const char* key, const std::
     return field_as<std::vector<std::string>>(j, key, path);
 }
 
-std::string join(const std::vector<std::string>& items, const std::string& sep) {
-    std::string out;
-    for (size_t i = 0; i < items.size(); ++i) out += (i ? sep : std::string()) + items[i];
-    return out;
-}
-
 // A state's key with its underscores read as spaces, as the counts name it.
 std::string spaced(std::string s) {
     std::replace(s.begin(), s.end(), '_', ' ');
@@ -225,6 +219,23 @@ std::vector<Catch> catches(const BugResult& bug) {
     return out;
 }
 
+std::map<int, BugResult> load_bugs(const std::string& run_dir, const ReadRunFile& read) {
+    std::map<int, BugResult> bugs;
+    const fs::path bugs_dir = as_path(run_dir) / "bugs";
+    for (const hydra::DirEntry& e : hydra::list_dir(utf8_of(bugs_dir))) {
+        if (e.is_dir || as_path(e.name).extension() != ".json") continue;
+        const std::string path = utf8_of(bugs_dir / as_path(e.name));
+        const std::optional<std::string> text = read(path);
+        if (!text) throw ReportError("report: " + path + " was listed and cannot be found");
+        BugResult bug = stored_result(parse_json_file(path, *text), path);
+        if (utf8_of(as_path(e.name).stem()) != std::to_string(bug.number))
+            throw ReportError("report: " + path + " holds bug " + std::to_string(bug.number));
+        const int n = bug.number;
+        bugs.emplace(n, std::move(bug));
+    }
+    return bugs;
+}
+
 Report build_report(const std::string& run_dir, const std::string& mutants_path, const ReadRunFile& read) {
     Report r;
     const fs::path dir = as_path(run_dir);
@@ -247,18 +258,7 @@ Report build_report(const std::string& run_dir, const std::string& mutants_path,
     if (lines_of(*red_text) != r.map.red_with_no_bug)
         throw ReportError("report: " + red_path + " does not match the mapping run in map.out");
 
-    const fs::path bugs_dir = dir / "bugs";
-    for (const hydra::DirEntry& e : hydra::list_dir(utf8_of(bugs_dir))) {
-        if (e.is_dir || as_path(e.name).extension() != ".json") continue;
-        const std::string path = utf8_of(bugs_dir / as_path(e.name));
-        const std::optional<std::string> text = read(path);
-        if (!text) throw ReportError("report: " + path + " was listed and cannot be found");
-        BugResult bug = stored_result(parse_json_file(path, *text), path);
-        if (utf8_of(as_path(e.name).stem()) != std::to_string(bug.number))
-            throw ReportError("report: " + path + " holds bug " + std::to_string(bug.number));
-        const int n = bug.number;
-        r.bugs.emplace(n, std::move(bug));
-    }
+    r.bugs = load_bugs(run_dir, read);
     std::vector<int> unknown;
     for (const auto& [n, bug] : r.bugs)
         if (listed.count(n) == 0) unknown.push_back(n);
