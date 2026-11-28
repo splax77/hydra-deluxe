@@ -49,9 +49,24 @@ struct HookShape {
 // std::function, or a function pointer. A name in `aliases` (a `using` name
 // mapped to what it names) is read through to what it names, as often as it
 // takes, and a name that leads back to itself is not a function type. A
-// leading const, a trailing & or && and std::optional<...> around the type
-// are read through too.
+// leading const and a trailing & or && are read through too.
 bool is_function_type(const std::string& type, const std::map<std::string, std::string>& aliases);
+
+// Every `using <name> = <type>;` in `code`, name mapped to type (trimmed).
+// A name declared twice keeps its first type.
+std::map<std::string, std::string> using_aliases(const std::string& code);
+
+// Step 1: the hook `hook` as its declaration on line `line` (from 1) of
+// `code` reads: whether it takes a parameter, whether it returns void, and
+// whether its first parameter's type is a function type (is_function_type,
+// through `aliases`). The return type is the text before the hook's name in
+// that declaration, after the last ";", "{" or "}", with any namespace
+// qualifier, "inline", "static", "extern" and [[...]] attributes left out.
+// Nothing when the line does not hold the hook's name followed by "(", or
+// its parameter list never closes.
+std::optional<HookShape> read_hook_declaration(const std::string& code, int line,
+                                               const std::string& hook,
+                                               const std::map<std::string, std::string>& aliases);
 
 // Step 2: the outcome the hook's type alone settles, or nothing when the
 // replacement's body must be read. `argument` is the text the hit hands the

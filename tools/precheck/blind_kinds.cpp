@@ -1,5 +1,6 @@
 #include "blind_kinds.h"
 
+#include <algorithm>
 #include <string_view>
 #include <utility>
 
@@ -291,13 +292,6 @@ bool is_function_type(const std::string& type, const std::map<std::string, std::
     for (;;) {
         if (hydra::starts_with(t, "const ")) t = hydra::trim(t.substr(6));
         while (!t.empty() && (t.back() == '&' || t.back() == ' ')) t.pop_back();
-        if (hydra::starts_with(t, "std::optional")) {
-            const size_t lt = t.find('<');
-            const size_t gt = t.rfind('>');
-            if (lt == std::string::npos || gt == std::string::npos || gt < lt) return false;
-            t = hydra::trim(t.substr(lt + 1, gt - lt - 1));
-            continue;
-        }
         if (hydra::starts_with(t, "std::function")) return true;
         if (t.find("(*") != std::string::npos) return true;
         // An alias is looked up by its last name part, so a qualified use
@@ -308,6 +302,94 @@ bool is_function_type(const std::string& type, const std::map<std::string, std::
         if (it == aliases.end() || !seen.insert(key).second) return false;
         t = hydra::trim(it->second);
     }
+}
+
+std::map<std::string, std::string> using_aliases(const std::string& code) {
+    std::map<std::string, std::string> out;
+    const std::string_view word = "using";
+    for (size_t i = code.find(word); i != std::string::npos; i = code.find(word, i + 1)) {
+        if (!word_at(code, i, word)) continue;
+        size_t b = skip_space(code, i + word.size());
+        size_t e = b;
+        while (e < code.size() && word_char(code[e])) ++e;
+        if (e == b || !ident_start(code[b])) continue;
+        const size_t eq = skip_space(code, e);
+        if (eq >= code.size() || code[eq] != '=') continue;
+        const size_t semi = code.find(';', eq);
+        if (semi == std::string::npos) continue;
+        out.emplace(code.substr(b, e - b), hydra::trim(code.substr(eq + 1, semi - eq - 1)));
+    }
+    return out;
+}
+
+std::optional<HookShape> read_hook_declaration(const std::string& code, int line,
+                                               const std::string& hook,
+                                               const std::map<std::string, std::string>& aliases) {
+    if (line < 1 || hook.empty()) return std::nullopt;
+    size_t start = 0;
+    for (int n = 1; n < line; ++n) {
+        start = code.find('\n', start);
+        if (start == std::string::npos) return std::nullopt;
+        ++start;
+    }
+    const size_t end = std::min(code.find('\n', start), code.size());
+    size_t at = std::string::npos;
+    for (size_t i = code.find(hook, start); i != std::string::npos && i < end;
+         i = code.find(hook, i + 1)) {
+        const size_t open = skip_space(code, i + hook.size());
+        if (word_at(code, i, hook) && open < code.size() && code[open] == '(') {
+            at = i;
+            break;
+        }
+    }
+    if (at == std::string::npos) return std::nullopt;
+    const size_t open = skip_space(code, at + hook.size());
+    const auto close = close_bracket(code, open);
+    if (!close) return std::nullopt;
+
+    // The return type: back from the name to the last ";", "{" or "}".
+    size_t head = at;
+    while (head > 0 && code[head - 1] != ';' && code[head - 1] != '{' && code[head - 1] != '}') {
+        --head;
+    }
+    std::string ret = code.substr(head, at - head);
+    // Drop a qualifier such as "RecordStore::" that sits right before the name.
+    for (char& c : ret) {
+        if (hydra::is_ascii_space(c)) c = ' ';
+    }
+    std::string t = hydra::trim(ret);
+    while (hydra::ends_with(t, "::")) {
+        t = hydra::trim(t.substr(0, t.size() - 2));
+        t = hydra::trim(t.substr(0, t.size() - word_before(t, t.size()).size()));
+    }
+    for (size_t a = t.find("[["); a != std::string::npos; a = t.find("[[")) {
+        const size_t z = t.find("]]", a);
+        if (z == std::string::npos) break;
+        t.erase(a, z + 2 - a);
+    }
+    std::string kept;
+    for (const auto& w : split_top(t, ' ', true)) {
+        if (w.empty() || w == "inline" || w == "static" || w == "extern" || w == "public:" ||
+            w == "private:" || w == "protected:") {
+            continue;
+        }
+        kept += (kept.empty() ? "" : " ") + w;
+    }
+
+    HookShape shape;
+    shape.name = hook;
+    shape.returns_void = kept == "void";
+    const auto params = split_top(code.substr(open + 1, *close - open - 1), ',', true);
+    shape.has_param = !params.empty() && !(params.size() == 1 && params[0] == "void");
+    if (shape.has_param) {
+        std::string type = params[0];
+        const size_t eq = type.find('=');
+        if (eq != std::string::npos) type = hydra::trim(type.substr(0, eq));
+        const std::string name = param_name(type);
+        if (!name.empty()) type = hydra::trim(type.substr(0, type.size() - name.size()));
+        shape.param_is_function = is_function_type(type, aliases);
+    }
+    return shape;
 }
 
 std::optional<HitOutcome> sort_by_type(const HookShape& hook, const std::string& argument) {
