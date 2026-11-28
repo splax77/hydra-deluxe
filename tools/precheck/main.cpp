@@ -11,6 +11,8 @@
 //   hydra_precheck [--repo <folder>] --seams <file>
 //   hydra_precheck [--repo <folder>] --grade-seams <copy> <slice ranges> <facts>
 //   hydra_precheck [--repo <folder>] --check-bars <folder> [--bars <B1,B2,...>] [--copy <copy>]
+//   hydra_precheck [--repo <folder>] --kinds <copy> <seams> <coverage> <matched> <out>
+//                  [--answers <file>] [--at <commit>]
 //
 // --range defaults to main...HEAD and --repo to the current folder. A single
 // bare argument is read as the range. It never writes to the repository.
@@ -30,11 +32,18 @@
 // each of --bars, all eight when it is not given. B4 reads its quoted lines
 // from the copy whose root is --copy, or else with git in --repo. It exits 1
 // when a bar fails.
+// --kinds sorts each seam hit of the copy whose root is <copy> into its kind
+// of flaw (blind_kinds.h), from the seams, coverage and matched tables, and
+// writes hits.tsv, joined.tsv and kinds.md into the folder <out>. It prints
+// the kinds summary, and the results line when --answers gives the user's
+// answers. With --at, the joined table says which test files changed between
+// the base its records were read at and that commit, in --repo.
 
 #include <fcntl.h>
 #include <io.h>
 
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -50,6 +59,7 @@
 #include "precheck/blind_bars.h"
 #include "precheck/blind_copy.h"
 #include "precheck/blind_grade.h"
+#include "precheck/blind_kinds.h"
 #include "precheck/blind_seams.h"
 #include "precheck/blind_strip.h"
 #include "precheck/check_rows.h"
@@ -80,6 +90,9 @@ struct Options {
     std::string check_bars;                // the folder of the recheck's files, when given
     std::optional<std::string> bars;       // --bars, "," joined
     std::optional<std::string> copy;       // --copy
+    std::vector<std::string> kinds;        // the copy, seams, coverage, matched and out folder, when given
+    std::optional<std::string> answers;    // --answers
+    std::optional<std::string> at;         // --at
     bool help = false;
 };
 
@@ -93,7 +106,9 @@ const char* const kUsage =
     "       hydra_precheck [--repo <folder>] --blind-copy <commit> <dest> [--preamble <file>]\n"
     "       hydra_precheck [--repo <folder>] --seams <file>\n"
     "       hydra_precheck [--repo <folder>] --grade-seams <copy> <slice ranges> <facts>\n"
-    "       hydra_precheck [--repo <folder>] --check-bars <folder> [--bars <B1,B2,...>] [--copy <copy>]\n";
+    "       hydra_precheck [--repo <folder>] --check-bars <folder> [--bars <B1,B2,...>] [--copy <copy>]\n"
+    "       hydra_precheck [--repo <folder>] --kinds <copy> <seams> <coverage> <matched> <out>\n"
+    "                      [--answers <file>] [--at <commit>]\n";
 
 Options parse_options(const std::vector<std::string>& args) {
     Options o;
@@ -126,6 +141,10 @@ Options parse_options(const std::vector<std::string>& args) {
         } else if (a == "--check-bars") o.check_bars = value();
         else if (a == "--bars") o.bars = value();
         else if (a == "--copy") o.copy = value();
+        else if (a == "--kinds") {
+            for (int k = 0; k < 5; ++k) o.kinds.push_back(value());
+        } else if (a == "--answers") o.answers = value();
+        else if (a == "--at") o.at = value();
         else if (a == "--help" || a == "-h") o.help = true;
         else if (!a.empty() && a[0] == '-') throw std::invalid_argument(hydra::unknown_option_line(a));
         else if (!o.range_given) {
@@ -147,6 +166,10 @@ Options parse_options(const std::vector<std::string>& args) {
     if (!o.check_bars.empty() && (o.tests || o.changed_tests || o.range_given || o.whole_tree ||
                                   !o.blind_copy.empty() || !o.seams_file.empty() || !o.grade_seams.empty()))
         throw std::invalid_argument("--check-bars takes a folder, not a range or another mode");
+    if ((o.answers || o.at) && o.kinds.empty()) throw std::invalid_argument("--answers and --at go with --kinds");
+    if (!o.kinds.empty() && (o.tests || o.changed_tests || o.range_given || o.whole_tree || !o.blind_copy.empty() ||
+                             !o.seams_file.empty() || !o.grade_seams.empty() || !o.check_bars.empty()))
+        throw std::invalid_argument("--kinds takes a copy, three tables and a folder, not a range or another mode");
     return o;
 }
 
@@ -207,6 +230,42 @@ int print_bars(const Options& o) {
     return all ? 0 : 1;
 }
 
+void write_whole(const std::string& file, const std::string& text) {
+    std::ofstream out(hydra::os_path(file), std::ios::binary);
+    if (!out) throw std::runtime_error("cannot write " + file);
+    out << text;
+    if (!out) throw std::runtime_error("cannot write " + file);
+}
+
+// The kinds step on the copy and tables `o.kinds` names: the three files in
+// its out folder, the summary and, with answers, the results line.
+int print_kinds(const Options& o) {
+    using namespace precheck;
+    const std::string& copy_root = o.kinds[0];
+    const std::string& out = o.kinds[4];
+    const Table seams = parse_table(read_whole(o.kinds[1]));
+    const Table coverage = parse_table(read_whole(o.kinds[2]));
+    const Table matched = parse_table(read_whole(o.kinds[3]));
+    KindsCopy copy(copy_root);
+    size_t hit_lines = 0;
+    const std::vector<HitRow> rows = sort_seam_hits(copy, seams, coverage, hit_lines);
+    std::optional<KindAnswers> answers;
+    if (o.answers) answers = read_answers(parse_table(read_whole(*o.answers)));
+    std::optional<std::set<std::string>> changed;
+    if (o.at) {
+        Repo repo(o.repo);
+        changed = changed_since_base(repo, *o.at);
+    }
+    const Table joined = join_tests(seams, rows, matched, changed, answers ? &*answers : nullptr);
+    std::filesystem::create_directories(hydra::os_path(out));
+    write_whole(hydra::join_folder(out, "hits.tsv"), table_text(hits_table(rows)));
+    write_whole(hydra::join_folder(out, "joined.tsv"), table_text(joined));
+    write_whole(hydra::join_folder(out, "kinds.md"), kinds_markdown(rows, joined));
+    std::cout << kinds_summary(hit_lines, rows);
+    if (answers) std::cout << results_line(joined);
+    return 0;
+}
+
 int print_code_mask(const std::string& file) {
     const std::string text = read_whole(file);
     const std::optional<std::string> masked = precheck::code_mask(text, file);
@@ -246,6 +305,7 @@ int run(const Options& o) {
     if (!o.grade_seams.empty())
         return print_seam_grade(o.repo, o.grade_seams[0], o.grade_seams[1], o.grade_seams[2]);
     if (!o.check_bars.empty()) return print_bars(o);
+    if (!o.kinds.empty()) return print_kinds(o);
 
     const std::set<int> disabled = parse_disable(o.disable);
     Repo repo(o.repo);
