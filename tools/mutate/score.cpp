@@ -489,6 +489,25 @@ TestFiles stored_test_files(const std::string& run_dir, const ReadRunFile& read)
     return files_of_json(j.at("test_files"), path + " test_files");
 }
 
+std::map<std::string, StoredMapTest> stored_map_tests(const std::string& run_dir, const ReadRunFile& read) {
+    const std::string path = utf8_of(as_path(run_dir) / "map.json");
+    const std::optional<std::string> text = read(path);
+    if (!text) throw ScoreError("score: no " + path + "; " + run_dir + " is not a run folder");
+    const ojson j = parse_json_file(path, *text);
+    const ojson& tests = field(j, "tests", path);
+    if (!tests.is_array()) throw ScoreError("score: " + path + " tests is not a list");
+    std::map<std::string, StoredMapTest> out;
+    for (const ojson& t : tests) {
+        StoredMapTest s;
+        s.id = field(t, "id", path).get<std::string>();
+        s.file = field(t, "file", path).get<std::string>();
+        s.line = field(t, "line", path).get<int>();
+        if (t.contains("seconds")) s.seconds = t.at("seconds").get<double>();
+        out[s.id] = s;
+    }
+    return out;
+}
+
 std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& listing, const ReadRunFile& read) {
     const fs::path dir = as_path(run_dir);
     const std::string map_out = utf8_of(dir / "map.out");

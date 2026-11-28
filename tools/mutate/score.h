@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -186,6 +187,19 @@ nlohmann::ordered_json summarize(const ListingCounts& listing, const TestMap& m,
 // "test_files", or none: a map.json without it was a run of every file, and so
 // was a folder with no map.json, whose mapping run stopped before any bug ran.
 TestFiles stored_test_files(const std::string& run_dir, const ReadRunFile& read);
+
+// One test of a run folder's map.json, as the runner wrote it: its id, file,
+// registered line and own clean seconds (none when the map gave it none).
+struct StoredMapTest {
+    std::string id;
+    std::string file;
+    int line = 0;
+    std::optional<double> seconds;
+};
+
+// map.json's tests by id. Throws ScoreError when the folder has no map.json
+// or a test lacks a field the runner writes.
+std::map<std::string, StoredMapTest> stored_map_tests(const std::string& run_dir, const ReadRunFile& read);
 
 // Scores a run folder again from its files with the current rules, and starts
 // no process. The map is read again from map.out. Each bugs/<n>.json is

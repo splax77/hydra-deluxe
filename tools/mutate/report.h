@@ -97,6 +97,11 @@ const std::vector<std::pair<std::string, std::string>>& state_words();
 // for.
 BugResult stored_result(const nlohmann::ordered_json& j, const std::string& path);
 
+// Every bugs/<n>.json of the run folder `run_dir`, read with `read` and
+// stored_result, by number. Throws ReportError when a file is not the bug it
+// is named after. build_report reads its bugs with it.
+std::map<int, BugResult> load_bugs(const std::string& run_dir, const ReadRunFile& read);
+
 // The tests a bug run credits with catching its bug, each once: the ones the
 // bug explains directly first, then the ones it reached through state an
 // earlier test left. A red test with no cause the run shows is never one.
