@@ -299,7 +299,7 @@ the peak below the segment heap's but made the run slower, so no setting gave
 both less memory and the CPU gain.
 
 mimalloc changed nothing stored. A fresh-database run with it, compared with
-`tools/compare_db.py` against the baseline, matched in every table: results
+table by table against the baseline, matched in every table: results
 18,811 rows, paths 90,674, path_refs 90,674, songmeta 18,811, dynamics 18,811,
 charts 19,436, meta 3, with 0 rows different. That run took 11.3 s with a peak
 of 811 MB. The report recommended not shipping it; the user chose to ship it
@@ -320,7 +320,7 @@ lossless round-trips over that corpus. GUI changes are checked headlessly with
 The Python and PowerShell tools have their own tests. Run them from the
 repository root:
 
-    py -m pytest tools/ch_probe/tests tools/test_compare_db.py tools/test_hydra_ui_mcp.py -q
+    py -m pytest tools/ch_probe/tests tools/test_hydra_ui_mcp.py -q
 
 The pytest runs need no C++ build. The MCP test also needs
 `py -m pip install mcp`, and its real-exe cases skip until
@@ -608,17 +608,33 @@ Some changes, such as speedups, must leave every stored result exactly as it
 was. Three tools prove that, by comparing a run of the old build (A) with a
 run of the new one (B) over the same charts.
 
-`tools\compare_db.py A.db B.db` compares two databases table by table. It
-prints one line per table, "N rows compared, M differ", lists the first few
-keys that differ, and exits 1 if any table differs. It knows the record
-tables (`profiles`, `records` and `record_paths`, ADR 0031) and matches their
-rows across the two files by each profile's own columns. It leaves out the ids
-each file numbers for itself, such as a profile's id or an old file's
-`result_id`, which only records the order worker threads finished in; the
-script's own header lists them.
+`hydra_compare_db.exe A.db B.db` compares two databases table by table. It is
+built from `tools\compare_db\`. It prints one line per table, "N rows
+compared, M differ", and lists the first few keys that differ. A table only
+one file holds prints as "only in A" or "only in B", and columns only one
+file holds are listed under their table. It reads each file's tables,
+columns and keys from the file itself.
+
+It exits 0 when every table is the same in both files, 1 when any table
+differs, and 2 when the command line is wrong, a file can't be read, or the
+rows can't be matched. One case of exit 2 is two files whose `profiles`
+tables are keyed by different columns, which happens only across store
+versions: the tool refuses to match their rows rather than call them
+different.
+
+It leaves out the ids each file numbers for itself, such as a profile's id
+or an old file's `result_id`, which only records the order worker threads
+finished in. A row holding such an id is matched by the unique columns of
+the row it names instead. `tools\compare_db\key_rules.h` says which ids those
+are. A table with no primary key, such as `charts`, is compared as a whole
+set of rows: each row must appear the same number of times in both files,
+but the order they were saved in is not compared.
+
 A baseline made before the store kept summaries only (ADR 0026) has tables a
 new file no longer has. Add `--summary-only` to compare just what the new
-store keeps; the script's own header says which tables and columns that is.
+store keeps. The report then starts with a "skipped tables" line and names
+any skipped column under its table; `tools\compare_db\summary_only.cpp` says
+which tables and columns those are.
 
 `hydra_bench --engine <folder>` and `hydra_bench --parse <folder>` print one
 digest over a whole folder: the first over every chart's whole engine result
@@ -635,8 +651,87 @@ a result fails that test.
 whole-library runs never share the machine. A caller that finds the lock
 busy for too long gets exit code 3 and should retry later.
 
-The full recipe, with the commands for each comparison, is in the header of
-`tools\compare_db.py`.
+### The recipe
+
+This recipe comes from the speedups plan,
+`docs/superpowers/plans/2026-10-06-perf-speedups.md` (removed; `git show 444631e6:docs/superpowers/plans/2026-10-06-perf-speedups.md`),
+section "Proving identical results". Two rules come first, because they
+override it.
+
+First, one run is the whole correctness check. A fresh-database
+`hydra_batch` run, compared table by table with `hydra_compare_db` against the
+baseline's fresh database, goes through the scan, the parse, the dynamics
+count, the engine and the writer, so it covers every stored table. Extra
+engine and parse hashes, other-difficulty parses, rescans and real-database
+re-analyses only re-check the same output; below, those are the per-chart
+hashes, the scan comparison and the `--redo` run used as a check. The
+`--redo` run still times a speedup. The user called them "completely
+unnecessary" (`docs/agents/rulings/tests-and-runs.md`).
+
+Second, `hydra_batch` given no chart folder refuses to run unless it also
+gets `--whole-library` (`src/cli/batch_scope.h` owns that rule). A
+whole-library run needs the user's explicit permission in chat first
+(`CLAUDE.md`, agent rule 8). That covers every run below over the user's
+library: the fresh-database run, the `--redo` run and the `hydra_bench` runs
+over `C:\Clone Hero`. Each happens only when the user allows it. Without that,
+run the same compare on the checked-in corpus by naming `testdata\input` as
+the chart folder.
+
+A speedup counts only if the output is identical.
+
+The exes. Two sets: the baseline and the task's. The main session builds the
+baseline once at dispatch, from the exact commit the wave forks from, in a
+detached throwaway worktree through `tools/build_slot.ps1`, under its build
+pass, and copies `hydra_batch.exe` and `hydra_bench.exe` to
+`C:\Users\Patrick\.claude\hooks\state\bench\baseline-<short hash>\`, so every
+task compares against the same baseline. The main session also builds the
+task's `hydra_batch` and `hydra_bench` by `-Target` in the task's worktree,
+because agents never build (`hydra_bench` is EXCLUDE_FROM_ALL, so a plain
+build never rebuilds it).
+
+The settings. `hydra_batch` and `hydra_bench` read `hydra_settings.ini` from
+the folder they run in. Both exe folders get a copy of the installed
+`C:\Program Files\Hydra\hydra_settings.ini` with its `dm_last_user` line
+removed, and the brief has the agent confirm, by reading the ini against the
+key table in `src/app/config.cpp`, that it says Expert, Pro Drums on, 2x Bass
+on, depth 4 scores, Path limit 10 ms, SP cap 4 and the folder `C:\Clone Hero`.
+Never guess a key name.
+
+Fresh-database run. Through the lock, `hydra_batch.exe --db <scratch>\A.db`
+with no folder argument (D79 item 1: with no folder arguments the tool scans
+the ini's folders and saves the library, so the `charts` table is written
+too), once per exe set. Then `hydra_compare_db.exe A.db B.db`. The expected
+line for each table is "N rows compared, 0 differ". Any difference is a
+finding to report, never something to fix by loosening the comparison.
+
+Per-chart hashes. `hydra_bench --engine "C:\Clone Hero" --out rows.txt`
+prints one hash over every prepared row (structure, nodes, best path,
+summary) and writes a per-chart line; `hydra_bench --parse "C:\Clone Hero"
+--out parse.tsv` does the same for the whole parsed song plus its dynamics
+blob, and records a failure's exception type and message. Both are
+single-threaded. Run baseline and task through the lock and compare the
+printed hash and the per-chart files. Always A against B from the same
+harness build.
+
+Scan comparison. `hydra_bench --scan "C:\Clone Hero" --db <scratch>\scanA.db`
+for each exe set, then `hydra_compare_db.exe scanA.db scanB.db`. A second run
+on the same database exercises the rescan cache; compare that too.
+
+Real database with `--redo`. Timing of analysis runs on a copy of the user's
+real GUI database, never only on a fresh one, because a fresh database once
+hid a 69-second slowdown. Hydra is usually running, so the copy is taken
+through SQLite's backup API, which reads a consistent snapshot while the live
+connection keeps writing, and leaves a single-file copy with no `-wal`:
+`py -c "import sqlite3; s = sqlite3.connect(r'file:C:/Program Files/Hydra/hydra.db?mode=ro', uri=True); d = sqlite3.connect(r'<scratch>\real.db'); s.backup(d); d.close(); s.close()"`.
+Keep that copy pristine and copy it again for each run. Then
+`hydra_batch.exe --db <copy> --redo` through the lock.
+
+The lock. `pwsh -NoProfile -File tools\bench_run.ps1 -Label "<task>-<what>"
+-Script <your timing .ps1>`. It waits for the lock and for compilers and other
+Hydra processes to quiet down, runs the script, and logs the run with the
+compilers-busy count. Call it with the PowerShell tool's timeout at 600000 ms
+and keep each timing script under five minutes. Exit code 3 means the lock
+stayed busy: do other work and retry.
 
 ## The merge test picker
 
