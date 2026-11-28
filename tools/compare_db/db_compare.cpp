@@ -9,49 +9,40 @@
 #include "core/winstr.h"
 
 namespace compare_db {
-namespace {
 
-// A prepared statement that finalizes itself.
-class Statement {
-public:
-    Statement(sqlite3* db, const std::string& sql) : db_(db) {
-        if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt_, nullptr) != SQLITE_OK)
-            throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db));
-    }
-    ~Statement() { sqlite3_finalize(stmt_); }
-    Statement(const Statement&) = delete;
-    Statement& operator=(const Statement&) = delete;
+Statement::Statement(sqlite3* db, const std::string& sql) : db_(db) {
+    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt_, nullptr) != SQLITE_OK)
+        throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db));
+}
 
-    void bind(int index, const std::string& text) {
-        if (sqlite3_bind_text(stmt_, index, text.c_str(), -1, SQLITE_TRANSIENT) != SQLITE_OK)
-            throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db_));
-    }
-    void bind(int index, int64_t value) {
-        if (sqlite3_bind_int64(stmt_, index, value) != SQLITE_OK)
-            throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db_));
-    }
+Statement::~Statement() { sqlite3_finalize(stmt_); }
 
-    // True while a row is ready; false once the statement is done.
-    bool step() {
-        const int rc = sqlite3_step(stmt_);
-        if (rc == SQLITE_ROW) return true;
-        if (rc == SQLITE_DONE) return false;
+void Statement::bind(int index, const std::string& text) {
+    if (sqlite3_bind_text(stmt_, index, text.c_str(), -1, SQLITE_TRANSIENT) != SQLITE_OK)
         throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db_));
-    }
+}
 
-    std::string text(int column) const {
-        const unsigned char* t = sqlite3_column_text(stmt_, column);
-        return t ? reinterpret_cast<const char*>(t) : std::string();
-    }
-    int64_t integer(int column) const { return sqlite3_column_int64(stmt_, column); }
-    int columns() const { return sqlite3_column_count(stmt_); }
+void Statement::bind(int index, int64_t value) {
+    if (sqlite3_bind_int64(stmt_, index, value) != SQLITE_OK)
+        throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db_));
+}
 
-private:
-    sqlite3* db_;
-    sqlite3_stmt* stmt_ = nullptr;
-};
+bool Statement::step() {
+    const int rc = sqlite3_step(stmt_);
+    if (rc == SQLITE_ROW) return true;
+    if (rc == SQLITE_DONE) return false;
+    throw CompareError(std::string("query failed: ") + sqlite3_errmsg(db_));
+}
 
-// An SQL identifier, quoted so any table or column name reads as itself.
+std::string Statement::text(int column) const {
+    const unsigned char* t = sqlite3_column_text(stmt_, column);
+    return t ? reinterpret_cast<const char*>(t) : std::string();
+}
+
+int64_t Statement::integer(int column) const { return sqlite3_column_int64(stmt_, column); }
+
+int Statement::columns() const { return sqlite3_column_count(stmt_); }
+
 std::string quote_ident(const std::string& name) {
     std::string out = "\"";
     for (char c : name) {
@@ -75,6 +66,8 @@ bool contains(const std::vector<std::string>& names, const std::string& name) {
     return std::find(names.begin(), names.end(), name) != names.end();
 }
 
+namespace {
+
 int64_t single_integer(sqlite3* db, const std::string& sql) {
     Statement s(db, sql);
     if (!s.step()) throw CompareError("query returned no row: " + sql);
@@ -84,12 +77,12 @@ int64_t single_integer(sqlite3* db, const std::string& sql) {
 // Reads the file's table list once, so a file that is not a database fails
 // here with SQLite's own words rather than in the middle of the report.
 void check_readable(sqlite3* db, const char* schema, const std::string& shown) {
-    char* err = nullptr;
-    const std::string sql = std::string("SELECT count(*) FROM ") + schema + ".sqlite_master";
-    if (sqlite3_exec(db, sql.c_str(), nullptr, nullptr, &err) != SQLITE_OK) {
-        const std::string msg = err ? err : "unknown error";
-        sqlite3_free(err);
-        throw CompareError("can't read " + shown + ": " + msg);
+    try {
+        Statement s(db, std::string("SELECT count(*) FROM ") + schema + ".sqlite_master");
+        while (s.step()) {
+        }
+    } catch (const CompareError& e) {
+        throw CompareError("can't read " + shown + ": " + e.what());
     }
 }
 

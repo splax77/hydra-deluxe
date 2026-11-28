@@ -9,19 +9,6 @@
 namespace compare_db {
 namespace {
 
-bool contains(const std::vector<std::string>& names, const std::string& name) {
-    return std::find(names.begin(), names.end(), name) != names.end();
-}
-
-std::string join(const std::vector<std::string>& parts, const std::string& sep) {
-    std::string out;
-    for (size_t i = 0; i < parts.size(); ++i) {
-        if (i) out += sep;
-        out += parts[i];
-    }
-    return out;
-}
-
 // The left-out columns of one table, in the list's order.
 std::vector<std::string> left_out_of(const std::string& table) {
     std::vector<std::string> columns;

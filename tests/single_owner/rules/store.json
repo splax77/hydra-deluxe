@@ -325,6 +325,12 @@
       "owner_files": [
         "src/store/library_file.cpp"
       ],
+      "exempt": [
+        {
+          "file": "tools/compare_db/db_compare.cpp",
+          "why": "hydra_compare_db lists each file's tables, columns and primary key so it can compare whatever the two files hold, row by row; no line in it tells one layout from another, and the walled tool cannot link hydra_store (plan G4)"
+        }
+      ],
       "must_match": [
         "if (!has_column(\"charts\", \"sig\")) exec(\"ALTER TABLE charts ADD COLUMN sig TEXT\");",
         "const bool details = has_table(\"paths\");",

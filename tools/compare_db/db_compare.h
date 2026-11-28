@@ -17,6 +17,7 @@
 #include <vector>
 
 struct sqlite3;
+struct sqlite3_stmt;
 
 namespace compare_db {
 
@@ -44,6 +45,40 @@ private:
 // The schema names FilePair gives the two files.
 inline constexpr const char* kSchemaA = "main";
 inline constexpr const char* kSchemaB = "b";
+
+// A prepared statement on the pair's connection that finalizes itself. Every
+// query the tool runs goes through it, so a failed compile, bind or step is
+// one CompareError (the tool's exit 2) wherever it happens.
+class Statement {
+public:
+    Statement(sqlite3* db, const std::string& sql);
+    ~Statement();
+    Statement(const Statement&) = delete;
+    Statement& operator=(const Statement&) = delete;
+
+    void bind(int index, const std::string& text);
+    void bind(int index, int64_t value);
+
+    // True while a row is ready; false once the statement is done.
+    bool step();
+
+    std::string text(int column) const;
+    int64_t integer(int column) const;
+    int columns() const;
+
+private:
+    sqlite3* db_;
+    sqlite3_stmt* stmt_ = nullptr;
+};
+
+// An SQL identifier, quoted so any table or column name reads as itself.
+std::string quote_ident(const std::string& name);
+
+// The parts with `sep` between them.
+std::string join(const std::vector<std::string>& parts, const std::string& sep);
+
+// Whether `name` is one of `names`.
+bool contains(const std::vector<std::string>& names, const std::string& name);
 
 // The tables a file holds, by name, sorted. SQLite's own bookkeeping tables
 // (names starting "sqlite_") are left out: they hold the file's counters and

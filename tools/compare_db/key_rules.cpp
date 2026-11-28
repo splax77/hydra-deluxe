@@ -4,58 +4,21 @@
 #include <utility>
 #include <vector>
 
-#include <sqlite3.h>
-
 namespace compare_db {
 namespace {
 
 // Each row's text values of a query whose parameters are all text.
 std::vector<std::vector<std::string>> text_rows(const FilePair& pair, const std::string& sql,
                                                 const std::vector<std::string>& params) {
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(pair.db(), sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK)
-        throw CompareError(std::string("query failed: ") + sqlite3_errmsg(pair.db()));
+    Statement s(pair.db(), sql);
+    for (size_t i = 0; i < params.size(); ++i) s.bind(static_cast<int>(i + 1), params[i]);
     std::vector<std::vector<std::string>> rows;
-    int rc = SQLITE_OK;
-    for (size_t i = 0; i < params.size() && rc == SQLITE_OK; ++i)
-        rc = sqlite3_bind_text(stmt, static_cast<int>(i + 1), params[i].c_str(), -1, SQLITE_TRANSIENT);
-    while (rc == SQLITE_OK || rc == SQLITE_ROW) {
-        rc = sqlite3_step(stmt);
-        if (rc != SQLITE_ROW) break;
+    while (s.step()) {
         std::vector<std::string> row;
-        for (int c = 0; c < sqlite3_column_count(stmt); ++c) {
-            const unsigned char* t = sqlite3_column_text(stmt, c);
-            row.push_back(t ? reinterpret_cast<const char*>(t) : std::string());
-        }
+        for (int c = 0; c < s.columns(); ++c) row.push_back(s.text(c));
         rows.push_back(std::move(row));
     }
-    const std::string msg = sqlite3_errmsg(pair.db());
-    sqlite3_finalize(stmt);
-    if (rc != SQLITE_DONE) throw CompareError("query failed: " + msg);
     return rows;
-}
-
-std::string quote_ident(const std::string& name) {
-    std::string out = "\"";
-    for (char c : name) {
-        if (c == '"') out += '"';
-        out += c;
-    }
-    out += '"';
-    return out;
-}
-
-std::string join(const std::vector<std::string>& parts, const std::string& sep) {
-    std::string out;
-    for (size_t i = 0; i < parts.size(); ++i) {
-        if (i) out += sep;
-        out += parts[i];
-    }
-    return out;
-}
-
-bool contains(const std::vector<std::string>& names, const std::string& name) {
-    return std::find(names.begin(), names.end(), name) != names.end();
 }
 
 // The file's name for itself in an error: A or B.
