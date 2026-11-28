@@ -44,6 +44,8 @@ std::string join(const std::vector<std::string>& args) {
     return s;
 }
 
+}  // namespace
+
 std::string trimmed(const std::string& s) {
     const size_t b = s.find_first_not_of(" \t\r\n");
     if (b == std::string::npos) return "";
@@ -51,19 +53,23 @@ std::string trimmed(const std::string& s) {
     return s.substr(b, e - b + 1);
 }
 
-}  // namespace
+std::vector<std::string_view> split_line_views(std::string_view text) {
+    std::vector<std::string_view> lines;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        std::string_view line = text.substr(at, nl - at);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        lines.push_back(line);
+        at = nl + 1;
+    }
+    return lines;
+}
 
 std::vector<std::string> split_lines(const std::string& out) {
     std::vector<std::string> lines;
-    size_t at = 0;
-    while (at < out.size()) {
-        size_t nl = out.find('\n', at);
-        if (nl == std::string::npos) nl = out.size();
-        std::string line = out.substr(at, nl - at);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        lines.push_back(std::move(line));
-        at = nl + 1;
-    }
+    for (const std::string_view line : split_line_views(out)) lines.emplace_back(line);
     return lines;
 }
 

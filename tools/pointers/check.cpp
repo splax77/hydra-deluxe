@@ -85,22 +85,6 @@ void walk_pages(const std::string& folder, const std::string& rel, std::vector<P
         if (e.is_dir) walk_pages(hydra::join_folder(folder, e.name), rel + "\\" + e.name, out);
 }
 
-// The lines of a text, each without its line feed or the carriage return
-// just before it, counted as docnames::doc_names counts them.
-std::vector<std::string> split_lines(const std::string& text) {
-    std::vector<std::string> out;
-    size_t at = 0;
-    while (at < text.size()) {
-        size_t stop = text.find('\n', at);
-        if (stop == std::string::npos) stop = text.size();
-        std::string line = text.substr(at, stop - at);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        out.push_back(std::move(line));
-        at = stop + 1;
-    }
-    return out;
-}
-
 bool is_sessions_line(const std::string& line) {
     const size_t first = line.find_first_not_of(" \t\f\v");
     return first != std::string::npos && line.compare(first, sizeof(kSessionsLine) - 1, kSessionsLine) == 0;
@@ -280,7 +264,7 @@ Findings check(const std::string& repo_root_in, const std::string& memory, const
     std::map<std::pair<std::string, std::string>, std::optional<std::string>> verdicts;
     for (const Page& page : pages) {
         const std::string text = hydra::read_file_text(page.full);
-        const std::vector<std::string> lines = split_lines(text);
+        const std::vector<std::string> lines = precheck::split_lines(text);
         const std::string folder = hydra::parent_folder(page.full);
         for (const docnames::DocName& name : docnames::doc_names(text)) {
             if (name.line < 1 || static_cast<size_t>(name.line) > lines.size()) continue;

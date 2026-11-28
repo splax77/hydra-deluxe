@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "pointers/doc_names.h"
+#include "precheck/git_text.h"
 
 namespace doctext {
 
@@ -110,15 +111,8 @@ std::vector<std::string> changes_since(const GitRepo& repo, const std::string& p
                                            "HEAD", "--branches=main", "--", path});
     if (r.exit_code != 0) throw RepoError("git log failed in " + repo.root() + " for " + path + ": " + r.err);
     std::vector<std::string> out;
-    std::size_t at = 0;
-    while (at < r.out.size()) {
-        std::size_t nl = r.out.find('\n', at);
-        if (nl == std::string::npos) nl = r.out.size();
-        std::string line = r.out.substr(at, nl - at);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+    for (std::string& line : precheck::split_lines(r.out))
         if (line.find_first_not_of(" \t") != std::string::npos) out.push_back(std::move(line));
-        at = nl + 1;
-    }
     return out;
 }
 

@@ -17,12 +17,7 @@ namespace doctext {
 
 namespace {
 
-std::string trimmed(const std::string& s) {
-    const size_t b = s.find_first_not_of(" \t\r\n");
-    if (b == std::string::npos) return "";
-    const size_t e = s.find_last_not_of(" \t\r\n");
-    return s.substr(b, e - b + 1);
-}
+using precheck::trimmed;
 
 std::string shown(const std::vector<std::string>& args) {
     std::string s = "git";

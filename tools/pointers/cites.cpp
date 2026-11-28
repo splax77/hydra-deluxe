@@ -53,22 +53,6 @@ std::string slashes(std::string s) {
     return s;
 }
 
-// The lines of a text, each without its line feed or the carriage return
-// just before it.
-std::vector<std::string> split_lines(const std::string& text) {
-    std::vector<std::string> out;
-    size_t at = 0;
-    while (at < text.size()) {
-        size_t stop = text.find('\n', at);
-        if (stop == std::string::npos) stop = text.size();
-        std::string line = text.substr(at, stop - at);
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        out.push_back(std::move(line));
-        at = stop + 1;
-    }
-    return out;
-}
-
 }  // namespace
 
 bool in_quotes(const std::string& line, size_t column) {
@@ -134,7 +118,7 @@ std::vector<std::string> handoff_cites(const std::string& repo_root,
     const int code = git.wait(err);
     if (code != 0 && code != 1)  // 1 is git grep's "nothing found"
         throw precheck::GitError("git grep failed in " + repo_root + ": " + err);
-    for (const std::string& hit : split_lines(out)) {
+    for (const std::string& hit : precheck::split_lines(out)) {
         const size_t name_end = hit.find('\0');
         if (name_end == std::string::npos) continue;
         const size_t number_end = hit.find('\0', name_end + 1);
@@ -146,7 +130,7 @@ std::vector<std::string> handoff_cites(const std::string& repo_root,
             cites.push_back(cite_line(shown, n, path));
     }
     for (const auto& [shown, full] : outside_pages) {
-        const std::vector<std::string> lines = split_lines(hydra::read_file_text(full));
+        const std::vector<std::string> lines = precheck::split_lines(hydra::read_file_text(full));
         for (size_t i = 0; i < lines.size(); ++i)
             for (const std::string& path : handoff_paths(lines[i], false))
                 cites.push_back(cite_line(shown, static_cast<int>(i + 1), path));

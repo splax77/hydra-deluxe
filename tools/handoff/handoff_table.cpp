@@ -1,11 +1,11 @@
 #include "handoff_table.h"
 
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <string>
 #include <vector>
 
+#include "core/strutil.h"
 #include "pointers/doc_names.h"
 
 namespace doctext {
@@ -16,12 +16,6 @@ namespace {
 // `unknown` is counted only when a row has it.
 constexpr std::array<RowStatus, 5> kSummaryStatuses = {RowStatus::ok, RowStatus::missing, RowStatus::not_on_main,
                                                        RowStatus::not_pushed, RowStatus::manual};
-
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return s;
-}
 
 // The name a Value cell claims: its first code span, as docs/agents/handoff.md
 // asks the column to be written, or the whole cell when it has none.
@@ -46,7 +40,7 @@ std::string_view status_word(RowStatus status) {
 }
 
 RowStatus row_status(std::string_view kind, std::string_view value, const GitRepo& repo) {
-    const std::string_view k = trim(kind);
+    const std::string_view k = hydra::trim_view(kind);
     if (k == "test" || k == "ruling" || k == "state") return RowStatus::manual;
     if (k == "commit") {
         if (!repo.is_full_commit(value)) return RowStatus::missing;

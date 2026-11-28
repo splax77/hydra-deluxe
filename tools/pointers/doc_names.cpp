@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "core/winstr.h"
+#include "precheck/git_text.h"
 
 namespace docnames {
 
@@ -356,21 +357,6 @@ constexpr std::string_view kTooManyHashes = "#######";
 
 bool starts(std::string_view s, std::string_view prefix) { return s.substr(0, prefix.size()) == prefix; }
 
-// The page's lines, each without its line ending.
-std::vector<std::string_view> split_lines(std::string_view text) {
-    std::vector<std::string_view> out;
-    size_t at = 0;
-    while (at < text.size()) {
-        size_t end = text.find('\n', at);
-        if (end == std::string_view::npos) end = text.size();
-        std::string_view line = text.substr(at, end - at);
-        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-        out.push_back(line);
-        at = end + 1;
-    }
-    return out;
-}
-
 // How many spaces a line starts with, or nothing when it starts an indented
 // code block.
 std::optional<size_t> block_indent(std::string_view line) {
@@ -491,7 +477,7 @@ std::vector<std::string> split_row(const std::string& line) {
 
 bool has_claims_heading(const std::string& page) {
     std::optional<Fence> open;
-    for (std::string_view line : split_lines(page)) {
+    for (std::string_view line : precheck::split_line_views(page)) {
         if (open) {
             if (closes(*open, line)) open.reset();
             continue;
@@ -505,7 +491,7 @@ bool has_claims_heading(const std::string& page) {
 
 std::vector<ClaimsRow> claims_rows(const std::string& page) {
     std::vector<ClaimsRow> out;
-    const std::vector<std::string_view> lines = split_lines(page);
+    const std::vector<std::string_view> lines = precheck::split_line_views(page);
     std::optional<Fence> open;
     bool inside = false;
     // Whether the lines being read are a table's body rows.
