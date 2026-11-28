@@ -31,7 +31,7 @@ it does not return (line 163 is `int3`).
 
 ## Callers
 
-Direct callers only (byte scan), from `docs/audit/2026-11-08-clone-hero-unknowns/W10b/scan_callers.py`, output in
+Direct callers only (byte scan), from `docs/audit/2026-11-08-clone-hero-unknowns/W10b/scan_callers.py` (removed; `git show 24e2e2541:docs/audit/2026-11-08-clone-hero-unknowns/W10b/scan_callers.py`), output in
 `spbar_callers.txt` beside it. Five sites jump to or call 0x14D0D0: SPBar.Start (0x14BA5B), SPBar's own method at
 0x14BEF0 (0x14C358), and three BasePlayer methods. BasePlayer (TypeDefIndex 901, the base of DrumsPlayer and of the
 guitar players) holds the bar as `protected SPBar spBar` at +0x90 (`dump.cs` line 48742).

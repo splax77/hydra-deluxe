@@ -175,7 +175,7 @@ Not Confirmed (the reports say so): review-and-hooks.md:39 "alright approve b" a
 - **Source:** I10-016; F16 Q10, V16 Q10.
 - **Kind:** K6, K2.
 - **Verdict:** CONFIRMED.
-- **Homes:** Hydra tools/check_handoff.py:25-26 `_GIT_PINS` (quotePath, showSignature, useReplaceRefs), `_GIT_ENV_DROP`; gates/review_rules.py:61-62 (same pins and env drop); gates/ref_judge.py:34-35 `PINNED` (adds `trailer.separators=:`); Hydra tools/effort_test_faults.py:97 (quotePath only); tools/check_pointers.py:28 says "its git() and Repo are the one home of the git calls".
+- **Homes:** Hydra tools/check_handoff.py:25-26 `_GIT_PINS` (quotePath, showSignature, useReplaceRefs), `_GIT_ENV_DROP`; gates/review_rules.py:61-62 (same pins and env drop); gates/ref_judge.py:34-35 `PINNED` (adds `trailer.separators=:`); Hydra `tools/effort_test_faults.py:97` (removed; `git show 24e2e2541:tools/effort_test_faults.py`) (quotePath only); tools/check_pointers.py:28 says "its git() and Repo are the one home of the git calls".
 - **Splits:**
   - SPLIT: ref_judge pins one more setting (`trailer.separators=:`) than check_handoff and review_rules; effort_test_faults pins only quotePath. Env drop lists: check_handoff.py:26 and review_rules.py:62 same words (check_handoff's second line not opened).
 - **Ruling quotes:** None found.

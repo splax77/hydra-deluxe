@@ -80,7 +80,7 @@ FT1, M1, BG1 and DOC1 are independent and start together. BG2 follows BG1 and PF
 
 ### DOC1: bring the reference's counts and live-check list up to date
 
-This plan's first commit added six blocks to page 07 (IN-114 to IN-119) and corrected IN-113 and IN-95. Two pages I did not own still need to match. DOC1 updates the block counts in `docs/clone-hero/README.md` with `docs/audit/2026-11-08-clone-hero-unknowns/main/recount_labels.py`, and adds IN-117 to `docs/clone-hero/live-checks.md` and to page 07's "Rows waiting on a live run". It also runs `py -I tools/ch_mcp/dump_facts.py --check` for build 6142 once and puts the exact output in its report. It does not edit `docs/clone-hero/code/facts-6142.tsv` by hand. This settles P40.
+This plan's first commit added six blocks to page 07 (IN-114 to IN-119) and corrected IN-113 and IN-95. Two pages I did not own still need to match. DOC1 updates the block counts in `docs/clone-hero/README.md` with `docs/audit/2026-11-08-clone-hero-unknowns/main/recount_labels.py` (removed; `git show 24e2e2541:docs/audit/2026-11-08-clone-hero-unknowns/main/recount_labels.py`), and adds IN-117 to `docs/clone-hero/live-checks.md` and to page 07's "Rows waiting on a live run". It also runs `py -I tools/ch_mcp/dump_facts.py --check` for build 6142 once and puts the exact output in its report. It does not edit `docs/clone-hero/code/facts-6142.tsv` by hand. This settles P40.
 
 Owned files: `docs/clone-hero/README.md`, `docs/clone-hero/live-checks.md`, `docs/clone-hero/07-internals.md` (the "Rows waiting" line only).
 Tests it may run: `py -I tools/ch_mcp/tests/test_dump_facts.py`.

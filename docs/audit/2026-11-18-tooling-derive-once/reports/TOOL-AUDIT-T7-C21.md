@@ -38,7 +38,7 @@ Legend: current files read in the main checkout C:\Users\Patrick\Downloads\Hydra
 
 ### L-F30-22
 **Verdict:** PASS (P)
-**Homes read:** AM:87 (names checkquotes.py as "one" script for the quote check); docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py exists.
+**Homes read:** AM:87 (names checkquotes.py as "one" script for the quote check); `docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py` (removed; `git show 24e2e2541:docs/audit/2026-10-29-audit-of-audits/briefs/checkquotes.py`) exists.
 **Why:** Single home, no split.
 
 Ids not reached: none.

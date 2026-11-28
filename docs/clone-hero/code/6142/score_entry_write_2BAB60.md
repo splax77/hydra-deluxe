@@ -8,4 +8,4 @@ In order: lines 8 to 12 write the instrument, sign-extended, with `Write(ushort)
 
 The int at +0x4 is the one the merge keeps the larger of and uses to pick which run's difficulty and modifiers stay (`score_entry_merge_2BA4F0.asm` lines 47 to 68). The getter at 0x2BA7A0 returns the larger of +0x4 and +0x18. The names of the other fields were not read.
 
-Who calls it, direct callers only (byte scan with `docs/audit/2026-11-08-clone-hero-unknowns/W8c/xref.py`): the three chart record writers 0x215F80, 0x2167B0 and 0x216FA0 of class 907.
+Who calls it, direct callers only (byte scan with `docs/audit/2026-11-08-clone-hero-unknowns/W8c/xref.py` (removed; `git show 24e2e2541:docs/audit/2026-11-08-clone-hero-unknowns/W8c/xref.py`)): the three chart record writers 0x215F80, 0x2167B0 and 0x216FA0 of class 907.

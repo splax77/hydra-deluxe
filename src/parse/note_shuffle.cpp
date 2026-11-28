@@ -1,8 +1,9 @@
 // Clone Hero 1.1's Note Shuffle: see note_shuffle.h.
 //
 // Each step below follows docs/audit/note-shuffle/probes/capped/
-// shuffle_ref_capped.py (the drums path of `shuffle`), which names the game
-// addresses it was read from. The names here match the reference's.
+// shuffle_ref_capped.py (removed; `git show 24e2e2541:docs/audit/note-shuffle/
+// probes/capped/shuffle_ref_capped.py`), the drums path of `shuffle`, which
+// names the game addresses it was read from. The names here match the reference's.
 
 #include "parse/note_shuffle.h"
 
@@ -147,7 +148,8 @@ NoteShuffleResult apply_note_shuffle(std::vector<SongTimestamp>& sequence, bool 
             if ((used & drawable) == drawable) return NoteShuffleResult::GameFreezes;
             if (gen.state_is_zero() && (used & kRedBit)) return NoteShuffleResult::GameFreezes;
             // No counter: from a non-zero state the generator reaches every
-            // pad (docs/audit/note-shuffle/probes/reach/reach_check.py).
+            // pad (docs/audit/note-shuffle/probes/reach/reach_check.py, removed;
+            // `git show 24e2e2541:docs/audit/note-shuffle/probes/reach/reach_check.py`).
             do {
                 out = (1u << (gen.next_lane_index() & 31u)) & 0xFFFFu;
             } while (out & used);
