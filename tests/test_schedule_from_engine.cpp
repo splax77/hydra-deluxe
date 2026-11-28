@@ -1,10 +1,9 @@
-// The press schedule takes every press time from the engine and stops where no
-// engine owner answers (tools/replay_schedule.h, schedule_json). Each case
-// builds a schedule and checks a press against the engine call that owns it:
-// a plain press against window_band, a squeeze press against
-// squeeze_judge_times, a waiting gem against the span same_pad_walk returns,
-// a chord paid on a Star Power end against end_band. The stop cases write a
-// chart and check that schedule_json throws naming the chord.
+// The press schedule takes every band from one engine owner and stops where no
+// engine owner answers (tools/replay_schedule.h, schedule_json). Each corpus
+// case builds a schedule and checks each press's band against the engine call
+// that owns it (window_band, end_band, late_gem_band or the squeeze split's
+// band) and its aim against its chord's time. The stop cases write a chart and
+// check that schedule_json throws naming the chord.
 
 #include "doctest.h"
 
@@ -25,12 +24,11 @@
 #include "app/config.h"
 #include "core/model.h"
 #include "core/note_window.h"
-#include "core/pad_order.h"       // same_pad_walk, notes_on_pad
 #include "core/replay.h"
 #include "core/rules.h"
 #include "core/scoring.h"         // sqout_late_notes
 #include "core/squeeze_rating.h"  // step_transfer_scale
-#include "core/squeeze_split.h"   // squeeze_geometry, squeeze_judge_times, end_shift_ms, the bands
+#include "core/squeeze_split.h"   // squeeze_geometry, squeeze_judge_times, split_at_lead, end_shift_ms, the bands
 #include "corpus_util.h"
 #include "parse/song.h"
 #include "replay_schedule.h"
@@ -112,50 +110,49 @@ void report_corpus_failures(const CorpusSchedules& all) {
     CHECK_FALSE(all.paths.empty());
 }
 
-// A band as the engine gives it, with the end's strictness the walk reports
-// for a waiting gem (false for every other band).
-struct WantBand {
-    Band band;
-    bool to_strict = false;
-};
-
-// The band a press row writes (band_json plus "to_strict") equals `want`.
-void check_band(const json& press, const WantBand& want) {
+// The band a press row writes (band_json) equals `want`.
+void check_band(const json& press, const Band& want) {
     const json& b = press.at("band");
-    CHECK(b.at("from_ms").get<double>() == want.band.from_ms);
-    CHECK(b.at("to_ms").get<double>() == want.band.to_ms);
-    CHECK(b.at("from_strict").get<bool>() == want.band.from_strict);
-    CHECK(b.at("to_strict").get<bool>() == want.to_strict);
+    CHECK(b.at("from_ms").get<double>() == want.from_ms);
+    CHECK(b.at("to_ms").get<double>() == want.to_ms);
+    CHECK(b.at("from_strict").get<bool>() == want.from_strict);
+}
+
+// The band a press row writes.
+Band band_of(const json& press) {
+    const json& b = press.at("band");
+    return Band{b.at("from_ms").get<double>(), b.at("to_ms").get<double>(), b.at("from_strict").get<bool>()};
 }
 
 // A judge time equal to `want` up to the rounding of a chord's time taken off
 // and added back (the press row holds its aim off the chord's time).
 doctest::Approx judge_at(double want) { return doctest::Approx(want).epsilon(1e-12); }
 
-// One timed squeeze of a path, as the engine places its two hits.
+// One timed squeeze of a path, as the engine places its two hits and splits
+// its room.
 struct TimedSqueeze {
     size_t act = 0;
     size_t k = 0;
     SqueezeGeometry g;
     SqueezeJudgeTimes t;
+    SqueezeSplit split;
 };
 
 // What the engine says about one scheduled path, read once for the cases
-// below: the chord list, each timed squeeze's two judge times, the span the
-// same-pad walk gives each waiting gem, each activation's final end shift,
-// the squeeze chords, and the schedule's presses by chord place.
+// below: the chord list, each timed squeeze, each activation's final end
+// shift, the squeeze chords, and the schedule's presses by chord place.
 struct PathFacts {
     ChordTimes chords;
     std::vector<TimedSqueeze> timed;
-    std::map<std::pair<size_t, size_t>, WantBand> spans;  // (chord place, gem place) -> its span
-    std::vector<std::vector<size_t>> sent;                // the gems the schedule sends, by chord place
-    std::vector<double> final_shift;                      // by activation place
-    std::map<int64_t, size_t> act_at;                     // activation tick -> place
-    std::set<size_t> squeeze_chords;
-    std::map<size_t, std::vector<const json*>> presses;   // chord place -> its presses
+    std::map<size_t, size_t> anchor_of;    // anchor chord place -> its timed squeeze
+    std::map<size_t, size_t> squeezed_of;  // squeezed chord place -> its timed squeeze
+    std::set<size_t> squeeze_chords;       // every squeeze's chord, timed or not
+    std::vector<double> final_shift;       // by activation place
+    std::map<int64_t, size_t> act_at;      // activation tick -> place
+    std::map<size_t, std::vector<const json*>> presses;  // chord place -> its presses
 };
 
-PathFacts facts_of(const CorpusSchedule& cs, const core::Rules& rules) {
+PathFacts facts_of(const CorpusSchedule& cs) {
     PathFacts f;
     const Song& song = *cs.song;
     const SongTiming& timing = song.timing();
@@ -165,17 +162,6 @@ PathFacts facts_of(const CorpusSchedule& cs, const core::Rules& rules) {
     std::map<int, size_t> place_of;  // replay chord index -> place
     for (size_t i = 0; i < r.chords.size(); ++i) place_of[r.chords[i].index] = i;
     for (const json& p : cs.schedule.at("presses")) f.presses[place_of.at(p.at("chord").get<int>())].push_back(&p);
-
-    // The gems the player sends: a declined chord's kept gems, else every gem.
-    const json& rows = cs.schedule.at("chords");
-    f.sent.resize(rows.size());
-    for (size_t i = 0; i < rows.size(); ++i) {
-        if (rows[i].at("declined").get<bool>()) {
-            f.sent[i] = rows[i].at("kept_gems").get<std::vector<size_t>>();
-        } else {
-            for (size_t k = 0; k < rows[i].at("gems").size(); ++k) f.sent[i].push_back(k);
-        }
-    }
 
     for (size_t a = 0; a < cs.acts.size(); ++a) {
         const Activation& act = *cs.acts[a];
@@ -189,32 +175,10 @@ PathFacts facts_of(const CorpusSchedule& cs, const core::Rules& rules) {
             if (act.sqinouts[k].needs_no_timing()) continue;
             const std::optional<SqueezeGeometry> g = squeeze_geometry(act, k, f.chords, timing);
             REQUIRE(g.has_value());
-            f.timed.push_back({a, k, *g, squeeze_judge_times(*g)});
-        }
-    }
-
-    // Each timed squeeze's two hits, walked as the engine's overlap check
-    // walks them: a squeeze-out's squeezed hit names its late gems.
-    for (const TimedSqueeze& q : f.timed) {
-        const PlacedHit anchor{q.t.anchor_chord, q.t.anchor_judge_ms, {}};
-        PlacedHit squeezed{q.t.squeeze_chord, q.t.squeeze_judge_ms, {}};
-        if (!is_sqin_squeeze(cs.acts[q.act]->sqinouts[q.k]))
-            squeezed.notes =
-                sqout_late_notes(f.chords.chords[static_cast<size_t>(q.t.squeeze_chord)], rules.sqout_rule);
-        const std::vector<std::pair<PlacedHit, PlacedHit>> walks{{anchor, squeezed}, {squeezed, anchor}};
-        for (const std::pair<PlacedHit, PlacedHit>& w : walks) {
-            std::vector<WalkSpan> spans;
-            CHECK_FALSE(same_pad_walk(f.chords, w.first, w.second, &spans).has_value());
-            const Chord::NoteList moved_notes = f.chords.chords[static_cast<size_t>(w.first.chord_place)].note_list(true);
-            for (const WalkSpan& s : spans) {
-                if (s.is_other) continue;
-                const size_t p = static_cast<size_t>(s.chord_place);
-                for (size_t gem : notes_on_pad(f.chords, p, moved_notes[s.pad_note])) {
-                    if (std::find(f.sent[p].begin(), f.sent[p].end(), gem) == f.sent[p].end()) continue;
-                    f.spans.emplace(std::pair<size_t, size_t>{p, gem},
-                                    WantBand{Band{s.start_ms, s.end_ms, s.start_strict}, s.end_strict});
-                }
-            }
+            const SqueezeJudgeTimes t = squeeze_judge_times(*g);
+            f.anchor_of[static_cast<size_t>(t.anchor_chord)] = f.timed.size();
+            f.squeezed_of[static_cast<size_t>(t.squeeze_chord)] = f.timed.size();
+            f.timed.push_back({a, k, *g, t, split_at_lead(*g, t.lead_ms)});
         }
     }
 
@@ -228,31 +192,46 @@ PathFacts facts_of(const CorpusSchedule& cs, const core::Rules& rules) {
         if (!anchor_tick || act.sp_end_steps.empty()) continue;
         const std::optional<int> anchor = f.chords.at(*anchor_tick);
         if (!anchor) continue;
-        const auto led = std::find_if(f.timed.begin(), f.timed.end(),
-                                      [&](const TimedSqueeze& q) { return q.g.anchor_chord == *anchor; });
-        if (led == f.timed.end()) continue;
+        const auto led = f.anchor_of.find(static_cast<size_t>(*anchor));
+        if (led == f.anchor_of.end()) continue;
+        const TimedSqueeze& q = f.timed[led->second];
         const size_t last = act.sp_end_steps.size() - 1;
         const std::optional<TransferScale> own = step_transfer_scale(act, last, timing);
         if (!own) {
-            CHECK(led->t.lead_ms == 0.0);
+            CHECK(q.t.lead_ms == 0.0);
             continue;
         }
-        const Press way = led->g.anchor_press;
+        const Press way = q.g.anchor_press;
         f.final_shift[a] = end_shift_ms(way, moving_side(way, *own), &timing, act.end_anchor_tick(last),
-                                        act.sp_end_steps[last].end_tick, led->t.lead_ms);
+                                        act.sp_end_steps[last].end_tick, q.t.lead_ms);
     }
     return f;
 }
 
-// The press of chord place `p` that holds gem `gem`, or null.
-const json* press_holding(const PathFacts& f, size_t p, size_t gem) {
-    const auto it = f.presses.find(p);
-    if (it == f.presses.end()) return nullptr;
-    for (const json* press : it->second) {
-        const std::vector<size_t> gems = press->at("gems").get<std::vector<size_t>>();
-        if (std::find(gems.begin(), gems.end(), gem) != gems.end()) return press;
+// The ends of the windows that pay chord place `i` inside, each its
+// payment's deactivation node as its anchor's lead moves it.
+std::vector<double> paid_ends(const CorpusSchedule& cs, const PathFacts& f, size_t i) {
+    std::vector<double> out;
+    for (const ReplayPayment& pay : cs.replay.result.chords[i].paid_by)
+        out.push_back(cs.song->timing().timecode(pay.deact_tick).ms() + f.final_shift[f.act_at.at(pay.act_tick)]);
+    return out;
+}
+
+// The one band the engine's owner gives the press `press` of chord place `i`.
+Band owner_band(const CorpusSchedule& cs, const PathFacts& f, size_t i, const json& press) {
+    const double ms = cs.replay.result.chords[i].ms;
+    const double side = f.chords.sides_ms[i];
+    if (f.anchor_of.count(i) > 0) return window_band(ms, side);
+    if (const auto sq = f.squeezed_of.find(i); sq != f.squeezed_of.end()) {
+        const SqueezeSplit& s = f.timed[sq->second].split;
+        if (press.at("rule").get<std::string>() == "squeeze_out_inside") return end_band(ms, side, s.aim_end_ms);
+        return s.squeeze_band;
     }
-    return nullptr;
+    if (f.squeeze_chords.count(i) > 0) return window_band(ms, side);
+    const double last = last_judge_ms(ms, side);
+    for (double end : paid_ends(cs, f, i))
+        if (last > end) return end_band(ms, side, end);
+    return window_band(ms, side);
 }
 
 // ---- charts the stop cases write --------------------------------------------
@@ -302,234 +281,185 @@ bool says(const std::string& line, const std::string& part) { return line.find(p
 
 // ---- corpus cases ---------------------------------------------------------
 
-TEST_CASE("schedule from engine: every waiting gem aims at the middle of its same_pad_walk span") {
-    // On every corpus path: each gem the same-pad walk gives a span (asked
-    // about each timed squeeze's two hits, as overlap_failure asks) is sent
-    // in a "same_pad_wait" press whose band is that span and whose aim is
-    // band_middle_ms of it. Fails if a waiting gem is timed by anything else.
+TEST_CASE("schedule from engine: every press's band is its one owner's") {
+    // On every corpus path: an anchor's press is banded by window_band; a
+    // timed squeeze-in's and a squeeze-out's late press by the engine split's
+    // squeeze_band (split_at_lead at squeeze_judge_times' lead); a
+    // squeeze-out's inside press by end_band at the split's end; a squeeze
+    // that needs no timing by window_band; a chord paid inside whose window
+    // reaches past its payment's end by end_band at that end; every other
+    // chord by window_band. The test asks each owner and compares.
     const CorpusSchedules& all = corpus_schedules();
     report_corpus_failures(all);
-    int waiting = 0;
+    int presses = 0;
     for (const CorpusSchedule& cs : all.paths) {
         INFO(cs.chart);
-        const PathFacts f = facts_of(cs, all.cfg.rules);
-        for (const auto& entry : f.spans) {
-            const size_t p = entry.first.first;
-            const size_t gem = entry.first.second;
-            INFO("chord " << p << " gem " << gem);
-            const json* press = press_holding(f, p, gem);
-            REQUIRE(press != nullptr);
-            CHECK(press->at("rule").get<std::string>() == "same_pad_wait");
-            check_band(*press, entry.second);
-            const double ms = cs.replay.result.chords[p].ms;
-            CHECK(ms + press->at("aim_ms").get<double>() == judge_at(band_middle_ms(entry.second.band)));
-            ++waiting;
+        const PathFacts f = facts_of(cs);
+        for (const auto& [i, list] : f.presses) {
+            for (const json* press : list) {
+                INFO("chord " << i << " " << press->at("rule").get<std::string>());
+                ++presses;
+                check_band(*press, owner_band(cs, f, i, *press));
+            }
         }
     }
-    CHECK(waiting > 0);
+    CHECK(presses > 0);
 }
 
-TEST_CASE("schedule from engine: every plain press is banded by window_band and aims at its middle") {
-    // On every corpus path: each "plain" press's band is window_band of its
-    // chord's time and side (chord_times), and its aim is that band's middle
-    // off the chord's time.
+TEST_CASE("schedule from engine: a paid chord whose window reaches past its end is banded to that end") {
+    // On every corpus path, for each chord that is no squeeze's and no
+    // anchor's: when a window pays it inside and the chord's last judged
+    // point (last_judge_ms) is later than that window's end, every press of
+    // the chord is end_band at that end, so no band runs past the end. When
+    // every paying window's end is at or after the chord's last judged point,
+    // the chord's presses are window_band. Fails if a paid gem within one
+    // window side before an end has a band that runs past the end.
     const CorpusSchedules& all = corpus_schedules();
     report_corpus_failures(all);
-    int plain = 0;
+    int reaching = 0;
+    int inside_window = 0;
     for (const CorpusSchedule& cs : all.paths) {
         INFO(cs.chart);
-        const PathFacts f = facts_of(cs, all.cfg.rules);
-        for (const auto& entry : f.presses) {
-            const size_t i = entry.first;
+        const PathFacts f = facts_of(cs);
+        for (const auto& [i, list] : f.presses) {
+            if (f.squeeze_chords.count(i) > 0 || f.anchor_of.count(i) > 0) continue;
+            const std::vector<double> ends = paid_ends(cs, f, i);
+            if (ends.empty()) continue;
             const double ms = cs.replay.result.chords[i].ms;
-            const Band want = window_band(ms, f.chords.sides_ms[i]);
-            for (const json* press : entry.second) {
-                if (press->at("rule").get<std::string>() != "plain") continue;
-                INFO("chord " << i);
-                ++plain;
-                check_band(*press, WantBand{want, false});
-                CHECK(ms + press->at("aim_ms").get<double>() == judge_at(band_middle_ms(want)));
-            }
-        }
-    }
-    CHECK(plain > 0);
-}
-
-TEST_CASE("schedule from engine: each squeeze press is judged where squeeze_judge_times puts it") {
-    // On every corpus path, for each timed squeeze: every press of its anchor
-    // is an "anchor" press judged at squeeze_judge_times' anchor time; a
-    // squeeze-in's presses are judged at its squeeze time; a squeeze-out's
-    // one late press is judged at its squeeze time, so the squeezed-out note
-    // keeps the engine's split.
-    const CorpusSchedules& all = corpus_schedules();
-    report_corpus_failures(all);
-    int squeezes = 0;
-    for (const CorpusSchedule& cs : all.paths) {
-        INFO(cs.chart);
-        const PathFacts f = facts_of(cs, all.cfg.rules);
-        for (const TimedSqueeze& q : f.timed) {
-            INFO("anchor chord " << q.t.anchor_chord << ", squeeze chord " << q.t.squeeze_chord);
-            ++squeezes;
-            const size_t anchor = static_cast<size_t>(q.t.anchor_chord);
-            const size_t squeezed = static_cast<size_t>(q.t.squeeze_chord);
-            REQUIRE(f.presses.count(anchor) > 0);
-            for (const json* press : f.presses.at(anchor)) {
-                CHECK(press->at("rule").get<std::string>() == "anchor");
-                CHECK(cs.replay.result.chords[anchor].ms + press->at("aim_ms").get<double>() ==
-                      judge_at(q.t.anchor_judge_ms));
-            }
-            REQUIRE(f.presses.count(squeezed) > 0);
-            const bool sqin = is_sqin_squeeze(cs.acts[q.act]->sqinouts[q.k]);
-            const std::string squeeze_rule = sqin ? "squeeze_in" : "squeeze_out_late";
-            int judged = 0;
-            for (const json* press : f.presses.at(squeezed)) {
-                if (press->at("rule").get<std::string>() != squeeze_rule) continue;
-                ++judged;
-                CHECK(cs.replay.result.chords[squeezed].ms + press->at("aim_ms").get<double>() ==
-                      judge_at(q.t.squeeze_judge_ms));
-            }
-            if (sqin) CHECK(judged > 0);
-            else CHECK(judged == 1);
-        }
-    }
-    CHECK(squeezes > 0);
-}
-
-TEST_CASE("schedule from engine: in a waiting chord on two pads only the walked pad's gems wait") {
-    // On every corpus path: in a chord where some sent gems have a same-pad
-    // walk span and others have none, and the chord's gems sit on more than
-    // one pad, each gem with no span is in no "same_pad_wait" press and keeps
-    // the chord's own plain press: window_band, aimed at its middle. The gems
-    // with a span are the ones notes_on_pad names (facts_of), and the first
-    // case checks their aim. The count fails the case if the corpus has no
-    // such chord.
-    const CorpusSchedules& all = corpus_schedules();
-    report_corpus_failures(all);
-    int chords_on_two_pads = 0;
-    for (const CorpusSchedule& cs : all.paths) {
-        INFO(cs.chart);
-        const PathFacts f = facts_of(cs, all.cfg.rules);
-        std::set<size_t> waiting_chords;
-        for (const auto& entry : f.spans) waiting_chords.insert(entry.first.first);
-        for (size_t p : waiting_chords) {
-            const Chord::NoteList notes = f.chords.chords[p].note_list(true);
-            std::set<uint32_t> pads;
-            std::vector<size_t> free_gems;
-            for (size_t gem : f.sent[p]) {
-                pads.insert(lane_bit(notes[gem]));
-                if (f.spans.count({p, gem}) == 0) free_gems.push_back(gem);
-            }
-            if (pads.size() < 2 || free_gems.empty()) continue;
-            ++chords_on_two_pads;
-            INFO("chord " << p);
-            const double ms = cs.replay.result.chords[p].ms;
-            const Band own = window_band(ms, f.chords.sides_ms[p]);
-            for (size_t gem : free_gems) {
-                INFO("gem " << gem);
-                const json* press = press_holding(f, p, gem);
-                REQUIRE(press != nullptr);
-                CHECK(press->at("rule").get<std::string>() == "plain");
-                check_band(*press, WantBand{own, false});
-                CHECK(ms + press->at("aim_ms").get<double>() == judge_at(band_middle_ms(own)));
-            }
-        }
-    }
-    CHECK(chords_on_two_pads > 0);
-}
-
-TEST_CASE("schedule from engine: rule 8, a chord paid on a Star Power end is judged by that end") {
-    // On every corpus path: a chord the replay's paid_by pays at an offset of
-    // zero or more (on the end, or after it under the leeway), that is not a
-    // squeeze's chord, is pressed only in "sp_end" presses. Each one's band is
-    // end_band at that end as its anchor's lead moves it (end_shift_ms), and
-    // its aim is the band's middle. Every "sp_end" press is on such a chord.
-    // Fails if such a chord is pressed at its own time, including one paid up
-    // to 3 ms after its end.
-    const CorpusSchedules& all = corpus_schedules();
-    report_corpus_failures(all);
-    int on_end = 0;
-    for (const CorpusSchedule& cs : all.paths) {
-        INFO(cs.chart);
-        const PathFacts f = facts_of(cs, all.cfg.rules);
-        const SongTiming& timing = cs.song->timing();
-        const json& rows = cs.schedule.at("chords");
-        std::set<size_t> paid_on_end;
-        for (size_t i = 0; i < cs.replay.result.chords.size(); ++i) {
-            const ReplayChord& c = cs.replay.result.chords[i];
-            std::optional<double> end;
-            for (const ReplayPayment& pay : c.paid_by) {
-                if (pay.offset_ms < 0.0) continue;
-                const size_t a = f.act_at.at(pay.act_tick);
-                end = timing.timecode(pay.deact_tick).ms() + f.final_shift[a];
-                break;
-            }
-            if (!end || f.squeeze_chords.count(i) > 0) continue;
-            paid_on_end.insert(i);
+            const double side = f.chords.sides_ms[i];
+            const double last = last_judge_ms(ms, side);
             INFO("chord " << i);
-            const auto it = f.presses.find(i);
-            if (it == f.presses.end()) {
-                // A skipped fill with nothing left to send gets no press.
-                CHECK(rows[i].at("declined").get<bool>());
-                CHECK(rows[i].at("kept_gems").empty());
+            bool reaches = false;
+            for (double end : ends) {
+                if (!(last > end)) continue;
+                reaches = true;
+                for (const json* press : list) {
+                    CHECK(band_of(*press).to_ms <= end);
+                    check_band(*press, end_band(ms, side, end));
+                    CHECK(press->at("rule").get<std::string>() == "sp_end");
+                }
+            }
+            if (reaches) {
+                ++reaching;
                 continue;
             }
-            ++on_end;
-            const Band want = end_band(c.ms, f.chords.sides_ms[i], *end);
-            for (const json* press : it->second) {
-                CHECK(press->at("rule").get<std::string>() == "sp_end");
-                check_band(*press, WantBand{want, false});
-                CHECK(c.ms + press->at("aim_ms").get<double>() == judge_at(band_middle_ms(want)));
+            ++inside_window;
+            for (const json* press : list) check_band(*press, window_band(ms, side));
+        }
+    }
+    CHECK(reaching > 0);
+    CHECK(inside_window > 0);
+}
+
+TEST_CASE("schedule from engine: each press aims at its chord's time, its band's front or nowhere") {
+    // On every corpus path, for every press but an anchor's: a chord time
+    // inside its band and before the band's last point is the aim (aim_ms
+    // 0); a chord time on the band's last point or after it gives no aim
+    // (null); a chord time before the band's front, or on a strict front,
+    // aims at the front (a squeeze-out's late gem). An anchor aims at
+    // squeeze_judge_times' anchor time. Fails if any such gem's aim differs.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int at_chart_time = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        const PathFacts f = facts_of(cs);
+        for (const auto& [i, list] : f.presses) {
+            const double ms = cs.replay.result.chords[i].ms;
+            for (const json* press : list) {
+                const std::string rule = press->at("rule").get<std::string>();
+                INFO("chord " << i << " " << rule);
+                const json& aim = press->at("aim_ms");
+                if (const auto an = f.anchor_of.find(i); an != f.anchor_of.end()) {
+                    REQUIRE_FALSE(aim.is_null());
+                    CHECK(ms + aim.get<double>() == judge_at(f.timed[an->second].t.anchor_judge_ms));
+                    continue;
+                }
+                const Band b = band_of(*press);
+                if (ms < b.from_ms || (ms == b.from_ms && b.from_strict)) {
+                    REQUIRE_FALSE(aim.is_null());
+                    CHECK(ms + aim.get<double>() == judge_at(b.from_ms));
+                } else if (ms >= b.to_ms) {
+                    CHECK(aim.is_null());
+                } else {
+                    REQUIRE_FALSE(aim.is_null());
+                    CHECK(aim.get<double>() == 0.0);
+                    ++at_chart_time;
+                }
             }
         }
-        for (const auto& entry : f.presses)
-            for (const json* press : entry.second)
-                if (press->at("rule").get<std::string>() == "sp_end") {
-                    INFO("sp_end press on chord " << entry.first);
-                    CHECK(paid_on_end.count(entry.first) > 0);
-                }
     }
-    CHECK(on_end > 0);
+    CHECK(at_chart_time > 0);
 }
 
-// ---- the guard and the stop cases, on charts the test writes -------------
+TEST_CASE("schedule from engine: each activation carries clamp_tick from its own accessor") {
+    // On every corpus path: each activation's "clamp_tick" key is
+    // Activation::clamp_tick, or null when it gives none.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int clamped = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        const json& rows = cs.schedule.at("activations");
+        REQUIRE(rows.size() == cs.acts.size());
+        for (size_t a = 0; a < cs.acts.size(); ++a) {
+            INFO("activation " << a);
+            const std::optional<int64_t> want = cs.acts[a]->clamp_tick();
+            const json& got = rows[a].at("clamp_tick");
+            if (!want) {
+                CHECK(got.is_null());
+                continue;
+            }
+            ++clamped;
+            REQUIRE_FALSE(got.is_null());
+            CHECK(got.get<int64_t>() == *want);
+        }
+    }
+    CHECK(clamped > 0);
+}
 
-TEST_CASE("schedule from engine: the pad-order guard stops the schedule and names the chord") {
-    // Chord 5 (tick 3072, Red and Kick) is squeezed out of the end at tick
-    // 3082, led early by the clamp on chord 2. Under first_note one gem is
-    // late; the other is pressed inside, aimed at the middle of the band from
-    // its window's front edge to the moved end, so before chord 5's own time.
-    // Chord 4 sits 8 ticks before chord 5 on the inside gem's pad and is
-    // pressed plain at its own time. The walk steps only the late gem's pad
-    // (rule 9), so the two presses on the inside gem's pad reach the guard out
-    // of chart order, and pad_press_order_failure names chord 5.
-    Chord squeezed;
-    squeezed.add_note(NoteColor::Red);
-    squeezed.add_note(NoteColor::Kick);
-    const std::vector<size_t> late = sqout_late_notes(squeezed, core::SqOutRule::FirstNote);
-    const Chord::NoteList gems = squeezed.note_list(true);
-    REQUIRE(late.size() == 1);
-    REQUIRE(gems.size() == 2);
-    const NoteColor inside_colour = gems[late[0] == 0 ? 1 : 0].colortype;
+// ---- nothing is walked, on a chart the test writes -------------------------
 
-    Song song = plain_song({0, 768, 1536, 2304, 3064, 3072, 3840});
-    song.sequence[4].chord = Chord{};
-    song.sequence[4].chord.add_note(inside_colour);
-    song.sequence[5].chord = squeezed;
-    Activation act =
-        activation_at(song, 768, {{768, 3000, SpEndKind::Activation}, {1536, 3082, SpEndKind::Clamped}});
-    act.sqinouts.push_back(squeeze_out(song, 3072, 3082));
-    act.sqout_tick = 3072;
-    const std::string line =
-        stop_line(song, {&act}, replay_path(song, {}), rules_with(core::SqOutRule::FirstNote));
+TEST_CASE("schedule from engine: a same-pad stream before an end note keeps its chart times") {
+    // A Red stream (ticks 2960 to 2992, 8 ticks apart) runs up to a Red chord
+    // on the activation's end at tick 3000, all on one pad. The end chord is
+    // paid inside on its end, so its band is end_band at that end and its
+    // chart time is the band's last point: it has no aim. Nothing moves the
+    // stream for it: every other chord's press aims at its own chart time.
+    // Fails if any stream chord's aim is not its chart time.
+    const Song song = plain_song({0, 768, 1536, 2304, 2960, 2968, 2976, 2984, 2992, 3000, 3840});
+    const Activation act = activation_at(song, 768, {{768, 3000, SpEndKind::Activation}});
+    ReplayWindow w;
+    w.act_tick = 768;
+    w.deact_tick = 3000;
+    const ReplayResult replay = replay_path(song, {w});
+    REQUIRE(replay.chords.size() == 11);
+    REQUIRE_FALSE(replay.chords[9].paid_by.empty());
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules());
     INFO(line);
-    REQUIRE_FALSE(line.empty());
-    CHECK(says(line, "chord 5's press on pad"));
-    CHECK(says(line, "pad_press_order_failure"));
-    // The line names the condition that failed and the press before it.
-    CHECK(says(line, "squeeze_out_inside press"));
-    CHECK(says(line, "is not strictly after the press before it"));
-    CHECK(says(line, "the press before it on that pad is chord 4's plain press"));
+    REQUIRE(line.empty());
+    const json out = schedule::schedule_json(song, {&act}, replay, core::default_rules());
+    const double end_ms = song.timecode(3000).ms();
+    int stream = 0;
+    bool end_pressed = false;
+    for (const json& p : out.at("presses")) {
+        const size_t i = p.at("chord").get<size_t>();
+        INFO("chord " << i);
+        if (i == 9) {
+            end_pressed = true;
+            CHECK(p.at("aim_ms").is_null());
+            CHECK(p.at("band").at("to_ms").get<double>() == end_ms);
+            continue;
+        }
+        REQUIRE_FALSE(p.at("aim_ms").is_null());
+        CHECK(p.at("aim_ms").get<double>() == 0.0);
+        if (i >= 4) ++stream;
+    }
+    CHECK(end_pressed);
+    CHECK(stream == 6);  // chords 4 to 8 and the one after the end, chord 10
 }
+
+// ---- the stop cases, on charts the test writes ---------------------------
 
 TEST_CASE("schedule from engine: two squeezes on one anchor stop the schedule naming the chords") {
     // Two timed squeeze-ins, chord 4 (tick 3010) against the end at tick 3000
@@ -625,141 +555,6 @@ TEST_CASE("schedule from engine: a chord paid inside after an end a lead moved e
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 4 is paid inside the activation"));
     CHECK(says(line, "without sitting on that end"));
-}
-
-TEST_CASE("schedule from engine: an activating gem a walk meets keeps its chart time and the later press follows it") {
-    // Chord 2 (Red, tick 1528) is the activation's chord, 8 ticks before the
-    // clamp on chord 3 (Red, tick 1536) that leads chord 4's squeeze-out
-    // early. Chord 2's window is still open when chord 3 is judged, so the
-    // same-pad walk meets its Red gem, the one Chord::activation_note names.
-    // The schedule holds that gem at its chart time, the way the walk holds a
-    // squeeze's other hit: it keeps its plain press, waits in no span, and
-    // chord 3's anchor press on the Red pad is judged strictly after it.
-    // Fails if the activating gem is moved or waits, or if the schedule stops.
-    Song song = plain_song({0, 768, 1528, 1536, 3072, 3840});
-    song.sequence[4].chord.add_note(NoteColor::Kick);
-    Activation act =
-        activation_at(song, 1528, {{1528, 3000, SpEndKind::Activation}, {1536, 3082, SpEndKind::Clamped}});
-    act.sqinouts.push_back(squeeze_out(song, 3072, 3082));
-    act.sqout_tick = 3072;
-    REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(1536));
-    const ReplayResult replay = replay_path(song, {});
-    REQUIRE(replay.chords.size() == 6);
-
-    // The engine's answers: where chord 3's anchor hit is judged, and that the
-    // walk from it finds every Red chord can be hit with chord 2 held at its
-    // chart time.
-    const ChordTimes chords = chord_times(song);
-    const std::optional<SqueezeGeometry> g = squeeze_geometry(act, 0, chords, song.timing());
-    REQUIRE(g.has_value());
-    const SqueezeJudgeTimes t = squeeze_judge_times(*g);
-    REQUIRE(t.anchor_chord == 3);
-    const double chord2_ms = replay.chords[2].ms;
-    REQUIRE(t.anchor_judge_ms < replay.chords[3].ms);  // led early, so the walk reaches back to chord 2
-    REQUIRE_FALSE(same_pad_walk(chords, PlacedHit{3, t.anchor_judge_ms, {}}, PlacedHit{2, chord2_ms, {}}).has_value());
-
-    const std::string line = stop_line(song, {&act}, replay, core::default_rules());
-    INFO(line);
-    REQUIRE(line.empty());
-    const json out = schedule::schedule_json(song, {&act}, replay, core::default_rules());
-    const json* chord2_press = nullptr;
-    const json* chord3_press = nullptr;
-    for (const json& p : out.at("presses")) {
-        const int chord = p.at("chord").get<int>();
-        if (chord == replay.chords[2].index) {
-            CHECK(p.at("rule").get<std::string>() != "same_pad_wait");
-            const std::vector<size_t> gems = p.at("gems").get<std::vector<size_t>>();
-            if (std::find(gems.begin(), gems.end(), size_t{0}) != gems.end()) chord2_press = &p;
-        }
-        if (chord == replay.chords[3].index) chord3_press = &p;
-    }
-    REQUIRE(chord2_press != nullptr);
-    REQUIRE(chord3_press != nullptr);
-    CHECK(chord2_press->at("rule").get<std::string>() == "plain");
-    CHECK(chord2_press->at("aim_ms").get<double>() == 0.0);
-    CHECK(chord3_press->at("rule").get<std::string>() == "anchor");
-    const double chord3_judge = replay.chords[3].ms + chord3_press->at("aim_ms").get<double>();
-    CHECK(chord3_judge == judge_at(t.anchor_judge_ms));
-    CHECK(chord3_judge > chord2_ms);
-}
-
-TEST_CASE("schedule from engine: a squeeze press a walk meets keeps its squeeze_judge_times time") {
-    // One activation on chord 1 (tick 768) with two timed squeezes. Chord 4
-    // (Red, tick 3010) is squeezed in against the end at tick 3000, anchored
-    // on chord 1. Chord 5 (Red, tick 3018) is the clamp that leads chord 6's
-    // squeeze-out (Red and Kick, tick 3590, end at tick 3600) early. Chord
-    // 5's anchor hit is judged before its own time, so the same-pad walk from
-    // it reaches back on the Red pad to chord 4, whose press is the
-    // squeeze-in's. That press keeps the time the engine's split gives it
-    // (squeeze_judge_times), waits in no span, and chord 5's anchor press on
-    // the Red pad is judged strictly after it. Fails if chord 4's press is
-    // moved or waits, or if the schedule stops.
-    Song song = plain_song({0, 768, 1536, 2304, 3010, 3018, 3590, 3840});
-    song.sequence[6].chord.add_note(NoteColor::Kick);
-    Activation act = activation_at(
-        song, 768,
-        {{768, 3000, SpEndKind::Activation}, {3010, 3320, SpEndKind::SqIn}, {3018, 3600, SpEndKind::Clamped}});
-    act.sqinouts.push_back(squeeze_in(song, 3010, 3000));
-    act.sqinouts.push_back(squeeze_out(song, 3590, 3600));
-    act.sqout_tick = 3590;
-    REQUIRE_FALSE(act.sqinouts[0].needs_no_timing());
-    REQUIRE_FALSE(act.sqinouts[1].needs_no_timing());
-    REQUIRE(act.squeeze_chord_tick(0) == std::optional<int64_t>(3010));
-    REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(768));
-    REQUIRE(act.squeeze_anchor_tick(1) == std::optional<int64_t>(3018));
-    const ReplayResult replay = replay_path(song, {});
-    REQUIRE(replay.chords.size() == 8);
-
-    // The engine's answers: both squeezes fit (Hydra's row reads neither
-    // short), where each squeeze's hits are judged, that the walk from chord
-    // 5's anchor hit meets chord 4 on the Red pad, and that it passes with
-    // chord 4 held at its squeeze-in time.
-    const core::Rules rules = core::default_rules();
-    const ChordTimes chords = chord_times(song);
-    for (size_t k = 0; k < act.sqinouts.size(); ++k) {
-        const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing(), rules.sqout_rule);
-        REQUIRE(row.has_value());
-        REQUIRE_FALSE(row->is_short());
-    }
-    const std::optional<SqueezeGeometry> g_in = squeeze_geometry(act, 0, chords, song.timing());
-    const std::optional<SqueezeGeometry> g_out = squeeze_geometry(act, 1, chords, song.timing());
-    REQUIRE(g_in.has_value());
-    REQUIRE(g_out.has_value());
-    const SqueezeJudgeTimes t_in = squeeze_judge_times(*g_in);
-    const SqueezeJudgeTimes t_out = squeeze_judge_times(*g_out);
-    REQUIRE(t_in.squeeze_chord == 4);
-    REQUIRE(t_out.anchor_chord == 5);
-    REQUIRE(t_out.anchor_judge_ms < replay.chords[5].ms);  // led early, so the walk reaches back
-    const PlacedHit anchor5{5, t_out.anchor_judge_ms, {}};
-    const PlacedHit squeezed6{6, t_out.squeeze_judge_ms, sqout_late_notes(chords.chords[6], rules.sqout_rule)};
-    std::vector<WalkSpan> met;
-    REQUIRE_FALSE(same_pad_walk(chords, anchor5, squeezed6, &met).has_value());
-    REQUIRE(std::any_of(met.begin(), met.end(), [](const WalkSpan& s) { return s.chord_place == 4 && !s.is_other; }));
-    REQUIRE_FALSE(same_pad_walk(chords, anchor5, PlacedHit{4, t_in.squeeze_judge_ms, {}}).has_value());
-
-    const std::string line = stop_line(song, {&act}, replay, rules);
-    INFO(line);
-    REQUIRE(line.empty());
-    const json out = schedule::schedule_json(song, {&act}, replay, rules);
-    int chord4_presses = 0;
-    std::optional<double> chord5_judge;
-    for (const json& p : out.at("presses")) {
-        const int chord = p.at("chord").get<int>();
-        const double judge = replay.chords[static_cast<size_t>(p.at("chord").get<int>())].ms + p.at("aim_ms").get<double>();
-        if (chord == replay.chords[4].index) {
-            ++chord4_presses;
-            CHECK(p.at("rule").get<std::string>() == "squeeze_in");
-            CHECK(judge == judge_at(t_in.squeeze_judge_ms));
-        }
-        if (chord == replay.chords[5].index) {
-            CHECK(p.at("rule").get<std::string>() == "anchor");
-            CHECK(judge == judge_at(t_out.anchor_judge_ms));
-            chord5_judge = judge;
-        }
-    }
-    CHECK(chord4_presses > 0);
-    REQUIRE(chord5_judge.has_value());
-    CHECK(*chord5_judge > t_in.squeeze_judge_ms);
 }
 
 TEST_CASE("schedule from engine: a squeeze Hydra marks not feasible stops the schedule naming the chord") {

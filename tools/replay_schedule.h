@@ -2,10 +2,11 @@
 //
 // The player reads one file and works no Star Power rule out itself. This
 // module writes that file from the engine's own answers and decides nothing:
-// each squeeze's two judge times (squeeze_judge_times, core/squeeze_split.h),
-// the span a note waiting behind a moved hit may be hit in (same_pad_walk,
-// core/pad_order.h), the end a lead moves (end_shift_ms) and which windows
-// paid each chord (ReplayChord::paid_by, core/replay.h). A case with no
+// each gem's one band (window_band, end_band and late_gem_band,
+// core/squeeze_split.h), each squeeze's split and judge times
+// (squeeze_judge_times), the end a lead moves (end_shift_ms) and which
+// windows paid each chord (ReplayChord::paid_by, core/replay.h). It places
+// no press for another: when a gem goes down inside its band is the player's. A case with no
 // engine owner stops the schedule: schedule_json throws std::runtime_error
 // naming the chord, and no file is written.
 // The game's per-note hit window is core/note_window.h's. Every time in the
@@ -62,7 +63,6 @@ KeptGems kept_gems(const Chord& chord, const std::vector<ReplayNote>& notes);
 // them and writes the results.
 
 using hydra::Band;
-using hydra::band_middle_ms;
 using hydra::end_band;
 using hydra::equal_room_lead_ms;
 using hydra::first_judge_ms;
@@ -83,12 +83,23 @@ using hydra::window_band;
 // A band as the file writes it: "from_ms", "to_ms", "from_strict".
 nlohmann::json band_json(const Band& band);
 
+// The aim of a press banded by `band` on the chord at `chord_ms`, off the
+// chord's time. A chord time before the band's front (a squeeze-out's late
+// gem) aims at the front. A chord time on the band's last point or after it
+// (a note paid on a Star Power end or just after it) has no aim: the press
+// goes on the first read inside its band (the user's option 3). Any other
+// chord time is the aim, so the aim is 0.
+std::optional<double> band_aim_ms(const Band& band, double chord_ms);
+
 // The groups a chord's gems `places` (into its Chord::note_list(true) order)
 // are pressed in, in firing order: `first`, the gem Chord::activation_note
-// names on an activation's chord, alone first, then every other gem in one
-// group. Empty `places` gives one empty group: a declined chord that sends
-// nothing is still one press.
-std::vector<std::vector<size_t>> press_groups(const std::vector<size_t>& places, std::optional<size_t> first);
+// names on an activation's chord, alone first, then the other gems by
+// `multipliers` (each gem's ReplayNote::multiplier, by its place), the lower
+// multiplier first, one group per multiplier, each in the order of `places`.
+// Empty `places` gives one empty group: a declined chord that sends nothing
+// is still one press.
+std::vector<std::vector<size_t>> press_groups(const std::vector<int>& multipliers, const std::vector<size_t>& places,
+                                              std::optional<size_t> first);
 
 // ---- the file --------------------------------------------------------------
 
@@ -120,14 +131,16 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 
 // The whole schedule for one path: "constants", "activations", "chords",
 // "squeezes" inside each activation (each with its split and "feasible"), and
-// "presses" in firing order. Each chord's gems carry "pad", the gem's
+// "presses" in chart order. Each activation carries "clamp_tick",
+// Activation::clamp_tick, or null. Each chord's gems carry "pad", the gem's
 // lane_bit (core/model.h), the one answer to which pad it is. A press timed
 // from an end names the activation ("timed_from_end"). Every press row's
-// "aim_ms" is its judge target off its chord's time, "band" (band_json, plus
-// "to_strict" when its end may not be judged on) where it may be judged,
-// "window_from_ms" and "window_to_ms" its chord's window edges, "rule" which
-// engine answer timed it, "group" its place among its chord's groups and
-// "follows" the group it goes down the frame after, or null. Each squeeze
+// "band" (band_json) is where it may be judged, from one engine owner, and
+// "aim_ms" its aim off its chord's time (band_aim_ms; an anchor's is its
+// squeeze_judge_times target), or null for no aim. "room_ms" is null with
+// no aim. "window_from_ms" and "window_to_ms" are its chord's window edges,
+// "rule" which engine answer banded it, "group" its place among its chord's
+// groups and "follows" the group it goes down the frame after, or null. Each squeeze
 // carries "safe_ms", Hydra's safe sum, and "feasible" from it; a squeeze that
 // is not feasible throws, naming its chord, its anchor and the sum. A declined
 // chord whose "kept_gems" is empty has nothing to send, so it gets no press

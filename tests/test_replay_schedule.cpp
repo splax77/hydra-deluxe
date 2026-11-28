@@ -527,11 +527,10 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
     // sends the gem Chord::activation_note names alone in its first press,
     // and its other gems that share that press's band in one press after it.
     // A squeeze-out's late press holds exactly sqout_late_notes under the
-    // path's rules, and comes after its inside press. Any other chord's gems
-    // are split only by band: a chord's own press, a rule-8 press and each
-    // waiting press hold their own band, inside the chord's window_band, and
-    // aim at its middle (band_middle_ms). No two of a chord's presses share
-    // a band, so no rule splits a chord's gems by multiplier.
+    // path's rules, and comes after its inside press. Every other chord's
+    // presses after the activating gem share one band and go lower
+    // multiplier first, one multiplier each, as the replay paid them
+    // (ReplayNote::multiplier, the user's "Only where it matters").
     const std::set<std::string> squeeze_rules{"squeeze_out_inside", "squeeze_out_late", "squeeze_in"};
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int act_chords = 0;
@@ -561,15 +560,8 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
                 }
                 continue;
             }
-            // Each press's band, read off the row.
-            auto band_of = [](const json& p) {
-                const json& b = p.at("band");
-                return std::make_tuple(b.at("from_ms").get<double>(), b.at("to_ms").get<double>(),
-                                       b.at("from_strict").get<bool>(), b.at("to_strict").get<bool>());
-            };
-            const double ms = pr.result.chords[i].ms;
-            const Band window = window_band(ms, sides.at(i));
-            const std::set<std::string> banded{"plain", "sp_end", "same_pad_wait"};
+            (void)sides;
+            const std::vector<ReplayNote>& gems = pr.result.chords[i].notes;
             size_t start = 0;
             if (act_ticks.count(pr.result.chords[i].tick) > 0) {
                 ++act_chords;
@@ -578,23 +570,19 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
                 const std::vector<size_t> head = list.front()->at("gems").get<std::vector<size_t>>();
                 REQUIRE(head.size() == 1);
                 CHECK(notes.at(head[0]).colortype == top.colortype);
-                // The rest of the head's band goes in one press after it.
                 start = 1;
-                if (list.size() > 1 && band_of(*list[1]) == band_of(*list.front())) start = 2;
             }
-            std::set<std::tuple<double, double, bool, bool>> bands;
-            if (start > 0) bands.insert(band_of(*list.front()));
+            std::optional<int> last_mult;
             for (size_t k = start; k < list.size(); ++k) {
                 const json& p = *list[k];
-                const std::string rule = p.at("rule").get<std::string>();
-                INFO("press " << k << " " << rule);
-                CHECK(bands.insert(band_of(p)).second);
-                if (banded.count(rule) == 0) continue;
-                const Band b{p.at("band").at("from_ms").get<double>(), p.at("band").at("to_ms").get<double>(),
-                             p.at("band").at("from_strict").get<bool>()};
-                CHECK(b.from_ms >= window.from_ms);
-                CHECK(b.to_ms <= window.to_ms);
-                CHECK(ms + p.at("aim_ms").get<double>() == doctest::Approx(band_middle_ms(b)).epsilon(1e-12));
+                INFO("press " << k << " " << p.at("rule").get<std::string>());
+                CHECK(p.at("band") == list.front()->at("band"));
+                const std::vector<size_t> held = p.at("gems").get<std::vector<size_t>>();
+                REQUIRE_FALSE(held.empty());
+                const int m = gems.at(held.front()).multiplier;
+                for (size_t g : held) CHECK(gems.at(g).multiplier == m);
+                if (last_mult) CHECK(m > *last_mult);
+                last_mult = m;
             }
         }
     });
@@ -909,7 +897,7 @@ void check_equal_room_split(const schedule::SqueezeGeometry& g, const schedule::
         CHECK(s.squeeze_band.to_ms == s.aim_end_ms);
         CHECK(s.planned_end_ms > g.end_ms);
     }
-    CHECK(g.squeeze_ms + s.squeeze_aim_ms == doctest::Approx(schedule::band_middle_ms(s.squeeze_band)));
+    CHECK(g.squeeze_ms + s.squeeze_aim_ms == doctest::Approx(band_middle_ms(s.squeeze_band)));
     CHECK(g.squeeze_ms + s.squeeze_aim_ms - s.squeeze_band.from_ms ==
           doctest::Approx(s.squeeze_band.to_ms - (g.squeeze_ms + s.squeeze_aim_ms)));
 }
@@ -1158,13 +1146,14 @@ TEST_CASE("schedule: a timed squeeze-in is banded from its window's front edge t
         REQUIRE(p.size() == 1);
         const json& row = s["chords"][4];
         // Its band runs from its window's front edge to its own end as the
-        // split plans it, and it aims at the middle.
+        // split plans it. It aims at its own time when that is before the
+        // band's last point, and has no aim when it is on that point or after.
         const json& q = s["activations"][0]["squeezes"][0];
         const json& band = p[0]["band"];
         CHECK(band["from_ms"].get<double>() == doctest::Approx(p[0]["window_from_ms"].get<double>()));
         CHECK(band["to_ms"].get<double>() == doctest::Approx(q["aim_end_ms"].get<double>()));
-        CHECK(row["ms"].get<double>() + p[0]["aim_ms"].get<double>() ==
-              doctest::Approx((band["from_ms"].get<double>() + band["to_ms"].get<double>()) / 2.0));
+        if (row["ms"].get<double>() < band["to_ms"].get<double>()) CHECK(p[0]["aim_ms"].get<double>() == 0.0);
+        else CHECK(p[0]["aim_ms"].is_null());
         // The activation leads it late.
         REQUIRE(presses_of(s, 1, "anchor").size() == 1);
         CHECK(presses_of(s, 1, "anchor")[0]["aim_ms"].get<double>() > 0.0);
@@ -1212,13 +1201,18 @@ TEST_CASE("schedule: a squeeze-out that needs a 40 ms lead plans at equal room")
 
 TEST_CASE("schedule: press groups") {
     // Places: 0 the flagged activation gem, then 1 and 2. The flagged gem
-    // goes alone first and the rest as one press.
-    CHECK(schedule::press_groups({0, 1, 2}, size_t{0}) == std::vector<std::vector<size_t>>{{0}, {1, 2}});
-    CHECK(schedule::press_groups({0, 1, 2}, size_t{2}) == std::vector<std::vector<size_t>>{{2}, {0, 1}});
-    // No flagged gem: one group.
-    CHECK(schedule::press_groups({0, 1}, std::nullopt) == std::vector<std::vector<size_t>>{{0, 1}});
+    // goes alone first; the rest share one press at one multiplier.
+    CHECK(schedule::press_groups({2, 2, 2}, {0, 1, 2}, size_t{0}) == std::vector<std::vector<size_t>>{{0}, {1, 2}});
+    CHECK(schedule::press_groups({2, 2, 2}, {0, 1, 2}, size_t{2}) == std::vector<std::vector<size_t>>{{2}, {0, 1}});
+    // No flagged gem, one multiplier: one group.
+    CHECK(schedule::press_groups({1, 1}, {0, 1}, std::nullopt) == std::vector<std::vector<size_t>>{{0, 1}});
+    // A chord across a multiplier step: the lower multiplier first, each
+    // group in its places' order.
+    CHECK(schedule::press_groups({3, 2, 3}, {0, 1, 2}, std::nullopt) ==
+          std::vector<std::vector<size_t>>{{1}, {0, 2}});
+    CHECK(schedule::press_groups({4, 3, 3}, {0, 1, 2}, size_t{0}) == std::vector<std::vector<size_t>>{{0}, {1, 2}});
     // A declined chord that sends nothing is still one press.
-    CHECK(schedule::press_groups({}, std::nullopt) == std::vector<std::vector<size_t>>(1));
+    CHECK(schedule::press_groups({}, {}, std::nullopt) == std::vector<std::vector<size_t>>(1));
 
     // In the file: an activation chord of Red, Green and Kick at one
     // multiplier presses Green (its activation note) first, then the rest the
@@ -1242,17 +1236,17 @@ TEST_CASE("schedule: press groups") {
     CHECK(act[1]["band"] == act[0]["band"]);
     CHECK_FALSE(act[1].contains("after_ms"));
     // The two-gem squeeze-out: the inside gem judged by the end the late
-    // gem's band starts at, aimed at the middle of its end-band, the late gem
-    // last.
+    // gem's band starts at, aimed at its own time inside its end band, the
+    // late gem last, aimed at its band's front.
     const std::vector<json> inside = presses_of(s, 4, "squeeze_out_inside");
     const std::vector<json> late = presses_of(s, 4, "squeeze_out_late");
     REQUIRE(inside.size() == 1);
     REQUIRE(late.size() == 1);
     CHECK(inside[0]["band"]["to_ms"].get<double>() == doctest::Approx(late[0]["band"]["from_ms"].get<double>()));
     CHECK(inside[0]["band"]["from_ms"].get<double>() == doctest::Approx(inside[0]["window_from_ms"].get<double>()));
-    CHECK(s["chords"][4]["ms"].get<double>() + inside[0]["aim_ms"].get<double>() ==
-          doctest::Approx((inside[0]["band"]["from_ms"].get<double>() + inside[0]["band"]["to_ms"].get<double>()) /
-                          2.0));
+    CHECK(inside[0]["aim_ms"].get<double>() == 0.0);
+    CHECK(s["chords"][4]["ms"].get<double>() + late[0]["aim_ms"].get<double>() ==
+          doctest::Approx(late[0]["band"]["from_ms"].get<double>()));
     size_t inside_at = 0, late_at = 0;
     for (size_t k = 0; k < s["presses"].size(); ++k) {
         const json& p = s["presses"][k];
@@ -1337,12 +1331,14 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     const std::vector<json> anchor = presses_of(sch, 2, "anchor");
     REQUIRE(anchor.size() == 1);
     CHECK(anchor[0]["aim_ms"].get<double>() == 0.0);
-    // The late gem is judged after the end, which is its own chord's time.
+    // The late gem is judged after the end, which is its own chord's time:
+    // it aims at its band's front, that same time, and the strict front puts
+    // it on the first read past it.
     const std::vector<json> late = presses_of(sch, 4, "squeeze_out_late");
     REQUIRE(late.size() == 1);
     CHECK(late[0]["band"]["from_ms"].get<double>() == end_ms);
     CHECK(late[0]["band"]["from_strict"].get<bool>());
-    CHECK(late[0]["aim_ms"].get<double>() > 0.0);
+    CHECK(late[0]["aim_ms"].get<double>() == 0.0);
 
     // The squeeze-in, chord 1240's shape: the hand-built squeeze-in with its
     // chord moved onto its end and the anchor's side set to the chord's.
@@ -1624,7 +1620,12 @@ TEST_CASE("schedule: every rule reads judge times, with no frame in them") {
     CHECK(e.from_ms == chord_ms - side_ms);
     CHECK(e.to_ms == 1010.0);
     CHECK_FALSE(e.from_strict);
-    CHECK(schedule::band_middle_ms(e) == doctest::Approx(980.0));
+    // A chord time inside the band and before its last point is the aim.
+    CHECK(schedule::band_aim_ms(e, chord_ms) == std::optional<double>(0.0));
+    // A chord time on an end band's last point, or after it, has no aim.
+    const schedule::Band on_end = schedule::end_band(chord_ms, side_ms, chord_ms);
+    CHECK_FALSE(schedule::band_aim_ms(on_end, chord_ms).has_value());
+    CHECK_FALSE(schedule::band_aim_ms(schedule::end_band(chord_ms, side_ms, 990.0), chord_ms).has_value());
     // An end past the back edge gives the whole window, not a band that
     // leaves it.
     CHECK(schedule::end_band(chord_ms, side_ms, chord_ms + side_ms + 20.0).to_ms == chord_ms + side_ms);
@@ -1632,7 +1633,9 @@ TEST_CASE("schedule: every rule reads judge times, with no frame in them") {
     CHECK(l.from_ms == 1010.0);
     CHECK(l.to_ms == chord_ms + side_ms);
     CHECK(l.from_strict);
-    CHECK(schedule::band_middle_ms(l) == doctest::Approx(1030.0));
+    // A chord time before the band's front aims at the front.
+    REQUIRE(schedule::band_aim_ms(l, chord_ms).has_value());
+    CHECK(chord_ms + *schedule::band_aim_ms(l, chord_ms) == l.from_ms);
 }
 
 // Each stop the schedule can make has its own test case below, so a failure
@@ -2069,8 +2072,9 @@ PitchDark pitch_dark() {
 TEST_CASE("schedule: every end-band press runs from its window's front edge to its own end") {
     // A chord paid on a final end, each inside group of a squeeze-out and a
     // squeeze-in: each band is end_band's, from the front edge of its
-    // chord's window to the end it must beat, and its target is the band's
-    // middle.
+    // chord's window to the end it must beat. Its aim is its chord's time
+    // when that is before the band's last point, and it has no aim when the
+    // chord's time is on that point or after it.
     std::set<std::string> seen;
     auto check = [&](const json& sch) {
         for (const json& p : sch["presses"]) {
@@ -2083,8 +2087,8 @@ TEST_CASE("schedule: every end-band press runs from its window's front edge to i
             CHECK_FALSE(band["from_strict"].get<bool>());
             CHECK(band["from_ms"].get<double>() == doctest::Approx(p["window_from_ms"].get<double>()));
             CHECK(band["to_ms"].get<double>() <= p["window_to_ms"].get<double>());
-            CHECK(ms + p["aim_ms"].get<double>() ==
-                  doctest::Approx((band["from_ms"].get<double>() + band["to_ms"].get<double>()) / 2.0));
+            if (ms < band["to_ms"].get<double>()) CHECK(p["aim_ms"].get<double>() == 0.0);
+            else CHECK(p["aim_ms"].is_null());
         }
     };
     check(pitch_dark().sch);
@@ -2328,9 +2332,8 @@ TEST_CASE("schedule: a lead that crosses a tempo change after the anchor fits at
 }
 
 TEST_CASE("schedule: on every corpus path every written press has room inside its window") {
-    // F3-A of PF3: a press row has room_ms above zero. A banded press (one
-    // whose rule aims it at its band's middle) aims at that middle, and its
-    // band holds more than one judge time.
+    // F3-A of PF3: a press row with an aim has room_ms above zero, and every
+    // press's band holds more than one judge time.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int rows = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>&,
@@ -2342,16 +2345,18 @@ TEST_CASE("schedule: on every corpus path every written press has room inside it
             const json& row = s["chords"][p["chord"].get<size_t>()];
             const double ms = row["ms"].get<double>();
             const double side = row["side_ms"].get<double>();
+            (void)ms;
+            // A press with no aim has no room figure; its band holds time.
+            const schedule::Band band{p["band"]["from_ms"].get<double>(), p["band"]["to_ms"].get<double>(),
+                                      p["band"]["from_strict"].get<bool>()};
+            CHECK(band.to_ms > band.from_ms);
+            if (p["aim_ms"].is_null()) {
+                CHECK(p["room_ms"].is_null());
+                continue;
+            }
             CHECK(p["room_ms"].get<double>() ==
                   doctest::Approx(schedule::press_room_ms(p["aim_ms"].get<double>(), side)));
             CHECK(p["room_ms"].get<double>() > 0.0);
-            if (rule == "sp_end" || rule == "squeeze_out_inside" || rule == "same_pad_wait" ||
-                rule == "squeeze_in" || rule == "squeeze_out_late") {
-                const schedule::Band band{p["band"]["from_ms"].get<double>(), p["band"]["to_ms"].get<double>(),
-                                          p["band"]["from_strict"].get<bool>()};
-                CHECK(band.to_ms > band.from_ms);
-                CHECK(ms + p["aim_ms"].get<double>() == doctest::Approx(schedule::band_middle_ms(band)));
-            }
         }
     });
     CHECK(rows > 0);
