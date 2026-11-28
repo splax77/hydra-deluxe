@@ -78,6 +78,18 @@ std::set<NoteColor> kept_colours(const std::set<NoteColor>& colours) {
     return out;
 }
 
+// The line `run` stops with (the std::runtime_error the schedule throws on a
+// case with no engine owner), or empty when it returns. A test that expects a
+// stop checks the line is not empty and names its chord.
+std::string thrown_by(const std::function<void()>& run) {
+    try {
+        run();
+    } catch (const std::runtime_error& e) {
+        return e.what();
+    }
+    return {};
+}
+
 // Every stored path of every corpus chart under `cfg`: replayed, and its
 // schedule built by schedule::schedule_json. Every chart the corpus scan
 // lists has Expert drum notes, so a chart that loads empty fails here by name
@@ -1264,8 +1276,6 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     o.act.sqout_tick = 3072;
     o.act.transfer_post = TransferScale{1.0, 1.0};
     const json sch = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
-    INFO(sch["refusals"].dump());
-    CHECK(sch["refusals"].empty());
     const json& q = sch["activations"][0]["squeezes"][0];
     REQUIRE(q.contains("anchor_aim_ms"));
     const double end_ms = q["end_ms"].get<double>();
@@ -1289,13 +1299,9 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     in.squeeze_ms = in.end_ms;
     in.anchor_side_ms = in.squeeze_side_ms;
     REQUIRE(schedule::equal_room_lead_ms(in) == 0.0);
-    std::vector<std::string> refusals;
-    const std::optional<double> lead = schedule::anchor_lead_ms({in}, refusals);
-    INFO((refusals.empty() ? std::string() : refusals[0]));
-    REQUIRE(lead.has_value());
-    CHECK(*lead == 0.0);
-    CHECK(refusals.empty());
-    const schedule::SqueezeSplit s = schedule::split_at_lead(in, *lead);
+    const schedule::SqueezeJudgeTimes t = schedule::squeeze_judge_times(in);
+    CHECK(t.lead_ms == 0.0);
+    const schedule::SqueezeSplit s = schedule::split_at_lead(in, t.lead_ms);
     CHECK(s.anchor_aim_ms == 0.0);
     CHECK(s.planned_end_ms == in.end_ms);
     CHECK(s.squeeze_band.to_ms == in.end_ms);  // judged by the end, its own time
@@ -1309,8 +1315,7 @@ TEST_CASE("schedule: moving_side reads the anchor's press, not the squeeze's kin
     // press, and a geometry's ratio follows its anchor's press the same way.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int unequal = 0;
-    for_each_corpus_activation_json(cfg, [&](const std::string& path, const Activation& act, const json&,
-                                        const std::vector<std::string>&) {
+    for_each_corpus_activation_json(cfg, [&](const std::string& path, const Activation& act, const json&) {
         if (!act.transfer_post) return;
         const TransferScale& scale = *act.transfer_post;
         if (scale.early != scale.late) ++unequal;
@@ -1392,22 +1397,19 @@ TEST_CASE("schedule: sp_ready_tick is the second bank arrival") {
     act.sp_end_steps = {{768, 3840, SpEndKind::Activation}, {1536, 4608, SpEndKind::Collected}};
     act.transfer_post = TransferScale{1.0, 1.0};
     REQUIRE(act.sp_ready_tick() == std::optional<int64_t>(384));
-    std::vector<std::string> refusals;
-    const json j = schedule::activation_json(act, chords, song.timing(), refusals);
+    const json j = schedule::activation_json(act, chords, song.timing());
     CHECK(j["sp_ready_tick"].get<int64_t>() == 384);
     // 384 ticks at 120 BPM and 192 ticks a beat: two beats, 1,000 ms.
     CHECK(j["sp_ready_ms"].get<double>() == doctest::Approx(1000.0));
-    CHECK(refusals.empty());
 
-    // One arrival: null, and a refusal naming the activation.
+    // One arrival: the ready point is not known, so activation_json stops
+    // with a line naming the activation.
     act.bank_rise_ticks = {384};
     CHECK_FALSE(act.sp_ready_tick().has_value());
-    const json one = schedule::activation_json(act, chords, song.timing(), refusals);
-    CHECK(one["sp_ready_tick"].is_null());
-    CHECK(one["sp_ready_ms"].is_null());
-    REQUIRE(refusals.size() == 1);
-    CHECK(refusals[0].find("the activation at") != std::string::npos);
-    CHECK(refusals[0].find("ready") != std::string::npos);
+    const std::string stop = thrown_by([&] { (void)schedule::activation_json(act, chords, song.timing()); });
+    CHECK(stop.find("the activation at") != std::string::npos);
+    CHECK(stop.find(std::to_string(act.timecode.ticks())) != std::string::npos);
+    CHECK(stop.find("ready") != std::string::npos);
 
     // On every corpus path: each activation's field is the engine's own
     // ready point (Activation::sp_ready_tick), in ticks and through the
@@ -1443,8 +1445,6 @@ TEST_CASE("schedule: the late press holds sqout_late_notes") {
 
     // first_note: the late press holds place 0, the inside press place 1.
     const json first = schedule::schedule_json(o.song, {&o.act}, r, rules_with(core::SqOutRule::FirstNote));
-    INFO(first["refusals"].dump());
-    CHECK(first["refusals"].empty());
     const std::vector<json> late_first = presses_of(first, 4, "squeeze_out_late");
     const std::vector<json> inside_first = presses_of(first, 4, "squeeze_out_inside");
     REQUIRE(late_first.size() == 1);
@@ -1457,8 +1457,6 @@ TEST_CASE("schedule: the late press holds sqout_late_notes") {
     // whole_chord: the late press holds every place, and no gem is pressed
     // inside.
     const json whole = schedule::schedule_json(o.song, {&o.act}, r, rules_with(core::SqOutRule::WholeChord));
-    INFO(whole["refusals"].dump());
-    CHECK(whole["refusals"].empty());
     const std::vector<json> late_whole = presses_of(whole, 4, "squeeze_out_late");
     REQUIRE(late_whole.size() == 1);
     CHECK(late_whole[0]["gems"].get<std::vector<size_t>>() == std::vector<size_t>{0, 1});
@@ -1481,7 +1479,6 @@ TEST_CASE("schedule: a squeeze-out with no inside gem is one late press") {
     const json one_gem = schedule::schedule_json(single.song, {&single.act}, replay_path(single.song, {}),
                                                  rules_with(core::SqOutRule::FirstNote));
     for (const json* s : {&whole, &one_gem}) {
-        INFO((*s)["refusals"].dump());
         CHECK(presses_of(*s, 4, "squeeze_out_inside").empty());
         const std::vector<json> late = presses_of(*s, 4, "squeeze_out_late");
         REQUIRE(late.size() == 1);
