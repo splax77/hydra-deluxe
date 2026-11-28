@@ -58,6 +58,9 @@ FRAME_CLOCK_PREFIX = "frame_clock-"
 # ch_run_chart's miss trace (kit_tools.write_miss_log), with the number of the
 # run's press log.
 MISS_LOG_PREFIX = "misses-"
+# ch_run_chart's hit trace (write_hit_log), with the number of the run's press
+# log.
+HIT_LOG_PREFIX = "hits-"
 # ch_start's record of the frame settings its run started with, in the session
 # folder (_record_frame_settings writes it).
 FRAME_SETTINGS_FILE = "frame-settings.json"
@@ -587,6 +590,40 @@ def write_builds_record(path: str, agent_paths: Sequence[str], doc: dict) -> Non
         f.write("\n")
 
 
+# The hit trace CSV's first column: which of the agent's row kinds the row is.
+HIT_KIND_COLUMN = "kind"
+
+
+def hit_csv_columns() -> Tuple[str, ...]:
+    """The hit trace CSV's columns: HIT_KIND_COLUMN, then every field of
+    kit_tools.HIT_TRACE_FIELDS once, in the order the kinds first name them.
+    A kind's row leaves the fields it lacks empty."""
+    # kit_tools imports this module.
+    from tools.ch_mcp import kit_tools as KT
+    columns = [HIT_KIND_COLUMN]
+    for fields in KT.HIT_TRACE_FIELDS.values():
+        columns.extend(f for f in fields if f not in columns)
+    return tuple(columns)
+
+
+def hit_csv_rows(rows_by_kind: dict) -> List[dict]:
+    """One CSV row per row of kit_tools.hit_trace_rows' result, all kinds in
+    one list: each kind's rows in the order the agent saw them, the kinds in
+    HIT_TRACE_FIELDS's order. The values are the agent's, unchanged."""
+    from tools.ch_mcp import kit_tools as KT
+    return [{HIT_KIND_COLUMN: kind, **row}
+            for kind in KT.HIT_TRACE_FIELDS for row in rows_by_kind.get(kind, [])]
+
+
+def write_hit_log(path: str, rows: Sequence[dict]) -> None:
+    """Write hit_csv_rows' rows to `path` with hit_csv_columns."""
+    import csv
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=hit_csv_columns())
+        w.writeheader()
+        w.writerows(rows)
+
+
 @dataclasses.dataclass(frozen=True)
 class RunParts:
     """The tools ch_run_chart chains, which each import this module:
@@ -643,6 +680,10 @@ class _PlaySession:
     miss_path: Optional[str] = None
     miss_block: Optional[dict] = None
     miss_note: Optional[str] = None
+    # Where ch_run_chart's hit trace goes, and what became of it once the run
+    # ends; None when the run started no hit trace.
+    hit_path: Optional[str] = None
+    hit_note: Optional[str] = None
     # ch_play_chart's kit route: what its pad read found, once the engine
     # search has run it (GameTools._engine_then_pad_read); None before.
     pad_line: Optional[str] = None
@@ -1353,7 +1394,7 @@ class GameTools:
 
     def ch_run_chart(self, song_folder: str, score_json: str, schedule_json: str,
                      kit_player: Optional[str] = None, path_index: int = 0,
-                     probes_json: Optional[str] = None) -> str:
+                     probes_json: Optional[str] = None, hit_trace: bool = False) -> str:
         """Start a run in one call: attach, the song check, kit setup on
         `kit_player` (ch_kit_setup's `player`), the Star Power watch and the
         auto-player on the kit, with one engine search that the watch and the
@@ -1394,7 +1435,14 @@ class GameTools:
         edge_probe.probe_lines after the play's line. A probes file
         edge_probe refuses is refused before the builds record and the
         attach, in edge_probe's words. With none, the chords play as the
-        schedule gives them."""
+        schedule gives them.
+
+        With `hit_trace` on, the "hit trace" part starts kit_tools' hit trace
+        (the drum hit, the overhit, the combo break and the activation) right
+        after the miss trace and before the play; a start the agent refuses
+        stops the run there, in the agent's words. Its rows go to
+        hits-<n>.csv in the session folder when the play ends (write_hit_log).
+        With it off, no hit trace message is sent."""
         # menu_tools imports kit_tools, which imports this module.
         from tools.ch_mcp.menu_tools import loaded_folder, same_folder
         with self._lock:
@@ -1517,6 +1565,19 @@ class GameTools:
                                              + parts.sp.ch_sp_watch_stop())
                 lines.append(f"miss trace: ok, {self._seconds_since(began)}, {text}")
 
+                if hit_trace:
+                    began = self._env.now()
+                    hooked, text = self._start_hit_trace(player, engine, miss_block)
+                    if not hooked:
+                        player.close()
+                        if held:
+                            text += "\n" + self._let_go(launch)[1]
+                        # The kit's teardown takes the miss trace out with it.
+                        return self._run_stopped(lines, "hit trace", began, text,
+                                                 parts.kit.ch_kit_teardown() + "\n"
+                                                 + parts.sp.ch_sp_watch_stop())
+                    lines.append(f"hit trace: ok, {self._seconds_since(began)}, {text}")
+
                 began = self._env.now()
                 play = _PlaySession(score_json=score_json, chord_count=len(chords),
                                     log_path=self._run_file(PRESS_LOG_PREFIX, ".csv"),
@@ -1524,7 +1585,9 @@ class GameTools:
                                     player=player, mark_row=mark_row,
                                     frame_clock_path=self._run_file(FRAME_CLOCK_PREFIX, ".csv"),
                                     miss_path=self._run_file(MISS_LOG_PREFIX, ".csv"),
-                                    miss_block=miss_block)
+                                    miss_block=miss_block,
+                                    hit_path=(self._run_file(HIT_LOG_PREFIX, ".csv")
+                                              if hit_trace else None))
                 self._start_play(play, played_chords)
                 if held:
                     released = self._release_after_play(launch, player, play, cap_s)
@@ -1562,6 +1625,8 @@ class GameTools:
             lines.append(f"builds record: {builds_path}")
             lines.append(self._press_log_line(play))
             lines.append(self._miss_line(play))
+            if play.hit_path is not None:
+                lines.append(self._hit_line(play))
             lines.append(first_press_line(rows))
             return "\n".join(lines)
 
@@ -2028,6 +2093,8 @@ class GameTools:
                 finally:
                     if play.miss_path is not None:
                         play.miss_note = self._end_miss_trace(play)
+                    if play.hit_path is not None:
+                        play.hit_note = self._end_hit_trace(play)
                     play.player.close()
             else:
                 play.result = self._live_play(chords, driver=self._driver,
@@ -2181,6 +2248,93 @@ class GameTools:
                 "when the play ends")
 
     @staticmethod
+    def _start_hit_trace(player: Any, engine: int, miss_block: dict) -> Tuple[bool, str]:
+        """Hook the drum engine's hit, overhit, combo break and activation on
+        the kit agent for the run on `engine` (kit_tools' hit trace contract),
+        with hit_trace.json whole and `miss_block`'s note block. Returns True
+        and where each hooked, or False and why it was not hooked, in the
+        agent's words when the agent refused."""
+        from tools.ch_mcp import kit_tools as KT
+        try:
+            block = KT.load_hit_trace()
+        except (OSError, ValueError) as e:
+            return False, f"could not read {KT.HIT_TRACE_FILE}: {type(e).__name__}: {e}"
+        try:
+            reply = player.hit_trace(KT.hit_trace_start_message(
+                block, miss_block, engine, engine + C.OFF_SONG_CLOCK))
+        except FA.ReadFailed as e:
+            return False, f"the kit agent did not start the hit trace: {e}"
+        columns = reply.get("columns") or {}
+        sent = ({kind: tuple(columns.get(kind) or ()) for kind in columns}
+                if isinstance(columns, dict) else None)
+        if sent != KT.HIT_TRACE_FIELDS:
+            # The hooks are in, and the run will not use them: take them out
+            # now, not at the kit's teardown.
+            taken = "its hooks are out"
+            try:
+                player.hit_trace({"type": KT.HIT_TRACE_STOP_TYPE})
+            except FA.ReadFailed as e:
+                taken = f"its hooks may still be in until the kit's teardown: {e}"
+            want = {kind: list(fields) for kind, fields in KT.HIT_TRACE_FIELDS.items()}
+            return False, (f"the kit agent's hit trace columns are {columns}, not {want}; "
+                           f"{taken}")
+        hooked = reply.get("hooked") or {}
+        return True, "hooked " + ", ".join(f"{kind} at {hooked.get(kind)}"
+                                           for kind in KT.HIT_TRACE_FIELDS)
+
+    @staticmethod
+    def _end_hit_trace(play: _PlaySession) -> str:
+        """Take the hit trace's hooks out, write its rows of every kind to the
+        run's hits-<n>.csv, and say what became of it. A trace the agent
+        could not hand back writes no file, so a missing log is never read as
+        a run with nothing hit."""
+        from tools.ch_mcp import kit_tools as KT
+        try:
+            reply = play.player.hit_trace({"type": KT.HIT_TRACE_STOP_TYPE})
+        except FA.ReadFailed as e:
+            return f"hit trace missing, not written to {play.hit_path}: {e}"
+        if not reply.get("stopped"):
+            return (f"hit trace missing, not written to {play.hit_path}: the kit agent "
+                    "had no trace in (a kit teardown takes it out with the kit)")
+        try:
+            by_kind = KT.hit_trace_rows(reply)
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            return f"hit trace not written to {play.hit_path}: {type(e).__name__}: {e}"
+        rows = hit_csv_rows(by_kind)
+        try:
+            write_hit_log(play.hit_path, rows)
+        except OSError as e:
+            return f"hit trace not written to {play.hit_path}: {e}"
+        counts = ", ".join(f"{len(by_kind[kind])} {kind}" for kind in KT.HIT_TRACE_FIELDS)
+        extra = ""
+        if reply.get("other_engine"):
+            extra += f"; {reply['other_engine']} calls on another engine left out"
+        if reply.get("null_note"):
+            extra += f"; {reply['null_note']} hits with no note left out"
+        if reply.get("errors"):
+            extra += f"; {reply['errors']} reads failed, the first: {reply.get('first_error')}"
+        return (f"hit trace: {play.hit_path} ({len(rows)} row{'' if len(rows) == 1 else 's'}: "
+                f"{counts}{extra})")
+
+    @staticmethod
+    def _hit_line(play: _PlaySession) -> str:
+        """The hit trace's line: what became of it once the run ended, else
+        how many calls of each kind the agent has seen so far and where they
+        will go."""
+        if play.hit_note is not None:
+            return play.hit_note
+        from tools.ch_mcp import kit_tools as KT
+        try:
+            reply = play.player.hit_trace({"type": KT.HIT_TRACE_COUNT_TYPE})
+        except FA.ReadFailed as e:
+            return f"hit trace: count unread ({e}); rows go to {play.hit_path} when the play ends"
+        if not reply.get("hooked"):
+            return f"hit trace: no hooks in; nothing will be written to {play.hit_path}"
+        counts = reply.get("counts") or {}
+        said = ", ".join(f"{counts.get(kind)} {kind}" for kind in KT.HIT_TRACE_FIELDS)
+        return f"hit trace: {said} so far; rows go to {play.hit_path} when the play ends"
+
+    @staticmethod
     def _end_press_log(play: _PlaySession) -> str:
         """Stop the run's press-log writer, waiting up to
         C.LOG_WRITER_CAP_S, and say what became of the log. A
@@ -2225,6 +2379,8 @@ class GameTools:
             lines.append(play.frame_clock_note)
         if play.miss_path is not None:
             lines.append(self._miss_line(play))
+        if play.hit_path is not None:
+            lines.append(self._hit_line(play))
         lines.append(f"play session: {play.chord_count} chords from {play.score_json}")
         if play.running():
             lines.append(f"running: {len(rows)} presses so far")
