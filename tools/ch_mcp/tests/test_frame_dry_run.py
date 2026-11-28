@@ -425,15 +425,25 @@ class RealRunTest(unittest.TestCase):
     once, and lists each head sent on a read at or past its aim."""
 
     def test_run_two_frames_report_every_press(self):
-        schedule = os.path.join(RUNS, "ls-m16-prep", "schedule.json")
+        # schedule.json there is the run's own record, in the older format;
+        # schedule-bands.json is the band schedule of the same dump.
+        schedule = os.path.join(RUNS, "ls-m16-prep", "schedule-bands.json")
         run = os.path.join(RUNS, "ls-m16-run2")
         play = D.play_message(schedule, "GetButtonDown")
         t = D.run_frames(play, csv_path=os.path.join(run, "frame_clock-1.csv"))
         self.assertEqual(t["sent"] + t["skipped"], len(play["entries"]))
         self.assertEqual(len(t["presses"]), t["sent"])
         heads = {e["seq"] for e in play["entries"] if e["after_seq"] is None}
-        late = [n for n in t["presses"] if n["seq"] in heads and n["judged_ms"] < n["at_ms"]]
-        self.assertEqual(late, [])
+        # A head with an aim goes on a read at or past it; a head with no aim
+        # goes on a read past its band's front edge.
+        def early(n):
+            if n["at_ms"] is not None:
+                return n["judged_ms"] < n["at_ms"]
+            band = n["band"]
+            return (n["judged_ms"] <= band["from_ms"] if band["from_strict"]
+                    else n["judged_ms"] < band["from_ms"])
+        self.assertTrue([n for n in t["presses"] if n["seq"] in heads and n["at_ms"] is None])
+        self.assertEqual([n for n in t["presses"] if n["seq"] in heads and early(n)], [])
 
 
 if __name__ == "__main__":

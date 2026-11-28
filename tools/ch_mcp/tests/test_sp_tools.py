@@ -664,7 +664,7 @@ class SpToolsOnARecordedRunTest(unittest.TestCase):
         # No play session has run: the report says no stop was given.
         self.assertIsNone(self.game.play_snapshot())
         reply = self.tools().ch_sp_compare(_RISE_CSV, score_json, schedule_json, resolution)
-        self.assertIn(stop_check(None)[1], reply.splitlines())
+        self.assertIn(_stop_line(None), reply.splitlines())
         # A real play session on the keys route, whose real player asks the
         # real opener for a process that is not running, so it ends at once
         # before any press.
@@ -686,10 +686,10 @@ class SpToolsOnARecordedRunTest(unittest.TestCase):
         self.assertIn(missing, play["stop"])
         reply = sp_tools.SpTools(game, self.lock).ch_sp_compare(
             _RISE_CSV, score_json, schedule_json, resolution)
-        ended, line = stop_check(play["stop"], play["message"])
+        ended, _text = stop_check(play["stop"], play["message"])
         self.assertFalse(ended)
-        self.assertIn(line, reply.splitlines())
-        self.assertNotIn(stop_check(None)[1], reply.splitlines())
+        self.assertIn(_stop_line(play["stop"], play["message"]), reply.splitlines())
+        self.assertNotIn(_stop_line(None), reply.splitlines())
 
     def test_ch_sp_compare_finds_the_recorded_rise_after_the_schedules_presses(self):
         rows, score, score_json, schedule_json = self.rise_files()
@@ -703,7 +703,7 @@ class SpToolsOnARecordedRunTest(unittest.TestCase):
         reply = self.tools().ch_sp_compare(_RISE_CSV, score_json, schedule_json,
                                            _midi_resolution(_PITCH_DARK_CHART))
         line = [line for line in reply.splitlines() if line.startswith(
-            f"PASS phrase rise after {sp_compare._chord_label(ends[0])}: ")]
+            f"{sp_compare.ON_MARK}phrase rise after {sp_compare._chord_label(ends[0])}: ")]
         self.assertEqual(len(line), 1, reply)
         self.assertIn(f"+{rises[0].size} ({rises[0].before} -> {rises[0].after}) "
                       f"at {sp_compare.format_ms(rises[0].ms)}", line[0])
@@ -764,9 +764,9 @@ class SpToolsOnARecordedRunTest(unittest.TestCase):
         # named call had no play) and so in the summary's counts.
         def body(text, stop_line):
             return [l for l in text.splitlines()
-                    if l != stop_line and not l.startswith("Summary: ")]
-        self.assertEqual(body(reply, stop_check("done", "")[1]),
-                         body(named, stop_check(None)[1]))
+                    if l != stop_line and not l.startswith("Clues: ")]
+        self.assertEqual(body(reply, _stop_line("done", "")),
+                         body(named, _stop_line(None)))
 
     def test_ch_sp_compare_names_a_missing_press_log(self):
         _rows, _score, score_json, schedule_json = self.rise_files()
@@ -827,11 +827,11 @@ class SpToolsOnARecordedRunTest(unittest.TestCase):
         _rows, score, score_json, schedule_path = self.rise_files()
         with open(schedule_path, encoding="utf-8") as f:
             doc = json.load(f)
-        # Hydra's schedule of the path with one line in its refusals list, in
-        # the form tools/replay_schedule.cpp writes for a chord it cannot time.
+        # Hydra's schedule of the path with one squeeze marked not feasible,
+        # as tools/replay_schedule.cpp marks a squeeze the game cannot make.
         # The file is input that the real reader reads.
-        chord = next(c for c in score["chords"] if c["is_sp_phrase_end"])["index"]
-        doc["refusals"] = [f"chord {chord} is two squeezes; no rule times both"]
+        squeeze = next(q for act in doc["activations"] for q in act["squeezes"])
+        squeeze["feasible"] = False
         schedule_json = os.path.join(self.tmp.name, "refusing-schedule.json")
         with open(schedule_json, "w", encoding="utf-8") as f:
             json.dump(doc, f)
@@ -842,7 +842,14 @@ class SpToolsOnARecordedRunTest(unittest.TestCase):
         # One line naming the file and the reader's refusal, and no report.
         self.assertEqual(reply, f"could not read {schedule_json}: ValueError: "
                                 f"{refused.exception}")
-        self.assertIn(doc["refusals"][0], reply)
+        self.assertIn(f"chord {squeeze['chord']} ", reply)
+
+
+def _stop_line(*args):
+    """The run-end line the compare report prints for stop_check(*args):
+    its text behind the on or OFF mark Report.check gives it."""
+    ended, text = stop_check(*args)
+    return (sp_compare.ON_MARK if ended else sp_compare.OFF_MARK) + text
 
 
 # -- the gap line on a recorded run ------------------------------------------------------

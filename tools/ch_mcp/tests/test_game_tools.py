@@ -2562,6 +2562,16 @@ class GameToolsTest(unittest.TestCase):
         _write(path, json.dumps(doc).encode())
         return path
 
+    def _schedule_with_no_speed(self):
+        """The early-fill prep's schedule, written to a temp file without
+        its recorded song speed, as a schedule from before hydra_replay
+        recorded one."""
+        doc = GT.schedule_doc(self.EFL_SCHEDULE)
+        doc.pop(GT.SCHEDULE_SPEED_KEY, None)
+        path = os.path.join(self.tmp, "schedule-no-speed.json")
+        _write(path, json.dumps(doc).encode())
+        return path
+
     def _start_set_speed(self, tools, speed):
         """Open a human launch's run on `tools` whose launch record holds
         `speed` as the speed ch_start set in the game. The run is taken off
@@ -2595,9 +2605,8 @@ class GameToolsTest(unittest.TestCase):
              GT.GAME_DEFAULT_SONG_SPEED, fast),
             # A schedule from before hydra_replay recorded a speed counts as
             # UNRECORDED_SCHEDULE_SPEED.
-            ("unrecorded schedule, start set fast", self.EFL_SCHEDULE, fast,
+            ("unrecorded schedule, start set fast", self._schedule_with_no_speed(), fast,
              GT.UNRECORDED_SCHEDULE_SPEED, fast))
-        self.assertNotIn(GT.SCHEDULE_SPEED_KEY, GT.schedule_doc(self.EFL_SCHEDULE))
         self.assertNotIn(fast, (GT.GAME_DEFAULT_SONG_SPEED, GT.UNRECORDED_SCHEDULE_SPEED))
         for name, schedule, set_speed, made, game in cases:
             with self.subTest(case=name):
