@@ -4,11 +4,12 @@
 #define NOMINMAX
 #include <windows.h>
 
-#include <cstdlib>
 #include <sstream>
+#include <string_view>
 #include <stdexcept>
 
 #include "app/launch_program.h"
+#include "core/strutil.h"
 #include "core/winstr.h"
 
 namespace fcvideo {
@@ -90,16 +91,6 @@ std::string trim_line_end(std::string s) {
     return s;
 }
 
-bool starts_with(const std::string& s, const std::string& p) { return s.compare(0, p.size(), p) == 0; }
-
-std::optional<double> number_or_empty(const std::string& s) {
-    if (s.empty()) return std::nullopt;
-    char* end = nullptr;
-    double v = std::strtod(s.c_str(), &end);
-    if (end == s.c_str() || *end != '\0') return std::nullopt;
-    return v;
-}
-
 }  // namespace
 
 EndScreen parse_winocr_output(const std::string& image, const std::string& output, unsigned long exit_code) {
@@ -125,7 +116,8 @@ EndScreen parse_winocr_output(const std::string& image, const std::string& outpu
     std::string text;
     for (const std::string& l : lines) {
         if (part == Part::Head) {
-            if (starts_with(l, "OCR engine source: ")) e.ocr_engine = l.substr(19);
+            constexpr std::string_view kEngineSource = "OCR engine source: ";
+            if (hydra::starts_with(l, kEngineSource)) e.ocr_engine = l.substr(kEngineSource.size());
             else if (l == "FullText:") part = Part::Text;
         } else if (part == Part::Text) {
             if (l == "---LINES---") {
@@ -142,8 +134,8 @@ EndScreen parse_winocr_output(const std::string& image, const std::string& outpu
                 std::string pos = l.substr(1, close - 1);
                 size_t comma = pos.find(',');
                 if (comma != std::string::npos) {
-                    row.x = number_or_empty(pos.substr(0, comma));
-                    row.y = number_or_empty(pos.substr(comma + 1));
+                    row.x = hydra::parse_finite_number(pos.substr(0, comma));
+                    row.y = hydra::parse_finite_number(pos.substr(comma + 1));
                 }
                 row.text = l.substr(close + 2);
             } else {
