@@ -1028,6 +1028,34 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"
 )
 
+# ---- hydra_pointers: the agent docs' file pointers (a developer tool) -----
+# It lists the file pointers in the agent docs and memory notes that no longer
+# lead to a live file, and the lines that cite a handoff. It links no Hydra
+# library but hydra_platform (UTF-8 and Windows strings), so it sees no chart
+# and no engine. It reads git through precheck's one git reader, compiled in
+# here from its own file, because hydra_precheck_lib links hydra_core.
+add_executable(hydra_pointers
+    tools/pointers/main.cpp
+    tools/pointers/check.cpp
+    tools/pointers/cites.cpp
+    tools/pointers/doc_names.cpp
+    tools/pointers/judge.cpp
+    tools/precheck/git_text.cpp
+)
+# Callers include its headers as "pointers/<name>.h" and git's reader as
+# "precheck/git_text.h"; third_party/json writes the session-start reply.
+target_include_directories(hydra_pointers PRIVATE tools third_party/json)
+target_link_libraries(hydra_pointers PRIVATE hydra_platform hydra_warnings)
+# The tests call the same check code the exe runs; hydra_tests gets git's
+# reader from hydra_precheck_lib. Building the tests builds the tool too.
+target_sources(hydra_tests PRIVATE
+    tools/pointers/check.cpp
+    tools/pointers/cites.cpp
+    tools/pointers/doc_names.cpp
+    tools/pointers/judge.cpp
+)
+add_dependencies(hydra_tests hydra_pointers)
+
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
 # target; tests/fuzz/harness.h owns the parsers and the body each exe runs.
