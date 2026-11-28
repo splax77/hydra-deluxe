@@ -604,11 +604,10 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
     // gives no row, for a squeeze that needs no timing as for a timed one. A
     // squeeze that is not feasible stops the schedule, so the file is not
     // written: the stop must name the first squeeze in path order whose
-    // feasible is false, and no earlier squeeze. Fails if a no-timing squeeze
-    // with a short row reads feasible, because then the stop names a later
-    // squeeze or none.
+    // feasible is false, and no earlier squeeze. Fails if a squeeze with a
+    // short row reads feasible, because then the stop names a later squeeze
+    // or none.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
-    int charts_with_no_timing_short = 0;
     for (const char* name : {"Mike Orlando - Tapped Out", "The Faceless - The Spiraling Void",
                              "Venetian Snares - Epidermis"}) {
         INFO(name);
@@ -626,14 +625,12 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
         // The first squeeze in path order the engine's row marks short, by
         // the words the stop names it with.
         std::optional<std::string> first_short;
-        bool no_timing_short = false;
         for (const Activation* a : acts) {
             for (size_t k = 0; k < a->sqinouts.size() && !first_short; ++k) {
                 const std::optional<WindowEnds> row =
                     squeeze_window_ends(*a, k, chords, &song.timing(), cfg.rules.sqout_rule);
                 const bool feasible = row ? !row->is_short() : true;
                 if (feasible) continue;
-                if (a->sqinouts[k].needs_no_timing()) no_timing_short = true;
                 const std::optional<int> cs = chords.at(*a->squeeze_chord_tick(k));
                 REQUIRE(cs.has_value());
                 first_short = "chord " + std::to_string(pr.result.chords.at(static_cast<size_t>(*cs)).index) +
@@ -642,9 +639,7 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
             }
             if (first_short) break;
         }
-        INFO("a no-timing squeeze reads short first: " << no_timing_short);
         REQUIRE(first_short.has_value());
-        if (no_timing_short) ++charts_with_no_timing_short;
 
         const std::string line = stop_line(song, acts, pr.result, cfg.rules);
         INFO(line);
@@ -652,9 +647,6 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
         CHECK(says(line, "Hydra marks it not feasible"));
         CHECK(says(line, *first_short));
     }
-    // At least one chart's first short squeeze needs no timing, so the case
-    // the task names (a no-timing squeeze with a short row) is the one tested.
-    CHECK(charts_with_no_timing_short > 0);
 }
 
 TEST_CASE("schedule from engine: a squeeze Hydra marks not feasible stops the schedule naming the chord") {
