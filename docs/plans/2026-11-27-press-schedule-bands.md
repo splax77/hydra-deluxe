@@ -131,7 +131,7 @@ Executor, C++, same branch as T1, after T1. Owned files: the same as T1. Blocker
 
 For a squeeze that needs no timing, `feasible` is `!is_short()` when the engine gives a row, the same call the timed squeeze already makes. When the engine gives no row it stays true, as today.
 
-Acceptance: on "Mike Orlando - Tapped Out" path 0, "The Faceless - The Spiraling Void" path 0 and "Venetian Snares - Epidermis" path 0, every squeeze's `feasible` equals the negation of `is_short()` for that squeeze's row, asked of the engine in the test, and is true where the engine gives no row. The test fails if a no-timing squeeze with a short row reads feasible. What the schedule then does with a squeeze that is not feasible is Question 4.
+Acceptance: on "Mike Orlando - Tapped Out" path 0, "The Faceless - The Spiraling Void" path 0 and "Venetian Snares - Epidermis" path 0, every squeeze's `feasible` equals the negation of `is_short()` for that squeeze's row, asked of the engine in the test, and is true where the engine gives no row. A squeeze that needs no timing never has a short row: its safe sum subtracts a negative difficulty from two positive window sides, and its row never names an overlap chord, so `is_short()` is `forces_sqout` alone and T2 gives the same answer as the old line. The test checks that the schedule stops naming the first squeeze whose row is short. What the schedule then does with a squeeze that is not feasible is Question 4.
 
 ### T3: the kit agent presses on the first read inside the band
 
