@@ -638,6 +638,7 @@
 - 2026-11-27 63d89b5e Hail the Sun 5000% optimal score (2026-11-27) | clone-hero, press-schedule, squeeze, timing-step, optimal-path, planning | Ended at 22:30 UTC with the engine work merged into local main without tests, the 10 ms run held, and a handoff committed for the next session. [write-back]
 - 2026-11-27 a0c7f524 Schedule from engine and MS10 run handoff (2026-11-27) | press-schedule, squeeze, activation, planning, agents | Ended at 00:03 UTC with a new handoff, written after the user said stop and create handoff. T1 was merged to main, and T2 (the schedule rewrite) was not started.
 - 2026-11-28 a495479b Schedule from engine T2 onward handoff (2026-11-28) | press-schedule, activation, squeeze, planning, agents | Ended by writing a handoff for planning a different press design, committed on branch claude/handoff-press-schedule-bands (commit cbacb01db). No planner, scout or live run was started.
+- 2026-11-28 39b8f4a1 Press schedule bands plan (2026-11-28) | press-schedule, sp-phrase, activation, agents, planning, clone-hero | The session ended with a handoff for the next session, and no build was started.
 
 ## Proposed tags
 
