@@ -51,7 +51,7 @@ mutate::TestFiles run_test_files() {
 }
 
 // The lines of `text`, each without its line break.
-std::vector<std::string> lines_of(const std::string& text) {
+std::vector<std::string> console_lines(const std::string& text) {
     std::vector<std::string> out;
     size_t from = 0;
     while (from < text.size()) {
@@ -83,7 +83,7 @@ TEST_CASE("mutate map: a whole mapping run's file reads with every test ended an
 TEST_CASE("mutate map: each test's file and line are the ones doctest's console output heads it with") {
     // The listener escapes each backslash of a path; read back, the path is
     // the one doctest prints before the test's line in its console output.
-    const std::vector<std::string> log = lines_of(run_file("map.log"));
+    const std::vector<std::string> log = console_lines(run_file("map.log"));
     const std::set<std::string> logged(log.begin(), log.end());
     for (const std::string& id : map_out().order) {
         const mutate::TestRecord& t = map_out().tests.at(id);
@@ -122,7 +122,7 @@ TEST_CASE("mutate map: a bug run's failed checks and exceptions belong to tests 
 }
 
 TEST_CASE("mutate map: a record the listener does not write is refused") {
-    const std::vector<std::string> real = lines_of(run_file("bugs/11.out"));
+    const std::vector<std::string> real = console_lines(run_file("bugs/11.out"));
     std::string check_line;
     for (const std::string& line : real)
         if (line.rfind("check\t", 0) == 0) check_line = line;
@@ -230,7 +230,7 @@ TEST_CASE("mutate map: every test of the mapping run gets its own time from the 
 
 TEST_CASE("mutate map: a test with no time, or with two, is never given a guessed one") {
     const mutate::TestMap& m = test_map();
-    const std::vector<std::string> log = lines_of(run_file("map.log"));
+    const std::vector<std::string> log = console_lines(run_file("map.log"));
     std::string first_time;
     size_t first_at = 0;
     for (size_t i = 0; i < log.size(); ++i)
