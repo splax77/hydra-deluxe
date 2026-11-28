@@ -229,6 +229,33 @@ std::string answer_for(const std::string& kind, const std::string& test, const K
 std::string answered_result(const std::string& state, const std::vector<std::string>& kinds,
                             const std::string& test, const KindAnswers& answers);
 
+// Whether `word` is a hook word: it starts "set_" with a word character
+// after, or it ends "_for_test" with one before. The seam forms file
+// (blind_seams.h) finds the same names with its "for_test name" and set_
+// forms; the kinds step names the hook by this word.
+bool is_hook_word(const std::string& word);
+
+// Step 1's first part: the first hook word on `line` (masked code), as its
+// offset in the line and the word. Each run of word characters is one word.
+// Nothing when the line holds none.
+std::optional<std::pair<size_t, std::string>> hook_word_in(const std::string& line);
+
+// The type of `param`, one declared parameter: the text before its name, with
+// any default ("= ...") cut off, or the whole parameter when it names no
+// separate type (a type alone, such as "int" or "const Foo").
+std::string param_type_text(const std::string& param);
+
+// The declared type as hits.tsv shows it, read from the first parameter's
+// type `type`: with every "const", "&" and "*" taken out, a std::function is
+// shown as that; a name `aliases` maps (read by its last name part, as often
+// as it takes) is shown as "<type> = <what the last alias names>" once one
+// names a std::function, or else when the chain ends; a type that loses
+// nothing is shown as itself, and one that loses a const or an & as
+// "<type> = <what is left>". The bool is whether the type is a function type
+// by that reading.
+std::pair<bool, std::string> declared_type_text(const std::string& type,
+                                                const std::map<std::string, std::string>& aliases);
+
 // The commit the joined table says each test file has changed since: the
 // copy the old test audit's records were read against.
 inline constexpr const char* kKindsBase = "539c6de0";

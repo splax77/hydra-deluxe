@@ -764,6 +764,82 @@ std::string answered_result(const std::string& state, const std::vector<std::str
     return state;
 }
 
+bool is_hook_word(const std::string& word) {
+    const std::string_view set = "set_";
+    const std::string_view for_test = "_for_test";
+    return (word.size() > set.size() && hydra::starts_with(word, set)) ||
+           (word.size() > for_test.size() && hydra::ends_with(word, for_test));
+}
+
+std::optional<std::pair<size_t, std::string>> hook_word_in(const std::string& line) {
+    size_t i = 0;
+    while (i < line.size()) {
+        if (!word_char(line[i])) {
+            ++i;
+            continue;
+        }
+        size_t e = i;
+        while (e < line.size() && word_char(line[e])) ++e;
+        std::string word = line.substr(i, e - i);
+        if (is_hook_word(word)) return std::make_pair(i, std::move(word));
+        i = e;
+    }
+    return std::nullopt;
+}
+
+std::string param_type_text(const std::string& param) {
+    const std::string p = hydra::trim(param.substr(0, param.find('=')));
+    size_t start = p.size();
+    while (start > 0 && word_char(p[start - 1])) --start;
+    if (start == p.size() || start == 0 || !ident_start(p[start])) return p;
+    const char before = p[start - 1];
+    if (before != '>' && before != '&' && before != '*' && !hydra::is_ascii_space(before)) return p;
+    const std::string type = hydra::trim(p.substr(0, start));
+    if (type.empty() || hydra::ends_with(type, "::") || type == "const" || type == "unsigned" || type == "signed" ||
+        type == "long" || type == "short")
+        return p;
+    return type;
+}
+
+std::pair<bool, std::string> declared_type_text(const std::string& type,
+                                                const std::map<std::string, std::string>& aliases) {
+    std::string base;
+    for (size_t i = 0; i < type.size(); ++i) {
+        if (type[i] == '&' || type[i] == '*') continue;
+        if (word_at(type, i, "const")) {
+            i += 4;
+            continue;
+        }
+        base += type[i];
+    }
+    base = hydra::trim(base);
+    const std::string_view function = "std::function";
+    if (hydra::starts_with(base, function)) return {true, base};
+    auto last_name = [](const std::string& t) {
+        const size_t colon = t.rfind("::");
+        return hydra::trim(colon == std::string::npos ? t : t.substr(colon + 2));
+    };
+    std::string name = last_name(base);
+    std::set<std::string> seen;
+    for (auto it = aliases.find(name); it != aliases.end() && seen.insert(name).second; it = aliases.find(name)) {
+        // An alias's text is shown with each run of white space as one space.
+        base.clear();
+        size_t i = 0;
+        const std::string& named = it->second;
+        while (i < named.size()) {
+            if (hydra::is_ascii_space(named[i])) {
+                while (i < named.size() && hydra::is_ascii_space(named[i])) ++i;
+                if (!base.empty() && i < named.size()) base += ' ';
+                continue;
+            }
+            base += named[i++];
+        }
+        if (hydra::starts_with(base, function)) return {true, type + " = " + base};
+        name = last_name(base);
+    }
+    return {false, base == type ? base : type + " = " + base};
+}
+
 namespace {
 
 constexpr const char* kListSep = " | ";

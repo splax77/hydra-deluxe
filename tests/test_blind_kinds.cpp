@@ -13,6 +13,9 @@
 
 #include "blind_test_util.h"
 #include "precheck/blind_kinds.h"
+#include "precheck/code_mask.h"
+#include "precheck/git_text.h"
+#include "source_tree.h"
 
 using namespace precheck;
 using blind_test::file_lines;
@@ -100,6 +103,77 @@ TEST_CASE("blind kinds: the summary and results lines are the ones the recheck's
     const std::string printed = kinds_summary(seam_hit_lines(parse_table(kept("seams.tsv"))), rows) +
                                 results_line(parse_table(kept("joined.tsv")));
     CHECK(file_lines(printed) == file_lines(kept("ls3-output.txt")));
+}
+
+namespace {
+
+const char* const kBase = "539c6de0";
+
+// The masked code of `path` at the base commit the kept hits were read at.
+std::string masked_at_base(Repo& repo, const std::string& path) {
+    const auto code = code_mask(repo.files().text(kBase, path), path);
+    REQUIRE(code.has_value());
+    return *code;
+}
+
+std::string masked_line(Repo& repo, const std::string& path, size_t line) {
+    const std::vector<std::string> lines = file_lines(masked_at_base(repo, path));
+    REQUIRE(line <= lines.size());
+    return lines[line - 1];
+}
+
+// The hits.tsv "declared type" cell the kept file gives the hook `hook`, on a
+// row that read the hook through its declaration.
+std::set<std::string> kept_declared(const std::string& hook) {
+    const Table hits = parse_table(kept("hits.tsv"));
+    const size_t h = *hits.column("hook");
+    const size_t d = *hits.column("declared type");
+    std::set<std::string> out;
+    for (size_t r = 0; r < hits.rows.size(); ++r)
+        if (hits.cell(r, h) == hook) out.insert(hits.cell(r, d));
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("blind kinds step 1: the hook word on a real hit line, and none on a line without one") {
+    Repo repo(sourcetree::root().u8string());
+    // tests/app_state_fixtures.h:166 is a kept hit whose hook is set_view_analyzer_for_test.
+    const auto word = hook_word_in(masked_line(repo, "tests/app_state_fixtures.h", 166));
+    REQUIRE(word.has_value());
+    CHECK(word->second == "set_view_analyzer_for_test");
+    CHECK(!hook_word_in("    const int count = 3;").has_value());
+    CHECK(!is_hook_word("set_"));
+    CHECK(!is_hook_word("_for_test"));
+    CHECK(is_hook_word("set_fetcher"));
+}
+
+TEST_CASE("blind kinds step 1: the declared type text of real hooks is the kept hits.tsv's") {
+    Repo repo(sourcetree::root().u8string());
+
+    // save_under_build_for_test, declared at src/store/record_store.h:701.
+    const std::string line = masked_line(repo, "src/store/record_store.h", 701);
+    const size_t open = line.find('(', line.find("save_under_build_for_test"));
+    const auto close = close_bracket(line, open);
+    REQUIRE(close.has_value());
+    const std::string first = split_top(line.substr(open + 1, *close - open - 1), ',', true)[0];
+    CHECK(param_type_text(first) == "const PreparedRecord&");
+    const auto record = declared_type_text(param_type_text(first), {});
+    CHECK(!record.first);
+    CHECK(kept_declared("save_under_build_for_test").count(record.second) == 1);
+
+    // set_downloader takes a Downloader, a using alias in src/net/http.h.
+    const auto aliases = using_aliases(masked_at_base(repo, "src/net/http.h"));
+    const auto downloader = declared_type_text("Downloader", aliases);
+    CHECK(downloader.first);
+    CHECK(kept_declared("set_downloader").count(downloader.second) == 1);
+
+    // A type with nothing to take out is itself; a std::function is a function type.
+    CHECK(declared_type_text("int", {}) == std::make_pair(false, std::string("int")));
+    CHECK(declared_type_text("std::function<void()>", {}) == std::make_pair(true, std::string("std::function<void()>")));
+    CHECK(param_type_text("int") == "int");
+    CHECK(param_type_text("const Foo") == "const Foo");
+    CHECK(param_type_text("std::optional<bool> installed = {}") == "std::optional<bool>");
 }
 
 TEST_CASE("blind kinds: a hits table missing a column is refused") {
