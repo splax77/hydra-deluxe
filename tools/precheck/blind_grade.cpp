@@ -54,21 +54,6 @@ std::string heading_name(const std::string& heading) {
     return s.substr(a, b - a);
 }
 
-// One top-level definition or declaration of a file, or one #define. A
-// namespace's own braces make no unit; what is inside them does.
-struct Unit {
-    std::string file;
-    size_t scope = 0;  // the file's place in the scope file list
-    int start = 0;
-    int end = 0;
-    std::string name;  // empty when the head names nothing
-    bool test_case = false;
-    bool body = false;  // whether it has a { } block of its own
-    std::string head;   // the code from its start to its first "{" or ";"
-    std::string code;   // its code (View::code)
-    std::set<std::string> words;
-};
-
 std::set<std::string> words_of(const std::string& code) {
     std::set<std::string> out;
     for (size_t i = 0; i < code.size();) {
@@ -106,11 +91,8 @@ bool line_continues(const std::string& line) {
     return !t.empty() && t.back() == '\\';
 }
 
-// The top-level units of `view`, the file `file`, in file order. A unit ends
-// at a ";" outside any block of its own, or at the "}" that closes its own
-// block (and a ";" right after it). A "{" inside the head's parentheses, such
-// as a default argument's "{}", is not its block. A preprocessor line between
-// units belongs to none.
+}  // namespace
+
 std::vector<Unit> top_units(const View& view, const std::string& file, size_t scope,
                             const std::vector<TestCaseSpan>& cases) {
     const std::string& code = view.code;
@@ -197,6 +179,8 @@ std::vector<Unit> top_units(const View& view, const std::string& file, size_t sc
     }
     return out;
 }
+
+namespace {
 
 // One unit per "#define NAME", with the lines its "\" carries on to.
 std::vector<Unit> macro_units(const View& view, const std::string& file, size_t scope) {

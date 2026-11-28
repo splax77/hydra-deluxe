@@ -17,14 +17,39 @@
 // one step only, so a seam two steps out is owned by no test.
 #pragma once
 
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "blind_seams.h"
 #include "blind_tests.h"
+#include "views.h"
 
 namespace precheck {
+
+// One top-level definition or declaration of a file, or one #define. A
+// namespace's own braces make no unit; what is inside them does.
+struct Unit {
+    std::string file;
+    size_t scope = 0;  // the file's place in the scope file list
+    int start = 0;
+    int end = 0;
+    std::string name;  // empty when the head names nothing
+    bool test_case = false;
+    bool body = false;  // whether it has a { } block of its own
+    std::string head;   // the code from its start to its first "{" or ";"
+    std::string code;   // its code (View::code)
+    std::set<std::string> words;
+};
+
+// The top-level units of `view`, the file `file`, in file order. A unit ends
+// at a ";" outside any block of its own, or at the "}" that closes its own
+// block (and a ";" right after it). A "{" inside the head's parentheses, such
+// as a default argument's "{}", is not its block. A preprocessor line between
+// units belongs to none.
+std::vector<Unit> top_units(const View& view, const std::string& file, size_t scope,
+                            const std::vector<TestCaseSpan>& cases);
 
 // One slice range: a copy path that starts with "code/", with forward
 // slashes, and its first and last line, both from 1.
