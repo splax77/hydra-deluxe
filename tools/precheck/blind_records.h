@@ -9,8 +9,9 @@
 // This file reads the records with git at one commit, without a checkout:
 // which lines open a record, which place each record names, and which answer
 // 9 and 11 rows belong to it. It also counts the rows a second way, with
-// `git grep`, so a row the reader skips stops the run. Joining a record to a
-// test of the copy, and picking the newest of a test's records, are not here.
+// `git grep`, so a row the reader skips stops the run. It reads the test
+// names a title may mean and picks the newest of a test's records, but the
+// join of a record to a test of the copy is not here.
 #pragma once
 
 #include <optional>
@@ -68,6 +69,21 @@ struct RecordPlace {
 // parts. Parts are split at ", " and " and ".
 std::optional<RecordPlace> title_place(const std::string& title);
 
+// The test names a record title may mean, for the join to a test. `names`
+// come from the title's text before its bracket group: the text whole, then
+// without a leading record number ("44. "), record label ("PL1. ") or bare
+// number before one identifier ("3 test_x"), and for each of those with a
+// ": " in it, the part after it, and the part before it when that is one
+// identifier. `tail_names` are the bracket group's parts that are not the
+// place, and are tried only when no name in `names` is a test.
+struct TitleNames {
+    std::vector<std::string> names;
+    std::vector<std::string> tail_names;
+};
+
+// The names of a title that title_place reads; empty when it reads none.
+TitleNames title_names(const std::string& title);
+
 // One answer 9 or 11 row of a record.
 struct RecordRow {
     int line = 0;       // the row's line in its records file, from 1
@@ -82,6 +98,7 @@ struct AuditRecord {
     int level = 0;      // the heading's # count; 0 for a title that is not a heading
     RecordPlace place;  // a short place takes its file from the nearest heading above
     std::string note;   // why place.file is empty, when the title gave none
+    TitleNames names;   // title_names of the title as read (a bold title's marks dropped, short names put back)
     std::vector<RecordRow> stand_in;  // answer 9 rows
     std::vector<RecordRow> real;      // answer 11 rows
 };
@@ -152,5 +169,29 @@ struct RecordVerdict {
 };
 
 RecordVerdict record_flag(const AuditRecord& record);
+
+// Which of a test's records is the newest, by the plan's rule: the copy
+// whose answer 9 row was committed last, by `git blame` at the records
+// commit. A record with two answer 9 rows is timed by the later one. A copy
+// with no answer 9 row has no time, so it is never the newest while another
+// copy has one. Two copies at the newest time are a tie, and the test takes
+// the worse flag of the two (flagged is worse).
+struct NewestPick {
+    // Per record, in the order given: "yes", "no" or "tie", or empty for a
+    // record with no test.
+    std::vector<std::string> newest;
+    // Per record, its test's flag: the worse flag of the test's newest
+    // copies. Meaningless where `newest` is empty.
+    std::vector<RecordFlag> test_state;
+    int repeated = 0;        // tests with two or more records
+    int timed_repeated = 0;  // of those, tests with two or more timed records
+    int all_tied = 0;        // of those, tests whose timed records share one time
+};
+
+// `keys[i]` names the test record i joins ("<test file>\t<test name>"), or is
+// empty when it joins none. Throws RecordsError when timed_repeated is not
+// zero and equals all_tied, because blame then tells no test's copies apart.
+NewestPick pick_newest(const std::vector<AuditRecord>& records, const std::vector<std::string>& keys,
+                       const Repo& repo, const std::string& commit, const std::string& folder);
 
 }  // namespace precheck

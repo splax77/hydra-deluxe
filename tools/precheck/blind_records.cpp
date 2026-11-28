@@ -219,7 +219,8 @@ bool plain_line(const std::string& line) {
 // written, its place, and how many lines it takes. A plain title must name
 // its file in its place; a bold title may give any place a heading may.
 struct Title {
-    std::string text;
+    std::string text;     // as written
+    std::string read_as;  // what title_place read: bold marks dropped, short names put back
     RecordPlace place;
     int takes = 1;
 };
@@ -229,30 +230,34 @@ std::optional<Title> read_title(const std::vector<std::string>& lines, size_t i,
     const std::string& line = lines[i];
     std::smatch m;
     if (std::regex_search(line, m, bold_title_re())) {
-        auto place = title_place(m[1].str() + " " + expand_aliases(m[2].str(), aliases));
+        const std::string read_as = m[1].str() + " " + expand_aliases(m[2].str(), aliases);
+        auto place = title_place(read_as);
         if (!place) return std::nullopt;
-        return Title{line, *place, 1};
+        return Title{line, read_as, *place, 1};
     }
     if (!plain_line(line)) return std::nullopt;
     if (auto tail = split_tail(line); tail && !hydra::trim(tail->rest).empty()) {
-        auto place = title_place(tail->rest + " " + expand_aliases("(" + tail->inner + ")", aliases));
-        if (place && !place->file.empty()) return Title{line, *place, 1};
+        const std::string read_as = tail->rest + " " + expand_aliases("(" + tail->inner + ")", aliases);
+        auto place = title_place(read_as);
+        if (place && !place->file.empty()) return Title{line, read_as, *place, 1};
     }
     if (i + 1 < lines.size() && std::regex_match(lines[i + 1], m, place_only_re())) {
-        auto place = title_place(line + " " + expand_aliases(m[1].str(), aliases));
-        if (place && !place->file.empty()) return Title{line + " " + m[1].str(), *place, 2};
+        const std::string read_as = line + " " + expand_aliases(m[1].str(), aliases);
+        auto place = title_place(read_as);
+        if (place && !place->file.empty()) return Title{line + " " + m[1].str(), read_as, *place, 2};
     }
     return std::nullopt;
 }
 
-AuditRecord open_record(const std::string& name, int line, const std::string& title, const RecordPlace& place,
-                        const std::vector<std::string>& file_above, int level) {
+AuditRecord open_record(const std::string& name, int line, const std::string& title, const std::string& read_as,
+                        const RecordPlace& place, const std::vector<std::string>& file_above, int level) {
     AuditRecord rec;
     rec.file = name;
     rec.line = line;
     rec.title = title;
     rec.level = level;
     rec.place = place;
+    rec.names = title_names(read_as);
     if (rec.place.file.empty()) {
         // A short place takes its file from the nearest heading above that names one.
         if (file_above.size() == 1) rec.place.file = file_above[0];
@@ -372,6 +377,66 @@ std::optional<RecordPlace> title_place(const std::string& title) {
     return std::nullopt;
 }
 
+TitleNames title_names(const std::string& title) {
+    TitleNames out;
+    const std::optional<Tail> tail = split_tail(title);
+    if (!tail || !title_place(title)) return out;
+    const std::string inner = hydra::trim(tail->inner);
+    const std::vector<std::string> parts = place_parts(inner);
+
+    // The bracket group's parts that are not the place. A bare line number
+    // is the whole group; "file, name at line N" names the test after "at".
+    std::vector<std::string> tail_names;
+    if (!std::regex_match(unquote(inner), bare_line_re())) {
+        bool placed = false;
+        for (const auto& part : parts) {
+            const bool full = std::regex_search(part, full_place_re());
+            const bool short_place = std::regex_search(part, short_place_re());
+            if (!placed && (full || short_place)) placed = true;
+            else if (!part.empty() && !full && !short_place) tail_names.push_back(part);
+        }
+        if (!placed) {
+            tail_names.clear();
+            for (const auto& part : parts) {
+                std::smatch a;
+                if (std::regex_match(part, a, at_line_re())) {
+                    tail_names.push_back(a[1].str());
+                    break;
+                }
+            }
+        }
+    }
+
+    static const std::regex lead_number(R"(^\d+[a-z]?\.\s+)");
+    static const std::regex lead_label(R"(^[A-Z]{1,4}-?\d+[a-z]?\.?\s+)");
+    static const std::regex lead_bare_number(R"(^\d+\s+(?=[A-Za-z_]\w*$))");
+    static const std::regex identifier(R"(^\w+$)");
+    const std::string rest = unquote(tail->rest);
+    std::set<std::string> seen;
+    auto add = [&](const std::string& name) {
+        if (!name.empty() && seen.insert(name).second) out.names.push_back(name);
+    };
+    for (const std::string& stripped :
+         {rest, std::regex_replace(rest, lead_number, ""), std::regex_replace(rest, lead_label, ""),
+          std::regex_replace(rest, lead_bare_number, "")}) {
+        const std::string base = unquote(stripped);
+        add(base);
+        const size_t colon = base.find(": ");
+        if (colon != std::string::npos) {
+            // "group: name" names the test after the colon; "test_name: what it
+            // checks" names it before. Both are tried; a name no test has
+            // matches nothing.
+            add(base.substr(colon + 2));
+            const std::string head = base.substr(0, colon);
+            if (std::regex_match(head, identifier)) add(head);
+        }
+    }
+    std::set<std::string> tail_seen;
+    for (const auto& name : tail_names)
+        if (!seen.count(name) && tail_seen.insert(name).second) out.tail_names.push_back(name);
+    return out;
+}
+
 void read_record_file(const std::string& name, const std::string& text, RecordsRead& into) {
     const std::vector<std::string> lines = split_lines(text);
     const auto aliases = read_aliases(lines);
@@ -392,7 +457,7 @@ void read_record_file(const std::string& name, const std::string& text, RecordsR
             above = htext;
             const auto place = title_place(htext);
             if (place) {
-                into.records.push_back(open_record(name, n, htext, *place, file_above, level));
+                into.records.push_back(open_record(name, n, htext, htext, *place, file_above, level));
                 cur = static_cast<long>(into.records.size()) - 1;
                 ended = false;
             } else {
@@ -427,8 +492,8 @@ void read_record_file(const std::string& name, const std::string& text, RecordsR
         }
         const std::vector<AnswerMark> found = record_answers(line);
         if (!found.empty() && pending) {
-            into.records.push_back(open_record(name, pending->first, pending->second.text, pending->second.place,
-                                               file_above, 0));
+            into.records.push_back(open_record(name, pending->first, pending->second.text, pending->second.read_as,
+                                               pending->second.place, file_above, 0));
             cur = static_cast<long>(into.records.size()) - 1;
             pending.reset();
             ended = false;
@@ -509,6 +574,94 @@ RecordsRead read_records(Repo& repo, const std::string& commit, const std::strin
                            std::to_string(got.lines11) + " line 11 rows; git grep finds " + std::to_string(grep9) +
                            " and " + std::to_string(grep11));
     return got;
+}
+
+namespace {
+
+// The commit time of each line of `path` at `commit`, by its line number in
+// the file, from `git blame --line-porcelain`. In that form every line of the
+// file gets a header that opens with its commit hash, its line in that commit
+// and its line now, then a "committer-time" line; the file's own text comes
+// after a tab, so it never looks like a header.
+std::map<int, long long> blame_times(const Repo& repo, const std::string& commit, const std::string& path) {
+    static const std::regex header(R"(^[0-9a-f]{40} \d+ (\d+))");
+    std::map<int, long long> times;
+    int line = 0;
+    for (const auto& out : repo.git({"blame", "--line-porcelain", commit, "--", path})) {
+        std::smatch m;
+        if (std::regex_search(out, m, header)) {
+            line = std::stoi(m[1].str());
+        } else if (hydra::starts_with(out, "committer-time ")) {
+            times[line] = std::stoll(out.substr(std::string_view("committer-time ").size()));
+        }
+    }
+    return times;
+}
+
+}  // namespace
+
+NewestPick pick_newest(const std::vector<AuditRecord>& records, const std::vector<std::string>& keys,
+                       const Repo& repo, const std::string& commit, const std::string& folder) {
+    if (keys.size() != records.size()) throw std::invalid_argument("pick_newest needs one key per record");
+    NewestPick pick;
+    pick.newest.assign(records.size(), "");
+    pick.test_state.assign(records.size(), RecordFlag::SomethingElse);
+    std::map<std::string, std::vector<size_t>> by_test;
+    for (size_t i = 0; i < records.size(); ++i)
+        if (!keys[i].empty()) by_test[keys[i]].push_back(i);
+    std::map<std::string, std::map<int, long long>> blames;  // by records file name
+    for (const auto& [key, copies] : by_test) {
+        std::vector<size_t> timed;
+        std::map<size_t, long long> time9;
+        for (size_t i : copies)
+            if (!records[i].stand_in.empty()) timed.push_back(i);
+        if (copies.size() > 1) {
+            ++pick.repeated;
+            for (size_t i : timed) {
+                const AuditRecord& r = records[i];
+                auto b = blames.find(r.file);
+                if (b == blames.end()) {
+                    const std::string dir = hydra::ends_with(folder, "/") ? folder : folder + "/";
+                    b = blames.emplace(r.file, blame_times(repo, commit, dir + r.file)).first;
+                }
+                long long latest = 0;
+                for (const auto& row : r.stand_in) {
+                    auto t = b->second.find(row.line);
+                    if (t == b->second.end())
+                        throw RecordsError("git blame gave no time for " + r.file + ":" + std::to_string(row.line));
+                    latest = std::max(latest, t->second);
+                }
+                time9[i] = latest;
+            }
+            if (timed.size() > 1) {
+                ++pick.timed_repeated;
+                std::set<long long> distinct;
+                for (size_t i : timed) distinct.insert(time9[i]);
+                if (distinct.size() == 1) ++pick.all_tied;
+            }
+        }
+        std::vector<size_t> newest;
+        if (copies.size() > 1 && !timed.empty()) {
+            long long top = 0;
+            for (size_t i : timed) top = std::max(top, time9[i]);
+            for (size_t i : timed)
+                if (time9[i] == top) newest.push_back(i);
+        } else {
+            newest = copies;
+        }
+        RecordFlag state = RecordFlag::SomethingElse;
+        for (size_t i : newest)
+            if (record_flag(records[i]).flag == RecordFlag::Flagged) state = RecordFlag::Flagged;
+        for (size_t i : copies) {
+            const bool is_newest = std::find(newest.begin(), newest.end(), i) != newest.end();
+            pick.newest[i] = !is_newest ? "no" : newest.size() > 1 ? "tie" : "yes";
+            pick.test_state[i] = state;
+        }
+    }
+    if (pick.timed_repeated != 0 && pick.all_tied == pick.timed_repeated)
+        throw RecordsError("git blame gives every timed copy of each repeated test one time, so it tells no test's "
+                           "copies apart (" + std::to_string(pick.timed_repeated) + " tests)");
+    return pick;
 }
 
 const char* flag_word(RecordFlag flag) {
