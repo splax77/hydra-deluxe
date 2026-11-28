@@ -549,6 +549,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         std::optional<size_t> follows;   // the group it goes down the frame after
         const char* rule = "plain";
         std::optional<size_t> act;       // timed_from_end
+        std::optional<ChordNote> pad;    // a skip_fill press's one pad; it has no gems
     };
     std::vector<Press> presses;
     // Every group of one chord in one call shares its aim and band. A later
@@ -707,6 +708,106 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
              " to " + std::to_string(last_judge_ms(replay.chords[fp].ms, sides[fp])) + " ms, and " + before);
     }
 
+    // ---- a wrong-pad press for each fill whose gem is left out
+    // The left-out gem would sit unhit, and the next press on its pad would
+    // take it instead of its own note. So one more press goes at the fill
+    // chord's time on a pad no note in an open window has: the game gives that
+    // leftover press to the fill's activation gem and does not activate (TM-50
+    // and TM-71 on docs/clone-hero/03-timing.md, FL-46 on 04-fills.md). The pad
+    // is picked from the engine's own answers and nothing else: which windows
+    // are open (first_judge_ms, last_judge_ms), which pad each gem is on
+    // (lane_bit) and which gem activates (Chord::activation_note). The user's
+    // words are filed in docs/agents/rulings/clone-hero.md (G1, U8).
+    if (!declined.empty()) {
+        double widest_side = 0.0;
+        for (size_t i = 0; i < n; ++i) widest_side = std::max(widest_side, sides[i]);
+        // Every pad, one note of each, in lane-bit order. A cymbal pad's note
+        // is made by the one writer of the flag (set_lane_flag).
+        std::vector<ChordNote> every_pad;
+        for (NoteColor col : {NoteColor::Kick, NoteColor::Red, NoteColor::Yellow, NoteColor::Blue, NoteColor::Green}) {
+            every_pad.push_back(ChordNote{col});
+            if (allows_cymbals(col)) {
+                ChordNote cym{col};
+                set_lane_flag(cym);
+                every_pad.push_back(cym);
+            }
+        }
+        std::sort(every_pad.begin(), every_pad.end(),
+                  [](const ChordNote& a, const ChordNote& b) { return lane_bit(a) < lane_bit(b); });
+
+        // When each chord's last press is due: an aimed press at its aim, a
+        // press with no aim at its band's front, the first point it may go.
+        std::vector<std::optional<double>> last_due(n);
+        for (const Press& p : presses) {
+            const double due = p.aim_ms ? replay.chords[p.chord].ms + *p.aim_ms : p.band.from_ms;
+            if (!last_due[p.chord] || due > *last_due[p.chord]) last_due[p.chord] = due;
+        }
+        // The chords whose gem is a fill's activation gem the game may hold in
+        // a window: each left-out fill gem, and each activation's chord.
+        std::vector<size_t> activation_gems;
+        for (size_t i = 0; i < n; ++i)
+            if (declined.count(replay.chords[i].tick) > 0 || act_number.count(replay.chords[i].tick) > 0)
+                activation_gems.push_back(i);
+
+        std::vector<Press> skips;
+        for (size_t i = 0; i < n; ++i) {
+            const ReplayChord& c = replay.chords[i];
+            if (declined.count(c.tick) == 0) continue;
+            const double t = c.ms;
+            const double first = first_judge_ms(c.ms, sides[i]);
+            const double last = last_judge_ms(c.ms, sides[i]);
+            // Two activation gems in one window: the game gives a leftover
+            // press to the later one (TM-50), so no wrong pad is safe.
+            for (size_t j : activation_gems) {
+                if (j == i) continue;
+                const bool overlaps = first_judge_ms(replay.chords[j].ms, sides[j]) <= last &&
+                                      first <= last_judge_ms(replay.chords[j].ms, sides[j]);
+                if (overlaps)
+                    stop(chord_name(i) + " is a skipped fill whose gem is left out, and its window overlaps the window "
+                         "of " + chord_name(j) + ", which holds an activation gem too, so a wrong-pad press for " +
+                         chord_name(i) + " may go to " + chord_name(j) + "'s gem (TM-50)");
+            }
+            // The pads taken at time t: the fill chord's own gems, with the
+            // activation gem's pad named by its owner; every later chord whose
+            // window has opened by t (equal is inside, TM-27); every earlier
+            // chord whose window is still open at t and that still has a press
+            // due or a gem left out.
+            std::set<uint32_t> taken;
+            taken.insert(lane_bit(song.sequence[i].chord.activation_note()));
+            auto take_gems = [&](size_t j) {
+                for (const ChordNote& note : chords.chords[j].note_list(true)) taken.insert(lane_bit(note));
+            };
+            take_gems(i);
+            for (size_t j = i + 1; j < n && replay.chords[j].ms - widest_side <= t; ++j)
+                if (first_judge_ms(replay.chords[j].ms, sides[j]) <= t) take_gems(j);
+            for (size_t j = i; j-- > 0 && replay.chords[j].ms + widest_side >= t;) {
+                if (last_judge_ms(replay.chords[j].ms, sides[j]) < t) continue;
+                const bool waiting = (last_due[j] && *last_due[j] >= t) || declined.count(replay.chords[j].tick) > 0;
+                if (waiting) take_gems(j);
+            }
+            const auto free_pad = std::find_if(every_pad.begin(), every_pad.end(),
+                                               [&](const ChordNote& pad) { return taken.count(lane_bit(pad)) == 0; });
+            if (free_pad == every_pad.end())
+                stop(chord_name(i) + " is a skipped fill whose gem is left out, and every pad is on a gem of a chord "
+                     "whose window is open at its time, so no wrong-pad press is free to take that gem");
+            Press p;
+            p.chord = i;
+            const Band window = window_band(c.ms, sides[i]);
+            p.aim_ms = band_aim_ms(window, c.ms);
+            p.band = window;
+            p.group = 0;
+            for (const Press& q : presses)
+                if (q.chord == i) p.group = std::max(p.group, q.group + 1);
+            p.rule = "skip_fill";
+            p.pad = *free_pad;
+            skips.push_back(std::move(p));
+        }
+        // Each skip_fill press goes after its chord's own presses, so the
+        // list stays in chart order.
+        presses.insert(presses.end(), std::make_move_iterator(skips.begin()), std::make_move_iterator(skips.end()));
+        std::stable_sort(presses.begin(), presses.end(), [](const Press& a, const Press& b) { return a.chord < b.chord; });
+    }
+
     // The presses are in chart order, each chord's groups in their order: a
     // press with no aim has no time to sort by, and the order on each pad is
     // chart order.
@@ -725,6 +826,12 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                            {"rule", p.rule},
                            {"timed_from_end", p.act ? nlohmann::json(*p.act) : nlohmann::json(nullptr)},
                            {"room_ms", p.aim_ms ? nlohmann::json(press_room_ms(*p.aim_ms, side)) : nlohmann::json(nullptr)}};
+        if (p.pad) {
+            // A skip_fill press has no gems: its pad is written the way a gem's is.
+            row["pad"] = lane_bit(*p.pad);
+            row["color"] = color_str(p.pad->colortype);
+            row["cymbal"] = p.pad->is_cymbal();
+        }
         press_list.push_back(std::move(row));
     }
 
