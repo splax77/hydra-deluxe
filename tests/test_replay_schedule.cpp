@@ -18,6 +18,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -35,6 +36,7 @@
 #include "parse/song.h"
 #include "record_fixtures.h"  // test::make_ch10_fill_song, the two-fill chart's builder
 #include "replay_schedule.h"
+#include "schedule_charts.h"  // plain_song, rules_with, stopped_on_short_squeeze
 #include "search/graph.h"
 #include "search/pather.h"
 #include "source_tree.h"  // for_each_source_file, the shared walk of the repo
@@ -43,22 +45,10 @@ using namespace hydra;
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 
-namespace {
+using hydra::test::plain_song;
+using hydra::test::rules_with;
 
-// A plain chart at 120 BPM, 192 ticks a beat (2.604 ms a tick), with one Red
-// chord on each tick of `ticks`.
-Song plain_song(const std::vector<int64_t>& ticks) {
-    Song song(192);
-    song.bpm_changes[0] = 120.0;
-    song.build_timing();
-    for (int64_t tick : ticks) {
-        SongTimestamp ts;
-        ts.timecode = song.timecode(tick);
-        ts.chord.add_note(NoteColor::Red);
-        song.sequence.push_back(ts);
-    }
-    return song;
-}
+namespace {
 
 // The colours a declined chord of `colours` sends: the chord is built for
 // real, so its notes come in Chord::note_list(true) order and its activation
@@ -110,7 +100,9 @@ struct StoredPathSchedule {
 };
 
 // Every stored path of corpus chart `path` under `cfg`, in all_paths()
-// order, replayed and scheduled once per run and shared by every case.
+// order, replayed and scheduled once per run and shared by every case. A
+// path the schedule stops on for a squeeze Hydra marks not feasible is left
+// out (stopped_on_short_squeeze).
 // Keyed the way corpus::analyzed keys its records, so other settings get
 // their own entry. A throw is kept and rethrown to every caller, as
 // corpus::analyzed does.
@@ -130,7 +122,15 @@ const std::vector<StoredPathSchedule>& stored_path_schedules(const std::string& 
                 StoredPathSchedule s;
                 for (const Activation& a : p->walk_activations()) s.acts.push_back(&a);
                 s.replay = replay_stored_path(song, *p, cfg.rules);
-                s.schedule = schedule::schedule_json(song, s.acts, s.replay.result, cfg.rules);
+                try {
+                    s.schedule = schedule::schedule_json(song, s.acts, s.replay.result, cfg.rules);
+                } catch (const std::runtime_error& e) {
+                    // A path with a squeeze Hydra marks not feasible has no
+                    // schedule (stopped_on_short_squeeze); any other stop
+                    // fails the sweep.
+                    if (test::stopped_on_short_squeeze(e.what(), song, s.acts, cfg.rules)) continue;
+                    throw;
+                }
                 out.push_back(std::move(s));
             }
             o.value.emplace(std::move(out));
@@ -524,11 +524,14 @@ TEST_CASE("schedule: every gem's pad is lane_bit of that gem") {
 
 TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's late gems last") {
     // On every corpus path. An activation chord pressed by a plain-kind rule
-    // sends the gem Chord::activation_note names alone in its first press and
-    // every other gem in one press after it. A squeeze-out's late press holds
-    // exactly sqout_late_notes under the path's rules, and comes after its
-    // inside press. Any other chord goes as one press: no rule splits a
-    // chord's gems by multiplier.
+    // sends the gem Chord::activation_note names alone in its first press,
+    // and its other gems that share that press's band in one press after it.
+    // A squeeze-out's late press holds exactly sqout_late_notes under the
+    // path's rules, and comes after its inside press. Any other chord's gems
+    // are split only by band: a chord's own press, a rule-8 press and each
+    // waiting press hold their own band, inside the chord's window_band, and
+    // aim at its middle (band_middle_ms). No two of a chord's presses share
+    // a band, so no rule splits a chord's gems by multiplier.
     const std::set<std::string> squeeze_rules{"squeeze_out_inside", "squeeze_out_late", "squeeze_in"};
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int act_chords = 0;
@@ -541,6 +544,7 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
         for (const Activation* a : acts) act_ticks.insert(a->timecode.ticks());
         std::map<int, std::vector<const json*>> presses;  // chord -> its presses, in firing order
         for (const json& p : s["presses"]) presses[p["chord"].get<int>()].push_back(&p);
+        const std::vector<double> sides = chord_times(song).sides_ms;
         for (const auto& [ci, list] : presses) {
             const size_t i = static_cast<size_t>(ci);
             const Chord& chord = song.sequence[i].chord;
@@ -557,6 +561,16 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
                 }
                 continue;
             }
+            // Each press's band, read off the row.
+            auto band_of = [](const json& p) {
+                const json& b = p.at("band");
+                return std::make_tuple(b.at("from_ms").get<double>(), b.at("to_ms").get<double>(),
+                                       b.at("from_strict").get<bool>(), b.at("to_strict").get<bool>());
+            };
+            const double ms = pr.result.chords[i].ms;
+            const Band window = window_band(ms, sides.at(i));
+            const std::set<std::string> banded{"plain", "sp_end", "same_pad_wait"};
+            size_t start = 0;
             if (act_ticks.count(pr.result.chords[i].tick) > 0) {
                 ++act_chords;
                 const std::vector<ChordNote> notes = chord.notes(true);
@@ -564,9 +578,23 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
                 const std::vector<size_t> head = list.front()->at("gems").get<std::vector<size_t>>();
                 REQUIRE(head.size() == 1);
                 CHECK(notes.at(head[0]).colortype == top.colortype);
-                CHECK(list.size() <= 2);
-            } else {
-                CHECK(list.size() == 1);
+                // The rest of the head's band goes in one press after it.
+                start = 1;
+                if (list.size() > 1 && band_of(*list[1]) == band_of(*list.front())) start = 2;
+            }
+            std::set<std::tuple<double, double, bool, bool>> bands;
+            if (start > 0) bands.insert(band_of(*list.front()));
+            for (size_t k = start; k < list.size(); ++k) {
+                const json& p = *list[k];
+                const std::string rule = p.at("rule").get<std::string>();
+                INFO("press " << k << " " << rule);
+                CHECK(bands.insert(band_of(p)).second);
+                if (banded.count(rule) == 0) continue;
+                const Band b{p.at("band").at("from_ms").get<double>(), p.at("band").at("to_ms").get<double>(),
+                             p.at("band").at("from_strict").get<bool>()};
+                CHECK(b.from_ms >= window.from_ms);
+                CHECK(b.to_ms <= window.to_ms);
+                CHECK(ms + p.at("aim_ms").get<double>() == doctest::Approx(band_middle_ms(b)).epsilon(1e-12));
             }
         }
     });
@@ -959,9 +987,10 @@ TEST_CASE("schedule: the equal-room split on Freak's clamped squeeze") {
 TEST_CASE("schedule: feasible is Hydra's safe sum, short below zero") {
     // Two squeeze-outs on the overfill shape, one whose safe sum is small and
     // positive and one whose sum is below zero. The test moves the squeezed
-    // chord against its end until squeeze_window_ends reads each, and checks
-    // the file's "feasible" is !is_short() for that same activation; it works
-    // out no sum of its own.
+    // chord against its end until squeeze_window_ends reads each; it works
+    // out no sum of its own. The feasible one is timed: the file's "feasible"
+    // is true and its "safe_ms" is the row's. The short one stops the
+    // schedule, and the stop names its chord, its anchor and the row's sum.
     bool saw_safe = false;
     bool saw_short = false;
     // The walk starts one tick before the end (tick 3082), where the sum is
@@ -981,24 +1010,38 @@ TEST_CASE("schedule: feasible is Hydra's safe sum, short below zero") {
         o.act.sqinouts.push_back(out);
         o.act.sqout_tick = chord_tick;
         o.act.transfer_post = TransferScale{1.0, 1.0};
+        // A squeeze that needs no timing has no split to time, so it is no
+        // case for this check.
+        if (o.act.sqinouts[0].needs_no_timing()) continue;
         const std::optional<WindowEnds> ends = squeeze_window_ends(o.act, 0, chord_times(o.song), &o.song.timing(), core::default_rules().sqout_rule);
         if (!ends) continue;
         const bool small_safe = !ends->is_short() && ends->safe_ms < 5.0;
         if (!(small_safe && !saw_safe) && !(ends->is_short() && !saw_short)) continue;
-        // A shape the schedule stops on (it throws) writes no file, so it is
-        // no case for this check; the stop tests further down cover stops.
-        json sch;
-        if (!thrown_by([&] {
-                 sch = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
-             }).empty())
-            continue;
-        const json& q = sch["activations"][0]["squeezes"][0];
-        if (!q.contains("anchor_room_ms")) continue;  // needs no timing: no split
         INFO("chord tick " << chord_tick << " safe " << ends->safe_ms);
-        CHECK(q["feasible"].get<bool>() == !ends->is_short());
-        CHECK(q["safe_ms"].get<double>() == ends->safe_ms);
-        if (small_safe) saw_safe = true;
-        else saw_short = true;
+        json sch;
+        const std::string stop = thrown_by([&] {
+            sch = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules());
+        });
+        INFO(stop);
+        if (small_safe) {
+            // A shape the schedule stops on for another reason writes no
+            // file, so it is no case for this check; the stop tests further
+            // down cover those stops. It is never the not-feasible stop.
+            CHECK(stop.find("not feasible") == std::string::npos);
+            if (!stop.empty()) continue;
+            const json& q = sch["activations"][0]["squeezes"][0];
+            CHECK(q["feasible"].get<bool>());
+            CHECK(q["safe_ms"].get<double>() == ends->safe_ms);
+            CHECK(q.contains("anchor_room_ms"));
+            saw_safe = true;
+        } else {
+            REQUIRE_FALSE(stop.empty());
+            CHECK(stop.find("chord 4 is the activation at tick 768's squeeze 0") != std::string::npos);
+            CHECK(stop.find("anchor chord 2") != std::string::npos);
+            CHECK(stop.find("Hydra marks it not feasible") != std::string::npos);
+            CHECK(stop.find("its safe sum is " + std::to_string(ends->safe_ms) + " ms") != std::string::npos);
+            saw_short = true;
+        }
         if (saw_safe && saw_short) break;
     }
     CHECK(saw_safe);
@@ -1038,6 +1081,7 @@ TEST_CASE("schedule: a squeeze that needs no timing is pressed plain") {
     const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
     Activation act;
     act.timecode = song.timecode(768);
+    act.bank_rise_ticks = {0, 768};  // two bars stored, so its meter was ready (Activation::sp_ready_tick)
     act.sp_end_steps = {{768, 3104, SpEndKind::Activation}, {3072, 3900, SpEndKind::SqIn}};
     SPSqueeze in{};
     in.kind = SqueezeKind::SqIn;
@@ -1100,6 +1144,7 @@ TEST_CASE("schedule: a timed squeeze-in is banded from its window's front edge t
         const Song song = plain_song({0, 768, 1536, 2304, 3010, 3840});
         Activation act;
         act.timecode = song.timecode(768);
+        act.bank_rise_ticks = {0, 768};  // two bars stored, so its meter was ready (Activation::sp_ready_tick)
         act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {3010, 3600, SpEndKind::SqIn}};
         SPSqueeze in{};
         in.kind = SqueezeKind::SqIn;
@@ -1341,17 +1386,6 @@ TEST_CASE("schedule: moving_side reads the anchor's press, not the squeeze's kin
 
 // ---- F1: the song end, the ready point, the late gems and the build -------
 // docs/superpowers/plans/2026-11-08-player-audit-fixes.md, task F1.
-
-namespace {
-
-// The rules with the squeeze-out rule set to `rule`, everything else default.
-core::Rules rules_with(core::SqOutRule rule) {
-    core::Rules r = core::default_rules();
-    r.sqout_rule = rule;
-    return r;
-}
-
-}  // namespace
 
 TEST_CASE("schedule: song_length_ms is app::song_length_ms") {
     // On the corpus, the field is the owner's answer for the chart's own

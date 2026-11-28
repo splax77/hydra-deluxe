@@ -34,9 +34,12 @@
 #include "corpus_util.h"
 #include "parse/song.h"
 #include "replay_schedule.h"
+#include "schedule_charts.h"  // plain_song, rules_with, stopped_on_short_squeeze
 
 using namespace hydra;
 using json = nlohmann::json;
+using hydra::test::plain_song;
+using hydra::test::rules_with;
 
 namespace {
 
@@ -55,7 +58,10 @@ struct CorpusSchedule {
 // Every stored path of every corpus chart at the app's default settings,
 // scheduled once per run. A chart that loads empty, fails to analyze, or
 // whose schedule stops is a line in `failures`, which every case reports, so
-// a stop on a corpus path fails the cases rather than being passed over.
+// a stop on a corpus path fails the cases rather than being passed over. The
+// one stop passed over is on a squeeze Hydra marks not feasible
+// (stopped_on_short_squeeze): that path has no schedule to check, and the
+// case "a squeeze Hydra marks not feasible stops the schedule" checks it.
 struct CorpusSchedules {
     std::vector<CorpusSchedule> paths;
     std::vector<std::string> failures;
@@ -80,7 +86,15 @@ const CorpusSchedules& corpus_schedules() {
                     s.song = &song;
                     for (const Activation& a : p->walk_activations()) s.acts.push_back(&a);
                     s.replay = replay_stored_path(song, *p, out.cfg.rules);
-                    s.schedule = schedule::schedule_json(song, s.acts, s.replay.result, out.cfg.rules);
+                    try {
+                        s.schedule = schedule::schedule_json(song, s.acts, s.replay.result, out.cfg.rules);
+                    } catch (const std::runtime_error& e) {
+                        // A path with a squeeze Hydra marks not feasible has
+                        // no schedule (stopped_on_short_squeeze); any other
+                        // stop is a failure.
+                        if (!test::stopped_on_short_squeeze(e.what(), song, s.acts, out.cfg.rules)) throw;
+                        continue;
+                    }
                     out.paths.push_back(std::move(s));
                 }
             } catch (const std::exception& e) {
@@ -243,21 +257,6 @@ const json* press_holding(const PathFacts& f, size_t p, size_t gem) {
 
 // ---- charts the stop cases write --------------------------------------------
 
-// A plain chart at 120 BPM, 192 ticks a beat (2.604 ms a tick), with one Red
-// chord on each tick of `ticks`.
-Song plain_song(const std::vector<int64_t>& ticks) {
-    Song song(192);
-    song.bpm_changes[0] = 120.0;
-    song.build_timing();
-    for (int64_t tick : ticks) {
-        SongTimestamp ts;
-        ts.timecode = song.timecode(tick);
-        ts.chord.add_note(NoteColor::Red);
-        song.sequence.push_back(ts);
-    }
-    return song;
-}
-
 // An activation at `act_tick` on `song` whose meter was ready (two bars
 // stored), with `steps` as its SP-end steps and a 1:1 ratio after its end.
 Activation activation_at(const Song& song, int64_t act_tick, std::vector<SpEndStep> steps) {
@@ -284,12 +283,6 @@ SPSqueeze squeeze_in(const Song& song, int64_t chord_tick, int64_t end_tick) {
     in.offset_ms = offset_from_sp_end(song.timecode(chord_tick).ms(), song.timecode(end_tick).ms());
     in.transfer = TransferScale{1.0, 1.0};
     return in;
-}
-
-core::Rules rules_with(core::SqOutRule rule) {
-    core::Rules r = core::default_rules();
-    r.sqout_rule = rule;
-    return r;
 }
 
 // The line schedule_json stops with on `song`, or empty when it writes a file.
@@ -688,4 +681,131 @@ TEST_CASE("schedule from engine: an activating gem a walk meets keeps its chart 
     const double chord3_judge = replay.chords[3].ms + chord3_press->at("aim_ms").get<double>();
     CHECK(chord3_judge == judge_at(t.anchor_judge_ms));
     CHECK(chord3_judge > chord2_ms);
+}
+
+TEST_CASE("schedule from engine: a squeeze press a walk meets keeps its squeeze_judge_times time") {
+    // One activation on chord 1 (tick 768) with two timed squeezes. Chord 4
+    // (Red, tick 3010) is squeezed in against the end at tick 3000, anchored
+    // on chord 1. Chord 5 (Red, tick 3018) is the clamp that leads chord 6's
+    // squeeze-out (Red and Kick, tick 3590, end at tick 3600) early. Chord
+    // 5's anchor hit is judged before its own time, so the same-pad walk from
+    // it reaches back on the Red pad to chord 4, whose press is the
+    // squeeze-in's. That press keeps the time the engine's split gives it
+    // (squeeze_judge_times), waits in no span, and chord 5's anchor press on
+    // the Red pad is judged strictly after it. Fails if chord 4's press is
+    // moved or waits, or if the schedule stops.
+    Song song = plain_song({0, 768, 1536, 2304, 3010, 3018, 3590, 3840});
+    song.sequence[6].chord.add_note(NoteColor::Kick);
+    Activation act = activation_at(
+        song, 768,
+        {{768, 3000, SpEndKind::Activation}, {3010, 3320, SpEndKind::SqIn}, {3018, 3600, SpEndKind::Clamped}});
+    act.sqinouts.push_back(squeeze_in(song, 3010, 3000));
+    act.sqinouts.push_back(squeeze_out(song, 3590, 3600));
+    act.sqout_tick = 3590;
+    REQUIRE_FALSE(act.sqinouts[0].needs_no_timing());
+    REQUIRE_FALSE(act.sqinouts[1].needs_no_timing());
+    REQUIRE(act.squeeze_chord_tick(0) == std::optional<int64_t>(3010));
+    REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(768));
+    REQUIRE(act.squeeze_anchor_tick(1) == std::optional<int64_t>(3018));
+    const ReplayResult replay = replay_path(song, {});
+    REQUIRE(replay.chords.size() == 8);
+
+    // The engine's answers: both squeezes fit (Hydra's row reads neither
+    // short), where each squeeze's hits are judged, that the walk from chord
+    // 5's anchor hit meets chord 4 on the Red pad, and that it passes with
+    // chord 4 held at its squeeze-in time.
+    const core::Rules rules = core::default_rules();
+    const ChordTimes chords = chord_times(song);
+    for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+        const std::optional<WindowEnds> row = squeeze_window_ends(act, k, chords, &song.timing(), rules.sqout_rule);
+        REQUIRE(row.has_value());
+        REQUIRE_FALSE(row->is_short());
+    }
+    const std::optional<SqueezeGeometry> g_in = squeeze_geometry(act, 0, chords, song.timing());
+    const std::optional<SqueezeGeometry> g_out = squeeze_geometry(act, 1, chords, song.timing());
+    REQUIRE(g_in.has_value());
+    REQUIRE(g_out.has_value());
+    const SqueezeJudgeTimes t_in = squeeze_judge_times(*g_in);
+    const SqueezeJudgeTimes t_out = squeeze_judge_times(*g_out);
+    REQUIRE(t_in.squeeze_chord == 4);
+    REQUIRE(t_out.anchor_chord == 5);
+    REQUIRE(t_out.anchor_judge_ms < replay.chords[5].ms);  // led early, so the walk reaches back
+    const PlacedHit anchor5{5, t_out.anchor_judge_ms, {}};
+    const PlacedHit squeezed6{6, t_out.squeeze_judge_ms, sqout_late_notes(chords.chords[6], rules.sqout_rule)};
+    std::vector<WalkSpan> met;
+    REQUIRE_FALSE(same_pad_walk(chords, anchor5, squeezed6, &met).has_value());
+    REQUIRE(std::any_of(met.begin(), met.end(), [](const WalkSpan& s) { return s.chord_place == 4 && !s.is_other; }));
+    REQUIRE_FALSE(same_pad_walk(chords, anchor5, PlacedHit{4, t_in.squeeze_judge_ms, {}}).has_value());
+
+    const std::string line = stop_line(song, {&act}, replay, rules);
+    INFO(line);
+    REQUIRE(line.empty());
+    const json out = schedule::schedule_json(song, {&act}, replay, rules);
+    int chord4_presses = 0;
+    std::optional<double> chord5_judge;
+    for (const json& p : out.at("presses")) {
+        const int chord = p.at("chord").get<int>();
+        const double judge = replay.chords[static_cast<size_t>(p.at("chord").get<int>())].ms + p.at("aim_ms").get<double>();
+        if (chord == replay.chords[4].index) {
+            ++chord4_presses;
+            CHECK(p.at("rule").get<std::string>() == "squeeze_in");
+            CHECK(judge == judge_at(t_in.squeeze_judge_ms));
+        }
+        if (chord == replay.chords[5].index) {
+            CHECK(p.at("rule").get<std::string>() == "anchor");
+            CHECK(judge == judge_at(t_out.anchor_judge_ms));
+            chord5_judge = judge;
+        }
+    }
+    CHECK(chord4_presses > 0);
+    REQUIRE(chord5_judge.has_value());
+    CHECK(*chord5_judge > t_in.squeeze_judge_ms);
+}
+
+TEST_CASE("schedule from engine: a squeeze Hydra marks not feasible stops the schedule naming the chord") {
+    // Mike Orlando - Tapped Out's first stored path at the app's default
+    // settings holds a squeeze whose Dynamic Hit Window row reads short
+    // (squeeze_window_ends). The path cannot be played as Hydra plans it, so
+    // the schedule writes no file: it stops naming that squeeze's chord, its
+    // anchor chord and the row's safe sum. Fails if the schedule times it.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    const std::string chart = corpus::chart_named("Mike Orlando - Tapped Out");
+    REQUIRE_FALSE(chart.empty());
+    const Song& song = corpus::song(chart, cfg.reading());
+    const HydraRecord& rec = corpus::analyzed(chart, cfg);
+    REQUIRE_FALSE(rec.all_paths().empty());
+    const Path& path = *rec.all_paths().front();
+    std::vector<const Activation*> acts;
+    for (const Activation& a : path.walk_activations()) acts.push_back(&a);
+    const PathReplay pr = replay_stored_path(song, path, cfg.rules);
+    const ChordTimes chords = chord_times(song);
+
+    // The engine's answer: each squeeze whose row reads short, by the words
+    // the stop names it with.
+    std::vector<std::vector<std::string>> short_squeezes;
+    for (const Activation* a : acts) {
+        for (size_t k = 0; k < a->sqinouts.size(); ++k) {
+            const std::optional<WindowEnds> row = squeeze_window_ends(*a, k, chords, &song.timing(), cfg.rules.sqout_rule);
+            if (!row || !row->is_short()) continue;
+            const std::optional<int> cs = chords.at(*a->squeeze_chord_tick(k));
+            const std::optional<int> ca = chords.at(*a->squeeze_anchor_tick(k));
+            REQUIRE(cs.has_value());
+            REQUIRE(ca.has_value());
+            short_squeezes.push_back(
+                {"chord " + std::to_string(pr.result.chords.at(static_cast<size_t>(*cs)).index) +
+                     " is the activation at tick " + std::to_string(a->timecode.ticks()) + "'s squeeze " +
+                     std::to_string(k),
+                 "anchor chord " + std::to_string(pr.result.chords.at(static_cast<size_t>(*ca)).index),
+                 "its safe sum is " + std::to_string(row->safe_ms) + " ms"});
+        }
+    }
+    REQUIRE_FALSE(short_squeezes.empty());
+
+    const std::string line = stop_line(song, acts, pr.result, cfg.rules);
+    INFO(line);
+    REQUIRE_FALSE(line.empty());
+    CHECK(says(line, "Hydra marks it not feasible"));
+    CHECK(std::any_of(short_squeezes.begin(), short_squeezes.end(), [&](const std::vector<std::string>& parts) {
+        return std::all_of(parts.begin(), parts.end(), [&](const std::string& part) { return says(line, part); });
+    }));
 }
