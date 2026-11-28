@@ -1043,6 +1043,13 @@ target_include_directories(hydra_doc_shrink_lib PUBLIC tools/doc_shots PRIVATE t
 target_link_libraries(hydra_doc_shrink_lib PRIVATE miniz hydra_warnings)
 add_executable(hydra_doc_shrink tools/doc_shots/shrink_main.cpp)
 target_link_libraries(hydra_doc_shrink PRIVATE hydra_doc_shrink_lib hydra_platform hydra_warnings)
+# tests/test_doc_shrink.cpp calls the re-save core and runs the exe itself on
+# copies of docs/images, so building the tests builds the exe first.
+target_link_libraries(hydra_tests PRIVATE hydra_doc_shrink_lib)
+add_dependencies(hydra_tests hydra_doc_shrink)
+target_compile_definitions(hydra_tests PRIVATE
+    HYDRA_DOC_SHRINK_EXE="$<TARGET_FILE:hydra_doc_shrink>"
+)
 
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
