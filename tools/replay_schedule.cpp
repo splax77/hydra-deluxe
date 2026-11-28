@@ -481,48 +481,84 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         return std::nullopt;
     };
 
+    // A chord that gets no press: a skipped fill with no gem left to send
+    // (D354 item 1); its chord row already says it is declined. A timed
+    // squeeze-out is the one exception: it goes on to the squeeze branch,
+    // which stops when the fill leaves out its late gem.
+    auto gets_no_press = [&](size_t i) {
+        if (declined.count(replay.chords[i].tick) == 0 || !sent[i].empty()) return false;
+        const auto sq = squeeze_at.find(static_cast<int>(i));
+        if (sq == squeeze_at.end()) return true;
+        const SPSqueeze& q = acts[sq->second.first]->sqinouts[sq->second.second];
+        return !(q.kind == SqueezeKind::SqOut && !q.needs_no_timing());
+    };
+
+    // ---- rule 8's presses: each chord the press loop times by its end
+    // Its band is the one end_band gives for that end, and it is aimed at the
+    // band's middle (band_middle_ms). An anchor or a squeeze is timed by its
+    // own branch, so it is not one of these.
+    struct EndPress {
+        size_t act = 0;
+        Band band;
+    };
+    std::map<size_t, EndPress> end_presses;  // chord -> its rule-8 press
+    for (size_t i = 0; i < n; ++i) {
+        const int ci = static_cast<int>(i);
+        if (by_anchor.count(ci) > 0 || squeeze_at.count(ci) > 0 || gets_no_press(i)) continue;
+        if (const std::optional<std::pair<size_t, double>> end = rule8_end(i))
+            end_presses[i] = EndPress{end->first, end_band(replay.chords[i].ms, sides[i], end->second)};
+    }
+
     // ---- the notes that wait behind a moved hit (TM-50)
-    // Each squeeze's two hits are walked exactly as the engine's overlap
-    // check walks them (overlap_failure in core/note_window.cpp), with the
-    // same notes named, so the schedule and the check ask one question. Each
-    // span the walk returns gives the gems of its chord on the walked pad
-    // (notes_on_pad) their own press, aimed at the span's middle.
+    // A moved hit is walked exactly as the engine's overlap check walks a
+    // squeeze's (overlap_failure in core/note_window.cpp), so the schedule
+    // and the check ask one question. A walk that finds a chord it cannot hit
+    // stops the schedule. Each span the walk returns gives the gems of its
+    // chord on the walked pad (notes_on_pad) their own press, aimed at the
+    // span's middle.
     struct Wait {
         Band band;
         bool to_strict = false;
     };
     std::map<std::pair<size_t, size_t>, Wait> waits;  // (chord, gem place) -> its span
+    auto walk_moved = [&](const PlacedHit& moved, const std::optional<PlacedHit>& other, const std::string& why) {
+        std::vector<WalkSpan> spans;
+        if (const std::optional<int> f = same_pad_walk(chords, moved, other, &spans))
+            stop(chord_name(static_cast<size_t>(*f)) + " cannot be hit inside its own window in chart order on "
+                 "its pad once " + chord_name(static_cast<size_t>(moved.chord_place)) + " is judged at " +
+                 std::to_string(moved.judge_ms) + " ms " + why + " (same_pad_walk)");
+        const Chord::NoteList moved_notes = chords.chords[static_cast<size_t>(moved.chord_place)].note_list(true);
+        for (const WalkSpan& s : spans) {
+            if (s.is_other) continue;
+            const size_t p = static_cast<size_t>(s.chord_place);
+            const Wait w{Band{s.start_ms, s.end_ms, s.start_strict}, s.end_strict};
+            for (size_t gem : notes_on_pad(chords, p, moved_notes[s.pad_note])) {
+                if (!sends(p, gem)) continue;  // a skipped fill leaves this gem out
+                const auto [it, fresh] = waits.emplace(std::pair<size_t, size_t>{p, gem}, w);
+                const Wait& had = it->second;
+                if (!fresh && (had.band.from_ms != w.band.from_ms || had.band.to_ms != w.band.to_ms ||
+                               had.band.from_strict != w.band.from_strict || had.to_strict != w.to_strict))
+                    stop(chord_name(p) + "'s gem " + std::to_string(gem) +
+                         " waits behind two moved hits with two spans, " + std::to_string(had.band.from_ms) +
+                         " to " + std::to_string(had.band.to_ms) + " ms and " + std::to_string(w.band.from_ms) +
+                         " to " + std::to_string(w.band.to_ms) + " ms; no engine owner picks one");
+            }
+        }
+    };
+    // Each squeeze's two hits, each walked with the other as its other hit.
     for (const Timed& q : timed) {
         const PlacedHit anchor{q.t.anchor_chord, q.t.anchor_judge_ms, {}};
         PlacedHit squeezed{q.t.squeeze_chord, q.t.squeeze_judge_ms, {}};
         if (!is_sqin_squeeze(acts[q.act]->sqinouts[q.k]))
             squeezed.notes = sqout_late_notes(chords.chords[static_cast<size_t>(q.t.squeeze_chord)], rules.sqout_rule);
-        for (const auto& [moved, other] : {std::pair<PlacedHit, PlacedHit>{anchor, squeezed},
-                                           std::pair<PlacedHit, PlacedHit>{squeezed, anchor}}) {
-            std::vector<WalkSpan> spans;
-            if (const std::optional<int> f = same_pad_walk(chords, moved, other, &spans))
-                stop(chord_name(static_cast<size_t>(*f)) + " cannot be hit inside its own window in chart order on "
-                     "its pad once " + chord_name(static_cast<size_t>(moved.chord_place)) + " is judged at " +
-                     std::to_string(moved.judge_ms) + " ms for its squeeze (same_pad_walk)");
-            const Chord::NoteList moved_notes = chords.chords[static_cast<size_t>(moved.chord_place)].note_list(true);
-            for (const WalkSpan& s : spans) {
-                if (s.is_other) continue;
-                const size_t p = static_cast<size_t>(s.chord_place);
-                const Wait w{Band{s.start_ms, s.end_ms, s.start_strict}, s.end_strict};
-                for (size_t gem : notes_on_pad(chords, p, moved_notes[s.pad_note])) {
-                    if (!sends(p, gem)) continue;  // a skipped fill leaves this gem out
-                    const auto [it, fresh] = waits.emplace(std::pair<size_t, size_t>{p, gem}, w);
-                    const Wait& had = it->second;
-                    if (!fresh && (had.band.from_ms != w.band.from_ms || had.band.to_ms != w.band.to_ms ||
-                                   had.band.from_strict != w.band.from_strict || had.to_strict != w.to_strict))
-                        stop(chord_name(p) + "'s gem " + std::to_string(gem) +
-                             " waits behind two moved hits with two spans, " + std::to_string(had.band.from_ms) +
-                             " to " + std::to_string(had.band.to_ms) + " ms and " + std::to_string(w.band.from_ms) +
-                             " to " + std::to_string(w.band.to_ms) + " ms; no engine owner picks one");
-                }
-            }
-        }
+        walk_moved(anchor, squeezed, "for its squeeze");
+        walk_moved(squeezed, anchor, "for its squeeze");
     }
+    // Each rule-8 press is a hit moved to its aim, with every note of its
+    // chord hit there (an empty note list names every note) and no other hit.
+    for (const auto& [i, e] : end_presses)
+        walk_moved(PlacedHit{static_cast<int>(i), band_middle_ms(e.band), {}}, std::nullopt,
+                   "for its Star Power end");
     // A waiting chord that another rule also times has two times.
     for (const auto& [key, w] : waits) {
         const size_t p = key.first;
@@ -581,18 +617,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     for (size_t i = 0; i < n; ++i) {
         const ReplayChord& c = replay.chords[i];
         const int ci = static_cast<int>(i);
-        // A skipped fill with no gem left to send gets no press (D354 item
-        // 1); its chord row already says it is declined. A timed squeeze-out
-        // is the one exception: it goes on to the squeeze branch, which stops
-        // when the fill leaves out its late gem.
-        const bool nothing_to_send = declined.count(c.tick) > 0 && sent[i].empty();
-        const bool timed_squeeze_out = [&] {
-            const auto sq = squeeze_at.find(ci);
-            if (sq == squeeze_at.end()) return false;
-            const SPSqueeze& q = acts[sq->second.first]->sqinouts[sq->second.second];
-            return q.kind == SqueezeKind::SqOut && !q.needs_no_timing();
-        }();
-        if (nothing_to_send && !timed_squeeze_out) continue;
+        if (gets_no_press(i)) continue;
         const double side = sides[i];
         const bool on_end = final_ends.count(c.tick) > 0;
 
@@ -668,9 +693,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             continue;
         }
 
-        if (const std::optional<std::pair<size_t, double>> end = rule8_end(i)) {
-            const Band band = end_band(c.ms, side, end->second);
-            add_groups(i, groups, middle_aim(band, c.ms), band, "sp_end", end->first, true);
+        if (const auto e = end_presses.find(i); e != end_presses.end()) {
+            const Band& band = e->second.band;
+            add_groups(i, groups, middle_aim(band, c.ms), band, "sp_end", e->second.act, true);
             continue;
         }
 
