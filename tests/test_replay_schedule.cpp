@@ -89,13 +89,11 @@ using ScheduleCheck = std::function<void(const std::string& path, const Song& so
                                          const PathReplay& pr, const json& sch)>;
 
 // One stored path of a corpus chart: its activations in walk order, its
-// replay, its schedule and the spans that schedule judged moved presses
-// against. The activation pointers point into the record corpus::analyzed
-// caches for the run; the rest are plain values.
+// replay and its schedule. The activation pointers point into the record
+// corpus::analyzed caches for the run; the rest are plain values.
 struct StoredPathSchedule {
     std::vector<const Activation*> acts;
     PathReplay replay;
-    std::vector<schedule::SpSpan> spans;
     json schedule;
 };
 
@@ -120,7 +118,7 @@ const std::vector<StoredPathSchedule>& stored_path_schedules(const std::string& 
                 StoredPathSchedule s;
                 for (const Activation& a : p->walk_activations()) s.acts.push_back(&a);
                 s.replay = replay_stored_path(song, *p, cfg.rules);
-                s.schedule = schedule::schedule_json(song, s.acts, s.replay.result, cfg.rules, &s.spans);
+                s.schedule = schedule::schedule_json(song, s.acts, s.replay.result, cfg.rules);
                 out.push_back(std::move(s));
             }
             o.value.emplace(std::move(out));
@@ -144,10 +142,8 @@ void for_each_corpus_schedule(const app::AnalysisSettings& cfg, const ScheduleCh
 }
 
 // Every activation of every stored corpus path (for_each_corpus_schedule),
-// with the activation_json it writes over its chart's whole chord list and
-// the refusal lines that call added.
-using ActivationCheck = std::function<void(const std::string& path, const Activation& act, const json& j,
-                                           const std::vector<std::string>& refusals)>;
+// with the activation_json it writes over its chart's whole chord list.
+using ActivationCheck = std::function<void(const std::string& path, const Activation& act, const json& j)>;
 
 void for_each_corpus_activation_json(const app::AnalysisSettings& cfg, const ActivationCheck& check) {
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song& song,
@@ -155,9 +151,8 @@ void for_each_corpus_activation_json(const app::AnalysisSettings& cfg, const Act
                                       const json&) {
         const ChordTimes chords = chord_times(song);
         for (const Activation* a : acts) {
-            std::vector<std::string> refusals;
-            const json j = schedule::activation_json(*a, chords, song.timing(), refusals);
-            check(path, *a, j, refusals);
+            const json j = schedule::activation_json(*a, chords, song.timing());
+            check(path, *a, j);
         }
     });
 }
@@ -169,8 +164,7 @@ TEST_CASE("schedule: every end step names its anchor") {
     // before it, else from the activation's own chord. Each step the file
     // writes names that anchor, and Activation::end_anchor_tick agrees.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
-    for_each_corpus_activation_json(cfg, [&](const std::string& path, const Activation& act, const json& j,
-                                        const std::vector<std::string>&) {
+    for_each_corpus_activation_json(cfg, [&](const std::string& path, const Activation& act, const json& j) {
         INFO(path << ": the activation at tick " << act.timecode.ticks());
         const json& steps = j["sp_end_steps"];
         REQUIRE(steps.size() == act.sp_end_steps.size());
@@ -190,11 +184,11 @@ TEST_CASE("schedule: every end step names its anchor") {
 TEST_CASE("schedule: a squeeze carries its own end, anchor and stored ratio") {
     // On the corpus: each squeeze in the file names the end, anchor and chord
     // the record gives it, and the ratio the record stored (a SqIn's own,
-    // a SqOut's on transfer_post), null with a refusal line when unset.
+    // a SqOut's on transfer_post). activation_json throws on a squeeze with
+    // no stored ratio, so every squeeze the sweep reaches has one.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int squeezes = 0;
-    for_each_corpus_activation_json(cfg, [&](const std::string& path, const Activation& act, const json& j,
-                                        const std::vector<std::string>& refusals) {
+    for_each_corpus_activation_json(cfg, [&](const std::string& path, const Activation& act, const json& j) {
         INFO(path << ": the activation at tick " << act.timecode.ticks());
         const json& q = j["squeezes"];
         REQUIRE(q.size() == act.sqinouts.size());
@@ -208,17 +202,9 @@ TEST_CASE("schedule: a squeeze carries its own end, anchor and stored ratio") {
             CHECK(q[k]["anchor_tick"] == (anchor ? json(*anchor) : json(nullptr)));
             CHECK(q[k]["chord_tick"] == (chord ? json(*chord) : json(nullptr)));
             const std::optional<TransferScale>& stored = stored_scale(act, k);
-            if (stored) {
-                CHECK(q[k]["ratio"]["early"].get<double>() == stored->early);
-                CHECK(q[k]["ratio"]["late"].get<double>() == stored->late);
-            } else {
-                CHECK(q[k]["ratio"]["early"].is_null());
-                CHECK(q[k]["ratio"]["late"].is_null());
-                const std::string field =
-                    &stored == &act.transfer_post ? "Activation::transfer_post" : "SPSqueeze::transfer";
-                CHECK(std::any_of(refusals.begin(), refusals.end(),
-                                  [&](const std::string& r) { return r.find(field) != std::string::npos; }));
-            }
+            REQUIRE(stored.has_value());
+            CHECK(q[k]["ratio"]["early"].get<double>() == stored->early);
+            CHECK(q[k]["ratio"]["late"].get<double>() == stored->late);
         }
     });
     // The ends_sp test below meets early squeeze-outs on this same corpus, so
@@ -260,8 +246,8 @@ TEST_CASE("schedule: a squeeze's ratio and anchor press are the owner's") {
                 ++presses;
                 // split_at_lead writes the anchor's aim as its lead, negative
                 // when the anchor is pressed early. A lead is never below zero
-                // (anchor_lead_ms refuses one), so the sign bit carries the
-                // press even at a lead of zero.
+                // (squeeze_judge_times plays floored_lead_ms), so the sign bit
+                // carries the press even at a lead of zero.
                 const Press written = std::signbit(q["anchor_aim_ms"].get<double>()) ? Press::Early : Press::Late;
                 CHECK(written == priced->press);
             }
@@ -439,7 +425,6 @@ TEST_CASE("schedule: of two fills passed over, the one that needs an early hit i
 
     const PathReplay pr = replay_stored_path(song, path);
     const json s = schedule::schedule_json(song, acts, pr.result, core::default_rules());
-    INFO(s["refusals"].dump());
     const auto row_at = [&](int64_t tick) -> const json& {
         for (const json& row : s["chords"])
             if (row["tick"].get<int64_t>() == tick) return row;
@@ -451,7 +436,6 @@ TEST_CASE("schedule: of two fills passed over, the one that needs an early hit i
     const json& b = row_at(fill_ticks[1]);
     CHECK_FALSE(b["declined"].get<bool>());
     CHECK_FALSE(b.contains("kept_gems"));
-    CHECK_FALSE(b["refused"].get<bool>());
     const int b_index = b["index"].get<int>();
     std::set<size_t> b_sent;
     for (const json& p : s["presses"])
@@ -498,43 +482,6 @@ TEST_CASE("schedule: ends_sp marks the chord where each window's Star Power is o
         INFO(path);
         CHECK(marked == want);
     });
-    CHECK(early_sqouts > 0);
-}
-
-TEST_CASE("schedule: each span ends at its activation's one Star Power end, moved by its anchor's lead") {
-    // On every corpus path: the schedule judges moved presses against one
-    // span per activation that has an end. Star Power ends at one stored
-    // time, the deactivation node's (SP-27 and SP-28 on
-    // docs/clone-hero/05-star-power.md), and an anchor's lead moves that time
-    // (SP-39), so each span ends at the chart time of
-    // Activation::deact_tick() plus its end_shift_ms. An early squeeze-out is
-    // the case where Activation::window_end_tick() is a different chord, so
-    // the sweep must meet one, or a span built from that tick would pass.
-    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
-    int checked = 0;
-    int early_sqouts = 0;
-    for (const std::string& path : corpus::chart_paths()) {
-        const Song& song = corpus::song(path, cfg.reading());
-        if (song.is_empty()) continue;  // no notes to read under cfg, so no path to schedule
-        INFO(path);
-        for (const StoredPathSchedule& s : stored_path_schedules(path, cfg)) {
-            const size_t with_end = static_cast<size_t>(std::count_if(
-                s.acts.begin(), s.acts.end(), [](const Activation* a) { return a->deact_tick().has_value(); }));
-            CHECK(s.spans.size() == with_end);
-            for (const schedule::SpSpan& span : s.spans) {
-                REQUIRE(span.activation < s.acts.size());
-                const Activation& act = *s.acts[span.activation];
-                INFO("the activation at tick " << act.timecode.ticks());
-                CHECK(span.act_tick == act.timecode.ticks());
-                const std::optional<int64_t> end = act.deact_tick();
-                REQUIRE(end.has_value());
-                CHECK(span.end_ms == song.timing().timecode(*end).ms() + span.end_shift_ms);
-                ++checked;
-                if (act.window_end_tick() != end) ++early_sqouts;
-            }
-        }
-    }
-    CHECK(checked > 0);
     CHECK(early_sqouts > 0);
 }
 
@@ -617,9 +564,9 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
 
 TEST_CASE("schedule: no chord is pressed as inside Star Power unless its paid_by says so") {
     // On every corpus path: the presses that judge a chord by a Star Power
-    // end so that window pays it ("sp_end" and "inside_moved_end") are only
-    // on chords whose paid_by, the replay's own answer (paid_by_sp), names a
-    // window. Fails if a time test of the schedule's own picks such a chord.
+    // end so that window pays it ("sp_end") are only on chords whose paid_by,
+    // the replay's own answer (paid_by_sp), names a window. Fails if a time
+    // test of the schedule's own picks such a chord.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int inside = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>&,
@@ -627,7 +574,7 @@ TEST_CASE("schedule: no chord is pressed as inside Star Power unless its paid_by
         INFO(path);
         for (const json& p : s["presses"]) {
             const std::string rule = p["rule"].get<std::string>();
-            if (rule != "sp_end" && rule != "inside_moved_end") continue;
+            if (rule != "sp_end") continue;
             ++inside;
             const size_t i = p["chord"].get<size_t>();
             INFO("chord " << i << " " << rule);
@@ -844,7 +791,7 @@ TEST_CASE("schedule: nothing under src/ reads the schedule") {
         if (rel == "src/core/model.h") saw_model_h = true;
         std::ifstream in(path, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        for (const char* name : {"replay_schedule.h", "far_press_refusal", "band_json"})
+        for (const char* name : {"replay_schedule.h", "schedule_for_windows", "band_json"})
             if (text.find(name) != std::string::npos && first_hit.empty())
                 first_hit = rel + " names " + name;
     });
