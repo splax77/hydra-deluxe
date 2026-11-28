@@ -31,7 +31,7 @@ std::vector<SeamForm> parse_seam_forms(const std::string& text) {
         // only the first three are cut.
         std::vector<std::string> fields;
         size_t from = 0;
-        for (int i = 0; i < 3; ++i) {
+        for (int field = 0; field < 3; ++field) {
             const size_t sep = line.find(kFieldSep, from);
             if (sep == std::string::npos) break;
             fields.push_back(line.substr(from, sep - from));
