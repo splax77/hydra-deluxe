@@ -143,8 +143,13 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // groups and "follows" the group it goes down the frame after, or null. Each squeeze
 // carries "safe_ms", Hydra's safe sum, and "feasible" from it; a squeeze that
 // is not feasible throws, naming its chord, its anchor and the sum. A declined
-// chord whose "kept_gems" is empty has nothing to send, so it gets no press
-// (D354 item 1). Throws std::runtime_error naming the chord on every case
+// chord whose "kept_gems" is empty has nothing of its own to send, so it gets
+// no press of its own (D354 item 1). Every declined chord gets one more press
+// after its own, rule "skip_fill": no gems, aim and band from its chord's
+// window_band, and one pad, written as "pad" (lane_bit), "color" and "cymbal",
+// on no gem of a chord whose window is open at the chord's time. A declined
+// chord with no such pad, or whose window overlaps another activation gem's
+// window, throws naming the chords. Throws std::runtime_error naming the chord on every case
 // with no engine owner, and when the planned presses break chart order on a
 // pad (pad_press_order_failure). `replay` is replay_path over the same path's
 // windows. `rules` are the rules the path was priced under: a squeeze-out's

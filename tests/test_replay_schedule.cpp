@@ -542,7 +542,10 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
         std::set<int64_t> act_ticks;
         for (const Activation* a : acts) act_ticks.insert(a->timecode.ticks());
         std::map<int, std::vector<const json*>> presses;  // chord -> its presses, in firing order
-        for (const json& p : s["presses"]) presses[p["chord"].get<int>()].push_back(&p);
+        // A skip_fill press holds no gem of its chord, so it has no place in
+        // the gem order; test_schedule_from_engine.cpp checks it.
+        for (const json& p : s["presses"])
+            if (p["rule"] != "skip_fill") presses[p["chord"].get<int>()].push_back(&p);
         const std::vector<double> sides = chord_times(song).sides_ms;
         for (const auto& [ci, list] : presses) {
             const size_t i = static_cast<size_t>(ci);
@@ -1585,11 +1588,15 @@ TEST_CASE("schedule: hydra_replay_build is written") {
 
 namespace {
 
-// Whether `s` writes any press for chord `chord`.
-bool has_press(const json& s, int chord) {
-    for (const json& p : s["presses"])
-        if (p["chord"].get<int>() == chord) return true;
-    return false;
+// How many presses `s` writes for chord `chord` under rule `rule`, or under
+// any rule but skip_fill when `rule` is empty: the chord's own presses.
+int press_count(const json& s, int chord, const std::string& rule) {
+    int out = 0;
+    for (const json& p : s["presses"]) {
+        if (p["chord"].get<int>() != chord) continue;
+        if (rule.empty() ? p["rule"] != "skip_fill" : p["rule"] == rule) ++out;
+    }
+    return out;
 }
 
 // The line schedule_json stops with on `song`, `acts` and `replay` under the
@@ -1767,10 +1774,11 @@ bool nothing_to_send(const json& row) {
 }
 }  // namespace
 
-TEST_CASE("schedule: on every corpus path a chord has no press exactly when it has nothing to send") {
-    // On every corpus path: a declined row with no kept gem has no press
-    // (D354 item 1), and every other row has at least one press. No press
-    // row sends an empty list of gems, by this route or any other.
+TEST_CASE("schedule: on every corpus path a chord has no press of its own exactly when it has nothing to send") {
+    // On every corpus path: a declined row with no kept gem has no press of
+    // its own (D354 item 1), and every other row has at least one. Its one
+    // row is its skip_fill press. No press row but a skip_fill one sends an
+    // empty list of gems, and every skip_fill row sends none.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int rows = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>&,
@@ -1778,8 +1786,9 @@ TEST_CASE("schedule: on every corpus path a chord has no press exactly when it h
         std::set<int> pressed;
         for (const json& press : s["presses"]) {
             INFO(path << " press of chord " << press["chord"].get<int>());
-            CHECK_FALSE(press["gems"].empty());
-            pressed.insert(press["chord"].get<int>());
+            const bool skip = press["rule"] == "skip_fill";
+            CHECK(press["gems"].empty() == skip);
+            if (!skip) pressed.insert(press["chord"].get<int>());
         }
         for (const json& row : s["chords"]) {
             ++rows;
@@ -1791,10 +1800,11 @@ TEST_CASE("schedule: on every corpus path a chord has no press exactly when it h
     CHECK(rows > 0);
 }
 
-TEST_CASE("schedule: a skipped fill with no gem left gets no press and stays declined") {
+TEST_CASE("schedule: a skipped fill with no gem left gets only its skip_fill press and stays declined") {
     // test_path_reduction declines a fill on a chord whose only gem is its
     // activation note, so the fill keeps nothing (kept_gems). That chord gets
-    // no press row, and its row still says declined. The
+    // no press row of its own, only its skip_fill press, and its row still
+    // says declined. The
     // fixture's file is not named notes.chart, so the corpus scan
     // (chart_paths) does not list it; the test opens it by its path.
     const std::string chart = corpus::root() + "/test_path_reduction/test0.chart";
@@ -1809,7 +1819,8 @@ TEST_CASE("schedule: a skipped fill with no gem left gets no press and stays dec
             const int idx = row["index"].get<int>();
             INFO("chord " << idx);
             CHECK(row["declined"].get<bool>());
-            CHECK_FALSE(has_press(s, idx));
+            CHECK(press_count(s, idx, "") == 0);
+            CHECK(press_count(s, idx, "skip_fill") == 1);
         }
     }
     // The case's premise: some stored path of the chart declines such a fill.
