@@ -1,0 +1,148 @@
+#include "key_rules.h"
+
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+#include <sqlite3.h>
+
+#include "store/record_store.h"
+
+namespace compare_db {
+namespace {
+
+// Each row's text values of a query whose parameters are all text.
+std::vector<std::vector<std::string>> text_rows(const FilePair& pair, const std::string& sql,
+                                                const std::vector<std::string>& params) {
+    hydra::store::Stmt s = hydra::store::prepare_read(pair.db(), sql.c_str());
+    for (size_t i = 0; i < params.size(); ++i) hydra::store::bind_text(s, static_cast<int>(i + 1), params[i]);
+    std::vector<std::vector<std::string>> rows;
+    const int columns = sqlite3_column_count(s);
+    while (hydra::store::step_row(s)) {
+        std::vector<std::string> row;
+        for (int c = 0; c < columns; ++c) row.push_back(column_string(s, c));
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
+// The file's name for itself in an error: A or B.
+const char* shown(const char* schema) { return std::string(schema) == kSchemaA ? "A" : "B"; }
+
+// The columns of the one UNIQUE constraint `table` declares in one file, in
+// the constraint's order. The table's number is its whole primary key, so the
+// UNIQUE constraint is what the file says tells two of its rows apart.
+std::vector<std::string> unique_columns(const FilePair& pair, const char* schema, const NumberedTable& numbered) {
+    const std::string table = numbered.table;
+    if (primary_key(pair, schema, table) != std::vector<std::string>{numbered.id_column})
+        throw CompareError(table + " in file " + shown(schema) + ": " + numbered.id_column +
+                           " is not the table's whole primary key, so its rows can't be matched");
+    const auto indexes =
+        text_rows(pair, "SELECT name FROM pragma_index_list(?1, ?2) WHERE origin = 'u'", {table, schema});
+    if (indexes.size() != 1)
+        throw CompareError(table + " in file " + shown(schema) + " declares " + std::to_string(indexes.size()) +
+                           " UNIQUE constraints, not one, so its rows can't be matched");
+    std::vector<std::string> columns;
+    for (const auto& row :
+         text_rows(pair, "SELECT name FROM pragma_index_info(?1, ?2) ORDER BY seqno", {indexes[0][0], schema}))
+        columns.push_back(row[0]);
+    if (columns.empty() || contains(columns, ""))
+        throw CompareError(table + " in file " + shown(schema) +
+                           ": its UNIQUE constraint is not a list of columns, so its rows can't be matched");
+    return columns;
+}
+
+// The UNIQUE columns of a numbered table, the same in both files.
+std::vector<std::string> shared_unique_columns(const FilePair& pair, const NumberedTable& numbered) {
+    std::vector<std::string> a = unique_columns(pair, kSchemaA, numbered);
+    const std::vector<std::string> b = unique_columns(pair, kSchemaB, numbered);
+    if (a != b)
+        throw CompareError(std::string(numbered.table) + ": file A names a row by (" + join(a, ", ") +
+                           ") and file B by (" + join(b, ", ") + "), so their rows can't be matched");
+    return a;
+}
+
+// Replaces `column` in `names` by `replacement`, in place, keeping the order.
+void replace_column(std::vector<std::string>& names, const std::string& column,
+                    const std::vector<std::string>& replacement) {
+    const auto at = std::find(names.begin(), names.end(), column);
+    if (at == names.end()) return;
+    const auto pos = names.erase(at);
+    names.insert(pos, replacement.begin(), replacement.end());
+}
+
+// One reference a table holds: the column, the table it names a row of, and
+// that table's UNIQUE columns.
+struct Reference {
+    std::string column;
+    const NumberedTable* target;
+    std::vector<std::string> unique;
+};
+
+}  // namespace
+
+TableSpec keyed_spec(const FilePair& pair, const std::string& table) {
+    TableSpec spec = default_spec(pair, table);
+    const std::vector<std::string> a_tables = table_names(pair, kSchemaA);
+    const std::vector<std::string> b_tables = table_names(pair, kSchemaB);
+
+    for (const NumberedTable& numbered : kNumberedTables) {
+        if (table != numbered.table) continue;
+        // Both files hold this table, or compare_files would not ask.
+        const std::vector<std::string> unique = shared_unique_columns(pair, numbered);
+        for (const std::string& c : unique)
+            if (!contains(spec.columns, c))
+                throw CompareError(table + ": UNIQUE column " + c + " is missing from one file");
+        spec.columns.erase(std::remove(spec.columns.begin(), spec.columns.end(), numbered.id_column),
+                           spec.columns.end());
+        spec.key = unique;
+        return spec;
+    }
+
+    std::vector<Reference> references;
+    for (const NumberedTable& numbered : kNumberedTables) {
+        if (!contains(spec.columns, numbered.referenced_as)) continue;
+        const bool in_a = contains(a_tables, numbered.table);
+        const bool in_b = contains(b_tables, numbered.table);
+        // In neither file, the column is a plain value that names nothing.
+        if (!in_a && !in_b) continue;
+        if (!in_a || !in_b)
+            throw CompareError(table + "." + numbered.referenced_as + " names a row of " + numbered.table +
+                               ", which only file " + (in_a ? "A" : "B") + " holds, so its rows can't be matched");
+        references.push_back({numbered.referenced_as, &numbered, shared_unique_columns(pair, numbered)});
+    }
+    if (references.empty()) return spec;
+
+    // Each SELECT item, by the name compare_table reads it under.
+    std::vector<std::string> items;
+    for (const std::string& c : spec.columns) items.push_back("t." + quote_ident(c) + " AS " + quote_ident(c));
+    // Each join's text after the schema name: `<table> AS nI ON nI.<id> = t.<column>`.
+    std::vector<std::string> joins;
+    for (size_t i = 0; i < references.size(); ++i) {
+        const Reference& ref = references[i];
+        const std::string alias = "n" + std::to_string(i);
+        std::vector<std::string> named, named_items;
+        for (const std::string& u : ref.unique) {
+            const std::string name = ref.column + "." + u;
+            named.push_back(name);
+            named_items.push_back(alias + "." + quote_ident(u) + " AS " + quote_ident(name));
+        }
+        replace_column(spec.columns, ref.column, named);
+        replace_column(spec.key, ref.column, named);
+        replace_column(items, "t." + quote_ident(ref.column) + " AS " + quote_ident(ref.column), named_items);
+        // A LEFT JOIN keeps a row whose number names no row; its named
+        // columns read NULL, and it still counts in the comparison.
+        joins.push_back(quote_ident(ref.target->table) + " AS " + alias + " ON " + alias + "." +
+                        quote_ident(ref.target->id_column) + " = t." + quote_ident(ref.column));
+    }
+    const std::string select = "SELECT " + join(items, ", ") + " FROM ";
+    const std::string from = quote_ident(table) + " AS t";
+    spec.rows_sql = [select, from, joins](const char* schema) {
+        std::string sql = select + schema + "." + from;
+        for (const std::string& j : joins) sql += std::string(" LEFT JOIN ") + schema + "." + j;
+        return sql;
+    };
+    return spec;
+}
+
+}  // namespace compare_db
