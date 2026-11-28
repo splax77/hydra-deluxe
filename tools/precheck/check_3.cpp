@@ -432,7 +432,7 @@ void run_check_3(Context& ctx) {
     const std::set<std::string> unit_factors = {"1000", "1024", "1000000"};
     ViewCache views(ctx.repo);
     for (const std::string& f : ctx.added.files()) {
-        if (!(is_cpp(f) || is_py(f))) continue;
+        if (!(is_cpp(f) || is_py(f) || is_ts(f))) continue;
         if (skipped_file(f)) continue;
         const bool is_test = test_file(f);
         const View& v = views.get(ctx.range.tip, f);

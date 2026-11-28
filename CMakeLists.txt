@@ -326,25 +326,29 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 
 # ---- hydra_platform: Windows and file plumbing, and nothing of the game ---
 # Long paths, file sizes and UTF-8 (core/winstr), the error kinds its throws
-# carry (core/error_kind.h), starting a program (app/launch_program), a
-# database's side files (store/side_files) and the line a tool prints for an
-# option it does not know (core/unknown_option.h). Each file stays in the
-# folder of the library that calls it most. No file here includes a chart, engine, song,
-# search or store-schema header, so a tool that links this alone, such as
-# hydra_mcp, calls these owners and still cannot see a chart (plan G4).
+# carry (core/error_kind.h), the string helpers (core/strutil), the
+# unknown-option line (core/unknown_option.h), starting a program
+# (app/launch_program) and a database's side files (store/side_files). The files live under src/platform,
+# in subfolders named for the library that calls them most, so an include
+# line names them as "core/winstr.h" and the like, beside the engine's own
+# core, app and store headers. No file here includes
+# a chart, engine, song, search or store-schema header, and src/platform holds
+# nothing else, so a tool that links this alone, such as hydra_mcp, calls
+# these owners and still cannot see a chart (plan G4).
 add_library(hydra_platform STATIC
-    src/core/winstr.cpp
-    src/core/error_kind.h
-    src/core/unknown_option.h
-    src/app/launch_program.cpp
-    src/store/side_files.cpp
+    src/platform/core/winstr.cpp
+    src/platform/core/error_kind.h
+    src/platform/core/strutil.cpp
+    src/platform/core/unknown_option.h
+    src/platform/app/launch_program.cpp
+    src/platform/store/side_files.cpp
 )
-target_include_directories(hydra_platform PUBLIC src)
+target_include_directories(hydra_platform PUBLIC src/platform)
 # shell32: winstr.cpp splits every entry point's Unicode command line with
 # CommandLineToArgvW.
 target_link_libraries(hydra_platform PRIVATE shell32 hydra_warnings)
 
-# ---- hydra_core: the chart model, Song, scoring, replay and strings -------
+# ---- hydra_core: the chart model, Song, scoring and replay ----------------
 add_library(hydra_core STATIC
     src/core/timing.cpp
     src/core/song.cpp
@@ -357,7 +361,6 @@ add_library(hydra_core STATIC
     src/core/squeeze_rating.cpp
     src/core/stars.cpp
     src/core/replay.cpp
-    src/core/strutil.cpp
     src/core/audio_sniff.cpp
     src/core/app_version.h
     src/core/backend_value.h
@@ -939,6 +942,72 @@ target_include_directories(hydra_replay PRIVATE tests third_party/json)
 target_compile_definitions(hydra_replay PRIVATE
     HYDRA_INPUT_DIR="${CMAKE_SOURCE_DIR}/testdata/input"
 )
+
+# ---- frida_probe: frida-core from C++ (not a test; built on demand) -------
+# Attaches to a process through frida-core and reads one module's base
+# address; tools/frida_probe/main.cpp says what it prints. frida-core comes as
+# a prebuilt devkit that is never committed. The build step below downloads it
+# into this build folder and refuses it unless its SHA-256 is the pinned one
+# (tools/frida_probe/fetch_devkit.cmake). Only building frida_probe runs that
+# step, so an ordinary build, and CI, never download it.
+set(FRIDA_DEVKIT_VERSION 17.18.0)
+set(FRIDA_DEVKIT_URL
+    "https://github.com/frida/frida/releases/download/${FRIDA_DEVKIT_VERSION}/frida-core-devkit-${FRIDA_DEVKIT_VERSION}-windows-x86_64.tar.xz")
+# The SHA-256 GitHub lists beside the file on Frida's 17.18.0 release page,
+# read there by the user on 2026-11-28.
+set(FRIDA_DEVKIT_SHA256 "5fb67c41dae5a2ca78dc07e52280f23e80ebb9c71fcc9d4208fde3bb5f0b756c")
+set(FRIDA_DEVKIT_DIR "${CMAKE_BINARY_DIR}/_deps/frida-core-devkit-${FRIDA_DEVKIT_VERSION}")
+# The stamp's name holds the pin, so a changed pin runs the check again.
+set(FRIDA_DEVKIT_STAMP "${FRIDA_DEVKIT_DIR}/checked-${FRIDA_DEVKIT_SHA256}.stamp")
+add_custom_command(
+    OUTPUT "${FRIDA_DEVKIT_STAMP}"
+    BYPRODUCTS "${FRIDA_DEVKIT_DIR}/frida-core.h" "${FRIDA_DEVKIT_DIR}/frida-core.lib"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${FRIDA_DEVKIT_DIR}"
+    COMMAND "${CMAKE_COMMAND}"
+            "-DFRIDA_DEVKIT_URL=${FRIDA_DEVKIT_URL}"
+            "-DFRIDA_DEVKIT_SHA256=${FRIDA_DEVKIT_SHA256}"
+            "-DFRIDA_DEVKIT_ARCHIVE=${FRIDA_DEVKIT_DIR}/frida-core-devkit-${FRIDA_DEVKIT_VERSION}-windows-x86_64.tar.xz"
+            "-DFRIDA_DEVKIT_DIR=${FRIDA_DEVKIT_DIR}"
+            "-DFRIDA_DEVKIT_STAMP=${FRIDA_DEVKIT_STAMP}"
+            -P "${CMAKE_SOURCE_DIR}/tools/frida_probe/fetch_devkit.cmake"
+    DEPENDS "${CMAKE_SOURCE_DIR}/tools/frida_probe/fetch_devkit.cmake"
+    COMMENT "Fetching and checking the frida-core devkit ${FRIDA_DEVKIT_VERSION}"
+    VERBATIM)
+add_custom_target(frida_devkit DEPENDS "${FRIDA_DEVKIT_STAMP}")
+add_executable(frida_probe EXCLUDE_FROM_ALL tools/frida_probe/main.cpp)
+add_dependencies(frida_probe frida_devkit)
+# SYSTEM: frida-core.h carries GLib's headers, which are not ours to hold to
+# the /W4 /WX of hydra_warnings.
+target_include_directories(frida_probe SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
+target_include_directories(frida_probe PRIVATE third_party/json)
+# The system libraries frida-core needs come from the #pragma comment(lib)
+# lines at the top of the devkit's frida-core.h. That list leaves out setupapi,
+# which frida-core.lib's fruity device monitor calls (the SetupDi* functions),
+# so it is linked here.
+# hydra_platform: the child copy is started through launch_program, the one
+# place a program is started.
+target_link_libraries(frida_probe PRIVATE hydra_platform hydra_warnings
+    "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
+# frida_probe keeps Hydra's DLL C runtime, because hydra_platform is built with
+# it and its objects refuse a link with any other. frida-core.lib was built
+# against the static C runtime, but it only asks for it by name (a
+# DEFAULTLIB:LIBCMT line), so dropping that name leaves one C runtime in the
+# link instead of two (LNK4098).
+target_link_options(frida_probe PRIVATE /NODEFAULTLIB:LIBCMT)
+
+# ---- hydra_gen_section_names: writes the section-name table (on demand) --
+# Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it
+# rewrites src/parse/section_names_table.cpp. It reads one text file and
+# writes another, so it links no Hydra library but hydra_platform, whose
+# owners it calls for its arguments, the read and the output path; so it sees
+# no chart and no engine.
+add_executable(hydra_gen_section_names EXCLUDE_FROM_ALL tools/gen_section_names.cpp)
+target_link_libraries(hydra_gen_section_names PRIVATE hydra_platform hydra_warnings)
+# tests/test_gen_section_names.cpp runs it on the real list, so building the
+# tests builds it first and tells the test where it is.
+add_dependencies(hydra_tests hydra_gen_section_names)
+target_compile_definitions(hydra_tests PRIVATE
+    HYDRA_GEN_SECTION_NAMES_EXE="$<TARGET_FILE:hydra_gen_section_names>")
 
 # ---- CLI end-to-end tests ------------------------------------------------
 # tests/test_cli.cpp (one of the globbed sources above) runs the two console

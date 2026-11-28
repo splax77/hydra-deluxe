@@ -39,6 +39,23 @@ std::optional<std::pair<size_t, size_t>> string_inside(const std::string& text, 
     // Keep any prefix and the opening quote, and the last character when it
     // closes the literal (an unclosed one ends at its line); the inside is
     // what is between.
+    const char first = p.begin < p.end ? text[p.begin] : '\0';
+    if (first == '/') {
+        // A TypeScript regular expression: the inside ends at its last "/",
+        // before the flags.
+        const size_t close = text.rfind('/', p.end - 1);
+        if (close == std::string::npos || close <= p.begin + 1) return std::nullopt;
+        return std::make_pair(p.begin + 1, close);
+    }
+    if (first == '`' || first == '}') {
+        // A TypeScript template's text: it opens with ` or with the } that
+        // closes a ${, and ends with ` or with the next ${.
+        size_t e = p.end;
+        if (e - p.begin >= 3 && text.compare(e - 2, 2, "${") == 0) e -= 2;
+        else if (e - p.begin >= 2 && text[e - 1] == '`') e -= 1;
+        if (e <= p.begin + 1) return std::nullopt;
+        return std::make_pair(p.begin + 1, e);
+    }
     const size_t open = text.find_first_of("\"'", p.begin);
     if (open == std::string::npos || open + 1 >= p.end) return std::nullopt;
     const bool closed = text[p.end - 1] == text[open];
@@ -58,7 +75,9 @@ std::string View::line(const std::string& text, int n) const {
 }
 
 codelex::Lang view_lang(const std::string& path) {
-    return is_py(path) ? codelex::Lang::Python : codelex::Lang::Cpp;
+    if (is_py(path)) return codelex::Lang::Python;
+    if (is_ts(path)) return codelex::Lang::TypeScript;
+    return codelex::Lang::Cpp;
 }
 
 const View& ViewCache::get(const std::string& rev, const std::string& path) {

@@ -2,8 +2,8 @@
   "rules": [
     {
       "question": "Does the Windows shell take a path this long?",
-      "owner": "fits_shell in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "fits_shell in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "fits_shell",
       "date": "2026-10-03",
       "decision": "ADR 0020 (the shell takes nothing of 260 or more, and no prefixed path); one owner put on the fix list by the user 2026-10-03 (audit R7.12 addendum)",
@@ -45,7 +45,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "line_text": "return path.size() < MAX_PATH && !has_namespace_prefix(path);",
           "why": "fits_shell, the owner: shell_path, open_in_browser and copy_to_short_temp call it"
         }
@@ -54,8 +54,8 @@
     },
     {
       "question": "How many bytes does a file hold?",
-      "owner": "open_handle_size_bytes in src/core/winstr.cpp (list_dir uses the folder listing's size by decision D39)",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "open_handle_size_bytes in src/platform/core/winstr.cpp (list_dir uses the folder listing's size by decision D39)",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "open_handle_size_bytes",
       "date": "2026-10-03",
       "decision": "no ADR records it. Audit R7.11 names read_file_bytes the owner (fix read-file-bytes-owner); its 64-bit size came from the user's \"make all of those fixes\" (2026-10-03, preview-loading-fixes plan); the open-file helpers are the user's decision D39 (2026-10-04, audit R7.25)",
@@ -81,12 +81,12 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "line_text": "if (!GetFileSizeEx(h, &size) || size.QuadPart < 0) return std::nullopt;",
           "why": "open_handle_size_bytes, the owner: the other size helpers call it"
         },
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "line_text": "e.size = (static_cast<uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;",
           "why": "list_dir keeps the folder listing's size for the rescan cache, because opening every library file would slow scans: the user's decision D39 (2026-10-04)"
         }
@@ -95,15 +95,15 @@
     },
     {
       "question": "How is a long path prefixed for Win32?",
-      "owner": "win32_path in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "win32_path in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "win32_path",
       "date": "2026-10-03",
       "decision": "ADR 0020",
       "added_by": "t1scan",
       "pattern": "\\\\\\\\\\\\\\\\\\?\\\\\\\\",
       "owner_files": [
-        "src/core/winstr.cpp"
+        "src/platform/core/winstr.cpp"
       ],
       "must_match": [
         "return L\"\\\\\\\\?\\\\\" + full;"
@@ -114,8 +114,8 @@
     },
     {
       "question": "How does a path become a wide string for Windows?",
-      "owner": "win32_path and os_path in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "win32_path and os_path in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "win32_path",
       "date": "2026-10-04",
       "decision": "ADR 0020",
@@ -123,8 +123,8 @@
       "pattern": "utf8_to_wide\\(",
       "anchor": "utf8_to_wide(",
       "owner_files": [
-        "src/core/winstr.cpp",
-        "src/core/winstr.h"
+        "src/platform/core/winstr.cpp",
+        "src/platform/core/winstr.h"
       ],
       "exempt": [
         {
@@ -171,8 +171,8 @@
     },
     {
       "question": "How does a raw Windows file call get a path it accepts at any length?",
-      "owner": "win32_path in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "win32_path in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "win32_path",
       "date": "2026-10-04",
       "decision": "ADR 0020",
@@ -180,8 +180,8 @@
       "pattern": "FindFirstFile|CreateFileW|CreateFileA|fopen\\(|_wfreopen|_wopen|_wstat|GetFileAttributes|DeleteFile|MoveFile|CopyFile|CreateDirectory|RemoveDirectory|sqlite3_open",
       "calls_owner": "win32_path\\(",
       "owner_files": [
-        "src/core/winstr.cpp",
-        "src/core/winstr.h"
+        "src/platform/core/winstr.cpp",
+        "src/platform/core/winstr.h"
       ],
       "must_match": [
         "HANDLE h = CreateFileW(w.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);",
@@ -194,8 +194,8 @@
     },
     {
       "question": "How does a std::filesystem call or file stream get a path it accepts at any length?",
-      "owner": "os_path in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "os_path in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "os_path",
       "date": "2026-10-04",
       "decision": "ADR 0020",
@@ -1007,8 +1007,8 @@
     },
     {
       "question": "What does a tool print for an option it does not know?",
-      "owner": "unknown_option_line in src/core/unknown_option.h",
-      "owner_file": "src/core/unknown_option.h",
+      "owner": "unknown_option_line in src/platform/core/unknown_option.h",
+      "owner_file": "src/platform/core/unknown_option.h",
       "owner_symbol": "unknown_option_line",
       "date": "2026-10-30",
       "decision": "D271 item 6 (one line, one helper) and D276 item 5 (the wording)",
@@ -1027,7 +1027,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/unknown_option.h",
+          "file": "src/platform/core/unknown_option.h",
           "line_text": "return \"Unknown option: \" + option;",
           "why": "unknown_option_line, the owner"
         }
@@ -1135,8 +1135,8 @@
     },
     {
       "question": "How does a ByteSource read its bytes?",
-      "owner": "file_byte_source and memory_byte_source in src/core/winstr.cpp; testbytes::counting in tests/byte_source_util.h",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "file_byte_source and memory_byte_source in src/platform/core/winstr.cpp; testbytes::counting in tests/byte_source_util.h",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "file_byte_source",
       "date": "2026-10-04",
       "decision": "container ranged-reads derive-once review of cbd1ee6, finding 2 (2026-10-04)",
@@ -1144,7 +1144,7 @@
       "pattern": "\\.read\\s*=\\s*\\[",
       "anchor": ".read",
       "owner_files": [
-        "src/core/winstr.cpp",
+        "src/platform/core/winstr.cpp",
         "tests/byte_source_util.h"
       ],
       "must_match": [
@@ -1163,8 +1163,8 @@
     },
     {
       "question": "How much of a container is read first?",
-      "owner": "kFirstPieceRead in src/core/winstr.h (reads then grow by next_piece_read)",
-      "owner_file": "src/core/winstr.h",
+      "owner": "kFirstPieceRead in src/platform/core/winstr.h (reads then grow by next_piece_read)",
+      "owner_file": "src/platform/core/winstr.h",
       "owner_symbol": "kFirstPieceRead",
       "date": "2026-10-04",
       "decision": "ADR 0024 (the user chose 64 KB, then double, on 2026-10-04)",
@@ -1180,7 +1180,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/winstr.h",
+          "file": "src/platform/core/winstr.h",
           "line_text": "constexpr size_t kFirstPieceRead = 64 * 1024;",
           "why": "kFirstPieceRead, the owner"
         }
@@ -1193,8 +1193,8 @@
     },
     {
       "question": "Has a ByteSource run out?",
-      "owner": "the short-read rule on ByteSource in src/core/winstr.h",
-      "owner_file": "src/core/winstr.h",
+      "owner": "the short-read rule on ByteSource in src/platform/core/winstr.h",
+      "owner_file": "src/platform/core/winstr.h",
       "owner_symbol": "ByteSource",
       "date": "2026-10-04",
       "decision": "container ranged-reads derive-once reviews of 8229b6e (finding 1) and 860cbd8 (finding 3), 2026-10-04",
@@ -1220,8 +1220,8 @@
     },
     {
       "question": "What are all of a ByteSource's bytes?",
-      "owner": "read_all in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "read_all in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "read_all",
       "date": "2026-10-04",
       "decision": "container ranged-reads derive-once reviews of 8229b6e (finding 2) and 860cbd8 (finding 3), 2026-10-04",
@@ -1239,7 +1239,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "line_text": "return src.read(0, static_cast<size_t>(src.size));",
           "why": "read_all, the owner"
         }
@@ -1252,8 +1252,8 @@
     },
     {
       "question": "How many bytes from a position does a buffer hold?",
-      "owner": "range_length in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "range_length in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "range_length",
       "date": "2026-10-04",
       "decision": "container ranged-reads derive-once review of 860cbd8, finding 2 (2026-10-04)",
@@ -1335,8 +1335,8 @@
     },
     {
       "question": "What text turns an INI setting on or off?",
-      "owner": "parse_bool in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "parse_bool in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "parse_bool",
       "date": "2026-10-04",
       "decision": "audit finding 68 (code-only: on/off text is 0 or 1 only), phase 7 task SE1",
@@ -1353,12 +1353,12 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "if (text == \"1\") return true;",
           "why": "parse_bool, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "if (text == \"0\") return false;",
           "why": "parse_bool, the owner"
         }
@@ -1367,8 +1367,8 @@
     },
     {
       "question": "What is a path's parent folder?",
-      "owner": "parent_folder in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "parent_folder in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "parent_folder",
       "date": "2026-10-04",
       "decision": "audit finding 251; the scan's rule, kept for the stored rootfolder (phase 6 task J1-5, decided at launch)",
@@ -1387,7 +1387,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "line_text": "return pos == std::string::npos ? std::string() : p.substr(0, pos);",
           "why": "parent_folder, the owner"
         }
@@ -1396,8 +1396,8 @@
     },
     {
       "question": "Did a ShellExecute launch succeed?",
-      "owner": "shell_execute_ok in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "shell_execute_ok in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "shell_execute_ok",
       "date": "2026-10-04",
       "decision": "audit finding 217; ShellExecute's documented rule (32 and below means failure)",
@@ -1414,7 +1414,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "line_text": "return reinterpret_cast<INT_PTR>(shell_execute_result) > 32;",
           "why": "shell_execute_ok, the owner"
         }
@@ -1423,8 +1423,8 @@
     },
     {
       "question": "How are a folder and a file name joined?",
-      "owner": "join_folder in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "join_folder in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "join_folder",
       "date": "2026-10-04",
       "decision": "review of M6-J1a, finding 1 (phase 6 wave J1 sweep)",
@@ -1440,7 +1440,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "line_text": "return (last == '\\\\' || last == '/') ? folder + name : folder + \"\\\\\" + name;",
           "why": "join_folder, the owner"
         }
@@ -1503,8 +1503,8 @@
     },
     {
       "question": "How are a folder and a file name joined? (any name, not only folder)",
-      "owner": "join_folder in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "join_folder in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "join_folder",
       "date": "2026-10-04",
       "decision": "audit finding 209; phase 6 task J2-1 (D53)",
@@ -1528,8 +1528,8 @@
     },
     {
       "question": "How is text compared ignoring ASCII case, and which bytes are whitespace?",
-      "owner": "lower_ascii, equals_ci, starts_with(_ci), ends_with(_ci) and is_ascii_space in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "lower_ascii, equals_ci, starts_with(_ci), ends_with(_ci) and is_ascii_space in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "lower_ascii",
       "date": "2026-10-04",
       "decision": "audit finding 201; phase 6 task J2-1 (D53)",
@@ -1548,42 +1548,42 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "char lower_ascii(char c) {",
           "why": "lower_ascii, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool is_ascii_space(char c) {",
           "why": "is_ascii_space, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool equals_ci(std::string_view a, std::string_view b) {",
           "why": "equals_ci, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool starts_with(std::string_view s, std::string_view prefix) {",
           "why": "starts_with, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool starts_with_ci(std::string_view s, std::string_view prefix) {",
           "why": "starts_with_ci, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool ends_with(std::string_view s, std::string_view suffix) {",
           "why": "ends_with, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "bool ends_with_ci(std::string_view s, std::string_view suffix) {",
           "why": "ends_with_ci, the owner"
         },
         {
-          "file": "src/core/winstr.cpp",
+          "file": "src/platform/core/winstr.cpp",
           "line_text": "bool starts_with(const std::wstring& s, std::wstring_view prefix) {",
           "why": "the wide prefix test winstr keeps for its long-path prefixes (J2-1, decided at launch)"
         }
@@ -1592,8 +1592,8 @@
     },
     {
       "question": "How is a scanned path keyed in the scan snapshot?",
-      "owner": "relative_slash_path in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "relative_slash_path in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "relative_slash_path",
       "date": "2026-10-04",
       "decision": "audit finding 274; phase 6 task J2-1 (D53, D54)",
@@ -1616,7 +1616,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "path = path.substr(root.size() + 1);",
           "why": "relative_slash_path, the owner"
         }
@@ -1630,8 +1630,8 @@
     },
     {
       "question": "Does a string end with a tail?",
-      "owner": "ends_with and ends_with_ci in src/core/strutil.cpp",
-      "owner_file": "src/core/strutil.cpp",
+      "owner": "ends_with and ends_with_ci in src/platform/core/strutil.cpp",
+      "owner_file": "src/platform/core/strutil.cpp",
       "owner_symbol": "ends_with",
       "date": "2026-10-08",
       "decision": "derive-once review of RW-T7 (finding 1)",
@@ -1651,12 +1651,12 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;",
           "why": "ends_with, the owner"
         },
         {
-          "file": "src/core/strutil.cpp",
+          "file": "src/platform/core/strutil.cpp",
           "line_text": "return s.size() >= suffix.size() && equals_ci(s.substr(s.size() - suffix.size()), suffix);",
           "why": "ends_with_ci, the owner"
         }
@@ -2353,8 +2353,8 @@
     },
     {
       "question": "How is wide text converted to UTF-8 in a test?",
-      "owner": "wide_to_utf8 in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "wide_to_utf8 in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "wide_to_utf8",
       "date": "2026-10-05",
       "decision": "audit finding 287 (test_srb.cpp's hand conversion); phase 6 task J4-6 (D53, D54)",
@@ -2713,8 +2713,8 @@
     },
     {
       "question": "Do these two paths name one folder?",
-      "owner": "same_folder in src/core/winstr.cpp",
-      "owner_file": "src/core/winstr.cpp",
+      "owner": "same_folder in src/platform/core/winstr.cpp",
+      "owner_file": "src/platform/core/winstr.cpp",
       "owner_symbol": "same_folder",
       "date": "2026-10-31",
       "decision": "AOA-W3 V3-SN5 (the user approved walking a repeated song folder once); AOA-W3 V3-SN5 (the Song folders scan lists a repeated folder once)",
@@ -2722,7 +2722,7 @@
       "pattern": "\\bCompareStringOrdinal\\(",
       "anchor": "CompareStringOrdinal(",
       "owner_files": [
-        "src/core/winstr.cpp"
+        "src/platform/core/winstr.cpp"
       ],
       "must_match": [
         "return CompareStringOrdinal(here.c_str(), static_cast<int>(here.size()), there.c_str(),"

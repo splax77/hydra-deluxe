@@ -65,6 +65,12 @@ bool is_py(const std::string& file) {
     return lang && *lang == codelex::Lang::Python;
 }
 
+bool is_ts(const std::string& file) {
+    const std::optional<codelex::Lang> lang =
+        codelex::language_of_extension(std::filesystem::u8path(file).extension().string());
+    return lang && *lang == codelex::Lang::TypeScript;
+}
+
 bool test_file(const std::string& file) {
     // Everything under tests/; under tools/, a file in a tests folder at any
     // depth, or a Python file whose name starts test_.
