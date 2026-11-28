@@ -418,7 +418,7 @@ struct Session {
     fs::path stdout_path;  // the child's stdout and stderr
     // Where the process's output goes. Until the hello line names it, the
     // file the helper itself pointed the output at. Both are UTF-8 text, as
-    // the messages show them; a file call takes utf8_path of them.
+    // the messages show them; a file call takes hydra::os_path of them.
     std::string log_path;
     std::optional<std::string> crash_dump;  // the hello line's; none when it names none
     bool keep = false;
@@ -830,7 +830,7 @@ private:
             lines.push_back("Hydra exited with code " + describe_exit(code.value_or(0)) + "." + stopped +
                             no_record(s));
         }
-        std::ifstream f(utf8_path(s.log_path), std::ios::binary);
+        std::ifstream f(hydra::os_path(s.log_path), std::ios::binary);
         if (!f) {
             lines.push_back("no log written: " + s.log_path + " does not exist");
         } else {
@@ -843,7 +843,7 @@ private:
                 for (std::size_t i = from; i < all.size(); ++i) lines.push_back("  " + all[i]);
             }
         }
-        if (s.crash_dump && fs::is_regular_file(utf8_path(*s.crash_dump)))
+        if (s.crash_dump && fs::is_regular_file(hydra::os_path(*s.crash_dump)))
             lines.push_back("crash dump: " + *s.crash_dump);
         // The helper's scratch folder stays after a crash or a kill, so the
         // log can be read. The SessionStart cleanup sweep removes it later;
