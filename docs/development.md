@@ -627,8 +627,12 @@ or an old file's `result_id`, which only records the order worker threads
 finished in. A row holding such an id is matched by the unique columns of
 the row it names instead. `tools\compare_db\key_rules.h` says which ids those
 are. A table with no primary key, such as `charts`, is compared as a whole
-set of rows: each row must appear the same number of times in both files,
-but the order they were saved in is not compared.
+set of rows: each row must appear the same number of times in both files.
+Row order is not compared, with one exception. When a chart (one md5) has
+more than one row in a file, the first row in save order names it (D63), so
+for each such chart both files must have the same first row. A chart named
+by a different copy prints as a `naming copy differs` line under `charts`,
+and counts as a difference (exit 1), with or without `--summary-only`.
 
 A baseline made before the store kept summaries only (ADR 0026) has tables a
 new file no longer has. Add `--summary-only` to compare just what the new
