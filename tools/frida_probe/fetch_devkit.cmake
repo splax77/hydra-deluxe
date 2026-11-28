@@ -18,7 +18,10 @@ foreach(var FRIDA_DEVKIT_URL FRIDA_DEVKIT_SHA256 FRIDA_DEVKIT_ARCHIVE FRIDA_DEVK
 endforeach()
 
 string(TOLOWER "${FRIDA_DEVKIT_SHA256}" pinned)
-if(NOT pinned MATCHES "^[0-9a-f]+$" OR NOT pinned MATCHES "^.{64}$")
+# CMake's regular expressions have no counted repetition, so the length is
+# checked on its own.
+string(LENGTH "${pinned}" pinned_length)
+if(NOT pinned MATCHES "^[0-9a-f]+$" OR NOT pinned_length EQUAL 64)
     message(FATAL_ERROR
         "The frida-core devkit has no pinned SHA-256 yet (the pin reads "
         "\"${FRIDA_DEVKIT_SHA256}\"). Set FRIDA_DEVKIT_SHA256 in CMakeLists.txt "
