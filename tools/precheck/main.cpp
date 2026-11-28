@@ -37,6 +37,7 @@
 #include "core/winstr.h"
 #include "precheck/blind_copy.h"
 #include "precheck/blind_seams.h"
+#include "precheck/blind_strip.h"
 #include "precheck/check_rows.h"
 #include "precheck/checks.h"
 #include "precheck/code_mask.h"
@@ -173,7 +174,7 @@ int run(const Options& o) {
     const std::set<int> disabled = parse_disable(o.disable);
     Repo repo(o.repo);
     if (!o.blind_copy.empty()) {
-        const BlindCopyCounts c = make_blind_copy(repo, o.blind_copy[0], o.blind_copy[1], o.preamble, BlindStrip{});
+        const BlindCopyCounts c = make_blind_copy(repo, o.blind_copy[0], o.blind_copy[1], o.preamble, blind_strip());
         std::cout << "blind copy: stripped " << c.stripped << ", copied " << c.copied << ", left out " << c.left_out
                   << "\n";
         return 0;
