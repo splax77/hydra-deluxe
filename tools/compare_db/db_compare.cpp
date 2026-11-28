@@ -65,12 +65,63 @@ void check_readable(sqlite3* db, const char* schema, const std::string& shown) {
     }
 }
 
-// The name of the column that counts how often a row appears, when the whole
-// row is the key: one no compared column already has.
-std::string count_column(const std::vector<std::string>& columns) {
-    std::string name = "rows_alike";
-    while (contains(columns, name)) name += "_";
-    return name;
+// A name for a column the tool adds to a query, starting from `base`: one no
+// compared column already has.
+std::string added_column(const std::vector<std::string>& columns, std::string base) {
+    while (contains(columns, base)) base += "_";
+    return base;
+}
+
+// Fills in the naming copies' part of `result`: for each copies_column value
+// both files hold, with more than one row in either, whether the first row in
+// rowid order is the same in both. `selected` and `quoted` are compare_table's
+// column lists. This mirrors the store's owner of which copy names a chart,
+// ChartIndex::from_rows fed by chart_index_on's rowid-order read
+// (src/store/record_store.cpp). The tool can't call it: the store reads a
+// library only through a RecordStore, which opens its file for writing, while
+// the tool reads both files read-only on one connection by schema name; and
+// the owner keeps only the ChartLibraryEntry fields, where this compares every
+// shared column.
+void compare_naming(const FilePair& pair, const TableSpec& spec, const std::vector<std::string>& quoted,
+                    const std::vector<std::string>& selected, size_t max_keys, TableResult& result) {
+    if (spec.rows_sql)
+        throw CompareError(spec.table + ": its naming copies are read from the table's own rows, "
+                                        "so its rows can't come from another query");
+    const std::string copies = quote_ident(spec.copies_column);
+    const std::string table = quote_ident(spec.table);
+    const std::string rank = quote_ident(added_column(spec.columns, "copy_rank"));
+    const std::string value = quote_ident(added_column(spec.columns, "copy_value"));
+    const std::string rows_of = quote_ident(added_column(spec.columns, "copy_rows"));
+
+    // Each value one file holds, with how many rows hold it.
+    auto values = [&](const char* schema) {
+        return "SELECT " + copies + " COLLATE BINARY AS " + value + ", count(*) AS " + rows_of + " FROM " + schema +
+               "." + table + " GROUP BY 1";
+    };
+    // The values both files hold, with more than one row in at least one.
+    const std::string shared = "SELECT " + value + " FROM (" + values(kSchemaA) + " UNION ALL " + values(kSchemaB) +
+                               ") GROUP BY " + value + " HAVING count(*) = 2 AND max(" + rows_of + ") > 1";
+    // One file's first row of each of those values, in rowid order.
+    auto first_rows = [&](const char* schema) {
+        return "SELECT " + join(selected, ", ") + " FROM (SELECT " + join(quoted, ", ") +
+               ", row_number() OVER (PARTITION BY " + copies + " COLLATE BINARY ORDER BY rowid) AS " + rank +
+               " FROM " + schema + "." + table + ") WHERE " + rank + " = 1 AND " + copies + " COLLATE BINARY IN (" +
+               shared + ")";
+    };
+    const std::string a_first = first_rows(kSchemaA);
+    const std::string b_first = first_rows(kSchemaB);
+    const std::string differing = "SELECT * FROM (" + a_first + " EXCEPT " + b_first + ") UNION ALL SELECT * FROM (" +
+                                  b_first + " EXCEPT " + a_first + ")";
+    const std::string differing_values = "SELECT DISTINCT " + copies + " FROM (" + differing + ")";
+
+    result.naming_compared = single_integer(pair.db(), "SELECT count(*) FROM (" + shared + ")");
+    result.naming_differ = single_integer(pair.db(), "SELECT count(*) FROM (" + differing_values + ")");
+    if (result.naming_differ == 0 || max_keys == 0) return;
+    Stmt s = prepare_read(pair.db(), ("SELECT quote(" + copies + ") FROM (" + differing_values + ") ORDER BY " +
+                                      copies + " LIMIT ?1")
+                                         .c_str());
+    sqlite3_bind_int64(s, 1, static_cast<sqlite3_int64>(max_keys));
+    while (step_row(s)) result.naming_differing_keys.push_back(spec.copies_column + "=" + column_string(s, 0));
 }
 
 }  // namespace
@@ -182,7 +233,7 @@ TableResult compare_table(const FilePair& pair, const TableSpec& spec, size_t ma
         std::string sql = "SELECT " + join(selected, ", ");
         // With no key, a row that repeats is told apart only by how often it
         // appears, so the count is compared as one more value.
-        if (whole_row) sql += ", count(*) AS " + quote_ident(count_column(spec.columns));
+        if (whole_row) sql += ", count(*) AS " + quote_ident(added_column(spec.columns, "rows_alike"));
         sql += " FROM (" + source + ")";
         if (whole_row) {
             std::vector<std::string> group;
@@ -218,6 +269,8 @@ TableResult compare_table(const FilePair& pair, const TableSpec& spec, size_t ma
             result.differing_keys.push_back(join(parts, ", "));
         }
     }
+    if (!spec.copies_column.empty() && contains(spec.columns, spec.copies_column))
+        compare_naming(pair, spec, quoted, selected, max_keys, result);
     return result;
 }
 
@@ -234,6 +287,9 @@ void print_result(std::ostream& out, const TableResult& result) {
     if (!result.columns_only_in_a.empty()) out << "  columns only in A: " << join(result.columns_only_in_a, ", ") << "\n";
     if (!result.columns_only_in_b.empty()) out << "  columns only in B: " << join(result.columns_only_in_b, ", ") << "\n";
     for (const std::string& k : result.differing_keys) out << "  differs: " << k << "\n";
+    if (result.naming_compared > 0)
+        out << "  naming copies: " << result.naming_compared << " compared, " << result.naming_differ << " differ\n";
+    for (const std::string& k : result.naming_differing_keys) out << "  naming copy differs: " << k << "\n";
 }
 
 bool compare_files(const std::string& a_utf8_path, const std::string& b_utf8_path, std::ostream& out,
