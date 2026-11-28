@@ -1,0 +1,51 @@
+// Starting a program with CreateProcessW: the one place a command line is
+// quoted and the one place a program is started. It sits in hydra_platform
+// (CMakeLists.txt), beside winstr, so a tool that links no other Hydra library
+// starts its programs here too. app/launch.h adds Hydra's own sibling exes on
+// top.
+
+#ifndef HYDRA_APP_LAUNCH_PROGRAM_H
+#define HYDRA_APP_LAUNCH_PROGRAM_H
+
+#include <string>
+#include <vector>
+
+namespace hydra::app {
+
+// One argument written so the program's own split of its command line
+// (CommandLineToArgvW, split_command_line_utf8 in core/winstr.h) reads it back
+// whole: always in double quotes, with the backslashes and quotes inside it
+// escaped by that split's rules.
+std::wstring quote_argument(const std::wstring& arg);
+
+// A whole command line: the program's path, then each argument, each quoted
+// by quote_argument and one space apart.
+std::wstring command_line(const std::wstring& exe, const std::vector<std::wstring>& args);
+
+// Where a started program's standard input, output and error go: three
+// Win32 HANDLEs (void* here so this header needs no windows.h), each made
+// inheritable by the caller. The program inherits these three and no other
+// handle, and opens no console window.
+struct ChildStdio {
+    void* in = nullptr;
+    void* out = nullptr;
+    void* err = nullptr;
+};
+
+// Starts `exe` with `args` and returns at once, without waiting for it. With
+// `stdio`, the program's standard handles are those; without, it inherits
+// nothing. Returns the process HANDLE, which the caller closes. Throws
+// std::runtime_error carrying Windows' reason when it cannot start; a screen
+// shows it through plain_error_line (app/user_messages.h).
+// (report_files.h's start_program is a different start: through the shell,
+// for a program Hydra hands over to.)
+void* start_child_process(const std::wstring& exe, const std::vector<std::wstring>& args,
+                          const ChildStdio* stdio = nullptr);
+
+// start_child_process without stdio, for a program nobody waits on: the
+// handle is closed at once. Throws as start_child_process does.
+void launch_program(const std::wstring& exe, const std::vector<std::wstring>& args);
+
+}  // namespace hydra::app
+
+#endif  // HYDRA_APP_LAUNCH_PROGRAM_H

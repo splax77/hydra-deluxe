@@ -569,15 +569,15 @@
     },
     {
       "question": "Which files make up a database on disk?",
-      "owner": "with_side_files in src/store/upgrade_files.cpp",
-      "owner_file": "src/store/upgrade_files.cpp",
+      "owner": "with_side_files in src/store/side_files.cpp",
+      "owner_file": "src/store/side_files.cpp",
       "owner_symbol": "with_side_files",
       "date": "2026-10-07",
       "decision": "derive-once review of the DBUP join (F4); ADR 0026, the upgrade",
       "added_by": "DBUP-review",
       "pattern": "\"-(wal|shm)\"",
       "owner_files": [
-        "src/store/upgrade_files.cpp"
+        "src/store/side_files.cpp"
       ],
       "must_match": [
         "return {db, db + \"-wal\", db + \"-shm\"};",

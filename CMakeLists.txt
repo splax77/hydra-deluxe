@@ -319,10 +319,28 @@ target_include_directories(hydra_image PUBLIC src PRIVATE third_party/stb)
 # every Hydra target (see hydra_warnings).
 target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 
-# Below the GUI and the command-line shells sit five libraries, each linking
-# only the ones under it: hydra_core, then hydra_parse and hydra_search, then
-# hydra_store, then hydra_app on top. tests/test_layering.cpp checks that every
-# file includes only what its library links.
+# Below the GUI and the command-line shells sit six libraries, each linking
+# only the ones under it: hydra_platform, then hydra_core, then hydra_parse and
+# hydra_search, then hydra_store, then hydra_app on top. tests/test_layering.cpp
+# checks that every file includes only what its library links.
+
+# ---- hydra_platform: Windows and file plumbing, and nothing of the game ---
+# Long paths, file sizes and UTF-8 (core/winstr), the error kinds its throws
+# carry (core/error_kind.h), starting a program (app/launch_program) and a
+# database's side files (store/side_files). Each file stays in the folder of
+# the library that calls it most. No file here includes a chart, engine, song,
+# search or store-schema header, so a tool that links this alone, such as
+# hydra_mcp, calls these owners and still cannot see a chart (plan G4).
+add_library(hydra_platform STATIC
+    src/core/winstr.cpp
+    src/core/error_kind.h
+    src/app/launch_program.cpp
+    src/store/side_files.cpp
+)
+target_include_directories(hydra_platform PUBLIC src)
+# shell32: winstr.cpp splits every entry point's Unicode command line with
+# CommandLineToArgvW.
+target_link_libraries(hydra_platform PRIVATE shell32 hydra_warnings)
 
 # ---- hydra_core: the chart model, Song, scoring, replay and strings -------
 add_library(hydra_core STATIC
@@ -338,12 +356,10 @@ add_library(hydra_core STATIC
     src/core/stars.cpp
     src/core/replay.cpp
     src/core/strutil.cpp
-    src/core/winstr.cpp
     src/core/audio_sniff.cpp
     src/core/app_version.h
     src/core/backend_value.h
     src/core/bounds.h
-    src/core/error_kind.h
     src/core/little_endian.h
     src/core/sqout_chord.h
     src/core/unknown_option.h
@@ -354,9 +370,8 @@ target_include_directories(hydra_core PUBLIC src)
 target_compile_definitions(hydra_core PUBLIC HYDRA_VERSION="${PROJECT_VERSION}"
                            HYDRA_APP_NAME="${HYDRA_APP_NAME}"
                            HYDRA_APP_USER_MODEL_ID="${HYDRA_APP_USER_MODEL_ID}")
-# shell32: winstr.cpp splits every entry point's Unicode command line with
-# CommandLineToArgvW.
-target_link_libraries(hydra_core PRIVATE shell32 hydra_warnings)
+target_link_libraries(hydra_core PUBLIC hydra_platform)
+target_link_libraries(hydra_core PRIVATE hydra_warnings)
 
 # ---- hydra_parse: the chart, MIDI, .sng and .srb readers ------------------
 add_library(hydra_parse STATIC
@@ -987,6 +1002,31 @@ target_include_directories(hydra_replay_json PUBLIC tools third_party/json)
 target_link_libraries(hydra_replay_json PUBLIC hydra_app PRIVATE hydra_warnings)
 target_link_libraries(hydra_replay PRIVATE hydra_replay_json)
 target_link_libraries(hydra_tests PRIVATE hydra_replay_json)
+
+# ---- hydra_mcp_protocol: MCP over stdio, for the tools' MCP servers -------
+# The protocol only: it holds no tool and links nothing of Hydra's, so a
+# server built on it decides nothing about the game. third_party/json reads
+# and writes the JSON-RPC lines.
+add_library(hydra_mcp_protocol STATIC tools/mcp/mcp_server.cpp)
+target_include_directories(hydra_mcp_protocol PUBLIC tools/mcp third_party/json)
+target_link_libraries(hydra_mcp_protocol PRIVATE hydra_warnings)
+
+# ---- hydra_mcp: the MCP server that drives Hydra's GUI -------------------
+# The helper of docs/adr/0030-hydra-owns-every-live-command-rule.md: it
+# launches hydra_uitest or Hydra.exe and carries lines over the live pipe.
+# It links no Hydra library but hydra_platform, whose owners it calls for
+# paths, file sizes, starting a program and a database's side files; so it
+# sees no chart and no engine. sqlite3 (third-party) takes the library
+# snapshot. tests/test_hydra_mcp.cpp runs it against the real hydra_uitest.
+add_executable(hydra_mcp tools/hydra_mcp/main.cpp tools/hydra_mcp/win_process.cpp)
+target_link_libraries(hydra_mcp PRIVATE hydra_platform hydra_mcp_protocol sqlite3 hydra_warnings)
+add_dependencies(hydra_tests hydra_mcp hydra_uitest)
+# The test reads the raw live pipe with the helper's own pipe and process code.
+target_sources(hydra_tests PRIVATE tools/hydra_mcp/win_process.cpp)
+target_compile_definitions(hydra_tests PRIVATE
+    HYDRA_MCP_EXE="$<TARGET_FILE:hydra_mcp>"
+    HYDRA_UITEST_EXE="$<TARGET_FILE:hydra_uitest>"
+)
 
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
