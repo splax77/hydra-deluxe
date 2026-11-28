@@ -16,19 +16,27 @@
 import "frida-il2cpp-bridge";
 
 // One row's values, in this order; kit_tools.py's MISS_ROW_FIELDS must match.
-export const MISS_ROW_FIELDS = ["note_time_s", "pad", "state_at_entry", "state_after",
+export const MISS_ROW_FIELDS = ["note_time_s", "pad", "flags", "state_at_entry", "state_after",
                                 "engine_clock_s", "frame"];
 // Where state_after sits in a row.
 const STATE_AFTER = MISS_ROW_FIELDS.indexOf("state_after");
 const HEX_BASE = 16;
 
-export interface MissBlock {
+// A data file's fields of one class, by our key: the dump's name and offset.
+export interface FieldSpecs { [key: string]: { name: string; offset: string } }
+
+// The note's class and fields; miss_trace.json is their one home, and the
+// hit trace's start message carries the same block.
+export interface NoteBlock {
+    note_image: string;
+    note_class: string;
+    note_fields: FieldSpecs;
+}
+
+export interface MissBlock extends NoteBlock {
     module: string;
     handler_rva: string;
     entry_expect: string;
-    note_image: string;
-    note_class: string;
-    note_fields: { [key: string]: { name: string; offset: string } };
 }
 
 interface MissTrace {
@@ -37,6 +45,7 @@ interface MissTrace {
     clock: NativePointer;
     timeOffset: number;
     padOffset: number;
+    flagsOffset: number;
     stateOffset: number;
     rows: number[][];
     // The note of the newest row, whose state_after is still to read.
@@ -48,28 +57,49 @@ interface MissTrace {
 
 let trace: MissTrace | null = null;
 
-function hexOf(text: unknown, what: string): number {
+// `start` names the message in each refusal, such as "miss_trace_start".
+export function hexOf(text: unknown, what: string, start: string): number {
     if (typeof text !== "string" || !/^0x[0-9A-Fa-f]+$/.test(text)) {
-        throw new Error(`miss_trace_start: ${what} is not a hex number: ${JSON.stringify(text)}`);
+        throw new Error(`${start}: ${what} is not a hex number: ${JSON.stringify(text)}`);
     }
     return parseInt(text, HEX_BASE);
 }
 
-// The offset the note field `key` of the block resolves to by name, refused
-// unless it is the offset the block lists.
-function noteOffset(cls: Il2Cpp.Class, block: MissBlock, key: string): number {
-    const spec = block.note_fields[key];
+// The offset the field `key` of `fields` resolves to by name in `cls`,
+// refused unless it is the offset the data file lists. `kind` names the class
+// in the refusal ("note", "engine").
+export function fieldOffset(cls: Il2Cpp.Class, fields: FieldSpecs, key: string, kind: string,
+                            start: string): number {
+    const spec = fields[key];
     if (spec === undefined) {
-        throw new Error(`miss_trace_start: the block names no note field "${key}"`);
+        throw new Error(`${start}: the block names no ${kind} field "${key}"`);
     }
-    const listed = hexOf(spec.offset, `note field ${key}'s offset`);
+    const listed = hexOf(spec.offset, `${kind} field ${key}'s offset`, start);
     const found = cls.field(spec.name).offset;
     if (found !== listed) {
-        throw new Error(`miss_trace_start: note field ${key} (${spec.name}) is at `
+        throw new Error(`${start}: ${kind} field ${key} (${spec.name}) is at `
                         + `+0x${found.toString(HEX_BASE)}, not the listed ${spec.offset}`);
     }
     return found;
 }
+
+// The address of `rva` in `module`, refused unless the method there starts
+// with the bytes `expect` gives (hex pairs, space apart). `what` names the
+// method in the refusal.
+export function checkedEntry(module: string, rva: string, expect: string, what: string,
+                             start: string): NativePointer {
+    const at = Process.getModuleByName(module).base.add(hexOf(rva, `${what}'s rva`, start));
+    const want = expect.split(" ").map((b) => parseInt(b, HEX_BASE));
+    const found = Array.from(new Uint8Array(at.readByteArray(want.length) as ArrayBuffer));
+    if (found.some((b, i) => b !== want[i])) {
+        const shown = found.map((b) => b.toString(HEX_BASE).toUpperCase().padStart(2, "0")).join(" ");
+        throw new Error(`${start}: the ${what} at ${at} starts ${shown}, not ${expect}; `
+                        + "nothing hooked");
+    }
+    return at;
+}
+
+const MISS_START = "miss_trace_start";
 
 function missError(t: MissTrace, e: unknown): void {
     t.errors++;
@@ -101,19 +131,14 @@ export function startMissTrace(block: MissBlock, engine: NativePointer, clock: N
     if (trace !== null) {
         throw new Error("a miss trace is already in: send miss_trace_stop first");
     }
-    const at = Process.getModuleByName(block.module).base.add(hexOf(block.handler_rva, "handler_rva"));
-    const expect = block.entry_expect.split(" ").map((b) => parseInt(b, HEX_BASE));
-    const found = Array.from(new Uint8Array(at.readByteArray(expect.length) as ArrayBuffer));
-    if (found.some((b, i) => b !== expect[i])) {
-        const shown = found.map((b) => b.toString(HEX_BASE).toUpperCase().padStart(2, "0")).join(" ");
-        throw new Error(`miss_trace_start: the handler at ${at} starts ${shown}, not `
-                        + `${block.entry_expect}; nothing hooked`);
-    }
+    const at = checkedEntry(block.module, block.handler_rva, block.entry_expect, "handler",
+                            MISS_START);
     const cls = Il2Cpp.domain.assembly(block.note_image).image.class(block.note_class);
+    const field = (key: string) => fieldOffset(cls, block.note_fields, key, "note", MISS_START);
     const t: MissTrace = {
         listener: null, engine, clock,
-        timeOffset: noteOffset(cls, block, "time_s"), padOffset: noteOffset(cls, block, "pad"),
-        stateOffset: noteOffset(cls, block, "state"), rows: [], pending: null,
+        timeOffset: field("time_s"), padOffset: field("pad"), flagsOffset: field("flags"),
+        stateOffset: field("state"), rows: [], pending: null,
         otherEngine: 0, errors: 0, firstError: null,
     };
     t.listener = Interceptor.attach(at, {
@@ -127,8 +152,8 @@ export function startMissTrace(block: MissBlock, engine: NativePointer, clock: N
                 }
                 const note = args[1];
                 t.rows.push([note.add(t.timeOffset).readDouble(), note.add(t.padOffset).readU16(),
-                             note.add(t.stateOffset).readU16(), NaN, t.clock.readDouble(),
-                             frame()]);
+                             note.add(t.flagsOffset).readU32(), note.add(t.stateOffset).readU16(),
+                             NaN, t.clock.readDouble(), frame()]);
                 t.pending = note;
             } catch (e) {
                 missError(t, e);

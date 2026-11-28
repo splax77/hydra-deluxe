@@ -2504,8 +2504,8 @@ class MissTraceTest(unittest.TestCase):
         self.assertTrue(cymbal_bits and tom_bits)
         state = int(block["state_missed"], 16)
         reply = {"columns": list(K.MISS_ROW_FIELDS),
-                 "rows": [[1.5, cymbal_bits[0], 0, state, 1.6, 10],
-                          [2.0, tom_bits[0], 0, None, 2.1, 11]]}
+                 "rows": [[1.5, cymbal_bits[0], 0, 0, state, 1.6, 10],
+                          [2.0, tom_bits[0], 0, 0, None, 2.1, 11]]}
         rows = K.miss_csv_rows(reply, block)
         self.assertEqual([r["pad"] for r in rows],
                          [block["pads"][f"0x{cymbal_bits[0]:X}"], block["pads"][f"0x{tom_bits[0]:X}"]])
@@ -2526,7 +2526,7 @@ class MissTraceTest(unittest.TestCase):
     def test_the_log_holds_a_header_and_every_row(self):
         block = self.block()
         reply = {"columns": list(K.MISS_ROW_FIELDS),
-                 "rows": [[1.5, 1, 0, int(block["state_hit"], 16), 1.6, 10]]}
+                 "rows": [[1.5, 1, 0, 0, int(block["state_hit"], 16), 1.6, 10]]}
         rows = K.miss_csv_rows(reply, block)
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "misses-1.csv")
@@ -2536,6 +2536,118 @@ class MissTraceTest(unittest.TestCase):
         self.assertEqual(tuple(read[0]), K.MISS_CSV_COLUMNS)
         self.assertEqual(len(read), 2)
         self.assertEqual(read[1][K.MISS_CSV_COLUMNS.index("outcome")], K.MISS_OUTCOME_GRANTED)
+
+    def test_each_row_carries_its_notes_flag_word(self):
+        # One note with flag 0x800 set and one with no flag; the CSV writes
+        # each note's own word.
+        block = self.block()
+        flagged = 0x800
+        flags_at = K.MISS_ROW_FIELDS.index("flags")
+        row = [1.5, 1, 0, 0, int(block["state_missed"], 16), 1.6, 10]
+        with_flag = list(row)
+        with_flag[flags_at] = flagged
+        reply = {"columns": list(K.MISS_ROW_FIELDS), "rows": [with_flag, row]}
+        rows = K.miss_csv_rows(reply, block)
+        self.assertEqual([r["flags"] for r in rows], [f"0x{flagged:X}", "0x0"])
+        self.assertIn("flags", K.MISS_CSV_COLUMNS)
+
+    def test_the_file_names_the_notes_flag_word_beside_its_other_fields(self):
+        # The note block is the one home of the note's fields: the miss trace
+        # and the hit trace read flags from it.
+        fields = self.block()["note_fields"]
+        self.assertLessEqual({"time_s", "pad", "flags", "state"}, set(fields))
+        # Each field sits at its own offset.
+        self.assertEqual(len({f["offset"] for f in fields.values()}), len(fields))
+
+
+def _ts_list(text: str, name: str) -> tuple:
+    """The strings of one `NAME = [...]` list in a TypeScript file."""
+    m = re.search(r"\b" + name + r"(?::[^=]*)? = \[([^\]]*)\]", text)
+    if m is None:
+        raise AssertionError(f"no {name} list in the agent file")
+    return tuple(re.findall(r'"(\w+)"', m.group(1)))
+
+
+class HitTraceTest(unittest.TestCase):
+    """The hit trace's contract with the kit agent (hittrace.ts), from
+    hit_trace.json and miss_trace.json as they ship."""
+
+    AGENT = os.path.join(_REPO_ROOT, "tools", "ch_mcp", "agent", "hittrace.ts")
+    # hittrace.ts's list for each kind, by the key HIT_TRACE_COLUMNS gives it.
+    TS_LISTS = {"hit": "HIT_ROW_FIELDS", "overhit": "OVERHIT_ROW_FIELDS",
+                "combo_break": "BREAK_ROW_FIELDS", "activation": "ACTIVATION_ROW_FIELDS"}
+
+    @classmethod
+    def agent_text(cls) -> str:
+        with open(cls.AGENT, encoding="utf-8") as f:
+            return f.read()
+
+    def test_the_agent_and_python_name_the_same_columns_for_each_kind(self):
+        text = self.agent_text()
+        m = re.search(r"HIT_TRACE_COLUMNS[^=]*= \{([^}]*)\}", text)
+        self.assertIsNotNone(m)
+        pairs = dict(re.findall(r"(\w+): (\w+)", m.group(1)))
+        self.assertEqual(set(pairs), set(K.HIT_TRACE_FIELDS))
+        self.assertEqual(pairs, self.TS_LISTS)
+        for kind, ts_name in self.TS_LISTS.items():
+            self.assertEqual(_ts_list(text, ts_name), K.HIT_TRACE_FIELDS[kind], kind)
+
+    def test_the_file_names_a_method_for_every_kind(self):
+        block = K.load_hit_trace()
+        self.assertEqual(set(block["methods"]), set(K.HIT_TRACE_FIELDS))
+        for kind, spec in block["methods"].items():
+            self.assertRegex(spec["rva"], r"^0x[0-9A-F]+$", kind)
+            self.assertRegex(spec["entry_expect"], r"^[0-9A-F]{2}( [0-9A-F]{2})+$", kind)
+
+    def test_the_agent_holds_no_hex_number_and_no_exit_hook(self):
+        text = self.agent_text()
+        code = "\n".join(line.split("//", 1)[0] for line in text.splitlines())
+        self.assertEqual(re.findall(r"0x[0-9A-Fa-f]+", code), [])
+        self.assertNotIn("onLeave", code)
+        # Every field and method the agent reads is named in the file.
+        block = K.load_hit_trace()
+        for key in block["engine_fields"]:
+            self.assertIn(f'"{key}"', code)
+        for key in ("time_s", "pad", "flags", "state"):
+            self.assertIn(f'"{key}"', code)
+
+    def test_the_start_carries_the_file_and_the_miss_files_note_block(self):
+        block = K.load_hit_trace()
+        miss = K.load_miss_trace()
+        m = K.hit_trace_start_message(block, miss, 0x1000, 0x1100)
+        self.assertEqual(m["type"], K.HIT_TRACE_START_TYPE)
+        self.assertEqual(m["block"], block)
+        self.assertEqual(m["note"]["note_fields"], miss["note_fields"])
+        self.assertEqual(m["note"]["note_class"], miss["note_class"])
+        self.assertEqual((m["engine_addr"], m["clock_addr"]), (0x1000, 0x1100))
+
+    def test_a_stop_reply_reads_back_by_field_name(self):
+        kinds = {kind: {"columns": list(fields),
+                        "rows": [list(range(len(fields))), list(range(1, len(fields) + 1))]}
+                 for kind, fields in K.HIT_TRACE_FIELDS.items()}
+        rows = K.hit_trace_rows({"stopped": True, "kinds": kinds})
+        self.assertEqual(set(rows), set(K.HIT_TRACE_FIELDS))
+        for kind, fields in K.HIT_TRACE_FIELDS.items():
+            self.assertEqual(len(rows[kind]), 2)
+            self.assertEqual(rows[kind][1]["frame"], len(fields))
+            self.assertEqual(tuple(rows[kind][0]), fields)
+
+    def test_a_reply_that_gains_or_loses_a_column_or_a_kind_is_refused(self):
+        def reply(fields_of):
+            return {"kinds": {kind: {"columns": list(fields_of(kind, f)), "rows": []}
+                              for kind, f in K.HIT_TRACE_FIELDS.items()}}
+        with self.assertRaises(ValueError):
+            K.hit_trace_rows(reply(lambda k, f: f + ("extra",) if k == "hit" else f))
+        with self.assertRaises(ValueError):
+            K.hit_trace_rows(reply(lambda k, f: f[:-1] if k == "activation" else f))
+        short = reply(lambda k, f: f)
+        del short["kinds"]["overhit"]
+        with self.assertRaises(ValueError):
+            K.hit_trace_rows(short)
+        long_row = reply(lambda k, f: f)
+        long_row["kinds"]["combo_break"]["rows"] = [[1, 2]]
+        with self.assertRaises(ValueError):
+            K.hit_trace_rows(long_row)
 
 
 class FindEngineAddressesTest(unittest.TestCase):

@@ -11,6 +11,7 @@
     "note_class_dump_line": 548368,
     "note_fields": {
         "time_s": {"name": "ʲʸʺʺʼʷʵʵʶʵˁ", "offset": "0x28", "type": "double", "dump_line": 548374},
+        "flags": {"name": "ˀʷˁʵʹʳʿʵʼʹˀ", "offset": "0x7C", "type": "u32", "dump_line": 548385},
         "pad": {"name": "ʿˀʸʻʺʸʳʺʴʻʿ", "offset": "0x80", "type": "u16", "dump_line": 548386},
         "state": {"name": "ʺʺʴʶʽʴʳʵˀʽʳ", "offset": "0x84", "type": "u16", "dump_line": 548388}
     },
@@ -27,5 +28,6 @@
         "0x40": "blue cymbal",
         "0x80": "green cymbal"
     },
-    "pads_about": "The pad word's bits, from docs/clone-hero/02-note-list.md NL-50; cymbal_mask is the game's own cymbal test 0x214BE30 (docs/clone-hero/06-scoring.md SC-02)."
+    "pads_about": "The pad word's bits, from docs/clone-hero/02-note-list.md NL-50; cymbal_mask is the game's own cymbal test 0x214BE30 (docs/clone-hero/06-scoring.md SC-02).",
+    "flags_about": "The note's flag word, whose type is the uint flag enum at dump.cs line 548192 (IN-89, IN-122). It is the one home of the note's class and fields: the hit trace's start message carries this file's note_image, note_class and note_fields too."
 }
