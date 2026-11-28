@@ -2,27 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
-
-#include "core/winstr.h"
-
 namespace fcvideo {
 
 namespace {
-
-nlohmann::json read_json_file(const std::string& path) {
-    std::vector<uint8_t> bytes;
-    try {
-        bytes = hydra::read_file_bytes(path);
-    } catch (const std::runtime_error&) {
-        throw RunError("cannot read " + path);
-    }
-    try {
-        return nlohmann::json::parse(bytes.begin(), bytes.end());
-    } catch (const nlohmann::json::exception& e) {
-        throw RunError(path + " is not valid JSON: " + e.what());
-    }
-}
 
 Rect rect_from(const nlohmann::json& a, const std::string& path, const std::string& what) {
     if (!a.is_array() || a.size() != 4) throw RunError(path + ": " + what + " is not [x, y, w, h]");

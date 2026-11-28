@@ -29,13 +29,6 @@
 
 namespace fcvideo {
 
-namespace {
-
-// Below this spread of grey (standard deviation, 0 to 255) a cell holds no
-// drawn digit worth matching: it is blank or one flat colour. A tool setting
-// for telling ink from no ink, not a fact about the game.
-constexpr double kMinCellSpread = 6.0;
-
 std::vector<uint8_t> read_file(const std::string& path) {
     try {
         return hydra::read_file_bytes(path);
@@ -43,6 +36,22 @@ std::vector<uint8_t> read_file(const std::string& path) {
         throw RunError("cannot read " + path);
     }
 }
+
+nlohmann::json read_json_file(const std::string& path) {
+    const std::vector<uint8_t> bytes = read_file(path);
+    try {
+        return nlohmann::json::parse(bytes.begin(), bytes.end());
+    } catch (const nlohmann::json::exception& e) {
+        throw RunError(path + " is not valid JSON: " + e.what());
+    }
+}
+
+namespace {
+
+// Below this spread of grey (standard deviation, 0 to 255) a cell holds no
+// drawn digit worth matching: it is blank or one flat colour. A tool setting
+// for telling ink from no ink, not a fact about the game.
+constexpr double kMinCellSpread = 6.0;
 
 Grey load_png_grey(const std::string& path) {
     const std::vector<uint8_t> bytes = read_file(path);
@@ -71,12 +80,9 @@ Grey grey_from_frame(const Frame& frame, const Rect& box) {
     for (int y = 0; y < box.h; ++y) {
         const uint8_t* row = frame.rgb + (static_cast<size_t>(box.y - c.y + y) * static_cast<size_t>(c.w) +
                                           static_cast<size_t>(box.x - c.x)) * 3;
-        for (int x = 0; x < box.w; ++x) {
-            const uint8_t* p = row + static_cast<size_t>(x) * 3;
-            // Rec. 601 luma, the usual weights for turning RGB to grey.
+        for (int x = 0; x < box.w; ++x)
             g.px[static_cast<size_t>(y) * static_cast<size_t>(box.w) + static_cast<size_t>(x)] =
-                0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
-        }
+                luma(row + static_cast<size_t>(x) * 3);
     }
     return g;
 }
@@ -113,13 +119,7 @@ Grey resize(const Grey& src, int w, int h) {
 
 DigitSet load_digit_set(const std::string& dir) {
     const std::string meta_path = hydra::join_folder(dir, "digits.json");
-    nlohmann::json meta;
-    try {
-        const std::vector<uint8_t> text = read_file(meta_path);
-        meta = nlohmann::json::parse(text.begin(), text.end());
-    } catch (const nlohmann::json::exception& e) {
-        throw RunError(meta_path + " is not valid JSON: " + e.what());
-    }
+    const nlohmann::json meta = read_json_file(meta_path);
     if (!meta.contains("cell_w") || !meta.contains("cell_h"))
         throw RunError(meta_path + " has no cell_w or cell_h");
     DigitSet set;

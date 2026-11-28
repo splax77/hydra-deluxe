@@ -15,8 +15,15 @@
 #include <vector>
 
 #include "decode.h"  // Rect, Frame
+#include "json.hpp"
 
 namespace fcvideo {
+
+// A data file's bytes, and the same parsed as JSON. Both read through
+// hydra_platform's file reader; a file that cannot be read or parsed ends the
+// run with RunError naming it.
+std::vector<uint8_t> read_file(const std::string& path_utf8);
+nlohmann::json read_json_file(const std::string& path_utf8);
 
 // A greyscale picture, one float a pixel from 0 to 255, rows top to bottom.
 struct Grey {
@@ -24,6 +31,10 @@ struct Grey {
     std::vector<float> px;
     float at(int x, int y) const { return px[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)]; }
 };
+
+// One RGB pixel's grey, by the Rec. 601 luma weights. The one place the tool
+// turns colour to grey.
+inline float luma(const uint8_t* rgb) { return 0.299f * rgb[0] + 0.587f * rgb[1] + 0.114f * rgb[2]; }
 
 // The part of `frame` inside `box`, turned to grey. `box` is in the frame's own
 // picture coordinates (frame.crop's origin), and must lie inside the crop;

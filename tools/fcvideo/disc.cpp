@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#include "digits.h"  // luma
 
 namespace fcvideo {
 
@@ -24,8 +27,7 @@ std::optional<std::array<double, 3>> read_disc_colour(const Frame& frame, const 
                                           static_cast<size_t>(box.x - c.x)) * 3;
         for (int x = 0; x < box.w; ++x) {
             const uint8_t* p = row + static_cast<size_t>(x) * 3;
-            // Rec. 601 luma, as digits.cpp's grey uses.
-            px.push_back(Px{0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2], p});
+            px.push_back(Px{luma(p), p});
         }
     }
     const size_t keep = std::max<size_t>(1, static_cast<size_t>(std::ceil(kDiscInkShare * static_cast<double>(px.size()))));
