@@ -20,7 +20,12 @@
 #include <string>
 #include <vector>
 
+#include "definitions.h"
+#include "views.h"
+
 namespace precheck {
+
+class Repo;
 
 // The six outcomes a hit can have: the four kinds of flaw, a hit that
 // replaces nothing, and one the rule cannot sort.
@@ -43,6 +48,9 @@ struct HookShape {
     bool has_param = false;      // the declaration takes a parameter
     bool returns_void = true;    // its return type is void
     bool param_is_function = false;  // its first parameter is a function type
+    // The first parameter's type (param_type_text), each run of white space
+    // one space; empty when it takes none.
+    std::string first_type;
 };
 
 // Whether `type`, a declared parameter type, is a function type:
@@ -68,6 +76,12 @@ std::optional<HookShape> read_hook_declaration(const std::string& code, int line
                                                const std::string& hook,
                                                const std::map<std::string, std::string>& aliases);
 
+// What one step of the rule found: the outcome and which line of the rule fit.
+struct TypeSort {
+    HitOutcome outcome = HitOutcome::Unsorted;
+    std::string note;
+};
+
 // Step 2: the outcome the hook's type alone settles, or nothing when the
 // replacement's body must be read. `argument` is the text the hit hands the
 // hook (replacement_text below), trimmed. In order, the first that fits:
@@ -75,7 +89,7 @@ std::optional<HookShape> read_hook_declaration(const std::string& code, int line
 // nothing); a hook whose name starts "fail_" is a forced failure; a hook
 // handed "{}" is cleared (replaces nothing); a hook whose parameter is not a
 // function type takes a plain value (fake data).
-std::optional<HitOutcome> sort_by_type(const HookShape& hook, const std::string& argument);
+std::optional<TypeSort> sort_by_type(const HookShape& hook, const std::string& argument);
 
 // The offset of the bracket that closes the "(", "[" or "{" at `open` in
 // `code`, or nothing when `open` is not one of those or it never closes.
@@ -147,21 +161,6 @@ BodySort sort_body(const std::string& code, const Lambda& lambda, const std::str
 // reads as a lambda. Nothing when `code` defines no such helper.
 std::optional<Lambda> helper_lambda(const std::string& code, const std::string& name);
 
-// Steps 2 and 3 for one hit: the hook word whose last character is just
-// before `word_end` in `code`, the masked code of the hit's file, declared
-// as `hook`. The replacement is the first argument of the text the hit hands
-// the hook (replacement_text). When "," follows the word, the word is an
-// argument of an enclosing call, and the hit is sorted only when
-// `scoped_hook` says the caller found that call installs a ScopedHook
-// (step 4); otherwise it is unsorted, because the hook is passed on with no
-// replacement beside it. A replacement that is a lambda is sorted by its
-// body. One that calls a helper is sorted by the lambda the helper returns,
-// looked up first in `code` and then in each of `helper_files` (the masked
-// code of the tests/ headers) in order. Any other replacement is unsorted.
-// `defined` is as in sort_body.
-BodySort sort_hit(const std::string& code, size_t word_end, const HookShape& hook,
-                  bool scoped_hook, const std::set<std::string>& defined,
-                  const std::vector<std::string>& helper_files);
 
 // The outcome whose name (outcome_name) is `name`, or nothing.
 std::optional<HitOutcome> outcome_from_name(const std::string& name);
@@ -275,6 +274,83 @@ struct HitRow {
     std::string mark;
     std::string note;
 };
+
+// One file of a blind copy (blind_copy.h), read once. Its view's `code` is
+// the masked code every step reads, and the view's line_of turns an offset in
+// it into a line.
+struct CopyFile {
+    std::string path;               // the repo path, without the copy's leading "code/"
+    View view;                      // views.h
+    std::vector<Definition> defs;   // definitions.h, names only
+    std::set<std::string> defined;  // the names of defs
+};
+
+// The files of a blind copy, each read the first time a step asks for it.
+class KindsCopy {
+public:
+    // `root` is the copy's root folder, the one that holds code/.
+    explicit KindsCopy(std::string root);
+    // The file at repo path `path` under the copy's code/, or null when the
+    // copy holds no such file.
+    const CopyFile* file(const std::string& path);
+    // The C++ files (range.h, is_cpp) under the copy's code/<folder>, as repo
+    // paths: a folder's own files in byte order, then each subfolder's in
+    // byte order of its name.
+    std::vector<std::string> cpp_files_under(const std::string& folder);
+    // Every using alias (using_aliases) of the copy's src/ headers, read in
+    // cpp_files_under's order; a name keeps the first type it is given.
+    const std::map<std::string, std::string>& aliases();
+    // The copy's tests/ headers, in cpp_files_under's order.
+    const std::vector<std::string>& test_headers();
+    // The copy's files that pair with `path`: its source file for a header,
+    // its header for a source file.
+    std::vector<std::string> paired(const std::string& path);
+
+private:
+    std::string root_;
+    std::map<std::string, std::optional<CopyFile>> files_;
+    std::optional<std::map<std::string, std::string>> aliases_;
+    std::optional<std::vector<std::string>> test_headers_;
+};
+
+// Steps 2 and 3 for the hook word `hook`, which starts at `word_begin` in the
+// masked code of `file`, declared as `shape` (nothing when coverage.tsv names
+// no declaration that reads). `row` holds the hit and via cells; the rows
+// returned fill the rest. The replacement is the first argument of the call
+// the word makes. When no "(" follows the word, the word is the first
+// argument of a call that installs a ScopedHook (ScopedHook(...), an
+// .emplace(...), or the initialiser of a member the file or its pair declares
+// as a ScopedHook or std::optional<ScopedHook>), and the replacement is that
+// call's next argument; any other such word is passed on with no
+// replacement. A replacement that is a lambda is sorted by its body (the
+// body cell names its file and the lines of its braces). One that calls a
+// helper is sorted by the lambda the helper returns, found in the hit's file,
+// its pair, then the copy's tests/ headers. One that is a parameter of the
+// function around the hit gives one row per call of that function in the
+// copy's tests/, each with that call's place as its via cell, sorted by the
+// argument the call hands; a call already followed is not followed again.
+std::vector<HitRow> sort_hit(KindsCopy& copy, const CopyFile& file, size_t word_begin, const std::string& hook,
+                             const std::optional<HookShape>& shape, HitRow row);
+
+// Step 1 and on for the hit line `line` (from 1) of the copy file `path`:
+// the first hook word on the line (hook_word_in), its declaration read at
+// the place `declared_at` (coverage.tsv's name to "<path>:<line>") gives,
+// through the copy's aliases, then sort_hit. A line with no hook word is
+// step 4's, which this does not read yet: it is one unsorted row.
+std::vector<HitRow> sort_hit_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
+                                  const std::string& path, int line);
+
+// The distinct hit lines of `seams` (a seams.tsv: hit_file, hit_line), by
+// file in byte order and then line, each through sort_hit_line with
+// `coverage` (a coverage.tsv: name, declared_at). `hit_lines` gets the count
+// of lines read. Throws std::invalid_argument when a column is missing or a
+// hit_line is not a line number.
+std::vector<HitRow> sort_seam_hits(KindsCopy& copy, const Table& seams, const Table& coverage,
+                                   size_t& hit_lines);
+
+// The files changed between kKindsBase and `at` in `repo`, as git's diff of
+// the two names them.
+std::set<std::string> changed_since_base(Repo& repo, const std::string& at);
 
 // Whether a matched.tsv "newest copy" cell (blind_records.h,
 // NewestPick::newest) names one of a test's newest records, alone ("yes") or

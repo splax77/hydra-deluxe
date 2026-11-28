@@ -1,13 +1,20 @@
 #include "blind_kinds.h"
 
 #include <algorithm>
+#include <charconv>
+#include <regex>
 #include <stdexcept>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
+#include "blind_formats.h"
 #include "blind_records.h"
 #include "core/strutil.h"
+#include "core/winstr.h"
 #include "definitions.h"
+#include "git_text.h"
+#include "range.h"
 #include "text.h"
 
 namespace precheck {
@@ -240,6 +247,22 @@ std::string param_name(const std::string& param) {
     return last;
 }
 
+// `s` trimmed, each run of white space inside it one space.
+std::string one_space(const std::string& s) {
+    std::string out;
+    bool gap = false;
+    for (const char c : s) {
+        if (hydra::is_ascii_space(c)) {
+            gap = !out.empty();
+            continue;
+        }
+        if (gap) out += ' ';
+        gap = false;
+        out += c;
+    }
+    return out;
+}
+
 }  // namespace
 
 const char* outcome_name(HitOutcome outcome) {
@@ -390,15 +413,16 @@ std::optional<HookShape> read_hook_declaration(const std::string& code, int line
         const std::string name = param_name(type);
         if (!name.empty()) type = hydra::trim(type.substr(0, type.size() - name.size()));
         shape.param_is_function = is_function_type(type, aliases);
+        shape.first_type = param_type_text(one_space(params[0]));
     }
     return shape;
 }
 
-std::optional<HitOutcome> sort_by_type(const HookShape& hook, const std::string& argument) {
-    if (!hook.has_param && !hook.returns_void) return HitOutcome::ReplacesNothing;
-    if (hydra::starts_with(hook.name, "fail_")) return HitOutcome::ForcedFailure;
-    if (hydra::trim(argument) == "{}") return HitOutcome::ReplacesNothing;
-    if (hook.has_param && !hook.param_is_function) return HitOutcome::FakeData;
+std::optional<TypeSort> sort_by_type(const HookShape& hook, const std::string& argument) {
+    if (!hook.has_param && !hook.returns_void) return TypeSort{HitOutcome::ReplacesNothing, "a getter"};
+    if (hydra::starts_with(hook.name, "fail_")) return TypeSort{HitOutcome::ForcedFailure, "a fail_ switch"};
+    if (hydra::trim(argument) == "{}") return TypeSort{HitOutcome::ReplacesNothing, "the hook is cleared with {}"};
+    if (hook.has_param && !hook.param_is_function) return TypeSort{HitOutcome::FakeData, "a plain value"};
     return std::nullopt;
 }
 
@@ -557,7 +581,7 @@ BodySort sort_body(const std::string& code, const Lambda& lambda, const std::str
         r.note = "it throws and does more, with no wait";
     } else {
         r.outcome = HitOutcome::MidStep;
-        r.note = "a body that returns no value and neither waits nor throws";
+        r.note = "a void body that neither waits nor throws";
     }
     for (const auto& m : marks) r.mark += (r.mark.empty() ? "" : "; ") + m;
     return r;
@@ -592,48 +616,336 @@ std::optional<Lambda> helper_lambda(const std::string& code, const std::string& 
     return std::nullopt;
 }
 
-BodySort sort_hit(const std::string& code, size_t word_end, const HookShape& hook,
-                  bool scoped_hook, const std::set<std::string>& defined,
-                  const std::vector<std::string>& helper_files) {
-    BodySort r;
-    const size_t next = skip_space(code, word_end);
-    if (next < code.size() && code[next] == ',' && !scoped_hook) {
-        r.note = "the hook is passed on as an argument, with no replacement beside it";
-        return r;
-    }
-    const auto span = replacement_text(code, word_end);
-    if (!span) {
-        r.note = "no replacement follows the hook";
-        return r;
-    }
-    const auto parts = split_top(code.substr(span->first, span->second - span->first), ',', false);
-    const std::string arg = parts.empty() ? std::string() : parts[0];
-    if (const auto settled = sort_by_type(hook, arg)) {
-        r.outcome = *settled;
-        r.note = "the hook's type settles it";
-        return r;
-    }
-    const size_t first = skip_space(code, span->first);
-    if (first < span->second && code[first] == '[') {
-        if (const auto lam = read_lambda(code, first)) return sort_body(code, *lam, hook.name, defined);
-        r.note = "the replacement does not read as a lambda: " + arg;
-        return r;
-    }
-    const auto call = whole_call(arg);
-    if (call && call->name.find("::") == std::string::npos) {
-        if (const auto lam = helper_lambda(code, call->name)) {
-            return sort_body(code, *lam, hook.name, defined);
+namespace {
+
+using Span = std::pair<size_t, size_t>;
+
+// The offset of the "(", "[" or "{" left open at `pos` in `code`, or nothing.
+std::optional<size_t> open_before(const std::string& code, size_t pos) {
+    int depth = 0;
+    for (size_t j = pos; j > 0; --j) {
+        const char c = code[j - 1];
+        if (is_closer(c)) {
+            ++depth;
+        } else if (closer_of(c)) {
+            if (depth == 0) return j - 1;
+            --depth;
         }
-        for (const auto& other : helper_files) {
-            if (const auto lam = helper_lambda(other, call->name)) {
-                return sort_body(other, *lam, hook.name, defined);
+    }
+    return std::nullopt;
+}
+
+// The first "," in [from, to) of `code` outside every bracket opened in that
+// span, or `to` when there is none.
+size_t top_comma(const std::string& code, size_t from, size_t to) {
+    int depth = 0;
+    for (size_t j = from; j < to; ++j) {
+        const char c = code[j];
+        if (closer_of(c)) ++depth;
+        else if (is_closer(c)) --depth;
+        else if (c == ',' && depth == 0) return j;
+    }
+    return to;
+}
+
+// The spans of the arguments inside the brackets at `open` and `close`; none
+// for an empty call.
+std::vector<Span> argument_spans(const std::string& code, size_t open, size_t close) {
+    std::vector<Span> out;
+    for (size_t from = open + 1;;) {
+        const size_t comma = top_comma(code, from, close);
+        out.emplace_back(from, comma);
+        if (comma >= close) break;
+        from = comma + 1;
+    }
+    if (out.size() == 1 && hydra::trim(code.substr(open + 1, close - open - 1)).empty()) out.clear();
+    return out;
+}
+
+HitRow unsorted(HitRow row, std::string note) {
+    row.outcome = outcome_name(HitOutcome::Unsorted);
+    row.note = std::move(note);
+    return row;
+}
+
+// For a hook word at `pos` that no "(" follows: the span of the next argument
+// of the ScopedHook-installing call the word is the first argument of (an
+// empty span at its ")" when it has none), or nothing.
+std::optional<Span> wrapped_replacement(KindsCopy& copy, const CopyFile& f, size_t pos) {
+    const std::string& code = f.view.code;
+    const auto open = open_before(code, pos);
+    if (!open || (code[*open] != '(' && code[*open] != '{')) return std::nullopt;
+    const auto close = close_bracket(code, *open);
+    if (!close) return std::nullopt;
+    const size_t first_end = top_comma(code, *open + 1, *close);
+    if (pos >= first_end) return std::nullopt;
+    size_t k = *open;
+    while (k > 0 && hydra::is_ascii_space(code[k - 1])) --k;
+    const std::string ident = word_before(code, k);
+    if (ident.empty() || !ident_start(ident[0])) return std::nullopt;
+    size_t a = k - ident.size();
+    while (a > 0 && hydra::is_ascii_space(code[a - 1])) --a;
+    bool ok = ident == "ScopedHook" || ident == "emplace" || word_before(code, a) == "ScopedHook";
+    if (!ok) {
+        // A member's initialiser: the member is declared as a ScopedHook.
+        const std::regex decl("(?:std::optional\\s*<\\s*ScopedHook\\s*>|ScopedHook)\\s+" + ident + "\\s*;");
+        std::vector<const CopyFile*> files{&f};
+        for (const std::string& p : copy.paired(f.path)) files.push_back(copy.file(p));
+        for (const CopyFile* g : files) ok = ok || (g && std::regex_search(g->view.code, decl));
+    }
+    if (!ok) return std::nullopt;
+    if (first_end >= *close) return Span{*close, *close};
+    return Span{first_end + 1, top_comma(code, first_end + 1, *close)};
+}
+
+// `row` sorted by the body of `lam`, read in `g`.
+HitRow sorted_by_body(const CopyFile& g, const Lambda& lam, const std::string& hook, HitRow row) {
+    row.body = g.path + ":" + std::to_string(g.view.line_of(lam.body_begin - 1)) + "-" +
+               std::to_string(g.view.line_of(lam.body_end));
+    const BodySort s = sort_body(g.view.code, lam, hook, g.defined);
+    row.outcome = outcome_name(s.outcome);
+    row.mark = s.mark;
+    row.note = s.note;
+    return row;
+}
+
+bool is_identifier(const std::string& s) {
+    if (s.empty() || !ident_start(s[0])) return false;
+    return std::all_of(s.begin(), s.end(), word_char);
+}
+
+std::vector<HitRow> sort_replacement(KindsCopy& copy, const CopyFile& f, Span span, const std::string& hook,
+                                     const HitRow& row, std::set<std::string>& followed);
+
+// The replacement `name` is a parameter of the function around `line` of
+// `f`: one row per call of that function in the copy's tests/.
+std::vector<HitRow> per_caller(KindsCopy& copy, const CopyFile& f, int line, const std::string& name,
+                               const std::string& hook, const HitRow& row, std::set<std::string>& followed) {
+    const Definition* around = nullptr;
+    for (const Definition& d : f.defs) {
+        if (!d.lambda && d.line <= line && line <= d.last_line) {
+            around = &d;
+            break;
+        }
+    }
+    if (!around) return {unsorted(row, name + " is not a parameter of a function around it")};
+    const std::string& code = f.view.code;
+    const std::string& fn = around->name;
+    std::optional<size_t> index;
+    for (size_t at = code.find(fn, f.view.line_starts[around->line - 1]); at != std::string::npos && !index;
+         at = code.find(fn, at + 1)) {
+        const size_t open = skip_space(code, at + fn.size());
+        if (!word_at(code, at, fn) || open >= code.size() || code[open] != '(') continue;
+        const auto close = close_bracket(code, open);
+        if (!close) break;
+        const auto params = split_top(code.substr(open + 1, *close - open - 1), ',', true);
+        for (size_t i = 0; i < params.size(); ++i) {
+            if (param_name(params[i]) == name) {
+                index = i;
+                break;
             }
         }
-        r.note = "no helper named " + call->name + " that returns a lambda was found";
-        return r;
+        break;
     }
-    r.note = "the replacement is neither a lambda nor a helper call: " + arg;
-    return r;
+    if (!index) return {unsorted(row, name + " is a variable, not a parameter of " + fn)};
+
+    std::vector<HitRow> rows;
+    for (const std::string& p : copy.cpp_files_under("tests")) {
+        const CopyFile* g = copy.file(p);
+        if (!g) continue;
+        const std::string& gc = g->view.code;
+        for (size_t i = gc.find(fn); i != std::string::npos; i = gc.find(fn, i + 1)) {
+            const size_t open = skip_space(gc, i + fn.size());
+            if (!word_at(gc, i, fn) || open >= gc.size() || gc[open] != '(') continue;
+            const int ln = g->view.line_of(i);
+            if (p == f.path && ln == around->line) continue;  // the definition itself
+            const auto close = close_bracket(gc, open);
+            if (!close) continue;
+            const std::vector<Span> args = argument_spans(gc, open, *close);
+            if (*index >= args.size()) continue;
+            const std::string via = p + ":" + std::to_string(ln);
+            if (!followed.insert(via).second) continue;
+            HitRow r;
+            r.hit = row.hit;
+            r.via = via;
+            r.hook = row.hook;
+            r.declared = row.declared;
+            for (HitRow& x : sort_replacement(copy, *g, args[*index], hook, r, followed)) rows.push_back(std::move(x));
+        }
+    }
+    if (rows.empty()) return {unsorted(row, name + " is a parameter of " + fn + ", which no test calls")};
+    return rows;
+}
+
+// Step 3 for the replacement at `span` of `f`'s masked code.
+std::vector<HitRow> sort_replacement(KindsCopy& copy, const CopyFile& f, Span span, const std::string& hook,
+                                     const HitRow& row, std::set<std::string>& followed) {
+    const std::string& code = f.view.code;
+    const std::string e = hydra::trim(code.substr(span.first, span.second - span.first));
+    const std::string inner = strip_move(e);
+    size_t start = skip_space(code, span.first);
+    if (inner != e && !inner.empty()) start = code.find(inner, start);
+    if (hydra::starts_with(inner, "[")) {
+        if (const auto lam = read_lambda(code, start)) return {sorted_by_body(f, *lam, hook, row)};
+        return {unsorted(row, "the lambda's body cannot be matched")};
+    }
+    if (const auto call = whole_call(inner)) {
+        const size_t colon = call->name.rfind("::");
+        const std::string name = colon == std::string::npos ? call->name : call->name.substr(colon + 2);
+        std::vector<std::string> places{f.path};
+        for (const std::string& p : copy.paired(f.path)) places.push_back(p);
+        for (const std::string& p : copy.test_headers()) {
+            if (std::find(places.begin(), places.end(), p) == places.end()) places.push_back(p);
+        }
+        bool defined = false;
+        for (const std::string& p : places) {
+            const CopyFile* g = copy.file(p);
+            if (!g) continue;
+            defined = defined || g->defined.count(name) != 0;
+            if (const auto lam = helper_lambda(g->view.code, name)) return {sorted_by_body(*g, *lam, hook, row)};
+        }
+        return {unsorted(row, defined ? "the helper " + name + " returns no lambda"
+                                      : "the helper " + name + " has no definition that returns a lambda in reach")};
+    }
+    if (is_identifier(inner)) return per_caller(copy, f, f.view.line_of(start), inner, hook, row, followed);
+    return {unsorted(row, "the replacement is neither a lambda, a helper call nor a parameter: " + one_space(inner))};
+}
+
+// The folder `real` (the copy path `rel`) walked as cpp_files_under says.
+void walk_cpp(const std::string& real, const std::string& rel, std::vector<std::string>& out) {
+    std::vector<hydra::DirEntry> entries = hydra::list_dir(real);
+    std::sort(entries.begin(), entries.end(),
+              [](const hydra::DirEntry& a, const hydra::DirEntry& b) { return a.name < b.name; });
+    for (const auto& e : entries) {
+        if (!e.is_dir && is_cpp(rel + "/" + e.name)) out.push_back(rel + "/" + e.name);
+    }
+    for (const auto& e : entries) {
+        if (e.is_dir) walk_cpp(hydra::join_folder(real, e.name), rel + "/" + e.name, out);
+    }
+}
+
+bool is_cpp_header(const std::string& path) { return is_cpp(path) && !is_cpp_implementation(path); }
+
+// The line number `text` names, or nothing when it is not one.
+std::optional<int> line_number_of(const std::string& text) {
+    int n = 0;
+    const auto [end, err] = std::from_chars(text.data(), text.data() + text.size(), n);
+    if (text.empty() || err != std::errc() || end != text.data() + text.size() || n < 1) return std::nullopt;
+    return n;
+}
+
+}  // namespace
+
+KindsCopy::KindsCopy(std::string root) : root_(std::move(root)) {}
+
+const CopyFile* KindsCopy::file(const std::string& path) {
+    auto it = files_.find(path);
+    if (it == files_.end()) {
+        std::optional<CopyFile> got;
+        const auto real = copy_file(root_, "code/" + path);
+        if (real && hydra::file_exists_utf8(*real) && !hydra::is_directory_utf8(*real)) {
+            CopyFile f;
+            f.path = path;
+            f.view = make_view(tip_text_form(hydra::read_file_text(*real)), view_lang(path));
+            if (is_cpp(path)) f.defs = definitions(f.view, path, true);
+            for (const Definition& d : f.defs) f.defined.insert(d.name);
+            got = std::move(f);
+        }
+        it = files_.emplace(path, std::move(got)).first;
+    }
+    return it->second ? &*it->second : nullptr;
+}
+
+std::vector<std::string> KindsCopy::cpp_files_under(const std::string& folder) {
+    const auto real = copy_file(root_, "code/" + folder);
+    if (!real || !hydra::is_directory_utf8(*real))
+        throw std::invalid_argument("the copy has no code/" + folder + " folder: " + root_);
+    std::vector<std::string> out;
+    walk_cpp(*real, folder, out);
+    return out;
+}
+
+const std::map<std::string, std::string>& KindsCopy::aliases() {
+    if (!aliases_) {
+        std::map<std::string, std::string> all;
+        for (const std::string& p : cpp_files_under("src")) {
+            if (!is_cpp_header(p)) continue;
+            if (const CopyFile* f = file(p)) {
+                for (const auto& [name, type] : using_aliases(f->view.code)) all.emplace(name, one_space(type));
+            }
+        }
+        aliases_ = std::move(all);
+    }
+    return *aliases_;
+}
+
+const std::vector<std::string>& KindsCopy::test_headers() {
+    if (!test_headers_) {
+        std::vector<std::string> out;
+        for (const std::string& p : cpp_files_under("tests"))
+            if (is_cpp_header(p)) out.push_back(p);
+        test_headers_ = std::move(out);
+    }
+    return *test_headers_;
+}
+
+std::vector<std::string> KindsCopy::paired(const std::string& path) {
+    if (!is_cpp(path)) return {};
+    const size_t dot = path.rfind('.');
+    const std::string other = path.substr(0, dot) + (is_cpp_header(path) ? ".cpp" : ".h");
+    if (!file(other)) return {};
+    return {other};
+}
+
+std::vector<HitRow> sort_hit(KindsCopy& copy, const CopyFile& file, size_t word_begin, const std::string& hook,
+                             const std::optional<HookShape>& shape, HitRow row) {
+    row.hook = hook;
+    const std::string& code = file.view.code;
+    const size_t after = skip_space(code, word_begin + hook.size());
+    std::optional<Span> repl;
+    if (after < code.size() && code[after] == '(') {
+        if (const auto close = close_bracket(code, after)) repl = Span{after + 1, top_comma(code, after + 1, *close)};
+    } else {
+        repl = wrapped_replacement(copy, file, word_begin);
+        if (!repl) return {unsorted(row, "the hook word is passed as an argument, not called")};
+    }
+    if (!shape) return {unsorted(row, "coverage.tsv gives no declaration that can be read")};
+    row.declared = shape->first_type.empty() ? std::string("(no parameter)") : shape->first_type;
+    const std::string resolved =
+        shape->first_type.empty() ? std::string() : declared_type_text(shape->first_type, copy.aliases()).second;
+    const std::string arg = repl ? hydra::trim(code.substr(repl->first, repl->second - repl->first)) : std::string();
+    if (const auto settled = sort_by_type(*shape, arg)) {
+        // A getter, a fail_ switch and a cleared hook show the type as declared.
+        if (settled->outcome == HitOutcome::FakeData && !resolved.empty()) row.declared = resolved;
+        row.outcome = outcome_name(settled->outcome);
+        row.note = settled->note;
+        return {row};
+    }
+    if (!resolved.empty()) row.declared = resolved;
+    if (!repl) return {unsorted(row, "no replacement follows the hook")};
+    std::set<std::string> followed;
+    return sort_replacement(copy, file, *repl, hook, row, followed);
+}
+
+std::vector<HitRow> sort_hit_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
+                                  const std::string& path, int line) {
+    HitRow row;
+    row.hit = path + ":" + std::to_string(line);
+    const CopyFile* f = copy.file(path);
+    if (!f) return {unsorted(row, "file not in the copy")};
+    if (line < 1 || line > f->view.line_count()) return {unsorted(row, "the file has no such line")};
+    const auto word = hook_word_in(f->view.line(f->view.code, line));
+    if (!word) return {unsorted(row, "no hook word on the line; step 4, which reads such lines, is not built")};
+    std::optional<HookShape> shape;
+    if (const auto it = declared_at.find(word->second); it != declared_at.end()) {
+        const size_t colon = it->second.rfind(':');
+        if (colon != std::string::npos) {
+            const CopyFile* d = copy.file(it->second.substr(0, colon));
+            const auto n = line_number_of(it->second.substr(colon + 1));
+            if (d && n) shape = read_hook_declaration(d->view.code, *n, word->second, copy.aliases());
+        }
+    }
+    return sort_hit(copy, *f, f->view.line_starts[line - 1] + word->first, word->second, shape, std::move(row));
 }
 
 namespace {
@@ -1107,6 +1419,36 @@ std::string kinds_summary(size_t hit_lines, const std::vector<HitRow>& rows) {
         if (outcomes.size() > 1) ++split;
     out += "hit lines with more than one outcome: " + std::to_string(split) + "\n";
     out += "marked rows: " + std::to_string(marked) + "\n";
+    return out;
+}
+
+std::vector<HitRow> sort_seam_hits(KindsCopy& copy, const Table& seams, const Table& coverage,
+                                   size_t& hit_lines) {
+    const size_t s_file = need_column(seams, "hit_file", "seams.tsv");
+    const size_t s_line = need_column(seams, "hit_line", "seams.tsv");
+    const size_t c_name = need_column(coverage, "name", "coverage.tsv");
+    const size_t c_at = need_column(coverage, "declared_at", "coverage.tsv");
+    std::map<std::string, std::string> declared_at;
+    for (size_t r = 0; r < coverage.rows.size(); ++r) declared_at[coverage.cell(r, c_name)] = coverage.cell(r, c_at);
+    std::set<std::pair<std::string, int>> lines;
+    for (size_t r = 0; r < seams.rows.size(); ++r) {
+        const std::string& cell = seams.cell(r, s_line);
+        const auto n = line_number_of(cell);
+        if (!n) throw std::invalid_argument("seams.tsv's hit_line is not a line number: " + cell);
+        lines.emplace(seams.cell(r, s_file), *n);
+    }
+    hit_lines = lines.size();
+    std::vector<HitRow> rows;
+    for (const auto& [path, line] : lines) {
+        for (HitRow& row : sort_hit_line(copy, declared_at, path, line)) rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
+std::set<std::string> changed_since_base(Repo& repo, const std::string& at) {
+    std::set<std::string> out;
+    for (const std::string& line : repo.git({"diff", "--name-only", kKindsBase, at}))
+        if (!line.empty()) out.insert(line);
     return out;
 }
 
