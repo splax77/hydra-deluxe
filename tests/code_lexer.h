@@ -65,6 +65,24 @@ inline size_t quoted_end(const std::string& t, size_t open, char q) {
     return i;
 }
 
+// The end of the line that holds `i`: the index of its newline, or the end of
+// the text.
+inline size_t line_end(const std::string& t, size_t i) {
+    const size_t e = t.find('\n', i);
+    return e == std::string::npos ? t.size() : e;
+}
+
+// The end of a // or /* */ comment that starts at `i`, which C++ and
+// TypeScript share: the end of its line, one past its "*/", or the end of the
+// text when a /* never closes. Returns `i` when no comment starts there.
+inline size_t slash_comment_end(const std::string& t, size_t i) {
+    if (t[i] != '/' || i + 1 >= t.size()) return i;
+    if (t[i + 1] == '/') return line_end(t, i);
+    if (t[i + 1] != '*') return i;
+    const size_t e = t.find("*/", i + 2);
+    return e == std::string::npos ? t.size() : e + 2;
+}
+
 inline bool is_raw_prefix(const std::string& id) {
     return id == "R" || id == "u8R" || id == "LR" || id == "uR" || id == "UR";
 }
@@ -78,21 +96,11 @@ inline std::vector<Piece> split_cpp(const std::string& t) {
     };
     while (i < t.size()) {
         const char c = t[i];
-        const char n = i + 1 < t.size() ? t[i + 1] : '\0';
-        if (c == '/' && n == '/') {
+        const size_t comment_end = slash_comment_end(t, i);
+        if (comment_end != i) {
             flush_code(i);
-            size_t e = t.find('\n', i);
-            if (e == std::string::npos) e = t.size();
-            add(out, Kind::Comment, i, e);
-            i = code_from = e;
-            continue;
-        }
-        if (c == '/' && n == '*') {
-            flush_code(i);
-            size_t e = t.find("*/", i + 2);
-            e = e == std::string::npos ? t.size() : e + 2;
-            add(out, Kind::Comment, i, e);
-            i = code_from = e;
+            add(out, Kind::Comment, i, comment_end);
+            i = code_from = comment_end;
             continue;
         }
         if (ident_char(c)) {
@@ -266,13 +274,6 @@ std::vector<Piece> split_by_piece(const std::string& t, PieceAt piece_at) {
     return out;
 }
 
-// The end of the line that holds `i`: the index of its newline, or the end of
-// the text.
-inline size_t line_end(const std::string& t, size_t i) {
-    const size_t e = t.find('\n', i);
-    return e == std::string::npos ? t.size() : e;
-}
-
 inline std::vector<Piece> split_powershell(const std::string& t) {
     return split_by_piece(t, [](const std::string& s, size_t i, Kind& kind) -> size_t {
         const char c = s[i];
@@ -420,20 +421,11 @@ inline std::vector<Piece> split_typescript(const std::string& t) {
     };
     while (i < t.size()) {
         const char c = t[i];
-        const char n = i + 1 < t.size() ? t[i + 1] : '\0';
-        if (c == '/' && n == '/') {
+        const size_t comment_end = slash_comment_end(t, i);
+        if (comment_end != i) {
             flush_code(i);
-            const size_t e = line_end(t, i);
-            add(out, Kind::Comment, i, e);
-            i = code_from = e;
-            continue;
-        }
-        if (c == '/' && n == '*') {
-            flush_code(i);
-            size_t e = t.find("*/", i + 2);
-            e = e == std::string::npos ? t.size() : e + 2;
-            add(out, Kind::Comment, i, e);
-            i = code_from = e;
+            add(out, Kind::Comment, i, comment_end);
+            i = code_from = comment_end;
             continue;
         }
         if (c == '/' && ts_regex_starts(t, i)) {

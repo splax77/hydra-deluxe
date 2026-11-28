@@ -420,7 +420,8 @@ nlohmann::json kit_methods() {
 }
 
 // `text` with the literal `name` taken out of its ALLOWED_CALLS list, along
-// with the comma and space after it.
+// with the comma and spaces after it. Line breaks stay, so every later line
+// keeps its number.
 std::string without_listed(const std::string& text, const std::string& name) {
     std::smatch m;
     REQUIRE(std::regex_search(text, m, allowed_list()));
@@ -428,7 +429,7 @@ std::string without_listed(const std::string& text, const std::string& name) {
     const size_t at = body.find("\"" + name + "\"");
     REQUIRE(at != std::string::npos);
     size_t e = at + name.size() + 2;
-    while (e < body.size() && (body[e] == ',' || body[e] == ' ' || body[e] == '\r' || body[e] == '\n')) ++e;
+    while (e < body.size() && (body[e] == ',' || body[e] == ' ')) ++e;
     body.erase(at, e - at);
     return text.substr(0, static_cast<size_t>(m.position(1))) + body +
            text.substr(static_cast<size_t>(m.position(1) + m.length(1)));
@@ -725,8 +726,12 @@ TEST_CASE("ch agents: a lookup by a name of non-ASCII letters reads the whole na
     // name, on its own line.
     for (Agent& a : all)
         if (a.name == kKitAgent) a.text = without_listed(kit, literal);
-    CHECK(only(all, kKitAgent) == std::vector<std::string>{kKitAgent + ":" + std::to_string(line_number(kit, dot)) +
-                                                           ": " + literal + " is not in kit.ts's ALLOWED_CALLS"});
+    const std::vector<std::string> found = only(all, kKitAgent);
+    std::string shown;
+    for (const std::string& f : found) shown += f + "\n";
+    INFO("findings:\n" << shown);
+    CHECK(found == std::vector<std::string>{kKitAgent + ":" + std::to_string(line_number(kit, dot)) + ": " + literal +
+                                            " is not in kit.ts's ALLOWED_CALLS"});
 }
 
 TEST_CASE("ch agents: no agent stops the game's world") {
