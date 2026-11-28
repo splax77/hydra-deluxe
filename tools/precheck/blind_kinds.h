@@ -18,6 +18,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "blind_grade.h"
@@ -337,18 +338,29 @@ private:
 std::vector<HitRow> sort_hit(KindsCopy& copy, const CopyFile& file, size_t word_begin, const std::string& hook,
                              const std::optional<HookShape>& shape, HitRow row);
 
+// The hit lines of a seams.tsv, as (file, line), in that order.
+using HitLines = std::set<std::pair<std::string, int>>;
+
 // Step 1 and on for the hit line `line` (from 1) of the copy file `path`:
 // the first hook word on the line (hook_word_in), its declaration read at
 // the place `declared_at` (coverage.tsv's name to "<path>:<line>") gives,
-// through the copy's aliases, then sort_hit. A line with no hook word is
-// step 4's. A selected-> assignment is fake data. A ScopedHook statement
-// whose hook word sits on a later line is that line's rows, with this line as
-// their hit and the later line as their via cell; a line is followed this way
-// only so far, then is one unsorted row. A ScopedHook member, a ScopedHook
-// helper and a wrapper need the copy's top-level definitions, which this file
-// does not read yet: each is one unsorted row that says so.
+// through the copy's aliases, then sort_hit.
+//
+// A line with no hook word is step 4's: it takes the rows of the line it
+// belongs to, with this line as their hit and that line as their via cell. A
+// selected-> assignment is fake data with no hook. A ScopedHook member goes
+// to its initialiser (in the unit around it, or the same-named unit of the
+// paired file that names it with "::", such as a constructor or an
+// .emplace); a ScopedHook function header or `ScopedHook x = helper(...)` to
+// the hook word of the helper's `return ScopedHook(<hook>, ...)`; any other
+// ScopedHook statement to its first hook word, on a later line. A line that
+// declares a variable of a type (step 5, a wrapper) takes the rows of each
+// line of `hit_lines` inside the type's definition and the paired file's
+// units that name it with "::", each once. Definitions are the copy's
+// top_units (CopyFile::units). A line is followed only so far, then is one
+// unsorted row.
 std::vector<HitRow> sort_hit_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
-                                  const std::string& path, int line);
+                                  const HitLines& hit_lines, const std::string& path, int line);
 
 // The distinct hit lines of `seams` (a seams.tsv: hit_file, hit_line), by
 // file in byte order and then line, each through sort_hit_line with

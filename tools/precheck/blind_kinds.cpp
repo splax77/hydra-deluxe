@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 
 #include "blind_formats.h"
@@ -847,7 +848,10 @@ const CopyFile* KindsCopy::file(const std::string& path) {
             CopyFile f;
             f.path = path;
             f.view = make_view(tip_text_form(hydra::read_file_text(*real)), view_lang(path));
-            if (is_cpp(path)) f.defs = definitions(f.view, path, true);
+            if (is_cpp(path)) {
+                f.defs = definitions(f.view, path, true);
+                f.units = top_units(f.view, path, 0, test_cases(f.view.raw, path));
+            }
             for (const Definition& d : f.defs) f.defined.insert(d.name);
             got = std::move(f);
         }
@@ -935,8 +939,76 @@ namespace {
 // to itself; the depth is the one the K1 task's brief set.
 constexpr int kMaxFollow = 6;
 
-std::vector<HitRow> sort_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
-                              const std::string& path, int line, int depth, const std::string& via);
+// What every followed line is read against: the copy, coverage.tsv's
+// declarations and seams.tsv's hit lines.
+struct Follow {
+    KindsCopy& copy;
+    const std::map<std::string, std::string>& declared_at;
+    const HitLines& hit_lines;
+};
+
+std::vector<HitRow> sort_line(const Follow& fo, const std::string& path, int line, int depth, const std::string& via);
+
+// The flags that let a search from offset `a` see the character before it,
+// so a \b there reads the word it would cut.
+std::regex_constants::match_flag_type from_at(size_t a) {
+    return a > 0 ? std::regex_constants::match_prev_avail : std::regex_constants::match_default;
+}
+
+// The offsets of `u`, a unit of `f`: the start of its first line to the end
+// of its last.
+Span unit_span(const CopyFile& f, const Unit& u) {
+    const size_t a = f.view.line_starts[static_cast<size_t>(u.start - 1)];
+    const size_t b = f.view.line_starts[static_cast<size_t>(u.end - 1)] + f.view.line(f.view.code, u.end).size();
+    return {a, b};
+}
+
+// The unit of `f` that holds line `line`, or null.
+const Unit* unit_at(const CopyFile& f, int line) {
+    for (const Unit& u : f.units)
+        if (u.start <= line && line <= u.end) return &u;
+    return nullptr;
+}
+
+// Whether `head`, a definition's text before its "{" and first ";", names
+// `name`: as a call (a "(" after it, and no word character, ".", ">" or ":"
+// just before it), or after a leading "struct" or "class". A head such as
+// "std::function<void()> name(" is named here, though top_units names it by
+// its first call.
+bool head_names(const std::string& head, const std::string& name) {
+    static const std::regex type_head(R"(^\s*(?:struct|class)\s+(\w+))");
+    std::smatch m;
+    if (std::regex_search(head, m, type_head) && m[1].str() == name) return true;
+    for (size_t i = head.find(name); i != std::string::npos; i = head.find(name, i + 1)) {
+        const char before = i > 0 ? head[i - 1] : ' ';
+        if (word_char(before) || before == '.' || before == '>' || before == ':') continue;
+        const size_t k = skip_space(head, i + name.size());
+        if (k < head.size() && head[k] == '(') return true;
+    }
+    return false;
+}
+
+// The definitions with a body named `name` (head_names), in `near`, its
+// paired file, then the copy's tests/ headers, each file once.
+std::vector<std::pair<const CopyFile*, const Unit*>> find_units(KindsCopy& copy, const std::string& name,
+                                                                const std::string& near) {
+    std::vector<std::string> places{near};
+    for (const std::string& p : copy.paired(near)) places.push_back(p);
+    for (const std::string& p : copy.test_headers())
+        if (std::find(places.begin(), places.end(), p) == places.end()) places.push_back(p);
+    std::vector<std::pair<const CopyFile*, const Unit*>> out;
+    for (const std::string& p : places) {
+        const CopyFile* g = copy.file(p);
+        if (!g) continue;
+        for (const Unit& u : g->units) {
+            const size_t brace = u.code.find('{');
+            if (brace == std::string::npos) continue;
+            const std::string head = u.code.substr(0, brace);
+            if (u.name == name || head_names(head.substr(0, head.find(';')), name)) out.emplace_back(g, &u);
+        }
+    }
+    return out;
+}
 
 // The code of the statement that starts at the start of line `line` of `f`:
 // up to its ";" outside every bracket, or to the bracket that closes one
@@ -968,17 +1040,133 @@ std::vector<HitRow> as_rows_of(const std::string& hit, const std::string& via, s
     return rows;
 }
 
+// The hook word `first` names, an argument with any namespace qualifier, or
+// empty when what is left is not one whole hook word.
+std::string hook_word_of(const std::string& first) {
+    const size_t colon = first.rfind("::");
+    std::string word = colon == std::string::npos ? first : first.substr(colon + 2);
+    return is_identifier(word) && is_hook_word(word) ? word : std::string();
+}
+
+// The ScopedHook member `name`, declared on `line` of `f`, takes the rows of
+// its initialiser's hook: an initialiser or .emplace of that name in the unit
+// around the line, or in a unit of the paired file with the same name that
+// names it with "::" (a constructor defined in the class's .cpp).
+std::vector<HitRow> member(const Follow& fo, const CopyFile& f, int line, const std::string& name, int depth,
+                           HitRow row) {
+    const std::regex init("\\b" + name + "\\s*(?:\\.emplace\\s*\\(|[({])");
+    std::vector<std::pair<const CopyFile*, Span>> places;
+    if (const Unit* u = unit_at(f, line)) {
+        places.emplace_back(&f, unit_span(f, *u));
+        const std::regex qualified("\\b" + u->name + "\\s*::");
+        for (const std::string& p : fo.copy.paired(f.path)) {
+            const CopyFile* g = fo.copy.file(p);
+            if (!g) continue;
+            for (const Unit& gu : g->units)
+                if (gu.name == u->name && std::regex_search(gu.code, qualified)) places.emplace_back(g, unit_span(*g, gu));
+        }
+    }
+    for (const auto& [g, span] : places) {
+        const std::string& code = g->view.code;
+        for (std::sregex_iterator it(code.begin() + span.first, code.begin() + span.second, init, from_at(span.first)),
+             end;
+             it != end; ++it) {
+            const size_t at = span.first + static_cast<size_t>(it->position(0));
+            const int ln = g->view.line_of(at);
+            if (g == &f && ln == line) continue;
+            const size_t open = at + static_cast<size_t>(it->length(0)) - 1;
+            const auto close = close_bracket(code, open);
+            if (!close) continue;
+            const std::vector<Span> args = argument_spans(code, open, *close);
+            if (args.empty()) continue;
+            const std::string first = hydra::trim(code.substr(args[0].first, args[0].second - args[0].first));
+            const std::string word = hook_word_of(first);
+            if (word.empty() || !fo.declared_at.count(word)) {
+                if (row.via.empty()) row.via = g->path + ":" + std::to_string(ln);
+                return {unsorted(row, "the member's initialiser gives it " + first + ", not a hook word")};
+            }
+            const int target = g->view.line_of(code.find(word, args[0].first));
+            return as_rows_of(row.hit, row.via, sort_line(fo, g->path, target, depth + 1, ""));
+        }
+    }
+    return {unsorted(row, "no initialiser of the member " + name + " in its class")};
+}
+
+// A line that gets its ScopedHook from the helper `name` takes the rows of
+// the hook word the helper's `return ScopedHook(<hook>, ...)` names.
+std::vector<HitRow> from_hook_helper(const Follow& fo, const CopyFile& f, const std::string& name, int depth,
+                                     HitRow row) {
+    static const std::regex returned(R"(\breturn\s+ScopedHook\s*[({])");
+    for (const auto& [g, u] : find_units(fo.copy, name, f.path)) {
+        const Span span = unit_span(*g, *u);
+        const std::string& code = g->view.code;
+        std::smatch m;
+        if (!std::regex_search(code.begin() + span.first, code.begin() + span.second, m, returned, from_at(span.first)))
+            continue;
+        const size_t open = span.first + static_cast<size_t>(m.position(0) + m.length(0)) - 1;
+        const auto close = close_bracket(code, open);
+        if (!close) continue;
+        const std::vector<Span> args = argument_spans(code, open, *close);
+        if (args.empty()) continue;
+        const std::string word = hook_word_of(hydra::trim(code.substr(args[0].first, args[0].second - args[0].first)));
+        if (word.empty()) continue;
+        const int target = g->view.line_of(code.find(word, args[0].first));
+        return as_rows_of(row.hit, row.via, sort_line(fo, g->path, target, depth + 1, ""));
+    }
+    return {unsorted(row, "the helper " + name + " returns no ScopedHook of a hook word")};
+}
+
+// Step 5: a line that declares a variable of the type `name` takes the rows
+// of every hit line inside the type's first definition that holds one (with
+// the paired file's units that name it with "::"), each line's row once per
+// place it was read through, outcome and body.
+std::vector<HitRow> wrapper(const Follow& fo, const CopyFile& f, int line, const std::string& name, int depth,
+                            HitRow row) {
+    struct Range {
+        const CopyFile* file;
+        int first;
+        int last;
+    };
+    const std::regex qualified("\\b" + name + "\\s*::");
+    std::vector<HitRow> rows;
+    std::set<std::tuple<std::string, std::string, std::string>> seen;
+    for (const auto& [g, u] : find_units(fo.copy, name, f.path)) {
+        std::vector<Range> ranges{{g, u->start, u->end}};
+        for (const std::string& p : fo.copy.paired(g->path)) {
+            const CopyFile* h = fo.copy.file(p);
+            if (!h) continue;
+            for (const Unit& hu : h->units)
+                if (std::regex_search(hu.code.substr(0, hu.code.find('{')), qualified))
+                    ranges.push_back({h, hu.start, hu.end});
+        }
+        for (const Range& r : ranges) {
+            for (const auto& [hp, hn] : fo.hit_lines) {
+                if (hp != r.file->path || hn < r.first || hn > r.last || (hp == f.path && hn == line)) continue;
+                for (HitRow& x : sort_line(fo, hp, hn, depth + 1, "")) {
+                    if (!seen.emplace(x.via.empty() ? x.hit : x.via, x.outcome, x.body).second) continue;
+                    if (!row.via.empty()) x.via = row.via;
+                    else if (x.via.empty()) x.via = x.hit;
+                    x.hit = row.hit;
+                    rows.push_back(std::move(x));
+                }
+            }
+        }
+        if (!rows.empty()) break;
+    }
+    if (rows.empty()) return {unsorted(row, name + " is no wrapper with a hit inside its definition")};
+    return rows;
+}
+
 // Step 4: a hit line with no hook word, `line` of `f`, takes the kind of the
 // hook it belongs to (the recheck plan's "Step 4"). A selected-> assignment
 // hands the code a value with no hook at all, so it is fake data.
-std::vector<HitRow> sort_no_hook(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
-                                 const CopyFile& f, int line, int depth, HitRow row) {
+std::vector<HitRow> sort_no_hook(const Follow& fo, const CopyFile& f, int line, int depth, HitRow row) {
     static const std::regex selected(R"(selected->\w+\s*=[^=])");
     static const std::regex member_decl(
         R"(^\s*(?:const\s+)?(?:std::optional\s*<\s*ScopedHook\s*>|ScopedHook)\s+(\w+)\s*;)");
     static const std::regex hook_fn_head(R"(^\s*(?:static\s+|inline\s+)*ScopedHook\s+(\w+)\s*\()");
     static const std::regex hook_from_helper(R"(ScopedHook\s+\w+\s*=\s*([\w:]+)\s*\()");
-    static const std::regex wrapper(R"(^\s*(?:const\s+)?([A-Z]\w*)\s+\w+\s*(?:[;({]|$))");
+    static const std::regex wrapper_line(R"(^\s*(?:const\s+)?([A-Z]\w*)\s+\w+\s*(?:[;({]|$))");
     const std::string text = f.view.line(f.view.code, line);
     std::smatch m;
     if (std::regex_search(text, selected)) {
@@ -987,30 +1175,31 @@ std::vector<HitRow> sort_no_hook(KindsCopy& copy, const std::map<std::string, st
         row.note = "a selected-> assignment";
         return {row};
     }
-    // A member, a helper's ScopedHook and a wrapper are found through the
-    // copy's top-level definitions, which this file has no reader of yet.
-    if (std::regex_search(text, m, member_decl))
-        return {unsorted(row, "a ScopedHook member; matching it to its initialiser is not built")};
+    if (std::regex_search(text, m, member_decl)) return member(fo, f, line, m[1].str(), depth, std::move(row));
     if (std::regex_search(text, m, hook_fn_head) && text.substr(0, text.find('(')).find('=') == std::string::npos)
-        return {unsorted(row, "a ScopedHook helper's header; following it to the helper is not built")};
+        return from_hook_helper(fo, f, m[1].str(), depth, std::move(row));
     const std::string st = statement_from(f, line);
-    if (std::regex_search(st, m, hook_from_helper))
-        return {unsorted(row, "a ScopedHook from a helper; following it to the helper is not built")};
+    if (std::regex_search(st, m, hook_from_helper)) {
+        const std::string helper = m[1].str();
+        const size_t colon = helper.rfind("::");
+        return from_hook_helper(fo, f, colon == std::string::npos ? helper : helper.substr(colon + 2), depth,
+                                std::move(row));
+    }
     if (has_word(text, "ScopedHook")) {
         // The statement's hook word sits on a later line.
         if (const auto word = hook_word_in(st)) {
             const int target = f.view.line_of(f.view.line_starts[static_cast<size_t>(line - 1)] + word->first);
-            return as_rows_of(row.hit, row.via, sort_line(copy, declared_at, f.path, target, depth + 1, ""));
+            return as_rows_of(row.hit, row.via, sort_line(fo, f.path, target, depth + 1, ""));
         }
         return {unsorted(row, "a ScopedHook statement with no hook word")};
     }
-    if (std::regex_search(text, m, wrapper))
-        return {unsorted(row, m[1].str() + " may be a wrapper; reading its definition is not built")};
+    if (std::regex_search(text, m, wrapper_line)) return wrapper(fo, f, line, m[1].str(), depth, std::move(row));
     return {unsorted(row, "no hook word and no shape the rule names")};
 }
 
-std::vector<HitRow> sort_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
-                              const std::string& path, int line, int depth, const std::string& via) {
+std::vector<HitRow> sort_line(const Follow& fo, const std::string& path, int line, int depth, const std::string& via) {
+    KindsCopy& copy = fo.copy;
+    const std::map<std::string, std::string>& declared_at = fo.declared_at;
     HitRow row;
     row.hit = path + ":" + std::to_string(line);
     row.via = via;
@@ -1019,7 +1208,7 @@ std::vector<HitRow> sort_line(KindsCopy& copy, const std::map<std::string, std::
     if (depth > kMaxFollow) return {unsorted(row, "followed too far")};
     if (line < 1 || line > f->view.line_count()) return {unsorted(row, "the file has no such line")};
     const auto word = hook_word_in(f->view.line(f->view.code, line));
-    if (!word) return sort_no_hook(copy, declared_at, *f, line, depth, std::move(row));
+    if (!word) return sort_no_hook(fo, *f, line, depth, std::move(row));
     std::optional<HookShape> shape;
     if (const auto it = declared_at.find(word->second); it != declared_at.end()) {
         const size_t colon = it->second.rfind(':');
@@ -1035,8 +1224,8 @@ std::vector<HitRow> sort_line(KindsCopy& copy, const std::map<std::string, std::
 }  // namespace
 
 std::vector<HitRow> sort_hit_line(KindsCopy& copy, const std::map<std::string, std::string>& declared_at,
-                                  const std::string& path, int line) {
-    return sort_line(copy, declared_at, path, line, 0, "");
+                                  const HitLines& hit_lines, const std::string& path, int line) {
+    return sort_line(Follow{copy, declared_at, hit_lines}, path, line, 0, "");
 }
 
 namespace {
@@ -1521,7 +1710,7 @@ std::vector<HitRow> sort_seam_hits(KindsCopy& copy, const Table& seams, const Ta
     const size_t c_at = need_column(coverage, "declared_at", "coverage.tsv");
     std::map<std::string, std::string> declared_at;
     for (size_t r = 0; r < coverage.rows.size(); ++r) declared_at[coverage.cell(r, c_name)] = coverage.cell(r, c_at);
-    std::set<std::pair<std::string, int>> lines;
+    HitLines lines;
     for (size_t r = 0; r < seams.rows.size(); ++r) {
         const std::string& cell = seams.cell(r, s_line);
         const auto n = line_number_of(cell);
@@ -1531,7 +1720,7 @@ std::vector<HitRow> sort_seam_hits(KindsCopy& copy, const Table& seams, const Ta
     hit_lines = lines.size();
     std::vector<HitRow> rows;
     for (const auto& [path, line] : lines) {
-        for (HitRow& row : sort_hit_line(copy, declared_at, path, line)) rows.push_back(std::move(row));
+        for (HitRow& row : sort_hit_line(copy, declared_at, lines, path, line)) rows.push_back(std::move(row));
     }
     return rows;
 }

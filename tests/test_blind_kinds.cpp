@@ -215,11 +215,21 @@ std::vector<std::vector<std::string>> kept_rows_of(const std::string& hit) {
     return out;
 }
 
+// The hit lines of the kept seams.tsv.
+HitLines kept_hit_lines() {
+    const Table seams = parse_table(kept("seams.tsv"));
+    const size_t file = *seams.column("hit_file");
+    const size_t line = *seams.column("hit_line");
+    HitLines out;
+    for (size_t r = 0; r < seams.rows.size(); ++r) out.emplace(seams.cell(r, file), std::stoi(seams.cell(r, line)));
+    return out;
+}
+
 // The rows sort_hit_line gives the hit line `path`:`line` of the base copy,
 // as hits.tsv's table rows.
 std::vector<std::vector<std::string>> sorted_rows_of(const std::string& path, int line) {
     KindsCopy copy(base_copy().dest);
-    return hits_table(sort_hit_line(copy, kept_declared_at(), path, line)).rows;
+    return hits_table(sort_hit_line(copy, kept_declared_at(), kept_hit_lines(), path, line)).rows;
 }
 
 }  // namespace
@@ -243,6 +253,28 @@ TEST_CASE("blind kinds step 4: a ScopedHook line whose hook word is on a later l
     CHECK(got == want);
     const Table hits = parse_table(kept("hits.tsv"));
     for (const auto& r : got) CHECK(r[*hits.column("via")] == "tests/app_state_fixtures.h:166");
+}
+
+TEST_CASE("blind kinds steps 4 and 5: members, helpers and wrappers take the rows of the line they belong to") {
+    // The recheck plan's own examples: a member and its initialiser in the
+    // same struct, a member whose initialiser is in the class's .cpp
+    // constructor, a std::optional<ScopedHook> set by .emplace, a function
+    // header whose helper returns ScopedHook(<hook>, ...), and a ViewGate
+    // wrapper line. Each is followed to the line the kept row's via cell names.
+    const std::vector<std::pair<std::string, int>> lines{
+        {"tests/test_update_state.cpp", 88},  {"tests/ui/uitest_harness.h", 176}, {"tests/ui/uitest_library.cpp", 1821},
+        {"tests/test_app_click.cpp", 785},     {"tests/ui/uitest_details.cpp", 1084}};
+    const Table hits = parse_table(kept("hits.tsv"));
+    const size_t via = *hits.column("via");
+    for (const auto& [path, line] : lines) {
+        const std::string hit = path + ":" + std::to_string(line);
+        INFO(hit);
+        const std::vector<std::vector<std::string>> want = kept_rows_of(hit);
+        REQUIRE(!want.empty());
+        const std::vector<std::vector<std::string>> got = sorted_rows_of(path, line);
+        CHECK(got == want);
+        for (const auto& r : got) CHECK(r[via] != hit);
+    }
 }
 
 TEST_CASE("blind kinds end to end: the copy at the base sorts into the kept hits.tsv, joined.tsv and kinds.md") {
