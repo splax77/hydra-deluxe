@@ -20,7 +20,7 @@ Three rows of the Premise map are still unchecked: U6, U7 and U9. Each names the
 
 Each gem gets one band from one owner. Nothing combines two owners.
 
-A plain note's band is its whole window (O1, `window_band`, row C6). A note that Hydra pays inside Star Power at or after an end takes the band `end_band` gives (O9 says it must be paid, O14 says where the press may land, rows C3 and C11). The end it uses is the one its own payment names. The schedule picks no end of its own, so it does not choose between the two ends of row O7. A squeeze-out's late gem takes `late_gem_band` (O11, O14, row C4). A squeeze's two presses take the engine split's values as they are: the anchor's judge target and the squeezed press's band (O12, O13, and the engine half of O15).
+A plain note's band is its whole window (O1, `window_band`, row C6). A note that Hydra pays inside Star Power takes the band `end_band` gives when its window reaches past the end it is paid by, that is, when the window's last judged point (`last_judge_ms`) is later than that end (O9 says it must be paid inside, O1 gives the window's last point, O14 says where the press may land, rows C3 and C11). This reaches every gem paid inside within one window side before an end, not only the 363 paid on an end or after it. The reason: a read inside the plain window but past the end is judged without Star Power (rows D1, D2), so a plain window band would let the dry run pass a press that loses the points Hydra counted. A note paid inside whose window ends before the end keeps its plain window. The end each band uses is a half of row O7, and this plan does not settle it: see Question 6. A squeeze-out's late gem takes `late_gem_band` (O11, O14, row C4). A squeeze's two presses take the engine split's values as they are: the anchor's judge target and the squeezed press's band (O12, O13, and the engine half of O15).
 
 The aim is the chart time. Two cases move it, and both come from the brief.
 
@@ -33,7 +33,7 @@ Order is per pad, in chart order (O3, and the engine half of O4), with the activ
 
 No part of this needs to know that a read is the last one before an end. The agent only ever tests the read it is on.
 
-The old schedule file holds 251 payments at offset 0 and 112 after an end, the largest 2.97 ms after (row R3). Those are the notes case 2 covers. Two more payments sit within 0.75 ms before an end (row R3). They keep their chart time as their aim, and a read step longer than their gap carries them past the end. T6 names them. The read step in live-6 had a median of 0.2344 ms and a 99th percentile of 0.7475 ms (row D10).
+The old schedule file holds 251 payments at offset 0 and 112 after an end, the largest 2.97 ms after (row R3). Those are the notes case 2 covers. Two more payments sit 0.0134 and 0.0137 ms before an end, in chords 21309 and 34026 (row R3). Under the rule above they take `end_band` too, and keep their chart time as their aim. A read is rarely inside a gap that small (the live-6 read step had a smallest value of 0.1782 ms and a median of 0.2344 ms, row D10), so the dry run will most likely name both. They are shown to the user before LS1 and nothing is adjusted for them.
 
 ## What an early press does, from the scout notes
 
@@ -111,13 +111,14 @@ One build. T1 and T2 share one tree and one build. T3 and T4 are TypeScript and 
 
 ### T1: the schedule writes facts and places nothing
 
-Executor, C++. Branch `claude/psb-t1`, cut from `claude/sfe-t2`. Owned files: `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`, `tests/schedule_charts.h`. Tests it may run: none, they need a build. Blockers: Questions 3, 4 and 5. earlyStart: the undo list and the band and aim work do not depend on those answers, so they may start on the user's go; the three questioned pieces wait. Uses rows O1, O2, O3, O5, O9, O11, O12, O13, O14, O15 (engine half), O18, O19, O25. Uses premises C1 to C6 and C11 to C17.
+Executor, C++. Branch `claude/psb-t1`, cut from `claude/sfe-t2`. Owned files: `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tests/test_replay_schedule.cpp`, `tests/test_schedule_from_engine.cpp`, `tests/schedule_charts.h`. Tests it may run: none, they need a build. Blockers: Questions 3, 4 and 5 for their own pieces, Question 1 for the rule that gives a note on or after an end no aim, and Question 6 for which end an end band reads. earlyStart: the undo list, the window bands and the aims of plain notes do not depend on those answers, so they may start on the user's go; the questioned pieces wait. Uses rows O1, O2, O3, O5, O9, O11, O12, O13, O14, O15 (engine half), O18, O19, O25. Uses premises C1 to C6 and C11 to C17.
 
 For each gem the file holds its chart time, one band, its aim or no aim (the two cases above), its pad and its order. Each activation also carries the engine's `clamp_tick()` under its own key. Everything on the undo list goes.
 
 Acceptance, each a test in `tests/test_schedule_from_engine.cpp` on real charts from `testdata/input`:
 
-- Every gem's band equals what its one owner returns for it: `window_band`, `end_band` with the end its payment names, `late_gem_band`, or the engine split's band. The test calls the owner and compares.
+- Every gem's band equals what its one owner returns for it: `window_band`, `end_band` with the end Question 6 settles, `late_gem_band`, or the engine split's band. The test calls the owner and compares.
+- A gem Hydra pays inside whose window's last point is later than its end takes `end_band`, and one whose window ends first takes `window_band`. The test fails if a paid gem within one window side before an end has a band that runs past the end.
 - A gem whose chart time is inside its band and before its last point has that chart time as its aim. The test fails if any such gem's aim differs from its chart time.
 - A gem whose chart time is on or after its band's last point has no aim. A late gem's aim is its band's front.
 - Every gem of a plain chord with no squeeze has an aim equal to its chart time whatever its same-pad neighbours are. The test runs a chart with an end note behind a same-pad stream and fails if any stream note's aim is not its chart time. This is the check that nothing is walked.
@@ -187,7 +188,7 @@ Acceptance: the dry run exits zero, or every named gem is shown to the user befo
 - Chord 90545's green cymbal: read after 90532's activating gem.
 - Chord 6562: its kick read after 6559's kick and at or before the end, and its red and green cymbal inside their bands.
 - Chords 9957 to 9983: the checks the 9957 section lists.
-- The two chords within 0.75 ms before an end.
+- Chords 21309 and 34026, paid 0.0134 and 0.0137 ms before an end: each gem's read clock beside its end.
 - The eight end presses 1041, 29414, 32383, 53575, 55466, 61912, 88129 and 97304: each gem's read clock beside the window front of the chord before it.
 
 T6 also opens live-6's launch log and state log and confirms that run started with a human player and was stopped with `ch_stop` (row U7). If either is not shown, LS1's `ch_start` and `ch_stop` are marked never tried, and LS1 is split so each new call has its own step before the song is played.
@@ -247,16 +248,18 @@ Pass: the game's recorded score equals 38,880,215 and the settings line passes. 
 ## Questions
 
 1. A note on a Star Power end, or just after one, goes down on the first read inside its band, as you chose. Where no earlier note on its pad holds it back, that is a full window early: chord 9981's green cymbal is hit about 48 ms before its place, while chords near 9964 are playing, and its kick and red are hit about 2.6 ms before the end. 251 chords sit on an end and 112 just after. Hydra's score does not change. Is the early cymbal what you want to see?
-2. When a long frame skips a note's whole band, should the bot still press the note on the next read, or leave it unpressed? Pressing late keeps the combo where the note's window is still open, but a note that had to land before a Star Power end is then paid without Star Power. Leaving it is a miss and breaks the combo. Today the bot presses late. Either way the run report names the note.
+2. When a long frame skips a note's whole band, should the bot still press the note on the next read, or leave it unpressed? Pressing late keeps the combo where the note's window is still open, but a note that had to land before a Star Power end is then paid without Star Power. Leaving it is a miss and breaks the combo. Today the bot presses late. Either way the run report names the note. A real case: chord 9980's kick, red and blue cymbal are aimed 2.899 ms before the end, so one read step over 2.9 ms carries them past it. Live-6 had steps of 6.9, 7.8 and 16.4 ms (cause 16 and row D10).
 3. Before commit 52d2d6b90, when the schedule could not put a press where Hydra counted it, it still wrote the file and listed the points it expected to lose. Now it writes no file and names the chord. Nobody asked you. Keep the stop, or bring back the list?
 4. When Hydra marks a squeeze not feasible, the schedule now stops and writes no file. The earlier plan wrote the file and left that squeeze to the player. "Mike Orlando - Tapped Out", "The Faceless - The Spiraling Void" and "Venetian Snares - Epidermis" each have one. Stop, or write the file?
 5. The schedule used to press a chord's gems lower multiplier first when the chord crosses a multiplier step, and keep the chord as one press otherwise. The old comment tied that to your words "Only where it matters". Commit 814e483df removed it without asking: now the activating gem is one press and all other gems are a second press. On this path it can only show in the first 30 chords, before the multiplier reaches 4. Bring the grouping back, in Hydra's own cheapest-first order, or leave it out?
+
+6. The game and Hydra each have an answer for where one Star Power ends, and on 12 of this path's 306 activations the two answers differ (your words, D269 call 4: "there should never be two different answers for where star power ends. ever."). Example: activation 5 ends at 5,350.414 ms by its deactivation node, but at 5,348.876 ms by the squeezed-out chord 1342, which is 1.54 ms earlier. The notes paid on that end must land by one of the two. Which end should the schedule's end bands read: the deactivation node, or the squeezed-out chord where the two differ? Hydra's score does not change either way.
 
 ## Out of scope
 
 Row O10 has status `none`. The brief reads it as answered by O9 and O14 and by the user's option 3, and this plan follows the brief.
 
-Row O7 is split. The plan does not settle it: each band reads the end its own payment or the engine's split names.
+Row O7 is split, and this plan does not settle it. The kept end-note code (`rule8_end`, row C11) reads the end from each payment's `deact_tick` and stops if that differs from its activation's `deact_tick()`. So the kept code already takes the deactivation node for end bands, which is one half of O7 and is not a choice the user made. Question 6 puts the split to the user, and T1's end-band work waits on it.
 
 A gem that two engine bands apply to is not handled. The schedule overlaps nothing, so it stops and names the chord and both owners (T5). The scout notes found chord 4912's two bands came from the walk, which is gone.
 
@@ -294,14 +297,15 @@ Whether the game holds a press back until the earlier chord's window opens (caus
 | O24: What happens when a press lands outside its band? | Kit agent versus `play_chart.py`. | Kit agent (sfe-t4): "the scheduler tests no band or window against a read: every head is sent, however late its first read at or past at_ms comes." `kit_tools.play_entry`: "the agent decides nothing from them". A grep of `play_chart.py` shows it still handles the schedule's `fallback` block (`FALLBACK_JOIN`, `FALLBACK_END_BAND`, `FALLBACK_PLAIN`). | split |
 | O25: What is the path's total, and does the replay stand for the path? | `replay_path` and `PathReplay::faithful`, `src/core/replay.h:280,318` | "The replay's six totals equal the stored ones." "Both: the replay provably stands for the path." | found |
 
-How the plan treats each split row. O4, O6, O15 and O17: only the engine half is used; the tool halves are the placement rules that go. O6's engine order comes back only on a yes to Question 5. O7: each band reads the end its payment or the engine's split names, and the plan picks neither end. O22: the schedule decides nothing from it; the dry run's order check names a gem read before its activating gem. O24 is Question 2.
+How the plan treats each split row. O4, O6, O15 and O17: only the engine half is used; the tool halves are the placement rules that go. O6's engine order comes back only on a yes to Question 5. O7: the two ends differ on 12 of the path's 306 activations (row R5); Question 6 asks the user which one an end band reads, and the kept `rule8_end` is not final until it is answered. O22: the schedule decides nothing from it; the dry run's order check names a gem read before its activating gem. O24 is Question 2.
 
 ## Promise map
 
 | Promise | Plan line | Task | The check that proves it |
 |---|---|---|---|
 | Each gem's band comes from one engine owner | "Each gem gets one band from one owner" | T1 | The test calls the owner and compares every gem's band |
-| A paid note's band ends at the end its own payment names | "The end it uses is the one its own payment names" | T1 | The same band test, which calls `end_band` with the payment's end |
+| A paid note whose window reaches past its end takes a band that stops at that end | "takes the band `end_band` gives when its window reaches past the end" | T1 | The second T1 band criterion |
+| Which end an end band reads is the user's answer, not the plan's | Question 6 | T1 | T1's end-band work does not start until Question 6 is answered |
 | A note inside its band aims at its chart time | "The aim is the chart time" | T1 | The test fails on any such gem whose aim differs |
 | A late gem aims at its band's front; a note on or after its band's last point has no aim | cases 1 and 2 | T1 | The third T1 criterion |
 | The schedule walks nothing, overlaps nothing and takes no middle | "It walks nothing" | T1 | The stream test, and the reviewer's grep for the four names |
@@ -331,7 +335,7 @@ How the plan treats each split row. O4, O6, O15 and O17: only the engine half is
 |---|---|---|---|
 | R1: Path index 4 of the 10 ms dump has total 38,880,215 and 306 activations | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\ms10-path\dump.json` | checked 2026-11-27, read with a script |
 | R2: In the old 10 ms schedule file, chord 9957 is at 36518.434 ms, 9981 at 36586.226 with a payment at offset 0.0, 9982 has a payment at offset 2.778, 9983 has none, and each side is 48.15 ms | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\ms10-path\schedule.json` | checked 2026-11-27, read with a script |
-| R3: That file holds 251 payments at offset 0, 112 above 0 with the largest 2.970, and 2 within 0.7475 ms before an end | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\ms10-path\schedule.json` | checked 2026-11-27, counted with a script |
+| R3: That file holds 251 payments at offset 0, 112 above 0 with the largest 2.970, and 2 below 0 within 0.7475 ms before an end, at offsets -0.0134 (chord 21309) and -0.0137 (chord 34026) | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\ms10-path\schedule.json` | checked 2026-11-27, counted with a script |
 | R4: The live-6 run folder holds a launch log, a kit log, a frame clock log and a stats copy named for Hail The Sun - Discography (2025) | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\speed-run-plain\live-6\launch-20261126-134431.jsonl` `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\speed-run-plain\live-6\kit-1.jsonl` `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\speed-run-plain\live-6\frame_clock-1.csv` `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\speed-run-plain\live-6\scorestats-Hail_The_Sun_-_Discography_2025-20261126-135142.json` | checked 2026-11-27, folder listed and the first lines of the launch and kit logs read |
 | C1: Hydra pays a chord at or before the end by chart time | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\worktrees\sfe-t2\src\core\backend_value.h:28` `inline bool paid_by_sp_walk(double offset_ms) { return offset_ms <= 0.0; }` | checked 2026-11-27 |
 | C2: Hydra also counts a row less than the leeway after the end | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\worktrees\sfe-t2\src\core\backend_value.h:43-46` `offset_ms < leeway_ms` | checked 2026-11-27 |
@@ -354,17 +358,18 @@ How the plan treats each split row. O4, O6, O15 and O17: only the engine half is
 | C19: The T2 schedule groups a chord as the activating gem and then every other gem as one press | code | `C:\Users\Patrick\Downloads\Hydra\hydra-test\worktrees\sfe-t2\tools\replay_schedule.cpp:161-163` `No engine owner groups the other gems, so they go` | checked 2026-11-27; the removed comment naming "Only where it matters" was read in the diff of commit 814e483df |
 | D1: A hit judged in a frame past the end is paid without Star Power | data | `SP-29` `So a hit judged in a frame past the end is paid without Star Power.` | checked 2026-11-27 |
 | D2: The game decides by the hit's judged clock, and the equal case needs the clock exactly on the end | data | `SP-33` `The game decides by the hit's judged clock, not the chord's chart time` | checked 2026-11-27 |
-| D3: A press inside two unhit same-pad windows goes to the earlier note | data | `TM-50` | checked 2026-11-27, heading, label and the start of the rule line |
+| D3: A press inside two unhit same-pad windows goes to the earlier note, and the handler's walk ends at the first chord whose window has not opened | data | `TM-50` | checked 2026-11-27, read in full by the reviewer |
 | D4: A byte picks GetButtonDown or GetButton for the pads, and the kick is always read with GetButtonDown | data | `IN-118` | checked 2026-11-27, heading, label and the start of the rule line |
 | D5: A pad newly down twice in a row is two presses on GetButtonDown and one on GetButton | data | `IN-119` | checked 2026-11-27, heading and label |
 | D6: The multiplier is one plus a tenth of the streak, up to 4 | data | `SC-05` | checked 2026-11-27, heading and label |
 | D7: A phrase that overfills the meter is cut to a full bar | data | `SP-24` | checked 2026-11-27, heading and label |
 | D8: When the cap clamps, the scale is measured from the collecting note | data | `SP-40` | checked 2026-11-27, heading and label |
-| D9: A hit judged before the activating press is paid single | data | `SP-19` | checked 2026-11-27, heading and label only; the rule text is as the scout notes give it |
+| D9: A hit judged before the activating press is paid single | data | `SP-19` (activation sets the flag and doubles the multiplier) and `SC-38` (on an activation chord "the gems scored before the activating gem stayed single", live) | checked 2026-11-27 in full by the reviewer; SP-19 alone does not say it, SC-38 does |
 | D10: In live-6 the read step was 0.1782 ms at its smallest, 0.2344 at the median, 0.7475 at the 99th percentile and 16.4155 at its largest | data | `TM-55` | checked 2026-11-27, both end values found on the block's lines |
-| D11: The hit check and the stored window, measured live | data | `TM-27` | checked 2026-11-27, heading and label |
+| D11: The hit check and the stored window, measured live | data | `TM-27` | checked 2026-11-27 in full by the reviewer; it supports only that the window list admits a note by its window, and it says that "the press handler takes notes only from that list was not read". The walk's stop at the first unopened window is TM-50's (D3) |
 | D12: A press judged before its gem's window opens is an excess hit and breaks the combo | data | `SC-39` | checked 2026-11-27, heading, label and the start of the rule line |
 | D13: A bot's window opens at the note's own time and runs a whole window late | data | `TM-72` | checked 2026-11-27, heading and label |
+| R5: In that file 12 of the 306 activations have a squeezed-out chord that is not their deactivation node; activation 5 has `deact_tick` 376080 (5350.414 ms) and chord 1342 at tick 375960 (5348.876 ms) | run | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-27\ms10-path\schedule.json`, chords with `ends_sp` whose tick is no activation's `deact_tick` | checked 2026-11-27 by the reviewer, with a script |
 | U6: Which pad path the kit takes on this chart | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\speed-run-plain\live-6\kit-1.jsonl` was searched for the two path names and held neither in the fields searched | T6 |
 | U7: Live-6 started with a human player through `ch_start` and was stopped with `ch_stop` | unchecked | `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-26\speed-run-plain\live-6\launch-20261126-134431.jsonl` was opened at its first lines only, which do not show it | T6 |
 | U9: The scouts' readings of path 4: multiplier 4 at every end chord, 12 phrase ends among the 363 end chords, the shortest activation 63.16 ms, 158 chords with an earlier window front, and the times they give for chords 254 to 257, 4912 to 4958, 6542 to 6562 and 90532 to 90545 | unchecked | `docs/plans/2026-11-27-press-schedule-bands-scout-notes.md` reports them; the planner did not open `score.json` or recount | T5 |
