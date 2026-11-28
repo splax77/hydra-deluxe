@@ -105,6 +105,11 @@ The scout's own note names the first of these: "The rule that an activation must
 - M3: Which chord lost points, how many, and is the loss frontend, backend, dynamics or declared? The Python's answer is `analyze.attribute` and `loss_events` (row P16).
 - M4: Is the run a full combo? The Python's answer is `analyze.full_combo_check` (row P16).
 - M5: Do the squeeze points on the game's end screen agree with Hydra's losses? The Python compares them and warns (row P15).
+- M6: Does the score read off the screen follow the score the engine says the chords total at that time? The Python's answer is the score-curve gate (row P14's README).
+- M7: Does the multiplier disc ramp where the engine says it should? The Python's answer is the disc-ramp gate (row P14's README).
+- M8: Which digits of the on-screen score must have changed between two quiet stretches of the song, so the score box can be found? The Python's answer is in `hud.py` (unread; row P14 cites the README only). This is a question about a chart's numbers asked inside the walled tool, so SM0 says whether an owner exists, or the row is `none` and goes to the user.
+
+M6 to M8 were added by the plan's reviewer: the steps below answer these questions and the first five rows did not cover them.
 
 ## The design
 
@@ -118,7 +123,7 @@ The split follows one test: could this code be written by someone who has never 
 
 **What crosses the wall, and in which direction.** Two files go from Hydra to the tool. The first is `hydra_replay find`'s answer: the chart's folder, its notes file, its stems, its `song.ini` facts. The second is `hydra_replay score`'s existing output: each chord's time, its running on-screen total and its shown multiplier, plus the section markers. One file comes back: the readings file. The tool uses Hydra's two files to know where and when to look, the way the Python does today (row P14). It decides nothing with them.
 
-This is the thinnest part of the wall, so I state it plainly. The Python finds the score box by asking which decimal digits of the engine's total must have changed between two quiet stretches. The C++ tool does the same from `score`'s file. That is arithmetic on a number Hydra wrote, used to find pixels. It is not a game answer the tool gives anyone. The two gates that follow, "does the score reader reproduce the engine's curve" and "does the disc ramp land where the engine says", are comparisons of the game with Hydra, so they run on Hydra's side inside `video-check`.
+This is the thinnest part of the wall, so I state it plainly. The Python finds the score box by asking which decimal digits of the engine's total must have changed between two quiet stretches. The C++ tool may do the same from `score`'s file only once SM0's row M8 names who owns that question. That is arithmetic on a number Hydra wrote, used to find pixels. It is not a game answer the tool gives anyone. The two gates that follow, "does the score reader reproduce the engine's curve" and "does the disc ramp land where the engine says", are comparisons of the game with Hydra, so they run on Hydra's side inside `video-check`.
 
 ### `hydra_fcvideo`, the walled tool
 
@@ -136,7 +141,7 @@ The cache is the tool's own format. The Python's `.fcvideo.npz` caches are not r
 
 **`find`** answers S-O23, V-O15 (the same owner as S-O22), V-O16 and V-O14 for one chart. It calls each owner as it is. It can start now.
 
-**`video-check`** takes the readings file and the chart. It answers rows M1 to M5 and question 3, each from the owner SM0 or the user names. It waits for both.
+**`video-check`** takes the readings file and the chart. It answers rows M1 to M7 and question 3, each from the owner SM0 or the user names. It waits for both.
 
 **`far-squeezes`** waits for question 1. If the far list is kept, it reads the chart through Hydra's own parser (S-O8, S-O20, S-O21, S-O22), the path from the search, the end steps from the stored record (S-O9), and measures with S-O11 to S-O18.
 
@@ -191,9 +196,9 @@ Acceptance: a nine-line list, one per case, each `found` with its full path or `
 
 One read-only scout. Depends on nothing. Owns no file. Cap: 30 minutes.
 
-It is briefed with questions M1 to M5 in the words above and nothing about how to build them. It returns rows in the shape `docs/agents/owner-map.md` gives.
+It is briefed with questions M1 to M8 in the words above and nothing about how to build them. It returns rows in the shape `docs/agents/owner-map.md` gives.
 
-Acceptance: each of M1 to M5 has a row with an owner in `src/` and its own words quoted, or Status `none` with the search that found nothing. Every `none` row that is a game or Hydra question goes to the user before VC1 starts (S3).
+Acceptance: each of M1 to M8 has a row with an owner in `src/` and its own words quoted, or Status `none` with the search that found nothing. Every `none` row that is a game or Hydra question goes to the user before VC1 starts (S3).
 
 ### VF1: `hydra_replay find`
 
@@ -220,7 +225,7 @@ Acceptance:
 
 ### VR2: find the HUD, read the score and the disc
 
-One executor. Waits for: TW1 merged. Runs beside VR1. Owns `tools/fcvideo/hud.*`, `tools/fcvideo/digits.*`, `tools/fcvideo/disc.*` and `tools/fcvideo/data/`.
+One executor. Waits for: TW1 merged, and SM0's row M8 (an owner, or the user's answer if it is `none`). Runs beside VR1. Owns `tools/fcvideo/hud.*`, `tools/fcvideo/digits.*`, `tools/fcvideo/disc.*` and `tools/fcvideo/data/`.
 
 The readings file holds, per frame read: the video time, the song time from VR1's alignment, the score as read, the disc's number as read and its colour as read. It holds no "Star Power on" field. That is row M1 and belongs to Hydra's side.
 
@@ -246,7 +251,7 @@ Acceptance:
 
 One executor. Waits for: SM0, question 3, and every `none` row SM0 returns being answered. Owns `tools/replay_video.cpp` (new) and `tests/test_replay_video.cpp` (new). Uses rows V-O1 to V-O17 and SM0's rows.
 
-Each of M1 to M5 and V-O18 is answered by the owner its row names, called as it is. The two reader gates (score curve, disc ramp) run here.
+Each of M1 to M7 and V-O18 is answered by the owner its row names, called as it is. The two reader gates (score curve, disc ramp; rows M6 and M7) run here.
 
 Acceptance:
 
@@ -344,7 +349,7 @@ For the user to approve.
 | The readings file states no game answer | VR2 | VR2 | The reviewer's read of the field list; no "Star Power on" field |
 | The report text computes nothing | VR3 | VR3 | The reviewer's read of `report` for any sum, difference or comparison |
 | No rule is copied from the Python, and no gap is filled | S3 | SM0, VC1, SQ1 | SM0's `none` rows go to the user; VC1 prints "not available" for a row with no owner; SQ1 waits for question 1 |
-| The rows the map lacks get a scout, not a planner's guess | "Rows the video map lacks" | SM0 | SM0's five rows, each with an owner quoted or a search named |
+| The rows the map lacks get a scout, not a planner's guess | "Rows the video map lacks" | SM0 | SM0's eight rows, each with an owner quoted or a search named |
 | No test uses a made-up frame or chart | G3 | VF1, SQ1, VR1, CMP-V | VF1 and SQ1 name `testdata/input`; VR1 to VR3 and VC1 name CMP-V's real videos |
 | A missing video or program fails and never skips | VR1, VR3 | VR1, VR3 | VR1's missing-file message; VR3's missing-video FAIL |
 | Each refs video is compared in C++ and Python before the switch | CMP-V | CMP-V | CMP-V's nine-line table |
