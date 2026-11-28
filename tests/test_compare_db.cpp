@@ -177,6 +177,13 @@ RecordRead record_rows(const std::string& path, const std::string& table, const 
 // The numbers each file hands out for itself: never compared.
 const std::set<std::string> kProfileNumbers = {"id", "profile_id"};
 
+// The record tables, each with its key less profile_id.
+struct RecordTable {
+    const char* table;
+    std::vector<std::string> own_key;
+};
+const RecordTable kRecordTables[] = {{"records", {"song_id"}}, {"record_paths", {"song_id", "rank"}}};
+
 // ---- the files ------------------------------------------------------------
 
 std::string record_file(const char* name) { return corpus::testdata_root() + "/replay/compare_db/" + name; }
@@ -247,11 +254,7 @@ TEST_CASE("compare_db: two files that number the same profiles the other way rou
     std::ostringstream report;
     CHECK(compare_db::compare_files(a, b, report, compare_db::keyed_spec));
     INFO(report.str());
-    const struct {
-        const char* table;
-        std::vector<std::string> own_key;
-    } record_tables[] = {{"records", {"song_id"}}, {"record_paths", {"song_id", "rank"}}};
-    for (const auto& t : record_tables) {
+    for (const RecordTable& t : kRecordTables) {
         CAPTURE(t.table);
         const RecordRead ra = record_rows(a, t.table, t.own_key);
         const RecordRead rb = record_rows(b, t.table, t.own_key);
@@ -291,11 +294,7 @@ TEST_CASE("compare_db: the records of a profile only one file holds are each rep
     REQUIRE(profiles.differ > 0);
     CHECK(report_line(report.str(), "profiles") == count_line("profiles", profiles));
 
-    const struct {
-        const char* table;
-        std::vector<std::string> own_key;
-    } record_tables[] = {{"records", {"song_id"}}, {"record_paths", {"song_id", "rank"}}};
-    for (const auto& t : record_tables) {
+    for (const RecordTable& t : kRecordTables) {
         CAPTURE(t.table);
         const RecordRead ra = record_rows(a, t.table, t.own_key);
         const RecordRead rb = record_rows(b, t.table, t.own_key);
