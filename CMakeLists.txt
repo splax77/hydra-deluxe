@@ -988,6 +988,14 @@ target_link_libraries(hydra_replay_json PUBLIC hydra_app PRIVATE hydra_warnings)
 target_link_libraries(hydra_replay PRIVATE hydra_replay_json)
 target_link_libraries(hydra_tests PRIVATE hydra_replay_json)
 
+# ---- hydra_mcp_protocol: MCP over stdio, for the tools' MCP servers -------
+# The protocol only: it holds no tool and links nothing of Hydra's, so a
+# server built on it decides nothing about the game. third_party/json reads
+# and writes the JSON-RPC lines.
+add_library(hydra_mcp_protocol STATIC tools/mcp/mcp_server.cpp)
+target_include_directories(hydra_mcp_protocol PUBLIC tools/mcp third_party/json)
+target_link_libraries(hydra_mcp_protocol PRIVATE hydra_warnings)
+
 # ---- fuzz targets (HYDRA_FUZZ only) ----------------------------------------
 # One libFuzzer exe per tests/fuzz/fuzz_<name>.cpp, so a new file is a new
 # target; tests/fuzz/harness.h owns the parsers and the body each exe runs.
