@@ -61,6 +61,7 @@
 #include "replay_far.h"
 #include "replay_find.h"
 #include "replay_schedule.h"
+#include "replay_ch_compare.h"
 #include "corpus_util.h"
 #include "parse/song.h"
 #include "search/pather.h"
@@ -889,6 +890,9 @@ int main() {
             return 1;
         }
     }
+    if (args[1] == "ch-compare") return hydra::ch_compare::run_ch_compare(args, std::cout);
+    if (args[1] == "ch-sp-compare") return hydra::ch_compare::run_ch_sp_compare(args, std::cout);
+    if (args[1] == "ch-hit-report") return hydra::ch_compare::run_ch_hit_report(args, std::cout);
 
     Args a;
     a.command = args[1];
