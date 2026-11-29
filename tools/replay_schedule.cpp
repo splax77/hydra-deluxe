@@ -680,8 +680,19 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         if (squeeze_at.count(ci) > 0) {
             const auto [a, k] = squeeze_at[ci];
             if (acts[a]->sqinouts[k].needs_no_timing()) {
-                add_groups(i, press_groups(mults, sent[i], flagged(i)), band_aim_ms(window, c.ms), window,
-                           "needs_no_timing");
+                // Its anchor is not led for it. A squeeze-in is judged by its
+                // own end, the one its squeeze row writes as "end_ms"
+                // (Activation::squeeze_end_tick), as an sp_end press is by its
+                // end, so the margin pass keeps the margin before that end. A
+                // squeeze-out keeps its whole window.
+                if (acts[a]->sqinouts[k].kind == SqueezeKind::SqIn) {
+                    const Band band = end_band(c.ms, side, ms_of(*acts[a]->squeeze_end_tick(k)));
+                    add_groups(i, press_groups(mults, sent[i], flagged(i)), band_aim_ms(band, c.ms), band,
+                               "needs_no_timing", a, Margin::ByEnd);
+                } else {
+                    add_groups(i, press_groups(mults, sent[i], flagged(i)), band_aim_ms(window, c.ms), window,
+                               "needs_no_timing");
+                }
                 continue;
             }
             const Timed& t = timed[timed_of.at({a, k})];

@@ -168,9 +168,12 @@ bool replay_keeps_margin(const ReplayResult& r, const ChordTimes& chords, size_t
 }
 
 // Whether the press row `press` is judged by a point behind it: an end
-// (end_band's rules) or a fill's deadline (an early_fill press).
+// (end_band's rules) or a fill's deadline (an early_fill press). A squeeze
+// that needs no timing is judged by an end when its row names the activation
+// it is timed from ("timed_from_end"), as a squeeze-in's does.
 bool end_judged(const json& press) {
     const std::string rule = press.at("rule").get<std::string>();
+    if (rule == "needs_no_timing") return !press.at("timed_from_end").is_null();
     return rule == "sp_end" || rule == "squeeze_out_inside" || rule == "squeeze_in" || rule == "early_fill";
 }
 
@@ -253,6 +256,9 @@ struct PathFacts {
     std::map<size_t, size_t> anchor_of;    // anchor chord place -> its timed squeeze
     std::map<size_t, size_t> squeezed_of;  // squeezed chord place -> its timed squeeze
     std::set<size_t> squeeze_chords;       // every squeeze's chord, timed or not
+    // Squeezed chord place -> its own end (Activation::squeeze_end_tick), for
+    // each squeeze-in that needs no timing.
+    std::map<size_t, double> untimed_in_end;
     std::vector<double> final_shift;       // by activation place
     std::map<int64_t, size_t> act_at;      // activation tick -> place
     std::map<size_t, std::vector<const json*>> presses;  // chord place -> its presses
@@ -296,7 +302,11 @@ PathFacts facts_of(const CorpusSchedule& cs) {
             const std::optional<int> place = f.chords.at(*tick);
             REQUIRE(place.has_value());
             f.squeeze_chords.insert(static_cast<size_t>(*place));
-            if (act.sqinouts[k].needs_no_timing()) continue;
+            if (act.sqinouts[k].needs_no_timing()) {
+                if (act.sqinouts[k].kind == SqueezeKind::SqIn)
+                    f.untimed_in_end[static_cast<size_t>(*place)] = timing.timecode(*act.squeeze_end_tick(k)).ms();
+                continue;
+            }
             const std::optional<SqueezeGeometry> g = squeeze_geometry(act, k, f.chords, timing);
             REQUIRE(g.has_value());
             const SqueezeJudgeTimes t = squeeze_judge_times(*g);
@@ -363,6 +373,7 @@ Band owner_band(const CorpusSchedule& cs, const PathFacts& f, size_t i, const js
         }
         return s.squeeze_band;
     }
+    if (const auto in = f.untimed_in_end.find(i); in != f.untimed_in_end.end()) return end_band(ms, side, in->second);
     if (f.squeeze_chords.count(i) > 0) return window_band(ms, side);
     const double last = last_judge_ms(ms, side);
     for (double end : paid_ends(cs, f, i))
@@ -474,8 +485,9 @@ TEST_CASE("schedule from engine: every press's band is its one owner's") {
     // On every corpus path: an anchor's press is banded by window_band; a
     // timed squeeze-in's and a squeeze-out's late press by the engine split's
     // squeeze_band (split_at_lead at squeeze_judge_times' lead); a
-    // squeeze-out's inside press by end_band at the split's end; a squeeze
-    // that needs no timing by window_band; a chord paid inside whose window
+    // squeeze-out's inside press by end_band at the split's end; a squeeze-in
+    // that needs no timing by end_band at its own end; a squeeze-out that
+    // needs no timing by window_band; a chord paid inside whose window
     // reaches past its payment's end by end_band at that end; every other
     // chord by window_band. A press with no aim starts the user's margin
     // after where it can first reach its note (held_band). The test asks each
@@ -772,9 +784,10 @@ TEST_CASE("schedule from engine: every corpus margin stop is Burnout's chord 299
 TEST_CASE("schedule from engine: plain, anchor and needs_no_timing presses keep their band and aim") {
     // On every corpus path the margin moves none of these. An anchor's press
     // is banded by its chord's window_band and aims at squeeze_judge_times'
-    // anchor time. A squeeze that needs no timing and a plain press are
+    // anchor time. A squeeze-out that needs no timing and a plain press are
     // banded by window_band and aim at their chord's time (band_aim_ms over
-    // that band). The one exception is a plain press that gave up its aim to
+    // that band); a squeeze-in that needs no timing is judged by its end
+    // (end_judged), so the end cases cover it. The one exception is a plain press that gave up its aim to
     // a margin holder on its pad (lost_to_a_margin_holder): it has no aim and
     // keeps its window's back edge, from the margin after where it can first
     // reach its note (held_band). Fails by name when the corpus holds no
@@ -791,6 +804,7 @@ TEST_CASE("schedule from engine: plain, anchor and needs_no_timing presses keep 
             for (const json* press : list) {
                 const std::string rule = press->at("rule").get<std::string>();
                 if (rule != "anchor" && rule != "needs_no_timing" && rule != "plain") continue;
+                if (end_judged(*press)) continue;
                 INFO("chord " << i << " " << rule);
                 const json& aim = press->at("aim_ms");
                 if (rule == "anchor") {
@@ -817,7 +831,7 @@ TEST_CASE("schedule from engine: plain, anchor and needs_no_timing presses keep 
         }
     }
     CHECK_MESSAGE(anchors > 0, "no corpus path has an anchor press");
-    CHECK_MESSAGE(no_timing > 0, "no corpus path has a squeeze that needs no timing");
+    CHECK_MESSAGE(no_timing > 0, "no corpus path has a squeeze-out that needs no timing");
     CHECK_MESSAGE(plain > 0, "no corpus path has a plain press");
 }
 
