@@ -822,8 +822,13 @@ target_include_directories(hydra_tests PRIVATE
     third_party/doctest
     third_party/json
 )
-# doctest.h specializes std::tuple, which newer MSVC flags (C5285); harmless.
-target_compile_options(hydra_tests PRIVATE /wd5285)
+# The compile options every target that includes doctest.h needs. It is the
+# one home of them, so each doctest target calls it rather than copying a line.
+function(hydra_doctest_options target)
+    # doctest.h specializes std::tuple, which newer MSVC flags (C5285); harmless.
+    target_compile_options(${target} PRIVATE /wd5285)
+endfunction()
+hydra_doctest_options(hydra_tests)
 
 # ---- third_party: RapidCheck (property tests, for hydra_tests only) -------
 # EXCLUDE_FROM_ALL: it builds only because hydra_tests links it, and its own
@@ -1055,12 +1060,12 @@ add_executable(ch_facts_tests EXCLUDE_FROM_ALL tools/ch_facts/tests/test_table.c
 target_link_libraries(ch_facts_tests PRIVATE ch_facts_core hydra_warnings)
 target_include_directories(ch_facts_tests PRIVATE third_party/doctest)
 target_compile_definitions(ch_facts_tests PRIVATE HYDRA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-target_compile_options(ch_facts_tests PRIVATE /wd5285)
+hydra_doctest_options(ch_facts_tests)
 add_executable(ch_facts_dis_tests EXCLUDE_FROM_ALL tools/ch_facts/tests/test_disasm.cpp)
 target_link_libraries(ch_facts_dis_tests PRIVATE ch_facts_dis hydra_warnings)
 target_include_directories(ch_facts_dis_tests PRIVATE third_party/doctest)
 target_compile_definitions(ch_facts_dis_tests PRIVATE HYDRA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-target_compile_options(ch_facts_dis_tests PRIVATE /wd5285)
+hydra_doctest_options(ch_facts_dis_tests)
 
 # ---- hydra_gen_section_names: writes the section-name table (on demand) --
 # Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it
