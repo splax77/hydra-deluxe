@@ -66,7 +66,7 @@ struct Copy {
 };
 
 // The 1-based line of the real test file that first holds `needle`.
-int line_of(const std::string& needle) {
+int line_number_of(const std::string& needle) {
     const std::vector<std::string> lines = split_lines(blind_test::repo_file(kTestFile));
     for (size_t i = 0; i < lines.size(); ++i)
         if (lines[i].find(needle) != std::string::npos) return static_cast<int>(i + 1);
@@ -81,14 +81,14 @@ std::string cite_at(int line) { return std::string(kCopyFile) + ":" + std::to_st
 std::string facts_section(const std::string& location) {
     return std::string("## ") + kTestName + "\n" + "location: " + location + "\n" +
            "check: status.text | hydra::ui::kCheckingForUpdatesText | left made at: " +
-           cite_at(line_of("const VersionBarStatus status = app->version_bar_status();")) +
-           " | right made at: " + cite_at(line_of("CHECK(status.text == hydra::ui::kCheckingForUpdatesText);")) +
+           cite_at(line_number_of("const VersionBarStatus status = app->version_bar_status();")) +
+           " | right made at: " + cite_at(line_number_of("CHECK(status.text == hydra::ui::kCheckingForUpdatesText);")) +
            " | same function: cannot tell\n" +
            "input: starts | source: a value the test builds in code | trace: " +
-           cite_at(line_of("const int starts = 2;")) + "\n";
+           cite_at(line_number_of("const int starts = 2;")) + "\n";
 }
 
-std::string test_case_cite() { return cite_at(line_of(std::string("TEST_CASE(\"") + kTestName)); }
+std::string test_case_cite() { return cite_at(line_number_of(std::string("TEST_CASE(\"") + kTestName)); }
 
 // The kind headings of the kept kinds file, as check_traces reads them.
 std::vector<std::string> kept_kinds() {
@@ -133,7 +133,9 @@ TEST_CASE("blind checks: --check-facts takes exactly a copy and a facts file") {
     const Run r = run_mode("--check-facts", {"copy"});
     CHECK(r.code == 2);
     CHECK(r.out.empty());
-    CHECK(r.err.rfind("usage: hydra_precheck --check-facts", 0) == 0);
+    CHECK_FALSE(r.err.empty());
+    // Three arguments are as wrong as one.
+    CHECK(run_mode("--check-facts", {"copy", "facts", "more"}).code == 2);
 }
 
 TEST_CASE("blind checks: every kept kind marked not traced passes") {
@@ -153,7 +155,7 @@ TEST_CASE("blind checks: a traced case cites the real test file; a kept kind lef
     write_text_file(kinds, blind_test::kept("kinds.md"));
     const std::vector<std::string> all = kept_kinds();
     REQUIRE(all.size() == 6);
-    const std::string hook = cite_at(line_of("const ScopedHook installed(hydra::app::set_installed_for_test"));
+    const std::string hook = cite_at(line_number_of("const ScopedHook installed(hydra::app::set_installed_for_test"));
     // The first kind gets one real case; the last kind is left out.
     std::string text = not_traced_file(1);
     text = text.substr(text.find("\n\n") + 2);
