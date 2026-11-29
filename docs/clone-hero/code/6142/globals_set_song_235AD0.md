@@ -1,6 +1,6 @@
 # globals_set_song_235AD0.asm (build 6142, RVA `0x235AD0`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 235AD0` (263 lines). Starts at the method's first instruction: `GlobalVariables`' public bool ʺʵʸʸʽʶʾˀʶʺʺ(SongEntry, ˁʻʽʷʽʻʾʵʷˀʶ, out string, out string, out string) (`dump.cs` line 55969; class header at line 55801).
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 235AD0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (263 lines). Starts at the method's first instruction: `GlobalVariables`' public bool ʺʵʸʸʽʶʾˀʶʺʺ(SongEntry, ˁʻʽʷʽʻʾʵʷˀʶ, out string, out string, out string) (`dump.cs` line 55969; class header at line 55801).
 
 Plain words: this is the method that loads a song for play. The first thing it does after clearing its three out strings is store its SongEntry argument in `GlobalVariables.currentSongEntry` (+0x28, `dump.cs` line 55805). Only then does it load the song's data, and on a failure it logs "Failed to load song object for" with the artist and name, or "Error loading song into memory:".
 

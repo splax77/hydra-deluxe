@@ -1,6 +1,6 @@
 # menu_cursor_up_1D6820.asm (build 6142, RVA `0x1D6820`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 1D6820` (66 lines), session 428cf079 (task CH-UNK-W9b). `BaseMenu` virtual slot 23, taking one bool (`dump.cs` line 44907).
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 1D6820` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (66 lines), session 428cf079 (task CH-UNK-W9b). `BaseMenu` virtual slot 23, taking one bool (`dump.cs` line 44907).
 
 Plain words: move the menu's highlight one row up, the mirror of `menu_cursor_down_1D57F0.md`.
 

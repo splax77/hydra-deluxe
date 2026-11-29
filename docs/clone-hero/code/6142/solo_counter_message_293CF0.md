@@ -1,4 +1,4 @@
-Listing: `solo_counter_message_293CF0.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py`. Function: `SoloCounter` (`dump.cs` line 7999) method, RVA `0x293CF0`, the whole method. A byte scan for code that loads the `Awesome Choke!` literal found it here (and in `CliGameLauncher`). It fills the class's static string array once, with ten entries, each passed through the method `0x12EE30` (a text lookup, not traced; the same method takes the result-screen texts in `scorestats_writer_15DC20.md`).
+Listing: `solo_counter_message_293CF0.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Function: `SoloCounter` (`dump.cs` line 7999) method, RVA `0x293CF0`, the whole method. A byte scan for code that loads the `Awesome Choke!` literal found it here (and in `CliGameLauncher`). It fills the class's static string array once, with ten entries, each passed through the method `0x12EE30` (a text lookup, not traced; the same method takes the result-screen texts in `scorestats_writer_15DC20.md`).
 
 Lines 29 to 32: if the static array is already set, return.
 Lines 34 to 36: make a string array of 10.

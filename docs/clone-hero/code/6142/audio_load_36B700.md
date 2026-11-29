@@ -1,5 +1,5 @@
 # audio_load_36B700.asm  (build 6142, RVA 0x36B700, a BassAudioManager method with a scrambled name that takes a SongEntry; dump.cs line 12284)
-Made with tools/ch_mcp/chdis.py on 2026-11-08, session 77057df2 (task CH-UNK-W2). Method start per dump.cs.
+Made with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) on 2026-11-08, session 77057df2 (task CH-UNK-W2). Method start per dump.cs.
 Line 57: calls the BassAudioManager method 0x369810 (audio_reset_369810.md), which zeroes audioLength (+0x40) and originalAudioLength (+0x48).
 Lines 207 and 470: r12d is the stem index; it starts at 0 and goes up by one per stem.
 Lines 349-366: each opened stem is stored in the stem array at BassAudioManager+0x20, at index r12d. The .sng branch (lines 478 to 544) rejoins this path at line 368 (the jump at line 544).

@@ -1,6 +1,6 @@
 # settings_schema_path_164940.asm (build 6142, a stretch of GameInit method `0x164810`)
 
-Made 2026-11-11, session 428cf079 (W10a), with `py -m tools.ch_mcp.chdis 164940 C0` (38 lines). It starts mid-method, inside the static `GameInit` method at 0x164810 (`dump.cs` line 38594), and is not the whole method.
+Made 2026-11-11, session 428cf079 (W10a), with `py -m tools.ch_mcp.chdis 164940 C0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (38 lines). It starts mid-method, inside the static `GameInit` method at 0x164810 (`dump.cs` line 38594), and is not the whole method.
 
 Plain words: at start-up the game builds the path of `settings_schema.json` in the same folder as `settings.ini` and keeps it in a static field. This stretch only stores the path; it does not write or read the file.
 

@@ -1,6 +1,6 @@
 # int_setting_clamp_FE5B10: the int setting's clamp, the step the setter ends in (build 6142)
 
-Listing: `int_setting_clamp_FE5B10.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis FE5B10 200`.
+Listing: `int_setting_clamp_FE5B10.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis FE5B10 200` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`).
 
 Plain version: it pulls the setting's value back inside the setting's own minimum and maximum, and does nothing else.
 

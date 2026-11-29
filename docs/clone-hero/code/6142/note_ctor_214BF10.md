@@ -1,6 +1,6 @@
 # note_ctor_214BF10.asm (build 6142, RVA `0x214BF10`)
 
-Made 2026-11-23 with `tools/ch_mcp/chdis.py` (33 lines). The constructor of the engine note, class #8597, that takes two doubles, a ushort, a flags value and two longs (`dump.cs`). Its only direct caller is `note_build_20D4BE0`.
+Made 2026-11-23 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (33 lines). The constructor of the engine note, class #8597, that takes two doubles, a ushort, a flags value and two longs (`dump.cs`). Its only direct caller is `note_build_20D4BE0`.
 
 - Lines 8 and 10: keep the second double (xmm2) in xmm7 and the first (xmm1) in xmm6.
 - Line 15: the second double goes to `+0x30`.

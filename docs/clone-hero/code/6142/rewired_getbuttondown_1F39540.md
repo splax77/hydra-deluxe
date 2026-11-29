@@ -1,6 +1,6 @@
 # rewired_getbuttondown_1F39540: Rewired's Player.GetButtonDown reads stored state (build 6142)
 
-Listing: `rewired_getbuttondown_1F39540.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x1F39540 0x200` (52 lines). The method is `Rewired.Player.GetButtonDown(int actionId)` (`dump.cs` line 306997).
+Listing: `rewired_getbuttondown_1F39540.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x1F39540 0x200` (52 lines). The method is `Rewired.Player.GetButtonDown(int actionId)` (`dump.cs` line 306997).
 
 Plain version: it checks that the player is still current, looks up the stored record for that action, and hands over to a method that returns a stored byte. It reads no controller and no clock.
 

@@ -1,6 +1,6 @@
 # menu_cursor_down_1D57F0.asm (build 6142, RVA `0x1D57F0`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 1D57F0` (81 lines), session 428cf079 (task CH-UNK-W9b). `BaseMenu` virtual slot 42, taking one bool (`dump.cs` line 45015).
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 1D57F0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (81 lines), session 428cf079 (task CH-UNK-W9b). `BaseMenu` virtual slot 42, taking one bool (`dump.cs` line 45015).
 
 Plain words: move the menu's highlight one row down. It adds one to the cursor (+0x40), or to the scroll (+0x3C) once the cursor is at the scrolling edge (+0xDC). On the last row it wraps to the top when the menu allows wrapping.
 

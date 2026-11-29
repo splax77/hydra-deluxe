@@ -1,4 +1,4 @@
-Listing: `score_chart_add_2161E0.asm`, build 6142, made 2026-11-11 with `tools/ch_mcp/chdis.py` (`py -m tools.ch_mcp.chdis 2161E0`). Function: the method at RVA 0x2161E0 of the chart record class TypeDefIndex 907 (`dump.cs` line 49352), which takes a new score entry (struct 1150).
+Listing: `score_chart_add_2161E0.asm`, build 6142, made 2026-11-11 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (`py -m tools.ch_mcp.chdis 2161E0`). Function: the method at RVA 0x2161E0 of the chart record class TypeDefIndex 907 (`dump.cs` line 49352), which takes a new score entry (struct 1150).
 
 Plain version: it adds a finished run to a chart's record. It looks up the entry for the run's instrument, merges the old entry with the new run, adds one to the chart's play count, stores the merged entry back under that instrument, and updates the entry count.
 

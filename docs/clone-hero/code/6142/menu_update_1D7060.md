@@ -1,6 +1,6 @@
 # menu_update_1D7060.asm (build 6142, RVA `0x1D7060`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 1D7060` (275 lines), session 428cf079 (task CH-UNK-W9b). The method is `BaseMenu.Update`, virtual slot 47 (`dump.cs` line 45036).
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 1D7060` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (275 lines), session 428cf079 (task CH-UNK-W9b). The method is `BaseMenu.Update`, virtual slot 47 (`dump.cs` line 45036).
 
 Plain words: once a frame, a menu hands each player's input to its button method. Only the input part is annotated here.
 

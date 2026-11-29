@@ -1,6 +1,6 @@
 # guitar_length_check_115BB30.asm (build 6142, RVA `0x115BB30`)
 
-Made 2026-11-23 with `tools/ch_mcp/chdis.py` (73 lines). Starts at the method's first instruction. script.json names it as a method of `BaseGuitarPlayer<...>` (class #690, a guitar player; drums use `DrumsPlayer`). The same body is compiled three times, at `0x115BB30`, `0x115BC80` and `0x115BDD0`, one per generic instance.
+Made 2026-11-23 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (73 lines). Starts at the method's first instruction. script.json names it as a method of `BaseGuitarPlayer<...>` (class #690, a guitar player; drums use `DrumsPlayer`). The same body is compiled three times, at `0x115BB30`, `0x115BC80` and `0x115BDD0`, one per generic instance.
 
 Plain words: when a guitar note's long field is longer than the engine's quarter of the working resolution, play a sound through the audio manager.
 

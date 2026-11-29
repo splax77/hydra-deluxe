@@ -1,4 +1,4 @@
-Listing: `note_score_add_20DEEC0.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py`. Function: drum engine (#8255) override of virtual slot 6, RVA `0x20DEEC0`. Arguments: the engine, a note, and the base points. It works out the points of one note and hands them on to the base engine's score add (`0x20F6EB0`).
+Listing: `note_score_add_20DEEC0.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Function: drum engine (#8255) override of virtual slot 6, RVA `0x20DEEC0`. Arguments: the engine, a note, and the base points. It works out the points of one note and hands them on to the base engine's score add (`0x20F6EB0`).
 
 Lines 1 to 12: save registers, copy the arguments, and stop at the error call (line 32) if the note is null.
 Lines 13 to 16: ask the note whether any of its lane bits in 0xE0 is set (a cymbal). If yes, add 15 to the base points; if no, keep them (the `lea` adds 15, the `cmove` undoes it when the answer was no).

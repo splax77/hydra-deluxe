@@ -1,6 +1,6 @@
 # gm_instance_getter_B9DB0.asm (build 6142, RVA `0xB9DB0`)
 
-Made 2026-11-26, session 80607634, with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0xB9DB0 0x100` (53 lines). It is `GameManager`'s public static GameManager ʸʳˁʸʺʳʸʶʻˁʹ() (`dump.cs` lines 25413 and 25414). Our name: the instance getter. It returns the one GameManager, and looks for one in the scene when none is stored. Lines 1 to 43 are the getter, which ends at the `ret` on line 43. Lines 44 to 53 are the start of the next method, (it starts at line 44, address b9e80); they were not read.
+Made 2026-11-26, session 80607634, with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0xB9DB0 0x100` (53 lines). It is `GameManager`'s public static GameManager ʸʳˁʸʺʳʸʶʻˁʹ() (`dump.cs` lines 25413 and 25414). Our name: the instance getter. It returns the one GameManager, and looks for one in the scene when none is stored. Lines 1 to 43 are the getter, which ends at the `ret` on line 43. Lines 44 to 53 are the start of the next method, (it starts at line 44, address b9e80); they were not read.
 
 - Lines 3 to 11: the runtime's one-time setup of the class and method records the getter uses.
 - Lines 12 to 14: read the word at +0x0 of `GameManager`'s statics (the class record's +0xB8, then its first word) into rbx.

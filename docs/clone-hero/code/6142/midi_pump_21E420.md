@@ -1,4 +1,4 @@
-Listing: `midi_pump_21E420.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (`py -m tools.ch_mcp.chdis 21E420 830`). Function: MIDIInputManager's method at RVA 0x21E420 (`dump.cs` lines 52818 and 52819), which takes no argument. The register method subscribes it to Rewired's InputSourceUpdateEvent (`midi_register_21CDE0.asm` lines 238 to 253), so it runs on Rewired's input updates.
+Listing: `midi_pump_21E420.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (`py -m tools.ch_mcp.chdis 21E420 830`). Function: MIDIInputManager's method at RVA 0x21E420 (`dump.cs` lines 52818 and 52819), which takes no argument. The register method subscribes it to Rewired's InputSourceUpdateEvent (`midi_register_21CDE0.asm` lines 238 to 253), so it runs on Rewired's input updates.
 
 Plain version: on each input update the game turns every MIDI note a registered kit sent into an axis value on that kit's custom controller. A pad or the kick gets 0.5 plus half its velocity over 127, so a velocity of 127 gives 1.0 and a velocity of 1 gives about 0.504. Start and Select get 1.0 whatever their velocity.
 

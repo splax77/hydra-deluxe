@@ -1,4 +1,4 @@
-Listing: `log_file_sink_write_2158DF0.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (`py -m tools.ch_mcp.chdis 2158DF0 600`). Function: the file sink's write method (class TypeDefIndex 8639, `dump.cs` lines 551032 and 551033, interface slot 5), which takes the formatted text and the log entry (class TypeDefIndex 8248, `dump.cs` lines 527038 to 527050).
+Listing: `log_file_sink_write_2158DF0.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (`py -m tools.ch_mcp.chdis 2158DF0 600`). Function: the file sink's write method (class TypeDefIndex 8639, `dump.cs` lines 551032 and 551033, interface slot 5), which takes the formatted text and the log entry (class TypeDefIndex 8248, `dump.cs` lines 527038 to 527050).
 
 Plain version: the sink writes an entry to its file only when the sink has no tag, or when the entry's tag is exactly the sink's tag.
 

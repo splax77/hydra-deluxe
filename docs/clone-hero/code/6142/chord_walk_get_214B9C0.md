@@ -1,6 +1,6 @@
 # chord_walk_get_214B9C0.asm (build 6142, RVA `0x214B9C0`)
 
-Made 2026-11-27 with `py -m tools.ch_mcp.chdis 214B9C0 0x42` (17 lines). Starts at the method's first instruction. The method belongs to the note class #8597 (dump.cs line 548368, the class `tools/ch_mcp/miss_trace.json` names as `note_class`), and the code that calls it passes the note in rdx and a small record on the stack in rcx.
+Made 2026-11-27 with `py -m tools.ch_mcp.chdis 214B9C0 0x42` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (17 lines). Starts at the method's first instruction. The method belongs to the note class #8597 (dump.cs line 548368, the class `tools/ch_mcp/miss_trace.json` names as `note_class`), and the code that calls it passes the note in rdx and a small record on the stack in rcx.
 
 Plain words: start a walk over the notes of one chord. The method fills a three-field record and hands it back. The record is what the walk step `chord_walk_next_2141DF0.asm` moves along.
 

@@ -1,6 +1,6 @@
 # settings_ini_path_377FC0.asm (build 6142, RVA `0x377FC0`)
 
-Made 2026-11-11, session 428cf079 (W10a), with `py -m tools.ch_mcp.chdis 377FC0 86` (29 lines). It is the whole method: the second method of the settings class 193, `public static string` with no arguments (`dump.cs` line 12692).
+Made 2026-11-11, session 428cf079 (W10a), with `py -m tools.ch_mcp.chdis 377FC0 86` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (29 lines). It is the whole method: the second method of the settings class 193, `public static string` with no arguments (`dump.cs` line 12692).
 
 Plain words: it returns the full path of `settings.ini`, the folder from `0x307B40` joined with the file name.
 

@@ -1,4 +1,4 @@
-Listing: `scorestats_json_252630.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py`. Function: `#1037` method `ToJsonText`, RVA `0x252630`: turns the stats object into the JSON text that `EndOfSong.Start` writes.
+Listing: `scorestats_json_252630.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Function: `#1037` method `ToJsonText`, RVA `0x252630`: turns the stats object into the JSON text that `EndOfSong.Start` writes.
 
 Lines 1 to 28: prologue and one-time loads of type and method information.
 Lines 29 to 54: the twelve top-level key names are loaded as string literals: `band_score`, `playback_speed`, `band_stars`, `song_name`, `score_timestamp`, `charter_name`, `player_count`, `artist_name`, `checksum`, `game_mode`, `players` and `game_version`. The literal `O` (line 41) is a date format letter.

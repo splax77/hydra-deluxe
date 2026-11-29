@@ -1,6 +1,6 @@
 # rewired_manager_update_1EEB1F0: the call that follows Rewired's input event (build 6142)
 
-Listing: `rewired_manager_update_1EEB1F0.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x1EEB1F0 0x200` (70 lines). `rewired_update_1F6E430.asm` line 179 calls it with the update loop type, right after the input event (line 167). The class is the scrambled `klsJZEbePNFHOElxoemRqoRxlknQ` in the dump, which is also the type of `Rewired.ReInput`'s static at +0x18.
+Listing: `rewired_manager_update_1EEB1F0.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x1EEB1F0 0x200` (70 lines). `rewired_update_1F6E430.asm` line 179 calls it with the update loop type, right after the input event (line 167). The class is the scrambled `klsJZEbePNFHOElxoemRqoRxlknQ` in the dump, which is also the type of `Rewired.ReInput`'s static at +0x18.
 
 Plain version: a short method that calls four scrambled methods in turn. It was read only as far as its call list.
 

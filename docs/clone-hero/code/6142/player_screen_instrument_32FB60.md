@@ -1,6 +1,6 @@
 # player_screen_instrument_32FB60.asm (build 6142, RVA `0x32FB60`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32FB60` (233 lines), session 428cf079 (task CH-UNK-W9b). A private `PlayerSelectionMenu` method with no argument (`dump.cs` line 73010).
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32FB60` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (233 lines), session 428cf079 (task CH-UNK-W9b). A private `PlayerSelectionMenu` method with no argument (`dump.cs` line 73010).
 
 Plain words: Green on the Instrument page sets the instrument from the highlighted row's text, not from a number kept for the row. It saves the instrument on the profile and moves to the Difficulty page or the Confirm page.
 

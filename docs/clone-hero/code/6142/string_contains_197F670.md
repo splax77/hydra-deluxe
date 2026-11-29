@@ -1,6 +1,6 @@
 # string_contains_197F670: String.Contains(string) (build 6142)
 
-Listing: `string_contains_197F670.asm` beside this file, made 2026-11-11 (session 428cf079, CR-24 plan task T0) with `py -m tools.ch_mcp.chdis 197F670 1D0` from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `public bool Contains(string value)` of System.String, `dump.cs` lines 77989 and 77990. The next method, the two-argument Contains, starts at RVA 0x197F840 (`dump.cs` line 77992), so the byte count stops the listing before it.
+Listing: `string_contains_197F670.asm` beside this file, made 2026-11-11 (session 428cf079, CR-24 plan task T0) with `py -m tools.ch_mcp.chdis 197F670 1D0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `public bool Contains(string value)` of System.String, `dump.cs` lines 77989 and 77990. The next method, the two-argument Contains, starts at RVA 0x197F840 (`dump.cs` line 77992), so the byte count stops the listing before it.
 
 Plain words: Contains asks the shared CompareInfo for an ordinal search, character by character, with case counting. A text holding "_endofsong" in lower case does not match "_ENDOFSONG".
 

@@ -1,6 +1,6 @@
 # Current tick, RVA 0x20F3750 (`#8288`, not virtual)
 
-Listing: `sp_current_tick_20F3750.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py`. Returns the song clock as a tick count in `rax`.
+Listing: `sp_current_tick_20F3750.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Returns the song clock as a tick count in `rax`.
 
 - Lines 1-4: save, clear a register, keep the engine in `rbx`.
 - Lines 5-10: if the song clock (+0x100) is below zero, return 0.

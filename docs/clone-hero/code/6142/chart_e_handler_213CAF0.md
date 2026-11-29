@@ -1,6 +1,6 @@
 # chart_e_handler_213CAF0 (build 6142, RVA `0x213CAF0`, class #8615)
 
-Made 2026-10-30 with tools/ch_mcp/chdis.py from GameAssembly.dll; the game's method name is obfuscated, so it is named by class and RVA. It handles one `E` line of a .chart track. Inputs: the whole file text as a span (rcx), the track being filled (rdx, class #8661), the tick of the line (r8) and the line state (r9: position at +0x8, `isScanning` byte at +0xC, the stack of open solos at +0xE).
+Made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from GameAssembly.dll; the game's method name is obfuscated, so it is named by class and RVA. It handles one `E` line of a .chart track. Inputs: the whole file text as a span (rcx), the track being filled (rdx, class #8661), the tick of the line (r8) and the line state (r9: position at +0x8, `isScanning` byte at +0xC, the stack of open solos at +0xE).
 
 Lines 1-17: set up. Lines 18-44: first call only, loads the metadata slots for the strings `solo`, `mix`, `soloend`, `[mix`. Lines 45-64: read the text position, the span and its length. Lines 65-84: walk forward from the position to the first LF, or to a CR followed by LF, so the "line" ends there. Lines 85-112: store the new position in the line state, cut the line out of the span and call MemoryExtensions.Trim, which removes whitespace from both ends. Lines 113-115: if the `isScanning` byte is set, jump to the exit; nothing is recorded in the flag-only pass.
 

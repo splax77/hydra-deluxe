@@ -1,6 +1,6 @@
 # note_build_20D4BE0.asm (build 6142, RVA `0x20D4BE0`)
 
-Made 2026-11-23 with `tools/ch_mcp/chdis.py` (474 lines). Starts at the method's first instruction. `dump.cs` names it as a static method of the static class #8265 (scrambled name) that takes the chart (class #8538) and returns a `List` of engine notes (class #8597). A byte scan of call instructions finds it is the only caller of the engine note's full constructor `0x214BF10`.
+Made 2026-11-23 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (474 lines). Starts at the method's first instruction. `dump.cs` names it as a static method of the static class #8265 (scrambled name) that takes the chart (class #8538) and returns a `List` of engine notes (class #8597). A byte scan of call instructions finds it is the only caller of the engine note's full constructor `0x214BF10`.
 
 Only lines 237 to 267 are annotated here: where each engine note's two times come from.
 

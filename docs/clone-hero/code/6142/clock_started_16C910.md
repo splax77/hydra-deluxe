@@ -1,6 +1,6 @@
 # clock_started_16C910.asm (build 6142, RVA `0x16C910`)
 
-Made 2026-11-26, session 80607634, with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x16C910 0x80` (5 lines). It is the song clock's (class #707) public bool ˀʽˁˁʸʵʲʻʺʷʻ() (`dump.cs` lines 38560 and 38561). Our name: the clock-started test.
+Made 2026-11-26, session 80607634, with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x16C910 0x80` (5 lines). It is the song clock's (class #707) public bool ˀʽˁˁʸʵʲʻʺʷʻ() (`dump.cs` lines 38560 and 38561). Our name: the clock-started test.
 
 - Line 1: load the raw clock, the double at +0x38 (TM-47).
 - Lines 2 and 3: compare it with the double at +0x58 and return true when the raw clock is at or above it (`setae`). A NaN on either side gives false.

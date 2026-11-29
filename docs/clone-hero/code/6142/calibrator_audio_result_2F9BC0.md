@@ -1,6 +1,6 @@
 # calibrator_audio_result_2F9BC0.asm (build 6142, RVA `0x2F9BC0`)
 
-Made 2026-11-26, session 246b2b4c, with `tools/ch_mcp/chdis.py` from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`, from 0x2F9BC0 to the last byte before the next method in `script.json` (0x2F9DB0), 104 lines. It is a `Calibrator` method with a scrambled name (`dump.cs` line 66759). Our name: the audio result step. `Calibrator.Update` calls it at line 298 of `calibrator_update_2FB0B0.asm`, once the audio step's time has passed the end time at `Calibrator+0x68`.
+Made 2026-11-26, session 246b2b4c, with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`, from 0x2F9BC0 to the last byte before the next method in `script.json` (0x2F9DB0), 104 lines. It is a `Calibrator` method with a scrambled name (`dump.cs` line 66759). Our name: the audio result step. `Calibrator.Update` calls it at line 298 of `calibrator_update_2FB0B0.asm`, once the audio step's time has passed the end time at `Calibrator+0x68`.
 
 Plain version: it works out the audio calibration, shows it, saves it to the "audio" setting and moves the screen on to the step after the audio result.
 

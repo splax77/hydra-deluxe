@@ -1,6 +1,6 @@
 # ini_path_lookup_2115760.asm (build 6142, RVA `0x2115760`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 2115760 C0` (46 lines), the whole method. It is a private static method of the ini class #8513 (`dump.cs` line 541104) that takes an ini name and returns a string.
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 2115760 C0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (46 lines), the whole method. It is a private static method of the ini class #8513 (`dump.cs` line 541104) that takes an ini name and returns a string.
 
 Plain version: it looks the ini name up in the class's name-to-path dictionary (static +0x8) and returns the path. It returns null when the name is not there, or when its path is the text "%internal%".
 

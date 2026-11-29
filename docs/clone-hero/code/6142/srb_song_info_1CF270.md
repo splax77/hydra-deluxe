@@ -1,6 +1,6 @@
 # srb_song_info_1CF270.asm (build 6142, RVA `0x1CF270`)
 
-Made 2026-11-26 with `tools/ch_mcp/chdis.py` (218 lines). Starts at the method's first instruction. The .srb reader `0x2B84A0` calls it once it has checked the version (`srb_reader_2B84A0.asm`, the call at 0x2B87EF).
+Made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (218 lines). Starts at the method's first instruction. The .srb reader `0x2B84A0` calls it once it has checked the version (`srb_reader_2B84A0.asm`, the call at 0x2B87EF).
 
 Plain words: read the song-info fields of a .srb, in order, from a byte array and a running position, into the song-info object.
 

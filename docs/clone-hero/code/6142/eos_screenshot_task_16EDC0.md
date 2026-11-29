@@ -1,6 +1,6 @@
 # eos_screenshot_task_16EDC0: capture, save and say "Screenshot Saved" (build 6142)
 
-Listing: `eos_screenshot_task_16EDC0.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 16edc0 600`, the whole method.
+Listing: `eos_screenshot_task_16EDC0.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 16edc0 600` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), the whole method.
 
 Plain version: after a wait, the task has the screen's stats object render and save the picture, then shows a "Screenshot Saved" notice whose text names the saved file.
 

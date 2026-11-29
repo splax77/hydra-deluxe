@@ -1,5 +1,5 @@
 # sng_read_file_262100 (build 6142, RVA 0x262100)
-A method of the .sng class, #1068, that returns one file's bytes from the .sng, unmasked. Its argument is the file's name. `SongEntry`'s chart hash calls it with the song's chart name (songentry_hash_chart_35F6E0.md, line 53). Listing made 2026-11-26 with tools/ch_mcp/chdis.py.
+A method of the .sng class, #1068, that returns one file's bytes from the .sng, unmasked. Its argument is the file's name. `SongEntry`'s chart hash calls it with the song's chart name (songentry_hash_chart_35F6E0.md, line 53). Listing made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`).
 
 Lines 56 to 62 look the name up in the file dictionary at +0x38 with `TryGetValue`, which needs the exact name. Lines 194 to 199 make a byte array as long as the entry's field at +0x18, its size. Lines 226 to 228 move to the entry's field at +0x10, its offset, and lines 236 to 244 read the whole size into the array.
 

@@ -1,6 +1,6 @@
 # rewired_action_down_state_1ECFF20: the stored byte GetButtonDown returns (build 6142)
 
-Listing: `rewired_action_down_state_1ECFF20.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x1ECFF20 0x200` (60 lines). `rewired_getbuttondown_1F39540.asm` line 36 jumps here with the action's stored record in `rcx`. The class is one of Rewired's scrambled ones (`VoheiydCIUDtmaKfEQYRZBpvhuPMb` in the dump); the record's fields are named here by offset only.
+Listing: `rewired_action_down_state_1ECFF20.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x1ECFF20 0x200` (60 lines). `rewired_getbuttondown_1F39540.asm` line 36 jumps here with the action's stored record in `rcx`. The class is one of Rewired's scrambled ones (`VoheiydCIUDtmaKfEQYRZBpvhuPMb` in the dump); the record's fields are named here by offset only.
 
 Plain version: the answer is a byte that is already stored in the record's state object. No controller is asked.
 

@@ -1,6 +1,6 @@
 # ini_register_caller_235340: the one ini-name registration whose name had not been read (build 6142)
 
-Listing: `ini_register_caller_235340.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 235340 140`. It is a slice of a method that starts before 0x235340 and was not read from its start.
+Listing: `ini_register_caller_235340.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 235340 140` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). It is a slice of a method that starts before 0x235340 and was not read from its start.
 
 Plain version: this call registers an ini name with a path, and the name always starts with the text 'highway_', so it is never the empty name.
 

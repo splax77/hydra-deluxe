@@ -1,6 +1,6 @@
 # song_mask_set_1F1250.asm (build 6142, RVA `0x1F1250`)
 
-Made 2026-11-26 with `tools/ch_mcp/chdis.py` (12 lines). Starts at the method's first instruction. The song cache method `0x2847C0` calls it on the song's mask at +0x20 (`songcache_drum_flags_2847C0.asm`).
+Made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (12 lines). Starts at the method's first instruction. The song cache method `0x2847C0` calls it on the song's mask at +0x20 (`songcache_drum_flags_2847C0.asm`).
 
 Plain words: set one bit in a 64-bit mask. The bit number is the third argument's byte.
 

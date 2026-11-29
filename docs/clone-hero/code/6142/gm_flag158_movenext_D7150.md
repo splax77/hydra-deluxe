@@ -1,6 +1,6 @@
 # gm_flag158_movenext_D7150.asm (build 6142, RVA `0xD7150`)
 
-Made 2026-11-26, session 80607634, with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0xD7150 0x2000` (268 lines). It is the `MoveNext` of the async state machine of TypeDefIndex 442, nested in `GameManager` (`dump.cs` lines 25070 to 25080), the body of `GameManager`'s private UniTask ʽʼʴʹˀʾʲʼʼʲʵ() at RVA `0xBF1F0` (`dump.cs` lines 25515 to 25517). The Start body calls it offline, outside practice (`gm_start_movenext_D2190.md`). Our name: the song-start task.
+Made 2026-11-26, session 80607634, with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0xD7150 0x2000` (268 lines). It is the `MoveNext` of the async state machine of TypeDefIndex 442, nested in `GameManager` (`dump.cs` lines 25070 to 25080), the body of `GameManager`'s private UniTask ʽʼʴʹˀʾʲʼʼʲʵ() at RVA `0xBF1F0` (`dump.cs` lines 25515 to 25517). The Start body calls it offline, outside practice (`gm_start_movenext_D2190.md`). Our name: the song-start task.
 
 - Line 27: r15 = the state machine's `<>4__this` (+0x18), the `GameManager`.
 - Lines 26 to 43: the state number picks the step: 0 resumes after the first wait (line 103), 1 after the second (line 160), anything else starts at line 44.

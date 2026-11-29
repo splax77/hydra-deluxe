@@ -1,6 +1,6 @@
 # menu_player_input_1D6B10.asm (build 6142, RVA `0x1D6B10`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 1D6B10` (39 lines), session 428cf079 (task CH-UNK-W9b). A private `BaseMenu` method taking one menu player (`dump.cs` line 44874).
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 1D6B10` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (39 lines), session 428cf079 (task CH-UNK-W9b). A private `BaseMenu` method taking one menu player (`dump.cs` line 44874).
 
 Plain words: it remembers which player is driving the menu, runs the button method for that player, and forgets the player again.
 

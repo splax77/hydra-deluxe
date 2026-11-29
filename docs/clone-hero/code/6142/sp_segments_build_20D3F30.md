@@ -1,6 +1,6 @@
 # Timing segment list builder, RVA 0x20D3F30 (`#8265`, static, not virtual)
 
-Listing: `sp_segments_build_20D3F30.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (cut at 0xB00 bytes; the end after line 276 is null-reference stops). Takes the chart (class `dump.cs` line 543384 area) and returns a new list of timing segments (class `#8349`, `dump.cs` line 534464).
+Listing: `sp_segments_build_20D3F30.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (cut at 0xB00 bytes; the end after line 276 is null-reference stops). Takes the chart (class `dump.cs` line 543384 area) and returns a new list of timing segments (class `#8349`, `dump.cs` line 534464).
 
 - Lines 51-55: read the chart's +0xE0 list (tempo events, class `#8353`, `dump.cs` line 534609; its maker's default is 120) and its +0xE8 list (time signature events, class `#8344`, `dump.cs` line 533997; its maker's defaults are 4 and 4).
 - Lines 56-65: start with a time signature of 4 over 4 and a tempo value of 0.5 until the first events are read.

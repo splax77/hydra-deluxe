@@ -1,6 +1,6 @@
 # chart_n_handler_213D620 (build 6142, RVA `0x213D620`, class #8615)
 
-Made 2026-10-30 with tools/ch_mcp/chdis.py. It handles one `N` line of a .chart track. The jump tables sit after the code, so the listing stops at the last real instruction (the tables at RVAs 0x213DAE4, 0x213DB10, 0x213DB28 and 0x213DB4C were decoded separately from the DLL bytes and are given below). Inputs: the line's text span (rcx), the track (rdx), the tick (r8), the line state (r9: `isScanning` at +0xC, the instrument byte at +0xD).
+Made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). It handles one `N` line of a .chart track. The jump tables sit after the code, so the listing stops at the last real instruction (the tables at RVAs 0x213DAE4, 0x213DB10, 0x213DB28 and 0x213DB4C were decoded separately from the DLL bytes and are given below). Inputs: the line's text span (rcx), the track (rdx), the tick (r8), the line state (r9: `isScanning` at +0xC, the instrument byte at +0xD).
 
 Lines 1-17: set up. Lines 18-26: call `0x213DB70` to read the line's two numbers, the lane value (a uint, kept in esi) and the length (a long, r12). Lines 27-59 (the flag-only pass): when `isScanning` is set, and the track already has more than one note, call `0x215FE80` on the track; false returns. True: lane 5 sets the track flag +0xA1, lanes 66 to 68 set +0xA2, then return without adding a note. With one note or none the code falls to line 60 and adds notes as usual.
 

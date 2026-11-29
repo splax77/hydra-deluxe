@@ -1,6 +1,6 @@
 # mid_events_coda_21544E0.asm (build 6142, RVA `0x21544E0`, class #8626)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (401 lines). Starts at the method's first instruction, a static method of the `.mid` reader class #8626 (`script.json` names it; the name is scrambled). Read here only for the coda event; the rest of the listing (sections, `[prc`, `[end]`, `_ENDOFSONG`) was not read.
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (401 lines). Starts at the method's first instruction, a static method of the `.mid` reader class #8626 (`script.json` names it; the name is scrambled). Read here only for the coda event; the rest of the listing (sections, `[prc`, `[end]`, `_ENDOFSONG`) was not read.
 
 Plain words: when a text event in the `.mid` events track reads `[coda]` or `coda`, and the chart has no coda event yet, the reader makes one at that event's tick and stores it on the chart at `+0x100`. A second coda event is ignored.
 
