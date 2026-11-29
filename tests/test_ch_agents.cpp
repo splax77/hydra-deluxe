@@ -1312,11 +1312,13 @@ std::vector<std::string> build_script_findings(const std::vector<Agent>& all, co
     return found;
 }
 
-// The findings one to a line, for a failed check's message.
-std::string joined(const std::vector<std::string>& found) {
-    std::string out;
-    for (const std::string& f : found) out += f + "\n";
-    return out;
+// Whether `found` holds exactly one finding. When it does not, the case
+// fails once for each finding, naming it, or once when there is none.
+bool one_finding(const std::vector<std::string>& found) {
+    if (found.size() == 1) return true;
+    if (found.empty()) FAIL_CHECK("no finding, expected one");
+    for (const std::string& f : found) FAIL_CHECK("one of " << found.size() << " findings, expected one: " << f);
+    return false;
 }
 
 std::string package_json_text() {
@@ -1343,8 +1345,7 @@ TEST_CASE("ch agents: the Update-hook check catches a second hook added to kit.t
                                   "keep(Interceptor.attach(ptr(1), {}));"}) {
         CAPTURE(bad);
         const std::vector<std::string> f = update_hook_findings(appended(kit, bad).first, gm, data);
-        INFO(joined(f));
-        CHECK(f.size() == 1);
+        one_finding(f);
     }
 }
 
@@ -1362,10 +1363,11 @@ TEST_CASE("ch agents: the number check catches a number added to kit.ts's play")
     const std::string added = line_at(kit, line_number(kit, at));
     const auto [text, n] = added_after(kit, kUnitLine, added);
     const std::vector<std::string> f = own_number_findings(text);
-    INFO(joined(f));
-    REQUIRE(f.size() == 1);
+    if (!one_finding(f)) return;
     CHECK(hydra::starts_with(f[0], kKitAgent + ":" + std::to_string(n) + ": holds the number "));
-    CHECK(hydra::ends_with(f[0], ": " + added));
+    // The finding closes with the added line itself.
+    REQUIRE(f[0].size() > added.size());
+    CHECK(f[0].substr(f[0].size() - added.size()) == added);
 }
 
 TEST_CASE("ch agents: kit.ts's play replies without waiting") {
@@ -1416,8 +1418,7 @@ TEST_CASE("ch agents: the destroyed check catches the native object field named 
     const std::string field = native_object_field(agent_named(all, kGameManagerAgent).text);
     const auto [texts, n] = with_line(all, kStateAgent, "const raw = gm.field(\"" + field + "\").value;");
     const std::vector<std::string> f = destroyed_skip_findings(texts);
-    INFO(joined(f));
-    REQUIRE(f.size() == 1);
+    if (!one_finding(f)) return;
     CHECK(hydra::starts_with(f[0], kStateAgent + ":" + std::to_string(n) + ": names " + field));
 }
 
@@ -1436,8 +1437,7 @@ TEST_CASE("ch agents: the reply check catches a reply with no destroyed count, a
     const auto [text, n] =
         added_after(state, "    const speed = songSpeedBlock();", "    if (speed === null) return { found: false, menu };");
     const std::vector<std::string> f = state_reply_findings(text);
-    INFO(joined(f));
-    REQUIRE(f.size() == 1);
+    if (!one_finding(f)) return;
     CHECK(hydra::starts_with(f[0], kStateAgent + ":" + std::to_string(n) + ": "));
 }
 
@@ -1485,15 +1485,13 @@ TEST_CASE("ch agents: the error-key check catches an error key sent with no faul
     {
         const auto [text, n] = appended(launch, "send({ type: \"status\", error: \"no fault\" });");
         const std::vector<std::string> f = error_key_findings(text, core);
-        INFO(joined(f));
-        REQUIRE(f.size() == 1);
+        if (!one_finding(f)) return;
         CHECK(hydra::starts_with(f[0], kLaunchListed + ":" + std::to_string(n) + ": sends an error key outside a catch"));
     }
     {
         const auto [text, n] = appended(core, "const reply = { error: \"no fault\" };");
         const std::vector<std::string> f = error_key_findings(launch, text);
-        INFO(joined(f));
-        REQUIRE(f.size() == 1);
+        if (!one_finding(f)) return;
         CHECK(hydra::starts_with(f[0], kLaunchCore + ":" + std::to_string(n) + ": builds an error key"));
     }
 }
