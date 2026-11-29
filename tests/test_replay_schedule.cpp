@@ -1632,7 +1632,7 @@ UntimedSqueezeIn untimed_squeeze_in(int64_t end_tick) {
     CHECK(q["feasible"].get<bool>());
     u.end_ms = q["end_ms"].get<double>();
     u.chord_ms = u.schedule["chords"][4]["ms"].get<double>();
-    CHECK(presses_of(u.schedule, 1, "plain").size() == 1);  // no lead on the activation
+    CHECK(presses_of(u.schedule, 1, "anchor").empty());  // no lead on the activation
     return u;
 }
 
