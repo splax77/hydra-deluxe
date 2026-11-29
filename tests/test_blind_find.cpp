@@ -134,6 +134,10 @@ const Tallies& tallies() {
                                                 [&](const Unit& x) { return x.start == g.test.first_line; });
                     INFO("unit: " << path << ":" << g.test.first_line);
                     REQUIRE(u != f->units.end());
+                    // Units are matched to own_seams' tests by start line, so no
+                    // two units may start on one line.
+                    CHECK(std::count_if(f->units.begin(), f->units.end(),
+                                        [&](const Unit& x) { return x.start == g.test.first_line; }) == 1);
                     static const std::regex extern_c(R"re(^\s*extern\s+"C")re");
                     const bool hidden = quote && u->end >= v.line_of(*quote);
                     if (g.listed) {
