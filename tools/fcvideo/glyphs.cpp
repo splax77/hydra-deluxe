@@ -3,13 +3,16 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 
 namespace fcvideo {
 
 namespace {
 
-// A grey value's bin in the box's histogram, one bin per whole grey level.
-constexpr int kBins = 256;
+// A grey value's bin in the box's histogram, one bin per whole grey level of
+// an 8-bit picture sample (Grey's range, digits.h).
+constexpr int kBins = std::numeric_limits<uint8_t>::max() + 1;
 
 int bin_of(float v) {
     if (!(v > 0.0f)) return 0;  // also catches NaN
@@ -62,7 +65,7 @@ Split best_split(const std::vector<int>& bins) {
 }
 
 // One 8-connected patch of ink pixels: its bounding box, inclusive.
-struct Piece {
+struct InkPatch {
     int x0, x1, y0, y1;
 };
 
@@ -99,13 +102,13 @@ std::vector<Rect> cut_glyphs(const Grey& box, const GlyphOptions& options) {
 
     std::vector<char> seen(w * h, 0);
     std::vector<size_t> stack;
-    std::vector<Piece> pieces;
+    std::vector<InkPatch> pieces;
     for (size_t start = 0; start < w * h; ++start) {
         if (seen[start] || !is_ink(start)) continue;
         seen[start] = 1;
         stack.assign(1, start);
         const int sx = static_cast<int>(start % w), sy = static_cast<int>(start / w);
-        Piece p{sx, sx, sy, sy};
+        InkPatch p{sx, sx, sy, sy};
         bool has_core = false;
         while (!stack.empty()) {
             const size_t at = stack.back();
@@ -132,11 +135,11 @@ std::vector<Rect> cut_glyphs(const Grey& box, const GlyphOptions& options) {
     // Patches that share a column are one glyph: a stroke the cut broke in
     // two, or a character drawn in parts. So glyphs never overlap, and they
     // come out left to right.
-    std::sort(pieces.begin(), pieces.end(), [](const Piece& a, const Piece& b) { return a.x0 < b.x0; });
-    std::vector<Piece> glyphs;
-    for (const Piece& p : pieces) {
+    std::sort(pieces.begin(), pieces.end(), [](const InkPatch& a, const InkPatch& b) { return a.x0 < b.x0; });
+    std::vector<InkPatch> glyphs;
+    for (const InkPatch& p : pieces) {
         if (!glyphs.empty() && p.x0 <= glyphs.back().x1) {
-            Piece& g = glyphs.back();
+            InkPatch& g = glyphs.back();
             g.x1 = std::max(g.x1, p.x1);
             g.y0 = std::min(g.y0, p.y0);
             g.y1 = std::max(g.y1, p.y1);
@@ -145,7 +148,7 @@ std::vector<Rect> cut_glyphs(const Grey& box, const GlyphOptions& options) {
         }
     }
     out.reserve(glyphs.size());
-    for (const Piece& g : glyphs) out.push_back(Rect{g.x0, g.y0, g.x1 - g.x0 + 1, g.y1 - g.y0 + 1});
+    for (const InkPatch& g : glyphs) out.push_back(Rect{g.x0, g.y0, g.x1 - g.x0 + 1, g.y1 - g.y0 + 1});
     return out;
 }
 
