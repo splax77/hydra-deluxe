@@ -48,6 +48,15 @@ if not defined RUN >&2 echo ch_mcp.cmd: could not make a fresh folder under %BAS
 
 copy /y "%SRC%\ch_mcp.exe" "%RUN%\" >nul 2>nul
 if errorlevel 1 >&2 echo ch_mcp.cmd: could not copy %SRC%\ch_mcp.exe to %RUN% & exit /b 1
+rem ch_mcp.exe loads mimalloc.dll, which loads mimalloc-redirect.dll; Windows
+rem finds them only beside the exe, so they go beside the copy too, as
+rem tools\hydra_mcp.cmd does for its own exe. hydra_use_mimalloc in
+rem CMakeLists.txt decides whether a build has them; a build without them
+rem copies only the exe.
+if exist "%SRC%\mimalloc.dll" copy /y "%SRC%\mimalloc.dll" "%RUN%\" >nul 2>nul
+if errorlevel 1 >&2 echo ch_mcp.cmd: could not copy %SRC%\mimalloc.dll to %RUN% & exit /b 1
+if exist "%SRC%\mimalloc-redirect.dll" copy /y "%SRC%\mimalloc-redirect.dll" "%RUN%\" >nul 2>nul
+if errorlevel 1 >&2 echo ch_mcp.cmd: could not copy %SRC%\mimalloc-redirect.dll to %RUN% & exit /b 1
 copy /y "%SRC%\run_limits.json" "%RUN%\" >nul 2>nul
 if errorlevel 1 >&2 echo ch_mcp.cmd: could not copy %SRC%\run_limits.json to %RUN% & exit /b 1
 
