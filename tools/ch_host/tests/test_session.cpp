@@ -671,8 +671,13 @@ TEST_CASE("a request that brings its own id or no type is refused") {
 }
 
 TEST_CASE("an agent error fails the read and carries its whole reply") {
-    // A real kit agent's error reply.
-    const json error_reply = recorded("2026-10-31-ls-d1a-run2", "kit-1.jsonl").at(0)["payload"];
+    // A real kit agent's error reply. Its kept `id` belongs to the recorded
+    // run's request: the test agent stamps this request's id instead, and the
+    // session removes it (see LiveSession::read), so the rest is what must
+    // come back whole.
+    json error_reply = recorded("2026-10-31-ls-d1a-run2", "kit-1.jsonl").at(0)["payload"];
+    REQUIRE(error_reply.contains("id"));
+    error_reply.erase("id");
     Live t("agent_error_read", {kState, error_reply});
     t.session->start(kRunCap);
     try {
