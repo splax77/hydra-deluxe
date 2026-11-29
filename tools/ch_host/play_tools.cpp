@@ -34,6 +34,7 @@
 #include "core/winstr.h"
 #include "kit_session.h"
 #include "play_message.h"
+#include "play_tools.h"
 #include "run_state.h"
 #include "tools.h"
 #include "waits.h"
@@ -794,5 +795,10 @@ const ch_host::ToolFile kFile("play_tools", [](ch_host::Registry& r) {
 });
 
 }  // namespace
+
+bool play_running() {
+    std::lock_guard lock(g_mutex);
+    return running(g_play);
+}
 
 }  // namespace ch_host
