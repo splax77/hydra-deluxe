@@ -616,11 +616,12 @@ std::string watch_start(const json& args) {
         // One read of the folder's facts gives the end for both the cap and
         // the gap line.
         try {
-            song_end_ms = song_limits(*song_folder).song_length_ms;
+            song_end_ms = game_files::song_limits(*song_folder).song_length_ms;
         } catch (const std::exception& e) {
             return "no watch started: could not pick the run cap for " + *song_folder + ": " + e.what();
         }
-        cap_s = run_state::cap_for_end(song_end_ms);
+        cap_s = run_state::cap_for_end(song_end_ms ? std::optional<double>(static_cast<double>(*song_end_ms))
+                                                   : std::nullopt);
         cap_line = song_end_ms ? "run cap: " + g_text(cap_s) + " s (run_state::cap_for_end of Hydra's end for " +
                                      *song_folder + ")"
                                : "run cap: " + g_text(cap_s) + " s (default; no song length for " + *song_folder + ")";
@@ -724,12 +725,12 @@ std::string compare(const json& args) {
     const std::optional<std::string> schedule_json = text_arg(args, "schedule_json");
     const std::optional<std::string> press_csv = text_arg(args, "press_csv");
     if (!watch_csv || !schedule_json || !press_csv) return "compare refused: give watch_csv, schedule_json and press_csv";
-    const std::string replay = hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), kReplayExe);
+    const std::string replay = hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), game_files::kReplayExe);
     try {
-        return run_program(replay,
-                           {"ch-sp-compare", "--watch", *watch_csv, "--schedule", *schedule_json, "--press-log",
-                            *press_csv},
-                           "REPLAY_CAP_S");
+        return game_files::run_program(replay,
+                                       {"ch-sp-compare", "--watch", *watch_csv, "--schedule", *schedule_json,
+                                        "--press-log", *press_csv},
+                                       "REPLAY_CAP_S");
     } catch (const std::exception& e) {
         return std::string("compare failed: ") + e.what();
     }
