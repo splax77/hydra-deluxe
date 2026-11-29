@@ -4,6 +4,8 @@
 // under testdata/ch_runs, written before the game's half field was read. No
 // input is made up except the clock reads StoppedCheck is fed.
 
+#include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -11,6 +13,7 @@
 
 #include "core/winstr.h"
 #include "doctest.h"
+#include "run_limits.h"
 #include "sp_watch.h"
 #include "waits.h"
 
@@ -20,8 +23,7 @@ using namespace ch_host;
 namespace {
 
 // The kept run of row R1.
-const std::string kWatchR1 =
-    "C:/Users/Patrick/Downloads/Hydra/hydra-data/ch-mcp-runs/2026-11-28/psb2-ls2/sp_watch-1.csv";
+const std::string kWatchR1 = std::string(CH_KEPT_RUN) + "/sp_watch-1.csv";
 // A watch with no sp_half_u64 column.
 const std::string kWatchNoHalf = std::string(CH_RUNS_DIR) + "/ls-r1-run1/sp_watch-1-head.csv";
 
@@ -158,4 +160,106 @@ TEST_CASE("the clock check waits for the first move, then ends on a stall or a j
     const auto jumped = back.check(10.0 - 2 * jump - 0.5, 0.2);
     REQUIRE(jumped.has_value());
     CHECK(jumped->rfind("clock jumped back", 0) == 0);
+}
+
+// ---- the lines the tools print ------------------------------------------------
+
+namespace {
+
+// A clock in seconds as "%.1f ms", worked out here so the test does not call
+// the code it checks.
+std::string ms_of_clock(double clock_s) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.1f ms", clock_s * 1000.0);
+    return buf;
+}
+
+}  // namespace
+
+TEST_CASE("an activation's line names its flip clock, the multipliers around it, its end time and when the flag cleared") {
+    const std::vector<sp::WatchRow> rows = rows_r1();
+    const std::vector<sp::Activation> acts = sp::find_activations(rows);
+    REQUIRE_FALSE(acts.empty());
+    for (const sp::Activation& a : {acts.front(), acts.back()}) {
+        const sp::WatchRow& flip = rows[a.flip_row];
+        const std::string before =
+            a.flip_row > 0 ? std::to_string(rows[a.flip_row - 1].multiplier) + " before" : "no row before";
+        const std::string cleared =
+            a.drop_row ? "cleared at " + ms_of_clock(rows[*a.drop_row].clock_s) : "still set at the last row";
+        CHECK(sp::activation_line(rows, a) ==
+              "  activation " + std::to_string(a.number) + " at " + ms_of_clock(flip.clock_s) + ": multiplier " +
+                  before + ", " + std::to_string(flip.multiplier) + " on the flip row; end time at the flip " +
+                  ms_of_clock(flip.end_s) + "; flag " + cleared);
+    }
+}
+
+TEST_CASE("ch_sp's lines hold the game's own fields of one kept row, and its ready line follows the half") {
+    const std::vector<sp::WatchRow> rows = rows_r1();
+    // A row with the meter below the game's half and one at or over it.
+    const sp::WatchRow* below = nullptr;
+    const sp::WatchRow* over = nullptr;
+    for (const sp::WatchRow& r : rows) {
+        if (r.max == 0 || !r.half) continue;
+        if (!below && r.amount < *r.half) below = &r;
+        if (!over && r.amount >= *r.half) over = &r;
+    }
+    REQUIRE(below != nullptr);
+    REQUIRE(over != nullptr);
+    for (const sp::WatchRow* r : {below, over}) {
+        const std::vector<std::string> lines = sp::sp_lines(*r);
+        REQUIRE(lines.size() == 10);
+        CHECK(lines[0] == "engine clock: " + ms_of_clock(r->clock_s));
+        CHECK(lines[1] == "amount: " + std::to_string(r->amount) + " (sp_amount_u64)");
+        CHECK(lines[2] == "max: " + std::to_string(r->max) + " (sp_max_u64)");
+        CHECK(lines[3] == "game's half: " + std::to_string(*r->half) + " (sp_half_u64)");
+        CHECK(lines[5] == (r->amount >= *r->half ? "ready: yes, the amount is at or over the game's half"
+                                                 : "ready: no, the amount is below the game's half"));
+        CHECK(lines[6] == "active flag: " + std::to_string(r->active) + (r->active != 0 ? " (on)" : " (off)"));
+        CHECK(lines[8] == "multiplier: " + std::to_string(r->multiplier));
+        CHECK(lines[9] == "overflow flag: " + std::to_string(r->overflow));
+    }
+}
+
+TEST_CASE("the status lines count the activations and rises from since_ms on") {
+    const std::vector<sp::WatchRow> rows = rows_r1();
+    const std::vector<sp::Activation> acts = sp::find_activations(rows);
+    REQUIRE(acts.size() >= 2);
+    const double since = rows[acts[1].flip_row].clock_s * 1000.0;
+    std::size_t want_acts = 0;
+    for (const sp::Activation& a : acts) want_acts += rows[a.flip_row].clock_s * 1000.0 >= since ? 1 : 0;
+    std::size_t want_rises = 0;
+    for (std::size_t i = 1; i < rows.size(); ++i)
+        want_rises += (rows[i].amount > rows[i - 1].amount && rows[i].clock_s * 1000.0 >= since) ? 1 : 0;
+    const std::vector<std::string> lines = sp::since_lines(rows, since);
+    REQUIRE(lines.size() == 2 + want_acts + want_rises);
+    CHECK(lines[0].rfind("activations from ", 0) == 0);
+    CHECK(lines[0].size() > 0);
+    CHECK(lines[0].substr(lines[0].rfind(": ")) == ": " + std::to_string(want_acts));
+    CHECK(lines[1 + want_acts].substr(lines[1 + want_acts].rfind(": ")) == ": " + std::to_string(want_rises));
+    // Each rise line shows its size as after minus before.
+    for (const sp::Rise& r : sp::phrase_rises(rows)) {
+        if (r.ms < since) continue;
+        const std::string size = "+" + std::to_string(r.after - r.before) + " (" + std::to_string(r.before) + " -> " +
+                                 std::to_string(r.after) + ")";
+        bool found = false;
+        for (const std::string& l : lines) found = found || l.find(size) != std::string::npos;
+        CHECK(found);
+    }
+}
+
+TEST_CASE("the gap summary counts exactly the row pairs whose wall time differs by more than SP_GAP_MS") {
+    const std::vector<sp::WatchRow> rows = rows_r1();
+    const double gap_ms = ch_machine::RunLimits::load(CH_RUN_LIMITS_JSON).number("SP_GAP_MS");
+    int want = 0;
+    double longest = 0;
+    for (std::size_t i = 1; i < rows.size(); ++i) {
+        const double gap = (rows[i].wall_s - rows[i - 1].wall_s) * 1000.0;
+        if (gap > gap_ms) {
+            ++want;
+            longest = std::max(longest, gap);
+        }
+    }
+    const sp::GapSummary s = sp::gap_summary(rows, gap_ms, std::nullopt);
+    CHECK(s.count == want);
+    if (want > 0) CHECK(s.longest_ms == doctest::Approx(longest));
 }

@@ -212,7 +212,7 @@ std::string kept_header(const char* name) {
     return line;
 }
 
-std::string joined(const std::vector<std::string>& cells) {
+std::string csv_joined(const std::vector<std::string>& cells) {
     std::string line;
     for (std::size_t i = 0; i != cells.size(); ++i) line += (i ? "," : "") + cells[i];
     return line;
@@ -246,8 +246,8 @@ std::size_t kept_data_lines(const char* name) {
 }  // namespace
 
 TEST_CASE("the miss and hit trace files have the kept run's columns") {
-    CHECK(joined(miss_csv_columns()) == kept_header("misses-1.csv"));
-    CHECK(joined(hit_csv_columns()) == kept_header("hits-1.csv"));
+    CHECK(csv_joined(miss_csv_columns()) == kept_header("misses-1.csv"));
+    CHECK(csv_joined(hit_csv_columns()) == kept_header("hits-1.csv"));
 }
 
 TEST_CASE("miss_csv_rows turns the kept stop reply into the kept file's rows") {
@@ -267,6 +267,64 @@ TEST_CASE("miss_csv_rows turns the kept stop reply into the kept file's rows") {
     CHECK_THROWS_AS(miss_csv_rows(wrong, block), std::invalid_argument);
 }
 
+namespace {
+
+// The lines of a kept file of row R1's run after its header, line ends dropped.
+std::vector<std::string> kept_data(const char* name) {
+    std::ifstream in(hydra::os_path(join_folder(CH_KEPT_RUN, name)), std::ios::binary);
+    REQUIRE(in);
+    std::vector<std::string> lines;
+    std::string line;
+    std::getline(in, line);  // the header
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+// The kept kit log's hit_trace_stop reply: the one payload carrying `kinds`.
+json kept_hit_stop_reply() {
+    std::ifstream in(hydra::os_path(join_folder(CH_KEPT_RUN, "kit-1.jsonl")), std::ios::binary);
+    REQUIRE(in);
+    std::string line;
+    while (std::getline(in, line)) {
+        // The log's lines are large; parse only the one that names the kinds.
+        if (line.find("\"kinds\"") == std::string::npos) continue;
+        const json message = json::parse(line, nullptr, false);
+        if (message.is_object() && message.contains("payload") && message["payload"].contains("kinds"))
+            return message["payload"];
+    }
+    FAIL("the kept kit log holds no hit_trace_stop reply");
+    return json();
+}
+
+}  // namespace
+
+TEST_CASE("miss_csv_rows writes each row of the kept misses-1.csv exactly as the kept file has it") {
+    const json block = json::parse(hydra::read_file_text(join_folder(join_folder(join_folder(source_repo(), "tools"), "ch_mcp"), "miss_trace.json")));
+    const std::vector<std::vector<std::string>> rows = miss_csv_rows(kept_miss_stop_reply(), block);
+    const std::vector<std::string> kept = kept_data("misses-1.csv");
+    REQUIRE(rows.size() == kept.size());
+    for (std::size_t i = 0; i != rows.size(); ++i) CHECK(csv_joined(rows[i]) == kept[i]);
+}
+
+TEST_CASE("hit_csv_rows writes each row of the kept hits-1.csv exactly as the kept file has it") {
+    const std::vector<std::vector<std::string>> rows = hit_csv_rows(kept_hit_stop_reply());
+    const std::vector<std::string> kept = kept_data("hits-1.csv");
+    REQUIRE(rows.size() == kept.size());
+    std::size_t differing = 0;
+    for (std::size_t i = 0; i != rows.size(); ++i) {
+        if (csv_joined(rows[i]) != kept[i]) {
+            if (++differing == 1) CHECK_MESSAGE(false, "row " << i << ": " << csv_joined(rows[i]) << " vs " << kept[i]);
+        }
+    }
+    CHECK(differing == 0);
+    // A reply naming other kinds is refused.
+    json wrong = json::object({{"kinds", json::object({{"hit", json::object()}})}});
+    CHECK_THROWS_AS(hit_csv_rows(wrong), std::invalid_argument);
+}
+
 TEST_CASE("write_csv writes the header, then each row, each ending as the kept files' lines do") {
     const std::string dir = case_folder("trace_csv");
     const std::string path = join_folder(dir, "misses-1.csv");
@@ -280,7 +338,7 @@ TEST_CASE("write_csv writes the header, then each row, each ending as the kept f
     REQUIRE_FALSE(line.empty());
     CHECK(line.back() == '\r');
     line.pop_back();
-    CHECK(line == joined(miss_csv_columns()));
+    CHECK(line == csv_joined(miss_csv_columns()));
     std::size_t count = 0;
     while (std::getline(in, line)) ++count;
     CHECK(count == rows.size());
