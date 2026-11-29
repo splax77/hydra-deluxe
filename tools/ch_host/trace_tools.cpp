@@ -140,7 +140,10 @@ std::vector<Note> score_notes(const std::string& score_json) {
 }
 
 SongNotes song_notes(const std::string& song_folder, const std::optional<std::string>& score_json) {
-    const auto is_file = [](const std::string& p) { return hydra::file_exists_utf8(p) && !hydra::is_directory_utf8(p); };
+    const auto is_file = [](const std::string& p) {
+        std::error_code ec;
+        return std::filesystem::is_regular_file(hydra::os_path(std::filesystem::u8path(p)), ec);
+    };
     const std::string manifest = hydra::join_folder(song_folder, "manifest.json");
     if (is_file(manifest)) return SongNotes{manifest, true, manifest_notes(song_folder)};
     if (score_json && is_file(*score_json)) return SongNotes{*score_json, false, score_notes(*score_json)};

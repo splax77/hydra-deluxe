@@ -142,7 +142,7 @@ TEST_CASE("a facts table whose column line is not the one ch_facts writes is ref
     text.replace(at, columns.size(), "\trva\tcited\toffset");
     const fs::path bad = fs::temp_directory_path() / "hydra_ch_host_test_bad_columns.tsv";
     {
-        std::ofstream out(bad, std::ios::binary);
+        std::ofstream out(hydra::os_path(bad), std::ios::binary);
         out << text;
     }
     CHECK_THROWS_AS(ch_host::FieldOffsets::load(bad.u8string(), "6142"), ch_host::GameMemoryError);
@@ -152,7 +152,7 @@ TEST_CASE("a facts table whose column line is not the one ch_facts writes is ref
     } catch (const std::runtime_error& e) {
         CHECK(std::string(e.what()).find("column line") != std::string::npos);
     }
-    fs::remove(bad);
+    fs::remove(hydra::os_path(bad));
 }
 
 TEST_CASE("the clock object walk's fields are in build 6142's facts table") {
