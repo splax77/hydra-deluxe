@@ -48,9 +48,35 @@ const std::vector<const ToolFile*>& tool_files() { return linked_files(); }
 }  // namespace ch_host
 
 int main() {
-    mcp::Server server({"ch",
-                        "1",
-                        "Drive Clone Hero as text. See docs/agents/clone-hero-mcp.md."});
+    // The instructions are the Python worker's (tools/ch_mcp/server.py,
+    // build_server), carried as they are until the switch-over changes them.
+    mcp::Server server(
+        {"ch", "1",
+         "Drive Clone Hero as text, with nobody at the keyboard and the game window"
+         " never brought to the front. ch_start checks the machine is quiet (about 6 s,"
+         " and it can refuse), starts a machine recorder beside the run, backs up the"
+         " Rewired registry key, sets settings.ini's pause_on_focus_lost line for the"
+         " run, then launches the game minimized (with a song folder"
+         " the bot plays it, or with human=True a human player on the virtual kit;"
+         " with none the game opens at its menu); ch_stop closes it"
+         " and puts the key back. No file in the game's folders is backed up or"
+         " restored: settings.ini keeps the run's line (ch_start with frame_multiplier"
+         " sets simulated_frame_multiplier the same way), and scorestats.json and the"
+         " game's other saves stay as the game left them. ch_attach, ch_state, ch_snapshot and ch_menu read the"
+         " game through Frida; ch_trace_start, ch_notes and ch_trace_stop trace each"
+         " note the player hits. Presses and menus go through the virtual kit inside"
+         " the game. ch_kit_setup builds the kit after ch_attach and switches Rewired's"
+         " keyboard and mouse off for the run, so the user's own keys and mouse reach"
+         " no player. ch_kit_press presses the kit's pads, kick, Start and Select, ch_open_song"
+         " walks the menus to a song with it (the route for a day human=True breaks),"
+         " ch_play_chart plays a chart on it, ch_run_chart does the attach, the setup,"
+         " the Star Power watch and the play in one call,"
+         " ch_kit_status and ch_kit_watch read it, and ch_kit_teardown takes it away and"
+         " switches the keyboard and mouse back (ch_stop does too). ch_key, ch_press and"
+         " ch_play_chart with route keys press keys into the focused window, and a"
+         " hook refuses them unless the user has typed allow key run."
+         " ch_sp and the ch_sp_watch tools read Star Power."
+         " See docs/agents/clone-hero-mcp.md."});
     ch_host::Registry registry(server);
     try {
         for (const ch_host::ToolFile* file : ch_host::tool_files()) {
