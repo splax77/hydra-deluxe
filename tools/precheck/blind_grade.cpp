@@ -301,15 +301,25 @@ std::vector<SliceRange> parse_slice_ranges(const std::string& arg) {
 GradeResult own_seams(const std::string& copy, const std::vector<SliceRange>& ranges,
                       const std::vector<SeamForm>& forms) {
     // The slice files, each once in the order its first range names it, then
-    // the tests/ headers they include, each followed by the .cpp beside it.
+    // for each: the .cpp beside it when it is a header, and the tests/
+    // headers it includes, each followed by the .cpp beside it.
     std::vector<ScopeFile> scope;
     std::set<std::string> seen;
     for (const SliceRange& r : ranges)
         if (seen.insert(r.path).second) scope.push_back(read_scope_file(copy, r.path, forms));
     const size_t slice_count = scope.size();
     static const std::regex include(R"re(^\s*#\s*include\s+"([^"]+)")re");
+    // The .cpp beside `header` when `header` is a .h and the copy holds one.
+    auto cpp_beside = [&](const std::string& header) -> std::optional<std::string> {
+        if (header.size() <= 2 || header.compare(header.size() - 2, 2, ".h") != 0) return std::nullopt;
+        const std::string cpp = header.substr(0, header.size() - 2) + ".cpp";
+        const std::optional<std::string> real = copy_file(copy, cpp);
+        if (real && hydra::file_exists_utf8(*real)) return cpp;
+        return std::nullopt;
+    };
     for (size_t i = 0; i < slice_count; ++i) {
         std::vector<std::string> found;
+        if (const std::optional<std::string> cpp = cpp_beside(scope[i].path)) found.push_back(*cpp);
         for (int n = 1; n <= scope[i].view.line_count(); ++n) {
             const std::string line = scope[i].view.line(scope[i].view.raw, n);
             std::smatch m;
@@ -317,11 +327,7 @@ GradeResult own_seams(const std::string& copy, const std::vector<SliceRange>& ra
             const std::optional<std::string> inc = include_in_tests(copy, scope[i].path, m[1].str());
             if (!inc) continue;
             found.push_back(*inc);
-            if (inc->size() > 2 && inc->compare(inc->size() - 2, 2, ".h") == 0) {
-                const std::string cpp = inc->substr(0, inc->size() - 2) + ".cpp";
-                const std::optional<std::string> real = copy_file(copy, cpp);
-                if (real && hydra::file_exists_utf8(*real)) found.push_back(cpp);
-            }
+            if (const std::optional<std::string> cpp = cpp_beside(*inc)) found.push_back(*cpp);
         }
         for (const std::string& p : found)
             if (seen.insert(p).second) scope.push_back(read_scope_file(copy, p, forms));

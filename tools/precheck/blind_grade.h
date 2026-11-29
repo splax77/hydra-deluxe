@@ -12,8 +12,9 @@
 // test. A test owns each seam on its own lines and in each helper its body
 // names, directly or through another helper of the slice. It also owns the
 // seams of a helper, type or macro outside the slice that it or one of those
-// helpers names, when that is defined in a slice file, in a tests/ header a
-// slice file includes, or in the .cpp beside such a header; those are read
+// helpers names, when that is defined in a slice file, in the .cpp beside a
+// slice file that is a header, in a tests/ header a slice file includes, or
+// in the .cpp beside such an included header; those are read
 // one step only, so a seam two steps out is owned by no test.
 #pragma once
 
