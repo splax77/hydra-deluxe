@@ -115,10 +115,24 @@ std::string record_frame_settings(const std::string& session_dir, const std::str
 using RegRunner = std::function<void(const std::vector<std::string>& args)>;
 void run_reg(const std::vector<std::string>& args);
 
+// What a program printed, its output and error in one, and the code it
+// exited with.
+struct ProgramRun {
+    std::string said;
+    unsigned long exit_code = 0;
+};
+
 // Run `program` with `args`, its output and error in one pipe and its input
 // closed, under the run_limits.json cap named `cap_name`. Returns what it
-// printed. Throws std::runtime_error naming the command when it exits
-// non-zero or the cap passes first (it is then terminated).
+// printed and its exit code, whatever the code. Throws std::runtime_error
+// naming the command when it cannot start or the cap passes first (it is then
+// terminated).
+ProgramRun run_program_exit(const std::string& program, const std::vector<std::string>& args,
+                            const std::string& cap_name);
+
+// run_program_exit for a program whose non-zero exit is a failure: returns
+// what it printed, and throws std::runtime_error naming the command, its exit
+// code and its lines when it exits non-zero.
 std::string run_program(const std::string& program, const std::vector<std::string>& args,
                         const std::string& cap_name);
 
