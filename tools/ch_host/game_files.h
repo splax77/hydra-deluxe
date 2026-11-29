@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <optional>
+#include <utility>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -80,6 +81,38 @@ std::vector<std::string> set_run_settings(const std::string& documents_dir,
 using RegRunner = std::function<void(const std::vector<std::string>& args)>;
 void run_reg(const std::vector<std::string>& args);
 
+// Run `program` with `args`, its output and error in one pipe and its input
+// closed, under the run_limits.json cap named `cap_name`. Returns what it
+// printed. Throws std::runtime_error naming the command when it exits
+// non-zero or the cap passes first (it is then terminated).
+std::string run_program(const std::string& program, const std::vector<std::string>& args,
+                        const std::string& cap_name);
+
+// Hydra's own program, beside ch_host.exe in the build folder.
+inline constexpr const char* kReplayExe = "hydra_replay.exe";
+
+// The song's facts, from `hydra_replay limits --song <folder>`. The host reads
+// no chart: the notes file, Pro Drums, the id and the song end are Hydra's
+// answers, and so are the game's speed limits.
+struct SongLimits {
+    long long min_speed_percent = 0;
+    long long max_speed_percent = 0;
+    long long normal_speed_percent = 0;
+    std::string notes_file;
+    bool pro_drums = false;
+    std::string hyhash;
+    std::optional<long long> song_length_ms;  // nullopt when Hydra finds no song end
+};
+// Throws std::runtime_error when hydra_replay fails, passes REPLAY_CAP_S, or
+// prints no JSON with every field.
+SongLimits song_limits(const std::string& song_folder);
+
+// Why ch_start may not set `song_speed`, or nullopt. Only a human launch with
+// a song folder loads the launch agent, the one thing that sets it, and the
+// value must lie inside `limits`' range. `limits` is null with no song.
+std::optional<std::string> song_speed_refusal(std::optional<long long> song_speed, bool human,
+                                              bool has_song, const SongLimits* limits);
+
 // Make a new dated folder under `backup_root`, export `key` into it as
 // kRegistryBackup and write the manifest. No file is copied. Throws on any
 // failure, so a failed backup stops the launch. Returns the folder.
@@ -92,6 +125,20 @@ std::string backup(const std::string& backup_root, const std::string& key = kReg
 // the import or reg.exe fails or passes its cap.
 std::vector<std::string> restore_registry(const std::string& backup_dir,
                                           const RegRunner& reg = run_reg);
+
+// A file's size and write time, or nullopt when it does not exist, so a
+// change is seen even when the size stays.
+std::optional<std::pair<long long, long long>> file_state(const std::string& path);
+
+// ch_wait_stats' wait: up to `cap_s` seconds, polling every STATS_POLL_S
+// (run_limits.json), for `scorestats_path` to differ from `before` and parse
+// as JSON, then copy it into `out_dir` as scorestats-<song folder name>-<stamp>.json.
+// Returns the copy, or nullopt when the cap passes first; `lines` gets what
+// happened either way.
+std::optional<std::string> wait_stats(const std::string& scorestats_path, const std::string& song_folder,
+                                      const std::string& out_dir, double cap_s,
+                                      const std::optional<std::pair<long long, long long>>& before,
+                                      std::vector<std::string>& lines);
 
 // ch_stats' reply: every field of a stats copy as `name: value` lines in the
 // file's order, each player's record under its own heading.
