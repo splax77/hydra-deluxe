@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -429,7 +430,9 @@ bool is_number(const json& v) { return v.is_number(); }  // nlohmann keeps true 
 
 // A number as Python's str() writes it: a whole value with no decimals.
 std::string num_text(double v) {
-    if (std::isfinite(v) && v == std::floor(v) && std::fabs(v) < 1e15) return std::to_string(static_cast<long long>(v));
+    // Whole and inside long long's range, so the cast below keeps it exactly.
+    const double most = static_cast<double>(std::numeric_limits<long long>::max());
+    if (std::isfinite(v) && v == std::floor(v) && std::fabs(v) < most) return std::to_string(static_cast<long long>(v));
     return json(v).dump();
 }
 
@@ -1318,21 +1321,21 @@ std::string status() {
         return reply_text(lines);
     }
     const json message = {{"type", "status"}, {"tag", kit_fact(facts, "KIT_TAG")}};
-    const Cap read_cap = cap("READ_CAP_S");
+    const Cap status_cap = cap("READ_CAP_S");
     const Cap window = cap("KIT_RATE_WINDOW_S");
     try {
-        const json first = kit_owner::owner_request(message, read_cap);
+        const json first = kit_owner::owner_request(message, status_cap);
         const auto t0 = std::chrono::steady_clock::now();
         // The rate window is a wait with nothing to wait for: it runs to its cap.
         wait_capped(window, [] { return false; });
-        const json second = kit_owner::owner_request(message, read_cap);
+        const json second = kit_owner::owner_request(message, status_cap);
         const auto t1 = std::chrono::steady_clock::now();
         const auto more = status_lines(first, second, std::chrono::duration<double>(t1 - t0).count(), facts);
         lines.insert(lines.end(), more.begin(), more.end());
     } catch (const KitNotReady&) {
         lines.push_back("kit agent: not attached; call ch_kit_setup");
     } catch (const SessionError& e) {
-        lines.push_back(std::string("status failed: ") + e.what() + cap_note(e, read_cap));
+        lines.push_back(std::string("status failed: ") + e.what() + cap_note(e, status_cap));
         const auto f = fault_lines(e.reply());
         lines.insert(lines.end(), f.begin(), f.end());
     }
