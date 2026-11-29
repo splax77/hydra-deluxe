@@ -8,11 +8,11 @@ Run Python as `py`. It starts the system Python 3.14.5 at `C:\Users\Patrick\AppD
 
 A bare `python` reaches a different install. In both shells it runs `C:\Python314\python.exe`, which is Python 3.14.7. The Microsoft Store alias (`C:\Users\Patrick\AppData\Local\Microsoft\WindowsApps\python.exe`) comes after it on the PATH. Use `py`, so every script runs on the same Python.
 
-pytest is not installed for `py`, so `py -I -m pytest` fails with "No module named pytest". The test files are unittest files. Run one by its module name from the checkout's root, without `-I`, because `-I` leaves the checkout off the import path and `tools` will not import: `py -m unittest tools.ch_mcp.tests.test_kit_tools`. A file can also run with `py -I -m unittest discover -s <its folder> -p <file name> -t .` from the root.
+Hydra itself has no Python. Its Clone Hero tools are C++: `tools/ch_host` (the `ch` MCP server), `tools/ch_machine` and `tools/ch_facts`. pytest is not installed for `py`.
 
 ## Clone Hero builds on disk
 
-Two copies of the game are installed. `C:\Clone Hero\1.1 june\Clone Hero` is build 6142, the one the facts table `docs/clone-hero/code/facts-6142.tsv` is read from: its `GameAssembly.dll` MD5 is the one that table's header names. `C:\Clone Hero\1.1 november\Clone Hero` is a different build. So `tools/ch_mcp/dump_facts.py --check` takes the June DLL: `py -I tools/ch_mcp/dump_facts.py C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps\6142\dump.cs --version 1.1.0.6142-final --tsv docs/clone-hero --out docs/clone-hero/code/facts-6142.tsv --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" --check`.
+Two copies of the game are installed. `C:\Clone Hero\1.1 june\Clone Hero` is build 6142, the one the facts table `docs/clone-hero/code/facts-6142.tsv` is read from: its `GameAssembly.dll` MD5 is the one that table's header names. `C:\Clone Hero\1.1 november\Clone Hero` is a different build. So the facts table's check, `ch_facts table ... --check` (`tools/ch_facts/main.cpp`), takes the June DLL: `ch_facts table C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps\6142\dump.cs --version 1.1.0.6142-final --pages docs/clone-hero --out docs/clone-hero/code/facts-6142.tsv --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" --check`.
 
 The kit agent's TypeScript compiles with `npm run build:kit` in `tools/ch_mcp/agent`, which needs that folder's `node_modules`. Git ignores it, so a new worktree has none. The compiler does not follow a junction to the main checkout's copy, so copy it in: `robocopy <main>\tools\ch_mcp\agent\node_modules <worktree>\tools\ch_mcp\agent\node_modules /E` (about 160 MB).
 
@@ -78,7 +78,7 @@ $p = (Get-AppxPackage -Name Microsoft.WinDbg).InstallLocation; Join-Path (Join-P
 
 ## The offline stall harness
 
-`tools/ch_probe/experiments/stall_harness.py` plays a real schedule through the real player loop with no game, and writes a stack dump when one step of the loop runs long. It reads only this checkout's `testdata` and `.git` as load, never the song library, and it never starts Clone Hero. Run it from the checkout's root by its file path, not with `-m`; the docstring at the top of the file says how, and which numbers default to the user's. It attaches `cdb` the way "Debugger: WinDbg and cdb" above does, at most once per run.
+`tools/ch_probe/experiments/stall_harness.py` (removed; `git show b205e16ed:tools/ch_probe/experiments/stall_harness.py`) plays a real schedule through the real player loop with no game, and writes a stack dump when one step of the loop runs long. It reads only this checkout's `testdata` and `.git` as load, never the song library, and it never starts Clone Hero. Run it from the checkout's root by its file path, not with `-m`; the docstring at the top of the file says how, and which numbers default to the user's. It attaches `cdb` the way "Debugger: WinDbg and cdb" above does, at most once per run.
 
 ## The Opus model behind agents
 
