@@ -208,6 +208,12 @@ bool match_field(std::string_view line, std::string_view* decl, int64_t* offset)
     return true;
 }
 
+// The name of a dump.cs member group, read from its heading line.
+std::string dump_heading(std::string_view line) {
+    const std::string_view lead = "\t// ";
+    return std::string(line.substr(lead.size()));
+}
+
 // Splits each class's listed types into its base class and its interfaces.
 // dump.cs lists the base class first, then the interfaces, with no marker.
 // The first listed type counts as the base unless every type in the dump with
@@ -275,7 +281,7 @@ std::vector<Class> parse_dump(std::string_view raw_text, std::vector<Instance>* 
     std::string ns;
     std::optional<Class> current;
     std::vector<std::string> current_listed;
-    std::string section;
+    std::string member_group;
     std::optional<int64_t> pending_rva;
     std::optional<int64_t> instance_rva;
     std::vector<std::string> lines = split_lines(text);
@@ -301,7 +307,7 @@ std::vector<Class> parse_dump(std::string_view raw_text, std::vector<Instance>* 
                 c.readable = is_readable(name);
                 current = std::move(c);
                 current_listed = split_top_level(list);
-                section.clear();
+                member_group.clear();
                 pending_rva.reset();
             }
             continue;
@@ -313,7 +319,7 @@ std::vector<Class> parse_dump(std::string_view raw_text, std::vector<Instance>* 
             continue;
         }
         if (line == "\t// Fields" || line == "\t// Properties" || line == "\t// Methods") {
-            section = std::string(line.substr(4));
+            member_group = dump_heading(line);
             continue;
         }
         if (line == "\t*/") {
@@ -334,7 +340,7 @@ std::vector<Class> parse_dump(std::string_view raw_text, std::vector<Instance>* 
             }
             continue;
         }
-        if (section == "Fields") {
+        if (member_group == "Fields") {
             std::string_view decl;
             int64_t offset = 0;
             if (match_field(line, &decl, &offset)) {
@@ -342,7 +348,7 @@ std::vector<Class> parse_dump(std::string_view raw_text, std::vector<Instance>* 
                 f.offset = offset;
                 current->fields.push_back(std::move(f));
             }
-        } else if (section == "Methods") {
+        } else if (member_group == "Methods") {
             if (match_rva(line, "\t// RVA: ", &rva)) {
                 pending_rva = rva;
             } else if (is_method_line(line)) {
