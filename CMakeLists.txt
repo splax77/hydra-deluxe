@@ -1077,6 +1077,7 @@ add_custom_command(TARGET ch_host_tests POST_BUILD
 set(CH_PLAY_SOURCES
     tools/ch_host/play_message.cpp
     tools/ch_host/dry_run.cpp
+    tools/ch_host/play_tools.cpp
 )
 target_sources(ch_host PRIVATE ${CH_PLAY_SOURCES})
 target_sources(ch_host_tests PRIVATE ${CH_PLAY_SOURCES} tools/ch_host/tests/test_play_message.cpp)

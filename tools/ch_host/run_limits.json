@@ -265,6 +265,18 @@
       "unit": "s",
       "what": "How long one state read gets to come back. Each read walks the whole heap.",
       "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: READ_CAP_S in tools/ch_mcp/frida_tools.py, whose comment says the plan's question 5 was approved by the user on 2026-10-29; that plan is no longer in the repo."
+    },
+    "KIT_PRESS_CAP_S": {
+      "value": 1,
+      "unit": "s",
+      "what": "How long a play waits for the kit agent's stop event after it asked the play to stop, and (twice over, as the Python's watch_cap_s gives it) for the pad read's reply.",
+      "source": "Carried over from the Python unchanged. The Python's comment cites \"question 3\" of the kit plan, which this port did not trace; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_PRESS_CAP_S in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_EVENT_WAIT_S": {
+      "value": 0.05,
+      "unit": "s",
+      "what": "How long the play loop waits for the kit agent's next event before it looks again at a stop request and at the kit session. It times no press: the agent fires every press on the game's frames.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_EVENT_WAIT_S in tools/ch_mcp/kit_tools.py."
     }
   }
 }

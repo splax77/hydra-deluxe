@@ -135,6 +135,11 @@
       "value": ["keyboard", "mouse"],
       "what": "The Rewired devices the kit agent switches off for the run, by the names its setup and status replies key each one's read-back with.",
       "source": "The user's rulings of 2026-10-30 as KIT_DEVICES in tools/ch_mcp/kit_tools.py cites them: the keyboard, \"Switch it off (Recommended)\", and the mouse, \"Switch it off too (Recommended)\"."
+    },
+    "GAME_DEFAULT_SONG_SPEED": {
+      "value": 100,
+      "what": "The song speed, in percent, of a game whose start set none: the schedule's speed_percent must equal it before a play starts in a game the host did not launch.",
+      "source": "The song speed setting's default of 100 on docs/clone-hero/03-timing.md (the rule above TM-58); TM-58: the setting is loaded from no ini file. Python: GAME_DEFAULT_SONG_SPEED in tools/ch_mcp/game_tools.py."
     }
   }
 }
