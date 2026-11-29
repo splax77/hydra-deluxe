@@ -29,7 +29,7 @@ Each of the four test lines is a string a test passes to `git show`. None of the
 | P1: the session-start hook runs the main checkout's built `hydra_pointers.exe` | code | `C:\Users\Patrick\.claude\gates\settings.fragment.json:98` | checked 2026-11-29 |
 | P2: the checker skips any name holding `<`, `>` or another placeholder character | code | `tools/pointers/doc_names.cpp:36` `constexpr std::string_view kPlaceholder = "<>*?{}$%|";` and `tools/pointers/doc_names.cpp:271` | checked 2026-11-29 |
 | P3: line 58 of the audit page already gives the destination's full path inside the copy command | code | `docs/agents/audit-method.md:58` | checked 2026-11-29 |
-| P4: a pointer that leads nowhere live is reported as missing | code | `tools/pointers/judge.cpp:254` `return "missing";` and `tools/pointers/judge.cpp:186` | checked 2026-11-29 |
+| P4: a pointer that leads nowhere live is reported as missing | code | `tools/pointers/judge.cpp:281` `return "missing";` and `tools/pointers/judge.cpp:210` | checked 2026-11-29 |
 | P5: `hydra_doc_shrink` is a program the repo builds | code | `CMakeLists.txt:1255` `add_executable(hydra_doc_shrink tools/doc_shots/shrink_main.cpp)` | checked 2026-11-29 |
 | P6: the screenshot page already says what to do when `hydra_doc_shrink` is not built | code | `docs/agents/doc-screenshots.md:19` | checked 2026-11-29 |
 | P7: the handoff scan reads every tracked file outside `docs/handoffs/`, tests included | code | `tools/pointers/cites.cpp:113-114` | checked 2026-11-29 |
