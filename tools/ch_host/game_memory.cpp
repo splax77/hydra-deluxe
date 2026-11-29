@@ -74,7 +74,7 @@ GameMemory::GameMemory(const std::string& process_name, FieldOffsets offsets) : 
     if (snap == INVALID_HANDLE_VALUE) throw GameMemoryError("cannot list the running processes");
     PROCESSENTRY32W entry{};
     entry.dwSize = sizeof(entry);
-    std::wstring wanted(process_name.begin(), process_name.end());
+    const std::wstring wanted = hydra::utf8_to_wide(process_name);
     DWORD pid = 0;
     for (BOOL ok = Process32FirstW(snap, &entry); ok; ok = Process32NextW(snap, &entry)) {
         if (_wcsicmp(entry.szExeFile, wanted.c_str()) == 0) {

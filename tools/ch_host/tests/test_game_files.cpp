@@ -18,6 +18,7 @@
 #include "json.hpp"
 #include "launch.h"
 #include "quiet.h"
+#include "report.h"
 #include "run_limits.h"
 #include "run_state.h"
 #include "waits.h"
@@ -28,9 +29,8 @@ namespace rs = ch_host::run_state;
 
 namespace {
 
-// The game's user folder on this machine: DOCUMENTS_DIR in
-// tools/ch_mcp/game_files.py, which this port replaces.
-const fs::path kGameUserFolder = fs::path(L"C:/Users/Patrick/Documents/Clone Hero");
+// The game's user folder on this machine, from its one owner.
+const fs::path kGameUserFolder = fs::u8path(ch_machine::game_documents_dir());
 // The stats file a kept run copied (the plan's row R1).
 const char* kKeptStats =
     "C:/Users/Patrick/Downloads/Hydra/hydra-data/ch-mcp-runs/2026-11-28/psb2-ls2/"

@@ -9,9 +9,10 @@
 // the player and the devices) is read by name from kit_facts.json.
 
 #include <algorithm>
-#include <cstdlib>
+#include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -22,6 +23,7 @@
 #include "json.hpp"
 #include "kit_session.h"
 #include "play_message.h"
+#include "report.h"
 #include "run_state.h"
 #include "session.h"
 #include "tools.h"
@@ -426,14 +428,6 @@ std::string reply_text(std::vector<std::string> lines) {
     return join(lines, "\n");
 }
 
-// The Documents folder the game keeps settings.ini in. No owner exists in the
-// host yet (searched tools/ch_host and tools/ch_machine for the Documents
-// folder); this is the Python's game_files.DOCUMENTS_DIR rule.
-std::string documents_dir() {
-    const char* home = std::getenv("USERPROFILE");
-    return (std::filesystem::u8path(home ? home : "") / "Documents" / "Clone Hero").u8string();
-}
-
 std::vector<std::string> teardown_and_detach(const json& facts) {
     std::vector<std::string> lines;
     std::unique_ptr<LiveSession> agent = kit_owner::release();
@@ -453,7 +447,9 @@ std::vector<std::string> teardown_and_detach(const json& facts) {
 std::string setup(const std::string& player) {
     const json facts = read_json(kit_facts_path());
     if (kit_ready()) return already_set_up(facts);
-    const std::string settings = (std::filesystem::u8path(documents_dir()) / game_files::kSettings).u8string();
+    // The game's Documents folder: ch_machine::game_documents_dir owns it.
+    const std::string settings =
+        (std::filesystem::u8path(ch_machine::game_documents_dir()) / game_files::kSettings).u8string();
     const std::string key = game_files::kPauseOnFocusLost;
     const std::string want = game_files::kPauseOnFocusLostRunValue;
     std::string value;

@@ -230,7 +230,9 @@ struct GameInputs {
     std::uint64_t engine = 0;
     std::int32_t threshold = 0;
 };
-GameInputs game_inputs() {
+// noinline: a Release build that inlines a function which always throws
+// marks the rest of plan_play unreachable, and /W4 /WX rejects that (C4702).
+__declspec(noinline) GameInputs game_inputs() {
     throw PlayRefused(
         "refused: the engine search and the dynamics threshold read are not wired yet: no C++ owner names the "
         "game's process, the facts table and build its offsets come from, or the engine search's cap; nothing "
