@@ -634,6 +634,7 @@ std::string ch_status() {
         const bool running = t.game && t.game->running();
         lines.push_back("game: started by the server, pid " + std::to_string(run->pid) + ", " +
                         (running ? "running" : "not running"));
+        lines.push_back("song: " + (run->song_folder ? *run->song_folder : std::string("none (started at the menu)")));
         lines.push_back("backup folder: " + run->backup_dir);
         if (t.human) {
             lines.push_back("player: human (" + t.human->form + " launch)");
@@ -649,6 +650,7 @@ std::string ch_status() {
     if (t.watch) lines.push_back(t.watch->line());
     if (t.session) lines.push_back("scratch folder: " + *t.session);
     lines.push_back(t.recorder ? t.recorder->line() : "machine recorder: none started");
+    lines.push_back("last stats copy: " + game_files::last_stats_copy().value_or("none"));
     return joined(lines);
 }
 
@@ -716,6 +718,10 @@ const ch_host::ToolFile kRunFile("run_state", [](ch_host::Registry& r) {
             open.push_back("a run is open: game pid " + std::to_string(run->pid) + ", backup " + run->backup_dir);
         else if (const std::optional<std::string> adopted = backup_dir())
             open.push_back("a backup is held for a game the server did not start: " + *adopted);
+        {
+            std::lock_guard lock(tools().mutex);
+            if (tools().recorder && tools().recorder->running()) open.push_back(tools().recorder->line());
+        }
         return open;
     });
 });
