@@ -1,0 +1,89 @@
+{
+  "about": "Every number the Clone Hero host and the machine recorder hold, each beside the decision or Clone Hero block it comes from. A number with no such record is not added here; it goes to the user first (plan G5).",
+  "limits": {
+    "quiet_cpu_pct": {
+      "value": 30,
+      "unit": "percent of all processors",
+      "used_by": "tools/ch_machine/quiet.cpp",
+      "source": "The user, 2026-11-12, session c61c1986: \"raise the limit to 30%\" (docs/sessions/2026-11-12-c61c1986.md; docs/agents/rulings/clone-hero.md, under Unconfirmed). It replaced the 15 of question 1 of docs/superpowers/plans/2026-11-07-ch-run-timing.md."
+    },
+    "quiet_sample_s": {
+      "value": 5,
+      "unit": "seconds",
+      "used_by": "tools/ch_machine/quiet.cpp",
+      "source": "Question 1 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes all. stop and create a handoff\" (2026-11-07, session 6c03736f), so its recommended side holds."
+    },
+    "quiet_build_recent_s": {
+      "value": 60,
+      "unit": "seconds",
+      "used_by": "tools/ch_machine/quiet.cpp",
+      "source": "Question 1 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes all. stop and create a handoff\" (2026-11-07, session 6c03736f), so its recommended side holds."
+    },
+    "quiet_scan_cap_s": {
+      "value": 3,
+      "unit": "seconds",
+      "used_by": "tools/ch_machine/quiet.cpp",
+      "source": "docs/superpowers/plans/2026-11-07-ch-run-timing.md, \"Changed during the build, 2026-11-07, session 7d216054\": the user answered \"Yes, all three\", which set the folder scan's cap of 3 s."
+    },
+    "quiet_compiler_names": {
+      "value": ["cl", "link", "MSBuild", "cmake", "ninja", "clang-cl", "lld-link", "rc", "mt", "tsc", "esbuild"],
+      "unit": "process names without .exe",
+      "used_by": "tools/ch_machine/quiet.cpp and report.cpp",
+      "source": "Question 2 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes all. stop and create a handoff\" (2026-11-07, session 6c03736f). node and python stay out by that question's own reason."
+    },
+    "quiet_reported_names": {
+      "value": ["Spotify.exe", "MsMpEng.exe"],
+      "unit": "process names",
+      "used_by": "tools/ch_machine/quiet.cpp and report.cpp",
+      "source": "Design point 1 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, approved with the plan (\"yes all\", 2026-11-07, session 6c03736f): reported, never a refusal."
+    },
+    "recorder_rate_per_s": {
+      "value": 50,
+      "unit": "samples a second",
+      "used_by": "tools/ch_machine/recorder.cpp",
+      "source": "Question 12 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes to all create a handoff\" (2026-11-07, session 7d216054)."
+    },
+    "recorder_cap_extra_s": {
+      "value": 60,
+      "unit": "seconds past the run's cap",
+      "used_by": "tools/ch_machine/recorder.cpp",
+      "source": "Question 18 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes to all create a handoff\" (2026-11-07, session 7d216054)."
+    },
+    "recorder_exit_cap_s": {
+      "value": 2,
+      "unit": "seconds",
+      "used_by": "tools/ch_machine/recorder_link.cpp",
+      "source": "Question 18 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes to all create a handoff\" (2026-11-07, session 7d216054)."
+    },
+    "report_gap_ms": {
+      "value": 50,
+      "unit": "milliseconds",
+      "used_by": "tools/ch_machine/report.cpp",
+      "source": "Question 7 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes all. stop and create a handoff\" (2026-11-07, session 6c03736f)."
+    },
+    "report_long_step_factor": {
+      "value": 2,
+      "unit": "sample periods",
+      "used_by": "tools/ch_machine/report.cpp",
+      "source": "Question 14 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes to all create a handoff\" (2026-11-07, session 7d216054); question 23's \"Twice the period\" (session b132faae) reuses it."
+    },
+    "report_ready_stretch_min": {
+      "value": 2,
+      "unit": "consecutive samples",
+      "used_by": "tools/ch_machine/report.cpp",
+      "source": "Question 16 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes to all create a handoff\" (2026-11-07, session 7d216054)."
+    },
+    "report_longest_listed": {
+      "value": 10,
+      "unit": "clock steps",
+      "used_by": "tools/ch_machine/report.cpp",
+      "source": "Design point 2 (\"The reader\") of docs/superpowers/plans/2026-11-07-ch-run-timing.md: \"the ten largest by size of excess\", approved with questions 12 to 19 (\"yes to all create a handoff\", session 7d216054)."
+    },
+    "report_step_percentile": {
+      "value": 99,
+      "unit": "percentile",
+      "used_by": "tools/ch_machine/report.cpp",
+      "source": "Design point 2 (\"The reader\") of docs/superpowers/plans/2026-11-07-ch-run-timing.md: \"count, median, 99th percentile\", approved with questions 12 to 19 (\"yes to all create a handoff\", session 7d216054)."
+    }
+  }
+}

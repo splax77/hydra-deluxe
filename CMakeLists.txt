@@ -995,6 +995,43 @@ target_link_libraries(frida_probe PRIVATE hydra_platform hydra_warnings
 # link instead of two (LNK4098).
 target_link_options(frida_probe PRIVATE /NODEFAULTLIB:LIBCMT)
 
+# ---- ch_machine: the machine recorder beside a Clone Hero run (on demand) --
+# The recorder, its report and the quiet check ch_host calls before a launch.
+# It links no Hydra library but hydra_platform (plan G4), so it sees no chart
+# and no engine. ch_machine_lib holds every file but the command line, so the
+# tests and ch_host call the same code the exe runs. pdh reads the processor
+# counter and powrprof the power scheme, both for the quiet check. The numbers
+# come from tools/ch_host/run_limits.json, copied beside each exe that reads it.
+add_library(ch_machine_lib STATIC EXCLUDE_FROM_ALL
+    tools/ch_machine/csv_text.cpp
+    tools/ch_machine/run_limits.cpp
+    tools/ch_machine/recorder.cpp
+    tools/ch_machine/recorder_link.cpp
+    tools/ch_machine/quiet.cpp
+    tools/ch_machine/report.cpp)
+target_include_directories(ch_machine_lib PUBLIC tools/ch_machine third_party/json)
+target_link_libraries(ch_machine_lib PUBLIC hydra_platform pdh powrprof PRIVATE hydra_warnings)
+add_executable(ch_machine EXCLUDE_FROM_ALL tools/ch_machine/main.cpp)
+target_link_libraries(ch_machine PRIVATE ch_machine_lib hydra_warnings)
+add_custom_command(TARGET ch_machine POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json $<TARGET_FILE_DIR:ch_machine>/run_limits.json)
+# The tests start the real recorder, read the kept recording of the CH1 plan's
+# row R1 and start a real cmake for the quiet check to find.
+set(CH_MACHINE_KEPT_RUN "C:/Users/Patrick/Downloads/Hydra/hydra-data/ch-mcp-runs/2026-11-28/psb2-ls2"
+    CACHE PATH "The kept Clone Hero run whose machine-1 recording ch_machine_tests reads")
+add_executable(ch_machine_tests EXCLUDE_FROM_ALL tools/ch_machine/tests/test_ch_machine.cpp)
+target_include_directories(ch_machine_tests PRIVATE third_party/doctest)
+target_link_libraries(ch_machine_tests PRIVATE ch_machine_lib hydra_warnings)
+add_dependencies(ch_machine_tests ch_machine)
+target_compile_definitions(ch_machine_tests PRIVATE
+    CH_MACHINE_EXE="$<TARGET_FILE:ch_machine>"
+    CH_MACHINE_KEPT_RUN="${CH_MACHINE_KEPT_RUN}"
+    CH_MACHINE_CMAKE="${CMAKE_COMMAND}")
+add_custom_command(TARGET ch_machine_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json $<TARGET_FILE_DIR:ch_machine_tests>/run_limits.json)
+
 # ---- hydra_gen_section_names: writes the section-name table (on demand) --
 # Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it
 # rewrites src/parse/section_names_table.cpp. It reads one text file and
