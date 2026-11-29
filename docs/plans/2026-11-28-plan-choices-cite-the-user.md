@@ -8,7 +8,9 @@ Today a plan may make a binding choice that nobody showed the user. Its facts mu
 
 This plan closes the gap in two places. A hook refuses a plan's Promise map row unless it says who chose it: the user's own words, checked against the transcript, or a numbered question in the plan. And the plan's reviewer compares the plan with the proposal the user said "Plan it" to, so a narrowing or a swap becomes a question.
 
-There are five questions at the end. Each one confirms a choice this plan makes, because under its own rule the plan may not make them alone.
+The user answered every question on 2026-11-28 in session 75f70577. "The user's answers" near the end holds each one, and each Promise row cites the answer that chose it.
+
+One answer narrows the real case. The user chose that only plans committed after this merges are judged for who chose their promises. So the check refuses the no-Python plan's wall row text when it appears in a new plan, which the tests prove, but the no-Python plan itself is exempt from the new column.
 
 ## What the user asked for
 
@@ -41,17 +43,21 @@ The question "are these the user's own words" already has one owner. The ruling 
 1. The user's words, in the same shape as a Confirmed ruling line without its date: `"<exact words>" (session <id>)` or `chose "<label>" to "<question>" (session <id>)`. The check passes the cell to the ruling gate's words test. So a quote passes only if the user typed it in that session, and a label only if the user chose it for that question. A ruling line or a card quote passes too, because the words test reads the same transcript or card they came from.
 2. `question N`, where N is a numbered item under the plan's own heading that starts `## Questions`, at the tip.
 
-Anything else is refused: an empty cell, the plan's own text, another plan, a handoff, an agent's message, a paraphrase, a click quoted as typed words. Question 1 asks whether a third form, a line of a standing rule page, should count too.
+Anything else is refused: an empty cell, the plan's own text, another plan, a handoff, an agent's message, a paraphrase, a click quoted as typed words.
 
-**Which rows are judged.** The same rows the Premise check judges: those the reviewed range added or changed, found by `git blame` (row E9). A row nobody touched is not judged. A table with no "Chosen by" column fails every judged row, with one line per row naming its promise. Question 3 asks how this applies to plans already in flight.
+**Standing rules stay out of the map.** The Promise map holds only the plan's own promises. A rule the plan obeys because a rules page already says it, such as "A step holds at most one `(never tried)` call" (`docs/agents/premise-map.md`, line 84), gets no row. The plan's text names that page and line instead, and the reviewer checks the line says it. Today the planner's page makes every "must" or "never" anywhere in a plan a promise (row E3), which is why the no-Python plan carried rows such as "Live steps never chain two untried calls". That sentence changes.
 
-**Which plans.** Plans under `docs/plans/` as well as `docs/superpowers/plans/`, for both maps. Question 2 asks this.
+**Which rows are judged.** The same rows the Premise check judges: those the reviewed range added or changed, found by `git blame` (row E9). A row nobody touched is not judged. A table with no "Chosen by" column fails every judged row, with one line per row naming its promise.
+
+**Only new plans.** A plan file that already exists at one fixed Hydra commit, the `main` tip the D1 merge lands on, is not judged for Chosen by. The hooks hold that commit's id as one constant. The six plans in flight and every older plan are exempt; each plan added after it is judged. When git cannot find that commit, the check raises and the stop hook says loudly that it could not run, as it does today for any error.
+
+**Which plans.** Plans under `docs/plans/` as well as `docs/superpowers/plans/`. For the Premise map this holds for every plan in both folders, old ones included.
 
 **What the refusal says.** It names each failing row by its promise, says what the cell holds and why that is not a source, and says how to fix it: quote the user's words with the session id, or add a question and cite its number. Like the Premise refusal, it denies the reviewer's hand-back, so the reviewer fixes the plan itself.
 
 **What the hook cannot judge.** A cited question can take a choice as given instead of asking about it. The CH1 plan did that: it cited the user's "Allow hydra_platform" click as if it covered the wall, but that question assumed the wall. Only a reader can tell. So the reviewer gets that job (next paragraph).
 
-**The reviewer compares the plan with the proposal.** The plan quotes, under `## What the user asked for`, the proposal the user said "Plan it" (or similar) to, and the user's answer, with the session id. The planner's brief carries both. The reviewer opens that session's transcript and reads the proposal whole. Every place the plan narrows it, swaps a part of it, or drops a part of it is a finding. The fix is a question in the plan, never a sentence explaining the change. The reviewer also reads each "Chosen by" cell against its promise. A cell whose words or question do not ask about that exact choice is a finding, fixed the same way. Question 4 asks this.
+**The reviewer compares the plan with the proposal.** The plan quotes, under `## What the user asked for`, the proposal the user said "Plan it" (or similar) to, and the user's answer, with the session id. The planner's brief carries both. The reviewer opens that session's transcript and reads the proposal whole. Every place the plan narrows it, swaps a part of it, or drops a part of it is a finding. The fix is a question in the plan, never a sentence explaining the change. The reviewer also reads each "Chosen by" cell against its promise. A cell whose words or question do not ask about that exact choice is a finding, fixed the same way. It also checks that each standing rule the plan names in its text is said by the line it cites.
 
 ## The tasks
 
@@ -67,7 +73,7 @@ It changes four files and adds one fixture.
 
 `gates/agent_stop.py`: reads `PLANS_DIRS`.
 
-`agents/planner.md`: the Promise map sentence names the new column and points at the new section of `docs/agents/premise-map.md`. It also says the brief quotes the proposal the user answered, which the plan copies under `## What the user asked for`.
+`agents/planner.md`: the promise sentence of line 11 changes, so a promise is a must, never or limit the plan itself sets, and a standing rule the plan obeys is named in its text instead of the map. The Promise map sentence names the new column and points at the new section of `docs/agents/premise-map.md`. It also says the brief quotes the proposal the user answered, which the plan copies under `## What the user asked for`.
 
 `gates/tests/fixtures/no-python-fdd54a296.md`: the no-Python plan byte for byte, from `git show fdd54a296:docs/plans/2026-11-28-no-python.md`.
 
@@ -81,6 +87,7 @@ Acceptance, all in `gates/tests/test_premise_evidence.py`, each test on a temp r
 - A cell that names the plan's own section, another plan's path, or a handoff is refused.
 - A row the range did not touch is not judged, and a plan with no Promise map passes.
 - A plan under `docs/plans/` is judged; a file outside both folders is not.
+- A plan that exists at the fixed commit is not judged for Chosen by, while its Premise rows still are. A plan added after it is judged. A fixed commit git cannot find raises.
 - One test for each "Normal work a gate must let through" row this input can meet (row E10): a plan a planner wrote and the main session committed, a reviewer's edit that only rewrites paths in Premise rows someone else wrote, work reviewed in another worktree, and a check run from a worktree.
 
 The executor runs none of these tests, because the hooks refuse every Python start from an agent (row E14). It writes them and says in its report which tests prove which promise. The main session runs `test_premise_evidence.py`, `test_ruling_rules.py` and `test_agent_stop.py` in M1, with the command in `gates/README.md`, "Running the tests" (row E11), from the H1 worktree's top folder. A failure there goes to a fresh executor on the same branch, and a fresh reviewer reads only that fix.
@@ -89,7 +96,7 @@ The executor runs none of these tests, because the hooks refuse every Python sta
 
 The same executor, in its own Hydra worktree cut from `main`.
 
-`docs/agents/premise-map.md` gains a section, "Who chose each promise". It is the one home of the rule: the column, the two cell forms, what is refused, and that the hook checks the form while the reviewer checks the meaning. Its opening line changes to say the page covers both maps.
+`docs/agents/premise-map.md` gains a section, "Who chose each promise". It is the one home of the rule: the column, the two cell forms, what is refused, that standing rules stay out of the map, that only plans added after the fixed commit are judged, and that the hook checks the form while the reviewer checks the meaning. Its opening line changes to say the page covers both maps.
 
 `docs/agents/doc-review.md`, "Plans", gains the reviewer's two checks: the proposal comparison and the reading of each Chosen by cell against its promise. It points at the new section rather than repeating it.
 
@@ -101,19 +108,21 @@ One fresh Sonnet reviewer reads H1 and D1, fixes what it finds, commits, and sig
 
 The main session runs the three hooks test files in the H1 worktree (R1 cannot, for the same reason as the executor), merges, fast-forwards the hooks `main`, then merges D1 with the tests `hydra_precheck --tests` prints for its range. No build: nothing here is C++. `settings.fragment.json` does not change, so no settings sync.
 
-## Questions for the user
+## The user's answers
 
-1. **What may a Chosen by cell name?** The design accepts two things: your words, checked against the transcript, or a numbered question in the plan. The first form is checked by the ruling gate's existing words test, called and not copied. The hook stays quiet on ordinary plan work, and a test covers each normal case. Many promises only repeat a standing rule, such as "A step holds at most one `(never tried)` call" from `docs/agents/premise-map.md`. Under the two forms, each such promise needs a question or a quote of yours. A third form would let a cell cite a line of a page under `docs/agents/` or a `CLAUDE.md`, quoted, as long as that line was already on `main` before the plan's branch, so a plan cannot write its own rule and cite it. Against it: those pages are agent-written too, and only your reviewed rulings are your words. My pick is the two forms only, because a rule page is still an agent's text. Two forms only, or allow rule-page lines?
-2. **Should the check read plans in `docs/plans/`?** Today it reads only `docs/superpowers/plans/`, and the no-Python plan and five other plans sit in `docs/plans/` (row E13). If yes, both maps of every plan in `docs/plans/` are judged from the merge on, Premise maps included, so the no-Python plan's wall row is refused the next time anyone edits it. If no, the check never sees those plans, and the no-Python wall row that started this passes unjudged. My pick is yes.
-3. **What about plans already in flight?** Six plans in `docs/plans/` have a Promise map with no Chosen by column: `2026-11-25-squeeze-same-pad-order`, `2026-11-27-press-schedule-bands`, `2026-11-28-no-python`, `2026-11-28-press-schedule-from-hydra`, `2026-11-28-press-schedule-skip-and-margin` and `2026-11-28-side-repos-in-cpp` (row E13). Under the design, the next edit to one of their rows is refused until the column is added, and adding it touches every row, so every row then needs your words or a question. The other choice judges only plans first committed after this merges, which leaves the in-flight plans, the no-Python plan among them, as they are. My pick is every plan, because the hole is the same in old plans.
-4. **Should the reviewer compare the plan with the proposal you answered?** The plan would quote that proposal and your answer, with the session id. The reviewer reads the proposal in the transcript, and each narrowing, swap or dropped part becomes a question. It also reads each Chosen by cell against its promise, which is how a CH1-style citation of a question that took the choice as given gets caught. My pick is yes.
-5. **Where does the rule live?** The pick is one new section, "Who chose each promise", in `docs/agents/premise-map.md`, the page that already defines both maps, with `docs/agents/doc-review.md` and the planner's page only pointing at it. The other place would be a new page of its own, which splits the maps' rules across two pages. Against my pick: the page is already long. My pick is the section in `premise-map.md`.
+Each answer is the label the user chose, with the whole question, in session 75f70577-7944-40ee-b98d-cd08f0441cfd on 2026-11-28.
+
+- What a Chosen by cell may name, and standing rules: chose "Take them out (Recommended)" to "Take standing rules out of the Promise map? The map would hold only the plan's own promises, each with your words or a question number. A rule the plan obeys gets named in its text with page and line, and the reviewer checks that line says it." (session 75f70577-7944-40ee-b98d-cd08f0441cfd) The user first asked whether the rule-page form was a real concern, then why a plan repeats a standing rule at all. The paragraph "Standing rules stay out of the map" is the answer to that.
+- Which folders: chose "Yes, read docs/plans (Recommended)" to "Q2: The premise check only reads plans in docs/superpowers/plans/, but the no-Python plan and five others are in docs/plans/. Should the check read docs/plans/ too, for both maps?" (session 75f70577-7944-40ee-b98d-cd08f0441cfd)
+- Plans in flight: chose "Only new plans" to "Q3: Six plans already in flight (the no-Python plan, the three press-schedule plans, squeeze-same-pad-order, side-repos-in-cpp) have no Chosen by column. When someone next edits one of their Promise rows, should it be refused until the column is added? Adding the column touches every row, so every row would then need your words or a question." (session 75f70577-7944-40ee-b98d-cd08f0441cfd)
+- The proposal comparison: chose "Yes, compare (Recommended)" to "Q4: Should the plan reviewer compare the plan with the proposal you said "Plan it" to? The plan would quote that proposal and your answer, with the session id. Each narrowing, swap or dropped part becomes a question. The reviewer would also check that each Chosen by cell actually asks about its choice, which is how it would catch CH1 citing your "Allow hydra_platform" click for the wall." (session 75f70577-7944-40ee-b98d-cd08f0441cfd)
+- Where the rule lives: chose "premise-map.md (Recommended)" to "Q5: The rule gets written in one place. Put it as a new section, "Who chose each promise", in docs/agents/premise-map.md, the page that already defines both maps, with doc-review.md and the planner's page pointing at it?" (session 75f70577-7944-40ee-b98d-cd08f0441cfd)
 
 ## Out of scope
 
 The wall itself. The user's decision on it is being taken in session 80ccda02, and this plan changes no word of the no-Python plan.
 
-A hook check that the `## What the user asked for` section quotes real words. The reviewer checks it under question 4.
+A hook check that the `## What the user asked for` section quotes real words. The reviewer checks it with the proposal comparison.
 
 The SessionStart hook's broken-pointer list (`docs/agents/audit-method.md`, `docs/agents/doc-screenshots.md` and four test files that cite handoffs). It asks the main session, not this one.
 
@@ -122,14 +131,13 @@ The SessionStart hook's broken-pointer list (`docs/agents/audit-method.md`, `doc
 | Promise | Plan line | Chosen by | Task | The check that proves it |
 |---|---|---|---|---|
 | A plan cannot cite itself as the source of a choice | "Read this first" | "a plan is allowed to cite itself as a source? that's an insane gaping hole for agents to launder shit through" (session 80ccda02) | H1 | H1's real-case test as written |
-| A Chosen by cell holds the user's words or a question number, nothing else | "The design", cell forms | question 1 | H1 | H1's quote, click, plan-text and other-plan tests |
-| A cited question number must exist in the plan | "The design", cell forms | question 1 | H1 | H1's `question 7` test |
-| The check judges plans in `docs/plans/` | "Which plans" | question 2 | H1 | H1's folder test |
-| A plan already in flight gets the column on its next row edit | "Which rows are judged" | question 3 | H1 | H1's no-column test |
-| The words test is called, not copied | "What exists" | question 1 | H1 | R1 reads that `premise_evidence.py` opens no transcript itself |
-| Ordinary plan work still passes | H1 | question 1 | H1 | H1's normal-work tests, one per row |
-| The reviewer compares the plan with the proposal | "The reviewer compares" | question 4 | D1 | R1 reads the new lines of `doc-review.md` |
-| The rule has one written home | D1 | question 5 | D1 | R1 checks the other pages point at it and do not copy it |
+| A Chosen by cell holds the user's words or a question number, nothing else | "The design", cell forms | chose "Take them out (Recommended)" to "Take standing rules out of the Promise map? The map would hold only the plan's own promises, each with your words or a question number. A rule the plan obeys gets named in its text with page and line, and the reviewer checks that line says it." (session 75f70577-7944-40ee-b98d-cd08f0441cfd) | H1 | H1's quote, click, plan-text and other-plan tests |
+| A cited question number must exist in the plan | "The design", cell forms | chose "Take them out (Recommended)" to "Take standing rules out of the Promise map? The map would hold only the plan's own promises, each with your words or a question number. A rule the plan obeys gets named in its text with page and line, and the reviewer checks that line says it." (session 75f70577-7944-40ee-b98d-cd08f0441cfd) | H1 | H1's `question 7` test |
+| A standing rule the plan obeys gets no Promise row | "Standing rules stay out of the map" | chose "Take them out (Recommended)" to "Take standing rules out of the Promise map? The map would hold only the plan's own promises, each with your words or a question number. A rule the plan obeys gets named in its text with page and line, and the reviewer checks that line says it." (session 75f70577-7944-40ee-b98d-cd08f0441cfd) | H1 | R1 reads the new promise sentence in `planner.md` |
+| The check judges plans in `docs/plans/` | "Which plans" | chose "Yes, read docs/plans (Recommended)" to "Q2: The premise check only reads plans in docs/superpowers/plans/, but the no-Python plan and five others are in docs/plans/. Should the check read docs/plans/ too, for both maps?" (session 75f70577-7944-40ee-b98d-cd08f0441cfd) | H1 | H1's folder test |
+| Only plans added after the fixed commit are judged for Chosen by | "Only new plans" | chose "Only new plans" to "Q3: Six plans already in flight (the no-Python plan, the three press-schedule plans, squeeze-same-pad-order, side-repos-in-cpp) have no Chosen by column. When someone next edits one of their Promise rows, should it be refused until the column is added? Adding the column touches every row, so every row would then need your words or a question." (session 75f70577-7944-40ee-b98d-cd08f0441cfd) | H1 | H1's fixed-commit tests |
+| The reviewer compares the plan with the proposal | "The reviewer compares" | chose "Yes, compare (Recommended)" to "Q4: Should the plan reviewer compare the plan with the proposal you said "Plan it" to? The plan would quote that proposal and your answer, with the session id. Each narrowing, swap or dropped part becomes a question. The reviewer would also check that each Chosen by cell actually asks about its choice, which is how it would catch CH1 citing your "Allow hydra_platform" click for the wall." (session 75f70577-7944-40ee-b98d-cd08f0441cfd) | D1 | R1 reads the new lines of `doc-review.md` |
+| The rule has one written home, in `premise-map.md` | D1 | chose "premise-map.md (Recommended)" to "Q5: The rule gets written in one place. Put it as a new section, "Who chose each promise", in docs/agents/premise-map.md, the page that already defines both maps, with doc-review.md and the planner's page pointing at it?" (session 75f70577-7944-40ee-b98d-cd08f0441cfd) | D1 | R1 checks the other pages point at it and do not copy it |
 
 ## Premise map
 
