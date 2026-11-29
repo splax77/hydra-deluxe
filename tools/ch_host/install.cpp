@@ -72,44 +72,43 @@ void write_silent_ogg(const std::string& path, double length_ms) {
 // Copy and mark; returns the copy's notes file. Throws Refused, with the
 // reason, before anything is written.
 std::string install(const std::string& chart_folder, const std::optional<std::string>& name) {
-    const fs::path src = fs::absolute(fs::u8path(chart_folder));
-    if (!fs::is_directory(src)) throw Refused{src.u8string() + " is not a folder"};
-    const std::string folder_name = name ? *name : src.filename().u8string();
+    const std::string src = fs::absolute(fs::u8path(chart_folder)).u8string();
+    if (!fs::is_directory(hydra::os_path(src))) throw Refused{src + " is not a folder"};
+    const std::string folder_name = name ? *name : fs::u8path(src).filename().u8string();
     if (auto refusal = plain_name_refusal(folder_name)) throw Refused{*refusal};
-    const fs::path ini = src / game_files::kSongIni;
-    if (!fs::is_regular_file(ini)) throw Refused{src.u8string() + " has no " + game_files::kSongIni};
-    const fs::path dest = fs::u8path(kProbeSongs) / fs::u8path(folder_name);
-    if (fs::exists(dest)) throw Refused{dest.u8string() + " already exists; not overwritten"};
+    const std::string ini = hydra::join_folder(src, game_files::kSongIni);
+    if (!fs::is_regular_file(hydra::os_path(ini))) throw Refused{src + " has no " + game_files::kSongIni};
+    const std::string dest = hydra::join_folder(kProbeSongs, folder_name);
+    if (fs::exists(hydra::os_path(dest))) throw Refused{dest + " already exists; not overwritten"};
     game_files::SongLimits limits;
     try {
-        limits = game_files::song_limits(src.u8string());
+        limits = game_files::song_limits(src);
     } catch (const std::exception& e) {
         throw Refused{std::string("the song's facts could not be read (") + e.what() + ")"};
     }
     if (!limits.song_length_ms)
-        throw Refused{"Hydra finds no song end for " + src.u8string() + "; the silent audio would have no length"};
-    const fs::path notes = fs::u8path(limits.notes_file);
+        throw Refused{"Hydra finds no song end for " + src + "; the silent audio would have no length"};
+    const std::string notes_name = fs::u8path(limits.notes_file).filename().u8string();
     try {
-        fs::create_directories(dest);
-        for (const fs::path& file : {ini, notes}) {
-            const fs::path copy = dest / file.filename();
-            fs::copy_file(file, copy);
-            fs::last_write_time(copy, fs::last_write_time(file));
+        fs::create_directories(hydra::os_path(dest));
+        for (const std::string& file : {ini, limits.notes_file}) {
+            const std::string copy = hydra::join_folder(dest, fs::u8path(file).filename().u8string());
+            fs::copy_file(hydra::os_path(file), hydra::os_path(copy));
+            fs::last_write_time(hydra::os_path(copy), fs::last_write_time(hydra::os_path(file)));
             // The copy keeps the source's mode, and a read-only file can't be edited.
-            fs::permissions(copy, fs::perms::owner_write, fs::perm_options::add);
+            fs::permissions(hydra::os_path(copy), fs::perms::owner_write, fs::perm_options::add);
         }
-        game_files::set_song_title(dest.u8string(),
-                                   [&](const std::string& title) { return probe_title(title, folder_name); });
-        write_silent_ogg((dest / kSongOgg).u8string(), static_cast<double>(*limits.song_length_ms));
+        game_files::set_song_title(dest, [&](const std::string& title) { return probe_title(title, folder_name); });
+        write_silent_ogg(hydra::join_folder(dest, kSongOgg), static_cast<double>(*limits.song_length_ms));
     } catch (...) {
         // `dest` did not exist a moment ago, so it is ours: a half-made folder
         // would show in the game's list and could not be played, and the next
         // try would refuse it as already existing.
         std::error_code ec;
-        fs::remove_all(dest, ec);
+        fs::remove_all(hydra::os_path(dest), ec);
         throw;
     }
-    return (dest / notes.filename()).u8string();
+    return hydra::join_folder(dest, notes_name);
 }
 
 const ch_host::ToolFile kInstallFile("install", [](ch_host::Registry& r) {
