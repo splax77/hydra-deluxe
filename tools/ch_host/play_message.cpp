@@ -567,10 +567,16 @@ std::string joined_with(const std::vector<std::string>& items, const char* betwe
 
 // The schedule's two squeeze kinds (`kind` of a squeeze, tools/replay_schedule.cpp)
 // and the short and long words a reply says for each (game_tools.py's
-// _SQUEEZE_WORDS).
-std::pair<std::string, std::string> squeeze_words(const json& kind, const std::string& path) {
-    if (kind == "SqIn") return {"in", "squeeze-in"};
-    if (kind == "SqOut") return {"out", "squeeze-out"};
+// _SQUEEZE_WORDS), and whether it is the squeeze-in. The one place here that
+// reads the kind's spelling; the plan lines ask this.
+struct SqueezeWords {
+    std::string short_word;
+    std::string long_word;
+    bool squeeze_in = false;
+};
+SqueezeWords squeeze_words(const json& kind, const std::string& path) {
+    if (kind == "SqIn") return {"in", "squeeze-in", true};
+    if (kind == "SqOut") return {"out", "squeeze-out", false};
     throw PlayRefused("could not read " + path + ": a squeeze's kind " + kind.dump() + " is neither SqIn nor SqOut");
 }
 
@@ -614,7 +620,7 @@ std::vector<std::string> anchor_lines(const json& schedule, const std::string& p
         if (q["needs_no_timing"].get<bool>()) continue;
         const double aim = q["anchor_aim_ms"].get<double>();
         lines.push_back("chord " + q["anchor_chord"].dump() + " pressed " + fixed_text(std::abs(aim), 1) + " ms " +
-                        (aim < 0 ? "early" : "late") + " for the " + squeeze_words(q["kind"], path).second +
+                        (aim < 0 ? "early" : "late") + " for the " + squeeze_words(q["kind"], path).long_word +
                         " at chord " + q["chord"].dump() + " (end planned " +
                         grouped_text(q["planned_end_ms"].get<double>()) + " ms, " + ratio_text(q["ratio"], path) +
                         ", " +
@@ -681,7 +687,7 @@ std::vector<std::string> squeeze_lines(const json& schedule, const std::vector<P
     for (const json* raw : squeezes) {
         const Fields q(*raw, path, "a squeeze");
         const std::string chord_text = q["chord"].dump();
-        const std::string short_word = squeeze_words(q["kind"], path).first;
+        const std::string short_word = squeeze_words(q["kind"], path).short_word;
         if (q["needs_no_timing"].get<bool>()) {
             items.push_back("chord " + chord_text + " " + short_word + " (needs no timing)");
             continue;
@@ -698,7 +704,7 @@ std::vector<std::string> squeeze_lines(const json& schedule, const std::vector<P
             const json at = at_ms(*press);
             const std::string when = at.is_null() ? std::string("no aim") : "aimed at " + ms_text(at.get<double>()) + " ms";
             const std::string gems =
-                q["kind"] == "SqIn" ? std::string() : gem_words_of(schedule, *press, *rows.at(press->chord), path) + " ";
+                squeeze_words(q["kind"], path).squeeze_in ? std::string() : gem_words_of(schedule, *press, *rows.at(press->chord), path) + " ";
             clauses.push_back(gems + when + ", band " + front + ms_text(band.at("from_ms").get<double>()) + ", " +
                               ms_text(band.at("to_ms").get<double>()) + "] ms");
         }
@@ -724,7 +730,7 @@ std::vector<std::string> order_lines(const json& schedule, const std::vector<Pla
     std::set<int> squeeze_outs;
     for (const json* raw : all_squeezes(schedule, path)) {
         const Fields q(*raw, path, "a squeeze");
-        if (q["kind"] == "SqOut" && !q["needs_no_timing"].get<bool>())
+        if (!squeeze_words(q["kind"], path).squeeze_in && !q["needs_no_timing"].get<bool>())
             squeeze_outs.insert(whole(q["chord"], path + ": a squeeze's chord"));
     }
     std::vector<std::string> items;
