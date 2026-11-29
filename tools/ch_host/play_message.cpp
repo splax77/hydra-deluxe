@@ -89,6 +89,15 @@ bool each_payload(const std::string& kit_log, Visit visit) {
     return false;
 }
 
+// A squeeze's words as the file wrote them (`words`, which hydra_replay
+// schedule writes from the badge's word), so a line names it as the Paths tab
+// does.
+std::string squeeze_words(const Fields& q, const std::string& path) {
+    const json& words = q["words"];
+    if (!words.is_string()) throw PlayRefused(path + ": a squeeze's `words` is not text; " + kRemake);
+    return words.get<std::string>();
+}
+
 }  // namespace
 
 std::string kit_facts_path() {
@@ -224,7 +233,7 @@ std::vector<PlanPress> press_plan(const json& schedule, const std::string& path)
             // (app::activation_number), read only when a line names it.
             const int shown = whole(act["number"], path + ": an activation's number");
             infeasible.push_back("chord " + sq["chord"].dump() + " (activation " + std::to_string(shown) + ", " +
-                                 sq["kind"].get<std::string>() + ", safe sum " +
+                                 squeeze_words(sq, path) + ", safe sum " +
                                  (safe.is_null() ? std::string("not known") : g_text(safe.get<double>()) + " ms") + ")");
         }
     }
@@ -567,15 +576,6 @@ std::string joined_with(const std::vector<std::string>& items, const char* betwe
     std::string out;
     for (std::size_t k = 0; k < items.size(); ++k) out += (k ? between : "") + items[k];
     return out;
-}
-
-// A squeeze's words as the file wrote them (`words`, which hydra_replay
-// schedule writes from the badge's word), so a line names it as the Paths tab
-// does.
-std::string squeeze_words(const Fields& q, const std::string& path) {
-    const json& words = q["words"];
-    if (!words.is_string()) throw PlayRefused(path + ": a squeeze's `words` is not text; " + kRemake);
-    return words.get<std::string>();
 }
 
 // Whether a squeeze is the squeeze-in: its `kind` against the file's
