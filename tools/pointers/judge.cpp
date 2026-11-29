@@ -277,13 +277,14 @@ bool Judge::has_fallback(const std::string& name, const std::string& line) {
 
 bool Judge::leads(const fs::path& root, const fs::path& full) {
     if (places_.commit) {
-        const std::string s = utf8_of(full);
+        // A trailing separator ("docs/agents/") names the folder, as the disk read does.
+        const std::string s = hydra::trim_trailing_separators(utf8_of(full));
         const std::string& repo = places_.repo_root;
         std::optional<std::string> rel;
         if (hydra::same_folder(s, repo))
             rel = "";
         else if (inside(repo, s) && s.size() > repo.size())
-            rel = slashes(s.substr(repo.size() + 1));
+            rel = hydra::relative_slash_path(s, repo);
         if (rel) {
             if (rel->empty() || places_.commit->files.count(*rel) || places_.commit->folders.count(*rel)) return true;
             if (!ignored_on_disk(*rel)) return false;

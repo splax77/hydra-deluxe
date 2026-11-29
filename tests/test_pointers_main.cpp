@@ -387,6 +387,11 @@ TEST_CASE("--rev reads the committed page and files, never an uncommitted edit")
         CHECK(naming(printed_lines(o.out), kRevPageShown, "tools/live.cpp").empty());
         CHECK(naming(printed_lines(o.out), kRevPageShown, "tools/gone.cpp").empty());
     }
+    SUBCASE("a folder written with a trailing slash is found in the commit as on disk") {
+        RevRepo r({{"tools/live.cpp", "x\n"}, {kRevPage, "# Page\n\nThe folder `tools/` holds `tools/live.cpp`.\n"}});
+        CHECK(naming(r.broken(""), kRevPageShown, "tools/").empty());
+        CHECK(naming(r.broken(r.head()), kRevPageShown, "tools/").empty());
+    }
     SUBCASE("a break committed and fixed on disk only is still reported") {
         RevRepo r({{"tools/live.cpp", "x\n"}, {kRevPage, "# Page\n\nSee `tools/gone.cpp`.\n"}});
         r.write(kRevPage, "# Page\n\nSee `tools/live.cpp`.\n");
