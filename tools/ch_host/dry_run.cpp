@@ -296,7 +296,20 @@ std::vector<std::string> named_lines(const json& t, const json& play, const json
     // Each activation's chord, and each chord's paying activations, from the
     // schedule file as written.
     std::map<int, int> act_chord;
-    for (const json& a : schedule.at("activations")) act_chord[a.at("index").get<int>()] = a.at("chord").get<int>();
+    std::map<int, const json*> act_entry;
+    for (const json& a : schedule.at("activations")) {
+        act_chord[a.at("index").get<int>()] = a.at("chord").get<int>();
+        act_entry[a.at("index").get<int>()] = &a;
+    }
+    // The number the schedule wrote for an activation (replay_schedule.cpp
+    // writes it from app::activation_number); read only when a line names one.
+    auto act_number_text = [&](int act) {
+        const json& a = *act_entry.at(act);
+        if (!a.contains("number") || !a.at("number").is_number_integer())
+            throw PlayRefused("activation " + a.at("index").dump() +
+                              " of the schedule has no whole `number`; make the schedule again with hydra_replay schedule");
+        return a.at("number").dump();
+    };
     std::map<int, std::set<int>> paid_by;
     for (const json& c : schedule.at("chords")) {
         std::set<int>& acts = paid_by[c.at("index").get<int>()];
@@ -329,7 +342,7 @@ std::vector<std::string> named_lines(const json& t, const json& play, const json
             const auto head = head_of_chord.find(act_chord.at(act));
             if (head == head_of_chord.end() || head->second == seq || !read.count(head->second)) continue;
             if (read[seq] <= read[head->second])
-                name(seq, "read before or with the activating gem of activation " + std::to_string(act + 1) +
+                name(seq, "read before or with the activating gem of activation " + act_number_text(act) +
                               " (seq " + std::to_string(head->second) + ", read " + ms_text(read[head->second]) +
                               " ms)");
         }

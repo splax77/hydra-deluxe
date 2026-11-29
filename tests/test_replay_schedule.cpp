@@ -26,6 +26,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
+#include "app/path_view.h"  // activation_number
 #include "app/song_length.h"
 #include "core/model.h"
 #include "core/note_window.h"
@@ -664,6 +665,28 @@ TEST_CASE("schedule: each activation carries its two ends from their own accesso
     // An early squeeze-out is where the two accessors give different ticks,
     // so a key filled from the wrong one shows.
     CHECK(differ > 0);
+}
+
+TEST_CASE("schedule: each activation's number is the one a screen shows for its place") {
+    // On every corpus activation, "number" is app::activation_number of the
+    // activation's place in path order ("index"), so a tool that prints the
+    // file's number names the same activation the Paths tab does. Fails if the
+    // file writes the place itself, or counts from its own start.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int seen = 0;
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>& acts,
+                                      const PathReplay&, const json& s) {
+        INFO(path);
+        REQUIRE(s["activations"].size() == acts.size());
+        for (size_t a = 0; a < acts.size(); ++a) {
+            const json& j = s["activations"][a];
+            INFO("activation " << a);
+            ++seen;
+            REQUIRE(j["index"].get<size_t>() == a);
+            CHECK(j["number"].get<int>() == app::activation_number(a));
+        }
+    });
+    CHECK(seen > 0);
 }
 
 TEST_CASE("schedule: no press carries a live re-aim key") {

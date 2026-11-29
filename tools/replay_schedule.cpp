@@ -7,6 +7,7 @@
 #include <set>
 #include <stdexcept>
 
+#include "app/path_view.h"       // activation_number, the number a screen shows
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
 #include "core/pad_order.h"       // pad_press_order_failure (TM-50)
 #include "core/scoring.h"         // sqout_late_notes
@@ -284,6 +285,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         check_skipped_fill_figures(act);
         nlohmann::json one = activation_json(act, chords, timing);
         one["index"] = a;
+        // The number a reader prints for this activation; the file keeps the
+        // place in "index" and the shown number here, so no reader counts.
+        one["number"] = app::activation_number(a);
         act_list.push_back(std::move(one));
         act_number[act.timecode.ticks()] = a;
         passed_over.insert(act.skipped_fill_ticks.begin(), act.skipped_fill_ticks.end());
