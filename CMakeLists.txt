@@ -995,6 +995,72 @@ target_link_libraries(frida_probe PRIVATE hydra_platform hydra_warnings
 # link instead of two (LNK4098).
 target_link_options(frida_probe PRIVATE /NODEFAULTLIB:LIBCMT)
 
+# ---- ch_facts: reads a Clone Hero build's facts (not a test; on demand) --
+# tools/ch_facts/main.cpp lists its commands. It links no Hydra library but
+# hydra_platform (paths, file reads and starting the dumper), so it sees no
+# chart and no engine. The disassembler is capstone, the library the old
+# Python tool used (its capstone package was 5.0.9). The build step below
+# downloads capstone's source into this build folder, refuses it unless its
+# SHA-256 is the pinned one, and builds it (tools/ch_facts/fetch_capstone.cmake).
+# Only building ch_facts or ch_facts_dis_tests runs that step.
+set(CAPSTONE_VERSION 5.0.9)
+set(CAPSTONE_URL "https://github.com/capstone-engine/capstone/archive/refs/tags/${CAPSTONE_VERSION}.tar.gz")
+# No pin yet: nobody has read this archive's SHA-256 from a trusted source,
+# so the fetch refuses until one is set here.
+set(CAPSTONE_SHA256 "")
+set(CAPSTONE_DIR "${CMAKE_BINARY_DIR}/_deps/capstone-${CAPSTONE_VERSION}")
+set(CAPSTONE_STAMP "${CAPSTONE_DIR}/checked-${CAPSTONE_SHA256}.stamp")
+add_custom_command(
+    OUTPUT "${CAPSTONE_STAMP}"
+    BYPRODUCTS "${CAPSTONE_DIR}/install/lib/capstone.lib"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CAPSTONE_DIR}"
+    COMMAND "${CMAKE_COMMAND}"
+            "-DCAPSTONE_URL=${CAPSTONE_URL}"
+            "-DCAPSTONE_SHA256=${CAPSTONE_SHA256}"
+            "-DCAPSTONE_ARCHIVE=${CAPSTONE_DIR}/capstone-${CAPSTONE_VERSION}.tar.gz"
+            "-DCAPSTONE_DIR=${CAPSTONE_DIR}"
+            "-DCAPSTONE_STAMP=${CAPSTONE_STAMP}"
+            -P "${CMAKE_SOURCE_DIR}/tools/ch_facts/fetch_capstone.cmake"
+    DEPENDS "${CMAKE_SOURCE_DIR}/tools/ch_facts/fetch_capstone.cmake"
+    COMMENT "Fetching, checking and building capstone ${CAPSTONE_VERSION}"
+    VERBATIM)
+add_custom_target(capstone_lib DEPENDS "${CAPSTONE_STAMP}")
+
+# The facts table, the dump reader, the runners and the build compare need
+# no disassembler, so they build without capstone.
+add_library(ch_facts_core STATIC EXCLUDE_FROM_ALL
+    tools/ch_facts/text.cpp
+    tools/ch_facts/facts.cpp
+    tools/ch_facts/table.cpp
+    tools/ch_facts/compare.cpp
+    tools/ch_facts/runners.cpp
+)
+target_include_directories(ch_facts_core PUBLIC tools/ch_facts third_party/json)
+# bcrypt: the table's header carries the game DLL's MD5, from Windows' hash API.
+target_link_libraries(ch_facts_core PUBLIC hydra_platform bcrypt PRIVATE hydra_warnings)
+
+add_library(ch_facts_dis STATIC EXCLUDE_FROM_ALL tools/ch_facts/disasm.cpp)
+add_dependencies(ch_facts_dis capstone_lib)
+target_include_directories(ch_facts_dis SYSTEM PUBLIC "${CAPSTONE_DIR}/install/include")
+target_link_libraries(ch_facts_dis PUBLIC ch_facts_core "${CAPSTONE_DIR}/install/lib/capstone.lib"
+    PRIVATE hydra_warnings)
+
+add_executable(ch_facts EXCLUDE_FROM_ALL tools/ch_facts/main.cpp)
+target_link_libraries(ch_facts PRIVATE ch_facts_dis hydra_warnings)
+
+# The tests read the real kept dumps under hydra-data and the installed game
+# DLLs, so they are built on demand and never by CI.
+add_executable(ch_facts_tests EXCLUDE_FROM_ALL tools/ch_facts/tests/test_table.cpp)
+target_link_libraries(ch_facts_tests PRIVATE ch_facts_core hydra_warnings)
+target_include_directories(ch_facts_tests PRIVATE third_party/doctest)
+target_compile_definitions(ch_facts_tests PRIVATE HYDRA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(ch_facts_tests PRIVATE /wd5285)
+add_executable(ch_facts_dis_tests EXCLUDE_FROM_ALL tools/ch_facts/tests/test_disasm.cpp)
+target_link_libraries(ch_facts_dis_tests PRIVATE ch_facts_dis hydra_warnings)
+target_include_directories(ch_facts_dis_tests PRIVATE third_party/doctest)
+target_compile_definitions(ch_facts_dis_tests PRIVATE HYDRA_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(ch_facts_dis_tests PRIVATE /wd5285)
+
 # ---- hydra_gen_section_names: writes the section-name table (on demand) --
 # Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it
 # rewrites src/parse/section_names_table.cpp. It reads one text file and
