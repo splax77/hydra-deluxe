@@ -114,8 +114,7 @@ struct MarginStop : std::runtime_error {
 
 // The stop schedule_json throws when the margin is 0 and an activation's own
 // fill needs the ready note hit early (early_fill_needs_timing): the press
-// would aim on the fill's
-// deadline, where the fill no longer appears (FL-19 on
+// would aim on the fill's deadline, where the fill no longer appears (FL-19 on
 // docs/clone-hero/04-fills.md). A std::runtime_error with the same plain
 // line as every other stop, naming the ready chord (ReplayChord::index), so a
 // caller tells it from the others by its type.
