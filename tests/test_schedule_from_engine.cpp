@@ -265,6 +265,7 @@ struct PathFacts {
     // Squeezed chord place -> its squeeze's own end with its anchor judged at
     // its aim (end_at_anchor), for each squeeze that needs no timing.
     std::map<size_t, double> untimed_end;
+    std::set<size_t> untimed_out;          // each squeeze-out's chord that needs no timing
     // Squeezed chord place -> that end with the anchor the file's margin
     // late: the end a squeeze-out's late gem must clear, timed or not.
     std::map<size_t, double> late_end;
@@ -349,8 +350,10 @@ PathFacts facts_of(const CorpusSchedule& cs) {
     const double margin = cs.schedule.at("margin_ms").get<double>();
     for (const Named& u : untimed) {
         f.untimed_end[u.place] = end_at_anchor(cs, f, u.act, u.k, 0.0);
-        if (cs.acts[u.act]->sqinouts[u.k].kind == SqueezeKind::SqOut)
+        if (cs.acts[u.act]->sqinouts[u.k].kind == SqueezeKind::SqOut) {
+            f.untimed_out.insert(u.place);
             f.late_end[u.place] = end_at_anchor(cs, f, u.act, u.k, margin);
+        }
     }
     for (const Named& o : timed_out) f.late_end[o.place] = end_at_anchor(cs, f, o.act, o.k, margin);
 
@@ -411,13 +414,16 @@ Band owner_band(const CorpusSchedule& cs, const PathFacts& f, size_t i, const js
         }
         return s.squeeze_band;
     }
-    // A squeeze that needs no timing: its late gems after its end at its
-    // anchor's aim, inside their window (the whole window when that end
-    // comes before it opens), every other press judged by that end.
+    // A squeeze that needs no timing: a squeeze-out's late gems after its end
+    // at its anchor's aim, inside their window (the whole window when that end
+    // comes before it opens), its inside gems in their whole window, and a
+    // squeeze-in judged by that end.
     if (const auto u = f.untimed_end.find(i); u != f.untimed_end.end()) {
-        if (press.at("rule").get<std::string>() != "needs_no_timing_late") return end_band(ms, side, u->second);
         const Band window = window_band(ms, side);
-        return u->second < window.from_ms ? window : late_gem_band(ms, side, u->second);
+        if (press.at("rule").get<std::string>() == "needs_no_timing_late")
+            return u->second < window.from_ms ? window : late_gem_band(ms, side, u->second);
+        if (f.untimed_out.count(i) > 0) return window;
+        return end_band(ms, side, u->second);
     }
     if (f.squeeze_chords.count(i) > 0) return window_band(ms, side);
     const double last = last_judge_ms(ms, side);
@@ -532,10 +538,10 @@ TEST_CASE("schedule from engine: every press's band is its one owner's") {
     // squeeze_band (split_at_lead at squeeze_judge_times' lead); a
     // squeeze-out's inside press by end_band at the split's end; a squeeze
     // that needs no timing by its own end at its anchor's aim (end_at_anchor),
-    // late_gem_band for a squeeze-out's late gems and end_band for every other
-    // press; a chord paid inside whose window
-    // reaches past its payment's end by end_band at that end; every other
-    // chord by window_band. A press with no aim starts the user's margin
+    // late_gem_band for a squeeze-out's late gems and end_band for a
+    // squeeze-in; a chord paid inside whose window reaches past its payment's
+    // end by end_band at that end; every other chord, a squeeze-out's inside
+    // gems that need no timing too, by window_band. A press with no aim starts the user's margin
     // after where it can first reach its note (held_band). The test asks each
     // owner and compares.
     const CorpusSchedules& all = corpus_schedules();
@@ -825,60 +831,48 @@ TEST_CASE("schedule from engine: on one pad no two aimed presses are out of char
     CHECK_MESSAGE(check_path(written) > 0, "the written chart holds no press that gave up its aim");
 }
 
-TEST_CASE("schedule from engine: every corpus margin stop is one of the three the schedule names") {
+TEST_CASE("schedule from engine: every corpus margin stop is Burnout's chord 299") {
     // The plan's rule: a press that cannot be the user's margin clear of both
     // its limits stops the schedule. The corpus walk passes over every path
     // that stops so (test::corpus_path_schedule, by the stop's type
-    // schedule::MarginStop). At the app's default settings the schedule stops
-    // so on three charts: Green Day - Burnout on chord 299's late gem, and
-    // Four Year Strong - Wasting Time (Eternal Summer) on chord 733 and
-    // Mutemath - Allies on chord 221, each a needs_no_timing press. This case
-    // requires every margin stop the walk passed over to be one of those, and
-    // each of those to stop, so the pass can never hide a different stop.
-    // Each stop's line names its chord and both its limits, and the limits
-    // are less than the margin apart, which is why it stopped.
-    struct Known {
-        std::string chart;
-        int chord;
-        std::string press;  // how the line names the press
-        int seen = 0;
-    };
-    std::vector<Known> known{{corpus::chart_named("Green Day - Burnout"), 299, "chord 299's late gem"},
-                             {corpus::chart_named("Four Year Strong - Wasting Time"), 733,
-                              "chord 733's needs_no_timing press"},
-                             {corpus::chart_named("Mutemath - Allies"), 221, "chord 221's needs_no_timing press"}};
-    for (const Known& k : known) REQUIRE_FALSE(k.chart.empty());
+    // schedule::MarginStop). At the app's default settings that stop is right
+    // for Green Day - Burnout, on chord 299's late gem, and on no other
+    // chart. This case requires every margin stop the walk passed over to be
+    // that one, so the pass can never hide a different stop. Each stop's line
+    // names its chord and both its limits, and the limits are less than the
+    // margin apart, which is why it stopped.
     const CorpusSchedules& all = corpus_schedules();
     report_corpus_failures(all);
+    const std::string burnout = corpus::chart_named("Green Day - Burnout");
+    REQUIRE_FALSE(burnout.empty());
+    REQUIRE_FALSE(all.margin_stops.empty());
     for (const ChartMarginStop& m : all.margin_stops) {
         const std::string line = m.stop.what();
         INFO(m.chart << ": " << line);
-        const auto k = std::find_if(known.begin(), known.end(), [&](const Known& x) {
-            return x.chart == m.chart && x.chord == m.stop.chord_index;
-        });
-        REQUIRE(k != known.end());
-        ++k->seen;
-        CHECK(says(line, k->press));
+        CHECK(m.chart == burnout);
+        CHECK(m.stop.chord_index == 299);
+        CHECK(says(line, "chord 299's late gem"));
         CHECK(says(line, std::to_string(m.stop.first_ms)));
         CHECK(says(line, std::to_string(m.stop.last_ms)));
         CHECK(m.stop.last_ms - m.stop.first_ms < kMargin);
     }
-    for (const Known& k : known) CHECK_MESSAGE(k.seen > 0, k.chart << " chord " << k.chord << " did not stop");
 }
 
-TEST_CASE("schedule from engine: plain and anchor presses keep their band and aim") {
+TEST_CASE("schedule from engine: plain, anchor and needs_no_timing presses keep their band and aim") {
     // On every corpus path the margin moves none of these. An anchor's press
     // is banded by its chord's window_band and aims at squeeze_judge_times'
-    // anchor time. A plain press is banded by window_band and aims at its
-    // chord's time (band_aim_ms over that band). A squeeze that needs no
-    // timing carries the margin, so the end and late-gem cases cover it. The one exception is a plain
-    // press that gave up its aim to a margin holder on its pad
-    // (lost_to_a_margin_holder): it has no aim and keeps its window's back
-    // edge, from the margin after where it can first reach its note
+    // anchor time. A plain press, and a squeeze-out's inside gems that need
+    // no timing, are banded by window_band and aim at their chord's time
+    // (band_aim_ms over that band); a squeeze-in that needs no timing is
+    // judged by its end (end_judged), so the end cases cover it, and a
+    // squeeze-out's late gems that need no timing are the late-gem cases'.
+    // The one exception is a press that gave up its aim to a margin holder on
+    // its pad (lost_to_a_margin_holder): it has no aim and keeps its window's
+    // back edge, from the margin after where it can first reach its note
     // (held_band). Fails by name when the corpus holds no press of a kind.
     const CorpusSchedules& all = corpus_schedules();
     report_corpus_failures(all);
-    int anchors = 0, plain = 0;
+    int anchors = 0, no_timing = 0, plain = 0;
     for (const CorpusSchedule& cs : all.paths) {
         INFO(cs.chart);
         const PathFacts f = facts_of(cs);
@@ -887,7 +881,8 @@ TEST_CASE("schedule from engine: plain and anchor presses keep their band and ai
             const Band window = window_band(ms, f.chords.sides_ms[i]);
             for (const json* press : list) {
                 const std::string rule = press->at("rule").get<std::string>();
-                if (rule != "anchor" && rule != "plain") continue;
+                if (rule != "anchor" && rule != "needs_no_timing" && rule != "plain") continue;
+                if (end_judged(*press)) continue;
                 INFO("chord " << i << " " << rule);
                 const json& aim = press->at("aim_ms");
                 if (rule == "anchor") {
@@ -899,7 +894,7 @@ TEST_CASE("schedule from engine: plain and anchor presses keep their band and ai
                     CHECK(ms + aim.get<double>() == judge_at(f.timed[an->second].t.anchor_judge_ms));
                     continue;
                 }
-                ++plain;
+                (rule == "plain" ? plain : no_timing) += 1;
                 if (aim.is_null()) {
                     CHECK(lost_to_a_margin_holder(cs.schedule, f.chords, i, *press));
                     check_band(*press, held_band(window, *press, f.reach[i]));
@@ -914,6 +909,7 @@ TEST_CASE("schedule from engine: plain and anchor presses keep their band and ai
         }
     }
     CHECK_MESSAGE(anchors > 0, "no corpus path has an anchor press");
+    CHECK_MESSAGE(no_timing > 0, "no corpus path has a squeeze-out's inside gem that needs no timing");
     CHECK_MESSAGE(plain > 0, "no corpus path has a plain press");
 }
 

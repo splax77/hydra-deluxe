@@ -1748,6 +1748,35 @@ TEST_CASE("schedule: a squeeze-out that needs no timing keeps the margin past th
     }
 }
 
+TEST_CASE("schedule: a squeeze-out that needs no timing presses its inside gems on time over their whole window") {
+    // Chord 4 is Red and Yellow, so the default rule pays one gem outside
+    // (sqout_late_notes) and the other inside. The squeeze-out sits past its
+    // end, so its inside gem is not judged by that end: it keeps its whole
+    // window (window_band), aimed on time, carries no margin and names no
+    // activation it is timed from. Fails if the inside gem is banded by the
+    // end before its chord, which puts its band's back edge before the chord
+    // and moves its aim early.
+    Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
+    song.sequence[4].chord.add_note(NoteColor::Yellow);
+    const json s = untimed_squeeze_out(song, 3071);
+    const std::vector<size_t> late_gems = sqout_late_notes(song.sequence[4].chord, core::default_rules().sqout_rule);
+    REQUIRE(late_gems.size() == 1);
+    const std::vector<json> inside = presses_of(s, 4, "needs_no_timing");
+    REQUIRE(inside.size() == 1);
+    const std::vector<size_t> gems = inside[0]["gems"].get<std::vector<size_t>>();
+    REQUIRE(gems.size() == 1);
+    CHECK(gems[0] != late_gems[0]);
+    const double chord_ms = song.timecode(3072).ms();
+    REQUIRE(song.timecode(3071).ms() < chord_ms);  // the end comes before the chord
+    CHECK(inside[0]["band"]["from_ms"].get<double>() == inside[0]["window_from_ms"].get<double>());
+    CHECK(inside[0]["band"]["to_ms"].get<double>() == inside[0]["window_to_ms"].get<double>());
+    CHECK(inside[0]["band"]["to_ms"].get<double>() > chord_ms);
+    CHECK(inside[0]["aim_ms"].get<double>() == 0.0);
+    CHECK(inside[0]["timed_from_end"].is_null());
+    // The late gem keeps its own press after the end.
+    CHECK(presses_of(s, 4, "needs_no_timing_late").size() == 1);
+}
+
 TEST_CASE("schedule: a squeeze-in that needs no timing is banded by its end at its led anchor's aim") {
     // One activation at tick 768 with two squeezes on one anchor, the
     // activation's chord 1: a squeeze-in on chord 4 (tick 3072) inside its

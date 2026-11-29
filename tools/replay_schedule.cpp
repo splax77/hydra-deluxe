@@ -708,9 +708,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         if (squeeze_at.count(ci) > 0) {
             const auto [a, k] = squeeze_at[ci];
             // A squeeze that needs no timing is not led for: its anchor is
-            // judged at its own aim, and its presses are banded by the end
-            // that aim gives (squeeze_end_at), aimed on time, and moved by the
-            // margin pass only when on time would not keep the margin.
+            // judged at its own aim, and the end that aim gives
+            // (squeeze_end_at) bands a squeeze-in and a squeeze-out's late
+            // gems. Those presses are aimed on time and moved by the margin
+            // pass only when on time would not keep the margin.
             const bool untimed = acts[a]->sqinouts[k].needs_no_timing();
             if (untimed && acts[a]->sqinouts[k].kind == SqueezeKind::SqIn) {
                 // Judged by that end, as an sp_end press is by its end.
@@ -738,32 +739,32 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                              std::to_string(g) + " is the activation note the fill leaves out, so no press both "
                              "skips the fill and pays that gem outside Star Power");
                 }
-                // Every other sent gem is judged by the squeeze's end, banded
-                // from the window's front edge to it.
+                // Every other sent gem is an inside gem.
                 std::vector<size_t> inside;
                 for (size_t g : sent[i])
                     if (std::find(late_gems.begin(), late_gems.end(), g) == late_gems.end()) inside.push_back(g);
-                // The end with its anchor at its aim. For a timed squeeze-out
-                // the inside gems are judged by the one end every payment
-                // names, the deactivation node as its anchor's lead moves it
+                // A squeeze-out that needs no timing keeps its inside gems on
+                // their whole window, aimed on time. A timed squeeze-out's
+                // inside gems are judged by the one end every payment names,
+                // the deactivation node as its anchor's lead moves it
                 // (end_of), and the split's end must be that same end, or Star
-                // Power would have two ends. A late anchor only gives the
-                // inside gems more room.
-                const double end_ms = squeeze_end_at(a, k, 0.0);
-                if (!inside.empty()) {
-                    if (t) {
-                        const double inside_end = ms_of(*acts[a]->deact_tick()) + final_shift[a];
-                        if (inside_end != t->split.aim_end_ms)
-                            stop(chord_name(i) + " is a squeeze-out whose inside gems are paid by the end at " +
-                                 std::to_string(inside_end) + " ms, and its squeeze split puts the end at " +
-                                 std::to_string(t->split.aim_end_ms) + " ms; no press is judged by two ends");
-                    }
-                    const Band inside_band = end_band(c.ms, side, t ? t->split.aim_end_ms : end_ms);
-                    add_groups(i, press_groups(mults, inside, untimed ? flagged(i) : std::nullopt),
-                               band_aim_ms(inside_band, c.ms), inside_band,
-                               untimed ? "needs_no_timing" : "squeeze_out_inside", a, Margin::ByEnd);
+                // Power would have two ends.
+                if (!inside.empty() && untimed) {
+                    add_groups(i, press_groups(mults, inside, flagged(i)), band_aim_ms(window, c.ms), window,
+                               "needs_no_timing");
+                } else if (!inside.empty()) {
+                    const double inside_end = ms_of(*acts[a]->deact_tick()) + final_shift[a];
+                    if (inside_end != t->split.aim_end_ms)
+                        stop(chord_name(i) + " is a squeeze-out whose inside gems are paid by the end at " +
+                             std::to_string(inside_end) + " ms, and its squeeze split puts the end at " +
+                             std::to_string(t->split.aim_end_ms) + " ms; no press is judged by two ends");
+                    const Band inside_band = end_band(c.ms, side, t->split.aim_end_ms);
+                    add_groups(i, press_groups(mults, inside, std::nullopt), band_aim_ms(inside_band, c.ms),
+                               inside_band, "squeeze_out_inside", a, Margin::ByEnd);
                 }
                 if (untimed && late_gems.empty()) continue;
+                // The end with its anchor at its aim.
+                const double end_ms = squeeze_end_at(a, k, 0.0);
                 // The late press goes after the end, not the frame after the
                 // inside groups, so it names no group to follow. It must clear
                 // the end its anchor gives landing the margin late. An end
