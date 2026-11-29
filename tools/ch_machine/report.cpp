@@ -12,6 +12,7 @@
 #include <set>
 #include <utility>
 
+#include "core/count_words.h"
 #include "core/strutil.h"
 #include "core/winstr.h"
 #include "csv_text.h"
@@ -368,7 +369,7 @@ std::vector<std::string> recording_lines(const RunLimits& limits, const Recordin
         lines.push_back(
             "recorder stopped: not said, the last row of samples.csv is missing, so the recorder was probably terminated");
     if (rec.half_rows)
-        lines.push_back("left out " + std::to_string(rec.half_rows) + " half-written row" + (rec.half_rows == 1 ? "" : "s"));
+        lines.push_back("left out " + hydra::counted(rec.half_rows, "half-written row", "half-written rows"));
 
     const double gap_ms = limits.number("report_gap_ms");
     const int64_t gap_ns = static_cast<int64_t>(std::llround(gap_ms * static_cast<double>(kNsPerMs)));
@@ -547,7 +548,7 @@ std::string stretch_text(const RunLimits& limits, const std::vector<std::vector<
                    shown_name(key.second) + " " + ms_text(ns) + " ms";
     return "longest ready stretch: ready in " + std::to_string(longest->size()) + " consecutive samples spanning " +
            ms_text(span(*longest)) + " ms from wall " + wall_text(walls.at(longest->front())) + ", " +
-           std::to_string(inside) + " context switch" + (inside == 1 ? "" : "es") + " gained inside" +
+           hydra::counted(inside, "context switch", "context switches") + " gained inside" +
            (late ? std::string(", ") + kLateMark : std::string()) +
            ", CPU gained in those samples: " + (who.empty() ? "by nobody" : who);
 }
@@ -792,8 +793,9 @@ std::vector<std::string> report_lines(const RunLimits& limits, const ReportOptio
         throw Refused(first + "\nrefused: no thread rows for pid " + std::to_string(pid) +
                       ", so this recording is not of that process");
     if (rec.samples.size() < 2)
-        throw Refused(first + "\nrefused: " + kSamplesFile + " holds " + std::to_string(rec.samples.size()) +
-                      " whole sample" + (rec.samples.size() == 1 ? "" : "s") + ", and a slice needs two");
+        throw Refused(first + "\nrefused: " + kSamplesFile + " holds " +
+                      hydra::counted(static_cast<int64_t>(rec.samples.size()), "whole sample", "whole samples") +
+                      ", and a slice needs two");
     const Window whole = window_of(rec.samples, std::nullopt, std::nullopt);
     const Window window = window_of(rec.samples, o.from_ns, o.to_ns);
     if (window.slices.empty())
