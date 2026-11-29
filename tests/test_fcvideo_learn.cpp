@@ -30,11 +30,13 @@ using fcvideo_test::load_grey;
 namespace {
 
 struct Crop {
-    std::string kind;    // "score", "disc" or "other": the file name before '_'
-    std::string number;  // the file name after '_'
+    std::string stem;    // the file name without its extension
+    std::string kind;    // "score", "disc" or "other", by crop_name
+    std::string number;  // the number the name gives, by crop_name
+    bool overlap = false;  // the game's art covers part of a digit, by crop_name
     Grey pic;
     std::string saved;   // what the text reader printed as the crop's full text
-    std::string name() const { return kind + "_" + number; }
+    std::string name() const { return stem; }
 };
 
 struct Layout {
@@ -70,11 +72,13 @@ std::vector<Layout> layouts() {
         for (const auto& f : std::filesystem::directory_iterator(dir.path())) {
             if (f.path().extension() != ".png") continue;
             const std::string stem = f.path().stem().u8string();
-            const size_t cut = stem.find('_');
-            if (cut == std::string::npos) continue;
+            const fcvideo_test::CropName n = fcvideo_test::crop_name(stem);
+            if (n.kind.empty()) continue;
             Crop c;
-            c.kind = stem.substr(0, cut);
-            c.number = stem.substr(cut + 1);
+            c.stem = stem;
+            c.kind = n.kind;
+            c.number = n.number;
+            c.overlap = n.overlap;
             c.pic = load_grey(f.path());
             std::filesystem::path txt = f.path();
             txt.replace_extension(".ocr.txt");
@@ -120,14 +124,17 @@ std::string describe(const std::string& who, const NumberRead& r) {
 int64_t as_number(const std::string& s) { return std::stoll(s); }
 
 // Leave one out over one kind of crop in one layout: each crop is read with
-// shapes taught by every other crop of that kind.
+// shapes taught by every other crop of that kind. A crop with a covered digit
+// teaches nothing here, because its covered glyph is not the digit's shape. It
+// is still read: it gives its own number or nothing, never a different number
+// (F3).
 void leave_one_out(const Layout& layout, const std::string& kind) {
     const MatchSettings settings = default_match_settings();
     const std::vector<const Crop*> crops = of_kind(layout, kind);
     for (size_t i = 0; i < crops.size(); ++i) {
         std::vector<const Crop*> others;
         for (size_t j = 0; j < crops.size(); ++j)
-            if (j != i) others.push_back(crops[j]);
+            if (j != i && !crops[j]->overlap) others.push_back(crops[j]);
         const ShapeSet set = learn_shapes(lessons_of(others), settings);
         std::set<char> learned;
         for (size_t t : set.taught)
@@ -138,7 +145,9 @@ void leave_one_out(const Layout& layout, const std::string& kind) {
         const NumberRead r = read_number(crops[i]->pic, set, settings);
         const std::string who = layout.name + "/" + crops[i]->name();
         MESSAGE(describe(who, r));
-        if (all_learned) {
+        if (crops[i]->overlap) {
+            if (r.value) CHECK_MESSAGE(*r.value == as_number(crops[i]->number), who);
+        } else if (all_learned) {
             CHECK_MESSAGE(r.value == as_number(crops[i]->number), who);
         } else {
             CHECK_MESSAGE(!r.value, who);

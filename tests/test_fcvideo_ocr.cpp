@@ -38,8 +38,8 @@ constexpr const char* kSavedTextInnerExtension = ".ocr";
 // what winocr.ps1 printed for it.
 struct SavedText {
     std::string file;  // layout/name, for messages
-    std::string kind;  // score, disc or other: the name before its "_"
-    std::string name_number;  // the digits after the "_"
+    std::string kind;  // score, disc or other, by crop_name
+    std::string name_number;  // the number the name gives, by crop_name
     std::string output;
 };
 
@@ -54,13 +54,12 @@ std::vector<SavedText> saved_texts() {
             const std::string name = f.path().filename().u8string();
             const fs::path inner = f.path().stem();
             if (f.path().extension() != kSavedTextExtension || inner.extension() != kSavedTextInnerExtension) continue;
-            const std::string stem = inner.stem().u8string();
-            const size_t us = stem.find('_');
-            if (us == std::string::npos) continue;
+            const fcvideo_test::CropName n = fcvideo_test::crop_name(inner.stem().u8string());
+            if (n.kind.empty()) continue;
             SavedText t;
             t.file = layout.path().filename().u8string() + "/" + name;
-            t.kind = stem.substr(0, us);
-            t.name_number = stem.substr(us + 1);
+            t.kind = n.kind;
+            t.name_number = n.number;
             t.output = hydra::read_file_text(f.path().u8string());
             out.push_back(std::move(t));
         }

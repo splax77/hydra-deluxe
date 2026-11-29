@@ -41,16 +41,14 @@ std::vector<fs::path> pictures(const fs::path& folder) {
     return out;
 }
 
-// The number a score crop's file name gives (score_<number>.png), as its
-// digits; empty for any other picture.
+// The number a score crop's file name gives, read by crop_name, as its digits;
+// empty for any other picture.
 std::string number_in_name(const fs::path& png) {
-    const std::string stem = png.stem().u8string();
-    const std::string prefix = "score_";
-    if (stem.compare(0, prefix.size(), prefix) != 0 || stem.size() == prefix.size()) return "";
-    const std::string digits = stem.substr(prefix.size());
-    for (char c : digits)
+    const fcvideo_test::CropName n = fcvideo_test::crop_name(png.stem().u8string());
+    if (n.kind != "score" || n.number.empty()) return "";
+    for (char c : n.number)
         if (c < '0' || c > '9') return "";
-    return digits;
+    return n.number;
 }
 
 // The part of a picture inside `r`.

@@ -25,6 +25,34 @@ inline fcvideo::Grey load_grey(const std::filesystem::path& png) {
     return g;
 }
 
+// What a corpus file's name says its picture shows. The naming is set out in
+// testdata/fcvideo/README.md; this is the one reader of it for the tests.
+struct CropName {
+    std::string kind;      // score, disc or other: the name before its first "_"
+    std::string number;    // what follows, without the overlap mark
+    bool overlap = false;  // the game's art covers part of a digit
+};
+
+// The mark at the end of a name whose picture has a digit partly covered.
+inline constexpr const char* kOverlapSuffix = "_overlap";
+
+// Reads a file's stem (its name without extensions). A stem with no "_" names
+// no crop and gives an empty kind.
+inline CropName crop_name(const std::string& stem) {
+    CropName n;
+    const size_t cut = stem.find('_');
+    if (cut == std::string::npos) return n;
+    n.kind = stem.substr(0, cut);
+    n.number = stem.substr(cut + 1);
+    const std::string suffix = kOverlapSuffix;
+    if (n.number.size() > suffix.size() &&
+        n.number.compare(n.number.size() - suffix.size(), suffix.size(), suffix) == 0) {
+        n.number.erase(n.number.size() - suffix.size());
+        n.overlap = true;
+    }
+    return n;
+}
+
 // Every digit of `text`, in order, and nothing else.
 inline std::string digits_of(const std::string& text) {
     std::string d;

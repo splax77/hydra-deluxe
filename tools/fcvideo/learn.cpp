@@ -12,16 +12,24 @@ namespace fcvideo {
 namespace {
 
 // How alike a glyph must be to a learned shape, as read_cell's normalised
-// correlation (-1 to 1). Set high because a glyph left unread costs one frame,
-// while a glyph read as the wrong digit writes a wrong number (F3). Not yet
-// measured on the corpus: the leave-one-out test prints every glyph's match
-// and runner-up, which is the measurement this value is checked against.
-constexpr double kDefaultMinLikeness = 0.9;
+// correlation (-1 to 1). A glyph left unread costs one frame, while a glyph
+// read as the wrong digit writes a wrong number (F3), so this cutoff and
+// kDefaultMinLead must together refuse every wrong digit. Measured on the
+// corpus by the learn tests' printed matches: the lowest right digits seen
+// matched at 0.812 and 0.815, and a digit never taught matched its best wrong
+// shape at up to 0.784. This sits between the two. Wrong shapes
+// can score higher than that beside a right one (0.821 was seen), which is
+// what the lead is for.
+constexpr double kDefaultMinLikeness = 0.8;
 
 // How far the best shape must lead the best shape that would spell the number
 // differently. Below this the glyph "matches two about equally" and is unread.
-// Same reason, and the same measurement, as kDefaultMinLikeness.
-constexpr double kDefaultMinLead = 0.05;
+// Measured on the same corpus run: every accepted right digit led its nearest
+// differently-spelled shape by 0.143 or more (then 0.152, most by 0.20 or
+// more), and the highest wrong shape beside a right one scored 0.821. This
+// sits below the smallest lead, so a glyph near the likeness cutoff with a
+// wrong shape close behind it stays unread.
+constexpr double kDefaultMinLead = 0.1;
 
 // Two sizes of one character agree when they differ by at most this many
 // pixels plus this share of the larger. Cutting a glyph at its ink edge can
