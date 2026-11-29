@@ -11,7 +11,7 @@ The press schedule is the file `hydra_replay schedule` writes for the auto-playe
 
 Nothing a Hydra screen shows changes, and no search result changes. The margin lives only in `tools/`.
 
-The work is four code tasks (two start together, two follow), one build on the join, and three live steps on the probe chart Trippin SP Spike. The plan asks the user one question (Question 1, which presses count as squeezes for the margin).
+The work is four code tasks (two start together, two follow), one build on the join, and three live steps on the probe chart Trippin SP Spike. The plan asked the user one question (Question 1, which presses count as squeezes for the margin), answered "Yes, end presses too".
 
 ## What the user asked for
 
@@ -224,7 +224,7 @@ It gets LS2's watch CSV, M1's score and schedule files, the chart's Resolution a
 
 ## Questions
 
-1. The ruling puts the 5 ms "on top of whatever the squeeze already calls for". Hydra's schedule gives every chord that a Star Power end pays inside, and whose hit window reaches past that end, a band that ends on the end (rule name `sp_end`); `CONTEXT.md` calls hitting such a note early a Backend squeeze. Some of these are squeezes the path counts (a chord hit early so its points land inside Star Power) and some sit on their chart time inside the end already. Should the margin apply to all of these `sp_end` presses (recommended: a press that must be judged before an end keeps the margin from it, the same as a squeeze-in), or only to the squeeze-in and squeeze-out presses, leaving `sp_end` presses as they are on main today? Nothing a Hydra screen shows changes either way; only the planned judge time of such a press moves, by at most the margin, and only when its chart time lies closer than the margin to its end.
+1. Answered 2026-11-29: the user chose "Yes, end presses too (Recommended)". The question asked whether the 5 ms margin also applies to the end-judged `sp_end` presses: chords the path does not count as squeezes (a squeeze chord takes the squeeze branch first, `tools/replay_schedule.cpp:600`), whose points a Star Power end pays and whose hit window reaches past that end. Most sit before the end and today are aimed at their chart time; some sit at or after the end and today get no aim. With the margin, a chord less than the margin before its end is aimed the margin before it (Hail The Sun, chord 255 at 972.272 ms, 4.65 ms before its end, aim -0.349 ms on `claude/psb2-schedule`); a chord at or after the end has its band front raised by the margin; and a press that cannot keep the margin stops the schedule with `MarginStop`. T2 builds it as the branch has it. No Hydra screen changes.
 
 The user's two earlier answers settle the margin's scope ("Schedule only") and its use on the ready note ("Yes, same margin"). Every other choice here is an engine owner's answer or a stop.
 
