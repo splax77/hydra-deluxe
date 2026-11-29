@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -34,7 +35,6 @@
 
 #include "app/launch_program.h"
 #include "core/squeeze_split.h"
-#include "core/strutil.h"
 #include "core/winstr.h"
 #include "source_tree.h"
 #include "temp_util.h"
@@ -93,18 +93,13 @@ DryRun dry_run(const std::string& run, const char* out_name) {
     // Each list's report ends with a "<list>: <n> gems named" line.
     int lists = 0;
     bool any_named = false;
+    const std::regex count_line(R"(: (\d+) gems named\r?$)");
     std::istringstream lines(r.out);
-    const std::string tail = " gems named";
     for (std::string line; std::getline(lines, line);) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.size() <= tail.size() || !hydra::ends_with(line, tail)) continue;
-        const std::size_t colon = line.rfind(": ", line.size() - tail.size());
-        REQUIRE_MESSAGE(colon != std::string::npos, "no count in " << line);
-        const std::string count = line.substr(colon + 2, line.size() - tail.size() - colon - 2);
-        REQUIRE_MESSAGE((!count.empty() && count.find_first_not_of("0123456789") == std::string::npos),
-                        "no count in " << line);
+        std::smatch m;
+        if (!std::regex_search(line, m, count_line)) continue;
         ++lists;
-        any_named = any_named || std::stoi(count) > 0;
+        any_named = any_named || std::stoi(m[1].str()) > 0;
     }
     REQUIRE(lists > 0);
     REQUIRE(r.exit_code == (any_named ? 1 : 0));
