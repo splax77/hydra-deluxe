@@ -1,0 +1,69 @@
+{
+  "about": "The kit's fixed facts and the game's addresses that play_message.cpp puts in the kit agent's play message. They are Clone Hero facts, not Hydra's. Each entry names the Clone Hero block, dump line or decision it comes from. An entry with no such record is not in this file: play_message refuses, naming the entry, when it needs one that is missing.",
+  "build": "1.1.0.6142",
+  "facts": {
+    "PAD_ACTIONS": {
+      "value": {"0x1": 4, "0x2": 1, "0x4": 2, "0x8": 3, "0x10": 0, "0x20": 37, "0x40": 38, "0x80": 39},
+      "what": "The game action that presses each pad, keyed by the pad's lane bit as the schedule file writes it (a gem's or a skip_fill press's `pad`). play_message finds each pad's kit element as the element the kit agent's setup reply binds to that action.",
+      "source": "The lane bits are NL-50 on docs/clone-hero/02-note-list.md (kick 0x1, red 0x2, yellow tom 0x4, blue tom 0x8, green tom 0x10, yellow cymbal 0x20, blue cymbal 0x40, green cymbal 0x80). The action of each pad is IN-82 on docs/clone-hero/07-internals.md: definition 1's drum map binds Snare to action 1, Tom1 to 2, Tom2 to 3, Tom3 to 0, the three cymbals to 37, 38 and 39 and Kick to 4. The game names those actions mapperRed, mapperYellow, mapperBlue, mapperGreen, mapperYellowCymbal, mapperBlueCymbal, mapperGreenCymbal and mapperOrange in the setup reply's bindings (line 2 of kit-1.jsonl in C:\\Users\\Patrick\\Downloads\\Hydra\\hydra-data\\ch-mcp-runs\\2026-11-28\\psb2-ls2)."
+    },
+    "KICK_ACTIONS": {
+      "value": [4, 24],
+      "what": "The two Rewired actions slot 53 reads the kick with, by GetButtonDown on both pad paths. The play message's kick_elements are the elements bound to them.",
+      "source": "IN-118 on docs/clone-hero/07-internals.md: \"Slot 53 always reads the kick with GetButtonDown (actions 4 and 0x18)\"; docs/clone-hero/code/6142/drums_input_source.asm lines 27 to 42."
+    },
+    "TOP_VELOCITY": {
+      "value": 127,
+      "what": "The velocity the game's bot writes for an accent, and the top of the velocity range the axis formula divides by.",
+      "source": "SC-13 on docs/clone-hero/06-scoring.md: \"The bot writes 127 for an accent and the threshold minus 1 for a ghost\", and code/6142/lane_velocity_337E10.asm, which turns an axis back into round((GetAxis - 0.5) * 2 * 127)."
+    },
+    "AXIS_FORMULA": {
+      "value": "0.5 + velocity / (2 * TOP_VELOCITY)",
+      "what": "How a velocity becomes the axis value the kit writes. play_message.cpp holds the one copy of it as code; this entry says where it comes from.",
+      "source": "SC-13 on docs/clone-hero/06-scoring.md: \"The MIDI handler turns velocity v into axis 0.5 + v / 254 (RVA 0x21E420)\"."
+    },
+    "GHOST_VELOCITY_BELOW_THRESHOLD": {
+      "value": 1,
+      "what": "How far below the engine's dynamics threshold a ghost is pressed: a ghost's velocity is the threshold minus this.",
+      "source": "SC-13 on docs/clone-hero/06-scoring.md: the bot writes \"the threshold minus 1 for a ghost\"; a ghost is marked when the byte is at least 0 and below the threshold."
+    },
+    "OFF_SONG_CLOCK": {
+      "value": "0x100",
+      "what": "The drum engine's song clock, a double in seconds, at this offset of the engine. The kit agent reads it at the address the play message carries.",
+      "source": "TM-13 on docs/clone-hero/03-timing.md (\"the double at engine+0x100, in seconds\"); docs/clone-hero/code/facts-6142.tsv line 75 (OFF_SONG_CLOCK, #8255+0x100). D339 item 4 in docs/audit/2026-10-03-fix-decisions.md allows the kit agent's read at an address the host passes in."
+    },
+    "OFF_SCORE": {
+      "value": "0x94",
+      "what": "The drum engine's score, a u32, at this offset of the engine. The kit agent reads it at the address the play message carries.",
+      "source": "SC-03 on docs/clone-hero/06-scoring.md (the adder adds points times +0x48 to the score at +0x94); docs/clone-hero/code/facts-6142.tsv line 79 (OFF_SCORE, #8255+0x94). D339 item 4 in docs/audit/2026-10-03-fix-decisions.md allows the read."
+    },
+    "SLOT53": {
+      "value": {
+        "build": "1.1.0.6142",
+        "dump": "C:\\Users\\Patrick\\Downloads\\Hydra\\hydra-data\\ch-dumps\\6142\\dump.cs",
+        "module": "GameAssembly.dll",
+        "player_image": "CloneHero",
+        "player_class": "DrumsPlayer",
+        "player_class_dump_line": 10041,
+        "pad_path_byte": {
+          "name": "ʵˀʾˁʻˀʼʽˁʾʼ",
+          "offset": "0x218",
+          "dump_line": 10044,
+          "read_at": "docs/clone-hero/code/6142/drums_input_source.asm:55",
+          "stored_at": "docs/clone-hero/code/6142/drums_player_init_33C380.asm:11"
+        },
+        "timed_list": {
+          "offset": "0x1F0",
+          "read_at": "docs/clone-hero/code/6142/drums_player_slot36_339E00.asm:13"
+        },
+        "slot53_rva": "0x33A880",
+        "slot53_dump_line": 10158,
+        "slot53_listing": "docs/clone-hero/code/6142/drums_input_source.asm:1",
+        "slot53_entry_expect": "4C 8B DC 4D 89 43 18 53 41 55",
+        "slot53_entry_listing": "docs/clone-hero/code/6142/drums_input_source.asm:1-4"
+      },
+      "what": "The play message's slot53 block: where the kit agent finds the drums player's pad path byte and slot 53. It is tools/ch_mcp/pad_read.json's block, without its about text.",
+      "source": "IN-115, IN-118 and IN-119 on docs/clone-hero/07-internals.md; dump.cs lines 10041, 10044 and 10158; the listings each field names."
+    }
+  }
+}
