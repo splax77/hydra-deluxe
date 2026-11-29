@@ -24,12 +24,15 @@ constexpr double kDefaultMinLikeness = 0.8;
 
 // How far the best shape must lead the best shape that would spell the number
 // differently. Below this the glyph "matches two about equally" and is unread.
-// Measured on the same corpus run: every accepted right digit led its nearest
-// differently-spelled shape by 0.143 or more (then 0.152, most by 0.20 or
-// more), and the highest wrong shape beside a right one scored 0.821. This
-// sits below the smallest lead, so a glyph near the likeness cutoff with a
-// wrong shape close behind it stays unread.
-constexpr double kDefaultMinLead = 0.1;
+// Measured on the corpus by the learn tests' printed matches: the smallest
+// leads of a right digit were 0.0816 and 0.0828, both the 6 of score 16910
+// on the plain layout with a 5 close behind (read with stream's shapes, then
+// with plain's own), and the next was 0.1016, a 5 ahead of a 6 in score
+// 882645 on the stream layout. No glyph's best shape was a wrong digit, and
+// the highest wrong shape beside a right one scored 0.821. This sits well
+// below the smallest lead, so a right digit with a near twin still reads,
+// while two shapes within it of each other leave the glyph unread.
+constexpr double kDefaultMinLead = 0.05;
 
 // Two sizes of one character agree when they differ by at most this many
 // pixels plus this share of the larger. Cutting a glyph at its ink edge can
