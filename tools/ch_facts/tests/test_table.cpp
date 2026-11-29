@@ -47,7 +47,11 @@ TableResult table_for(const std::string& dump, const std::optional<std::string>&
 }
 
 void check_equal(const TableResult& r, const std::string& build) {
-    for (const std::string& e : r.errors) INFO(e);
+    // INFO lasts only to the end of its scope, so the errors are joined here
+    // and logged in the scope of the CHECK that reports them.
+    std::string errors;
+    for (const std::string& e : r.errors) errors += e + "\n";
+    INFO(errors);
     CHECK(r.errors.empty());
     std::string want = universal_newlines(read_file(checked_in(build)));
     std::string diff = line_diff(want, r.text, checked_in(build), "ch_facts");
