@@ -361,3 +361,108 @@ TEST_CASE("the kept run R1's miss and hit trace stop replies write one CSV row p
     INFO(gone_said);
     CHECK_FALSE(fs::exists(hydra::os_path(none)));
 }
+
+// The plan lines are read from the kept run R1's schedule as written. Each
+// expectation below is that file's own value, put in the words
+// game_tools.py's chords_to_play printed it in.
+TEST_CASE("the plan lines of the kept run R1 name its declined chords, squeezes and anchors from the file") {
+    const std::string path = r1("schedule.json");
+    const json doc = ch_host::read_json(path);
+    const std::vector<ch_host::PlanPress> plan = ch_host::press_plan(doc, path);
+    const std::vector<std::string> lines = ch_host::plan_lines(doc, plan, path);
+    REQUIRE(lines.size() >= 2);
+
+    // One declined item per chord the file marks declined, each with the
+    // gems its kept_gems still sends.
+    const std::string& declined = lines[0];
+    REQUIRE(declined.rfind("declined: chords ", 0) == 0);
+    std::size_t declined_rows = 0;
+    for (const json& row : doc["chords"]) {
+        if (!row["declined"].get<bool>()) continue;
+        ++declined_rows;
+        std::string words;
+        for (const json& k : row["kept_gems"])
+            words += (words.empty() ? "" : ", ") + ch_host::pad_words(row["gems"][k.get<std::size_t>()]);
+        const std::string item = row["index"].dump() + " (" + (words.empty() ? "nothing sent" : words) + ")";
+        INFO("declined chord " << row["index"].dump());
+        CHECK(declined.find(item) != std::string::npos);
+    }
+    CHECK(declined_rows > 0);
+
+    // The squeeze line, then one anchor line per timed squeeze, in
+    // activation order.
+    REQUIRE(lines[1].rfind("squeezes: ", 0) == 0);
+    std::vector<json> timed;
+    for (const json& act : doc["activations"])
+        for (const json& q : act["squeezes"]) {
+            if (q["needs_no_timing"].get<bool>()) {
+                const std::string short_word = q["kind"] == "SqIn" ? "in" : "out";
+                CHECK(lines[1].find("chord " + q["chord"].dump() + " " + short_word + " (needs no timing)") !=
+                      std::string::npos);
+            } else {
+                timed.push_back(q);
+            }
+        }
+    REQUIRE(!timed.empty());
+    REQUIRE(lines.size() >= 2 + timed.size());
+    for (std::size_t k = 0; k < timed.size(); ++k) {
+        INFO("anchor line " << k);
+        CHECK(lines[2 + k].rfind("chord " + timed[k]["anchor_chord"].dump() + " pressed ", 0) == 0);
+        CHECK(lines[2 + k].find(" at chord " + timed[k]["chord"].dump() + " (end planned ") != std::string::npos);
+    }
+    // The first timed squeeze, word for word: chord 974 leads the squeeze-out
+    // at chord 1041 with an anchor_aim_ms of -0.0, which is not below 0, so
+    // the Python printed it late.
+    CHECK(lines[2] ==
+          "chord 974 pressed 0.0 ms late for the squeeze-out at chord 1041 (end planned 4,393.8 ms, ratio 0.4955 "
+          "early, 0.8702 late, anchor room 48.1 ms, squeeze room 64.4 ms)");
+
+    // An order line exactly when a chord outside the timed squeeze-outs has
+    // two presses or more.
+    std::set<int> timed_outs;
+    for (const json& q : timed)
+        if (q["kind"] == "SqOut") timed_outs.insert(q["chord"].get<int>());
+    std::map<int, int> presses_of;
+    for (const json& e : doc["presses"]) ++presses_of[e["chord"].get<int>()];
+    bool split = false;
+    for (const auto& [chord, n] : presses_of) split = split || (n >= 2 && !timed_outs.count(chord));
+    const bool has_order = lines.back().rfind("order: chords ", 0) == 0;
+    CHECK(has_order == split);
+    CHECK(lines.size() == 2 + timed.size() + (has_order ? 1 : 0));
+}
+
+TEST_CASE("a schedule missing a key the plan lines read is refused as unreadable, naming the file") {
+    const std::string path = r1("schedule.json");
+    json doc = ch_host::read_json(path);
+    const std::vector<ch_host::PlanPress> plan = ch_host::press_plan(doc, path);
+    bool erased = false;
+    for (json& act : doc["activations"])
+        for (json& q : act["squeezes"])
+            if (!erased && !q["needs_no_timing"].get<bool>()) {
+                q.erase("anchor_aim_ms");
+                erased = true;
+            }
+    REQUIRE(erased);
+    try {
+        (void)ch_host::plan_lines(doc, plan, path);
+        FAIL("plan_lines read a squeeze with no anchor_aim_ms");
+    } catch (const ch_host::PlayRefused& e) {
+        const std::string what = e.what();
+        INFO(what);
+        CHECK(what.find(path) != std::string::npos);
+        CHECK(what.find("anchor_aim_ms") != std::string::npos);
+    }
+}
+
+TEST_CASE("the kept run R1's gems are named by their pad words") {
+    const json doc = ch_host::read_json(r1("schedule.json"));
+    // Chord 0 of R1 is one green cymbal.
+    CHECK(ch_host::pad_words(doc["chords"][0]["gems"][0]) == "green cymbal");
+    std::set<std::string> words;
+    for (const json& row : doc["chords"])
+        for (const json& gem : row["gems"]) words.insert(ch_host::pad_words(gem));
+    for (const std::string& w : words)
+        CHECK(std::set<std::string>{"kick", "red", "yellow tom", "blue tom", "green tom", "yellow cymbal",
+                                    "blue cymbal", "green cymbal"}
+                  .count(w) == 1);
+}
