@@ -1,8 +1,8 @@
-// The handoff checker's scrape mode (tools/handoff/handoff_scrape.h) on real
-// older handoffs read out of this repo's history with `git show`, judged
-// against this repo. A case that needs a different name takes a real handoff
-// and changes one thing in it, so every name looked up is one a handoff or
-// this repo's history wrote.
+// The handoff checker's scrape mode (tools/handoff/handoff_scrape.h) on
+// handoff text written below as the tests' input, judged against this repo.
+// The text holds lines taken word for word from older handoffs, only the ones
+// the tests check. A case that needs a different name takes that text and
+// changes one thing in it, so every name looked up is one a handoff wrote.
 
 #include "doctest.h"
 
@@ -25,21 +25,37 @@ namespace {
 using handofftest::replaced;
 using hydra::starts_with;
 
-// The commit that added the preview-score handoff, and the handoff's path.
-// The handoff has no Claims table, so it is read in scrape mode.
-constexpr const char* kPreviewCommit = "283e0288f819012b432eeb195007a5b6343606fd";
-constexpr const char* kPreviewPath = "docs/handoffs/2026-09-25-preview-score-and-stepping-handoff.md";
+// A commit on this repo's main branch, written bare into a handoff's text.
+constexpr const char* kRepoCommit = "283e0288f819012b432eeb195007a5b6343606fd";
 
-// The commit that added the ui-redesign handoff, and its path. Its prose
-// holds a bare link to a web page.
-constexpr const char* kRedesignCommit = "f1c6a3d2f97798068983f55788a744aa60162c9d";
-constexpr const char* kRedesignPath = "docs/handoffs/2026-09-27-ui-redesign-handoff.md";
+// A handoff written on 2026-09-25 with no Claims table, so it is read in
+// scrape mode. It names the replay's header in backticks, beside backticked
+// prose (a button label, a time box's format) that has no file's shape.
+constexpr const char* kPreviewHandoff = R"md(# Handoff: Preview score box and finer time control (2026-09-25)
 
-std::string committed(const std::string& commit, const std::string& path) {
-    return handofftest::committed_handoff(commit + ":" + path);
-}
+## The design as presented
 
-std::string preview_handoff() { return committed(kPreviewCommit, kPreviewPath); }
+The score isn't worked out again from scratch. It comes from the existing replay (`replay_path` in `src/core/replay.h`), which is already proven to match the engine's totals on every corpus path. The replay runs once whenever the Preview scene is built.
+
+A 5-second jump keeps playing if it was playing, and stops at the song's start or end. A tick step pauses first. Each press changes the time box's `[measure:beat:tick]` by exactly one.
+
+The box sits under the time box in the same see-through dark panel. The transport row becomes `-5s`, `< Tick`, `Play`, `Tick >`, `+5s`. Each button's hover hint names its key.
+)md";
+
+// A handoff whose prose holds a bare link to a web page and names a source
+// file in backticks.
+constexpr const char* kRedesignHandoff = R"md(# Handoff: Interface redesign
+
+## Where things stand
+
+The mockup lives at https://claude.ai/artifact/TRLProeKnWPrDmmD1dtacM, and its five screens are already copied into `docs/superpowers/specs/2026-09-27-ui-redesign-mockup/`.
+
+## Things to watch
+
+One thing is outside this plan on purpose. Closing Hydra while a cancelled leaderboard download is still waiting can pause the exit for up to two minutes. The fix belongs in `src/net/dmbot_client.cpp`, and it was filed as its own follow-up task.
+)md";
+
+std::string preview_handoff() { return kPreviewHandoff; }
 
 struct Run {
     int exit_code = 0;
@@ -81,8 +97,8 @@ bool lists(const std::vector<std::string>& lines, std::string_view name) {
 }  // namespace
 
 TEST_CASE("handoff_scrape: the date is the one the file name starts with") {
-    CHECK(doctext::date_from_file_name(kPreviewPath) == "2026-09-25");
-    CHECK(doctext::date_from_file_name(kRedesignPath) == "2026-09-27");
+    CHECK(doctext::date_from_file_name("notes/2026-09-25-preview-score-and-stepping-handoff.md") == "2026-09-25");
+    CHECK(doctext::date_from_file_name("notes\\2026-09-27-ui-redesign-handoff.md") == "2026-09-27");
     // This page's name holds no date, so it gives none.
     CHECK(doctext::date_from_file_name("docs/agents/handoff.md").empty());
 }
@@ -148,20 +164,20 @@ TEST_CASE("handoff_scrape: a file changed since the date is listed, and a later 
 }
 
 TEST_CASE("handoff_scrape: a bare hex word is a commit, unless an id label comes before it") {
-    // The commit that added the handoff, written bare into its first line.
+    // A commit of this repo, written bare into the handoff's first line.
     const std::string text = preview_handoff();
-    const std::string bare = "Written in " + std::string(kPreviewCommit) + ".\n" + text;
+    const std::string bare = "Written in " + std::string(kRepoCommit) + ".\n" + text;
     const Run r = run_scrape(bare, "2026-09-25");
-    CHECK(lists(printed_section(r, "EXISTS"), kPreviewCommit));
+    CHECK(lists(printed_section(r, "EXISTS"), kRepoCommit));
 
-    const std::string labelled = "Agent: " + std::string(kPreviewCommit) + "\n" + text;
+    const std::string labelled = "Agent: " + std::string(kRepoCommit) + "\n" + text;
     const Run as_id = run_scrape(labelled, "2026-09-25");
-    CHECK_FALSE(lists(printed_section(as_id, "EXISTS"), kPreviewCommit));
-    CHECK_FALSE(lists(printed_section(as_id, "MISSING"), kPreviewCommit));
+    CHECK_FALSE(lists(printed_section(as_id, "EXISTS"), kRepoCommit));
+    CHECK_FALSE(lists(printed_section(as_id, "MISSING"), kRepoCommit));
 }
 
 TEST_CASE("handoff_scrape: a bare path counts, a bare web link does not") {
-    const std::string text = committed(kRedesignCommit, kRedesignPath);
+    const std::string text = kRedesignHandoff;
     // Scrape mode reads the names the document checkers' one tokeniser finds.
     bool link = false;
     for (const docnames::DocName& t : docnames::doc_names(text))
