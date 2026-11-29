@@ -1023,6 +1023,9 @@ set(CH_HOST_SOURCES
     tools/ch_host/agent_stamp.cpp
     tools/ch_host/menu_tools.cpp
     tools/ch_host/trace_tools.cpp
+    tools/ch_host/kit_session.cpp
+    tools/ch_host/game_memory.cpp
+    tools/ch_host/kit_tools.cpp
     tools/ch_host/game_files.cpp
     tools/ch_host/launch.cpp
     tools/ch_host/foreground.cpp
@@ -1077,6 +1080,9 @@ set(CH_PLAY_SOURCES
 )
 target_sources(ch_host PRIVATE ${CH_PLAY_SOURCES})
 target_sources(ch_host_tests PRIVATE ${CH_PLAY_SOURCES} tools/ch_host/tests/test_play_message.cpp)
+# The kit tools find the compiled agents (kit.js and the rest) in tools/ch_mcp/agent.
+target_compile_definitions(ch_host PRIVATE CH_AGENT_DIR="${CMAKE_SOURCE_DIR}/tools/ch_mcp/agent")
+target_compile_definitions(ch_host_tests PRIVATE CH_AGENT_DIR="${CMAKE_SOURCE_DIR}/tools/ch_mcp/agent")
 foreach(ch_play_target ch_host ch_host_tests)
     target_compile_definitions(${ch_play_target} PRIVATE
         CH_PRESS_SCHEDULE_TS="${CMAKE_SOURCE_DIR}/tools/ch_mcp/agent/press_schedule.ts")
