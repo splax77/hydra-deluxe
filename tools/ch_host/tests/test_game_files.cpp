@@ -355,6 +355,13 @@ void check_untouched(const StartTraces& before) {
 // A corpus song with a song.ini, under testdata/input.
 const fs::path kCorpusSong = fs::u8path(CH_RUNS_DIR) / ".." / "input" / "test_pitch_dark_ratio";
 
+// That song's song.ini says pro_drums = True, so a request on it needs the pro drums player, at the
+// default player's difficulty, or start_refusal refuses it for the player instead of for its speed.
+std::string pro_drums_player() {
+    const std::string default_player = rs::kDefaultPlayer;
+    return rs::kProDrumsInstrument + default_player.substr(default_player.find(','));
+}
+
 }  // namespace
 
 TEST_CASE("the refusals: a song_speed outside hydra_replay limits' range is refused before anything runs (S5)") {
@@ -365,6 +372,7 @@ TEST_CASE("the refusals: a song_speed outside hydra_replay limits' range is refu
         rs::StartRequest request;
         request.song_folder = song;
         request.human = true;
+        request.player = pro_drums_player();
         request.song_speed = speed;
         std::optional<gf::SongLimits> read;
         const std::optional<std::string> refusal = rs::start_refusal(request, kGameUserFolder.u8string(), &read);
@@ -375,6 +383,7 @@ TEST_CASE("the refusals: a song_speed outside hydra_replay limits' range is refu
     rs::StartRequest request;
     request.song_folder = song;
     request.human = true;
+    request.player = pro_drums_player();
     request.song_speed = limits.normal_speed_percent;
     std::optional<gf::SongLimits> read;
     CHECK_FALSE(rs::start_refusal(request, kGameUserFolder.u8string(), &read).has_value());
