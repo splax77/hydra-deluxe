@@ -144,7 +144,7 @@ std::optional<CommentReading> comment_reading(const std::string& path) {
     // The seam forms' reader is parse_seam_forms in blind_seams.cpp, which
     // skips a line that starts with '#'.
     if (path == "tools/blind_copy/seam_patterns.txt") return CommentReading{CommentForm::HashAtStart};
-    // The first-use lines' reader is read_entries in tools/mutate/first_use.py,
+    // The first-use lines' reader is read_first_use_lines in tools/mutate/studies.cpp,
     // which skips a line that starts with '#'.
     if (path == "tools/mutate/first_use_lines.txt") return CommentReading{CommentForm::HashAtStart};
     // hydra_uitest --script reads a script through command_line in

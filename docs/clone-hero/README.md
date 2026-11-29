@@ -140,10 +140,10 @@ GameManager.songTime    a method or field of a readable class, checked by name
 #8255.sp_amount         a member of an obfuscated class (TypeDefIndex, then the member), checked by index and name
 #8255+0x68              a field known only by its offset, checked by index and offset
 0x20F6800               an RVA, checked by address
-RVA_CONST_NORMAL_BACK   a .rdata constant, by its constants.py name; the hex is never written on a page
+RVA_CONST_NORMAL_BACK   a .rdata constant, by its name in `ENGINE_HALF_GAP_CLAMPS` in `tools/ch_host/kit_facts.json`; the hex is never written on a page
 ```
 
-Of the `RVA_*` names in `constants.py`, `RVA_CONST_*`, `RVA_FORMULA_*` and `RVA_HITCHECK_THRESHOLD` are data addresses in the DLL's `.rdata` section (read-only constants), not methods, so no dump line names them. Every other `RVA_*` name there is a method, and every method address and `OFF_*` offset there must have a row in the 6142 table.
+Of the `RVA_*` names in `tools/ch_host/kit_facts.json`, the `RVA_CONST_*` data addresses in the DLL's `.rdata` section (read-only constants) sit inside `ENGINE_HALF_GAP_CLAMPS`, not at the top level, so no dump line names them. Every top-level `RVA_*` name there is a method, and every method address and `OFF_*` offset there must have a row in the 6142 table (`kit_constants` in `tools/ch_facts/table.cpp`).
 
 The facts tables are `code/facts-6142.tsv` and `code/facts-4045.tsv`. One row per fact: build, kind (method, field, class, enum), TypeDefIndex, class name (blank when obfuscated), member, RVA (blank for 4045, whose dump has no addresses), field offset. `ch_facts table` adds one more column, `cited`, the span as the page writes it, which is how a page span finds its row (`tools/ch_facts/table.h` says how a row is read). The header carries the build's version string and the MD5 of `GameAssembly.dll` computed from the file on disk when the table is written (not copied from a log).
 

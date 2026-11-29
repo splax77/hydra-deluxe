@@ -1,15 +1,13 @@
 // The one reading of the two note lists a Clone Hero run is lined up with: a
 // probe song's manifest.json (its `notes`) and a `hydra_replay score` file
-// (its `chords`). Three tools read them and all call this: ch_host
-// (manifest_notes and score_notes in tools/ch_host/trace_tools.cpp),
-// hydra_replay's ch-note-counts (tools/replay_ch_compare.cpp) and
-// hydra_fcvideo's shown totals (load_shown_totals in tools/fcvideo/hud.cpp).
+// (its `chords`). Two tools read them and both call this: ch_host
+// (manifest_notes and score_notes in tools/ch_host/trace_tools.cpp) and
+// hydra_replay's ch-note-counts (tools/replay_ch_compare.cpp).
 //
 // It is header-only, like watch_activations.h beside it, so each tool may
 // include it without a new link: ch_host gets this folder through
-// ch_machine_lib, hydra_replay_json includes it as "ch_machine/note_files.h"
-// through its tools folder, and hud.cpp names it by its path from
-// tools/fcvideo. It holds no Hydra code, and no target lists it as a source,
+// ch_machine_lib, and hydra_replay_json includes it as "ch_machine/note_files.h"
+// through its tools folder. It holds no Hydra code, and no target lists it as a source,
 // so the layering test (tests/test_layering.cpp) lets each include it.
 //
 // It takes the file already parsed: each caller reads the file its own way and
