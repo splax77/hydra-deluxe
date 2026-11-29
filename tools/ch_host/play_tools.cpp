@@ -56,6 +56,13 @@ namespace {
 
 using nlohmann::json;
 
+// A number as Python's `:g` wrote it.
+std::string g_number(double v) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%g", v);
+    return buf;
+}
+
 // ---- the words of the kit agent's contract (kit.ts) and the press log ------
 
 const char* const kRouteKit = "kit";
@@ -412,7 +419,7 @@ int play_events(Play& p, const PlayPlan& pp) {
                 post_stop_play();
             } else if (stopping_since &&
                        std::chrono::steady_clock::now() - *stopping_since > press_cap.duration()) {
-                end("stopped", "asked to stop; the agent sent no stop within " + ch_facts::py_float_repr(press_cap.seconds) +
+                end("stopped", "asked to stop; the agent sent no stop within " + g_number(press_cap.seconds) +
                                    " s (KIT_PRESS_CAP_S)");
                 return plays_ended;
             }
@@ -768,13 +775,6 @@ std::string dropped_line(const std::vector<json>& rows) {
     return items.empty() ? "dropped: none" : "dropped: chords " + items;
 }
 
-// A number as Python's `:g` wrote it.
-std::string g_number(double v) {
-    char buf[64];
-    std::snprintf(buf, sizeof buf, "%g", v);
-    return buf;
-}
-
 // A count of seconds as Python's `:.0f` wrote it.
 std::string fixed_seconds(double v) {
     char buf[64];
@@ -1119,7 +1119,7 @@ std::pair<std::optional<std::uint64_t>, std::string> held_engine() {
         if (state == kHoldHeld) break;
         if (state != kHoldArmed) return {std::nullopt, hold ? hold_line(*hold) : std::string("no hold")};
         if (std::chrono::steady_clock::now() - began >= search.duration())
-            return {std::nullopt, "the song was not held within " + ch_facts::py_float_repr(search.seconds) + " s (" + search.name +
+            return {std::nullopt, "the song was not held within " + g_number(search.seconds) + " s (" + search.name +
                                       "); " + hold_line(*hold)};
         wait_capped(poll, [] { return false; });
     }
@@ -1175,7 +1175,7 @@ std::pair<bool, std::string> let_go() {
         if (state != kHoldHeld && state != kHoldReleasing)
             return {false, "release: FAILED; " + (hold ? hold_line(*hold) : std::string("no hold"))};
         if (std::chrono::steady_clock::now() - began >= stall.duration())
-            return {false, "release: MISSED, not released within " + ch_facts::py_float_repr(stall.seconds) + " s (" + stall.name +
+            return {false, "release: MISSED, not released within " + g_number(stall.seconds) + " s (" + stall.name +
                                "); " + hold_line(*hold)};
         wait_capped(poll, [] { return false; });
     }
@@ -1453,7 +1453,7 @@ mcp::ToolResult run_chart(const json& args) {
         wait_capped(cap("READ_CAP_S"), [&] { return !p->running.load(); }, &p->pressed);
         std::vector<std::string> said = play_lines(*p);
         if (first.capped())
-            said.insert(said.begin(), "no press inside the run cap of " + ch_facts::py_float_repr(cap_s) +
+            said.insert(said.begin(), "no press inside the run cap of " + g_number(cap_s) +
                                           " s; the call stopped the run");
         return run_stopped(lines, "play", began, joined(said), kit_and_watch_down());
     }
