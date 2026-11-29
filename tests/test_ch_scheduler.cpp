@@ -61,7 +61,9 @@ struct DryRun {
 // `ch_host dry-run` on a kept run: its schedule, its kit log (the setup
 // reply's bindings and the play reply's pad path) and its frame clock log.
 // The path index and the speed are the schedule's own, so the run is the one
-// the schedule was made for. REQUIREs the dry run exits 0.
+// the schedule was made for. REQUIREs the dry run's exit to agree with the
+// gems its report names, by the exit rule of dry_run_command in
+// tools/ch_host/dry_run.cpp. Its refusal, or any other exit, fails the case.
 DryRun dry_run(const std::string& run, const char* out_name) {
     const std::string schedule = run + "schedule.json";
     const std::string kit_log = run + "kit-1.jsonl";
@@ -86,7 +88,25 @@ DryRun dry_run(const std::string& run, const char* out_name) {
         hydra::app::run_program(fs::u8path(CH_HOST_EXE).wstring(), wide, true);
     // A missing Node is dry_run.cpp's refusal, printed here, and fails the case.
     INFO("ch_host dry-run printed: " << r.out);
-    REQUIRE(r.exit_code == 0);
+    REQUIRE((r.exit_code == 0 || r.exit_code == 1));
+    // Each list's report ends with a "<list>: <n> gems named" line.
+    int lists = 0;
+    bool any_named = false;
+    std::istringstream lines(r.out);
+    const std::string tail = " gems named";
+    for (std::string line; std::getline(lines, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.size() <= tail.size() || line.compare(line.size() - tail.size(), tail.size(), tail) != 0) continue;
+        const std::size_t colon = line.rfind(": ", line.size() - tail.size());
+        REQUIRE_MESSAGE(colon != std::string::npos, "no count in " << line);
+        const std::string count = line.substr(colon + 2, line.size() - tail.size() - colon - 2);
+        REQUIRE_MESSAGE((!count.empty() && count.find_first_not_of("0123456789") == std::string::npos),
+                        "no count in " << line);
+        ++lists;
+        any_named = any_named || std::stoi(count) > 0;
+    }
+    REQUIRE(lists > 0);
+    REQUIRE(r.exit_code == (any_named ? 1 : 0));
     DryRun d;
     d.tally = read_json_file((out / "dry_run.json").u8string());
     REQUIRE_FALSE(d.tally.contains("error"));

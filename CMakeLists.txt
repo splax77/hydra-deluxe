@@ -1010,15 +1010,19 @@ target_link_options(frida_probe PRIVATE /NODEFAULTLIB:LIBCMT)
 # they link, and ch_machine_lib (below) holds the one reader of
 # run_limits.json. Each copies tools/ch_host/run_limits.json beside itself,
 # where waits.cpp reads every cap by name.
-add_executable(ch_mcp EXCLUDE_FROM_ALL tools/ch_host/front.cpp tools/ch_host/waits.cpp)
-target_link_libraries(ch_mcp PRIVATE hydra_platform hydra_mcp_protocol ch_machine_lib hydra_warnings)
+# ch_waits_lib is waits.cpp's one home, so ch_mcp, ch_host and ch_host_tests
+# link the same wait instead of each compiling a copy.
+add_library(ch_waits_lib STATIC EXCLUDE_FROM_ALL tools/ch_host/waits.cpp)
+target_include_directories(ch_waits_lib PUBLIC tools/ch_host)
+target_link_libraries(ch_waits_lib PUBLIC hydra_platform ch_machine_lib PRIVATE hydra_warnings)
+add_executable(ch_mcp EXCLUDE_FROM_ALL tools/ch_host/front.cpp)
+target_link_libraries(ch_mcp PRIVATE hydra_platform hydra_mcp_protocol ch_machine_lib ch_waits_lib hydra_warnings)
 add_custom_command(TARGET ch_mcp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json" "$<TARGET_FILE_DIR:ch_mcp>/run_limits.json")
 
 set(CH_HOST_SOURCES
     tools/ch_host/tools.cpp
-    tools/ch_host/waits.cpp
     tools/ch_host/session.cpp
     tools/ch_host/agent_stamp.cpp
     tools/ch_host/menu_tools.cpp
@@ -1039,7 +1043,7 @@ add_dependencies(ch_host frida_devkit)
 # SYSTEM and /NODEFAULTLIB:LIBCMT: as frida_probe, above, says.
 target_include_directories(ch_host SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
 target_include_directories(ch_host PRIVATE tools/ch_host third_party/json)
-target_link_libraries(ch_host PRIVATE hydra_platform hydra_mcp_protocol ch_machine_lib hydra_warnings
+target_link_libraries(ch_host PRIVATE hydra_platform hydra_mcp_protocol ch_machine_lib ch_waits_lib hydra_warnings
     "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
 target_link_options(ch_host PRIVATE /NODEFAULTLIB:LIBCMT)
 add_custom_command(TARGET ch_host POST_BUILD
@@ -1061,7 +1065,7 @@ add_executable(ch_host_tests EXCLUDE_FROM_ALL
 add_dependencies(ch_host_tests frida_devkit ch_mcp ch_host)
 target_include_directories(ch_host_tests SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
 target_include_directories(ch_host_tests PRIVATE tools/ch_host third_party/doctest third_party/json)
-target_link_libraries(ch_host_tests PRIVATE hydra_platform hydra_mcp_protocol ch_machine_lib hydra_warnings
+target_link_libraries(ch_host_tests PRIVATE hydra_platform hydra_mcp_protocol ch_machine_lib ch_waits_lib hydra_warnings
     "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
 target_link_options(ch_host_tests PRIVATE /NODEFAULTLIB:LIBCMT)
 hydra_doctest_options(ch_host_tests)
