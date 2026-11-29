@@ -87,7 +87,7 @@ std::optional<FirstPress> landing_chord(const std::vector<FirstPress>& firsts, d
 // A run of Star Power watch rows with the flag set: the first row with it set,
 // entered from a row with it clear (or the watch's first row), and the first
 // row after it with the flag clear, unset when it never cleared. `number` is
-// app::activation_number (app/path_view.h) of its place in the order the game
+// app::activation_number (app/activation_number.h) of its place in the order the game
 // made them, so it reads the way Hydra numbers its own activations.
 struct GameActivation {
     int number = 0;

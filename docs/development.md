@@ -505,7 +505,7 @@ does not appear in the run, and its chord is pressed in full like any other.
 Each activation's entry lists the fills it passed over in
 `skipped_fills`, one object per fill in chart order: its `tick`, its
 `chord`, its figure (`e_offset_ms`, from `Activation::skipped_fill_e_offsets`)
-and `left_out`, whether its gem is left out. It replays the path the way `score` does and writes one JSON
+and `left_out`, whether its gem is left out. Each activation also carries the `number` the screen shows for it (`index` is its place from 0), each squeeze carries the `words` its badge says (`squeeze_badge_words` in src/app/path_view.cpp), and the file's top level names the `kind` a squeeze-in has (`squeeze_in_kind`), so a reader prints the screen's words and counts nothing itself. It replays the path the way `score` does and writes one JSON
 file. For every chord the file gives its window side: the game's own hit window for that note,
 which the gaps to the chords either side set
 (docs/clone-hero/03-timing.md, TM-18 to TM-22 and TM-51). Every time in the

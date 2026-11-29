@@ -17,8 +17,8 @@
 // which ch_host's game_ready and hydra_replay's game_ready_rows call). Each
 // caller reads the flag's value from its
 // own row type, and each numbers the runs itself: replay_ch_compare.cpp uses
-// app::activation_number, which ch_host cannot reach, and sp_watch.cpp counts
-// from 1.
+// app::activation_number (app/activation_number.h), and sp_watch.cpp calls it
+// too.
 #pragma once
 
 #include <cstddef>

@@ -44,10 +44,10 @@ bool write_file_replacing(const std::filesystem::path& outpath, const std::strin
     if (ends == LineEnds::AsGiven) mode |= std::ios::binary;
     {
         std::ofstream f(os_path(tmp), mode);
-        if (!f) return fail("could not write " + tmp.u8string());
+        if (!f) return fail("the temporary file " + tmp.u8string() + " could not be written");
         f << bytes;
         f.close();
-        if (!f) return fail("could not write " + tmp.u8string());
+        if (!f) return fail("the temporary file " + tmp.u8string() + " could not be written");
     }
     if (present == IfPresent::Keep) {
         // MoveFileExW without MOVEFILE_REPLACE_EXISTING refuses a target that
