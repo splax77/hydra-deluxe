@@ -787,11 +787,11 @@ TEST_CASE("schedule from engine: plain, anchor and needs_no_timing presses keep 
     // anchor time. A squeeze-out that needs no timing and a plain press are
     // banded by window_band and aim at their chord's time (band_aim_ms over
     // that band); a squeeze-in that needs no timing is judged by its end
-    // (end_judged), so the end cases cover it. The one exception is a plain press that gave up its aim to
-    // a margin holder on its pad (lost_to_a_margin_holder): it has no aim and
-    // keeps its window's back edge, from the margin after where it can first
-    // reach its note (held_band). Fails by name when the corpus holds no
-    // press of a kind.
+    // (end_judged), so the end cases cover it. The one exception is a plain
+    // press that gave up its aim to a margin holder on its pad
+    // (lost_to_a_margin_holder): it has no aim and keeps its window's back
+    // edge, from the margin after where it can first reach its note
+    // (held_band). Fails by name when the corpus holds no press of a kind.
     const CorpusSchedules& all = corpus_schedules();
     report_corpus_failures(all);
     int anchors = 0, no_timing = 0, plain = 0;
