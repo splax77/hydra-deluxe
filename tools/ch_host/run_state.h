@@ -66,6 +66,13 @@ std::vector<std::string> ensure_backup();
 // The backup folder ensure_backup made or the run holds; nullopt with none.
 std::optional<std::string> backup_dir();
 
+// The foreground watch's count line (launch.h's ForegroundWatch::line);
+// nullopt when no watch runs, because the host did not start the game. It
+// takes only the watch's own lock, never the run tools' lock, so a tool that
+// holds its own lock (as ch_stop's stop hooks are run under the run tools'
+// lock) may call it.
+std::optional<std::string> foreground_line();
+
 // What ch_stop runs, before it closes the game, for one tool file's clean-up
 // (the kit, a play session, a trace). It returns its reply lines. A hook that
 // throws becomes one line naming its error, and the rest still run.

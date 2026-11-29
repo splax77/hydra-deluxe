@@ -34,6 +34,7 @@
 #include "kit_session.h"
 #include "run_limits.h"
 #include "play_message.h"
+#include "play_tools.h"
 #include "report.h"
 #include "run_state.h"
 #include "session.h"
@@ -484,15 +485,15 @@ std::vector<json> entries_of(const json& v) {
     return out;
 }
 
+const json& element_of(const json& facts, const std::string& name) { return kit_fact(facts, "KIT_ELEMENTS").at(name); }
+
+}  // namespace
+
 std::vector<std::string> item_names(const json& facts) {
     std::vector<std::string> names;
     for (const auto& [name, _] : kit_fact(facts, "KIT_ELEMENTS").items()) names.push_back(name);
     return names;
 }
-
-const json& element_of(const json& facts, const std::string& name) { return kit_fact(facts, "KIT_ELEMENTS").at(name); }
-
-}  // namespace
 
 std::vector<std::string> parse_items(const json& items, const json& facts) {
     const json& elements = kit_fact(facts, "KIT_ELEMENTS");
@@ -1243,7 +1244,9 @@ std::optional<std::string> seconds_refusal(const json& seconds, const Cap& most)
     return std::nullopt;
 }
 
-std::string press(const json& args) {
+PressResult refused(std::string text) { return PressResult{false, std::move(text)}; }
+
+PressResult press(const json& args) {
     const json facts = read_json(kit_facts_path());
     std::vector<std::string> names;
     std::vector<std::string> actions;
@@ -1251,23 +1254,24 @@ std::string press(const json& args) {
         names = parse_items(get(args, "items"), facts);
         actions = parse_actions(get(args, "read"));
     } catch (const KitRefused& e) {
-        return e.what();
+        return refused(e.what());
     }
     const json hold_arg = get(args, "hold_frames");
     const int hold = hold_arg.is_null() ? limit_whole("KIT_HOLD_FRAMES") : 0;
     if (!hold_arg.is_null() && (!hold_arg.is_number_integer() || hold_arg.get<long long>() < 1))
-        return "hold_frames is a whole number of 1 or more, not " + hold_arg.dump();
+        return refused("hold_frames is a whole number of 1 or more, not " + hold_arg.dump());
     const int hold_frames = hold_arg.is_null() ? hold : static_cast<int>(hold_arg.get<long long>());
     for (const char* what : {"rewrite", "on_main"}) {
         const json flag = get(args, what);
         if (!flag.is_null() && !flag.is_boolean())
-            return std::string(what) + " is true, false or left out, not " + flag.dump();
+            return refused(std::string(what) + " is true, false or left out, not " + flag.dump());
     }
     const json value_arg = get(args, "value");
     if (!value_arg.is_null() &&
         (!value_arg.is_number() || value_arg.get<double>() < 0 || value_arg.get<double>() > 1))
-        return "value is a number from 0 to 1 or left out, not " + value_arg.dump();
-    if (!kit_ready()) return "the kit is not set up; call ch_kit_setup first";
+        return refused("value is a number from 0 to 1 or left out, not " + value_arg.dump());
+    if (!kit_ready()) return refused("the kit is not set up; call ch_kit_setup first");
+    if (play_running()) return refused(kPlayRunning);
     const json rewrite = get(args, "rewrite");
     const json on_main = get(args, "on_main");
     const std::optional<double> value =
@@ -1281,21 +1285,25 @@ std::string press(const json& args) {
     try {
         reply = kit_request(message, c);
     } catch (const KitNotReady& e) {
-        return e.what();
+        return refused(e.what());
     } catch (const SessionError& e) {
         std::vector<std::string> lines = {std::string("press failed: ") + e.what() + cap_note(e, c)};
         const auto f = fault_lines(e.reply());
         lines.insert(lines.end(), f.begin(), f.end());
-        return reply_text(lines);
+        return refused(reply_text(lines));
     }
-    if (const auto gap = reply_gap(reply, 1)) return reply_text({"press failed: the kit's reply to the press " + *gap});
-    return reply_text(press_lines(names, facts, hold_frames, reply, !rewrite.is_null() || !on_main.is_null(), value));
+    if (const auto gap = reply_gap(reply, 1))
+        return refused(reply_text({"press failed: the kit's reply to the press " + *gap}));
+    return PressResult{true, reply_text(press_lines(names, facts, hold_frames, reply,
+                                                    !rewrite.is_null() || !on_main.is_null(), value))};
 }
 
 std::string watch(const json& args) {
     const json seconds = get(args, "seconds");
     if (auto refusal = seconds_refusal(seconds, cap("KIT_WATCH_MAX_S"))) return *refusal;
     if (!kit_ready()) return "the kit is not set up; call ch_kit_setup first";
+    // The kit's own presses read true, so a watch during a play says nothing.
+    if (play_running()) return kPlayRunning;
     const Cap press_cap = cap("KIT_PRESS_CAP_S");
     const double s = seconds.get<double>();
     const Cap c{"seconds plus KIT_PRESS_CAP_S", s + press_cap.seconds};
@@ -1316,9 +1324,15 @@ std::string watch(const json& args) {
 std::string status() {
     const json facts = read_json(kit_facts_path());
     std::vector<std::string> lines;
+    // The last line is the foreground watch's count, whatever the kit says.
+    auto with_foreground = [&lines] {
+        const std::optional<std::string> fg = run_state::foreground_line();
+        lines.push_back(fg ? *fg : "foreground: no watch (the server did not start the game)");
+        return reply_text(lines);
+    };
     if (!kit_owner::held()) {
         lines.push_back("kit agent: not attached; call ch_kit_setup");
-        return reply_text(lines);
+        return with_foreground();
     }
     const json message = {{"type", "status"}, {"tag", kit_fact(facts, "KIT_TAG")}};
     const Cap status_cap = cap("READ_CAP_S");
@@ -1339,7 +1353,7 @@ std::string status() {
         const auto f = fault_lines(e.reply());
         lines.insert(lines.end(), f.begin(), f.end());
     }
-    return reply_text(lines);
+    return with_foreground();
 }
 
 // The playing song's engine clock address. No C++ owner finds it yet: the
@@ -1363,6 +1377,7 @@ std::string frame_probe(const json& args) {
                (write_at.is_null() ? std::string("None") : write_at.dump());
     }
     if (!kit_ready()) return "the kit is not set up; call ch_kit_setup first";
+    if (play_running()) return kPlayRunning;
     unsigned long long clock_addr = 0;
     try {
         clock_addr = find_clock_addr();
@@ -1443,10 +1458,7 @@ const ch_host::ToolFile kFile("kit_tools", [](ch_host::Registry& r) {
                    {"value", {{"type", "number"}}}}},
                  {"required", json::array({"items"})}},
                 nullptr,
-                [](const json& args) {
-                    std::lock_guard<std::mutex> g(tools_lock);
-                    return mcp::ToolResult::ok(press(args));
-                }});
+                [](const json& args) { return mcp::ToolResult::ok(press_items(args).text); }});
     r.add_tool({"ch_kit_status",
                 "The kit agent's status: the frame count, the frame rate over KIT_RATE_WINDOW_S, whether the game "
                 "has focus, the switch, each KIT_DEVICES device, the kit, and each player's keyboard and mouse "
@@ -1494,5 +1506,12 @@ const ch_host::ToolFile kFile("kit_tools", [](ch_host::Registry& r) {
 });
 
 }  // namespace
+
+const char* const kPlayRunning = "a play session is running; call ch_play_stop first";
+
+PressResult press_items(const json& args) {
+    std::lock_guard<std::mutex> g(tools_lock);
+    return press(args);
+}
 
 }  // namespace ch_host::kit

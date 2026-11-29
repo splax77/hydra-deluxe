@@ -1,21 +1,21 @@
-// The menu driver's checks of one game read, and the step file's loader,
-// ported from tools/ch_mcp/menu_tools.py.
+// The menu driver, ch_open_song, ported from tools/ch_mcp/menu_tools.py.
 //
-// This file holds the parts of ch_open_song that read a state read and the
-// step file and decide nothing else: the expect words, the instrument and
-// difficulty check, the Online refusal (Safety rule S10 on
-// docs/agents/clone-hero-mcp.md) and load_steps. The walk itself (pressing a
-// step's items, reading the game after each press) needs the kit's presses
-// and the state agent's read, which live in kit_tools.cpp and read_tools.cpp;
-// it is not registered yet, because the host's kit has no press of one item
-// yet. ch_menu is here too: one state read printed as its menu block
+// This file holds the checks of one state read and the step file: the expect
+// words, the instrument and difficulty check, the Online refusal (Safety rule
+// S10 on docs/agents/clone-hero-mcp.md) and load_steps. The walk calls the
+// owners of the rest: kit_tools.h's press_items presses each kit item,
+// read_tools.h's state_read reads the game, and run_state.h's ensure_backup
+// takes the backup. ch_menu is here too: one state read printed as its menu block
 // (frida_tools.py's menu_lines). The state read's shape is agent/menu.ts's and
 // agent/state.ts's; menu_fields.json names each field the agent reads.
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -25,7 +25,11 @@
 
 #include "core/winstr.h"
 #include "json.hpp"
+#include "kit_tools.h"
+#include "play_message.h"
 #include "read_tools.h"
+#include "run_limits.h"
+#include "run_state.h"
 #include "tools.h"
 #include "waits.h"
 
@@ -669,7 +673,332 @@ std::string menu_tool() {
     return text;
 }
 
+// ---- ch_open_song: the walk (menu_tools.py's MenuTools) ----------------------
+
+// menu_steps.json, beside menu_fields.json in tools/ch_mcp.
+std::string steps_path() {
+    return (std::filesystem::u8path(CH_AGENT_DIR).parent_path() / "menu_steps.json").u8string();
+}
+
+// The kit item the search step presses to move to the next song. Which pad
+// scrolls the song list is not checked on the game, and docs/clone-hero has
+// no page for it: the user's settings.ini has drum_pad_scrolling = 1, and How
+// to Play says the Blue fret opens the search tool, so Blue is an unchecked
+// pick (menu_tools.py's SEARCH_NEXT_ITEM). The checked-in menu_steps.json has
+// no search step.
+const std::string kSearchNextItem = std::string(kKitPrefix) + "blue";
+// The step that waits for this word is the search step.
+constexpr const char* kSearchExpect = "selected_folder_is_target";
+
+std::string g_num(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%g", v);
+    return buf;
+}
+
+std::string one_place(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.1f", v);
+    return buf;
+}
+
+// One run stopped; the text is why, `state` the read to show with it.
+struct Stopped {
+    std::string why;
+    std::optional<json> state;
+};
+
+std::mutex walk_lock;  // one walk at a time, as under the Python server's lock
+
+// One run of ch_open_song.
+class Walk {
+public:
+    Walk(json menu_fields, std::string target)
+        : fields_(std::move(menu_fields)),
+          target_(std::move(target)),
+          step_cap_(cap("MENU_STEP_CAP_S")),
+          poll_(cap("MENU_POLL_S")),
+          gap_(cap("MENU_KEY_GAP_S")),
+          read_cap_(cap("READ_CAP_S")),
+          search_cap_(static_cast<int>(ch_machine::RunLimits::load(run_limits_path()).whole("SEARCH_DOWN_CAP"))) {}
+
+    std::string run(const json& steps, const std::string& player, const std::string& instrument,
+                    const std::string& difficulty) {
+        std::optional<json> state;
+        bool player_checked = false;
+        std::string label;
+        for (std::size_t n = 0; n < steps.size(); ++n) {
+            const json& step = steps[n];
+            label = "step " + std::to_string(n + 1) + " (" + step["name"].get<std::string>() + ")";
+            current_label_ = label;
+            Stopped stop;
+            if (!run_step(step, n == 0, instrument, difficulty, &state, &player_checked, &stop))
+                return stopped(label, stop.why, stop.state);
+        }
+        const json last = state ? *state : json::object();
+        const std::optional<std::string> loaded = loaded_folder(last);
+        if (!same_folder(loaded, target_)) {
+            return stopped(label,
+                           "refused: a song is loaded, but its folder is " +
+                               (loaded ? py_json(json(*loaded)) : std::string("null")) + ", not the target " + target_,
+                           state);
+        }
+        if (!player_checked) {
+            return stopped(label,
+                           "refused: no step pressed on the player screen, so its instrument and difficulty were "
+                           "never checked against " + player,
+                           state);
+        }
+        lines_.push_back("done: " + target_ + " is loaded, as " + instrument + " on " + difficulty);
+        return joined(lines_);
+    }
+
+private:
+    static std::string joined(const std::vector<std::string>& lines) {
+        std::string text;
+        for (const std::string& line : lines) text += (text.empty() ? "" : "\n") + line;
+        return text;
+    }
+
+    // One step: the read before its presses and its refusals, the backup
+    // before the run's first press, the presses and the wait. False with
+    // `stop` filled when the run stops here.
+    bool run_step(const json& step, bool first, const std::string& instrument, const std::string& difficulty,
+                  std::optional<json>* state, bool* player_checked, Stopped* stop) {
+        json before;
+        if (!read(&before, stop)) return false;
+        *state = before;
+        if (auto refusal = online_refusal(before)) {
+            *stop = {"refused before its presses: " + *refusal, before};
+            return false;
+        }
+        const json& items = step["items"];
+        if (!items.empty() && class_active(before, kPlayerScreen)) {
+            if (auto refusal = player_screen_refusal(fields_, before, instrument, difficulty)) {
+                *stop = {"refused before its presses: " + *refusal, before};
+                return false;
+            }
+            *player_checked = true;
+        }
+        if (first) {
+            try {
+                for (std::string& line : run_state::ensure_backup()) lines_.push_back(std::move(line));
+            } catch (const std::exception& e) {
+                *stop = {std::string("the backup failed, so nothing was pressed: ") + e.what(), before};
+                return false;
+            }
+        }
+        const std::string expect = step["expect"].get<std::string>();
+        const ExpectTest& holds = *expect_test(expect);
+        const auto started = std::chrono::steady_clock::now();
+        std::vector<std::string> names;
+        for (const json& item : items) names.push_back(item.get<std::string>());
+        if (!press(names, stop)) return false;
+        json after;
+        if (expect == kSearchExpect) {
+            if (!search(before, !names.empty(), &after, stop)) return false;
+        } else {
+            bool held = false;
+            if (!wait([&](const json& s) { return holds(s, target_); }, &held, &after, stop)) return false;
+            if (!held) {
+                *stop = {expect + " did not hold within " + g_num(step_cap_.seconds) +
+                             " s (MENU_STEP_CAP_S) after its last press",
+                         after};
+                return false;
+            }
+        }
+        *state = after;
+        std::string pressed;
+        for (const std::string& name : names) pressed += (pressed.empty() ? "" : ", ") + name;
+        if (pressed.empty()) pressed = "no presses";
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        lines_.push_back(current_label_ + ": " + pressed + "; " + expect + " after " + one_place(took) + " s");
+        return true;
+    }
+
+    // After the step's own presses, if it had any, wait for the selection to
+    // reach the target or move; then press kSearchNextItem, at most
+    // SEARCH_DOWN_CAP times, each time waiting for the selection to move,
+    // until the target is selected.
+    bool search(const json& before, bool pressed, json* state, Stopped* stop) {
+        auto is_target = [this](const json& s) { return same_folder(selected_folder(s), target_); };
+        *state = before;
+        bool moved = false;
+        if (pressed) {
+            const std::optional<std::string> was = selected_folder(before);
+            if (!wait([&](const json& s) { return is_target(s) || selected_folder(s) != was; }, &moved, state, stop))
+                return false;
+        }
+        int scrolls = 0;
+        while (!is_target(*state)) {
+            if (scrolls == search_cap_) {
+                *stop = {"the target was not selected after " + std::to_string(search_cap_) + " " + kSearchNextItem +
+                             " presses (SEARCH_DOWN_CAP)",
+                         *state};
+                return false;
+            }
+            const std::optional<std::string> was = selected_folder(*state);
+            if (!press({kSearchNextItem}, stop)) return false;
+            ++scrolls;
+            if (!wait([&](const json& s) { return is_target(s) || selected_folder(s) != was; }, &moved, state, stop))
+                return false;
+            if (!moved) {
+                *stop = {kSearchNextItem + " press " + std::to_string(scrolls) + " did not move the selection within " +
+                             g_num(step_cap_.seconds) + " s (MENU_STEP_CAP_S)",
+                         *state};
+                return false;
+            }
+        }
+        if (scrolls > 0) {
+            lines_.push_back(current_label_ + ": " + std::to_string(scrolls) + " " + kSearchNextItem +
+                             " presses to reach the target");
+        }
+        return true;
+    }
+
+    // Press `names` in order, one kit press each through kit::press_items.
+    // Every press after the run's first waits MENU_KEY_GAP_S first. A press
+    // the kit refuses stops the run at once, naming the refusal.
+    bool press(const std::vector<std::string>& names, Stopped* stop) {
+        for (const std::string& name : names) {
+            if (pressed_) wait_capped(gap_, [] { return false; });
+            pressed_ = true;
+            const kit::PressResult result = kit::press_items(json{{"items", json::array({name})}});
+            if (!result.sent) {
+                *stop = {"the kit refused the press of " + name + ", so nothing was pressed: " + result.text,
+                         last_read_};
+                return false;
+            }
+            std::stringstream in(result.text);
+            for (std::string line; std::getline(in, line);) {
+                if (!line.empty()) lines_.push_back("  " + line);
+            }
+            sent_.push_back(name);
+        }
+        return true;
+    }
+
+    // Read every MENU_POLL_S, the first read one poll after this call, until
+    // `holds` is true of a read or MENU_STEP_CAP_S has passed. `held` says
+    // which; `state` is the newest read. False with `stop` filled on a read
+    // that fails or shows the Online menu not closed.
+    bool wait(const std::function<bool(const json&)>& holds, bool* held, json* state, Stopped* stop) {
+        *held = false;
+        bool stopped_here = false;
+        wait_capped(poll_, [] { return false; });
+        const WaitResult waited = wait_capped(
+            step_cap_,
+            [&] {
+                if (!read(state, stop)) return stopped_here = true;
+                if (auto refusal = online_refusal(*state)) {
+                    *stop = {"after its presses: " + *refusal, *state};
+                    return stopped_here = true;
+                }
+                return *held = holds(*state);
+            },
+            nullptr, &poll_);
+        (void)waited;
+        return !stopped_here;
+    }
+
+    bool read(json* state, Stopped* stop) {
+        try {
+            *state = state_read(read_cap_);
+            last_read_ = *state;
+            return true;
+        } catch (const StateUnread& e) {
+            *stop = {std::string("no read came back: ") + e.what(), std::nullopt};
+            return false;
+        }
+    }
+
+    std::string stopped(const std::string& label, const std::string& why, const std::optional<json>& state) {
+        std::vector<std::string> lines = lines_;
+        lines.push_back("stopped at " + label + ": " + why);
+        std::string sent;
+        for (const std::string& name : sent_) sent += (sent.empty() ? "" : ", ") + name;
+        lines.push_back("kit items pressed so far: " + (sent.empty() ? std::string("none") : sent));
+        if (!state) {
+            lines.push_back("last read: none");
+        } else {
+            lines.push_back("last read:");
+            auto block = state->is_object() ? state->find(kMenuBlock) : state->end();
+            const bool has_block = state->is_object() && block != state->end();
+            for (const std::string& line : menu_lines(fields_, has_block ? &*block : nullptr))
+                lines.push_back("  " + line);
+            lines.push_back("  state: " + state_words(&*state, true));
+        }
+        return joined(lines);
+    }
+
+    json fields_;
+    std::string target_;
+    Cap step_cap_;
+    Cap poll_;
+    Cap gap_;
+    Cap read_cap_;
+    int search_cap_;
+    bool pressed_ = false;
+    std::vector<std::string> sent_;
+    std::vector<std::string> lines_;
+    std::optional<json> last_read_;
+    std::string current_label_;  // the label of the step running now
+};
+
+}  // namespace
+
+// ch_open_song: walk the menus toward the song in `song_folder`, to play it
+// as `player` (ch_start's "<Instrument>,<Difficulty>"). The tool's text is
+// its reply.
+std::string open_song(const std::string& song_folder, const std::string& player) {
+    std::lock_guard<std::mutex> g(walk_lock);
+    json kit_facts;
+    json fields;
+    try {
+        kit_facts = read_json(kit_facts_path());
+        fields = read_json(menu_fields_path());
+    } catch (const std::exception& e) {
+        return std::string("refused: ") + e.what() + "; nothing pressed";
+    }
+    json steps;
+    try {
+        steps = load_steps(steps_path(), kit::item_names(kit_facts))["steps"];
+    } catch (const StepsInvalid& e) {
+        return std::string("refused: ") + e.what() + "; nothing pressed";
+    }
+    std::pair<std::string, std::string> target;
+    try {
+        target = player_target(fields, player);
+    } catch (const std::invalid_argument& e) {
+        return std::string("refused: ") + e.what() + "; nothing pressed";
+    }
+    Walk walk(fields, song_folder);
+    return walk.run(steps, player, target.first, target.second);
+}
+
+namespace {
+
 const ToolFile kMenuFile("menu_tools", [](Registry& r) {
+    r.add_tool({"ch_open_song",
+                "Start the song in song_folder by pressing, through the virtual kit inside the game, the kit items "
+                "menu_steps.json lists, reading the menus before every step and refusing while the Online menu may "
+                "be on screen. player is ch_start's \"<Instrument>,<Difficulty>\": a press on the player screen is "
+                "refused while it shows another instrument or difficulty. One line per step, or the step it "
+                "stopped on with the items pressed and the last read; a walk that loads another song, or never "
+                "checks the player screen, ends refused. Needs ch_kit_setup on a game open at its menu. "
+                "ch_start(song_folder, human=True) starts a song with no menu; this walk is kept for a day that "
+                "route breaks.",
+                {{"type", "object"},
+                 {"properties", {{"song_folder", {{"type", "string"}}}, {"player", {{"type", "string"}}}}},
+                 {"required", json::array({"song_folder"})}},
+                nullptr,
+                [](const json& args) {
+                    const json folder = args.value("song_folder", json());
+                    if (!folder.is_string()) return mcp::ToolResult::ok("song_folder is a folder path, not " + folder.dump());
+                    const json player = args.value("player", json(run_state::kDefaultPlayer));
+                    if (!player.is_string()) return mcp::ToolResult::ok("player is text, not " + player.dump());
+                    return mcp::ToolResult::ok(open_song(folder.get<std::string>(), player.get<std::string>()));
+                }});
     r.add_tool({"ch_menu",
                 "One fresh read, printed as the menu block: each menu class's live and destroyed counts, its "
                 "active and Online reads, each player screen's fields with the highlighted row, the selected "

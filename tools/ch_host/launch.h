@@ -26,11 +26,13 @@
 
 namespace ch_host {
 
+class ForegroundLockHold;
+
 // A program this host started. Closing it does not end the program.
 struct Started {
     unsigned long pid = 0;
     void* process = nullptr;  // the process handle, owned
-    Started() = default;
+    Started();
     Started(const Started&) = delete;
     Started& operator=(const Started&) = delete;
     Started(Started&& other) noexcept;
@@ -38,12 +40,25 @@ struct Started {
     ~Started();
 
     bool running() const;
-    // Resume the main thread of a program started suspended. Throws
+    // Resume the main thread of a program started suspended, then start the
+    // wait that releases the foreground lock (see start_minimized). Throws
     // std::runtime_error when it was not started suspended, was already
     // resumed, or Windows refuses.
     void resume();
 
+    // Whether this start's foreground lock is still held: taken before the
+    // start and not yet released.
+    bool foreground_lock_held() const;
+    // How the lock's release wait ended (ready when the program showed its
+    // window or ended, capped when FOREGROUND_LOCK_CAP_S ended it); nullopt
+    // while the lock is held, or when the lock was never taken.
+    std::optional<WaitResult> foreground_lock_release() const;
+    // Whether the lock call before the start succeeded (it fails when this
+    // host is not the foreground process).
+    bool foreground_lock_taken = false;
+
     void* thread = nullptr;  // the main thread's handle, owned, kept only for a suspended start
+    std::unique_ptr<ForegroundLockHold> lock_hold;  // the release wait, once it runs
 };
 
 // Start `command` (the program, then its arguments) in the program's own
@@ -57,10 +72,15 @@ struct Started {
 // (SetForegroundWindow, Remarks, on Microsoft Learn). So before the start,
 // when this host is the foreground process, it locks the foreground
 // (LockSetForegroundWindow with LSFW_LOCK), which no process can pass while it
-// holds. The lock is left in place: Windows itself lifts it when the user
-// presses ALT or clicks another window (LockSetForegroundWindow, Remarks).
-// When this host is not the foreground process the lock call fails, and the
-// program it starts has no right inherited from it either.
+// holds. A lock left in place would keep every program on the machine out of
+// the front until the user's next ALT press or click (LockSetForegroundWindow,
+// Remarks), so a thread of the Started releases it (LSFW_UNLOCK) once the
+// program has a visible top-level window (main_window), or has ended, or at
+// FOREGROUND_LOCK_CAP_S, whichever comes first. For a suspended start that
+// wait begins at resume(); until then the lock holds, and a Started dropped
+// before its resume releases it. When this host is not the foreground process
+// the lock call fails, and the program it starts has no right inherited from
+// it either.
 Started start_minimized(const std::vector<std::string>& command, bool suspended = false);
 
 // ---- The human launch (port of tools/ch_mcp/bot_run.py's launch_human) ----

@@ -58,6 +58,9 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// The names the kit can press: KIT_ELEMENTS's keys in kit_facts.json.
+std::vector<std::string> item_names(const nlohmann::json& facts);
+
 // `items` (a comma list as text, or a list of texts) as KIT_ELEMENTS names,
 // in order, each once; a name may carry the kit: prefix. Throws KitRefused
 // naming an unknown item, or when none is given.
@@ -90,6 +93,23 @@ std::vector<std::string> seen_lines(const nlohmann::json& reply);
 std::vector<std::string> press_lines(const std::vector<std::string>& names, const nlohmann::json& facts,
                                      int hold_frames, const nlohmann::json& reply, bool show_flags,
                                      std::optional<double> value);
+
+// What one kit press did: whether it went out, and its reply text (the press
+// lines, or the refusal or failure).
+struct PressResult {
+    bool sent = false;
+    std::string text;
+};
+
+// The press ch_kit_press makes, for the menu driver (menu_tools.cpp) as well:
+// `args` holds ch_kit_press's arguments (`items`, and optionally
+// `hold_frames`, `rewrite`, `on_main`, `read` and `value`). It takes the kit
+// tools' lock itself, so a caller never holds it. Refused, with nothing
+// sent, while the kit is not set up or a play session runs.
+PressResult press_items(const nlohmann::json& args);
+
+// The words the kit tools refuse with while a play session runs.
+extern const char* const kPlayRunning;
 
 // ---- ch_kit_watch and ch_kit_status -----------------------------------------------
 
