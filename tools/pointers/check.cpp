@@ -105,7 +105,7 @@ void commit_pages(const std::string& repo_root, const Commit& commit, std::vecto
         if (c == '\\') c = '/';
     prefix += "/";
     std::vector<std::vector<std::string>> found;
-    for (const std::string& f : commit.files)
+    for (const std::string& f : commit.file_paths)
         if (starts_with(f, prefix) && ends_with(f, kPageExtension)) found.push_back(path_parts(f));
     std::sort(found.begin(), found.end(), [](const std::vector<std::string>& a, const std::vector<std::string>& b) {
         for (size_t i = 0; i < a.size() && i < b.size(); ++i) {
@@ -286,7 +286,7 @@ std::vector<Page> documents(const std::string& repo_root_in, const std::string& 
     top.in_repo = true;
     if (commit) {
         top.stored = kTopPage;
-        if (commit->files.count(kTopPage)) docs.push_back(top);
+        if (commit->file_paths.count(kTopPage)) docs.push_back(top);
         commit_pages(repo_root, *commit, docs);
     } else {
         if (hydra::file_exists_utf8(top.full) && !hydra::is_directory_utf8(top.full)) docs.push_back(top);

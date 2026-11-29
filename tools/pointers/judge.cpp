@@ -186,7 +186,7 @@ Commit read_commit(const std::string& repo_root, const std::string& name) {
     Commit c;
     c.hash = precheck::Repo(repo_root).resolve_commit(name);
     for (const std::string& f : nul_list(repo_root, {"ls-tree", "-r", "-z", "--name-only", c.hash})) {
-        c.files.insert(f);
+        c.file_paths.insert(f);
         for (size_t at = f.find('/'); at != std::string::npos; at = f.find('/', at + 1))
             c.folders.insert(f.substr(0, at));
     }
@@ -286,7 +286,7 @@ bool Judge::leads(const fs::path& root, const fs::path& full) {
         else if (inside(repo, s) && s.size() > repo.size())
             rel = hydra::relative_slash_path(s, repo);
         if (rel) {
-            if (rel->empty() || places_.commit->files.count(*rel) || places_.commit->folders.count(*rel)) return true;
+            if (rel->empty() || places_.commit->file_paths.count(*rel) || places_.commit->folders.count(*rel)) return true;
             if (!ignored_on_disk(*rel)) return false;
         }
     }
@@ -350,7 +350,7 @@ const std::vector<std::pair<std::string, std::string>>& Judge::index() {
     // The Hydra repo's files: the commit's when one is read, else the work
     // tree's, each as git stores it.
     if (places_.commit)
-        for (const std::string& f : places_.commit->files) index_->emplace_back(lower(f), f);
+        for (const std::string& f : places_.commit->file_paths) index_->emplace_back(lower(f), f);
     else
         for (const std::string& f : nul_list(places_.repo_root, {"ls-files", "-z"}))
             index_->emplace_back(lower(f), f);

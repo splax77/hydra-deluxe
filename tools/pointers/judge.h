@@ -40,7 +40,7 @@ struct Commit {
     std::string hash;
     // Every file the commit holds, below the repo root, "/" between its parts
     // and spelled as git stores it; and every folder above one of them.
-    std::set<std::string> files;
+    std::set<std::string> file_paths;
     std::set<std::string> folders;
 };
 
