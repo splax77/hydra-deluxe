@@ -56,12 +56,15 @@ std::vector<SeamForm> parse_seam_forms(const std::string& text) {
     return out;
 }
 
-std::vector<SeamHit> find_seams(const std::string& text, const std::string& file,
-                                const std::vector<SeamForm>& forms) {
+bool seam_finder_reads(const std::string& file) {
     const std::optional<codelex::Lang> lang =
         codelex::language_of_extension(std::filesystem::u8path(file).extension().string());
-    if (!lang || *lang != codelex::Lang::Cpp)
-        throw std::invalid_argument("the seam finder reads C++ files only, not " + file);
+    return lang && *lang == codelex::Lang::Cpp;
+}
+
+std::vector<SeamHit> find_seams(const std::string& text, const std::string& file,
+                                const std::vector<SeamForm>& forms) {
+    if (!seam_finder_reads(file)) throw std::invalid_argument("the seam finder reads C++ files only, not " + file);
     const std::optional<std::string> masked = code_mask(text, file);
     if (!masked) throw std::invalid_argument("the seam finder reads C++ files only, not " + file);
 

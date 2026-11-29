@@ -1768,8 +1768,9 @@ std::optional<ShownSqueeze> open_first_shown_squeeze(ImGuiTestContext* ctx,
         wait_song_analyzed(ctx);
         if (ctx->IsError()) return std::nullopt;
         if (std::optional<ShownSqueeze> found = shown_squeeze_in_open_song(*h.app)) {
-            ctx->LogInfo("\"%s\": path button %zu, activation %zu, squeeze %zu",
-                         found->title.c_str(), found->button, found->act + 1, found->k);
+            ctx->LogInfo("\"%s\": path button %zu, activation %d, squeeze %zu",
+                         found->title.c_str(), found->button, hydra::app::activation_number(found->act),
+                         found->k);
             IM_CHECK_RETV(h.app->selected && h.app->selected->title == found->title, std::nullopt);
             return found;
         }

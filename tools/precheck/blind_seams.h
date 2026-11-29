@@ -36,11 +36,15 @@ struct SeamHit {
     std::vector<std::string> labels;
 };
 
+// Whether the seam finder reads `file`: whether codelex reads it as C++ by
+// its extension (codelex::language_of_extension).
+bool seam_finder_reads(const std::string& file);
+
 // Every line of `text`, the source of the C++ file `file`, that a form finds.
 // Each form searches the line with its comments and the inside of its string
 // literals blanked (code_mask.h), so a seam's name in a comment or a string
-// is not a seam. Throws std::invalid_argument when codelex does not read
-// `file` as C++.
+// is not a seam. Throws std::invalid_argument when seam_finder_reads refuses
+// `file`.
 std::vector<SeamHit> find_seams(const std::string& text, const std::string& file,
                                 const std::vector<SeamForm>& forms);
 

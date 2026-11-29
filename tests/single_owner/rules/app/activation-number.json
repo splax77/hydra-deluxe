@@ -1,0 +1,39 @@
+{
+  "rules": [
+    {
+      "question": "What number does an activation show, from its place in a path?",
+      "owner": "app::activation_number in src/app/path_view.h",
+      "owner_file": "src/app/path_view.h",
+      "owner_symbol": "activation_number",
+      "owner_files": ["src/app/path_view.h", "src/app/path_view.cpp"],
+      "date": "2026-11-28",
+      "decision": "Agent rule 15 (one owner); D354 item 5: run-tool text numbers activations the way the screens do.",
+      "added_by": "NP-CH1-X1-fix2",
+      "pattern": "[Aa]ctivation\\s*\"\\s*(<<|\\+\\s*std::to_string\\()\\s*[\\w.>*-]+\\s*\\+\\s*1\\b|\\.activation\\s*\\+\\s*1\\b|->act\\s*\\+\\s*1\\b|\\b(av|fa|a)\\.number\\s*==?\\s*(static_cast<int>\\([^;]*\\)\\s*\\+\\s*1|\\+\\+\\w+)|\\bint\\s+activation_number\\s*\\(",
+      "scope": ["src", "tools", "tests"],
+      "must_match": [
+        "av.number = static_cast<int>(view.acts.size()) + 1;",
+        "box.header = \"Next: activation \" + std::to_string(i + 1) + \" of \" + std::to_string(acts.size());",
+        "return \"Star Power is already on here. Activation \" + std::to_string(i + 1) +",
+        "const std::string n = std::to_string(b.activation + 1);",
+        "INFO(c.path << \" | activation \" << k + 1 << \" at \" << act.timecode.ticks());",
+        "found->title.c_str(), found->button, found->act + 1, found->k);",
+        "a.number = static_cast<int>(found.size()) + 1;",
+        "fa.number = ++number;",
+        "CHECK(av.number == static_cast<int>(i) + 1);",
+        "int activation_number(size_t position) { return static_cast<int>(position) + 1; }"
+      ],
+      "must_not_match": [
+        "av.number = activation_number(view.acts.size());",
+        "box.header = \"Next: activation \" + std::to_string(activation_number(i)) + \" of \" + std::to_string(acts.size());",
+        "const std::string n = std::to_string(app::activation_number(b.activation));",
+        "fa.number = app::activation_number(out.size());",
+        "INFO(c.path << \" activation \" << fa.number << \" step \" << k + 1);",
+        "s.number = static_cast<int>(spots.size()) + 1;",
+        "if (i + 1 < acts.size() && acts[i + 1].timecode.ticks() <= tick) continue;",
+        "const std::string id = \"##band_\" + std::to_string(b.activation);"
+      ],
+      "note": "An activation's on-screen number worked out from its place by hand, in a screen's text, a tool's line, a log line or a test's expected value, instead of through activation_number. Files keep the place from 0; only the number shown goes through the owner."
+    }
+  ]
+}

@@ -17,7 +17,7 @@
 #include "app/config.h"
 #include "app/display_format.h"  // clock_str, format_cost, kFactSeparator
 #include "app/path_costs.h"      // candidate_costs, cost_tier
-#include "app/path_view.h"       // activation_badges
+#include "app/path_view.h"       // activation_badges, activation_number
 #include "app/preview_view.h"
 #include "core/backend_value.h"  // after_sp_end
 #include "core/model.h"
@@ -161,7 +161,7 @@ TEST_CASE("candidate row: the clock, phrases, end and squeeze of a priced fill")
             const app::PreviewScene scene = scene_for(*c.song, player_path(*c.song, before));
             const std::optional<size_t> idx = app::fill_index_on_chord(scene, act.timecode.ticks());
             if (!idx || fill_refusal(scene, *idx) != FillRefusal::None) continue;
-            INFO(c.path << " | activation " << k + 1 << " at " << act.timecode.ticks());
+            INFO(c.path << " | activation " << app::activation_number(k) << " at " << act.timecode.ticks());
             const SongTiming& timing = *scene.timing;
             const PreviewFill& fill = scene.fills[*idx];
             const std::string clock = app::clock_str(timing.timecode(fill.chord_tick).ms());
@@ -410,7 +410,7 @@ TEST_CASE("fill refusal: the five kinds in fill_reason's order, and fill_reason'
             }
             CHECK((kind == FillRefusal::SpRunning) == over.has_value());
             if (over) {
-                CHECK(has_part(reason, "Activation " + std::to_string(*over + 1) + " "));
+                CHECK(has_part(reason, "Activation " + std::to_string(app::activation_number(*over)) + " "));
                 CHECK(has_part(reason, measure_of(*scene.timing,
                                                   scene.activations[*over].sp_end_tick)));
                 continue;

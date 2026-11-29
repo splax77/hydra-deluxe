@@ -1313,6 +1313,7 @@ add_library(hydra_precheck_lib STATIC
     tools/precheck/blind_kinds.cpp
     tools/precheck/blind_bars.cpp
     tools/precheck/blind_formats.cpp
+    tools/precheck/blind_find.cpp
     tools/precheck/blind_match.cpp
     tools/precheck/blind_checks.cpp
     tools/precheck/text.h
@@ -1341,7 +1342,7 @@ target_compile_definitions(hydra_tests PRIVATE
 # as JSON, so this stays out of hydra_app, and core/ stays free of the JSON
 # library.
 add_library(hydra_replay_json STATIC tools/replay_json.cpp tools/replay_schedule.cpp
-    tools/replay_find.cpp tools/replay_far.cpp)
+    tools/replay_find.cpp tools/replay_far.cpp tools/replay_ch_compare.cpp)
 target_include_directories(hydra_replay_json PUBLIC tools third_party/json)
 target_link_libraries(hydra_replay_json PUBLIC hydra_app PRIVATE hydra_warnings)
 target_link_libraries(hydra_replay PRIVATE hydra_replay_json)
