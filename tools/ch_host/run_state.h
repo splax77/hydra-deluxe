@@ -1,0 +1,85 @@
+// The one place a tool file of ch_host.exe reads the open run's state.
+//
+// A run is the game ch_start launched (or a game the host adopted from a
+// marker), with its backup, its session folder and its song. ch_start and
+// ch_stop (game_tools.cpp) are the only writers; every other tool file reads
+// through the functions below and adds its clean-up with add_stop_hook.
+//
+// Every function here takes the run's lock itself, so a caller never holds it.
+//
+// Port of the run half of tools/ch_mcp/game_tools.py's GameTools (task
+// NP-CH1-H1).
+
+#pragma once
+
+#include <chrono>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ch_host::run_state {
+
+using Clock = std::chrono::steady_clock;
+
+// Whether a game the host launched (or adopted) is open now.
+bool launched();
+// When the host launched the open run's game; nullopt when it did not start
+// the game, or no run is open.
+std::optional<Clock::time_point> launched_at();
+// The open run's game pid; nullopt with no run.
+std::optional<unsigned long> pid();
+// The open run's session folder (the scratch folder that holds its logs and
+// its recorder's files); nullopt with no run.
+std::optional<std::string> session_dir();
+// The length of the open run's song from `hydra_replay limits`, in ms;
+// nullopt with no run or no song.
+std::optional<long long> song_length_ms();
+
+// The wall-time cap for a run of a song whose Hydra song end is `length_ms`:
+// the song plus RUN_CAP_EXTRA_S (run_limits.json), or RUN_CAP_S when no end
+// is known. Every run cap the host picks comes through here.
+double cap_for_end(std::optional<long long> length_ms);
+
+// Make sure the Rewired key is backed up before a tool changes anything the
+// backup covers: the open run's backup when one exists, else a new one for
+// the game the host did not start (adopted). Returns the reply lines it adds
+// (none when a backup already existed). Throws std::runtime_error when the
+// backup fails, so the caller changes nothing.
+std::vector<std::string> ensure_backup();
+
+// The backup folder ensure_backup made or the run holds; nullopt with none.
+std::optional<std::string> backup_dir();
+
+// What ch_stop runs, before it closes the game, for one tool file's clean-up
+// (the kit, a play session, a trace). It returns its reply lines. A hook that
+// throws becomes one line naming its error, and the rest still run.
+using StopHook = std::function<std::vector<std::string>()>;
+// Add a hook; ch_stop runs every hook in the order they were added. `name`
+// labels the hook's error line. Call it from a ToolFile's function.
+void add_stop_hook(std::string name, StopHook hook);
+// Run every hook in order and return their lines joined (game_tools.cpp's
+// ch_stop calls this; another file has no reason to).
+std::vector<std::string> run_stop_hooks();
+
+// ---- The writers: game_tools.cpp's ch_start and ch_stop only. ----
+
+// What ch_start records once the game is up.
+struct Run {
+    unsigned long pid = 0;
+    std::optional<Clock::time_point> launched_at;  // nullopt for an adopted game
+    std::string session_dir;
+    std::string backup_dir;                        // empty until a backup exists
+    std::optional<long long> song_length_ms;
+};
+// Record the open run, replacing none. Throws std::logic_error when one is open.
+void open_run(Run run);
+// Forget the open run; does nothing with none.
+void close_run();
+// A copy of the open run; nullopt with none.
+std::optional<Run> current();
+// How ensure_backup makes a backup when the run has none: game_tools.cpp sets
+// it once, at registration. Returns the new backup folder.
+void set_backup_maker(std::function<std::string()> make);
+
+}  // namespace ch_host::run_state
