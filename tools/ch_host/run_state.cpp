@@ -413,10 +413,19 @@ bool stop_all(std::vector<std::string>& lines) {
         }
         if (t.game && t.game->running()) {
             TerminateProcess(static_cast<HANDLE>(t.game->process), 1);
-            const DWORD waited = WaitForSingleObject(static_cast<HANDLE>(t.game->process),
-                                                     static_cast<DWORD>(cap("EXIT_CHECK_S").seconds * 1000));
-            if (waited == WAIT_OBJECT_0)
+            const Cap exit_check = cap("EXIT_CHECK_S");
+            std::optional<std::string> unwatched;
+            bool exited = false;
+            try {
+                exited = !game_files::wait_for_exit(t.game->process, exit_check).capped();
+            } catch (const std::runtime_error& e) {
+                unwatched = e.what();
+            }
+            if (exited)
                 lines.push_back("stopped the game");
+            else if (unwatched)
+                lines.push_back(std::string(kProcessName) + " (pid " + std::to_string(run->pid) +
+                                ") was told to stop, but its exit was not waited for: " + *unwatched);
             else
                 lines.push_back(std::string(kProcessName) + " (pid " + std::to_string(run->pid) +
                                 ") was told to stop but was still running after EXIT_CHECK_S (" +

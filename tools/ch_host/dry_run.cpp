@@ -13,10 +13,9 @@
 
 #include <cstdio>
 #include <fstream>
-#include <thread>
-
 #include "app/launch_program.h"
 #include "core/winstr.h"
+#include "game_files.h"
 #include "play_message.h"
 #include "waits.h"
 
@@ -162,15 +161,15 @@ int dry_run_command(const std::vector<std::string>& args) {
 
         void* process = hydra::app::start_child_process(
             node_exe(), {L"--input-type=module", L"-e", hydra::utf8_to_wide(driver)});
-        Waker waker;
-        std::thread watcher([&] {
-            WaitForSingleObject(static_cast<HANDLE>(process), static_cast<DWORD>(node_cap.duration().count()));
-            waker.wake();
-        });
-        const WaitResult waited = wait_capped(
-            node_cap, [&] { return WaitForSingleObject(static_cast<HANDLE>(process), 0) == WAIT_OBJECT_0; }, &waker);
+        WaitResult waited;
+        try {
+            waited = game_files::wait_for_exit(process, node_cap);
+        } catch (...) {
+            TerminateProcess(static_cast<HANDLE>(process), 1);
+            CloseHandle(static_cast<HANDLE>(process));
+            throw;
+        }
         if (waited.capped()) TerminateProcess(static_cast<HANDLE>(process), 1);
-        watcher.join();
         CloseHandle(static_cast<HANDLE>(process));
         if (waited.capped()) throw PlayRefused(waited.cap_line() + "; the dry run was stopped");
 

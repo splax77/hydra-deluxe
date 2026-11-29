@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "waits.h"
+
 namespace ch_host::game_files {
 
 // The game's names. Names, not numbers: run_limits.json holds the numbers.
@@ -119,6 +121,12 @@ void run_reg(const std::vector<std::string>& args);
 // non-zero or the cap passes first (it is then terminated).
 std::string run_program(const std::string& program, const std::vector<std::string>& args,
                         const std::string& cap_name);
+
+// Wait for the process `process` (a process handle) to exit, under `cap`. It
+// is wait_capped with the exit for its condition, woken by Windows the moment
+// the process exits, so it ends then and not at a poll. Throws
+// std::runtime_error when Windows will not watch the handle.
+WaitResult wait_for_exit(void* process, const Cap& cap);
 
 // Hydra's own program, beside ch_host.exe in the build folder.
 inline constexpr const char* kReplayExe = "hydra_replay.exe";

@@ -419,7 +419,7 @@ TEST_CASE("the refusals: a machine that is not quiet is refused before anything 
     const StartTraces before = start_traces();
     const std::optional<std::string> refusal = rs::quiet_refusal(nullptr);
     TerminateProcess(static_cast<HANDLE>(busy.process), 0);
-    WaitForSingleObject(static_cast<HANDLE>(busy.process), INFINITE);
+    gf::wait_for_exit(busy.process, ch_host::cap("EXIT_CHECK_S"));
     REQUIRE(refusal.has_value());
     check_untouched(before);
 }
