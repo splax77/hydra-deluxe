@@ -325,7 +325,7 @@ TEST_CASE("engine_lines names the kept trace's engine and each of its shape chec
     CHECK(engine_lines({}) == std::vector<std::string>{"engine: not reported"});
 }
 
-TEST_CASE("lined_up_lines numbers each kept call from `since` and names the note line_up paired it with") {
+TEST_CASE("lined_up_lines gives each kept call from `since` one line naming it and the note line_up paired it with") {
     const std::vector<json> calls = kept_calls();
     const std::size_t since = 3;
     REQUIRE(calls.size() > since);
@@ -335,7 +335,7 @@ TEST_CASE("lined_up_lines numbers each kept call from `since` and names the note
     REQUIRE(lines.size() == lined.size());
     for (std::size_t i = 0; i != lines.size(); ++i) {
         INFO(lines[i]);
-        CHECK(lines[i].rfind("call " + std::to_string(since + i) + ": ", 0) == 0);
+        CHECK(line_holds(lines[i], ": " + lined[i].call["call"].get<std::string>() + " at "));
         CHECK(line_holds(lines[i], "nearest note " + std::to_string(lined[i].note_index) + " at "));
     }
 }
