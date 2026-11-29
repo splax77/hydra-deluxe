@@ -33,7 +33,7 @@ std::string upper(std::string s) {
 json kept_payload_with(const char* run, const char* name, const std::string& key) {
     for (const json& p : payloads_of(recorded(run, name)))
         if (p.is_object() && p.contains(key)) return p;
-    FAIL(std::string("no kept payload in ") + run + "/" + name + " holds " + key);
+    FAIL((std::string("no kept payload in ") + run + "/" + name + " holds " + key));
     return nullptr;
 }
 
@@ -81,7 +81,7 @@ TEST_CASE("parse_items refuses an unknown item and an empty list, naming every k
         INFO(items.dump());
         try {
             kit::parse_items(items, facts);
-            FAIL("parse_items took " + items.dump());
+            FAIL(("parse_items took " + items.dump()));
         } catch (const kit::KitRefused& e) {
             const std::string text = e.what();
             for (const auto& [name, _] : elements(facts).items()) CHECK(text.find(name) != std::string::npos);
