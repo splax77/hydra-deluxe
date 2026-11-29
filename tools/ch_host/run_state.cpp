@@ -85,9 +85,23 @@ std::optional<long long> song_length_ms() {
     return state().run ? state().run->song_length_ms : std::nullopt;
 }
 
-double cap_for_end(std::optional<long long> length_ms) {
-    if (!length_ms) return cap("RUN_CAP_S").seconds;
-    return static_cast<double>(*length_ms) / 1000.0 + cap("RUN_CAP_EXTRA_S").seconds;
+std::optional<long long> song_speed() {
+    std::lock_guard lock(state().mutex);
+    return state().run ? state().run->song_speed : std::nullopt;
+}
+
+bool song_held() {
+    std::lock_guard lock(state().mutex);
+    return state().run && state().run->song_held;
+}
+
+double cap_for_end(std::optional<double> length_ms, const std::string& run_limits) {
+    if (!length_ms) return read_cap(run_limits, "RUN_CAP_S").seconds;
+    return *length_ms / 1000.0 + read_cap(run_limits, "RUN_CAP_EXTRA_S").seconds;
+}
+
+double cap_for_end(std::optional<double> length_ms) {
+    return cap_for_end(length_ms, run_limits_path());
 }
 
 std::vector<std::string> ensure_backup() {

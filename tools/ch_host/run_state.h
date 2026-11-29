@@ -38,11 +38,23 @@ std::optional<std::string> session_dir();
 // The length of the open run's song from `hydra_replay limits`, in ms;
 // nullopt with no run or no song.
 std::optional<long long> song_length_ms();
+// The song speed the open run's launch set, in percent; nullopt with no run
+// or when the launch set none.
+std::optional<long long> song_speed();
+// Whether the open run's launch armed the hold of its song at its first frame;
+// false with no run. The hold's own state (held, released) is the launch
+// agent's, read through its status.
+bool song_held();
 
 // The wall-time cap for a run of a song whose Hydra song end is `length_ms`:
 // the song plus RUN_CAP_EXTRA_S (run_limits.json), or RUN_CAP_S when no end
-// is known. Every run cap the host picks comes through here.
-double cap_for_end(std::optional<long long> length_ms);
+// is known. Every run cap the host picks comes through here, the play
+// message's too (play_message.cpp's read_play_limits). The length is taken as
+// the fraction the schedule gives. Throws std::runtime_error when the limits
+// file lacks the number it needs.
+double cap_for_end(std::optional<double> length_ms);
+// The same, read from the limits file at `run_limits`.
+double cap_for_end(std::optional<double> length_ms, const std::string& run_limits);
 
 // Make sure the Rewired key is backed up before a tool changes anything the
 // backup covers: the open run's backup when one exists, else a new one for
@@ -78,6 +90,12 @@ struct Run {
     // when the file did not exist. ch_wait_stats waits for it to change.
     std::optional<std::pair<long long, long long>> stats_before;
     std::optional<std::string> song_folder;  // nullopt when the game opened at its menu
+    // The song speed, in percent, the launch agent set in the game's memory;
+    // nullopt when the launch set none (the game runs at its own speed).
+    std::optional<long long> song_speed;
+    // Whether the launch armed the launch agent's hold, which holds the song
+    // at its first frame until a release (the human launch with hold).
+    bool song_held = false;
 };
 // Record the open run, replacing none. Throws std::logic_error when one is open.
 void open_run(Run run);
