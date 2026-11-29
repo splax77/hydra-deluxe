@@ -11,6 +11,8 @@
 #include <stdexcept>
 #include <thread>
 
+#include "app/launch_program.h"
+#include "core/winstr.h"
 #include "launch.h"
 #include "waits.h"
 
@@ -25,11 +27,7 @@ constexpr const char* kFolderPrefix = "machine-";
 constexpr const char* kLogName = "recorder.log";
 constexpr const wchar_t* kRecorderExe = L"ch_machine.exe";
 
-fs::path exe_folder() {
-    wchar_t path[MAX_PATH];
-    const DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
-    return fs::path(std::wstring(path, n)).parent_path();
-}
+fs::path exe_folder() { return fs::u8path(hydra::exe_path_utf8()).parent_path(); }
 
 std::string num(double v) {
     std::string s = std::to_string(v);
@@ -110,42 +108,37 @@ std::vector<std::string> RecorderLink::start(const std::string& session_dir, uns
     do {
         ++s.count;
         folder = fs::u8path(session_dir) / (kFolderPrefix + std::to_string(s.count));
-    } while (fs::exists(folder));
+    } while (fs::exists(hydra::os_path(folder)));
     try {
-        fs::create_directories(folder);
+        fs::create_directories(hydra::os_path(folder));
         SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
         HANDLE read_end = nullptr, write_end = nullptr;
         if (!CreatePipe(&read_end, &write_end, &inherit, 0)) throw std::runtime_error("no pipe for its stdin");
         SetHandleInformation(write_end, HANDLE_FLAG_INHERIT, 0);
-        HANDLE log = CreateFileW((folder / kLogName).wstring().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit,
-                                 CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        HANDLE log = CreateFileW(hydra::win32_path((folder / kLogName).u8string()).c_str(), GENERIC_WRITE,
+                                 FILE_SHARE_READ, &inherit, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (log == INVALID_HANDLE_VALUE) {
             CloseHandle(read_end);
             CloseHandle(write_end);
             throw std::runtime_error("could not open " + (folder / kLogName).u8string());
         }
-        std::wstring line = L"\"" + (exe_folder() / kRecorderExe).wstring() + L"\" --out \"" + folder.wstring() +
-                            L"\" --parent " + std::to_wstring(worker_pid) + L" --run-cap-s " +
-                            fs::u8path(num(run_cap_s)).wstring();
-        STARTUPINFOW si{};
-        si.cb = sizeof si;
-        si.dwFlags = STARTF_USESTDHANDLES;
-        si.hStdInput = read_end;
-        si.hStdOutput = log;
-        si.hStdError = log;
-        PROCESS_INFORMATION pi{};
-        const BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
-                                       nullptr, &si, &pi);
-        const DWORD error = ok ? 0 : GetLastError();
+        const std::wstring exe = (exe_folder() / kRecorderExe).wstring();
+        const std::vector<std::wstring> args = {L"--out", folder.wstring(), L"--parent", std::to_wstring(worker_pid),
+                                                L"--run-cap-s", hydra::utf8_to_wide(num(run_cap_s))};
+        const hydra::app::ChildStdio stdio{read_end, log, log};
+        HANDLE process = nullptr;
+        try {
+            process = static_cast<HANDLE>(hydra::app::start_child_process(exe, args, &stdio));
+        } catch (...) {
+            CloseHandle(read_end);
+            CloseHandle(log);
+            CloseHandle(write_end);
+            throw;
+        }
         CloseHandle(read_end);
         CloseHandle(log);
-        if (!ok) {
-            CloseHandle(write_end);
-            throw std::runtime_error("Windows error " + std::to_string(error) + " starting ch_machine.exe");
-        }
-        CloseHandle(pi.hThread);
-        s.process = pi.hProcess;
-        s.pid = pi.dwProcessId;
+        s.process = process;
+        s.pid = GetProcessId(process);
         s.stdin_write = write_end;
     } catch (const std::exception& e) {
         s.said = std::string(kLinePrefix) + "not started (" + e.what() + "); the run goes on with no recording";

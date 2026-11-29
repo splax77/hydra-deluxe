@@ -13,6 +13,8 @@
 
 #include <mutex>
 
+#include "app/launch_program.h"
+#include "core/winstr.h"
 #include "json.hpp"
 #include "tools.h"
 #include "waits.h"
@@ -27,13 +29,13 @@ RestoreError::RestoreError(std::string entry, const std::string& error)
 namespace {
 
 std::string read_bytes(const std::string& path) {
-    std::ifstream f(fs::u8path(path), std::ios::binary);
+    std::ifstream f(hydra::os_path(path), std::ios::binary);
     if (!f) throw std::runtime_error("could not read " + path);
     return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
 }
 
 void write_bytes(const std::string& path, const std::string& bytes) {
-    std::ofstream f(fs::u8path(path), std::ios::binary | std::ios::trunc);
+    std::ofstream f(hydra::os_path(path), std::ios::binary | std::ios::trunc);
     if (!f) throw std::runtime_error("could not write " + path);
     f.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     if (!f) throw std::runtime_error("could not write " + path);
@@ -129,34 +131,16 @@ std::string stamp() {
 
 void export_registry(const std::string& key, const std::string& path, const RegRunner& reg) {
     reg({"export", key, path, "/y"});
-    if (!fs::is_regular_file(fs::u8path(path)))
+    if (!fs::is_regular_file(hydra::os_path(path)))
         throw std::runtime_error("reg.exe export of " + key + " wrote no file at " + path);
 }
 
-std::wstring widen(const std::string& s) {
-    if (s.empty()) return {};
-    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    std::wstring w(static_cast<size_t>(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
-    return w;
-}
-
-// One argument quoted the way CommandLineToArgvW reads it back.
-std::string quote_arg(const std::string& arg) {
-    if (!arg.empty() && arg.find_first_of(" \t\"") == std::string::npos) return arg;
-    std::string out = "\"";
-    size_t slashes = 0;
-    for (char c : arg) {
-        if (c == '\\') {
-            ++slashes;
-            continue;
-        }
-        out.append(c == '"' ? slashes * 2 + 1 : slashes, '\\');
-        slashes = 0;
-        out += c;
-    }
-    out.append(slashes * 2, '\\');
-    return out + "\"";
+// reg.exe in the Windows system folder: start_child_process takes the
+// program's full path.
+std::wstring reg_exe() {
+    wchar_t folder[MAX_PATH];
+    const UINT n = GetSystemDirectoryW(folder, MAX_PATH);
+    return std::wstring(folder, n) + L"\\reg.exe";
 }
 
 }  // namespace
@@ -252,33 +236,31 @@ std::vector<std::string> set_run_settings(const std::string& documents_dir,
 }
 
 void run_reg(const std::vector<std::string>& args) {
-    std::string command = "reg.exe";
-    for (const std::string& a : args) command += " " + quote_arg(a);
+    std::vector<std::wstring> wide_args;
+    for (const std::string& a : args) wide_args.push_back(hydra::utf8_to_wide(a));
+    const std::wstring exe = reg_exe();
+    const std::string command = hydra::wide_to_utf8(hydra::app::command_line(exe, wide_args));
 
+    // Its output and error share one pipe; its input is a pipe already
+    // closed, so a prompt reads nothing.
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
-    HANDLE read_end = nullptr, write_end = nullptr;
-    if (!CreatePipe(&read_end, &write_end, &inherit, 0))
+    HANDLE read_end = nullptr, write_end = nullptr, in_read = nullptr, in_write = nullptr;
+    if (!CreatePipe(&read_end, &write_end, &inherit, 0) || !CreatePipe(&in_read, &in_write, &inherit, 0))
         throw std::runtime_error(command + " could not start: no pipe");
     SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0);
-    HANDLE null_in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit,
-                                 OPEN_EXISTING, 0, nullptr);
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = null_in;
-    si.hStdOutput = write_end;
-    si.hStdError = write_end;
+    CloseHandle(in_write);
+    const hydra::app::ChildStdio stdio{in_read, write_end, write_end};
     PROCESS_INFORMATION pi{};
-    std::wstring line = widen(command);
-    const BOOL started = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-                                        nullptr, nullptr, &si, &pi);
-    CloseHandle(write_end);
-    if (null_in != INVALID_HANDLE_VALUE) CloseHandle(null_in);
-    if (!started) {
+    try {
+        pi.hProcess = static_cast<HANDLE>(hydra::app::start_child_process(exe, wide_args, &stdio));
+    } catch (...) {
+        CloseHandle(write_end);
+        CloseHandle(in_read);
         CloseHandle(read_end);
-        throw std::runtime_error(command + " could not start: error " + std::to_string(GetLastError()));
+        throw;
     }
-    CloseHandle(pi.hThread);
+    CloseHandle(write_end);
+    CloseHandle(in_read);
 
     // The reader ends when reg.exe's end of the pipe closes, which is when
     // reg.exe exits or is terminated below; it then wakes the wait.
@@ -313,7 +295,7 @@ void run_reg(const std::vector<std::string>& args) {
 
 std::string backup(const std::string& backup_root, const std::string& key, const RegRunner& reg) {
     const fs::path folder = fs::u8path(backup_root) / (std::string(kBackupPrefix) + stamp());
-    if (!fs::create_directories(folder))
+    if (!fs::create_directories(hydra::os_path(folder)))
         throw std::runtime_error("backup folder already exists: " + folder.u8string());
     export_registry(key, (folder / kRegistryBackup).u8string(), reg);
     nlohmann::ordered_json manifest = {{"files", {{{"name", kRegistryBackup}, {"key", key}}}}};
