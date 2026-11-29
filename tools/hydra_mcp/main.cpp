@@ -1090,6 +1090,7 @@ int refuse_args(const std::string& message) {
 // --realapp-record: the record a window session that ran `commands` commands
 // and took `shots` screenshots writes when it stops, started now.
 int realapp_record_main(const std::string& repo, const std::string& commands, const std::string& shots) {
+    hydra::binary_stdio();  // the commit line ends in a bare "\n" (core/winstr.h)
     const auto c = count_arg(commands);
     const auto s = count_arg(shots);
     if (!c) return refuse_args("<commands> must be a whole number, 0 or more; got '" + commands + "'");
