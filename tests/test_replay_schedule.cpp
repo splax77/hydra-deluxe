@@ -1404,6 +1404,7 @@ TEST_CASE("schedule: feasible is Hydra's safe sum, short below zero") {
         o.song.sequence[4].chord.add_note(NoteColor::Kick);
         o.act.timecode = o.song.timecode(768);
         o.act.bank_rise_ticks = {0, 768};
+        o.act.own_fill_e_offset = kSpareFigureMs;
         o.act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {1536, end_tick, SpEndKind::Clamped}};
         SPSqueeze out{};
         out.kind = SqueezeKind::SqOut;
@@ -1738,6 +1739,7 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     o.song.sequence[4].chord.add_note(NoteColor::Kick);
     o.act.timecode = o.song.timecode(768);
     o.act.bank_rise_ticks = {0, 768};
+    o.act.own_fill_e_offset = kSpareFigureMs;
     o.act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {1536, 3072, SpEndKind::Clamped}};
     SPSqueeze out{};
     out.kind = SqueezeKind::SqOut;
@@ -2126,6 +2128,7 @@ TEST_CASE("schedule: an anchor that is also an end stops the schedule") {
     Activation early;
     early.timecode = o.song.timecode(0);
     early.bank_rise_ticks = {0, 0};
+    early.own_fill_e_offset = kSpareFigureMs;
     early.sp_end_steps = {{0, 1536, SpEndKind::Activation}};
     early.transfer_post = TransferScale{1.0, 1.0};
     const std::string stop = schedule_stop(o.song, {&early, &o.act}, replay_path(o.song, {}));
@@ -2571,6 +2574,7 @@ TEST_CASE("schedule: a chord paid inside that falls after an end moved earlier t
     const int64_t end_tick = 3073;
     o.act.timecode = o.song.timecode(768);
     o.act.bank_rise_ticks = {0, 768};
+    o.act.own_fill_e_offset = kSpareFigureMs;
     o.act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {1536, end_tick, SpEndKind::Clamped}};
     SPSqueeze out{};
     out.kind = SqueezeKind::SqOut;
