@@ -159,7 +159,39 @@ std::vector<std::pair<std::string, std::string>> git_shows(const std::string& li
     return out;
 }
 
+// The names a git command lists with -z, each as stored. The git runner
+// splits at line breaks, which a -z list holds only inside a name, so they go
+// back first.
+std::vector<std::string> nul_list(const std::string& root, const std::vector<std::string>& args) {
+    std::string all;
+    const std::vector<std::string> lines = precheck::run_git(root, args);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (i) all += '\n';
+        all += lines[i];
+    }
+    std::vector<std::string> out;
+    size_t at = 0;
+    while (at < all.size()) {
+        size_t stop = all.find('\0', at);
+        if (stop == std::string::npos) stop = all.size();
+        if (stop > at) out.push_back(all.substr(at, stop - at));
+        at = stop + 1;
+    }
+    return out;
+}
+
 }  // namespace
+
+Commit read_commit(const std::string& repo_root, const std::string& name) {
+    Commit c;
+    c.hash = precheck::Repo(repo_root).resolve_commit(name);
+    for (const std::string& f : nul_list(repo_root, {"ls-tree", "-r", "-z", "--name-only", c.hash})) {
+        c.file_paths.insert(f);
+        for (size_t at = f.find('/'); at != std::string::npos; at = f.find('/', at + 1))
+            c.folders.insert(f.substr(0, at));
+    }
+    return c;
+}
 
 bool exact_case(const std::string& root, const std::string& rel) {
     std::string cur = root;
@@ -212,7 +244,7 @@ std::optional<std::string> Judge::judge(const std::string& name, const std::stri
     const std::string p = docnames::strip_line_ref(name);
     if (docnames::is_absolute(p)) {
         const fs::path full = wide_path(expand_home(p)).lexically_normal();
-        if (leads_as_written(full.root_path(), full)) return live(utf8_of(full));
+        if (leads(full.root_path(), full)) return live(utf8_of(full));
         return broken(p);
     }
     std::vector<std::string> roots = {page_folder, places_.repo_root, hooks_root_};
@@ -221,7 +253,7 @@ std::optional<std::string> Judge::judge(const std::string& name, const std::stri
             roots.push_back(*f ? hydra::join_folder(places_.gates, f) : places_.gates);
     for (const std::string& root : roots) {
         const fs::path full = (wide_path(root) / wide_path(p)).lexically_normal();
-        if (leads_as_written(wide_path(root), full)) return live(utf8_of(full));
+        if (leads(wide_path(root), full)) return live(utf8_of(full));
     }
     const std::string program = build_output_program(p);
     if (!program.empty() && built_programs().count(program)) return std::nullopt;
@@ -239,6 +271,37 @@ bool Judge::has_fallback(const std::string& name, const std::string& line) {
         auto it = opens_.find(key);
         if (it == opens_.end()) it = opens_.emplace(key, opens(root, key.second)).first;
         if (it->second) return true;
+    }
+    return false;
+}
+
+bool Judge::leads(const fs::path& root, const fs::path& full) {
+    if (places_.commit) {
+        // A trailing separator ("docs/agents/") names the folder, as the disk read does.
+        const std::string s = hydra::trim_trailing_separators(utf8_of(full));
+        const std::string& repo = places_.repo_root;
+        std::optional<std::string> rel;
+        if (hydra::same_folder(s, repo))
+            rel = "";
+        else if (inside(repo, s) && s.size() > repo.size())
+            rel = hydra::relative_slash_path(s, repo);
+        if (rel) {
+            if (rel->empty() || places_.commit->file_paths.count(*rel) || places_.commit->folders.count(*rel)) return true;
+            if (!ignored_on_disk(*rel)) return false;
+        }
+    }
+    return leads_as_written(root, full);
+}
+
+bool Judge::ignored_on_disk(const std::string& rel) {
+    if (!ignored_) {
+        // --directory lists an ignored folder once, with "/" at its end.
+        ignored_ = nul_list(places_.repo_root,
+                            {"ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"});
+    }
+    for (const std::string& e : *ignored_) {
+        if (e == rel) return true;
+        if (hydra::ends_with(e, "/") && (rel + "/" == e || hydra::starts_with(rel, e))) return true;
     }
     return false;
 }
@@ -284,24 +347,13 @@ std::string Judge::broken(const std::string& written_name) {
 const std::vector<std::pair<std::string, std::string>>& Judge::index() {
     if (index_) return *index_;
     index_.emplace();
-    // Git's -z list keeps every name as stored; the git runner splits at line
-    // breaks, which a -z list holds only inside a name, so they go back first.
-    std::string all;
-    const std::vector<std::string> lines = precheck::run_git(places_.repo_root, {"ls-files", "-z"});
-    for (size_t i = 0; i < lines.size(); ++i) {
-        if (i) all += '\n';
-        all += lines[i];
-    }
-    size_t at = 0;
-    while (at < all.size()) {
-        size_t stop = all.find('\0', at);
-        if (stop == std::string::npos) stop = all.size();
-        if (stop > at) {
-            const std::string f = all.substr(at, stop - at);
+    // The Hydra repo's files: the commit's when one is read, else the work
+    // tree's, each as git stores it.
+    if (places_.commit)
+        for (const std::string& f : places_.commit->file_paths) index_->emplace_back(lower(f), f);
+    else
+        for (const std::string& f : nul_list(places_.repo_root, {"ls-files", "-z"}))
             index_->emplace_back(lower(f), f);
-        }
-        at = stop + 1;
-    }
     // The hooks repo: its top-level files and its gates folder, shown by full
     // path, each folder's files before the folders inside it.
     const std::string gates_name = last_part(places_.gates);
@@ -323,9 +375,17 @@ const std::vector<std::pair<std::string, std::string>>& Judge::index() {
 const std::set<std::string>& Judge::built_programs() {
     if (built_programs_) return *built_programs_;
     built_programs_.emplace();
-    const std::string file = hydra::join_folder(places_.repo_root, kCMakeFile);
-    if (!hydra::file_exists_utf8(file)) return *built_programs_;
-    const std::string text = hydra::read_file_text(file);
+    std::string text;
+    if (places_.commit) {
+        precheck::CatFileBatch files(places_.repo_root);
+        const std::optional<std::string> raw = files.raw(places_.commit->hash, kCMakeFile);
+        if (!raw) return *built_programs_;
+        text = precheck::tip_text_form(*raw);
+    } else {
+        const std::string file = hydra::join_folder(places_.repo_root, kCMakeFile);
+        if (!hydra::file_exists_utf8(file)) return *built_programs_;
+        text = hydra::read_file_text(file);
+    }
     const size_t open_len = sizeof(kAddExecutable) - 1;
     for (std::string_view line : precheck::split_line_views(text)) {
         const size_t b = line.find_first_not_of(" \t");
