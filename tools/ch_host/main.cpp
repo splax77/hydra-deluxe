@@ -57,8 +57,8 @@ int main() {
     if (argv.size() >= 2 && argv[1] == "write-stamp")
         return ch_host::write_stamp_command(std::vector<std::string>(argv.begin() + 2, argv.end()));
 
-    // The instructions are the Python worker's (tools/ch_mcp/server.py (removed; git show b205e16ed:tools/ch_mcp/server.py),
-    // build_server), carried as they are until the switch-over changes them.
+    // The worker's instructions name each of its tools. The front (front.cpp)
+    // adds its own sentence for ch_reload and ch_call.
     mcp::Server server(
         {"ch", "1",
          "Drive Clone Hero as text, with nobody at the keyboard and the game window"
@@ -71,20 +71,29 @@ int main() {
          " and puts the key back. No file in the game's folders is backed up or"
          " restored: settings.ini keeps the run's line (ch_start with frame_multiplier"
          " sets simulated_frame_multiplier the same way), and scorestats.json and the"
-         " game's other saves stay as the game left them. ch_attach, ch_state, ch_snapshot and ch_menu read the"
-         " game through Frida; ch_trace_start, ch_notes and ch_trace_stop trace each"
-         " note the player hits. Presses and menus go through the virtual kit inside"
+         " game's other saves stay as the game left them. ch_status shows the run, its"
+         " backup and the machine recorder, and ch_open_items says what the worker holds"
+         " open. ch_attach, ch_state, ch_snapshot and ch_menu read the game through"
+         " Frida, and ch_detach lets go of it; ch_trace_start, ch_notes and ch_trace_stop"
+         " trace each note the player hits, and ch_method_watch_start and"
+         " ch_method_watch_stop list the calls of the methods start_candidates.json names."
+         " Every press and every menu step goes through the virtual kit inside"
          " the game. ch_kit_setup builds the kit after ch_attach and switches Rewired's"
          " keyboard and mouse off for the run, so the user's own keys and mouse reach"
          " no player. ch_kit_press presses the kit's pads, kick, Start and Select, ch_open_song"
          " walks the menus to a song with it (the route for a day human=True breaks),"
-         " ch_play_chart plays a chart on it, ch_run_chart does the attach, the setup,"
-         " the Star Power watch and the play in one call,"
-         " ch_kit_status and ch_kit_watch read it, and ch_kit_teardown takes it away and"
-         " switches the keyboard and mouse back (ch_stop does too). ch_key, ch_press and"
-         " ch_play_chart with route keys press keys into the focused window, and a"
-         " hook refuses them unless the user has typed allow key run."
-         " ch_sp and the ch_sp_watch tools read Star Power."
+         " ch_play_chart plays a chart on it, ch_play_status and ch_play_stop follow and"
+         " end that play, ch_run_chart does the attach, the setup, the Star Power watch"
+         " and the play in one call, ch_kit_status and ch_kit_watch read the kit,"
+         " ch_kit_frame_probe presses one pad while the kit logs each frame and reports"
+         " it, and ch_kit_teardown takes the kit away and switches the keyboard and mouse"
+         " back (ch_stop does too). ch_sp reads Star Power; ch_sp_watch_start,"
+         " ch_sp_watch_status and ch_sp_watch_stop log it through a song, ch_sp_between"
+         " reads that log between two times, and ch_sp_compare runs hydra_replay"
+         " ch-sp-compare on it. ch_install_chart copies one chart into the probe song"
+         " folder. ch_wait_stats waits for the game's new stats and copies"
+         " scorestats.json, ch_stats prints a copy, and ch_compare runs hydra_replay"
+         " ch-compare on a copy and a score JSON."
          " See docs/agents/clone-hero-mcp.md."});
     ch_host::Registry registry(server);
     try {
