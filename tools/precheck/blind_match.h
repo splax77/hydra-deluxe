@@ -3,10 +3,9 @@
 // matched.tsv and unmatched.tsv (--kinds and --check-bars read them).
 //
 // The records, their places, their name candidates, their flags and the pick
-// of a test's newest record are blind_records.h's. A C++ file's tests and
-// helpers are blind_grade.h's top_units; the copy's file for a repo path is
-// blind_formats.h's copy_file; the table writer is blind_kinds.h's
-// table_text. This file adds the join: which file of the copy a record's
+// of a test's newest record are blind_records.h's. The copy's files, with
+// their views and a C++ file's top_units, are blind_kinds.h's KindsCopy; the
+// table writer is blind_kinds.h's table_text. This file adds the join: which file of the copy a record's
 // place means, which of its name candidates is a test there, and whether that
 // test still starts on the line the record gives.
 #pragma once
@@ -52,12 +51,14 @@ public:
 
     // Each name `path` (a repo path) defines, to the lines it starts on, in
     // file order; nothing when the copy holds no such file. A C++ file's names
-    // are its top_units' names, a test case named by the string its literal
-    // means; a Python file's are python_defs; any other file defines none.
+    // are its top_units' names (KindsFile::units), a test case named by the
+    // string its literal means; a Python file's are python_defs; any other
+    // file defines none.
     const std::optional<std::map<std::string, std::vector<int>>>& names(const std::string& path);
 
 private:
     std::string copy_;
+    KindsCopy files_;  // the copy's files and their views and units, read once each
     std::optional<std::map<std::string, std::vector<std::string>>> by_base_;
     std::map<std::string, std::optional<std::map<std::string, std::vector<int>>>> cache_;
 };

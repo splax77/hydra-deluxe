@@ -1,14 +1,9 @@
 #include "blind_match.h"
 
 #include <algorithm>
-#include <filesystem>
-#include <set>
 #include <stdexcept>
-#include <system_error>
 
-#include "blind_formats.h"
 #include "blind_grade.h"
-#include "blind_tests.h"
 #include "core/winstr.h"
 #include "definitions.h"
 #include "range.h"
@@ -125,20 +120,25 @@ std::vector<std::pair<std::string, int>> python_defs(const View& view) {
     return out;
 }
 
-CopyTests::CopyTests(std::string copy) : copy_(std::move(copy)) {}
+CopyTests::CopyTests(std::string copy) : copy_(copy), files_(std::move(copy)) {}
 
 std::optional<std::string> CopyTests::resolve(const std::string& file, std::string& note) {
     if (file.find('/') != std::string::npos) return file;
     if (!by_base_) {
         by_base_.emplace();
-        const std::filesystem::path root = hydra::os_path(hydra::join_folder(copy_, "code"));
-        std::error_code ec;
-        for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
-            if (it->is_directory(ec)) continue;
-            std::string rel = it->path().lexically_relative(root).generic_u8string();
-            (*by_base_)[it->path().filename().u8string()].push_back(std::move(rel));
+        const std::string root = hydra::join_folder(copy_, "code");
+        if (!hydra::is_directory_utf8(root)) throw std::runtime_error("the copy has no code folder: " + root);
+        // Each folder under code/, by its repo path ("" for code/ itself).
+        std::vector<std::string> folders = {""};
+        while (!folders.empty()) {
+            const std::string rel = folders.back();
+            folders.pop_back();
+            for (const hydra::DirEntry& e : hydra::list_dir(rel.empty() ? root : hydra::join_folder(root, rel))) {
+                const std::string path = rel.empty() ? e.name : rel + "/" + e.name;
+                if (e.is_dir) folders.push_back(path);
+                else (*by_base_)[e.name].push_back(path);
+            }
         }
-        if (ec) throw std::runtime_error("cannot list the copy's code folder under " + copy_ + ": " + ec.message());
     }
     const auto hit = by_base_->find(file);
     const size_t count = hit == by_base_->end() ? 0 : hit->second.size();
@@ -151,17 +151,14 @@ const std::optional<std::map<std::string, std::vector<int>>>& CopyTests::names(c
     auto it = cache_.find(path);
     if (it != cache_.end()) return it->second;
     std::optional<std::map<std::string, std::vector<int>>> got;
-    const auto real = copy_file(copy_, "code/" + path);
-    if (real && hydra::file_exists_utf8(*real) && !hydra::is_directory_utf8(*real)) {
+    if (const KindsFile* f = files_.file(path)) {
         got.emplace();
-        if (is_py(path) || is_cpp(path)) {
-            const View view = make_view(tip_text_form(hydra::read_file_text(*real)), view_lang(path));
-            if (is_py(path)) {
-                for (const auto& [name, line] : python_defs(view)) (*got)[name].push_back(line);
-            } else {
-                for (const Unit& u : top_units(view, path, 0, test_cases(view.raw, path)))
-                    if (!u.name.empty()) (*got)[u.test_case ? literal_meaning(u.name) : u.name].push_back(u.start);
-            }
+        if (is_py(path)) {
+            for (const auto& [name, line] : python_defs(f->view)) (*got)[name].push_back(line);
+        } else {
+            // KindsCopy reads top_units for C++ files only; any other file defines none.
+            for (const Unit& u : f->units)
+                if (!u.name.empty()) (*got)[u.test_case ? literal_meaning(u.name) : u.name].push_back(u.start);
         }
     }
     return cache_.emplace(path, std::move(got)).first->second;

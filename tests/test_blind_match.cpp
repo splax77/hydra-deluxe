@@ -40,19 +40,6 @@ struct MatchCopy {
     ~MatchCopy() { testtemp::remove_dir(dest); }
 };
 
-// The first line where `got` and `want` differ, as (line number from 1, got
-// line, want line); (0, "", "") when they hold the same lines.
-std::tuple<size_t, std::string, std::string> first_difference(const std::string& got, const std::string& want) {
-    const std::vector<std::string> g = split_lines(got);
-    const std::vector<std::string> w = split_lines(want);
-    for (size_t i = 0; i < std::max(g.size(), w.size()); ++i) {
-        const std::string a = i < g.size() ? g[i] : "<no line>";
-        const std::string b = i < w.size() ? w[i] : "<no line>";
-        if (a != b) return {i + 1, a, b};
-    }
-    return {0, "", ""};
-}
-
 }  // namespace
 
 TEST_CASE("blind match end to end: the records joined to the base's copy are the kept matched.tsv and unmatched.tsv") {
@@ -62,9 +49,25 @@ TEST_CASE("blind match end to end: the records joined to the base's copy are the
     CopyTests tests(copy.dest);
     const std::vector<MatchedRecord> rows =
         match_records(read, tests, repo, repo.resolve_commit(kRecordsCommit), kRecordsFolder);
-    const auto none = std::make_tuple(size_t{0}, std::string(), std::string());
-    CHECK(first_difference(table_text(matched_table(rows)), kept("matched.tsv")) == none);
-    CHECK(first_difference(table_text(matched_table(unmatched_rows(rows))), kept("unmatched.tsv")) == none);
+    // The kept files are checked out with "\r\n" line breaks; split_lines
+    // drops the "\r", so each line is compared as the recheck wrote it.
+    const std::vector<std::pair<std::string, std::string>> tables = {
+        {"matched.tsv", table_text(matched_table(rows))},
+        {"unmatched.tsv", table_text(matched_table(unmatched_rows(rows)))}};
+    for (const auto& table : tables) {
+        const std::string name = table.first;
+        const std::vector<std::string> g = split_lines(table.second);
+        const std::vector<std::string> w = split_lines(kept(name));
+        CAPTURE(name);
+        CHECK(g.size() == w.size());
+        for (size_t i = 0; i < std::min(g.size(), w.size()); ++i) {
+            if (g[i] == w[i]) continue;
+            const size_t line = i + 1;
+            CAPTURE(line);
+            CHECK(g[i] == w[i]);
+            break;
+        }
+    }
 }
 
 TEST_CASE("blind match: a Python file defines its top-level functions and classes and its classes' own methods") {
