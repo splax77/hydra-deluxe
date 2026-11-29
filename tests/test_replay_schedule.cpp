@@ -491,6 +491,7 @@ double check_early_fill_presses(const json& s, const FillBPath& w) {
             doctest::Approx(fill_e_offset(w.deadline_ms, act["sp_ready_ms"].get<double>())).epsilon(1e-12));
     REQUIRE(ef["needs_early_hit"].get<bool>() == early_fill_needs_timing(ef["e_offset_ms"].get<double>()));
     REQUIRE(ef["needs_early_hit"].get<bool>());
+    CHECK(ef["e_critical"].get<bool>());
     REQUIRE_FALSE(ef["ready_chord"].is_null());
     const int ready = ready_index(s, 0);
     const json& row = chord_row(s, ready);
@@ -692,12 +693,104 @@ TEST_CASE("schedule: an activation with no own early-fill figure stops naming it
     CHECK(line.find("own_fill_e_offset is unset") != std::string::npos);
 }
 
-TEST_CASE("schedule: on the corpus a ready chord gets early_fill presses exactly when its fill needs the early hit") {
+namespace {
+
+// The schedule, at the default margin, of one hand-built activation on
+// plain_song's chart whose meter was ready at chord 2 (tick 1536) with its own
+// fill's figure `own_ms`, and chord 2's time and window side.
+struct ReadyChordSchedule {
+    json s;
+    Activation act;
+    double chord_ms = 0.0;
+    double side_ms = 0.0;
+};
+
+ReadyChordSchedule ready_chord_schedule(double own_ms) {
+    const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
+    ReadyChordSchedule out;
+    out.act = ready_at(song, 1536, own_ms);
+    const ReplayResult r = replay_path(song, {});
+    out.s = schedule::schedule_json(song, {&out.act}, r, core::default_rules(), schedule::kDefaultMarginMs);
+    out.chord_ms = r.chords[2].ms;
+    out.side_ms = chord_times(song).sides_ms[2];
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("schedule: an early fill with less spare than the margin is pressed the margin before its deadline") {
+    // SP ready 2 ms before the fill's deadline: inside the early-fill window,
+    // so the fill is an early fill, with time to spare but less than the
+    // margin. Its ready chord is pressed early_fill on every gem, banded to
+    // the deadline and aimed the margin before it. Fails if the chord gets a
+    // plain press, or the press stays on the chord's time.
+    constexpr double own = 2.0;  // test input: spare, under the default margin
+    const ReadyChordSchedule w = ready_chord_schedule(own);
+    REQUIRE(is_e0(own, 0, w.act.e_window_ms));
+    REQUIRE_FALSE(early_fill_needs_timing(own));
+    REQUIRE(own < schedule::kDefaultMarginMs);
+    const double deadline = w.chord_ms + own;
+    REQUIRE(deadline < last_judge_ms(w.chord_ms, w.side_ms));  // the deadline ends the band, not the window
+    const json& ef = w.s["activations"][0]["early_fill"];
+    CHECK(ef["e_critical"].get<bool>());
+    CHECK_FALSE(ef["needs_early_hit"].get<bool>());
+    const std::vector<json> on = presses_on(w.s, ready_index(w.s, 0));
+    REQUIRE_FALSE(on.empty());
+    for (const json& p : on) {
+        CHECK(p["rule"].get<std::string>() == "early_fill");
+        CHECK(p["band"]["to_ms"].get<double>() == doctest::Approx(deadline).epsilon(1e-12));
+        REQUIRE_FALSE(p["aim_ms"].is_null());
+        CHECK(w.chord_ms + p["aim_ms"].get<double>() ==
+              doctest::Approx(deadline - schedule::kDefaultMarginMs).epsilon(1e-12));
+        CHECK(p["aim_ms"].get<double>() < 0.0);
+    }
+}
+
+TEST_CASE("schedule: an early fill with more spare than the margin is pressed on time, banded to its deadline") {
+    // SP ready 30 ms before the fill's deadline: inside the early-fill
+    // window, with more spare than the margin. Its ready chord is pressed
+    // early_fill, aimed on the chord's time, and its band still ends on the
+    // deadline. Fails if the aim moves, or the band runs to the window's back
+    // edge.
+    constexpr double own = 30.0;  // test input: spare, over the default margin, under the window
+    const ReadyChordSchedule w = ready_chord_schedule(own);
+    REQUIRE(is_e0(own, 0, w.act.e_window_ms));
+    REQUIRE(own > schedule::kDefaultMarginMs);
+    const double deadline = w.chord_ms + own;
+    REQUIRE(deadline < last_judge_ms(w.chord_ms, w.side_ms));
+    const json& ef = w.s["activations"][0]["early_fill"];
+    CHECK(ef["e_critical"].get<bool>());
+    CHECK_FALSE(ef["needs_early_hit"].get<bool>());
+    const std::vector<json> on = presses_on(w.s, ready_index(w.s, 0));
+    REQUIRE_FALSE(on.empty());
+    for (const json& p : on) {
+        CHECK(p["rule"].get<std::string>() == "early_fill");
+        CHECK(p["band"]["to_ms"].get<double>() == doctest::Approx(deadline).epsilon(1e-12));
+        REQUIRE_FALSE(p["aim_ms"].is_null());
+        CHECK(p["aim_ms"].get<double>() == 0.0);
+    }
+}
+
+TEST_CASE("schedule: a fill outside the early-fill window gets no early_fill press") {
+    // SP ready more than the early-fill window before the deadline: not an
+    // early fill, so its ready chord is pressed plain. Fails if it gets an
+    // early_fill press or the file calls it e_critical.
+    const ReadyChordSchedule w = ready_chord_schedule(kSpareFigureMs);
+    REQUIRE_FALSE(is_e0(kSpareFigureMs, 0, w.act.e_window_ms));
+    const json& ef = w.s["activations"][0]["early_fill"];
+    CHECK_FALSE(ef["e_critical"].get<bool>());
+    const std::vector<json> on = presses_on(w.s, ready_index(w.s, 0));
+    REQUIRE_FALSE(on.empty());
+    for (const json& p : on) CHECK(p["rule"].get<std::string>() == "plain");
+}
+
+TEST_CASE("schedule: on the corpus a ready chord gets early_fill presses exactly when its fill is an early fill") {
     // For every activation of every corpus path whose schedule builds: its
     // "early_fill" entry is the engine's figure, early_fill_needs_timing of
-    // it, and the chord on its ready tick; and its ready chord's presses are
-    // all early_fill when that is true and none are when it is false. Fails on
-    // an early aim on a fill that needs none, or a missed one.
+    // it, is_e0 of it at the activation's own window, and the chord on its
+    // ready tick; and its ready chord's presses are all early_fill when the
+    // fill is an early fill and none are when it is not. Fails on an
+    // early_fill press on a fill outside the window, or a missed one.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int activations = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song& song,
@@ -712,8 +805,9 @@ TEST_CASE("schedule: on the corpus a ready chord gets early_fill presses exactly
             REQUIRE(act.own_fill_e_offset.has_value());
             const json& ef = s["activations"][a]["early_fill"];
             CHECK(ef["e_offset_ms"].get<double>() == *act.own_fill_e_offset);
-            const bool needs = early_fill_needs_timing(*act.own_fill_e_offset);
-            CHECK(ef["needs_early_hit"].get<bool>() == needs);
+            CHECK(ef["needs_early_hit"].get<bool>() == early_fill_needs_timing(*act.own_fill_e_offset));
+            const bool e_fill = is_e0(*act.own_fill_e_offset, 0, act.e_window_ms);
+            CHECK(ef["e_critical"].get<bool>() == e_fill);
             const std::optional<int> ready = chords.at(*act.sp_ready_tick());
             if (!ready) {
                 CHECK(ef["ready_chord"].is_null());
@@ -723,7 +817,7 @@ TEST_CASE("schedule: on the corpus a ready chord gets early_fill presses exactly
             const int index = s["chords"][static_cast<size_t>(*ready)]["index"].get<int>();
             for (const json& p : presses_on(s, index)) {
                 if (p["rule"] == "skip_fill") continue;
-                CHECK((p["rule"] == "early_fill") == needs);
+                CHECK((p["rule"] == "early_fill") == e_fill);
             }
         }
     });

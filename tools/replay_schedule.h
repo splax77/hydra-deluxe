@@ -113,7 +113,8 @@ struct MarginStop : std::runtime_error {
 };
 
 // The stop schedule_json throws when the margin is 0 and an activation's own
-// fill needs the ready note hit early: the press would aim on the fill's
+// fill needs the ready note hit early (early_fill_needs_timing): the press
+// would aim on the fill's
 // deadline, where the fill no longer appears (FL-19 on
 // docs/clone-hero/04-fills.md). A std::runtime_error with the same plain
 // line as every other stop, naming the ready chord (ReplayChord::index), so a
@@ -169,7 +170,9 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 // (Activation::end_anchor_tick) and every squeeze with its own end, anchor,
 // stored ratios and steady spans, and "early_fill": the figure at its own fill
 // (Activation::own_fill_e_offset), whether that fill needs the ready note hit
-// early (early_fill_needs_timing) and the chord on the ready tick, or null.
+// early ("needs_early_hit", early_fill_needs_timing), whether it is an early
+// fill, so its ready chord gets the early-fill press ("e_critical", is_e0 at
+// Activation::e_window_ms), and the chord on the ready tick, or null.
 // Throws std::runtime_error with a plain line
 // when the record lacks a fact the schedule needs; nothing is worked out
 // again. `chords` names each chord in the file by its place (chord_times).
@@ -195,11 +198,12 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // is not feasible throws, naming its chord, its anchor and the sum. A declined
 // chord whose "kept_gems" is empty has nothing of its own to send, so it gets
 // no press of its own (D354 item 1). The ready chord of an activation whose
-// "early_fill" needs the early hit gets rule "early_fill" on every gem: band
-// from its window's front to the fill's deadline, aim `margin_ms` before that
-// deadline. It throws naming the chord when no chord is on the ready tick,
-// when another rule times that chord too, when `margin_ms` is 0
-// (EarlyFillNoRoom), or when the
+// "early_fill" is "e_critical" gets rule "early_fill" on every gem: end_band
+// at the fill's deadline, aimed on time, and moved to `margin_ms` before the
+// band's end when on time would not keep that margin, the way an end-judged
+// press is ("the margin" in replay_schedule.cpp). It throws naming the chord when no chord is on the
+// ready tick, when another rule times that chord too, when `margin_ms` is 0
+// and the fill needs the early hit (EarlyFillNoRoom), or when the
 // press could make a passed fill whose gem is kept appear. Every declined chord gets one more press
 // after its own, rule "skip_fill": no gems, aim and band from its chord's
 // window_band, and one pad, written as "pad" (lane_bit), "color" and "cymbal",

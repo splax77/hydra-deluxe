@@ -260,8 +260,8 @@ struct PathFacts {
     // first_judge_ms among its own chord and every earlier one (TM-50).
     std::vector<double> reach;
     // By ready chord place, the deadline of the fill an activation activates
-    // on, for each activation whose fill needs the ready note hit early
-    // (early_fill_needs_timing of Activation::own_fill_e_offset): the chord's
+    // on, for each activation whose fill is an early fill (is_e0 of
+    // Activation::own_fill_e_offset at Activation::e_window_ms): the chord's
     // time plus that figure (fill_e_offset).
     std::map<size_t, double> early_deadline;
 };
@@ -285,7 +285,7 @@ PathFacts facts_of(const CorpusSchedule& cs) {
         const Activation& act = *cs.acts[a];
         f.act_at[act.timecode.ticks()] = a;
         REQUIRE(act.own_fill_e_offset.has_value());
-        if (early_fill_needs_timing(*act.own_fill_e_offset)) {
+        if (is_e0(*act.own_fill_e_offset, 0, act.e_window_ms)) {
             const std::optional<int> ready = f.chords.at(*act.sp_ready_tick());
             REQUIRE(ready.has_value());
             f.early_deadline[static_cast<size_t>(*ready)] =
@@ -349,12 +349,8 @@ Band owner_band(const CorpusSchedule& cs, const PathFacts& f, size_t i, const js
     // A skip_fill press goes in its fill chord's whole window, whatever bands
     // the chord's own presses.
     if (press.at("rule").get<std::string>() == "skip_fill") return window_band(ms, side);
-    // The ready chord of a fill that needs the early hit: its window's front
-    // edge to that fill's deadline.
-    if (const auto d = f.early_deadline.find(i); d != f.early_deadline.end()) {
-        const Band w = window_band(ms, side);
-        return Band{w.from_ms, d->second, w.from_strict};
-    }
+    // The ready chord of an early fill: end_band at that fill's deadline.
+    if (const auto d = f.early_deadline.find(i); d != f.early_deadline.end()) return end_band(ms, side, d->second);
     if (f.anchor_of.count(i) > 0) return window_band(ms, side);
     if (const auto sq = f.squeezed_of.find(i); sq != f.squeezed_of.end()) {
         const SqueezeSplit& s = f.timed[sq->second].split;
@@ -559,8 +555,10 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
     // note (first_judge_ms of its own chord and every earlier one). A press
     // judged by an end aims at its chord's time when that is the margin or
     // more before the end, and the margin before the end when its time is
-    // closer; on the end or past it, it has no aim. Any other press aims at
-    // its chord's time. A press may also have given up its aim on its pad
+    // closer; on the end or past it, it has no aim. An early-fill press is
+    // aimed the same way by its fill's deadline, and on or past that deadline
+    // it aims the margin before it. Any other press aims at its chord's time.
+    // A press may also have given up its aim on its pad
     // (the case "on one pad no two aimed presses are out of chart order").
     // Fails by name when the corpus holds no press of a kind.
     const double m = kMargin;
@@ -588,9 +586,14 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
                     CHECK(replay_keeps_margin(cs.replay.result, f.chords, i, ms + aim.get<double>(),
                                               cs.schedule.at("margin_ms").get<double>(), b.from_ms));
                 } else if (rule == "early_fill") {
-                    // The margin before its fill's deadline, unless it gave
-                    // its aim up on its pad.
-                    if (!aim.is_null()) CHECK(ms + aim.get<double>() == judge_at(b.to_ms - m));
+                    // On its chord's time when that is the margin or more
+                    // before its band's end, else the margin before that end,
+                    // unless it gave its aim up on its pad.
+                    if (aim.is_null()) continue;
+                    if (b.to_ms - ms < m)
+                        CHECK(ms + aim.get<double>() == judge_at(b.to_ms - m));
+                    else
+                        CHECK(aim.get<double>() == 0.0);
                 } else if (end_judged(*press) && ms >= b.to_ms) {
                     ++end_past;
                     CHECK(aim.is_null());

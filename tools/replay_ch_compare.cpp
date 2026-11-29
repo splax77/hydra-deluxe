@@ -511,11 +511,11 @@ std::optional<FirstPress> next_first_press(const std::vector<FirstPress>& firsts
 }
 
 // The ready line's early-fill part, read from the schedule as written: when
-// the activation's "early_fill" says it needs the early hit, the judge target
-// of its ready chord's first "early_fill" press (the chord's ms plus the
-// press's aim_ms). Which activations need it, and where that press goes, are
-// tools/replay_schedule.h's; this works neither out. Empty when the file says
-// no early hit is needed.
+// the activation's "early_fill" says its fill is an early fill
+// ("e_critical"), the judge target of its ready chord's first "early_fill"
+// press (the chord's ms plus the press's aim_ms). Which activations get that
+// press, and where it goes, are tools/replay_schedule.h's; this works neither
+// out. Empty when the file says the fill is not an early fill.
 //
 // The rule name the schedule writes on such a press (replay_schedule.cpp).
 const char* const kEarlyFillRule = "early_fill";
@@ -526,26 +526,26 @@ std::string early_fill_text(const json& act, const json& schedule,
     if (!act.is_object() || !act.contains("early_fill"))
         return "; the schedule records no early fill for it (no \"early_fill\"), so no early-fill press is read";
     const json& ef = act.at("early_fill");
-    if (!field(ef, "needs_early_hit", schedule_path).get<bool>()) return "";
+    if (!field(ef, "e_critical", schedule_path).get<bool>()) return "";
     const json& ready_chord = field(ef, "ready_chord", schedule_path);
     if (ready_chord.is_null())
-        return "; its fill needs the early hit, but the schedule names no ready chord (early_fill.ready_chord null)";
+        return "; its fill is an early fill, but the schedule names no ready chord (early_fill.ready_chord null)";
     const int chord = ready_chord.get<int>();
     const auto at = chord_at.find(chord);
     if (at == chord_at.end())
-        return "; its fill needs the early hit, but its ready chord " + std::to_string(chord) +
+        return "; its fill is an early fill, but its ready chord " + std::to_string(chord) +
                " is not in the schedule's chords";
     for (const json& p : field(schedule, "presses", schedule_path)) {
         if (field(p, "chord", schedule_path).get<int>() != chord) continue;
         if (field(p, "rule", schedule_path).get<std::string>() != kEarlyFillRule) continue;
         const json& aim = field(p, "aim_ms", schedule_path);
         if (aim.is_null())
-            return "; its fill needs the early hit, and the early_fill press of chord " + std::to_string(chord) +
+            return "; its fill is an early fill, and the early_fill press of chord " + std::to_string(chord) +
                    " has no aim_ms";
-        return "; its fill needs the early hit: the early_fill press of chord " + std::to_string(chord) +
+        return "; its fill is an early fill: the early_fill press of chord " + std::to_string(chord) +
                " judged at " + ms_text(at->second.second + aim.get<double>()) + " (the chord's ms plus its aim_ms)";
     }
-    return "; its fill needs the early hit, but the schedule holds no early_fill press of its ready chord " +
+    return "; its fill is an early fill, but the schedule holds no early_fill press of its ready chord " +
            std::to_string(chord);
 }
 
