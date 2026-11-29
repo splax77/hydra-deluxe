@@ -163,9 +163,13 @@ TEST_CASE("a read with no menu block says so") {
 // ---- ch_open_song -----------------------------------------------------------------
 
 TEST_CASE("ch_open_song refuses a player that is not <Instrument>,<Difficulty> before it reads or presses") {
+    // One word with no comma is not two words.
     const std::string reply = ch_host::menu::open_song("C:/no such song", "Drums");
-    CHECK(reply.rfind("refused: player 'Drums' is not <Instrument>,<Difficulty>", 0) == 0);
-    CHECK(reply.find("; nothing pressed") != std::string::npos);
+    CHECK(reply.rfind("refused: ", 0) == 0);
+    CHECK(reply.find("is not <Instrument>,<Difficulty>; nothing pressed") != std::string::npos);
+    // Refused before any step ran: no step read the game.
+    CHECK(reply.find("stopped at") == std::string::npos);
+    CHECK(reply.find("last read") == std::string::npos);
 }
 
 TEST_CASE("ch_open_song with nothing attached stops at the real step file's first step, having pressed nothing") {
