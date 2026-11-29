@@ -822,8 +822,13 @@ target_include_directories(hydra_tests PRIVATE
     third_party/doctest
     third_party/json
 )
-# doctest.h specializes std::tuple, which newer MSVC flags (C5285); harmless.
-target_compile_options(hydra_tests PRIVATE /wd5285)
+# The compile options every target that includes doctest.h needs. It is the
+# one home of them, so each doctest target calls it rather than copying a line.
+function(hydra_doctest_options target)
+    # doctest.h specializes std::tuple, which newer MSVC flags (C5285); harmless.
+    target_compile_options(${target} PRIVATE /wd5285)
+endfunction()
+hydra_doctest_options(hydra_tests)
 
 # ---- third_party: RapidCheck (property tests, for hydra_tests only) -------
 # EXCLUDE_FROM_ALL: it builds only because hydra_tests links it, and its own
@@ -1050,8 +1055,7 @@ target_include_directories(ch_host_tests PRIVATE tools/ch_host third_party/docte
 target_link_libraries(ch_host_tests PRIVATE hydra_platform hydra_mcp_protocol ch_machine_lib hydra_warnings
     "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
 target_link_options(ch_host_tests PRIVATE /NODEFAULTLIB:LIBCMT)
-# doctest.h specializes std::tuple, which newer MSVC flags (C5285); harmless.
-target_compile_options(ch_host_tests PRIVATE /wd5285)
+hydra_doctest_options(ch_host_tests)
 target_compile_definitions(ch_host_tests PRIVATE
     CH_MCP_EXE="$<TARGET_FILE:ch_mcp>"
     CH_HOST_EXE="$<TARGET_FILE:ch_host>"
@@ -1114,6 +1118,7 @@ set(CH_MACHINE_KEPT_RUN "C:/Users/Patrick/Downloads/Hydra/hydra-data/ch-mcp-runs
     CACHE PATH "The kept Clone Hero run whose machine-1 recording ch_machine_tests reads")
 add_executable(ch_machine_tests EXCLUDE_FROM_ALL tools/ch_machine/tests/test_ch_machine.cpp)
 target_include_directories(ch_machine_tests PRIVATE third_party/doctest)
+hydra_doctest_options(ch_machine_tests)
 target_link_libraries(ch_machine_tests PRIVATE ch_machine_lib hydra_warnings)
 add_dependencies(ch_machine_tests ch_machine)
 target_compile_definitions(ch_machine_tests PRIVATE
