@@ -206,12 +206,17 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // at the ready chord's time plus "e_offset_ms", aimed on time, and
 // moved to `margin_ms` before the band's end when on time would not keep that
 // margin, the way an end-judged press is ("the margin" in
-// replay_schedule.cpp). A squeeze-in that needs no timing
-// (SPSqueeze::needs_no_timing) gets rule "needs_no_timing": its anchor is not
-// led for it, and its press is end_band at its own end (its squeeze's
-// "end_ms"), aimed on time and kept the margin before that end the same way.
-// A squeeze-out that needs no timing keeps that rule on its whole window,
-// with no margin. It throws naming the chord when no chord is on the
+// replay_schedule.cpp). A squeeze that needs no timing
+// (SPSqueeze::needs_no_timing) is not led for, and is banded by its own end
+// as its anchor's aim moves it (a timed squeeze may lead that anchor). A
+// squeeze-in's press, and a squeeze-out's gems paid inside, get rule
+// "needs_no_timing": end_band at that end, aimed on time and kept the margin
+// before it the same way. A squeeze-out's late gems get rule
+// "needs_no_timing_late": late_gem_band after that end, aimed on time when
+// that is the margin past the end its anchor gives landing the margin late,
+// else moved to the margin past it. Every squeeze-out late gem clears that
+// later end, since a press, an anchor's too, only lands at or after its aim.
+// It throws naming the chord when no chord is on the
 // ready tick, when another rule times that chord too, or when `margin_ms` is
 // 0 and the fill needs the early hit (EarlyFillNoRoom). Every declined chord
 // gets one more press after its own, rule "skip_fill": no gems, aim and band from its chord's

@@ -506,7 +506,9 @@ Under `--legacy-fills` the engine's figures are the CH 1.0 ones, so the same
 rule gives the 1.0 schedule. A press near a limit the game judges it by keeps a safety
 margin past that limit. `--margin N` sets it in whole played ms; without the
 flag it is `kDefaultMarginMs`, and the file's top level records the margin
-the schedule applied as `margin_ms`. Which presses carry the margin, where an
+the schedule applied as `margin_ms`. A press lands at or after its aim,
+never before, and an anchor does too, so a squeeze-out's late gem keeps the
+margin past the end its anchor gives landing the margin late. Which presses carry the margin, where an
 early-fill press goes and which cases stop the schedule instead are
 tools/replay_schedule.h's.
 Each activation's entry lists the fills it passed over in
