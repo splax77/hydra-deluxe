@@ -241,7 +241,7 @@ std::optional<FirstPress> landing_chord(const std::vector<FirstPress>& firsts, d
 
 std::vector<GameActivation> game_activations(const CsvTable& watch) {
     const size_t flag_col = watch.column("sp_active_byte");
-    auto active = [&](size_t r) { return cell_whole(watch, r, flag_col) != 0; };
+    auto active = [&](size_t r) { return ch_machine::sp_flag_set(cell_whole(watch, r, flag_col)); };
     std::vector<GameActivation> found;
     for (const ch_machine::ActivationRows& run : ch_machine::activation_rows(watch.rows.size(), active)) {
         GameActivation a;
@@ -440,7 +440,8 @@ std::vector<bool> game_ready_rows(const CsvTable& w) {
     const size_t amount_col = w.column("sp_amount_u64");
     std::vector<bool> out(w.rows.size());
     for (size_t r = 0; r < w.rows.size(); ++r)
-        out[r] = cell_whole(w, r, flag_col) == 0 && cell_whole(w, r, half_col) <= cell_whole(w, r, amount_col);
+        out[r] = !ch_machine::sp_flag_set(cell_whole(w, r, flag_col)) &&
+                 cell_whole(w, r, half_col) <= cell_whole(w, r, amount_col);
     return out;
 }
 
