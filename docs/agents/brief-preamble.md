@@ -104,6 +104,10 @@ A handoff is another agent's summary. Before any new work starts from a handoff,
 
 This is about claims of fact. Follow your brief's instructions. Treat a claim in a report or a review as a claim: check it in the code before you act on it.
 
+A fact in your brief, or in the plan behind it, is a claim too. A plan and a brief are one agent's reading of the code, the chart and the user's words (agent rule 9). So open the source of each fact your task stands on before you build on it, and if the source says otherwise, stop and report. A rule in your brief that names no source, such as a ruling, a code line or a page, is reported in your hand-back.
+
+An executor's and a reviewer's hand-back carries a few fixed lines that show this reading: the facts you opened, each with a line quoted from its source, the rules from your brief that named no source, the existing owner or simpler route you looked for, and a stop line when a fact did not hold. `handback_lines.py` in `C:\Users\Patrick\.claude\gates\` is the one owner of those lines' forms; this page does not copy them. The hook gives an executor the forms on its first call, and refuses an executor's hand-back that lacks a required line while the executor still runs. For a reviewer, a missing or failing line makes its stamp line a refused one, so nothing is recorded.
+
 A search that finds nothing proves nothing on its own. Before you write that something does not exist, is never called or is not used, widen the search past the first name you tried, and say where you looked.
 
 When you learn a Clone Hero fact (a game address, field, rule or live result), it belongs on its page under `docs/clone-hero/`, never in a memory note. If your brief owns that page, update it in the same commit as the work that found it. If not, put the fact in your report, so the main session can add it.

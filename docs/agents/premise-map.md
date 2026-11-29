@@ -42,6 +42,8 @@ An `unchecked` row's Source holds a token too. It names the file that only repor
 
 If the check itself cannot run, the stamp is still recorded and the notice says so loudly. `premise_evidence.py` in the hooks' gates folder is the one owner of this check, and of what each kind of token must show.
 
+**A number is a fact.** Every number a plan states, such as a count, a threshold, a time or a share, gets a row like any other fact, and the row's Source is where the number was read or measured. A build count is a number too. Its row cites, for each build it counts, the gate line that calls for that build, such as the line in `C:\Users\Patrick\.claude\gates\review_rules.py` that says which paths are UI code. A number someone chose or estimated rather than read has no source, so its row is `unchecked` and its Status names a question for the user.
+
 **A source must be for the exact thing.** A source backs a row only when it works the fact out for the thing the row names. A `code` row that says "the ratio this end moves by" names code that works the ratio out for that end. Code that works it out for another end, chord or tick is not a source for the row, even when it is the right function.
 
 **Status.** A row of any Kind but `unchecked` has a Status that starts with `checked` and a date, such as `checked 2026-10-31`. Words after the date may say what was opened. An `unchecked` row's Status names how it gets settled, in one of three ways: the id of a task in the plan (one with a `### <id>:` heading); `question N`, where N is the number of an item under the plan's heading that starts `## Questions`; or the id of a live step (see "The call list of a live step").
@@ -83,11 +85,25 @@ Two looser readings also count as seen, because read to the letter no step could
 
 A step holds at most one `(never tried)` call. A step with two or more is a shape error, and its author splits it into steps of one new piece each. That way a failed run names the one piece that failed, instead of leaving a chain of suspects.
 
+## The blind list
+
+A blind list is a second reading of the job, written by someone who never saw the plan. The planner's map lists the facts the planner thought of. The blind list lists what any plan for the job must stand on, so a fact the planner never thought of still gets asked about.
+
+**Who writes it.** The main session sends one scout at the same moment it sends the planner. The scout's brief holds the user's words, `CONTEXT.md` and the repo, and nothing the main session thinks about how to do the job. No plan exists yet, so the scout cannot read one.
+
+**Its shape.** The scout returns one paragraph saying what problem should be solved, then a table with one row per item any plan for it must stand on. Each row starts with an id, such as `B1:`, and names the place the item was read, the way a map row's Source does.
+
+**Where it goes.** The main session pastes the scout's paragraph and table into the plan, unchanged, under a heading that is exactly `## Blind list`, before the plan goes to review.
+
+**Who answers it.** The plan's reviewer answers every item. Each one is either a fact the map already has a row for, a fact the reviewer adds as a new row, or an item the plan does not need, with the reason. The reviewer's hand-back holds one line per item, in the form `handback_lines.py` in `C:\Users\Patrick\.claude\gates\` owns, and the hook refuses the reviewer's stamp line when an item has no line.
+
+A plan reviewed with no blind list is not refused, because a small plan the user asked for directly is normal work. The user is shown one line saying the plan had none.
+
 ## Who checks a map
 
 The planner writes the map and the call lists as it writes the plan.
 
-The plan reviewer checks the facts three times. First it opens each `checked` row's source and confirms the fact is there; a row whose source does not say what the row says is a finding. Then, with the map closed, it reads each live step and each task cold and writes down every fact it depends on. A fact with no row is a finding, fixed by adding the row, as `unchecked` when the reviewer cannot source it. Last, it tries each `unchecked` row against the code and the Clone Hero pages, the way "Settle what a read can settle" asks the planner to. A row a read could have settled, in whole or in part, is a finding.
+The plan reviewer checks the facts three times. First it opens each `checked` row's source and confirms the fact is there; a row whose source does not say what the row says is a finding. Then, with the map closed, it reads each live step and each task cold and writes down every fact it depends on. A fact with no row is a finding, fixed by adding the row, as `unchecked` when the reviewer cannot source it. Last, it tries each `unchecked` row against the code and the Clone Hero pages, the way "Settle what a read can settle" asks the planner to. A row a read could have settled, in whole or in part, is a finding. When the plan holds a `## Blind list`, the reviewer also answers each of its items, as "The blind list" above says.
 
 A test can tell that a file exists but not what a line in it means, so whether a source says what its row says is the reviewer's job.
 
