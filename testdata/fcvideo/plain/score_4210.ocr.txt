@@ -1,6 +1,0 @@
-OCR engine source: UserProfileLanguages
-ElapsedMs: 63
-FullText:
-4.210
----LINES---
-[239,29] 4.210

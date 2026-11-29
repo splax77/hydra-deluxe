@@ -10,12 +10,6 @@
       "added_by": "FX-P",
       "pattern": "\\*\\s*1000(\\.0)?\\s*/\\s*[\\w.>()-]*([sS]ample_?[rR]ate|[rR]ate)|\\*\\s*[\\w.>-]*([sS]ample_?[rR]ate|[rR]ate)\\w*(\\(\\))?\\s*/\\s*1000(\\.0)?\\b",
       "anchor": "1000",
-      "exempt": [
-        {
-          "file": "tools/fcvideo/align.cpp",
-          "why": "the tool wall keeps a tool out of src/audio; this converts a match's sample index in the tool's own 8000 Hz buffer to ms, no playhead or mix"
-        }
-      ],
       "must_match": [
         "seek_frames(static_cast<int64_t>(std::llround(ms * sample_rate_ / 1000.0)));",
         "return sample_rate_ > 0 ? length_ * 1000.0 / sample_rate_ : 0.0;",

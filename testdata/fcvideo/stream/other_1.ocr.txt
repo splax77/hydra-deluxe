@@ -1,6 +1,0 @@
-OCR engine source: UserProfileLanguages
-ElapsedMs: 63
-FullText:
-Master oi
----LINES---
-[err,err] Master oi

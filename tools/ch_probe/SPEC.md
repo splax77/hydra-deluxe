@@ -229,7 +229,7 @@ Put it under a dedicated Python subtree so it stays out of the C++ optimizer's
 build — suggested `tools/ch_probe/` with the first six pieces as separate
 modules and an `experiments/` folder for the runners, the seventh piece. It's
 Python driving an external process; it should not tangle into Hydra's CMake. (If the next
-session prefers a sibling repo like `fcvideo` has, that's fine too — the user
+session prefers a sibling repo of its own, that's fine too — the user
 asked to keep it in `hydra-test` for now, so default to the subtree.)
 
 ## Suggested build order
