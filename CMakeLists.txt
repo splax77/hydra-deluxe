@@ -1114,6 +1114,10 @@ target_compile_definitions(ch_host_tests PRIVATE
     HYDRA_TESTDATA_DIR="${CMAKE_SOURCE_DIR}/testdata"
     HYDRA_REPLAY_EXE="$<TARGET_FILE:hydra_replay>"
 )
+# tests/test_ch_scheduler.cpp runs ch_host dry-run. hydra_tests does not
+# depend on ch_host, so CI's build of the tests never fetches the Frida
+# devkit; the main session builds ch_host before it runs those cases.
+target_compile_definitions(hydra_tests PRIVATE CH_HOST_EXE="$<TARGET_FILE:ch_host>")
 
 # ---- ch_machine: the machine recorder beside a Clone Hero run (on demand) --
 # The recorder, its report and the quiet check ch_host calls before a launch.

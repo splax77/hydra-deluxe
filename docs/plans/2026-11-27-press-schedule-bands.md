@@ -139,7 +139,7 @@ Executor, TypeScript and Python. Branch `claude/psb-t3`, cut from `claude/sfe-t4
 
 The play message already carries each entry's band (row C10). The scheduler now reads it. It holds no number of its own.
 
-Acceptance, each a case in `test_press_schedule.py`. The read clocks a case feeds in are test input for the real scheduler; a case that needs a long frame takes it from the recorded data under `tools/ch_mcp/tests/slow_frames_data`.
+Acceptance, each a case in `test_press_schedule.py`. The read clocks a case feeds in are test input for the real scheduler; a case that needs a long frame takes it from the recorded data under `testdata/ch_runs/2026-11-26-pad-timing-run3-56000-56320`.
 
 - A gem with an aim goes down on the first read at or past its aim that is inside its band. A read before the aim sends nothing.
 - A gem with no aim goes down on the first read inside its band. A read before the band's front sends nothing.
