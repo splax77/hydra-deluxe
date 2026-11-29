@@ -40,30 +40,33 @@ Nothing changes at session start. The hook keeps its command line, so it still r
 
 The checker runs twice, once on each commit. Its findings have the form page, line number, pointer, reason. Lines shift when a page is edited, so the comparison drops the line number. A finding counts as added when the new commit holds more copies of the same page, pointer and reason than the old one did.
 
+Only broken pointers are compared. The checker also lists each line that names a dated handoff, and its plain exit code counts those too (premise P22). The gate does not: the user asked for broken pointers, and a handoff cite is a different rule. A branch that adds test input which reads a handoff would otherwise be refused with no edit that fixes it, and whether such input counts as citing a handoff is left open on a session card (`docs/sessions/2026-11-29-71c7d0fb.md` line 29, background only; nothing here stands on it). This plan does not settle it. Session start keeps listing handoff cites as it does now.
+
 ### Memory notes
 
-The memory notes sit outside the repo, so no commit holds them. Both runs read them from disk as they are at that moment. A note changes nothing between the two runs, so a note that was already broken never refuses a merge. A note can still become broken by the merge itself: the branch deletes a file the note names. Whether that refuses the merge is question 2. If it does, the fix is an edit to the note, which needs no commit, and then the same merge again.
+The memory notes sit outside the repo, so no commit holds them. Both runs read them from disk as they are at that moment. A note changes nothing between the two runs, so a note that was already broken never refuses a merge. A note can still become broken by the merge itself: the branch deletes a file the note names. That refuses the merge like a break on any page, because the checker reads the notes as one of its pages (premise P5) and this plan leaves which pages are read as they are (see "Out of scope"). The fix is an edit to the note, which needs no commit, and then the same merge again.
 
 ### Paths git ignores
 
-Some pages name a path git ignores, such as `build-cpp\Release` (premise P10). No commit can hold such a path, so a commit's file list can say nothing about it. The checker already knows one case: a program under `build-cpp\Release` is live when `CMakeLists.txt` builds it (premise P9), and with `--rev` it reads that file from the commit. For any other ignored path, question 3 asks whether the disk decides, as it does today.
+Some pages name a path git ignores, such as `build-cpp\Release` (premise P10). No commit can hold such a path, so a commit's file list can say nothing about it. The checker's verdict on such a path stays what it is today: the disk of the checkout named by `--repo` decides (premise P7), and a program under `build-cpp\Release` is live when `CMakeLists.txt` builds it (premise P9), which with `--rev` is read from the commit. Both runs of `--since` read the same disk moments apart, so only a page that newly names such a path can add a finding. This plan adds no rule for it.
+
+### When the check cannot run
+
+The ref judge already refuses a move when a helper it calls is missing or crashes (premise P23). The new reason follows it. If the program is missing, is too old to know `--rev`, git fails, or the check runs out of time, main does not move, and the refusal says what failed. There is no way to let the move pass unchecked, so no question is asked about it.
 
 ### Breaks main already holds
 
-Main's committed tree holds breaks today (premise U2). Under the recommended answer to question 1, they do not block anyone: the gate refuses only what a merge adds. They still get fixed, in task T4, because the session-start hook keeps reporting them.
+Main's committed tree holds breaks today (premise P28). Under the recommended answer to question 1, they do not block anyone: the gate refuses only what a merge adds. They still get fixed, in task T4, because the session-start hook keeps reporting them.
 
 ### Owner map
 
-This plan needs no owner map. It changes a developer tool and a hook, and `docs/agents/owner-map.md` line 13 says a plan that only changes hooks needs none. The existing owners it builds on are named in the Premise map: the checker's page list, its verdict, the ref judge and the marker pattern.
+This plan needs no owner map. `docs/agents/owner-map.md` line 13 says a plan that "only moves files, edits docs or changes hooks" needs none, and the main session decides. This plan changes a hook and a developer tool that reads pages, never a chart, a score or a screen, so it is the same kind. The existing owners it builds on are named in the Premise map: the checker's page list, its verdict, the ref judge and the marker pattern.
 
 ## Questions
 
-Each question changes what the gate does. The recommended answer is marked.
+One question is the user's. The user's rule said the gate would refuse "while the merged tree has broken pointers". The recommended answer narrows that, so it is asked. The other choices this plan first listed as questions (memory notes, ignored paths, a check that cannot run) are reads of an owner that already answers them, and are written into the design above.
 
-1. **Which breaks stop a merge?** (a) Only the breaks the merge adds (recommended). Breaks already on main are reported at session start, as now. (b) Any break in the merged tree. With (b), every merge by every session is refused until main is clean, including merges that touch no page. Main can also go bad with no commit at all: a page that names a branch stops being fine when that branch is deleted, and a page that names a hook file breaks when the hooks repo removes it. Under (b) either one would then block every session's merges.
-2. **Does a memory note count?** (a) Yes: a merge that deletes a file a memory note names is refused until the note is fixed (recommended; today's merge did exactly this kind of thing to a page). (b) No: only pages in the repo can refuse; a note's break waits for the next session start.
-3. **A path git ignores, such as `build-cpp\Release`:** (a) the main checkout's disk decides, as today (recommended). (b) It always counts as broken under `--rev`, which means a page may no longer name such a folder without a refusal.
-4. **When the check cannot run** (the program is missing, is too old to know `--rev`, git fails, or it runs out of time): (a) main does not move, and the refusal says what failed and how to fix it (recommended). (b) Main moves, and the main session gets a loud notice that nothing was checked.
+1. **Which breaks stop a merge?** (a) Only the breaks the merge adds (recommended). Breaks already on main are reported at session start, as now. Example: today's merge, which rewrote line 11 of `docs/agents/clone-hero-mcp.md` and deleted the file two lines of that page name, is refused. A later merge that touches no page is allowed, even though main still holds that page's other breaks. (b) Any break in the merged tree. Example: the same later merge that touches no page is refused too. With (b), every merge by every session is refused until main is clean. Main can also go bad with no commit at all: a page that names a branch stops being fine when that branch is deleted, and a page that names a hook file breaks when the hooks repo removes it. Under (b) either one would then block every session's merges.
 
 ## Out of scope, for the user to approve
 
@@ -74,15 +77,14 @@ Each question changes what the gate does. The recommended answer is marked.
 
 ## Global constraints
 
-- **G1.** A move of Hydra's main is refused when the new commit holds a broken pointer that the answers to questions 1 and 2 count.
+- **G1.** A move of Hydra's main is refused when the new commit holds a broken pointer that question 1's answer counts. Only broken pointers count, never a handoff cite.
 - **G2.** A break main already held before the move never refuses it (question 1, answer a).
-- **G3.** The check reads committed trees only. An uncommitted edit in any checkout changes no verdict.
-- **G4.** A path git ignores is judged as question 3 answers.
-- **G5.** A memory note's pointer that the merge breaks is judged as question 2 answers.
-- **G6.** A check that cannot run ends as question 4 answers, and its message names what failed.
+- **G3.** The pages and the file list come from the committed trees only. An uncommitted edit to a page or a file in any checkout changes no verdict. The memory notes and a path git ignores are the two things read from disk, as G4 and G5 say.
+- **G4.** A path git ignores is judged as the checker judges it today: the disk of the `--repo` checkout decides.
+- **G5.** A memory note's pointer that the merge breaks refuses the merge like a broken pointer on any page.
 - **G7.** Today's merge, `2c0c8c7ba` to `f64eb4a74`, is refused by the finished gate, and the refusal names `docs\agents\clone-hero-mcp.md`.
 
-Standing rules this plan obeys, with no promise row: agents never build and the main session builds once after review (`CLAUDE.md` line 80, rule 14); the reviewer of each code branch is one fresh agent who fixes and signs (`CLAUDE.md` line 71, rule 5); a new gate is tested on each row of "Normal work a gate must let through" that its input can meet (`C:\Users\Patrick\.claude\gates\README.md` lines 176 to 190).
+Standing rules this plan obeys, with no promise row: a check that cannot run refuses the move and names what failed, as the ref judge already does for a helper that is missing or crashes (`C:\Users\Patrick\.claude\gates\ref_judge.py` lines 9-10 and 18-19; the tests below call this rule G6); agents never build and the main session builds once after review (`CLAUDE.md` line 80, rule 14); the reviewer of each code branch is one fresh agent who fixes and signs (`CLAUDE.md` line 71, rule 5); a new gate is tested on each row of "Normal work a gate must let through" that its input can meet (`C:\Users\Patrick\.claude\gates\README.md` lines 176 to 190).
 
 ## Tasks
 
@@ -94,7 +96,7 @@ Executor on Opus, in a Hydra worktree. Reviewer: one fresh reviewer on Sonnet.
 
 Owned files: `tools/pointers/check.cpp`, `tools/pointers/check.h`, `tools/pointers/judge.cpp`, `tools/pointers/judge.h`, `tools/pointers/cites.cpp`, `tools/pointers/cites.h`, `tests/test_pointers_main.cpp`, `tests/test_pointers_judge.cpp`, `tests/test_pointers_cites.cpp`, and the entries in `tests/single_owner/rules/core.json`, `tests/single_owner/rules/parse.json` and `tests/single_owner/rules/app/d268-missing-chart-folder.json` that name those files.
 
-What it builds. Two new flags, `--rev <commit>` and `--since <commit>`. With `--rev`, three things read the commit instead of the disk: the page text (premise P3), the question "does this path exist in the Hydra repo, in this exact spelling" (premise P7), and the handoff scan (premise P8). The hint list already comes from git and switches from the work tree's list to the commit's (premise P7). `CMakeLists.txt` is read from the commit too (premise P9). Paths outside the Hydra repo, the hooks repo's files and the memory notes are read from disk, as now. With `--since`, the checker runs on both commits and prints only the added findings, as "What adds a break means" above says, then a summary line. `--since` without `--rev`, or either flag with `--session-start`, is a bad argument.
+What it builds. Two new flags, `--rev <commit>` and `--since <commit>`. With `--rev`, three things read the commit instead of the disk: the page text (premise P3), the question "does this path exist in the Hydra repo, in this exact spelling" (premise P7), and the handoff scan (premise P8). The hint list already comes from git and switches from the work tree's list to the commit's (premise P7). `CMakeLists.txt` is read from the commit too (premise P9). Paths outside the Hydra repo, the hooks repo's files and the memory notes are read from disk, as now. With `--since`, the checker runs on both commits and prints only the added findings, as "What adds a break means" above says, then a summary line. The exit code with `--since` looks at broken pointers only, never at handoff cites. The checker's own exit code and its by-hand form stay as they are (premise P22). `--since` without `--rev`, or either flag with `--session-start`, is a bad argument.
 
 The existing functions stay the one owner of each question. `documents` still says which pages are read, `Judge::judge` still gives the verdict, and `names_file` still says what a pointer is. The new mode gives them a different place to read from; it adds no second copy of any rule.
 
@@ -103,8 +105,9 @@ Acceptance criteria. Each is a doctest case; the main session runs them after th
 - G3: a test writes a small git repo in the temp folder, commits a page with a live pointer, then breaks the page on disk without committing. `--rev HEAD` reports nothing broken on that page. The reverse too: a break committed and then fixed only on disk is still reported.
 - G2 and G1: in that repo, commit A holds one break. Commit B adds a second break on another line and moves the first one down a line. `--rev B --since A` prints the second break only and exits 1. `--rev A --since A` exits 0 and prints no finding.
 - G1: a commit that deletes a file a committed page names makes `--rev <it> --since <its parent>` exit 1 and name that page, though the page itself did not change.
-- G4: the test repo ignores a folder, and a page names it. The case asserts what question 3 answers, with the folder present on disk and with it absent.
-- G5: with `--memory` pointing at a test folder whose note names a file, a commit that deletes the file is reported or not, as question 2 answers. A note broken at both commits is never printed with `--since`.
+- G4: the test repo ignores a folder, and a page names it. With the folder present on disk the page is not reported, and with it absent the page is reported, as the checker does today. Both cases give the same verdict at both commits, so `--since` prints neither.
+- G5: with `--memory` pointing at a test folder whose note names a file, a commit that deletes the file makes `--rev <it> --since <its parent>` exit 1 and name the note. A note broken at both commits is never printed with `--since`.
+- Handoff cites: a commit that adds a line naming a dated handoff and adds no break makes `--rev <it> --since <its parent>` exit 0 and print no finding.
 - G6: `--since` without `--rev` exits 2 with the usage line; `--rev` of a name that is no commit exits 1 with "nothing was checked" and no summary line.
 - Nothing changes without the flags: the existing cases in `tests/test_pointers_main.cpp` pass unedited.
 
@@ -127,7 +130,7 @@ Executor on Opus, in a hooks worktree under `C:\Users\Patrick\.claude\worktrees\
 
 Owned files, in the hooks repo: `gates/ref_judge.py`, `gates/tests/test_ref_judge.py`, `gates/README.md`.
 
-What it builds. One new reason in `judge`, beside `review_reason` and asked for the same moves of main (premises P11, P14 and P15). It does nothing unless local main holds `.pointer-gate` at its top, read the way `python_walled` reads its marker (premise P12). It finds the main checkout from git, not from a second hard-coded path, and runs that checkout's `build-cpp\Release\hydra_pointers.exe --repo <main checkout> --rev <new> --since <old>`. When main is being created there is no old commit, so it runs with `--rev` alone and every break counts. Exit 0 means no reason. Exit 1 with findings means a refusal that lists them and says: fix them on the branch, or cite a removed file in the removed-file form. Anything else is "the check could not run", and ends as question 4 answers. The judge gives up after 60 seconds (premise P13), so the reason gives the checker a shorter limit of its own and treats running out as "could not run"; premise U1 says the time has to be measured first.
+What it builds. One new reason in `judge`, beside `review_reason` and asked for the same moves of main (premises P11, P14 and P15). It does nothing unless local main holds `.pointer-gate` at its top, read the way `python_walled` reads its marker (premise P12). It finds the main checkout from git, not from a second hard-coded path, and runs that checkout's `build-cpp\Release\hydra_pointers.exe --repo <main checkout> --rev <new> --since <old>`. When main is being created there is no old commit, so it runs with `--rev` alone and every break counts. Exit 0 means no reason. Exit 1 with findings means a refusal that lists them and says: fix them on the branch, or cite a removed file in the removed-file form. Anything else is "the check could not run", and the move is refused, with the message naming what failed. The checker is started with the environment the judge's own `git` helper builds (premise P24), and with `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` removed, so its git calls read the repo `--repo` names and not the checkout the move is made from; the reason holds no git call of its own beyond that helper. The judge gives up after 60 seconds (premise P13), so the reason gives the checker a shorter limit of its own and treats running out as "could not run"; premise U1 says the time has to be measured first.
 
 `gates/README.md` gains the new reason in its description of `ref_judge.py`. It gains no row in the normal-work list, which records refusals that happened.
 
@@ -135,10 +138,11 @@ Acceptance criteria. Each is a case in `gates/tests/test_ref_judge.py`, on a fix
 
 - G1: a move of main to a commit that adds a break gets a deny, and the message holds the checker's line for it.
 - G2, and the normal-work row "main moving while several sessions work": main already holds a break, and a move that adds none is allowed.
-- G6: with the program's path pointed at a file that is not there, the move ends as question 4 answers and the message names the missing path. The same for a program that exits 2.
+- G6: with the program's path pointed at a file that is not there, the move is refused and the message names the missing path. The same for a program that exits 2.
 - Normal-work row "a release whose only change is the version bump": a move that changes only a version line in `CMakeLists.txt` is allowed.
 - Normal-work row "the merge that removes the gate itself": a move whose commit deletes `.pointer-gate` and adds no break is allowed.
 - Normal-work row "work reviewed in another session, branch or worktree": the same allowed and refused moves give the same verdicts when the judge's current folder is a linked worktree of the fixture.
+- With `GIT_DIR` set in the judge's environment to another repo, the verdicts on the fixture's allowed and refused moves are unchanged.
 - A repo whose main holds no marker is never checked: a move that adds a break is allowed there, and the program is not started.
 - The other rows of the list cannot be met by this gate's input: it reads no plan, no review record, no HTML page and no phase table. The reviewer confirms that by reading, and says so in its notes.
 
@@ -152,7 +156,7 @@ The main checkout holds uncommitted edits to both files. First the main session 
 
 Acceptance criteria.
 
-- `hydra_pointers --repo <T4's worktree>` lists no line of the two owned files. Premise U2's counts are re-read from this run, not from this plan.
+- `hydra_pointers --repo <T4's worktree>` lists no line of the two owned files. Premises P28 and U2 are re-read from this run, not from this plan.
 
 ### T5: build, prove the case, switch it on
 
@@ -205,9 +209,8 @@ The problem. Pointers in the agent docs (a file path, or the bare name of a hook
 | A move of Hydra's main is refused when the new commit holds a broken pointer that counts | G1 | chose "Yes, plan it" to "Should I plan a merge-time pointer check?" (session 0a8b5156-5691-43da-9be1-4d8f0f294de4) | T1, T3 | T1's `--since` cases exit 1 on an added break and on a deleted file; T3's deny case holds the checker's line |
 | A break main already held never refuses a move | G2 | question 1 | T1, T3 | T1: `--rev A --since A` exits 0, and a moved old break is not printed; T3: main holding a break, a clean move is allowed |
 | Only committed trees are read | G3 | chose "Yes, plan it" to "Should I plan a merge-time pointer check?" (session 0a8b5156-5691-43da-9be1-4d8f0f294de4) | T1 | T1's two disk-against-commit cases, one each way |
-| An ignored path is judged as question 3 answers | G4 | question 3 | T1 | T1's ignored-folder case, folder present and absent |
-| A memory note the merge breaks is judged as question 2 answers | G5 | question 2 | T1 | T1's `--memory` case, and the note broken at both commits |
-| A check that cannot run ends as question 4 answers and names what failed | G6 | question 4 | T1, T3 | T1's bad-argument and bad-commit cases; T3's missing-program and exit-2 cases |
+| An ignored path is judged as the checker judges it today | G4 | chose "Yes, plan it" to "Should I plan a merge-time pointer check?" (session 0a8b5156-5691-43da-9be1-4d8f0f294de4) | T1 | T1's ignored-folder case, folder present and absent |
+| A memory note the merge breaks refuses the merge like any page | G5 | chose "Yes, plan it" to "Should I plan a merge-time pointer check?" (session 0a8b5156-5691-43da-9be1-4d8f0f294de4) | T1 | T1's `--memory` case, and the note broken at both commits |
 | Today's merge is refused by the finished gate | G7 | chose "Yes, plan it" to "Should I plan a merge-time pointer check?" (session 0a8b5156-5691-43da-9be1-4d8f0f294de4) | T5 | T5 step 6's refusal text, naming the page |
 
 ## Premise map
@@ -232,10 +235,17 @@ The problem. Pointers in the agent docs (a file path, or the bare name of a hook
 | P16: the whole-checker test counts only the lines of the memory note it wrote | code | `tests/test_pointers_main.cpp:204-205` `const std::vector<std::string> broken = note_lines(found.broken);` | checked 2026-11-29 |
 | P17: a change under the hooks repo's `gates/` needs one fresh reviewer | code | `C:\Users\Patrick\.claude\gates\README.md:174` `So a change to any of them needs one fresh reviewer before it reaches` | checked 2026-11-29 |
 | P18: line 11 of the Clone Hero MCP page names a file by its bare name at the tip | code | `docs/agents/clone-hero-mcp.md:11` `kit_tools.cpp` | checked 2026-11-29; the same page at the first parent of f64eb4a74 holds no such name, read with git show |
-| P19: the merge f64eb4a74 has parents 2c0c8c7ba and 3e998fa82, and deleted the Clone Hero tools README the page still names | unchecked | `docs/agents/clone-hero-mcp.md` names the file; the parents and the delete were read from git log and git ls-tree on both commits, which are not places a row can cite by line | T5 (step 6 runs the gate on these two commits) |
+| P19: the merge f64eb4a74 has parents 2c0c8c7ba and 3e998fa82, and deleted the Clone Hero tools README that line 11 of the page still names | code | `docs/agents/clone-hero-mcp.md:11` `says how the Frida agents` | checked 2026-11-29; the reviewer read the parents with git log and found the file in the tree of 2c0c8c7ba and not in that of f64eb4a74, with git ls-tree |
 | P20: only files under `src/ui` call for a real-app check | code | `C:\Users\Patrick\.claude\gates\review_rules.py:31` `UI_CODE = re.compile(` | checked 2026-11-29 |
 | P21: the normal-work list has nine rows, and the gate's input can meet four of them plus the worktree row for the by-hand command | code | `C:\Users\Patrick\.claude\gates\README.md:176-190` `A check run from a worktree, not the main checkout` | checked 2026-11-29 |
 | U1: two runs of the checker fit well inside 60 seconds; one run on the main checkout took about 1.3 seconds when timed once from PowerShell | unchecked | `tools/pointers/check.cpp` was read; the time was measured by hand, not read from a file | T5 (step 4) |
-| U2: main's committed tree holds breaks on the Clone Hero MCP page and one rulings page, and the main checkout's uncommitted edits hide four of them; the checker printed 4 broken on the main checkout and 12 in a fresh worktree of the same commit, 4 of the 12 being the ignored build folder | unchecked | `docs/agents/clone-hero-mcp.md` is the page; the counts are from two runs of the checker today | T4 |
+| P28: main's committed tree holds eight breaks, seven on the Clone Hero MCP page and one on a rulings page; the checker run on this branch's fresh worktree printed 12 broken, the other 4 being `build-cpp\Release` named on the UI testing page, which the worktree has not built | code | `docs/agents/clone-hero-mcp.md:11` `kit_tools.cpp` and `docs/agents/rulings/clone-hero.md:78` `tools/ch_mcp/quiet.py` | checked 2026-11-29; the reviewer ran the main checkout's `hydra_pointers.exe --repo` on this worktree, which took 1.7 seconds |
+| U2: the main checkout's uncommitted edits hide four of those breaks, since the checker printed 4 broken on the main checkout | unchecked | `docs/agents/clone-hero-mcp.md` is the page; the count is from one run of the checker today and the main checkout is shared and changes | T4 |
 | U3: the uncommitted edits to the two pages in the main checkout are the main session's own | unchecked | `docs/agents/clone-hero-mcp.md` is one of the two files; git status shows both modified and cannot say who edited them | T4 |
-| U4: the main checkout's own program is rebuilt by the join build | unchecked | `docs/agents/derive-once-review.md` was read at "Builds and test runs" and does not say where the build's output lands | T5 (step 2) |
+| P22: the checker's plain exit code is 1 when a pointer is broken or a line cites a handoff | code | `tools/pointers/check.h:68` `bool clean() const { return broken.empty() && cites.empty(); }` and `tools/pointers/check.cpp:346` `o.code = f.clean() ? 0 : 1;` | checked 2026-11-29 |
+| P23: the ref judge refuses a move when a helper it calls is missing or crashes | code | `C:\Users\Patrick\.claude\gates\ref_judge.py:10` `that line refuses.` and `C:\Users\Patrick\.claude\gates\ref_judge.py:390` `except Exception as e:  # an import that fails refuses, like a crash inside the check` | checked 2026-11-29 |
+| P24: the judge's own git helper builds the environment its git calls run in, with replace objects and grafts switched off | code | `C:\Users\Patrick\.claude\gates\ref_judge.py:61` `GIT_NO_REPLACE_OBJECTS="1"` | checked 2026-11-29 |
+| P25: the memory folder and the hooks repo's gates folder are default paths the checker reads from disk | code | `tools/pointers/check.cpp:22` `kGatesDefault[]` and `tools/pointers/check.h:89` `extern const char kGatesDefault[];` | checked 2026-11-29 |
+| P26: a plan that only moves files, edits docs or changes hooks needs no owner map | code | `docs/agents/owner-map.md:13` `A plan that only moves files, edits docs or changes hooks needs none.` | checked 2026-11-29 |
+| P27: building the test program also builds `hydra_pointers`, in the build folder of the checkout whose `build_cpp.ps1` runs | code | `CMakeLists.txt:1394` `add_dependencies(hydra_tests hydra_pointers)` and `build_cpp.ps1:39` `$root = $PSScriptRoot` | checked 2026-11-29 |
+| U4: the join build runs in the main checkout, so the main checkout's own `hydra_pointers.exe` is the one rebuilt | unchecked | `docs/agents/derive-once-review.md` was read at "Builds and test runs" and does not say which checkout the join build runs in; P27 settles the rest | T5 (step 2) |
