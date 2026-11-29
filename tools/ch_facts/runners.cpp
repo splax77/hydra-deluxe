@@ -35,8 +35,10 @@ const std::string kDoneLine = "Done!";
 // seven.
 const DWORD kDumperCapMs = 600 * 1000;
 
-// The time cap for one Mono reader run. An engineering choice; no rule or
-// ruling names it.
+// The time cap for one Mono reader run. It is the Python tool's READER_CAP_S
+// (tools/ch_mcp/mono_facts.py), which no rule or ruling sourced. The user
+// chose to carry the Python's unsourced numbers over unchanged ("Carry them
+// as-is (Recommended)", 2026-11-28, session 80ccda02).
 const DWORD kReaderCapMs = 300 * 1000;
 
 // The files a good run must leave; the first three are the ones the plan

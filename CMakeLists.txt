@@ -1005,9 +1005,10 @@ target_link_options(frida_probe PRIVATE /NODEFAULTLIB:LIBCMT)
 # Only building ch_facts or ch_facts_dis_tests runs that step.
 set(CAPSTONE_VERSION 5.0.9)
 set(CAPSTONE_URL "https://github.com/capstone-engine/capstone/archive/refs/tags/${CAPSTONE_VERSION}.tar.gz")
-# No pin yet: nobody has read this archive's SHA-256 from a trusted source,
-# so the fetch refuses until one is set here.
-set(CAPSTONE_SHA256 "")
+# The SHA-256 of the 5.0.9 source archive at CAPSTONE_URL, computed on
+# 2026-11-28 from the downloaded file, because GitHub lists no hash for source
+# archives. The user approved that fetch in session 80ccda02.
+set(CAPSTONE_SHA256 "0619da31af08152600af95c481527ef6d756c0a8404fca7544a4fdf6dfc2c0f9")
 set(CAPSTONE_DIR "${CMAKE_BINARY_DIR}/_deps/capstone-${CAPSTONE_VERSION}")
 set(CAPSTONE_STAMP "${CAPSTONE_DIR}/checked-${CAPSTONE_SHA256}.stamp")
 add_custom_command(

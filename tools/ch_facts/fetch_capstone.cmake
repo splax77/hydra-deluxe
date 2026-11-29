@@ -66,16 +66,27 @@ if(NOT top_count EQUAL 1)
 endif()
 list(GET tops 0 top)
 
-# Hydra builds with the DLL C runtime (/MD), so capstone does too.
+# The option names are the ones capstone's own CMakeLists.txt defines.
+# Hydra's CMakeLists.txt sets no CMAKE_MSVC_RUNTIME_LIBRARY, so its targets
+# keep CMake's default, the DLL C runtime (/MD in Release); hydra_platform's
+# objects refuse a link with any other (the frida_probe lines say the same).
+# capstone is built in Release below, so it gets the same runtime, and
+# BUILD_STATIC_RUNTIME=OFF stops capstone from switching to the static one.
+# The install folders are named, so the paths CMakeLists.txt links match what
+# capstone's install step writes.
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -S "${top}" -B "${CAPSTONE_DIR}/build"
             -DCMAKE_INSTALL_PREFIX=${CAPSTONE_DIR}/install
+            -DCMAKE_INSTALL_LIBDIR=lib
+            -DCMAKE_INSTALL_INCLUDEDIR=include
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
             -DBUILD_SHARED_LIBS=OFF
-            -DCAPSTONE_BUILD_SHARED=OFF
-            -DCAPSTONE_BUILD_STATIC_RUNTIME=OFF
+            -DBUILD_STATIC_LIBS=ON
+            -DBUILD_STATIC_RUNTIME=OFF
             -DCAPSTONE_BUILD_TESTS=OFF
             -DCAPSTONE_BUILD_CSTOOL=OFF
+            -DCAPSTONE_BUILD_CSTEST=OFF
+            -DCAPSTONE_INSTALL=ON
             -DCAPSTONE_ARCHITECTURE_DEFAULT=OFF
             -DCAPSTONE_X86_SUPPORT=ON
     RESULT_VARIABLE result)
