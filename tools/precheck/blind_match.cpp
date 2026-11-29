@@ -65,13 +65,13 @@ std::vector<std::pair<std::string, int>> python_defs(const View& view) {
     std::vector<std::pair<std::string, int>> out;
     int depth = 0;           // open brackets carried from earlier lines
     bool continued = false;  // the line before ended in a backslash
-    std::string triple;      // the quotes of a triple-quoted string still open, or ""
+    char open = '\0';        // the quote of a string still open from an earlier line, or '\0'
     bool in_class = false;   // inside the body of a top-level class
     long body_indent = -1;   // the indent of that body's statements, once seen
     for (int n = 1; n <= view.line_count(); ++n) {
         const std::string line = view.line(view.code, n);
         const size_t first = skip_blanks(line, 0);
-        const bool statement = depth == 0 && !continued && triple.empty() && first < line.size();
+        const bool statement = depth == 0 && !continued && open == '\0' && first < line.size();
         if (statement) {
             if (first == 0) {
                 in_class = false;
@@ -89,26 +89,19 @@ std::vector<std::pair<std::string, int>> python_defs(const View& view) {
                 }
             }
         }
-        // The code view blanks the inside of each string and keeps its
-        // quotes, so a quote here always opens or closes one.
+        // The code view (string_inside) blanks everything between a
+        // string's first quote and its last one, a triple-quoted string's
+        // other quotes included. So a quote here always opens or closes a
+        // string, and a string that spans lines is closed by the next quote
+        // of its kind, on whichever line that falls.
         for (size_t i = 0; i < line.size(); ++i) {
             const char c = line[i];
-            if (!triple.empty()) {
-                if (line.compare(i, 3, triple) == 0) {
-                    triple.clear();
-                    i += 2;
-                }
+            if (open != '\0') {
+                if (c == open) open = '\0';
                 continue;
             }
             if (c == '"' || c == '\'') {
-                const std::string three(3, c);
-                if (line.compare(i, 3, three) == 0) {
-                    triple = three;
-                    i += 2;
-                } else {
-                    const size_t close = line.find(c, i + 1);
-                    i = close == std::string::npos ? line.size() : close;
-                }
+                open = c;
                 continue;
             }
             if (c == '(' || c == '[' || c == '{') ++depth;

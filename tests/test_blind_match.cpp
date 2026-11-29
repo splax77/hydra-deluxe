@@ -100,10 +100,16 @@ TEST_CASE("blind match: a Python file defines its top-level functions and classe
         "if __name__ == '__main__':\n"         // 26
         "    def under_main():\n"              // 27
         "        pass\n"                       // 28
-        "async def last():\n"                  // 29
-        "    pass\n";                          // 30
+        "data = (r\"\"\"[{\n"                  // 29
+        "}]\"\"\", 1)\n"                       // 30
+        "def after_data():\n"                  // 31
+        "    pass\n"                           // 32
+        "async def last():\n"                  // 33
+        "    pass\n";                          // 34
     const View view = make_view(text, codelex::Lang::Python);
+    // Line 30's ")" closes line 29's "(": a string over two lines does not
+    // hide what follows it, so after_data is at the top level.
     const std::vector<std::pair<std::string, int>> want = {
-        {"first", 4}, {"Tests", 9}, {"method", 14}, {"second_method", 24}, {"last", 29}};
+        {"first", 4}, {"Tests", 9}, {"method", 14}, {"second_method", 24}, {"after_data", 31}, {"last", 33}};
     CHECK(python_defs(view) == want);
 }
