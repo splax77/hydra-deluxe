@@ -16,8 +16,10 @@
 #include "app/launch_program.h"
 #include "core/winstr.h"
 #include "json.hpp"
+#include "report.h"
 #include "run_limits.h"
 #include "tools.h"
+#include "run_state.h"
 #include "waits.h"
 
 namespace fs = std::filesystem;
@@ -394,15 +396,112 @@ std::string stats_text(const std::string& path) {
     return out.str();
 }
 
+std::optional<std::pair<long long, long long>> file_state(const std::string& path) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(hydra::utf8_to_wide(path).c_str(), GetFileExInfoStandard, &data)) return std::nullopt;
+    const long long size = (static_cast<long long>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+    const long long written = (static_cast<long long>(data.ftLastWriteTime.dwHighDateTime) << 32) |
+                              data.ftLastWriteTime.dwLowDateTime;
+    return std::make_pair(size, written);
+}
+
+namespace {
+
+bool parses(const std::string& path) {
+    try {
+        std::string bytes = read_bytes(path);
+        if (bytes.rfind("\xef\xbb\xbf", 0) == 0) bytes.erase(0, 3);
+        (void)nlohmann::json::parse(bytes);
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+// The song folder's name with every run of other characters made one "_".
+std::string slug(const std::string& text) {
+    std::string out;
+    for (char c : text) {
+        const bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' ||
+                           c == '-';
+        if (plain)
+            out += c;
+        else if (out.empty() || out.back() != '_')
+            out += '_';
+    }
+    while (!out.empty() && out.front() == '_') out.erase(0, 1);
+    while (!out.empty() && out.back() == '_') out.pop_back();
+    return out.empty() ? "song" : out;
+}
+
+}  // namespace
+
+std::optional<std::string> wait_stats(const std::string& scorestats_path, const std::string& song_folder,
+                                      const std::string& out_dir, double cap_s,
+                                      const std::optional<std::pair<long long, long long>>& before,
+                                      std::vector<std::string>& lines) {
+    fs::create_directories(hydra::os_path(out_dir));
+    bool changed = false;
+    std::optional<std::string> copy;
+    const Cap run_cap{"the run's cap", cap_s};
+    const Cap poll = cap("STATS_POLL_S");
+    const WaitResult waited = wait_capped(run_cap, [&] {
+        const auto now = file_state(scorestats_path);
+        if (!now || now == before) return false;
+        changed = true;
+        if (!parses(scorestats_path)) return false;
+        const std::string name = "scorestats-" + slug(fs::u8path(song_folder).filename().u8string()) + "-" + stamp() +
+                                 ".json";
+        const std::string dest = hydra::join_folder(out_dir, name);
+        fs::copy_file(hydra::os_path(scorestats_path), hydra::os_path(dest), fs::copy_options::overwrite_existing);
+        copy = dest;
+        return true;
+    }, nullptr, &poll);
+    const std::string after = std::to_string(static_cast<long long>(waited.waited_s)) + " s";
+    if (copy)
+        lines.push_back(std::string(kScorestats) + " changed after " + after + "; copied to " + *copy);
+    else if (changed)
+        lines.push_back(std::string(kScorestats) + " changed but was not valid JSON after " + after + "; nothing copied");
+    else
+        lines.push_back(std::string(kScorestats) + " unchanged after " + after + "; bot launch wrote no stats");
+    return copy;
+}
+
 // The tool registration (tools.h).
 namespace {
 
-// The last stats copy ch_wait_stats made. ch_wait_stats is not built yet
-// (NP-CH1-H1's report says why), so nothing sets it.
+// The last stats copy ch_wait_stats made.
 std::mutex last_stats_mutex;
 std::optional<std::string> last_stats;
 
+std::string wait_stats_reply() {
+    const std::optional<run_state::Run> run = run_state::current();
+    if (!run) return "no run is open; start one with ch_start(song_folder)";
+    if (!run->song_folder) return "no song was launched from the command line; nothing to wait for";
+    const double cap_s = run_state::cap_for_end(run->song_length_ms);
+    std::vector<std::string> lines;
+    lines.push_back("waiting up to " + std::to_string(static_cast<long long>(cap_s)) + " s for " + kScorestats +
+                    " to change (the song's " + std::to_string(run->song_length_ms.value_or(0)) +
+                    " ms from hydra_replay limits, plus RUN_CAP_EXTRA_S)");
+    const std::string path = hydra::join_folder(ch_machine::game_documents_dir(), kScorestats);
+    const std::optional<std::string> copy =
+        wait_stats(path, *run->song_folder, run->session_dir, cap_s, run->stats_before, lines);
+    if (copy) {
+        std::lock_guard<std::mutex> lock(last_stats_mutex);
+        last_stats = copy;
+    }
+    std::string text;
+    for (const std::string& line : lines) text += (text.empty() ? "" : "\n") + line;
+    return text;
+}
+
 const ch_host::ToolFile kFile("game_files", [](ch_host::Registry& r) {
+    r.add_tool({"ch_wait_stats",
+                "Wait, up to the run's cap (the song's length plus RUN_CAP_EXTRA_S), for the game to write new stats, "
+                "and copy scorestats.json into the session folder.",
+                {{"type", "object"}, {"properties", nlohmann::json::object()}},
+                nullptr,
+                [](const nlohmann::json&) { return mcp::ToolResult::ok(wait_stats_reply()); }});
     r.add_tool({"ch_stats",
                 "Every field of a stats copy as `name: value` lines, in the file's order, each player's record "
                 "under its own heading. No path means the last copy ch_wait_stats made.",

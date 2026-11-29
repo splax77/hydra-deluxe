@@ -478,6 +478,7 @@ std::string ch_start(const StartRequest& request) {
     lines.push_back("backup folder: " + backup);
     write_marker(backup, lines);
     const std::vector<std::string> command = launch_command(kGameExe, request);
+    const auto stats_before = game_files::file_state(hydra::join_folder(documents, game_files::kScorestats));
     try {
         for (std::string& line : game_files::set_run_settings(documents, request.frame_multiplier))
             lines.push_back(std::move(line));
@@ -492,7 +493,7 @@ std::string ch_start(const StartRequest& request) {
         return joined(lines);
     }
     lines.push_back("game process id: " + std::to_string(t.game->pid));
-    open_run({t.game->pid, Clock::now(), session, backup, length});
+    open_run({t.game->pid, Clock::now(), session, backup, length, stats_before, request.song_folder});
     if (auto line = t.recorder->send("pid " + std::to_string(t.game->pid))) lines.push_back(*line);
     t.watch = std::make_unique<ForegroundWatch>(t.game->pid);
     if (!length)

@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <optional>
+#include <utility>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -124,6 +125,20 @@ std::string backup(const std::string& backup_root, const std::string& key = kReg
 // the import or reg.exe fails or passes its cap.
 std::vector<std::string> restore_registry(const std::string& backup_dir,
                                           const RegRunner& reg = run_reg);
+
+// A file's size and write time, or nullopt when it does not exist, so a
+// change is seen even when the size stays.
+std::optional<std::pair<long long, long long>> file_state(const std::string& path);
+
+// ch_wait_stats' wait: up to `cap_s` seconds, polling every STATS_POLL_S
+// (run_limits.json), for `scorestats_path` to differ from `before` and parse
+// as JSON, then copy it into `out_dir` as scorestats-<song folder name>-<stamp>.json.
+// Returns the copy, or nullopt when the cap passes first; `lines` gets what
+// happened either way.
+std::optional<std::string> wait_stats(const std::string& scorestats_path, const std::string& song_folder,
+                                      const std::string& out_dir, double cap_s,
+                                      const std::optional<std::pair<long long, long long>>& before,
+                                      std::vector<std::string>& lines);
 
 // ch_stats' reply: every field of a stats copy as `name: value` lines in the
 // file's order, each player's record under its own heading.

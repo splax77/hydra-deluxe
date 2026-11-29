@@ -15,6 +15,7 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,10 @@ struct Run {
     std::string session_dir;
     std::string backup_dir;                        // empty until a backup exists
     std::optional<long long> song_length_ms;
+    // scorestats.json's size and write time just before the launch; nullopt
+    // when the file did not exist. ch_wait_stats waits for it to change.
+    std::optional<std::pair<long long, long long>> stats_before;
+    std::optional<std::string> song_folder;  // nullopt when the game opened at its menu
 };
 // Record the open run, replacing none. Throws std::logic_error when one is open.
 void open_run(Run run);

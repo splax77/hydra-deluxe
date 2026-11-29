@@ -37,6 +37,12 @@
       "what": "How long ch_stop waits for the game it told to stop before it says the game is still running and restores the key anyway.",
       "source": "Question 5 of docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md (removed; git show 444631e6:docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md), as the comment above EXIT_CHECK_S in tools/ch_mcp/bot_run.py names it. Python: EXIT_CHECK_S in tools/ch_mcp/bot_run.py."
     },
+    "STATS_POLL_S": {
+      "value": 1,
+      "unit": "s",
+      "what": "How often ch_wait_stats looks again at scorestats.json while it waits for the game to write it.",
+      "source": "Question 5 of docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md (removed; git show 444631e6:docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md), as the comment above POLL_INTERVAL_S in tools/ch_mcp/bot_run.py names it. Python: POLL_INTERVAL_S in tools/ch_mcp/bot_run.py."
+    },
     "INSTALL_CAP_S": {
       "value": 60,
       "unit": "s",
