@@ -72,7 +72,7 @@ void write_silent_ogg(const std::string& path, double length_ms) {
 // Copy and mark; returns the copy's notes file. Throws Refused, with the
 // reason, before anything is written.
 std::string install(const std::string& chart_folder, const std::optional<std::string>& name) {
-    const std::string src = fs::absolute(fs::u8path(chart_folder)).u8string();
+    const std::string src = fs::absolute(hydra::os_path(chart_folder)).u8string();
     if (!fs::is_directory(hydra::os_path(src))) throw Refused{src + " is not a folder"};
     const std::string folder_name = name ? *name : fs::u8path(src).filename().u8string();
     if (auto refusal = plain_name_refusal(folder_name)) throw Refused{*refusal};
