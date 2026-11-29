@@ -50,7 +50,20 @@ const Cap kRunCap{"RUN_CAP_S", 93.0};
 // command line takes any cap above 0.
 const Cap kShortCap{"SHORT_CAP_S", 0.05};
 
-fs::path repo_root() { return fs::path(hydra::utf8_to_wide(CH_RUN_LIMITS_JSON)).parent_path().parent_path().parent_path(); }
+// Paths are UTF-8 text here; hydra::os_path turns one into a path every
+// std::filesystem call and file stream accepts.
+using hydra::join_folder;
+using hydra::os_path;
+
+// The repo the test was built from: three folders up from its
+// tools/ch_host/run_limits.json.
+std::string repo_root() {
+    return hydra::parent_folder(hydra::parent_folder(hydra::parent_folder(CH_RUN_LIMITS_JSON)));
+}
+
+std::string real_agent_file(const char* name) {
+    return join_folder(join_folder(join_folder(repo_root(), "tools"), "ch_mcp"), join_folder("agent", name));
+}
 
 Cap limit(const char* name) { return read_cap(CH_RUN_LIMITS_JSON, name); }
 
@@ -59,7 +72,8 @@ std::string utf8(const fs::path& p) { return hydra::wide_to_utf8(p.wstring()); }
 // The messages in testdata/ch_runs/<run>/<name>, one JSON line each, as the
 // agent's log kept them.
 std::vector<json> recorded(const char* run, const char* name) {
-    const std::string text = hydra::read_file_text(utf8(repo_root() / "testdata" / "ch_runs" / run / name));
+    const std::string text = hydra::read_file_text(
+        join_folder(join_folder(join_folder(join_folder(repo_root(), "testdata"), "ch_runs"), run), name));
     std::vector<json> out;
     std::size_t at = 0;
     while (at < text.size()) {
@@ -88,27 +102,29 @@ std::vector<json> payloads_of(const std::vector<json>& messages) {
 }
 
 // A fresh folder for one case's agent and log.
-fs::path case_folder(const std::string& name) {
-    const fs::path dir = fs::temp_directory_path() / "ch_host_session_tests" / name;
+std::string case_folder(const std::string& name) {
+    const std::string dir =
+        join_folder(join_folder(utf8(fs::temp_directory_path()), "ch_host_session_tests"), name);
     std::error_code ec;
-    fs::remove_all(dir, ec);
-    fs::create_directories(dir);
+    fs::remove_all(os_path(dir), ec);
+    fs::create_directories(os_path(dir));
     return dir;
 }
 
-void write_text(const fs::path& path, const std::string& text) {
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+void write_session_text(const std::string& path, const std::string& text) {
+    std::ofstream f(os_path(path), std::ios::binary | std::ios::trunc);
     f << text;
 }
+
+bool exists(const std::string& path) { return hydra::file_exists_utf8(path); }
 
 // A built agent `name` in `folder`, as frida-compile lays one out: the real
 // package.json beside it, a `<name>.ts` source, and a bundle holding
 // `module_text` and a source map naming that source and one package file.
 // Its stamp is written by the real write_stamp. Returns the `.js` path.
-std::string built_agent(const fs::path& folder, const std::string& name, const std::string& module_text) {
-    fs::copy_file(repo_root() / "tools" / "ch_mcp" / "agent" / "package.json", folder / "package.json",
-                  fs::copy_options::overwrite_existing);
-    write_text(folder / (name + ".ts"), "// " + name + "\n");
+std::string built_agent(const std::string& folder, const std::string& name, const std::string& module_text) {
+    write_session_text(join_folder(folder, "package.json"), hydra::read_file_text(real_agent_file("package.json")));
+    write_session_text(join_folder(folder, name + ".ts"), "// " + name + "\n");
     const std::string map =
         json{{"version", 3}, {"sources", {"node_modules/frida-il2cpp-bridge/dist/index.ts", name + ".ts"}},
              {"names", json::array()}, {"mappings", ""}}
@@ -117,10 +133,10 @@ std::string built_agent(const fs::path& folder, const std::string& name, const s
     const std::string bundle = "\xF0\x9F\x93\xA6\n" + std::to_string(module_text.size()) + " " + js_name + "\n" +
                                std::to_string(map.size()) + " " + js_name + ".map\n" + "\xE2\x9C\x84\n" +
                                module_text + "\n\xE2\x9C\x84\n" + map;
-    const fs::path js = folder / (name + ".js");
-    write_text(js, bundle);
-    write_stamp(utf8(js));
-    return utf8(js);
+    const std::string js = join_folder(folder, name + ".js");
+    write_session_text(js, bundle);
+    write_stamp(js);
+    return js;
 }
 
 // The run agent: on its start message it sends `kept` in order (a `send`
@@ -170,11 +186,11 @@ std::string reply_module(const std::vector<json>& replies) {
 class Child {
 public:
     Child() {
-        const fs::path self(hydra::utf8_to_wide(hydra::exe_path_utf8()));
-        exe_ = self.parent_path() / kChildExeName;
+        const std::string self = hydra::exe_path_utf8();
+        exe_ = join_folder(hydra::parent_folder(self), hydra::wide_to_utf8(kChildExeName));
         std::error_code ec;
-        fs::copy_file(self, exe_, fs::copy_options::overwrite_existing, ec);
-        REQUIRE_MESSAGE(fs::exists(exe_), std::string("copying the test exe to ") + utf8(exe_) + " failed");
+        fs::copy_file(os_path(self), os_path(exe_), fs::copy_options::overwrite_existing, ec);
+        REQUIRE_MESSAGE(exists(exe_), std::string("copying the test exe to ") + exe_ + " failed");
 
         SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
         HANDLE in_read = nullptr, out_write = nullptr;
@@ -186,7 +202,7 @@ public:
         SetEnvironmentVariableW(kChildEnv, L"1");
         try {
             process_ = static_cast<HANDLE>(hydra::app::start_child_process(
-                exe_.wstring(), {L"--test-case=" + hydra::utf8_to_wide(kChildCase)}, &stdio));
+                hydra::utf8_to_wide(exe_), {L"--test-case=" + hydra::utf8_to_wide(kChildCase)}, &stdio));
         } catch (...) {
             process_ = nullptr;
         }
@@ -212,7 +228,7 @@ public:
     }
 
     std::uint32_t pid() const { return pid_; }
-    std::string name() const { return utf8(exe_.filename()); }
+    std::string name() const { return hydra::wide_to_utf8(kChildExeName); }
     HANDLE process() const { return process_; }
 
 private:
@@ -241,7 +257,7 @@ private:
         return ended_;
     }
 
-    fs::path exe_;
+    std::string exe_;
     HANDLE process_ = nullptr;
     HANDLE in_write_ = nullptr;
     HANDLE out_read_ = nullptr;
@@ -264,7 +280,7 @@ struct Lines {
     }
 };
 
-bool contains(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+bool has_part(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
 
 LiveSessionOptions live_options(const std::string& agent, const std::string& log, const Child& child, Lines& out) {
     LiveSessionOptions o;
@@ -300,9 +316,9 @@ TEST_CASE("run_agent detaches after a normal end") {
     CHECK_FALSE(ends_run(msgs[0]["payload"]).has_value());
     CHECK(ends_run(msgs[1]["payload"]) == EndReason::done);
     Child child;
-    const fs::path dir = case_folder("normal_end");
+    const std::string dir = case_folder("normal_end");
     const std::string agent = built_agent(dir, "trace", replay_module(msgs));
-    const std::string log = utf8(dir / "out.jsonl");
+    const std::string log = join_folder(dir, "out.jsonl");
     Lines out;
     const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run, log, json::object(), out.sink());
     CHECK(r.reason == EndReason::done);
@@ -317,11 +333,11 @@ TEST_CASE("run_agent detaches after a normal end") {
 
 TEST_CASE("run_agent posts the start message with the cap and the agent's own settings") {
     Child child;
-    const fs::path dir = case_folder("start_message");
+    const std::string dir = case_folder("start_message");
     const std::string agent = built_agent(dir, "clock", replay_module({}, true));
     Lines out;
     const json settings = {{"every_ms", 250}, {"type", "not this"}, {"cap_s", -1}};
-    const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run, utf8(dir / "out.jsonl"),
+    const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run, join_folder(dir, "out.jsonl"),
                                   settings, out.sink());
     REQUIRE(r.reason == EndReason::done);
     REQUIRE(r.payloads.size() == 1);
@@ -336,9 +352,9 @@ TEST_CASE("run_agent detaches after the cap") {
     // One real clock sample; a sample ends no run, so the wait runs to the cap.
     const std::vector<json> first = {recorded("2026-10-28-l2", "clock.jsonl").at(0)};
     Child child;
-    const fs::path dir = case_folder("cap");
+    const std::string dir = case_folder("cap");
     const std::string agent = built_agent(dir, "clock", replay_module(first));
-    const std::string log = utf8(dir / "out.jsonl");
+    const std::string log = join_folder(dir, "out.jsonl");
     Lines out;
     const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kShortCap, ends_run, log, json::object(), out.sink());
     CHECK(r.reason == EndReason::cap);
@@ -348,17 +364,17 @@ TEST_CASE("run_agent detaches after the cap") {
     CHECK(payloads_of(read_log(log)) == r.payloads);
     // One line, naming the cap that passed and how many messages came.
     REQUIRE(out.lines.size() == 1);
-    CHECK(contains(out.lines[0], kShortCap.name));
-    CHECK(contains(out.lines[0], std::to_string(r.payloads.size()) + (r.payloads.size() == 1 ? " message seen" : " messages seen")));
+    CHECK(has_part(out.lines[0], kShortCap.name));
+    CHECK(has_part(out.lines[0], std::to_string(r.payloads.size()) + (r.payloads.size() == 1 ? " message seen" : " messages seen")));
 }
 
 TEST_CASE("run_agent attaches by process name") {
     Child child;
-    const fs::path dir = case_folder("by_name");
+    const std::string dir = case_folder("by_name");
     const std::string agent = built_agent(dir, "state", reply_module({}) + "send({ done: true, pid: Process.id });\n");
     Lines out;
     const RunResult r = run_agent(agent, AttachTarget{child.name(), std::nullopt}, kRunCap, ends_run,
-                                  utf8(dir / "out.jsonl"), json::object(), out.sink());
+                                  join_folder(dir, "out.jsonl"), json::object(), out.sink());
     REQUIRE(r.reason == EndReason::done);
     REQUIRE(r.payloads.size() == 1);
     CHECK(r.payloads[0]["pid"] == child.pid());
@@ -372,10 +388,10 @@ TEST_CASE("an agent error ends the run and is kept") {
     std::vector<json> kept = error_msgs;
     kept.push_back(recorded("2026-10-28-l2", "clock.jsonl").at(0));
     Child child;
-    const fs::path dir = case_folder("agent_error");
+    const std::string dir = case_folder("agent_error");
     const std::string agent = built_agent(dir, "kit", replay_module(kept));
     Lines out;
-    const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run, utf8(dir / "out.jsonl"),
+    const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run, join_folder(dir, "out.jsonl"),
                                   json::object(), out.sink());
     CHECK(r.reason == EndReason::agent_error);
     // The agent's own error text is kept, and the later sample does not
@@ -388,10 +404,10 @@ TEST_CASE("a script exception ends the run") {
     // A real script error: the kit agent's JavaScript threw inside the game.
     const std::vector<json> thrown = recorded("2026-10-31-ls-d1a-run1", "kit-1.jsonl");
     Child child;
-    const fs::path dir = case_folder("script_error");
+    const std::string dir = case_folder("script_error");
     const std::string agent = built_agent(dir, "kit", replay_module(thrown));
     Lines out;
-    const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run, utf8(dir / "out.jsonl"),
+    const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run, join_folder(dir, "out.jsonl"),
                                   json::object(), out.sink());
     CHECK(r.reason == EndReason::script_error);
     REQUIRE(r.error.has_value());
@@ -403,9 +419,9 @@ TEST_CASE("no message is written after the run ends") {
     // A real trace run that ends on its done message.
     const std::vector<json> msgs = recorded("2026-10-28-l3", "trace-ew-count.jsonl");
     Child child;
-    const fs::path dir = case_folder("after_end");
+    const std::string dir = case_folder("after_end");
     const std::string agent = built_agent(dir, "trace", replay_module(msgs));
-    const std::string log = utf8(dir / "out.jsonl");
+    const std::string log = join_folder(dir, "out.jsonl");
     Lines out;
     const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run, log, json::object(), out.sink());
     REQUIRE(r.reason == EndReason::done);
@@ -413,7 +429,7 @@ TEST_CASE("no message is written after the run ends") {
     // The run is over and detached: a second run on the same child writes
     // its own log, and the first log has not grown.
     const RunResult again = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run,
-                                      utf8(dir / "out2.jsonl"), json::object(), out.sink());
+                                      join_folder(dir, "out2.jsonl"), json::object(), out.sink());
     CHECK(again.reason == EndReason::done);
     CHECK(fs::file_size(hydra::os_path(log)) == size);
     CHECK(read_log(log) == msgs);
@@ -423,11 +439,11 @@ TEST_CASE("no message is written after the run ends") {
 
 TEST_CASE("a live read returns as soon as the reply comes, far inside its cap") {
     Child child;
-    const fs::path dir = case_folder("wakes");
+    const std::string dir = case_folder("wakes");
     const json state = {{"found", true}, {"songTime", 3.5}};
     const std::string agent = built_agent(dir, "state", reply_module({state}));
     Lines out;
-    LiveSession s(live_options(agent, utf8(dir / "out.jsonl"), child, out));
+    LiveSession s(live_options(agent, join_folder(dir, "out.jsonl"), child, out));
     const auto began = std::chrono::steady_clock::now();
     CHECK(s.start(kRunCap) == state);
     const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
@@ -438,24 +454,23 @@ TEST_CASE("a live read returns as soon as the reply comes, far inside its cap") 
 
 TEST_CASE("a stale or missing agent is refused before attaching") {
     // A copy of a real agent source, built, stamped, then edited.
-    const fs::path dir = case_folder("refusal");
+    const std::string dir = case_folder("refusal");
     const std::string agent = built_agent(dir, "clock", replay_module({}, true));
-    fs::copy_file(repo_root() / "tools" / "ch_mcp" / "agent" / "clock.ts", dir / "clock.ts",
-                  fs::copy_options::overwrite_existing);
+    write_session_text(join_folder(dir, "clock.ts"), hydra::read_file_text(real_agent_file("clock.ts")));
     write_stamp(agent);
     CHECK_FALSE(check_agent(agent).has_value());
     {
-        std::ofstream f(dir / "clock.ts", std::ios::binary | std::ios::app);
+        std::ofstream f(os_path(join_folder(dir, "clock.ts")), std::ios::binary | std::ios::app);
         f << "// an edit after the build\n";
     }
     const std::optional<std::string> stale = check_agent(agent);
     REQUIRE(stale.has_value());
-    CHECK(contains(*stale, "clock.ts"));
-    CHECK(contains(*stale, "npm run"));
+    CHECK(has_part(*stale, "clock.ts"));
+    CHECK(has_part(*stale, "npm run"));
 
     // The refusal comes before any attach: no pid is given and no process
     // runs by that name, so a run that tried to attach would end not running.
-    const std::string log = utf8(dir / "out.jsonl");
+    const std::string log = join_folder(dir, "out.jsonl");
     const AttachTarget nowhere{"no process has this name.exe", std::nullopt};
     Lines out;
     const RunResult r = run_agent(agent, nowhere, kRunCap, ends_run, log, json::object(), out.sink());
@@ -478,11 +493,11 @@ TEST_CASE("a stale or missing agent is refused before attaching") {
     }
     CHECK_FALSE(fs::exists(hydra::os_path(log)));
 
-    fs::remove(fs::path(hydra::os_path(agent)));
+    fs::remove(os_path(agent));
     const std::optional<std::string> missing = check_agent(agent);
     REQUIRE(missing.has_value());
     CHECK(*missing != *stale);
-    CHECK(contains(*missing, agent));
+    CHECK(has_part(*missing, agent));
     Lines out2;
     CHECK(run_agent(agent, nowhere, kRunCap, ends_run, log, json::object(), out2.sink()).reason ==
           EndReason::refused_agent);
@@ -502,7 +517,7 @@ const json kMenu = {{"found", false}, {"reason", "no live GameManager"}, {"destr
 
 struct Live {
     Child child;
-    fs::path dir;
+    std::string dir;
     std::string agent;
     std::string log;
     Lines out;
@@ -511,7 +526,7 @@ struct Live {
     Live(const std::string& name, const std::vector<json>& replies) {
         dir = case_folder(name);
         agent = built_agent(dir, "state", reply_module(replies));
-        log = utf8(dir / "out.jsonl");
+        log = join_folder(dir, "out.jsonl");
         session = std::make_unique<LiveSession>(live_options(agent, log, child, out));
     }
     // The log, read after detach (which waits for the writer).
@@ -586,11 +601,11 @@ TEST_CASE("start with no first reply fails on the cap and detaches") {
         FAIL("start returned");
     } catch (const AttachFailed& e) {
         CHECK(e.reason() == EndReason::cap);
-        CHECK(contains(e.what(), kShortCap.name));
-        CHECK(contains(e.what(), "detached"));
+        CHECK(has_part(e.what(), kShortCap.name));
+        CHECK(has_part(e.what(), "detached"));
     }
     CHECK_FALSE(t.session->alive());
-    CHECK(contains(t.session->detach(), "already detached"));
+    CHECK(has_part(t.session->detach(), "already detached"));
 }
 
 TEST_CASE("read returns the next reply and the log holds it") {
@@ -608,8 +623,8 @@ TEST_CASE("a read with no reply names the cap") {
         FAIL("read returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::cap);
-        CHECK(contains(e.what(), "the read"));
-        CHECK(contains(e.what(), kShortCap.name));
+        CHECK(has_part(e.what(), "the read"));
+        CHECK(has_part(e.what(), kShortCap.name));
         CHECK_FALSE(e.reply().has_value());
     }
     CHECK(t.session->alive());
@@ -642,8 +657,8 @@ TEST_CASE("a request with no reply names its type and the cap") {
         FAIL("request returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::cap);
-        CHECK(contains(e.what(), "the press request"));
-        CHECK(contains(e.what(), kShortCap.name));
+        CHECK(has_part(e.what(), "the press request"));
+        CHECK(has_part(e.what(), kShortCap.name));
     }
 }
 
@@ -665,7 +680,7 @@ TEST_CASE("an agent error fails the read and carries its whole reply") {
         FAIL("read returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::agent_error);
-        CHECK(contains(e.what(), error_reply["error"].get<std::string>()));
+        CHECK(has_part(e.what(), error_reply["error"].get<std::string>()));
         REQUIRE(e.reply().has_value());
         CHECK(*e.reply() == error_reply);
     }
@@ -682,7 +697,7 @@ TEST_CASE("a script exception fails the read") {
         FAIL("read returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::script_error);
-        CHECK(contains(e.what(), thrown["description"].get<std::string>()));
+        CHECK(has_part(e.what(), thrown["description"].get<std::string>()));
         CHECK_FALSE(e.reply().has_value());
     }
 }
@@ -698,7 +713,7 @@ TEST_CASE("detach twice detaches once and reports the second") {
         FAIL("read returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::detached);
-        CHECK(contains(e.what(), "detached by the caller"));
+        CHECK(has_part(e.what(), "detached by the caller"));
     }
 }
 
@@ -708,9 +723,9 @@ TEST_CASE("detach after the process closed says it was gone") {
     Lines out;
     {
         Child child;
-        const fs::path dir = case_folder("gone");
+        const std::string dir = case_folder("gone");
         const std::string agent = built_agent(dir, "state", reply_module({kState}));
-        log = utf8(dir / "out.jsonl");
+        log = join_folder(dir, "out.jsonl");
         session = std::make_unique<LiveSession>(live_options(agent, log, child, out));
         session->start(kRunCap);
     }  // the child exits here
@@ -719,8 +734,8 @@ TEST_CASE("detach after the process closed says it was gone") {
     CHECK_THROWS_AS(session->read(limit("WORKER_EXIT_CAP_S")), ReadFailed);
     CHECK_FALSE(session->alive());
     REQUIRE(session->gone_reason().has_value());
-    CHECK(contains(*session->gone_reason(), "session detached: "));
-    CHECK(contains(session->detach(), "already gone: session detached: "));
+    CHECK(has_part(*session->gone_reason(), "session detached: "));
+    CHECK(has_part(session->detach(), "already gone: session detached: "));
 }
 
 TEST_CASE("a pid attaches to that process") {
@@ -735,11 +750,11 @@ TEST_CASE("a pid that is not running names the pid") {
         Child child;
         pid = child.pid();
     }
-    const fs::path dir = case_folder("dead_pid");
+    const std::string dir = case_folder("dead_pid");
     const std::string agent = built_agent(dir, "state", reply_module({kState}));
     LiveSessionOptions o;
     o.agent_path = agent;
-    o.log_path = utf8(dir / "out.jsonl");
+    o.log_path = join_folder(dir, "out.jsonl");
     o.target.pid = pid;
     o.log_writer_cap = limit("LOG_WRITER_CAP_S");
     LiveSession s(o);
@@ -748,7 +763,7 @@ TEST_CASE("a pid that is not running names the pid") {
         FAIL("start returned");
     } catch (const AttachFailed& e) {
         CHECK(e.reason() == EndReason::not_running);
-        CHECK(contains(e.what(), "process " + std::to_string(pid) + " is not running"));
+        CHECK(has_part(e.what(), "process " + std::to_string(pid) + " is not running"));
     }
     CHECK(s.detach() == "nothing attached");
 }
@@ -773,7 +788,7 @@ TEST_CASE("read before start says nothing is attached") {
         FAIL("read returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::detached);
-        CHECK(contains(e.what(), "not attached"));
+        CHECK(has_part(e.what(), "not attached"));
     }
     CHECK(t.session->detach() == "nothing attached");
 }

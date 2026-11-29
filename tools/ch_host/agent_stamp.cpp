@@ -65,7 +65,7 @@ std::string base_name(const std::string& path) {
 
 bool is_file(const fs::path& p) {
     std::error_code ec;
-    return fs::is_regular_file(p, ec);
+    return fs::is_regular_file(hydra::os_path(p), ec);
 }
 
 // The SHA-256 of a file's bytes, as 64 lowercase hex digits.
