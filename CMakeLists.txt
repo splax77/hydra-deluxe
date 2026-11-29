@@ -1052,6 +1052,7 @@ add_executable(ch_host_tests EXCLUDE_FROM_ALL
     tools/ch_host/tests/test_front.cpp
     tools/ch_host/tests/test_session.cpp
     tools/ch_host/tests/test_tools.cpp
+    tools/ch_host/tests/test_kit_tools.cpp
     tools/ch_host/tests/test_game_files.cpp
     tools/ch_host/tests/test_sp_tools.cpp
     ${CH_HOST_SOURCES}
