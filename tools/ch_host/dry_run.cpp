@@ -145,7 +145,7 @@ int dry_run_command(const std::vector<std::string>& args) {
         } catch (const std::runtime_error& e) {
             throw PlayRefused(std::string(e.what()) + ", so a dry run has no cap; nothing started");
         }
-        const json play = kept_run_message(args);
+        const json play = kept_run_message(args, KeptStrengths::plain);
         const std::string in_path = hydra::join_folder(*out, "dry_run_input.json");
         const std::string tally_path = hydra::join_folder(*out, "dry_run.json");
         {

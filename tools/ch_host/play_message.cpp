@@ -540,7 +540,7 @@ std::string refusal_line(const std::string& text) {
     return text.compare(0, mark.size(), mark) == 0 ? text : mark + text;
 }
 
-json kept_run_message(const std::vector<std::string>& args) {
+json kept_run_message(const std::vector<std::string>& args, KeptStrengths strengths) {
     const auto schedule_path = arg_of(args, "--schedule");
     const auto kit_log = arg_of(args, "--kit-log");
     const auto path_index = arg_of(args, "--path-index");
@@ -551,11 +551,12 @@ json kept_run_message(const std::vector<std::string>& args) {
     const json schedule = read_json(*schedule_path);
     if (auto r = path_refusal(schedule, *schedule_path, std::stoi(*path_index))) throw PlayRefused(*r);
     if (auto r = speed_refusal(schedule, *schedule_path, std::stoi(*speed))) throw PlayRefused(*r);
-    const std::vector<PlanPress> plan = press_plan(schedule, *schedule_path);
+    std::vector<PlanPress> plan = press_plan(schedule, *schedule_path);
+    // A press with no dynamics is pressed plain (play_entries).
+    if (strengths == KeptStrengths::plain)
+        for (PlanPress& p : plan) p.dynamics.clear();
     const json facts = read_json(kit_facts_path());
     const std::vector<Binding> bindings = setup_bindings(setup_reply_in_kit_log(*kit_log));
-    // No kept kit log holds a read of the engine's dynamics threshold, so a
-    // schedule with a ghost is refused by pad_axis.
     const json entries = play_entries(plan, facts, bindings, std::nullopt);
     json message = play_message(entries, facts, bindings, std::nullopt, read_play_limits(run_limits_path(), schedule));
     message["pad_path"] = pad_path_in_kit_log(*kit_log);

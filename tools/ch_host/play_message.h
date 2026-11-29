@@ -177,7 +177,15 @@ nlohmann::json play_message(const nlohmann::json& entries, const nlohmann::json&
 // --schedule, --kit-log, --path-index and --speed: the refusals first, then
 // the presses, the bindings of the log's setup reply, and the pad path of
 // its play reply, as a dry run hands it to the scheduler. Throws PlayRefused.
-nlohmann::json kept_run_message(const std::vector<std::string>& args);
+// No kept run's files hold the engine's dynamics threshold, so with
+// KeptStrengths::from_dynamics a schedule with a ghost is refused by
+// pad_axis. KeptStrengths::plain presses every gem at the plain strength, as
+// frame_dry_run.py's message did (its chords carried no strengths, so
+// kit_tools.press_message pressed each one plain); the scheduler reads no
+// strength, so a dry run's tally is the same either way.
+enum class KeptStrengths { from_dynamics, plain };
+nlohmann::json kept_run_message(const std::vector<std::string>& args,
+                                KeptStrengths strengths = KeptStrengths::from_dynamics);
 
 // The line a command prints for a refusal: the text, with "refused: " in
 // front when it does not already start so.
