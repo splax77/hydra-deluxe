@@ -4,6 +4,9 @@
 // the hooks repo is (a gates folder with its hook folders, and the retired
 // hook folder beside it), because the real hooks repo is not on every
 // machine that runs the tests. Every file in it is input the real code reads.
+// The build-folder tests read a small git repo the test writes in the temp
+// folder instead, so the programs its CMakeLists.txt defines are known and
+// none of them is built.
 
 #include "doctest.h"
 
@@ -18,6 +21,7 @@
 #include "core/winstr.h"
 #include "handoff_test_util.h"
 #include "precheck/git_text.h"
+#include "precheck_fixture.h"
 #include "source_tree.h"
 #include "temp_util.h"
 
@@ -72,6 +76,35 @@ std::string git_show_path(const std::string& line) {
 }
 
 using hydra::starts_with;
+
+// The CMakeLists.txt the build-output tests' repo holds: one program on one
+// line, one whose sources start on the next line, one indented, one whose
+// only definition is a longer name, one commented out and one named by a
+// variable.
+const char kFixtureCMake[] =
+    "add_executable(judge_tool tools/judge_tool.cpp)\n"
+    "add_executable(judge_multi\n"
+    "    tools/judge_multi.cpp)\n"
+    "  add_executable(judge_indented tools/judge_indented.cpp)\n"
+    "add_executable(judge_long_lib tools/judge_long_lib.cpp)\n"
+    "# add_executable(judge_commented tools/judge_commented.cpp)\n"
+    "add_executable(${judge_var} ${judge_var_source})\n";
+
+// A git repo in the temp folder whose root holds only kFixtureCMake, with no
+// build folder: no program in it has been built. Every file in it is input
+// the real code reads.
+struct BuildRepo {
+    precheck_fixture::FixtureRepo repo{"pointers_judge_build", {{"CMakeLists.txt", kFixtureCMake}}};
+    HooksFolder hooks;
+    pointers::Places places() const { return {repo.dir, hooks.gates}; }
+    // The verdict on `name`, read from the repo root.
+    std::optional<std::string> judge(const std::string& name) const {
+        pointers::Judge j(places());
+        return j.judge(name, repo.dir);
+    }
+};
+
+const std::optional<std::string> kMissing("missing");
 
 }  // namespace
 
@@ -185,6 +218,52 @@ TEST_CASE("a folder holds only what sits below it, whatever the current folder i
     CHECK(pointers::inside(drive + "\\", elsewhere));
     CHECK(pointers::inside(cwd, hydra::join_folder(cwd, "note.md")));
     CHECK_FALSE(pointers::inside(cwd, cwd));
+}
+
+TEST_CASE("a program in the build folder is live when CMakeLists.txt defines it, built or not") {
+    BuildRepo r;
+    REQUIRE_FALSE(hydra::file_exists_utf8(hydra::join_folder(r.repo.dir, "build-cpp")));
+    CHECK_FALSE(r.judge("build-cpp\\Release\\judge_tool.exe").has_value());
+    CHECK_FALSE(r.judge("build-cpp/Release/judge_tool.exe").has_value());
+    CHECK_FALSE(r.judge(".\\build-cpp\\Release\\judge_tool.exe").has_value());
+    CHECK_FALSE(r.judge("./build-cpp/Release/judge_tool.exe").has_value());
+    CHECK_FALSE(r.judge("build-cpp\\Release\\judge_tool.exe:12").has_value());
+    CHECK_FALSE(r.judge("build-cpp\\Release\\judge_multi.exe").has_value());
+    CHECK_FALSE(r.judge("build-cpp\\Release\\judge_indented.exe").has_value());
+}
+
+TEST_CASE("a program in the build folder whose target CMakeLists.txt does not define is missing") {
+    BuildRepo r;
+    CHECK(r.judge("build-cpp\\Release\\judge_gone.exe") == kMissing);
+    // A target named by a variable names no program.
+    CHECK(r.judge("build-cpp\\Release\\judge_var.exe") == kMissing);
+}
+
+TEST_CASE("a target defined only under a longer name does not make the shorter program live") {
+    BuildRepo r;
+    CHECK(r.judge("build-cpp\\Release\\judge_long.exe") == kMissing);
+}
+
+TEST_CASE("a commented-out add_executable line defines no program") {
+    BuildRepo r;
+    CHECK(r.judge("build-cpp\\Release\\judge_commented.exe") == kMissing);
+}
+
+TEST_CASE("a defined program under a misspelt or other configuration folder is missing") {
+    BuildRepo r;
+    CHECK(r.judge("build-cpp\\Relase\\judge_tool.exe") == kMissing);
+    CHECK(r.judge("build-cpp\\Debug\\judge_tool.exe") == kMissing);
+    CHECK(r.judge("build\\Release\\judge_tool.exe") == kMissing);
+}
+
+TEST_CASE("a file under the build folder that is not a program is judged as any other name") {
+    BuildRepo r;
+    // The target is defined, yet its other outputs are not live by it.
+    CHECK(r.judge("build-cpp\\Release\\judge_tool.pdb") == kMissing);
+    CHECK(r.judge("build-cpp\\Release\\judge_tool") == kMissing);
+    // Such a file on disk is live as written, the same as any other file.
+    precheck_fixture::write_fixture_file(r.repo.dir, "build-cpp/Release/judge_tool.pdb", "");
+    CHECK_FALSE(r.judge("build-cpp\\Release\\judge_tool.pdb").has_value());
 }
 
 TEST_CASE("a hook name is a bare script name in a hook script's language") {

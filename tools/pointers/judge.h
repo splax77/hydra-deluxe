@@ -10,6 +10,14 @@
 // on another machine; a file that merely ends the same way is a hint, never a
 // pass.
 //
+// A program in the build folder is live when the repo builds it, built yet or
+// not: a name "build-cpp\Release\<name>.exe" (a leading ".\" allowed, either
+// slash) is live when the repo root's CMakeLists.txt has a line that opens,
+// after blanks, with "add_executable(<name>" and the name ends there. That
+// file is the one place that says which programs the repo builds; a folder
+// holds only what has been built in it. A program whose target is gone is
+// missing.
+//
 // It knows nothing of the game and includes no engine header. Its git calls
 // go through precheck's launcher and git runner (precheck/git_text.h), which
 // need only hydra_platform.
@@ -79,12 +87,16 @@ private:
     const std::vector<std::pair<std::string, std::string>>& index();
     // Lower-case names of the files in the retired hook folder.
     const std::set<std::string>& old_names();
+    // The names of the programs the repo root's CMakeLists.txt defines, read
+    // once per Judge.
+    const std::set<std::string>& built_programs();
 
     Places places_;
     std::string hooks_root_;
     std::string old_hooks_;
     std::optional<std::vector<std::pair<std::string, std::string>>> index_;
     std::optional<std::set<std::string>> old_names_;
+    std::optional<std::set<std::string>> built_programs_;
     // (repo root, "<commit>:<path>") -> whether it opens.
     std::map<std::pair<std::string, std::string>, bool> opens_;
 };

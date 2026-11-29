@@ -1,7 +1,9 @@
-// The handoff checker's table mode (tools/handoff/handoff_table.h) on real
-// handoffs read out of this repo's history with `git show`, judged against
-// this repo. A case that needs a wrong row takes a real row and spoils one
-// thing in it, so every name the checker looks up is one a handoff wrote.
+// The handoff checker's table mode (tools/handoff/handoff_table.h) on
+// handoff text written below as the tests' input, judged against this repo.
+// The text holds prose and Claims rows taken word for word from older
+// handoffs, only the ones the tests check. A case that needs a wrong row
+// takes a row of that text and spoils one thing in it, so every name the
+// checker looks up is one a handoff wrote.
 
 #include "doctest.h"
 
@@ -20,22 +22,45 @@
 
 namespace {
 
-using handofftest::committed_handoff;
 using handofftest::replaced;
 using hydra::starts_with;
 
-// A handoff whose Claims table holds path, state and ruling rows.
-std::string docs_gaps_handoff() {
-    return committed_handoff(
-        "6d293a969c7196780f3ab9aadd1fcf7b02129ac3:docs/handoffs/2026-11-08-clone-hero-docs-gaps-handoff.md");
-}
+// A handoff whose Claims table holds path, state and ruling rows. Its prose
+// names the Clone Hero index page as well as its row.
+constexpr const char* kDocsGapsHandoff = R"md(# Handoff: find documentation missing from the Clone Hero pages (2026-11-08, session 31e4f22f-bf4a-4106-bbf3-bcd268d0d75e)
+
+## What is next
+
+1. **Read `docs/clone-hero/README.md`** for the four labels and how a block is shaped.
+
+## Claims
+
+| Kind | Value | Claim | How to check |
+|---|---|---|---|
+| path | `docs/clone-hero/README.md` | the index of the Clone Hero reference and its four labels | open it |
+| path | `docs/clone-hero/05-star-power.md` | SP-29 and SP-30 labelled Unknown, saying `0x20F4950` and `0x20F6FF0` are not listed | grep `SP-29`, `SP-30` |
+| path | `docs/clone-hero/03-timing.md` | TM-25 (window edge) and TM-50 (two-note press, live runs only) | grep `TM-25`, `TM-50` |
+| state | no page has been changed for this; the search has not started | as written | `git log -- docs/clone-hero` |
+| ruling | `31e4f22f-bf4a-4106-bbf3-bcd268d0d75e` | "are the facts actually unknown or did you never check what we already have documented?" | the transcript |
+)md";
 
 // A handoff whose Claims table holds branch and commit rows; every commit it
 // names has since been merged into main.
-std::string unknowns_handoff() {
-    return committed_handoff(
-        "18fc59cbb6b9e36ae597b738b98c3e4c68463df9:docs/handoffs/2026-11-08-clone-hero-unknowns-handoff.md");
-}
+constexpr const char* kUnknownsHandoff = R"md(# Handoff: checking every Unknown block of the Clone Hero reference
+
+## Claims
+
+| Kind | Value | Claim | How to check |
+|---|---|---|---|
+| branch | `claude/ch-unknowns-plan` | the reviewed, approved unknowns plan; not merged | `git log main..claude/ch-unknowns-plan` |
+| commit | `c9b45492d16588f4162ddd148e310f97f586df03` | the plan branch's tip; not on main, not pushed | `git branch --contains c9b45492d16588f4162ddd148e310f97f586df03` |
+| branch | `claude/ch-unk-w1` | W1 results (CR-03, CR-05, CR-07, CR-12, CR-17, CR-18, CR-24, CR-51), three passes, checked | `git log main..claude/ch-unk-w1` |
+| commit | `15bee3c0a18b1979521da0c7fe90cc531b30e790` | W1 tip; not on main | the checker |
+)md";
+
+std::string docs_gaps_handoff() { return kDocsGapsHandoff; }
+
+std::string unknowns_handoff() { return kUnknownsHandoff; }
 
 struct Run {
     int exit_code = 0;
