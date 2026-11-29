@@ -250,10 +250,10 @@ int dry_run_command(const std::vector<std::string>& args) {
                         ms_text(n["at_ms"]).c_str(), band.c_str());
         }
         std::printf("dry run: %d entries, %d sent, %d skipped, %zu past their band, stop %s, %d frames "
-                    "(the log's %d rows, played again %d times); tally in %s\n",
+                    "(rows in the log: %d; passes over it: %d); tally in %s\n",
                     t["entries"].get<int>(), t["sent"].get<int>(), t["skipped"].get<int>(), t["past_band_seqs"].size(),
                     t["stop"].dump().c_str(), t["frames"].get<int>(), t["log_frames"].get<int>(),
-                    t["loops"].get<int>(), tally_path.c_str());
+                    t["loops"].get<int>() + 1, tally_path.c_str());
         return 0;
     } catch (const std::exception& e) {
         std::printf("%s\n", refusal_line(e.what()).c_str());
