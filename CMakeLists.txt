@@ -1158,6 +1158,7 @@ add_library(hydra_precheck_lib STATIC
     tools/precheck/blind_kinds.cpp
     tools/precheck/blind_bars.cpp
     tools/precheck/blind_formats.cpp
+    tools/precheck/blind_find.cpp
     tools/precheck/blind_match.cpp
     tools/precheck/blind_checks.cpp
     tools/precheck/text.h
