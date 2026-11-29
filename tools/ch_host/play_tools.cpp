@@ -235,19 +235,10 @@ struct GameInputs {
     std::optional<int> threshold;
 };
 
-bool holds_ghost(const std::vector<PlanPress>& plan) {
-    for (const PlanPress& press : plan)
-        for (const std::string& d : press.dynamics)
-            if (d == "ghost") return true;
-    return false;
-}
-
-// `engine` is the address to read from when the caller found it already
-// (ch_run_chart's watch); without it the engine search runs here.
-GameInputs game_inputs(const std::vector<PlanPress>& plan, std::optional<std::uint64_t> engine = std::nullopt) {
+GameInputs game_inputs(const std::vector<PlanPress>& plan) {
     GameInputs in;
     try {
-        in.engine = engine ? *engine : find_engine_fresh(cap("ENGINE_SEARCH_CAP_S"));
+        in.engine = find_engine_fresh(cap("ENGINE_SEARCH_CAP_S"));
         if (holds_ghost(plan)) {
             const std::optional<AttachFacts> f = attach_facts();
             if (!f) throw GameMemoryError("no build read yet; call ch_attach first");
@@ -655,8 +646,7 @@ int game_song_speed(const json& facts) {
 }
 
 // The checks and the message, before anything starts. Throws PlayRefused.
-std::shared_ptr<PlayPlan> plan_play(const std::string& schedule_path, int path_index,
-                                    std::optional<std::uint64_t> engine = std::nullopt) {
+std::shared_ptr<PlayPlan> plan_play(const std::string& schedule_path, int path_index) {
     const json schedule = read_json(schedule_path);
     if (auto r = path_refusal(schedule, schedule_path, path_index)) throw PlayRefused(*r);
     const json facts = read_json(kit_facts_path());
@@ -668,7 +658,7 @@ std::shared_ptr<PlayPlan> plan_play(const std::string& schedule_path, int path_i
     pp->play_reply_cap = Cap{"the run's cap (song_length_ms + RUN_CAP_EXTRA_S)", limits.cap_ms / 1000.0};
     std::vector<Binding> bindings;
     for (const KitBinding& b : kit_bindings()) bindings.push_back({b.element_id, b.action_id});
-    const GameInputs game = game_inputs(pp->plan, engine);
+    const GameInputs game = game_inputs(pp->plan);
     const json entries = play_entries(pp->plan, facts, bindings, game.threshold);
     pp->message = play_message(entries, facts, bindings, game.engine, limits);
     return pp;
@@ -727,12 +717,17 @@ mcp::ToolResult play_chart(const json& args) {
 }
 
 mcp::ToolResult run_chart(const json&) {
-    // See the report of task NP-CH1-P1b: the attach, the song check, the kit
-    // setup for a run, the Star Power watch and the miss and hit traces have
-    // no C++ function a play tool can call yet.
+    // The Python's ch_run_chart ran the attach, the song check, the kit setup
+    // for a run, the Star Power watch, the pad read, the miss trace and, when
+    // asked, the hit trace, then the play. The watch has its owner
+    // (sp_watch.h's watch_for_run), and the pad read and the play are here.
+    // The attach and the kit setup live only inside the ch_attach and
+    // ch_kit_setup tools (read_tools.cpp and kit_tools.cpp declare no function
+    // for them), the song check's loaded_folder is in no header, and the miss
+    // and hit traces are not ported, so this refuses rather than skip a part.
     return mcp::ToolResult::ok(
-        "refused: ch_run_chart is not wired yet: the attach, the song check, the kit setup, the Star Power watch "
-        "and the miss and hit traces have no C++ function this tool can call; nothing started");
+        "refused: ch_run_chart is not wired yet: the attach, the song check, the kit setup and the miss and hit "
+        "traces have no C++ function this tool can call; nothing started");
 }
 
 std::vector<std::string> stop_lines() {

@@ -133,6 +133,10 @@ nlohmann::json entry_fields(const PlanPress& press);
 // file does not hold.
 double pad_axis(const nlohmann::json& facts, const std::string& dynamic, std::optional<int> threshold);
 
+// Whether any press of `plan` holds a ghost gem, so the play needs the
+// engine's dynamics threshold; play_chart.py's with_axes read it only then.
+bool holds_ghost(const std::vector<PlanPress>& plan);
+
 // The kit element each pad presses: the element `bindings` binds to the
 // pad's action in kit_facts.json. Throws PlayRefused naming a pad with no
 // action, or an action bound to no element or to two.

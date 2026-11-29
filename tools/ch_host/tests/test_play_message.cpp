@@ -5,6 +5,7 @@
 // Sun at 5000%, under hydra-data), and schedules `hydra_replay schedule`
 // writes from a corpus chart under testdata/input. No input is made up.
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -137,6 +138,20 @@ TEST_CASE("play_message carries the schedule's band, aim, window and order: the 
     }
     CHECK(entries == plan.size());
     CHECK(sent > 0);
+}
+
+TEST_CASE("the kept run R1 holds ghost gems, so its play reads the dynamics threshold; without them none is read") {
+    const std::string path = r1("schedule.json");
+    const std::vector<ch_host::PlanPress> plan = ch_host::press_plan(ch_host::read_json(path), path);
+    CHECK(ch_host::holds_ghost(plan));
+
+    // The same run's presses with every press that holds a ghost gem left out.
+    std::vector<ch_host::PlanPress> no_ghost;
+    for (const ch_host::PlanPress& p : plan)
+        if (std::find(p.dynamics.begin(), p.dynamics.end(), "ghost") == p.dynamics.end()) no_ghost.push_back(p);
+    REQUIRE(!no_ghost.empty());
+    REQUIRE(no_ghost.size() < plan.size());
+    CHECK_FALSE(ch_host::holds_ghost(no_ghost));
 }
 
 TEST_CASE("play_message carries the schedule's band, aim, window and order: a corpus chart") {
