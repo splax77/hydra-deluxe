@@ -1,4 +1,5 @@
 #include "app/path_view.h"
+#include "app/activation_number.h"
 #include "app/config.h"  // Settings::search_depth_mode, bars_text, score_range_text
 #include "app/display_format.h"
 #include "app/preview_view.h"  // song_fraction, has_song_length
@@ -293,8 +294,6 @@ std::optional<WindowRowView> early_fill_window_view(const Activation& act,
 }
 
 }  // namespace
-
-int activation_number(size_t position) { return static_cast<int>(position) + 1; }
 
 // `record` is unused; the parameter stays so the callers keep their shape.
 ActivationsView build_activations(const Path& path, const HydraRecord& /*record*/,

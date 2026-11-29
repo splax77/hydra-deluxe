@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "app/display_format.h"  // format_duration
-#include "app/path_view.h"       // activation_number
+#include "app/activation_number.h"
 #include "core/model.h"   // sp_ready_tick
 #include "core/timing.h"  // kSpActivationBars
 #include "imgui_internal.h"  // IM_PI

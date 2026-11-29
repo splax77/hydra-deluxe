@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "app/activation_number.h"  // ActivationRowView::number; callers of this header use it too
 #include "core/model.h"
 #include "core/note_window.h"  // ChordTimes
 #include "core/rules.h"
@@ -167,12 +168,6 @@ struct WindowRowView {
 // The words the overlap note (WindowRowView::overlap_note) starts with, taken
 // from the user's own words for a squeeze the overlap check marks short.
 inline constexpr const char* kOverlapFailureNote = "Short by the overlap failure:";
-
-// The number an activation shows on screen, from its `position` (from 0) in a
-// path's activations. Every screen, tool line and test that names an
-// activation by number asks this, so the screen and the files never count
-// apart (files keep the position).
-int activation_number(size_t position);
 
 // One activation as the Paths tab lists it: a one-line row, and what the row
 // shows when it is opened.

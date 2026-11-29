@@ -7,7 +7,8 @@
 #include <set>
 #include <stdexcept>
 
-#include "app/path_view.h"       // activation_number, the number a screen shows
+#include "app/activation_number.h"  // the number a screen shows
+#include "app/path_view.h"       // squeeze_badge_words, the word a badge says
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
 #include "core/pad_order.h"       // pad_press_order_failure (TM-50)
 #include "core/scoring.h"         // sqout_late_notes

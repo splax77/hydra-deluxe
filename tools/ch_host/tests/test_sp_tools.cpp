@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "app/activation_number.h"
 #include "app/launch_program.h"
 #include "core/winstr.h"
 #include "doctest.h"
@@ -80,7 +81,7 @@ TEST_CASE("each activation the rows show starts on a set flag after a clear one 
     REQUIRE_FALSE(acts.empty());
     for (std::size_t n = 0; n < acts.size(); ++n) {
         const sp::Activation& a = acts[n];
-        CHECK(a.number == static_cast<int>(n) + 1);
+        CHECK(a.number == hydra::app::activation_number(n));
         CHECK(sp::is_active(rows[a.flip_row]));
         if (a.flip_row > 0) CHECK_FALSE(sp::is_active(rows[a.flip_row - 1]));
         const std::size_t end = a.drop_row ? *a.drop_row : rows.size();

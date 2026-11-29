@@ -12,7 +12,7 @@
 
 #include "json.hpp"
 
-#include "app/path_view.h"  // activation_number
+#include "app/activation_number.h"
 #include "core/model.h"        // timing_within_limit
 #include "core/note_window.h"  // kWindowBackMs
 #include "core/timing.h"
