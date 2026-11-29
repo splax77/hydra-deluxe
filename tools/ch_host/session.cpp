@@ -14,6 +14,7 @@
 #include <thread>
 #include <utility>
 
+#include "agent_stamp.h"
 #include "core/winstr.h"
 
 namespace ch_host {
@@ -187,6 +188,7 @@ std::string end_reason_text(EndReason reason) {
         case EndReason::cap: return "cap";
         case EndReason::detached: return "detached";
         case EndReason::not_running: return "not running";
+        case EndReason::refused_agent: return "refused agent";
     }
     return "unknown";
 }
@@ -266,6 +268,14 @@ void run_on_detached(FridaSession*, FridaSessionDetachReason reason, FridaCrash*
 RunResult run_agent(const std::string& agent_path, const AttachTarget& target, const Cap& cap,
                     const OnPayload& on_payload, const std::string& log_path, const nlohmann::json& start,
                     const OutLine& out) {
+    if (const std::optional<std::string> refusal = check_agent(agent_path)) {
+        out(*refusal);
+        RunResult refused;
+        refused.reason = EndReason::refused_agent;
+        refused.cap = cap;
+        refused.error = *refusal;
+        return refused;
+    }
     const std::string source = hydra::read_file_text(agent_path);
 
     Link link;
@@ -529,6 +539,8 @@ nlohmann::json LiveSession::start(const Cap& cap) {
         if (state_->attached_once) throw std::logic_error("this LiveSession has already attached once");
         state_->attached_once = true;
     }
+    if (const std::optional<std::string> refusal = check_agent(options_.agent_path))
+        throw AttachFailed(EndReason::refused_agent, *refusal);
     const std::string source = hydra::read_file_text(options_.agent_path);
     Link link;
     std::string why;

@@ -43,6 +43,7 @@ enum class EndReason {
     cap,            // the cap passed before the agent finished
     detached,       // the process closed or Frida dropped the session
     not_running,    // nothing to attach to
+    refused_agent,  // the agent's build stamp is stale or missing (agent_stamp.h)
 };
 
 std::string end_reason_text(EndReason reason);
@@ -79,9 +80,12 @@ using OnPayload = std::function<std::optional<EndReason>(const nlohmann::json& p
 // and writes every message to `log_path`, one JSON line each. `on_payload`
 // sees each payload; when it returns an end reason the run ends. `start`
 // holds the agent's own settings: they ride in the start message beside its
-// `type` and `cap_s` (the cap's seconds), which they cannot replace. A target
-// that is not running returns EndReason::not_running and says so through
-// `out`; any other Frida failure throws std::runtime_error after detaching.
+// `type` and `cap_s` (the cap's seconds), which they cannot replace. An agent
+// check_agent refuses returns EndReason::refused_agent with the refusal as
+// its error, and says it through `out`, before anything attaches or any log
+// opens. A target that is not running returns EndReason::not_running and
+// says so through `out`; any other Frida failure throws std::runtime_error
+// after detaching.
 RunResult run_agent(const std::string& agent_path, const AttachTarget& target, const Cap& cap,
                     const OnPayload& on_payload, const std::string& log_path,
                     const nlohmann::json& start, const OutLine& out);
@@ -141,7 +145,9 @@ public:
     LiveSession& operator=(const LiveSession&) = delete;
 
     // Attaches, loads the agent and returns its reply to the first read,
-    // waiting at most `cap`. Throws AttachFailed. One LiveSession attaches
+    // waiting at most `cap`. Throws AttachFailed; an agent check_agent
+    // refuses throws it with EndReason::refused_agent and the refusal line
+    // as its text, before anything attaches or the log opens. One LiveSession attaches
     // once; a second start() throws std::logic_error. A Frida failure that
     // is not a missing process or a bad agent throws std::runtime_error.
     nlohmann::json start(const Cap& cap);
