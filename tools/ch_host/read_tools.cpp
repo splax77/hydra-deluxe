@@ -1,5 +1,5 @@
 // ch_attach, ch_detach, ch_state and ch_snapshot, ported from
-// tools/ch_mcp/frida_tools.py, and the shared state read_tools.h gives the
+// tools/ch_mcp/frida_tools.py (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py), and the shared state read_tools.h gives the
 // other tool files.
 //
 // ch_attach reads the game's version from its version.json, the build number
@@ -33,16 +33,16 @@ using nlohmann::json;
 namespace {
 
 // The block of a state read agent/menu.ts sends; ch_menu prints it, so the
-// field lines leave it out (frida_tools.py's MENU_BLOCK).
+// field lines leave it out (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) MENU_BLOCK).
 constexpr const char* kMenuBlock = "menu";
-// The compiled state agent, in the agent folder (frida_tools.py's STATE_AGENT_FILE).
+// The compiled state agent, in the agent folder (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) STATE_AGENT_FILE).
 constexpr const char* kStateAgentFile = "state.js";
-// The game's own version file, under the game folder (build_facts.py's _VERSION_REL).
+// The game's own version file, under the game folder (build_facts.py's (removed; git show b205e16ed:tools/ch_mcp/build_facts.py) _VERSION_REL).
 constexpr const char* kVersionRel = "Clone Hero_Data/version.json";
 // The bit of the engine's flags word that SC-16 in docs/clone-hero/06-scoring.md
-// asks about (frida_tools.py's DYNAMICS_STOP_BIT).
+// asks about (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) DYNAMICS_STOP_BIT).
 constexpr std::uint32_t kDynamicsStopBit = 0x10;
-// The dynamic word play_message's pad_axis takes for a ghost (kit_tools.py's DYNAMIC_GHOST).
+// The dynamic word play_message's pad_axis takes for a ghost (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) DYNAMIC_GHOST).
 constexpr const char* kDynamicGhost = "ghost";
 
 // The word state_words gives a song whose clock is moving.
@@ -61,7 +61,7 @@ std::string join_lines(const std::vector<std::string>& lines) {
     return text;
 }
 
-// `lines`, then anything the live agent said meanwhile (frida_tools.py's _reply).
+// `lines`, then anything the live agent said meanwhile (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) _reply).
 std::string reply_text(std::vector<std::string> lines) {
     lines.insert(lines.end(), said.begin(), said.end());
     said.clear();
@@ -101,7 +101,7 @@ std::string current_version() {
     return data["version"].get<std::string>();
 }
 
-// One state read, or nullopt with the reason in `lines` (frida_tools.py's _read).
+// One state read, or nullopt with the reason in `lines` (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) _read).
 std::optional<json> read_locked(std::vector<std::string>& lines) {
     if (!alive_locked()) {
         std::string why;
@@ -124,7 +124,7 @@ std::optional<json> read_locked(std::vector<std::string>& lines) {
 }
 
 // The engine's flags word and dynamics threshold as lines, then the ghost
-// value pad_axis gives for that threshold (frida_tools.py's engine_lines).
+// value pad_axis gives for that threshold (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) engine_lines).
 std::vector<std::string> engine_lines(std::uint32_t flags, std::uint32_t threshold, std::uint64_t threshold_offset) {
     std::vector<std::string> lines = {
         "flags word: " + hex(flags) + " (OFF_FLAGS)",
@@ -140,7 +140,7 @@ std::vector<std::string> engine_lines(std::uint32_t flags, std::uint32_t thresho
 }
 
 // engine_lines from a fresh read of the engine, or one line saying why there
-// was none (frida_tools.py's _engine_read_lines). The search waits for a
+// was none (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) _engine_read_lines). The search waits for a
 // moving clock, so a song that is not playing is never searched.
 std::vector<std::string> engine_read_lines(const json& snapshot) {
     const std::string word = state_words(&snapshot, true);

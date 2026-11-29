@@ -1,6 +1,6 @@
 // The clock run's summary and the note trace's core. See trace_tools.h; the
-// Python it replaces is summarize_clock in tools/ch_mcp/frida_attach.py and
-// tools/ch_mcp/trace_hits.py.
+// Python it replaces is summarize_clock in tools/ch_mcp/frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/frida_attach.py) and
+// tools/ch_mcp/trace_hits.py (removed; git show b205e16ed:tools/ch_mcp/trace_hits.py).
 //
 // run_agent (session.h) collects a run's payloads. A clock sample is a
 // payload carrying `songTime`; agent/clock.ts owns its shape. A trace call is
@@ -555,7 +555,7 @@ std::string note_counts(const std::string& replay_exe, const std::string& trace_
 namespace {
 
 constexpr const char* kAgentFile = "trace.js";
-// trace_hits.py's MODE_ARGS: trace.ts sends each call with its arguments.
+// trace_hits.py's (removed; git show b205e16ed:tools/ch_mcp/trace_hits.py) MODE_ARGS: trace.ts sends each call with its arguments.
 constexpr const char* kModeArgs = "args";
 const char* const kNoTraceStarted = "no trace started";
 const char* const kTraceRunning = "a trace is already running; call ch_trace_stop first";

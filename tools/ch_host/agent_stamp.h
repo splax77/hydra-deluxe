@@ -1,6 +1,7 @@
-// The build stamp of a compiled Frida agent, ported from
-// tools/ch_mcp/build_stamp.py, and the refusal of a stale or missing agent
-// before any attach.
+// The build stamp of a compiled Frida agent, and the refusal of a stale or
+// missing agent before any attach. The agent build scripts in
+// tools/ch_mcp/agent/package.json write the stamp through `ch_host
+// write-stamp` (main.cpp), which calls write_stamp.
 //
 // Why: a built agent (`tools/ch_mcp/agent/<name>.js`) is untracked and built
 // by hand, so a run could load a `.js` older than the `.ts` it came from and

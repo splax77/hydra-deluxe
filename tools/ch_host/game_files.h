@@ -6,7 +6,7 @@
 // its [game] section at a time. The registry key is exported into a backup
 // folder before a run and put back after it.
 //
-// Port of tools/ch_mcp/game_files.py (task NP-CH1-H1).
+// Port of tools/ch_mcp/game_files.py (removed; git show b205e16ed:tools/ch_mcp/game_files.py) (task NP-CH1-H1).
 
 #pragma once
 
@@ -72,7 +72,7 @@ void set_game_setting(const std::string& path, const std::string& key, const std
 // readers disagree on which of two wins. A file with no title line gets one,
 // under its [song] header when it has one. Every other byte stays. Throws
 // SettingNotFound when the file has no song section, std::runtime_error when
-// it cannot be read or written. Port of tools/ch_mcp/game_files.py's
+// it cannot be read or written. Port of tools/ch_mcp/game_files.py (removed; git show b205e16ed:tools/ch_mcp/game_files.py)'s
 // set_song_title.
 void set_song_title(const std::string& folder, const std::function<std::string(const std::string&)>& title_for);
 

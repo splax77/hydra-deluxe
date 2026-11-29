@@ -128,7 +128,7 @@ bool has_mapped_bindings(const json& reply) {
 
 std::vector<Binding> setup_bindings(const json& setup_reply) {
     // Only an enabled map's bindings fire in the game, so only they count, as
-    // kit_tools.py's binding_problems counts them.
+    // kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) binding_problems counts them.
     std::vector<Binding> out;
     if (setup_reply.contains("maps") && setup_reply["maps"].is_array())
         for (const json& m : setup_reply["maps"]) {
@@ -530,7 +530,7 @@ std::optional<std::string> arg_of(const std::vector<std::string>& args, const ch
 
 namespace {
 
-// A time in ms to two places, with trailing zeros dropped (game_tools.py's
+// A time in ms to two places, with trailing zeros dropped (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)
 // _ms_text).
 std::string ms_text(double ms) {
     char buf[64];
@@ -586,7 +586,7 @@ bool is_squeeze_in(const json& schedule, const Fields& q, const std::string& pat
     return q["kind"] == in_kind;
 }
 
-// Every squeeze of the schedule, in activation order (game_tools.py's _squeezes).
+// Every squeeze of the schedule, in activation order (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _squeezes).
 std::vector<const json*> all_squeezes(const json& schedule, const std::string& path) {
     std::vector<const json*> out;
     const json& acts = Fields(schedule, path, "the file")["activations"];
@@ -598,7 +598,7 @@ std::vector<const json*> all_squeezes(const json& schedule, const std::string& p
 }
 
 // A squeeze's `ratio` as the reply prints it: one number when early and late
-// are the same, else both (game_tools.py's _ratio_text).
+// are the same, else both (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _ratio_text).
 std::string ratio_text(const json& ratio, const std::string& path) {
     const Fields r(ratio, path, "a squeeze's `ratio`");
     const double early = r["early"].get<double>();
@@ -608,7 +608,7 @@ std::string ratio_text(const json& ratio, const std::string& path) {
 }
 
 // A squeeze's two rooms to one place: once when they print the same, else
-// each (game_tools.py's _room_text).
+// each (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _room_text).
 std::string room_text(double anchor_room_ms, double squeeze_room_ms) {
     const std::string anchor = fixed_text(anchor_room_ms, 1);
     const std::string squeeze = fixed_text(squeeze_room_ms, 1);
@@ -618,7 +618,7 @@ std::string room_text(double anchor_room_ms, double squeeze_room_ms) {
 
 // One line per timed squeeze: which chord leads it, by how much and which
 // way, the end that plans, its ratio and both presses' rooms. Every number is
-// the file's (game_tools.py's anchor_lines).
+// the file's (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) anchor_lines).
 std::vector<std::string> anchor_lines(const json& schedule, const std::string& path) {
     std::vector<std::string> lines;
     for (const json* raw : all_squeezes(schedule, path)) {
@@ -655,7 +655,7 @@ std::string gem_words_of(const json& schedule, const PlanPress& press, const jso
     return joined_with(words, ", ");
 }
 
-// press_plan's presses grouped by chord, each group in firing order (game_tools.py's
+// press_plan's presses grouped by chord, each group in firing order (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)
 // _presses_by_index).
 std::map<int, std::vector<const PlanPress*>> presses_by_chord(const std::vector<PlanPress>& plan) {
     std::map<int, std::vector<const PlanPress*>> by;
@@ -664,7 +664,7 @@ std::map<int, std::vector<const PlanPress*>> presses_by_chord(const std::vector<
 }
 
 // Which chords the schedule declines, each with the gems its `kept_gems` still
-// sends (game_tools.py's declined_line).
+// sends (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) declined_line).
 std::string declined_line(const json& schedule, const std::string& path) {
     std::vector<std::string> items;
     const json& chords = Fields(schedule, path, "the file")["chords"];
@@ -682,7 +682,7 @@ std::string declined_line(const json& schedule, const std::string& path) {
 // The squeezes: each squeeze chord and, for each of its presses, the judge
 // time the file aims it at (or "no aim") and the band it must land in, or that
 // it needs no timing; then anchor_lines. None when the file has no squeeze
-// (game_tools.py's squeeze_lines).
+// (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) squeeze_lines).
 std::vector<std::string> squeeze_lines(const json& schedule, const std::vector<PlanPress>& plan,
                                        const std::string& path) {
     const std::vector<const json*> squeezes = all_squeezes(schedule, path);
@@ -723,14 +723,14 @@ std::vector<std::string> squeeze_lines(const json& schedule, const std::vector<P
 }
 
 // When the kit puts a later order group down, in the kit agent's scheduler's
-// words (press_schedule.ts; game_tools.py's _LATER_GROUP_WHEN for the kit
+// words (press_schedule.ts; game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _LATER_GROUP_WHEN for the kit
 // route, the one route the host has).
 const char* const kLaterGroupWhen = "the frame after";
 
 // The chords pressed in order groups: each such chord, its first press's
 // gems, then each later press's gems with when the kit puts it down. A timed
 // squeeze-out's presses are the squeeze line's. None when no chord is split
-// (game_tools.py's order_lines).
+// (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) order_lines).
 std::vector<std::string> order_lines(const json& schedule, const std::vector<PlanPress>& plan,
                                      const std::string& path) {
     const auto by_chord = presses_by_chord(plan);

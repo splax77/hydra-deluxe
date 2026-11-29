@@ -7,7 +7,7 @@ namespace ch_host {
 namespace {
 
 // The words the Python's kit tools replied with when no kit was there
-// (kit_tools.py NOT_SET_UP).
+// (kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) NOT_SET_UP).
 constexpr const char* kNotSetUp = "the kit is not set up; call ch_kit_setup first";
 
 struct Held {

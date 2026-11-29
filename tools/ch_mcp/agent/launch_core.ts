@@ -1,5 +1,5 @@
 // The launch agent's decision, with no Frida in it, so plain Node can run it
-// (tests/test_launch_core.py). launch.ts is the glue: it hands this file the
+// (tests/test_launch_core.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_launch_core.py)). launch.ts is the glue: it hands this file the
 // game's memory as an Io and answers the messages. The plan is
 // docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md), "The launch".
 //

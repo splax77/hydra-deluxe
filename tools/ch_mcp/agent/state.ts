@@ -3,7 +3,7 @@
 // requests, so a caller can ask again and again on one attach.
 //
 // It reads fields by name; the only game methods it calls are the ones
-// menu.ts names. The checks in tests/test_frida_attach.py keep it that way.
+// menu.ts names. The checks in tests/test_frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_frida_attach.py) keep it that way.
 // As it loads, it places menu.ts's hooks, which record the menus the menu
 // read reports (watchMenus says why). Each read finds the GameManager
 // through gamemanager.ts's one-shot hook. No read stops the game's world.

@@ -1,5 +1,5 @@
 // The clock run's summary and the note trace's core, ported from
-// tools/ch_mcp/frida_attach.py (summarize_clock) and tools/ch_mcp/trace_hits.py
+// tools/ch_mcp/frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/frida_attach.py) (summarize_clock) and tools/ch_mcp/trace_hits.py (removed; git show b205e16ed:tools/ch_mcp/trace_hits.py)
 // (TraceSession, line_up and the counts beside it).
 //
 // TraceRun runs one args-mode trace agent through run_agent on its own
@@ -24,7 +24,7 @@
 
 namespace ch_host::trace {
 
-// The clock run's summary lines (frida_attach.py's summarize_clock).
+// The clock run's summary lines (frida_attach.py's (removed; git show b205e16ed:tools/ch_mcp/frida_attach.py) summarize_clock).
 std::vector<std::string> summarize_clock(const RunResult& result);
 
 // One note a trace lines its calls up with: the manifest's `index` and
@@ -51,7 +51,7 @@ struct SongNotes {
 };
 
 // The song folder's manifest.json when it has one, else the score file
-// `score_json` (trace_hits.py's song_notes). Throws std::runtime_error naming
+// `score_json` (trace_hits.py's (removed; git show b205e16ed:tools/ch_mcp/trace_hits.py) song_notes). Throws std::runtime_error naming
 // both when neither is there, and naming the file read when it is not the
 // right shape.
 SongNotes song_notes(const std::string& song_folder, const std::optional<std::string>& score_json);
@@ -79,7 +79,7 @@ std::vector<LinedUp> line_up(const std::vector<nlohmann::json>& calls, const std
 // How the run ended, plus the agent's own reason when it sent a `done`.
 std::string ended_line(const RunResult& result);
 
-// ---- the miss and hit trace files (kit_tools.py and game_tools.py) ----------
+// ---- the miss and hit trace files (kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) and game_tools.py (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)) ----------
 // ch_run_chart's play asks the kit agent for these traces; these turn the
 // agent's stop replies into misses-<n>.csv and hits-<n>.csv.
 
@@ -89,7 +89,7 @@ const std::vector<std::string>& miss_row_fields();
 // The miss trace CSV's columns.
 const std::vector<std::string>& miss_csv_columns();
 // The words of a miss trace row's `outcome` column, in the order the miss
-// trace's reply line counts them (kit_tools.py's MISS_OUTCOME_*). Neither bit
+// trace's reply line counts them (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) MISS_OUTCOME_*). Neither bit
 // set once the handler returned is the drum hit's early return (IN-104), or a
 // state that could not be read.
 const std::vector<std::string>& miss_outcomes();
@@ -166,7 +166,7 @@ private:
     std::shared_ptr<State> state_;
 };
 
-// ---- ch_trace_start, ch_notes and ch_trace_stop (frida_tools.py) -------------
+// ---- ch_trace_start, ch_notes and ch_trace_stop (frida_tools.py (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py)) -------------
 // The tools themselves are registered in trace_tools.cpp; these are the parts
 // they are built from.
 
@@ -184,7 +184,7 @@ struct CitedMethod {
 CitedMethod cited_method(const std::string& table_path, const std::string& build, const std::string& name);
 
 // The facts table names of the methods a note trace hooks: the Python's
-// PER_NOTE_DEFAULT_RVAS (tools/ch_probe/constants.py), then RVA_NOTE_DYNAMICS
+// PER_NOTE_DEFAULT_RVAS (tools/ch_probe/constants.py (removed; git show b205e16ed:tools/ch_probe/constants.py)), then RVA_NOTE_DYNAMICS
 // when `with_dynamics` is set.
 std::vector<std::string> hooked_method_facts(bool with_dynamics);
 
@@ -202,7 +202,7 @@ TraceCaps trace_caps(double end_ms, const std::string& run_limits);
 // std::runtime_error when an address matches anything but one method.
 std::vector<std::string> method_names_by_rva(const ch_facts::Class& engine, const std::vector<std::int64_t>& rvas);
 
-// The engine lines of a trace's payloads (trace_hits.py's engine_lines): the
+// The engine lines of a trace's payloads (trace_hits.py's (removed; git show b205e16ed:tools/ch_mcp/trace_hits.py) engine_lines): the
 // class, image and base the agent's `engine` payload names, then its shape
 // checks.
 std::vector<std::string> engine_lines(const std::vector<nlohmann::json>& payloads);

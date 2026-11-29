@@ -1,5 +1,5 @@
 // The method watch. See method_watch.h; the Python it replaces is
-// tools/ch_mcp/method_watch.py.
+// tools/ch_mcp/method_watch.py (removed; git show b205e16ed:tools/ch_mcp/method_watch.py).
 
 #include "method_watch.h"
 

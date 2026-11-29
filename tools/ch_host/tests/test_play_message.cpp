@@ -367,7 +367,7 @@ TEST_CASE("the kept run R1's miss and hit trace stop replies write one CSV row p
 
 // The plan lines are read from the kept run R1's schedule as written. Each
 // expectation below is that file's own value, put in the words
-// game_tools.py's chords_to_play printed it in.
+// game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) chords_to_play printed it in.
 TEST_CASE("the plan lines of the kept run R1 name its declined chords, squeezes and anchors from the file") {
     const std::string path = r1(kR1Schedule);
     const json doc = ch_host::read_json(path);

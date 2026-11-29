@@ -7,7 +7,7 @@
 // or loads code into it.
 //
 // Every field offset is read by its constant name from the Clone Hero facts
-// table (docs/clone-hero/code/facts-<build>.tsv, the table dump_facts.py
+// table (docs/clone-hero/code/facts-<build>.tsv, the table dump_facts.py (removed; git show b205e16ed:tools/ch_mcp/dump_facts.py)
 // writes), for the build ch_attach read. No offset is typed in this file or
 // its .cpp. A name the table lacks refuses, naming it.
 
@@ -41,7 +41,7 @@ public:
     using GameMemoryError::GameMemoryError;
 };
 
-// The running game's normal-mode window constants are not the values
+// The running game's normal-mode half-gap clamps are not the values
 // kit_facts.json expects at their RVAs, so the addresses point at the wrong
 // bytes, almost always because Clone Hero updated (process.BuildMismatchError).
 class BuildMismatchError : public GameMemoryError {
@@ -72,7 +72,7 @@ private:
 };
 
 // One read of the engine's watched fields, as the game holds them, ported
-// from tools/ch_probe/engine.py's Snapshot. The engine's fields come from one
+// from tools/ch_probe/engine.py (removed; git show b205e16ed:tools/ch_probe/engine.py)'s Snapshot. The engine's fields come from one
 // read of the object, so they belong to one frame. Some are read at two
 // widths, as the Python did, because the disassembly does not say how wide
 // they are. The host prints them as read and compares nothing (plan task H2).
@@ -93,7 +93,7 @@ struct SpRead {
     double sp_end_s = 0;               // OFF_SP_END_TIME
     std::uint32_t sp_overflow_u32 = 0; // OFF_SP_OVERFLOW
     // The clock object's fields, reached from the engine block through the
-    // walk on docs/clone-hero/03-timing.md, TM-47 (engine.py's clock_block).
+    // walk on docs/clone-hero/03-timing.md, TM-47 (engine.py's (removed; git show b205e16ed:tools/ch_probe/engine.py) clock_block).
     // NaN when a pointer on the way is null or a read fails, so losing them
     // never ends a watch.
     double audio_s;  // #707+0x20 in the facts table
@@ -102,24 +102,24 @@ struct SpRead {
     SpRead();
 };
 
-// The RVAs in GameAssembly.dll of the four hit-window constants the engine
-// search matches, for one build: kit_facts.json's ENGINE_WINDOW_CONSTANTS.
-struct WindowConstantRvas {
+// The RVAs in GameAssembly.dll of the four half-gap clamps the engine
+// search matches, for one build: kit_facts.json's ENGINE_HALF_GAP_CLAMPS.
+struct HalfGapClampRvas {
     std::uint64_t normal_back = 0;      // RVA_CONST_NORMAL_BACK
     std::uint64_t normal_front = 0;     // RVA_CONST_NORMAL_FRONT
     std::uint64_t precision_back = 0;   // RVA_CONST_PRECISION_BACK
     std::uint64_t precision_front = 0;  // RVA_CONST_PRECISION_FRONT
 };
 
-// The window constants' RVAs for `build` (the build number ch_attach reads)
+// The half-gap clamps' RVAs for `build` (the build number ch_attach reads)
 // from `kit_facts_path`. Throws GameMemoryError when the file cannot be read,
 // names no entry for the build, or an entry lacks one of the four.
-WindowConstantRvas window_constant_rvas(const std::string& kit_facts_path, const std::string& build);
+HalfGapClampRvas half_gap_clamp_rvas(const std::string& kit_facts_path, const std::string& build);
 
 // The values in seconds the build holds at those four RVAs (each one's
-// expect_s in ENGINE_WINDOW_CONSTANTS), and how far a read may sit from one
-// (WINDOW_CONSTANT_TOLERANCE_MS, in seconds here).
-struct WindowConstantExpects {
+// expect_s in ENGINE_HALF_GAP_CLAMPS), and how far a read may sit from one
+// (HALF_GAP_CLAMP_TOLERANCE_MS, in seconds here).
+struct HalfGapClampExpects {
     double normal_back_s = 0;
     double normal_front_s = 0;
     double precision_back_s = 0;
@@ -128,15 +128,15 @@ struct WindowConstantExpects {
 };
 
 // The expected values for `build` from `kit_facts_path`. Throws
-// GameMemoryError as window_constant_rvas does, or when an entry lacks an
+// GameMemoryError as half_gap_clamp_rvas does, or when an entry lacks an
 // expect_s or the file lacks the tolerance.
-WindowConstantExpects window_constant_expects(const std::string& kit_facts_path, const std::string& build);
+HalfGapClampExpects half_gap_clamp_expects(const std::string& kit_facts_path, const std::string& build);
 
 // The build-drift check's decision (process.check_normal_constants): the two
-// normal-mode window constants read from the game, in seconds, against
+// normal-mode half-gap clamps read from the game, in seconds, against
 // `expect`. Throws BuildMismatchError naming each one that sits farther than
 // the tolerance from its expected value.
-void check_normal_constants(double back_s, double front_s, const WindowConstantExpects& expect);
+void check_normal_constants(double back_s, double front_s, const HalfGapClampExpects& expect);
 
 // The bytes an engine object holds from its back window on: `back`, then
 // `front` (engine_finder.scan_pattern). `back_at` and `front_at` are the
@@ -170,17 +170,17 @@ public:
 
     // The live engine object's address, through the capped engine search the
     // Python ran over `which` patterns. verify_targets runs first, as the
-    // Python's did before every search. The window constants it matches are
-    // window_constant_rvas for the offsets' build. Throws BuildMismatchError
+    // Python's did before every search. The half-gap clamps it matches are
+    // half_gap_clamp_rvas for the offsets' build. Throws BuildMismatchError
     // from verify_targets, EngineSearchTimeout when the search finds none
     // within `cap` (saying so with the cap's name), and GameMemoryError when
-    // the build has no window constants.
+    // the build has no half-gap clamps.
     std::uint64_t find_engine(const Cap& cap, Patterns which = Patterns::all);
 
     // The build-drift check (process.Process.verify_targets): reads the two
-    // normal-mode window constants from GameAssembly.dll at their
-    // window_constant_rvas and applies check_normal_constants with
-    // window_constant_expects, both for the offsets' build. Throws
+    // normal-mode half-gap clamps from GameAssembly.dll at their
+    // half_gap_clamp_rvas and applies check_normal_constants with
+    // half_gap_clamp_expects, both for the offsets' build. Throws
     // BuildMismatchError when either is off, and GameMemoryError when the
     // build has no entry, the game has no GameAssembly.dll or a read is short.
     void verify_targets() const;
@@ -189,9 +189,9 @@ public:
     // normal_pattern), and every pattern find_engine searches with
     // Patterns::all: normal mode,
     // then the precision pair in both orders (all_patterns). Each is
-    // scan_pattern of the window constants read from GameAssembly.dll at
-    // window_constant_rvas for the offsets' build. Throws GameMemoryError as
-    // scan_pattern and window_constant_rvas do, when the game has no
+    // scan_pattern of the half-gap clamps read from GameAssembly.dll at
+    // half_gap_clamp_rvas for the offsets' build. Throws GameMemoryError as
+    // scan_pattern and half_gap_clamp_rvas do, when the game has no
     // GameAssembly.dll, or on a short read of a constant.
     std::string normal_pattern() const;
     std::vector<std::string> all_patterns() const;

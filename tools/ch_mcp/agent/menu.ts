@@ -8,7 +8,7 @@
 // because whether an object is on screen is not a field. The user allowed
 // method calls on 2026-10-30 (ruling 2 of the plan
 // docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md));
-// test_agent_calls_only_named_methods in tests/test_frida_attach.py checks
+// test_agent_calls_only_named_methods in tests/test_frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_frida_attach.py) checks
 // that every call written in an agent's own source is named in that agent's
 // list. It does not see inside the bridge: arrayValues says the one call the
 // bridge makes on its own when an array is read.
@@ -49,7 +49,7 @@ const ASSEMBLY_NAME = "CloneHero";
 const PLAYER_SCREEN = "PlayerSelectionMenu";
 const MENU_CLASSES = ["PlayerProfileMenu", "MainMenu", "SongSelect", PLAYER_SCREEN];
 // Each menu class's per-frame method, by its RVA in build 6142, whose code no
-// other class shares; tests/test_frida_tools.py checks each against the
+// other class shares; tests/test_frida_tools.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_frida_tools.py) checks each against the
 // dump's facts. The first three are each class's own override of BaseMenu's
 // `protected override void Update()` (dump.cs lines 45877, 42841 and 20888).
 // The player screen's is `public bool ʸʳʼʹʸʽʾˀʴʼʷ()` (dump.cs line 73000),

@@ -8,7 +8,7 @@
 //
 // Before the kit it builds the placeholder controllers the setup message
 // names, which only use up ids, so the kit lands on the id the game grades
-// hit strength for; tools/ch_mcp/kit_tools.py says which id and checks it.
+// hit strength for; tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) says which id and checks it.
 // A placeholder is never given to a player, and teardown destroys each one.
 //
 // The plan is docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md)
@@ -17,11 +17,11 @@
 //
 // Every game method it calls is a literal name in ALLOWED_CALLS, and every
 // name there is listed with its dump line in tools/ch_mcp/kit_methods.json;
-// tests/test_frida_attach.py checks both. It reads fields by name.
+// tests/test_frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_frida_attach.py) checks both. It reads fields by name.
 //
 // It holds none of the kit's numbers. The definition id, the tags, the player,
 // the map's category and layout, the element ids and values, the hold in
-// frames, the rewrite flag, the thread and the press cap all come in the messages; tools/ch_mcp/kit_tools.py
+// frames, the rewrite flag, the thread and the press cap all come in the messages; tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)
 // owns them and checks the map this agent reads back.
 //
 // frida_attach.LiveAgent posts each message with an id and takes only the
@@ -418,7 +418,7 @@ function setup(m: Message) {
     rec.target = target;
     target.helper.method("AddController", 2)
         .overload("Rewired.Controller", "System.Boolean").invoke(kit, true);
-    // startEnabled is true: kit_tools.py's checks count enabled maps only.
+    // startEnabled is true: kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) checks count enabled maps only.
     const maps = target.helper.field<Il2Cpp.Object>("maps").value;
     const loadMap = maps.method("LoadMap", 5)
         .overload("Rewired.ControllerType", "System.Int32", "System.Int32", "System.Int32",
@@ -950,7 +950,7 @@ function settled<T>(fn: () => T, where?: "main"): Promise<T> {
     }, where).then((r) => (r.ok ? r.value : Promise.reject(r.error)));
 }
 
-// A pointer as hex digits, with no prefix; kit_tools.py adds it.
+// A pointer as hex digits, with no prefix; kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) adds it.
 function hex(p: NativePointer): string {
     return p.toString(16).replace(/^0x/, "");
 }
@@ -959,7 +959,7 @@ function hex(p: NativePointer): string {
 // on the error Frida throws for it: gumjs puts the exception's type, address,
 // memory and CPU context on that error (_gum_quick_exception_details_new in
 // frida-gum's bindings/gumjs/gumquickvalue.c). Null for any other error.
-// kit_tools.py's fault_lines prints it.
+// kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) fault_lines prints it.
 function faultOf(e: unknown): object | null {
     if (!(e instanceof Error)) {
         return null;
@@ -1000,7 +1000,7 @@ function faultOf(e: unknown): object | null {
 // frame, which is two stores into typed arrays; when they fill, they double,
 // so a long song costs a few copies, never a packing of every row. pack()
 // makes the binary the frame_clock message carries, in FRAME_CLOCK_LAYOUT;
-// kit_tools.py's contract block reads it. The doubles come before the 32-bit
+// kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) contract block reads it. The doubles come before the 32-bit
 // frames so each typed array view starts on its own element size.
 const FRAME_CLOCK_LAYOUT = "clock_ms f64le[count], then frame i32le[count]";
 // Rows the log holds before its first doubling: about 18 s at the 3,582
@@ -1083,7 +1083,7 @@ function rewiredReads(): { down: NativePointer; held: NativePointer; axisAt: Nat
 // press_schedule.ts decides every pad read; this block reads the clock and
 // the score at each one, answers the game's reads and sends the events. Every number a play runs by
 // comes in its message: press_schedule.ts's header names each one, and
-// kit_tools.py's contract block owns them. tests/test_frida_attach.py reads
+// kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) contract block owns them. tests/test_frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_frida_attach.py) reads
 // this block for numbers of its own.
 
 // The song clock is a double in seconds; the scheduler takes ms.
@@ -1099,7 +1099,7 @@ interface Play {
     lastFrameWall: number;
     timer: ReturnType<typeof setTimeout> | null;
     // The frame clock log, one row per pad read. Nothing the scheduler
-    // reads; sendFrameClock sends it once the hook is out, and kit_tools.py's
+    // reads; sendFrameClock sends it once the hook is out, and kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)
     // contract block names the message.
     log: FrameClockLog;
     // The drums player the pad read found; slot 53 is answered for it alone.
@@ -1573,7 +1573,7 @@ function stopPlay() {
 
 
 // Where the frame probe writes its one press: as GameManager.Update returns,
-// or inside Rewired's InputSourceUpdateEvent. kit_tools.py owns the words.
+// or inside Rewired's InputSourceUpdateEvent. kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) owns the words.
 const WRITE_AT_UPDATE = "update";
 const WRITE_AT_INPUT_EVENT = "input_event";
 

@@ -1,4 +1,4 @@
-// See launch.h, ForegroundWatch. Port of tools/ch_mcp/foreground.py.
+// See launch.h, ForegroundWatch. Port of tools/ch_mcp/foreground.py (removed; git show b205e16ed:tools/ch_mcp/foreground.py).
 
 #include <windows.h>
 

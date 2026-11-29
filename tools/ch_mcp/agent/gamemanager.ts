@@ -28,13 +28,13 @@ const NATIVE_OBJECT_FIELD = "m_CachedPtr";
 // many times within it, and every frame of a loaded song enters Update, so a
 // song is found well inside it. At a menu no Update comes and every read
 // waits it out, so it is kept short. It stays under READ_CAP_S in
-// tools/ch_mcp/frida_tools.py, the cap the Python side gives the whole state
+// tools/ch_mcp/frida_tools.py (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py), the cap the Python side gives the whole state
 // read, so the reply reaches Python before Python gives up;
-// tests/test_frida_attach.py checks that.
+// tests/test_frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_frida_attach.py) checks that.
 const UPDATE_WAIT_MS = 1000;
 
 // The game methods this file looks up, by name. It only hooks them and never
-// calls one; tests/test_frida_attach.py checks both.
+// calls one; tests/test_frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_frida_attach.py) checks both.
 export const ALLOWED_CALLS = ["Update"];
 
 export const GAME_MANAGER = CLASS_NAME;

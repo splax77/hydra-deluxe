@@ -1,6 +1,6 @@
 // The kit tools of ch_host.exe (kit_tools.cpp): the messages they send the
 // kit agent and the lines they make of its replies. Port of
-// tools/ch_mcp/kit_tools.py's KitTools. The tools themselves register through
+// tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)'s KitTools. The tools themselves register through
 // kit_tools.cpp's ToolFile; this header is for the tests, which call the
 // functions below on kept replies of real runs.
 //
@@ -125,7 +125,7 @@ struct RunSetup {
 };
 
 // ch_kit_setup for ch_run_chart, on `player` (none means KIT_PLAYER), ported
-// from KitTools.setup_for_run in tools/ch_mcp/kit_tools.py. It takes the kit
+// from KitTools.setup_for_run in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py). It takes the kit
 // tools' lock itself. The play's cap is not taken here: the play message's
 // own cap goes with that message (play_tools.cpp's PlayPlan).
 RunSetup setup_for_run(const std::optional<std::string>& player);

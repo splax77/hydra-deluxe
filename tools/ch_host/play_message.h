@@ -11,9 +11,9 @@
 // every field.
 //
 // Ported from load_schedule and play_in_game in
-// tools/ch_probe/experiments/play_chart.py, play_entry, pad_axis and
-// play_message in tools/ch_mcp/kit_tools.py, and path_index_refusal and
-// song_speed_refusal in tools/ch_mcp/game_tools.py.
+// tools/ch_probe/experiments/play_chart.py (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py), play_entry, pad_axis and
+// play_message in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py), and path_index_refusal and
+// song_speed_refusal in tools/ch_mcp/game_tools.py (removed; git show b205e16ed:tools/ch_mcp/game_tools.py).
 
 #pragma once
 
@@ -134,7 +134,7 @@ nlohmann::json entry_fields(const PlanPress& press);
 double pad_axis(const nlohmann::json& facts, const std::string& dynamic, std::optional<int> threshold);
 
 // Whether any press of `plan` holds a ghost gem, so the play needs the
-// engine's dynamics threshold; play_chart.py's with_axes read it only then.
+// engine's dynamics threshold; play_chart.py's (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py) with_axes read it only then.
 bool holds_ghost(const std::vector<PlanPress>& plan);
 
 // The kit element each pad presses: the element `bindings` binds to the
@@ -180,7 +180,7 @@ nlohmann::json play_message(const nlohmann::json& entries, const nlohmann::json&
 // No kept run's files hold the engine's dynamics threshold, so with
 // KeptStrengths::from_dynamics a schedule with a ghost is refused by
 // pad_axis. KeptStrengths::plain presses every gem at the plain strength, as
-// frame_dry_run.py's message did (its chords carried no strengths, so
+// frame_dry_run.py's (removed; git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py) message did (its chords carried no strengths, so
 // kit_tools.press_message pressed each one plain); the scheduler reads no
 // strength, so a dry run's tally is the same either way.
 enum class KeptStrengths { from_dynamics, plain };
@@ -189,7 +189,7 @@ nlohmann::json kept_run_message(const std::vector<std::string>& args,
 
 // ---- the plan lines a play's reply carries -----------------------------------
 
-// What a play's reply says about the schedule before any press (game_tools.py's
+// What a play's reply says about the schedule before any press (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)
 // chords_to_play): declined_line, then squeeze_lines, then order_lines. Every
 // number in them is the file's, printed; none is worked out here. `plan` is
 // press_plan's for the same `schedule`. Throws PlayRefused, saying the file
@@ -198,13 +198,13 @@ std::vector<std::string> plan_lines(const nlohmann::json& schedule, const std::v
                                     const std::string& schedule_path);
 
 // The words a reply names a gem's pad by, from its `color` and `cymbal`
-// (game_tools.py's _LANE_WORDS through play_chart.py's _KEY_FOR_PAD), as
+// (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _LANE_WORDS through play_chart.py's (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py) _KEY_FOR_PAD), as
 // "kick", "red", "yellow tom" or "blue cymbal". Throws PlayRefused for a pair
 // neither table holds.
 std::string pad_words(const nlohmann::json& gem);
 
 // The pad words of each gem `press` sends, joined by ", ": the chord's gems
-// its `gems` names, or a skip_fill press's own pad (game_tools.py's
+// its `gems` names, or a skip_fill press's own pad (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)
 // _gem_words of Press.lanes).
 std::string press_gem_words(const nlohmann::json& schedule, const PlanPress& press);
 

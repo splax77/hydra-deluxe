@@ -1,5 +1,5 @@
 // One build's classes, fields and methods, read from an Il2CppDumper dump.cs
-// or from a facts.json, and facts.json written back out. tools/ch_mcp/README.md
+// or from a facts.json, and facts.json written back out. tools/ch_mcp/README.md (removed; git show b205e16ed:tools/ch_mcp/README.md)
 // describes the facts.json schema in plain sentences; this file keeps that
 // shape and does not restate it.
 
