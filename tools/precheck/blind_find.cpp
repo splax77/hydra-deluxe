@@ -74,8 +74,7 @@ std::string suffix_of(const std::string& name) {
 // A repo path's file kind: its folder and its suffix.
 std::string file_kind(const std::string& path) {
     const std::string folder = hydra::parent_folder(path);
-    const std::string name = folder.empty() ? path : path.substr(folder.size() + 1);
-    return folder + " " + suffix_of(name);
+    return folder + " " + suffix_of(hydra::relative_slash_path(path, folder));
 }
 
 // A copy path as the tables cite it, without its leading "code/".
