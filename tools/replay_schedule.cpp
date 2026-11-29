@@ -538,6 +538,29 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         final_shift[a] = end_shift_ms(way, moving_side(way, *own), &timing, act.end_anchor_tick(last),
                                       act.sp_end_steps[last].end_tick, led.t.lead_ms);
     }
+
+    // ---- the end a squeeze has once its anchor is judged
+    // Squeeze k of activation a is measured against its own end, which moves
+    // with its anchor's judge time the engine's way (end_shift_ms). The anchor
+    // is judged at its aim: the split's when a timed squeeze leads it
+    // (squeeze_judge_times), else on its own time. `late_ms` judges it that
+    // much later still. A press goes down at or after its aim, never before,
+    // so an anchor can only land late: a press that must follow the end
+    // clears the end at `late_ms` = the margin, and one judged by the end
+    // reads it at 0, since a late anchor only gives it more room.
+    auto squeeze_end_at = [&](size_t a, size_t k, double late_ms) {
+        const Activation& act = *acts[a];
+        // activation_json stopped on a squeeze with no end or anchor.
+        const size_t step = *act.squeeze_end_step(k);
+        const int64_t anchor_tick = act.end_anchor_tick(step);
+        const int64_t end_tick = act.sp_end_steps[step].end_tick;
+        double aim = 0.0;  // off the anchor's time, negative early
+        if (const std::optional<int> ca = chords.at(anchor_tick))
+            if (const auto led = by_anchor.find(*ca); led != by_anchor.end()) aim = timed[led->second].split.anchor_aim_ms;
+        // With the song's timing, end_shift_ms reads no ratio; the press Late
+        // takes the signed judge offset as it is.
+        return ms_of(end_tick) + end_shift_ms(Press::Late, 0.0, &timing, anchor_tick, end_tick, aim + late_ms);
+    };
     // The activation a payment names, by its place in path order.
     auto act_of = [&](int64_t act_tick, size_t i) {
         const auto an = act_number.find(act_tick);
@@ -621,6 +644,11 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         std::optional<size_t> act;       // timed_from_end
         std::optional<ChordNote> pad;    // a skip_fill press's one pad; it has no gems
         Margin margin = Margin::None;
+        // A late gem's: the end it must clear, its squeeze's end with the
+        // anchor the margin late (squeeze_end_at), and whether an aim that
+        // already clears it by the margin stays where it is.
+        double clears_ms = 0.0;
+        bool keeps_aim_when_clear = false;
     };
     std::vector<Press> presses;
     // Every group of one chord in one call shares its aim and band. A later
@@ -679,60 +707,87 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
 
         if (squeeze_at.count(ci) > 0) {
             const auto [a, k] = squeeze_at[ci];
-            if (acts[a]->sqinouts[k].needs_no_timing()) {
-                add_groups(i, press_groups(mults, sent[i], flagged(i)), band_aim_ms(window, c.ms), window,
-                           "needs_no_timing");
+            // A squeeze that needs no timing is not led for: its anchor is
+            // judged at its own aim, and the end that aim gives
+            // (squeeze_end_at) bands a squeeze-in and a squeeze-out's late
+            // gems. Those presses are aimed on time and moved by the margin
+            // pass only when on time would not keep the margin.
+            const bool untimed = acts[a]->sqinouts[k].needs_no_timing();
+            if (untimed && acts[a]->sqinouts[k].kind == SqueezeKind::SqIn) {
+                // Judged by that end, as an sp_end press is by its end.
+                const Band band = end_band(c.ms, side, squeeze_end_at(a, k, 0.0));
+                add_groups(i, press_groups(mults, sent[i], flagged(i)), band_aim_ms(band, c.ms), band,
+                           "needs_no_timing", a, Margin::ByEnd);
                 continue;
             }
-            const Timed& t = timed[timed_of.at({a, k})];
-            const SqueezeSplit& s = t.split;
+            const Timed* t = untimed ? nullptr : &timed[timed_of.at({a, k})];
             if (acts[a]->sqinouts[k].kind == SqueezeKind::SqOut) {
                 // The late gems are the ones the rules pay outside
                 // (sqout_late_notes), by their place in Chord::note_list(true),
                 // the order of ReplayChord::notes.
-                const std::vector<size_t> late_gems = sqout_late_notes(song.sequence[i].chord, rules.sqout_rule);
+                std::vector<size_t> late_gems;
                 // A squeeze-out that is also a skipped fill sends only its
                 // kept gems (kept_gems). When the gem the fill leaves out is a
-                // late one, no press both skips the fill and pays it outside.
-                for (size_t g : late_gems)
-                    if (!sends(i, g))
+                // late one of a timed squeeze-out, no press both skips the
+                // fill and pays it outside; one that needs no timing sends
+                // the late gems it keeps, as it sends every other kept gem.
+                for (size_t g : sqout_late_notes(song.sequence[i].chord, rules.sqout_rule)) {
+                    if (sends(i, g))
+                        late_gems.push_back(g);
+                    else if (t)
                         stop(chord_name(i) + " is a squeeze-out and a skipped fill, and its late gem " +
                              std::to_string(g) + " is the activation note the fill leaves out, so no press both "
                              "skips the fill and pays that gem outside Star Power");
-                // Every other sent gem is judged by the squeeze's end, banded
-                // from the window's front edge to it.
+                }
+                // Every other sent gem is an inside gem.
                 std::vector<size_t> inside;
                 for (size_t g : sent[i])
                     if (std::find(late_gems.begin(), late_gems.end(), g) == late_gems.end()) inside.push_back(g);
-                if (!inside.empty()) {
-                    // The inside gems are judged by the one end every payment
-                    // names: the deactivation node as its anchor's lead moves
-                    // it (end_of). The split's end must be that same end, or
-                    // Star Power would have two ends.
+                // A squeeze-out that needs no timing keeps its inside gems on
+                // their whole window, aimed on time. A timed squeeze-out's
+                // inside gems are judged by the one end every payment names,
+                // the deactivation node as its anchor's lead moves it
+                // (end_of), and the split's end must be that same end, or Star
+                // Power would have two ends.
+                if (!inside.empty() && untimed) {
+                    add_groups(i, press_groups(mults, inside, flagged(i)), band_aim_ms(window, c.ms), window,
+                               "needs_no_timing");
+                } else if (!inside.empty()) {
                     const double inside_end = ms_of(*acts[a]->deact_tick()) + final_shift[a];
-                    if (inside_end != s.aim_end_ms)
+                    if (inside_end != t->split.aim_end_ms)
                         stop(chord_name(i) + " is a squeeze-out whose inside gems are paid by the end at " +
                              std::to_string(inside_end) + " ms, and its squeeze split puts the end at " +
-                             std::to_string(s.aim_end_ms) + " ms; no press is judged by two ends");
-                    const Band inside_band = end_band(c.ms, side, inside_end);
+                             std::to_string(t->split.aim_end_ms) + " ms; no press is judged by two ends");
+                    const Band inside_band = end_band(c.ms, side, t->split.aim_end_ms);
                     add_groups(i, press_groups(mults, inside, std::nullopt), band_aim_ms(inside_band, c.ms),
                                inside_band, "squeeze_out_inside", a, Margin::ByEnd);
                 }
+                if (untimed && late_gems.empty()) continue;
+                // The end with its anchor at its aim.
+                const double end_ms = squeeze_end_at(a, k, 0.0);
                 // The late press goes after the end, not the frame after the
-                // inside groups, so it names no group to follow.
+                // inside groups, so it names no group to follow. It must clear
+                // the end its anchor gives landing the margin late. An end
+                // before its window opens leaves the whole window after it,
+                // since no press is judged outside its own window.
                 Press late;
                 late.chord = i;
                 late.gems = late_gems;
-                late.aim_ms = band_aim_ms(s.squeeze_band, c.ms);
-                late.band = s.squeeze_band;
+                late.band = t                         ? t->split.squeeze_band
+                            : end_ms < window.from_ms ? window
+                                                      : late_gem_band(c.ms, side, end_ms);
+                late.aim_ms = band_aim_ms(late.band, c.ms);
                 late.group = 0;
                 for (auto p = presses.rbegin(); p != presses.rend() && p->chord == i; ++p)
                     late.group = std::max(late.group, p->group + 1);
-                late.rule = "squeeze_out_late";
+                late.rule = untimed ? "needs_no_timing_late" : "squeeze_out_late";
                 late.act = a;
                 late.margin = Margin::LateGem;
+                late.clears_ms = squeeze_end_at(a, k, margin_ms);
+                late.keeps_aim_when_clear = untimed;
                 presses.push_back(std::move(late));
             } else {
+                const SqueezeSplit& s = t->split;
                 add_groups(i, press_groups(mults, sent[i], std::nullopt), band_aim_ms(s.squeeze_band, c.ms),
                            s.squeeze_band, "squeeze_in", a, Margin::ByEnd);
             }
@@ -799,16 +854,22 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         const double t = replay.chords[p.chord].ms;
         const double from = reach_from[p.chord];
         if (p.margin == Margin::LateGem) {
-            // After the latest of its end, its own front edge and every
-            // earlier chord's opening, with room before its own back edge.
-            const double earliest = std::max(p.band.from_ms, from);
+            // After the latest of the end it must clear (clears_ms, the end
+            // with its anchor the margin late), its band's front, its own
+            // front edge and every earlier chord's opening, with room before
+            // its own back edge.
+            const double earliest = std::max({p.clears_ms, p.band.from_ms, from});
             if (p.band.to_ms - earliest < margin)
                 margin_stop(p.chord,
                             chord_name(p.chord) + "'s late gem can first be judged at " + std::to_string(earliest) +
                                 " ms and its window closes at " + std::to_string(p.band.to_ms) +
                                 " ms, so it cannot be the margin clear of both",
                             earliest, p.band.to_ms);
-            p.aim_ms = earliest + margin - t;
+            // A squeeze-out that needs no timing stays on its aim when that
+            // already keeps the margin; any other late gem aims the margin
+            // after `earliest`.
+            if (!(p.keeps_aim_when_clear && p.aim_ms && t + *p.aim_ms - earliest >= margin))
+                p.aim_ms = earliest + margin - t;
             continue;
         }
         // Judged by an end: the band's back edge is that end, or its own
@@ -1043,6 +1104,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             row["color"] = color_str(p.pad->colortype);
             row["cymbal"] = p.pad->is_cymbal();
         }
+        // A late gem's aim is measured past this end as well as its band's
+        // front, so the file records it.
+        if (p.margin == Margin::LateGem) row["clears_ms"] = p.clears_ms;
         press_list.push_back(std::move(row));
     }
 
