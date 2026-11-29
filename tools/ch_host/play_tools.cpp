@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -57,6 +58,9 @@ using nlohmann::json;
 
 const char* const kRouteKit = "kit";
 const char* const kPlayAlreadyRunning = "a play session is already running; call ch_play_stop first";
+const char* const kHeldGameRefused =
+    "refused: this game was launched with its song held at the first frame (ch_start's hold), which only "
+    "ch_run_chart releases; use ch_run_chart, or ch_start with hold=False; nothing started";
 const char* const kNoRouteNoKit = "refused: no route given and the kit is not set up; call ch_kit_setup first";
 
 // The press log's send column words (play_chart.py's SENT, DECLINED, SKIP_FILL).
@@ -724,41 +728,142 @@ void play_body(std::shared_ptr<Play> p, std::shared_ptr<PlayPlan> pp) {
     p->pressed.wake();
 }
 
-// ch_play_status's lines (game_tools.py's _play_lines, the parts this port
-// carries; the report of NP-CH1-P1b lists the rest).
+// The first press's line (game_tools.py's first_press_line); `rows` holds at
+// least one.
+std::string first_press_line(const std::vector<json>& rows) {
+    return "first press chord index " + value_text(rows.front()["index"]) + " at " +
+           value_text(rows.front()["chart_ms"]) + " ms";
+}
+
+// Which chords the run dropped (game_tools.py's dropped_line): a row saying
+// "dropped" in the send column, each chord once, in the order the rows hold
+// them; a chord whose first row is not dropped says it holds a later group
+// only.
+std::string dropped_line(const std::vector<json>& rows) {
+    std::map<int, std::string> first_send;
+    std::vector<int> dropped;
+    for (const json& r : rows) {
+        const int index = r["index"].get<int>();
+        const std::string send = r.value("send", std::string());
+        first_send.emplace(index, send);
+        if (send == "dropped" && std::find(dropped.begin(), dropped.end(), index) == dropped.end())
+            dropped.push_back(index);
+    }
+    std::string items;
+    for (int index : dropped)
+        items += (items.empty() ? "" : ", ") + std::to_string(index) +
+                 (first_send[index] == "dropped" ? "" : " (later group only)");
+    return items.empty() ? "dropped: none" : "dropped: chords " + items;
+}
+
+// A number as Python's `:g` wrote it.
+std::string g_number(double v) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%g", v);
+    return buf;
+}
+
+// Who the points scored between presses go to (game_tools.py's
+// scored_between_lines): each amount to the latest declined chord before it
+// not yet credited, or "unexplained" when none waits. One line, none when no
+// row carries a non-zero amount.
+std::vector<std::string> scored_between_lines(const std::vector<json>& rows) {
+    std::vector<int> pending;
+    std::set<int> declined;
+    std::string items;
+    for (const json& row : rows) {
+        const int index = row["index"].get<int>();
+        if (row.contains("scored_between") && row["scored_between"].is_number() &&
+            row["scored_between"].get<double>() != 0) {
+            const std::string amount = g_number(row["scored_between"].get<double>());
+            items += (items.empty() ? "" : ", ");
+            if (!pending.empty()) {
+                items += "chord " + std::to_string(pending.back()) + " granted " + amount + " before chord " +
+                         std::to_string(index);
+                pending.pop_back();
+            } else {
+                items += amount + " unexplained before chord " + std::to_string(index);
+            }
+        }
+        if (row.value("send", std::string()) == kDeclined && declined.insert(index).second) pending.push_back(index);
+    }
+    if (items.empty()) return {};
+    return {"scored between presses: " + items};
+}
+
+// ch_play_status's lines (game_tools.py's _play_lines).
 std::vector<std::string> play_lines(const Play& p) {
+    // The miss and hit lines ask the kit agent, so they are made outside the
+    // lock.
+    std::string miss, hit;
+    if (!p.miss_path.empty()) miss = miss_line(p);
+    if (!p.hit_path.empty()) hit = hit_line(p);
     std::lock_guard lock(p.m);
     std::vector<std::string> lines;
     if (!p.log_path.empty()) lines.push_back(press_log_line(p));
     if (!p.pad_line.empty()) lines.push_back(p.pad_line);
     if (!p.frame_clock_note.empty()) lines.push_back(p.frame_clock_note);
+    if (!p.miss_path.empty()) lines.push_back(miss);
+    if (!p.hit_path.empty()) lines.push_back(hit);
     lines.push_back("play session: " + std::to_string(p.chord_count) + " chords from " + p.score_json);
     if (p.running.load()) {
         lines.push_back("running: " + std::to_string(p.rows.size()) + " presses so far");
     } else {
-        lines.push_back("ended: " + (!p.error.empty() ? "error: " + p.error : p.stop_word));
-        if (p.threshold) lines.push_back("dynamics threshold: " + std::to_string(*p.threshold));
-        if (!p.message.empty()) lines.push_back(p.message);
-        std::string sent = "sent " + std::to_string(p.sent);
-        if (p.declined) sent += ", declined " + std::to_string(p.declined);
-        if (p.skip_fill) sent += ", wrong-pad presses for skipped fills " + std::to_string(p.skip_fill);
-        lines.push_back(sent);
-        if (p.jumped_back > 0)
-            lines.push_back("the song clock jumped back during the run: the counts above cover the part after the "
-                            "jump; the rows below keep all " + std::to_string(p.rows.size()) + " presses");
+        lines.push_back("ended: " + (!p.error.empty() ? "failed: " + p.error : p.stop_word));
+        if (p.error.empty()) {
+            if (p.threshold) lines.push_back("dynamics threshold: " + std::to_string(*p.threshold));
+            if (!p.message.empty()) lines.push_back(p.message);
+            // After a jump back the counts are the new play's and the rows
+            // keep all.
+            const bool jumped = p.jumped_back > 0;
+            std::size_t presses_sent = 0;
+            std::set<int> chords_sent_set;
+            for (const json& r : p.rows)
+                if (r.value("send", std::string()) == kSent) {
+                    ++presses_sent;
+                    chords_sent_set.insert(r["index"].get<int>());
+                }
+            const std::size_t chords_sent = chords_sent_set.size();
+            const std::size_t sent_n = static_cast<std::size_t>(p.sent);
+            const std::string chords = plural(chords_sent, "chord", "chords");
+            std::string sent;
+            if (jumped || (chords_sent == sent_n && sent_n == presses_sent)) {
+                sent = "sent " + std::to_string(p.sent);
+            } else if (presses_sent == sent_n) {
+                sent = "sent " + std::to_string(p.sent) + " presses for " + chords;
+            } else {
+                sent = "sent " + plural(sent_n, "message", "messages") + " (" +
+                       plural(presses_sent, "press", "presses") + ") for " + chords;
+            }
+            if (p.declined) sent += ", declined " + std::to_string(p.declined);
+            if (p.skip_fill) sent += ", wrong-pad presses for skipped fills " + std::to_string(p.skip_fill);
+            lines.push_back(sent);
+            lines.push_back(dropped_line(p.rows));
+            if (jumped)
+                lines.push_back("the song clock jumped back during the run: the counts above cover the part after "
+                                "the jump; the rows below keep all " + std::to_string(p.rows.size()) + " presses");
+        }
     }
+    for (std::string& l : scored_between_lines(p.rows)) lines.push_back(std::move(l));
     if (p.rows.empty()) {
         lines.push_back("first press: none, no chord was pressed");
     } else {
+        lines.push_back(first_press_line(p.rows));
+        // The kit press's columns show only when the rows carry them.
+        std::vector<std::string> columns;
+        for (const std::string& c : press_log_columns())
+            for (const json& r : p.rows)
+                if (r.contains(c)) {
+                    columns.push_back(c);
+                    break;
+                }
         std::string header;
-        for (const std::string& c : press_log_columns()) header += (header.empty() ? "" : ",") + c;
-        lines.push_back(header);
+        for (const std::string& c : columns) header += (header.empty() ? "" : ", ") + c;
+        lines.push_back("rows, newest first (" + header + "):");
         for (auto it = p.rows.rbegin(); it != p.rows.rend(); ++it) {
-            std::string line;
-            for (std::size_t k = 0; k < press_log_columns().size(); ++k) {
-                const std::string& c = press_log_columns()[k];
-                line += (k ? "," : "") + (it->contains(c) ? csv_value((*it)[c]) : std::string());
-            }
+            std::string line = " ";
+            for (std::size_t k = 0; k < columns.size(); ++k)
+                line += (k ? ", " : " ") + (it->contains(columns[k]) ? value_text((*it)[columns[k]]) : std::string());
             lines.push_back(line);
         }
     }
@@ -839,6 +944,7 @@ mcp::ToolResult play_chart(const json& args) {
         return mcp::ToolResult::ok("unknown route \"" + *route + "\"; routes: " + kRouteKit);
     if (!kit_ready())
         return mcp::ToolResult::ok("route kit: the kit is not set up; call ch_kit_setup first");
+    if (run_state::song_held() && run_state::human_launch()) return mcp::ToolResult::ok(kHeldGameRefused);
     const int path_index = args.contains("path_index") && args["path_index"].is_number_integer()
                                ? args["path_index"].get<int>()
                                : 0;
@@ -1319,8 +1425,7 @@ mcp::ToolResult run_chart(const json& args) {
     }
     lines.push_back(miss_line(*p));
     if (!p->hit_path.empty()) lines.push_back(hit_line(*p));
-    lines.push_back("first press chord index " + value_text(first_row["index"]) + " at " +
-                    value_text(first_row["chart_ms"]) + " ms");
+    lines.push_back(first_press_line({first_row}));
     return mcp::ToolResult::ok(joined(lines));
 }
 
