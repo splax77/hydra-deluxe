@@ -46,13 +46,15 @@ std::string cite_line(const std::string& shown, int line, const std::string& pat
 
 // Every line that cites a handoff, as cite_line() prints it: first each
 // tracked text file of the repo at `repo_root` outside its handoffs folder,
-// read through git grep in the work tree, then each page of `outside_pages`
-// in turn. `outside_pages` holds (name to show, full path) of the pages the
-// checker reads that git does not track, the memory notes; their quotes earn
-// no pass. Lines are counted from 1 and end at a line feed, as
-// docnames::doc_names counts them. Throws precheck::GitError when git grep
-// fails, and std::runtime_error when a page does not open.
+// read through git grep in the work tree, or in commit `rev` when it is not
+// empty, then each page of `outside_pages` in turn. `outside_pages` holds
+// (name to show, full path) of the pages the checker reads that git does not
+// track, the memory notes; their quotes earn no pass. Lines are counted from
+// 1 and end at a line feed, as docnames::doc_names counts them. Throws
+// precheck::GitError when git grep fails, and std::runtime_error when a page
+// does not open.
 std::vector<std::string> handoff_cites(const std::string& repo_root,
-                                       const std::vector<std::pair<std::string, std::string>>& outside_pages);
+                                       const std::vector<std::pair<std::string, std::string>>& outside_pages,
+                                       const std::string& rev = "");
 
 }  // namespace pointers
