@@ -1023,6 +1023,8 @@ set(CH_HOST_SOURCES
     tools/ch_host/agent_stamp.cpp
     tools/ch_host/menu_tools.cpp
     tools/ch_host/trace_tools.cpp
+    tools/ch_host/kit_session.cpp
+    tools/ch_host/game_memory.cpp
     tools/ch_host/game_files.cpp
     tools/ch_host/launch.cpp
     tools/ch_host/foreground.cpp
