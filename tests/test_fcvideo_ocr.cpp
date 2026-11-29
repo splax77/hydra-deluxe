@@ -13,6 +13,7 @@
 #include <optional>
 #include <regex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../tools/fcvideo/endscreen.h"
@@ -21,6 +22,7 @@
 #include "temp_util.h"
 #include "testdata_dirs.h"
 
+#include "core/strutil.h"
 #include "core/winstr.h"
 
 namespace {
@@ -47,8 +49,8 @@ std::vector<SavedText> saved_texts() {
         if (!layout.is_directory()) continue;
         for (const fs::directory_entry& f : fs::directory_iterator(hydra::os_path(layout.path().u8string()))) {
             const std::string name = f.path().filename().u8string();
-            const std::string end = kSavedTextEnd;
-            if (name.size() <= end.size() || name.compare(name.size() - end.size(), end.size(), end) != 0) continue;
+            const std::string_view end = kSavedTextEnd;
+            if (!hydra::ends_with(name, end) || name.size() == end.size()) continue;
             const std::string stem = name.substr(0, name.size() - end.size());
             const size_t us = stem.find('_');
             if (us == std::string::npos) continue;

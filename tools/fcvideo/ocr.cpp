@@ -333,7 +333,10 @@ OcrBatch read_numbers(const std::string& script, const std::string& list_file,
         if (list_arg.empty()) return all_unread("path too long for PowerShell: " + list_file);
         hydra::app::ProgramOutput c;
         try {
-            c = run_winocr(script, L"-ListPath " + list_arg + L" -Scales " + hydra::utf8_to_wide(scale_list));
+            // scale_text writes only ASCII digits, signs and points, so each
+            // byte widens as it is.
+            c = run_winocr(script, L"-ListPath " + list_arg + L" -Scales " +
+                                       std::wstring(scale_list.begin(), scale_list.end()));
         } catch (const std::exception& e) {
             return all_unread(std::string("the text reader could not start: ") + e.what());
         }
