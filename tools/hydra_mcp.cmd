@@ -24,10 +24,13 @@ set "BASE=%TEMP%\hydra_mcp"
 
 if not exist "%SRC%\hydra_mcp.exe" >&2 echo hydra_mcp.cmd: %SRC%\hydra_mcp.exe is not built. Ask the main session to build the hydra_mcp target. & exit /b 1
 
-rem Remove the copies earlier sessions left. A copy whose server still runs
-rem holds its files open, so its delete fails and is left alone, silently.
+rem Remove the copies earlier sessions left, only those a day old or older: a
+rem copy another launcher has just made and is about to run is never touched.
+rem A copy whose server still runs holds its files open, so its delete fails
+rem and is left alone, silently. forfiles errors when nothing is old enough;
+rem that goes to nul too.
 if not exist "%BASE%" mkdir "%BASE%" >nul 2>nul
-for /d %%D in ("%BASE%\*") do rd /s /q "%%D" >nul 2>nul
+forfiles /p "%BASE%" /d -1 /c "cmd /c if @isdir==TRUE rd /s /q @path" >nul 2>nul
 
 rem A fresh folder for this server. mkdir fails on a folder that exists, so
 rem two servers started at once never share one. The name is the time to the
