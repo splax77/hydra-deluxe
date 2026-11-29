@@ -45,6 +45,7 @@
 #include <vector>
 
 #include "app/launch_program.h"
+#include "core/strutil.h"
 #include "core/winstr.h"
 #include "json.hpp"
 #include "mcp_server.h"
@@ -254,10 +255,19 @@ public:
 
     std::recursive_mutex swap_lock;
 
-    std::string shown_command() const {
+    // The worker's program and its arguments as Windows takes them. The
+    // command after `--` is the worker's path and its arguments, which are
+    // paths too (.mcp.json gives ch_host.exe's), so each goes through
+    // win32_path, which leaves a short one as it is.
+    std::wstring program_wide() const { return hydra::win32_path(command_[0]); }
+    std::vector<std::wstring> args_wide() const {
         std::vector<std::wstring> args;
-        for (size_t i = 1; i < command_.size(); ++i) args.push_back(hydra::utf8_to_wide(command_[i]));
-        return hydra::wide_to_utf8(hydra::app::command_line(hydra::utf8_to_wide(command_[0]), args));
+        for (size_t i = 1; i < command_.size(); ++i) args.push_back(hydra::win32_path(command_[i]));
+        return args;
+    }
+
+    std::string shown_command() const {
+        return hydra::wide_to_utf8(hydra::app::command_line(program_wide(), args_wide()));
     }
     const std::string& program() const { return command_[0]; }
 
@@ -390,11 +400,9 @@ private:
         const HANDLE self = GetCurrentProcess();
         DuplicateHandle(self, GetStdHandle(STD_ERROR_HANDLE), self, &err, 0, TRUE, DUPLICATE_SAME_ACCESS);
         hydra::app::ChildStdio stdio{in_read, out_write, err};
-        std::vector<std::wstring> args;
-        for (size_t i = 1; i < command_.size(); ++i) args.push_back(hydra::utf8_to_wide(command_[i]));
         void* process = nullptr;
         try {
-            process = hydra::app::start_child_process(hydra::utf8_to_wide(command_[0]), args, &stdio);
+            process = hydra::app::start_child_process(program_wide(), args_wide(), &stdio);
         } catch (const std::exception& e) {
             CloseHandle(in_read);
             CloseHandle(in_write);
@@ -720,10 +728,9 @@ mcp::ToolResult route_call(WorkerLink& link, OpenCalls& calls, std::string name,
 // What the pid in a reload's reply is: the process the front started, which
 // behind `py` is the launcher's.
 std::string process_label(const WorkerLink& link) {
-    std::string stem = hydra::wide_to_utf8(
-        std::filesystem::path(hydra::utf8_to_wide(link.program())).stem().wstring());
-    for (char& c : stem) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return stem == "py" ? "worker process (py launcher)" : "worker process";
+    const std::string stem =
+        hydra::wide_to_utf8(std::filesystem::path(link.program_wide()).stem().wstring());
+    return hydra::equals_ci(stem, "py") ? "worker process (py launcher)" : "worker process";
 }
 
 // Why this reload must leave the worker alone, or nothing when it may go on

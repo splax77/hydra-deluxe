@@ -67,7 +67,8 @@ public:
         DuplicateHandle(self, GetStdHandle(STD_ERROR_HANDLE), self, &err, 0, TRUE, DUPLICATE_SAME_ACCESS);
         hydra::app::ChildStdio stdio{in_read, out_write, err};
         process_ = static_cast<HANDLE>(hydra::app::start_child_process(
-            hydra::utf8_to_wide(CH_MCP_EXE), {L"--", hydra::utf8_to_wide(CH_HOST_EXE)}, &stdio));
+            hydra::win32_path(std::string(CH_MCP_EXE)), {L"--", hydra::win32_path(std::string(CH_HOST_EXE))},
+            &stdio));
         CloseHandle(in_read);
         CloseHandle(out_write);
         if (err) CloseHandle(err);
