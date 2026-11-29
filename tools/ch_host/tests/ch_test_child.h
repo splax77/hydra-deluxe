@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -275,6 +276,71 @@ private:
     bool ended_ = false;
     Waker woken_;
 };
+
+// What a server program wrote back to an MCP exchange: its whole output, and
+// each line of it read as one JSON message.
+struct Exchange {
+    std::string output;
+    std::vector<json> replies;
+};
+
+// Starts `exe` with `args` as Claude Code starts an MCP server, on pipes,
+// writes `requests` one JSON line each, then closes its input, so it answers
+// every request it took and exits. Its output is read to its end on a thread,
+// so a long reply never fills the pipe. REQUIREs it exits within `cap`.
+inline Exchange mcp_exchange(const std::string& exe, const std::vector<std::wstring>& args,
+                             const std::vector<json>& requests, const Cap& cap) {
+    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE in_read = nullptr, in_write = nullptr, out_read = nullptr, out_write = nullptr;
+    REQUIRE(CreatePipe(&in_read, &in_write, &sa, 0));
+    REQUIRE(CreatePipe(&out_read, &out_write, &sa, 0));
+    SetHandleInformation(in_write, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
+    HANDLE err = nullptr;
+    const HANDLE self = GetCurrentProcess();
+    DuplicateHandle(self, GetStdHandle(STD_ERROR_HANDLE), self, &err, 0, TRUE, DUPLICATE_SAME_ACCESS);
+    hydra::app::ChildStdio stdio{in_read, out_write, err};
+    const HANDLE process = static_cast<HANDLE>(hydra::app::start_child_process(hydra::win32_path(exe), args, &stdio));
+    CloseHandle(in_read);
+    CloseHandle(out_write);
+    if (err) CloseHandle(err);
+
+    auto output = std::make_shared<std::string>();
+    std::thread reader([out_read, output] {
+        char chunk[65536];
+        for (;;) {
+            DWORD got = 0;
+            if (!ReadFile(out_read, chunk, static_cast<DWORD>(sizeof chunk), &got, nullptr) || got == 0) break;
+            output->append(chunk, got);
+        }
+        CloseHandle(out_read);
+    });
+    for (const json& message : requests) {
+        const std::string line = message.dump() + "\n";
+        DWORD wrote = 0;
+        CHECK(WriteFile(in_write, line.data(), static_cast<DWORD>(line.size()), &wrote, nullptr));
+    }
+    CloseHandle(in_write);
+
+    const Cap poll = limit("FRONT_POLL_S");
+    const auto exited = [process] { return WaitForSingleObject(process, 0) == WAIT_OBJECT_0; };
+    const WaitResult r = wait_capped(cap, exited, nullptr, &poll);
+    if (r.capped()) TerminateProcess(process, 1);
+    reader.join();
+    CloseHandle(process);
+    REQUIRE_MESSAGE(!r.capped(), r.cap_line());
+
+    Exchange ex;
+    ex.output = *output;
+    std::size_t start = 0;
+    for (std::size_t end = ex.output.find('\n'); end != std::string::npos; end = ex.output.find('\n', start)) {
+        std::string line = ex.output.substr(start, end - start);
+        start = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty()) ex.replies.push_back(json::parse(line));
+    }
+    return ex;
+}
 
 struct Lines {
     std::mutex mutex;

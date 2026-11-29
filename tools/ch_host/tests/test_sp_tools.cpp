@@ -46,32 +46,6 @@ std::vector<sp::WatchRow> rows_r1() {
 // ch_host.exe, served on stdio as ch_mcp starts it. Its input closes after the
 // call, and the worker answers every call it took before it exits.
 std::string worker_call(const std::string& tool, const json& arguments) {
-    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-    HANDLE in_read = nullptr, in_write = nullptr, out_read = nullptr, out_write = nullptr;
-    REQUIRE(CreatePipe(&in_read, &in_write, &sa, 0));
-    REQUIRE(CreatePipe(&out_read, &out_write, &sa, 0));
-    SetHandleInformation(in_write, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
-    HANDLE err = nullptr;
-    const HANDLE self = GetCurrentProcess();
-    DuplicateHandle(self, GetStdHandle(STD_ERROR_HANDLE), self, &err, 0, TRUE, DUPLICATE_SAME_ACCESS);
-    hydra::app::ChildStdio stdio{in_read, out_write, err};
-    const HANDLE process = static_cast<HANDLE>(
-        hydra::app::start_child_process(hydra::win32_path(std::string(CH_HOST_EXE)), {}, &stdio));
-    CloseHandle(in_read);
-    CloseHandle(out_write);
-    if (err) CloseHandle(err);
-
-    auto output = std::make_shared<std::string>();
-    std::thread reader([out_read, output] {
-        char chunk[65536];
-        for (;;) {
-            DWORD got = 0;
-            if (!ReadFile(out_read, chunk, static_cast<DWORD>(sizeof chunk), &got, nullptr) || got == 0) break;
-            output->append(chunk, got);
-        }
-        CloseHandle(out_read);
-    });
     const std::vector<json> requests = {
         json{{"jsonrpc", "2.0"},
              {"id", 1},
@@ -86,36 +60,15 @@ std::string worker_call(const std::string& tool, const json& arguments) {
              {"method", "tools/call"},
              {"params", {{"name", tool}, {"arguments", arguments}}}},
     };
-    for (const json& message : requests) {
-        const std::string line = message.dump() + "\n";
-        DWORD wrote = 0;
-        CHECK(WriteFile(in_write, line.data(), static_cast<DWORD>(line.size()), &wrote, nullptr));
-    }
-    CloseHandle(in_write);
-
     // The call runs hydra_replay under REPLAY_CAP_S; the worker's exit after
     // it gets FRONT_EXIT_CAP_S, as the front gives it.
     const Cap replay = limit("REPLAY_CAP_S");
     const Cap exit_cap = limit("FRONT_EXIT_CAP_S");
     const Cap cap{replay.name + " + " + exit_cap.name, replay.seconds + exit_cap.seconds};
-    const Cap poll = limit("FRONT_POLL_S");
-    const auto exited = [process] { return WaitForSingleObject(process, 0) == WAIT_OBJECT_0; };
-    const WaitResult r = wait_capped(cap, exited, nullptr, &poll);
-    if (r.capped()) TerminateProcess(process, 1);
-    reader.join();
-    CloseHandle(process);
-    REQUIRE_MESSAGE(!r.capped(), r.cap_line());
-
-    std::size_t start = 0;
-    for (std::size_t end = output->find('\n'); end != std::string::npos; end = output->find('\n', start)) {
-        std::string line = output->substr(start, end - start);
-        start = end + 1;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty()) continue;
-        const json reply = json::parse(line);
+    const ch_test::Exchange ex = ch_test::mcp_exchange(std::string(CH_HOST_EXE), {}, requests, cap);
+    for (const json& reply : ex.replies)
         if (reply.contains("id") && reply["id"] == 2) return reply.at("result").at("content").at(0).at("text").get<std::string>();
-    }
-    FAIL("ch_host gave no tools/call result: " << *output);
+    FAIL("ch_host gave no tools/call result: " << ex.output);
     return {};
 }
 

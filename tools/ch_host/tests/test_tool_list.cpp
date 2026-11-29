@@ -55,33 +55,6 @@ std::set<std::string> minus(const std::set<std::string>& a, const std::set<std::
 // input closed after them, so it answers both and exits. Its whole output is
 // read to its end on a thread, so a long reply never fills the pipe.
 std::vector<json> front_replies() {
-    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-    HANDLE in_read = nullptr, in_write = nullptr, out_read = nullptr, out_write = nullptr;
-    REQUIRE(CreatePipe(&in_read, &in_write, &sa, 0));
-    REQUIRE(CreatePipe(&out_read, &out_write, &sa, 0));
-    SetHandleInformation(in_write, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
-    HANDLE err = nullptr;
-    const HANDLE self = GetCurrentProcess();
-    DuplicateHandle(self, GetStdHandle(STD_ERROR_HANDLE), self, &err, 0, TRUE, DUPLICATE_SAME_ACCESS);
-    hydra::app::ChildStdio stdio{in_read, out_write, err};
-    const HANDLE process = static_cast<HANDLE>(hydra::app::start_child_process(
-        hydra::win32_path(std::string(CH_MCP_EXE)), {L"--", hydra::win32_path(std::string(CH_HOST_EXE))}, &stdio));
-    CloseHandle(in_read);
-    CloseHandle(out_write);
-    if (err) CloseHandle(err);
-
-    auto output = std::make_shared<std::string>();
-    std::thread reader([out_read, output] {
-        char chunk[65536];
-        for (;;) {
-            DWORD got = 0;
-            if (!ReadFile(out_read, chunk, static_cast<DWORD>(sizeof chunk), &got, nullptr) || got == 0) break;
-            output->append(chunk, got);
-        }
-        CloseHandle(out_read);
-    });
-
     const std::vector<json> requests = {
         json{{"jsonrpc", "2.0"},
              {"id", 1},
@@ -93,32 +66,10 @@ std::vector<json> front_replies() {
         json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}},
         json{{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}, {"params", json::object()}},
     };
-    for (const json& message : requests) {
-        const std::string line = message.dump() + "\n";
-        DWORD wrote = 0;
-        CHECK(WriteFile(in_write, line.data(), static_cast<DWORD>(line.size()), &wrote, nullptr));
-    }
-    CloseHandle(in_write);
-
     // The front's own exit gives its worker FRONT_EXIT_CAP_S.
-    const ch_host::Cap cap = ch_test::limit("FRONT_EXIT_CAP_S");
-    const ch_host::Cap poll = ch_test::limit("FRONT_POLL_S");
-    const auto exited = [process] { return WaitForSingleObject(process, 0) == WAIT_OBJECT_0; };
-    const ch_host::WaitResult r = ch_host::wait_capped(cap, exited, nullptr, &poll);
-    if (r.capped()) TerminateProcess(process, 1);
-    reader.join();
-    CloseHandle(process);
-    REQUIRE_MESSAGE(!r.capped(), r.cap_line());
-
-    std::vector<json> replies;
-    size_t start = 0;
-    for (size_t end = output->find('\n'); end != std::string::npos; end = output->find('\n', start)) {
-        std::string line = output->substr(start, end - start);
-        start = end + 1;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (!line.empty()) replies.push_back(json::parse(line));
-    }
-    return replies;
+    return ch_test::mcp_exchange(std::string(CH_MCP_EXE), {L"--", hydra::win32_path(std::string(CH_HOST_EXE))},
+                                 requests, ch_test::limit("FRONT_EXIT_CAP_S"))
+        .replies;
 }
 
 // The C++ server's tools, read from the front's tools/list reply.
