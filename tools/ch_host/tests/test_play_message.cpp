@@ -30,7 +30,7 @@ std::string r1(const char* name) { return kRunR1 + "/" + name; }
 
 fs::path scratch(const char* name) {
     const fs::path dir = fs::temp_directory_path() / "ch_host_play_message" / name;
-    fs::create_directories(dir);
+    fs::create_directories(hydra::os_path(dir));
     return dir;
 }
 
@@ -47,7 +47,7 @@ void replay(const std::vector<std::string>& args) {
     std::vector<std::wstring> wide;
     for (const std::string& a : args) wide.push_back(hydra::utf8_to_wide(a));
     const hydra::app::ProgramOutput r =
-        hydra::app::run_program(hydra::utf8_to_wide(HYDRA_REPLAY_EXE), wide, true);
+        hydra::app::run_program(hydra::win32_path(std::string(HYDRA_REPLAY_EXE)), wide, true);
     INFO("hydra_replay " << args[0] << " printed: " << r.out);
     REQUIRE(r.exit_code == 0);
 }
