@@ -108,7 +108,8 @@ int median(std::vector<int> v) {
     return v[v.size() / 2];
 }
 
-std::string quoted(const std::string& s) { return "'" + s + "'"; }
+// Not named quoted: argument lookup would find std::quoted for a non-const string.
+std::string single_quoted(const std::string& s) { return "'" + s + "'"; }
 
 }  // namespace
 
@@ -158,7 +159,7 @@ ShapeSet learn_shapes(const std::vector<Lesson>& lessons, const MatchSettings& s
         // A strict majority must agree, so a glyph the text reader mislabelled
         // once does not become the character's shape.
         if (group.size() * 2 <= pics.size()) {
-            out.refusals.push_back("character " + quoted(ch) + ": only " + std::to_string(group.size()) + " of its " +
+            out.refusals.push_back("character " + single_quoted(ch) + ": only " + std::to_string(group.size()) + " of its " +
                                    std::to_string(pics.size()) + " sightings agree in size");
             continue;
         }
@@ -229,7 +230,7 @@ NumberRead read_number(const Grey& box, const ShapeSet& set, const MatchSettings
         }
         out.glyphs.push_back(m);
         if (rival && m.likeness - rival->second < settings.min_lead) {
-            out.reason = where + " matches " + quoted(m.ch) + " and " + quoted(rival->first->ch) + " about equally";
+            out.reason = where + " matches " + single_quoted(m.ch) + " and " + single_quoted(rival->first->ch) + " about equally";
             return out;
         }
         digits += spells(m.ch);
