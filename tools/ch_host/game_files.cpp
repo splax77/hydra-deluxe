@@ -230,9 +230,14 @@ std::vector<std::string> set_run_settings(const std::string& documents_dir,
 }
 
 void run_reg(const std::vector<std::string>& args) {
+    run_program(hydra::wide_to_utf8(reg_exe()), args, "REG_CAP_S");
+}
+
+std::string run_program(const std::string& program, const std::vector<std::string>& args,
+                        const std::string& cap_name) {
     std::vector<std::wstring> wide_args;
     for (const std::string& a : args) wide_args.push_back(hydra::utf8_to_wide(a));
-    const std::wstring exe = reg_exe();
+    const std::wstring exe = hydra::utf8_to_wide(program);
     const std::string command = hydra::wide_to_utf8(hydra::app::command_line(exe, wide_args));
 
     // Its output and error share one pipe; its input is a pipe already
@@ -256,8 +261,8 @@ void run_reg(const std::vector<std::string>& args) {
     CloseHandle(write_end);
     CloseHandle(in_read);
 
-    // The reader ends when reg.exe's end of the pipe closes, which is when
-    // reg.exe exits or is terminated below; it then wakes the wait.
+    // The reader ends when the program's end of the pipe closes, which is when
+    // it exits or is terminated below; it then wakes the wait.
     Waker waker;
     std::string said;
     bool done = false;
@@ -273,7 +278,7 @@ void run_reg(const std::vector<std::string>& args) {
         }
         waker.wake();
     });
-    const WaitResult result = wait_capped(cap("REG_CAP_S"), [&] {
+    const WaitResult result = wait_capped(cap(cap_name), [&] {
         std::lock_guard<std::mutex> lock(done_mutex);
         return done;
     }, &waker);
@@ -285,6 +290,46 @@ void run_reg(const std::vector<std::string>& args) {
     CloseHandle(pi.hProcess);
     if (result.capped()) throw std::runtime_error(command + " did not finish: " + result.cap_line());
     if (code != 0) throw std::runtime_error(command + " exited " + std::to_string(code) + ": " + strip(said));
+    return said;
+}
+
+SongLimits song_limits(const std::string& song_folder) {
+    const std::string replay = hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), kReplayExe);
+    const std::string said = run_program(replay, {"limits", "--song", song_folder}, "REPLAY_CAP_S");
+    nlohmann::json reply;
+    try {
+        reply = nlohmann::json::parse(said);
+    } catch (const nlohmann::json::exception& e) {
+        throw std::runtime_error(std::string(kReplayExe) + " limits did not print JSON: " + e.what());
+    }
+    auto need = [&](const char* name) -> const nlohmann::json& {
+        if (!reply.contains(name)) throw std::runtime_error(std::string(kReplayExe) + " limits has no " + name);
+        return reply[name];
+    };
+    SongLimits limits;
+    limits.min_speed_percent = need("min_speed_percent").get<long long>();
+    limits.max_speed_percent = need("max_speed_percent").get<long long>();
+    limits.normal_speed_percent = need("normal_speed_percent").get<long long>();
+    limits.notes_file = need("notes_file").get<std::string>();
+    limits.pro_drums = need("pro_drums").get<bool>();
+    limits.hyhash = need("hyhash").get<std::string>();
+    const nlohmann::json& length = need("song_length_ms");
+    if (!length.is_null()) limits.song_length_ms = length.get<long long>();
+    return limits;
+}
+
+std::optional<std::string> song_speed_refusal(std::optional<long long> song_speed, bool human,
+                                              bool has_song, const SongLimits* limits) {
+    if (!song_speed) return std::nullopt;
+    const std::string kept = "nothing was started and no file was changed";
+    if (!human || !has_song || limits == nullptr)
+        return "refused: song_speed is set in the game's memory by the launch agent, which only a human "
+               "launch with a song folder loads; " + kept;
+    if (*song_speed < limits->min_speed_percent || *song_speed > limits->max_speed_percent)
+        return "refused: song_speed " + std::to_string(*song_speed) + " is outside the game's range of " +
+               std::to_string(limits->min_speed_percent) + " to " + std::to_string(limits->max_speed_percent) +
+               " (TM-59); " + kept;
+    return std::nullopt;
 }
 
 std::string backup(const std::string& backup_root, const std::string& key, const RegRunner& reg) {

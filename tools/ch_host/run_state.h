@@ -2,7 +2,7 @@
 //
 // A run is the game ch_start launched (or a game the host adopted from a
 // marker), with its backup, its session folder and its song. ch_start and
-// ch_stop (game_tools.cpp) are the only writers; every other tool file reads
+// ch_stop (run_state.cpp) are the only writers; every other tool file reads
 // through the functions below and adds its clean-up with add_stop_hook.
 //
 // Every function here takes the run's lock itself, so a caller never holds it.
@@ -17,6 +17,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "game_files.h"
 
 namespace ch_host::run_state {
 
@@ -58,11 +60,11 @@ using StopHook = std::function<std::vector<std::string>()>;
 // Add a hook; ch_stop runs every hook in the order they were added. `name`
 // labels the hook's error line. Call it from a ToolFile's function.
 void add_stop_hook(std::string name, StopHook hook);
-// Run every hook in order and return their lines joined (game_tools.cpp's
+// Run every hook in order and return their lines joined (run_state.cpp's
 // ch_stop calls this; another file has no reason to).
 std::vector<std::string> run_stop_hooks();
 
-// ---- The writers: game_tools.cpp's ch_start and ch_stop only. ----
+// ---- The writers: run_state.cpp's ch_start and ch_stop only. ----
 
 // What ch_start records once the game is up.
 struct Run {
@@ -78,8 +80,44 @@ void open_run(Run run);
 void close_run();
 // A copy of the open run; nullopt with none.
 std::optional<Run> current();
-// How ensure_backup makes a backup when the run has none: game_tools.cpp sets
+// How ensure_backup makes a backup when the run has none: run_state.cpp sets
 // it once, at registration. Returns the new backup folder.
 void set_backup_maker(std::function<std::string()> make);
+// Hold `folder` as the backup of a game the host did not start, so ch_stop
+// restores from it. A run opened later takes it as its own backup.
+void adopt_backup(std::string folder);
+
+// ---- ch_start's names and checks (run_state.cpp registers the tools) ----
+
+// The game's program and process name, and the bot's default player.
+inline constexpr const char* kGameExe = "C:\\Clone Hero\\1.1 june\\Clone Hero\\Clone Hero.exe";
+inline constexpr const char* kProcessName = "Clone Hero.exe";
+inline constexpr const char* kDefaultPlayer = "Drums,Expert";
+inline constexpr const char* kProDrumsInstrument = "ProDrums";
+// The machine recorder, beside ch_host.exe in the build folder.
+inline constexpr const char* kRecorderExe = "ch_machine.exe";
+// The marker under the temp folder that names an open backup, so the next
+// worker adopts it when this one is killed, and the session folders' prefix.
+inline constexpr const char* kOpenRunMarker = "ch_open_run.json";
+inline constexpr const char* kSessionPrefix = "ch_live_";
+
+struct StartRequest {
+    std::optional<std::string> song_folder;  // absolute; none opens the menu
+    std::string player = kDefaultPlayer;
+    std::optional<std::string> profile;
+    bool human = false;
+    std::optional<long long> frame_multiplier;
+    std::optional<long long> song_speed;
+};
+
+// Why ch_start refuses `request` before it stops an open run, checks the
+// machine, backs up or launches anything, or nullopt. With a song folder it
+// fills `limits` from hydra_replay limits. It writes no file.
+std::optional<std::string> start_refusal(const StartRequest& request, const std::string& documents_dir,
+                                         std::optional<game_files::SongLimits>* limits);
+
+// The game's whole command line. With no song folder it gets no flags, the
+// way the user starts it by hand.
+std::vector<std::string> launch_command(const std::string& exe, const StartRequest& request);
 
 }  // namespace ch_host::run_state

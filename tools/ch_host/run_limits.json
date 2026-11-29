@@ -25,6 +25,24 @@
       "what": "How often the front's wait on a forwarded call looks at whether the worker still runs. A forwarded call has no cap of its own.",
       "source": "Question 4 of docs/superpowers/plans/2026-11-06-ch-server-reload.md (removed; git show 6804353f:docs/superpowers/plans/2026-11-06-ch-server-reload.md). The user took its recommended side, no fixed cap and a 0.5 s look, on 2026-11-06 in session f1fabefd: \"Yes, take all nine\"."
     },
+    "REPLAY_CAP_S": {
+      "value": 120,
+      "unit": "s",
+      "what": "How long one hydra_replay call the host makes (limits, for the song's facts) may take. A call that passes it is terminated and fails, so nothing is started.",
+      "source": "The user chose \"Use 120 s\" on 2026-11-07 in session d0a3868c, for the longest one hydra_replay call may take. Python: REPLAY_CAP_S in tools/ch_probe/prep_inputs.py."
+    },
+    "EXIT_CHECK_S": {
+      "value": 30,
+      "unit": "s",
+      "what": "How long ch_stop waits for the game it told to stop before it says the game is still running and restores the key anyway.",
+      "source": "Question 5 of docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md (removed; git show 444631e6:docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md), as the comment above EXIT_CHECK_S in tools/ch_mcp/bot_run.py names it. Python: EXIT_CHECK_S in tools/ch_mcp/bot_run.py."
+    },
+    "INSTALL_CAP_S": {
+      "value": 60,
+      "unit": "s",
+      "what": "How long ch_install_chart's silent-audio step (one ffmpeg call) may take before it is terminated and the half-made folder removed.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: INSTALL_CAP_S in tools/ch_mcp/game_tools.py."
+    },
     "REG_CAP_S": {
       "value": 30,
       "unit": "s",

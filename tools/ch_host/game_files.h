@@ -80,6 +80,38 @@ std::vector<std::string> set_run_settings(const std::string& documents_dir,
 using RegRunner = std::function<void(const std::vector<std::string>& args)>;
 void run_reg(const std::vector<std::string>& args);
 
+// Run `program` with `args`, its output and error in one pipe and its input
+// closed, under the run_limits.json cap named `cap_name`. Returns what it
+// printed. Throws std::runtime_error naming the command when it exits
+// non-zero or the cap passes first (it is then terminated).
+std::string run_program(const std::string& program, const std::vector<std::string>& args,
+                        const std::string& cap_name);
+
+// Hydra's own program, beside ch_host.exe in the build folder.
+inline constexpr const char* kReplayExe = "hydra_replay.exe";
+
+// The song's facts, from `hydra_replay limits --song <folder>`. The host reads
+// no chart: the notes file, Pro Drums, the id and the song end are Hydra's
+// answers, and so are the game's speed limits.
+struct SongLimits {
+    long long min_speed_percent = 0;
+    long long max_speed_percent = 0;
+    long long normal_speed_percent = 0;
+    std::string notes_file;
+    bool pro_drums = false;
+    std::string hyhash;
+    std::optional<long long> song_length_ms;  // nullopt when Hydra finds no song end
+};
+// Throws std::runtime_error when hydra_replay fails, passes REPLAY_CAP_S, or
+// prints no JSON with every field.
+SongLimits song_limits(const std::string& song_folder);
+
+// Why ch_start may not set `song_speed`, or nullopt. Only a human launch with
+// a song folder loads the launch agent, the one thing that sets it, and the
+// value must lie inside `limits`' range. `limits` is null with no song.
+std::optional<std::string> song_speed_refusal(std::optional<long long> song_speed, bool human,
+                                              bool has_song, const SongLimits* limits);
+
 // Make a new dated folder under `backup_root`, export `key` into it as
 // kRegistryBackup and write the manifest. No file is copied. Throws on any
 // failure, so a failed backup stops the launch. Returns the folder.

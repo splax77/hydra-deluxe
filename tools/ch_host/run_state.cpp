@@ -2,11 +2,25 @@
 
 #include "run_state.h"
 
+#include <windows.h>
+
+#include <filesystem>
+#include <fstream>
+#include <memory>
+
 #include <mutex>
 #include <stdexcept>
 #include <utility>
 
+#include "core/winstr.h"
+#include "json.hpp"
+#include "launch.h"
+#include "report.h"
+#include "run_limits.h"
+#include "tools.h"
 #include "waits.h"
+
+namespace fs = std::filesystem;
 
 namespace ch_host::run_state {
 
@@ -142,5 +156,438 @@ void set_backup_maker(std::function<std::string()> make) {
     std::lock_guard lock(state().mutex);
     state().make_backup = std::move(make);
 }
+
+
+void adopt_backup(std::string folder) {
+    std::lock_guard lock(state().mutex);
+    state().adopted_backup = std::move(folder);
+}
+
+// ---- ch_start's checks, which come before any backup or launch ----
+
+std::optional<std::string> start_refusal(const StartRequest& request, const std::string& documents_dir,
+                                         std::optional<game_files::SongLimits>* limits) {
+    if (request.human && !request.song_folder)
+        return std::string("refused: a human launch needs a song folder, because the game's command-line loader, "
+                           "whose bot byte the launch patches, runs only with --song");
+    if (request.song_folder) {
+        try {
+            *limits = game_files::song_limits(*request.song_folder);
+        } catch (const std::exception& e) {
+            return std::string("refused: the song's facts could not be read (") + e.what() +
+                   "); nothing was started and no file was changed";
+        }
+    }
+    const game_files::SongLimits* song = limits->has_value() ? &**limits : nullptr;
+    if (auto refusal = game_files::song_speed_refusal(request.song_speed, request.human,
+                                                      request.song_folder.has_value(), song))
+        return refusal;
+    if (song && song->pro_drums) {
+        const std::string& player = request.player;
+        const size_t comma = player.find(',');
+        const std::string instrument = player.substr(0, comma);
+        const std::string difficulty = comma == std::string::npos ? "" : player.substr(comma + 1);
+        if (instrument != kProDrumsInstrument)
+            return "refused: song.ini says pro_drums = True but the player is " + player + "; pass the player " +
+                   kProDrumsInstrument + "," + (difficulty.empty() ? "<difficulty>" : difficulty) +
+                   " to play pro drums; nothing was started and no file was changed";
+    }
+    if (request.frame_multiplier) {
+        const std::string settings = hydra::join_folder(documents_dir, game_files::kSettings);
+        if (auto refusal = game_files::frame_multiplier_refusal(settings, *request.frame_multiplier))
+            return refusal;
+    }
+    return std::nullopt;
+}
+
+std::vector<std::string> launch_command(const std::string& exe, const StartRequest& request) {
+    if (!request.song_folder) return {exe};
+    std::vector<std::string> command = {exe, "--song", *request.song_folder, "--player", request.player};
+    if (request.profile) {
+        command.push_back("--profile");
+        command.push_back(*request.profile);
+    }
+    return command;
+}
+
+namespace {
+
+// ---- what only the tools below hold ----
+
+struct Tools {
+    std::mutex mutex;  // one start, stop or status at a time
+    std::optional<Started> game;
+    std::unique_ptr<ForegroundWatch> watch;
+    std::unique_ptr<RecorderLink> recorder;
+    std::optional<std::string> session;  // the newest session folder
+    std::optional<std::string> marked;   // the backup the marker names
+    std::optional<std::string> marker_line;
+    bool from_marker = false;  // the adopted backup came from a marker
+    int count = 0;
+};
+
+Tools& tools() {
+    static Tools t;
+    return t;
+}
+
+std::string temp_root() {
+    wchar_t buf[MAX_PATH + 1] = {};
+    const DWORD n = GetTempPathW(MAX_PATH + 1, buf);
+    std::string root = hydra::wide_to_utf8(std::wstring(buf, n));
+    while (!root.empty() && (root.back() == '\\' || root.back() == '/')) root.pop_back();
+    return root;
+}
+
+std::string marker_path() { return hydra::join_folder(temp_root(), kOpenRunMarker); }
+
+std::string restore_hint(const std::string& backup_dir) {
+    return "reg import \"" + hydra::join_folder(backup_dir, game_files::kRegistryBackup) + "\"";
+}
+
+bool pid_running(unsigned long pid) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (h == nullptr) return GetLastError() != ERROR_INVALID_PARAMETER;
+    DWORD code = 0;
+    const bool running = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+    CloseHandle(h);
+    return running;
+}
+
+std::string new_session_folder() {
+    Tools& t = tools();
+    ++t.count;
+    const std::string folder = hydra::join_folder(
+        temp_root(), std::string(kSessionPrefix) + std::to_string(GetCurrentProcessId()) + "_" +
+                         std::to_string(t.count));
+    fs::create_directories(hydra::os_path(folder));
+    t.session = folder;
+    return folder;
+}
+
+// Name `folder` in the marker; a marker already there is never replaced.
+void write_marker(const std::string& folder, std::vector<std::string>& lines) {
+    const std::string path = marker_path();
+    const std::string temp = path + "." + std::to_string(GetCurrentProcessId()) + ".tmp";
+    try {
+        {
+            std::ofstream f(hydra::os_path(temp), std::ios::binary | std::ios::trunc);
+            f << nlohmann::json{{"pid", GetCurrentProcessId()}, {"folder", folder}}.dump();
+            if (!f) throw std::runtime_error("could not write " + temp);
+        }
+        if (!MoveFileExW(hydra::utf8_to_wide(temp).c_str(), hydra::utf8_to_wide(path).c_str(), 0))
+            throw std::runtime_error("could not rename it to " + path + ": Windows error " +
+                                     std::to_string(GetLastError()));
+    } catch (const std::exception& e) {
+        std::error_code ec;
+        fs::remove(hydra::os_path(temp), ec);
+        lines.push_back(std::string("open-run marker not written (") + e.what() +
+                        "); if this worker is killed, restore by hand with " + restore_hint(folder));
+        return;
+    }
+    tools().marked = folder;
+}
+
+void delete_marker(std::vector<std::string>& lines) {
+    Tools& t = tools();
+    if (!t.marked) return;
+    const std::string folder = *t.marked;
+    t.marked.reset();
+    std::error_code ec;
+    fs::remove(hydra::os_path(marker_path()), ec);
+    if (ec)
+        lines.push_back("open-run marker " + marker_path() + " was not deleted (" + ec.message() +
+                        "); delete it by hand, or the next worker adopts " + folder + ", which is already restored");
+}
+
+std::string age_of(const std::string& folder) {
+    std::error_code ec;
+    const auto written = fs::last_write_time(hydra::os_path(folder), ec);
+    if (ec) return "age unknown";
+    const auto age = std::chrono::duration_cast<std::chrono::seconds>(fs::file_time_type::clock::now() - written);
+    return std::to_string(age.count()) + " s old";
+}
+
+// A marker a previous worker left: adopt its backup, delete a marker whose
+// backup is gone, or leave it with a line saying why.
+void read_marker_at_start() {
+    Tools& t = tools();
+    const std::string path = marker_path();
+    std::error_code ec;
+    if (!fs::exists(hydra::os_path(path), ec)) return;
+    try {
+        std::ifstream f(hydra::os_path(path), std::ios::binary);
+        const nlohmann::json marker = nlohmann::json::parse(f);
+        const unsigned long pid = marker.at("pid").get<unsigned long>();
+        const std::string folder = marker.at("folder").get<std::string>();
+        if (!fs::is_directory(hydra::os_path(folder))) {
+            fs::remove(hydra::os_path(path));
+            t.marker_line = "a previous worker (pid " + std::to_string(pid) +
+                            ") left a marker for a backup that is gone: " + folder + "; the marker was deleted";
+        } else if (pid_running(pid)) {
+            t.marker_line = "process " + std::to_string(pid) +
+                            " was running when this worker started, and its marker holds a backup open: " + folder +
+                            "; it was not adopted, because that may be a second session's worker with a live run; "
+                            "if it is not, restore by hand with " + restore_hint(folder) + " and delete " + path;
+        } else if (!fs::is_regular_file(hydra::os_path(hydra::join_folder(folder, game_files::kBackupManifest)))) {
+            t.marker_line = "a previous worker (pid " + std::to_string(pid) + ") left a marker, but " + folder +
+                            " holds no " + game_files::kBackupManifest + "; it was not adopted and " + path +
+                            " was left in place";
+        } else {
+            t.marker_line = "a previous worker (pid " + std::to_string(pid) + ") left a backup open: " + folder +
+                            ", " + age_of(folder) + "; ch_stop restores the Rewired key from it";
+            adopt_backup(folder);
+            t.marked = folder;
+            t.from_marker = true;
+        }
+    } catch (const std::exception& e) {
+        t.marker_line = "open-run marker " + path + " was left in place and nothing was adopted: " + e.what();
+    }
+}
+
+// Put the key back from `backup_dir`; false when it failed, with the lines saying so.
+bool restore(const std::string& backup_dir, std::vector<std::string>& lines) {
+    lines.push_back("restoring the backup from " + backup_dir);
+    try {
+        for (std::string& line : game_files::restore_registry(backup_dir)) lines.push_back(std::move(line));
+        return true;
+    } catch (const game_files::RestoreError& e) {
+        lines.push_back("restore failed on " + e.name + ": " + e.what() + "; the backup is still in " + backup_dir +
+                        "; restore by hand with " + restore_hint(backup_dir));
+        return false;
+    }
+}
+
+// ch_stop's steps: the recorder, every stop hook, the game, the key.
+bool stop_all(std::vector<std::string>& lines) {
+    Tools& t = tools();
+    if (t.recorder) {
+        if (auto line = t.recorder->stop()) lines.push_back(*line);
+    }
+    for (std::string& line : run_stop_hooks()) lines.push_back(std::move(line));
+    const std::optional<Run> run = current();
+    if (run) {
+        if (t.watch) {
+            t.watch->stop();
+            lines.push_back(t.watch->line());
+        }
+        if (t.game && t.game->running()) {
+            TerminateProcess(static_cast<HANDLE>(t.game->process), 1);
+            const DWORD waited = WaitForSingleObject(static_cast<HANDLE>(t.game->process),
+                                                     static_cast<DWORD>(cap("EXIT_CHECK_S").seconds * 1000));
+            if (waited == WAIT_OBJECT_0)
+                lines.push_back("stopped the game");
+            else
+                lines.push_back(std::string(kProcessName) + " (pid " + std::to_string(run->pid) +
+                                ") was told to stop but was still running after EXIT_CHECK_S (" +
+                                std::to_string(static_cast<long long>(cap("EXIT_CHECK_S").seconds)) + " s)");
+        }
+        if (!run->backup_dir.empty() && !restore(run->backup_dir, lines)) return false;
+        if (t.game && t.game->running())
+            lines.push_back("the game is still running and may write the registry key again when it closes; after "
+                            "closing it, run " + restore_hint(run->backup_dir));
+        close_run();
+        t.game.reset();
+        t.watch.reset();
+        delete_marker(lines);
+        return true;
+    }
+    if (const std::optional<std::string> adopted = backup_dir()) {
+        lines.push_back("the server did not start the game, so it does not close it");
+        if (!restore(*adopted, lines)) return false;
+        lines.push_back("if the game is still running it may write the registry key again when it closes; after "
+                        "closing it, run " + restore_hint(*adopted));
+        close_run();
+        t.from_marker = false;
+        t.marker_line.reset();
+        delete_marker(lines);
+        return true;
+    }
+    lines.push_back("no run is open and no backup was taken; nothing to restore");
+    return true;
+}
+
+std::string joined(const std::vector<std::string>& lines) {
+    std::string text;
+    for (const std::string& line : lines) {
+        if (!text.empty()) text += "\n";
+        text += line;
+    }
+    return text;
+}
+
+std::optional<std::string> string_arg(const nlohmann::json& args, const char* name) {
+    if (args.contains(name) && args[name].is_string()) return args[name].get<std::string>();
+    return std::nullopt;
+}
+
+std::optional<long long> whole_arg(const nlohmann::json& args, const char* name) {
+    if (!args.contains(name) || args[name].is_null()) return std::nullopt;
+    if (!args[name].is_number_integer()) throw std::invalid_argument(std::string(name) + " must be a whole number");
+    return args[name].get<long long>();
+}
+
+std::string ch_start(const StartRequest& request) {
+    std::lock_guard lock(tools().mutex);
+    Tools& t = tools();
+    const std::string documents = ch_machine::game_documents_dir();
+    std::optional<game_files::SongLimits> limits;
+    if (auto refusal = start_refusal(request, documents, &limits)) return *refusal;
+    if (request.human)
+        return "refused: the human launch (human=True) is not built in the C++ host yet; nothing was started and "
+               "no file was changed";
+    std::vector<std::string> lines;
+    if (t.from_marker)
+        return "refused: a previous worker left a backup open: " + backup_dir().value_or("") + ", " +
+               age_of(backup_dir().value_or("")) + "; call ch_stop to restore it, then ch_start";
+    if (launched() || backup_dir()) {
+        lines.push_back("a run was open; stopping it first:");
+        if (!stop_all(lines)) {
+            lines.push_back("the new run was not started");
+            return joined(lines);
+        }
+    }
+    const ch_machine::RunLimits run_limits = ch_machine::RunLimits::load(run_limits_path());
+    const ch_machine::QuietReport report = ch_machine::quiet_report(run_limits, ch_machine::home_folder());
+    if (!report.quiet) {
+        lines.push_back(ch_machine::refusal_text(report));
+        return joined(lines);
+    }
+    lines.insert(lines.end(), report.lines.begin(), report.lines.end());
+    const std::string session = new_session_folder();
+    const std::optional<long long> length = limits ? limits->song_length_ms : std::nullopt;
+    if (request.song_folder && !length) {
+        lines.push_back("refused: Hydra finds no song end for " + *request.song_folder +
+                        ", so the run would have no cap; nothing was started");
+        return joined(lines);
+    }
+    const double run_cap_s = cap_for_end(length);
+    if (!t.recorder) t.recorder = std::make_unique<RecorderLink>(run_limits.seconds("recorder_exit_cap_s"));
+    const std::string recorder_exe = hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), kRecorderExe);
+    for (std::string& line : t.recorder->start(recorder_exe, session, GetCurrentProcessId(), run_cap_s, 0))
+        lines.push_back(std::move(line));
+
+    std::string backup;
+    try {
+        backup = game_files::backup(session);
+    } catch (const std::exception& e) {
+        if (auto line = t.recorder->stop()) lines.push_back(*line);
+        lines.push_back(std::string("the backup failed (") + e.what() + "); nothing was started and no file was changed");
+        return joined(lines);
+    }
+    lines.push_back("backup folder: " + backup);
+    write_marker(backup, lines);
+    const std::vector<std::string> command = launch_command(kGameExe, request);
+    try {
+        for (std::string& line : game_files::set_run_settings(documents, request.frame_multiplier))
+            lines.push_back(std::move(line));
+        lines.push_back("starting: " + joined(command));
+        t.game = start_minimized(command);
+    } catch (const std::exception& e) {
+        if (auto line = t.recorder->stop()) lines.push_back(*line);
+        lines.push_back(std::string("could not start the game: ") + e.what());
+        if (restore(backup, lines)) delete_marker(lines);
+        else adopt_backup(backup);
+        t.game.reset();
+        return joined(lines);
+    }
+    lines.push_back("game process id: " + std::to_string(t.game->pid));
+    open_run({t.game->pid, Clock::now(), session, backup, length});
+    if (auto line = t.recorder->send("pid " + std::to_string(t.game->pid))) lines.push_back(*line);
+    t.watch = std::make_unique<ForegroundWatch>(t.game->pid);
+    if (!length)
+        lines.push_back("song length: none (no song on the command line; pick one in the game's menu)");
+    else
+        lines.push_back("song length: " + std::to_string(*length) + " ms, from hydra_replay limits");
+    return joined(lines);
+}
+
+std::string ch_status() {
+    std::lock_guard lock(tools().mutex);
+    Tools& t = tools();
+    std::vector<std::string> lines;
+    const std::optional<Run> run = current();
+    if (run) {
+        const bool running = t.game && t.game->running();
+        lines.push_back("game: started by the server, pid " + std::to_string(run->pid) + ", " +
+                        (running ? "running" : "not running"));
+        lines.push_back("backup folder: " + run->backup_dir);
+    } else if (const std::optional<std::string> adopted = backup_dir()) {
+        lines.push_back("game: not started by the server");
+        lines.push_back("backup folder: " + *adopted);
+    } else {
+        lines.push_back("game: no run open, and no backup taken");
+    }
+    if (t.marker_line) lines.push_back(*t.marker_line);
+    if (t.watch) lines.push_back(t.watch->line());
+    if (t.session) lines.push_back("scratch folder: " + *t.session);
+    lines.push_back(t.recorder ? t.recorder->line() : "machine recorder: none started");
+    return joined(lines);
+}
+
+const ch_host::ToolFile kRunFile("run_state", [](ch_host::Registry& r) {
+    read_marker_at_start();
+    set_backup_maker([] {
+        Tools& t = tools();
+        const std::string root = t.session ? *t.session : new_session_folder();
+        std::vector<std::string> lines;
+        const std::string folder = game_files::backup(root);
+        write_marker(folder, lines);
+        return folder;
+    });
+    r.add_tool({"ch_start",
+                "Check the machine is quiet, start a machine recorder, back up the Rewired registry key, set "
+                "settings.ini's pause_on_focus_lost line (and simulated_frame_multiplier with frame_multiplier), then "
+                "launch the game minimized. With song_folder the bot plays it; with none the game opens at its menu.",
+                {{"type", "object"},
+                 {"properties",
+                  {{"song_folder", {{"type", "string"}}},
+                   {"player", {{"type", "string"}}},
+                   {"profile", {{"type", "string"}}},
+                   {"human", {{"type", "boolean"}}},
+                   {"frame_multiplier", {{"type", "integer"}}},
+                   {"song_speed", {{"type", "integer"}}}}}},
+                nullptr,
+                [](const nlohmann::json& args) {
+                    StartRequest request;
+                    request.song_folder = string_arg(args, "song_folder");
+                    if (request.song_folder)
+                        request.song_folder = fs::absolute(fs::u8path(*request.song_folder)).u8string();
+                    request.player = string_arg(args, "player").value_or(kDefaultPlayer);
+                    request.profile = string_arg(args, "profile");
+                    request.human = args.contains("human") && args["human"].is_boolean() && args["human"].get<bool>();
+                    request.frame_multiplier = whole_arg(args, "frame_multiplier");
+                    request.song_speed = whole_arg(args, "song_speed");
+                    return mcp::ToolResult::ok(ch_start(request));
+                }});
+    r.add_tool({"ch_stop",
+                "Stop the machine recorder, run every tool file's stop hook, stop the game the server started and put "
+                "the Rewired registry key back. A game the server did not start is left running; only the key is "
+                "restored.",
+                {{"type", "object"}, {"properties", nlohmann::json::object()}},
+                nullptr,
+                [](const nlohmann::json&) {
+                    std::lock_guard lock(tools().mutex);
+                    std::vector<std::string> lines;
+                    stop_all(lines);
+                    return mcp::ToolResult::ok(joined(lines));
+                }});
+    r.add_tool({"ch_status",
+                "The game side of the session: the run, the backup folder, the marker, the foreground count, the "
+                "scratch folder and the machine recorder.",
+                {{"type", "object"}, {"properties", nlohmann::json::object()}},
+                nullptr,
+                [](const nlohmann::json&) { return mcp::ToolResult::ok(ch_status()); }});
+    r.add_open_items([] {
+        std::vector<std::string> open;
+        if (const std::optional<Run> run = current())
+            open.push_back("a run is open: game pid " + std::to_string(run->pid) + ", backup " + run->backup_dir);
+        else if (const std::optional<std::string> adopted = backup_dir())
+            open.push_back("a backup is held for a game the server did not start: " + *adopted);
+        return open;
+    });
+});
+
+}  // namespace
 
 }  // namespace ch_host::run_state
