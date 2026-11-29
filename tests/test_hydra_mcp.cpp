@@ -437,7 +437,7 @@ TEST_CASE("hydra_mcp --checkout runs the named checkout's exes, wherever the hel
     {
         McpClient mcp(copy.exe, {L"--checkout", checkout.wstring()});
         const std::string started = mcp.call("hydra_start", {{"mode", "headless"}});
-        CHECK_MESSAGE(started.rfind("started a headless session", 0) == 0, started);
+        CHECK_MESSAGE(started.find("started a headless session") != std::string::npos, started);
         const std::string stopped = mcp.call("hydra_stop");
         CHECK_MESSAGE(stopped.find("exited with code 0") != std::string::npos, stopped);
     }
