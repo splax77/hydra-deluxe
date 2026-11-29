@@ -33,7 +33,7 @@
 // `Hydra.exe --uitest <test|all|script-file>`: run a GUI test inside the real
 // window at watchable speed (docs/agents/ui-testing.md). `Hydra.exe --live`:
 // take commands from the live channel in the real window, as the MCP helper
-// tools/hydra_ui_mcp.py launches it. Dev builds only.
+// hydra_mcp.exe (tools/hydra_mcp/) launches it. Dev builds only.
 #ifdef HYDRA_UITEST_ATTACHED
 #include "imgui_te_ui.h"
 #include "uitest_harness.h"

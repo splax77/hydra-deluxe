@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "hydra": {
-      "command": "build-cpp/Release/hydra_mcp.exe",
-      "args": []
+      "command": "cmd",
+      "args": ["/c", "tools\\hydra_mcp.cmd"]
     },
     "ch": {
       "command": "py",

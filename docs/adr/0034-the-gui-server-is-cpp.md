@@ -5,8 +5,11 @@ command at a time, is a C++ program: `hydra_mcp.exe`, built from
 `tools/hydra_mcp/` by the `hydra_mcp` target in `CMakeLists.txt`. It
 replaces the Python helper `tools/hydra_ui_mcp.py`, which is deleted, along
 with its stand-in Hydra `tools/fake_hydra_live.py` and its tests
-`tools/test_hydra_ui_mcp.py`. `.mcp.json` starts the exe from the main
-checkout's `build-cpp/Release`.
+`tools/test_hydra_ui_mcp.py`. `.mcp.json` starts it through the launcher
+`tools/hydra_mcp.cmd`, which runs a copy of the main checkout's
+`build-cpp/Release/hydra_mcp.exe` from the temp folder, because Windows will
+not let a build replace an exe, or the mimalloc DLLs beside it, while a
+session runs it.
 
 This supersedes the part of ADR 0030 that chose Python and the `mcp`
 package for the helper, and the part that gave a stand-in Hydra to the
