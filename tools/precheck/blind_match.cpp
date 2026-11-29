@@ -127,7 +127,6 @@ std::optional<std::string> CopyTests::resolve(const std::string& file, std::stri
     if (!by_base_) {
         by_base_.emplace();
         const std::string root = hydra::join_folder(copy_, "code");
-        if (!hydra::is_directory_utf8(root)) throw std::runtime_error("the copy has no code folder: " + root);
         // Each folder under code/, by its repo path ("" for code/ itself).
         std::vector<std::string> folders = {""};
         while (!folders.empty()) {
