@@ -1,0 +1,277 @@
+// Tests of game_files.cpp and launch.cpp: the game's files, the Rewired key's
+// backup and restore, the refusals and the minimized launch (task NP-CH1-H1).
+// Every input is real: a copy of this machine's Clone Hero user folder, a
+// scratch registry key under HKCU that the test makes and deletes, a real
+// Windows program, and a kept run's stats file.
+
+#include <windows.h>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "doctest.h"
+#include "game_files.h"
+#include "json.hpp"
+#include "launch.h"
+#include "waits.h"
+
+namespace fs = std::filesystem;
+namespace gf = ch_host::game_files;
+
+namespace {
+
+// The game's user folder on this machine: DOCUMENTS_DIR in
+// tools/ch_mcp/game_files.py, which this port replaces.
+const fs::path kGameUserFolder = fs::path(L"C:/Users/Patrick/Documents/Clone Hero");
+// The stats file a kept run copied (the plan's row R1).
+const char* kKeptStats =
+    "C:/Users/Patrick/Downloads/Hydra/hydra-data/ch-mcp-runs/2026-11-28/psb2-ls2/"
+    "scorestats-Hail_The_Sun_-_Discography_2025-20261128-111502.json";
+// A harmless classic Windows program with a top-level window.
+const char* kHarmlessProgram = "C:/Windows/System32/charmap.exe";
+
+std::string read_file(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+void write_file(const fs::path& p, const std::string& bytes) {
+    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    f.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+
+// A new empty folder of the test's own, deleted when it goes.
+struct ScratchFolder {
+    fs::path path;
+    explicit ScratchFolder(const std::string& name) {
+        wchar_t tmp[MAX_PATH];
+        GetTempPathW(MAX_PATH, tmp);
+        path = fs::path(tmp) / ("ch_host_test_" + name + "_" + std::to_string(GetCurrentProcessId()));
+        fs::remove_all(path);
+        fs::create_directories(path);
+    }
+    ~ScratchFolder() {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+};
+
+// Every file under `root`, by its path relative to root, with its bytes.
+std::map<std::string, std::string> every_file(const fs::path& root) {
+    std::map<std::string, std::string> files;
+    for (const auto& entry : fs::recursive_directory_iterator(root))
+        if (entry.is_regular_file()) files[fs::relative(entry.path(), root).u8string()] = read_file(entry.path());
+    return files;
+}
+
+std::vector<std::string> lines_of(const std::string& bytes) {
+    std::vector<std::string> lines;
+    std::string line;
+    for (char c : bytes) {
+        line += c;
+        if (c == '\n') {
+            lines.push_back(line);
+            line.clear();
+        }
+    }
+    if (!line.empty()) lines.push_back(line);
+    return lines;
+}
+
+// A scratch key under HKCU, deleted when it goes. Its value "binding" stands
+// in the place of a Rewired binding.
+struct ScratchKey {
+    std::wstring subkey;
+    std::string reg_name;  // as reg.exe names it
+    ScratchKey() {
+        subkey = L"Software\\HydraChHostTest-" + std::to_wstring(GetCurrentProcessId());
+        reg_name = "HKCU\\Software\\HydraChHostTest-" + std::to_string(GetCurrentProcessId());
+        RegDeleteTreeW(HKEY_CURRENT_USER, subkey.c_str());
+        set(L"first");
+    }
+    ~ScratchKey() { RegDeleteTreeW(HKEY_CURRENT_USER, subkey.c_str()); }
+    void set(const std::wstring& value) const {
+        HKEY key = nullptr;
+        REQUIRE(RegCreateKeyExW(HKEY_CURRENT_USER, subkey.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key,
+                                nullptr) == ERROR_SUCCESS);
+        RegSetValueExW(key, L"binding", 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
+                       static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+        RegCloseKey(key);
+    }
+    std::wstring get() const {
+        wchar_t buf[256] = {};
+        DWORD size = sizeof buf;
+        RegGetValueW(HKEY_CURRENT_USER, subkey.c_str(), L"binding", RRF_RT_REG_SZ, nullptr, buf, &size);
+        return buf;
+    }
+};
+
+long long limit_value(const char* name) {
+    const nlohmann::json limits = nlohmann::json::parse(read_file(fs::u8path(ch_host::run_limits_path())));
+    return limits.at("limits").at(name).at("value").get<long long>();
+}
+
+}  // namespace
+
+TEST_CASE("the write list: a run's start and stop change only settings.ini's two named lines (S1, S4)") {
+    REQUIRE(fs::is_regular_file(kGameUserFolder / gf::kSettings));
+    ScratchFolder copy("user_folder");
+    ScratchFolder backups("backups");
+    fs::copy(kGameUserFolder, copy.path, fs::copy_options::recursive);
+    const std::map<std::string, std::string> before = every_file(copy.path);
+    const fs::path settings = copy.path / gf::kSettings;
+
+    // A multiplier the copy does not already hold, so the line really moves.
+    const std::string held = gf::get_game_setting(settings.u8string(), gf::kFrameMultiplier);
+    const long long multiplier = held == "2" ? 3 : 2;
+
+    ScratchKey key;
+    SUBCASE("a plain start") {
+        const std::string backup = gf::backup(backups.path.u8string(), key.reg_name);
+        gf::set_run_settings(copy.path.u8string(), std::nullopt);
+        gf::restore_registry(backup);
+        CHECK(gf::get_game_setting(settings.u8string(), gf::kPauseOnFocusLost) == gf::kPauseOnFocusLostRunValue);
+        CHECK(gf::get_game_setting(settings.u8string(), gf::kFrameMultiplier) == held);
+    }
+    SUBCASE("a start with frame_multiplier") {
+        const std::string backup = gf::backup(backups.path.u8string(), key.reg_name);
+        const std::vector<std::string> lines = gf::set_run_settings(copy.path.u8string(), multiplier);
+        gf::restore_registry(backup);
+        CHECK(gf::get_game_setting(settings.u8string(), gf::kFrameMultiplier) == std::to_string(multiplier));
+        CHECK(lines.back().find("set from " + held + " to " + std::to_string(multiplier)) != std::string::npos);
+    }
+
+    const std::map<std::string, std::string> after = every_file(copy.path);
+    REQUIRE(after.size() == before.size());
+    for (const auto& [name, bytes] : before) {
+        REQUIRE(after.count(name) == 1);
+        if (name == gf::kSettings) continue;
+        CHECK_MESSAGE(after.at(name) == bytes, name);
+    }
+    const std::vector<std::string> old_lines = lines_of(before.at(gf::kSettings));
+    const std::vector<std::string> new_lines = lines_of(after.at(gf::kSettings));
+    REQUIRE(old_lines.size() == new_lines.size());
+    for (size_t i = 0; i < old_lines.size(); ++i) {
+        if (old_lines[i] == new_lines[i]) continue;
+        const std::string name = old_lines[i].substr(0, old_lines[i].find('='));
+        const bool named = name.rfind(gf::kPauseOnFocusLost, 0) == 0 || name.rfind(gf::kFrameMultiplier, 0) == 0;
+        CHECK_MESSAGE(named, "settings.ini line " << i + 1 << " changed: " << old_lines[i]);
+    }
+}
+
+TEST_CASE("the registry: the restore says unchanged, restored, or names rewired.reg (S3)") {
+    ScratchFolder backups("registry");
+    ScratchKey key;
+    const std::string backup = gf::backup(backups.path.u8string(), key.reg_name);
+    REQUIRE(fs::is_regular_file(fs::u8path(backup) / gf::kRegistryBackup));
+
+    SUBCASE("nothing moved") {
+        const std::vector<std::string> lines = gf::restore_registry(backup);
+        REQUIRE(lines.size() == 1);
+        CHECK(lines[0] == std::string(gf::kRegistryLineName) + ": unchanged");
+    }
+    SUBCASE("a value changed") {
+        key.set(L"changed by the run");
+        const std::vector<std::string> lines = gf::restore_registry(backup);
+        REQUIRE(lines.size() == 1);
+        CHECK(lines[0] == std::string(gf::kRegistryLineName) + ": restored");
+        CHECK(key.get() == L"first");
+    }
+    SUBCASE("the key still differs after the import") {
+        key.set(L"changed by the run");
+        // Every call is real reg.exe; after the import, one more real call
+        // changes the key again, as a game still writing it would.
+        const gf::RegRunner rewrites_after_import = [&](const std::vector<std::string>& args) {
+            gf::run_reg(args);
+            if (args.at(0) == "import")
+                gf::run_reg({"add", key.reg_name, "/v", "binding", "/d", "written again", "/f"});
+        };
+        try {
+            gf::restore_registry(backup, rewrites_after_import);
+            FAIL("the restore did not refuse");
+        } catch (const gf::RestoreError& e) {
+            CHECK(e.name == gf::kRegistryBackup);
+            CHECK(std::string(e.what()).find("still differs") != std::string::npos);
+        }
+    }
+    SUBCASE("a reg.exe call fails") {
+        key.set(L"changed by the run");
+        // A backup export reg.exe cannot import.
+        write_file(fs::u8path(backup) / gf::kRegistryBackup, "not a registry file\r\n");
+        try {
+            gf::restore_registry(backup);
+            FAIL("the restore did not refuse");
+        } catch (const gf::RestoreError& e) {
+            CHECK(e.name == gf::kRegistryBackup);
+            CHECK(std::string(e.what()).find("reg.exe") != std::string::npos);
+        }
+    }
+}
+
+TEST_CASE("the refusals: a bad frame_multiplier is refused and the file is only read (S4)") {
+    ScratchFolder copy("refusal");
+    const fs::path settings = copy.path / gf::kSettings;
+    fs::copy_file(kGameUserFolder / gf::kSettings, settings);
+    const std::string bytes = read_file(settings);
+
+    const long long low = limit_value("FRAME_MULTIPLIER_MIN");
+    const long long high = limit_value("FRAME_MULTIPLIER_MAX");
+    CHECK(gf::frame_multiplier_refusal(settings.u8string(), low - 1).has_value());
+    CHECK(gf::frame_multiplier_refusal(settings.u8string(), high + 1).has_value());
+    // The copy's own vsync line decides an in-range value.
+    const std::optional<std::string> vsync = gf::get_video_setting(settings.u8string(), gf::kVsync);
+    const bool vsync_off = vsync.has_value() && *vsync == gf::kVsyncOff;
+    CHECK(gf::frame_multiplier_refusal(settings.u8string(), low).has_value() == !vsync_off);
+    CHECK(read_file(settings) == bytes);
+}
+
+TEST_CASE("the launch: a started program's window is minimized and not in front (S6)") {
+    ch_host::Started started = ch_host::start_minimized({kHarmlessProgram});
+    REQUIRE(started.pid != 0);
+    HWND window = nullptr;
+    const ch_host::Cap poll = ch_host::cap("LAUNCH_POLL_S");
+    const ch_host::WaitResult waited = ch_host::wait_capped(
+        ch_host::cap("LAUNCH_ATTACH_CAP_S"),
+        [&] { return (window = static_cast<HWND>(ch_host::main_window(started.pid))) != nullptr; }, nullptr,
+        &poll);
+    const bool minimized = window != nullptr && IsIconic(window) != 0;
+    const bool in_front = window != nullptr && GetForegroundWindow() == window;
+    TerminateProcess(static_cast<HANDLE>(started.process), 0);
+    REQUIRE_MESSAGE(!waited.capped(), waited.cap_line());
+    CHECK(minimized);
+    CHECK_FALSE(in_front);
+}
+
+TEST_CASE("ch_stats prints each field of a kept stats file as read") {
+    const std::string text = gf::stats_text(kKeptStats);
+    std::string bytes = read_file(fs::u8path(kKeptStats));
+    if (bytes.rfind("\xef\xbb\xbf", 0) == 0) bytes.erase(0, 3);
+    const nlohmann::ordered_json stats = nlohmann::ordered_json::parse(bytes);
+    const std::vector<std::string> lines = lines_of(text);
+    REQUIRE(!lines.empty());
+    auto has_line = [&](const std::string& want) {
+        for (const std::string& line : lines) {
+            std::string l = line;
+            if (!l.empty() && l.back() == '\n') l.pop_back();
+            if (l == want) return true;
+        }
+        return false;
+    };
+    for (const auto& [key, value] : stats.items()) {
+        if (key == "players") continue;
+        if (value.is_string()) CHECK_MESSAGE(has_line(key + ": " + value.get<std::string>()), key);
+        else CHECK_MESSAGE(has_line(key + ": " + value.dump()), key);
+    }
+    REQUIRE(stats.contains("players"));
+    for (size_t i = 0; i < stats["players"].size(); ++i) {
+        CHECK(has_line("players[" + std::to_string(i) + "]:"));
+        for (const auto& [key, value] : stats["players"][i].items()) {
+            if (value.is_string()) CHECK_MESSAGE(has_line("  " + key + ": " + value.get<std::string>()), key);
+            else CHECK_MESSAGE(has_line("  " + key + ": " + value.dump()), key);
+        }
+    }
+}
