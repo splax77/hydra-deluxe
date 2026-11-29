@@ -8,7 +8,7 @@ Today a plan may make a binding choice that nobody showed the user. Its facts mu
 
 This plan closes the gap in two places. A hook refuses a plan's Promise map row unless it says who chose it: the user's own words, checked against the transcript, or a numbered question in the plan. And the plan's reviewer compares the plan with the proposal the user said "Plan it" to, so a narrowing or a swap becomes a question.
 
-There are four questions at the end. Each one confirms a choice this plan makes, because under its own rule the plan may not make them alone.
+There are five questions at the end. Each one confirms a choice this plan makes, because under its own rule the plan may not make them alone.
 
 ## What the user asked for
 
@@ -20,7 +20,7 @@ The user then started this session by clicking the start card titled "Plans: eve
 
 The no-Python plan, as committed in `fdd54a296`, says in its goal G4 and its section "The wall against C++ tools that decide things" that "A new tool target links nothing of Hydra's". Its Promise map row reads `| A new tool links nothing of Hydra's | G4, "The wall against C++ tools" | TW1 | ... |`. Both cells point at the plan itself.
 
-What the user had seen was different. In session dd1432e7 the main session proposed that "C++ tools build against a header that exposes only the engine's decisions", and the user answered "Plan it". The owner-wall plan written from that answer (`d2817e982`, line 15) kept it as an answers-only library. The no-Python plan dropped that library ("This plan does not need it ... because the new tools link nothing at all"), and none of its five questions asked about it.
+What the user had seen was different. In session dd1432e7 the main session proposed that "C++ tools build against a header that exposes only the engine's decisions", and the user answered "Plan it". The owner-wall plan written from that answer (`d2817e982:docs/plans/2026-11-28-owner-wall.md`, line 91) put the engine's answers behind one new library, `hydra_answers`, whose header includes only standard headers. The no-Python plan keeps that plan's library for the writer tools but gives the new tools none: "This plan does not need it for the new tools, because the new tools link nothing at all" (`fdd54a296:docs/plans/2026-11-28-no-python.md`, line 190). None of its five questions asked about that change.
 
 ## What exists, and what is missing
 
@@ -83,7 +83,7 @@ Acceptance, all in `gates/tests/test_premise_evidence.py`, each test on a temp r
 - A plan under `docs/plans/` is judged; a file outside both folders is not.
 - One test for each "Normal work a gate must let through" row this input can meet (row E10): a plan a planner wrote and the main session committed, a reviewer's edit that only rewrites paths in Premise rows someone else wrote, work reviewed in another worktree, and a check run from a worktree.
 
-The executor runs `test_premise_evidence.py`, `test_ruling_rules.py` and `test_agent_stop.py` with the command in `gates/README.md`, "Running the tests" (row E11).
+The executor runs none of these tests, because the hooks refuse every Python start from an agent (row E14). It writes them and says in its report which tests prove which promise. The main session runs `test_premise_evidence.py`, `test_ruling_rules.py` and `test_agent_stop.py` in M1, with the command in `gates/README.md`, "Running the tests" (row E11), from the H1 worktree's top folder. A failure there goes to a fresh executor on the same branch, and a fresh reviewer reads only that fix.
 
 ### D1: the rule, in Hydra's docs
 
@@ -99,14 +99,15 @@ One fresh Sonnet reviewer reads H1 and D1, fixes what it finds, commits, and sig
 
 ### M1: merge
 
-The main session runs the three hooks test files in the H1 worktree, merges, fast-forwards the hooks `main`, then merges D1 with the tests `hydra_precheck --tests` prints for its range. No build: nothing here is C++. `settings.fragment.json` does not change, so no settings sync.
+The main session runs the three hooks test files in the H1 worktree (R1 cannot, for the same reason as the executor), merges, fast-forwards the hooks `main`, then merges D1 with the tests `hydra_precheck --tests` prints for its range. No build: nothing here is C++. `settings.fragment.json` does not change, so no settings sync.
 
 ## Questions for the user
 
-1. **What may a Chosen by cell name?** The design accepts two things: your words, checked against the transcript, or a numbered question in the plan. Many promises only repeat a standing rule, such as "a live step never chains two untried calls" from `docs/agents/premise-map.md`. Under the two forms, each such promise needs a question or a quote of yours. A third form would let a cell cite a line of a page under `docs/agents/` or a `CLAUDE.md`, quoted, as long as that line was already on `main` before the plan's branch, so a plan cannot write its own rule and cite it. Against it: those pages are agent-written too, and only your reviewed rulings are your words. My pick is the two forms only, because a rule page is still an agent's text. Two forms only, or allow rule-page lines?
-2. **Should the check read plans in `docs/plans/`?** Today it reads only `docs/superpowers/plans/`, which no new plan uses. If yes, both maps of every plan in `docs/plans/` are judged from the merge on, Premise maps included. If no, the check never sees a new plan. My pick is yes.
-3. **What about plans already in flight?** Six plans in `docs/plans/` have a Promise map with no Chosen by column. Under the design, the next edit to one of their rows is refused until the column is added, and adding it touches every row, so every row then needs your words or a question. The other choice judges only plans first committed after this merges, which leaves the in-flight plans, the no-Python plan among them, as they are. My pick is every plan, because the hole is the same in old plans.
+1. **What may a Chosen by cell name?** The design accepts two things: your words, checked against the transcript, or a numbered question in the plan. The first form is checked by the ruling gate's existing words test, called and not copied. The hook stays quiet on ordinary plan work, and a test covers each normal case. Many promises only repeat a standing rule, such as "A step holds at most one `(never tried)` call" from `docs/agents/premise-map.md`. Under the two forms, each such promise needs a question or a quote of yours. A third form would let a cell cite a line of a page under `docs/agents/` or a `CLAUDE.md`, quoted, as long as that line was already on `main` before the plan's branch, so a plan cannot write its own rule and cite it. Against it: those pages are agent-written too, and only your reviewed rulings are your words. My pick is the two forms only, because a rule page is still an agent's text. Two forms only, or allow rule-page lines?
+2. **Should the check read plans in `docs/plans/`?** Today it reads only `docs/superpowers/plans/`, and the no-Python plan and five other plans sit in `docs/plans/` (row E13). If yes, both maps of every plan in `docs/plans/` are judged from the merge on, Premise maps included, so the no-Python plan's wall row is refused the next time anyone edits it. If no, the check never sees those plans, and the no-Python wall row that started this passes unjudged. My pick is yes.
+3. **What about plans already in flight?** Six plans in `docs/plans/` have a Promise map with no Chosen by column: `2026-11-25-squeeze-same-pad-order`, `2026-11-27-press-schedule-bands`, `2026-11-28-no-python`, `2026-11-28-press-schedule-from-hydra`, `2026-11-28-press-schedule-skip-and-margin` and `2026-11-28-side-repos-in-cpp` (row E13). Under the design, the next edit to one of their rows is refused until the column is added, and adding it touches every row, so every row then needs your words or a question. The other choice judges only plans first committed after this merges, which leaves the in-flight plans, the no-Python plan among them, as they are. My pick is every plan, because the hole is the same in old plans.
 4. **Should the reviewer compare the plan with the proposal you answered?** The plan would quote that proposal and your answer, with the session id. The reviewer reads the proposal in the transcript, and each narrowing, swap or dropped part becomes a question. It also reads each Chosen by cell against its promise, which is how a CH1-style citation of a question that took the choice as given gets caught. My pick is yes.
+5. **Where does the rule live?** The pick is one new section, "Who chose each promise", in `docs/agents/premise-map.md`, the page that already defines both maps, with `docs/agents/doc-review.md` and the planner's page only pointing at it. The other place would be a new page of its own, which splits the maps' rules across two pages. Against my pick: the page is already long. My pick is the section in `premise-map.md`.
 
 ## Out of scope
 
@@ -128,7 +129,7 @@ The SessionStart hook's broken-pointer list (`docs/agents/audit-method.md`, `doc
 | The words test is called, not copied | "What exists" | question 1 | H1 | R1 reads that `premise_evidence.py` opens no transcript itself |
 | Ordinary plan work still passes | H1 | question 1 | H1 | H1's normal-work tests, one per row |
 | The reviewer compares the plan with the proposal | "The reviewer compares" | question 4 | D1 | R1 reads the new lines of `doc-review.md` |
-| The rule has one written home | D1 | question 4 | D1 | R1 checks the other pages point at it and do not copy it |
+| The rule has one written home | D1 | question 5 | D1 | R1 checks the other pages point at it and do not copy it |
 
 ## Premise map
 
@@ -146,4 +147,5 @@ The SessionStart hook's broken-pointer list (`docs/agents/audit-method.md`, `doc
 | E10: The gates README keeps the normal-work list. | code | `C:\Users\Patrick\.claude\gates\README.md:166` `### Normal work a gate must let through` | checked 2026-11-28 |
 | E11: The hooks' tests run with one command from a worktree root. | code | `C:\Users\Patrick\.claude\gates\README.md:187` `-I -m unittest discover -t . -s gates/tests -p test_common.py` | checked 2026-11-28 |
 | E12: The no-Python plan's wall row cites only the plan. | code | `docs/plans/2026-11-28-no-python.md:512` `G4, "The wall against C++ tools"` | checked 2026-11-28 |
+| E14: A shell call that starts Python is refused in every agent. | code | `C:\Users\Patrick\.claude\gates\percall.py:271` `return ("Starting Python from a shell is refused in an agent: Python is being replaced, and agents start "` | checked 2026-11-28 |
 | E13: Six plans in `docs/plans/` have a Promise map. | unchecked | `docs/plans/2026-11-28-no-python.md`; counted with a grep for the Promise map header over `docs/plans`, which is not a file read | H1 (its executor recounts before the no-column test) |
