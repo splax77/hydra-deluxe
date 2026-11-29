@@ -28,6 +28,7 @@
 #include "csv_text.h"
 #include "game_files.h"
 #include "json.hpp"
+#include "play_tools.h"
 #include "read_tools.h"
 #include "run_limits.h"
 #include "run_state.h"
@@ -498,7 +499,11 @@ Summary watch_loop(Watch& w, GameMemory& memory, std::FILE* out) {
         w.rows.push_back(row);
     };
     auto read = [&]() {
-        const WatchRow row = row_of(wall_now(), memory.sp_read());
+        // The read comes first and the wall time after it, as the Python's
+        // watch stamped a row (snapshot(), then now()); the order of two call
+        // arguments is not fixed in C++.
+        const SpRead snapshot = memory.sp_read();
+        const WatchRow row = row_of(wall_now(), snapshot);
         std::lock_guard g(w.mutex);
         w.latest = row;
         return row;
@@ -784,6 +789,8 @@ std::string compare(const json& args) {
     const std::optional<std::string> press_csv = text_arg(args, "press_csv");
     if (!watch_csv || !score_json || !schedule_json)
         return "compare refused: give watch_csv, score_json and schedule_json";
+    // The Python refused while the play session ran: its files are still being written.
+    if (play_running()) return "compare refused: the play session is still running; call ch_play_stop first";
     const std::string replay = hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), game_files::kReplayExe);
     std::vector<std::string> command = {"ch-sp-compare", "--watch", *watch_csv, "--score", *score_json,
                                         "--schedule", *schedule_json};
