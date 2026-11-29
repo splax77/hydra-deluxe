@@ -317,3 +317,38 @@ TEST_CASE("blind checks: --check-compare on pilot 2's files applies the result r
         CHECK(unbacked_with_none > 0);
     }
 }
+
+TEST_CASE("blind checks: --check-compare prints check_compare's report, exits 1 on pilot 2, and catches a changed result word") {
+    const Copy c("compare_cli");
+    const std::string empty_main = hydra::join_folder(c.dir, "empty-main");
+    std::filesystem::create_directories(hydra::os_path(empty_main));
+    const std::string compare = pilot2_path("pilot2-compare.md");
+    const std::string facts = pilot2_path("pilot2-facts.md");
+    const std::vector<std::pair<int, std::string>> rej = check_compare(compare, facts, empty_main);
+    REQUIRE_FALSE(rej.empty());
+    const Run r = run_mode("--check-compare", {compare, facts, empty_main});
+    CHECK(r.code == 1);
+    CHECK(r.out == compare_report(compare, rej));
+    CHECK(run_mode("--check-compare", {compare, facts}).code == 2);
+
+    // Pilot 2's own file with the first claim row's result word replaced.
+    std::vector<std::string> rows = pilot2_lines("pilot2-compare.md");
+    int claim_line = 0;
+    for (size_t i = 0; i < rows.size() && !claim_line; ++i) {
+        if (rows[i].rfind("claim: ", 0) != 0) continue;
+        const std::string result = claim_field(rows[i], "result");
+        const std::string head = std::string(kFieldSep) + "result: ";
+        const size_t at = rows[i].rfind(head);
+        REQUIRE(at != std::string::npos);
+        rows[i].replace(at + head.size(), result.size(), "bogus word");
+        claim_line = static_cast<int>(i + 1);
+    }
+    REQUIRE(claim_line > 0);
+    std::string text;
+    for (const std::string& row : rows) text += row + "\n";
+    const std::string changed = c.write("changed-compare.md", text);
+    bool caught = false;
+    for (const auto& [n, why] : check_compare(changed, facts, empty_main))
+        if (n == claim_line && why.find("result 'bogus word' is not one of") != std::string::npos) caught = true;
+    CHECK(caught);
+}

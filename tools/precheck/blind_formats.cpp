@@ -16,6 +16,7 @@
 #include <tuple>
 #include <utility>
 
+#include "blind_grade.h"
 #include "blind_strip.h"
 #include "code_lexer.h"
 #include "core/strutil.h"
@@ -534,7 +535,6 @@ std::vector<FactsSection> read_facts_lenient(const std::string& path) {
 namespace {
 
 constexpr const char* kTraceKey = "trace: ";
-constexpr const char* kMissHead = "miss: ";
 constexpr const char* kNone = "-";
 constexpr const char* kByFacts = "pass 1";
 constexpr const char* kBySearch = "found by search, not by pass 1";
@@ -607,8 +607,8 @@ MadeUpList made_up_list(const std::string& facts, const std::string& grader_outp
         }
     }
     for (const std::string& line : universal_lines(hydra::read_file_text(grader_output))) {
-        if (line.rfind(kMissHead, 0) != 0) continue;
-        const std::vector<std::string> parts = split_on(line.substr(std::string(kMissHead).size()), kFieldSep);
+        if (line.rfind(kMissLine, 0) != 0) continue;
+        const std::vector<std::string> parts = split_on(line.substr(std::string(kMissLine).size()), kFieldSep);
         if (parts.size() != 3) throw std::runtime_error("grader miss line needs three fields: " + line);
         rows.push_back({parts[0], "seam: " + parts[2], kNone, kNone, kNone, parts[1], kBySearch});
     }

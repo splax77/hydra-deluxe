@@ -122,6 +122,10 @@ GradeResult grade_seams(const std::string& copy, const std::vector<SliceRange>& 
 // when it has none, or "no test".
 std::string test_label(const GradeResult& result, int test);
 
+// The start of each missed-hit line of the grader's report; --made-up-inputs
+// reads these lines back by it.
+inline constexpr const char* kMissLine = "miss: ";
+
 // The grader's report: a line per slice file, per listed test and per hit,
 // then the counts and a line per missed hit.
 std::string grade_report(const GradeResult& result, const std::vector<SliceRange>& ranges);
