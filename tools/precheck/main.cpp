@@ -57,9 +57,6 @@
 // auditor wrote, or print a format (blind_checks.h). Each takes every
 // argument after it as its own and exits 2 on a usage error.
 
-#include <fcntl.h>
-#include <io.h>
-
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
@@ -433,9 +430,7 @@ int run(const Options& o) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    // Bytes out as they are: UTF-8 text and "\n" line breaks.
-    _setmode(_fileno(stdout), _O_BINARY);
-    _setmode(_fileno(stderr), _O_BINARY);
+    hydra::binary_stdio();  // core/winstr.h
     std::vector<std::string> args;
     for (int i = 1; i < argc; ++i) args.push_back(hydra::wide_to_utf8(argv[i]));
     try {

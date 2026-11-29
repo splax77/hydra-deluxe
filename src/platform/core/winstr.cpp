@@ -8,7 +8,10 @@
 #include <windows.h>
 #include <shellapi.h>  // CommandLineToArgvW
 
-#include <io.h>  // _get_osfhandle
+#include <fcntl.h>  // _O_BINARY
+#include <io.h>  // _get_osfhandle, _setmode
+
+#include <cstdio>  // _fileno
 
 #include <algorithm>
 #include <cstdint>
@@ -365,6 +368,11 @@ std::vector<std::string> split_command_line_utf8(const std::wstring& command_lin
 
 std::vector<std::string> utf8_argv() {
     return split_command_line_utf8(GetCommandLineW());
+}
+
+void binary_stdio() {
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
 }
 
 }  // namespace hydra

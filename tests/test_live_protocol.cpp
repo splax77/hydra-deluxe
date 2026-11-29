@@ -2,8 +2,8 @@
 // testtemp::is_under_temp (tests/temp_util.h), which live mode uses to refuse
 // a seed that is not a copy in the temp folder, and the JSON lines it writes
 // (tests/ui/live_protocol.h), parsed back the way the reader
-// (tools/hydra_ui_mcp.py) reads them. The real hello line is checked from a
-// real run by tools/test_hydra_ui_mcp.py, test_the_real_hello_line.
+// (tools/hydra_mcp/main.cpp) reads them. tests/test_hydra_mcp.cpp reads the
+// real hello line off a real hydra_uitest's pipe.
 
 #include "doctest.h"
 
