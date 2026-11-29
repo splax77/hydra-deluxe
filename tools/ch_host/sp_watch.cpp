@@ -32,6 +32,7 @@
 #include "run_state.h"
 #include "tools.h"
 #include "waits.h"
+#include "watch_activations.h"
 
 namespace ch_host::sp {
 
@@ -230,22 +231,9 @@ std::string format_ms(double ms) {
 
 std::vector<Activation> find_activations(const std::vector<WatchRow>& rows) {
     std::vector<Activation> found;
-    std::size_t i = 0;
-    while (i < rows.size()) {
-        if (is_active(rows[i]) && (i == 0 || !is_active(rows[i - 1]))) {
-            std::optional<std::size_t> drop;
-            for (std::size_t k = i + 1; k < rows.size(); ++k) {
-                if (!is_active(rows[k])) {
-                    drop = k;
-                    break;
-                }
-            }
-            found.push_back({static_cast<int>(found.size()) + 1, i, drop});
-            i = drop ? *drop : rows.size();
-        } else {
-            ++i;
-        }
-    }
+    for (const ch_machine::ActivationRows& run :
+         ch_machine::activation_rows(rows.size(), [&](std::size_t i) { return is_active(rows[i]); }))
+        found.push_back({static_cast<int>(found.size()) + 1, run.flip_row, run.drop_row});
     return found;
 }
 

@@ -15,6 +15,7 @@
 #include "core/timing.h"
 #include "core/unknown_option.h"
 #include "core/winstr.h"
+#include "ch_machine/watch_activations.h"
 
 namespace hydra::ch_compare {
 
@@ -237,22 +238,14 @@ std::optional<FirstPress> landing_chord(const std::vector<FirstPress>& firsts, d
 
 std::vector<GameActivation> game_activations(const CsvTable& watch) {
     const size_t flag_col = watch.column("sp_active_byte");
-    std::vector<GameActivation> found;
-    size_t i = 0;
-    const size_t n = watch.rows.size();
     auto active = [&](size_t r) { return cell_whole(watch, r, flag_col) != 0; };
-    while (i < n) {
-        if (active(i) && (i == 0 || !active(i - 1))) {
-            GameActivation a;
-            a.number = app::activation_number(found.size());
-            a.flip_row = i;
-            for (size_t k = i + 1; k < n; ++k)
-                if (!active(k)) { a.drop_row = k; break; }
-            found.push_back(a);
-            i = a.drop_row ? *a.drop_row : n;
-        } else {
-            ++i;
-        }
+    std::vector<GameActivation> found;
+    for (const ch_machine::ActivationRows& run : ch_machine::activation_rows(watch.rows.size(), active)) {
+        GameActivation a;
+        a.number = app::activation_number(found.size());
+        a.flip_row = run.flip_row;
+        a.drop_row = run.drop_row;
+        found.push_back(a);
     }
     return found;
 }
