@@ -63,94 +63,24 @@ BOOL CALLBACK find_window(HWND hwnd, LPARAM param) {
 
 }  // namespace
 
-// The wait that releases a start's foreground lock (S6; see start_minimized
-// in launch.h). Its thread waits, under `lock_cap`, for process `pid` to show
-// a visible top-level window or to end, looking again every `poll`; then it
-// releases the lock. Dropping it ends the wait at once and still releases.
-class ForegroundLockHold {
-public:
-    ForegroundLockHold(unsigned long pid, HANDLE process, const Cap& lock_cap, const Cap& poll) {
-        thread_ = std::thread([this, pid, process, lock_cap, poll] {
-            const WaitResult waited = wait_capped(
-                lock_cap,
-                [this, pid, process] {
-                    if (stopping()) return true;
-                    return main_window(pid) != nullptr || WaitForSingleObject(process, 0) != WAIT_TIMEOUT;
-                },
-                &waker_, &poll);
-            LockSetForegroundWindow(LSFW_UNLOCK);
-            std::lock_guard lock(mutex_);
-            result_ = waited;
-        });
-    }
-    ~ForegroundLockHold() {
-        {
-            std::lock_guard lock(mutex_);
-            stop_ = true;
-        }
-        waker_.wake();
-        thread_.join();
-    }
-    ForegroundLockHold(const ForegroundLockHold&) = delete;
-    ForegroundLockHold& operator=(const ForegroundLockHold&) = delete;
-
-    std::optional<WaitResult> result() const {
-        std::lock_guard lock(mutex_);
-        return result_;
-    }
-
-private:
-    bool stopping() {
-        std::lock_guard lock(mutex_);
-        return stop_;
-    }
-
-    mutable std::mutex mutex_;
-    bool stop_ = false;
-    std::optional<WaitResult> result_;
-    Waker waker_;
-    std::thread thread_;
-};
-
 namespace {
 
-// Let go of what `s` owns: the lock's release wait first (it reads the
-// process handle), the lock itself when it was taken and no wait ever ran,
-// then the handles.
+// Let go of the handles `s` owns.
 void drop_started(Started& s) {
-    if (s.lock_hold) {
-        s.lock_hold.reset();
-    } else if (s.foreground_lock_taken) {
-        LockSetForegroundWindow(LSFW_UNLOCK);
-    }
-    s.foreground_lock_taken = false;
     if (s.process != nullptr) CloseHandle(s.process);
     if (s.thread != nullptr) CloseHandle(s.thread);
     s.process = nullptr;
     s.thread = nullptr;
 }
 
-// Start the wait that releases `s`'s foreground lock, when it took one.
-void start_lock_release(Started& s) {
-    if (!s.foreground_lock_taken || s.lock_hold) return;
-    s.lock_hold = std::make_unique<ForegroundLockHold>(s.pid, static_cast<HANDLE>(s.process),
-                                                       cap("FOREGROUND_LOCK_CAP_S"), cap("LAUNCH_POLL_S"));
-}
-
 }  // namespace
 
 Started::Started() = default;
 
-Started::Started(Started&& other) noexcept
-    : pid(other.pid),
-      process(other.process),
-      foreground_lock_taken(other.foreground_lock_taken),
-      thread(other.thread),
-      lock_hold(std::move(other.lock_hold)) {
+Started::Started(Started&& other) noexcept : pid(other.pid), process(other.process), thread(other.thread) {
     other.pid = 0;
     other.process = nullptr;
     other.thread = nullptr;
-    other.foreground_lock_taken = false;
 }
 
 Started& Started::operator=(Started&& other) noexcept {
@@ -159,26 +89,14 @@ Started& Started::operator=(Started&& other) noexcept {
         pid = other.pid;
         process = other.process;
         thread = other.thread;
-        foreground_lock_taken = other.foreground_lock_taken;
-        lock_hold = std::move(other.lock_hold);
         other.pid = 0;
         other.process = nullptr;
         other.thread = nullptr;
-        other.foreground_lock_taken = false;
     }
     return *this;
 }
 
 Started::~Started() { drop_started(*this); }
-
-bool Started::foreground_lock_held() const {
-    return foreground_lock_taken && (!lock_hold || !lock_hold->result());
-}
-
-std::optional<WaitResult> Started::foreground_lock_release() const {
-    if (!lock_hold) return std::nullopt;
-    return lock_hold->result();
-}
 
 bool Started::running() const {
     return process != nullptr && WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
@@ -194,7 +112,6 @@ void Started::resume() {
     if (was == static_cast<DWORD>(-1))
         throw std::runtime_error("resuming process " + std::to_string(pid) + "'s main thread failed: Windows error " +
                                  std::to_string(error));
-    start_lock_release(*this);
 }
 
 Started start_minimized(const std::vector<std::string>& command, bool suspended) {
@@ -220,32 +137,20 @@ Started start_minimized(const std::vector<std::string>& command, bool suspended)
     si.hStdOutput = null_out;
     si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     PROCESS_INFORMATION pi{};
-    // The release wait's caps are read before the lock, so a limits file
-    // that lacks them refuses the start with no lock taken.
-    cap("FOREGROUND_LOCK_CAP_S");
-    cap("LAUNCH_POLL_S");
-    // S6: see start_minimized in launch.h for why the foreground is locked,
-    // when it is released, and why a failed lock is not an error.
-    const bool locked = LockSetForegroundWindow(LSFW_LOCK) != 0;
     const BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE,
                                    suspended ? CREATE_SUSPENDED : 0, nullptr,
                                    folder.empty() ? nullptr : folder.c_str(), &si, &pi);
     const DWORD error = ok ? 0 : GetLastError();
     if (null_in != INVALID_HANDLE_VALUE) CloseHandle(null_in);
     if (null_out != INVALID_HANDLE_VALUE) CloseHandle(null_out);
-    if (!ok) {
-        if (locked) LockSetForegroundWindow(LSFW_UNLOCK);
-        throw std::runtime_error("could not start " + command[0] + ": Windows error " + std::to_string(error));
-    }
+    if (!ok) throw std::runtime_error("could not start " + command[0] + ": Windows error " + std::to_string(error));
     Started started;
     started.pid = pi.dwProcessId;
     started.process = pi.hProcess;
-    started.foreground_lock_taken = locked;
     if (suspended) {
         started.thread = pi.hThread;
     } else {
         CloseHandle(pi.hThread);
-        start_lock_release(started);
     }
     return started;
 }
