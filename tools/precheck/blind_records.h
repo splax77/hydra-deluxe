@@ -160,9 +160,11 @@ enum class RecordFlag {
 const char* flag_word(RecordFlag flag);
 
 // A record's flag, and which answers set it ("line 9", "line 11", both
-// joined by " and "), or why an answer was not read. An answer is read only
-// when the record holds exactly one row of it; none, or two or more, leave
-// it unread, and `why` says so.
+// joined by " and "), or why its answers were not read. They are read only
+// when the record holds exactly one row of each answer. A record missing
+// either answer, or holding two or more rows of one, says something else
+// whatever its other answer says, and `why` names the missing answers ("no
+// line 9 and no line 11") or, when none is missing, the repeated ones.
 struct RecordVerdict {
     RecordFlag flag = RecordFlag::SomethingElse;
     std::string why;

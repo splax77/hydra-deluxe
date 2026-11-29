@@ -657,23 +657,33 @@ const char* flag_word(RecordFlag flag) {
 
 RecordVerdict record_flag(const AuditRecord& record) {
     RecordVerdict v;
-    std::vector<std::string> by, unread;
-    auto read_one = [&](const std::vector<RecordRow>& rows, const char* what, const char* word) {
-        if (rows.empty()) {
-            unread.push_back(std::string("no ") + what);
-            return;
-        }
-        if (rows.size() > 1) {
-            unread.push_back(std::string("two or more rows for ") + what);
-            return;
-        }
-        if (hydra::starts_with_ci(rows[0].text, word)) by.push_back(what);
+    const std::vector<std::pair<const char*, const std::vector<RecordRow>*>> answers = {
+        {"line 9", &record.stand_in}, {"line 11", &record.real}};
+    auto join = [](const std::vector<std::string>& parts, const std::string& between) {
+        std::string out;
+        for (const auto& part : parts) out += (out.empty() ? "" : between) + part;
+        return out;
     };
-    read_one(record.stand_in, "line 9", "none");
-    read_one(record.real, "line 11", "yes");
+    // A record with an answer missing, or one answered twice, is not read at
+    // all: its other answer does not flag it either.
+    std::vector<std::string> missing, twice;
+    for (const auto& [what, rows] : answers) {
+        if (rows->empty()) missing.push_back(what);
+        else if (rows->size() > 1) twice.push_back(what);
+    }
+    if (!missing.empty()) {
+        v.why = "no " + join(missing, " and no ");
+        return v;
+    }
+    if (!twice.empty()) {
+        v.why = "two or more rows for " + join(twice, " and ");
+        return v;
+    }
+    std::vector<std::string> by;
+    if (hydra::starts_with_ci(record.stand_in[0].text, "none")) by.push_back("line 9");
+    if (hydra::starts_with_ci(record.real[0].text, "yes")) by.push_back("line 11");
     v.flag = by.empty() ? RecordFlag::SomethingElse : RecordFlag::Flagged;
-    for (const auto& part : by) v.why += (v.why.empty() ? "" : " and ") + part;
-    for (const auto& part : unread) v.why += (v.why.empty() ? "" : "; ") + part;
+    v.why = join(by, " and ");
     return v;
 }
 
