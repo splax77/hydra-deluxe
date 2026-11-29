@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "json.hpp"
@@ -60,6 +61,38 @@ int notes_without_call(const std::vector<nlohmann::json>& calls, const std::vect
 
 // How the run ended, plus the agent's own reason when it sent a `done`.
 std::string ended_line(const RunResult& result);
+
+// ---- the miss and hit trace files (kit_tools.py and game_tools.py) ----------
+// ch_run_chart's play asks the kit agent for these traces; these turn the
+// agent's stop replies into misses-<n>.csv and hits-<n>.csv.
+
+// The fields of each row of a miss_trace_stop reply, in order; kit.ts's
+// MISS_ROW_FIELDS must match.
+const std::vector<std::string>& miss_row_fields();
+// The miss trace CSV's columns.
+const std::vector<std::string>& miss_csv_columns();
+// The CSV cells of a miss_trace_stop reply, one row per call in the order
+// the agent saw them, worked out with `block` (miss_trace.json's words).
+// Throws std::invalid_argument when the reply's columns are not
+// miss_row_fields() or a row is not that long.
+std::vector<std::vector<std::string>> miss_csv_rows(const nlohmann::json& reply, const nlohmann::json& block);
+
+// The hit trace's row kinds and each kind's fields, in order; hittrace.ts's
+// row field lists must match.
+const std::vector<std::pair<std::string, std::vector<std::string>>>& hit_trace_fields();
+// The hit trace CSV's columns: `kind`, then each kind's fields once, in the
+// order the kinds first name them.
+std::vector<std::string> hit_csv_columns();
+// The CSV cells of a hit_trace_stop reply: each kind's rows in the order the
+// agent saw them, the kinds in hit_trace_fields()'s order, a field a kind
+// lacks left empty. Throws std::invalid_argument when the reply's kinds or a
+// kind's columns differ from hit_trace_fields(), or a row is not that long.
+std::vector<std::vector<std::string>> hit_csv_rows(const nlohmann::json& reply);
+
+// Writes `columns` and then `rows` to `path` as CSV. Throws
+// std::runtime_error naming the path when it cannot be written.
+void write_csv(const std::string& path, const std::vector<std::string>& columns,
+               const std::vector<std::vector<std::string>>& rows);
 
 // One trace on its own thread. Every field the thread shares lives in State,
 // which the thread holds too, so a TraceRun dropped while its thread still

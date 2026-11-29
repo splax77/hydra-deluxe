@@ -8,14 +8,19 @@
 
 #include "trace_tools.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include "core/winstr.h"
+#include "csv_text.h"
 #include "read_tools.h"
 #include "waits.h"
 
@@ -156,6 +161,171 @@ std::string ended_line(const RunResult& result) {
     const std::vector<json> done = with_key(result.payloads, "done");
     const std::string said = done.empty() ? "" : " (agent: " + value_text(done.back()["done"]) + ")";
     return "ended: " + end_reason_text(result.reason) + said;
+}
+
+// ---- the miss and hit trace files -------------------------------------------------
+
+namespace {
+
+// The outcome words of a miss trace row (kit_tools.py's MISS_OUTCOME_*).
+// Neither bit set once the handler returned is the drum hit's early return
+// (IN-104), or a state that could not be read.
+const char* const kMissed = "missed";
+const char* const kGranted = "granted";
+const char* const kNeither = "neither";
+
+// The hit trace CSV's first column: which of the agent's row kinds the row is.
+const char* const kHitKindColumn = "kind";
+
+std::uint64_t hex_of(const json& text) { return std::stoull(text.get<std::string>(), nullptr, 16); }
+
+// An integer as Python's f"0x{v:X}" writes it.
+std::string hex_text(const json& value) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "0x%llX", static_cast<unsigned long long>(value.get<long long>()));
+    return buf;
+}
+
+// A value as Python's csv module writes it: None as an empty cell, anything
+// else as its text.
+std::string cell_text(const json& value) { return value.is_null() ? "" : value_text(value); }
+
+std::string miss_outcome(const json& state_after, const json& block) {
+    if (state_after.is_null()) return kNeither;
+    const std::uint64_t state = static_cast<std::uint64_t>(state_after.get<long long>());
+    if (state & hex_of(block.at("state_missed"))) return kMissed;
+    if (state & hex_of(block.at("state_hit"))) return kGranted;
+    return kNeither;
+}
+
+std::string list_text(const std::vector<std::string>& items) { return json(items).dump(); }
+
+}  // namespace
+
+const std::vector<std::string>& miss_row_fields() {
+    static const std::vector<std::string> fields = {"note_time_s",    "pad",  "flags", "state_at_entry", "state_after",
+                                                    "engine_clock_s", "frame"};
+    return fields;
+}
+
+const std::vector<std::string>& miss_csv_columns() {
+    // The agent's fields, then what miss_csv_rows works out from them with
+    // miss_trace.json's words.
+    static const std::vector<std::string> columns = {"note_time_ms", "pad",         "pad_word",
+                                                     "flags",        "cymbal",      "outcome",
+                                                     "state_at_entry", "state_after", "engine_clock_ms",
+                                                     "frame"};
+    return columns;
+}
+
+std::vector<std::vector<std::string>> miss_csv_rows(const json& reply, const json& block) {
+    std::vector<std::string> columns;
+    if (reply.contains("columns") && reply["columns"].is_array()) columns = reply["columns"].get<std::vector<std::string>>();
+    if (columns != miss_row_fields())
+        throw std::invalid_argument("the miss trace's columns are " + list_text(columns) + ", not " +
+                                    list_text(miss_row_fields()));
+    std::vector<std::pair<std::uint64_t, std::string>> pads;
+    const json& pad_words = block.at("pads");
+    for (auto it = pad_words.begin(); it != pad_words.end(); ++it)
+        pads.emplace_back(hex_of(json(it.key())), it.value().get<std::string>());
+    std::sort(pads.begin(), pads.end());
+    const std::uint64_t cymbal = hex_of(block.at("cymbal_mask"));
+    std::vector<std::vector<std::string>> out;
+    const json rows = reply.value("rows", json::array());
+    for (const json& row : rows) {
+        if (!row.is_array() || row.size() != miss_row_fields().size())
+            throw std::invalid_argument("a miss trace row holds " + std::to_string(row.is_array() ? row.size() : 0) +
+                                        " values, not " + std::to_string(miss_row_fields().size()) + ": " +
+                                        row.dump());
+        // In miss_row_fields()'s order.
+        const json& note_time_s = row[0];
+        const json& pad = row[1];
+        const json& flags = row[2];
+        const json& state_at_entry = row[3];
+        const json& state_after = row[4];
+        const json& engine_clock_s = row[5];
+        const json& frame = row[6];
+        const std::uint64_t pad_bits = static_cast<std::uint64_t>(pad.get<long long>());
+        std::string pad_names;
+        for (const auto& [bit, name] : pads) {
+            if (!(pad_bits & bit)) continue;
+            if (!pad_names.empty()) pad_names += " + ";
+            pad_names += name;
+        }
+        out.push_back({value_text(json(note_time_s.get<double>() * kMsPerS)), pad_names, hex_text(pad),
+                       hex_text(flags), (pad_bits & cymbal) ? "1" : "0", miss_outcome(state_after, block),
+                       hex_text(state_at_entry), state_after.is_null() ? "" : hex_text(state_after),
+                       value_text(json(engine_clock_s.get<double>() * kMsPerS)), cell_text(frame)});
+    }
+    return out;
+}
+
+const std::vector<std::pair<std::string, std::vector<std::string>>>& hit_trace_fields() {
+    static const std::vector<std::pair<std::string, std::vector<std::string>>> fields = {
+        {"hit", {"note_time_s", "pad", "flags", "state_at_entry", "engine_pads", "engine_clock_s", "frame"}},
+        {"overhit", {"pads", "engine_clock_s", "frame"}},
+        {"combo_break", {"streak_before", "engine_clock_s", "frame"}},
+        {"activation", {"meter", "engine_clock_s", "frame"}},
+    };
+    return fields;
+}
+
+std::vector<std::string> hit_csv_columns() {
+    std::vector<std::string> columns = {kHitKindColumn};
+    for (const auto& [kind, fields] : hit_trace_fields()) {
+        for (const std::string& f : fields) {
+            if (std::find(columns.begin(), columns.end(), f) == columns.end()) columns.push_back(f);
+        }
+    }
+    return columns;
+}
+
+std::vector<std::vector<std::string>> hit_csv_rows(const json& reply) {
+    const json kinds = reply.value("kinds", json::object());
+    std::vector<std::string> got;
+    std::vector<std::string> want;
+    if (kinds.is_object()) {
+        for (auto it = kinds.begin(); it != kinds.end(); ++it) got.push_back(it.key());
+    }
+    for (const auto& kind_fields : hit_trace_fields()) want.push_back(kind_fields.first);
+    std::sort(got.begin(), got.end());
+    std::sort(want.begin(), want.end());
+    if (got != want)
+        throw std::invalid_argument("the hit trace's kinds are " + list_text(got) + ", not " + list_text(want));
+    const std::vector<std::string> columns = hit_csv_columns();
+    std::vector<std::vector<std::string>> out;
+    for (const auto& [kind, fields] : hit_trace_fields()) {
+        const json& part = kinds[kind];
+        std::vector<std::string> named;
+        if (part.contains("columns") && part["columns"].is_array()) named = part["columns"].get<std::vector<std::string>>();
+        if (named != fields)
+            throw std::invalid_argument("the hit trace's " + kind + " columns are " + list_text(named) + ", not " +
+                                        list_text(fields));
+        for (const json& row : part.value("rows", json::array())) {
+            if (!row.is_array() || row.size() != fields.size())
+                throw std::invalid_argument("a hit trace " + kind + " row holds " +
+                                            std::to_string(row.is_array() ? row.size() : 0) + " values, not " +
+                                            std::to_string(fields.size()) + ": " + row.dump());
+            std::vector<std::string> cells(columns.size());
+            cells[0] = kind;
+            for (std::size_t i = 0; i != fields.size(); ++i) {
+                const auto at = std::find(columns.begin(), columns.end(), fields[i]);
+                cells[static_cast<std::size_t>(at - columns.begin())] = cell_text(row[i]);
+            }
+            out.push_back(std::move(cells));
+        }
+    }
+    return out;
+}
+
+void write_csv(const std::string& path, const std::vector<std::string>& columns,
+               const std::vector<std::vector<std::string>>& rows) {
+    // Text mode, so each row ends in \r\n as the Python's csv module wrote it.
+    std::FILE* f = hydra::fopen_utf8(path, L"w");
+    if (f == nullptr) throw std::runtime_error("cannot open " + path + " for writing");
+    ch_machine::write_csv_row(f, columns);
+    for (const auto& row : rows) ch_machine::write_csv_row(f, row);
+    if (std::fclose(f) != 0) throw std::runtime_error("writing " + path + " failed");
 }
 
 // ---- TraceRun --------------------------------------------------------------------

@@ -3,10 +3,12 @@
 // of live step L3, both under testdata/ch_runs/2026-10-28-l3. TraceRun runs
 // through the real frida-core on the child copy of this test exe that
 // test_session.cpp's child case starts, with an agent that replays those kept
-// messages.
+// messages. The miss and hit trace files are checked against row R1's kept
+// run (CH_KEPT_RUN): its misses-1.csv, hits-1.csv and kit-1.jsonl.
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -104,6 +106,94 @@ TEST_CASE("notes_without_call counts notes, not calls") {
         }
     }
     CHECK(notes_without_call(calls, notes, widest) <= static_cast<int>(notes.size()) - paired);
+}
+
+// ---- the miss and hit trace files ---------------------------------------------
+
+namespace {
+
+// The first line of a kept file of row R1's run, its line end dropped.
+std::string kept_header(const char* name) {
+    std::ifstream in(hydra::os_path(join_folder(CH_KEPT_RUN, name)), std::ios::binary);
+    REQUIRE(in);
+    std::string line;
+    std::getline(in, line);
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    return line;
+}
+
+std::string joined(const std::vector<std::string>& cells) {
+    std::string line;
+    for (std::size_t i = 0; i != cells.size(); ++i) line += (i ? "," : "") + cells[i];
+    return line;
+}
+
+// The kept kit log's miss_trace_stop reply: the first payload carrying
+// `stopped`, `rows` and the miss trace's row fields as its columns.
+json kept_miss_stop_reply() {
+    std::ifstream in(hydra::os_path(join_folder(CH_KEPT_RUN, "kit-1.jsonl")), std::ios::binary);
+    REQUIRE(in);
+    std::string line;
+    while (std::getline(in, line)) {
+        const json message = json::parse(line, nullptr, false);
+        if (!message.is_object() || !message.contains("payload")) continue;
+        const json& p = message["payload"];
+        if (p.is_object() && p.contains("stopped") && p.contains("rows") && p.value("columns", json()) == json(miss_row_fields()))
+            return p;
+    }
+    FAIL("the kept kit log holds no miss_trace_stop reply");
+    return json();
+}
+
+std::size_t kept_data_lines(const char* name) {
+    std::ifstream in(hydra::os_path(join_folder(CH_KEPT_RUN, name)), std::ios::binary);
+    std::string line;
+    std::size_t count = 0;
+    while (std::getline(in, line)) ++count;
+    return count == 0 ? 0 : count - 1;
+}
+
+}  // namespace
+
+TEST_CASE("the miss and hit trace files have the kept run's columns") {
+    CHECK(joined(miss_csv_columns()) == kept_header("misses-1.csv"));
+    CHECK(joined(hit_csv_columns()) == kept_header("hits-1.csv"));
+}
+
+TEST_CASE("miss_csv_rows turns the kept stop reply into the kept file's rows") {
+    const json block = json::parse(hydra::read_file_text(join_folder(join_folder(join_folder(source_repo(), "tools"), "ch_mcp"), "miss_trace.json")));
+    const json reply = kept_miss_stop_reply();
+    const std::vector<std::vector<std::string>> rows = miss_csv_rows(reply, block);
+    REQUIRE(rows.size() == reply["rows"].size());
+    CHECK(rows.size() == kept_data_lines("misses-1.csv"));
+    for (const auto& row : rows) {
+        REQUIRE(row.size() == miss_csv_columns().size());
+        const std::string& outcome = row[5];
+        CHECK((outcome == "missed" || outcome == "granted" || outcome == "neither"));
+    }
+    // A reply naming other columns is refused.
+    json wrong = reply;
+    wrong["columns"] = json::array({"pad"});
+    CHECK_THROWS_AS(miss_csv_rows(wrong, block), std::invalid_argument);
+}
+
+TEST_CASE("write_csv writes the header, then each row, each ending as the kept files' lines do") {
+    const std::string dir = case_folder("trace_csv");
+    const std::string path = join_folder(dir, "misses-1.csv");
+    const json block = json::parse(hydra::read_file_text(join_folder(join_folder(join_folder(source_repo(), "tools"), "ch_mcp"), "miss_trace.json")));
+    const std::vector<std::vector<std::string>> rows = miss_csv_rows(kept_miss_stop_reply(), block);
+    write_csv(path, miss_csv_columns(), rows);
+    std::ifstream in(hydra::os_path(path), std::ios::binary);
+    std::string line;
+    std::getline(in, line);
+    // Each row ends in \r\n, as the kept files' rows do.
+    REQUIRE_FALSE(line.empty());
+    CHECK(line.back() == '\r');
+    line.pop_back();
+    CHECK(line == joined(miss_csv_columns()));
+    std::size_t count = 0;
+    while (std::getline(in, line)) ++count;
+    CHECK(count == rows.size());
 }
 
 TEST_CASE("TraceRun runs the kept trace to the agent's end") {
