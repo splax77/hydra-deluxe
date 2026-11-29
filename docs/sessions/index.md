@@ -1,6 +1,6 @@
 # Session index
 
-14 sessions are kept locally and have no line here.
+16 sessions are kept locally and have no line here.
 
 - 2026-08-09 62055a3c Freeze error diagnosis (2026-08-09) | batch-running, library, path, report-table, performance, tests | Ended with the freeze fixed, the library analyzed to 18,022 records, and a sortable path report with a score column. The conversation shows no commit, so the changes sit in the working tree.
 - 2026-08-10 571ec5d5 Hydra uncapped starpower version (2026-08-10) | sp-cap, path, performance, batch-running | Ended at 12:42 UTC with all six big charts finishing uncapped, the slowest in 98.8 seconds.
@@ -643,12 +643,17 @@
 - 2026-11-28 f9168c5d Press schedule bands build (2026-11-28) | clone-hero, early-fill-e, activation, squeeze, skip, agents | Ended with the main session asking whether to start the rebuild, a question the user had not answered by 17:39 UTC.
 - 2026-11-28 dd1432e7 Claude codebase search discipline (2026-11-28) | agents, planning, hooks, clone-hero, tests | The session ended with a handoff written for the rest of the work, while the C++ replacements and the Frida probe were still unfinished.
 - 2026-11-28 445c375e Python REST handoff documentation (2026-11-28) | agents, planning, review, hooks, clone-hero, tests | Ended at 02:50 UTC with this session's share of the no-Python work merged to main and nothing pushed; the 113 Python files left in tools/ch_mcp and tools/ch_probe went to the CH1 session, which was messaged.
-- 2026-11-29 80ccda02 No Python Ch1 handoff (2026-11-29) | clone-hero, agents, planning, review, layering-rule | Stopped at the user's request, with a handoff written for the next session and five branches merged to main; the rest of the port stayed on branches. [write-back]
+- 2026-11-29 80ccda02 No Python Ch1 handoff (2026-11-29) | clone-hero, agents, planning, review, layering-rule | Stopped at the user's request, with a handoff written for the next session and five branches merged to main; the rest of the port stayed on branches. [stale] [write-back]
 - 2026-11-29 98915e19 Video repo handoff (2026-11-29) | video, agents, hooks, planning, clone-hero | The session ended with the C++ video reader removed from Hydra, after the user called it not a useful tool. [write-back]
-- 2026-11-29 b7eeee12 Agent critical evaluation of plans (2026-11-29) | agents, review, planning | The session ended with the critical-agents plan reviewed and signed off, and the main session asking whether to start the work on four tasks.
-- 2026-11-29 52719877 Stopped agent stall notices (2026-11-29) | hooks, agents, planning, review | The session ended with the TaskStop fix plan reviewed and edited, and the main session asking whether to start the work. No answer came in the session.
-- 2026-11-29 75f70577 Plans: every design choice traces to the user's words (2026-11-29) | planning, review, agents, docs | The session ended with the plan committed on its branch, and the main session asking whether to start the work. Nothing was built.
-- 2026-11-29 71c7d0fb Build gate pattern analysis (2026-11-29) | hooks, agents, review, docs | The session ended with the hook text changed and merged in the hooks repo, and a handoff written for the rest of the build-gate work. The main session then asked whether to change Hydra's own pages to match.
+- 2026-11-29 b7eeee12 Agent critical evaluation of plans (2026-11-29) | agents, review, planning | The session ended with the critical-agents plan reviewed and signed off, and the main session asking whether to start the work on four tasks. [stale]
+- 2026-11-29 52719877 Stopped agent stall notices (2026-11-29) | hooks, agents, planning, review | The session ended with the TaskStop fix plan reviewed and edited, and the main session asking whether to start the work. No answer came in the session. [stale]
+- 2026-11-29 75f70577 Plans: every design choice traces to the user's words (2026-11-29) | planning, review, agents, docs | The session ended with the plan committed on its branch, and the main session asking whether to start the work. Nothing was built. [stale]
+- 2026-11-29 71c7d0fb Build gate pattern analysis (2026-11-29) | hooks, agents, review, docs | The session ended with the hook text changed and merged in the hooks repo, and a handoff written for the rest of the build-gate work. The main session then asked whether to change Hydra's own pages to match. [stale]
+- 2026-11-29 f8eadba6 Stop the pointer checker's false alarms (2026-11-29) | hooks, docs, tests, review | Ended with the seven false alarms fixed and merged into local main, and the session-start check printing nothing after a second build of the pointer checker in the main checkout.
+- 2026-11-29 8a0e7d9b Clone Hero port merge handoff (2026-11-29) | clone-hero, press-schedule, early-fill-e, review, planning, tests | The session ended with a handoff for the live run. The C++ port and the early-fill schedule are merged to main, but no live Clone Hero step ran in this session. [write-back]
+- 2026-11-29 d098c8f9 Path builder UI/UX review (2026-11-29) | path-builder, builder-timeline, path, preview, review | The session ended with a stripped-down, top-to-bottom mockup waiting for the user to say whether it is clear enough.
+- 2026-11-29 09bd07cc Live test: This Pool on the C++ ch port (2026-11-29) | clone-hero, tests, performance, agents | Ended with a clean live run: the game hit all 91 notes of Built This Pool, a full combo, and scored 17,000, the same as Hydra's score; the game then closed cleanly. [write-back]
+- 2026-11-29 0a8b5156 Broken file pointers in clone-hero docs (2026-11-29) | hooks, docs, review, agents, planning | Ended after the merge-time pointer gate, the sweep fix and the worktree cleanup were all done, with eight broken pointers fixed and nothing pushed.
 
 ## Proposed tags
 
