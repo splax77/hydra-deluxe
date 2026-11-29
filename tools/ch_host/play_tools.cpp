@@ -32,9 +32,11 @@
 #include <vector>
 
 #include "core/winstr.h"
+#include "game_memory.h"
 #include "kit_session.h"
 #include "play_message.h"
 #include "play_tools.h"
+#include "read_tools.h"
 #include "run_state.h"
 #include "tools.h"
 #include "waits.h"
@@ -223,21 +225,41 @@ struct PlayPlan {
 };
 
 // The live engine's address and the game's dynamics threshold, read raw from
-// the game (game_memory.h). See the report of task NP-CH1-P1b: no C++ owner
-// yet names the game's process, the build and facts table its offsets are
-// read from, or the engine search's cap, so this refuses before anything
-// starts rather than make one up.
+// the game (game_memory.h). The engine is searched fresh for every play
+// (read_tools.h's find_engine_fresh, capped by ENGINE_SEARCH_CAP_S), as the
+// Python's live_in_game searched at the start of each play: a song restart
+// makes a new engine object. The threshold is read only when a press holds a
+// ghost gem, as play_chart.py's with_axes read it; otherwise it stays unset.
 struct GameInputs {
     std::uint64_t engine = 0;
-    std::int32_t threshold = 0;
+    std::optional<int> threshold;
 };
-// noinline: a Release build that inlines a function which always throws
-// marks the rest of plan_play unreachable, and /W4 /WX rejects that (C4702).
-__declspec(noinline) GameInputs game_inputs() {
-    throw PlayRefused(
-        "refused: the engine search and the dynamics threshold read are not wired yet: no C++ owner names the "
-        "game's process, the facts table and build its offsets come from, or the engine search's cap; nothing "
-        "started");
+
+bool holds_ghost(const std::vector<PlanPress>& plan) {
+    for (const PlanPress& press : plan)
+        for (const std::string& d : press.dynamics)
+            if (d == "ghost") return true;
+    return false;
+}
+
+// `engine` is the address to read from when the caller found it already
+// (ch_run_chart's watch); without it the engine search runs here.
+GameInputs game_inputs(const std::vector<PlanPress>& plan, std::optional<std::uint64_t> engine = std::nullopt) {
+    GameInputs in;
+    try {
+        in.engine = engine ? *engine : find_engine_fresh(cap("ENGINE_SEARCH_CAP_S"));
+        if (holds_ghost(plan)) {
+            const std::optional<AttachFacts> f = attach_facts();
+            if (!f) throw GameMemoryError("no build read yet; call ch_attach first");
+            GameMemory memory(run_state::kProcessName, FieldOffsets::load(f->facts_table, f->build));
+            memory.use_engine(in.engine);
+            in.threshold = static_cast<int>(memory.dyn_threshold());
+        }
+    } catch (const GameMemoryError& e) {
+        throw PlayRefused(std::string("refused: the engine search or the dynamics threshold read failed, so "
+                                      "nothing started: ") + e.what());
+    }
+    return in;
 }
 
 // The pad read before the play (game_tools.py's _pad_read): which pad path
@@ -633,7 +655,8 @@ int game_song_speed(const json& facts) {
 }
 
 // The checks and the message, before anything starts. Throws PlayRefused.
-std::shared_ptr<PlayPlan> plan_play(const std::string& schedule_path, int path_index) {
+std::shared_ptr<PlayPlan> plan_play(const std::string& schedule_path, int path_index,
+                                    std::optional<std::uint64_t> engine = std::nullopt) {
     const json schedule = read_json(schedule_path);
     if (auto r = path_refusal(schedule, schedule_path, path_index)) throw PlayRefused(*r);
     const json facts = read_json(kit_facts_path());
@@ -645,7 +668,7 @@ std::shared_ptr<PlayPlan> plan_play(const std::string& schedule_path, int path_i
     pp->play_reply_cap = Cap{"the run's cap (song_length_ms + RUN_CAP_EXTRA_S)", limits.cap_ms / 1000.0};
     std::vector<Binding> bindings;
     for (const KitBinding& b : kit_bindings()) bindings.push_back({b.element_id, b.action_id});
-    const GameInputs game = game_inputs();
+    const GameInputs game = game_inputs(pp->plan, engine);
     const json entries = play_entries(pp->plan, facts, bindings, game.threshold);
     pp->message = play_message(entries, facts, bindings, game.engine, limits);
     return pp;
