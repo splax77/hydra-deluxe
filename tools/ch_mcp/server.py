@@ -40,10 +40,49 @@ from tools.ch_mcp.menu_tools import MenuTools  # noqa: E402
 from tools.ch_mcp.method_watch import METHOD_WATCH_CAP_S, MethodWatch  # noqa: E402
 from tools.ch_mcp.sp_tools import SpTools  # noqa: E402
 from tools.ch_probe.experiments import sp_compare  # noqa: E402
-from tools.hydra_ui_mcp import REPLY_CAP_CHARS, cap_reply  # noqa: E402
+
+# The longest reply Claude is handed. The hydra server's own cap is
+# kReplyCapChars in tools/hydra_mcp/main.cpp.
+REPLY_CAP_CHARS = 12_000
 
 # The closing line of a cut reply: how to ask for the rest.
 CAP_HINT = "ch_notes(since=...) reads a long trace in pieces"
+
+
+def _split_lines(text):
+    """`text` cut into lines at its line breaks and nothing else, a last empty
+    piece dropped as str.splitlines drops it. str.splitlines also cuts at form
+    feeds, the separator characters and Unicode line separators, which a line
+    may hold."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+def cap_reply(text, cap=REPLY_CAP_CHARS, hint=CAP_HINT):
+    """Cut `text` to at most `cap` characters at a line boundary, with a last
+    line saying how many lines were dropped and ending with `hint`, which
+    says how to ask for the rest."""
+    if len(text) <= cap:
+        return text
+    lines = _split_lines(text)
+    total = len(lines)
+
+    def note(dropped):
+        return f"[cut at {cap:,} characters: {dropped} of {total} lines dropped; {hint}]"
+
+    room = cap - len(note(total)) - 1
+    kept, size = [], 0
+    for line in lines:
+        if size + len(line) + 1 > room:
+            break
+        kept.append(line)
+        size += len(line) + 1
+    if not kept:
+        # One line longer than the cap: keep its start and count it dropped.
+        return lines[0][:room] + "\n" + note(total)
+    return "\n".join(kept) + "\n" + note(total - len(kept))
 
 
 def capped(text: str) -> str:

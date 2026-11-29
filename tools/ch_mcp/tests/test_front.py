@@ -294,14 +294,13 @@ class FrontCase(unittest.TestCase):
         return [sys.executable, SERVER_PY]
 
     def copied_worker(self) -> str:
-        """A copy of the real worker's code (tools/ch_mcp, tools/ch_probe and
-        tools/hydra_ui_mcp.py, the parts server.py imports) for a test to edit
-        between a start and a reload; returns the copy's server.py."""
+        """A copy of the real worker's code (tools/ch_mcp and tools/ch_probe,
+        the parts server.py imports) for a test to edit between a start and a
+        reload; returns the copy's server.py."""
         tools = os.path.join(self.folder, "code", "tools")
         skip = shutil.ignore_patterns("tests", "results", "__pycache__")
         for part in ("ch_mcp", "ch_probe"):
             shutil.copytree(os.path.join(_REPO_ROOT, "tools", part), os.path.join(tools, part), ignore=skip)
-        shutil.copy2(os.path.join(_REPO_ROOT, "tools", "hydra_ui_mcp.py"), tools)
         return os.path.join(tools, "ch_mcp", "server.py")
 
     def edit_worker(self, server_py: str) -> dict[str, list[str]]:
