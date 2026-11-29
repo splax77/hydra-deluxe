@@ -239,7 +239,7 @@ std::string run_program(const std::string& program, const std::vector<std::strin
                         const std::string& cap_name) {
     std::vector<std::wstring> wide_args;
     for (const std::string& a : args) wide_args.push_back(hydra::utf8_to_wide(a));
-    const std::wstring exe = hydra::utf8_to_wide(program);
+    const std::wstring exe = hydra::win32_path(program);
     const std::string command = hydra::wide_to_utf8(hydra::app::command_line(exe, wide_args));
 
     // Its output and error share one pipe; its input is a pipe already
@@ -397,12 +397,14 @@ std::string stats_text(const std::string& path) {
 }
 
 std::optional<std::pair<long long, long long>> file_state(const std::string& path) {
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (!GetFileAttributesExW(hydra::utf8_to_wide(path).c_str(), GetFileExInfoStandard, &data)) return std::nullopt;
-    const long long size = (static_cast<long long>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
-    const long long written = (static_cast<long long>(data.ftLastWriteTime.dwHighDateTime) << 32) |
-                              data.ftLastWriteTime.dwLowDateTime;
-    return std::make_pair(size, written);
+    std::error_code ec;
+    const fs::path p = hydra::os_path(path);
+    const auto written = fs::last_write_time(p, ec);
+    if (ec) return std::nullopt;
+    const auto size = fs::file_size(p, ec);
+    if (ec) return std::nullopt;
+    return std::make_pair(static_cast<long long>(size),
+                          static_cast<long long>(written.time_since_epoch().count()));
 }
 
 namespace {

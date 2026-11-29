@@ -283,7 +283,7 @@ void write_marker(const std::string& folder, std::vector<std::string>& lines) {
             f << nlohmann::json{{"pid", GetCurrentProcessId()}, {"folder", folder}}.dump();
             if (!f) throw std::runtime_error("could not write " + temp);
         }
-        if (!MoveFileExW(hydra::utf8_to_wide(temp).c_str(), hydra::utf8_to_wide(path).c_str(), 0))
+        if (!MoveFileExW(hydra::win32_path(temp).c_str(), hydra::win32_path(path).c_str(), 0))
             throw std::runtime_error("could not rename it to " + path + ": Windows error " +
                                      std::to_string(GetLastError()));
     } catch (const std::exception& e) {
