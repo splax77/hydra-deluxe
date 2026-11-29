@@ -9,10 +9,13 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "ch_test_child.h"
+#include "method_watch.h"
 #include "trace_tools.h"
 
 using namespace ch_host;
@@ -201,4 +204,58 @@ TEST_CASE("TraceRun's stop ends a trace before its cap") {
     // A stop is not the cap, so the runner said nothing.
     CHECK(run.lines().empty());
     CHECK(WaitForSingleObject(child.process(), 0) == WAIT_TIMEOUT);
+}
+
+TEST_CASE("TraceRun shows each payload to its observer in order and wakes its extra waker at the end") {
+    const std::vector<json> msgs = recorded(kRun, "trace-wm-args.jsonl");
+    Child child;
+    const std::string dir = case_folder("trace_run_observe");
+    auto seen = std::make_shared<std::vector<json>>();
+    auto mutex = std::make_shared<std::mutex>();
+    TraceRun::Options o{built_agent(dir, "trace", replay_module(msgs)), AttachTarget{"", child.pid()}, kRunCap,
+                        join_folder(dir, "trace.jsonl"), json::object()};
+    o.observe = [seen, mutex](const json& p) {
+        std::lock_guard<std::mutex> lock(*mutex);
+        seen->push_back(p);
+    };
+    o.also_wake = std::make_shared<Waker>();
+    const std::shared_ptr<Waker> woken = o.also_wake;
+    TraceRun run(std::move(o));
+    run.start();
+    // No poll: only the extra waker's wake can end this wait before its cap.
+    const WaitResult waited = wait_capped(kRunCap, [&run] { return run.ended(); }, woken.get());
+    REQUIRE_FALSE(waited.capped());
+    std::lock_guard<std::mutex> lock(*mutex);
+    CHECK(*seen == payloads_of(msgs));
+    CHECK(*seen == run.payloads());
+}
+
+// ---- the method watch's candidate file (method_watch.h) -----------------------------
+
+TEST_CASE("the real start_candidates.json loads, and a class it does not hold is refused by name") {
+    const json candidates = method_watch::load_candidates(CH_START_CANDIDATES_JSON);
+    REQUIRE(candidates["classes"].is_array());
+    // Each scene loader the watch names is a class of the file marked so.
+    for (const std::string& name : method_watch::scene_load_classes(candidates)) {
+        bool marked = false;
+        for (const json& c : candidates["classes"])
+            if (c["class"] == name && c.value("scene_load", false)) marked = true;
+        CHECK(marked);
+    }
+    try {
+        method_watch::watch_settings(candidates, {}, std::vector<std::string>{"NoSuchClass"});
+        FAIL("a class the file does not hold was accepted");
+    } catch (const method_watch::CandidatesError& e) {
+        CHECK(line_holds(e.what(), "NoSuchClass"));
+    }
+}
+
+TEST_CASE("load_candidates names the file it cannot read") {
+    const std::string missing = join_folder(case_folder("no_candidates"), "start_candidates.json");
+    try {
+        method_watch::load_candidates(missing);
+        FAIL("a missing candidate file was read");
+    } catch (const method_watch::CandidatesError& e) {
+        CHECK(line_holds(e.what(), missing));
+    }
 }

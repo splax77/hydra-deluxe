@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -100,6 +101,12 @@ public:
         Cap cap;  // the wall cap run_agent detaches on
         std::string log_path;
         nlohmann::json settings;  // the agent's start settings
+        // Sees each payload as it comes, on Frida's thread, after it is
+        // kept (the method watch writes its calls log with it). May be empty.
+        std::function<void(const nlohmann::json&)> observe;
+        // Woken once the run has ended, beside the run's own waker, for a
+        // caller that waits on more than the end. May be empty.
+        std::shared_ptr<Waker> also_wake;
     };
 
     explicit TraceRun(Options options);

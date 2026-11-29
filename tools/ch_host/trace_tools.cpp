@@ -336,6 +336,7 @@ void TraceRun::start() {
                 std::lock_guard<std::mutex> lock(s->mutex);
                 s->payloads.push_back(payload);
             }
+            if (s->options.observe) s->options.observe(payload);
             return ends_run(payload);
         };
         const OutLine out = [s](const std::string& line) {
@@ -357,6 +358,7 @@ void TraceRun::start() {
             s->done = true;
         }
         s->finished.wake();
+        if (s->options.also_wake) s->options.also_wake->wake();
     });
 }
 
