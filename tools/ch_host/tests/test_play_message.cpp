@@ -457,6 +457,49 @@ TEST_CASE("a schedule missing a key the plan lines read is refused as unreadable
     }
 }
 
+// The refusal for a squeeze the game cannot make names it by the file's
+// `words`, the same text the plan lines print, and never by its `kind`.
+TEST_CASE("the refusal for a squeeze the game cannot make names it by the file's words") {
+    const std::string path = r1(kR1Schedule);
+    json doc = ch_host::read_json(path);
+    json* first = nullptr;
+    for (json& act : doc["activations"])
+        for (json& q : act["squeezes"])
+            if (!first) first = &q;
+    REQUIRE(first != nullptr);
+    json& q = *first;
+    q["feasible"] = false;
+    const std::string words = q["words"].get<std::string>();
+    const std::string kind = q["kind"].get<std::string>();
+    REQUIRE(words != kind);
+
+    SUBCASE("the refusal holds the file's words") {
+        try {
+            (void)ch_host::press_plan(doc, path);
+            FAIL("press_plan played a squeeze marked as one the game cannot make");
+        } catch (const ch_host::PlayRefused& e) {
+            const std::string what = e.what();
+            INFO(what);
+            CHECK(what.find(path + " holds a squeeze the game cannot make at ") == 0);
+            CHECK(what.find(", " + words + ", safe sum ") != std::string::npos);
+            CHECK(what.find(", " + kind + ", safe sum ") == std::string::npos);
+        }
+    }
+    SUBCASE("a file with no words is refused as one to make again") {
+        q.erase("words");
+        try {
+            (void)ch_host::press_plan(doc, path);
+            FAIL("press_plan read a squeeze with no words");
+        } catch (const ch_host::PlayRefused& e) {
+            const std::string what = e.what();
+            INFO(what);
+            CHECK(what.find(path) != std::string::npos);
+            CHECK(what.find("`words`") != std::string::npos);
+            CHECK(what.find("make the file again with hydra_replay schedule") != std::string::npos);
+        }
+    }
+}
+
 TEST_CASE("the kept run R1's gems are named by their pad words") {
     const json doc = ch_host::read_json(r1(kR1Schedule));
     // Chord 0 of R1 is one green cymbal.
