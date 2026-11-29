@@ -44,7 +44,7 @@ def is_real(inp, trace):
     """True only for an input labelled a file under testdata or a real network
     reply whose trace cites a file that can back the label. Any other source,
     an unknown word and a missing source included, stays on the list, and so
-    does a real label with no such cite (check_facts.py checks the file is there)."""
+    does a real label with no such cite (hydra_precheck --check-facts checks the file is there)."""
     if inp.source not in (ff.TESTDATA, ff.NETWORK):
         return False
     cites = [ff.parse_cite(part.strip()) for part in trace.split(ff.TRACE_SEP)]

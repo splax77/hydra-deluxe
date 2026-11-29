@@ -1,0 +1,35 @@
+{
+  "cut_from": "frames of the video at full resolution",
+  "score_box": [
+    644,
+    432,
+    384,
+    76
+  ],
+  "cell": 3,
+  "cell_cols": [
+    272,
+    292
+  ],
+  "rows": [
+    18,
+    40
+  ],
+  "pitch": 21.0,
+  "sep_extra": 5.0,
+  "cell_w": 21,
+  "cell_h": 23,
+  "sightings": {
+    "0": 24,
+    "1": 24,
+    "2": 24,
+    "3": 24,
+    "4": 24,
+    "5": 24,
+    "6": 24,
+    "7": 24,
+    "8": 24,
+    "9": 24
+  },
+  "how": "one frame per held reading, at least 9 frames long and at least 4 frames from either end of it, whose cell read with a lead of 0.06 or more; at most 24 of them per digit, spread evenly; all ten cut from cell 3 so they share one sub-pixel phase"
+}

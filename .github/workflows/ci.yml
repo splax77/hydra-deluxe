@@ -390,17 +390,14 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@v7
 
-      # tools/hydra_ui_mcp.py, which its test imports, needs the mcp package;
-      # "Live mode and the MCP server" in docs/agents/ui-testing.md says so.
-      - name: Install pytest and mcp
-        run: py -m pip install pytest mcp
+      # No test run here imports the mcp package, so only pytest is installed.
+      - name: Install pytest
+        run: py -m pip install pytest
 
-      # Only these named paths: tools\ch_probe\experiments holds scripts that
-      # pytest would collect and that drive the real game. This job builds no
-      # exe, so the real-exe tests in tools/test_hydra_ui_mcp.py skip here;
-      # why_no_live() in that file decides when they run.
+      # Only this named path: tools\ch_probe\experiments holds scripts that
+      # pytest would collect and that drive the real game.
       - name: Run the Python tool tests
-        run: py -m pytest tools/ch_probe/tests tools/test_compare_db.py tools/test_hydra_ui_mcp.py -q
+        run: py -m pytest tools/ch_probe/tests -q
 
       # Self-test of tools/ci_build_folder.ps1, the script behind the saved
       # build folder. Its header says what it checks.

@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "hydra": {
-      "command": "py",
-      "args": ["-I", "tools/hydra_ui_mcp.py"]
+      "command": "cmd",
+      "args": ["/c", "tools\\hydra_mcp.cmd"]
     },
     "ch": {
       "command": "py",

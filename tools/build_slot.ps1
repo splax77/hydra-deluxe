@@ -478,7 +478,7 @@ function Test-CMakeTrue($Value) {
 
 # True when the preset's build compiles switched copies of source files rather
 # than the commit's own: its cache, with what it inherits, turns HYDRA_MUTATION
-# on (CMakeLists.txt's HYDRA_MUTATION block, and tools/mutate/rewrite.py, own
+# on (CMakeLists.txt's HYDRA_MUTATION block, and tools/mutate/rewrite.h, own
 # what that build does). A preset nearer the asked one wins, as cmake resolves
 # it. Throws when the preset cannot be read.
 function Test-PresetSwitchesCopies([string]$Repo, [string]$Preset) {

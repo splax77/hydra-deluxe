@@ -24,7 +24,8 @@ constexpr int kExitError = 2;
 void print_usage(std::ostream& out) {
     out << "usage: hydra_compare_db [--summary-only] A.db B.db\n"
            "Compares two Hydra database files table by table: one line per table,\n"
-           "\"N rows compared, M differ\", and the first differing keys.\n"
+           "\"N rows compared, M differ\", and the first differing keys. For the\n"
+           "charts table it also names each chart the files name by a different copy.\n"
            "--summary-only compares just the tables a summary-only store keeps and\n"
            "names the tables and columns it skips.\n"
            "Exits 0 when they hold the same rows, 1 when any table differs, 2 on an error.\n";

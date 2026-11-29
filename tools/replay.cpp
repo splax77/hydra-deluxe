@@ -52,6 +52,7 @@
 #include "app/dynamics_breakdown.h"
 #include "app/ini_errors.h"
 #include "app/rules_file.h"
+#include "core/model.h"
 #include "core/replay.h"
 #include "core/squeeze_rating.h"
 #include "core/strutil.h"
@@ -62,6 +63,7 @@
 #include "replay_find.h"
 #include "replay_schedule.h"
 #include "corpus_util.h"
+#include "parse/chart_files.h"
 #include "parse/song.h"
 #include "search/pather.h"
 
@@ -123,6 +125,7 @@ void usage() {
         "                     [--prodrums 0|1] [--bass2x 0|1] [--legacy-fills]\n"
         "                     [--speed N] [--safe-paths]\n"
         "  hydra_replay selfcheck [--chart <file>] [--verbose]\n"
+        "  hydra_replay limits [--song <folder>] [--out <json>] [--pretty]\n"
         "%s\n"
         "%s\n"
         "schedule writes the press schedule the auto-player sends for one path of\n"
@@ -180,6 +183,12 @@ void usage() {
         "\"Safe paths\" setting on. Without it the setting is off.\n"
         "dump, score and schedule write the speed the chart was timed at as\n"
         "\"speed_percent\" and the Safe paths setting as \"safe_paths\".\n"
+        "limits writes the engine's song speed limits and normal speed\n"
+        "(core/model.h). Given --song, a song folder, it also writes the notes\n"
+        "file the library scan would pick there, whether its song.ini says Pro\n"
+        "Drums, the song's id and its length as \"song_length_ms\" at normal\n"
+        "speed (cmd_limits names each owner). It takes no\n"
+        "other flag, --rules included.\n"
         "Every command takes --rules <file>: the rule choices to price under\n"
         "(default: hydra_rules.ini next to the exe). A bad file exits with 2.\n"
         "JSON is printed compact by default; --pretty indents it.\n",
@@ -865,6 +874,60 @@ int cmd_selfcheck(const Args& a) {
     return tally.fail == 0 && tally.pinned_fail == 0 ? 0 : 1;
 }
 
+// ---- limits --------------------------------------------------------------
+
+// What the Clone Hero host asks Hydra before a launch, each value from its
+// one owner: the song speed constants in core/model.h; the notes file
+// pick_notes_entry chooses in the folder's listing (the library scan asks
+// the same function); ChartDrumKeys::pro_drums from chart_drum_keys_beside;
+// the id hash_chart_file gives; and the length app::song_length_ms gives
+// (song_length_ms, null when the chart states none). `args` is
+// the whole command line. A bad flag exits 2; a folder with no notes file,
+// or a notes file with no id, is refused with exit 1.
+int cmd_limits(const std::vector<std::string>& args) {
+    std::string song_dir, out;
+    bool pretty = false;
+    for (size_t i = 2; i < args.size(); ++i) {
+        const std::string& k = args[i];
+        if (k == "--pretty") { pretty = true; continue; }
+        if (k != "--song" && k != "--out") {
+            std::fprintf(stderr, "%s\n", hydra::unknown_option_line(k).c_str());
+            usage();
+            return 2;
+        }
+        if (i + 1 >= args.size()) {
+            std::fprintf(stderr, "missing value for %s\n", k.c_str());
+            return 2;
+        }
+        (k == "--song" ? song_dir : out) = args[++i];
+    }
+
+    json j{{"min_speed_percent", kMinSpeedPercent},
+           {"max_speed_percent", kMaxSpeedPercent},
+           {"normal_speed_percent", kNormalSpeedPercent}};
+    if (!song_dir.empty()) {
+        const std::vector<DirEntry> listing = list_dir(song_dir);
+        const DirEntry* pick = pick_notes_entry(listing);
+        if (!pick) throw std::runtime_error("no notes file in song folder: " + song_dir);
+        const std::string notes = join_folder(song_dir, pick->name);
+        const std::string hyhash = app::hash_chart_file(notes);
+        if (hyhash.empty()) throw std::runtime_error("cannot read the song's id from " + notes);
+        j["song"] = song_dir;
+        j["notes_file"] = notes;
+        j["pro_drums"] = chart_drum_keys_beside(notes).pro_drums;
+        j["hyhash"] = hyhash;
+        // The song's length at normal speed under the app's default settings,
+        // from app::song_length_ms (D75, D255) as the other commands write
+        // it; null when the chart gives none.
+        const app::Settings s = settings_from(Args{});
+        const Song song = load_songpath(notes, s.reading(), s.rules, fill_rule_for(s.legacy_fills));
+        j["song_length_ms"] =
+            schedule::song_length_json(app::chart_timing_meta(std::nullopt, notes), song);
+    }
+    emit(j, out, pretty);
+    return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -884,6 +947,15 @@ int main() {
     if (args[1] == "far-squeezes") {
         try {
             return hydra::run_far(args, emit);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "error: %s\n", e.what());
+            return 1;
+        }
+    }
+    // limits reads its own options from the whole command line.
+    if (args[1] == "limits") {
+        try {
+            return cmd_limits(args);
         } catch (const std::exception& e) {
             std::fprintf(stderr, "error: %s\n", e.what());
             return 1;

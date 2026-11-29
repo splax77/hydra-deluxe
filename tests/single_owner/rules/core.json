@@ -156,6 +156,10 @@
           "why": "it builds git's command line (revisions, options, the folder given to git -C), not a path the program opens"
         },
         {
+          "file": "tools/precheck/blind_formats.cpp",
+          "why": "plain() folds a record's text for the verdict word scan, not a path"
+        },
+        {
           "file": "tools/pointers/doc_names.cpp",
           "why": "it converts a page's text to read its characters, not a path; the doc checkers' paths go through os_path"
         },
@@ -170,6 +174,10 @@
         {
           "file": "tools/mutate/runner.cpp",
           "why": "command_word converts one doctest argument for the child's command line, not a path; its paths go through win32_path and os_path"
+        },
+        {
+          "file": "tools/fcvideo/decode.cpp",
+          "why": "wide_args converts ffmpeg's command-line text (options, filters and the video's name that ffmpeg itself opens), not a path this program opens; the ffmpeg program's own path goes through win32_path"
         }
       ],
       "must_match": [
@@ -194,6 +202,12 @@
       "owner_files": [
         "src/platform/core/winstr.cpp",
         "src/platform/core/winstr.h"
+      ],
+      "exempt": [
+        {
+          "file": "tools/fcvideo/decode.cpp",
+          "why": "it opens the null device NUL, a device name and no file, which win32_path's long-path prefix would break; its paths go through win32_path"
+        }
       ],
       "must_match": [
         "HANDLE h = CreateFileW(w.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);",
@@ -1354,6 +1368,12 @@
       "decision": "audit finding 68 (code-only: on/off text is 0 or 1 only), phase 7 task SE1",
       "added_by": "SE1",
       "pattern": "[!=]=\\s*\"(0|1|true|false|yes|no)\"",
+      "exempt": [
+        {
+          "file": "tools/precheck/blind_formats.cpp",
+          "why": "compares the words of a blind-copy record (a check side of true or false, a same-function field of no), not INI text"
+        }
+      ],
       "must_match": [
         "else if (key == \"is_rescan\") s.is_rescan = (value == \"1\");",
         "bool flag_bool(const std::string& v) { return v == \"1\" || v == \"true\" || v == \"yes\"; }",
@@ -1616,6 +1636,10 @@
         {
           "file": "src/app/analysis.cpp",
           "why": "relpath: the library's stored relative path (a separator is required and backslashes stay), not the snapshot key"
+        },
+        {
+          "file": "tools/precheck/blind_formats.cpp",
+          "why": "cuts a stand-in word and its space off a blind-copy record line, not a path"
         },
         {
           "file": "tools/pointers/check.cpp",

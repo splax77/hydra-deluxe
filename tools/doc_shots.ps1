@@ -8,10 +8,14 @@ $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root 'build-cpp\Release\hydra_uitest.exe'
 $shots = Join-Path $root 'tools\doc_shots\shots.txt'
 $images = Join-Path $root 'docs\images'
-$shrink = Join-Path $root 'tools\doc_shots\shrink.py'
+$shrink = Join-Path $root 'build-cpp\Release\hydra_doc_shrink.exe'
 
 if (-not (Test-Path -LiteralPath $exe)) {
     Write-Error "doc_shots: $exe is missing; ask the main session to build the hydra_uitest target"
+    exit 1
+}
+if (-not (Test-Path -LiteralPath $shrink)) {
+    Write-Error "doc_shots: $shrink is missing; ask the main session to build the hydra_doc_shrink target"
     exit 1
 }
 
@@ -46,8 +50,8 @@ for ($i = 0; $i -lt $commands.Count; $i++) {
     }
 }
 
-& py -I $shrink $images @below
+& $shrink $images @below
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "doc_shots: shrink.py failed; its output is above"
+    Write-Error "doc_shots: hydra_doc_shrink failed; its output is above"
     exit $LASTEXITCODE
 }
