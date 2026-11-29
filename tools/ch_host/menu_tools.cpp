@@ -31,6 +31,7 @@
 #include "read_tools.h"
 #include "run_limits.h"
 #include "run_state.h"
+#include "text.h"
 #include "tools.h"
 #include "waits.h"
 
@@ -83,20 +84,6 @@ std::string py_json(const json& value) {
         return out + "}";
     }
     return value.dump(-1, ' ', true);
-}
-
-// A text as Python's repr writes a str: single quotes, or double quotes when
-// the text holds a single quote and no double one.
-std::string py_repr(const std::string& text) {
-    const bool has_single = text.find('\'') != std::string::npos;
-    const bool has_double = text.find('"') != std::string::npos;
-    const char quote = (has_single && !has_double) ? '"' : '\'';
-    std::string out(1, quote);
-    for (char c : text) {
-        if (c == '\\' || c == quote) out += '\\';
-        out += c;
-    }
-    return out + quote;
 }
 
 std::string lower(std::string text) {
@@ -259,7 +246,7 @@ std::pair<std::string, std::string> player_target(const json& menu_fields, const
     while (std::getline(in, part, ',')) parts.push_back(strip(part));
     if (!player.empty() && player.back() == ',') parts.push_back("");
     if (parts.size() != 2) {
-        throw std::invalid_argument("player " + py_repr(player) + " is not <Instrument>,<Difficulty>");
+        throw std::invalid_argument("player " + ch_facts::py_repr(player) + " is not <Instrument>,<Difficulty>");
     }
     const char* keys[2] = {kInstrumentKey, kDifficultyKey};
     for (int i = 0; i < 2; ++i) {
@@ -272,7 +259,7 @@ std::pair<std::string, std::string> player_target(const json& menu_fields, const
             if (it.value() == parts[i]) known = true;
         }
         if (!known) {
-            throw std::invalid_argument("player " + py_repr(player) + ": " + py_repr(parts[i]) + " is not a " +
+            throw std::invalid_argument("player " + ch_facts::py_repr(player) + ": " + ch_facts::py_repr(parts[i]) + " is not a " +
                                         keys[i] + " word in menu_fields.json (" + list + ")");
         }
     }
@@ -371,7 +358,7 @@ std::optional<std::string> item_problem(const std::string& item, const std::vect
     const std::string name = lower(strip(item));
     const std::string prefix = kKitPrefix;
     if (name.rfind(prefix, 0) != 0) {
-        return py_repr(item) + " is not a " + prefix + " item, and the kit route presses no keys";
+        return ch_facts::py_repr(item) + " is not a " + prefix + " item, and the kit route presses no keys";
     }
     std::string list;
     for (const std::string& known : kit_names) list += (list.empty() ? "" : ", ") + known;
@@ -435,7 +422,7 @@ json load_steps(const std::string& path, const std::vector<std::string>& kit_nam
             std::string words;
             for (const auto& entry : expect_words()) words += (words.empty() ? "" : ", ") + entry.first;
             const std::string named = (expect == step.end() || expect->is_null()) ? "None"
-                                      : expect->is_string()                      ? py_repr(expect->get<std::string>())
+                                      : expect->is_string()                      ? ch_facts::py_repr(expect->get<std::string>())
                                                                                  : py_json(*expect);
             throw StepsInvalid(at + " (" + name + ") expects " + named + "; the words are " + words);
         }

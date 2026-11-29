@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <string.h>
 #include <limits>
 #include <filesystem>
 #include <fstream>
@@ -103,10 +104,9 @@ GameMemory::GameMemory(const std::string& process_name, FieldOffsets offsets) : 
     if (snap == INVALID_HANDLE_VALUE) throw GameMemoryError("cannot list the running processes");
     PROCESSENTRY32W entry{};
     entry.dwSize = sizeof(entry);
-    const std::wstring wanted = hydra::utf8_to_wide(process_name);
     DWORD pid = 0;
     for (BOOL ok = Process32FirstW(snap, &entry); ok; ok = Process32NextW(snap, &entry)) {
-        if (_wcsicmp(entry.szExeFile, wanted.c_str()) == 0) {
+        if (_stricmp(hydra::wide_to_utf8(entry.szExeFile).c_str(), process_name.c_str()) == 0) {
             pid = entry.th32ProcessID;
             break;
         }
