@@ -42,7 +42,7 @@ An `unchecked` row's Source holds a token too. It names the file that only repor
 
 If the check itself cannot run, the stamp is still recorded and the notice says so loudly. `premise_evidence.py` in the hooks' gates folder is the one owner of this check, and of what each kind of token must show.
 
-**A number is a fact.** Every number a plan states, such as a count, a threshold, a time or a share, gets a row like any other fact, and the row's Source is where the number was read or measured. A build count is a number too. Its row cites, for each build it counts, the gate line that calls for that build, such as the line in `C:\Users\Patrick\.claude\gates\review_rules.py` that says which paths are UI code. A number someone chose or estimated rather than read has no source, so its row is `unchecked` and its Status names a question for the user.
+**A number is a fact.** Every number a plan states, such as a count, a threshold, a time or a share, gets a row like any other fact, and the row's Source is where the number was read or measured. A build count is a number too. Its row cites, for each build it counts, the gate line that calls for that build, such as the line in `C:\Users\Patrick\.claude\gates\review_rules.py` that says which paths are UI code. A number someone chose or estimated rather than read has no source, so its row is `unchecked`, and its Status names the task, question or live step that settles it, as "The shape" says for any `unchecked` row. A number that is a rule the plan made up is not put to the user as a question (agent rule 15); the plan reads the value from the engine or drops the number.
 
 **A source must be for the exact thing.** A source backs a row only when it works the fact out for the thing the row names. A `code` row that says "the ratio this end moves by" names code that works the ratio out for that end. Code that works it out for another end, chord or tick is not a source for the row, even when it is the right function.
 
@@ -91,7 +91,7 @@ A blind list is a second reading of the job, written by someone who never saw th
 
 **Who writes it.** The main session sends one scout at the same moment it sends the planner. The scout's brief holds the user's words, `CONTEXT.md` and the repo, and nothing the main session thinks about how to do the job. No plan exists yet, so the scout cannot read one.
 
-**Its shape.** The scout returns one paragraph saying what problem should be solved, then a table with one row per item any plan for it must stand on. Each row starts with an id, such as `B1:`, and names the place the item was read, the way a map row's Source does.
+**Its shape.** The scout returns one paragraph saying what problem should be solved, then a table with one row per item any plan for it must stand on. Each item is one table row, and the first cell of the row is its id: `B` and a number counted from 1, such as `B1`, never used twice. The header row and the separator row hold no id, and the paragraph above the table holds none. Each row also names the place the item was read, the way a map row's Source does, so a hook can count the items by their ids.
 
 **Where it goes.** The main session pastes the scout's paragraph and table into the plan, unchanged, under a heading that is exactly `## Blind list`, before the plan goes to review.
 
