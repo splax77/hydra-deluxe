@@ -27,6 +27,7 @@
 #include "csv_text.h"
 #include "game_files.h"
 #include "game_memory.h"
+#include "note_files.h"
 #include "read_tools.h"
 #include "run_state.h"
 #include "table.h"
@@ -106,15 +107,9 @@ std::vector<Note> manifest_notes(const std::string& song_folder) {
         throw std::runtime_error("cannot read " + path + ": " + e.what());
     }
     const json manifest = json::parse(text, nullptr, false);
-    if (!manifest.is_object() || !manifest.contains("notes") || !manifest["notes"].is_array())
-        throw std::runtime_error(path + " holds no `notes` list");
     std::vector<Note> notes;
-    for (const json& n : manifest["notes"]) {
-        if (!n.is_object() || !n.contains("index") || !n.contains("time_ms") || !n["index"].is_number_integer() ||
-            !n["time_ms"].is_number())
-            throw std::runtime_error(path + " has a note without a whole `index` and a numeric `time_ms`: " + n.dump());
-        notes.push_back(Note{n["index"].get<long long>(), n["time_ms"].get<double>()});
-    }
+    for (const ch_machine::FileNote& n : ch_machine::manifest_notes(manifest, path, ch_machine::NoteIndex::required))
+        notes.push_back(Note{*n.index, n.ms});
     return notes;
 }
 
@@ -126,16 +121,9 @@ std::vector<Note> score_notes(const std::string& score_json) {
         throw std::runtime_error("cannot read " + score_json + ": " + e.what());
     }
     const json score = json::parse(text, nullptr, false);
-    if (!score.is_object() || !score.contains("chords") || !score["chords"].is_array())
-        throw std::runtime_error(score_json + " holds no `chords` list");
     std::vector<Note> notes;
-    for (const json& c : score["chords"]) {
-        if (!c.is_object() || !c.contains("index") || !c.contains("ms") || !c["index"].is_number_integer() ||
-            !c["ms"].is_number())
-            throw std::runtime_error(score_json + " has a chord without a whole `index` and a numeric `ms`: " +
-                                     c.dump());
-        notes.push_back(Note{c["index"].get<long long>(), c["ms"].get<double>()});
-    }
+    for (const ch_machine::FileNote& c : ch_machine::score_chords(score, score_json, ch_machine::NoteIndex::required))
+        notes.push_back(Note{*c.index, c.ms});
     return notes;
 }
 

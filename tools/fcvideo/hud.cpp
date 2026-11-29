@@ -2,6 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+
+// The score file's chords: one reader for every tool, header-only beside the
+// Clone Hero watch's own (its comment says why the path is spelled out).
+#include "../ch_machine/note_files.h"
+
 namespace fcvideo {
 
 namespace {
@@ -57,13 +62,17 @@ std::vector<LayoutCandidate> layout_candidates(const std::vector<Layout>& layout
 
 std::vector<ShownTotal> load_shown_totals(const std::string& path) {
     const nlohmann::json doc = read_json_file(path);
-    if (!doc.contains("chords") || !doc.at("chords").is_array())
-        throw RunError(path + " has no \"chords\" list; is it hydra_replay score's file?");
+    std::vector<ch_machine::FileNote> chords;
+    try {
+        chords = ch_machine::score_chords(doc, path, ch_machine::NoteIndex::optional);
+    } catch (const ch_machine::NoteFileError& e) {
+        throw RunError(std::string(e.what()) + "; is it hydra_replay score's file?");
+    }
     std::vector<ShownTotal> out;
-    for (const nlohmann::json& c : doc.at("chords")) {
-        if (!c.contains("ms") || !c.contains("cum_onscreen_total"))
-            throw RunError(path + ": a chord has no \"ms\" or \"cum_onscreen_total\"");
-        out.push_back(ShownTotal{c.at("ms").get<double>(), c.at("cum_onscreen_total").get<int64_t>()});
+    for (const ch_machine::FileNote& c : chords) {
+        if (!c.entry->contains("cum_onscreen_total"))
+            throw RunError(path + ": a chord has no \"cum_onscreen_total\"");
+        out.push_back(ShownTotal{c.ms, c.entry->at("cum_onscreen_total").get<int64_t>()});
     }
     return out;
 }
