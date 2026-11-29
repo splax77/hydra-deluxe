@@ -18,6 +18,7 @@
 
 #include "core/strutil.h"
 #include "core/winstr.h"
+#include "filetime.h"
 
 namespace ch_machine {
 
@@ -91,18 +92,6 @@ bool is_recent(const RunLimits& limits, const std::optional<double>& age_s) {
     return age_s && *age_s < limits.number("quiet_build_recent_s");
 }
 
-uint64_t filetime_ticks(const FILETIME& f) {
-    return (static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime;
-}
-
-double now_unix_s() {
-    FILETIME ft;
-    GetSystemTimePreciseAsFileTime(&ft);
-    return static_cast<double>(filetime_ticks(ft) - 116444736000000000ull) / 1e7;
-}
-
-double ticks_to_unix_s(uint64_t ticks) { return static_cast<double>(ticks - 116444736000000000ull) / 1e7; }
-
 bool is_dir(const std::string& path) { return hydra::is_directory_utf8(path); }
 
 // The build folders that exist: the main checkout's, then its worktrees',
@@ -137,7 +126,7 @@ FolderScan scan_folders(const RunLimits& limits, const std::string& home) {
     const double cap_s = limits.number("quiet_scan_cap_s");
     const auto began = std::chrono::steady_clock::now();
     auto elapsed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(); };
-    const double now = now_unix_s();
+    const double now = unix_now_s();
     const std::vector<std::string> folders = build_folders(home);
     FolderScan scan;
     for (size_t index = 0; index < folders.size(); ++index) {
@@ -176,10 +165,10 @@ FolderScan scan_folders(const RunLimits& limits, const std::string& home) {
                 newest = newest ? std::max(*newest, written) : written;
             } while (FindNextFileW(h, &data));
             FindClose(h);
-            if (newest && is_recent(limits, now - ticks_to_unix_s(*newest))) break;
+            if (newest && is_recent(limits, now - unix_seconds(*newest))) break;
         }
         scan.folders.push_back(
-            {folders[index], newest ? std::optional<double>(now - ticks_to_unix_s(*newest)) : std::nullopt});
+            {folders[index], newest ? std::optional<double>(now - unix_seconds(*newest)) : std::nullopt});
     }
     scan.took_s = elapsed();
     return scan;

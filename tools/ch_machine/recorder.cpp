@@ -23,6 +23,7 @@
 #include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "csv_text.h"
+#include "filetime.h"
 #include "run_limits.h"
 
 namespace ch_machine {
@@ -365,14 +366,7 @@ private:
     uint64_t pid_ = 0;
 };
 
-double wall_now() {
-    FILETIME ft;
-    GetSystemTimePreciseAsFileTime(&ft);
-    const uint64_t ticks = (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-    // FILETIME counts 100 ns ticks from 1601; the files hold seconds from 1970.
-    constexpr uint64_t kUnixEpochTicks = 116444736000000000ull;
-    return static_cast<double>(ticks - kUnixEpochTicks) / 1e7;
-}
+double wall_now() { return unix_now_s(); }
 
 double monotonic_now() {
     static const double frequency = [] {
@@ -388,10 +382,7 @@ double monotonic_now() {
 double own_process_time_s() {
     FILETIME created, exited, kernel, user;
     GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
-    auto ticks = [](const FILETIME& f) {
-        return (static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime;
-    };
-    return static_cast<double>(ticks(kernel) + ticks(user)) / 1e7;
+    return static_cast<double>(filetime_ticks(kernel) + filetime_ticks(user)) / 1e7;
 }
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
