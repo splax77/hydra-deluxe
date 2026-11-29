@@ -1,0 +1,3 @@
+# The video tool's reference runs
+
+`refs.json` is the reference-run list of the removed video tool, copied byte for byte from the `video-tools` side repo at commit 581abd3 (the commit before e16f7a7 deleted it). The side repo itself was deleted on 2026-11-28, when the user dropped the video tool. Each case names a recorded full-combo video by title and YouTube id, the losses the tool counted and the points they came to. The Clone Hero pages cite it as evidence.
