@@ -904,8 +904,9 @@ TEST_CASE("a dump carries each window's SqIn phrases back to the replay") {
     CHECK(with_sqins > 0);
 }
 
-// fcvideo and `hydra_replay score --path` read these fields out of a dump. A
-// dump-format change that drops one has to fail here, not in the video tools.
+// `hydra_replay score --path` and the dump's other readers read these fields
+// out of a dump. A dump-format change that drops one has to fail here, not in
+// a reader.
 TEST_CASE("paths_json writes every field the dump readers use") {
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
 
@@ -931,8 +932,8 @@ TEST_CASE("paths_json writes every field the dump readers use") {
                     return std::string(": score ") + f.name + " differs";
             }
 
-            // fcvideo, which lives outside this repo, reads these activation
-            // keys; no list in the repo owns them, so they are named here.
+            // These activation keys are the dump's written format; no list in
+            // the repo owns them, so they are named here.
             const ActivationWalk walk = p.walk_activations();
             if (d["activations"].size() != walk.size())
                 return ": the dump wrote another number of activations";

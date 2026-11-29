@@ -1,6 +1,0 @@
-OCR engine source: UserProfileLanguages
-ElapsedMs: 66
-FullText:
-Schism
----LINES---
-[25,7] Schism
