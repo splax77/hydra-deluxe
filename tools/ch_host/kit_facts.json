@@ -69,6 +69,67 @@
       "value": 127,
       "what": "The velocity a plain gem (neither accent nor ghost) is pressed at.",
       "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: pad_axis in tools/ch_mcp/kit_tools.py presses a plain gem at the accent velocity. SC-13 on docs/clone-hero/06-scoring.md sources 127 for accents only; Q-51 on docs/clone-hero/questions.md is still open."
+    },
+    "KIT_ELEMENTS": {
+      "value": {
+        "red": {"id": 0, "name": "Snare", "strength": null},
+        "yellow": {"id": 1, "name": "Tom1", "strength": null},
+        "blue": {"id": 2, "name": "Tom2", "strength": null},
+        "green": {"id": 3, "name": "Tom3", "strength": null},
+        "yellow_cymbal": {"id": 4, "name": "Cymbal1", "strength": null},
+        "blue_cymbal": {"id": 5, "name": "Cymbal2", "strength": null},
+        "green_cymbal": {"id": 6, "name": "Cymbal3", "strength": null},
+        "start": {"id": 18, "name": "StartPad", "strength": 1.0},
+        "select": {"id": 19, "name": "SelectPad", "strength": 1.0},
+        "kick": {"id": 7, "name": "Kick", "strength": null}
+      },
+      "what": "What can be pressed on the kit, by the name a caller uses (a menu step's kit: item, a ch_kit_press item): the element's id and name on the kit's definition, and the axis value it is always written at. A null strength means the element takes the press's value (the pads and the kick). Every element is an axis.",
+      "source": "The ids and names are IN-82 on docs/clone-hero/07-internals.md (definition 1, MIDI Drums: Snare 0, Tom1 1, Tom2 2, Tom3 3, Cymbal1 4, Cymbal2 5, Cymbal3 6, Kick 7, StartPad 18, SelectPad 19, all axes). Start and Select at 1.0 is IN-86 there (the MIDI pump writes Start and Select at 1.0). The caller's names have no Clone Hero block: carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_ELEMENTS in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_BINDINGS": {
+      "value": {"0": [1, "Red"], "1": [2, "Yellow"], "2": [3, "Blue"], "3": [0, "Green"], "4": [37, "YellowCymbal"], "5": [38, "BlueCymbal"], "6": [39, "GreenCymbal"], "7": [4, "Orange"], "18": [16, "Start"], "19": [6, "Select"]},
+      "what": "The bindings the game's drum map must give the kit, keyed by element id: the game action's id and name. ch_kit_setup compares the action ids its setup reply reads back with these; the names are for the reply only.",
+      "source": "Which element fires which action is IN-82 on docs/clone-hero/07-internals.md (Snare to Red, Tom1 to Yellow, Tom2 to Blue, Tom3 to Green, the cymbals to the cymbal actions, Kick to Orange, StartPad to Start, SelectPad to Select). The pad and kick action ids are the ones PAD_ACTIONS and KICK_ACTIONS in this file cite. The Start id 16 and the Select id 6 have no Clone Hero block: carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_BINDINGS in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_DEFINITION_ID": {
+      "value": 1,
+      "what": "The Rewired custom controller definition the kit is built from.",
+      "source": "IN-82 on docs/clone-hero/07-internals.md: a real MIDI kit is custom controller definition 1, MIDI Drums."
+    },
+    "KIT_MAP_CATEGORY_ID": {
+      "value": 1,
+      "what": "The map category (Gameplay) of the drum map setup loads onto the kit's player.",
+      "source": "IN-82 on docs/clone-hero/07-internals.md: the drum map is id 2 at category 1 (Gameplay) and layout 2 (Drums)."
+    },
+    "KIT_MAP_LAYOUT_ID": {
+      "value": 2,
+      "what": "The map layout (Drums) of the drum map setup loads onto the kit's player.",
+      "source": "IN-82 on docs/clone-hero/07-internals.md: the drum map is id 2 at category 1 (Gameplay) and layout 2 (Drums)."
+    },
+    "KIT_REQUIRED_ID": {
+      "value": 6,
+      "what": "The controller id the kit must hold: only a custom controller with this id has its hit strength read. Setup makes this many placeholder controllers first, because ids count up from zero in a launch.",
+      "source": "docs/clone-hero/code/6142/lane_velocity_337E10.asm line 53, the literal the velocity gate passes to ContainsController, as KIT_REQUIRED_ID in tools/ch_mcp/kit_tools.py cites it; the id counter is IN-81 on docs/clone-hero/07-internals.md."
+    },
+    "KIT_TAG": {
+      "value": "hydra-kit",
+      "what": "The tag the kit is created with and found by.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_TAG in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_PLACEHOLDER_TAG": {
+      "value": "hydra-placeholder-",
+      "what": "A placeholder controller's tag is this text plus its index. It must not start with KIT_TAG, so a placeholder is never taken for the kit.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_PLACEHOLDER_TAG in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_PLAYER": {
+      "value": "Player1",
+      "what": "The Rewired player the kit is handed to when ch_kit_setup names none.",
+      "source": "The user's \"Keep Player1\" of 2026-11-06 in docs/agents/rulings/clone-hero.md (session 70bfa33d)."
+    },
+    "KIT_DEVICES": {
+      "value": ["keyboard", "mouse"],
+      "what": "The Rewired devices the kit agent switches off for the run, by the names its setup and status replies key each one's read-back with.",
+      "source": "The user's rulings of 2026-10-30 as KIT_DEVICES in tools/ch_mcp/kit_tools.py cites them: the keyboard, \"Switch it off (Recommended)\", and the mouse, \"Switch it off too (Recommended)\"."
     }
   }
 }
