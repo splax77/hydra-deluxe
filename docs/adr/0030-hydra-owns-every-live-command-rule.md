@@ -1,5 +1,10 @@
 # Hydra owns every live command rule
 
+_Superseded in part by [ADR 0034](0034-the-gui-server-is-cpp.md): the helper
+is now the C++ `hydra_mcp.exe`, and `tools/hydra_ui_mcp.py`,
+`tools/fake_hydra_live.py` and the stand-in's row below are gone. The owner
+rule itself stands._
+
 Claude can drive Hydra's GUI one command at a time through an MCP server.
 MCP (Model Context Protocol) is how Claude Code starts a helper program, asks
 it for its tools, and sends it each tool call. The system has three parts. A

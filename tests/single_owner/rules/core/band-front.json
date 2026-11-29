@@ -1,0 +1,42 @@
+{
+  "rules": [
+    {
+      "question": "Is this song time before a band's front edge, or inside the band?",
+      "owner": "before_band_front and inside_band in src/core/squeeze_split.cpp",
+      "owner_file": "src/core/squeeze_split.cpp",
+      "owner_symbol": "before_band_front",
+      "date": "2026-11-28",
+      "decision": "CH1 plan task CO1, Owner map row D-O16 (docs/plans/2026-11-28-clone-hero-in-cpp.md)",
+      "added_by": "NP-CH1-CO1",
+      "pattern": "^(?=.*from_strict).*(?:(?:==|<=?|[^-]>=?)\\s*[\\w.\\[\\]\"]*from_ms\\b|from_ms\\b[\"\\]]*\\s*(?:==|[<>]=?))",
+      "anchor": "from_strict",
+      "owner_lines": [
+        {
+          "file": "src/core/squeeze_split.cpp",
+          "line_text": "return band.from_strict ? ms <= band.from_ms : ms < band.from_ms;",
+          "why": "before_band_front, the owner"
+        }
+      ],
+      "must_match": [
+        "const bool before_front = chord_ms < band.from_ms || (chord_ms == band.from_ms && band.from_strict);",
+        "if (ms < b.from_ms || (ms == b.from_ms && b.from_strict)) {",
+        "const bool after_front = band.from_strict ? clock_ms > band.from_ms : clock_ms >= band.from_ms;",
+        "if (b[\"from_strict\"].get<bool>() && t <= b[\"from_ms\"].get<double>()) return true;",
+        "return band.from_ms < ms || (!band.from_strict && band.from_ms == ms);"
+      ],
+      "must_not_match": [
+        "if (before_band_front(band, chord_ms)) return band.from_ms - chord_ms;",
+        "return nlohmann::json{{\"from_ms\", band.from_ms}, {\"to_ms\", band.to_ms}, {\"from_strict\", band.from_strict}};",
+        "return Band{b.at(\"from_ms\").get<double>(), b.at(\"to_ms\").get<double>(), b.at(\"from_strict\").get<bool>()};",
+        "CHECK(band[\"from_strict\"].get<bool>() == want.from_strict);",
+        "return Band{end_ms, last_judge_ms(chord_ms, side_ms), true};"
+      ],
+      "scope": [
+        "src",
+        "tools",
+        "tests"
+      ],
+      "note": "A second copy of a band's front edge read against from_strict. Call before_band_front or inside_band. The live scheduler (tools/ch_mcp/agent/press_schedule.ts) runs inside the game and cannot call C++; this row reads C++ only."
+    }
+  ]
+}

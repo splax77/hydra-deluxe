@@ -14,7 +14,9 @@ slot folder holds at that moment. The fixture repo is a git repo, so the
 
 Locks are read through build_slot.ps1's own Read-BuildSlot.
 
-tools/test_hydra_ui_mcp.py covers the hydra_build_pass tool. Nothing here runs
+The hydra_build_pass tool is tools/hydra_mcp/main.cpp's, and only asks
+build_slot.ps1; no test here or in tests/test_hydra_mcp.cpp calls the tool
+itself. Nothing here runs
 build_slot.ps1 -Hold, which holds one slot across several builds. A real compile,
 and whether MSBuild reads Directory.Build.targets at all, needs a real build,
 so the main session checks those.

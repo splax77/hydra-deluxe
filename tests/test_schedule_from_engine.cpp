@@ -412,7 +412,7 @@ TEST_CASE("schedule from engine: each press aims at its chord's time, its band's
                     continue;
                 }
                 const Band b = band_of(*press);
-                if (ms < b.from_ms || (ms == b.from_ms && b.from_strict)) {
+                if (before_band_front(b, ms)) {
                     REQUIRE_FALSE(aim.is_null());
                     CHECK(ms + aim.get<double>() == judge_at(b.from_ms));
                 } else if (ms >= b.to_ms) {

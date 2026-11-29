@@ -11,9 +11,17 @@
 // channel's; tests/ui/live_protocol.h holds the line shapes.
 //
 // A session runs the exes in this program's own folder and records the
-// checkout two folders up, unless hydra_start names a worktree of the same
+// checkout two folders up. --checkout <folder> names that checkout instead,
+// and its build-cpp/Release is then the exe folder: tools/hydra_mcp.cmd runs a
+// copy of this exe from the temp folder, so a build can replace the built one
+// while a session runs. hydra_start can also name a worktree of the same
 // repo; then it runs that worktree's build-cpp/Release and records that
 // worktree's commit and cleanliness.
+//
+// --realapp-record <repo> <commands> <shots> writes one real-app record, the
+// one a window session that ran that many commands and took that many
+// screenshots writes when it stops (write_realapp_record), prints the commit
+// it names and exits. It starts no server.
 //
 // hydra_build_pass has nothing to do with the GUI. It lives here because a
 // hook refuses that one tool to agents by its name. tools/build_slot.ps1 owns
@@ -292,6 +300,48 @@ std::string git(const fs::path& repo, const std::vector<std::wstring>& args) {
 // The git common dir as git spells it, the text a message shows.
 std::string git_common_dir(const fs::path& repo) {
     return trim(git(repo, {L"rev-parse", L"--path-format=absolute", L"--git-common-dir"}));
+}
+
+// What writing one real-app record came to: the commit it names when it was
+// written, and the line a reply shows either way.
+struct RecordResult {
+    std::optional<std::string> commit;
+    std::string message;
+};
+
+// Append one real-app record for the tree `repo` to kRealappFile in its git
+// common dir, so every worktree of the repo shares one file and git never
+// tracks it. The record names the tree's HEAD, not the build: Hydra.exe
+// carries no commit. tree is the id of HEAD's tree, so a reader can compare
+// files without needing this commit. Which files count is the reader's rule,
+// never this helper's. dirty is true when git status lists anything,
+// untracked files included. started is when the session started; stopped is
+// now. A window session's stop and --realapp-record both write through here.
+RecordResult write_realapp_record(const fs::path& repo, long long commands, long long shots,
+                                  const std::string& started) {
+    try {
+        const std::string common = git_common_dir(repo);
+        const std::string commit = trim(git(repo, {L"rev-parse", L"HEAD"}));
+        const std::string tree = trim(git(repo, {L"rev-parse", L"HEAD^{tree}"}));
+        const bool dirty = !git(repo, {L"status", L"--porcelain"}).empty();
+        nlohmann::ordered_json rec;
+        rec["kind"] = "realapp";
+        rec["commit"] = commit;
+        rec["tree"] = tree;
+        rec["dirty"] = dirty;
+        rec["commands"] = commands;
+        rec["shots"] = shots;
+        rec["started"] = started;
+        rec["stopped"] = now_stamp();
+        const std::string path = hydra::join_folder(common, kRealappFile);
+        std::ofstream f(hydra::os_path(path), std::ios::app | std::ios::binary);
+        f << rec.dump() << "\n";
+        f.close();
+        if (!f) return {std::nullopt, "no real-app record written: could not write " + path};
+        return {commit, "real-app record for commit " + commit + " added to " + path};
+    } catch (const GitError& e) {
+        return {std::nullopt, "no real-app record written: " + e.message};
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -748,40 +798,13 @@ private:
         return msg + cleanup(*s) + (clean ? record(*s) : no_record(*s));
     }
 
-    // Append the record of a window session that ended in a plain stop to
-    // kRealappFile in its tree's git common dir, so every worktree of the
-    // repo shares one file and git never tracks it. The record names the
-    // tree's HEAD, not the build: Hydra.exe carries no commit. tree is the id
-    // of HEAD's tree, so a reader can compare files without needing this
-    // commit. Which files count is the reader's rule, never this helper's.
-    // dirty is true when git status lists anything, untracked files included.
-    // Returns the line the reply adds; "" for a headless session, or one that
-    // never sent its hello line (it ran nothing).
+    // Write the record of a window session that ended in a plain stop
+    // (write_realapp_record). Returns the line the reply adds; "" for a
+    // headless session, or one that never sent its hello line (it ran
+    // nothing).
     std::string record(const Session& s) {
         if (s.mode != "window" || s.hello.is_null()) return "";
-        try {
-            const std::string common = git_common_dir(s.repo);
-            const std::string commit = trim(git(s.repo, {L"rev-parse", L"HEAD"}));
-            const std::string tree = trim(git(s.repo, {L"rev-parse", L"HEAD^{tree}"}));
-            const bool dirty = !git(s.repo, {L"status", L"--porcelain"}).empty();
-            nlohmann::ordered_json rec;
-            rec["kind"] = "realapp";
-            rec["commit"] = commit;
-            rec["tree"] = tree;
-            rec["dirty"] = dirty;
-            rec["commands"] = s.commands;
-            rec["shots"] = s.shots;
-            rec["started"] = s.started;
-            rec["stopped"] = now_stamp();
-            const std::string path = hydra::join_folder(common, kRealappFile);
-            std::ofstream f(hydra::os_path(path), std::ios::app | std::ios::binary);
-            f << rec.dump() << "\n";
-            f.close();
-            if (!f) return "\nno real-app record written: could not write " + path;
-            return "\nreal-app record for commit " + commit + " added to " + path;
-        } catch (const GitError& e) {
-            return "\nno real-app record written: " + e.message;
-        }
+        return "\n" + write_realapp_record(s.repo, s.commands, s.shots, s.started).message;
     }
 
     std::string no_record(const Session& s) const {
@@ -1048,13 +1071,72 @@ std::string filtered(const std::string& line, const std::optional<std::string>& 
     return contains ? line + " | " + *contains : line;
 }
 
+// A count given on the command line: a whole number, 0 or more.
+std::optional<long long> count_arg(const std::string& text) {
+    long long v = 0;
+    const auto r = std::from_chars(text.data(), text.data() + text.size(), v);
+    if (r.ec != std::errc() || r.ptr != text.data() + text.size() || v < 0) return std::nullopt;
+    return v;
+}
+
+int refuse_args(const std::string& message) {
+    std::fprintf(stderr, "hydra_mcp: %s\n", message.c_str());
+    std::fprintf(stderr,
+                 "usage: hydra_mcp [--checkout <folder>]\n"
+                 "       hydra_mcp --realapp-record <repo> <commands> <shots>\n");
+    return 2;
+}
+
+// --realapp-record: the record a window session that ran `commands` commands
+// and took `shots` screenshots writes when it stops, started now.
+int realapp_record_main(const std::string& repo, const std::string& commands, const std::string& shots) {
+    hydra::binary_stdio();  // the commit line ends in a bare "\n" (core/winstr.h)
+    const auto c = count_arg(commands);
+    const auto s = count_arg(shots);
+    if (!c) return refuse_args("<commands> must be a whole number, 0 or more; got '" + commands + "'");
+    if (!s) return refuse_args("<shots> must be a whole number, 0 or more; got '" + shots + "'");
+    const fs::path tree = utf8_path(repo);
+    if (repo.empty() || !fs::is_directory(hydra::os_path(tree)))
+        return refuse_args("<repo> '" + repo + "' is not a folder");
+    const RecordResult r = write_realapp_record(tree, *c, *s, now_stamp());
+    if (!r.commit) {
+        std::fprintf(stderr, "hydra_mcp: %s\n", r.message.c_str());
+        return 1;
+    }
+    std::fprintf(stdout, "%s\n", r.commit->c_str());
+    return std::fflush(stdout) == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 int main() {
-    const fs::path exe_dir = own_folder();
-    // The checkout this exe was built in: build-cpp/Release sits two folders
-    // below its top folder.
-    const fs::path repo = exe_dir.parent_path().parent_path();
+    // argv[0] is this exe; the arguments are read as UTF-8 (core/winstr.h).
+    const std::vector<std::string> argv = hydra::utf8_argv();
+    std::optional<std::string> checkout;
+    if (argv.size() >= 2 && argv[1] == "--realapp-record") {
+        if (argv.size() != 5) return refuse_args("--realapp-record takes <repo> <commands> <shots>");
+        return realapp_record_main(argv[2], argv[3], argv[4]);
+    }
+    if (argv.size() >= 2 && argv[1] == "--checkout") {
+        if (argv.size() != 3) return refuse_args("--checkout takes one folder");
+        checkout = argv[2];
+    } else if (argv.size() >= 2) {
+        return refuse_args("unknown argument '" + argv[1] + "'");
+    }
+
+    fs::path exe_dir, repo;
+    if (checkout) {
+        const fs::path folder = utf8_path(*checkout);
+        if (checkout->empty() || !fs::is_directory(hydra::os_path(folder)))
+            return refuse_args("--checkout '" + *checkout + "' is not a folder");
+        repo = folder;
+        exe_dir = folder / kExeSubdir;
+    } else {
+        exe_dir = own_folder();
+        // The checkout this exe was built in: build-cpp/Release sits two
+        // folders below its top folder.
+        repo = exe_dir.parent_path().parent_path();
+    }
 
     mcp::Server server({"hydra", "1.0",
                         "Drive Hydra's GUI by widget label. Start with hydra_start('headless') for the"

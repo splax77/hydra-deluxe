@@ -2,7 +2,7 @@
 // hold.
 //
 // Every message shape here was read from the Python mcp package that serves
-// tools/hydra_ui_mcp.py and tools/ch_mcp today (installed under
+// tools/ch_mcp (installed under
 // site-packages/mcp and site-packages/mcp_types). Each comment names the file
 // and line, so a later reader can check a shape against its source.
 
