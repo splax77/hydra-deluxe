@@ -59,9 +59,6 @@ private:
     std::map<uint64_t, std::string> meta_;
 };
 
-// Python's repr() of a float, as the listings print a decoded constant.
-std::string py_float_repr(double x);
-
 }  // namespace ch_facts
 
 #endif  // HYDRA_CH_FACTS_DISASM_H

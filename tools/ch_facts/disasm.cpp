@@ -59,40 +59,6 @@ std::string hex_lower_0x(uint64_t n) {
 
 }  // namespace
 
-std::string py_float_repr(double x) {
-    if (std::isnan(x)) return "nan";
-    if (std::isinf(x)) return x < 0 ? "-inf" : "inf";
-    char buf[64];
-    auto res = std::to_chars(buf, buf + sizeof buf, x, std::chars_format::scientific);
-    std::string sci(buf, res.ptr);
-    // sci is [-]d[.ddd]e(+|-)XX, the shortest digits that read back as x.
-    bool negative = sci[0] == '-';
-    if (negative) sci.erase(0, 1);
-    size_t e = sci.find('e');
-    std::string mantissa = sci.substr(0, e);
-    int exponent = std::stoi(sci.substr(e + 1));
-    std::string digits;
-    for (char c : mantissa)
-        if (c != '.') digits.push_back(c);
-    std::string out = negative ? "-" : "";
-    if (exponent >= -4 && exponent < 16) {
-        int point = exponent + 1;  // digits before the decimal point
-        if (point <= 0) {
-            out += "0." + std::string(static_cast<size_t>(-point), '0') + digits;
-        } else if (static_cast<size_t>(point) >= digits.size()) {
-            out += digits + std::string(static_cast<size_t>(point) - digits.size(), '0') + ".0";
-        } else {
-            out += digits.substr(0, static_cast<size_t>(point)) + "." + digits.substr(static_cast<size_t>(point));
-        }
-        return out;
-    }
-    out += digits.substr(0, 1);
-    if (digits.size() > 1) out += "." + digits.substr(1);
-    char ebuf[16];
-    std::snprintf(ebuf, sizeof ebuf, "e%c%02d", exponent < 0 ? '-' : '+', std::abs(exponent));
-    return out + ebuf;
-}
-
 Image::Image(const std::string& dll_path, const std::string& dump_dir) {
     data_ = read_file(dll_path);
     const std::string& d = data_;

@@ -956,6 +956,7 @@ int main() {
     if (args[1] == "ch-compare") return hydra::ch_compare::run_ch_compare(args, std::cout);
     if (args[1] == "ch-sp-compare") return hydra::ch_compare::run_ch_sp_compare(args, std::cout);
     if (args[1] == "ch-hit-report") return hydra::ch_compare::run_ch_hit_report(args, std::cout);
+    if (args[1] == "ch-note-counts") return hydra::ch_compare::run_ch_note_counts(args, std::cout);
     // limits reads its own options from the whole command line.
     if (args[1] == "limits") {
         try {

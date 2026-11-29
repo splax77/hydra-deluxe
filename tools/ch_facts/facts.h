@@ -92,6 +92,14 @@ Loaded load_classes(const std::string& path, const std::optional<std::string>& v
 // fourth dotted number. Throws FactsError when it has none.
 std::string build_number(const std::string& version);
 
+// The dump folder of the build `version` names (one folder per build number,
+// under this machine's dumps root), where `ch_facts dump` writes its dump.cs
+// and `ch_facts facts` its facts.json. Throws FactsError as build_number does.
+std::string dump_folder(const std::string& version);
+
+// The facts.json in a build's dump folder.
+std::string facts_file(const std::string& version);
+
 }  // namespace ch_facts
 
 #endif  // HYDRA_CH_FACTS_FACTS_H

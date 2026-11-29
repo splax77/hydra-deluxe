@@ -38,10 +38,8 @@ using namespace ch_facts;
 
 namespace {
 
-// The installed game, and where each build's dump folder sits, one folder
-// per build number.
+// The installed game. Each build's dump folder is facts.h's dump_folder.
 const std::string kGameDir = R"(C:\Clone Hero\1.1 june\Clone Hero)";
-const std::string kDumpsRoot = R"(C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps)";
 
 struct Args {
     std::vector<std::string> positional;
@@ -198,7 +196,7 @@ int cmd_dis(const Args& a) {
     std::string dll = opt(a, "dll").value_or((fs::path(hydra::os_path(kGameDir)) / "GameAssembly.dll").u8string());
     std::string dumps;
     if (auto d = opt(a, "dumps")) dumps = *d;
-    else dumps = (fs::path(hydra::os_path(kDumpsRoot)) / build_number(installed_version())).u8string();
+    else dumps = dump_folder(installed_version());
     uint64_t rva = parse_hex(starts_with(a.positional[0], "0x") ? a.positional[0].substr(2) : a.positional[0]);
     uint64_t maxbytes = kDefaultMaxBytes;
     if (a.positional.size() == 2)

@@ -15,7 +15,10 @@
 //     destroyed objects;
 //   * launch.ts patches the game only from its module observer and sends an
 //     error key only for a fault;
-//   * every agent build script ends by itself.
+//   * every agent build script ends by itself;
+//   * the state agent's wait for Update is shorter than the host's read cap,
+//     and no source of the host under tools/ch_host waits outside
+//     wait_capped.
 //
 // Each check also runs once on a real agent with one bad line added, so a
 // broken pattern cannot let every agent pass.
@@ -23,6 +26,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <map>
@@ -1515,4 +1519,205 @@ TEST_CASE("ch agents: the build-script check catches a watch build and a build o
         const std::string text = added_after(package, "\"scripts\": {", bad).first;
         CHECK(build_script_findings(all, nlohmann::json::parse(text)) == std::vector<std::string>{finding});
     }
+}
+
+// ------------------------------------------------------- the host's waits
+// The host's state read waits for the agent's reply for at most READ_CAP_S
+// (tools/ch_host/run_limits.json), and the state agent waits UPDATE_WAIT_MS
+// (gamemanager.ts) for a GameManager.Update before it answers that none ran.
+// So the agent's wait is shorter than the host's, or a read at a menu ends on
+// the cap with no answer. And every wait in the host goes through
+// wait_capped (tools/ch_host/waits.cpp), so each one has a cap and says so
+// (Safety rule S13 in docs/agents/clone-hero-mcp.md).
+
+namespace {
+
+const char* const kRunLimitsJson = "tools/ch_host/run_limits.json";
+const char* const kHostDir = "tools/ch_host";
+// The one file that may call a wait primitive: wait_capped's own.
+const std::string kWaitOwner = "tools/ch_host/waits.cpp";
+// run_limits.json gives READ_CAP_S in seconds; the agent counts in ms.
+const double kMsPerS = 1000.0;
+
+// UPDATE_WAIT_MS as gamemanager.ts sets it, outside comments and strings.
+std::optional<double> update_wait_ms(const std::string& gamemanager) {
+    static const std::regex rx(R"(\bconst\s+UPDATE_WAIT_MS\s*=\s*(\d+(?:\.\d+)?)\s*;)", kRx);
+    const std::string code = blanked(gamemanager, true);
+    std::smatch m;
+    if (!std::regex_search(code, m, rx)) return std::nullopt;
+    return std::stod(m[1].str());
+}
+
+// READ_CAP_S from run_limits.json, in ms, or nullopt when it is missing or
+// not in seconds.
+std::optional<double> read_cap_ms(const nlohmann::json& limits) {
+    if (!limits.contains("limits") || !limits["limits"].contains("READ_CAP_S")) return std::nullopt;
+    const nlohmann::json& cap = limits["limits"]["READ_CAP_S"];
+    if (cap.value("unit", std::string()) != "s" || !cap.contains("value") || !cap["value"].is_number())
+        return std::nullopt;
+    return cap["value"].get<double>() * kMsPerS;
+}
+
+std::vector<std::string> read_cap_findings(const std::string& gamemanager, const nlohmann::json& limits) {
+    const std::optional<double> wait = update_wait_ms(gamemanager);
+    if (!wait) return {"gamemanager.ts sets no UPDATE_WAIT_MS"};
+    const std::optional<double> cap = read_cap_ms(limits);
+    if (!cap) return {"run_limits.json has no READ_CAP_S in seconds"};
+    if (*wait < *cap) return {};
+    std::ostringstream f;
+    f << "gamemanager.ts waits UPDATE_WAIT_MS (" << *wait << " ms) for Update, not less than run_limits.json's "
+      << "READ_CAP_S (" << *cap << " ms)";
+    return {f.str()};
+}
+
+nlohmann::json run_limits() {
+    return nlohmann::json::parse(hydra::read_file_text((sourcetree::root() / fs::u8path(kRunLimitsJson)).u8string()));
+}
+
+struct HostFile {
+    std::string rel;  // repo-relative, forward slashes
+    std::string text;
+};
+
+// The C++ files git lists under tools/ch_host, its tests included, in byte
+// order. Fails the case when there are none, so the scan never passes by
+// reading nothing.
+std::vector<HostFile> host_sources() {
+    std::vector<HostFile> out;
+    for (const std::string& rel : sourcetree::git_listed(sourcetree::root(), kHostDir)) {
+        if (codelex::language_of_extension(fs::u8path(rel).extension().string()) != codelex::Lang::Cpp) continue;
+        const fs::path p = sourcetree::root() / fs::u8path(rel);
+        if (!fs::is_regular_file(p)) continue;
+        out.push_back({rel, hydra::read_file_text(p.u8string())});
+    }
+    REQUIRE_FALSE(out.empty());
+    return out;
+}
+
+// `text` with its C++ comments and strings turned to spaces; line breaks
+// stay, so offsets and line numbers match.
+std::string blanked_cpp(const std::string& text) {
+    std::string out = text;
+    for (const codelex::Piece& p : codelex::split(text, codelex::Lang::Cpp)) {
+        if (p.kind == codelex::Kind::Code) continue;
+        for (size_t i = p.begin; i < p.end; ++i)
+            if (out[i] != '\n') out[i] = ' ';
+    }
+    return out;
+}
+
+// The arguments of the call whose "(" is at `open`, split at its top-level
+// commas and trimmed.
+std::vector<std::string> call_arguments(const std::string& code, size_t open) {
+    const size_t end = close_of(code, open, '(', ')');
+    std::vector<std::string> out;
+    int depth = 0;
+    std::string cur;
+    for (size_t i = open + 1; i + 1 < end; ++i) {
+        const char c = code[i];
+        if (c == '(' || c == '{' || c == '[') ++depth;
+        if (c == ')' || c == '}' || c == ']') --depth;
+        if (c == ',' && depth == 0) {
+            out.push_back(hydra::trim(cur));
+            cur.clear();
+            continue;
+        }
+        cur += c;
+    }
+    out.push_back(hydra::trim(cur));
+    return out;
+}
+
+// Every call of a sleep or wait primitive outside wait_capped's file, as
+// "<file>:<line>: a bare <name>: <line>". A Windows wait whose timeout is a
+// literal 0 returns at once, so it looks at a handle and does not wait.
+std::vector<std::string> bare_wait_findings(const std::vector<HostFile>& files) {
+    // Each Windows wait, beside the place of its timeout among its arguments.
+    static const std::map<std::string, size_t> windows_waits = {
+        {"WaitForSingleObject", 1},   {"WaitForSingleObjectEx", 1},       {"WaitForMultipleObjects", 3},
+        {"WaitForMultipleObjectsEx", 3}, {"MsgWaitForMultipleObjects", 3}, {"MsgWaitForMultipleObjectsEx", 2},
+        {"SignalObjectAndWait", 2},   {"WaitOnAddress", 3}};
+    static const std::regex call(
+        R"(\b(Sleep|SleepEx|sleep_for|sleep_until|WaitForSingleObject|WaitForSingleObjectEx|WaitForMultipleObjects|WaitForMultipleObjectsEx|MsgWaitForMultipleObjects|MsgWaitForMultipleObjectsEx|SignalObjectAndWait|WaitOnAddress)\s*\(|(?:\.|->)\s*(wait|wait_for|wait_until)\s*\()",
+        kRx);
+    std::vector<std::string> found;
+    for (const HostFile& f : files) {
+        if (f.rel == kWaitOwner) continue;
+        const std::string code = blanked_cpp(f.text);
+        for (std::sregex_iterator m(code.begin(), code.end(), call), end; m != end; ++m) {
+            const std::string name = (*m)[1].matched ? (*m)[1].str() : (*m)[2].str();
+            const auto win = windows_waits.find(name);
+            if (win != windows_waits.end()) {
+                const size_t open = static_cast<size_t>(m->position(0) + m->length(0)) - 1;
+                const std::vector<std::string> args = call_arguments(code, open);
+                if (win->second < args.size() && args[win->second] == "0") continue;
+            }
+            const int n = line_number(f.text, static_cast<size_t>(m->position(0)));
+            found.push_back(f.rel + ":" + std::to_string(n) + ": a bare " + name + ": " + line_at(f.text, n));
+        }
+    }
+    return found;
+}
+
+}  // namespace
+
+TEST_CASE("ch agents: the state agent waits for Update less than the host's read cap") {
+    const std::string gm = agent_named(agents(), kGameManagerAgent).text;
+    const nlohmann::json limits = run_limits();
+    REQUIRE(update_wait_ms(gm).has_value());
+    REQUIRE(read_cap_ms(limits).has_value());
+    no_findings(read_cap_findings(gm, limits));
+}
+
+TEST_CASE("ch agents: the read-cap check catches an Update wait raised to the cap") {
+    const std::string gm = agent_named(agents(), kGameManagerAgent).text;
+    const nlohmann::json limits = run_limits();
+    REQUIRE(read_cap_findings(gm, limits).empty());
+    const std::optional<double> cap = read_cap_ms(limits);
+    REQUIRE(cap.has_value());
+    // gamemanager.ts's own line, with the cap itself for its value.
+    static const std::regex line(R"(const\s+UPDATE_WAIT_MS\s*=\s*\d+(?:\.\d+)?\s*;)", kRx);
+    REQUIRE(count_of(gm, line) == 1);
+    const std::string raised = std::regex_replace(
+        gm, line, "const UPDATE_WAIT_MS = " + std::to_string(std::llround(*cap)) + ";",
+        std::regex_constants::format_first_only);
+    one_finding(read_cap_findings(raised, limits));
+}
+
+TEST_CASE("ch agents: no host source sleeps or waits outside wait_capped") {
+    const std::vector<HostFile> files = host_sources();
+    // wait_capped's own file is among them, so the scan reads the host.
+    CHECK(std::any_of(files.begin(), files.end(), [](const HostFile& f) { return f.rel == kWaitOwner; }));
+    no_findings(bare_wait_findings(files));
+}
+
+TEST_CASE("ch agents: the wait scan catches a bare sleep added to a real host file") {
+    const std::vector<HostFile> files = host_sources();
+    // tools.cpp, which waits for nothing.
+    const auto it = std::find_if(files.begin(), files.end(),
+                                 [](const HostFile& f) { return f.rel == "tools/ch_host/tools.cpp"; });
+    REQUIRE(it != files.end());
+    HostFile file = *it;
+    REQUIRE(bare_wait_findings({file}).empty());
+    const auto [text, n] = appended(file.text, "std::this_thread::sleep_for(std::chrono::milliseconds(1));");
+    file.text = text;
+    const std::vector<std::string> f = bare_wait_findings({file});
+    if (!one_finding(f)) return;
+    CHECK(hydra::starts_with(f[0], file.rel + ":" + std::to_string(n) + ": a bare sleep_for"));
+    // The same line in wait_capped's own file is no finding.
+    file.rel = kWaitOwner;
+    CHECK(bare_wait_findings({file}).empty());
+}
+
+TEST_CASE("ch agents: the wait scan catches a wait called through a pointer") {
+    const std::vector<HostFile> files = host_sources();
+    const auto it = std::find_if(files.begin(), files.end(),
+                                 [](const HostFile& f) { return f.rel == "tools/ch_host/tools.cpp"; });
+    REQUIRE(it != files.end());
+    HostFile file = *it;
+    const auto [text, n] = appended(file.text, "state_->ready->wait_for(lock, std::chrono::seconds(1));");
+    file.text = text;
+    const std::vector<std::string> f = bare_wait_findings({file});
+    if (!one_finding(f)) return;
+    CHECK(hydra::starts_with(f[0], file.rel + ":" + std::to_string(n) + ": a bare wait_for"));
 }

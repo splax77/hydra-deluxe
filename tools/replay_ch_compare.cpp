@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <map>
@@ -12,11 +13,18 @@
 #include "json.hpp"
 
 #include "app/path_view.h"  // activation_number
+#include "core/model.h"        // timing_within_limit
+#include "core/note_window.h"  // kWindowBackMs
 #include "core/timing.h"
 #include "core/unknown_option.h"
 #include "core/winstr.h"
+#include "ch_machine/note_files.h"
+#include "ch_machine/watch_activations.h"
 
 namespace hydra::ch_compare {
+
+// The watch file's column names (ch_machine/watch_activations.h owns them).
+namespace wcol = ch_machine::watch_col;
 
 namespace {
 
@@ -229,6 +237,50 @@ std::vector<FirstPress> first_presses(const std::vector<LoggedPress>& presses) {
     return out;
 }
 
+std::vector<FirstPress> planned_first_presses(const std::string& schedule_path) {
+    const json schedule = read_json(schedule_path);
+    std::map<int, double> chord_ms;
+    for (const json& c : field(schedule, "chords", schedule_path))
+        chord_ms[field(c, "index", schedule_path).get<int>()] = field(c, "ms", schedule_path).get<double>();
+    std::map<int, double> earliest;
+    for (const json& p : field(schedule, "presses", schedule_path)) {
+        const int chord = field(p, "chord", schedule_path).get<int>();
+        const auto at = chord_ms.find(chord);
+        if (at == chord_ms.end())
+            throw Refused(schedule_path + ": a press names chord " + std::to_string(chord) +
+                          ", which \"chords\" does not hold");
+        const json& aim = field(p, "aim_ms", schedule_path);
+        const double ms = aim.is_null()
+            ? field(field(p, "band", schedule_path), "from_ms", schedule_path).get<double>()
+            : at->second + aim.get<double>();
+        const auto it = earliest.find(chord);
+        if (it == earliest.end()) earliest.emplace(chord, ms);
+        else it->second = std::min(it->second, ms);
+    }
+    std::vector<FirstPress> out;
+    out.reserve(earliest.size());
+    for (const auto& [chord, ms] : earliest) out.push_back(FirstPress{chord, ms});
+    return out;
+}
+
+std::vector<HydraActivation> score_activations(const std::string& score_path) {
+    const json score = read_json(score_path);
+    std::map<long long, int> chord_at_tick;
+    for (const json& c : field(score, "chords", score_path))
+        chord_at_tick[field(c, "tick", score_path).get<long long>()] = field(c, "index", score_path).get<int>();
+    std::vector<HydraActivation> out;
+    for (const json& a : field(score, "activations", score_path)) {
+        HydraActivation h;
+        h.number = app::activation_number(out.size());
+        h.act_tick = field(a, "act_tick", score_path).get<long long>();
+        const auto it = chord_at_tick.find(h.act_tick);
+        if (it != chord_at_tick.end()) h.chord = it->second;
+        h.deact_ms = field(a, "deact_ms", score_path).get<double>();
+        out.push_back(h);
+    }
+    return out;
+}
+
 std::optional<FirstPress> landing_chord(const std::vector<FirstPress>& firsts, double at_ms) {
     for (auto it = firsts.rbegin(); it != firsts.rend(); ++it)
         if (it->ms <= at_ms) return *it;
@@ -236,29 +288,21 @@ std::optional<FirstPress> landing_chord(const std::vector<FirstPress>& firsts, d
 }
 
 std::vector<GameActivation> game_activations(const CsvTable& watch) {
-    const size_t flag_col = watch.column("sp_active_byte");
+    const size_t flag_col = watch.column(wcol::kActive);
+    auto active = [&](size_t r) { return ch_machine::sp_flag_set(cell_whole(watch, r, flag_col)); };
     std::vector<GameActivation> found;
-    size_t i = 0;
-    const size_t n = watch.rows.size();
-    auto active = [&](size_t r) { return cell_whole(watch, r, flag_col) != 0; };
-    while (i < n) {
-        if (active(i) && (i == 0 || !active(i - 1))) {
-            GameActivation a;
-            a.number = app::activation_number(found.size());
-            a.flip_row = i;
-            for (size_t k = i + 1; k < n; ++k)
-                if (!active(k)) { a.drop_row = k; break; }
-            found.push_back(a);
-            i = a.drop_row ? *a.drop_row : n;
-        } else {
-            ++i;
-        }
+    for (const ch_machine::ActivationRows& run : ch_machine::activation_rows(watch.rows.size(), active)) {
+        GameActivation a;
+        a.number = app::activation_number(found.size());
+        a.flip_row = run.flip_row;
+        a.drop_row = run.drop_row;
+        found.push_back(a);
     }
     return found;
 }
 
 double watch_clock_ms(const CsvTable& watch, size_t row) {
-    return cell_real(watch, row, watch.column("clock_s")) * 1000.0;
+    return cell_real(watch, row, watch.column(wcol::kClockS)) * 1000.0;
 }
 
 int path_number(int index) { return index + 1; }
@@ -439,12 +483,13 @@ int ch_compare(const std::vector<std::string>& args, std::ostream& out) {
 // docs/clone-hero/05-star-power.md): the flag clear and the amount at or past
 // the game's half of the meter.
 std::vector<bool> game_ready_rows(const CsvTable& w) {
-    const size_t flag_col = w.column("sp_active_byte");
-    const size_t half_col = w.column("sp_half_u64");
-    const size_t amount_col = w.column("sp_amount_u64");
+    const size_t flag_col = w.column(wcol::kActive);
+    const size_t half_col = w.column(wcol::kHalf);
+    const size_t amount_col = w.column(wcol::kAmount);
     std::vector<bool> out(w.rows.size());
     for (size_t r = 0; r < w.rows.size(); ++r)
-        out[r] = cell_whole(w, r, flag_col) == 0 && cell_whole(w, r, half_col) <= cell_whole(w, r, amount_col);
+        out[r] = !ch_machine::sp_flag_set(cell_whole(w, r, flag_col)) &&
+                 ch_machine::sp_amount_ready(cell_whole(w, r, half_col), cell_whole(w, r, amount_col));
     return out;
 }
 
@@ -466,13 +511,14 @@ std::optional<FirstPress> next_first_press(const std::vector<FirstPress>& firsts
 }
 
 int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
-    const auto f = parse_flags(args, {"--watch", "--schedule", "--press-log"}, {});
+    const auto f = parse_flags(args, {"--watch", "--score", "--schedule", "--press-log"}, {});
     const std::string watch_path = required(f, "--watch", "ch-sp-compare");
+    const std::string score_path = required(f, "--score", "ch-sp-compare");
     const std::string schedule_path = required(f, "--schedule", "ch-sp-compare");
-    const std::string press_path = required(f, "--press-log", "ch-sp-compare");
+    const std::optional<std::string> press_path = flag(f, "--press-log");
 
     const CsvTable watch = read_csv(watch_path);
-    const std::vector<LoggedPress> presses = read_press_log(press_path);
+    const std::vector<HydraActivation> hydra_acts = score_activations(score_path);
     const json schedule = read_json(schedule_path);
     const json& acts = field(schedule, "activations", schedule_path);
     const json& chords = field(schedule, "chords", schedule_path);
@@ -488,24 +534,35 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
                ms_text(it->second.second) + ")";
     };
 
-    const std::vector<FirstPress> firsts = first_presses(presses);
+    // The press times a flag is landed by: the game's judged times from the
+    // press log, or with none given the schedule's planned times.
+    std::vector<FirstPress> firsts;
+    if (press_path) {
+        const std::vector<LoggedPress> presses = read_press_log(*press_path);
+        firsts = first_presses(presses);
+        size_t unjudged = 0;
+        for (const LoggedPress& p : presses) unjudged += p.judged_ms ? 0 : 1;
+        out << "press times: the game's judged times (judged_ms) from " << *press_path << ": "
+            << firsts.size() << " chords with a judged time; " << unjudged
+            << " press rows with none, whose chords no flag can belong to\n";
+    } else {
+        firsts = planned_first_presses(schedule_path);
+        out << "press times: planned, from " << schedule_path << ": " << firsts.size()
+            << " chords; no press log given, so a press the game judged a little before its plan can "
+               "read as missed\n";
+    }
     std::vector<size_t> after_min(firsts.size());
     for (size_t i = firsts.size(); i-- > 0;)
         after_min[i] = (i + 1 < firsts.size() && firsts[after_min[i + 1]].ms < firsts[i].ms)
                            ? after_min[i + 1] : i;
-    size_t unjudged = 0;
-    for (const LoggedPress& p : presses) unjudged += p.judged_ms ? 0 : 1;
-    out << "press times: the game's judged times (judged_ms) from " << press_path << ": "
-        << firsts.size() << " chords with a judged time; " << unjudged
-        << " press rows with none, whose chords no flag can belong to\n";
 
     const std::vector<GameActivation> game = game_activations(watch);
     std::vector<double> clocks(watch.rows.size());
     for (size_t r = 0; r < watch.rows.size(); ++r) clocks[r] = watch_clock_ms(watch, r);
-    const size_t mult_col = watch.column("sp_mult_u32");
-    const size_t end_col = watch.column("sp_end_s");
-    out << "activations: game " << game.size() << " (" << watch_path << "), Hydra " << acts.size()
-        << " (" << schedule_path << ")\n";
+    const size_t mult_col = watch.column(wcol::kMult);
+    const size_t end_col = watch.column(wcol::kEndS);
+    out << "activations: game " << game.size() << " (" << watch_path << "), Hydra " << hydra_acts.size()
+        << " (" << score_path << ")\n";
 
     for (size_t k = 0; k < game.size(); ++k) {
         const GameActivation& a = game[k];
@@ -518,16 +575,14 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
         const std::optional<FirstPress> landed = landing_chord(firsts, flip_ms);
         if (landed) out << chord_text(landed->chord) << ", its first press at " << ms_text(landed->ms);
         else out << "no chord pressed at or before the flag turned on";
-        if (k < acts.size()) {
-            const json& want = acts.at(k);
-            const json& wc = field(want, "chord", schedule_path);
-            out << "; Hydra's activation " << app::activation_number(k) << ": ";
-            if (wc.is_null()) {
-                out << "on no chord of the schedule\n";
+        if (k < hydra_acts.size()) {
+            const HydraActivation& want = hydra_acts[k];
+            out << "; Hydra's activation " << want.number << ": ";
+            if (!want.chord) {
+                out << "on no chord of the score (act_tick " << want.act_tick << ")\n";
             } else {
-                const int hydra_chord = wc.get<int>();
-                out << chord_text(hydra_chord) << "; "
-                    << (landed && landed->chord == hydra_chord ? "the same chord" : "another chord") << "\n";
+                out << chord_text(*want.chord) << "; "
+                    << (landed && landed->chord == *want.chord ? "the same chord" : "another chord") << "\n";
             }
         } else {
             out << "; Hydra's path has no activation " << app::activation_number(k) << "\n";
@@ -553,33 +608,36 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
         out << "\n";
 
         // Where the flag cleared, beside where Hydra's Star Power is over as
-        // played and its deactivation node, as the schedule writes them.
+        // played (the schedule's window_end_ms) and its deactivation node
+        // (the score's deact_ms).
         out << "  flag ";
         if (a.drop_row) out << "cleared at " << ms_text(clocks[*a.drop_row]);
         else out << "still set at the last row";
         out << ", the game's end time on the last set row "
             << ms_text(cell_real(watch, a.drop_row ? *a.drop_row - 1 : watch.rows.size() - 1, end_col) * 1000.0);
         if (k < acts.size()) {
-            const json& want = acts.at(k);
-            const json& we = field(want, "window_end_ms", schedule_path);
+            const json& we = field(acts.at(k), "window_end_ms", schedule_path);
             out << "; Hydra's Star Power over at "
-                << (we.is_null() ? std::string("no time (window_end_ms null)") : ms_text(we.get<double>()))
-                << ", deactivation node " << ms_text(field(want, "deact_ms", schedule_path).get<double>());
+                << (we.is_null() ? std::string("no time (window_end_ms null)") : ms_text(we.get<double>()));
         }
+        if (k < hydra_acts.size())
+            out << (k < acts.size() ? ", " : "; Hydra's ") << "deactivation node "
+                << ms_text(hydra_acts[k].deact_ms);
         out << "\n";
     }
-    for (size_t k = game.size(); k < acts.size(); ++k) {
-        const json& wc = field(acts.at(k), "chord", schedule_path);
-        out << "Hydra's activation " << app::activation_number(k) << " ("
-            << (wc.is_null() ? std::string("on no chord of the schedule") : chord_text(wc.get<int>()))
-            << "): the game made no activation " << app::activation_number(k) << "\n";
+    for (size_t k = game.size(); k < hydra_acts.size(); ++k) {
+        const HydraActivation& want = hydra_acts[k];
+        out << "Hydra's activation " << want.number << " ("
+            << (want.chord ? chord_text(*want.chord)
+                           : "on no chord of the score (act_tick " + std::to_string(want.act_tick) + ")")
+            << "): the game made no activation " << want.number << "\n";
     }
 
     // The ready lines: for each of Hydra's activations, its ready point from
     // the schedule beside the first row the game was ready, between the
     // chord of the activation before it (or the song's start) and its own.
-    const size_t amount_col = watch.column("sp_amount_u64");
-    const size_t half_col = watch.column("sp_half_u64");
+    const size_t amount_col = watch.column(wcol::kAmount);
+    const size_t half_col = watch.column(wcol::kHalf);
     const std::vector<bool> ready_rows = game_ready_rows(watch);
     double since_ms = 0.0;
     for (size_t k = 0; k < acts.size(); ++k) {
@@ -602,8 +660,8 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
             if (ready_rows[r]) { first_ready = r; break; }
         }
         if (first_ready)
-            out << "the game first ready at " << ms_text(clocks[*first_ready]) << " (sp_amount_u64 "
-                << watch.rows[*first_ready][amount_col] << ", sp_half_u64 " << watch.rows[*first_ready][half_col]
+            out << "the game first ready at " << ms_text(clocks[*first_ready]) << " (" << wcol::kAmount << " "
+                << watch.rows[*first_ready][amount_col] << ", " << wcol::kHalf << " " << watch.rows[*first_ready][half_col]
                 << ")\n";
         else
             out << "the game was not ready before its chord\n";
@@ -723,6 +781,114 @@ int ch_hit_report(const std::vector<std::string>& args, std::ostream& out) {
     return 0;
 }
 
+// ---- ch-note-counts ----------------------------------------------------------------
+
+// The song times of a note trace's calls, in ms, in the order the agent sent
+// them. Each line of the trace log is one Frida message; a call is a `send`
+// payload carrying `call` and `songTime` (agent/trace.ts owns the shape),
+// and songTime is in seconds, the game's unit.
+std::vector<double> trace_call_ms(const std::string& path) {
+    std::string text;
+    try {
+        text = read_file_text(path);
+    } catch (const std::exception& e) {
+        throw Refused("cannot read " + path + ": " + e.what());
+    }
+    std::vector<double> out;
+    std::istringstream lines(text);
+    std::string line;
+    int number = 0;
+    while (std::getline(lines, line)) {
+        ++number;
+        if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
+        const json message = json::parse(line, nullptr, false);
+        if (message.is_discarded())
+            throw Refused(path + " line " + std::to_string(number) + " is not valid JSON");
+        if (!message.is_object() || !message.contains("payload")) continue;
+        const json& payload = message["payload"];
+        if (!payload.is_object() || !payload.contains("call")) continue;
+        if (!payload.contains("songTime") || !payload["songTime"].is_number())
+            throw Refused(path + " line " + std::to_string(number) + " is a call with no numeric songTime");
+        out.push_back(payload["songTime"].get<double>() * 1000.0);
+    }
+    return out;
+}
+
+// The times of a note list, in ms, in list order.
+std::vector<double> note_ms(const std::vector<ch_machine::FileNote>& notes) {
+    std::vector<double> out;
+    for (const ch_machine::FileNote& n : notes) out.push_back(n.ms);
+    return out;
+}
+
+// The note times of a probe song's manifest.json, in ms (ch_machine/note_files.h
+// reads the list).
+std::vector<double> manifest_note_ms(const std::string& path) {
+    const json manifest = read_json(path);
+    try {
+        return note_ms(ch_machine::manifest_notes(manifest, path, ch_machine::NoteIndex::optional));
+    } catch (const ch_machine::NoteFileError& e) {
+        throw Refused(e.what());
+    }
+}
+
+// The chord times of a `hydra_replay score` file, in ms, one note per chord
+// (ch_machine/note_files.h reads the list).
+std::vector<double> score_note_ms(const std::string& path) {
+    const json score = read_json(path);
+    try {
+        return note_ms(ch_machine::score_chords(score, path, ch_machine::NoteIndex::optional));
+    } catch (const ch_machine::NoteFileError& e) {
+        throw Refused(e.what());
+    }
+}
+
+// Whether any of `others` lies within the note window's back edge of `t`,
+// either side. The limit and the comparison are Hydra's (note_window.h's
+// kWindowBackMs, model.h's timing_within_limit).
+bool any_within_window(double t, const std::vector<double>& others) {
+    for (const double o : others)
+        if (timing_within_limit(std::fabs(t - o), kWindowBackMs)) return true;
+    return false;
+}
+
+int ch_note_counts(const std::vector<std::string>& args, std::ostream& out) {
+    const auto f = parse_flags(args, {"--trace", "--manifest", "--score", "--since"}, {});
+    const std::string trace_path = required(f, "--trace", "ch-note-counts");
+    // The notes come from a probe song's manifest or from a score file: one of
+    // the two, never both.
+    const std::optional<std::string> manifest_path = flag(f, "--manifest");
+    const std::optional<std::string> score_path = flag(f, "--score");
+    if (manifest_path.has_value() == score_path.has_value())
+        throw Refused("ch-note-counts needs exactly one of --manifest <manifest.json> and --score <score.json>");
+    long long since = 0;
+    if (const std::optional<std::string> s = flag(f, "--since")) {
+        const std::optional<long long> n = whole_number(*s);
+        if (!n || *n < 0) throw Refused("--since needs a whole number of 0 or more, not \"" + *s + "\"");
+        since = *n;
+    }
+    const std::vector<double> calls = trace_call_ms(trace_path);
+    const std::vector<double> notes = manifest_path ? manifest_note_ms(*manifest_path) : score_note_ms(*score_path);
+    const size_t first = std::min(calls.size(), static_cast<size_t>(since));
+    const std::vector<double> counted(calls.begin() + static_cast<std::ptrdiff_t>(first), calls.end());
+
+    // A call is within the window of its nearest note exactly when it is
+    // within the window of some note, so no line-up is needed here.
+    int calls_within = 0;
+    for (const double c : counted)
+        if (any_within_window(c, notes)) ++calls_within;
+    int notes_alone = 0;
+    for (const double n : notes)
+        if (!any_within_window(n, calls)) ++notes_alone;
+
+    std::ostringstream limit;
+    limit << kWindowBackMs;
+    out << "calls within " << limit.str() << " ms of their nearest note (kWindowBackMs): " << calls_within << " of "
+        << counted.size() << "\n";
+    out << "notes with no call within " << limit.str() << " ms: " << notes_alone << " of " << notes.size() << "\n";
+    return 0;
+}
+
 // Runs one command, turning a refusal or an unreadable file into exit 2.
 int guarded(int (*command)(const std::vector<std::string>&, std::ostream&),
             const std::vector<std::string>& args, std::ostream& out) {
@@ -751,19 +917,27 @@ int run_ch_hit_report(const std::vector<std::string>& args, std::ostream& out) {
     return guarded(ch_hit_report, args, out);
 }
 
+int run_ch_note_counts(const std::vector<std::string>& args, std::ostream& out) {
+    return guarded(ch_note_counts, args, out);
+}
+
 const char* ch_compare_usage() {
     return "  hydra_replay ch-compare --stats <scorestats.json> --score <score.json>\n"
            "                     [--player-index N] [--checksum <md5> --speed N --no-fail on|off\n"
            "                     [--modifier NAME]...]\n"
-           "  hydra_replay ch-sp-compare --watch <sp_watch.csv> --schedule <schedule.json>\n"
-           "                     --press-log <press.csv>\n"
+           "  hydra_replay ch-sp-compare --watch <sp_watch.csv> --score <score.json>\n"
+           "                     --schedule <schedule.json> [--press-log <press.csv>]\n"
            "  hydra_replay ch-hit-report --hits <hits.csv> --press-log <press.csv>\n"
            "                     [--misses <misses.csv>]\n"
+           "  hydra_replay ch-note-counts --trace <trace.jsonl>\n"
+           "                     (--manifest <manifest.json> | --score <score.json>) [--since N]\n"
            "ch-compare passes a Clone Hero run when the game's score equals the score\n"
            "file's final.total and the game played the checksum, speed, no-fail and\n"
            "modifiers the run asked for (D354 item 6); its other lines are clues.\n"
-           "ch-sp-compare lines up the watch's Star Power flags with the schedule's\n"
-           "activations and ready points; ch-hit-report joins the hit and miss traces\n"
+           "ch-sp-compare lines up the watch's Star Power flags with the score's\n"
+           "activations and the schedule's ready points, landing each flag by the press\n"
+           "log's judged times or, with no press log, the schedule's planned ones;\n"
+           "ch-hit-report joins the hit and miss traces\n"
            "to the presses by frame. Both state what the files hold and exit 0.\n";
 }
 

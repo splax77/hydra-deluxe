@@ -5,6 +5,7 @@
 #include <set>
 
 #include "core/strutil.h"
+#include "core/winstr.h"  // join_folder
 #include "json.hpp"
 
 namespace ch_facts {
@@ -558,5 +559,17 @@ std::string build_number(const std::string& version) {
     throw FactsError("unknown build " + version +
                      ": no facts for it; run ch_facts dump and ch_facts facts (no build number in the version string)");
 }
+
+namespace {
+
+// Where each build's dump folder sits on this machine, one folder per build
+// number.
+const std::string kDumpsRoot = R"(C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps)";
+
+}  // namespace
+
+std::string dump_folder(const std::string& version) { return hydra::join_folder(kDumpsRoot, build_number(version)); }
+
+std::string facts_file(const std::string& version) { return hydra::join_folder(dump_folder(version), "facts.json"); }
 
 }  // namespace ch_facts

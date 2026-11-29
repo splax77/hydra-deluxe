@@ -1,0 +1,420 @@
+{
+  "about": "Every number the Clone Hero host and the machine recorder hold, each beside the decision or Clone Hero block it comes from. Each entry has a value, a unit (s for seconds, ms for milliseconds) and a source; what or used_by says what it is for. tools/ch_machine/run_limits.h reads them by name, and waits.h reads the caps in seconds through it. A number with no such record is not added here; it goes to the user first (plan G5).",
+  "limits": {
+    "WORKER_START_CAP_S": {
+      "value": 30,
+      "unit": "s",
+      "what": "How long a new worker gets to answer initialize and tools/list, and then ch_open_items.",
+      "source": "Question 3 of docs/superpowers/plans/2026-11-06-ch-server-reload.md (removed; git show 6804353f:docs/superpowers/plans/2026-11-06-ch-server-reload.md). The user took its recommended side, 30 s, on 2026-11-06 in session f1fabefd: \"Yes, take all nine\"."
+    },
+    "WORKER_EXIT_CAP_S": {
+      "value": 10,
+      "unit": "s",
+      "what": "How long a reload waits for the old worker's ch_open_items answer, then for its exit, and how long a terminated worker gets to go.",
+      "source": "Question 5 of docs/superpowers/plans/2026-11-06-ch-server-reload.md (removed; git show 6804353f:docs/superpowers/plans/2026-11-06-ch-server-reload.md). The user took its recommended side, 10 s, on 2026-11-06 in session f1fabefd: \"Yes, take all nine\"."
+    },
+    "FRONT_EXIT_CAP_S": {
+      "value": 90,
+      "unit": "s",
+      "what": "How long the front's own exit waits for the worker to exit.",
+      "source": "Question 5 of docs/superpowers/plans/2026-11-06-ch-server-reload.md (removed; git show 6804353f:docs/superpowers/plans/2026-11-06-ch-server-reload.md). The user took its recommended side, 90 s, on 2026-11-06 in session f1fabefd: \"Yes, take all nine\"."
+    },
+    "FRONT_POLL_S": {
+      "value": 0.5,
+      "unit": "s",
+      "what": "How often the front's wait on a forwarded call looks at whether the worker still runs. A forwarded call has no cap of its own.",
+      "source": "Question 4 of docs/superpowers/plans/2026-11-06-ch-server-reload.md (removed; git show 6804353f:docs/superpowers/plans/2026-11-06-ch-server-reload.md). The user took its recommended side, no fixed cap and a 0.5 s look, on 2026-11-06 in session f1fabefd: \"Yes, take all nine\"."
+    },
+    "REPLAY_CAP_S": {
+      "value": 120,
+      "unit": "s",
+      "what": "How long one hydra_replay call the host makes (limits, for the song's facts) may take. A call that passes it is terminated and fails, so nothing is started.",
+      "source": "The user chose \"Use 120 s\" on 2026-11-07 in session d0a3868c, for the longest one hydra_replay call may take. Python: REPLAY_CAP_S in tools/ch_probe/prep_inputs.py."
+    },
+    "EXIT_CHECK_S": {
+      "value": 30,
+      "unit": "s",
+      "what": "How long ch_stop waits for the game it told to stop before it says the game is still running and restores the key anyway.",
+      "source": "Question 5 of docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md (removed; git show 444631e6:docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md), as the comment above EXIT_CHECK_S in tools/ch_mcp/bot_run.py names it. Python: EXIT_CHECK_S in tools/ch_mcp/bot_run.py."
+    },
+    "STATS_POLL_S": {
+      "value": 1,
+      "unit": "s",
+      "what": "How often ch_wait_stats looks again at scorestats.json while it waits for the game to write it.",
+      "source": "Question 5 of docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md (removed; git show 444631e6:docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md), as the comment above POLL_INTERVAL_S in tools/ch_mcp/bot_run.py names it. Python: POLL_INTERVAL_S in tools/ch_mcp/bot_run.py."
+    },
+    "INSTALL_CAP_S": {
+      "value": 60,
+      "unit": "s",
+      "what": "How long ch_install_chart's silent-audio step (one ffmpeg call) may take before it is terminated and the half-made folder removed.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: INSTALL_CAP_S in tools/ch_mcp/game_tools.py."
+    },
+    "REG_CAP_S": {
+      "value": 30,
+      "unit": "s",
+      "what": "How long one reg.exe call (the Rewired key's export, delete or import) may take. A call that passes it fails like one that exits non-zero, so the backup stops the launch and the restore names rewired.reg.",
+      "source": "The user chose \"Cap at 30 s (Recommended)\" on 2026-10-31 at 02:12 UTC in session a5f17ca5 (docs/sessions/2026-10-31-a5f17ca5.md, line 24), on the question about the server running reg.exe to back up and restore the game's registry key."
+    },
+    "FOREGROUND_POLL_S": {
+      "value": 0.1,
+      "unit": "s",
+      "what": "How often the foreground watch reads which window is in front, from ch_start to ch_stop.",
+      "source": "Question 4 of docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md, line 117). The user chose \"Every 0.1 s (Recommended)\" on 2026-10-30."
+    },
+    "LAUNCH_ATTACH_CAP_S": {
+      "value": 20,
+      "unit": "s",
+      "what": "How long a launch waits for the started process to be ready: the human launch's attach to the paused game, and the launch test's wait for its program's window.",
+      "source": "Question 1 of docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 7a9f5b1c1^:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md, line 132), recommended 20 s, answered by the user on 2026-10-31 (tools/ch_mcp/bot_run.py's LAUNCH_ATTACH_CAP_S)."
+    },
+    "MENU_STEP_CAP_S": {
+      "value": 10,
+      "unit": "s",
+      "what": "How long a ch_open_song step waits, after its last press, for its expect word to hold.",
+      "source": "The user's ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md), kept as D272 ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md, line 21): \"10 s per step\". Carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: MENU_STEP_CAP_S in tools/ch_mcp/menu_tools.py."
+    },
+    "MENU_POLL_S": {
+      "value": 0.5,
+      "unit": "s",
+      "what": "How often a ch_open_song step reads the game while it waits for its expect word.",
+      "source": "The user's ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md), kept as D272 ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md, line 21): \"a read every 0.5 s\". Carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: MENU_POLL_S in tools/ch_mcp/menu_tools.py."
+    },
+    "MENU_KEY_GAP_S": {
+      "value": 0.25,
+      "unit": "s",
+      "what": "The wait between two ch_open_song presses.",
+      "source": "The user's ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md), kept as D272 ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md, line 21): \"0.25 s between presses\". Carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: MENU_KEY_GAP_S in tools/ch_probe/input_driver.py."
+    },
+    "SEARCH_DOWN_CAP": {
+      "value": 10,
+      "unit": "count",
+      "what": "How many scroll presses ch_open_song's search step makes looking for the target song.",
+      "source": "The user's ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md), kept as D272 ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md, line 21): \"10 scroll presses\". Carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: SEARCH_DOWN_CAP in tools/ch_mcp/menu_tools.py."
+    },
+    "LAUNCH_ARM_CAP_S": {
+      "value": 5,
+      "unit": "s",
+      "what": "How long the human launch waits for the launch agent's reply to its arm message.",
+      "source": "Question 1 of docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 7a9f5b1c1^:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md, line 132), recommended 5 s, answered by the user on 2026-10-31 (tools/ch_mcp/bot_run.py's LAUNCH_ARM_CAP_S)."
+    },
+    "LAUNCH_PATCH_CAP_S": {
+      "value": 30,
+      "unit": "s",
+      "what": "How long after the resume the human launch waits for the launch agent to say patched (and, with a song speed, that the speed is set).",
+      "source": "Question 1 of docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 7a9f5b1c1^:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md, line 132), recommended 30 s counted from the resume, answered by the user on 2026-10-31 (tools/ch_mcp/bot_run.py's LAUNCH_PATCH_CAP_S)."
+    },
+    "FRAME_MULTIPLIER_MIN": {
+      "value": 1,
+      "unit": "count",
+      "what": "The smallest simulated_frame_multiplier ch_start sets; a smaller frame_multiplier is refused before anything runs.",
+      "source": "TM-61 on docs/clone-hero/03-timing.md: the game builds the simulated_frame_multiplier setting with minimum 1 and maximum 25."
+    },
+    "FRAME_MULTIPLIER_MAX": {
+      "value": 25,
+      "unit": "count",
+      "what": "The largest simulated_frame_multiplier ch_start sets; a larger frame_multiplier is refused before anything runs.",
+      "source": "TM-61 on docs/clone-hero/03-timing.md: the game builds the simulated_frame_multiplier setting with minimum 1 and maximum 25."
+    },
+    "LAUNCH_POLL_S": {
+      "value": 0.5,
+      "unit": "s",
+      "what": "How often a launch wait looks again at a state nothing wakes it for.",
+      "source": "Question 1 of docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 7a9f5b1c1^:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md, line 132): \"The poll is LAUNCH_POLL_S = 0.5\", answered by the user on 2026-10-31."
+    },
+    "RUN_CAP_S": {
+      "value": 240,
+      "unit": "s",
+      "what": "The cap for a run whose song end is not known (run_state::cap_for_end with no song length).",
+      "source": "D272 item 3 in docs/audit/2026-10-03-fix-decisions.md: the user chose \"Use them (Recommended)\", which includes \"a run cap of the song length plus 60 s (else 240 s)\"."
+    },
+    "RUN_CAP_EXTRA_S": {
+      "value": 60,
+      "unit": "s",
+      "what": "How much longer than the song a play may run: the play message's cap_ms is the schedule's song_length_ms plus this.",
+      "source": "D272 item 3 in docs/audit/2026-10-03-fix-decisions.md: the user chose \"Use them (Recommended)\", which includes \"a run cap of the song length plus 60 s (else 240 s)\"."
+    },
+    "TRACE_CAP_MARGIN_S": {
+      "value": 30,
+      "unit": "s",
+      "what": "How much longer than Hydra's song end the note trace runs in song time played: ch_trace_start's song cap is the end plus this (run_state::cap_for_end with this margin).",
+      "source": "Question 5 of docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md (removed; git show 444631e6:docs/superpowers/plans/2026-10-28-ch-mcp-feasibility-tests.md), as the comment above TRACE_CAP_MARGIN_S in tools/ch_mcp/trace_hits.py names it. Python: TRACE_CAP_MARGIN_S in tools/ch_mcp/trace_hits.py."
+    },
+    "WALL_CAP_PAUSE_S": {
+      "value": 120,
+      "unit": "s",
+      "what": "The room the note trace's wall-clock cap leaves for a song paused or not yet started: the wall cap is the song cap plus this (run_state::cap_for_end with TRACE_CAP_MARGIN_S and this).",
+      "source": "Carried over from the Python unchanged. The comment above it in tools/ch_mcp/trace_hits.py says it was approved by the user on 2026-10-28; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: WALL_CAP_PAUSE_S in tools/ch_mcp/trace_hits.py."
+    },
+    "LOG_WRITER_CAP_S": {
+      "value": 5,
+      "unit": "s",
+      "what": "How long a run's end waits for a log writer thread (the kit log's and the press log's) before it stops waiting and says the log may lack its last lines. One number for both writers.",
+      "source": "D335 item 1 in docs/audit/2026-10-03-fix-decisions.md: the user's answer to question 5 of the player stall fix plan, \"Start them, 5 s cap (Recommended)\"."
+    },
+    "quiet_cpu_pct": {
+      "value": 30,
+      "unit": "percent of all processors",
+      "used_by": "tools/ch_machine/quiet.cpp",
+      "source": "The user, 2026-11-12, session c61c1986: \"raise the limit to 30%\" (docs/sessions/2026-11-12-c61c1986.md; docs/agents/rulings/clone-hero.md, under Unconfirmed). It replaced the 15 of question 1 of docs/superpowers/plans/2026-11-07-ch-run-timing.md."
+    },
+    "quiet_sample_s": {
+      "value": 5,
+      "unit": "s",
+      "used_by": "tools/ch_machine/quiet.cpp",
+      "source": "Question 1 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes all. stop and create a handoff\" (2026-11-07, session 6c03736f), so its recommended side holds."
+    },
+    "quiet_build_recent_s": {
+      "value": 60,
+      "unit": "s",
+      "used_by": "tools/ch_machine/quiet.cpp",
+      "source": "Question 1 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes all. stop and create a handoff\" (2026-11-07, session 6c03736f), so its recommended side holds."
+    },
+    "quiet_scan_cap_s": {
+      "value": 3,
+      "unit": "s",
+      "used_by": "tools/ch_machine/quiet.cpp",
+      "source": "docs/superpowers/plans/2026-11-07-ch-run-timing.md, \"Changed during the build, 2026-11-07, session 7d216054\": the user answered \"Yes, all three\", which set the folder scan's cap of 3 s."
+    },
+    "quiet_compiler_names": {
+      "value": ["cl", "link", "MSBuild", "cmake", "ninja", "clang-cl", "lld-link", "rc", "mt", "tsc", "esbuild"],
+      "unit": "process names without .exe",
+      "used_by": "tools/ch_machine/quiet.cpp and report.cpp",
+      "source": "Question 2 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes all. stop and create a handoff\" (2026-11-07, session 6c03736f). node and python stay out by that question's own reason."
+    },
+    "quiet_reported_names": {
+      "value": ["Spotify.exe", "MsMpEng.exe"],
+      "unit": "process names",
+      "used_by": "tools/ch_machine/quiet.cpp and report.cpp",
+      "source": "Design point 1 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, approved with the plan (\"yes all\", 2026-11-07, session 6c03736f): reported, never a refusal."
+    },
+    "recorder_rate_per_s": {
+      "value": 50,
+      "unit": "samples a second",
+      "used_by": "tools/ch_machine/recorder.cpp",
+      "source": "Question 12 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes to all create a handoff\" (2026-11-07, session 7d216054)."
+    },
+    "recorder_cap_extra_s": {
+      "value": 60,
+      "unit": "s",
+      "what": "Seconds past the run's cap.",
+      "used_by": "tools/ch_machine/recorder.cpp",
+      "source": "Question 18 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes to all create a handoff\" (2026-11-07, session 7d216054)."
+    },
+    "recorder_exit_cap_s": {
+      "value": 2,
+      "unit": "s",
+      "used_by": "tools/ch_machine/recorder_link.cpp",
+      "source": "Question 18 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes to all create a handoff\" (2026-11-07, session 7d216054)."
+    },
+    "report_gap_ms": {
+      "value": 50,
+      "unit": "ms",
+      "used_by": "tools/ch_machine/report.cpp",
+      "source": "Question 7 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes all. stop and create a handoff\" (2026-11-07, session 6c03736f)."
+    },
+    "report_long_step_factor": {
+      "value": 2,
+      "unit": "sample periods",
+      "used_by": "tools/ch_machine/report.cpp",
+      "source": "Question 14 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes to all create a handoff\" (2026-11-07, session 7d216054); question 23's \"Twice the period\" (session b132faae) reuses it."
+    },
+    "report_ready_stretch_min": {
+      "value": 2,
+      "unit": "consecutive samples",
+      "used_by": "tools/ch_machine/report.cpp",
+      "source": "Question 16 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered \"yes to all create a handoff\" (2026-11-07, session 7d216054)."
+    },
+    "report_longest_listed": {
+      "value": 10,
+      "unit": "clock steps",
+      "used_by": "tools/ch_machine/report.cpp",
+      "source": "Design point 2 (\"The reader\") of docs/superpowers/plans/2026-11-07-ch-run-timing.md: \"the ten largest by size of excess\", approved with questions 12 to 19 (\"yes to all create a handoff\", session 7d216054)."
+    },
+    "report_step_percentile": {
+      "value": 99,
+      "unit": "percentile",
+      "used_by": "tools/ch_machine/report.cpp",
+      "source": "Design point 2 (\"The reader\") of docs/superpowers/plans/2026-11-07-ch-run-timing.md: \"count, median, 99th percentile\", approved with questions 12 to 19 (\"yes to all create a handoff\", session 7d216054)."
+    },
+    "SCORE_READ_DELAY_S": {
+      "value": 0.005,
+      "unit": "s",
+      "what": "How long after each press the play reads the game's score.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: SCORE_READ_DELAY_S in tools/ch_probe/experiments/play_chart.py."
+    },
+    "START_LEAD_S": {
+      "value": 0.15,
+      "unit": "s",
+      "what": "The start cursor skips presses less than this far ahead of the song clock when the play starts.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: START_LEAD_MS = 150 in live.py."
+    },
+    "STALL_S": {
+      "value": 5,
+      "unit": "s",
+      "what": "The play stops when the song clock has not moved for this long.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: STALL_S in live.py."
+    },
+    "JUMP_BACK_S": {
+      "value": 1,
+      "unit": "s",
+      "what": "The play stops when the song clock falls back by more than this.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: JUMP_BACK_S in live.py."
+    },
+    "DRY_RUN_NODE_CAP_S": {
+      "value": 900,
+      "unit": "s",
+      "what": "How long ch_host dry-run waits for Node to finish press_schedule.ts.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: NODE_CAP_S in tools/ch_mcp/agent/frame_dry_run.py."
+    },
+    "FRAME_CLOCK_WAIT_S": {
+      "value": 10,
+      "unit": "s",
+      "what": "How long the frame probe waits for the frame clock.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: FRAME_CLOCK_WAIT_S in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_RATE_WINDOW_S": {
+      "value": 1,
+      "unit": "s",
+      "what": "ch_kit_status reports the frame rate over this window.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_RATE_WINDOW_S in tools/ch_mcp/kit_tools.py."
+    },
+    "METHOD_WATCH_CAP_S": {
+      "value": 120,
+      "unit": "s",
+      "what": "The default cap of ch_method_watch_start.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: METHOD_WATCH_CAP_S in tools/ch_mcp/method_watch.py."
+    },
+    "HIT_TRACE_STOP_CAP_S": {
+      "value": 60,
+      "unit": "s",
+      "what": "How long the hit trace's stop waits for its reply.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: HIT_TRACE_STOP_CAP_S in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_SETUP_CAP_S": {
+      "value": 10,
+      "unit": "s",
+      "what": "How long the kit agent's setup and teardown each get to answer.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_SETUP_CAP_S in tools/ch_mcp/kit_tools.py, whose comment names a plan's question 3 that is no longer in the repo."
+    },
+    "ATTACH_CAP_S": {
+      "value": 30,
+      "unit": "s",
+      "what": "How long Frida gets to attach, load an agent (the state agent or the kit agent) and answer its first read.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: ATTACH_CAP_S in tools/ch_mcp/frida_tools.py, whose comment says the plan's question 5 was approved by the user on 2026-10-29; that plan is no longer in the repo."
+    },
+    "ATTACH_DELAY_S": {
+      "value": 5,
+      "unit": "s",
+      "what": "How long after the host launched the game ch_attach waits before it attaches: a command-line launch has not built its song before then.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: ATTACH_DELAY_S in tools/ch_mcp/frida_tools.py, whose comment says the plan's question 5 was approved by the user on 2026-10-29; that plan is no longer in the repo."
+    },
+    "READ_CAP_S": {
+      "value": 5,
+      "unit": "s",
+      "what": "How long one state read gets to come back. Each read walks the whole heap.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: READ_CAP_S in tools/ch_mcp/frida_tools.py, whose comment says the plan's question 5 was approved by the user on 2026-10-29; that plan is no longer in the repo."
+    },
+    "KIT_PRESS_CAP_S": {
+      "value": 1,
+      "unit": "s",
+      "what": "How long a play waits for the kit agent's stop event after it asked the play to stop, and (twice over, as the Python's watch_cap_s gives it) for the pad read's reply.",
+      "source": "Carried over from the Python unchanged. The Python's comment cites \"question 3\" of the kit plan, which this port did not trace; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_PRESS_CAP_S in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_EVENT_WAIT_S": {
+      "value": 0.05,
+      "unit": "s",
+      "what": "How long the play loop waits for the kit agent's next event before it looks again at a stop request and at the kit session. It times no press: the agent fires every press on the game's frames.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_EVENT_WAIT_S in tools/ch_mcp/kit_tools.py."
+    },
+    "ENGINE_SEARCH_CAP_S": {
+      "value": 120,
+      "unit": "s",
+      "what": "How long the engine search waits for a playing song before it gives up (ch_snapshot and the Star Power tools).",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: ENGINE_SEARCH_CAP_S in tools/ch_probe/engine_finder.py."
+    },
+    "ENGINE_REREAD_GAP_S": {
+      "value": 0.12,
+      "unit": "s",
+      "what": "The pause between an engine candidate's two song-clock reads: long enough for a playing song to move its clock.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: REREAD_GAP_S in tools/ch_probe/engine_finder.py."
+    },
+    "ENGINE_RETRY_PAUSE_S": {
+      "value": 0.4,
+      "unit": "s",
+      "what": "The pause before the engine search scans again when no candidate's clock moved (no song playing yet).",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: RETRY_PAUSE_S in tools/ch_probe/engine_finder.py."
+    },
+    "ENGINE_EMPTY_WINDOW_S": {
+      "value": 0.001,
+      "unit": "s",
+      "what": "An engine candidate whose total hit window (OFF_TOTAL_WINDOW) is below this is an empty or freed object, not a live engine.",
+      "source": "Carried over from the Python unchanged. The Python's comment says D54 recorded it as the probe always used it, with no new measurement; this port did not trace D54. The user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: ENGINE_EMPTY_WINDOW_S in tools/ch_probe/constants.py."
+    },
+    "ENGINE_CLOCK_MOVED_S": {
+      "value": 0.000001,
+      "unit": "s",
+      "what": "An engine candidate whose song clock moved more than this between its two reads belongs to the song that is playing.",
+      "source": "Carried over from the Python unchanged. The Python's comment says D54 recorded it as the probe always used it, with no new measurement; this port did not trace D54. The user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: ENGINE_CLOCK_MOVED_S in tools/ch_probe/constants.py."
+    },
+    "ENGINE_MODULE_SPAN": {
+      "value": 67108864,
+      "unit": "bytes",
+      "what": "Engine-shaped matches less than this (0x4000000) past GameAssembly.dll's base are the module's own copies of the window constants, not engine objects, so the search skips them.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: MODULE_SPAN in tools/ch_probe/engine_finder.py."
+    },
+    "ENGINE_REGION_MIN_BYTES": {
+      "value": 256,
+      "unit": "bytes",
+      "what": "The engine search skips a committed writable memory region smaller than this (0x100).",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: the 0x100 bound in scan_for_engine, tools/ch_probe/engine_finder.py."
+    },
+    "ENGINE_REGION_MAX_BYTES": {
+      "value": 268435456,
+      "unit": "bytes",
+      "what": "The engine search skips a committed writable memory region larger than this (256 MiB).",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: the 256 * 1024 * 1024 bound in scan_for_engine, tools/ch_probe/engine_finder.py."
+    },
+    "SP_WATCH_POLL_S": {
+      "value": 0.004,
+      "unit": "s",
+      "what": "How long the Star Power watch sleeps between two reads of the engine.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: POLL_S in tools/ch_probe/experiments/sp_watch.py."
+    },
+    "SP_GAP_MS": {
+      "value": 50,
+      "unit": "ms",
+      "what": "ch_sp_watch_status counts the gaps in wall time between watch rows longer than this.",
+      "source": "Carried over from the Python unchanged. The Python's comment cites question 7 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered by the user, and says it is the number LS-O2's hand count used; this port did not trace that answer. The user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: GAP_MS in tools/ch_mcp/sp_tools.py."
+    },
+    "KIT_HOLD_FRAMES": {
+      "value": 2,
+      "unit": "game frames",
+      "what": "How many game frames a ch_kit_press press, and the frame probe's one press, holds when the caller names no hold_frames.",
+      "source": "Carried over from the Python unchanged. The Python's comment cites the user's answer to the kit plan's question 2 on 2026-10-30, which this port did not trace; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_HOLD_FRAMES in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_REWRITE": {
+      "value": 0,
+      "unit": "flag, 0 off or 1 on",
+      "what": "Whether a ch_kit_press press writes its values again on every tick of its hold when the caller does not say.",
+      "source": "Carried over from the Python unchanged (False there). The Python's comment cites live step LS-K1, where presses of green held 1, 2 and 3 frames with rewrite off each read Green on from the frame after the down write until the up frame; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_REWRITE in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_PRESS_ON_MAIN": {
+      "value": 0,
+      "unit": "flag, 0 off or 1 on",
+      "what": "Whether a ch_kit_press press runs on the game's main thread when the caller does not say; off runs it on Frida's own thread.",
+      "source": "Carried over from the Python unchanged (False there). The Python's comment cites live step LS-K1's three presses, which ran with main thread off; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_PRESS_ON_MAIN in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_WATCH_MAX_S": {
+      "value": 60,
+      "unit": "s",
+      "what": "The longest watch ch_kit_watch accepts; a longer one is refused, naming this entry.",
+      "source": "Carried over from the Python unchanged. The Python's comment cites the user's answer to the kit plan's K7 question on 2026-10-30, \"Cap at 60 s (Recommended)\", which this port did not trace; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_WATCH_MAX_S in tools/ch_mcp/kit_tools.py."
+    },
+    "FRAME_PROBE_SECONDS": {
+      "value": 5,
+      "unit": "s",
+      "what": "The longest frame probe ch_kit_frame_probe accepts, and the length of one whose caller names no seconds.",
+      "source": "Carried over from the Python unchanged. The Python's comment cites the 5 s the user accepted for live step LS-G1 (D339 item 3), which this port did not trace; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: FRAME_PROBE_SECONDS in tools/ch_mcp/kit_tools.py."
+    }
+  }
+}
