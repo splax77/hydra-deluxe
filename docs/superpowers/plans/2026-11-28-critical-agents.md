@@ -4,7 +4,7 @@ Written 2026-11-28 by a planner agent. Nothing here is built. Every task waits f
 
 ## The short version
 
-Agents keep acting on a wrong fact that a plan, a handoff or a brief handed them. The case list counts 33 times in 14 days, and says the user found about 25 of them. Both numbers are the case list's own; row P34 says how far the planner checked them.
+Agents keep acting on a wrong fact that a plan, a handoff or a brief handed them. The case list counts 33 times in 14 days, and says the user found about 25 of them. Both numbers are the case list's own; row P34 says how far the planner checked them. The case list itself marks 9 of the 33 as weak.
 
 The rules that should have stopped this mostly exist already. Rule 9 says never trust another agent's summary. The planner must settle what a read can settle. The reviewer must open every premise. They did not hold, because nothing reads an agent's output to see whether it did the reading. One hook does read an output today: the reviewer's stamp line. That one holds.
 
@@ -16,7 +16,7 @@ So this plan adds three checks on output, and changes the pages to match.
 
 The plan also rewrites the sentence that tells the reviewer "the plan is the contract", and measures the result with the same scan two weeks later.
 
-A hook can force a line to exist and its quoted text to be real. It cannot force the agent to think about what it quoted. The plan says so wherever that limit applies, and the two-week rescan (T6) is the only check of whether behaviour changed.
+A hook can force a line to exist and its quoted text to be real. It cannot force the agent to think about what it quoted. A real quote that does not bear on the fact passes. So do `UNSOURCED: none`, `OWNER: none | searched <where>` and `PREMISES: none | <why>`, which carry nothing a hook can test. The plan says so wherever that limit applies. Two things reach past it. The reviewer reads the executor's lines against the task (T1 step 3), and the claim-checker reads the question box (T4). The two-week rescan (T6) is the only check of whether behaviour changed.
 
 ## Words used here
 
@@ -43,7 +43,7 @@ The owner map already splits finding from planning: a scout that has no design f
 
 ## Suggestions I changed or dropped
 
-The main session sent fifteen suggestions. Each was checked against the code, the hooks and the case cards. Eight are planned with a change, three are planned as written, three are dropped or already done, and one is a question for the user.
+The main session sent fifteen suggestions. Each was checked against the code, the hooks and the case cards. Nine are planned with a change (1, 2, 3, 5, 7, 8, 9, 10, 12), three are planned as written (4, 13, 14), two are dropped or already done (6, 11), and one is a question for the user (15).
 
 **1. Reviewer contract. Changed.** The sentence is there as quoted (P1). Deleting it whole would lose something that works: the reviewer walks the task sentence by sentence and treats anything promised and not built as a finding. So T1 splits it in two. What the task promised to deliver is still checked sentence by sentence. What the plan says is true about the code, the chart or the user's words is one agent's reading, and the reviewer checks it against the source. A plan the reviewer finds wrong is a finding that holds the merge, through the route that already exists: no stamp line, with the reason in the report.
 
@@ -110,6 +110,8 @@ A new plan reviewed with no blind list is not refused. The user is shown one lin
 
 One new module, `gates\question_gate.py`, called from the main session's side of `percall.py`. It refuses the main session's question box when both are true: a planner or a reviewer of this session has handed back, and no claim-checker of this session has handed back since. The refusal says to send a claim-checker with the draft. A box whose every question starts with the ruling check's own question text passes (P23). If the gate itself cannot run, the box goes through and the user is told, so a broken gate never stops the user being asked something.
 
+This does not add the "checker" that rule 5 rules out (P31). The claim-checker reads the main session's draft box, never the reviewer's work, and its findings change the draft, never the review or the merge. A reviewer's findings still go nowhere but into its own fixes.
+
 The gate needs to know each agent's type and when it handed back. The agent record does not hold the type today (P22), so T4 adds it.
 
 ## Global constraints
@@ -140,7 +142,8 @@ Executors run on Opus and reviewers on Sonnet. Each task is one executor in its 
 
 1. Before any edit, confirm the user's two sentences are in this session's transcript (row P35). Stop and report if either is missing.
 2. In `reviewer.md`, replace "When the change builds a plan task, the plan is the contract." The new text says two things. The task's promises are still walked sentence by sentence, and anything promised and not built is a finding. The plan's facts are one agent's reading: the code, the chart and the user's words decide, and a plan found wrong is a finding that holds the merge by writing no stamp line.
-3. In `reviewer.md`, add that a step the executor skipped as redundant, and said so, is not a finding by itself. Quote the user's words from the card (P24) and do not call them a ruling unless question 1 has filed them.
+3. In `reviewer.md`, add that when the brief hands the reviewer the executor's hand-back, the reviewer reads its `PREMISE:`, `UNSOURCED:` and `OWNER:` lines against the task text. A task that stands on facts but came back with `PREMISES: none`, or a rule in the brief the executor did not list as unsourced, is a finding the reviewer fixes or holds the merge on. This is the same single review, not a second one.
+3a. In `reviewer.md`, add that a step the executor skipped as redundant, and said so, is not a finding by itself. Quote the user's words from the card (P24) and do not call them a ruling unless question 1 has filed them.
 4. In `executor.md`, add the check before building: open the source of each fact the task stands on, and stop if one is wrong. Point at `handback_lines.py` for the lines.
 5. In `scout.md`, add a paragraph for the blind list, next to the owner-map paragraph (P33). It points at the premise page for the shape.
 6. In `claim-checker.md`, add "Compliance claims" to the list of review-page paragraphs it applies (P10, P11).
@@ -150,6 +153,7 @@ Executors run on Opus and reviewers on Sonnet. Each task is one executor in its 
 
 - `reviewer.md` no longer holds the words "the plan is the contract".
 - `reviewer.md` holds the words "one agent's reading".
+- `reviewer.md` tells the reviewer to read the executor's `PREMISE:`, `UNSOURCED:` and `OWNER:` lines against the task text, and names `PREMISES: none` on a task that stands on facts as a finding.
 - `executor.md` names `handback_lines.py`, and no page in the task holds the text `PREMISE: <fact>` (the form is not copied).
 - `claim-checker.md` holds "Compliance claims".
 - `model-postures.md` no longer holds "You may send a claim-checker".
@@ -225,7 +229,7 @@ Executors run on Opus and reviewers on Sonnet. Each task is one executor in its 
 
 **Steps.**
 
-1. First repeat the search that found no hook naming the claim-checker (row P9), and read how the hook input names the question box (row P21). Stop and report if a hook already owns this.
+1. First repeat the search that found no hook naming the claim-checker (row P9), and read how the hook input names the question box (row P21). Stop and report if a hook already owns this. Also read what `agent_type` value a planner's and a claim-checker's calls carry; the gate may match only a value the hook input really holds, never one assumed from the agent file's name.
 2. Record each agent's type in its record on its first call, and the time of its hand-back. The hook input carries the type on every subagent call (P32).
 3. Write `question_gate.py`: one function that answers, for a session, whether a planner or reviewer has handed back since the last claim-checker hand-back.
 4. Call it from `_main_session` in `percall.py` for the question-box tool only. Import it only then, as the build gate is imported, so no other call depends on it.
@@ -280,7 +284,7 @@ Executors run on Opus and reviewers on Sonnet. Each task is one executor in its 
 **Steps.**
 
 1. Use the same method the case list describes: Sonnet scouts read every session card dated in the 14 days after the last merge, and open the transcript of each session whose card points at a plan, handoff or brief. A case is the same four things: a plan, handoff or brief said something wrong; an agent acted on it without opening the source; someone later showed it was wrong; and it was not caught before anyone acted.
-2. Cap: five scouts, one round. If the window holds more cards than five scouts can read inside their limits, report how many were left unread and do not start a second round without asking.
+2. Cap: five scouts, one round (the case list's own method used five scouts for its 146 cards; this window's card count is not known yet, and the window length of 14 days copies the first window so the two compare). If the window holds more cards than five scouts can read inside their limits, report how many were left unread and do not start a second round without asking.
 3. For each case record who found it: the user, an agent, a hook, or a build, test or run.
 4. Re-read the first window's cases the same way, so row P34 is settled by the same readers.
 5. Report both windows side by side: cases, and the share found by the user.
