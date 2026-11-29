@@ -57,12 +57,12 @@ using hydra::os_path;
 
 // The repo the test was built from: three folders up from its
 // tools/ch_host/run_limits.json.
-std::string repo_root() {
+std::string source_repo() {
     return hydra::parent_folder(hydra::parent_folder(hydra::parent_folder(CH_RUN_LIMITS_JSON)));
 }
 
 std::string real_agent_file(const char* name) {
-    return join_folder(join_folder(join_folder(repo_root(), "tools"), "ch_mcp"), join_folder("agent", name));
+    return join_folder(join_folder(join_folder(source_repo(), "tools"), "ch_mcp"), join_folder("agent", name));
 }
 
 Cap limit(const char* name) { return read_cap(CH_RUN_LIMITS_JSON, name); }
@@ -73,7 +73,7 @@ std::string utf8(const fs::path& p) { return hydra::wide_to_utf8(p.wstring()); }
 // agent's log kept them.
 std::vector<json> recorded(const char* run, const char* name) {
     const std::string text = hydra::read_file_text(
-        join_folder(join_folder(join_folder(join_folder(repo_root(), "testdata"), "ch_runs"), run), name));
+        join_folder(join_folder(join_folder(join_folder(source_repo(), "testdata"), "ch_runs"), run), name));
     std::vector<json> out;
     std::size_t at = 0;
     while (at < text.size()) {
@@ -116,7 +116,7 @@ void write_session_text(const std::string& path, const std::string& text) {
     f << text;
 }
 
-bool exists(const std::string& path) { return hydra::file_exists_utf8(path); }
+bool session_file_there(const std::string& path) { return hydra::file_exists_utf8(path); }
 
 // A built agent `name` in `folder`, as frida-compile lays one out: the real
 // package.json beside it, a `<name>.ts` source, and a bundle holding
@@ -190,7 +190,7 @@ public:
         exe_ = join_folder(hydra::parent_folder(self), hydra::wide_to_utf8(kChildExeName));
         std::error_code ec;
         fs::copy_file(os_path(self), os_path(exe_), fs::copy_options::overwrite_existing, ec);
-        REQUIRE_MESSAGE(exists(exe_), std::string("copying the test exe to ") + exe_ + " failed");
+        REQUIRE_MESSAGE(session_file_there(exe_), std::string("copying the test exe to ") + exe_ + " failed");
 
         SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
         HANDLE in_read = nullptr, out_write = nullptr;
@@ -202,7 +202,7 @@ public:
         SetEnvironmentVariableW(kChildEnv, L"1");
         try {
             process_ = static_cast<HANDLE>(hydra::app::start_child_process(
-                hydra::utf8_to_wide(exe_), {L"--test-case=" + hydra::utf8_to_wide(kChildCase)}, &stdio));
+                hydra::win32_path(exe_), {L"--test-case=" + hydra::utf8_to_wide(kChildCase)}, &stdio));
         } catch (...) {
             process_ = nullptr;
         }
@@ -280,7 +280,7 @@ struct Lines {
     }
 };
 
-bool has_part(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+bool line_holds(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
 
 LiveSessionOptions live_options(const std::string& agent, const std::string& log, const Child& child, Lines& out) {
     LiveSessionOptions o;
@@ -364,8 +364,8 @@ TEST_CASE("run_agent detaches after the cap") {
     CHECK(payloads_of(read_log(log)) == r.payloads);
     // One line, naming the cap that passed and how many messages came.
     REQUIRE(out.lines.size() == 1);
-    CHECK(has_part(out.lines[0], kShortCap.name));
-    CHECK(has_part(out.lines[0], std::to_string(r.payloads.size()) + (r.payloads.size() == 1 ? " message seen" : " messages seen")));
+    CHECK(line_holds(out.lines[0], kShortCap.name));
+    CHECK(line_holds(out.lines[0], "; " + std::to_string(r.payloads.size()) + " message"));
 }
 
 TEST_CASE("run_agent attaches by process name") {
@@ -425,13 +425,13 @@ TEST_CASE("no message is written after the run ends") {
     Lines out;
     const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run, log, json::object(), out.sink());
     REQUIRE(r.reason == EndReason::done);
-    const auto size = fs::file_size(hydra::os_path(log));
+    const auto size = hydra::file_size_bytes(log);
     // The run is over and detached: a second run on the same child writes
     // its own log, and the first log has not grown.
     const RunResult again = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run,
                                       join_folder(dir, "out2.jsonl"), json::object(), out.sink());
     CHECK(again.reason == EndReason::done);
-    CHECK(fs::file_size(hydra::os_path(log)) == size);
+    CHECK(hydra::file_size_bytes(log) == size);
     CHECK(read_log(log) == msgs);
 }
 
@@ -465,8 +465,8 @@ TEST_CASE("a stale or missing agent is refused before attaching") {
     }
     const std::optional<std::string> stale = check_agent(agent);
     REQUIRE(stale.has_value());
-    CHECK(has_part(*stale, "clock.ts"));
-    CHECK(has_part(*stale, "npm run"));
+    CHECK(line_holds(*stale, "clock.ts"));
+    CHECK(line_holds(*stale, "npm run"));
 
     // The refusal comes before any attach: no pid is given and no process
     // runs by that name, so a run that tried to attach would end not running.
@@ -497,7 +497,7 @@ TEST_CASE("a stale or missing agent is refused before attaching") {
     const std::optional<std::string> missing = check_agent(agent);
     REQUIRE(missing.has_value());
     CHECK(*missing != *stale);
-    CHECK(has_part(*missing, agent));
+    CHECK(line_holds(*missing, agent));
     Lines out2;
     CHECK(run_agent(agent, nowhere, kRunCap, ends_run, log, json::object(), out2.sink()).reason ==
           EndReason::refused_agent);
@@ -601,11 +601,11 @@ TEST_CASE("start with no first reply fails on the cap and detaches") {
         FAIL("start returned");
     } catch (const AttachFailed& e) {
         CHECK(e.reason() == EndReason::cap);
-        CHECK(has_part(e.what(), kShortCap.name));
-        CHECK(has_part(e.what(), "detached"));
+        CHECK(line_holds(e.what(), kShortCap.name));
+        CHECK(line_holds(e.what(), "detached"));
     }
     CHECK_FALSE(t.session->alive());
-    CHECK(has_part(t.session->detach(), "already detached"));
+    CHECK(line_holds(t.session->detach(), "already detached"));
 }
 
 TEST_CASE("read returns the next reply and the log holds it") {
@@ -623,8 +623,8 @@ TEST_CASE("a read with no reply names the cap") {
         FAIL("read returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::cap);
-        CHECK(has_part(e.what(), "the read"));
-        CHECK(has_part(e.what(), kShortCap.name));
+        CHECK(line_holds(e.what(), "the read"));
+        CHECK(line_holds(e.what(), kShortCap.name));
         CHECK_FALSE(e.reply().has_value());
     }
     CHECK(t.session->alive());
@@ -657,8 +657,8 @@ TEST_CASE("a request with no reply names its type and the cap") {
         FAIL("request returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::cap);
-        CHECK(has_part(e.what(), "the press request"));
-        CHECK(has_part(e.what(), kShortCap.name));
+        CHECK(line_holds(e.what(), "the press request"));
+        CHECK(line_holds(e.what(), kShortCap.name));
     }
 }
 
@@ -680,7 +680,7 @@ TEST_CASE("an agent error fails the read and carries its whole reply") {
         FAIL("read returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::agent_error);
-        CHECK(has_part(e.what(), error_reply["error"].get<std::string>()));
+        CHECK(line_holds(e.what(), error_reply["error"].get<std::string>()));
         REQUIRE(e.reply().has_value());
         CHECK(*e.reply() == error_reply);
     }
@@ -697,7 +697,7 @@ TEST_CASE("a script exception fails the read") {
         FAIL("read returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::script_error);
-        CHECK(has_part(e.what(), thrown["description"].get<std::string>()));
+        CHECK(line_holds(e.what(), thrown["description"].get<std::string>()));
         CHECK_FALSE(e.reply().has_value());
     }
 }
@@ -713,7 +713,7 @@ TEST_CASE("detach twice detaches once and reports the second") {
         FAIL("read returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::detached);
-        CHECK(has_part(e.what(), "detached by the caller"));
+        CHECK(line_holds(e.what(), "detached by the caller"));
     }
 }
 
@@ -734,8 +734,8 @@ TEST_CASE("detach after the process closed says it was gone") {
     CHECK_THROWS_AS(session->read(limit("WORKER_EXIT_CAP_S")), ReadFailed);
     CHECK_FALSE(session->alive());
     REQUIRE(session->gone_reason().has_value());
-    CHECK(has_part(*session->gone_reason(), "session detached: "));
-    CHECK(has_part(session->detach(), "already gone: session detached: "));
+    CHECK(line_holds(*session->gone_reason(), "session detached: "));
+    CHECK(line_holds(session->detach(), "already gone: session detached: "));
 }
 
 TEST_CASE("a pid attaches to that process") {
@@ -763,7 +763,7 @@ TEST_CASE("a pid that is not running names the pid") {
         FAIL("start returned");
     } catch (const AttachFailed& e) {
         CHECK(e.reason() == EndReason::not_running);
-        CHECK(has_part(e.what(), "process " + std::to_string(pid) + " is not running"));
+        CHECK(line_holds(e.what(), "process " + std::to_string(pid) + " is not running"));
     }
     CHECK(s.detach() == "nothing attached");
 }
@@ -788,7 +788,7 @@ TEST_CASE("read before start says nothing is attached") {
         FAIL("read returned");
     } catch (const ReadFailed& e) {
         CHECK(e.reason() == EndReason::detached);
-        CHECK(has_part(e.what(), "not attached"));
+        CHECK(line_holds(e.what(), "not attached"));
     }
     CHECK(t.session->detach() == "nothing attached");
 }
