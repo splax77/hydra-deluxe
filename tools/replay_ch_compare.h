@@ -85,7 +85,7 @@ int path_number(int index);
 // equals Hydra's, or that the run folder cannot say. A clue decides nothing
 // (D354 item 6), so these words are its own, not a pass or a fail, and not
 // the fill page's row statuses (app/fill_report.h) either.
-inline constexpr const char* kClueSame = "same";
+inline constexpr const char* kClueSame = "equal";
 inline constexpr const char* kClueDiffers = "differs";
 inline constexpr const char* kClueUnknown = "unknown";
 
