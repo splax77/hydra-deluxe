@@ -157,6 +157,60 @@
       "unit": "percentile",
       "used_by": "tools/ch_machine/report.cpp",
       "source": "Design point 2 (\"The reader\") of docs/superpowers/plans/2026-11-07-ch-run-timing.md: \"count, median, 99th percentile\", approved with questions 12 to 19 (\"yes to all create a handoff\", session 7d216054)."
+    },
+    "SCORE_READ_DELAY_S": {
+      "value": 0.005,
+      "unit": "s",
+      "what": "How long after each press the play reads the game's score.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: SCORE_READ_DELAY_S in tools/ch_probe/experiments/play_chart.py."
+    },
+    "START_LEAD_S": {
+      "value": 0.15,
+      "unit": "s",
+      "what": "The start cursor skips presses less than this far ahead of the song clock when the play starts.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: START_LEAD_MS = 150 in live.py."
+    },
+    "STALL_S": {
+      "value": 5,
+      "unit": "s",
+      "what": "The play stops when the song clock has not moved for this long.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: STALL_S in live.py."
+    },
+    "JUMP_BACK_S": {
+      "value": 1,
+      "unit": "s",
+      "what": "The play stops when the song clock falls back by more than this.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: JUMP_BACK_S in live.py."
+    },
+    "DRY_RUN_NODE_CAP_S": {
+      "value": 900,
+      "unit": "s",
+      "what": "How long ch_host dry-run waits for Node to finish press_schedule.ts.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: NODE_CAP_S in tools/ch_mcp/agent/frame_dry_run.py."
+    },
+    "FRAME_CLOCK_WAIT_S": {
+      "value": 10,
+      "unit": "s",
+      "what": "How long the frame probe waits for the frame clock.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: FRAME_CLOCK_WAIT_S in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_RATE_WINDOW_S": {
+      "value": 1,
+      "unit": "s",
+      "what": "ch_kit_status reports the frame rate over this window.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_RATE_WINDOW_S in tools/ch_mcp/kit_tools.py."
+    },
+    "METHOD_WATCH_CAP_S": {
+      "value": 120,
+      "unit": "s",
+      "what": "The default cap of ch_method_watch_start.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: METHOD_WATCH_CAP_S in tools/ch_mcp/method_watch.py."
+    },
+    "HIT_TRACE_STOP_CAP_S": {
+      "value": 60,
+      "unit": "s",
+      "what": "How long the hit trace's stop waits for its reply.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: HIT_TRACE_STOP_CAP_S in tools/ch_mcp/kit_tools.py."
     }
   }
 }

@@ -64,6 +64,11 @@
       },
       "what": "The play message's slot53 block: where the kit agent finds the drums player's pad path byte and slot 53. It is tools/ch_mcp/pad_read.json's block, without its about text.",
       "source": "IN-115, IN-118 and IN-119 on docs/clone-hero/07-internals.md; dump.cs lines 10041, 10044 and 10158; the listings each field names."
+    },
+    "PLAIN_VELOCITY": {
+      "value": 127,
+      "what": "The velocity a plain gem (neither accent nor ghost) is pressed at.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: pad_axis in tools/ch_mcp/kit_tools.py presses a plain gem at the accent velocity. SC-13 on docs/clone-hero/06-scoring.md sources 127 for accents only; Q-51 on docs/clone-hero/questions.md is still open."
     }
   }
 }
