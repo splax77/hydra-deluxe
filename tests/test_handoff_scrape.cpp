@@ -97,8 +97,8 @@ bool lists(const std::vector<std::string>& lines, std::string_view name) {
 }  // namespace
 
 TEST_CASE("handoff_scrape: the date is the one the file name starts with") {
-    CHECK(doctext::date_from_file_name("notes/2026-09-25-preview-score-and-stepping-handoff.md") == "2026-09-25");
-    CHECK(doctext::date_from_file_name("notes\\2026-09-27-ui-redesign-handoff.md") == "2026-09-27");
+    CHECK(doctext::date_from_file_name("notes/2026-09-25-preview-score-and-stepping.md") == "2026-09-25");
+    CHECK(doctext::date_from_file_name("notes\\2026-09-27-ui-redesign.md") == "2026-09-27");
     // This page's name holds no date, so it gives none.
     CHECK(doctext::date_from_file_name("docs/agents/handoff.md").empty());
 }
