@@ -87,6 +87,7 @@ struct Args {
     std::optional<int> depth;
     std::optional<std::string> efill;
     std::optional<std::string> speed;
+    std::optional<std::string> margin;  // --margin: schedule only (schedule::margin_from_flag)
     bool safe_paths = false;  // --safe-paths: the app's "Safe paths" on
     std::optional<bool> prodrums;
     std::optional<bool> bass2x;
@@ -124,7 +125,7 @@ void usage() {
         "  hydra_replay schedule --chart <file> --path <dump-or-target.json> [--index N]\n"
         "                     [--out <json>] [--pretty]\n"
         "                     [--prodrums 0|1] [--bass2x 0|1] [--legacy-fills]\n"
-        "                     [--speed N] [--safe-paths]\n"
+        "                     [--speed N] [--safe-paths] [--margin N]\n"
         "  hydra_replay selfcheck [--chart <file>] [--verbose]\n"
         "  hydra_replay limits [--song <folder>] [--out <json>] [--pretty]\n"
         "%s\n"
@@ -134,6 +135,16 @@ void usage() {
         "each squeeze's end, anchor and stored ratios, and each chord's window side,\n"
         "gems and the windows that paid it (tools/replay_schedule.h). A skipped\n"
         "fill's chord sends the gems kept_gems there names.\n"
+        "--margin N, read by schedule only, is the safety margin in played ms\n"
+        "each squeeze press and each press judged by a Star Power end keeps past\n"
+        "the real limits it depends on; without it the margin is %.0f ms\n"
+        "(kDefaultMarginMs, the user's ruling). It takes a whole number, 0 or\n"
+        "more; a negative number or text that is not a whole number is refused.\n"
+        "A margin too big for a press stops the schedule, naming the chord.\n"
+        "The press that makes Star Power ready early for a fill aims the margin\n"
+        "before the fill's deadline, so --margin 0 leaves it no room and stops\n"
+        "the schedule when a path needs one.\n"
+        "The file records it as \"margin_ms\".\n"
         "Omitting both --acts and --path scores the chart with no Star Power\n"
         "anywhere. --path reads a path straight out of a file dump or target\n"
         "wrote, so nothing is retyped and no field is lost -- in particular the\n"
@@ -193,7 +204,7 @@ void usage() {
         "Every command takes --rules <file>: the rule choices to price under\n"
         "(default: hydra_rules.ini next to the exe). A bad file exits with 2.\n"
         "JSON is printed compact by default; --pretty indents it.\n",
-        hydra::find_usage(), hydra::far_usage(), kSqueezeWindowMs);
+        hydra::find_usage(), hydra::far_usage(), hydra::schedule::kDefaultMarginMs, kSqueezeWindowMs);
 }
 
 // ---- strict flag numbers -------------------------------------------------
@@ -697,6 +708,7 @@ int cmd_schedule(const Args& a, const app::Settings& s) {
         throw std::runtime_error(*r);
     if (!a.acts.empty())
         throw std::runtime_error("schedule reads its path from --path, not --acts");
+    const double margin_ms = schedule::margin_from_flag(a.margin);
 
     {
         std::ifstream in(hydra::os_path(a.path), std::ios::binary);
@@ -718,7 +730,7 @@ int cmd_schedule(const Args& a, const app::Settings& s) {
     }
 
     const std::vector<ReplayWindow> windows = windows_from_args(a, song);
-    json out = schedule::schedule_for_windows(song, s.to_analysis_settings(), windows);
+    json out = schedule::schedule_for_windows(song, s.to_analysis_settings(), windows, margin_ms);
     out["chart"] = a.chart;
     out["chartmode"] = s.chartmode_key();
     out["path_source"] = json{{"file", a.path}, {"index", a.index}};
@@ -991,6 +1003,7 @@ int main() {
             else if (k == "--depth-mode") a.depth_mode = next();
             else if (k == "--depth") a.depth = setting_flag_number(k, next());
             else if (k == "--efill") a.efill = next();
+            else if (k == "--margin") a.margin = next();
             else if (k == "--speed") a.speed = next();
             else if (k == "--safe-paths") a.safe_paths = true;
             else if (k == "--acts") a.acts = next();

@@ -173,6 +173,42 @@ TEST_CASE("play_message carries the schedule's band, aim, window and order: a co
     check_carried(doc, ch_host::press_plan(doc, path));
 }
 
+// The schedule `hydra_replay schedule` wrote for the probe chart Trippin SP
+// Spike, kept beside these tests: its activation at tick 34944 needs the early
+// hit, so its ready chord's presses carry rule early_fill
+// (tools/replay_schedule.h owns when and where).
+static std::string early_fill_schedule() {
+    return hydra::join_folder(
+        hydra::join_folder(hydra::join_folder(hydra::parent_folder(CH_RUN_LIMITS_JSON), "tests"), "data"),
+        "early_fill_schedule.json");
+}
+
+TEST_CASE("play_message carries an early_fill press as the file writes it: its aim and band, and its rule") {
+    const std::string path = early_fill_schedule();
+    REQUIRE_MESSAGE(fs::exists(hydra::os_path(path)), "missing kept schedule " << path);
+    const json doc = ch_host::read_json(path);
+    const std::vector<ch_host::PlanPress> plan = ch_host::press_plan(doc, path);
+    // Every press of the file is in the plan once, with its band, window,
+    // aim and order link: an early_fill press is neither dropped nor re-timed.
+    check_carried(doc, plan);
+
+    std::map<int, double> chord_ms;
+    for (const json& c : doc["chords"]) chord_ms[c["index"].get<int>()] = c["ms"].get<double>();
+    std::size_t early = 0;
+    for (const ch_host::PlanPress& p : plan) {
+        const json& file = doc["presses"][p.file_place];
+        if (file["rule"].get<std::string>() != "early_fill") continue;
+        ++early;
+        INFO("file entry " << p.file_place << ", chord " << p.chord);
+        CHECK(p.rule == "early_fill");
+        const json e = ch_host::entry_fields(p);
+        REQUIRE(!file["aim_ms"].is_null());
+        CHECK(e["at_ms"].get<double>() == chord_ms.at(file["chord"].get<int>()) + file["aim_ms"].get<double>());
+        CHECK(e["band"] == file["band"]);
+    }
+    CHECK(early > 0);
+}
+
 TEST_CASE("every kit fact and run limit names its source") {
     const json facts = ch_host::read_json(CH_KIT_FACTS_JSON);
     REQUIRE(!facts["facts"].empty());

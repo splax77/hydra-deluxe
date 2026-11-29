@@ -14,8 +14,10 @@
 // (TM-43 and TM-56 on docs/clone-hero/03-timing.md). Every press time in the
 // file is the time the press should be judged, with the band it may be judged
 // in; when to send it so the game judges it then is the player's, from the
-// frame step it measures. The schedule keeps no millisecond constant of its
-// own.
+// frame step it measures. The schedule keeps one millisecond constant of its
+// own, the default squeeze margin (kDefaultMarginMs below), whose value is the
+// user's ruling; the margin a schedule applies is its caller's argument, and
+// every other time is an engine answer.
 //
 // Only hydra_replay and its tests read this. Nothing under src/ includes it,
 // so no Hydra screen reads the player's constants.
@@ -25,6 +27,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -80,6 +83,46 @@ using hydra::SqueezeJudgeTimes;
 using hydra::SqueezeSplit;
 using hydra::window_band;
 
+// ---- the margin --------------------------------------------------------------
+// The margin a squeeze press keeps past each real limit it depends on: its
+// Star Power end, its own window's edges, and the opening of every earlier
+// chord's window (first_judge_ms, TM-50's walk exit). It is added past those
+// limits only, never trimmed off every band edge. schedule_json takes it as an
+// argument and writes it as "margin_ms"; `hydra_replay schedule --margin`
+// sets it (margin_from_flag).
+//
+// The default is the user's ruling, filed in docs/agents/rulings/clone-hero.md:
+// "for the squeeze window, i will allow one arbitrary number - aim for a 5ms
+// safety margin" and "i asked for a safety margin of 5ms. that means 5ms on top
+// of whatever the squeeze already calls for." The user then asked for it as a
+// setting, 5 ms when not given.
+inline constexpr double kDefaultMarginMs = 5.0;
+
+// The stop schedule_json throws when a press cannot be the margin clear of
+// both of its limits (replay_schedule.cpp, "the margin"). It is a
+// std::runtime_error with the same plain line as every other stop, and it
+// also names the chord (ReplayChord::index) and the two limits the press
+// falls between, so a caller tells this stop from the others by its type,
+// not by reading the line.
+struct MarginStop : std::runtime_error {
+    MarginStop(const std::string& line, int chord_index, double first_ms, double last_ms)
+        : std::runtime_error(line), chord_index(chord_index), first_ms(first_ms), last_ms(last_ms) {}
+    int chord_index;
+    double first_ms;  // the earlier limit: where the press can first be judged or first reach its note
+    double last_ms;   // the later limit: its window's back edge, or the end it must be judged by
+};
+
+// The stop schedule_json throws when the margin is 0 and an activation's own
+// fill needs the ready note hit early: the press would aim on the fill's
+// deadline, where the fill no longer appears (FL-19 on
+// docs/clone-hero/04-fills.md). A std::runtime_error with the same plain
+// line as every other stop, naming the ready chord (ReplayChord::index), so a
+// caller tells it from the others by its type.
+struct EarlyFillNoRoom : std::runtime_error {
+    EarlyFillNoRoom(const std::string& line, int chord_index) : std::runtime_error(line), chord_index(chord_index) {}
+    int chord_index;
+};
+
 // A band as the file writes it: "from_ms", "to_ms", "from_strict".
 nlohmann::json band_json(const Band& band);
 
@@ -124,14 +167,21 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 // Activation::window_end_tick), the point the meter reached the activation
 // level (Activation::sp_ready_tick), every SP-end step with its anchor
 // (Activation::end_anchor_tick) and every squeeze with its own end, anchor,
-// stored ratios and steady spans. Throws std::runtime_error with a plain line
+// stored ratios and steady spans, and "early_fill": the figure at its own fill
+// (Activation::own_fill_e_offset), whether that fill needs the ready note hit
+// early (early_fill_needs_timing) and the chord on the ready tick, or null.
+// Throws std::runtime_error with a plain line
 // when the record lacks a fact the schedule needs; nothing is worked out
 // again. `chords` names each chord in the file by its place (chord_times).
 nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, const SongTiming& timing);
 
 // The whole schedule for one path: "constants", "activations", "chords",
 // "squeezes" inside each activation (each with its split and "feasible"), and
-// "presses" in chart order. Each activation carries "clamp_tick",
+// "presses" in chart order, and "margin_ms", the `margin_ms` it applied. A
+// press near a Star Power end then takes that margin past the real limits it
+// depends on, and on one pad the press that does not carry the margin gives
+// up its aim where two aims would break chart order; the rule is in
+// replay_schedule.cpp, "the margin". Each activation carries "clamp_tick",
 // Activation::clamp_tick, or null. Each chord's gems carry "pad", the gem's
 // lane_bit (core/model.h), the one answer to which pad it is. A press timed
 // from an end names the activation ("timed_from_end"). Every press row's
@@ -144,24 +194,37 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // carries "safe_ms", Hydra's safe sum, and "feasible" from it; a squeeze that
 // is not feasible throws, naming its chord, its anchor and the sum. A declined
 // chord whose "kept_gems" is empty has nothing of its own to send, so it gets
-// no press of its own (D354 item 1). Every declined chord gets one more press
+// no press of its own (D354 item 1). The ready chord of an activation whose
+// "early_fill" needs the early hit gets rule "early_fill" on every gem: band
+// from its window's front to the fill's deadline, aim `margin_ms` before that
+// deadline. It throws naming the chord when no chord is on the ready tick,
+// when another rule times that chord too, when `margin_ms` is 0
+// (EarlyFillNoRoom), or when the
+// press could make a passed fill whose gem is kept appear. Every declined chord gets one more press
 // after its own, rule "skip_fill": no gems, aim and band from its chord's
 // window_band, and one pad, written as "pad" (lane_bit), "color" and "cymbal",
 // on no gem of a chord whose window is open at the chord's time. A declined
 // chord with no such pad, or whose window overlaps another activation gem's
-// window, throws naming the chords. Throws std::runtime_error naming the chord on every case
+// window, throws naming the chords. A press that cannot keep the margin clear
+// of both its limits throws MarginStop. Throws std::runtime_error naming the chord on every case
 // with no engine owner, and when the planned presses break chart order on a
 // pad (pad_press_order_failure). `replay` is replay_path over the same path's
 // windows. `rules` are the rules the path was priced under: a squeeze-out's
 // late press holds the gems they pay outside (sqout_late_notes).
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
-                             const ReplayResult& replay, const core::Rules& rules);
+                             const ReplayResult& replay, const core::Rules& rules, double margin_ms);
 
 // ---- the command's refusals ------------------------------------------------
 
 // The line `hydra_replay schedule` refuses with when it was given no --path,
 // or unset when it was.
 std::optional<std::string> path_flag_refusal(const std::string& path_file);
+
+// The margin `hydra_replay schedule --margin` names, in played ms: no flag
+// (`flag` unset) gives kDefaultMarginMs, and a whole number of 0 or more, read
+// by app::parse_whole_number, gives that number. Anything else throws
+// std::runtime_error with a line naming --margin.
+double margin_from_flag(const std::optional<std::string>& flag);
 
 // The line it refuses with when the dump `doc` (read from `path_file`) holds
 // no path to plan, or unset when it holds one.
@@ -174,8 +237,9 @@ std::optional<std::string> no_path_refusal(const nlohmann::json& doc, const std:
 // schedule_json stops. The rules are `settings.rules`, the ones the search
 // and the replay price under. The file adds "speed_percent", the speed `song`
 // is timed at (Song::speed_percent), and "safe_paths", `settings.safe_paths`.
+// `margin_ms` goes to schedule_json unchanged.
 nlohmann::json schedule_for_windows(const Song& song, const SearchSettings& settings,
-                                    const std::vector<ReplayWindow>& windows);
+                                    const std::vector<ReplayWindow>& windows, double margin_ms);
 
 }  // namespace hydra::schedule
 
