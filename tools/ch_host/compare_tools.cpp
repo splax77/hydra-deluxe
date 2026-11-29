@@ -69,10 +69,14 @@ std::string compare(const json& args) {
 
     const std::string replay = hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), game_files::kReplayExe);
     try {
-        return game_files::run_program(replay, command, "REPLAY_CAP_S");
+        // A passing run exits 0 and a failed run 1 (tools/replay_ch_compare.h);
+        // either way its lines are the answer, printed as they came. Any other
+        // code, a refusal among them, is named with the lines.
+        const game_files::ProgramRun run = game_files::run_program_exit(replay, command, "REPLAY_CAP_S");
+        if (run.exit_code == 0 || run.exit_code == 1) return run.said;
+        return "hydra_replay ch-compare exited " + std::to_string(run.exit_code) + ": " + run.said;
     } catch (const std::exception& e) {
-        // A failed run exits 1 and a refusal 2; run_program's text holds the
-        // exit code and every line the command printed.
+        // It could not start, or its cap passed first.
         return e.what();
     }
 }

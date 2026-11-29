@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -50,9 +51,10 @@ std::string g_text(double v) {
     return buf;
 }
 
-const char* const kAmountCol = "sp_amount_u64";
-const char* const kMaxCol = "sp_max_u64";
-const char* const kHalfCol = "sp_half_u64";
+namespace wcol = ch_machine::watch_col;
+const char* const kAmountCol = wcol::kAmount;
+const char* const kMaxCol = wcol::kMax;
+const char* const kHalfCol = wcol::kHalf;
 
 std::string half_text(const WatchRow& row) {
     return row.half ? std::to_string(*row.half) : std::string("none (the watch file has no ") + kHalfCol + " column)";
@@ -83,10 +85,8 @@ double parse_real(const std::string& cell, const std::string& path, const std::s
 }  // namespace
 
 const std::vector<std::string>& watch_columns() {
-    static const std::vector<std::string> columns = {
-        "wall_s",         "clock_s",        "score",         "sp_amount_u32",  kAmountCol, "sp_max_u32",
-        kMaxCol,          kHalfCol,         "sp_active_byte", "sp_active_u32", "sp_mult_byte", "sp_mult_u32",
-        "sp_end_s",       "sp_overflow_u32", "round_start_s", "audio_s",       "raw_s",      "corr_s"};
+    static const std::vector<std::string> columns(std::begin(ch_machine::kWatchColumns),
+                                                  std::end(ch_machine::kWatchColumns));
     return columns;
 }
 
@@ -165,7 +165,7 @@ std::vector<WatchRow> load_watch_rows(const std::string& path) {
     for (std::size_t i = 0; i < header.size(); ++i) at[header[i]] = i;
     // The columns an older watch file may lack (overlay_logs.py's late
     // groups): the game's half and the clock object's three.
-    const std::vector<std::string> late = {kHalfCol, "audio_s", "raw_s", "corr_s"};
+    const std::vector<std::string> late = {kHalfCol, wcol::kAudioS, wcol::kRawS, wcol::kCorrS};
     auto is_late = [&](const std::string& col) { return std::find(late.begin(), late.end(), col) != late.end(); };
     std::vector<std::string> missing;
     for (const std::string& col : watch_columns()) {
@@ -196,30 +196,30 @@ std::vector<WatchRow> load_watch_rows(const std::string& path) {
             return parse_real(cell(col), path, col);
         };
         WatchRow r;
-        r.wall_s = parse_real(cell("wall_s"), path, "wall_s");
-        r.clock_s = parse_real(cell("clock_s"), path, "clock_s");
-        r.score = u32("score");
-        r.amount_u32 = u32("sp_amount_u32");
+        r.wall_s = parse_real(cell(wcol::kWallS), path, wcol::kWallS);
+        r.clock_s = parse_real(cell(wcol::kClockS), path, wcol::kClockS);
+        r.score = u32(wcol::kScore);
+        r.amount_u32 = u32(wcol::kAmountU32);
         r.amount = parse_uint(cell(kAmountCol), path, kAmountCol);
-        r.max_u32 = u32("sp_max_u32");
+        r.max_u32 = u32(wcol::kMaxU32);
         r.max = parse_uint(cell(kMaxCol), path, kMaxCol);
         if (has_half && !cell(kHalfCol).empty()) r.half = parse_uint(cell(kHalfCol), path, kHalfCol);
-        r.active = u32("sp_active_byte");
-        r.active_u32 = u32("sp_active_u32");
-        r.mult_byte = u32("sp_mult_byte");
-        r.multiplier = u32("sp_mult_u32");
-        r.end_s = parse_real(cell("sp_end_s"), path, "sp_end_s");
-        r.overflow = u32("sp_overflow_u32");
-        r.round_start_s = parse_real(cell("round_start_s"), path, "round_start_s");
-        r.audio_s = clock_field("audio_s");
-        r.raw_s = clock_field("raw_s");
-        r.corr_s = clock_field("corr_s");
+        r.active = u32(wcol::kActive);
+        r.active_u32 = u32(wcol::kActiveU32);
+        r.mult_byte = u32(wcol::kMultByte);
+        r.multiplier = u32(wcol::kMult);
+        r.end_s = parse_real(cell(wcol::kEndS), path, wcol::kEndS);
+        r.overflow = u32(wcol::kOverflow);
+        r.round_start_s = parse_real(cell(wcol::kRoundStartS), path, wcol::kRoundStartS);
+        r.audio_s = clock_field(wcol::kAudioS);
+        r.raw_s = clock_field(wcol::kRawS);
+        r.corr_s = clock_field(wcol::kCorrS);
         rows.push_back(r);
     }
     return rows;
 }
 
-bool game_ready(const WatchRow& row) { return row.half && *row.half <= row.amount; }
+bool game_ready(const WatchRow& row) { return row.half && ch_machine::sp_amount_ready(*row.half, row.amount); }
 
 bool is_active(const WatchRow& row) { return ch_machine::sp_flag_set(row.active); }
 

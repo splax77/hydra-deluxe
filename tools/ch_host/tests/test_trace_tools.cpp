@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "ch_test_child.h"
+#include "game_files.h"
 #include "method_watch.h"
 #include "run_limits.h"
 #include "run_state.h"
@@ -106,6 +107,52 @@ TEST_CASE("song_notes names the manifest and the score file when it has neither"
             CHECK(what.find(score ? "no score JSON at " + *score : std::string("no score JSON was given")) !=
                   std::string::npos);
         }
+    }
+}
+
+TEST_CASE("score_notes refuses a score file whose chord has no index, naming the file and the chord") {
+    const std::string folder = case_folder("score_notes_no_index");
+    json written = json::parse(hydra::read_file_text(made_score(folder)));
+    REQUIRE_FALSE(written["chords"].empty());
+    written["chords"][0].erase("index");
+    const std::string broken = join_folder(folder, "no-index.json");
+    {
+        std::ofstream out(hydra::os_path(broken), std::ios::binary);
+        out << written.dump();
+    }
+    try {
+        score_notes(broken);
+        FAIL("a chord with no index was read");
+    } catch (const std::runtime_error& e) {
+        const std::string what = e.what();
+        CHECK(what.find(broken) != std::string::npos);
+        CHECK(what.find(written["chords"][0].dump()) != std::string::npos);
+    }
+}
+
+TEST_CASE("run_program_exit gives a program's lines and exit code; run_program throws on a non-zero one") {
+    const std::string trace_log = kept_file(kRun, "trace-wm-args.jsonl");
+    const std::string manifest = join_folder(kept_file(kRun, "Window Map"), "manifest.json");
+
+    const std::vector<std::string> counted = {"ch-note-counts", "--trace", trace_log, "--manifest", manifest};
+    const game_files::ProgramRun ok = game_files::run_program_exit(HYDRA_REPLAY_EXE, counted, "REPLAY_CAP_S");
+    CHECK(ok.exit_code == 0);
+    CHECK_FALSE(ok.said.empty());
+    CHECK(game_files::run_program(HYDRA_REPLAY_EXE, counted, "REPLAY_CAP_S") == ok.said);
+
+    // Neither --manifest nor --score: hydra_replay refuses it with a non-zero
+    // exit, and run_program_exit hands that back rather than throwing.
+    const std::vector<std::string> refused = {"ch-note-counts", "--trace", trace_log};
+    const game_files::ProgramRun no = game_files::run_program_exit(HYDRA_REPLAY_EXE, refused, "REPLAY_CAP_S");
+    CHECK(no.exit_code != 0);
+    CHECK(no.said.find("--manifest") != std::string::npos);
+    try {
+        game_files::run_program(HYDRA_REPLAY_EXE, refused, "REPLAY_CAP_S");
+        FAIL("run_program returned for a non-zero exit");
+    } catch (const std::runtime_error& e) {
+        const std::string what = e.what();
+        CHECK(what.find(" exited " + std::to_string(no.exit_code) + ": ") != std::string::npos);
+        CHECK(what.find("--manifest") != std::string::npos);
     }
 }
 

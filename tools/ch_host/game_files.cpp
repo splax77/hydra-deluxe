@@ -286,12 +286,35 @@ void run_reg(const std::vector<std::string>& args) {
     run_program(hydra::wide_to_utf8(reg_exe()), args, "REG_CAP_S");
 }
 
-std::string run_program(const std::string& program, const std::vector<std::string>& args,
-                        const std::string& cap_name) {
+namespace {
+
+std::vector<std::wstring> wide_list(const std::vector<std::string>& args) {
     std::vector<std::wstring> wide_args;
     for (const std::string& a : args) wide_args.push_back(hydra::utf8_to_wide(a));
+    return wide_args;
+}
+
+// The command line as the errors name it.
+std::string command_text(const std::wstring& exe, const std::vector<std::wstring>& wide_args) {
+    return hydra::wide_to_utf8(hydra::app::command_line(exe, wide_args));
+}
+
+}  // namespace
+
+std::string run_program(const std::string& program, const std::vector<std::string>& args,
+                        const std::string& cap_name) {
+    const ProgramRun run = run_program_exit(program, args, cap_name);
+    if (run.exit_code != 0)
+        throw std::runtime_error(command_text(hydra::win32_path(program), wide_list(args)) + " exited " +
+                                 std::to_string(run.exit_code) + ": " + strip(run.said));
+    return run.said;
+}
+
+ProgramRun run_program_exit(const std::string& program, const std::vector<std::string>& args,
+                            const std::string& cap_name) {
+    const std::vector<std::wstring> wide_args = wide_list(args);
     const std::wstring exe = hydra::win32_path(program);
-    const std::string command = hydra::wide_to_utf8(hydra::app::command_line(exe, wide_args));
+    const std::string command = command_text(exe, wide_args);
 
     // Its output and error share one pipe; its input is a pipe already
     // closed, so a prompt reads nothing.
@@ -356,8 +379,7 @@ std::string run_program(const std::string& program, const std::vector<std::strin
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hProcess);
     if (result.capped()) throw std::runtime_error(command + " did not finish: " + result.cap_line());
-    if (code != 0) throw std::runtime_error(command + " exited " + std::to_string(code) + ": " + strip(said));
-    return said;
+    return ProgramRun{said, code};
 }
 
 namespace {

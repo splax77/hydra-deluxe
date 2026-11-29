@@ -478,6 +478,25 @@ TEST_CASE("ch-note-counts refuses both --manifest and --score, and neither, with
     CHECK(holds(neither.lines.back(), "exactly one of --manifest"));
 }
 
+TEST_CASE("ch-note-counts refuses a score file whose chord has no ms, naming the file, with exit 2") {
+    // The kept probe song's own score file, with its first chord's time taken out.
+    const testtemp::ScopedFile score("ch_note_counts_no_ms", ".json");
+    const std::string chart = l3_file("Window Map/notes.chart");
+    const std::string cmd = std::string("\"\"") + HYDRA_REPLAY_EXE + "\" score --chart \"" + chart + "\" --out \"" +
+                            score.path + "\"\"";
+    REQUIRE(std::system(cmd.c_str()) == 0);
+    json written = json::parse(read_file_text(score.path));
+    REQUIRE_FALSE(written.at("chords").empty());
+    written["chords"][0].erase("ms");
+    std::ofstream(score.path, std::ios::trunc) << written.dump();
+
+    const Ran r = run(ch_compare::run_ch_note_counts,
+                      {"hydra_replay", "ch-note-counts", "--trace", l3_file("trace-wm-args.jsonl"), "--score", score.path});
+    CHECK(r.code == 2);
+    CHECK(holds(r.lines.back(), score.path));
+    CHECK(holds(r.lines.back(), "`ms`"));
+}
+
 TEST_CASE("ch-note-counts refuses a missing flag and an unreadable trace with exit 2") {
     const std::string manifest = l3_file("Window Map/manifest.json");
     const Ran no_trace = run(ch_compare::run_ch_note_counts, {"hydra_replay", "ch-note-counts", "--manifest", manifest});

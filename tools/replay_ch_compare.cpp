@@ -18,9 +18,13 @@
 #include "core/timing.h"
 #include "core/unknown_option.h"
 #include "core/winstr.h"
+#include "ch_machine/note_files.h"
 #include "ch_machine/watch_activations.h"
 
 namespace hydra::ch_compare {
+
+// The watch file's column names (ch_machine/watch_activations.h owns them).
+namespace wcol = ch_machine::watch_col;
 
 namespace {
 
@@ -284,7 +288,7 @@ std::optional<FirstPress> landing_chord(const std::vector<FirstPress>& firsts, d
 }
 
 std::vector<GameActivation> game_activations(const CsvTable& watch) {
-    const size_t flag_col = watch.column("sp_active_byte");
+    const size_t flag_col = watch.column(wcol::kActive);
     auto active = [&](size_t r) { return ch_machine::sp_flag_set(cell_whole(watch, r, flag_col)); };
     std::vector<GameActivation> found;
     for (const ch_machine::ActivationRows& run : ch_machine::activation_rows(watch.rows.size(), active)) {
@@ -298,7 +302,7 @@ std::vector<GameActivation> game_activations(const CsvTable& watch) {
 }
 
 double watch_clock_ms(const CsvTable& watch, size_t row) {
-    return cell_real(watch, row, watch.column("clock_s")) * 1000.0;
+    return cell_real(watch, row, watch.column(wcol::kClockS)) * 1000.0;
 }
 
 int path_number(int index) { return index + 1; }
@@ -479,13 +483,13 @@ int ch_compare(const std::vector<std::string>& args, std::ostream& out) {
 // docs/clone-hero/05-star-power.md): the flag clear and the amount at or past
 // the game's half of the meter.
 std::vector<bool> game_ready_rows(const CsvTable& w) {
-    const size_t flag_col = w.column("sp_active_byte");
-    const size_t half_col = w.column("sp_half_u64");
-    const size_t amount_col = w.column("sp_amount_u64");
+    const size_t flag_col = w.column(wcol::kActive);
+    const size_t half_col = w.column(wcol::kHalf);
+    const size_t amount_col = w.column(wcol::kAmount);
     std::vector<bool> out(w.rows.size());
     for (size_t r = 0; r < w.rows.size(); ++r)
         out[r] = !ch_machine::sp_flag_set(cell_whole(w, r, flag_col)) &&
-                 cell_whole(w, r, half_col) <= cell_whole(w, r, amount_col);
+                 ch_machine::sp_amount_ready(cell_whole(w, r, half_col), cell_whole(w, r, amount_col));
     return out;
 }
 
@@ -555,8 +559,8 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
     const std::vector<GameActivation> game = game_activations(watch);
     std::vector<double> clocks(watch.rows.size());
     for (size_t r = 0; r < watch.rows.size(); ++r) clocks[r] = watch_clock_ms(watch, r);
-    const size_t mult_col = watch.column("sp_mult_u32");
-    const size_t end_col = watch.column("sp_end_s");
+    const size_t mult_col = watch.column(wcol::kMult);
+    const size_t end_col = watch.column(wcol::kEndS);
     out << "activations: game " << game.size() << " (" << watch_path << "), Hydra " << hydra_acts.size()
         << " (" << score_path << ")\n";
 
@@ -632,8 +636,8 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
     // The ready lines: for each of Hydra's activations, its ready point from
     // the schedule beside the first row the game was ready, between the
     // chord of the activation before it (or the song's start) and its own.
-    const size_t amount_col = watch.column("sp_amount_u64");
-    const size_t half_col = watch.column("sp_half_u64");
+    const size_t amount_col = watch.column(wcol::kAmount);
+    const size_t half_col = watch.column(wcol::kHalf);
     const std::vector<bool> ready_rows = game_ready_rows(watch);
     double since_ms = 0.0;
     for (size_t k = 0; k < acts.size(); ++k) {
@@ -656,8 +660,8 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
             if (ready_rows[r]) { first_ready = r; break; }
         }
         if (first_ready)
-            out << "the game first ready at " << ms_text(clocks[*first_ready]) << " (sp_amount_u64 "
-                << watch.rows[*first_ready][amount_col] << ", sp_half_u64 " << watch.rows[*first_ready][half_col]
+            out << "the game first ready at " << ms_text(clocks[*first_ready]) << " (" << wcol::kAmount << " "
+                << watch.rows[*first_ready][amount_col] << ", " << wcol::kHalf << " " << watch.rows[*first_ready][half_col]
                 << ")\n";
         else
             out << "the game was not ready before its chord\n";
@@ -810,34 +814,33 @@ std::vector<double> trace_call_ms(const std::string& path) {
     return out;
 }
 
-// The note times of a probe song's manifest.json, in ms (probe_songs.manifest
-// owns the shape: a `notes` list of `index` and `time_ms`).
-std::vector<double> manifest_note_ms(const std::string& path) {
-    const json manifest = read_json(path);
-    if (!manifest.is_object() || !manifest.contains("notes") || !manifest["notes"].is_array())
-        throw Refused(path + " holds no `notes` list");
+// The times of a note list, in ms, in list order.
+std::vector<double> note_ms(const std::vector<ch_machine::FileNote>& notes) {
     std::vector<double> out;
-    for (const json& n : manifest["notes"]) {
-        if (!n.is_object() || !n.contains("time_ms") || !n["time_ms"].is_number())
-            throw Refused(path + " has a note without a numeric `time_ms`: " + n.dump());
-        out.push_back(n["time_ms"].get<double>());
-    }
+    for (const ch_machine::FileNote& n : notes) out.push_back(n.ms);
     return out;
 }
 
+// The note times of a probe song's manifest.json, in ms (ch_machine/note_files.h
+// reads the list).
+std::vector<double> manifest_note_ms(const std::string& path) {
+    const json manifest = read_json(path);
+    try {
+        return note_ms(ch_machine::manifest_notes(manifest, path, ch_machine::NoteIndex::optional));
+    } catch (const ch_machine::NoteFileError& e) {
+        throw Refused(e.what());
+    }
+}
+
 // The chord times of a `hydra_replay score` file, in ms, one note per chord
-// (tools/replay.cpp writes the `chords` list, each with its `ms`).
+// (ch_machine/note_files.h reads the list).
 std::vector<double> score_note_ms(const std::string& path) {
     const json score = read_json(path);
-    const json& chords = field(score, "chords", path);
-    if (!chords.is_array()) throw Refused(path + ": \"chords\" is not a list");
-    std::vector<double> out;
-    for (const json& c : chords) {
-        const json& ms = field(c, "ms", path);
-        if (!ms.is_number()) throw Refused(path + " has a chord whose \"ms\" is not a number: " + c.dump());
-        out.push_back(ms.get<double>());
+    try {
+        return note_ms(ch_machine::score_chords(score, path, ch_machine::NoteIndex::optional));
+    } catch (const ch_machine::NoteFileError& e) {
+        throw Refused(e.what());
     }
-    return out;
 }
 
 // Whether any of `others` lies within the note window's back edge of `t`,
