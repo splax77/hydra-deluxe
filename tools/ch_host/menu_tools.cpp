@@ -26,6 +26,7 @@
 #include "core/winstr.h"
 #include "json.hpp"
 #include "kit_tools.h"
+#include "menu_tools.h"
 #include "play_message.h"
 #include "read_tools.h"
 #include "run_limits.h"

@@ -41,6 +41,13 @@ struct AttachFacts {
     std::optional<std::uint64_t> engine;  // the live engine object, once found
 };
 
+// ch_attach whole, its reply as the tool gives it. ch_run_chart's attach part
+// calls it and then asks state_attached() whether it attached.
+std::string attach();
+
+// The built state agent ch_attach loads, for a run's builds record.
+std::string state_agent_path();
+
 // Whether the state agent is attached and its session is alive.
 bool state_attached();
 

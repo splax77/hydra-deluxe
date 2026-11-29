@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -17,7 +18,9 @@
 #include "core/winstr.h"
 #include "doctest.h"
 #include "json.hpp"
+#include "menu_tools.h"
 #include "play_message.h"
+#include "play_tools.h"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -242,4 +245,103 @@ TEST_CASE("the logs a play writes have the kept run R1's columns") {
         REQUIRE(!kept.empty());
         CHECK(first_line(written) == kept);
     }
+}
+
+// ---- ch_run_chart's pieces (play_tools.h), on the kept run R1 ----------------
+
+// The first `send` payload of the kept kit log that `want` takes.
+json kept_reply(const std::function<bool(const json&)>& want) {
+    std::ifstream in(hydra::os_path(r1("kit-1.jsonl")), std::ios::binary);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.find("\"send\"") == std::string::npos) continue;
+        const json entry = json::parse(line, nullptr, false);
+        if (entry.is_discarded() || entry.value("type", "") != "send" || !entry.contains("payload")) continue;
+        if (want(entry["payload"])) return entry["payload"];
+    }
+    FAIL("the kept kit log holds no such reply");
+    return json();
+}
+
+json miss_block() {
+    std::ifstream in(hydra::os_path(std::string(CH_MCP_DATA_DIR) + "/miss_trace.json"), std::ios::binary);
+    return json::parse(in);
+}
+
+std::size_t data_rows(const std::string& path) {
+    std::ifstream in(hydra::os_path(path), std::ios::binary);
+    std::string line;
+    std::size_t n = 0;
+    std::getline(in, line);  // the header
+    while (std::getline(in, line))
+        if (!line.empty() && line != "\r") ++n;
+    return n;
+}
+
+TEST_CASE("the kept run R1's schedule names its song folder: the folder its chart file is in") {
+    const json schedule = ch_host::read_json(r1("schedule.json"));
+    const std::string folder = ch_host::schedule_chart_folder(schedule, r1("schedule.json"));
+    const fs::path chart = fs::u8path(schedule["chart"].get<std::string>());
+    CHECK(fs::equivalent(hydra::os_path(fs::u8path(folder) / chart.filename()), hydra::os_path(chart)));
+    CHECK(ch_host::menu::same_folder(folder, folder + "/"));
+    json relative = schedule;
+    relative["chart"] = chart.filename().u8string();
+    CHECK_THROWS_AS(ch_host::schedule_chart_folder(relative, "schedule.json"), ch_host::PlayRefused);
+    relative.erase("chart");
+    CHECK_THROWS_AS(ch_host::schedule_chart_folder(relative, "schedule.json"), ch_host::PlayRefused);
+}
+
+TEST_CASE("the kept run R1's trace start replies are hooked; other columns are refused") {
+    const json miss = kept_reply([](const json& p) { return p.contains("hooked") && p["hooked"].is_string(); });
+    const ch_host::TraceStarted m = ch_host::miss_trace_started(miss);
+    CHECK(m.hooked);
+    CHECK(m.text.find(miss["hooked"].get<std::string>()) != std::string::npos);
+    const json hit = kept_reply([](const json& p) { return p.contains("hooked") && p["hooked"].is_object(); });
+    const ch_host::TraceStarted h = ch_host::hit_trace_started(hit);
+    CHECK(h.hooked);
+    for (const auto& [kind, where] : hit["hooked"].items()) CHECK(h.text.find(where.get<std::string>()) != std::string::npos);
+    // Each reply's columns are the other trace's, so each check refuses them.
+    CHECK_FALSE(ch_host::miss_trace_started(hit).hooked);
+    CHECK_FALSE(ch_host::hit_trace_started(miss).hooked);
+}
+
+TEST_CASE("the hit trace's start message carries miss_trace.json's note block and the run's addresses") {
+    const json block = miss_block();
+    const json msg = ch_host::hit_trace_start_message(json::object(), block, 0x1000, 0x1100);
+    for (const auto& [key, value] : msg["note"].items()) CHECK(block.at(key) == value);
+    CHECK(msg["engine_addr"] == 0x1000);
+    CHECK(msg["clock_addr"] == 0x1100);
+    const json miss = ch_host::miss_trace_start_message(block, 0x1000, 0x1100);
+    CHECK(miss["block"] == block);
+}
+
+TEST_CASE("the kept run R1's miss and hit trace stop replies write one CSV row per call") {
+    const fs::path dir = scratch("traces");
+    const json miss = kept_reply([](const json& p) { return p.contains("stopped") && p.contains("rows"); });
+    const std::string misses = (dir / "misses.csv").u8string();
+    fs::remove(hydra::os_path(misses));
+    const std::string miss_said = ch_host::miss_trace_end(miss, miss_block(), misses);
+    INFO(miss_said);
+    REQUIRE(fs::exists(hydra::os_path(misses)));
+    CHECK(data_rows(misses) == miss["rows"].size());
+    CHECK(first_line(misses) == first_line(r1("misses-1.csv")));
+
+    const json hit = kept_reply([](const json& p) { return p.contains("stopped") && p.contains("kinds"); });
+    const std::string hits = (dir / "hits.csv").u8string();
+    fs::remove(hydra::os_path(hits));
+    const std::string hit_said = ch_host::hit_trace_end(hit, hits);
+    INFO(hit_said);
+    REQUIRE(fs::exists(hydra::os_path(hits)));
+    std::size_t calls = 0;
+    for (const auto& [kind, rows] : hit["kinds"].items()) calls += rows["rows"].size();
+    CHECK(data_rows(hits) == calls);
+
+    // A reply with no trace in writes no file.
+    const std::string none = (dir / "none.csv").u8string();
+    fs::remove(hydra::os_path(none));
+    json gone = miss;
+    gone["stopped"] = false;
+    const std::string gone_said = ch_host::miss_trace_end(gone, miss_block(), none);
+    INFO(gone_said);
+    CHECK_FALSE(fs::exists(hydra::os_path(none)));
 }

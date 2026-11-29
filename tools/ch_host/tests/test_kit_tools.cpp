@@ -12,6 +12,7 @@
 #include "ch_test_child.h"
 #include "kit_tools.h"
 #include "play_message.h"
+#include "play_tools.h"
 
 using namespace ch_test;
 namespace kit = ch_host::kit;
@@ -305,4 +306,12 @@ TEST_CASE("the saved line of a reply is the agent's message byte for byte") {
     // A line written again from the parsed reply would differ: the parser
     // sorts the keys, and the agent's order is not sorted.
     CHECK(json::parse(saved[0]).dump() != saved[0]);
+}
+
+TEST_CASE("ch_kit_teardown with no kit agent attached tears nothing down and says so") {
+    // This test process attaches no kit agent and runs no play, so the
+    // teardown has nothing to take away. Its refusal while a play runs needs
+    // a running play on a live kit, which only the game can give.
+    REQUIRE_FALSE(ch_host::play_running());
+    CHECK(kit::teardown() == "no kit agent attached; nothing to tear down");
 }

@@ -111,6 +111,30 @@ PressResult press_items(const nlohmann::json& args);
 // The words the kit tools refuse with while a play session runs.
 extern const char* const kPlayRunning;
 
+// ---- the kit for another tool (ch_run_chart) ----------------------------------------
+
+// The built kit agent ch_kit_setup loads, for a run's builds record.
+std::string kit_agent_path();
+
+// What setup_for_run did: whether this call built the kit, and ch_kit_setup's
+// reply. A kit already set up is refused and left as it is, so `built` is
+// false then; a setup that failed has torn its own kit down.
+struct RunSetup {
+    bool built = false;
+    std::string text;
+};
+
+// ch_kit_setup for ch_run_chart, on `player` (none means KIT_PLAYER), ported
+// from KitTools.setup_for_run in tools/ch_mcp/kit_tools.py. It takes the kit
+// tools' lock itself. The play's cap is not taken here: the play message's
+// own cap goes with that message (play_tools.cpp's PlayPlan).
+RunSetup setup_for_run(const std::optional<std::string>& player);
+
+// ch_kit_teardown whole: refused while a play session runs (play_tools.h's
+// play_running), else the teardown's lines and the kit agent's detach. It
+// takes the kit tools' lock itself.
+std::string teardown();
+
 // ---- ch_kit_watch and ch_kit_status -----------------------------------------------
 
 // The watch message for `seconds`, with the cap the agent gives up at:

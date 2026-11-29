@@ -1183,7 +1183,7 @@ std::string setup(const std::string& player) {
     }
     ++log_count;
     LiveSessionOptions o;
-    o.agent_path = (std::filesystem::u8path(CH_AGENT_DIR) / "kit.js").u8string();
+    o.agent_path = kit_agent_path();
     o.log_path = (std::filesystem::u8path(*folder) / ("kit-" + std::to_string(log_count) + ".jsonl")).u8string();
     if (auto pid = run_state::pid()) o.target.pid = static_cast<std::uint32_t>(*pid);
     o.log_writer_cap = cap("LOG_WRITER_CAP_S");
@@ -1219,6 +1219,16 @@ std::string setup(const std::string& player) {
     }
     kit_owner::mark_ready(reply);
     return reply_text(lines);
+}
+
+// ch_kit_setup's reply for `player`; none means KIT_PLAYER. The caller holds
+// tools_lock.
+std::string setup_text(const std::optional<std::string>& player) {
+    const json facts = read_json(kit_facts_path());
+    const std::string kit_player = kit_fact(facts, "KIT_PLAYER").get<std::string>();
+    if (player)
+        return "kit player: \"" + *player + "\" as given (KIT_PLAYER is " + kit_player + ")\n" + setup(*player);
+    return setup(kit_player);
 }
 
 // A whole number and a flag from run_limits.json, by name; each throws
@@ -1417,14 +1427,11 @@ const ch_host::ToolFile kFile("kit_tools", [](ch_host::Registry& r) {
                 nullptr,
                 [](const json& args) {
                     std::lock_guard<std::mutex> g(tools_lock);
-                    const json facts = read_json(kit_facts_path());
-                    const std::string kit_player = kit_fact(facts, "KIT_PLAYER").get<std::string>();
-                    if (args.contains("player") && args["player"].is_string()) {
-                        const std::string player = args["player"].get<std::string>();
-                        return mcp::ToolResult::ok("kit player: \"" + player + "\" as given (KIT_PLAYER is " +
-                                                   kit_player + ")\n" + setup(player));
-                    }
-                    return mcp::ToolResult::ok(setup(kit_player));
+                    const std::optional<std::string> player =
+                        args.contains("player") && args["player"].is_string()
+                            ? std::optional<std::string>(args["player"].get<std::string>())
+                            : std::nullopt;
+                    return mcp::ToolResult::ok(setup_text(player));
                 }});
     r.add_tool({"ch_kit_teardown",
                 "Clear the kit's elements, remove the kit, destroy it and every placeholder, give every player "
@@ -1432,11 +1439,7 @@ const ch_host::ToolFile kFile("kit_tools", [](ch_host::Registry& r) {
                 "print each check, and detach the kit agent.",
                 {{"type", "object"}, {"properties", json::object()}},
                 nullptr,
-                [](const json&) {
-                    std::lock_guard<std::mutex> g(tools_lock);
-                    if (!kit_owner::held()) return mcp::ToolResult::ok("no kit agent attached; nothing to tear down");
-                    return mcp::ToolResult::ok(reply_text(teardown_and_detach(read_json(kit_facts_path()))));
-                }});
+                [](const json&) { return mcp::ToolResult::ok(teardown()); }});
     const json text_or_list = json::object(
         {{"anyOf", json::array({json{{"type", "string"}}, json{{"type", "array"}, {"items", json{{"type", "string"}}}}})}});
     r.add_tool({"ch_kit_press",
@@ -1512,6 +1515,24 @@ const char* const kPlayRunning = "a play session is running; call ch_play_stop f
 PressResult press_items(const json& args) {
     std::lock_guard<std::mutex> g(tools_lock);
     return press(args);
+}
+
+std::string kit_agent_path() { return (std::filesystem::u8path(CH_AGENT_DIR) / "kit.js").u8string(); }
+
+RunSetup setup_for_run(const std::optional<std::string>& player) {
+    std::lock_guard<std::mutex> g(tools_lock);
+    const bool was_ready = kit_ready();
+    RunSetup out;
+    out.text = setup_text(player);
+    out.built = !was_ready && kit_ready();
+    return out;
+}
+
+std::string teardown() {
+    std::lock_guard<std::mutex> g(tools_lock);
+    if (play_running()) return kPlayRunning;
+    if (!kit_owner::held()) return "no kit agent attached; nothing to tear down";
+    return reply_text(teardown_and_detach(read_json(kit_facts_path())));
 }
 
 }  // namespace ch_host::kit
