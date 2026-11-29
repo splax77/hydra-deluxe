@@ -69,6 +69,11 @@
       "value": 127,
       "what": "The velocity a plain gem (neither accent nor ghost) is pressed at.",
       "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: pad_axis in tools/ch_mcp/kit_tools.py presses a plain gem at the accent velocity. SC-13 on docs/clone-hero/06-scoring.md sources 127 for accents only; Q-51 on docs/clone-hero/questions.md is still open."
+    },
+    "GAME_DEFAULT_SONG_SPEED": {
+      "value": 100,
+      "what": "The song speed, in percent, of a game whose start set none: the schedule's speed_percent must equal it before a play starts in a game the host did not launch.",
+      "source": "The song speed setting's default of 100 on docs/clone-hero/03-timing.md (the rule above TM-58); TM-58: the setting is loaded from no ini file. Python: GAME_DEFAULT_SONG_SPEED in tools/ch_mcp/game_tools.py."
     }
   }
 }
