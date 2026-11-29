@@ -34,6 +34,7 @@
 
 #include "app/launch_program.h"
 #include "core/squeeze_split.h"
+#include "core/strutil.h"
 #include "core/winstr.h"
 #include "source_tree.h"
 #include "temp_util.h"
@@ -96,7 +97,7 @@ DryRun dry_run(const std::string& run, const char* out_name) {
     const std::string tail = " gems named";
     for (std::string line; std::getline(lines, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.size() <= tail.size() || line.compare(line.size() - tail.size(), tail.size(), tail) != 0) continue;
+        if (line.size() <= tail.size() || !hydra::ends_with(line, tail)) continue;
         const std::size_t colon = line.rfind(": ", line.size() - tail.size());
         REQUIRE_MESSAGE(colon != std::string::npos, "no count in " << line);
         const std::string count = line.substr(colon + 2, line.size() - tail.size() - colon - 2);
