@@ -1014,8 +1014,10 @@ set(CH_HOST_SOURCES
     tools/ch_host/waits.cpp
     tools/ch_host/session.cpp
     tools/ch_host/agent_stamp.cpp
+    tools/ch_host/menu_tools.cpp
+    tools/ch_host/trace_tools.cpp
 )
-add_executable(ch_host EXCLUDE_FROM_ALL tools/ch_host/main.cpp ${CH_HOST_SOURCES})
+add_executable(ch_hostEXCLUDE_FROM_ALL tools/ch_host/main.cpp ${CH_HOST_SOURCES})
 add_dependencies(ch_host frida_devkit)
 # SYSTEM and /NODEFAULTLIB:LIBCMT: as frida_probe, above, says.
 target_include_directories(ch_host SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
@@ -1039,6 +1041,7 @@ add_custom_command(TARGET ch_host POST_BUILD
 add_executable(ch_host_tests EXCLUDE_FROM_ALL
     tools/ch_host/tests/test_front.cpp
     tools/ch_host/tests/test_session.cpp
+    tools/ch_host/tests/test_tools.cpp
     ${CH_HOST_SOURCES}
 )
 add_dependencies(ch_host_tests frida_devkit ch_mcp ch_host)
@@ -1053,6 +1056,8 @@ target_compile_definitions(ch_host_tests PRIVATE
     CH_MCP_EXE="$<TARGET_FILE:ch_mcp>"
     CH_HOST_EXE="$<TARGET_FILE:ch_host>"
     CH_RUN_LIMITS_JSON="${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json"
+    CH_RUNS_DIR="${CMAKE_SOURCE_DIR}/testdata/ch_runs"
+    CH_MCP_DATA_DIR="${CMAKE_SOURCE_DIR}/tools/ch_mcp"
 )
 # game_files.cpp's tool registration needs main.cpp, so CH_HOST_TESTS leaves
 # it out of the test build.
