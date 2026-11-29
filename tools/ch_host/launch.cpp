@@ -101,6 +101,9 @@ Started start_minimized(const std::vector<std::string>& command, bool suspended)
     si.hStdOutput = null_out;
     si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     PROCESS_INFORMATION pi{};
+    // S6: see start_minimized in launch.h for why the foreground is locked
+    // and why a failed lock is not an error.
+    LockSetForegroundWindow(LSFW_LOCK);
     const BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE,
                                    suspended ? CREATE_SUSPENDED : 0, nullptr,
                                    folder.empty() ? nullptr : folder.c_str(), &si, &pi);

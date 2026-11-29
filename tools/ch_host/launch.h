@@ -40,6 +40,16 @@ struct Started {
 // and stdout go to NUL: the host's own stdin and stdout are the MCP channel.
 // `suspended` starts the main thread suspended. Throws std::runtime_error
 // naming the command when Windows refuses.
+//
+// A minimized start alone does not keep the window out of the front: a
+// process started by the foreground process may set the foreground window
+// (SetForegroundWindow, Remarks, on Microsoft Learn). So before the start,
+// when this host is the foreground process, it locks the foreground
+// (LockSetForegroundWindow with LSFW_LOCK), which no process can pass while it
+// holds. The lock is left in place: Windows itself lifts it when the user
+// presses ALT or clicks another window (LockSetForegroundWindow, Remarks).
+// When this host is not the foreground process the lock call fails, and the
+// program it starts has no right inherited from it either.
 Started start_minimized(const std::vector<std::string>& command, bool suspended = false);
 
 // The window of process `pid` that Windows shows the user (visible, top
