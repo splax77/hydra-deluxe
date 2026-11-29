@@ -1264,3 +1264,57 @@ TEST_CASE("hydra_batch and hydra_fillcompare import no winhttp.dll") {
         CHECK_FALSE(holds(bytes, "winhttp.dll"));
     }
 }
+
+// `hydra_replay limits` hands the Clone Hero host the engine's song speed
+// values and, for a song folder, the song facts the host needs. Each value is
+// checked against its owner, called here. The song is the first corpus chart
+// whose song.ini says Pro Drums, so that fact reads true; its notes file is
+// the one the library scan found there.
+TEST_CASE("hydra_replay limits writes the engine's speed values and the song's facts") {
+    CliSandbox box("replay_limits");
+    const fs::path replay = box.copy_tool(HYDRA_REPLAY_EXE);
+
+    const std::string bare_out = (box.dir / "limits.json").u8string();
+    const RunResult bare = run_exe(replay, {"limits", "--out", bare_out});
+    INFO("printed: " << bare.output);
+    REQUIRE(bare.exit_code == 0);
+    const nlohmann::json bare_doc = read_json_file(bare_out);
+    CHECK(bare_doc["min_speed_percent"].get<int>() == hydra::kMinSpeedPercent);
+    CHECK(bare_doc["max_speed_percent"].get<int>() == hydra::kMaxSpeedPercent);
+    CHECK(bare_doc["normal_speed_percent"].get<int>() == hydra::kNormalSpeedPercent);
+    CHECK_FALSE(bare_doc.contains("notes_file"));
+
+    std::string notes;
+    for (const std::string& p : corpus::chart_paths()) {
+        const std::string name = p.substr(p.rfind('\\') + 1);
+        if (hydra::notes_file_format(name) == hydra::ChartFormat::None) continue;
+        if (!hydra::chart_drum_keys_beside(p).pro_drums) continue;
+        notes = p;
+        break;
+    }
+    REQUIRE_MESSAGE(!notes.empty(), "no corpus chart's song.ini says Pro Drums");
+    const std::string folder = notes.substr(0, notes.rfind('\\'));
+
+    std::vector<std::string> file_names;
+    for (const hydra::DirEntry& e : hydra::list_dir(folder))
+        if (!e.is_dir) file_names.push_back(e.name);
+    const std::optional<hydra::NotesFilePick> pick = hydra::pick_notes_file(file_names);
+    REQUIRE(pick);
+    const std::string picked = hydra::join_folder(folder, file_names[pick->index]);
+    CHECK(picked == notes);
+
+    const std::string song_out = (box.dir / "limits_song.json").u8string();
+    const RunResult song = run_exe(replay, {"limits", "--song", folder, "--out", song_out});
+    INFO("printed: " << song.output);
+    REQUIRE(song.exit_code == 0);
+    const nlohmann::json doc = read_json_file(song_out);
+    CHECK(doc["min_speed_percent"].get<int>() == hydra::kMinSpeedPercent);
+    CHECK(doc["max_speed_percent"].get<int>() == hydra::kMaxSpeedPercent);
+    CHECK(doc["normal_speed_percent"].get<int>() == hydra::kNormalSpeedPercent);
+    CHECK(doc["notes_file"].get<std::string>() == picked);
+    CHECK(doc["pro_drums"].get<bool>() == hydra::chart_drum_keys_beside(picked).pro_drums);
+    CHECK(doc["pro_drums"].get<bool>());
+    const std::string hyhash = hydra::app::hash_chart_file(picked);
+    REQUIRE_FALSE(hyhash.empty());
+    CHECK(doc["hyhash"].get<std::string>() == hyhash);
+}
