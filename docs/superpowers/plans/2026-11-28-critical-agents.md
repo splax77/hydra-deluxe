@@ -312,9 +312,15 @@ Reviews: five. One fresh reviewer each for T1, T2, T3, T4 and T5.
 
    You will see: two new lines under `## Confirmed` in that file. Agents and pages may then cite them as your ruling. Nothing in Hydra changes. If you choose "Do not file", T1 still quotes the first line from the session card, as your words but not as a ruling.
 
+   **Answered 2026-11-28: "File it" for both lines.** Filed on main in commit 022068af2, dated 2026-11-22. T1 step 3a cites them as rulings.
+
 2. **Build counts: is a sourced number enough?** No gate can say which builds a plan will need before its code exists, and the hook that counted builds per plan was removed on 2026-11-24. This plan makes a build count a number with a row that cites the gate line behind each build, and the claim-checker reads it before you are asked to start. The other choice is a new plan for a tool that takes a list of files and prints the builds they call for.
 
    You will see, with this plan as it stands: a go question's build count comes with a reason for each build, such as "one build for the joined branch, and one real-app check because two tasks change files under src/ui". Nothing stops a wrong count mechanically.
+
+   **Answered 2026-11-28: "Sourced number (Recommended)".** No tool plan.
+
+3. **Rule 5 and the question gate.** The reviewer of this plan asked whether a claim-checker run after a reviewer's hand-back counts as the "checker" rule 5 rules out. **Answered 2026-11-28: "Yes, allowed (Recommended)"**: the claim-checker reads only the main session's draft question, so the review stays one review, and T4's gate covers reviewer hand-backs too.
 
 Not a question, but a change you will notice once this is built. Every new plan costs one more Sonnet scout, run beside the planner. Every question box that follows a planner's or reviewer's hand-back arrives after one Sonnet claim-checker has run. An executor or reviewer whose hand-back lacks a line is refused and hands back again, up to three times. A stop an agent reports appears on your screen as a system line.
 
