@@ -231,10 +231,11 @@ void write_csv_header(const std::string& path, const std::vector<std::string>& c
 // the exit code; prints one line saying what it wrote or why it refused.
 int play_message_command(const std::vector<std::string>& args);
 
-// `ch_host dry-run --schedule <json> --kit-log <jsonl> --frames <csv>
-// --path-index N --speed N --out <folder>`: press_schedule.ts under Node on
-// that message, frame by frame on the kept frame clock log, from its first
-// row. dry_run.cpp.
+// `ch_host dry-run --schedule <json> --kit-log <jsonl> --path-index N
+// --speed N --out <folder>` with `--frames <csv>`, `--even-step-ms <ms>` or
+// both: press_schedule.ts under Node on that message, frame by frame on each
+// list given. Returns 1 when a list names a gem not pressed as the schedule
+// asks, 2 on a refusal, else 0. dry_run.cpp.
 int dry_run_command(const std::vector<std::string>& args);
 
 }  // namespace ch_host
