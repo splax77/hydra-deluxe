@@ -178,9 +178,11 @@ std::string past_band_note(const json& ev) {
 // A frame clock value as the Python wrote it: a whole double as a whole
 // number, as JSON would have given it.
 std::string clock_text(double d) {
-    if (std::isfinite(d) && d == std::floor(d) && std::fabs(d) < 1e15)
-        return std::to_string(static_cast<long long>(d));
-    return json(d).dump();
+    // json's text of a double is the shortest one that reads back the same,
+    // with ".0" after a whole one; the Python wrote a whole one bare.
+    std::string s = json(d).dump();
+    if (s.size() > 2 && s.compare(s.size() - 2, 2, ".0") == 0) s.resize(s.size() - 2);
+    return s;
 }
 
 // The rows of one frame clock message (kit_tools.py's frame_clock_rows).
@@ -549,7 +551,7 @@ void play_body(std::shared_ptr<Play> p, std::shared_ptr<PlayPlan> pp) {
         std::lock_guard lock(p->m);
         p->error = e.what();
     }
-    const std::string frames = end_frame_clock_log(*p, plays);
+    const std::string frames = p->frame_clock_path.empty() ? std::string() : end_frame_clock_log(*p, plays);
     try {
         kit_listen({});
     } catch (const std::exception&) {
@@ -674,10 +676,13 @@ mcp::ToolResult play_chart(const json& args) {
         pp = plan_play(*schedule_json, path_index);
         for (const std::string& l : run_state::ensure_backup()) lines.push_back(l);
         if (const auto log = text_arg(args, "log")) {
+            // Whether the path as given is absolute: os_path would make a long
+            // relative one full first, so the given text is asked directly.
             p->log_path = std::filesystem::path(hydra::utf8_to_wide(*log)).is_absolute() ? *log : session_file(*log);
             write_csv_header(p->log_path, press_log_columns());
         }
-        p->frame_clock_path = session_file("frame_clock.csv");
+        // ch_play_chart writes no frame clock log, as the Python's did not;
+        // ch_run_chart is the run that keeps one.
     } catch (const std::exception& e) {
         return mcp::ToolResult::ok(refusal_line(e.what()));
     }
