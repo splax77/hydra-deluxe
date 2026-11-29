@@ -1,7 +1,6 @@
 #include "blind_find.h"
 
 #include <algorithm>
-#include <cctype>
 #include <map>
 #include <optional>
 #include <regex>
@@ -69,16 +68,13 @@ std::string suffix_of(const std::string& name) {
     const size_t lead = name.find_first_not_of('.');
     const size_t dot = name.rfind('.');
     if (lead == std::string::npos || dot == std::string::npos || dot <= lead) return kNoSuffix;
-    std::string ext = name.substr(dot);
-    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return ext;
+    return hydra::to_lower_ascii(name.substr(dot));
 }
 
 // A repo path's file kind: its folder and its suffix.
 std::string file_kind(const std::string& path) {
-    const size_t slash = path.rfind('/');
-    const std::string folder = slash == std::string::npos ? std::string() : path.substr(0, slash);
-    const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    const std::string folder = hydra::parent_folder(path);
+    const std::string name = folder.empty() ? path : path.substr(folder.size() + 1);
     return folder + " " + suffix_of(name);
 }
 
