@@ -15,6 +15,10 @@
 //   hydra_precheck [--repo <folder>] --kinds <copy> <seams> <coverage> <matched> <out>
 //                  [--answers <file>] [--at <commit>]
 //   hydra_precheck [--repo <folder>] --match-records <copy> <out> [--records-commit <commit>]
+//   hydra_precheck --check-facts <copy> <facts>
+//   hydra_precheck --check-traces <copy> <kinds.md> <trace file> [<trace file> ...]
+//   hydra_precheck --check-traces --format
+//   hydra_precheck --facts-format
 //
 // --range defaults to main...HEAD and --repo to the current folder. A single
 // bare argument is read as the range. It never writes to the repository.
@@ -49,10 +53,14 @@
 // --records-commit (blind_records.h's commit when not given), to its test in
 // the copy whose root is <copy>, and writes matched.tsv and unmatched.tsv
 // into the folder <out> (blind_match.h).
+// --check-facts, --check-traces and --facts-format check what a blind
+// auditor wrote, or print a format (blind_checks.h). Each takes every
+// argument after it as its own and exits 2 on a usage error.
 
 #include <fcntl.h>
 #include <io.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -68,6 +76,7 @@
 #include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "precheck/blind_bars.h"
+#include "precheck/blind_checks.h"
 #include "precheck/blind_copy.h"
 #include "precheck/blind_grade.h"
 #include "precheck/blind_kinds.h"
@@ -109,6 +118,8 @@ struct Options {
     std::optional<std::string> at;         // --at
     std::vector<std::string> match_records;     // the copy and the out folder, when given
     std::optional<std::string> records_commit;  // --records-commit
+    std::string blind_check;               // a blind_checks.h mode's flag, when given
+    std::vector<std::string> blind_args;   // every argument after it
     bool help = false;
 };
 
@@ -126,7 +137,11 @@ const char* const kUsage =
     "       hydra_precheck [--repo <folder>] --check-bars <folder> [--bars <B1,B2,...>] [--copy <copy>]\n"
     "       hydra_precheck [--repo <folder>] --kinds <copy> <seams> <coverage> <matched> <out>\n"
     "                      [--answers <file>] [--at <commit>]\n"
-    "       hydra_precheck [--repo <folder>] --match-records <copy> <out> [--records-commit <commit>]\n";
+    "       hydra_precheck [--repo <folder>] --match-records <copy> <out> [--records-commit <commit>]\n"
+    "       hydra_precheck --check-facts <copy> <facts>\n"
+    "       hydra_precheck --check-traces <copy> <kinds.md> <trace file> [<trace file> ...]\n"
+    "       hydra_precheck --check-traces --format\n"
+    "       hydra_precheck --facts-format\n";
 
 Options parse_options(const std::vector<std::string>& args) {
     Options o;
@@ -136,6 +151,11 @@ Options parse_options(const std::vector<std::string>& args) {
             if (i + 1 >= args.size()) throw std::invalid_argument(a + " needs a value");
             return args[++i];
         };
+        if (precheck::is_blind_check_flag(a)) {
+            o.blind_check = a;
+            o.blind_args.assign(args.begin() + static_cast<std::ptrdiff_t>(i) + 1, args.end());
+            break;
+        }
         if (a == "--repo") o.repo = value();
         else if (a == "--range") {
             o.range = value();
@@ -204,8 +224,12 @@ Options parse_options(const std::vector<std::string>& args) {
         throw std::invalid_argument("--records-commit goes with --match-records");
     if (!o.match_records.empty() && (range_mode || o.range_given || o.whole_tree || !o.blind_copy.empty() ||
                                      !o.seams_file.empty() || !o.grade_seams.empty() || !o.check_bars.empty() ||
-                                     !o.kinds.empty()))
+                                     !o.kinds.empty() || !o.blind_check.empty()))
         throw std::invalid_argument("--match-records takes a copy and a folder, not a range or another mode");
+    if (!o.blind_check.empty() && (range_mode || o.range_given || o.whole_tree || !o.blind_copy.empty() ||
+                                   !o.seams_file.empty() || !o.grade_seams.empty() || !o.check_bars.empty() ||
+                                   !o.kinds.empty() || !o.match_records.empty()))
+        throw std::invalid_argument(o.blind_check +" takes its own arguments, not a range or another mode");
     return o;
 }
 
@@ -369,6 +393,7 @@ int run(const Options& o) {
     if (!o.check_bars.empty()) return print_bars(o);
     if (!o.kinds.empty()) return print_kinds(o);
     if (!o.match_records.empty()) return print_match_records(o);
+    if (!o.blind_check.empty()) return run_blind_check(o.blind_check, o.blind_args, std::cout, std::cerr);
 
     const std::set<int> disabled = parse_disable(o.disable);
     Repo repo(o.repo);

@@ -14,9 +14,9 @@ The shot list scans and analyzes the test charts once, then opens each screen an
 
 Most pictures are cropped to one window or widget, with the `screenshot <file> | <ref>` form ([ui-testing.md](ui-testing.md) has the verb table). The main screen picture is the whole frame minus the version bar at the top, because the version bar names the build. The shot list marks that with a `rect` line directly before a `screenshot` line that has no ref; the script then keeps only the part of the frame below that rectangle. The comment at the top of `tools/doc_shots/shots.txt` says the same.
 
-Last, the script runs `tools/doc_shots/shrink.py`. It does the crop above, then saves every PNG again with Pillow's `optimize=True`. That keeps every pixel and only makes the file smaller. It prints one `size:` line per file and a `total:` line, and fails when a file or the whole folder is over the user's limits; the constants at the top of `tools/doc_shots/shrink.py` hold them.
+Last, the script runs `build-cpp\Release\hydra_doc_shrink.exe`. It does the crop above, then saves every PNG again with no loss; `tools/doc_shots/png_shrink.h` says how. That keeps every pixel and only makes the file smaller. It prints one `size:` line per file and a `total:` line, and fails when a file or the whole folder is over the user's limits; the constants near the top of `tools/doc_shots/shrink_main.cpp` hold them.
 
-The script runs `hydra_uitest`, so the main session runs it, never an agent (agent rule 14). It stops with a message when the runner is not built. The main session then runs `.\build_cpp.ps1 -Target hydra_uitest` the way `docs/development.md`, "Building under Claude Code", says.
+The script runs `hydra_uitest`, so the main session runs it, never an agent (agent rule 14). It stops with a message when the runner or `hydra_doc_shrink` is not built. The main session then runs `.\build_cpp.ps1 -Target hydra_uitest` (or `-Target hydra_doc_shrink`) the way `docs/development.md`, "Building under Claude Code", says.
 
 ## When to run it
 
