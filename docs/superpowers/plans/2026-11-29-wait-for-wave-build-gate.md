@@ -10,7 +10,7 @@ The planning turned up three things the proposal did not know. They shape the de
 
 1. **The agent records do not say what type an agent is.** The hooks keep one small record per agent, and it holds call counts and times only (P4). So "executor or reviewer, not scout or planner" cannot be read today. Task G1 adds the type to the record, from the field Claude Code already sends with every agent call (P16).
 2. **A "still running" record does not always clear.** On this machine at 10:20 on 2026-11-29, 11 of 1,243 agent records were unfinished, and 8 of those were last written on earlier days (P20; a reviewer's count of the `.json` files under `gates\state\agents\`). Six of the 8 have no stop on record at all, and 2 are parked. So the `finished` flag alone would strand a pass, which is the old gate's failure. The design adds one exit that needs no stop: the agent time limit the progress hook already keeps (P15). Question 2 puts that exit to the user, because it narrows the rule's words "reads only live facts".
-3. **The red-run exception meets the rule.** Hydra's review page lets a main session build a branch before review when a brief asked for a red run (P25). Under the rule as worded ("any executor or reviewer it launched"), that build waits while any other executor of the session still runs. Question 1 asks whether that is wanted.
+3. **The red-run exception met the rule, and red runs are dropped.** Hydra's review page lets a main session build a branch before review when a brief asked for a red run (P25). A red run builds a branch with a new test but not its fix, to watch the test fail. Under the rule, that build would wait while any other executor ran. Asked, the user chose "Drop red runs" (question 1, session bb292079-f1f4-42ea-8020-9631263cf0f9). A scout's search that day found 5 real red runs since D314 (2026-11-07), and all 5 failed as their authors expected, so none caught a weak test. Reviewers, audits and the mutation tool caught about 10 weak tests in the same period. D1 and G5 remove red runs from the pages and the posture text, so no build before review is left for the gate to meet.
 
 ## What the user asked for
 
@@ -135,7 +135,7 @@ They agree on the rule itself: review first, no build of a branch, one build of 
 Three gaps:
 
 1. **"Of the same work" against "any".** The posture text and Hydra's review page say never to build while an executor or reviewer "of the same work" still runs (P24). The gate cannot know which work an agent belongs to, and the rule's words say "any executor or reviewer it launched". So the hook is wider than the pages. D1 and G5 add one sentence to each page saying what the hook does.
-2. **The red-run exception.** Question 1.
+2. **The red-run exception.** The user chose to drop red runs (question 1). Five files still tell a session to run one: CLAUDE.md rule 14, `docs/agents/agent-rules.md` rule 14, the preamble's failing-first paragraph (`docs/agents/brief-preamble.md`, the paragraph that starts "If your brief asks for a failing-first test"), four places in `docs/agents/derive-once-review.md` (the implementer's report line, the reviewer's "no red line in your brief" line, the "runs a test red only when a brief asks" paragraph, and step 2's exception), and the posture text's sentence "Run a test red only when a brief asks." D1 and G5 remove them. The preamble's rule for a bug that shows up only some of the time ("Prove the fix red-then-green on that forced case") is a different rule, about forcing a rare failure to happen every run, and stays as it is.
 3. **A second failed fix.** Hydra's review page says that if the fix of a failed join fails the build too, the main session stops and tells the user (P24). The posture text stops at "build the join once more". Your words ("followed by one rebuild") do not ask for a change there, so this plan leaves the posture text alone and lists the gap under "Out of scope".
 
 One more thing is outside both repos. The memory note `one-build-per-wave.md` says "No hook enforces it". After this lands, that line is wrong. M1 has the main session correct it.
@@ -155,6 +155,16 @@ The plan's two quotes from that session (P21, P22) sit in no card today, so they
 Acceptance criteria:
 - The card holds both quotes exactly: "change the hook text now and create handoff to plan the rest." and "Yes, change them". Check: the card checker passes, and a search of the card finds each.
 - If the transcript does not hold either quote as the user's typed words, the main session stops and tells the user before any go.
+
+### C1: Write the card for session bb292079
+
+Who: the main session that runs J1. Waits for: session bb292079-f1f4-42ea-8020-9631263cf0f9 to have ended, which it has by the time J1 runs. Files: the new card under Hydra's `docs/sessions/` and that folder's index and checker records, written the usual way.
+
+The plan's answers to its two questions (P49) were given in that session's chat. It has no card yet, so the row is `unchecked`.
+
+Acceptance criteria:
+- The card holds the user's words exactly: "why is this run necessary? why is it in the brief?", "is there evidence that this would help?", and the chosen labels "Drop red runs" and "Yes, 30-min exit (Recommended)". Check: the card checker passes, and a search of the card finds each.
+- D1's new D entry may cite this card once it exists; until then it names the session id.
 
 ### G1: The agent record holds the agent's type
 
@@ -201,7 +211,6 @@ The rule:
 - With only a scout and a planner running, the request is not denied.
 - An agent's own `hydra_build_pass` call still gets the "Agents never build" refusal, unchanged.
 - A tool call that is not `hydra_build_pass` is never touched by the check, with executors running.
-- A red-run request (the request is the same as any other; the hook cannot tell) is denied while another executor runs and passes after it stops. This is question 1's answer as planned.
 
 No budget, no state, no typed line:
 - Ten requests in a row with no agent running: none is denied by this check.
@@ -258,18 +267,20 @@ Acceptance criteria:
 - `gates/README.md` gains one paragraph after the build gate's, saying what the wave check reads, which function owns it, that it refuses only on proof and that it writes nothing. It points at `stall.wave_running` and does not restate the conditions.
 - The `percall.py` paragraph's list of main-session checks names the new check in its place.
 - `model-postures.md` gains one sentence saying the hook refuses a pass while any executor or reviewer the session launched is still running, whatever work it belongs to, and that the pass goes through when they finish.
-- `model-postures.md` is changed only by that one sentence. The second-failed-fix gap stays as it is.
-- If question 1 is answered "the red run waits too", the posture text says nothing more. If it is answered otherwise, this task changes nothing for it; the answer comes back as a new plan step.
+- `model-postures.md` loses the sentence "Run a test red only when a brief asks." (question 1: the user chose "Drop red runs").
+- `model-postures.md` is changed only by that sentence's removal and the one new sentence. The second-failed-fix gap stays as it is.
 - The reviewer checks every label and number on both pages against the code.
 
 ### D1: Hydra's pages say what the hook does
 
-Who: one executor. Files: `docs/agents/derive-once-review.md`, `docs/agents/agent-rules.md` (Hydra).
+Who: one executor. Files: `docs/agents/derive-once-review.md`, `docs/agents/agent-rules.md`, `CLAUDE.md`, `docs/agents/brief-preamble.md`, `docs/audit/2026-10-03-fix-decisions.md` (Hydra).
 
 Acceptance criteria:
-- Each page gains one sentence, beside its "never build while one of them still runs" text, saying the build-pass hook refuses a pass while any executor or reviewer the session launched is still running, and naming `stall.py` in the hooks' gates folder as the owner. Neither page restates the conditions.
-- Step 2 of "For the orchestrator" says, for the red-run exception, what question 1's answer makes true: a red run asked for while other executors run waits for them.
-- `CLAUDE.md` rule 14 and the preamble's build paragraph are read and left alone unless they contradict the new sentences; the executor's report says which it found.
+- `derive-once-review.md` and `agent-rules.md` each gain one sentence, beside their "never build while one of them still runs" text, saying the build-pass hook refuses a pass while any executor or reviewer the session launched is still running, and naming `stall.py` in the hooks' gates folder as the owner. Neither page restates the conditions.
+- Red runs are gone from every Hydra page (question 1: the user chose "Drop red runs"). Step 2 of "For the orchestrator" loses its red-run exception, so it says only: do not build the branch yet, and run the precheck. The implementer's report line loses its red-line sentence. The reviewer's line "For each new test with no red line in your brief" becomes "For each new test". The paragraph "The main session runs a test red only when a brief asks for it. If your brief quotes a red line, use that line." loses those two sentences, keeping "read the test and say what would make it fail". Rule 14 in `CLAUDE.md` and in `agent-rules.md` loses "The main session runs a test red only when a brief asks", and keeps that the reviewer reads each new test and says what would make it fail. The preamble's failing-first paragraph says an executor writes the test and hands it back, and the reviewer says what would make it fail. Nothing is said about a red run.
+- The preamble's paragraph on a bug that shows up only some of the time is left as it is.
+- `docs/audit/2026-10-03-fix-decisions.md` gains the next free D entry. It records that on 2026-11-29 (session bb292079-f1f4-42ea-8020-9631263cf0f9) the user chose "Drop red runs", that this replaces D314's item 3 ("Failing-first tests"), and that a reviewer now reads every new test and says what would make it fail. It quotes the scout's counts with their source: 5 real red runs since D314, none caught a weak test, and about 10 weak tests caught by reviewers, audits and the mutation tool.
+- A grep of the five files for "red run", "test red" and "red line" finds only the intermittent-bug paragraph and D314's own text.
 - `hydra_pointers.exe` from the main checkout, run by the main session in J1, reports no broken pointer on the two pages.
 
 ### J1: Join, test and merge
@@ -329,6 +340,13 @@ Acceptance criteria:
 
 ## Questions for the user
 
+Both are answered, in session bb292079-f1f4-42ea-8020-9631263cf0f9 on 2026-11-29. These are the user's choices in chat; neither is a filed ruling.
+
+- Question 1: the user asked "why is this run necessary? why is it in the brief?", then "is there evidence that this would help?", and after the evidence chose "Drop red runs". So red runs are removed (D1, G5), and no build before review is left.
+- Question 2: the user chose "Yes, 30-min exit (Recommended)". So the planned time exit stands, and the "no time exit" branches in G2 and "The refusal text" are not taken.
+
+The questions as asked:
+
 1. **Should a red-run build wait for the session's other executors and reviewers?** Hydra's review page says: "Do not build the branch yet. ... The one exception is a red run: if a brief asked for one, build and run it now, and pass the red line to the reviewer." (`docs/agents/derive-once-review.md:209`, P25). Your rule refuses a pass while "any executor or reviewer it launched is still running". The pass request carries only a folder, a preset and a target, so the hook cannot tell a red run from any other build. Two examples. A session has three executors out and the first returns with a brief that asked for a red run: today the main session builds that branch at once; under the rule it waits until all three have handed back. A session has only that one executor out: the red run goes through as soon as it returns, under either choice. The planned answer is that the red run waits. The other choice is to let red runs through, which needs a new field or a typed line in the pass request for the hook to read, and your rule says no typed line.
 2. **Should an agent more than 30 minutes past its first call stop holding the pass?** Your rule says the check "reads only live facts". An agent that crashed or was killed leaves a record that says "not finished" for good, and the hook has no live fact that tells it from a running agent. On this machine, 6 of the 8 unfinished records from earlier days have no stop on record (P20). The real limit is in `progress.py`: from `MINUTES_STOP` (30) minutes after its first call, an agent's calls are refused except a git command, its status line and its final report (P15). `stall.py` already says an agent is "past its time limit" when its first call is more than that many seconds ago (`_past_limit`). The plan uses that same limit as the exit. It does not use the 150-call limit. Example, dead agent: an executor makes its first call at 10:00 and dies at 10:12; your build requests are refused until 10:30 and go through after. Example, live agent: an executor whose first call was at 10:00 is still committing at 10:31; a build request at 10:31 goes through while it is alive, and the build may miss its next commit. The other choice is no time exit: then a dead agent holds every build in that session until someone closes its record by hand, and a hook change is needed to let the session run that command.
 
@@ -355,7 +373,7 @@ Acceptance criteria:
 | A parked agent still holds, then releases | "How an agent stops counting" | "change the hook text now and create handoff to plan the rest." (session 71c7d0fb-b7c5-4a80-8075-bfdc2a3debd4) | G2, G3 | G2 parked test; G3 "a parked agent's second stop" |
 | A dead agent never strands a pass, and an agent past its limit stops holding | "How an agent stops counting" | question 2 | G2, G3, W1 | G2 limit test; G3 "Never strands"; W1 step 4 |
 | The limit is the progress hook's own number, written once | "Existing owners" | question 2 | G2 | G2 reads `progress.MINUTES_STOP` by name; `_past_limit` tests pass unchanged |
-| A red-run build waits for the session's other executors and reviewers | "The short version", item 3 | question 1 | G3, D1 | G3 holds a request for a red-run branch while another executor runs; D1's page sentence |
+| Red runs are removed from Hydra's pages and the posture text, and D314's item 3 is recorded as replaced | "The short version", item 3; "Do the pages agree", gap 2 | "Drop red runs" (question 1, session bb292079-f1f4-42ea-8020-9631263cf0f9) | D1, G5 | D1's grep of its five files; G5's posture sentence gone; the new D entry |
 | The gate refuses only on proof | "What the gate reads" | "change the hook text now and create handoff to plan the rest." (session 71c7d0fb-b7c5-4a80-8075-bfdc2a3debd4) | G3 | G3 raise test, bad-JSON test, missing-function test |
 | No counts | Global constraint 1 | "change the hook text now and create handoff to plan the rest." (session 71c7d0fb-b7c5-4a80-8075-bfdc2a3debd4) | G3 | "Ten requests in a row" |
 | No state, no plan table | Global constraint 2 | "change the hook text now and create handoff to plan the rest." (session 71c7d0fb-b7c5-4a80-8075-bfdc2a3debd4) | G3 | byte-for-byte test |
@@ -421,3 +439,9 @@ Acceptance criteria:
 | P42: `progress.check` changes a record inside one function that runs under the record's lock. | code | `C:\Users\Patrick\.claude\gates\progress.py:98` `Runs under the record's lock (common.update_agent)` | checked 2026-11-29 |
 | P43: A pass request's input is read for three fields only: `repo`, `preset` and `target`. | code | `C:\Users\Patrick\.claude\gates\percall.py:441` `repo, preset, target = tool_input.get("repo"), tool_input.get("preset"), tool_input.get("target")` | checked 2026-11-29 |
 | P39: The user said routine steps must not need manual approval. | ruling | `docs/sessions/2026-11-25-1ee040a7.md:27` `if I have to manually approve everything then all this work was pointless` | checked 2026-11-29 |
+| P44: The posture text tells the main session to run a test red only when a brief asks. | code | `C:\Users\Patrick\.claude\model-postures.md:11` `Run a test red only when a brief asks.` | checked 2026-11-29 |
+| P45: Rule 14 in CLAUDE.md and in agent-rules.md both carry the red-run sentence. | code | `CLAUDE.md:80` `The main session runs a test red only when a brief asks` and `docs/agents/agent-rules.md:20` `The main session runs a test red only when a brief asks for it.` | checked 2026-11-29 |
+| P46: The preamble's failing-first paragraph and three more places in the review page name a red run or red line. | code | `docs/agents/brief-preamble.md:55` `If your brief asks for a failing-first test` and `docs/agents/derive-once-review.md:22` `When a brief asked for a red run` and `docs/agents/derive-once-review.md:53` `For each new test with no red line in your brief` and `docs/agents/derive-once-review.md:125` `If your brief quotes a red line, use that line.` | checked 2026-11-29 |
+| P47: D314's item 3 is the decision red runs came from. | code | `docs/audit/2026-10-03-fix-decisions.md` `The main session runs a test red only when a brief asks for it.` | checked 2026-11-29 |
+| P48: Since D314, 5 real main-session red runs all failed as expected and none caught a weak test, while about 10 weak tests were caught by reviewers, audits and the mutation tool. | unchecked | A scout's phrase search of `docs/sessions/index.md` and the session cards and transcripts on 2026-11-29; the main session opened three of the five transcripts and found the results, for example `docs/sessions/2026-11-25-5fb1d25b.md` `The new switch test could not fail on any planted bug`. A phrase search gives lower counts, and no Kind word fits a search of transcripts | D1 |
+| P49: The user chose to drop red runs and to keep the 30-minute exit. | unchecked | Typed and chosen in this session's chat on 2026-11-29; session bb292079-f1f4-42ea-8020-9631263cf0f9 has no card yet, `docs/sessions/index.md` | C1 |
