@@ -157,6 +157,20 @@ std::map<std::string, Params> python_tools() {
     return tools;
 }
 
+// The one allowance: Python parameters the C++ server drops by the user's
+// answer. Answer 5 of the CH1 plan ("The user's answers that bind this plan",
+// docs/plans/2026-11-28-clone-hero-in-cpp.md) is "Drop them": "The Star
+// Power report drops its meter lines." In the Python ch_sp_compare,
+// resolution and sp_bar_ticks fed only the sp_max line, and width only chose
+// the amount and maximum columns that the phrase-rise and sp_max lines read
+// (sp_compare._compare_into in tools/ch_probe/experiments/sp_compare.py).
+const std::map<std::string, std::set<std::string>>& dropped_by_answer() {
+    static const std::map<std::string, std::set<std::string>> dropped = {
+        {"ch_sp_compare", {"resolution", "width", "sp_bar_ticks"}},
+    };
+    return dropped;
+}
+
 }  // namespace
 
 TEST_CASE("TL1: the C++ server lists the Python server's tools, each with the same parameters") {
@@ -177,11 +191,20 @@ TEST_CASE("TL1: the C++ server lists the Python server's tools, each with the sa
     // which C++17 does not allow for a binding.
     for (const auto& entry : python) {
         const std::string& name = entry.first;
-        const Params& py = entry.second;
+        Params py = entry.second;
         const auto found = cpp.find(name);
         if (found == cpp.end()) continue;
         const Params& c = found->second;
         INFO("tool ", name);
+        const auto dropped = dropped_by_answer().find(name);
+        if (dropped != dropped_by_answer().end()) {
+            // Each dropped name is one the Python server takes, so the
+            // allowance never outlives the parameter it names.
+            CHECK_MESSAGE(minus(dropped->second, py.names).empty(), "dropped parameters the Python server does not take: ",
+                          comma_list(minus(dropped->second, py.names)));
+            py.names = minus(py.names, dropped->second);
+            py.required = minus(py.required, dropped->second);
+        }
         CHECK_MESSAGE(minus(py.names, c.names).empty(),
                       "parameters only the Python server takes: ", comma_list(minus(py.names, c.names)));
         CHECK_MESSAGE(minus(c.names, py.names).empty(),

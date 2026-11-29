@@ -233,6 +233,50 @@ std::vector<FirstPress> first_presses(const std::vector<LoggedPress>& presses) {
     return out;
 }
 
+std::vector<FirstPress> planned_first_presses(const std::string& schedule_path) {
+    const json schedule = read_json(schedule_path);
+    std::map<int, double> chord_ms;
+    for (const json& c : field(schedule, "chords", schedule_path))
+        chord_ms[field(c, "index", schedule_path).get<int>()] = field(c, "ms", schedule_path).get<double>();
+    std::map<int, double> earliest;
+    for (const json& p : field(schedule, "presses", schedule_path)) {
+        const int chord = field(p, "chord", schedule_path).get<int>();
+        const auto at = chord_ms.find(chord);
+        if (at == chord_ms.end())
+            throw Refused(schedule_path + ": a press names chord " + std::to_string(chord) +
+                          ", which \"chords\" does not hold");
+        const json& aim = field(p, "aim_ms", schedule_path);
+        const double ms = aim.is_null()
+            ? field(field(p, "band", schedule_path), "from_ms", schedule_path).get<double>()
+            : at->second + aim.get<double>();
+        const auto it = earliest.find(chord);
+        if (it == earliest.end()) earliest.emplace(chord, ms);
+        else it->second = std::min(it->second, ms);
+    }
+    std::vector<FirstPress> out;
+    out.reserve(earliest.size());
+    for (const auto& [chord, ms] : earliest) out.push_back(FirstPress{chord, ms});
+    return out;
+}
+
+std::vector<HydraActivation> score_activations(const std::string& score_path) {
+    const json score = read_json(score_path);
+    std::map<long long, int> chord_at_tick;
+    for (const json& c : field(score, "chords", score_path))
+        chord_at_tick[field(c, "tick", score_path).get<long long>()] = field(c, "index", score_path).get<int>();
+    std::vector<HydraActivation> out;
+    for (const json& a : field(score, "activations", score_path)) {
+        HydraActivation h;
+        h.number = app::activation_number(out.size());
+        h.act_tick = field(a, "act_tick", score_path).get<long long>();
+        const auto it = chord_at_tick.find(h.act_tick);
+        if (it != chord_at_tick.end()) h.chord = it->second;
+        h.deact_ms = field(a, "deact_ms", score_path).get<double>();
+        out.push_back(h);
+    }
+    return out;
+}
+
 std::optional<FirstPress> landing_chord(const std::vector<FirstPress>& firsts, double at_ms) {
     for (auto it = firsts.rbegin(); it != firsts.rend(); ++it)
         if (it->ms <= at_ms) return *it;
@@ -462,13 +506,14 @@ std::optional<FirstPress> next_first_press(const std::vector<FirstPress>& firsts
 }
 
 int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
-    const auto f = parse_flags(args, {"--watch", "--schedule", "--press-log"}, {});
+    const auto f = parse_flags(args, {"--watch", "--score", "--schedule", "--press-log"}, {});
     const std::string watch_path = required(f, "--watch", "ch-sp-compare");
+    const std::string score_path = required(f, "--score", "ch-sp-compare");
     const std::string schedule_path = required(f, "--schedule", "ch-sp-compare");
-    const std::string press_path = required(f, "--press-log", "ch-sp-compare");
+    const std::optional<std::string> press_path = flag(f, "--press-log");
 
     const CsvTable watch = read_csv(watch_path);
-    const std::vector<LoggedPress> presses = read_press_log(press_path);
+    const std::vector<HydraActivation> hydra_acts = score_activations(score_path);
     const json schedule = read_json(schedule_path);
     const json& acts = field(schedule, "activations", schedule_path);
     const json& chords = field(schedule, "chords", schedule_path);
@@ -484,24 +529,35 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
                ms_text(it->second.second) + ")";
     };
 
-    const std::vector<FirstPress> firsts = first_presses(presses);
+    // The press times a flag is landed by: the game's judged times from the
+    // press log, or with none given the schedule's planned times.
+    std::vector<FirstPress> firsts;
+    if (press_path) {
+        const std::vector<LoggedPress> presses = read_press_log(*press_path);
+        firsts = first_presses(presses);
+        size_t unjudged = 0;
+        for (const LoggedPress& p : presses) unjudged += p.judged_ms ? 0 : 1;
+        out << "press times: the game's judged times (judged_ms) from " << *press_path << ": "
+            << firsts.size() << " chords with a judged time; " << unjudged
+            << " press rows with none, whose chords no flag can belong to\n";
+    } else {
+        firsts = planned_first_presses(schedule_path);
+        out << "press times: planned, from " << schedule_path << ": " << firsts.size()
+            << " chords; no press log given, so a press the game judged a little before its plan can "
+               "read as missed\n";
+    }
     std::vector<size_t> after_min(firsts.size());
     for (size_t i = firsts.size(); i-- > 0;)
         after_min[i] = (i + 1 < firsts.size() && firsts[after_min[i + 1]].ms < firsts[i].ms)
                            ? after_min[i + 1] : i;
-    size_t unjudged = 0;
-    for (const LoggedPress& p : presses) unjudged += p.judged_ms ? 0 : 1;
-    out << "press times: the game's judged times (judged_ms) from " << press_path << ": "
-        << firsts.size() << " chords with a judged time; " << unjudged
-        << " press rows with none, whose chords no flag can belong to\n";
 
     const std::vector<GameActivation> game = game_activations(watch);
     std::vector<double> clocks(watch.rows.size());
     for (size_t r = 0; r < watch.rows.size(); ++r) clocks[r] = watch_clock_ms(watch, r);
     const size_t mult_col = watch.column("sp_mult_u32");
     const size_t end_col = watch.column("sp_end_s");
-    out << "activations: game " << game.size() << " (" << watch_path << "), Hydra " << acts.size()
-        << " (" << schedule_path << ")\n";
+    out << "activations: game " << game.size() << " (" << watch_path << "), Hydra " << hydra_acts.size()
+        << " (" << score_path << ")\n";
 
     for (size_t k = 0; k < game.size(); ++k) {
         const GameActivation& a = game[k];
@@ -514,16 +570,14 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
         const std::optional<FirstPress> landed = landing_chord(firsts, flip_ms);
         if (landed) out << chord_text(landed->chord) << ", its first press at " << ms_text(landed->ms);
         else out << "no chord pressed at or before the flag turned on";
-        if (k < acts.size()) {
-            const json& want = acts.at(k);
-            const json& wc = field(want, "chord", schedule_path);
-            out << "; Hydra's activation " << app::activation_number(k) << ": ";
-            if (wc.is_null()) {
-                out << "on no chord of the schedule\n";
+        if (k < hydra_acts.size()) {
+            const HydraActivation& want = hydra_acts[k];
+            out << "; Hydra's activation " << want.number << ": ";
+            if (!want.chord) {
+                out << "on no chord of the score (act_tick " << want.act_tick << ")\n";
             } else {
-                const int hydra_chord = wc.get<int>();
-                out << chord_text(hydra_chord) << "; "
-                    << (landed && landed->chord == hydra_chord ? "the same chord" : "another chord") << "\n";
+                out << chord_text(*want.chord) << "; "
+                    << (landed && landed->chord == *want.chord ? "the same chord" : "another chord") << "\n";
             }
         } else {
             out << "; Hydra's path has no activation " << app::activation_number(k) << "\n";
@@ -549,26 +603,29 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
         out << "\n";
 
         // Where the flag cleared, beside where Hydra's Star Power is over as
-        // played and its deactivation node, as the schedule writes them.
+        // played (the schedule's window_end_ms) and its deactivation node
+        // (the score's deact_ms).
         out << "  flag ";
         if (a.drop_row) out << "cleared at " << ms_text(clocks[*a.drop_row]);
         else out << "still set at the last row";
         out << ", the game's end time on the last set row "
             << ms_text(cell_real(watch, a.drop_row ? *a.drop_row - 1 : watch.rows.size() - 1, end_col) * 1000.0);
         if (k < acts.size()) {
-            const json& want = acts.at(k);
-            const json& we = field(want, "window_end_ms", schedule_path);
+            const json& we = field(acts.at(k), "window_end_ms", schedule_path);
             out << "; Hydra's Star Power over at "
-                << (we.is_null() ? std::string("no time (window_end_ms null)") : ms_text(we.get<double>()))
-                << ", deactivation node " << ms_text(field(want, "deact_ms", schedule_path).get<double>());
+                << (we.is_null() ? std::string("no time (window_end_ms null)") : ms_text(we.get<double>()));
         }
+        if (k < hydra_acts.size())
+            out << (k < acts.size() ? ", " : "; Hydra's ") << "deactivation node "
+                << ms_text(hydra_acts[k].deact_ms);
         out << "\n";
     }
-    for (size_t k = game.size(); k < acts.size(); ++k) {
-        const json& wc = field(acts.at(k), "chord", schedule_path);
-        out << "Hydra's activation " << app::activation_number(k) << " ("
-            << (wc.is_null() ? std::string("on no chord of the schedule") : chord_text(wc.get<int>()))
-            << "): the game made no activation " << app::activation_number(k) << "\n";
+    for (size_t k = game.size(); k < hydra_acts.size(); ++k) {
+        const HydraActivation& want = hydra_acts[k];
+        out << "Hydra's activation " << want.number << " ("
+            << (want.chord ? chord_text(*want.chord)
+                           : "on no chord of the score (act_tick " + std::to_string(want.act_tick) + ")")
+            << "): the game made no activation " << want.number << "\n";
     }
 
     // The ready lines: for each of Hydra's activations, its ready point from
@@ -844,8 +901,8 @@ const char* ch_compare_usage() {
     return "  hydra_replay ch-compare --stats <scorestats.json> --score <score.json>\n"
            "                     [--player-index N] [--checksum <md5> --speed N --no-fail on|off\n"
            "                     [--modifier NAME]...]\n"
-           "  hydra_replay ch-sp-compare --watch <sp_watch.csv> --schedule <schedule.json>\n"
-           "                     --press-log <press.csv>\n"
+           "  hydra_replay ch-sp-compare --watch <sp_watch.csv> --score <score.json>\n"
+           "                     --schedule <schedule.json> [--press-log <press.csv>]\n"
            "  hydra_replay ch-hit-report --hits <hits.csv> --press-log <press.csv>\n"
            "                     [--misses <misses.csv>]\n"
            "  hydra_replay ch-note-counts --trace <trace.jsonl> --manifest <manifest.json>\n"
@@ -853,8 +910,10 @@ const char* ch_compare_usage() {
            "ch-compare passes a Clone Hero run when the game's score equals the score\n"
            "file's final.total and the game played the checksum, speed, no-fail and\n"
            "modifiers the run asked for (D354 item 6); its other lines are clues.\n"
-           "ch-sp-compare lines up the watch's Star Power flags with the schedule's\n"
-           "activations and ready points; ch-hit-report joins the hit and miss traces\n"
+           "ch-sp-compare lines up the watch's Star Power flags with the score's\n"
+           "activations and the schedule's ready points, landing each flag by the press\n"
+           "log's judged times or, with no press log, the schedule's planned ones;\n"
+           "ch-hit-report joins the hit and miss traces\n"
            "to the presses by frame. Both state what the files hold and exit 0.\n";
 }
 

@@ -784,15 +784,20 @@ std::string watch_stop() {
 // hydra_replay ch-sp-compare's report, printed as it came.
 std::string compare(const json& args) {
     const std::optional<std::string> watch_csv = text_arg(args, "watch_csv");
+    const std::optional<std::string> score_json = text_arg(args, "score_json");
     const std::optional<std::string> schedule_json = text_arg(args, "schedule_json");
     const std::optional<std::string> press_csv = text_arg(args, "press_csv");
-    if (!watch_csv || !schedule_json || !press_csv) return "compare refused: give watch_csv, schedule_json and press_csv";
+    if (!watch_csv || !score_json || !schedule_json)
+        return "compare refused: give watch_csv, score_json and schedule_json";
     const std::string replay = hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), game_files::kReplayExe);
+    std::vector<std::string> command = {"ch-sp-compare", "--watch", *watch_csv, "--score", *score_json,
+                                        "--schedule", *schedule_json};
+    if (press_csv) {
+        command.push_back("--press-log");
+        command.push_back(*press_csv);
+    }
     try {
-        return game_files::run_program(replay,
-                                       {"ch-sp-compare", "--watch", *watch_csv, "--schedule", *schedule_json,
-                                        "--press-log", *press_csv},
-                                       "REPLAY_CAP_S");
+        return game_files::run_program(replay, command, "REPLAY_CAP_S");
     } catch (const std::exception& e) {
         return std::string("compare failed: ") + e.what();
     }
@@ -832,12 +837,14 @@ const ch_host::ToolFile kFile("sp_watch", [](ch_host::Registry& r) {
     r.add_tool({"ch_sp_watch_stop", "Tell the Star Power watch to stop, then show how it ended and the CSV.",
                 schema(json::object()), nullptr, [](const json&) { return mcp::ToolResult::ok(watch_stop()); }});
     r.add_tool({"ch_sp_compare",
-                "Run hydra_replay ch-sp-compare on a watch CSV, the run's schedule JSON and its press log, and print "
-                "its lines unchanged. The host compares nothing itself.",
+                "Run hydra_replay ch-sp-compare on a watch CSV, the run's score JSON and schedule JSON and, when "
+                "given, its press log, and print its lines unchanged. With no press_csv it uses the schedule's "
+                "planned press times; its first line names which times it used. The host compares nothing itself.",
                 schema({{"watch_csv", {{"type", "string"}}},
+                        {"score_json", {{"type", "string"}}},
                         {"schedule_json", {{"type", "string"}}},
                         {"press_csv", {{"type", "string"}}}},
-                       json::array({"watch_csv", "schedule_json", "press_csv"})),
+                       json::array({"watch_csv", "score_json", "schedule_json"})),
                 nullptr, [](const json& args) { return mcp::ToolResult::ok(compare(args)); }});
     r.add_open_items([] {
         std::lock_guard lock(g_lock);

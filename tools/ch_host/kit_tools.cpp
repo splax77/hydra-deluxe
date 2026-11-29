@@ -1486,11 +1486,11 @@ const ch_host::ToolFile kFile("kit_tools", [](ch_host::Registry& r) {
                 "The frame probe: find the playing song's engine, then have the kit agent log three marks in each "
                 "frame for `seconds`, press the probe's pad once from the mark `write_at` names and read it back, "
                 "save the reply to the session folder and print the report against the probe's pass line. "
-                "`write_at` is required, \"update\" or \"input_event\". A `seconds` above FRAME_PROBE_SECONDS is "
-                "refused.",
+                "`seconds` and `write_at` are required; `write_at` is \"update\" or \"input_event\". A `seconds` "
+                "above FRAME_PROBE_SECONDS is refused.",
                 {{"type", "object"},
                  {"properties", {{"seconds", {{"type", "number"}}}, {"write_at", {{"type", "string"}}}}},
-                 {"required", json::array({"write_at"})}},
+                 {"required", json::array({"seconds", "write_at"})}},
                 nullptr,
                 [](const json& args) {
                     std::lock_guard<std::mutex> g(tools_lock);

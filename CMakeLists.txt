@@ -1024,6 +1024,7 @@ set(CH_HOST_SOURCES
     tools/ch_host/menu_tools.cpp
     tools/ch_host/trace_tools.cpp
     tools/ch_host/sp_watch.cpp
+    tools/ch_host/compare_tools.cpp
     tools/ch_host/kit_session.cpp
     tools/ch_host/game_memory.cpp
     tools/ch_host/kit_tools.cpp
