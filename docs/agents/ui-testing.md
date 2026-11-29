@@ -178,11 +178,11 @@ Attached mode exists only in dev builds (`build-cpp`). The installer builds with
 
 A command file runs top to bottom, and you see nothing until it ends. Live mode keeps the app running and takes one command at a time, so Claude can read the screen and then decide what to click next. The commands are the same verbs as a command file, run by the same interpreter.
 
-Claude reaches live mode through the project's MCP server, `hydra`. MCP (Model Context Protocol) is how Claude Code starts a helper program, asks it which tools it has, and sends it each tool call. The server is registered in `.mcp.json` at the repo root, and its code is `tools/hydra_ui_mcp.py`. Each tool call becomes one command line, and each reply comes back as plain text. So Claude clicks, types and reads Hydra by widget label, with no screenshots.
+Claude reaches live mode through the project's MCP server, `hydra`. MCP (Model Context Protocol) is how Claude Code starts a helper program, asks it which tools it has, and sends it each tool call. The server is registered in `.mcp.json` at the repo root. It is the C++ program `hydra_mcp.exe`, built from `tools/hydra_mcp/` (the `hydra_mcp` target in `CMakeLists.txt`; `docs/adr/0034-the-gui-server-is-cpp.md` says why). Each tool call becomes one command line, and each reply comes back as plain text. So Claude clicks, types and reads Hydra by widget label, with no screenshots.
 
 ### Setting it up
 
-The helper needs Python's `mcp` package, installed once with `py -m pip install mcp`. Claude Code asks the user to approve the server the first time it is used. The helper runs the exes in `build-cpp\Release` of its own checkout, or of the worktree `hydra_start` names (see "A branch's check from the main checkout" below), and never builds them. When one is missing, its reply says to ask the main session, which makes it with `build_cpp.ps1`. The helper starts `hydra_uitest.exe`, so the server is the main session's too (agent rule 14).
+The server is itself a build: `.mcp.json` starts it through the launcher `tools/hydra_mcp.cmd`, which runs the main checkout's `build-cpp/Release/hydra_mcp.exe`, so the `hydra` tools, `hydra_build_pass` among them, answer only once the main session has built the `hydra_mcp` target there. The launcher never runs that exe in place. It copies the exe, with the mimalloc DLLs beside it, into a fresh folder under `%TEMP%\hydra_mcp` and runs the copy with `--checkout` naming the checkout, so the copy still runs that checkout's exes and writes its records. Windows will not let a build replace an exe that is running, so a server run in place would make every build of the main checkout fail while a session is open; with the copy, a build is never blocked by a running session. The copy is made when the server starts, so a new session picks up a new build, and a session already running keeps the build it started with. The launcher also removes the copies earlier sessions left, except those still running. In a checkout with nothing built, the main session asks for its first build pass from the shell instead, with `pwsh -NoProfile -File tools\build_slot.ps1 -NewPass` and the arguments that script's header gives, then builds `hydra_mcp` with it. Claude Code asks the user to approve the server the first time it is used. The helper runs the exes in `build-cpp\Release` of its own checkout, or of the worktree `hydra_start` names (see "A branch's check from the main checkout" below), and never builds them. When one is missing, its reply says to ask the main session, which makes it with `build_cpp.ps1`. The helper starts `hydra_uitest.exe`, so the server is the main session's too (agent rule 14).
 
 ### The two modes
 
@@ -190,7 +190,7 @@ The helper needs Python's `mcp` package, installed once with `py -m pip install 
 
 **Window**, `hydra_start("window")`, runs the real `Hydra.exe --live` window on a copy of the user's library, so the charts, results, settings and layout are real. The user can watch it, because it runs at normal speed with the mouse drawn. The test engine's own panel is hidden in this mode, so it covers none of the layout and none of its text reaches `hydra_text`. Sound stays off, as in every test. The dmleaderboards picker talks to the real server, because the harness installs no fetcher in this mode. If the server is down, the picker shows its real error.
 
-Before it launches anything, window mode takes a snapshot. The helper copies `hydra.db`, `hydra_settings.ini` and `hydra_ui.ini` into a fresh folder of its own under the Windows temp folder. The library folder is `library_dir` if given, else the `HYDRA_LIBRARY_DIR` variable, else `DEFAULT_LIBRARY_DIR` in the helper. The reply lists each file copied with its size and modification time, so you know how old the copy is.
+Before it launches anything, window mode takes a snapshot. The helper copies `hydra.db`, `hydra_settings.ini` and `hydra_ui.ini` into a fresh folder of its own under the Windows temp folder. The library folder is `library_dir` if given, else the `HYDRA_LIBRARY_DIR` variable, else `kDefaultLibraryDir` in the helper. The reply lists each file copied with its size and modification time, so you know how old the copy is.
 
 The installed Hydra may be open while the snapshot is taken. A plain copy of a database another program is writing can catch it halfway through a write, so the helper copies `hydra.db` with SQLite's online backup instead, through a read-only connection, whenever a `hydra.db-wal` sits beside it. (The `-wal` file is where SQLite keeps rows that are saved but not yet moved into `hydra.db`.) The backup reads those rows too, and gives one consistent moment of the database even while Hydra writes. So the snapshot has no `-wal` or `-shm` file of its own. With no `-wal` beside it, nothing has the database open, and the helper copies `hydra.db` as a plain file; `copy_database` in the helper says why the backup is not used then. The reply's `hydra.db` line says which of the two copies was made. `snapshot_library` is the only code that knows the library folder's path.
 
@@ -206,7 +206,7 @@ Both modes exist only in dev builds. The live code sits in the test harness and 
 
 ### The tools
 
-Each tool sends one command line and returns Hydra's reply text, unchanged except for the length cap below. The tool list in `tools/hydra_ui_mcp.py` is the owner; this table is a copy of it.
+Each tool sends one command line and returns Hydra's reply text, unchanged except for the length cap below. The tool list, the `add` calls in `main()` of `tools/hydra_mcp/main.cpp`, is the owner; this table is a copy of it.
 
 | Tool | Sends | Notes |
 |---|---|---|
@@ -249,7 +249,7 @@ A line has eight fields:
 | `started` | when the session started, local time with its UTC offset, to the second |
 | `stopped` | when the helper wrote the record, in the same form |
 
-Four endings write the record: `hydra_stop` when Hydra exits with code 0, `hydra_stop(keep_window=True)`, the stop a new `hydra_start` makes first, and the user closing the window (Hydra exits with code 0 and the next tool call notices). The helper's own exit writes one too, for a window session still open then (or one that already exited with code 0). A crash, a nonzero exit, a silent Hydra the helper killed, or a window that would not quit writes nothing, because a session that died is not a check. The reply says "no real-app record written" in those cases, and also when git cannot say what HEAD is. `realapp_record` in `tools/hydra_ui_mcp.py` writes the line; `REALAPP_FILE` there names the file.
+Four endings write the record: `hydra_stop` when Hydra exits with code 0, `hydra_stop(keep_window=True)`, the stop a new `hydra_start` makes first, and the user closing the window (Hydra exits with code 0 and the next tool call notices). The helper's own exit writes one too, for a window session still open then (or one that already exited with code 0). A crash, a nonzero exit, a silent Hydra the helper killed, or a window that would not quit writes nothing, because a session that died is not a check. The reply says "no real-app record written" in those cases, and also when git cannot say what HEAD is. `record` in `tools/hydra_mcp/main.cpp` writes the line; `kRealappFile` there names the file.
 
 The gate reads a record by its `tree`, not its commit. A clean, used record covers any merge whose `src/ui/` files land the same as in that tree, apart from changes to comments only, whatever branch or worktree it was taken on, so one window check on a joined branch covers every branch whose UI files land unchanged. `realapp_checked` in `C:\Users\Patrick\.claude\gates\review_rules.py` owns that test, and `UI_CODE` in the same file owns which files count as UI code; the helper names no UI path.
 
@@ -261,7 +261,7 @@ The `hydra` server Claude Code starts runs from the main checkout. Without a wor
 
 `hydra_start("window", worktree=<folder>)` fixes that. Give it the absolute path of the branch's worktree, after the main session has built that worktree's `Hydra.exe`. The session runs that worktree's `build-cpp\Release` exes, and its record names that worktree's HEAD and that worktree's own `git status`. The record still goes to the one realapp.jsonl in the repo's git common dir. Headless mode takes the option too and runs the worktree's `hydra_uitest.exe`, but it writes no record, as without it. The option holds for that one session; the next `hydra_start` without it goes back to the helper's own checkout.
 
-The helper refuses the folder, and says what was wrong and what to pass, unless it is exactly the top folder of a git worktree whose git common dir is the helper's own repo's. That rules out a relative or empty path, a missing folder, a folder git does not know, a folder inside a worktree, and a worktree of another repo, whose record would land where the gate never reads. A worktree with the exe not built gets the same "is not built" reply as the helper's own folder, naming the folder it looked in. `session_tree` in `tools/hydra_ui_mcp.py` owns these checks.
+The helper refuses the folder, and says what was wrong and what to pass, unless it is exactly the top folder of a git worktree whose git common dir is the helper's own repo's. That rules out a relative or empty path, a missing folder, a folder git does not know, a folder inside a worktree, and a worktree of another repo, whose record would land where the gate never reads. A worktree with the exe not built gets the same "is not built" reply as the helper's own folder, naming the folder it looked in. `session_tree` in `tools/hydra_mcp/main.cpp` owns these checks.
 
 ### An open dialog
 
@@ -288,17 +288,17 @@ Hydra writes the hello line only once its library is open, so every command find
 
 `tests/ui/live_protocol.h` writes these lines, and `tests/test_live_protocol.cpp` pins them.
 
-**Numbers and the wait cap.** The strict number rule above holds in live mode too. On top of it, a live `wait` longer than the timeout in force fails. So no command can run longer than the timeout Hydra last reported, plus the time of one action. The helper waits that long plus `REPLY_MARGIN_S` for each reply, and `HELLO_TIMEOUT_S` for the hello line. All its numbers live at the top of `tools/hydra_ui_mcp.py`.
+**Numbers and the wait cap.** The strict number rule above holds in live mode too. On top of it, a live `wait` longer than the timeout in force fails. So no command can run longer than the timeout Hydra last reported, plus the time of one action. The helper waits that long plus `kReplyMarginS` for each reply, and `kHelloTimeoutS` for the hello line. All its numbers live at the top of `tools/hydra_mcp/main.cpp`.
 
 **A dead or silent Hydra.** The helper reports it and never waits on it. When Hydra has exited, the reply says `Hydra exited with code X`, quotes the last lines of its log, and names the crash dump if one was written. When Hydra is alive but silent past the cap, the reply says `Hydra did not answer within N s`, and the helper kills it. Either way the session is stopped, and the helper's scratch folder is kept so the log can be read. It lives in the `claude` folder of the Windows temp folder. The SessionStart cleanup sweep removes it after a week with no writes.
 
-**Long replies.** A reply longer than `REPLY_CAP_CHARS` is cut at a line boundary, with a last line saying how many lines were dropped. `contains` on `hydra_text` and `hydra_dump` narrows the output instead.
+**Long replies.** A reply longer than `kReplyCapChars` is cut at a line boundary, with a last line saying how many lines were dropped. `contains` on `hydra_text` and `hydra_dump` narrows the output instead.
 
 ### Who owns what
 
-Hydra's C++ side owns every command rule: what a verb means, how its arguments parse, which numbers it takes, the timeout, line numbers, the reply's wording, the filters, and where the log and crash dump go. The helper only carries messages. It owns launch and stop, the pipe name, the reply caps (worked out only from numbers Hydra reports), the snapshot, the real-app record and the tool list. The stand-in Hydra its tests use, `tools/fake_hydra_live.py`, plays only transport: a hello line, a plain echo, a hang, an exit, a closed pipe and an oversized reply. Every test of what a command does runs on the real headless `hydra_uitest --live` (`RealExeLayer` in `tools/test_hydra_ui_mcp.py`).
+Hydra's C++ side owns every command rule: what a verb means, how its arguments parse, which numbers it takes, the timeout, line numbers, the reply's wording, the filters, and where the log and crash dump go. The helper only carries messages. It owns launch and stop, the pipe name, the reply caps (worked out only from numbers Hydra reports), the snapshot, the real-app record and the tool list. Its tests, `tests/test_hydra_mcp.cpp`, run it on the real headless `hydra_uitest --live`, with no stand-in Hydra.
 
-So a question about a command is answered in C++, never in Python. The full table and the reasons are in `docs/adr/0030-hydra-owns-every-live-command-rule.md`.
+So a question about a command is answered by Hydra's live channel, never by the helper. The full table and the reasons are in `docs/adr/0030-hydra-owns-every-live-command-rule.md`, and `docs/adr/0034-the-gui-server-is-cpp.md` says why the helper is C++.
 
 ## Adding a C++ test
 
@@ -344,7 +344,7 @@ Rules of thumb:
 - `tests/ui/uitest_commands.{h,cpp}` — the command interpreter: what one line does (`run_command`), shared by command files and live mode. Part of `hydra_uitest_engine`.
 - `tests/ui/uitest_script.cpp` — the command-file test, and `command_line`, which decides which lines are commands. Part of `hydra_uitest_engine`.
 - `tests/ui/uitest_live.cpp` and `tests/ui/live_protocol.h` — the live channel: the pipe, the loop that keeps the app drawing between commands, and the JSON lines.
-- `tools/hydra_ui_mcp.py` — the MCP server; `tools/test_hydra_ui_mcp.py` tests it, and `tools/fake_hydra_live.py` is its stand-in Hydra.
+- `tools/hydra_mcp/` — the MCP server, `hydra_mcp.exe`, on the protocol in `tools/mcp/`; `tests/test_hydra_mcp.cpp` tests it.
 - `tests/ui/uitest_tests.cpp` — `register_tests`.
 - `tests/ui/uitest_library.cpp`, `tests/ui/uitest_details.cpp`, `tests/ui/uitest_preview.cpp`, `tests/ui/uitest_batch_reports.cpp` — the checked-in tests by area, each with its entry table.
 - `tests/ui/uitest_paths.cpp` — the Paths tab tests.
@@ -372,7 +372,7 @@ Each trap names the file that owns the behaviour. Read the detail there.
 - The vendored test engine carries Hydra's own patches, each marked `// Hydra patch:`, and a refresh of the engine must apply them again. `THIRD_PARTY_NOTICES.txt` lists them. The `engine-wildcard-patches` test fails when either wildcard patch is lost.
 - `hydra_replay` and `hydra_bench` are left out of a plain build (EXCLUDE_FROM_ALL in `CMakeLists.txt`). The main session builds them by `-Target`, or they stay stale.
 - `tools/capture_window.ps1` loads its C# code as the type `HydraCaptureV1`, and the PowerShell host keeps a type once it is loaded. A changed C# body under the same name is never loaded, and the script fails with no error. Change the version in the type's name whenever the C# block changes.
-- The `hydra` server runs the build of the checkout its helper file sits in (`REPO` in `tools/hydra_ui_mcp.py`), so it never sees a branch's build. To check a branch, the main session builds it in its worktree and runs that worktree's own helper from a small `mcp` stdio client script. Pass `keep=True` to `hydra_start`, or `hydra_stop` deletes the screenshots.
-- A session's `hydra` server keeps the helper it loaded when the session started, so a change to `tools/hydra_ui_mcp.py` does not reach it. Drive the changed helper from your own `mcp` client script, as for a branch, rather than asking the user to reconnect the server. The user's words: "you created the server, you figure it out".
+- The `hydra` server runs the build of the checkout the launcher names with `--checkout`, the folder above `tools/hydra_mcp.cmd` (`main()` in `tools/hydra_mcp/main.cpp` says which folder an exe started without it uses), unless `hydra_start` names a worktree (see "A branch's check from the main checkout"). Pass `keep=True` to `hydra_start`, or `hydra_stop` deletes the screenshots.
+- A session's `hydra` server is the `hydra_mcp.exe` that was started with the session, so a change to `tools/hydra_mcp/` does not reach it. Drive the changed build's `hydra_mcp.exe` yourself over stdio, one JSON-RPC message per line as `tests/test_hydra_mcp.cpp` does, rather than asking the user to reconnect the server. The user's words: "you created the server, you figure it out".
 - Holding Escape in the live window for a moment sets the test engine's abort flag. `clear_abort` in `tests/ui/uitest_engine.cpp` clears it between commands, so it does not end the session. A live window closes on the engine's stop request, which `engine_stopping` in the same file reads.
 - Dear ImGui publishes no accessibility tree, so Windows UI-automation tools cannot read Hydra. Use `hydra_uitest` or the `hydra` server instead.

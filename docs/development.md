@@ -320,11 +320,10 @@ lossless round-trips over that corpus. GUI changes are checked headlessly with
 The Python and PowerShell tools have their own tests. Run them from the
 repository root:
 
-    py -m pytest tools/ch_probe/tests tools/test_hydra_ui_mcp.py -q
+    py -m pytest tools/ch_probe/tests -q
 
-The pytest runs need no C++ build. The MCP test also needs
-`py -m pip install mcp`, and its real-exe cases skip until
-`hydra_uitest.exe` is built. The `tool-tests` job in
+The pytest runs need no C++ build. The `hydra` MCP server's tests are C++,
+in `tests/test_hydra_mcp.cpp`, and run with `hydra_tests`. The `tool-tests` job in
 `.github/workflows/ci.yml` runs the pytest paths and the two other PowerShell
 self-tests (`tools/test_ci_build_folder.ps1`, `tools/test_release_sign.ps1`);
 it is the owner of that list. The derive-once

@@ -4,18 +4,22 @@
 // stdout, and lets it drive the real hydra_uitest --live on the checked-in
 // corpus. No stand-in Hydra and no canned reply: where a test needs to know
 // what Hydra says, it runs its own hydra_uitest --live and reads the reply
-// line straight off that pipe. The exe paths come from CMakeLists.txt, which
-// builds both exes before the tests.
+// line straight off that pipe. The --realapp-record tests start no server:
+// they run the helper once on a small git repo and read what it wrote. The
+// exe paths come from CMakeLists.txt, which builds both exes before the tests.
 
 #include "doctest.h"
 
 #include "hydra_mcp/win_process.h"
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
+#include <fstream>
+#include <utility>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -25,6 +29,7 @@
 #include "app/launch_program.h"
 #include "core/winstr.h"
 #include "json.hpp"
+#include "precheck_fixture.h"
 #include "temp_util.h"
 
 #if !defined(HYDRA_MCP_EXE) || !defined(HYDRA_UITEST_EXE)
@@ -45,10 +50,12 @@ constexpr const char* kSong = "Burnout";
 constexpr auto kReplyCap = std::chrono::seconds(180);
 
 // hydra_mcp.exe as Claude Code runs it: a child with its stdin and stdout on
-// pipes, one JSON-RPC message per line.
+// pipes, one JSON-RPC message per line. `exe` is the built helper unless a
+// test runs a copy of it, and `args` are what follows the exe's path.
 class McpClient {
 public:
-    McpClient() {
+    explicit McpClient(const fs::path& exe_path = fs::path(HYDRA_MCP_EXE),
+                       const std::vector<std::wstring>& args = {}) {
         SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
         HANDLE in_r = nullptr, out_w = nullptr;
         REQUIRE(CreatePipe(&in_r, &in_w_, &sa, 0));
@@ -57,18 +64,19 @@ public:
         SetHandleInformation(out_r_, HANDLE_FLAG_INHERIT, 0);
         HANDLE err = CreateFileW(hydra::win32_path(std::wstring(L"NUL")).c_str(), GENERIC_WRITE,
                                  FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
-        const std::wstring exe = fs::path(HYDRA_MCP_EXE).wstring();
+        const std::wstring exe = exe_path.wstring();
         const hydra::app::ChildStdio stdio{in_r, out_w, err};
         std::string start_error;
         try {
-            process_ = static_cast<HANDLE>(hydra::app::start_child_process(exe, {}, &stdio));
+            process_ = static_cast<HANDLE>(hydra::app::start_child_process(exe, args, &stdio));
         } catch (const std::runtime_error& e) {
             start_error = e.what();
         }
         CloseHandle(in_r);
         CloseHandle(out_w);
         CloseHandle(err);
-        REQUIRE_MESSAGE(process_ != nullptr, "could not start " << HYDRA_MCP_EXE << ": " << start_error);
+        REQUIRE_MESSAGE(process_ != nullptr,
+                        "could not start " << hydra_mcp::path_utf8(exe_path) << ": " << start_error);
         reader_ = std::thread([this] { read_loop(); });
         const json init = request("initialize", {{"protocolVersion", "2025-06-18"},
                                                  {"capabilities", json::object()},
@@ -224,6 +232,79 @@ void suspend_process(DWORD pid) {
     CloseHandle(h);
 }
 
+// The checkout whose build-cpp/Release holds the built hydra_uitest, the
+// folder tools/hydra_mcp.cmd passes as --checkout. A build whose exes sit
+// anywhere else has no such checkout, and the test says so.
+fs::path built_checkout() {
+    const fs::path uitest_dir = fs::u8path(HYDRA_UITEST_EXE).make_preferred().parent_path();
+    const fs::path checkout = uitest_dir.parent_path().parent_path();
+    std::error_code ec;
+    REQUIRE_MESSAGE(fs::equivalent(uitest_dir, checkout / "build-cpp" / "Release", ec),
+                    "hydra_uitest was not built in <checkout>/build-cpp/Release: " << HYDRA_UITEST_EXE);
+    return checkout;
+}
+
+// A copy of the built helper in its own folder, with the DLLs built beside it
+// (hydra_use_mimalloc in CMakeLists.txt), the way tools/hydra_mcp.cmd runs it.
+struct HelperCopy {
+    std::string dir;
+    fs::path exe;
+    explicit HelperCopy(const std::string& tag) : dir(testtemp::temp_dir("hydra_mcp_copy_" + tag)) {
+        const fs::path to = hydra::os_path(dir);
+        fs::create_directories(to);
+        const fs::path built = fs::u8path(HYDRA_MCP_EXE).make_preferred();
+        exe = to / built.filename();
+        fs::copy_file(built, exe);
+        for (const fs::directory_entry& e : fs::directory_iterator(built.parent_path()))
+            if (e.path().extension() == ".dll") fs::copy_file(e.path(), to / e.path().filename());
+    }
+    ~HelperCopy() { testtemp::remove_dir(dir); }
+};
+
+// What hydra_start says when the exe is missing names the folder it looked
+// in; this is that folder, cut out of the reply.
+std::string looked_in(const std::string& start_reply) {
+    const std::string key = "is not built (looked in ";
+    const auto at = start_reply.find(key);
+    REQUIRE_MESSAGE(at != std::string::npos, start_reply);
+    const auto from = at + key.size();
+    const auto to = start_reply.find(')', from);
+    REQUIRE_MESSAGE(to != std::string::npos, start_reply);
+    return start_reply.substr(from, to - from);
+}
+
+bool same_folder(const std::string& a, const fs::path& b) {
+    std::error_code ec;
+    return fs::equivalent(hydra_mcp::utf8_path(a), b, ec);
+}
+
+// One --realapp-record run of the built helper.
+hydra::app::ProgramOutput run_record(const std::string& repo, const std::wstring& commands,
+                                     const std::wstring& shots) {
+    return hydra::app::run_program(fs::path(HYDRA_MCP_EXE).wstring(),
+                                   {L"--realapp-record", hydra_mcp::widen(repo), commands, shots});
+}
+
+// The last line of the real-app record file in `repo`'s git common dir,
+// parsed, and how many lines the file holds. The file's name is the one the
+// hooks' review_rules.py reads (kRealappFile in tools/hydra_mcp/main.cpp).
+std::pair<json, std::size_t> last_record(const std::string& repo) {
+    const std::string common =
+        precheck::run_git(repo, {"rev-parse", "--path-format=absolute", "--git-common-dir"}).at(0);
+    std::ifstream f(hydra::os_path(hydra::join_folder(common, "realapp.jsonl")), std::ios::binary);
+    REQUIRE_MESSAGE(f.good(), "no realapp.jsonl in " << common);
+    std::string line, last;
+    std::size_t lines = 0;
+    while (std::getline(f, line)) {
+        if (line.empty()) continue;
+        last = line;
+        ++lines;
+    }
+    json rec = json::parse(last, nullptr, false);
+    REQUIRE_MESSAGE(rec.is_object(), last);
+    return {rec, lines};
+}
+
 }  // namespace
 
 TEST_CASE("hydra_mcp returns Hydra's text for open, text and stop as Hydra sent it") {
@@ -339,4 +420,105 @@ TEST_CASE("hydra_mcp says so when Hydra closes its pipe") {
     // a new one.
     const std::string after = mcp.call("hydra_state");
     CHECK_MESSAGE(after.find("call hydra_start") != std::string::npos, after);
+}
+
+// tools/hydra_mcp.cmd runs a copy of the helper from the temp folder with
+// --checkout naming the checkout. The copy alone looks for Hydra's exes in its
+// own folder; with --checkout it runs the named checkout's build-cpp/Release.
+TEST_CASE("hydra_mcp --checkout runs the named checkout's exes, wherever the helper runs from") {
+    const fs::path checkout = built_checkout();
+    HelperCopy copy("checkout");
+
+    {
+        McpClient mcp(copy.exe);
+        const std::string reply = mcp.call("hydra_start", {{"mode", "headless"}});
+        CHECK_MESSAGE(same_folder(looked_in(reply), copy.exe.parent_path()), reply);
+    }
+    {
+        McpClient mcp(copy.exe, {L"--checkout", checkout.wstring()});
+        const std::string started = mcp.call("hydra_start", {{"mode", "headless"}});
+        CHECK_MESSAGE(started.find("started a headless session") != std::string::npos, started);
+        const std::string stopped = mcp.call("hydra_stop");
+        CHECK_MESSAGE(stopped.find("exited with code 0") != std::string::npos, stopped);
+    }
+    {
+        // A checkout with nothing built: the helper looks in its
+        // build-cpp/Release and says the exe is not there.
+        const std::string empty = testtemp::temp_dir("hydra_mcp_empty_checkout");
+        fs::create_directories(hydra::os_path(empty));
+        {
+            McpClient mcp(copy.exe, {L"--checkout", hydra_mcp::widen(empty)});
+            const std::string reply = mcp.call("hydra_start", {{"mode", "headless"}});
+            CHECK_MESSAGE(reply.find("hydra_uitest.exe is not built") != std::string::npos, reply);
+            const fs::path want = hydra_mcp::utf8_path(empty) / "build-cpp" / "Release";
+            CHECK_MESSAGE(hydra_mcp::utf8_path(looked_in(reply)) == want, reply);
+        }
+        testtemp::remove_dir(empty);
+    }
+}
+
+// --realapp-record writes the record a window session writes when it stops,
+// into the repo's git common dir, and prints the commit it names.
+TEST_CASE("hydra_mcp --realapp-record writes a window session's record and prints its commit") {
+    precheck_fixture::FixtureRepo repo("hydra_mcp_record", {{"a.txt", "one\n"}});
+    const std::string head = precheck::run_git(repo.dir, {"rev-parse", "HEAD"}).at(0);
+    const std::string tree = precheck::run_git(repo.dir, {"rev-parse", "HEAD^{tree}"}).at(0);
+
+    const hydra::app::ProgramOutput clean = run_record(repo.dir, L"3", L"2");
+    INFO("stderr: " << clean.err);
+    CHECK(clean.exit_code == 0);
+    // The commit is the only line on stdout.
+    CHECK(clean.out == head + "\n");
+    auto [rec, lines] = last_record(repo.dir);
+    CHECK(lines == 1);
+    // The record's fields, which the hooks' review_rules.py reads by name;
+    // a window session's stop writes the same ones (write_realapp_record).
+    std::vector<std::string> keys;
+    for (auto it = rec.begin(); it != rec.end(); ++it) keys.push_back(it.key());
+    std::vector<std::string> want{"commands", "commit", "dirty", "kind", "shots", "started", "stopped", "tree"};
+    std::sort(keys.begin(), keys.end());
+    CHECK(keys == want);
+    CHECK(rec["kind"] == "realapp");
+    CHECK(rec["commit"] == head);
+    CHECK(rec["tree"] == tree);
+    CHECK(rec["dirty"] == false);
+    CHECK(rec["commands"] == 3);
+    CHECK(rec["shots"] == 2);
+    REQUIRE(rec["started"].is_string());
+    REQUIRE(rec["stopped"].is_string());
+    // Both stamps are the same local time format, so they sort as text.
+    CHECK(rec["started"].get<std::string>() <= rec["stopped"].get<std::string>());
+
+    // An untracked file makes the tree dirty, and the record says so; a
+    // second record is appended, never written over the first.
+    precheck_fixture::write_fixture_file(repo.dir, "untracked.txt", "two\n");
+    const hydra::app::ProgramOutput dirty = run_record(repo.dir, L"0", L"0");
+    INFO("stderr: " << dirty.err);
+    CHECK(dirty.exit_code == 0);
+    CHECK(dirty.out == head + "\n");
+    auto [rec2, lines2] = last_record(repo.dir);
+    CHECK(lines2 == 2);
+    CHECK(rec2["dirty"] == true);
+    CHECK(rec2["commit"] == head);
+}
+
+TEST_CASE("hydra_mcp --realapp-record fails with a message and prints no commit when it writes nothing") {
+    // A folder outside any git repo has no git common dir to write into.
+    const std::string plain = testtemp::temp_dir("hydra_mcp_record_no_git");
+    fs::create_directories(hydra::os_path(plain));
+    const hydra::app::ProgramOutput no_git = run_record(plain, L"1", L"1");
+    CHECK(no_git.exit_code != 0);
+    CHECK(no_git.out.empty());
+    CHECK_FALSE(no_git.err.empty());
+    testtemp::remove_dir(plain);
+
+    // A count that is not a whole number is refused before anything is written.
+    precheck_fixture::FixtureRepo repo("hydra_mcp_record_bad_count", {{"a.txt", "one\n"}});
+    const hydra::app::ProgramOutput bad = run_record(repo.dir, L"three", L"0");
+    CHECK(bad.exit_code != 0);
+    CHECK(bad.out.empty());
+    CHECK(bad.err.find("<commands>") != std::string::npos);
+    const std::string common =
+        precheck::run_git(repo.dir, {"rev-parse", "--path-format=absolute", "--git-common-dir"}).at(0);
+    CHECK_FALSE(fs::exists(hydra::os_path(hydra::join_folder(common, "realapp.jsonl"))));
 }

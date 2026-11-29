@@ -24,6 +24,7 @@
 #include "temp_util.h"
 
 using namespace precheck;
+using blind_test::base_copy;
 using blind_test::kept;
 
 namespace {
@@ -176,23 +177,6 @@ TEST_CASE("blind kinds step 1: the declared type text of real hooks is the kept 
 }
 
 namespace {
-
-// The blind copy of kKindsBase, the commit the kept hits were read at, made
-// once in a temp folder and shared.
-struct BaseCopy {
-    std::string dest;
-    BaseCopy() : dest(testtemp::temp_dir("blind_kinds_copy")) {
-        testtemp::remove_dir(dest);
-        Repo repo(sourcetree::root().u8string());
-        make_blind_copy(repo, kKindsBase, dest, std::nullopt, blind_strip());
-    }
-    ~BaseCopy() { testtemp::remove_dir(dest); }
-};
-
-const BaseCopy& base_copy() {
-    static const BaseCopy copy;
-    return copy;
-}
 
 // The kept coverage.tsv's hooks, each name to its declared_at cell.
 std::map<std::string, std::string> kept_declared_at() {

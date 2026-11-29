@@ -168,11 +168,17 @@ struct WindowRowView {
 // from the user's own words for a squeeze the overlap check marks short.
 inline constexpr const char* kOverlapFailureNote = "Short by the overlap failure:";
 
+// The number an activation shows on screen, from its `position` (from 0) in a
+// path's activations. Every screen, tool line and test that names an
+// activation by number asks this, so the screen and the files never count
+// apart (files keep the position).
+int activation_number(size_t position);
+
 // One activation as the Paths tab lists it: a one-line row, and what the row
 // shows when it is opened.
 struct ActivationRowView {
     // The row.
-    int number = 0;              // 1-based; the row's ##act<number> id
+    int number = 0;              // activation_number of its place; the row's ##act<number> id
     std::string notation;        // Activation::notationstr(), e.g. "3-"
     std::string measure;         // format_measure of the activation, e.g. "m32.1.0"
     int sp_bars = 0;             // bars banked when you activate

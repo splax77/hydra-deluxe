@@ -800,7 +800,7 @@ PreviewNextActBox build_next_act_box(const PreviewScene& scene, double now_ms, d
     if (next == acts.end()) return box;
     const size_t i = static_cast<size_t>(next - acts.begin());
     box.shown = true;
-    box.header = "Next: activation " + std::to_string(i + 1) + " of " + std::to_string(acts.size());
+    box.header = "Next: activation " + std::to_string(activation_number(i)) + " of " + std::to_string(acts.size());
     box.notation = next->notation;
     box.detail = "at " + next->measure;
     if (next->chord.count() > 0) box.detail += kFactSeparator + next->chord.rowstr(pro_drums);

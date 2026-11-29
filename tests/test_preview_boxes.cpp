@@ -256,7 +256,7 @@ std::string record_act_detail(const Song& song, const Activation& a, bool pro_dr
 
 // The next activation box's header for activation `i` of `count`.
 std::string next_act_header(size_t i, size_t count) {
-    return "Next: activation " + std::to_string(i + 1) + " of " + std::to_string(count);
+    return "Next: activation " + std::to_string(activation_number(i)) + " of " + std::to_string(count);
 }
 
 // A corpus chart whose drum track names one solo: Snakeskin Boots, whose
