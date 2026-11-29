@@ -158,12 +158,13 @@ Band held_band(const Band& owner, const json& press, double reach) {
 }
 
 // Whether `t`, a press of chord place `i`'s judge time or band front, keeps
-// the user's margin past its real limits (test::margin_past_limits), with
-// each chord's time from the replay `r` and its side from `chords`.
-bool replay_keeps_margin(const ReplayResult& r, const ChordTimes& chords, size_t i, double t,
+// the margin `margin` past its real limits (test::margin_past_limits), with
+// each chord's time from the replay `r` and its side from `chords`. The
+// caller reads `margin` from its schedule file's "margin_ms".
+bool replay_keeps_margin(const ReplayResult& r, const ChordTimes& chords, size_t i, double t, double margin,
                   std::optional<double> extra = std::nullopt) {
     return test::margin_past_limits([&](size_t k) { return r.chords[k].ms; },
-                                    [&](size_t k) { return chords.sides_ms[k]; }, i, t, extra);
+                                    [&](size_t k) { return chords.sides_ms[k]; }, i, t, margin, extra);
 }
 
 // Whether the press row `press` is judged by a point behind it: an end
@@ -408,11 +409,12 @@ SPSqueeze squeeze_in(const Song& song, int64_t chord_tick, int64_t end_tick) {
     return in;
 }
 
-// The line schedule_json stops with on `song`, or empty when it writes a file.
+// The line schedule_json stops with on `song` at the margin `margin_ms`, or
+// empty when it writes a file.
 std::string stop_line(const Song& song, const std::vector<const Activation*>& acts, const ReplayResult& replay,
-                      const core::Rules& rules) {
+                      const core::Rules& rules, double margin_ms) {
     try {
-        (void)schedule::schedule_json(song, acts, replay, rules, kMargin);
+        (void)schedule::schedule_json(song, acts, replay, rules, margin_ms);
     } catch (const std::runtime_error& e) {
         return e.what();
     }
@@ -583,7 +585,8 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
                 if (rule == "squeeze_out_late") {
                     ++late_gems;
                     REQUIRE_FALSE(aim.is_null());
-                    CHECK(replay_keeps_margin(cs.replay.result, f.chords, i, ms + aim.get<double>(), b.from_ms));
+                    CHECK(replay_keeps_margin(cs.replay.result, f.chords, i, ms + aim.get<double>(),
+                                              cs.schedule.at("margin_ms").get<double>(), b.from_ms));
                 } else if (rule == "early_fill") {
                     // The margin before its fill's deadline, unless it gave
                     // its aim up on its pad.
@@ -1248,7 +1251,7 @@ TEST_CASE("schedule from engine: two same-pad presses within the margin of one e
     REQUIRE_FALSE(later[0]->at("aim_ms").is_null());
     CHECK(replay.chords[5].ms + later[0]->at("aim_ms").get<double>() == judge_at(end_ms - m));
     CHECK(earlier[0]->at("aim_ms").is_null());
-    CHECK(replay_keeps_margin(replay, chords, 4, band_of(*earlier[0]).from_ms));
+    CHECK(replay_keeps_margin(replay, chords, 4, band_of(*earlier[0]).from_ms, s.at("margin_ms").get<double>()));
     CHECK(band_of(*earlier[0]).to_ms == end_ms);
     CHECK_FALSE(pad_order_failure(s, chords).has_value());
 }
@@ -1278,7 +1281,7 @@ TEST_CASE("schedule from engine: a press after a late gem on its pad gives up it
     REQUIRE(replay.chords[4].ms + late[0]->at("aim_ms").get<double>() >= replay.chords[5].ms);
 
     CHECK(plain[0]->at("aim_ms").is_null());
-    CHECK(replay_keeps_margin(replay, chords, 5, band_of(*plain[0]).from_ms));
+    CHECK(replay_keeps_margin(replay, chords, 5, band_of(*plain[0]).from_ms, s.at("margin_ms").get<double>()));
     CHECK(band_of(*plain[0]).to_ms == last_judge_ms(replay.chords[5].ms, chords.sides_ms[5]));
     CHECK_FALSE(pad_order_failure(s, chords).has_value());
 }
@@ -1336,7 +1339,7 @@ TEST_CASE("schedule from engine: an end-judged press on its end goes from the ma
 
         CHECK(b.from_ms == judge_at((neighbours ? before : own) + m));
         CHECK_FALSE(b.from_strict);
-        CHECK(replay_keeps_margin(replay, chords, sq, b.from_ms));
+        CHECK(replay_keeps_margin(replay, chords, sq, b.from_ms, s.at("margin_ms").get<double>()));
         CHECK(b.to_ms <= last_judge_ms(ms, side));
     }
 }
@@ -1479,7 +1482,7 @@ TEST_CASE("schedule from engine: two squeezes on one anchor stop the schedule na
     REQUIRE_FALSE(act.sqinouts[1].needs_no_timing());
     REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(768));
     REQUIRE(act.squeeze_anchor_tick(1) == std::optional<int64_t>(768));
-    const std::string line = stop_line(song, {&act}, replay_path(song, {}), core::default_rules());
+    const std::string line = stop_line(song, {&act}, replay_path(song, {}), core::default_rules(), kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "anchor chord 1 leads two squeezes"));
@@ -1506,7 +1509,7 @@ TEST_CASE("schedule from engine: a squeeze-out whose late gem a skipped fill lea
     REQUIRE(late.size() == 1);
     REQUIRE(chord4.note_list(true)[late[0]].colortype == chord4.activation_note().colortype);
     const std::string line =
-        stop_line(song, {&act}, replay_path(song, {}), rules_with(core::SqOutRule::FirstNote));
+        stop_line(song, {&act}, replay_path(song, {}), rules_with(core::SqOutRule::FirstNote), kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 4 is a squeeze-out and a skipped fill"));
@@ -1523,7 +1526,7 @@ TEST_CASE("schedule from engine: an anchor that is also an end stops naming the 
     act.sqout_tick = 3072;
     REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(1536));
     REQUIRE(early.deact_tick() == std::optional<int64_t>(1536));
-    const std::string line = stop_line(song, {&early, &act}, replay_path(song, {}), core::default_rules());
+    const std::string line = stop_line(song, {&early, &act}, replay_path(song, {}), core::default_rules(), kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 2 leads a squeeze and is also a squeeze or an end"));
@@ -1577,7 +1580,7 @@ TEST_CASE("schedule from engine: a chord paid inside after an end a lead moved e
     // starts the user's margin after where it can first reach its note.
     const Band want = end_band(replay.chords[4].ms, chords.sides_ms[4], moved_end);
     const json& band = chord4[0]["band"];
-    CHECK(replay_keeps_margin(replay, chords, 4, band["from_ms"].get<double>()));
+    CHECK(replay_keeps_margin(replay, chords, 4, band["from_ms"].get<double>(), s.at("margin_ms").get<double>()));
     CHECK(band["to_ms"].get<double>() == doctest::Approx(want.to_ms));
     CHECK_FALSE(band["from_strict"].get<bool>());
     REQUIRE(replay.chords[4].ms >= want.to_ms);
@@ -1623,7 +1626,7 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
         }
         REQUIRE(first_short.has_value());
 
-        const std::string line = stop_line(song, acts, pr.result, cfg.rules);
+        const std::string line = stop_line(song, acts, pr.result, cfg.rules, kMargin);
         INFO(line);
         REQUIRE_FALSE(line.empty());
         CHECK(says(line, "Hydra marks it not feasible"));
@@ -1665,7 +1668,7 @@ TEST_CASE("schedule from engine: a squeeze Hydra marks not feasible stops the sc
     }
     REQUIRE_FALSE(short_squeezes.empty());
 
-    const std::string line = stop_line(song, acts, pr.result, cfg.rules);
+    const std::string line = stop_line(song, acts, pr.result, cfg.rules, kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "Hydra marks it not feasible"));
