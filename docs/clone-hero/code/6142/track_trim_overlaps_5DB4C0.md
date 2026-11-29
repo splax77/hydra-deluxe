@@ -1,6 +1,6 @@
 # track_trim_overlaps_5DB4C0.asm (build 6142, RVA `0x5DB4C0`)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (183 lines). Starts at the method's first instruction. `dump.cs` line 551982 names it as a generic instance method of the track class #8661 taking one `List<T>`; line 551985 gives this RVA for the shared `<object>` copy.
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (183 lines). Starts at the method's first instruction. `dump.cs` line 551982 names it as a generic instance method of the track class #8661 taking one `List<T>`; line 551985 gives this RVA for the shared `<object>` copy.
 
 Plain words: walk the list in order and stop items with the same key from overlapping. When an item starts before the furthest end seen so far for its key, the earlier item is cut to end where this one starts, and this one is stretched to that furthest end.
 

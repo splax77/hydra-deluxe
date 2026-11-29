@@ -1,4 +1,4 @@
-Listing: `baseplayer_spbar_reset_2093D0.asm`, build 6142, made 2026-11-11 in task CH-UNK-W10b with `tools/ch_mcp/chdis.py` (`py -m tools.ch_mcp.chdis 2093D0`). Function: a BasePlayer method that resets the player's on-screen Star Power and combo displays.
+Listing: `baseplayer_spbar_reset_2093D0.asm`, build 6142, made 2026-11-11 in task CH-UNK-W10b with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (`py -m tools.ch_mcp.chdis 2093D0`). Function: a BasePlayer method that resets the player's on-screen Star Power and combo displays.
 
 Plain version: it sets the SPBar back to empty, along with the combo colour and the Star Power neck.
 

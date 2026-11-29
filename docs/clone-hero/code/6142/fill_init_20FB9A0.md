@@ -1,6 +1,6 @@
 # fill_init_20FB9A0.asm (build 6142, RVA `0x20FB9A0`)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (5 lines). Starts at the method's first instruction. `dump.cs` lines 530466 to 530512 list sixteen scrambled methods of the written-fill class #8292 at this one address, each taking (`long`, `long`, `bool`); the class's only own field is the `bool` at `+0x20` (`dump.cs` line 530462), whose name is the same as the third parameter's.
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (5 lines). Starts at the method's first instruction. `dump.cs` lines 530466 to 530512 list sixteen scrambled methods of the written-fill class #8292 at this one address, each taking (`long`, `long`, `bool`); the class's only own field is the `bool` at `+0x20` (`dump.cs` line 530462), whose name is the same as the third parameter's.
 
 Plain words: store the first `long` (the fill's start tick) at `+0x10`, the second (its length) at `+0x18`, and the `bool` at `+0x20`, then return the object. This `+0x20` byte is the one the landing step `0x20CFF60` tests to pass a fill over (`fill_to_activation_20CFF60.asm` line 86).
 

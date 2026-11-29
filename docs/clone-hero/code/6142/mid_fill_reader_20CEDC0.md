@@ -1,6 +1,6 @@
 # Outlined add-fill copy, no dump name, RVA 0x20CEDC0 (build 6142)
 
-Listing: `mid_fill_reader_20CEDC0.asm`, 71 lines, starts at the first instruction I could identify (`script.json` and `dump.cs` have no method at this address; it is a compiler-outlined copy, so its start is Unknown by the table rule, but the code begins with a normal prologue and both callers target this address exactly). Made with `tools/ch_mcp/chdis.py`, 2026-10-30. Callers (my scan): 0x215536E inside `0x2155050` and 0x2156E5E inside `0x2156990`, both in the static class `#8626`.
+Listing: `mid_fill_reader_20CEDC0.asm`, 71 lines, starts at the first instruction I could identify (`script.json` and `dump.cs` have no method at this address; it is a compiler-outlined copy, so its start is Unknown by the table rule, but the code begins with a normal prologue and both callers target this address exactly). Made with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), 2026-10-30. Callers (my scan): 0x215536E inside `0x2155050` and 0x2156E5E inside `0x2156990`, both in the static class `#8626`.
 
 What it is: the same add-fill instructions as `add_fill_215BD50.asm`. It takes the track from `rcx` (the pool is at `[track+0x30]`, the list at `[track+0x88]`), the tick, the length and the flag, makes a fill with `0x20FB9A0` (line 30 of this listing, `call 0x1820fb9a0` at 0x20CEE3D) and appends it.
 

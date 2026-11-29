@@ -1,6 +1,6 @@
 # player_screen_down_32E710.asm and player_screen_up_330F30.asm (build 6142)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32E710` and `py -m tools.ch_mcp.chdis 330F30` (31 lines each), session 428cf079 (task CH-UNK-W9b). `PlayerSelectionMenu` (TypeDefIndex 1429) overrides of `BaseMenu` slot 10 (`dump.cs` line 72911) and slot 21 (line 72995).
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32E710` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) and `py -m tools.ch_mcp.chdis 330F30` (31 lines each), session 428cf079 (task CH-UNK-W9b). `PlayerSelectionMenu` (TypeDefIndex 1429) overrides of `BaseMenu` slot 10 (`dump.cs` line 72911) and slot 21 (line 72995).
 
 Plain words: on the player screen, the down and up moves do what every menu does, except on the Ready page, where they do nothing.
 

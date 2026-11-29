@@ -1,6 +1,6 @@
 # general_settings_label_39C910: the General settings menu's label-to-setting lookup (build 6142)
 
-Listing: `general_settings_label_39C910.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 39c910 800`, from the method's first instruction to its last `int3`.
+Listing: `general_settings_label_39C910.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 39c910 800` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), from the method's first instruction to its last `int3`.
 
 Plain version: the General settings menu hands this method a row's label and gets back the setting that row changes. The row labelled "AutoSave Results Screenshot" changes the setting kept at the settings class's static +0x130, which is the `auto_screenshot` setting.
 

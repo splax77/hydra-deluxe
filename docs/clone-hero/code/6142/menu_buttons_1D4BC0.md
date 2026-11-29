@@ -1,6 +1,6 @@
 # menu_buttons_1D4BC0.asm (build 6142, RVA `0x1D4BC0`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 1D4BC0` (407 lines), session 428cf079 (task CH-UNK-W9b). The method is `BaseMenu` virtual slot 33 (`dump.cs` line 44963, TypeDefIndex 824), taking the menu's player object (class #1435, `dump.cs` line 73330 onward: +0x10 the profile, class #451; +0x18 the Rewired `Player`).
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 1D4BC0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (407 lines), session 428cf079 (task CH-UNK-W9b). The method is `BaseMenu` virtual slot 33 (`dump.cs` line 44963, TypeDefIndex 824), taking the menu's player object (class #1435, `dump.cs` line 73330 onward: +0x10 the profile, class #451; +0x18 the Rewired `Player`).
 
 Plain words: this is how every menu turns one player's buttons into menu actions. It asks Rewired which buttons went down, came up or were held long, by action id, and calls one virtual method of the menu for each. A menu class reacts to a button by overriding that slot. Virtual calls here read `[vtable + 0x138 + 16 * slot]`, the same layout as `base_frame_update_20F4550.md`.
 

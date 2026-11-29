@@ -1,4 +1,4 @@
-Listing: `ceil_soft_3031150.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py`. Function: the software route of the rounding helper 0x3031130 (`ceil_helper_3031130.md`), RVA 0x3031150, the whole routine. It works on the double's bits.
+Listing: `ceil_soft_3031150.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Function: the software route of the rounding helper 0x3031130 (`ceil_helper_3031130.md`), RVA 0x3031150, the whole routine. It works on the double's bits.
 
 Lines 4 to 11: `r9` is 1 when the number is negative; `r8` is the exponent field.
 Lines 12 to 18: an exponent of 0x433 or more means the number is already whole (2 to the 52 or more). It is returned as it is, unless it is infinite or not a number, which goes to 0x304B9C0 (not listed).

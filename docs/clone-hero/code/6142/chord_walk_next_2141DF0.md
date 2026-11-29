@@ -1,6 +1,6 @@
 # chord_walk_next_2141DF0.asm (build 6142, RVA 0x2141DF0)
 
-Made 2026-11-27 with `py -m tools.ch_mcp.chdis 2141DF0 0xBF` (59 lines). Starts at the method's first instruction. The method is the step of the chord walk that `chord_walk_get_214B9C0.asm` starts; the listings that call it annotate it as a method of a class nested in the note class #8597. It takes the walk's record in rcx: +0x0 the start note, +0x8 the current note, +0x10 the state.
+Made 2026-11-27 with `py -m tools.ch_mcp.chdis 2141DF0 0xBF` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (59 lines). Starts at the method's first instruction. The method is the step of the chord walk that `chord_walk_get_214B9C0.asm` starts; the listings that call it annotate it as a method of a class nested in the note class #8597. It takes the walk's record in rcx: +0x0 the start note, +0x8 the current note, +0x10 the state.
 
 Plain words: each call moves the current note one step and returns true, or returns false when the walk is over. It first follows the notes after the start along their +0x18 field, then goes back to the start and follows the notes before it along their +0x10 field, then gives the start note itself last. So the start note is the walk's last member, not its first.
 

@@ -1,6 +1,6 @@
 # ini_file_load_2114A80: the ini class's load of one named file (build 6142)
 
-Listing: `ini_file_load_2114A80.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 2114A80 500`. The listing stops at 0x500 bytes, inside the function's clean-up code; the part that picks which keys to load is whole.
+Listing: `ini_file_load_2114A80.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 2114A80 500` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). The listing stops at 0x500 bytes, inside the function's clean-up code; the part that picks which keys to load is whole.
 
 Plain version: given an ini name, it loads only the settings filed under that name.
 

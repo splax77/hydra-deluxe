@@ -1,6 +1,6 @@
 # DrumsPlayer.Update, RVA 0x33CC90 (virtual slot 40)
 
-Listing: `drumsplayer_update_33CC90.asm`, build 6142, made 2026-11-26 with `tools/ch_mcp/chdis.py` (cut at 0x300 bytes; the method ends at line 59). `dump.cs` line 10059 gives `DrumsPlayer.Update` at this address, slot 40, in class `DrumsPlayer` (line 10041).
+Listing: `drumsplayer_update_33CC90.asm`, build 6142, made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (cut at 0x300 bytes; the method ends at line 59). `dump.cs` line 10059 gives `DrumsPlayer.Update` at this address, slot 40, in class `DrumsPlayer` (line 10041).
 
 - Lines 9 to 11: call `BasePlayer.Update` first.
 - Lines 12 to 14: load `BasePlayer.engine`, the field at +0x120 (`dump.cs` line 48770); a null engine goes to the stop at line 59.

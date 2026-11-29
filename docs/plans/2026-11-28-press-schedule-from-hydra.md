@@ -202,9 +202,9 @@ Acceptance:
 
 ### B1: a paid chord is judged by the one end
 
-Waits for: M0. Owns `src/core/hit_needs.h`, `src/core/hit_needs.cpp`, `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tools/ch_probe/experiments/play_chart.py`, `tools/ch_probe/tests/test_play_chart.py` and `tests/test_paid_end.cpp`. Uses owner rows O18, O19 and O20, and premise rows U10 and U13.
+Waits for: M0. Owns `src/core/hit_needs.h`, `src/core/hit_needs.cpp`, `tools/replay_schedule.cpp`, `tools/replay_schedule.h`, `tools/ch_probe/experiments/play_chart.py` (removed; `git show b205e16ed:tools/ch_probe/experiments/play_chart.py`), `tools/ch_probe/tests/test_play_chart.py` (removed; `git show b205e16ed:tools/ch_probe/tests/test_play_chart.py`) and `tests/test_paid_end.cpp`. Uses owner rows O18, O19 and O20, and premise rows U10 and U13.
 
-It removes the schedule-made test "this chord's last judge point is later than the end" (row C16). Every chord in `ReplayChord::paid_by` gets `end_band` at `deact_tick`, the end its payment names, as its anchor's lead moves it. The schedule stops reading `window_end_tick` and stops writing `window_end_tick` and `window_end_ms`. The chord key `ends_sp` stays, because `tools/ch_probe/experiments/play_chart.py` reads it on every chord (row U10); it is now true on the chord at `deact_tick`, and the ch_probe reader and its test change only if that needs it. `end_band` already returns the whole window when the end is past the window, so no test of the plan's own is needed (row C5). The file then prints one end per activation.
+It removes the schedule-made test "this chord's last judge point is later than the end" (row C16). Every chord in `ReplayChord::paid_by` gets `end_band` at `deact_tick`, the end its payment names, as its anchor's lead moves it. The schedule stops reading `window_end_tick` and stops writing `window_end_tick` and `window_end_ms`. The chord key `ends_sp` stays, because `tools/ch_probe/experiments/play_chart.py` (removed; `git show b205e16ed:tools/ch_probe/experiments/play_chart.py`) reads it on every chord (row U10); it is now true on the chord at `deact_tick`, and the ch_probe reader and its test change only if that needs it. `end_band` already returns the whole window when the end is past the window, so no test of the plan's own is needed (row C5). The file then prints one end per activation.
 
 Acceptance:
 
@@ -247,7 +247,7 @@ Acceptance:
 
 - The schedule for path 4 writes a file, or its stop goes to the user with the chord and question it names.
 - For each of the seven activations, the report gives the ready chord's press row.
-- `tools/ch_mcp/agent/frame_dry_run.py` runs on the new file and LS2's `frame_clock-1.csv`. It exits zero, or every gem it names is shown to the user before LS1.
+- `tools/ch_mcp/agent/frame_dry_run.py` (removed; `git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py`) runs on the new file and LS2's `frame_clock-1.csv`. It exits zero, or every gem it names is shown to the user before LS1.
 - The report counts the chords stopped for two bounding needs.
 
 ### F1: finish
@@ -454,7 +454,7 @@ For the user to approve.
 | U9: The user's answers A and B of 2026-11-28, the session f741bc1a quote, and the "how many times" answer are as the main session's message gives them. | unchecked | `docs/sessions/index.md`, which holds no card for this session yet | PRE0 |
 | C26: `band_aim_ms`, the "no aim" rule, lives in the schedule tool, not the engine. | code | `tools/replay_schedule.cpp:76` `std::optional<double> band_aim_ms(const Band& band, double chord_ms) {` | checked 2026-11-28 |
 | D6: The Star Power page has a block, proven in the game's code, headed "A queued end turns Star Power off before the frame's hits". | data | `SP-29` | checked 2026-11-28 |
-| U10: `play_chart.py` reads `ends_sp` from every chord row. | code | `tools/ch_probe/experiments/play_chart.py:355` `ends_sp=row["ends_sp"]` | checked 2026-11-28 |
+| U10: `play_chart.py` reads `ends_sp` from every chord row. | code | `tools/ch_probe/experiments/play_chart.py:355` (removed; `git show b205e16ed:tools/ch_probe/experiments/play_chart.py`) `ends_sp=row["ends_sp"]` | checked 2026-11-28 |
 | U12: The search holds the deadline of each fill it passes over when it records that fill's figure. | unchecked | `src/search/engine.cpp:1290`, which holds the own fill's deadline only; a passed-over figure comes from `p.skipped_e_offset` | CO1 |
-| U13: Nothing besides the schedule's own files reads `window_end_tick` or `window_end_ms`. | unchecked | `tools/ch_probe/experiments/play_chart.py`, whose only read is U10's `ends_sp`; a grep of `tools/ch_mcp`, `tools/*.py` and `tools/*.ps1` found none | B1 |
+| U13: Nothing besides the schedule's own files reads `window_end_tick` or `window_end_ms`. | unchecked | `tools/ch_probe/experiments/play_chart.py` (removed; `git show b205e16ed:tools/ch_probe/experiments/play_chart.py`), whose only read is U10's `ends_sp`; a grep of `tools/ch_mcp`, `tools/*.py` and `tools/*.ps1` found none | B1 |
 | U11: Keeping the own-fill figure on the activation changes no stored layout or stamp. | unchecked | `src/store/stored_versions.h`, not opened | CO1 |

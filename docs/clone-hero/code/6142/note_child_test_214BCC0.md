@@ -1,6 +1,6 @@
 # note_child_test_214BCC0.asm (build 6142, RVA `0x214BCC0`)
 
-Made 2026-11-26 with `tools/ch_mcp/chdis.py` (4 lines). Starts at the method's first instruction. The solo builder `0x20D1ED0` calls it for each note it counts (`solo_records_20D1ED0.asm`).
+Made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (4 lines). Starts at the method's first instruction. The solo builder `0x20D1ED0` calls it for each note it counts (`solo_records_20D1ED0.asm`).
 
 Plain words: true when the note's flags at +0x7C have the value 4 set.
 

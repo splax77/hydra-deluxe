@@ -1,6 +1,6 @@
 # menu_drums_test_D7F20.asm (build 6142, RVA `0xD7F20`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis D7F20` (30 lines), session 428cf079 (task CH-UNK-W9b). A public bool method of the profile class #451 (`dump.cs` line 25655), taking no argument.
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis D7F20` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (30 lines), session 428cf079 (task CH-UNK-W9b). A public bool method of the profile class #451 (`dump.cs` line 25655), taking no argument.
 
 Plain words: it says yes when the profile's controller type is a drum kit and one global setting is 1.
 

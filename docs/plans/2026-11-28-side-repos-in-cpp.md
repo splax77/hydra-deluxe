@@ -6,7 +6,7 @@ Written 2026-11-28 by a planning agent, task NP-SR2-plan, session 445c375e-faf9-
 
 Revised 2026-11-28 by a planning agent, task NP-SR2-novideo-plan, same session, after the user typed: "i cleaned out my videos folder a while ago, there shouldnt be any code that relies on a specific video existing". The revision removes the regression list, task V0 and every test or proof that needed a named video. The main session decided the proof standard written here.
 
-This is task SR2 of the parent plan, `docs/plans/2026-11-28-no-python.md` on branch `claude/no-python-plan`. It is the C++ design that replaces the Python in `C:\Users\Patrick\Downloads\Hydra\squeeze-tools`.
+This is task SR2 of the parent plan, `docs/plans/2026-11-28-no-python.md` (removed; `git show b205e16ed:docs/plans/2026-11-28-no-python.md`) on branch `claude/no-python-plan`. It is the C++ design that replaces the Python in `C:\Users\Patrick\Downloads\Hydra\squeeze-tools`.
 
 ## Read this first
 

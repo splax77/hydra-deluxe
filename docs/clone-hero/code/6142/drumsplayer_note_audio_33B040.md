@@ -1,6 +1,6 @@
 # A second DrumsPlayer per-note override with an audio call, RVA 0x33B040 (virtual slot 23)
 
-Listing: `drumsplayer_note_audio_33B040.asm`, build 6142, made 2026-11-26 with `tools/ch_mcp/chdis.py` (cut at 0x180 bytes; the method ends at line 87). `dump.cs` line 10119 gives a scrambled-name override of `DrumsPlayer` at this address, slot 23, that takes one note (class #8597). Only the method's tail was read.
+Listing: `drumsplayer_note_audio_33B040.asm`, build 6142, made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (cut at 0x180 bytes; the method ends at line 87). `dump.cs` line 10119 gives a scrambled-name override of `DrumsPlayer` at this address, slot 23, that takes one note (class #8597). Only the method's tail was read.
 
 - Line 44: `r15` is zeroed, so the later tests against `r15b` and `r15d` test for zero.
 - Lines 57 to 65: load `BasePlayer.engine` (+0x120) and keep it only when its class is #8255, the drum engine (line 62).

@@ -1,6 +1,6 @@
 # slot_mode_test_337920: the test that picks the drums player's pad-read mode (build 6142)
 
-Listing: `slot_mode_test_337920.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x337920 0x600` (123 lines). The method is a public bool method on the player slot class #1435 (`dump.cs` lines 73337 to 73432 give this RVA; the name in the dump is scrambled, ours is the slot mode test). `code/names-6142.tsv` names the class PlayerSlot.
+Listing: `slot_mode_test_337920.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x337920 0x600` (123 lines). The method is a public bool method on the player slot class #1435 (`dump.cs` lines 73337 to 73432 give this RVA; the name in the dump is scrambled, ours is the slot mode test). `code/names-6142.tsv` names the class PlayerSlot.
 
 Plain version: the method answers "does this slot's Rewired player have joystick-type button maps for the four extra drum actions 0x28 to 0x2B, and is the slot not handled by the MIDI input manager?". The drums player stores the answer in its byte at +0x218 when it is built (`drums_player_init_33C380.md`), and the pad read `drums_input_source.asm` (0x33A880) takes a different path for true than for false.
 

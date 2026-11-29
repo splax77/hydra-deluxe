@@ -1,6 +1,6 @@
 # tick_to_time_212B9C0.asm (build 6142, RVA `0x212B9C0`)
 
-Made 2026-11-23 with `tools/ch_mcp/chdis.py` (152 lines). Starts at the method's first instruction. `dump.cs` names it as an instance method of the chart class #8538 taking a `long` and returning a `double`.
+Made 2026-11-23 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (152 lines). Starts at the method's first instruction. `dump.cs` names it as an instance method of the chart class #8538 taking a `long` and returning a `double`.
 
 Plain words: turn a chart tick into a song time in seconds, through the tempo map, using the chart's working resolution at `chart+0xB0`.
 

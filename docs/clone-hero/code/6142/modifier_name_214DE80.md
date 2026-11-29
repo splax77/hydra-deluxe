@@ -1,6 +1,6 @@
 # modifier_name_214DE80: a modifier's display name (build 6142)
 
-Listing: `modifier_name_214DE80.asm` beside this file, made 2026-11-26 (session 246b2b4c) with `tools/ch_mcp/chdis.py` from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `public static string ...(modifier, kind)` of the modifiers enum's helper class (`dump.cs` line 548766); the modifier enum's values start at `dump.cs` line 547679.
+Listing: `modifier_name_214DE80.asm` beside this file, made 2026-11-26 (session 246b2b4c) with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `public static string ...(modifier, kind)` of the modifiers enum's helper class (`dump.cs` line 548766); the modifier enum's values start at `dump.cs` line 547679.
 
 Plain version: the method turns a modifier value into the name a player reads. Value 4096 gives "Precision Mode", whatever the second argument is.
 

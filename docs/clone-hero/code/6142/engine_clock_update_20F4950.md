@@ -1,6 +1,6 @@
 # engine_clock_update_20F4950.asm (build 6142, RVA `0x20F4950`)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (115 lines). Starts at the method's first instruction. `dump.cs` line 530329 names it as a public instance method of the base engine class #8288 taking one `double`.
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (115 lines). Starts at the method's first instruction. `dump.cs` line 530329 names it as a public instance method of the base engine class #8288 taking one `double`.
 
 Plain words: move the engine's clock pair at `+0x100` (a time in seconds and its chart tick) to the given time, first stepping through up to three earlier times that `0x20F6FF0` returns.
 

@@ -1,6 +1,6 @@
 # endofsong_start_speed_read_15DF80: where EndOfSong.Start reads the song speed for the stats file (build 6142)
 
-Listing: `endofsong_start_speed_read_15DF80.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 15DF80 F0`. It is a slice of `EndOfSong.Start` (`0x15DC20`, `scorestats_writer_15DC20.md`), not the whole method; it starts on an instruction, not on the method's first byte.
+Listing: `endofsong_start_speed_read_15DF80.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 15DF80 F0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). It is a slice of `EndOfSong.Start` (`0x15DC20`, `scorestats_writer_15DC20.md`), not the whole method; it starts on an instruction, not on the method's first byte.
 
 Plain version: Start fetches the `song_speed` setting object and hands its current value to the stats object's fill method `0x252200`. This is the one place the stats file's speed comes from.
 

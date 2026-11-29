@@ -1,6 +1,6 @@
 # BasePlayer slot 42, RVA 0x209A70
 
-Listing: `baseplayer_slot42_209A70.asm`, build 6142, made 2026-11-26 with `tools/ch_mcp/chdis.py` on the June `GameAssembly.dll`. The first instruction is the function start. dump.cs line 48881 gives `RVA: 0x209A70` and `Slot: 42` for this virtual method of `BasePlayer` (TypeDefIndex 901, class header at dump.cs line 48717). Its one argument is a record of class #13534 (dump.cs line 810946). The player object is in `rcx` and the record in `rdx`, kept in `rsi`. The player's engine is at player +0x120.
+Listing: `baseplayer_slot42_209A70.asm`, build 6142, made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) on the June `GameAssembly.dll`. The first instruction is the function start. dump.cs line 48881 gives `RVA: 0x209A70` and `Slot: 42` for this virtual method of `BasePlayer` (TypeDefIndex 901, class header at dump.cs line 48717). Its one argument is a record of class #13534 (dump.cs line 810946). The player object is in `rcx` and the record in `rdx`, kept in `rsi`. The player's engine is at player +0x120.
 
 This method turns Star Power on or off outside any hit. It copies values from the record onto the engine, and before that it starts or ends Star Power so the engine's state matches the record's meter. What calls it, and when, was not found.
 

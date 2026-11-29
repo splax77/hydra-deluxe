@@ -1,6 +1,6 @@
 # player_screen_confirm_ready_32FF70.asm (build 6142, RVA `0x32FF70`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32FF70` (71 lines), session 428cf079 (task CH-UNK-PAGES-FIX). The listing ends at the `int3` padding after the method's last call. `PlayerSelectionMenu` method with no arguments besides the screen (`dump.cs`, the method at RVA 0x32FF70).
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32FF70` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (71 lines), session 428cf079 (task CH-UNK-PAGES-FIX). The listing ends at the `int3` padding after the method's last call. `PlayerSelectionMenu` method with no arguments besides the screen (`dump.cs`, the method at RVA 0x32FF70).
 
 Plain words: this is the step Green's Confirm row 0 ends in. It goes to the Ready page only when the screen's byte +0x244 is clear. When +0x244 is set, it hands the chosen instrument and difficulty on instead, and never writes Ready.
 

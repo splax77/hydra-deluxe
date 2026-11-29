@@ -1,4 +1,4 @@
-Listing: `song_entry_add_score_358560.asm`, build 6142, made 2026-11-11 with `tools/ch_mcp/chdis.py` (`py -m tools.ch_mcp.chdis 358560`). Function: a `SongEntry` method at RVA 0x358560 that takes a score entry (struct TypeDefIndex 1150) and returns a bool.
+Listing: `song_entry_add_score_358560.asm`, build 6142, made 2026-11-11 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (`py -m tools.ch_mcp.chdis 358560`). Function: a `SongEntry` method at RVA 0x358560 that takes a score entry (struct TypeDefIndex 1150) and returns a bool.
 
 Plain version: at the end of a song it adds the run to the song's chart record, saves the score file, and says whether the run beat the old best.
 

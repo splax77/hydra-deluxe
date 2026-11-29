@@ -1,4 +1,4 @@
-Listing: `midi_slot_check_21F790.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (`py -m tools.ch_mcp.chdis 21F790 b0`). Function: MIDIInputManager's method at RVA 0x21F790 (`dump.cs` line 52813), which takes a player's slot (class #1435) and returns a bool. The velocity helper calls it as its first check (`lane_velocity_337E10.asm` lines 38 to 41).
+Listing: `midi_slot_check_21F790.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (`py -m tools.ch_mcp.chdis 21F790 b0`). Function: MIDIInputManager's method at RVA 0x21F790 (`dump.cs` line 52813), which takes a player's slot (class #1435) and returns a bool. The velocity helper calls it as its first check (`lane_velocity_337E10.asm` lines 38 to 41).
 
 Plain version: it answers "has a MIDI kit been registered for this slot". It does not look at the MIDI port, the controller or the player's controllers; it only looks for the slot in the manager's own list.
 

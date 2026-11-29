@@ -1,4 +1,4 @@
-Listing: `star_table_cctor_214C320.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py`. Function: the static constructor of #8611, RVA `0x214C320`. It builds the star table.
+Listing: `star_table_cctor_214C320.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Function: the static constructor of #8611, RVA `0x214C320`. It builds the star table.
 
 Lines 1 to 11: prologue and one-time type setup.
 Lines 12 to 14: make a new float array of 9 elements.

@@ -1,6 +1,6 @@
 # stats_song_fields_252200: the stats object's song-field fill (build 6142)
 
-Listing: `stats_song_fields_252200.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 252200 160`. It is the first 85 lines of the method, up to its call that reads the current time; the method goes on past that.
+Listing: `stats_song_fields_252200.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 252200 160` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). It is the first 85 lines of the method, up to its call that reads the current time; the method goes on past that.
 
 Plain version: it fills the stats object's song fields, and its first int argument becomes the stats object's speed field.
 

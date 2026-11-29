@@ -1,6 +1,6 @@
 # player_canvas_update_D0E20.asm (build 6142, RVA `0xD0E20`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis D0E20` (223 lines). Starts at the method's first instruction: `PlayerSelectionCanvas.Update()` (`dump.cs` line 25774; class header at line 25710, TypeDefIndex 452). Unity calls a MonoBehaviour's `Update` once a frame while the component is enabled.
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis D0E20` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (223 lines). Starts at the method's first instruction: `PlayerSelectionCanvas.Update()` (`dump.cs` line 25774; class header at line 25710, TypeDefIndex 452). Unity calls a MonoBehaviour's `Update` once a frame while the component is enabled.
 
 Plain words: each frame, while its bool at +0x48 is false, the canvas walks its four player screens. For each screen whose GameObject is active, it asks the screen "are you on the Ready page" (`0x32F590`) and counts the screens and the yes answers. When every active screen is ready, and every profile screen passes a check, it fades to the `Gameplay` scene and switches its own `Update` off. A slot whose screen is not active but whose player exists gets its screen switched on.
 

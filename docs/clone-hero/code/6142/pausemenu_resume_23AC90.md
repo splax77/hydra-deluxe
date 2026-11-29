@@ -1,6 +1,6 @@
 # pausemenu_resume_23AC90.asm (build 6142, RVA `0x23AC90`)
 
-Made 2026-11-26, session 80607634, with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x23AC90 0x400` (125 lines). It is `PauseMenu`'s private void ʵʲʴʼʺʻʺʹˀʷʷ() (`dump.cs` lines 53495 and 53496). Our name: the pause menu's Resume. It is the one place found that closes the pause menu and then unpauses the song. Which press or menu item calls it was not read.
+Made 2026-11-26, session 80607634, with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x23AC90 0x400` (125 lines). It is `PauseMenu`'s private void ʵʲʴʼʺʻʺʹˀʷʷ() (`dump.cs` lines 53495 and 53496). Our name: the pause menu's Resume. It is the one place found that closes the pause menu and then unpauses the song. Which press or menu item calls it was not read.
 
 The fields it reads are `PauseMenu`'s (`dump.cs` lines 53397 to 53443): `gameManager` (+0x120), `confirmMenu` (+0x138), `songDetails` (+0x140), `fader` (+0x1B0), `persistantElementsFader` (+0x1B8), `WasSettingsChanged` (+0x1C8) and the scrambled bools at +0x1D5, +0x1D6 and +0x1D7.
 

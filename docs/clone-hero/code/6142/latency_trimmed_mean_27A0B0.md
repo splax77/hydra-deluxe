@@ -1,6 +1,6 @@
 # latency_trimmed_mean_27A0B0.asm (build 6142, RVA `0x27A0B0`)
 
-Made 2026-11-26, session 246b2b4c, with `tools/ch_mcp/chdis.py` from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`, from 0x27A0B0 to the last byte before the next method in `script.json` (0x27A2A0), 116 lines. It is a static extension method of class #1123 that takes a list of the calibration's beat entries (class #154) and returns a double (`dump.cs` lines 59563 to 59577). Our name: the trimmed mean.
+Made 2026-11-26, session 246b2b4c, with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`, from 0x27A0B0 to the last byte before the next method in `script.json` (0x27A2A0), 116 lines. It is a static extension method of class #1123 that takes a list of the calibration's beat entries (class #154) and returns a double (`dump.cs` lines 59563 to 59577). Our name: the trimmed mean.
 
 Plain version: it averages the pressed beats' latencies (press time minus beat time), leaving out any latency more than one standard deviation from the plain average. With no latency left it returns 0.
 

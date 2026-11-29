@@ -1,6 +1,6 @@
 # gv_start_232E90: GlobalVariables.Start sets the screenshot folder (build 6142)
 
-Listing: `gv_start_232E90.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 232e90 1000`, the whole method. Only the screenshot folder is explained here.
+Listing: `gv_start_232E90.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 232e90 1000` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), the whole method. Only the screenshot folder is explained here.
 
 Plain version: the screenshot folder is "Screenshots" inside the folder the game's data-folder method returns, the same method the settings loader joins with "settings.ini".
 

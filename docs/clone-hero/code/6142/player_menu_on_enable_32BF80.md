@@ -1,6 +1,6 @@
 # player_menu_on_enable_32BF80.asm (build 6142, RVA `0x32BF80`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32BF80 3000` (478 lines). Starts at the method's first instruction: `PlayerSelectionMenu.OnEnable()` (`dump.cs` line 72986; class header at line 72822). Unity calls `OnEnable` each time the screen's component is switched on, so this is the screen's open method.
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32BF80 3000` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (478 lines). Starts at the method's first instruction: `PlayerSelectionMenu.OnEnable()` (`dump.cs` line 72986; class header at line 72822). Unity calls `OnEnable` each time the screen's component is switched on, so this is the screen's open method.
 
 Only lines 152 to 206 were read closely, for the writes to the instrument at +0x240 and the difficulty at +0x241 (`dump.cs` lines 72890 and 72891). `rdi` is the screen. The menu's +0x20 is its player (class #1435), and the player's +0x10 is the profile, whose instrument byte is +0x10 and difficulty byte +0x11 (page 7, IN-65).
 

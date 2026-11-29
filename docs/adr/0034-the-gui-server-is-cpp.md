@@ -21,7 +21,7 @@ every command rule, and the helper is transport only.
 The user asked for every line of Python in the project to go: "I want to
 delete every inch of python in this project and start over from scratch so
 we can do it right this time", and "Replace, then delete". Those are the
-user's words as `docs/plans/2026-11-28-no-python.md` records them; this ADR
+user's words as `docs/plans/2026-11-28-no-python.md` (removed; `git show b205e16ed:docs/plans/2026-11-28-no-python.md`) records them; this ADR
 is that plan's task M2. The C++ server was built and checked first (task
 M1), and the Python one is deleted in the same merge that switches
 `.mcp.json` over.
@@ -42,4 +42,4 @@ command's form is in that script's header. `docs/agents/ui-testing.md`,
 
 The Clone Hero server, `tools/ch_mcp`, stays Python until its own task. It
 used the old helper's reply cap, which now lives in its own
-`tools/ch_mcp/server.py`, because no commit may add a Python file.
+`tools/ch_mcp/server.py` (removed; `git show b205e16ed:tools/ch_mcp/server.py`), because no commit may add a Python file.

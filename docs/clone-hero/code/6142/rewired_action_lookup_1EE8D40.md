@@ -1,6 +1,6 @@
 # rewired_action_lookup_1EE8D40: Rewired's table lookup for an action's stored record (build 6142)
 
-Listing: `rewired_action_lookup_1EE8D40.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x1EE8D40 0x200` (69 lines). `rewired_getbuttondown_1F39540.asm` line 28 and `rewired_getbutton_1F3B730.asm` line 28 call it with the player's data (`rcx`), the player's id (`edx`), the action id (`r8d`) and a bool (`r9b`) that is 1.
+Listing: `rewired_action_lookup_1EE8D40.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x1EE8D40 0x200` (69 lines). `rewired_getbuttondown_1F39540.asm` line 28 and `rewired_getbutton_1F3B730.asm` line 28 call it with the player's data (`rcx`), the player's id (`edx`), the action id (`r8d`) and a bool (`r9b`) that is 1.
 
 Plain version: it only indexes tables. It turns the action id into a row, reads a column number from the row, and returns the record found at row and column in a second table (or in a third when the player id is 9999999, 0x98967F). A missing row or column returns null at the end of the listing. It reads no controller and no clock.
 

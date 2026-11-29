@@ -1,4 +1,4 @@
-Listing: `solo_counter_movenext_2A1810.asm`, build 6142, made 2026-11-26 with `tools/ch_mcp/chdis.py`, session 246b2b4c. Function: the MoveNext of the coroutine class #122 nested in `SoloCounter` (`dump.cs` lines 7961 to 7983), RVA `0x2A1810`, the whole method. rdi = the coroutine (its state at `+0x10`, the value it yields at `+0x18`); rbx = its `SoloCounter` (`+0x20`). The decompile does not hold this method.
+Listing: `solo_counter_movenext_2A1810.asm`, build 6142, made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), session 246b2b4c. Function: the MoveNext of the coroutine class #122 nested in `SoloCounter` (`dump.cs` lines 7961 to 7983), RVA `0x2A1810`, the whole method. rdi = the coroutine (its state at `+0x10`, the value it yields at `+0x18`); rbx = its `SoloCounter` (`+0x20`). The decompile does not hold this method.
 
 Lines 18 to 29: pick a branch by the state. States 0 and 1 go to line 120, state 2 to line 100, state 3 to line 51 and state 4 to line 30.
 

@@ -1,6 +1,6 @@
 # sp_phrase_add_20CF0B0.asm (build 6142, RVA 0x20CF0B0)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (63 lines). Starts at the first instruction; `dump.cs` has no method at this address. Arguments: the track (`rcx`), a start tick (`rdx`) and a length (`r8`).
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (63 lines). Starts at the first instruction; `dump.cs` has no method at this address. Arguments: the track (`rcx`), a start tick (`rdx`) and a length (`r8`).
 
 Plain words: rent a Star Power phrase object (class #8252) from the track's pool, store the start and length, and append it to the track's phrase list at `track+0x70`.
 

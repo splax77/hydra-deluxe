@@ -1,6 +1,6 @@
 # engine_ctor_20DF680.asm (build 6142, RVA `0x20DF680`)
 
-Made 2026-10-30 with `tools/ch_mcp/chdis.py` (101 lines). This is a support listing, kept because the brief's address 0x20DF7B7 sits inside it, not inside the engine update. Script.json: `0x20df680` is `#8255..ctor` (the drum engine class), and 0x20DF7B7 is 0x137 bytes into it.
+Made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (101 lines). This is a support listing, kept because the brief's address 0x20DF7B7 sits inside it, not inside the engine update. Script.json: `0x20df680` is `#8255..ctor` (the drum engine class), and 0x20DF7B7 is 0x137 bytes into it.
 
 Plain words: builds the drum engine, copies its settings, and sets the two hit-window constants. The part this reference needs: it reads the chart's resolution, shifts it left by two (times four) and stores it in the engine at `+0x300`.
 

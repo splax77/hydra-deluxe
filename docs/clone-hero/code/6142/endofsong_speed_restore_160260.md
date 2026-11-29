@@ -1,6 +1,6 @@
 # endofsong_speed_restore_160260: an end-of-song method that puts the song speed back (build 6142)
 
-Listing: `endofsong_speed_restore_160260.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 160260 600`.
+Listing: `endofsong_speed_restore_160260.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 160260 600` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`).
 
 Plain version: it sets the `song_speed` setting to the number the game saved in `GlobalVariables` at +0x5C.
 

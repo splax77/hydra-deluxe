@@ -1,4 +1,4 @@
-Listing: `score_store_write_2F57C0.asm`, build 6142, made 2026-11-11 with `tools/ch_mcp/chdis.py` (`py -m tools.ch_mcp.chdis 2F57C0`). Function: the static method at RVA 0x2F57C0 of the score store class TypeDefIndex 1205 (`dump.cs` line 64526), which takes a `List` of chart records (class TypeDefIndex 907).
+Listing: `score_store_write_2F57C0.asm`, build 6142, made 2026-11-11 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (`py -m tools.ch_mcp.chdis 2F57C0`). Function: the static method at RVA 0x2F57C0 of the score store class TypeDefIndex 1205 (`dump.cs` line 64526), which takes a `List` of chart records (class TypeDefIndex 907).
 
 Plain version: this writes `scoredata.bin`. It opens the file, writes the version number, then the number of chart records, then each record in turn.
 

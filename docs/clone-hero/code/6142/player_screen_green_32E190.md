@@ -1,6 +1,6 @@
 # player_screen_green_32E190.asm (build 6142, RVA `0x32E190`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32E190 3C0` (229 lines), session 428cf079 (task CH-UNK-W9b). The byte count stops the listing at 0x32E550, where the next method (`dump.cs` line 72907) starts. `PlayerSelectionMenu` override of `BaseMenu` slot 31 (`dump.cs` line 72944), which `menu_buttons_1D4BC0.asm` calls on Green down.
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32E190 3C0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (229 lines), session 428cf079 (task CH-UNK-W9b). The byte count stops the listing at 0x32E550, where the next method (`dump.cs` line 72907) starts. `PlayerSelectionMenu` override of `BaseMenu` slot 31 (`dump.cs` line 72944), which `menu_buttons_1D4BC0.asm` calls on Green down.
 
 Plain words: Green does a different thing on each page of the player screen. On Confirm it opens the page the highlighted row names, or readies the player. On Difficulty it sets the difficulty the row's text names. On Instrument it hands over to the instrument picker. On Modifiers it toggles one modifier, or goes back to Confirm from the first row. On Ready it does nothing. `0x330820` is the method that sets the page (+0x120); it takes the new page as its first argument.
 

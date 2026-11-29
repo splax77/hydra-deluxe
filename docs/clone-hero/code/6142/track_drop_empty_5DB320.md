@@ -1,6 +1,6 @@
 # track_drop_empty_5DB320.asm (build 6142, RVA `0x5DB320`)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (103 lines). Starts at the method's first instruction. `dump.cs` line 552119 names it as a generic instance method of the track class #8661 with two type parameters, `TEvent` and `TEventWithin`, taking `List<TEvent>` and `List<TEventWithin>`; line 552122 gives this RVA for the shared `<object, object>` copy.
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (103 lines). Starts at the method's first instruction. `dump.cs` line 552119 names it as a generic instance method of the track class #8661 with two type parameters, `TEvent` and `TEventWithin`, taking `List<TEvent>` and `List<TEventWithin>`; line 552122 gives this RVA for the shared `<object, object>` copy.
 
 Plain words: walk the first list from its last item to its first, and remove every item that has no item of the second list starting inside it.
 

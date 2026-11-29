@@ -1,4 +1,4 @@
-Listing: `solo_counter_update_294880.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py`. Function: `SoloCounter` (`dump.cs` line 7999) method, RVA `0x294880` (`dump.cs` line 8036), the whole method. It has the same parameters and the same shape as the end-message method `0x2960B0` (`solo_counter_result_2960B0.md`), but nothing found calls it.
+Listing: `solo_counter_update_294880.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Function: `SoloCounter` (`dump.cs` line 7999) method, RVA `0x294880` (`dump.cs` line 8036), the whole method. It has the same parameters and the same shape as the end-message method `0x2960B0` (`solo_counter_result_2960B0.md`), but nothing found calls it.
 
 Lines 21 to 28: it tests the first int against 8, -18, -48 and -11, which are not percents.
 Line 39: one branch reads the message array at offset -0x188, which is outside any array.

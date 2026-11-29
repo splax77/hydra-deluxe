@@ -1,6 +1,6 @@
 # player_screen_red_32CBE0.asm (build 6142, RVA `0x32CBE0`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32CBE0` (84 lines), session 428cf079 (task CH-UNK-W9b). `PlayerSelectionMenu` override of `BaseMenu` slot 51 (`dump.cs` line 72965), which `menu_buttons_1D4BC0.asm` calls on Red down.
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32CBE0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (84 lines), session 428cf079 (task CH-UNK-W9b). `PlayerSelectionMenu` override of `BaseMenu` slot 51 (`dump.cs` line 72965), which `menu_buttons_1D4BC0.asm` calls on Red down.
 
 Plain words: Red goes back. From Instrument, Difficulty, Modifiers or Ready it returns to the Confirm page. From Confirm it leaves the player screen. Three flags can stop it.
 

@@ -180,9 +180,9 @@ Acceptance: the go request for LS1 names where each of the four calls was seen. 
 
 ### C1: the hit trace agent and its data file
 
-Executor (Opus), TypeScript and Python. Branch `claude/psb2-trace`, cut from main. Owned files: `tools/ch_mcp/hit_trace.json` (new), `tools/ch_mcp/agent/hittrace.ts` (new), `tools/ch_mcp/agent/misstrace.ts`, `tools/ch_mcp/miss_trace.json`, `tools/ch_mcp/agent/kit.ts`, `tools/ch_mcp/kit_tools.py`, `tools/ch_mcp/tests/test_kit_tools.py`, `docs/clone-hero/07-internals.md`. Tests it may run: `tools/ch_mcp/tests/test_kit_tools.py`. No blockers. Uses premises C18, C19, C21 to C23 and settles U6.
+Executor (Opus), TypeScript and Python. Branch `claude/psb2-trace`, cut from main. Owned files: `tools/ch_mcp/hit_trace.json` (new), `tools/ch_mcp/agent/hittrace.ts` (new), `tools/ch_mcp/agent/misstrace.ts`, `tools/ch_mcp/miss_trace.json`, `tools/ch_mcp/agent/kit.ts`, `tools/ch_mcp/kit_tools.py` (removed; `git show b205e16ed:tools/ch_mcp/kit_tools.py`), `tools/ch_mcp/tests/test_kit_tools.py` (removed; `git show b205e16ed:tools/ch_mcp/tests/test_kit_tools.py`), `docs/clone-hero/07-internals.md`. Tests it may run: `tools/ch_mcp/tests/test_kit_tools.py` (removed; `git show b205e16ed:tools/ch_mcp/tests/test_kit_tools.py`). No blockers. Uses premises C18, C19, C21 to C23 and settles U6.
 
-The executor reads each hooked method's first bytes with `tools/ch_mcp/chdis.py` on the 6142 DLL, and each field's name and offset from the dump, as `miss_trace.json` did. It adds what it reads to page 07 in the same commit. If the agent's bundled `.js` must be rebuilt, the executor says so in its report and the main session does it.
+The executor reads each hooked method's first bytes with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) on the 6142 DLL, and each field's name and offset from the dump, as `miss_trace.json` did. It adds what it reads to page 07 in the same commit. If the agent's bundled `.js` must be rebuilt, the executor says so in its report and the main session does it.
 
 Acceptance, each a case in `test_kit_tools.py` unless it says otherwise:
 
@@ -191,11 +191,11 @@ Acceptance, each a case in `test_kit_tools.py` unless it says otherwise:
 - Every hook is on entry only. The reviewer greps `hittrace.ts` for `onLeave` and finds none.
 - The stop reply's column list equals the Python side's field list for each of the four row kinds. The case fails if either side gains or loses a column.
 - The miss trace's rows carry the note's flag word, and `miss_csv_rows` writes it. The case feeds a stop reply with a flag of 0x800 and one without and checks both rows.
-- Page 07 has a block for each new fact, and `py -I tools/ch_mcp/dump_facts.py --check` passes. The main session runs it, because it reads the dump.
+- Page 07 has a block for each new fact, and `py -I `tools/ch_mcp/dump_facts.py` (removed; `git show b205e16ed:tools/ch_mcp/dump_facts.py`) --check` passes. The main session runs it, because it reads the dump.
 
 ### C2: `ch_run_chart` starts and stops the hit trace
 
-Executor (Opus), Python. Same branch as C1, after C1. Owned files: `tools/ch_mcp/game_tools.py`, `tools/ch_mcp/server.py`, `tools/ch_mcp/tests/test_game_tools.py`, `docs/agents/clone-hero-mcp.md`. Tests it may run: `tools/ch_mcp/tests/test_game_tools.py`. Blockers: C1. Uses premise C15.
+Executor (Opus), Python. Same branch as C1, after C1. Owned files: `tools/ch_mcp/game_tools.py` (removed; `git show b205e16ed:tools/ch_mcp/game_tools.py`), `tools/ch_mcp/server.py` (removed; `git show b205e16ed:tools/ch_mcp/server.py`), `tools/ch_mcp/tests/test_game_tools.py` (removed; `git show b205e16ed:tools/ch_mcp/tests/test_game_tools.py`), `docs/agents/clone-hero-mcp.md`. Tests it may run: `tools/ch_mcp/tests/test_game_tools.py` (removed; `git show b205e16ed:tools/ch_mcp/tests/test_game_tools.py`). Blockers: C1. Uses premise C15.
 
 `ch_run_chart` gains `hit_trace: bool = False`. With it on, the hit trace starts beside the miss trace and its rows are written to `hits-<n>.csv` in the session folder when the play ends.
 
@@ -209,7 +209,7 @@ Acceptance, each a case in `test_game_tools.py`:
 
 ### C3: the report of what each press took
 
-Executor (Opus), Python. Same branch, after C2. Owned files: `tools/ch_mcp/hit_report.py` (new), `tools/ch_mcp/tests/test_hit_report.py` (new), `docs/agents/clone-hero-mcp.md`. Tests it may run: `tools/ch_mcp/tests/test_hit_report.py`. Blockers: C2. Uses premises C19, C20.
+Executor (Opus), Python. Same branch, after C2. Owned files: `tools/ch_mcp/hit_report.py` (removed; `git show b205e16ed:tools/ch_mcp/hit_report.py`) (new), `tools/ch_mcp/tests/test_hit_report.py` (removed; `git show b205e16ed:tools/ch_mcp/tests/test_hit_report.py`) (new), `docs/agents/clone-hero-mcp.md`. Tests it may run: `tools/ch_mcp/tests/test_hit_report.py` (removed; `git show b205e16ed:tools/ch_mcp/tests/test_hit_report.py`). Blockers: C2. Uses premises C19, C20.
 
 Acceptance, each a case in `test_hit_report.py`, on rows written for the real report code to read:
 
@@ -260,7 +260,7 @@ Acceptance, each a test in `tests/test_schedule_from_engine.cpp` over `testdata/
 
 ### A3: the player, the kit agent and the dry run carry a press with no gem
 
-Executor (Opus), Python and TypeScript. Branch `claude/psb2-agent`, cut from main. Owned files: `tools/ch_probe/experiments/play_chart.py`, `tools/ch_probe/tests/test_play_chart.py`, `tools/ch_mcp/kit_tools.py`, `tools/ch_mcp/tests/test_kit_tools.py`, `tools/ch_mcp/agent/frame_dry_run.py`, `tools/ch_mcp/tests/test_frame_dry_run.py`, `tools/ch_probe/experiments/sp_compare.py`, `tools/ch_probe/tests/test_sp_compare.py`. Tests it may run: those four test files. No blockers. Uses premises C13, C24, C25. It conflicts with C1 on `kit_tools.py`, so it is cut after C1 merges.
+Executor (Opus), Python and TypeScript. Branch `claude/psb2-agent`, cut from main. Owned files: `tools/ch_probe/experiments/play_chart.py` (removed; `git show b205e16ed:tools/ch_probe/experiments/play_chart.py`), `tools/ch_probe/tests/test_play_chart.py` (removed; `git show b205e16ed:tools/ch_probe/tests/test_play_chart.py`), `tools/ch_mcp/kit_tools.py` (removed; `git show b205e16ed:tools/ch_mcp/kit_tools.py`), `tools/ch_mcp/tests/test_kit_tools.py` (removed; `git show b205e16ed:tools/ch_mcp/tests/test_kit_tools.py`), `tools/ch_mcp/agent/frame_dry_run.py` (removed; `git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py`), `tools/ch_mcp/tests/test_frame_dry_run.py` (removed; `git show b205e16ed:tools/ch_mcp/tests/test_frame_dry_run.py`), `tools/ch_probe/experiments/sp_compare.py` (removed; `git show b205e16ed:tools/ch_probe/experiments/sp_compare.py`), `tools/ch_probe/tests/test_sp_compare.py` (removed; `git show b205e16ed:tools/ch_probe/tests/test_sp_compare.py`). Tests it may run: those four test files. No blockers. Uses premises C13, C24, C25. It conflicts with C1 on `kit_tools.py`, so it is cut after C1 merges.
 
 Today a press's lanes come from its gems (row C13). A `skip_fill` press has none, so its lane comes from the row's own pad, through the same colour and cymbal table the gems use.
 
@@ -364,7 +364,7 @@ The brief asked the planner to write this map. Every row names an owner or the c
 | O9: Where in its band does a press aim? | Engine: `band_middle_ms`, `src/core/squeeze_split.h:128-130`, read only by the squeeze split. Tool: `band_aim_ms`, `tools/replay_schedule.h:86-92`, read by every press the schedule writes. | Engine: "where a banded press aims, the same room from each edge (the user's equal split)". Tool: "A chord time on the band's last point or after it ... has no aim: the press goes on the first read inside its band (the user's option 3)." | split; the earlier plan left it so. This plan changes the tool half only, by the user's margin (O10) |
 | O10: How far clear of a real squeeze limit should a press aim? | The number is the user's, filed. Each limit has its owner: the end, O4; the press's own window, O5; an earlier chord's window opening, O11. | The user: "for the squeeze window, i will allow one arbitrary number - aim for a 5ms safety margin" | found: the ruling gives the number, the owners give the limits |
 | O11: Can the game reach this chord yet, or is an earlier chord's window still closed? | `first_judge_ms`, `src/core/note_window.h:64`, asked of each earlier chord. A chord's window has opened when the clock is at or past that time. TM-50 states the game's walk exit. | "The earliest and latest song time a press of the chord at `chord_ms` with side `side_ms` may be judged at and still hit it (TM-27: equal is inside)." TM-50: "The walk also ends at the first chord whose window has not opened, so a chord past it is not in the array that update and no press can reach it." | found, by call |
-| O12: Did the game credit this phrase? | `_check_phrase_rises`, `tools/ch_probe/experiments/sp_compare.py:394` | "phrase rises: each phrase-end chord's own rise in the SP amount" | found, tool only |
+| O12: Did the game credit this phrase? | `_check_phrase_rises`, `tools/ch_probe/experiments/sp_compare.py:394` (removed; `git show b205e16ed:tools/ch_probe/experiments/sp_compare.py`) | "phrase rises: each phrase-end chord's own rise in the SP amount" | found, tool only |
 | O13: Are the presses on one pad in chart order? | `pad_press_order_failure`, `src/core/pad_order.h:108-114`, for the schedule's aimed presses. The kit agent keeps the same order in the run for every press. | "it returns the place of the first chord whose press is outside its own window ... or is not strictly after the press before it" | found; where it meets the margin, "Where the margin meets chart order on one pad" |
 | O14: Who puts presses on one pad in chart order inside a run, and with what gap between them? | The kit agent: `waitsOnPad`, `tools/ch_mcp/agent/press_schedule.ts:393-405`, and the schedule's guard (O13). Neither holds a millisecond gap: the guard asks "strictly after", the kit agent waits for the earlier press to be settled. A grep of `tools/replay_schedule.*`, `src/core/pad_order.*` and `tools/ch_mcp/agent/press_schedule.ts` for a same-pad step found none. | "an entry waits while an earlier entry on one of its elements is still pending." | found; no gap exists, so the plan adds none |
 

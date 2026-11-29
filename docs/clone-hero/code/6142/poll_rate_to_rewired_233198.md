@@ -1,6 +1,6 @@
 # poll_rate_to_rewired_233198.asm (build 6142, a stretch of GlobalVariables.Start, RVA `0x232E90`)
 
-Made 2026-11-11, session 428cf079 (W10a), with `py -m tools.ch_mcp.chdis 233198 3A` (14 lines). It starts mid-method, at the instruction 0x233198 inside `GlobalVariables.Start` (`dump.cs` line 55902, `private void Start()`), and is not the whole method.
+Made 2026-11-11, session 428cf079 (W10a), with `py -m tools.ch_mcp.chdis 233198 3A` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (14 lines). It starts mid-method, at the instruction 0x233198 inside `GlobalVariables.Start` (`dump.cs` line 55902, `private void Start()`), and is not the whole method.
 
 Plain words: when the game starts, it hands the `poll_rate` setting's whole-number value to Rewired as the joystick refresh rate. Rewired is the input library the game uses.
 

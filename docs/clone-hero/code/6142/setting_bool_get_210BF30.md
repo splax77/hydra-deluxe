@@ -1,6 +1,6 @@
 # setting_bool_get_210BF30: is an on/off setting on (build 6142)
 
-Listing: `setting_bool_get_210BF30.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 210bf30 100`, the whole method.
+Listing: `setting_bool_get_210BF30.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 210bf30 100` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), the whole method.
 
 Plain version: a setting reads as on when its stored number is above 0.
 

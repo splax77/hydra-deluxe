@@ -1,6 +1,6 @@
 # player_next_cached_time_1166BE0: the next timed item at or before the song time (build 6142)
 
-Listing: `player_next_cached_time_1166BE0.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x1166BE0 0x200` (47 lines). `drums_player_slot36_339E00.asm` line 22 calls it. The method is `BasePlayer<TInputs>`'s instance for the drums inputs record (`dump.cs` lines 53229 to 53241 style: the generic instance's RVA).
+Listing: `player_next_cached_time_1166BE0.asm` beside this file, made 2026-11-26 (session 9da321d5) with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0x1166BE0 0x200` (47 lines). `drums_player_slot36_339E00.asm` line 22 calls it. The method is `BasePlayer<TInputs>`'s instance for the drums inputs record (`dump.cs` lines 53229 to 53241 style: the generic instance's RVA).
 
 Plain version: the player keeps an index at +0x84 into a list. When the list's next item has a time at or before the song time, the method hands that time back through the out argument, moves the index on by one and returns true. Otherwise it returns false with the out time 0.
 

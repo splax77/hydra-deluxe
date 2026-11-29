@@ -1,6 +1,6 @@
 # online_settings_26410: the builder of the [online] settings (build 6142)
 
-Listing: `online_settings_26410.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 26410 500`. The listing stops at 0x500 bytes, after the last setting it names here.
+Listing: `online_settings_26410.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 26410 500` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). The listing stops at 0x500 bytes, after the last setting it names here.
 
 Plain version: `maxsongspeed` and `lowsongspeed` are two settings of their own, in the online section, kept on a different class from `song_speed`.
 

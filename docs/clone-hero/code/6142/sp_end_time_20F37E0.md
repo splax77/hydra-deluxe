@@ -1,6 +1,6 @@
 # SP end time, RVA 0x20F37E0 (build 6142)
 
-Class `#8288` (the abstract base engine class, dump.cs line 529952). Name in script.json: `#8288.<obfuscated>`. Listing: `sp_end_time_20F37E0.asm`, made 2026-10-30 with `py -m tools.ch_mcp.chdis 20F37E0`. It starts at the function's first instruction (script.json lists 0x20F37E0 as a method start). The Ghidra decompile in `ghidra_decompile_all.txt` has no copy of this function, so the instructions are the evidence.
+Class `#8288` (the abstract base engine class, dump.cs line 529952). Name in script.json: `#8288.<obfuscated>`. Listing: `sp_end_time_20F37E0.asm`, made 2026-10-30 with `py -m tools.ch_mcp.chdis 20F37E0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). It starts at the function's first instruction (script.json lists 0x20F37E0 as a method start). The Ghidra decompile in `ghidra_decompile_all.txt` has no copy of this function, so the instructions are the evidence.
 
 In plain words: it answers "if the player activates Star Power at song time S with M units of meter, at what song time does the meter run out?" It converts S to a tick position, adds M, and walks the song's tempo segments forward until the M units are used up. It returns that time as a double. The arguments are the engine (rcx), the meter as a signed 64-bit whole number (rdx) and the start time (xmm2).
 

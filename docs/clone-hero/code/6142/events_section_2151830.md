@@ -1,6 +1,6 @@
 # events_section_2151830.asm (build 6142, RVA 0x2151830)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (868 lines). Starts at the method's first instruction, the `.chart` reader for one line of an `[Events]` section.
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (868 lines). Starts at the method's first instruction, the `.chart` reader for one line of an `[Events]` section.
 
 Plain words: for an `E "..."` line, take the text between the first quote and the last one, trim it, and take off a leading `[` (and the closing `]` when there is one). Then compare the result, exactly and case-sensitively, with a list of event names. When it is `coda` and the chart has no coda yet, build a coda object and store it on the chart. So only the first coda in the file counts, whichever `[Events]` section holds it.
 
