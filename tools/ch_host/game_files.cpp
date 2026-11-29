@@ -290,12 +290,6 @@ void run_reg(const std::vector<std::string>& args) {
 
 namespace {
 
-std::vector<std::wstring> wide_list(const std::vector<std::string>& args) {
-    std::vector<std::wstring> wide_args;
-    for (const std::string& a : args) wide_args.push_back(hydra::utf8_to_wide(a));
-    return wide_args;
-}
-
 // The command line as the errors name it.
 std::string command_text(const std::wstring& exe, const std::vector<std::wstring>& wide_args) {
     return hydra::wide_to_utf8(hydra::app::command_line(exe, wide_args));
@@ -307,14 +301,14 @@ std::string run_program(const std::string& program, const std::vector<std::strin
                         const std::string& cap_name) {
     const ProgramRun run = run_program_exit(program, args, cap_name);
     if (run.exit_code != 0)
-        throw std::runtime_error(command_text(hydra::win32_path(program), wide_list(args)) + " exited " +
+        throw std::runtime_error(command_text(hydra::win32_path(program), hydra::wide_arguments(args)) + " exited " +
                                  std::to_string(run.exit_code) + ": " + strip(run.said));
     return run.said;
 }
 
 ProgramRun run_program_exit(const std::string& program, const std::vector<std::string>& args,
                             const std::string& cap_name) {
-    const std::vector<std::wstring> wide_args = wide_list(args);
+    const std::vector<std::wstring> wide_args = hydra::wide_arguments(args);
     const std::wstring exe = hydra::win32_path(program);
     const std::string command = command_text(exe, wide_args);
 
@@ -576,11 +570,14 @@ std::string stats_text(const std::string& path) {
 
 std::optional<std::pair<long long, long long>> file_state(const std::string& path) {
     std::error_code ec;
-    const fs::path p = hydra::os_path(path);
-    const auto written = fs::last_write_time(p, ec);
+    const auto written = fs::last_write_time(hydra::os_path(path), ec);
     if (ec) return std::nullopt;
-    const auto size = fs::file_size(p, ec);
-    if (ec) return std::nullopt;
+    uint64_t size = 0;
+    try {
+        size = hydra::file_size_bytes(path);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
     return std::make_pair(static_cast<long long>(size),
                           static_cast<long long>(written.time_since_epoch().count()));
 }

@@ -49,10 +49,8 @@ std::string first_line(const std::string& path) {
 
 // hydra_replay run as a real process; REQUIREs it exits 0.
 void replay(const std::vector<std::string>& args) {
-    std::vector<std::wstring> wide;
-    for (const std::string& a : args) wide.push_back(hydra::utf8_to_wide(a));
-    const hydra::app::ProgramOutput r =
-        hydra::app::run_program(hydra::win32_path(std::string(HYDRA_REPLAY_EXE)), wide, true);
+    const hydra::app::ProgramOutput r = hydra::app::run_program(hydra::win32_path(std::string(HYDRA_REPLAY_EXE)),
+                                                                hydra::wide_arguments(args), true);
     INFO("hydra_replay " << args[0] << " printed: " << r.out);
     REQUIRE(r.exit_code == 0);
 }

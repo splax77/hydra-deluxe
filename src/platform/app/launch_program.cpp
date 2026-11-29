@@ -136,6 +136,39 @@ void launch_program(const std::wstring& exe, const std::vector<std::wstring>& ar
     CloseHandle(static_cast<HANDLE>(start_child_process(exe, args)));
 }
 
+StartedProgram start_minimized_program(const std::wstring& exe, const std::vector<std::wstring>& args,
+                                       const std::wstring& folder, bool suspended) {
+    std::wstring cmd = command_line(exe, args);
+    SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
+    HANDLE null_in = CreateFileW(win32_path(std::wstring(L"NUL")).c_str(), GENERIC_READ,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+    HANDLE null_out = CreateFileW(win32_path(std::wstring(L"NUL")).c_str(), GENERIC_WRITE,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
+    si.wShowWindow = SW_SHOWMINNOACTIVE;
+    si.hStdInput = null_in;
+    si.hStdOutput = null_out;
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    PROCESS_INFORMATION pi{};
+    const BOOL ok = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, suspended ? CREATE_SUSPENDED : 0,
+                                   nullptr, folder.empty() ? nullptr : folder.c_str(), &si, &pi);
+    const DWORD error = ok ? 0 : GetLastError();
+    if (null_in != INVALID_HANDLE_VALUE) CloseHandle(null_in);
+    if (null_out != INVALID_HANDLE_VALUE) CloseHandle(null_out);
+    if (!ok) throw_start_failure(error, exe);
+    StartedProgram started;
+    started.pid = pi.dwProcessId;
+    started.process = pi.hProcess;
+    if (suspended) {
+        started.thread = pi.hThread;
+    } else {
+        CloseHandle(pi.hThread);
+    }
+    return started;
+}
+
 namespace {
 
 struct HandleCloser {

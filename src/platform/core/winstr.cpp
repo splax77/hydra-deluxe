@@ -112,6 +112,15 @@ std::wstring win32_path(const std::string& utf8_path) {
     return win32_path(utf8_to_wide(utf8_path));
 }
 
+std::wstring wide_argument(const std::string& utf8_arg) { return utf8_to_wide(utf8_arg); }
+
+std::vector<std::wstring> wide_arguments(const std::vector<std::string>& utf8_args) {
+    std::vector<std::wstring> out;
+    out.reserve(utf8_args.size());
+    for (const std::string& a : utf8_args) out.push_back(wide_argument(a));
+    return out;
+}
+
 // The shell's own limit, 260 (MAX_PATH), not kPlainPathLimit: the shell takes
 // a plain path up to 259 characters, and never a prefixed one, \\?\ or \\.\
 // (the shell's parser refuses both: SHParseDisplayName fails on each).

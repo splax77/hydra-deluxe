@@ -685,7 +685,7 @@ const ch_host::ToolFile kRunFile("run_state", [](ch_host::Registry& r) {
                     StartRequest request;
                     request.song_folder = string_arg(args, "song_folder");
                     if (request.song_folder)
-                        request.song_folder = fs::absolute(fs::u8path(*request.song_folder)).u8string();
+                        request.song_folder = fs::absolute(hydra::os_path(*request.song_folder)).u8string();
                     request.player = string_arg(args, "player").value_or(kDefaultPlayer);
                     request.profile = string_arg(args, "profile");
                     request.human = args.contains("human") && args["human"].is_boolean() && args["human"].get<bool>();

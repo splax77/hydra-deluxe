@@ -982,7 +982,7 @@ mcp::ToolResult play_chart(const json& args) {
         if (const auto log = text_arg(args, "log")) {
             // Whether the path as given is absolute: os_path would make a long
             // relative one full first, so the given text is asked directly.
-            p->log_path = std::filesystem::path(hydra::utf8_to_wide(*log)).is_absolute() ? *log : session_file(*log);
+            p->log_path = std::filesystem::u8path(*log).is_absolute() ? *log : session_file(*log);
             write_csv_header(p->log_path, press_log_columns());
         }
         // ch_play_chart writes no frame clock log, as the Python's did not;

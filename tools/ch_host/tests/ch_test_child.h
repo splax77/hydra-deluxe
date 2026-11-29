@@ -209,7 +209,7 @@ public:
         SetEnvironmentVariableW(kChildEnv, L"1");
         try {
             process_ = static_cast<HANDLE>(hydra::app::start_child_process(
-                hydra::win32_path(exe_), {L"--test-case=" + hydra::utf8_to_wide(kChildCase)}, &stdio));
+                hydra::win32_path(exe_), {hydra::wide_argument(std::string("--test-case=") + kChildCase)}, &stdio));
         } catch (...) {
             process_ = nullptr;
         }

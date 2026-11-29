@@ -408,7 +408,7 @@ json run_list(const json& play, const json& frames, const std::string& out, cons
     driver = replaced(driver, "%IN%", json(in_path).dump());
     driver = replaced(driver, "%OUT%", json(tally_path).dump());
 
-    void* process = hydra::app::start_child_process(node_exe(), {L"--input-type=module", L"-e", hydra::utf8_to_wide(driver)});
+    void* process = hydra::app::start_child_process(node_exe(), {L"--input-type=module", L"-e", hydra::wide_argument(driver)});
     WaitResult waited;
     try {
         waited = game_files::wait_for_exit(process, node_cap);
