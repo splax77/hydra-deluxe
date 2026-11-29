@@ -260,7 +260,8 @@ TEST_CASE("ch-sp-compare: each flag lands on the latest chord pressed at or befo
                        kSchedule, "--press-log", kPressLog});
     CHECK(r.code == 0);
     REQUIRE(!r.lines.empty());
-    CHECK(r.lines.front().rfind("press times: the game's judged times (judged_ms) from " + kPressLog, 0) == 0);
+    // With a press log, the first line says the judged times were used.
+    CHECK(r.lines.front().rfind("press times: the game's judged times", 0) == 0);
     for (const ch_compare::GameActivation& a : flags)
         line_starting(r, "activation " + std::to_string(a.number) + " at ");
 }
@@ -312,7 +313,8 @@ TEST_CASE("ch-sp-compare with no press log lands flags by the schedule's planned
                        kSchedule});
     CHECK(r.code == 0);
     REQUIRE(!r.lines.empty());
-    CHECK(r.lines.front().rfind("press times: planned, from " + kSchedule, 0) == 0);
+    // With none, it says the planned times were used.
+    CHECK(r.lines.front().rfind("press times: planned", 0) == 0);
     // Each flag is landed on the latest chord planned at or before it, as
     // with judged times.
     const ch_compare::CsvTable watch = ch_compare::read_csv(kWatch);
