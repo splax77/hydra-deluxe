@@ -21,6 +21,7 @@
 #include "menu_tools.h"
 #include "play_message.h"
 #include "play_tools.h"
+#include "trace_tools.h"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -226,6 +227,8 @@ TEST_CASE("a schedule no run can play is refused before anything starts, in the 
     }
 }
 
+// The miss and hit trace logs' columns are trace_tools.h's, checked against
+// the same kept run in test_trace_tools.cpp.
 TEST_CASE("the logs a play writes have the kept run R1's columns") {
     const fs::path dir = scratch("logs");
     const struct {
@@ -234,8 +237,6 @@ TEST_CASE("the logs a play writes have the kept run R1's columns") {
     } logs[] = {
         {"press-1.csv", ch_host::press_log_columns()},
         {"frame_clock-1.csv", ch_host::frame_clock_columns()},
-        {"misses-1.csv", ch_host::miss_log_columns()},
-        {"hits-1.csv", ch_host::hit_log_columns()},
     };
     for (const auto& log : logs) {
         INFO(log.kept);
@@ -325,6 +326,21 @@ TEST_CASE("the kept run R1's miss and hit trace stop replies write one CSV row p
     REQUIRE(fs::exists(hydra::os_path(misses)));
     CHECK(data_rows(misses) == miss["rows"].size());
     CHECK(first_line(misses) == first_line(r1("misses-1.csv")));
+    // The line names every outcome word with its count among the rows, a
+    // count of 0 too, as the Python's miss trace line did.
+    const std::vector<std::vector<std::string>> rows = ch_host::trace::miss_csv_rows(miss, miss_block());
+    const auto& columns = ch_host::trace::miss_csv_columns();
+    const auto outcome_at =
+        static_cast<std::size_t>(std::find(columns.begin(), columns.end(), "outcome") - columns.begin());
+    REQUIRE(outcome_at < columns.size());
+    bool some_zero = false;
+    for (const std::string& word : ch_host::trace::miss_outcomes()) {
+        const auto n = std::count_if(rows.begin(), rows.end(), [&](const auto& r) { return r.at(outcome_at) == word; });
+        some_zero = some_zero || n == 0;
+        CHECK(miss_said.find(std::to_string(n) + " " + word) != std::string::npos);
+    }
+    INFO("R1's rows leave at least one outcome at 0, so the check above covers a zero count");
+    CHECK(some_zero);
 
     const json hit = kept_reply([](const json& p) { return p.contains("stopped") && p.contains("kinds"); });
     const std::string hits = (dir / "hits.csv").u8string();

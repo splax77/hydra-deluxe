@@ -70,6 +70,11 @@ std::string ended_line(const RunResult& result);
 const std::vector<std::string>& miss_row_fields();
 // The miss trace CSV's columns.
 const std::vector<std::string>& miss_csv_columns();
+// The words of a miss trace row's `outcome` column, in the order the miss
+// trace's reply line counts them (kit_tools.py's MISS_OUTCOME_*). Neither bit
+// set once the handler returned is the drum hit's early return (IN-104), or a
+// state that could not be read.
+const std::vector<std::string>& miss_outcomes();
 // The CSV cells of a miss_trace_stop reply, one row per call in the order
 // the agent saw them, worked out with `block` (miss_trace.json's words).
 // Throws std::invalid_argument when the reply's columns are not

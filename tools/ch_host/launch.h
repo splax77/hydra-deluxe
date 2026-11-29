@@ -149,6 +149,27 @@ std::vector<std::string> launch_status_lines(const nlohmann::json& status, const
 // line naming the failure.
 std::vector<std::string> request_launch_status(HumanLaunch& launch, const Cap& cap);
 
+// ---- The hold (port of bot_run.py's hold_state, request_release, hold_line) ----
+
+// The `state` words of the launch agent's hold part (launch_core.ts, HoldStatus).
+inline constexpr const char* kHoldArmed = "armed";
+inline constexpr const char* kHoldHeld = "held";
+inline constexpr const char* kHoldReleasing = "releasing";
+inline constexpr const char* kHoldReleased = "released";
+inline constexpr const char* kHoldRefused = "refused";
+
+// The hold part of the launch agent's status, asked under `cap`, or nullopt
+// when the launch armed no hold. Throws ReadFailed as the request does, and
+// LaunchFailed when an armed hold's status has no hold part.
+std::optional<nlohmann::json> hold_state(HumanLaunch& launch, const Cap& cap);
+// Ask the launch agent to let a held song go, under `cap`: its reply, whose
+// `released` says whether the request was taken. The agent lets go at the next
+// GameManager.Update entry; hold_state then says released. Throws ReadFailed
+// as the request does.
+nlohmann::json request_release(HumanLaunch& launch, const Cap& cap);
+// The reply line for the launch agent's hold part.
+std::string hold_line(const nlohmann::json& hold);
+
 // The window of process `pid` that Windows shows the user (visible, top
 // level, not owned), or nullptr when it has none yet.
 void* main_window(unsigned long pid);

@@ -36,6 +36,7 @@
 #include "game_memory.h"
 #include "kit_session.h"
 #include "kit_tools.h"
+#include "launch.h"
 #include "menu_tools.h"
 #include "play_message.h"
 #include "play_tools.h"
@@ -129,6 +130,10 @@ struct Play {
     // Woken at each press row and when the play thread ends, for
     // ch_run_chart's wait for the first press.
     Waker pressed;
+    // Set, and `pressed` woken, once the kit agent replied to the play
+    // message, which it does once it holds the whole schedule (kit_tools.py's
+    // GamePlayer.play_replied): a held song may be released then.
+    std::atomic<bool> play_replied{false};
 };
 
 std::mutex g_mutex;
@@ -362,7 +367,11 @@ int play_events(Play& p, const PlayPlan& pp) {
         end("reply", message);
         return plays_ended;
     };
-    auto start = [&] { kit_request(pp.message, pp.play_reply_cap); };
+    auto start = [&] {
+        kit_request(pp.message, pp.play_reply_cap);
+        p.play_replied.store(true);
+        p.pressed.wake();
+    };
 
     start();
     {
@@ -812,7 +821,13 @@ std::string session_file(const std::string& name) {
     return hydra::join_folder(*dir, name);
 }
 
+// One play at a time: ch_play_chart and ch_run_chart both take it, as both
+// ran under the Python server's one lock, so two plays never start together.
+// It is taken before g_mutex.
+std::mutex g_run_mutex;
+
 mcp::ToolResult play_chart(const json& args) {
+    std::lock_guard run_lock(g_run_mutex);
     std::lock_guard lock(g_mutex);
     if (running(g_play)) return mcp::ToolResult::ok(kPlayAlreadyRunning);
     const auto score_json = text_arg(args, "score_json");
@@ -858,8 +873,6 @@ mcp::ToolResult play_chart(const json& args) {
     return mcp::ToolResult::ok(joined(lines));
 }
 
-std::mutex g_run_mutex;  // one ch_run_chart at a time, as under the Python server's lock
-
 // How long a part of ch_run_chart took (game_tools.py's _seconds_since).
 std::string seconds_since(std::chrono::steady_clock::time_point began) {
     std::ostringstream s;
@@ -881,11 +894,159 @@ mcp::ToolResult run_stopped(std::vector<std::string> lines, const std::string& p
 }
 
 // The clean-up after a part past the watch failed: the kit's teardown, which
-// takes the traces out with the kit. The Python also stopped the Star Power
-// watch here; sp_watch.h gives another tool no stop, so the reply says so.
-std::string kit_and_watch_down() {
-    return kit::teardown() +
-           "\nStar Power watch: left running to its own end (sp_watch.h has no stop another tool can call)";
+// takes the traces out with the kit, then the Star Power watch's stop, so a
+// second ch_run_chart is not refused for a watch still running.
+std::string kit_and_watch_down() { return kit::teardown() + "\n" + sp::watch_stop(); }
+
+std::string hex_address(std::uint64_t address) {
+    std::ostringstream s;
+    s << "0x" << std::hex << address;
+    return s.str();
+}
+
+// ---- a held song (game_tools.py's _held_engine, _let_go, _release_after_play) ----
+
+// The hold part of the open human launch's status (launch.h's hold_state).
+// Throws LaunchFailed when no human launch is open, and as hold_state throws.
+std::optional<json> open_hold_state(const Cap& c) {
+    std::optional<json> hold;
+    if (!run_state::with_human_launch([&](HumanLaunch& l) { hold = hold_state(l, c); }))
+        throw LaunchFailed("no human launch is open");
+    return hold;
+}
+
+std::string hold_word(const std::optional<json>& hold) {
+    return hold && hold->contains("state") && (*hold)["state"].is_string() ? (*hold)["state"].get<std::string>()
+                                                                           : std::string();
+}
+
+// The engine's address through the pointer path (kit.ts's engineByPath), read
+// on the next GameManager.Update return. The agent waits at most
+// KIT_PRESS_CAP_S for that Update, and the reply gets that again
+// (kit_tools.py's watch_cap_s), as for the pad read. Throws as kit_request
+// does, and std::runtime_error when the reply holds no address.
+std::uint64_t engine_by_path() {
+    const Cap press = cap("KIT_PRESS_CAP_S");
+    const json r =
+        kit_request({{"type", "engine_by_path"}, {"cap_s", press.seconds}}, Cap{"KIT_PRESS_CAP_S twice", press.seconds * 2});
+    try {
+        return std::stoull(r.at("engine").get<std::string>(), nullptr, 16);
+    } catch (const std::exception&) {
+        throw std::runtime_error("the kit agent's engine_by_path reply holds no address: " + r.dump());
+    }
+}
+
+// Why the engine address a held run read by the pointer path may not be
+// played on, or nullopt (game_tools.py's check_held_engine). The Python
+// required the address to be among the objects the engine finder's own scan
+// finds holding the normal-mode window pattern, and to hold a hit window.
+// game_memory.h owns that scan (GameMemory::find_engine) but exports neither
+// its candidate list nor its window check, and this file may not copy them,
+// so every address is refused until game_memory.h exports them.
+std::optional<std::string> held_engine_refusal(std::uint64_t address) {
+    return "the engine by path, " + hex_address(address) +
+           ", was not checked: game_memory.h exports no list of the objects its scan finds holding the "
+           "normal-mode window pattern, nor its hit-window check, so the host refuses to play on it";
+}
+
+// A held run's engine: wait for the hold to say held (asked every
+// LAUNCH_POLL_S, within ENGINE_SEARCH_CAP_S, the wait a song gets to start),
+// then engine_by_path, then held_engine_refusal on it. Returns the address
+// and its line, or nullopt and why.
+std::pair<std::optional<std::uint64_t>, std::string> held_engine() {
+    const Cap poll = cap("LAUNCH_POLL_S");
+    const Cap read = cap("READ_CAP_S");
+    const Cap search = cap("ENGINE_SEARCH_CAP_S");
+    const Cap status_cap{poll.name + " + " + read.name, poll.seconds + read.seconds};
+    const auto began = std::chrono::steady_clock::now();
+    std::optional<json> hold;
+    while (true) {
+        try {
+            hold = open_hold_state(status_cap);
+        } catch (const std::exception& e) {
+            return {std::nullopt, std::string("the launch agent's status failed: ") + e.what()};
+        }
+        const std::string state = hold_word(hold);
+        if (state == kHoldHeld) break;
+        if (state != kHoldArmed) return {std::nullopt, hold ? hold_line(*hold) : std::string("no hold")};
+        if (std::chrono::steady_clock::now() - began >= search.duration())
+            return {std::nullopt, "the song was not held within " + json(search.seconds).dump() + " s (" + search.name +
+                                      "); " + hold_line(*hold)};
+        wait_capped(poll, [] { return false; });
+    }
+    std::uint64_t address = 0;
+    try {
+        address = engine_by_path();
+    } catch (const std::exception& e) {
+        return {std::nullopt, std::string("the kit agent's engine_by_path failed: ") + e.what()};
+    }
+    if (auto refusal = held_engine_refusal(address)) return {std::nullopt, *refusal};
+    return {address, "engine " + hex_address(address) + "; " + hold_line(*hold)};
+}
+
+// Release a held song and wait for the launch agent to say released, within
+// STALL_S: the play's frozen stop ends a play whose clock stands still longer
+// than that, so a later release would come too late. Returns whether it was
+// released and the line saying what became of it.
+std::pair<bool, std::string> let_go() {
+    const Cap read = cap("READ_CAP_S");
+    json reply;
+    try {
+        if (!run_state::with_human_launch([&](HumanLaunch& l) { reply = request_release(l, read); }))
+            return {false, "release: FAILED, the request failed: no human launch is open"};
+    } catch (const std::exception& e) {
+        return {false, std::string("release: FAILED, the request failed: ") + e.what()};
+    }
+    if (!truthy(reply.value("released", json())))
+        return {false, "release: REFUSED, the launch agent says: " + value_text(reply.value("reason", json()))};
+    if (truthy(reply.value("cancelled", json()))) {
+        // The song never reached its first frame, so nothing was held and
+        // nothing needs releasing; the agent will not hold it later.
+        const json h = reply.contains("hold") && reply["hold"].is_object() ? reply["hold"] : json::object();
+        return {true, "release: done, the hold was cancelled before the song was ready; " + hold_line(h)};
+    }
+    const Cap stall = cap("STALL_S");
+    const Cap poll = cap("LAUNCH_POLL_S");
+    const auto began = std::chrono::steady_clock::now();
+    while (true) {
+        std::optional<json> hold;
+        try {
+            hold = open_hold_state(read);
+        } catch (const std::exception& e) {
+            return {false, std::string("release: FAILED, the status failed: ") + e.what()};
+        }
+        const std::string state = hold_word(hold);
+        if (state == kHoldReleased) return {true, "release: done; " + hold_line(*hold)};
+        if (state != kHoldHeld && state != kHoldReleasing)
+            return {false, "release: FAILED; " + (hold ? hold_line(*hold) : std::string("no hold"))};
+        if (std::chrono::steady_clock::now() - began >= stall.duration())
+            return {false, "release: MISSED, not released within " + json(stall.seconds).dump() + " s (" + stall.name +
+                               "); " + hold_line(*hold)};
+        wait_capped(poll, [] { return false; });
+    }
+}
+
+// Wait for the kit agent's reply to the play message, which comes once it
+// holds the whole schedule, then release the hold at once (let_go). Returns
+// nullopt when released, or the text that stops the run: a play that ended
+// before its reply, or a release that was refused or missed. `play_cap`, the
+// play reply's own cap, bounds the wait.
+std::optional<std::string> release_after_play(Play& p, const Cap& play_cap) {
+    const Cap poll = cap("LAUNCH_POLL_S");
+    const auto began = std::chrono::steady_clock::now();
+    while (!p.play_replied.load()) {
+        if (!p.running.load() || std::chrono::steady_clock::now() - began >= play_cap.duration()) {
+            std::vector<std::string> said = {
+                "the play ended before the kit agent replied to it; the song was not released by the play"};
+            for (std::string& l : play_lines(p)) said.push_back(std::move(l));
+            said.push_back(let_go().second);
+            return joined(said);
+        }
+        wait_capped(poll, [&] { return p.play_replied.load() || !p.running.load(); }, &p.pressed);
+    }
+    auto [released, line] = let_go();
+    if (released) return std::nullopt;
+    return line;
 }
 
 // The first run number whose files are not in the session folder yet, so a
@@ -919,12 +1080,6 @@ mcp::ToolResult run_chart(const json& args) {
     if (args.contains("probes_json") && !args["probes_json"].is_null())
         return mcp::ToolResult::ok("refused: probes_json needs the window-edge probe, which the host has no port of "
                                    "yet; nothing started");
-    if (run_state::song_held())
-        return mcp::ToolResult::ok(
-            "refused: the open run's launch holds the song at its first frame, and the host has no port yet of "
-            "the engine read by pointer path or of the hold's release, so the song would stay held; start the game "
-            "without the hold; nothing started");
-
     std::shared_ptr<PlayPlan> pp;
     std::string chart_folder;
     std::optional<long long> song_end_ms;
@@ -952,10 +1107,11 @@ mcp::ToolResult run_chart(const json& args) {
         return mcp::ToolResult::ok(refusal_line(e.what()));
     }
     try {
-        // The launch agent is in the record only for a game the host launched
-        // for a human player; run_state.h does not say which launch it was, so
-        // the report of NP-CH1-R5a names this gap.
-        const json record = builds_record({state_agent_path(), kit::kit_agent_path()}, pp->schedule);
+        // The launch agent is in the record, first, only for a game the host
+        // launched for a human player (game_tools.py's run_agent_paths).
+        std::vector<std::string> agents = {state_agent_path(), kit::kit_agent_path()};
+        if (run_state::human_launch()) agents.insert(agents.begin(), run_state::launch_agent_path());
+        const json record = builds_record(agents, pp->schedule);
         std::ofstream out(hydra::os_path(builds_path), std::ios::binary | std::ios::trunc);
         out << record.dump(2, ' ', true) << "\n";
         if (!out) throw std::runtime_error("could not write " + builds_path);
@@ -989,18 +1145,34 @@ mcp::ToolResult run_chart(const json& args) {
     if (!setup.built) return run_stopped(lines, "kit setup", began, setup.text);
     lines.push_back("kit setup: ok, " + seconds_since(began));
 
+    // A held song's clock stands still, so the moving-clock search cannot
+    // find its engine: the kit agent reads it by the pointer path instead,
+    // and the play below releases the hold. From here to the release, every
+    // stop asks for the release too, so no exit leaves the song held.
+    const bool held = run_state::song_held() && run_state::human_launch();
+    auto stopped = [&](const std::string& part, std::chrono::steady_clock::time_point at, std::string text,
+                       const std::optional<std::string>& teardown) {
+        if (held) text += "\n" + let_go().second;
+        return run_stopped(lines, part, at, text, teardown);
+    };
+    try {
+    sp::EngineSearch search = [] { return find_engine_fresh(cap("ENGINE_SEARCH_CAP_S")); };
+    if (held) {
+        began = std::chrono::steady_clock::now();
+        const auto [found, text] = held_engine();
+        if (!found) return stopped("engine by path", began, text, kit::teardown());
+        lines.push_back("engine by path: ok, " + seconds_since(began) + ", " + text);
+        const std::uint64_t at = *found;
+        search = [at] { return at; };
+    }
+
     began = std::chrono::steady_clock::now();
-    const sp::RunWatch watch =
-        sp::watch_for_run(cap_s, [] { return find_engine_fresh(cap("ENGINE_SEARCH_CAP_S")); }, song_end_ms);
-    if (!watch.engine) return run_stopped(lines, "watch", began, watch.text, kit::teardown());
+    const sp::RunWatch watch = sp::watch_for_run(cap_s, search, song_end_ms);
+    if (!watch.engine) return stopped("watch", began, watch.text, kit::teardown());
     const std::uint64_t engine = *watch.engine;
-    std::ostringstream engine_hex;
-    engine_hex << "0x" << std::hex << engine;
-    lines.push_back("watch: ok, " + seconds_since(began) + ", engine " + engine_hex.str() + ", " + watch.text);
-    // The Python sent the recorder "engine <address>" here; run_state.cpp
-    // holds the recorder and exports no send, so the reply says so.
-    lines.push_back("machine recorder: not told the engine " + engine_hex.str() +
-                    " (run_state.h has no send to the recorder for another tool)");
+    lines.push_back("watch: ok, " + seconds_since(began) + ", engine " + hex_address(engine) + ", " + watch.text);
+    if (auto said = run_state::tell_recorder("engine " + hex_address(engine))) lines.push_back(*said);
+    lines.push_back(run_state::recorder_samples_line());
 
     began = std::chrono::steady_clock::now();
     try {
@@ -1009,14 +1181,14 @@ mcp::ToolResult run_chart(const json& args) {
         p->pad_line = "pad read: ok, " + pad;
         lines.push_back("pad read: ok, " + seconds_since(began) + ", " + pad);
     } catch (const std::exception& e) {
-        return run_stopped(lines, "pad read", began, e.what(), kit_and_watch_down());
+        return stopped("pad read", began, e.what(), kit_and_watch_down());
     }
 
     began = std::chrono::steady_clock::now();
     try {
         build_message(*pp, engine);
     } catch (const std::exception& e) {
-        return run_stopped(lines, "play", began, refusal_line(e.what()), kit_and_watch_down());
+        return stopped("play", began, refusal_line(e.what()), kit_and_watch_down());
     }
     // The play message's clock address is the traces' too: one sum of the
     // engine and OFF_SONG_CLOCK.
@@ -1042,7 +1214,7 @@ mcp::ToolResult run_chart(const json& args) {
         } catch (const std::exception& e) {
             why = std::string("the kit agent did not hook the miss handler: ") + e.what();
         }
-        if (!why.empty()) return run_stopped(lines, "miss trace", began, why, kit_and_watch_down());
+        if (!why.empty()) return stopped("miss trace", began, why, kit_and_watch_down());
     }
 
     if (hit_trace) {
@@ -1066,7 +1238,7 @@ mcp::ToolResult run_chart(const json& args) {
             why = std::string("the kit agent did not start the hit trace: ") + e.what();
         }
         // The kit's teardown takes the miss trace out with it.
-        if (!why.empty()) return run_stopped(lines, "hit trace", began, why, kit_and_watch_down());
+        if (!why.empty()) return stopped("hit trace", began, why, kit_and_watch_down());
     }
 
     began = std::chrono::steady_clock::now();
@@ -1085,6 +1257,20 @@ mcp::ToolResult run_chart(const json& args) {
         g_play = p;
     }
     std::thread(play_body, p, pp).detach();
+    if (held) {
+        if (auto why = release_after_play(*p, pp->play_reply_cap)) {
+            p->stop_asked.store(true);
+            p->waker.wake();
+            wait_capped(cap("READ_CAP_S"), [&] { return !p->running.load(); }, &p->pressed);
+            // The release was asked already, so the stop asks for none.
+            return run_stopped(lines, "release", began, *why, kit_and_watch_down());
+        }
+        lines.push_back("release: ok, " + seconds_since(began) + " after the play started");
+    }
+    } catch (...) {
+        if (held) let_go();
+        throw;
+    }
     const WaitResult first = wait_capped(pp->play_reply_cap, [&] {
         std::lock_guard lock(p->m);
         return !p->rows.empty() || !p->running.load();
@@ -1273,19 +1459,16 @@ std::string miss_trace_end(const json& reply, const json& block, const std::stri
     } catch (const std::exception& e) {
         return "miss trace not written to " + path + ": " + e.what();
     }
-    // The outcome counts, each word in the order the rows first give it;
-    // trace_tools.cpp keeps the outcome words to itself.
+    // Every outcome's count, a zero too, in miss_outcomes' order, as the
+    // Python's _end_miss_trace printed them.
     const std::vector<std::string>& columns = trace::miss_csv_columns();
     const std::size_t at =
         static_cast<std::size_t>(std::find(columns.begin(), columns.end(), "outcome") - columns.begin());
-    std::vector<std::pair<std::string, int>> counts;
-    for (const auto& row : rows) {
-        auto it = std::find_if(counts.begin(), counts.end(), [&](const auto& c) { return c.first == row.at(at); });
-        if (it == counts.end()) counts.push_back({row.at(at), 1});
-        else ++it->second;
-    }
     std::string counted;
-    for (const auto& [word, n] : counts) counted += (counted.empty() ? "" : ", ") + std::to_string(n) + " " + word;
+    for (const std::string& word : trace::miss_outcomes()) {
+        const auto n = std::count_if(rows.begin(), rows.end(), [&](const auto& row) { return row.at(at) == word; });
+        counted += (counted.empty() ? "" : ", ") + std::to_string(n) + " " + word;
+    }
     std::string extra;
     if (truthy(reply.value("other_engine", json())))
         extra += "; " + value_text(reply["other_engine"]) + " calls on another engine left out";

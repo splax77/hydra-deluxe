@@ -597,6 +597,32 @@ std::optional<std::string> foreground_line() {
     return t.watch->line();
 }
 
+bool human_launch() {
+    std::lock_guard lock(tools().mutex);
+    return tools().human != nullptr;
+}
+
+bool with_human_launch(const std::function<void(HumanLaunch&)>& use) {
+    std::lock_guard lock(tools().mutex);
+    Tools& t = tools();
+    if (!t.human) return false;
+    use(*t.human);
+    return true;
+}
+
+std::optional<std::string> tell_recorder(const std::string& line) {
+    std::lock_guard lock(tools().mutex);
+    Tools& t = tools();
+    if (!t.recorder) return std::string("machine recorder: none started, so it was not told \"") + line + "\"";
+    return t.recorder->send(line);
+}
+
+std::string recorder_samples_line() {
+    std::lock_guard lock(tools().mutex);
+    Tools& t = tools();
+    return t.recorder ? t.recorder->samples_line() : "machine recorder: none started";
+}
+
 namespace {
 
 std::string ch_status() {

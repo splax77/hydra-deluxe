@@ -323,18 +323,6 @@ std::string speed_line(const json& speed) {
            ", after " + shown(speed, "after");
 }
 
-std::string hold_line(const json& hold) {
-    std::string line = "hold: " + shown(hold, "state");
-    if (hold.contains("held_at_update") && !hold["held_at_update"].is_null())
-        line += ", held at GameManager.Update call " + shown(hold, "held_at_update") + " with songTime " +
-                shown(hold, "song_time_s") + " s";
-    if (hold.contains("released_at_update") && !hold["released_at_update"].is_null())
-        line += ", released at Update call " + shown(hold, "released_at_update");
-    if (hold.contains("reason") && hold["reason"].is_string() && !hold["reason"].get<std::string>().empty())
-        line += "; the agent says: " + hold["reason"].get<std::string>();
-    return line;
-}
-
 std::string refused_text(const json& status, const json& patch) {
     return "launch.ts refused the patch: at the loader's entry it found " + bytes_text(status, "entry_before") +
            " (launch_patch.json expects " + bytes_text(patch, "entry_expect") + "), and at the patch it found " +
@@ -355,6 +343,28 @@ std::string seconds_text(double s) {
 }
 
 }  // namespace
+
+std::string hold_line(const json& hold) {
+    std::string line = "hold: " + shown(hold, "state");
+    if (hold.contains("held_at_update") && !hold["held_at_update"].is_null())
+        line += ", held at GameManager.Update call " + shown(hold, "held_at_update") + " with songTime " +
+                shown(hold, "song_time_s") + " s";
+    if (hold.contains("released_at_update") && !hold["released_at_update"].is_null())
+        line += ", released at Update call " + shown(hold, "released_at_update");
+    if (hold.contains("reason") && hold["reason"].is_string() && !hold["reason"].get<std::string>().empty())
+        line += "; the agent says: " + hold["reason"].get<std::string>();
+    return line;
+}
+
+std::optional<json> hold_state(HumanLaunch& launch, const Cap& cap) {
+    if (!launch.hold) return std::nullopt;
+    const json status = launch.agent->request({{"type", "status"}}, cap);
+    if (!status.contains("hold") || !status["hold"].is_object())
+        throw LaunchFailed("the launch armed a hold, but the launch agent's status has no hold part");
+    return status["hold"];
+}
+
+json request_release(HumanLaunch& launch, const Cap& cap) { return launch.agent->request({{"type", "release"}}, cap); }
 
 json read_launch_patch(const std::string& path) {
     json patch;

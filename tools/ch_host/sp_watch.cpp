@@ -775,11 +775,6 @@ std::string between(const json& args) {
     return joined(lines);
 }
 
-std::string watch_stop() {
-    std::lock_guard lock(g_lock);
-    if (!g_watch) return kNoWatch;
-    return joined(stop_lines(*g_watch));
-}
 
 // hydra_replay ch-sp-compare's report, printed as it came.
 std::string compare(const json& args) {
@@ -887,6 +882,12 @@ RunWatch watch_for_run(double cap_s, EngineSearch find_engine, std::optional<lon
     }
     for (std::string& l : stop_lines(*w)) lines.push_back(std::move(l));
     return {std::nullopt, joined(lines)};
+}
+
+std::string watch_stop() {
+    std::lock_guard lock(g_lock);
+    if (!g_watch) return kNoWatch;
+    return joined(stop_lines(*g_watch));
 }
 
 }  // namespace ch_host::sp

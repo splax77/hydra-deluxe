@@ -501,20 +501,6 @@ const std::vector<std::string>& frame_clock_columns() {
     return c;
 }
 
-const std::vector<std::string>& miss_log_columns() {
-    static const std::vector<std::string> c = {"note_time_ms", "pad",          "pad_word",    "flags",
-                                               "cymbal",       "outcome",      "state_at_entry", "state_after",
-                                               "engine_clock_ms", "frame"};
-    return c;
-}
-
-const std::vector<std::string>& hit_log_columns() {
-    static const std::vector<std::string> c = {"kind",  "note_time_s", "pad",  "flags",         "state_at_entry",
-                                               "engine_pads", "engine_clock_s", "frame", "pads", "streak_before",
-                                               "meter"};
-    return c;
-}
-
 void write_csv_header(const std::string& path, const std::vector<std::string>& columns) {
     std::ofstream out(hydra::os_path(path), std::ios::binary | std::ios::trunc);
     if (!out) throw std::runtime_error("could not write " + path);

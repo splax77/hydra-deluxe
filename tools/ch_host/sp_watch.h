@@ -165,4 +165,9 @@ struct RunWatch {
 // song's end for the gap line; with none the open run's length is used.
 RunWatch watch_for_run(double cap_s, EngineSearch find_engine, std::optional<long long> song_end_ms);
 
+// Tell the Star Power watch to stop, then return how it ended and its CSV:
+// ch_sp_watch_stop's reply. ch_run_chart calls it when a part after the watch
+// fails, as the Python's ch_run_chart called ch_sp_watch_stop.
+std::string watch_stop();
+
 }  // namespace ch_host::sp
