@@ -298,7 +298,7 @@ namespace {
 hydra::app::ProgramOutput run_write_stamp(const std::vector<std::string>& args) {
     REQUIRE_MESSAGE(fs::exists(os_path(std::string(CH_HOST_EXE))), "ch_host is not built: " << CH_HOST_EXE);
     std::vector<std::wstring> wide = {L"write-stamp"};
-    for (const std::string& a : args) wide.push_back(hydra::utf8_to_wide(a));
+    for (const std::string& a : args) wide.push_back(hydra::win32_path(a));
     return hydra::app::run_program(hydra::win32_path(std::string(CH_HOST_EXE)), wide, true);
 }
 
