@@ -1,7 +1,7 @@
 // The kit tools of ch_host.exe: ch_kit_setup, ch_kit_press, ch_kit_status,
 // ch_kit_watch, ch_kit_frame_probe and ch_kit_teardown, and the stop hook
 // that tears the kit down when ch_stop runs (Safety rule S8 on
-// docs/agents/clone-hero-mcp.md). Port of tools/ch_mcp/kit_tools.py's
+// docs/agents/clone-hero-mcp.md). Port of tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)'s
 // KitTools; kit_tools.h declares what the tests call.
 //
 // The kit agent itself is held by kit_session.cpp; this file starts it,
@@ -427,7 +427,7 @@ namespace {
 const std::string kKitPrefix = "kit:";
 
 // The columns a press reply must hold for the press log
-// (tools/ch_probe/experiments/overlay_logs.py KIT_PRESS_COLUMNS).
+// (tools/ch_probe/experiments/overlay_logs.py (removed; git show b205e16ed:tools/ch_probe/experiments/overlay_logs.py) KIT_PRESS_COLUMNS).
 const std::vector<std::string> kPressColumns = {"down_frame", "up_frame", "down_ms", "up_ms"};
 
 bool is_number(const json& v) { return v.is_number(); }  // nlohmann keeps true and false apart from numbers

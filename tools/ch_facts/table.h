@@ -1,5 +1,5 @@
 // The facts table: one row for each game fact the Clone Hero pages cite, and
-// each fact tools/ch_probe/constants.py names, looked up in one build's dump.
+// each fact tools/ch_probe/constants.py (removed; git show b205e16ed:tools/ch_probe/constants.py) names, looked up in one build's dump.
 // docs/clone-hero/README.md, section "Page rules", gives the columns; the
 // table adds `cited`, the span as the page writes it. A page writes a
 // scrambled game name by our readable name for it, from that build's names

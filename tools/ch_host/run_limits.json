@@ -359,7 +359,7 @@
     "ENGINE_MODULE_SPAN": {
       "value": 67108864,
       "unit": "bytes",
-      "what": "Engine-shaped matches less than this (0x4000000) past GameAssembly.dll's base are the module's own copies of the window constants, not engine objects, so the search skips them.",
+      "what": "Engine-shaped matches less than this (0x4000000) past GameAssembly.dll's base are the module's own copies of the half-gap clamps, not engine objects, so the search skips them.",
       "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: MODULE_SPAN in tools/ch_probe/engine_finder.py."
     },
     "ENGINE_REGION_MIN_BYTES": {

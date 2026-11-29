@@ -3,7 +3,7 @@
 // prints as they came. The host compares nothing itself; it only checks that
 // the run's settings come all together or not at all, before anything runs.
 //
-// Ported from GameTools.ch_compare in tools/ch_mcp/game_tools.py.
+// Ported from GameTools.ch_compare in tools/ch_mcp/game_tools.py (removed; git show b205e16ed:tools/ch_mcp/game_tools.py).
 
 #include <optional>
 #include <string>

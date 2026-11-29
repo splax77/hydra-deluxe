@@ -1,5 +1,5 @@
 // The Frida session. See session.h for what it does; the Python it replaces
-// is tools/ch_mcp/frida_attach.py.
+// is tools/ch_mcp/frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/frida_attach.py).
 
 // frida-core.h goes first and windows.h is trimmed, as tools/frida_probe
 // says, so a winsock2.h GLib's headers bring in never meets winsock.h.

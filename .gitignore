@@ -49,7 +49,7 @@ build-coverage-ninja/
 build-fuzz/
 build-mutation/
 
-# Python bytecode (tools/ch_probe and friends)
+# Python bytecode
 __pycache__/
 
 # Song data, audio dumps and Ghidra output live in ..\hydra-data, never here.

@@ -62,44 +62,44 @@ SpRead::SpRead()
 
 namespace {
 
-constexpr const char* kWindowFact = "ENGINE_WINDOW_CONSTANTS";
-constexpr const char* kToleranceFact = "WINDOW_CONSTANT_TOLERANCE_MS";
+constexpr const char* kClampFact = "ENGINE_HALF_GAP_CLAMPS";
+constexpr const char* kToleranceFact = "HALF_GAP_CLAMP_TOLERANCE_MS";
 
 nlohmann::json read_kit_facts(const std::string& kit_facts_path) {
     try {
         return read_json(kit_facts_path);
     } catch (const std::exception& e) {
-        throw GameMemoryError(std::string("the engine search needs the window constants: ") + e.what());
+        throw GameMemoryError(std::string("the engine search needs the half-gap clamps: ") + e.what());
     }
 }
 
-// The ENGINE_WINDOW_CONSTANTS entry for `build` in `facts`, read from
+// The ENGINE_HALF_GAP_CLAMPS entry for `build` in `facts`, read from
 // `kit_facts_path`.
 const nlohmann::json& window_entry(const nlohmann::json& facts, const std::string& kit_facts_path,
                                    const std::string& build) {
     const nlohmann::json* by_build = nullptr;
-    if (facts.contains("facts") && facts["facts"].contains(kWindowFact) &&
-        facts["facts"][kWindowFact].contains("value"))
-        by_build = &facts["facts"][kWindowFact]["value"];
+    if (facts.contains("facts") && facts["facts"].contains(kClampFact) &&
+        facts["facts"][kClampFact].contains("value"))
+        by_build = &facts["facts"][kClampFact]["value"];
     if (by_build == nullptr || !by_build->is_object() || !by_build->contains(build)) {
-        throw GameMemoryError(std::string("the engine search needs the window constants' RVAs, and ") +
-                              kit_facts_path + " has no " + kWindowFact + " entry for build " + build);
+        throw GameMemoryError(std::string("the engine search needs the half-gap clamps' RVAs, and ") +
+                              kit_facts_path + " has no " + kClampFact + " entry for build " + build);
     }
     return (*by_build)[build];
 }
 
 }  // namespace
 
-WindowConstantExpects window_constant_expects(const std::string& kit_facts_path, const std::string& build) {
+HalfGapClampExpects half_gap_clamp_expects(const std::string& kit_facts_path, const std::string& build) {
     const nlohmann::json facts = read_kit_facts(kit_facts_path);
     const nlohmann::json& entry = window_entry(facts, kit_facts_path, build);
     auto expect = [&](const char* name) -> double {
         if (!entry.contains(name) || !entry[name].contains("expect_s") || !entry[name]["expect_s"].is_number())
-            throw GameMemoryError(std::string(kWindowFact) + " for build " + build + " in " + kit_facts_path +
+            throw GameMemoryError(std::string(kClampFact) + " for build " + build + " in " + kit_facts_path +
                                   " has no expect_s for " + name);
         return entry[name]["expect_s"].get<double>();
     };
-    WindowConstantExpects e;
+    HalfGapClampExpects e;
     e.normal_back_s = expect("RVA_CONST_NORMAL_BACK");
     e.normal_front_s = expect("RVA_CONST_NORMAL_FRONT");
     e.precision_back_s = expect("RVA_CONST_PRECISION_BACK");
@@ -107,13 +107,13 @@ WindowConstantExpects window_constant_expects(const std::string& kit_facts_path,
     if (!facts["facts"].contains(kToleranceFact) || !facts["facts"][kToleranceFact].contains("value") ||
         !facts["facts"][kToleranceFact]["value"].is_number())
         throw GameMemoryError(kit_facts_path + " has no " + kToleranceFact +
-                              ", so the build-drift check cannot say how close a window constant must be");
+                              ", so the build-drift check cannot say how close a half-gap clamp must be");
     constexpr double kMsPerS = 1000.0;
     e.tolerance_s = facts["facts"][kToleranceFact]["value"].get<double>() / kMsPerS;
     return e;
 }
 
-void check_normal_constants(double back_s, double front_s, const WindowConstantExpects& expect) {
+void check_normal_constants(double back_s, double front_s, const HalfGapClampExpects& expect) {
     std::vector<std::string> problems;
     auto check = [&](const char* side, double read_s, double expect_s) {
         const double off = std::abs(read_s - expect_s);
@@ -132,12 +132,12 @@ void check_normal_constants(double back_s, double front_s, const WindowConstantE
     for (const std::string& p : problems) details += (details.empty() ? "" : "; ") + p;
     throw BuildMismatchError(
         "address pipeline check failed -- the running build does not match the addresses in kit_facts.json's " +
-        std::string(kWindowFact) +
+        std::string(kClampFact) +
         ". This usually means Clone Hero updated. Re-run Ghidra and update those RVAs. Details: " + details);
 }
 
-WindowConstantRvas window_constant_rvas(const std::string& kit_facts_path, const std::string& build) {
-    constexpr const char* kFact = kWindowFact;
+HalfGapClampRvas half_gap_clamp_rvas(const std::string& kit_facts_path, const std::string& build) {
+    constexpr const char* kFact = kClampFact;
     const nlohmann::json facts = read_kit_facts(kit_facts_path);
     const nlohmann::json& entry = window_entry(facts, kit_facts_path, build);
     auto rva = [&](const char* name) -> std::uint64_t {
@@ -155,7 +155,7 @@ WindowConstantRvas window_constant_rvas(const std::string& kit_facts_path, const
                                   text + ", not a number");
         }
     };
-    WindowConstantRvas r;
+    HalfGapClampRvas r;
     r.normal_back = rva("RVA_CONST_NORMAL_BACK");
     r.normal_front = rva("RVA_CONST_NORMAL_FRONT");
     r.precision_back = rva("RVA_CONST_PRECISION_BACK");
@@ -243,8 +243,8 @@ std::vector<std::string> GameMemory::patterns(bool all) const {
     // search is what refuses, whatever else is missing.
     scan_pattern(std::string(kWindowBytes, '\0'), std::string(kWindowBytes, '\0'), back_at, front_at);
 
-    // The window constants' RVAs in GameAssembly.dll for this build.
-    const WindowConstantRvas rvas = window_constant_rvas(kit_facts_path(), offsets_.build());
+    // The half-gap clamps' RVAs in GameAssembly.dll for this build.
+    const HalfGapClampRvas rvas = half_gap_clamp_rvas(kit_facts_path(), offsets_.build());
     const std::uint64_t base = module_base();
     auto raw = [&](std::uint64_t rva) {
         std::string bytes(kWindowBytes, '\0');
@@ -264,8 +264,8 @@ std::vector<std::string> GameMemory::patterns(bool all) const {
 }
 
 void GameMemory::verify_targets() const {
-    const WindowConstantRvas rvas = window_constant_rvas(kit_facts_path(), offsets_.build());
-    const WindowConstantExpects expect = window_constant_expects(kit_facts_path(), offsets_.build());
+    const HalfGapClampRvas rvas = half_gap_clamp_rvas(kit_facts_path(), offsets_.build());
+    const HalfGapClampExpects expect = half_gap_clamp_expects(kit_facts_path(), offsets_.build());
     const std::uint64_t base = module_base();
     double back_s = 0;
     double front_s = 0;
@@ -331,10 +331,10 @@ bool GameMemory::holds_a_window(std::uint64_t address, std::uint64_t total_at, d
     return total >= empty_window_s;
 }
 
-// The capped engine search, ported from tools/ch_probe/engine_finder.py
+// The capped engine search, ported from tools/ch_probe/engine_finder.py (removed; git show b205e16ed:tools/ch_probe/engine_finder.py)
 // (find_live_engine_capped, over all_patterns as sp_watch.find_engine_live
 // ran it or over normal_pattern alone as play_chart.find_normal_engine did).
-// The engine object keeps copies of the two hit-window constants side by side
+// The engine object keeps copies of the two half-gap clamps side by side
 // at OFF_BACK_WINDOW and OFF_FRONT_WINDOW, so every match of those bytes in
 // the game's writable memory is an engine-shaped object. Clone Hero leaves old
 // engines on the heap after a restart, frozen at their last clock, so the live
@@ -443,7 +443,7 @@ std::size_t block_size(std::initializer_list<std::pair<std::uint64_t, std::size_
 }  // namespace
 
 // Ported from EngineModel.snapshot and decode_snapshot in
-// tools/ch_probe/engine.py: every watched engine field from one read of the
+// tools/ch_probe/engine.py (removed; git show b205e16ed:tools/ch_probe/engine.py): every watched engine field from one read of the
 // object, so the values belong to the same frame, then the clock object's
 // fields from the walk clock_block makes.
 SpRead GameMemory::sp_read() const {

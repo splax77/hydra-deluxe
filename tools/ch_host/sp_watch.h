@@ -1,6 +1,6 @@
 // The Star Power watch's rows and the questions the tools ask of them,
-// ported from tools/ch_mcp/sp_tools.py and the parts of
-// tools/ch_probe/experiments/sp_watch.py and sp_compare.py those tools call.
+// ported from tools/ch_mcp/sp_tools.py (removed; git show b205e16ed:tools/ch_mcp/sp_tools.py) and the parts of
+// tools/ch_probe/experiments/sp_watch.py (removed; git show b205e16ed:tools/ch_probe/experiments/sp_watch.py) and sp_compare.py those tools call.
 //
 // A row is one read of the engine's Star Power fields (GameMemory::sp_read),
 // with the wall time it was read at. The watch writes a row only when a field
@@ -22,7 +22,7 @@
 namespace ch_host::sp {
 
 // One watch row: every column the Python's watch wrote (WATCH_COLUMNS in
-// tools/ch_probe/experiments/overlay_logs.py). Each field carries the CSV
+// tools/ch_probe/experiments/overlay_logs.py (removed; git show b205e16ed:tools/ch_probe/experiments/overlay_logs.py)). Each field carries the CSV
 // column it is written under; the width in the name is the width
 // GameMemory::sp_read reads.
 struct WatchRow {
@@ -159,7 +159,7 @@ struct RunWatch {
 
 // Start the watch for ch_run_chart with `find_engine` as its search and wait
 // for that search, so the auto-player uses the same engine; ported from
-// SpTools.watch_for_run in tools/ch_mcp/sp_tools.py. `cap_s` is the watch's
+// SpTools.watch_for_run in tools/ch_mcp/sp_tools.py (removed; git show b205e16ed:tools/ch_mcp/sp_tools.py). `cap_s` is the watch's
 // run cap. The wait ends when the search does; its cap is
 // ENGINE_SEARCH_CAP_S plus READ_CAP_S (run_limits.json). `song_end_ms` is the
 // song's end for the gap line; with none the open run's length is used.

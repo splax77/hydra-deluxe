@@ -37,7 +37,7 @@ int main() {
         return argv[1] == "play-message" ? ch_host::play_message_command(rest) : ch_host::dry_run_command(rest);
     }
 
-    // The instructions are the Python worker's (tools/ch_mcp/server.py,
+    // The instructions are the Python worker's (tools/ch_mcp/server.py (removed; git show b205e16ed:tools/ch_mcp/server.py),
     // build_server), carried as they are until the switch-over changes them.
     mcp::Server server(
         {"ch", "1",

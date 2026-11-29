@@ -1,5 +1,5 @@
 // The clock run's summary and the note trace's core, ported from
-// tools/ch_mcp/frida_attach.py (summarize_clock) and tools/ch_mcp/trace_hits.py
+// tools/ch_mcp/frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/frida_attach.py) (summarize_clock) and tools/ch_mcp/trace_hits.py (removed; git show b205e16ed:tools/ch_mcp/trace_hits.py)
 // (TraceSession, line_up and the counts beside it).
 //
 // TraceRun runs one args-mode trace agent through run_agent on its own
@@ -184,7 +184,7 @@ struct CitedMethod {
 CitedMethod cited_method(const std::string& table_path, const std::string& build, const std::string& name);
 
 // The facts table names of the methods a note trace hooks: the Python's
-// PER_NOTE_DEFAULT_RVAS (tools/ch_probe/constants.py), then RVA_NOTE_DYNAMICS
+// PER_NOTE_DEFAULT_RVAS (tools/ch_probe/constants.py (removed; git show b205e16ed:tools/ch_probe/constants.py)), then RVA_NOTE_DYNAMICS
 // when `with_dynamics` is set.
 std::vector<std::string> hooked_method_facts(bool with_dynamics);
 

@@ -163,7 +163,7 @@ std::map<std::string, Params> python_tools() {
 // Power report drops its meter lines." In the Python ch_sp_compare,
 // resolution and sp_bar_ticks fed only the sp_max line, and width only chose
 // the amount and maximum columns that the phrase-rise and sp_max lines read
-// (sp_compare._compare_into in tools/ch_probe/experiments/sp_compare.py).
+// (sp_compare._compare_into in tools/ch_probe/experiments/sp_compare.py (removed; git show b205e16ed:tools/ch_probe/experiments/sp_compare.py)).
 const std::map<std::string, std::set<std::string>>& dropped_by_answer() {
     static const std::map<std::string, std::set<std::string>> dropped = {
         {"ch_sp_compare", {"resolution", "width", "sp_bar_ticks"}},

@@ -1,6 +1,6 @@
 // The clock run's summary and the note trace's core. See trace_tools.h; the
-// Python it replaces is summarize_clock in tools/ch_mcp/frida_attach.py and
-// tools/ch_mcp/trace_hits.py.
+// Python it replaces is summarize_clock in tools/ch_mcp/frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/frida_attach.py) and
+// tools/ch_mcp/trace_hits.py (removed; git show b205e16ed:tools/ch_mcp/trace_hits.py).
 //
 // run_agent (session.h) collects a run's payloads. A clock sample is a
 // payload carrying `songTime`; agent/clock.ts owns its shape. A trace call is

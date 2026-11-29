@@ -9,7 +9,7 @@
 // then every gem the run did not press as the schedule asks (named_lines),
 // and it exits 1 when it names one. A failure names the slots the scheduler
 // still holds open. It works out no window or band: the scheduler picks every
-// read. It replaces tools/ch_mcp/agent/frame_dry_run.py.
+// read. It replaces tools/ch_mcp/agent/frame_dry_run.py (removed; git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py).
 //
 // Plain Node runs press_schedule.ts (Node erases its type annotations); no
 // compile step and no package is needed.

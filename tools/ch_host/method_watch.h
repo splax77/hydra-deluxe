@@ -1,4 +1,4 @@
-// The method watch, ported from tools/ch_mcp/method_watch.py: hook the menu
+// The method watch, ported from tools/ch_mcp/method_watch.py (removed; git show b205e16ed:tools/ch_mcp/method_watch.py): hook the menu
 // and song-start methods tools/ch_mcp/start_candidates.json names, log every
 // call, and show which call came just before each scene load.
 //

@@ -51,7 +51,7 @@ const int kBlockLevel = 3;
 const char* const kTableColumns = "build\tkind\ttypedef_index\tclass\tmember\trva\toffset\tcited";
 const char* const kNamesColumns = "build\ttypedef_index\tclass\tmember\tname\twhat";
 const size_t kNamesColumnCount = 6;
-// A Mono build's TypeDefIndex restarts in each assembly (tools/ch_mcp/README.md),
+// A Mono build's TypeDefIndex restarts in each assembly (tools/ch_mcp/README.md (removed; git show b205e16ed:tools/ch_mcp/README.md)),
 // so that build's map names its classes by name alone.
 bool keyed_by_name(const std::string& build) { return build == "4045"; }
 // The builds whose facts.json lists no properties (the Mono reader reads only

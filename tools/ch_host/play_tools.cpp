@@ -7,9 +7,9 @@
 // press_schedule.ts contract block names every message and event field.
 //
 // Ported from ch_play_chart, ch_run_chart, ch_play_status, ch_play_stop and
-// _play_body in tools/ch_mcp/game_tools.py, play_in_game and
-// collect_frame_clock in tools/ch_probe/experiments/play_chart.py, and
-// GamePlayer in tools/ch_mcp/kit_tools.py. The "keys" route is not ported:
+// _play_body in tools/ch_mcp/game_tools.py (removed; git show b205e16ed:tools/ch_mcp/game_tools.py), play_in_game and
+// collect_frame_clock in tools/ch_probe/experiments/play_chart.py (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py), and
+// GamePlayer in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py). The "keys" route is not ported:
 // capability 6 is dead (the CH1 plan, "The tools").
 
 #include <algorithm>

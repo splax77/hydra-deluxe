@@ -6,7 +6,7 @@
 // the count is information only. ch_machine's recorder_link.cpp starts and
 // ends the machine recorder, ch_machine.exe (Safety rule S2).
 //
-// Port of the launch half of tools/ch_mcp/bot_run.py and of foreground.py
+// Port of the launch half of tools/ch_mcp/bot_run.py (removed; git show b205e16ed:tools/ch_mcp/bot_run.py) and of foreground.py
 // (task NP-CH1-H1).
 
 #pragma once
@@ -54,7 +54,7 @@ struct Started {
 // the Python's start took none (Safety rule S6).
 Started start_minimized(const std::vector<std::string>& command, bool suspended = false);
 
-// ---- The human launch (port of tools/ch_mcp/bot_run.py's launch_human) ----
+// ---- The human launch (port of tools/ch_mcp/bot_run.py (removed; git show b205e16ed:tools/ch_mcp/bot_run.py)'s launch_human) ----
 
 // The `state` words of the launch agent's arm and status replies
 // (tools/ch_mcp/agent/launch.ts). Idle means the agent holds no arm, which

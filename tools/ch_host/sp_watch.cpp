@@ -1,6 +1,6 @@
 // The Star Power tools: ch_sp_watch_start, ch_sp, ch_sp_watch_status,
 // ch_sp_between, ch_sp_watch_stop and ch_sp_compare, ported from
-// tools/ch_mcp/sp_tools.py. sp_watch.h says what a row is and what the host
+// tools/ch_mcp/sp_tools.py (removed; git show b205e16ed:tools/ch_mcp/sp_tools.py). sp_watch.h says what a row is and what the host
 // prints.
 //
 // The watch runs on its own thread and never takes the tools' lock, so a

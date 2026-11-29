@@ -68,7 +68,7 @@
     "PLAIN_VELOCITY": {
       "value": 127,
       "what": "The velocity a plain gem (neither accent nor ghost) is pressed at.",
-      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: pad_axis in tools/ch_mcp/kit_tools.py presses a plain gem at the accent velocity. SC-13 on docs/clone-hero/06-scoring.md sources 127 for accents only; Q-51 on docs/clone-hero/questions.md is still open."
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: pad_axis in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) presses a plain gem at the accent velocity. SC-13 on docs/clone-hero/06-scoring.md sources 127 for accents only; Q-51 on docs/clone-hero/questions.md is still open."
     },
     "KIT_ELEMENTS": {
       "value": {
@@ -84,12 +84,12 @@
         "kick": {"id": 7, "name": "Kick", "strength": null}
       },
       "what": "What can be pressed on the kit, by the name a caller uses (a menu step's kit: item, a ch_kit_press item): the element's id and name on the kit's definition, and the axis value it is always written at. A null strength means the element takes the press's value (the pads and the kick). Every element is an axis.",
-      "source": "The ids and names are IN-82 on docs/clone-hero/07-internals.md (definition 1, MIDI Drums: Snare 0, Tom1 1, Tom2 2, Tom3 3, Cymbal1 4, Cymbal2 5, Cymbal3 6, Kick 7, StartPad 18, SelectPad 19, all axes). Start and Select at 1.0 is IN-86 there (the MIDI pump writes Start and Select at 1.0). The caller's names have no Clone Hero block: carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_ELEMENTS in tools/ch_mcp/kit_tools.py."
+      "source": "The ids and names are IN-82 on docs/clone-hero/07-internals.md (definition 1, MIDI Drums: Snare 0, Tom1 1, Tom2 2, Tom3 3, Cymbal1 4, Cymbal2 5, Cymbal3 6, Kick 7, StartPad 18, SelectPad 19, all axes). Start and Select at 1.0 is IN-86 there (the MIDI pump writes Start and Select at 1.0). The caller's names have no Clone Hero block: carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_ELEMENTS in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)."
     },
     "KIT_BINDINGS": {
       "value": {"0": [1, "Red"], "1": [2, "Yellow"], "2": [3, "Blue"], "3": [0, "Green"], "4": [37, "YellowCymbal"], "5": [38, "BlueCymbal"], "6": [39, "GreenCymbal"], "7": [4, "Orange"], "18": [16, "Start"], "19": [6, "Select"]},
       "what": "The bindings the game's drum map must give the kit, keyed by element id: the game action's id and name. ch_kit_setup compares the action ids its setup reply reads back with these; the names are for the reply only.",
-      "source": "Which element fires which action is IN-82 on docs/clone-hero/07-internals.md (Snare to Red, Tom1 to Yellow, Tom2 to Blue, Tom3 to Green, the cymbals to the cymbal actions, Kick to Orange, StartPad to Start, SelectPad to Select). The pad and kick action ids are the ones PAD_ACTIONS and KICK_ACTIONS in this file cite. The Start id 16 and the Select id 6 have no Clone Hero block: carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_BINDINGS in tools/ch_mcp/kit_tools.py."
+      "source": "Which element fires which action is IN-82 on docs/clone-hero/07-internals.md (Snare to Red, Tom1 to Yellow, Tom2 to Blue, Tom3 to Green, the cymbals to the cymbal actions, Kick to Orange, StartPad to Start, SelectPad to Select). The pad and kick action ids are the ones PAD_ACTIONS and KICK_ACTIONS in this file cite. The Start id 16 and the Select id 6 have no Clone Hero block: carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_BINDINGS in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)."
     },
     "KIT_DEFINITION_ID": {
       "value": 1,
@@ -114,17 +114,17 @@
     "KIT_REQUIRED_ID": {
       "value": 6,
       "what": "The controller id the kit must hold: only a custom controller with this id has its hit strength read. Setup makes this many placeholder controllers first, because ids count up from zero in a launch.",
-      "source": "docs/clone-hero/code/6142/lane_velocity_337E10.asm line 53, the literal the velocity gate passes to ContainsController, as KIT_REQUIRED_ID in tools/ch_mcp/kit_tools.py cites it; the id counter is IN-81 on docs/clone-hero/07-internals.md."
+      "source": "docs/clone-hero/code/6142/lane_velocity_337E10.asm line 53, the literal the velocity gate passes to ContainsController, as KIT_REQUIRED_ID in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) cites it; the id counter is IN-81 on docs/clone-hero/07-internals.md."
     },
     "KIT_TAG": {
       "value": "hydra-kit",
       "what": "The tag the kit is created with and found by.",
-      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_TAG in tools/ch_mcp/kit_tools.py."
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_TAG in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)."
     },
     "KIT_PLACEHOLDER_TAG": {
       "value": "hydra-placeholder-",
       "what": "A placeholder controller's tag is this text plus its index. It must not start with KIT_TAG, so a placeholder is never taken for the kit.",
-      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_PLACEHOLDER_TAG in tools/ch_mcp/kit_tools.py."
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_PLACEHOLDER_TAG in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)."
     },
     "KIT_PLAYER": {
       "value": "Player1",
@@ -134,29 +134,29 @@
     "KIT_DEVICES": {
       "value": ["keyboard", "mouse"],
       "what": "The Rewired devices the kit agent switches off for the run, by the names its setup and status replies key each one's read-back with.",
-      "source": "The user's rulings of 2026-10-30 as KIT_DEVICES in tools/ch_mcp/kit_tools.py cites them: the keyboard, \"Switch it off (Recommended)\", and the mouse, \"Switch it off too (Recommended)\"."
+      "source": "The user's rulings of 2026-10-30 as KIT_DEVICES in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) cites them: the keyboard, \"Switch it off (Recommended)\", and the mouse, \"Switch it off too (Recommended)\"."
     },
-    "ENGINE_WINDOW_CONSTANTS": {
+    "ENGINE_HALF_GAP_CLAMPS": {
       "value": {
         "6142": {
-          "RVA_CONST_NORMAL_BACK": {"rva": "0x31406E0", "expect_s": 0.085, "source": "tools/ch_probe/constants.py line 168: DAT_1831406e0, expect 0.085 s (85 ms); the expected value is EXPECT_NORMAL_BACK_S at line 227, which process.check_normal_constants checks"},
-          "RVA_CONST_NORMAL_FRONT": {"rva": "0x31406C8", "expect_s": 0.0375, "source": "tools/ch_probe/constants.py line 169: DAT_1831406c8, expect 0.0375 s (37.5 ms); the expected value is EXPECT_NORMAL_FRONT_S at line 228, which process.check_normal_constants checks"},
-          "RVA_CONST_PRECISION_BACK": {"rva": "0x31406D0", "expect_s": 0.040, "source": "tools/ch_probe/constants.py line 170: DAT_1831406d0, expect 0.040 s (40 ms); the expected value is the comment on that line (EXPECT_PRECISION_BACK_S at line 229 holds it too)"},
-          "RVA_CONST_PRECISION_FRONT": {"rva": "0x31406B8", "expect_s": 0.025, "source": "tools/ch_probe/constants.py line 171: DAT_1831406b8, expect 0.025 s (25 ms); the expected value is the comment on that line"}
+          "RVA_CONST_NORMAL_BACK": {"rva": "0x31406E0", "expect_s": 0.085, "source": "tools/ch_probe/constants.py (removed; git show b205e16ed:tools/ch_probe/constants.py) line 168: DAT_1831406e0, expect 0.085 s (85 ms); the expected value is EXPECT_NORMAL_BACK_S at line 227, which process.check_normal_constants checks"},
+          "RVA_CONST_NORMAL_FRONT": {"rva": "0x31406C8", "expect_s": 0.0375, "source": "tools/ch_probe/constants.py (removed; git show b205e16ed:tools/ch_probe/constants.py) line 169: DAT_1831406c8, expect 0.0375 s (37.5 ms); the expected value is EXPECT_NORMAL_FRONT_S at line 228, which process.check_normal_constants checks"},
+          "RVA_CONST_PRECISION_BACK": {"rva": "0x31406D0", "expect_s": 0.040, "source": "tools/ch_probe/constants.py (removed; git show b205e16ed:tools/ch_probe/constants.py) line 170: DAT_1831406d0, expect 0.040 s (40 ms); the expected value is the comment on that line (EXPECT_PRECISION_BACK_S at line 229 holds it too)"},
+          "RVA_CONST_PRECISION_FRONT": {"rva": "0x31406B8", "expect_s": 0.025, "source": "tools/ch_probe/constants.py (removed; git show b205e16ed:tools/ch_probe/constants.py) line 171: DAT_1831406b8, expect 0.025 s (25 ms); the expected value is the comment on that line"}
         }
       },
-      "what": "The RVAs in GameAssembly.dll of the four hit-window constants the engine search matches, keyed by the build number ch_attach reads, then by the constant's name in tools/ch_probe/constants.py, each with the value in seconds the build holds there (expect_s). GameMemory::find_engine reads the bytes at each RVA and looks for them side by side in the game's heap; a build with no entry here is refused. GameMemory::verify_targets reads the two normal-mode constants first and refuses when either is not its expect_s, within WINDOW_CONSTANT_TOLERANCE_MS: that catches a Clone Hero update that moved the addresses.",
-      "source": "TM-18 on docs/clone-hero/03-timing.md: the engine's constructor reads these four constants (code/6142/engine_ctor_20DF680.asm lines 78 to 91) and stores a back and a front window at +0x30 and +0x38. The RVAs are carried over from the Python unchanged: tools/ch_probe/constants.py lines 168 to 171, which engine_finder.all_patterns reads; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Each constant's own source names its constants.py line, its Ghidra DAT name and where the Python holds its expected value. The build-drift check is the Python's Process.verify_targets (tools/ch_probe/process.py), which every engine search ran first."
+      "what": "The RVAs in GameAssembly.dll of the four half-gap clamps the engine search matches (TM-18 and TM-19 on docs/clone-hero/03-timing.md: the game holds each side's half-gap to the neighbouring note between a front and a back clamp, 37.5 ms and 85 ms in normal mode, 25 ms and 40 ms in precision mode), keyed by the build number ch_attach reads, then by the constant's name in tools/ch_probe/constants.py (removed; git show b205e16ed:tools/ch_probe/constants.py), each with the value in seconds the build holds there (expect_s). GameMemory::find_engine reads the bytes at each RVA and looks for them side by side in the game's heap; a build with no entry here is refused. GameMemory::verify_targets reads the two normal-mode constants first and refuses when either is not its expect_s, within HALF_GAP_CLAMP_TOLERANCE_MS: that catches a Clone Hero update that moved the addresses.",
+      "source": "TM-18 on docs/clone-hero/03-timing.md: the engine's constructor reads these four constants (code/6142/engine_ctor_20DF680.asm lines 78 to 91) and stores a back and a front clamp at +0x30 and +0x38. The RVAs are carried over from the Python unchanged: tools/ch_probe/constants.py (removed; git show b205e16ed:tools/ch_probe/constants.py) lines 168 to 171, which engine_finder.all_patterns reads; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Each constant's own source names its constants.py line, its Ghidra DAT name and where the Python holds its expected value. The build-drift check is the Python's Process.verify_targets (tools/ch_probe/process.py (removed; git show b205e16ed:tools/ch_probe/process.py)), which every engine search ran first."
     },
-    "WINDOW_CONSTANT_TOLERANCE_MS": {
+    "HALF_GAP_CLAMP_TOLERANCE_MS": {
       "value": 0.5,
-      "what": "How far, in ms, a normal-mode window constant read from GameAssembly.dll may sit from its ENGINE_WINDOW_CONSTANTS expect_s before GameMemory::verify_targets calls the build moved.",
-      "source": "CONST_MATCH_TOLERANCE_MS in tools/ch_probe/constants.py (line 236), the tolerance process.check_normal_constants used, carried over unchanged; the Python's comment there says it is an engineering choice that no rule or ruling names. Carried under \"the point is to port what we already have\" (session 445c375e)."
+      "what": "How far, in ms, a normal-mode half-gap clamp read from GameAssembly.dll may sit from its ENGINE_HALF_GAP_CLAMPS expect_s before GameMemory::verify_targets calls the build moved.",
+      "source": "CONST_MATCH_TOLERANCE_MS in tools/ch_probe/constants.py (removed; git show b205e16ed:tools/ch_probe/constants.py) (line 236), the tolerance process.check_normal_constants used, carried over unchanged; the Python's comment there says it is an engineering choice that no rule or ruling names. Carried under \"the point is to port what we already have\" (session 445c375e)."
     },
     "GAME_DEFAULT_SONG_SPEED": {
       "value": 100,
       "what": "The song speed, in percent, of a game whose start set none: the schedule's speed_percent must equal it before a play starts in a game the host did not launch.",
-      "source": "The song speed setting's default of 100 on docs/clone-hero/03-timing.md (the rule above TM-58); TM-58: the setting is loaded from no ini file. Python: GAME_DEFAULT_SONG_SPEED in tools/ch_mcp/game_tools.py."
+      "source": "The song speed setting's default of 100 on docs/clone-hero/03-timing.md (the rule above TM-58); TM-58: the setting is loaded from no ini file. Python: GAME_DEFAULT_SONG_SPEED in tools/ch_mcp/game_tools.py (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)."
     }
   }
 }

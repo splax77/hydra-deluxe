@@ -1,5 +1,5 @@
 // ch_attach, ch_detach, ch_state and ch_snapshot, ported from
-// tools/ch_mcp/frida_tools.py, and the shared state read_tools.h gives the
+// tools/ch_mcp/frida_tools.py (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py), and the shared state read_tools.h gives the
 // other tool files.
 //
 // ch_attach reads the game's version from its version.json, the build number

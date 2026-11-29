@@ -1,7 +1,7 @@
 // The Frida session: attach to one process, load one compiled agent, pass
 // messages to it and keep every message it sends, one JSON line each.
 //
-// Two forms, ported from tools/ch_mcp/frida_attach.py:
+// Two forms, ported from tools/ch_mcp/frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/frida_attach.py):
 //
 //   run_agent    attaches, loads the agent, posts its start message with the
 //                cap, writes each message to a log, and detaches on every

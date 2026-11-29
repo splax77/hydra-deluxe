@@ -216,7 +216,7 @@ struct KeptPatterns {
 KeptPatterns kept_patterns() {
     const ch_host::FieldOffsets offsets =
         ch_host::FieldOffsets::load(std::string(CH_FACTS_DIR) + "/facts-6142.tsv", "6142");
-    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::HalfGapClampRvas rvas = ch_host::half_gap_clamp_rvas(CH_KIT_FACTS_JSON, "6142");
     const std::map<std::uint64_t, std::string> rdata = kept_rdata_bytes();
     KeptPatterns k;
     k.back_at = offsets.at("OFF_BACK_WINDOW");
@@ -231,7 +231,7 @@ KeptPatterns kept_patterns() {
     return k;
 }
 
-// A region of `size` zero bytes with the normal-mode window constants written
+// A region of `size` zero bytes with the normal-mode half-gap clamps written
 // into an engine-shaped object at each of `objects` (offsets into the
 // region), at the object's back and front window fields.
 std::string region_with_engines(std::size_t size, const std::vector<std::size_t>& objects, const KeptPatterns& k) {
@@ -245,8 +245,8 @@ std::string region_with_engines(std::size_t size, const std::vector<std::size_t>
 
 }  // namespace
 
-TEST_CASE("the engine search's window constants for build 6142 point at the back and front constants") {
-    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
+TEST_CASE("the engine search's half-gap clamps for build 6142 point at the back and front constants") {
+    const ch_host::HalfGapClampRvas rvas = ch_host::half_gap_clamp_rvas(CH_KIT_FACTS_JSON, "6142");
     const std::map<std::uint64_t, double> rdata = kept_rdata();
     for (std::uint64_t rva : {rvas.normal_back, rvas.normal_front, rvas.precision_back, rvas.precision_front}) {
         INFO("rva " << rva);
@@ -260,14 +260,14 @@ TEST_CASE("the engine search's window constants for build 6142 point at the back
     CHECK(rdata.at(rvas.normal_front) > rdata.at(rvas.precision_front));
 }
 
-TEST_CASE("the engine search refuses a build kit_facts.json has no window constants for") {
-    // Build 4045 has a facts table but no window constants in kit_facts.json.
+TEST_CASE("the engine search refuses a build kit_facts.json has no half-gap clamps for") {
+    // Build 4045 has a facts table but no half-gap clamps in kit_facts.json.
     REQUIRE(hydra::file_exists_utf8(std::string(CH_FACTS_DIR) + "/facts-4045.tsv"));
     try {
-        ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "4045");
-        FAIL("build 4045's window constants came back");
+        ch_host::half_gap_clamp_rvas(CH_KIT_FACTS_JSON, "4045");
+        FAIL("build 4045's half-gap clamps came back");
     } catch (const ch_host::GameMemoryError& e) {
-        CHECK(std::string(e.what()).find("no ENGINE_WINDOW_CONSTANTS entry for build 4045") != std::string::npos);
+        CHECK(std::string(e.what()).find("no ENGINE_HALF_GAP_CLAMPS entry for build 4045") != std::string::npos);
     }
 }
 
@@ -322,9 +322,9 @@ TEST_CASE("an object holding the normal windows in the wrong order, or only one 
 
 // ---- the build-drift check --------------------------------------------------------
 
-TEST_CASE("build 6142's kept .rdata bytes hold each window constant's expected value at its RVA") {
-    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
-    const ch_host::WindowConstantExpects expect = ch_host::window_constant_expects(CH_KIT_FACTS_JSON, "6142");
+TEST_CASE("build 6142's kept .rdata bytes hold each half-gap clamp's expected value at its RVA") {
+    const ch_host::HalfGapClampRvas rvas = ch_host::half_gap_clamp_rvas(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::HalfGapClampExpects expect = ch_host::half_gap_clamp_expects(CH_KIT_FACTS_JSON, "6142");
     const std::map<std::uint64_t, double> rdata = kept_rdata();
     CHECK(expect.tolerance_s > 0);
     const std::pair<std::uint64_t, double> pairs[] = {{rvas.normal_back, expect.normal_back_s},
@@ -339,8 +339,8 @@ TEST_CASE("build 6142's kept .rdata bytes hold each window constant's expected v
 }
 
 TEST_CASE("the build-drift check passes build 6142's kept normal-mode constants") {
-    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
-    const ch_host::WindowConstantExpects expect = ch_host::window_constant_expects(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::HalfGapClampRvas rvas = ch_host::half_gap_clamp_rvas(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::HalfGapClampExpects expect = ch_host::half_gap_clamp_expects(CH_KIT_FACTS_JSON, "6142");
     const std::map<std::uint64_t, double> rdata = kept_rdata();
     CHECK_NOTHROW(ch_host::check_normal_constants(rdata.at(rvas.normal_back), rdata.at(rvas.normal_front), expect));
 }
@@ -348,8 +348,8 @@ TEST_CASE("the build-drift check passes build 6142's kept normal-mode constants"
 TEST_CASE("the build-drift check refuses constants read from moved addresses, naming each side that is off") {
     // A Clone Hero update that moved the constants makes the old RVAs read
     // other bytes; the kept precision pair is one such read.
-    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
-    const ch_host::WindowConstantExpects expect = ch_host::window_constant_expects(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::HalfGapClampRvas rvas = ch_host::half_gap_clamp_rvas(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::HalfGapClampExpects expect = ch_host::half_gap_clamp_expects(CH_KIT_FACTS_JSON, "6142");
     const std::map<std::uint64_t, double> rdata = kept_rdata();
     const double back = rdata.at(rvas.normal_back);
     const double front = rdata.at(rvas.normal_front);
@@ -376,8 +376,8 @@ TEST_CASE("the build-drift check refuses constants read from moved addresses, na
 }
 
 TEST_CASE("the build-drift check takes a read within its tolerance and refuses one beyond it") {
-    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
-    const ch_host::WindowConstantExpects expect = ch_host::window_constant_expects(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::HalfGapClampRvas rvas = ch_host::half_gap_clamp_rvas(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::HalfGapClampExpects expect = ch_host::half_gap_clamp_expects(CH_KIT_FACTS_JSON, "6142");
     const std::map<std::uint64_t, double> rdata = kept_rdata();
     const double back = rdata.at(rvas.normal_back);
     const double front = rdata.at(rvas.normal_front);
@@ -392,7 +392,7 @@ TEST_CASE("the build-drift check takes a read within its tolerance and refuses o
 TEST_CASE("a build-drift refusal is a GameMemoryError, so every engine search's caller reports it") {
     // The searches' callers catch GameMemoryError (read_tools, play_tools,
     // sp_watch); a refusal outside it would end the tool instead.
-    const ch_host::WindowConstantExpects expect = ch_host::window_constant_expects(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::HalfGapClampExpects expect = ch_host::half_gap_clamp_expects(CH_KIT_FACTS_JSON, "6142");
     CHECK_THROWS_AS(ch_host::check_normal_constants(0, 0, expect), ch_host::GameMemoryError);
 }
 

@@ -3,7 +3,7 @@
 // and a title marked as a probe, so nobody mistakes a song with no audio for a
 // real one in the game's or Hydra's list.
 //
-// Port of tools/ch_mcp/install_chart.py and game_tools.py's ch_install_chart
+// Port of tools/ch_mcp/install_chart.py (removed; git show b205e16ed:tools/ch_mcp/install_chart.py) and game_tools.py's ch_install_chart
 // (task NP-CH1-R3d). The notes file and the song end come from
 // `hydra_replay limits --song` (game_files::song_limits); the host reads no
 // chart. The ffmpeg call runs under INSTALL_CAP_S (run_limits.json).
@@ -26,7 +26,7 @@ namespace ch_host::install {
 
 namespace {
 
-// tools/ch_probe/probe_songs.py's DEFAULT_OUT, NAME_PREFIX and SONG_OGG.
+// tools/ch_probe/probe_songs.py (removed; git show b205e16ed:tools/ch_probe/probe_songs.py)'s DEFAULT_OUT, NAME_PREFIX and SONG_OGG.
 constexpr const char* kProbeSongs = "C:\\Clone Hero\\songs\\Hydra Probe";
 constexpr const char* kNamePrefix = "Hydra Probe - ";
 constexpr const char* kSongOgg = "song.ogg";

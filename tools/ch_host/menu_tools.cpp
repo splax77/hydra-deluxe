@@ -1,4 +1,4 @@
-// The menu driver, ch_open_song, ported from tools/ch_mcp/menu_tools.py.
+// The menu driver, ch_open_song, ported from tools/ch_mcp/menu_tools.py (removed; git show b205e16ed:tools/ch_mcp/menu_tools.py).
 //
 // This file holds the checks of one state read and the step file: the expect
 // words, the instrument and difficulty check, the Online refusal (Safety rule

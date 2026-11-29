@@ -3,7 +3,7 @@
 // engine address once the capped engine search found it.
 //
 // read_tools.cpp owns ch_attach, ch_detach, ch_state and ch_snapshot, ported
-// from tools/ch_mcp/frida_tools.py; menu_tools.cpp owns ch_menu and
+// from tools/ch_mcp/frida_tools.py (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py); menu_tools.cpp owns ch_menu and
 // ch_open_song, and reads the state agent through state_read() below. The
 // Star Power tools read the build and the engine through attach_facts() and
 // find_engine_once().

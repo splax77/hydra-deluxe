@@ -11,9 +11,9 @@
 // every field.
 //
 // Ported from load_schedule and play_in_game in
-// tools/ch_probe/experiments/play_chart.py, play_entry, pad_axis and
-// play_message in tools/ch_mcp/kit_tools.py, and path_index_refusal and
-// song_speed_refusal in tools/ch_mcp/game_tools.py.
+// tools/ch_probe/experiments/play_chart.py (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py), play_entry, pad_axis and
+// play_message in tools/ch_mcp/kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py), and path_index_refusal and
+// song_speed_refusal in tools/ch_mcp/game_tools.py (removed; git show b205e16ed:tools/ch_mcp/game_tools.py).
 
 #pragma once
 

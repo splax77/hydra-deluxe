@@ -7,7 +7,7 @@
 //
 // Every function here takes the run's lock itself, so a caller never holds it.
 //
-// Port of the run half of tools/ch_mcp/game_tools.py's GameTools (task
+// Port of the run half of tools/ch_mcp/game_tools.py (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)'s GameTools (task
 // NP-CH1-H1).
 
 #pragma once
