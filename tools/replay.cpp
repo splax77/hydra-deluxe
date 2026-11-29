@@ -186,7 +186,8 @@ void usage() {
         "limits writes the engine's song speed limits and normal speed\n"
         "(core/model.h). Given --song, a song folder, it also writes the notes\n"
         "file the library scan would pick there, whether its song.ini says Pro\n"
-        "Drums, and the song's id (cmd_limits names each owner). It takes no\n"
+        "Drums, the song's id and its length as \"song_length_ms\" at normal\n"
+        "speed (cmd_limits names each owner). It takes no\n"
         "other flag, --rules included.\n"
         "Every command takes --rules <file>: the rule choices to price under\n"
         "(default: hydra_rules.ini next to the exe). A bad file exits with 2.\n"
@@ -877,9 +878,10 @@ int cmd_selfcheck(const Args& a) {
 
 // What the Clone Hero host asks Hydra before a launch, each value from its
 // one owner: the song speed constants in core/model.h; the notes file
-// pick_notes_file chooses among the folder's files, as the library scan
-// (scan_folder in app/analysis.cpp) lists them; ChartDrumKeys::pro_drums
-// from chart_drum_keys_beside; and the id hash_chart_file gives. `args` is
+// pick_notes_entry chooses in the folder's listing (the library scan asks
+// the same function); ChartDrumKeys::pro_drums from chart_drum_keys_beside;
+// the id hash_chart_file gives; and the length app::song_length_ms gives
+// (song_length_ms, null when the chart states none). `args` is
 // the whole command line. A bad flag exits 2; a folder with no notes file,
 // or a notes file with no id, is refused with exit 1.
 int cmd_limits(const std::vector<std::string>& args) {
@@ -904,18 +906,23 @@ int cmd_limits(const std::vector<std::string>& args) {
            {"max_speed_percent", kMaxSpeedPercent},
            {"normal_speed_percent", kNormalSpeedPercent}};
     if (!song_dir.empty()) {
-        std::vector<std::string> file_names;
-        for (const DirEntry& e : list_dir(song_dir))
-            if (!e.is_dir) file_names.push_back(e.name);
-        const std::optional<NotesFilePick> pick = pick_notes_file(file_names);
+        const std::vector<DirEntry> listing = list_dir(song_dir);
+        const DirEntry* pick = pick_notes_entry(listing);
         if (!pick) throw std::runtime_error("no notes file in song folder: " + song_dir);
-        const std::string notes = join_folder(song_dir, file_names[pick->index]);
+        const std::string notes = join_folder(song_dir, pick->name);
         const std::string hyhash = app::hash_chart_file(notes);
         if (hyhash.empty()) throw std::runtime_error("cannot read the song's id from " + notes);
         j["song"] = song_dir;
         j["notes_file"] = notes;
         j["pro_drums"] = chart_drum_keys_beside(notes).pro_drums;
         j["hyhash"] = hyhash;
+        // The song's length at normal speed under the app's default settings,
+        // from app::song_length_ms (D75, D255) as the other commands write
+        // it; null when the chart gives none.
+        const app::Settings s = settings_from(Args{});
+        const Song song = load_songpath(notes, s.reading(), s.rules, fill_rule_for(s.legacy_fills));
+        j["song_length_ms"] =
+            schedule::song_length_json(app::chart_timing_meta(std::nullopt, notes), song);
     }
     emit(j, out, pretty);
     return 0;

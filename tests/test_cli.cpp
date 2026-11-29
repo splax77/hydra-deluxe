@@ -33,6 +33,7 @@
 #include "app/dynamics_breakdown.h"  // count_dynamics, played_total
 #include "app/fill_report.h"  // generate_fill_report, FillCompareStats
 #include "app/report.h"  // nothing_under_settings
+#include "app/song_length.h"  // song_length_ms
 #include "app/rules_file.h"  // load_rules_file, RulesFileError, kRulesFileName
 #include "app/user_messages.h"  // kDatabaseOpenSentence, ini_file_tool_text
 #include "cli/batch_scope.h"
@@ -1295,12 +1296,10 @@ TEST_CASE("hydra_replay limits writes the engine's speed values and the song's f
     REQUIRE_MESSAGE(!notes.empty(), "no corpus chart's song.ini says Pro Drums");
     const std::string folder = notes.substr(0, notes.rfind('\\'));
 
-    std::vector<std::string> file_names;
-    for (const hydra::DirEntry& e : hydra::list_dir(folder))
-        if (!e.is_dir) file_names.push_back(e.name);
-    const std::optional<hydra::NotesFilePick> pick = hydra::pick_notes_file(file_names);
+    const std::vector<hydra::DirEntry> listing = hydra::list_dir(folder);
+    const hydra::DirEntry* pick = hydra::pick_notes_entry(listing);
     REQUIRE(pick);
-    const std::string picked = hydra::join_folder(folder, file_names[pick->index]);
+    const std::string picked = hydra::join_folder(folder, pick->name);
     CHECK(picked == notes);
 
     const std::string song_out = (box.dir / "limits_song.json").u8string();
@@ -1317,4 +1316,15 @@ TEST_CASE("hydra_replay limits writes the engine's speed values and the song's f
     const std::string hyhash = hydra::app::hash_chart_file(picked);
     REQUIRE_FALSE(hyhash.empty());
     CHECK(doc["hyhash"].get<std::string>() == hyhash);
+
+    // The song's length is app::song_length_ms's answer for the picked chart
+    // at normal speed under default settings (D75, D255); null when none.
+    const hydra::app::Settings defaults;
+    const hydra::Song song = hydra::load_songpath(picked, defaults.reading(), defaults.rules,
+                                                  hydra::fill_rule_for(defaults.legacy_fills));
+    const std::optional<double> length =
+        hydra::app::song_length_ms(hydra::app::chart_timing_meta(std::nullopt, picked), song);
+    REQUIRE(doc.contains("song_length_ms"));
+    if (length) CHECK(doc["song_length_ms"].get<double>() == doctest::Approx(*length));
+    else CHECK(doc["song_length_ms"].is_null());
 }

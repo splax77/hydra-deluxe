@@ -43,6 +43,18 @@ std::optional<NotesFilePick> pick_notes_file(const std::vector<std::string>& nam
     return pick;
 }
 
+const DirEntry* pick_notes_entry(const std::vector<DirEntry>& listing) {
+    std::vector<std::string> names;
+    std::vector<const DirEntry*> files;
+    for (const DirEntry& e : listing) {
+        if (e.is_dir) continue;
+        names.push_back(e.name);
+        files.push_back(&e);
+    }
+    const std::optional<NotesFilePick> pick = pick_notes_file(names);
+    return pick ? files[pick->index] : nullptr;
+}
+
 bool is_song_ini(std::string_view filename) { return to_lower_ascii(filename) == "song.ini"; }
 
 const DirEntry* find_song_ini(const std::vector<DirEntry>& listing) {
