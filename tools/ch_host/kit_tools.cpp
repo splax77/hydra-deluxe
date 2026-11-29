@@ -35,6 +35,7 @@
 #include "run_limits.h"
 #include "play_message.h"
 #include "play_tools.h"
+#include "read_tools.h"
 #include "report.h"
 #include "run_state.h"
 #include "session.h"
@@ -1150,6 +1151,8 @@ std::vector<std::string> teardown_and_detach(const json& facts) {
 
 std::string setup(const std::string& player) {
     const json facts = read_json(kit_facts_path());
+    // The Python refused a setup before ch_attach, ahead of every other check.
+    if (!state_attached()) return kNotAttached;
     if (kit_ready()) return already_set_up(facts);
     // The game's Documents folder: ch_machine::game_documents_dir owns it.
     const std::string settings =
@@ -1366,12 +1369,14 @@ std::string status() {
     return with_foreground();
 }
 
-// The playing song's engine clock address. No C++ owner finds it yet: the
-// same gap play_tools.cpp's game_inputs names.
-__declspec(noinline) unsigned long long find_clock_addr() {
-    throw std::runtime_error(
-        "the engine search is not wired yet: no C++ owner names the game's process, the facts table and build its "
-        "offsets come from, or the engine search's cap; nothing started");
+// The playing song's engine clock address: the engine the run's capped
+// search finds (read_tools.h's find_engine_fresh, ENGINE_SEARCH_CAP_S) plus
+// OFF_SONG_CLOCK from kit_facts.json, the same sum the play message carries
+// (play_message.cpp). Throws GameMemoryError when the search finds none.
+unsigned long long find_clock_addr(const json& facts) {
+    const json& offset = kit_fact(facts, "OFF_SONG_CLOCK");
+    if (!offset.is_string()) throw std::runtime_error("kit_facts.json: OFF_SONG_CLOCK is not a hex text");
+    return find_engine_fresh(cap("ENGINE_SEARCH_CAP_S")) + std::stoull(offset.get<std::string>(), nullptr, 16);
 }
 
 std::string frame_probe(const json& args) {
@@ -1390,7 +1395,7 @@ std::string frame_probe(const json& args) {
     if (play_running()) return kPlayRunning;
     unsigned long long clock_addr = 0;
     try {
-        clock_addr = find_clock_addr();
+        clock_addr = find_clock_addr(facts);
     } catch (const std::exception& e) {
         return std::string("frame probe: no engine found: ") + e.what();
     }
