@@ -7,9 +7,12 @@
 // docs/agents/clone-hero-mcp.md) and load_steps. The walk itself (pressing a
 // step's items, reading the game after each press) needs the kit's presses
 // and the state agent's read, which live in kit_tools.cpp and read_tools.cpp;
-// it is not registered yet. The state read's shape is agent/menu.ts's and
+// it is not registered yet, because the host's kit has no press of one item
+// yet. ch_menu is here too: one state read printed as its menu block
+// (frida_tools.py's menu_lines). The state read's shape is agent/menu.ts's and
 // agent/state.ts's; menu_fields.json names each field the agent reads.
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -22,6 +25,9 @@
 
 #include "core/winstr.h"
 #include "json.hpp"
+#include "read_tools.h"
+#include "tools.h"
+#include "waits.h"
 
 namespace ch_host::menu {
 
@@ -431,5 +437,247 @@ json load_steps(const std::string& path, const std::vector<std::string>& kit_nam
     }
     return data;
 }
+
+// ---- ch_menu: the menu block as lines (frida_tools.py's menu_lines) ----------
+
+std::string highlighted_row_text(const json& menu_fields, const json& values);
+
+namespace {
+
+// menu_fields.json's kinds this prints differently; an entry with no kind is
+// an enum (menu_fields.json's "about" says what each kind means).
+constexpr const char* kEnumKind = "enum";
+constexpr const char* kStringArray = "string_array";
+constexpr const char* kEnumArray = "enum_array";
+// The keys the highlighted row is worked out from: the BaseMenu cursor and
+// scroll, and the two row arrays it indexes.
+constexpr const char* kCursorKey = "cursor";
+constexpr const char* kScrollKey = "scroll";
+constexpr const char* kRowNamesKey = "rowNames";
+constexpr const char* kRowIdsKey = "rowInstruments";
+constexpr const char* kPageKey = "page";
+// Which row Green acts on, by the page's word in menu_fields.json: the cursor
+// alone on Confirm and Difficulty, cursor + scroll on Instrument and Modifiers
+// (Clone Hero page 07, IN-58). On Ready, Green and the moves do nothing, so no
+// row is highlighted.
+const std::vector<std::pair<std::string, bool>> kRowAddsScroll = {
+    {"Confirm", false}, {"Difficulty", false}, {"Instrument", true}, {"Modifiers", true}};
+constexpr const char* kNoRowPage = "Ready";
+
+const json* field_entry(const json& fields, const std::string& key) {
+    for (const json& field : fields.at("fields")) {
+        if (field.value("key", std::string()) == key) return &field;
+    }
+    return nullptr;
+}
+
+std::string kind_of(const json& fields, const std::string& key) {
+    const json* entry = field_entry(fields, key);
+    return entry == nullptr ? kEnumKind : entry->value("kind", std::string(kEnumKind));
+}
+
+bool is_array_kind(const std::string& kind) { return kind == kStringArray || kind == kEnumArray; }
+
+const json* enum_words(const json& fields, const std::string& key) {
+    const json* entry = field_entry(fields, key);
+    if (entry == nullptr) return nullptr;
+    if (entry->contains("words_from")) return enum_words(fields, (*entry)["words_from"].get<std::string>());
+    auto values = entry->find("values");
+    return values == entry->end() ? nullptr : &*values;
+}
+
+std::string number_text(const json& fields, const std::string& key, const json& value) {
+    if (!value.is_number_integer()) return value_text(value);
+    std::string word = "not in menu_fields.json";
+    if (const json* words = enum_words(fields, key)) {
+        auto it = words->find(std::to_string(value.get<long long>()));
+        if (it != words->end()) word = it->get<std::string>();
+    }
+    return std::to_string(value.get<long long>()) + " (" + word + ")";
+}
+
+std::string one_value_text(const json& fields, const std::string& key, const json& value) {
+    const std::string kind = kind_of(fields, key);
+    if (is_array_kind(kind)) {
+        if (value.is_null()) return "null (no array)";
+        if (!value.is_array() || kind == kStringArray) return value_text(value);
+        std::string out = "[";
+        for (std::size_t i = 0; i < value.size(); ++i) out += (i ? ", " : "") + number_text(fields, key, value[i]);
+        return out + "]";
+    }
+    if (kind == kEnumKind) return number_text(fields, key, value);
+    return value_text(value);
+}
+
+std::string row_text(const json& fields, const std::string& key, const json& rows, long long index) {
+    if (rows.is_null()) return "none (" + key + " is null)";
+    if (!rows.is_array()) return value_text(rows);
+    if (index < 0 || index >= static_cast<long long>(rows.size())) {
+        return "none (index " + std::to_string(index) + " is outside the " + std::to_string(rows.size()) + " " +
+               key + ")";
+    }
+    const json& value = rows[static_cast<std::size_t>(index)];
+    // Quoted, so a row name never reads as one of these messages.
+    if (kind_of(fields, key) == kStringArray) return value.dump(-1, ' ', false);
+    return number_text(fields, key, value);
+}
+
+json value_at(const json& values, const char* key) {
+    auto it = values.find(key);
+    return it == values.end() ? json(nullptr) : *it;
+}
+
+// Instance i's value of one field: the agent sends a list with one value per
+// live instance; anything that is not a list is printed as sent for every one.
+json nth(const json& values, std::size_t i) {
+    if (!values.is_array()) return values;
+    return i < values.size() ? values[i] : json("not sent");
+}
+
+// The menu class's fields as lines, per live instance: the plain fields on
+// one line in menu_fields.json's order with the highlighted row right after
+// scroll, then the arrays on a `rows` line. Fields menu_fields.json does not
+// name come last, as sent.
+std::vector<std::string> instance_lines(const json& menu_fields, const std::string& name, const json& sent,
+                                        long long count) {
+    std::vector<std::string> keys;
+    for (const json& field : menu_fields.at("fields")) {
+        const std::string key = field.value("key", std::string());
+        if (sent.contains(key)) keys.push_back(key);
+    }
+    for (auto it = sent.begin(); it != sent.end(); ++it) {
+        if (std::find(keys.begin(), keys.end(), it.key()) == keys.end()) keys.push_back(it.key());
+    }
+    std::vector<std::string> lines;
+    for (long long i = 0; i < count; ++i) {
+        json values = json::object();
+        for (const std::string& key : keys) values[key] = nth(sent.at(key), static_cast<std::size_t>(i));
+        std::string plain;
+        std::string rows;
+        for (const std::string& key : keys) {
+            const std::string text = key + ": " + one_value_text(menu_fields, key, values[key]);
+            if (is_array_kind(kind_of(menu_fields, key))) {
+                rows += (rows.empty() ? "" : "; ") + text;
+                continue;
+            }
+            plain += (plain.empty() ? "" : "; ") + text;
+            if (key == kScrollKey) plain += "; highlighted row: " + highlighted_row_text(menu_fields, values);
+        }
+        const std::string at = name + "[" + std::to_string(i) + "]";
+        lines.push_back(at + ": " + plain);
+        if (!rows.empty()) lines.push_back(at + " rows: " + rows);
+    }
+    return lines;
+}
+
+}  // namespace
+
+std::string highlighted_row_text(const json& menu_fields, const json& values) {
+    const json page = value_at(values, kPageKey);
+    if (!page.is_number_integer()) return "not known (page was not read)";
+    std::optional<std::string> word;
+    if (const json* words = enum_words(menu_fields, kPageKey)) {
+        auto it = words->find(std::to_string(page.get<long long>()));
+        if (it != words->end()) word = it->get<std::string>();
+    }
+    if (word == kNoRowPage) return std::string("none on the ") + kNoRowPage + " page";
+    const std::pair<std::string, bool>* rule = nullptr;
+    for (const auto& entry : kRowAddsScroll) {
+        if (word == entry.first) rule = &entry;
+    }
+    if (rule == nullptr) return "not known (page " + std::to_string(page.get<long long>()) + " has no row rule)";
+    const json cursor = value_at(values, kCursorKey);
+    const json scroll = value_at(values, kScrollKey);
+    if (!cursor.is_number_integer()) return "not known (cursor was not read)";
+    if (rule->second && !scroll.is_number_integer()) return "not known (scroll was not read)";
+    const long long index = cursor.get<long long>() + (rule->second ? scroll.get<long long>() : 0);
+    return std::to_string(index) + ", name " +
+           row_text(menu_fields, kRowNamesKey, value_at(values, kRowNamesKey), index) + ", id " +
+           row_text(menu_fields, kRowIdsKey, value_at(values, kRowIdsKey), index);
+}
+
+std::vector<std::string> menu_lines(const json& menu_fields, const json* menu) {
+    if (menu == nullptr) return {"menu: not read (the agent sent no menu block)"};
+    if (menu->contains("error")) return {"menu: " + value_text((*menu)["error"])};
+    std::vector<std::string> lines;
+    auto classes = menu->find("classes");
+    if (classes != menu->end() && classes->is_object()) {
+        for (auto it = classes->begin(); it != classes->end(); ++it) {
+            const json& entry = it.value();
+            if (!truthy(entry.value("found", json(false)))) {
+                lines.push_back(it.key() + ": " + value_text(entry.value("reason", json(nullptr))));
+                continue;
+            }
+            std::string line = it.key() + ": " + value_text(entry.at("live")) + " live, " +
+                               value_text(entry.at("destroyed")) + " destroyed";
+            if (entry.contains("active")) line += "; active: " + value_text(entry["active"]);
+            if (entry.contains("onlineMenuActive")) line += "; onlineMenuActive: " + value_text(entry["onlineMenuActive"]);
+            lines.push_back(line);
+            auto fields = entry.find("fields");
+            if (fields != entry.end() && fields->is_object()) {
+                const auto more = instance_lines(menu_fields, it.key(), *fields, entry.at("live").get<long long>());
+                lines.insert(lines.end(), more.begin(), more.end());
+            }
+        }
+    }
+    auto song = menu->find("selectedSong");
+    if (song == menu->end() || song->is_null()) {
+        lines.push_back("selected song: none");
+    } else {
+        lines.push_back("selected song folder: " + value_text(song->value("folderPath", json(nullptr))));
+        lines.push_back("selected song chartName: " + value_text(song->value("chartName", json(nullptr))));
+    }
+    const json globals = menu->value("globals", json::object());
+    if (!truthy(globals.value("found", json(false)))) {
+        lines.push_back("GlobalVariables: " + value_text(globals.value("reason", json(nullptr))));
+    } else {
+        for (const char* key : {"currentSongFolder", "gameMode", "playerCount"}) {
+            lines.push_back(std::string("GlobalVariables ") + key + ": " + value_text(globals.value(key, json(nullptr))));
+        }
+    }
+    return lines;
+}
+
+// menu_fields.json, beside the agent folder in tools/ch_mcp (agent/menu.ts
+// bundles the same file at build time).
+std::string menu_fields_path() {
+    return (std::filesystem::u8path(CH_AGENT_DIR).parent_path() / "menu_fields.json").u8string();
+}
+
+namespace {
+
+std::string menu_tool() {
+    json state;
+    try {
+        state = state_read(cap("READ_CAP_S"));
+    } catch (const StateUnread& e) {
+        return e.what();
+    }
+    json fields;
+    try {
+        std::ifstream in(hydra::os_path(std::filesystem::u8path(menu_fields_path())), std::ios::binary);
+        if (!in) throw std::runtime_error("the file could not be opened");
+        fields = json::parse(in);
+    } catch (const std::exception& e) {
+        return "cannot read " + menu_fields_path() + ": " + e.what();
+    }
+    auto block = state.find(kMenuBlock);
+    std::vector<std::string> lines = menu_lines(fields, block == state.end() ? nullptr : &*block);
+    lines.push_back("state: " + state_words(&state, true));
+    std::string text;
+    for (const std::string& line : lines) text += (text.empty() ? "" : "\n") + line;
+    return text;
+}
+
+const ToolFile kMenuFile("menu_tools", [](Registry& r) {
+    r.add_tool({"ch_menu",
+                "One fresh read, printed as the menu block: each menu class's live and destroyed counts, its "
+                "active and Online reads, each player screen's fields with the highlighted row, the selected "
+                "song and GlobalVariables' fields; then the live-GameManager word from the same read.",
+                {{"type", "object"}, {"properties", json::object()}}, nullptr,
+                [](const json&) { return mcp::ToolResult::ok(menu_tool()); }});
+});
+
+}  // namespace
 
 }  // namespace ch_host::menu

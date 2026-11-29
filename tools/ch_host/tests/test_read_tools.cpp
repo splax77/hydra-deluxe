@@ -1,0 +1,160 @@
+// The read tools' parts that need no game: the state words and field lines on
+// real state reads kept from live runs, the build's facts table found by
+// build number, and the engine search's facts read from that table. Nothing
+// here attaches to Clone Hero or starts it.
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "core/winstr.h"
+#include "doctest.h"
+#include "facts.h"
+#include "game_memory.h"
+#include "json.hpp"
+#include "read_tools.h"
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+namespace {
+
+// Every payload a kept state log holds, in order: the agent's replies, as the
+// log writer wrote them, one JSON line each.
+std::vector<json> payloads(const std::string& path) {
+    std::ifstream in(hydra::os_path(fs::u8path(path)), std::ios::binary);
+    REQUIRE_MESSAGE(in, path);
+    std::vector<json> out;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        const json message = json::parse(line);
+        if (message.contains("payload")) out.push_back(message["payload"]);
+    }
+    return out;
+}
+
+std::string kept_r1(const char* name) { return std::string(CH_KEPT_RUN) + "/" + name; }
+
+// The version the facts table's own header names ("# version: <v>").
+std::string table_version(const std::string& path) {
+    std::ifstream in(hydra::os_path(fs::u8path(path)), std::ios::binary);
+    std::string line;
+    const std::string prefix = "# version: ";
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind(prefix, 0) == 0) return line.substr(prefix.size());
+    }
+    return "";
+}
+
+}  // namespace
+
+TEST_CASE("row R1's state read, paused before the song, reads paused, and its field lines leave the menu out") {
+    const std::vector<json> reads = payloads(kept_r1("state-1.jsonl"));
+    REQUIRE(!reads.empty());
+    const json& first = reads.front();
+    CHECK(ch_host::state_words(&first, true) == "paused");
+    const std::vector<std::string> lines = ch_host::field_lines(first);
+    CHECK(!lines.empty());
+    for (const std::string& line : lines) CHECK_MESSAGE(line.rfind("menu:", 0) != 0, line);
+    CHECK(std::find(lines.begin(), lines.end(), "songTime: -1") != lines.end());
+    CHECK(std::find(lines.begin(), lines.end(), "isPaused: true") != lines.end());
+}
+
+TEST_CASE("the state words for no game and no attach come before any read") {
+    CHECK(ch_host::state_words(nullptr, false) == "not running");
+    CHECK(ch_host::state_words(nullptr, true) == "not attached");
+}
+
+TEST_CASE("every kept state read under testdata/ch_runs gets one of the state words") {
+    const std::vector<std::string> words = {"menu (no live GameManager)", "loading", "song over", "paused",
+                                            "playing", "loaded, not started"};
+    int seen = 0;
+    for (const auto& entry : fs::recursive_directory_iterator(hydra::os_path(fs::u8path(CH_RUNS_DIR)))) {
+        const std::string name = entry.path().filename().u8string();
+        if (name.rfind("state-", 0) != 0 || entry.path().extension() != ".jsonl") continue;
+        for (const json& read : payloads(entry.path().u8string())) {
+            if (!read.contains("found")) continue;  // an error reply, not a read
+            const std::string word = ch_host::state_words(&read, true);
+            CHECK_MESSAGE(std::find(words.begin(), words.end(), word) != words.end(), word);
+            ++seen;
+        }
+    }
+    CHECK(seen > 0);
+}
+
+TEST_CASE("the installed build's facts table is found by the build number of the version it names") {
+    const std::string table = std::string(CH_FACTS_DIR) + "/facts-6142.tsv";
+    const std::string version = table_version(table);
+    REQUIRE(!version.empty());
+    const std::string build = ch_facts::build_number(version);
+    CHECK(build == "6142");
+    CHECK(fs::equivalent(hydra::os_path(fs::u8path(ch_host::facts_table_for(build))), hydra::os_path(fs::u8path(table))));
+}
+
+TEST_CASE("a build with no facts table is refused, naming the build") {
+    try {
+        ch_host::facts_table_for("1");
+        FAIL("a build with no table was accepted");
+    } catch (const std::runtime_error& e) {
+        CHECK(std::string(e.what()).find("unknown build 1") != std::string::npos);
+    }
+}
+
+TEST_CASE("before any attach there are no facts and a state read says nothing is attached") {
+    CHECK(!ch_host::state_attached());
+    CHECK(!ch_host::attach_facts().has_value());
+    try {
+        ch_host::state_read(ch_host::Cap{"READ_CAP_S", 5});
+        FAIL("a read with nothing attached came back");
+    } catch (const ch_host::StateUnread& e) {
+        CHECK(std::string(e.what()).find("not attached; call ch_attach first") != std::string::npos);
+    }
+}
+
+TEST_CASE("the engine search's window fields sit side by side in build 6142's facts table") {
+    const ch_host::FieldOffsets offsets =
+        ch_host::FieldOffsets::load(std::string(CH_FACTS_DIR) + "/facts-6142.tsv", "6142");
+    CHECK(offsets.at("OFF_FRONT_WINDOW") - offsets.at("OFF_BACK_WINDOW") == sizeof(double));
+    CHECK_NOTHROW(offsets.at("OFF_TOTAL_WINDOW"));
+    CHECK_NOTHROW(offsets.at("OFF_SONG_CLOCK"));
+}
+
+namespace ch_host::menu {
+std::vector<std::string> menu_lines(const json& menu_fields, const json* menu);
+std::string menu_fields_path();
+}  // namespace ch_host::menu
+
+namespace {
+
+json menu_fields() {
+    std::ifstream in(hydra::os_path(fs::u8path(ch_host::menu::menu_fields_path())), std::ios::binary);
+    REQUIRE(in);
+    return json::parse(in);
+}
+
+}  // namespace
+
+TEST_CASE("row R1's menu block prints each class's counts, no selected song and GlobalVariables' fields") {
+    const std::vector<json> reads = payloads(kept_r1("state-1.jsonl"));
+    REQUIRE(!reads.empty());
+    const json& menu = reads.front().at("menu");
+    const std::vector<std::string> lines = ch_host::menu::menu_lines(menu_fields(), &menu);
+    auto has = [&](const std::string& line) { return std::find(lines.begin(), lines.end(), line) != lines.end(); };
+    CHECK(has("PlayerSelectionMenu: 0 live, 0 destroyed; active: []"));
+    CHECK(has("MainMenu: 0 live, 0 destroyed; active: []; onlineMenuActive: []"));
+    CHECK(has("selected song: none"));
+    CHECK(has("GlobalVariables currentSongFolder: " + menu.at("globals").at("currentSongFolder").get<std::string>()));
+    CHECK(has("GlobalVariables gameMode: 0"));
+    CHECK(has("GlobalVariables playerCount: 1"));
+    // A class with no live object prints no instance lines.
+    for (const std::string& line : lines) CHECK_MESSAGE(line.find("[0]") == std::string::npos, line);
+}
+
+TEST_CASE("a read with no menu block says so") {
+    CHECK(ch_host::menu::menu_lines(menu_fields(), nullptr) ==
+          std::vector<std::string>{"menu: not read (the agent sent no menu block)"});
+}
