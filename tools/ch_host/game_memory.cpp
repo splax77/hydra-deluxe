@@ -1,6 +1,9 @@
 #include "game_memory.h"
 
+#include "core/winstr.h"
+
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -37,7 +40,7 @@ constexpr std::size_t kColName = 7;
 }  // namespace
 
 FieldOffsets FieldOffsets::load(const std::string& table_path, const std::string& build) {
-    std::ifstream in(table_path, std::ios::binary);
+    std::ifstream in(hydra::os_path(std::filesystem::u8path(table_path)), std::ios::binary);
     if (!in) throw GameMemoryError("cannot read the facts table " + table_path);
     FieldOffsets result;
     std::string line;
