@@ -8,12 +8,12 @@
 //
 // It is plain code with no game in it: no Frida, no il2cpp, no reads of its
 // own. kit.ts reads the clock and the score at each pad read and answers the
-// game's reads; tools/ch_mcp/tests/test_press_schedule.py drives it with plain
+// game's reads; tools/ch_mcp/tests/test_press_schedule.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_press_schedule.py) drives it with plain
 // Node. It holds no number of its own: the start lead, the score delay, the
 // cap, the stall, the jump-back tolerance, the pad path and the kick's
 // elements all come in the play message.
 //
-// ---- The contract (kit.ts and kit_tools.py both use these names) ----
+// ---- The contract (kit.ts and kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) both use these names) ----
 //
 // The play message's fields (PlayConfig), every time in ms:
 //   entries         the schedule, a list of Entry
@@ -65,7 +65,7 @@
 // GetButtonDown rule whatever the pad path. A press whose pad is still held
 // waits for a later read.
 //
-// One Entry (one Press of tools/ch_probe/experiments/play_chart.py), every
+// One Entry (one Press of tools/ch_probe/experiments/play_chart.py (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py)), every
 // time in song ms:
 //   seq             the entry's sequence number, unique in the schedule
 //   index           its chord's index

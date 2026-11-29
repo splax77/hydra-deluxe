@@ -1,6 +1,6 @@
 # endofsong_restore_caller_142330: a method that calls an end-of-song restore on the EndOfSong object, when one exists (build 6142)
 
-Listing: `endofsong_restore_caller_142330.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 142330 120`. It stops inside the method (66 lines, to the start of the branch for argument 1 at 0x142446).
+Listing: `endofsong_restore_caller_142330.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 142330 120` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). It stops inside the method (66 lines, to the start of the branch for argument 1 at 0x142446).
 
 Plain version: it takes a one-byte code. For code 5 it looks up the `EndOfSong` object in the scene and, when one exists, calls the restore method `0x160650` on it.
 

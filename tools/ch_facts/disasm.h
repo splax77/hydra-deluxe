@@ -18,7 +18,7 @@
 namespace ch_facts {
 
 // The most bytes one listing reads when the caller gives no limit. It is the
-// Python tool's DEFAULT_MAXBYTES (tools/ch_mcp/chdis.py), which no rule sourced;
+// Python tool's DEFAULT_MAXBYTES (tools/ch_mcp/chdis.py (removed; git show b205e16ed:tools/ch_mcp/chdis.py)), which no rule sourced;
 // the user chose to carry the Python's unsourced numbers over unchanged
 // (2026-11-28, session 80ccda02).
 constexpr uint64_t kDefaultMaxBytes = 0x1200;
@@ -58,9 +58,6 @@ private:
     std::map<uint64_t, std::string> names_;
     std::map<uint64_t, std::string> meta_;
 };
-
-// Python's repr() of a float, as the listings print a decoded constant.
-std::string py_float_repr(double x);
 
 }  // namespace ch_facts
 

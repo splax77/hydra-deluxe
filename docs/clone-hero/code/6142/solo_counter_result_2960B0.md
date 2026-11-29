@@ -1,4 +1,4 @@
-Listing: `solo_counter_result_2960B0.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py`. Function: `SoloCounter` (`dump.cs` line 7999) method, RVA `0x2960B0` (`dump.cs` line 8072), the whole method. It takes an int, a bool, an int and a double, and it picks the solo's end message. Its direct callers are the `BasePlayer` methods `0x2085D0` and `0x2096F0` (a byte scan for call instructions).
+Listing: `solo_counter_result_2960B0.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Function: `SoloCounter` (`dump.cs` line 7999) method, RVA `0x2960B0` (`dump.cs` line 8072), the whole method. It takes an int, a bool, an int and a double, and it picks the solo's end message. Its direct callers are the `BasePlayer` methods `0x2085D0` and `0x2096F0` (a byte scan for call instructions).
 
 Lines 7 to 10: keep the first int (`ebx`), the bool (`ebp`) and the second int (`esi`).
 Lines 15 to 17: store the double at `+0x48` and set the done byte `+0x50` to 1.

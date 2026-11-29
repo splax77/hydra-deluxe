@@ -1,4 +1,4 @@
-Listing: `engine_stats_20F3DC0.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py`. Function: engine (#8288) instance method, RVA `0x20F3DC0` (`dump.cs` line 530173), the whole method. It builds a new per-player stats object (#8548, in `rdi`) from the engine (`rbp`) and returns it. A byte scan for code that loads the engine's `+0xD0` and stores it at `+0x3C` found only this method.
+Listing: `engine_stats_20F3DC0.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Function: engine (#8288) instance method, RVA `0x20F3DC0` (`dump.cs` line 530173), the whole method. It builds a new per-player stats object (#8548, in `rdi`) from the engine (`rbp`) and returns it. A byte scan for code that loads the engine's `+0xD0` and stores it at `+0x3C` found only this method.
 
 Lines 199 to 207: count stars on the engine's own cutoff array: step the index while the score at `+0x94` is at or above the slot, up to 7. The count goes to the stats object's `+0x94` at line 233.
 Lines 219 and 220: the engine's score `+0x94` goes to `+0x14`.

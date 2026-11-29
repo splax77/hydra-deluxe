@@ -1,6 +1,6 @@
 # setting_bool_ctor_210C430: the on/off setting's constructor (build 6142)
 
-Listing: `setting_bool_ctor_210C430.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 210c430 100`, the whole method.
+Listing: `setting_bool_ctor_210C430.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 210c430 100` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), the whole method.
 
 Plain version: an on/off setting is a whole-number setting that can only be 0 or 1. Its default is the true-or-false value the caller passes, stored as 1 or 0.
 

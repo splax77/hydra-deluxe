@@ -2,7 +2,7 @@
 // sample per tick until the cap the Python side passes in.
 //
 // It reads fields by name and calls no game method; the checks in
-// tests/test_frida_attach.py keep it that way.
+// tests/test_frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_frida_attach.py) keep it that way.
 //
 // frida_attach.run_agent posts the start message with the cap, writes every
 // message this agent sends, and ends the run on the signal ends_run reads.

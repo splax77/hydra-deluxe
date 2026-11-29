@@ -1,6 +1,6 @@
 # cli_start_398F00: the command-line start, from the player loader to the scene change (build 6142)
 
-Listing: `cli_start_398F00.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 398F00 400`.
+Listing: `cli_start_398F00.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 398F00 400` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`).
 
 Plain version: it runs the command-line player loader once per player, and only then asks for the "Gameplay" scene. So the chart is loaded before the gameplay scene, and its `GameManager`, exist.
 

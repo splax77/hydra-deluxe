@@ -1,6 +1,6 @@
 # engine_set_clock_20F4310.asm (build 6142, RVA `0x20F4310`)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (36 lines). Starts at the method's first instruction. `dump.cs` line 530161 names it as a private instance method of the base engine class #8288 taking one `double`.
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (36 lines). Starts at the method's first instruction. `dump.cs` line 530161 names it as a private instance method of the base engine class #8288 taking one `double`.
 
 Plain words: set the engine's clock pair at `+0x100` to (the given time, the chart tick of that time).
 

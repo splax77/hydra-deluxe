@@ -1,6 +1,6 @@
 # eos_screenshot_161A90: the results screen takes a screenshot (build 6142)
 
-Listing: `eos_screenshot_161A90.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 161a90 300`, the whole method.
+Listing: `eos_screenshot_161A90.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 161a90 300` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), the whole method.
 
 Plain version: this is the one method that takes a results-screen screenshot, for the button and for `auto_screenshot` alike. It does nothing when scoring is switched off or when a player is a bot; otherwise it counts the screenshot, hides the screen's screenshot prompt, and starts the task that captures and saves the picture.
 

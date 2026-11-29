@@ -15,7 +15,7 @@
 
 import "frida-il2cpp-bridge";
 
-// One row's values, in this order; kit_tools.py's MISS_ROW_FIELDS must match.
+// One row's values, in this order; kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) MISS_ROW_FIELDS must match.
 export const MISS_ROW_FIELDS = ["note_time_s", "pad", "flags", "state_at_entry", "state_after",
                                 "engine_clock_s", "frame"];
 // Where state_after sits in a row.
@@ -176,7 +176,7 @@ export function missTraceIn(): boolean {
     return trace !== null;
 }
 
-// The miss_trace_stop reply; kit_tools.py's miss_csv_rows reads it. With no
+// The miss_trace_stop reply; kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) miss_csv_rows reads it. With no
 // trace in, only `stopped` (false) is sent.
 export interface MissTraceStop {
     stopped: boolean;

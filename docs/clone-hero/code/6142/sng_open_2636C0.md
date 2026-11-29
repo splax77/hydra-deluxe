@@ -1,5 +1,5 @@
 # sng_open_2636C0 (build 6142, RVA 0x2636C0)
-A static method of the .sng class, #1068, that opens a .sng and reads its header. Listing made 2026-11-26 with tools/ch_mcp/chdis.py.
+A static method of the .sng class, #1068, that opens a .sng and reads its header. Listing made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`).
 
 Lines 63 to 67 set the version field at +0x10 to 1 and make a 16-byte array for the mask at +0x18. Lines 81 to 87 make the file dictionary at +0x38 with the `Dictionary<string, ...>` constructor that takes no comparer, which in .NET compares keys exactly, letter case included.
 

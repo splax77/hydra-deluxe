@@ -1,6 +1,6 @@
 # player_screen_page6_32D2D0.asm (build 6142, RVA `0x32D2D0`)
 
-Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32D2D0` (33 lines), session 428cf079 (task CH-UNK-W9b). A public `PlayerSelectionMenu` method with no argument (`dump.cs` line 73028).
+Made 2026-11-11 with `py -m tools.ch_mcp.chdis 32D2D0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (33 lines), session 428cf079 (task CH-UNK-W9b). A public `PlayerSelectionMenu` method with no argument (`dump.cs` line 73028).
 
 Plain words: this is one place that puts the page field at a number the page enum does not name. It sets the page to 6, saves the instrument and difficulty to the profile, and shows or hides two objects by whether the page is 5 or 7.
 

@@ -1,6 +1,6 @@
 # setting_ini_load_2115D10: a whole-number setting reads its ini line (build 6142)
 
-Listing: `setting_ini_load_2115D10.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 2115d10 200`, the whole method.
+Listing: `setting_ini_load_2115D10.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 2115d10 200` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), the whole method.
 
 Plain version: when the game loads an ini file, each whole-number setting (on/off settings among them) looks up its own name. If the line is there and holds a whole number, that number becomes the value. If the line is missing or is not a number, the setting keeps its default.
 

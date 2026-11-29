@@ -1,6 +1,6 @@
 # section_loop_2150c00.asm (build 6142, RVA 0x2150C00)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (173 lines). Starts at the method's first instruction, the `.chart` section dispatcher the loader `0x2161A80` calls once per section.
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (173 lines). Starts at the method's first instruction, the `.chart` section dispatcher the loader `0x2161A80` calls once per section.
 
 Plain words: compare the section's name with `Song`, `SyncTrack` and `Events`, and hand the section to the reader for that name. An `[Events]` section goes to 0x2151830, the reader that finds the coda. It makes no decision about fills.
 

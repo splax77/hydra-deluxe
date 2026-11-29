@@ -328,7 +328,7 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 # Long paths, file sizes and UTF-8 (core/winstr), the error kinds its throws
 # carry (core/error_kind.h), the string helpers (core/strutil), the
 # unknown-option line (core/unknown_option.h), starting a program
-# (app/launch_program) and a database's side files (store/side_files). The files live under src/platform,
+# (app/launch_program), writing a file whole (app/file_replace), the number an activation shows (app/activation_number) and a database's side files (store/side_files). The files live under src/platform,
 # in subfolders named for the library that calls them most, so an include
 # line names them as "core/winstr.h" and the like, beside the engine's own
 # core, app and store headers. No file here includes
@@ -337,10 +337,13 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 # these owners and still cannot see a chart (plan G4).
 add_library(hydra_platform STATIC
     src/platform/core/winstr.cpp
+    src/platform/core/count_words.cpp
     src/platform/core/error_kind.h
     src/platform/core/strutil.cpp
     src/platform/core/unknown_option.h
     src/platform/app/launch_program.cpp
+    src/platform/app/file_replace.cpp
+    src/platform/app/activation_number.cpp
     src/platform/store/side_files.cpp
 )
 target_include_directories(hydra_platform PUBLIC src/platform)
@@ -999,6 +1002,183 @@ target_link_libraries(frida_probe PRIVATE hydra_platform hydra_warnings
 # DEFAULTLIB:LIBCMT line), so dropping that name leaves one C runtime in the
 # link instead of two (LNK4098).
 target_link_options(frida_probe PRIVATE /NODEFAULTLIB:LIBCMT)
+
+# ---- ch_mcp, ch_host, ch_host_tests: the Clone Hero host (built on demand) -
+# ch_mcp is the front Claude Code starts: MCP over stdio, with ch_host as its
+# child, every call forwarded, and ch_reload and ch_call of its own. It links
+# no Frida. ch_host is the worker that holds every other tool and links the
+# frida-core devkit, so it and its tests stay out of the default build as
+# frida_probe does, and CI never fetches the devkit. All three sit behind the
+# tool wall (tests/test_layering.cpp): hydra_platform is the one Hydra library
+# they link, and ch_machine_lib (below) holds the one reader of
+# run_limits.json. Each copies tools/ch_host/run_limits.json beside itself,
+# where waits.cpp reads every cap by name.
+# ch_waits_lib is waits.cpp's one home, so ch_mcp, ch_host and ch_host_tests
+# link the same wait instead of each compiling a copy.
+add_library(ch_waits_lib STATIC EXCLUDE_FROM_ALL tools/ch_host/waits.cpp)
+target_include_directories(ch_waits_lib PUBLIC tools/ch_host)
+target_link_libraries(ch_waits_lib PUBLIC hydra_platform ch_machine_lib PRIVATE hydra_warnings)
+add_executable(ch_mcp EXCLUDE_FROM_ALL tools/ch_host/front.cpp)
+target_link_libraries(ch_mcp PRIVATE hydra_platform hydra_mcp_protocol ch_machine_lib ch_waits_lib hydra_warnings)
+add_custom_command(TARGET ch_mcp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json" "$<TARGET_FILE_DIR:ch_mcp>/run_limits.json")
+
+set(CH_HOST_SOURCES
+    tools/ch_host/tools.cpp
+    tools/ch_host/session.cpp
+    tools/ch_host/agent_stamp.cpp
+    tools/ch_host/menu_tools.cpp
+    tools/ch_host/trace_tools.cpp
+    tools/ch_host/sp_watch.cpp
+    tools/ch_host/compare_tools.cpp
+    tools/ch_host/kit_session.cpp
+    tools/ch_host/game_memory.cpp
+    tools/ch_host/kit_tools.cpp
+    tools/ch_host/game_files.cpp
+    tools/ch_host/launch.cpp
+    tools/ch_host/foreground.cpp
+    tools/ch_host/run_state.cpp
+    tools/ch_host/install.cpp
+)
+add_executable(ch_host EXCLUDE_FROM_ALL tools/ch_host/main.cpp ${CH_HOST_SOURCES})
+add_dependencies(ch_host frida_devkit)
+# SYSTEM and /NODEFAULTLIB:LIBCMT: as frida_probe, above, says.
+target_include_directories(ch_host SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
+target_include_directories(ch_host PRIVATE tools/ch_host third_party/json)
+target_link_libraries(ch_host PRIVATE hydra_platform hydra_mcp_protocol ch_machine_lib ch_waits_lib hydra_warnings
+    "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
+target_link_options(ch_host PRIVATE /NODEFAULTLIB:LIBCMT)
+add_custom_command(TARGET ch_host POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json" "$<TARGET_FILE_DIR:ch_host>/run_limits.json")
+
+# The host's tests start the real ch_mcp and ch_host, and a child copy of
+# themselves for the Frida session's cases. CH_RUN_LIMITS_JSON is the source
+# copy, so a test reads each cap by name from the file a person edits.
+add_executable(ch_host_tests EXCLUDE_FROM_ALL
+    tools/ch_host/tests/test_front.cpp
+    tools/ch_host/tests/test_session.cpp
+    tools/ch_host/tests/test_tools.cpp
+    tools/ch_host/tests/test_kit_tools.cpp
+    tools/ch_host/tests/test_game_files.cpp
+    tools/ch_host/tests/test_sp_tools.cpp
+    ${CH_HOST_SOURCES}
+)
+add_dependencies(ch_host_tests frida_devkit ch_mcp ch_host)
+target_include_directories(ch_host_tests SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
+target_include_directories(ch_host_tests PRIVATE tools/ch_host third_party/doctest third_party/json)
+target_link_libraries(ch_host_tests PRIVATE hydra_platform hydra_mcp_protocol ch_machine_lib ch_waits_lib hydra_warnings
+    "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
+target_link_options(ch_host_tests PRIVATE /NODEFAULTLIB:LIBCMT)
+hydra_doctest_options(ch_host_tests)
+target_compile_definitions(ch_host_tests PRIVATE
+    CH_MCP_EXE="$<TARGET_FILE:ch_mcp>"
+    CH_HOST_EXE="$<TARGET_FILE:ch_host>"
+    CH_RUN_LIMITS_JSON="${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json"
+    CH_RUNS_DIR="${CMAKE_SOURCE_DIR}/testdata/ch_runs"
+    CH_MCP_DATA_DIR="${CMAKE_SOURCE_DIR}/tools/ch_mcp"
+)
+add_custom_command(TARGET ch_host_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json" "$<TARGET_FILE_DIR:ch_host_tests>/run_limits.json")
+
+# P1's files: the schedule-to-press owner (play_message.cpp) and the dry run
+# (dry_run.cpp), which runs press_schedule.ts under Node. kit_facts.json goes
+# beside each exe, as run_limits.json does.
+set(CH_PLAY_SOURCES
+    tools/ch_host/play_message.cpp
+    tools/ch_host/dry_run.cpp
+    tools/ch_host/play_tools.cpp
+)
+target_sources(ch_host PRIVATE ${CH_PLAY_SOURCES})
+target_sources(ch_host_tests PRIVATE ${CH_PLAY_SOURCES} tools/ch_host/tests/test_play_message.cpp)
+# The kit tools find the compiled agents (kit.js and the rest) in tools/ch_mcp/agent.
+target_compile_definitions(ch_host PRIVATE CH_AGENT_DIR="${CMAKE_SOURCE_DIR}/tools/ch_mcp/agent")
+target_compile_definitions(ch_host_tests PRIVATE CH_AGENT_DIR="${CMAKE_SOURCE_DIR}/tools/ch_mcp/agent")
+# The human launch's patch file (run_state.cpp's launch_patch_path).
+target_compile_definitions(ch_host PRIVATE CH_LAUNCH_PATCH_JSON="${CMAKE_SOURCE_DIR}/tools/ch_mcp/launch_patch.json")
+target_compile_definitions(ch_host_tests PRIVATE CH_LAUNCH_PATCH_JSON="${CMAKE_SOURCE_DIR}/tools/ch_mcp/launch_patch.json")
+foreach(ch_play_target ch_host ch_host_tests)
+    target_compile_definitions(${ch_play_target} PRIVATE
+        CH_PRESS_SCHEDULE_TS="${CMAKE_SOURCE_DIR}/tools/ch_mcp/agent/press_schedule.ts")
+    add_custom_command(TARGET ${ch_play_target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_SOURCE_DIR}/tools/ch_host/kit_facts.json" "$<TARGET_FILE_DIR:${ch_play_target}>/kit_facts.json")
+endforeach()
+# test_play_message.cpp runs hydra_replay schedule on a corpus chart.
+add_dependencies(ch_host_tests hydra_replay)
+# R3a's files: ch_attach and the read tools. ch_attach reads the build number
+# through ch_facts_core (its one owner) and each build's facts table from
+# docs/clone-hero/code.
+target_sources(ch_host PRIVATE tools/ch_host/read_tools.cpp)
+target_sources(ch_host_tests PRIVATE tools/ch_host/read_tools.cpp tools/ch_host/tests/test_read_tools.cpp)
+foreach(ch_read_target ch_host ch_host_tests)
+    target_link_libraries(${ch_read_target} PRIVATE ch_facts_core)
+    target_compile_definitions(${ch_read_target} PRIVATE CH_FACTS_DIR="${CMAKE_SOURCE_DIR}/docs/clone-hero/code")
+endforeach()
+# R5b's method watch: it reads the attached build's facts.json through
+# ch_facts_core and the watched classes from start_candidates.json.
+foreach(ch_watch_target ch_host ch_host_tests)
+    target_sources(${ch_watch_target} PRIVATE tools/ch_host/method_watch.cpp)
+    target_compile_definitions(${ch_watch_target} PRIVATE
+        CH_START_CANDIDATES_JSON="${CMAKE_SOURCE_DIR}/tools/ch_mcp/start_candidates.json")
+endforeach()
+# R4b's test of the note trace's core (trace_tools.cpp, already in
+# CH_HOST_SOURCES); it reads the kept L3 trace under testdata/ch_runs.
+target_sources(ch_host_tests PRIVATE tools/ch_host/tests/test_trace_tools.cpp)
+# TL1's test of the tool list: the real ch_mcp's tools/list against the Python
+# server's saved list under testdata/ch_runs/tool-lists.
+target_sources(ch_host_tests PRIVATE tools/ch_host/tests/test_tool_list.cpp)
+target_compile_definitions(ch_host_tests PRIVATE
+    CH_KIT_FACTS_JSON="${CMAKE_SOURCE_DIR}/tools/ch_host/kit_facts.json"
+    HYDRA_TESTDATA_DIR="${CMAKE_SOURCE_DIR}/testdata"
+    HYDRA_REPLAY_EXE="$<TARGET_FILE:hydra_replay>"
+)
+# tests/test_ch_scheduler.cpp runs ch_host dry-run. hydra_tests does not
+# depend on ch_host, so CI's build of the tests never fetches the Frida
+# devkit; the main session builds ch_host before it runs those cases.
+target_compile_definitions(hydra_tests PRIVATE CH_HOST_EXE="$<TARGET_FILE:ch_host>")
+
+# ---- ch_machine: the machine recorder beside a Clone Hero run (on demand) --
+# The recorder, its report and the quiet check ch_host calls before a launch.
+# It links no Hydra library but hydra_platform (plan G4), so it sees no chart
+# and no engine. ch_machine_lib holds every file but the command line, so the
+# tests and ch_host call the same code the exe runs. pdh reads the processor
+# counter and powrprof the power scheme, both for the quiet check. The numbers
+# come from tools/ch_host/run_limits.json, copied beside each exe that reads it.
+add_library(ch_machine_lib STATIC EXCLUDE_FROM_ALL
+    tools/ch_machine/csv_text.cpp
+    tools/ch_machine/run_limits.cpp
+    tools/ch_machine/recorder.cpp
+    tools/ch_machine/recorder_link.cpp
+    tools/ch_machine/quiet.cpp
+    tools/ch_machine/report.cpp)
+target_include_directories(ch_machine_lib PUBLIC tools/ch_machine third_party/json)
+target_link_libraries(ch_machine_lib PUBLIC hydra_platform pdh powrprof PRIVATE hydra_warnings)
+add_executable(ch_machine EXCLUDE_FROM_ALL tools/ch_machine/main.cpp)
+target_link_libraries(ch_machine PRIVATE ch_machine_lib hydra_warnings)
+add_custom_command(TARGET ch_machine POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json $<TARGET_FILE_DIR:ch_machine>/run_limits.json)
+# The tests start the real recorder, read the kept recording of the CH1 plan's
+# row R1 and start a real cmake for the quiet check to find.
+set(CH_MACHINE_KEPT_RUN "C:/Users/Patrick/Downloads/Hydra/hydra-data/ch-mcp-runs/2026-11-28/psb2-ls2"
+    CACHE PATH "The kept Clone Hero run whose machine-1 recording ch_machine_tests reads")
+# test_read_tools.cpp reads the same kept run's state log (row R1).
+target_compile_definitions(ch_host_tests PRIVATE CH_KEPT_RUN="${CH_MACHINE_KEPT_RUN}")
+add_executable(ch_machine_tests EXCLUDE_FROM_ALL tools/ch_machine/tests/test_ch_machine.cpp)
+target_include_directories(ch_machine_tests PRIVATE third_party/doctest)
+hydra_doctest_options(ch_machine_tests)
+target_link_libraries(ch_machine_tests PRIVATE ch_machine_lib hydra_warnings)
+add_dependencies(ch_machine_tests ch_machine)
+target_compile_definitions(ch_machine_tests PRIVATE
+    CH_MACHINE_EXE="$<TARGET_FILE:ch_machine>"
+    CH_MACHINE_KEPT_RUN="${CH_MACHINE_KEPT_RUN}"
+    CH_MACHINE_CMAKE="${CMAKE_COMMAND}")
+add_custom_command(TARGET ch_machine_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json $<TARGET_FILE_DIR:ch_machine_tests>/run_limits.json)
 
 # ---- ch_facts: reads a Clone Hero build's facts (not a test; on demand) --
 # tools/ch_facts/main.cpp lists its commands. It links no Hydra library but

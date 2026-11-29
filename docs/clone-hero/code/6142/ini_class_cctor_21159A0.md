@@ -1,6 +1,6 @@
 # ini_class_cctor_21159A0: the ini class's static constructor (build 6142)
 
-Listing: `ini_class_cctor_21159A0.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 21159A0 600`.
+Listing: `ini_class_cctor_21159A0.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 21159A0 600` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`).
 
 Plain version: it builds the ini class's static tables, and one static key whose two strings are the empty string and "tmp". A setting built under that key belongs to no named ini file.
 

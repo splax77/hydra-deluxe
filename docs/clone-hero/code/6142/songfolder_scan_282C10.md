@@ -1,5 +1,5 @@
 # songfolder_scan_282C10 (build 6142, RVA 0x282C10)
-A method of the song cache, class #1136, that scans one song folder and builds its `SongEntry`. Listing made 2026-11-26 with tools/ch_mcp/chdis.py, run as `chdis.py 0x282C10 4000`, because the default byte limit stops part way through this method.
+A method of the song cache, class #1136, that scans one song folder and builds its `SongEntry`. Listing made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), run as `chdis.py 0x282C10 4000`, because the default byte limit stops part way through this method.
 
 Line 373 calls Directory.EnumerateFiles on the folder, and lines 385 to 393 step through the files it returns, in the order it returns them. For each file, line 426 searches its name for a dot (character 0x2E), and lines 427 to 477 cut the name into a stem and an extension.
 

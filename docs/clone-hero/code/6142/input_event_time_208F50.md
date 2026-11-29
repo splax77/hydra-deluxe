@@ -1,6 +1,6 @@
 # input_event_time_208F50: the next input event's time, if it is due (build 6142)
 
-Listing: `input_event_time_208F50.asm` beside this file, made 2026-11-26 (session 246b2b4c) with `tools/ch_mcp/chdis.py` from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `protected bool ...(double, out double)` of `BasePlayer` (`dump.cs` line 48922).
+Listing: `input_event_time_208F50.asm` beside this file, made 2026-11-26 (session 246b2b4c) with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `protected bool ...(double, out double)` of `BasePlayer` (`dump.cs` line 48922).
 
 Plain version: given a time, the method looks at the player's next stored input event. If that event's own recorded time is not after the given time, it hands the event's time back through the out argument and returns true. Otherwise it returns false. `BasePlayer.Update` calls it with `GameManager.songTime` (TM-36).
 

@@ -1,6 +1,6 @@
 # add_timesig_212D620.asm (build 6142, RVA `0x212D620`)
 
-Made 2026-11-26 with `tools/ch_mcp/chdis.py` (116 lines). Starts at the method's first instruction. The .chart SyncTrack reader 0x2150E60 calls it for a TS line (decompile lines 39343 to 39385), the .mid reader `0x2156720` for a time signature event (decompile lines 43255 to 43272), and the chart class's constructor `0x212E990` once with defaults (decompile line 16223).
+Made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (116 lines). Starts at the method's first instruction. The .chart SyncTrack reader 0x2150E60 calls it for a TS line (decompile lines 39343 to 39385), the .mid reader `0x2156720` for a time signature event (decompile lines 43255 to 43272), and the chart class's constructor `0x212E990` once with defaults (decompile line 16223).
 
 Plain words: add a time signature at a tick, or throw if its top or bottom number is 0.
 

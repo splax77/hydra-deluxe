@@ -1,6 +1,6 @@
 # track_dedupe_5DB0C0.asm (build 6142, RVA `0x5DB0C0`)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (170 lines). Starts at the method's first instruction. `dump.cs` line 552085 names it as a generic instance method of the track class #8661 taking one `List<T>`; line 552088 gives this RVA for the shared `<object>` copy.
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (170 lines). Starts at the method's first instruction. `dump.cs` line 552085 names it as a generic instance method of the track class #8661 taking one `List<T>`; line 552088 gives this RVA for the shared `<object>` copy.
 
 Plain words: among items that start on the same tick and give the same key, keep the longest and remove the rest. The key is an `int` from the one method of interface #8331 (`dump.cs` lines 533373 to 533382), called through 0x2C44210.
 

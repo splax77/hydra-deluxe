@@ -1,6 +1,6 @@
 # calibrator_press_2FAA40.asm (build 6142, RVA `0x2FAA40`)
 
-Made 2026-11-26, session 246b2b4c, with `tools/ch_mcp/chdis.py` from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`, from 0x2FAA40 to the last byte before the next method in `script.json` (0x2FABE0), 98 lines. It is a `Calibrator` method with a scrambled name (`dump.cs` line 66768). Our name: the calibration press capture. `Calibrator.Update` calls it on every frame of the audio step and of the video step (`calibrator_update_2FB0B0.asm` lines 291 and 93), right after it stores the step's time, Time.realtimeSinceStartup minus the step's start at `Calibrator+0x38`, at `Calibrator+0x40` (lines 285 to 290 and 86 to 92).
+Made 2026-11-26, session 246b2b4c, with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`, from 0x2FAA40 to the last byte before the next method in `script.json` (0x2FABE0), 98 lines. It is a `Calibrator` method with a scrambled name (`dump.cs` line 66768). Our name: the calibration press capture. `Calibrator.Update` calls it on every frame of the audio step and of the video step (`calibrator_update_2FB0B0.asm` lines 291 and 93), right after it stores the step's time, Time.realtimeSinceStartup minus the step's start at `Calibrator+0x38`, at `Calibrator+0x40` (lines 285 to 290 and 86 to 92).
 
 Plain version: when any button is pressed within 1 s of a beat, it marks that beat as pressed, stores the press time on it, and hands the press time minus the beat time to the latency graph.
 

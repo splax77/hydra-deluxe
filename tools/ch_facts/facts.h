@@ -1,5 +1,5 @@
 // One build's classes, fields and methods, read from an Il2CppDumper dump.cs
-// or from a facts.json, and facts.json written back out. tools/ch_mcp/README.md
+// or from a facts.json, and facts.json written back out. tools/ch_mcp/README.md (removed; git show b205e16ed:tools/ch_mcp/README.md)
 // describes the facts.json schema in plain sentences; this file keeps that
 // shape and does not restate it.
 
@@ -91,6 +91,14 @@ Loaded load_classes(const std::string& path, const std::optional<std::string>& v
 // The build number of a version string, which names its dump folder: the
 // fourth dotted number. Throws FactsError when it has none.
 std::string build_number(const std::string& version);
+
+// The dump folder of the build `version` names (one folder per build number,
+// under this machine's dumps root), where `ch_facts dump` writes its dump.cs
+// and `ch_facts facts` its facts.json. Throws FactsError as build_number does.
+std::string dump_folder(const std::string& version);
+
+// The facts.json in a build's dump folder.
+std::string facts_file(const std::string& version);
 
 }  // namespace ch_facts
 

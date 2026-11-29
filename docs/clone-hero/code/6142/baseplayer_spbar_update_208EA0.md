@@ -1,4 +1,4 @@
-Listing: `baseplayer_spbar_update_208EA0.asm`, build 6142, made 2026-11-11 in task CH-UNK-W10b with `tools/ch_mcp/chdis.py` (`py -m tools.ch_mcp.chdis 208EA0`). Function: a BasePlayer method, called by the player with the meter amount.
+Listing: `baseplayer_spbar_update_208EA0.asm`, build 6142, made 2026-11-11 in task CH-UNK-W10b with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (`py -m tools.ch_mcp.chdis 208EA0`). Function: a BasePlayer method, called by the player with the meter amount.
 
 Plain version: the player hands its Star Power meter amount to its SPBar.
 

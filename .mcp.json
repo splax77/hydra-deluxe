@@ -5,8 +5,8 @@
       "args": ["/c", "tools\\hydra_mcp.cmd"]
     },
     "ch": {
-      "command": "py",
-      "args": ["tools/ch_mcp/front.py", "--", "py", "tools/ch_mcp/server.py"]
+      "command": "cmd",
+      "args": ["/c", "tools\\ch_mcp.cmd"]
     }
   }
 }

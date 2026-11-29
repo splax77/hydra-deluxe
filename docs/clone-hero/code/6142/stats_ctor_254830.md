@@ -1,6 +1,6 @@
 # stats_ctor_254830: the stats object's constructor keeps the screenshot folder (build 6142)
 
-Listing: `stats_ctor_254830.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 254830 200`, the whole method.
+Listing: `stats_ctor_254830.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 254830 200` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), the whole method.
 
 Plain version: when the results screen's stats object is made, it copies the game's screenshot folder into its own read-only field.
 

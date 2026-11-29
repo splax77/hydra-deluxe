@@ -317,23 +317,15 @@ nothing else is needed. `hydra_tests` asserts structural invariants and
 lossless round-trips over that corpus. GUI changes are checked headlessly with
 `hydra_uitest`; see [agents/ui-testing.md](agents/ui-testing.md).
 
-The Python and PowerShell tools have their own tests. Run them from the
-repository root:
-
-    py -m pytest tools/ch_probe/tests -q
-
-The pytest runs need no C++ build. The `hydra` MCP server's tests are C++,
-in `tests/test_hydra_mcp.cpp`, and run with `hydra_tests`. The `tool-tests` job in
-`.github/workflows/ci.yml` runs the pytest paths and the two other PowerShell
-self-tests (`tools/test_ci_build_folder.ps1`, `tools/test_release_sign.ps1`);
-it is the owner of that list. The derive-once
-precheck's own self-test runs inside `hydra_tests`:
+The PowerShell tools have their own self-tests. The `tool-tests` job in
+`.github/workflows/ci.yml` runs them, and it is the owner of that list. The
+`hydra` MCP server's tests are C++, in `tests/test_hydra_mcp.cpp`, and run with
+`hydra_tests`. The Clone Hero tools' tests are C++ too, each its own target
+built on demand: `ch_host_tests`, `ch_machine_tests`, `ch_facts_tests` and
+`ch_facts_dis_tests` (see `CMakeLists.txt`). The derive-once precheck's own
+self-test runs inside `hydra_tests`:
 
     build-cpp\Release\hydra_tests.exe "-sf=*test_precheck*"
-
-Name the pytest paths rather than `tools/` as a whole: the scripts in
-`tools/ch_probe/experiments/` look like tests to pytest and drive the real
-game.
 
 The program's name on screen is "Hydra Deluxe", but its files keep their older
 names: `Hydra.exe`, `hydra.db`, `hydra_settings.ini`, `hydra_ui.ini` and the
@@ -505,7 +497,7 @@ does not appear in the run, and its chord is pressed in full like any other.
 Each activation's entry lists the fills it passed over in
 `skipped_fills`, one object per fill in chart order: its `tick`, its
 `chord`, its figure (`e_offset_ms`, from `Activation::skipped_fill_e_offsets`)
-and `left_out`, whether its gem is left out. It replays the path the way `score` does and writes one JSON
+and `left_out`, whether its gem is left out. Each activation also carries the `number` the screen shows for it (`index` is its place from 0), each squeeze carries the `words` its badge says (`squeeze_badge_words` in src/app/path_view.cpp), and the file's top level names the `kind` a squeeze-in has (`squeeze_in_kind`), so a reader prints the screen's words and counts nothing itself. It replays the path the way `score` does and writes one JSON
 file. For every chord the file gives its window side: the game's own hit window for that note,
 which the gaps to the chords either side set
 (docs/clone-hero/03-timing.md, TM-18 to TM-22 and TM-51). Every time in the

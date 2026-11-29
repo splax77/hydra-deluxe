@@ -1,6 +1,6 @@
 # eos_update_163BB0: the results screen's per-frame update (build 6142)
 
-Listing: `eos_update_163BB0.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 163bb0 1000`, the whole method.
+Listing: `eos_update_163BB0.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 163bb0 1000` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), the whole method.
 
 Plain version: every frame the results screen is up, the game walks its players. For each one it takes a screenshot when that player presses the screenshot button, or when `auto_screenshot` is on and no screenshot has been taken on this screen yet. So with the setting on, the first frame that reaches a player takes one screenshot, and later frames do not take another.
 

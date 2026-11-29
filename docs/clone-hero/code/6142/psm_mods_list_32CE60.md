@@ -1,6 +1,6 @@
 # psm_mods_list_32CE60: the modifier list the player menu offers (build 6142)
 
-Listing: `psm_mods_list_32CE60.asm` beside this file, made 2026-11-08 (session 77057df2) with `tools/ch_mcp/chdis.py` from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is a `PlayerSelectionMenu` method (`dump.cs` line 72916, class TypeDefIndex 1429).
+Listing: `psm_mods_list_32CE60.asm` beside this file, made 2026-11-08 (session 77057df2) with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is a `PlayerSelectionMenu` method (`dump.cs` line 72916, class TypeDefIndex 1429).
 
 Plain version: it picks one of three arrays of modifiers held by the menu and returns it, filtered when the online leaderboards are on. All three arrays hold `PrecisionMode` (4096).
 

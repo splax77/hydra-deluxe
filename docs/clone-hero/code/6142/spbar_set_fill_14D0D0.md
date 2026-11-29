@@ -1,8 +1,8 @@
 # SPBar fill update, RVA 0x14D0D0 (build 6142)
 
-Made with `py -m tools.ch_mcp.chdis 14D0D0 2A0` from the worktree root (session 428cf079, task CH-UNK-W10b). Two short
-callers are beside it: `baseplayer_spbar_update_208EA0.asm` (`py -m tools.ch_mcp.chdis 208EA0 23`) and
-`baseplayer_spbar_reset_2093D0.asm` (`py -m tools.ch_mcp.chdis 2093D0 80`).
+Made with `py -m tools.ch_mcp.chdis 14D0D0 2A0` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from the worktree root (session 428cf079, task CH-UNK-W10b). Two short
+callers are beside it: `baseplayer_spbar_update_208EA0.asm` (`py -m tools.ch_mcp.chdis 208EA0 23` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`)) and
+`baseplayer_spbar_reset_2093D0.asm` (`py -m tools.ch_mcp.chdis 2093D0 80` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`)).
 
 Function: SPBar.ʸʿʲˁʴʾˁʴʻʳʼ(float value, bool active), `dump.cs` line 36569, in class `SPBar` (TypeDefIndex 676,
 lines 36527 to 36619). The class's fields are `starPowerBar` (a SpriteRenderer, +0x20), `arrowTopPosition` (+0x28),

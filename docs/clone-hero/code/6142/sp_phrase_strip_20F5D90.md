@@ -1,6 +1,6 @@
 # sp_phrase_strip_20F5D90.asm (build 6142, RVA `0x20F5D90`)
 
-Made 2026-11-12 with `py -m tools.ch_mcp.chdis 20F5D90 0x500` (115 lines). Starts at the method's first instruction. The method is slot 22 of the base engine class #8288, a protected virtual method with no parameters and a scrambled name (dump.cs lines 530287 and 530288). Neither drum class, #8253 or #8255, overrides slot 22 (dump.cs lines 527281 to 527585).
+Made 2026-11-12 with `py -m tools.ch_mcp.chdis 20F5D90 0x500` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (115 lines). Starts at the method's first instruction. The method is slot 22 of the base engine class #8288, a protected virtual method with no parameters and a scrambled name (dump.cs lines 530287 and 530288). Neither drum class, #8253 or #8255, overrides slot 22 (dump.cs lines 527281 to 527585).
 
 Plain words: walk the notes forward from the engine's note cursor and take the Star Power marks off them, up to and including the phrase's last chord. A note that is not the phrase's last chord loses its phrase flag 0x80. On the first note that carries the award flag 0x100 (SP-04), the walk goes through that note's chord and takes both 0x80 and 0x100 off every note in it, then returns. With 0x100 gone, the hit handler has nothing to credit when that chord is hit (page 5, SP-48).
 

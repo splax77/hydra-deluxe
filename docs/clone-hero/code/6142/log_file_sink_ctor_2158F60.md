@@ -1,4 +1,4 @@
-Listing: `log_file_sink_ctor_2158F60.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (`py -m tools.ch_mcp.chdis 2158F60 600`). Function: the constructor of the file sink class TypeDefIndex 8639 (`dump.cs` lines 551015 and 551068), which takes a path, a bool with default True, and a second string.
+Listing: `log_file_sink_ctor_2158F60.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (`py -m tools.ch_mcp.chdis 2158F60 600`). Function: the constructor of the file sink class TypeDefIndex 8639 (`dump.cs` lines 551015 and 551068), which takes a path, a bool with default True, and a second string.
 
 Plain version: the constructor only stores its three arguments. It does not open the file.
 

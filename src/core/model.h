@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "core/backend_value.h"
+#include "core/count_words.h"
 #include "core/error_kind.h"
 #include "core/rules.h"
 #include "core/timing.h"
@@ -1095,15 +1096,8 @@ struct HydraRecord {
 // one): each path, then its nested variants. Pointers into `roots`.
 std::vector<const Path*> flatten_paths(const std::vector<Path>& roots);
 
-// Format an integer with thousands separators, matching Python's `{:,}`.
-std::string group_thousands(int64_t n);
-
-// A count next to its noun: "1 bar", "2 bars", "1,000 bars". Singular at
-// exactly 1, commas from 1,000 (D48 Q12). Every screen writes counts here.
-std::string counted(int64_t n, const std::string& one, const std::string& many);
-
-// The verb a sentence puts after such a count: "has" at exactly 1, else "have".
-const char* has_have(int64_t n);
+// group_thousands, counted and has_have live in core/count_words.h, included
+// above.
 
 // Every timing a window needs, wherever a screen or the copied path shows
 // it: one decimal, a space, the unit ("163.5 ms", D57 item 1; D265). The

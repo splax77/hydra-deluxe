@@ -70,7 +70,7 @@ The precheck's lines cover kinds B, C and E, kind D's new numbers, and kind F's 
 
 The tool then plans the read as 158,224.76 + 1.1067 × (24.12 + 3.00) = 158,254.77 ms. Here 24.12 ms is chord 466's planned lead and 3.00 ms is the one frame of judging the tool counts. The game stored 158,268.99 ms, which is 14.21 ms away. The press log shows chord 466's press landed about 1.8 ms later than its aim, so that explains only a small part of the gap. The finding is fixable: the fix makes the tool call `transfer_scale_between` (`src/core/squeeze_rating.cpp`), which takes an anchor tick and an end tick, for chord 466 and the end at tick 198570.
 
-The second table covers the bot that plays the schedule. `retime_from_end` in `tools/ch_probe/experiments/play_chart.py` moves each later press by the read end minus the planned end, one for one.
+The second table covers the bot that plays the schedule. `retime_from_end` in `tools/ch_probe/experiments/play_chart.py` (removed; `git show b205e16ed:tools/ch_probe/experiments/play_chart.py`) moves each later press by the read end minus the planned end, one for one.
 
 | Arithmetic | Quantity | Where another arithmetic would be right | Owner or ruling |
 |---|---|---|---|

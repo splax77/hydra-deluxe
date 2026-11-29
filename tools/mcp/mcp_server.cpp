@@ -126,7 +126,7 @@ json Server::initialize_result(const json& params) const {
 }
 
 // The tools/list result: every tool, in one page with no nextCursor
-// (tools/ch_mcp/front.py:233-235 reads the same shape from its worker).
+// (tools/ch_mcp/front.py:233-235 (removed; git show b205e16ed:tools/ch_mcp/front.py) reads the same shape from its worker).
 json Server::tools_list_result() const {
     json tools = json::array();
     for (const Tool& tool : tools_) {

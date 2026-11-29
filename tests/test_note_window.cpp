@@ -24,6 +24,7 @@
 #include "parse/chart_reading.h"
 #include "record_fixtures.h"  // test::build_fixture_song
 #include "corpus_util.h"  // corpus::read_bytes
+#include "json.hpp"
 #include "source_tree.h"  // for_each_source_file, root: the shared walk of the repo
 
 using namespace hydra;
@@ -151,7 +152,7 @@ TEST_CASE("note window: the formula's two coefficients are written in one C++ fi
     // holds one when that digit run appears in it with every '.' taken out,
     // so 0.011092437 and 1.1092e-2 both count. kFormulaScale (170) and
     // kFormulaOffsetMs (20) are too common to search for. Only C++ under src/
-    // and tools/ counts: tools/ch_probe/SPEC.md and the schedule files under
+    // and tools/ counts: tools/ch_probe/SPEC.md (removed; git show b205e16ed:tools/ch_probe/SPEC.md) and the schedule files under
     // tools/ch_probe/tests/ carry the coefficients as prose and data.
     std::vector<std::string> needles;
     for (const double coefficient : {kFormulaLinear, kFormulaSquare}) {
@@ -654,4 +655,17 @@ TEST_CASE("note window: a squeeze-in that forces the squeezed-out chord reads sh
     CHECK_FALSE(unforced->is_short());
     // The check moves only the reading, never the figure.
     CHECK(unforced->safe_ms == forced->safe_ms);
+}
+
+// The Clone Hero host sits behind the tool wall and cannot call this header,
+// so its build-drift check holds the normal pair in kit_facts.json (each
+// expect_s, in seconds). TM-18 names one pair; this pins both homes to it.
+TEST_CASE("kit_facts.json's expected normal half-gap clamps are the engine's normal clamps") {
+    const std::string path = (sourcetree::root() / "tools" / "ch_host" / "kit_facts.json").string();
+    const nlohmann::json facts = corpus::load_json(path);
+    const nlohmann::json& entry = facts.at("facts").at("ENGINE_HALF_GAP_CLAMPS").at("value").at("6142");
+    constexpr double kMsPerS = 1000.0;
+    CHECK(entry.at("RVA_CONST_NORMAL_BACK").at("expect_s").get<double>() * kMsPerS == doctest::Approx(kWindowBackMs));
+    CHECK(entry.at("RVA_CONST_NORMAL_FRONT").at("expect_s").get<double>() * kMsPerS ==
+          doctest::Approx(kWindowFrontMs));
 }

@@ -1,4 +1,4 @@
-Listing: `solo_counter_show_294070.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py`. Function: `SoloCounter` (`dump.cs` line 7999) method, RVA `0x294070` (`dump.cs` line 8030), the whole method. It places the box on screen. It holds no percent or message logic.
+Listing: `solo_counter_show_294070.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Function: `SoloCounter` (`dump.cs` line 7999) method, RVA `0x294070` (`dump.cs` line 8030), the whole method. It places the box on screen. It holds no percent or message logic.
 
 Lines 10 and 25 to 28: find the sibling object named `Solo Move`.
 Line 41: read its anchored position.

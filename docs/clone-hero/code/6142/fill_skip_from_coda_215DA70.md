@@ -1,6 +1,6 @@
 # fill_skip_from_coda_215DA70.asm (build 6142, RVA `0x215DA70`)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (80 lines). Starts at the method's first instruction: a scrambled `public void` method with no parameters of the track class #8661 (`dump.cs` lines 551937 and 551938).
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (80 lines). Starts at the method's first instruction: a scrambled `public void` method with no parameters of the track class #8661 (`dump.cs` lines 551937 and 551938).
 
 Plain words: if the chart has a coda event, mark every written fill on this track that starts at or after the coda's tick as skipped, and every fill before it as not skipped. With no coda event it changes nothing.
 

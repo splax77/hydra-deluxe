@@ -85,19 +85,19 @@ A page's writer and its reviewer hold it to four things.
 
 Every backticked Hydra name, such as a function, a constant or a file's underscored name, must exist in Hydra's code or under `tools/`.
 
-Every game fact must have a row in the facts table for its build: `code/facts-6142.tsv` for 1.1 and `code/facts-4045.tsv` for 1.0. A game fact is a backticked address, a class and member name joined by a dot, or a member or offset of a class known only by its index number. Every method address and field offset named in `tools/ch_probe/constants.py` also needs a row in the 1.1 table, so the two homes cannot drift apart.
+Every game fact must have a row in the facts table for its build: `code/facts-6142.tsv` for 1.1 and `code/facts-4045.tsv` for 1.0. A game fact is a backticked address, a class and member name joined by a dot, or a member or offset of a class known only by its index number. Every method address and field offset named in `tools/ch_host/kit_facts.json` also needs a row in the 1.1 table, so the two homes cannot drift apart; `kit_constants` in `tools/ch_facts/table.cpp` says which of its entries count.
 
 Every block on an area page must have its seven lines in order, with one of the four labels. Every listing path a block cites must exist, and every listing under `code/6142/` must have its `.md` explanation beside it.
 
 Every `Q-nn` that a block's `Ruling:` line names must be a heading on the questions page, and every heading there must be named by some block.
 
-The facts tables come from the game's dumps, which live outside the repo, so no test in CI can read them. The tool tools/ch_mcp/dump_facts.py writes them with `--tsv`, reading the pages to see which facts they cite. Run with `--check`, it rebuilds a table and reports any difference from the copy on disk. That check is run by hand, on this machine. Each table's header carries the MD5 of the game file it was read from, so a table made from a different copy of the game shows.
+The facts tables come from the game's dumps, which live outside the repo, so no test in CI can read them. The tool `ch_facts table` (`tools/ch_facts/main.cpp` and `tools/ch_facts/table.cpp`) writes them, reading the pages named by `--pages` to see which facts they cite. Run with `--check`, it rebuilds a table and reports any difference from the copy on disk. That check is run by hand, on this machine. Each table's header carries the MD5 of the game file it was read from, so a table made from a different copy of the game shows.
 
 ## What stays unchecked
 
 Enum values and _TypeInfo addresses are not checked. A page cites them by name and says "not checked" in its evidence line.
 
-The hex values of the game's read-only constants are not checked either. Their one home is `tools/ch_probe/constants.py`, and a page writes such a constant only by its name there.
+The hex values of the game's read-only constants are not checked either. A page writes such a constant only by its name. The four half-gap clamps the tools read live in `ENGINE_HALF_GAP_CLAMPS` in `tools/ch_host/kit_facts.json`, their one home. The names of the others come from tools/ch_probe/constants.py (removed; `git show b205e16ed:tools/ch_probe/constants.py`), and no tool reads them now.
 
 A real address cited under the wrong rule still has its row in the facts table, because the table proves only that the fact exists in the game. Catching that is the reviewer's job and the annotated listing's, since the listing shows the instructions that decide the rule.
 
@@ -105,7 +105,7 @@ The 1.0 facts are checked by name only, because the 1.0 dump holds no addresses.
 
 ## Page rules
 
-This section is the home of the rules a page is written to. A page's reviewer and tools/ch_mcp/dump_facts.py hold the pages to them. They were set in the plan that built this reference, and were copied here, mostly word for word, when that plan left the repo.
+This section is the home of the rules a page is written to. A page's reviewer and `ch_facts table` (`tools/ch_facts/table.cpp`) hold the pages to them. They were set in the plan that built this reference, and were copied here, mostly word for word, when that plan left the repo.
 
 ### The page template
 
@@ -125,27 +125,27 @@ Found: <date>, session <id>
 
 The `Found:` line names sessions only, as "What a block may cite" says. A fact put together from several sessions names each of them.
 
-Game names are written as the dump writes them, Class.member, never `Class::member` or `method()`, because a span with `::` or `()` reads as a Hydra name. An obfuscated class is written `#<TypeDefIndex>.member`, or `#<TypeDefIndex>+0x<offset>` when only the offset is known. An RVA is always backticked `0x` plus at least five hex digits. A `.rdata` constant is written by its `constants.py` name, never as hex. A 1.0 fact writes `Game code (4045): Class.Method, code/4045/<file>.cs lines ...` with no RVA. Hydra names are the ones the C++ or Python code holds: write `kLegacyFillsFlag`, not `legacy_fills`, and never a name that lives only in a `.js` agent file.
+Game names are written as the dump writes them, Class.member, never `Class::member` or `method()`, because a span with `::` or `()` reads as a Hydra name. An obfuscated class is written `#<TypeDefIndex>.member`, or `#<TypeDefIndex>+0x<offset>` when only the offset is known. An RVA is always backticked `0x` plus at least five hex digits. A `.rdata` constant is written by its name in `kit_facts.json`, or in the removed constants.py for one no tool reads now, never as hex. A 1.0 fact writes `Game code (4045): Class.Method, code/4045/<file>.cs lines ...` with no RVA. Hydra names are the ones the C++ or Python code holds: write `kLegacyFillsFlag`, not `legacy_fills`, and never a name that lives only in a `.js` agent file.
 
 Each page opens with three lines: what the page covers, which build it describes, and the date of the last write-back. Then the rule blocks, grouped under `##` headings. Each page ends with "Rows waiting on a live run" (ids only, pointing at the live-checks page) and "Open splits" (ids only, pointing at the questions page).
 
 ### Game facts and their forms
 
-Each game fact has one home. Method addresses and field offsets that the tools use live in `tools/ch_probe/constants.py`; everything else lives in the game's dumps, outside the repo. A page's copy of a fact is checked against the facts table for its build, which holds only the facts the pages cite.
+Each game fact has one home. Method addresses and field offsets that the tools use live in `tools/ch_host/kit_facts.json`; everything else lives in the game's dumps, outside the repo. A page's copy of a fact is checked against the facts table for its build, which holds only the facts the pages cite.
 
-What each kind of fact looks like on a page, and how it is checked. A page writes each one in backticks; the examples sit in a code block here only so dump_facts.py does not read them as facts this page cites.
+What each kind of fact looks like on a page, and how it is checked. A page writes each one in backticks; the examples sit in a code block here only so `ch_facts table` does not read them as facts this page cites.
 
 ```
 GameManager.songTime    a method or field of a readable class, checked by name
 #8255.sp_amount         a member of an obfuscated class (TypeDefIndex, then the member), checked by index and name
 #8255+0x68              a field known only by its offset, checked by index and offset
 0x20F6800               an RVA, checked by address
-RVA_CONST_NORMAL_BACK   a .rdata constant, by its constants.py name; the hex is never written on a page
+RVA_CONST_NORMAL_BACK   a .rdata constant, by its name in `ENGINE_HALF_GAP_CLAMPS` in `tools/ch_host/kit_facts.json`; the hex is never written on a page
 ```
 
-Of the `RVA_*` names in `constants.py`, `RVA_CONST_*`, `RVA_FORMULA_*` and `RVA_HITCHECK_THRESHOLD` are data addresses in the DLL's `.rdata` section (read-only constants), not methods, so no dump line names them. Every other `RVA_*` name there is a method, and every method address and `OFF_*` offset there must have a row in the 6142 table.
+Of the `RVA_*` names in `tools/ch_host/kit_facts.json`, the `RVA_CONST_*` data addresses in the DLL's `.rdata` section (read-only constants) sit inside `ENGINE_HALF_GAP_CLAMPS`, not at the top level, so no dump line names them. Every top-level `RVA_*` name there is a method, and every method address and `OFF_*` offset there must have a row in the 6142 table (`kit_constants` in `tools/ch_facts/table.cpp`).
 
-The facts tables are `code/facts-6142.tsv` and `code/facts-4045.tsv`. One row per fact: build, kind (method, field, class, enum), TypeDefIndex, class name (blank when obfuscated), member, RVA (blank for 4045, whose dump has no addresses), field offset. `dump_facts.py` adds one more column, the span as the page writes it, which is how a page span finds its row (its `TABLE_COLUMNS` are the columns). The header carries the build's version string and the MD5 of `GameAssembly.dll` computed from the file on disk when the table is written (not copied from a log).
+The facts tables are `code/facts-6142.tsv` and `code/facts-4045.tsv`. One row per fact: build, kind (method, field, class, enum), TypeDefIndex, class name (blank when obfuscated), member, RVA (blank for 4045, whose dump has no addresses), field offset. `ch_facts table` adds one more column, `cited`, the span as the page writes it, which is how a page span finds its row (`tools/ch_facts/table.h` says how a row is read). The header carries the build's version string and the MD5 of `GameAssembly.dll` computed from the file on disk when the table is written (not copied from a log).
 
 A span is looked up in one build's table. A file under `code/<build>/` takes that build for every span in it. Otherwise a span in a block takes the build its block's `Game code (<build>)` line names. A span outside any block, or in a block with no such line, takes the build of the nearest heading above it that names one, such as page 4's "Build 1.0.0.4045" heading, and 1.1 when no heading does. The tool's `span_builds` owns the exact pick.
 

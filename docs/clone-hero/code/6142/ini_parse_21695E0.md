@@ -1,5 +1,5 @@
 # ini_parse_21695E0.asm  (build 6142, RVA 0x21695E0, the song.ini parser that fills the ini object)
-Made with tools/ch_mcp/chdis.py (py -m tools.ch_mcp.chdis 21695E0 1200) on 2026-11-12, session c61c1986 (task T1-MID-NO-PRO). Class #8646, the song.ini object. The song.ini load hands it the file's text right after File.ReadAllText (metadata_load_1F0160.asm lines 36 and 62).
+Made with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (py -m tools.ch_mcp.chdis 21695E0 1200) on 2026-11-12, session c61c1986 (task T1-MID-NO-PRO). Class #8646, the song.ini object. The song.ini load hands it the file's text right after File.ReadAllText (metadata_load_1F0160.asm lines 36 and 62).
 Plain words: it reads the text one line at a time. It trims each line, skips blank lines and comments, starts a section on a [name] line, and splits any other line at its first "=". The key and the value are each trimmed at both ends before they are stored, so a value's leading and trailing blanks never reach a getter.
 Lines 1-108: prologue, first-call setup and the loop head over the text.
 Lines 166-207: find the next line break, character 0x0A, with SpanHelpers.IndexOf (lines 178, 190 and 203). No break means the line runs to the end of the text (line 207).

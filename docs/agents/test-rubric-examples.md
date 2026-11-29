@@ -247,7 +247,7 @@ On today's tree the test is "is_scaled: less than the tolerance from 1 is no sca
 
 ### B17. Cited non-code
 
-"test_flush_fill_last_note_is_six_seconds_after_the_case_fill", `tools/ch_probe/tests/test_early_fill_walk.py` at c10c7f54. The file's header, lines 1 to 4:
+"test_flush_fill_last_note_is_six_seconds_after_the_case_fill", `tools/ch_probe/tests/test_early_fill_walk.py` (removed; `git show b205e16ed:tools/ch_probe/tests/test_early_fill_walk.py`) at c10c7f54. The file's header, lines 1 to 4:
 
 ```python
 """Tests for the Early Fill Walk probe song's layout. Pure text and data: no
@@ -266,13 +266,13 @@ The test, lines 121 to 125:
             self.assertEqual(flush_last - case_last, 6000)
 ```
 
-It fails Q5 as cited non-code, and as a constant pin too (`git show b2287e56:docs/audit/2026-11-14-test-audit/counts/T5-IR5.md` line 106). The header says every number pinned in the file is the plan's. So 6000 names a plan as its source, not the code that writes the chart. The code that makes the chart is the generator in `tools/ch_probe/probe_songs.py`, and it already held the gap by name at that commit: `EFW_FLUSH_AFTER_MS = 6000` (line 105). The test types the number again instead of reading it, and says it came from the plan. An intended change to the generator's gap makes this line red with no bug in the layout. The rewrite reads the gap by that name and checks that the written chart keeps it.
+It fails Q5 as cited non-code, and as a constant pin too (`git show b2287e56:docs/audit/2026-11-14-test-audit/counts/T5-IR5.md` line 106). The header says every number pinned in the file is the plan's. So 6000 names a plan as its source, not the code that writes the chart. The code that makes the chart is the generator in `tools/ch_probe/probe_songs.py` (removed; `git show b205e16ed:tools/ch_probe/probe_songs.py`), and it already held the gap by name at that commit: `EFW_FLUSH_AFTER_MS = 6000` (line 105). The test types the number again instead of reading it, and says it came from the plan. An intended change to the generator's gap makes this line red with no bug in the layout. The rewrite reads the gap by that name and checks that the written chart keeps it.
 
 On today's tree the test is renamed "test_flush_fill_last_note_comes_the_flush_gap_after_the_case_fill" and reads the gap as `P.EFW_FLUSH_AFTER_MS`. The header now says every expected number is read from the generator's own layout table. This page has not judged today's version.
 
 ### B18. A fake stand-in
 
-"test_a_process_first_seen_gains_nothing", `tools/ch_mcp/tests/test_machine_recorder.py` at c10c7f54. The made-up processes, lines 123 to 129:
+"test_a_process_first_seen_gains_nothing", `tools/ch_mcp/tests/test_machine_recorder.py` (removed; `git show b205e16ed:tools/ch_mcp/tests/test_machine_recorder.py`) at c10c7f54. The made-up processes, lines 123 to 129:
 
 ```python
 TWO_PROCESSES = [
@@ -304,7 +304,7 @@ The test, lines 323 to 327:
         self.assertEqual(gains[7].threads[71], M.ThreadGain(0, 0.0))
 ```
 
-It fails Q9 as a fake stand-in for outside data (`git show b2287e56:docs/audit/2026-11-14-test-audit/counts/T5-IR6.md` line 34). In real use the process table comes from Windows: `tools/ch_mcp/machine_recorder.py` asks `NtQuerySystemInformation` for it (lines 62 and 454 at c10c7f54). Here the test types two processes nobody ran, with made-up times and counts, and writes them into bytes in the layout the test file itself declares. So the recorder's sums are checked on a table Windows never wrote. The audit's counter re-read this mark after the user chose that input a test builds is fine, and kept it, as a stand-in for outside data. The same file already held a table Windows really wrote, which its `CapturedTable` tests read. The rewrite runs the same check on that table.
+It fails Q9 as a fake stand-in for outside data (`git show b2287e56:docs/audit/2026-11-14-test-audit/counts/T5-IR6.md` line 34). In real use the process table comes from Windows: `tools/ch_mcp/machine_recorder.py` (removed; `git show b205e16ed:tools/ch_mcp/machine_recorder.py`) asks `NtQuerySystemInformation` for it (lines 62 and 454 at c10c7f54). Here the test types two processes nobody ran, with made-up times and counts, and writes them into bytes in the layout the test file itself declares. So the recorder's sums are checked on a table Windows never wrote. The audit's counter re-read this mark after the user chose that input a test builds is fine, and kept it, as a stand-in for outside data. The same file already held a table Windows really wrote, which its `CapturedTable` tests read. The rewrite runs the same check on that table.
 
 On today's tree the test reads `self.captured()` instead, which loads that saved table, and checks every process in it. This page has not judged today's version.
 

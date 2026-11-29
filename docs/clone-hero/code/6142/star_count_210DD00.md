@@ -1,4 +1,4 @@
-Listing: `star_count_210DD00.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py`. Function: #8351 static method, RVA `0x210DD00`. Arguments: the score (`ecx`, kept in `esi`) and the star base score (`edx`, kept in `edi`). It returns the star count.
+Listing: `star_count_210DD00.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). Function: #8351 static method, RVA `0x210DD00`. Arguments: the score (`ecx`, kept in `esi`) and the star base score (`edx`, kept in `edi`). It returns the star count.
 
 Lines 1 to 13: prologue and one-time class setup.
 Line 15: the star index `ebx` starts at 0.

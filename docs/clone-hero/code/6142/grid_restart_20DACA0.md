@@ -1,6 +1,6 @@
 # grid_restart_20DACA0.asm (build 6142, RVA `0x20DACA0`)
 
-Made 2026-10-30 with `tools/ch_mcp/chdis.py` (226 lines). Starts at the method's first instruction (`#8257.BuildLines`, instance method of the grid class, parameter `#8538` chart). The name "restart" is the record's; the code builds the whole grid of lines in one pass.
+Made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (226 lines). Starts at the method's first instruction (`#8257.BuildLines`, instance method of the grid class, parameter `#8538` chart). The name "restart" is the record's; the code builds the whole grid of lines in one pass.
 
 Plain words: walk the chart from tick 0 to the song's end, one beat at a time. At each beat, look up the time signature in force. Whenever the numerator or the denominator differs from the previous beat's signature, begin a new measure on this very beat (the counters go back to zero). Each beat becomes a "line" with a kind: 0 is a measure line, 1 a beat, 2 a sub-beat marker. The step to the next beat is `trunc(resolution * 4.0 / denominator)` ticks. Only kind-0 lines are kept in the list the fill generator reads.
 

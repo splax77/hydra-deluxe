@@ -4,9 +4,9 @@
 //
 //   ch_facts dump --game <dir> --out <dir> [--dumper <exe>]
 //   ch_facts mono --game <dir> --version <v> --out <dir> --reader <mono_reader.ps1>
-//   ch_facts facts <dump.cs> --version <v> [--engine-ctor-rva <n>] [--constants <file>]
+//   ch_facts facts <dump.cs> --version <v> [--engine-ctor-rva <n>] [--kit-facts <kit_facts.json>]
 //   ch_facts table <dump.cs | facts.json> --pages <dir> --out <table.tsv> --dll <dll>
-//                  [--version <v>] [--constants <file>] [--repo <dir>] [--check]
+//                  [--version <v>] [--kit-facts <kit_facts.json>] [--repo <dir>] [--check]
 //   ch_facts compare <older facts.json> <newer facts.json>
 //   ch_facts dis <rva hex> [maxbytes hex] [--dll <GameAssembly.dll>] [--dumps <dir>]
 //
@@ -38,10 +38,8 @@ using namespace ch_facts;
 
 namespace {
 
-// The installed game, and where each build's dump folder sits, one folder
-// per build number.
+// The installed game. Each build's dump folder is facts.h's dump_folder.
 const std::string kGameDir = R"(C:\Clone Hero\1.1 june\Clone Hero)";
-const std::string kDumpsRoot = R"(C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps)";
 
 struct Args {
     std::vector<std::string> positional;
@@ -90,8 +88,9 @@ std::string repo_for(const Args& a, const std::string& pages_dir) {
     throw FactsError(pages_dir + " is in no git checkout; give --repo");
 }
 
-std::string default_constants(const std::string& repo) {
-    return (fs::path(hydra::os_path(repo)) / "tools" / "ch_probe" / "constants.py").u8string();
+// The one home of the game's method addresses and drum engine offsets.
+std::string default_kit_facts(const std::string& repo) {
+    return (fs::path(hydra::os_path(repo)) / "tools" / "ch_host" / "kit_facts.json").u8string();
 }
 
 int cmd_dump(const Args& a) {
@@ -122,8 +121,8 @@ int cmd_facts(const Args& a) {
     if (auto v = opt(a, "engine-ctor-rva")) {
         ctor = std::stoll(*v, nullptr, 0);
     } else {
-        std::string constants = opt(a, "constants").value_or(default_constants(repo_for(a, ".")));
-        ctor = constant_value(constants, "RVA_DRUMS_ENGINE_CTOR");
+        std::string kit_facts = opt(a, "kit-facts").value_or(default_kit_facts(repo_for(a, ".")));
+        ctor = constant_value(kit_facts, "RVA_DRUMS_ENGINE_CTOR");
     }
     std::vector<Class> classes = parse_dump(read_file(dump));
     std::string dump_name = fs::path(hydra::os_path(dump)).filename().u8string();
@@ -147,7 +146,7 @@ int cmd_table(const Args& a) {
     in.pages_dir = need(a, "pages");
     in.dll_path = need(a, "dll");
     in.repo = repo_for(a, in.pages_dir);
-    in.constants_path = opt(a, "constants").value_or(default_constants(in.repo));
+    in.kit_facts_path = opt(a, "kit-facts").value_or(default_kit_facts(in.repo));
     std::string out = need(a, "out");
     TableResult r = build_table(in);
     for (const std::string& w : r.warnings) err_line("warning: " + w);
@@ -198,7 +197,7 @@ int cmd_dis(const Args& a) {
     std::string dll = opt(a, "dll").value_or((fs::path(hydra::os_path(kGameDir)) / "GameAssembly.dll").u8string());
     std::string dumps;
     if (auto d = opt(a, "dumps")) dumps = *d;
-    else dumps = (fs::path(hydra::os_path(kDumpsRoot)) / build_number(installed_version())).u8string();
+    else dumps = dump_folder(installed_version());
     uint64_t rva = parse_hex(starts_with(a.positional[0], "0x") ? a.positional[0].substr(2) : a.positional[0]);
     uint64_t maxbytes = kDefaultMaxBytes;
     if (a.positional.size() == 2)

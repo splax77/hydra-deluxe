@@ -1,6 +1,6 @@
 # The fill-window flag walk, RVA 0x20F4CE0 (`#8288`, private, not virtual)
 
-Listing: `fill_window_flag_20F4CE0.asm`, build 6142, made 2026-11-26 with `tools/ch_mcp/chdis.py` (cut at 0x120 bytes; the method ends at line 55). `dump.cs` lines 530200 and 530201 give a private method of the base engine #8288 at this address, with no arguments. Its body is the same walk that the base engine's slot 9, `0x20F5540`, runs inline (`docs/audit/drum-lanes/play/f20f5540_slot9_base_and_activate_sp.asm` lines 14 to 57). No caller of this method was looked for, so whether it runs in play is not known.
+Listing: `fill_window_flag_20F4CE0.asm`, build 6142, made 2026-11-26 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (cut at 0x120 bytes; the method ends at line 55). `dump.cs` lines 530200 and 530201 give a private method of the base engine #8288 at this address, with no arguments. Its body is the same walk that the base engine's slot 9, `0x20F5540`, runs inline (`docs/audit/drum-lanes/play/f20f5540_slot9_base_and_activate_sp.asm` lines 14 to 57). No caller of this method was looked for, so whether it runs in play is not known.
 
 - Lines 12 to 19: load the window list at +0x1F8 (a `List` of #8323, built by `0x20D26A0`) and the saved index at +0x294; stop when the index reaches the list's count.
 - Lines 20 to 22: at the top of each pass, copy +0xF0 into +0xF1.

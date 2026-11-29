@@ -1,6 +1,6 @@
 # Base engine three-step loop, RVA 0x20F5330 (`#8288`)
 
-Listing: `three_step_loop_20F5330.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py`. `dump.cs` line 530314 gives this RVA, a private method of the base engine that takes one double. SP-43's scan (`docs/audit/2026-11-08-clone-hero-unknowns/sp43_immscan.py` (removed; `git show 24e2e2541:docs/audit/2026-11-08-clone-hero-unknowns/sp43_immscan.py`)) flagged its `cmp edi, 3` at line 56.
+Listing: `three_step_loop_20F5330.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). `dump.cs` line 530314 gives this RVA, a private method of the base engine that takes one double. SP-43's scan (`docs/audit/2026-11-08-clone-hero-unknowns/sp43_immscan.py` (removed; `git show 24e2e2541:docs/audit/2026-11-08-clone-hero-unknowns/sp43_immscan.py`)) flagged its `cmp edi, 3` at line 56.
 
 - Lines 3-9: call the virtual slot at offset 0x1b8 with `r8b = 1`.
 - Lines 10-11: when the byte at +0x290 is zero, go to lines 68-75, which jump to `0x20F6FF0` once with -1.0 and return.

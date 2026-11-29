@@ -1,6 +1,6 @@
 # replay_header_write_3A5A20: the replay code that sets the song speed (build 6142)
 
-Listing: `replay_header_write_3A5A20.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 3A5A20 700`. The listing stops at 0x700 bytes, before the function ends.
+Listing: `replay_header_write_3A5A20.asm` beside this file, made 2026-11-25 (session aa0ce9ac) with `py -m tools.ch_mcp.chdis 3A5A20 700` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). The listing stops at 0x700 bytes, before the function ends.
 
 Plain version: this function sets the `song_speed` setting from a number its own replay object holds.
 

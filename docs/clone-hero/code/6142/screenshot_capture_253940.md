@@ -1,6 +1,6 @@
 # screenshot_capture_253940: render the results screen and write the PNG (build 6142)
 
-Listing: `screenshot_capture_253940.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 253940 600`, the whole method.
+Listing: `screenshot_capture_253940.asm` beside this file, made 2026-11-26 (session 80607634) with `py -m tools.ch_mcp.chdis 253940 600` (the tool is removed; `git show b205e16ed:tools/ch_mcp/chdis.py`), the whole method.
 
 Plain version: the stats object renders the screenshot camera into a 1920 by 1080 picture, encodes it as PNG, and writes it into its screenshot folder as `clonehero-<song name>-<local time>-<count>.png`, with spaces turned into dashes.
 

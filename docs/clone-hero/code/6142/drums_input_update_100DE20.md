@@ -1,6 +1,6 @@
 # Drums input update, RVA 0x100DE20 (`#8253` for the drums input type, slot 21)
 
-Listing: `drums_input_update_100DE20.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py`. `dump.cs` lines 527371 to 527383 declare slot 21 on `#8253` and give this RVA for its drums instance. The frame update `0x20F4550` calls slot 21 at line 33 of `base_frame_update_20F4550.asm`, when the bool at +0x290 is set, before the Star Power end check (slot 15, line 37).
+Listing: `drums_input_update_100DE20.asm`, build 6142, made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). `dump.cs` lines 527371 to 527383 declare slot 21 on `#8253` and give this RVA for its drums instance. The frame update `0x20F4550` calls slot 21 at line 33 of `base_frame_update_20F4550.asm`, when the bool at +0x290 is set, before the Star Power end check (slot 15, line 37).
 
 - Lines 5-13: keep last frame's input state (+0x2a4, +0x2ac) in +0x298 and +0x2a0, then clear +0x2a4 and +0x2ac.
 - Lines 14-16: the input source at +0x2b0; a missing one goes to the null-reference stop at line 78.

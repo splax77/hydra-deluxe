@@ -1,6 +1,6 @@
 # disco_apply_215CD50 (build 6142, RVA `0x215CD50`, class #8661; called from `0x215E280`, decompile line 49275)
 
-Made 2026-10-30 with tools/ch_mcp/chdis.py. It runs once per track, after the modifiers are applied, and turns the track's mix events into disco flags on notes. Input: the track (rcx).
+Made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). It runs once per track, after the modifiers are applied, and turns the track's mix events into disco flags on notes. Input: the track (rcx).
 
 Lines 1-52: set up, then get the track's note list (+0x60) as a span. Lines 53-74: loop over the track's mix events (+0x90) by index; the loop ends when the index reaches the list size. Lines 75-97: read the event's text (+0x20). Lines 98-102: text shorter than 7 characters means "not a start". Lines 103-105: the 7th character (offset 0xC bytes) equals `d` (0x64) gives "start". Lines 107-110: text shorter than 13 characters means "not noflip". Lines 111-148: otherwise compare the 7 characters from position 6 with `dnoflip` (SequenceEqual) to get the "noflip" answer. Lines 149-152: continue only when the event's difficulty (+0x18) equals the track's difficulty (+0x59) and it is a start.
 

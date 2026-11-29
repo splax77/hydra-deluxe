@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
 Read the .NET metadata of a Mono build's game assemblies and write what it
-holds as JSON, for mono_facts.py.
+holds as JSON, for mono_facts.py (removed; git show b205e16ed:tools/ch_mcp/mono_facts.py).
 
 .DESCRIPTION
-mono_facts.py runs this script and owns everything done with its output: the
+mono_facts.py (removed; git show b205e16ed:tools/ch_mcp/mono_facts.py) runs this script and owns everything done with its output: the
 class kind, the base class rule, which fields count, and the facts.json shape.
 This script only reads. It uses System.Reflection.Metadata, which ships with
 PowerShell 7, so nothing is installed or fetched. The C# below decodes field

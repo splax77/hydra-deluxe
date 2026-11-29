@@ -1,6 +1,6 @@
 # psm_mods_filter_333620: the leaderboard filter's test on a menu modifier (build 6142)
 
-Listing: `psm_mods_filter_333620.asm` beside this file, made 2026-11-26 (session 246b2b4c) with `tools/ch_mcp/chdis.py` from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `internal bool ...(m)` of the nested class `PlayerSelectionMenu.<scrambled>` (TypeDefIndex 1428, `dump.cs` lines 72807 to 72817), whose one field `disallowed` is at `+0x10`.
+Listing: `psm_mods_filter_333620.asm` beside this file, made 2026-11-26 (session 246b2b4c) with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `internal bool ...(m)` of the nested class `PlayerSelectionMenu.<scrambled>` (TypeDefIndex 1428, `dump.cs` lines 72807 to 72817), whose one field `disallowed` is at `+0x10`.
 
 Plain version: the test keeps a modifier when it is not in the `disallowed` array. `psm_mods_list_32CE60.asm` builds the closure, puts the array in it and passes this test to `Where` when the online leaderboards are on.
 

@@ -1,6 +1,6 @@
 # Star Power deactivation, RVA 0x20F5490 (`#8288` slot 23)
 
-Listing: `sp_deactivate_20F5490.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py`. First instruction is the function start (dump.cs line 530317, `Slot: 23`). Engine object in `rbx`.
+Listing: `sp_deactivate_20F5490.asm`, build 6142, made 2026-10-30 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`). First instruction is the function start (dump.cs line 530317, `Slot: 23`). Engine object in `rbx`.
 
 - Lines 1-8: first-use setup of a type token.
 - Lines 9-16: multiplier (+0x48) divided by 2 (rounding toward zero), active flag (+0x42) set to 0.

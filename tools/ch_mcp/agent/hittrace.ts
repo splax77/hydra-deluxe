@@ -15,7 +15,7 @@
 import "frida-il2cpp-bridge";
 import { checkedEntry, fieldOffset, FieldSpecs, NoteBlock } from "./misstrace.js";
 
-// One row's values for each kind, in this order; kit_tools.py's
+// One row's values for each kind, in this order; kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)
 // HIT_TRACE_FIELDS must match.
 export const HIT_ROW_FIELDS = ["note_time_s", "pad", "flags", "state_at_entry", "engine_pads",
                                "engine_clock_s", "frame"];
@@ -175,7 +175,7 @@ export function hitTraceIn(): boolean {
     return trace !== null;
 }
 
-// The hit_trace_stop reply; kit_tools.py's hit_trace_rows reads it. With no
+// The hit_trace_stop reply; kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) hit_trace_rows reads it. With no
 // trace in, only `stopped` (false) is sent.
 export interface HitTraceStop {
     stopped: boolean;

@@ -1,6 +1,6 @@
 # profile_mods_toggle_21236D0: the profile's modifier toggle (build 6142)
 
-Listing: `profile_mods_toggle_21236D0.asm` beside this file, made 2026-11-08 (session 77057df2) with `tools/ch_mcp/chdis.py` from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `public void ...(modifier)` of the profile base class #8526 (`dump.cs` line 541753). The profile's modifiers word, enum #8576, is at +0x14 (`dump.cs` line 541673; the enum's values from line 547679, `PrecisionMode = 4096` at line 547692).
+Listing: `profile_mods_toggle_21236D0.asm` beside this file, made 2026-11-08 (session 77057df2) with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) from `C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll`. The method is `public void ...(modifier)` of the profile base class #8526 (`dump.cs` line 541753). The profile's modifiers word, enum #8576, is at +0x14 (`dump.cs` line 541673; the enum's values from line 547679, `PrecisionMode = 4096` at line 547692).
 
 Plain version: the method flips one modifier in the profile's modifiers word. If the word is `None` (1) it is cleared first. The modifiers that clash with the new one are taken out. If the modifier was already on it is turned off, otherwise it is turned on. A word left at 0 becomes `None` again, or `GamepadMode` (0x100000).
 

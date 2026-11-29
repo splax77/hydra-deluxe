@@ -2,10 +2,10 @@
   "rules": [
     {
       "question": "What number does an activation show, from its place in a path?",
-      "owner": "app::activation_number in src/app/path_view.h",
-      "owner_file": "src/app/path_view.h",
+      "owner": "app::activation_number in src/platform/app/activation_number.h",
+      "owner_file": "src/platform/app/activation_number.h",
       "owner_symbol": "activation_number",
-      "owner_files": ["src/app/path_view.h", "src/app/path_view.cpp"],
+      "owner_files": ["src/platform/app/activation_number.h", "src/platform/app/activation_number.cpp"],
       "date": "2026-11-28",
       "decision": "Agent rule 15 (one owner); D354 item 5: run-tool text numbers activations the way the screens do.",
       "added_by": "NP-CH1-X1-fix2",

@@ -25,6 +25,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -626,45 +627,38 @@ TEST_CASE("single-owner rules hold in the single files outside the walk") {
 
 TEST_CASE("single-owner: a row scoped to a file the walk does not read is read here") {
     // Every file git lists in the repo, against the walk's own list
-    // (source_files), for the first real row of each language. A file the
-    // walk reads for a row is one the walk visits, in the language its
-    // extension names (lexer_language), and it is read for the rows of exactly
-    // one language. A file the walk does not read is read for no row, so only
-    // the single-files case reads it.
+    // (source_files), for the first real C++ row. A file the walk reads is
+    // one the walk visits, in the language its extension names
+    // (lexer_language), and the C++ rows read it exactly when that language
+    // is C++. A file the walk does not read is read for no row, so only the
+    // single-files case reads it.
     const OwnerRule* cpp_row = nullptr;
-    const OwnerRule* py_row = nullptr;
-    for (const OwnerRule& r : rules()) {
+    for (const OwnerRule& r : rules())
         if (r.language.empty() && cpp_row == nullptr) cpp_row = &r;
-        if (r.language == "py" && py_row == nullptr) py_row = &r;
-    }
     REQUIRE(cpp_row != nullptr);
-    REQUIRE(py_row != nullptr);
     const fs::path root = sourcetree::root();
     const std::vector<std::string> walked_list = sourcetree::source_files(root);
     const std::set<std::string> walked(walked_list.begin(), walked_list.end());
     std::ostringstream wrong;
-    bool cpp_read = false, py_read = false, not_read = false;
+    bool cpp_read = false, not_read = false;
     for (const std::string& f : sourcetree::git_listed(root, ".")) {
         const std::optional<codelex::Lang> lang = walk_language(f);
-        const bool for_cpp = walk_reads_for(*cpp_row, f), for_py = walk_reads_for(*py_row, f);
+        const bool for_cpp = walk_reads_for(*cpp_row, f);
         if (!lang) {
             not_read = true;
-            if (for_cpp || for_py) wrong << f << ": the walk does not read it, but a row is read there\n";
+            if (for_cpp) wrong << f << ": the walk does not read it, but a row is read there\n";
             continue;
         }
         cpp_read = cpp_read || for_cpp;
-        py_read = py_read || for_py;
         if (walked.count(f) == 0) wrong << f << ": read for a row, but the walk never visits it\n";
         if (*lang != lexer_language(fs::u8path(f))) wrong << f << ": read in another language than its own\n";
-        if (for_cpp == for_py) wrong << f << ": not read for the rows of exactly one language\n";
-        if (for_py != (*lang == codelex::Lang::Python)) wrong << f << ": read for rows of the wrong language\n";
+        if (for_cpp != (*lang == codelex::Lang::Cpp)) wrong << f << ": read for rows of the wrong language\n";
     }
     INFO(wrong.str());
     CHECK(wrong.str().empty());
-    // The repo holds each kind: C++ under src/, Python under tools/, and files
-    // the walk skips, such as the workflows under .github/.
+    // The repo holds both kinds: C++ under src/, and files the walk skips,
+    // such as the workflows under .github/.
     CHECK(cpp_read);
-    CHECK(py_read);
     CHECK(not_read);
 
     // C++ (and a file codelex does not know) skips "//" lines only; the other
@@ -760,30 +754,31 @@ TEST_CASE("single-owner: every row's owner is still where the row says") {
 }
 
 TEST_CASE("single-owner: the owner-gone guard fails when a real owner file loses its name") {
-    // A real row of each language, its owner file copied into a scratch
-    // checkout. Only the file as it is keeps the owner; the same file with
-    // every line commented out, or with the name only part of a longer word,
-    // and a checkout without the file, each fail naming the row and its owner.
+    // The first real row whose owner file is read in each language
+    // (lexer_language), its owner file copied into a scratch checkout. Only
+    // the file as it is keeps the owner; the same file with every line
+    // commented out, or with the name only part of a longer word, and a
+    // checkout without the file, each fail naming the row and its owner.
     const std::string dir = testtemp::temp_dir("single_owner_owner_gone");
     testtemp::remove_dir(dir);
     const fs::path scratch_root = fs::path(hydra::os_path(dir));
-    for (const bool python : {false, true}) {
-        const OwnerRule* found = nullptr;
-        for (const OwnerRule& r : rules())
-            if (!r.owner_symbol.empty() &&
-                (lexer_language(fs::u8path(r.owner_file)) == codelex::Lang::Python) == python) {
-                found = &r;
-                break;
-            }
-        REQUIRE(found != nullptr);
-        const OwnerRule& r = *found;
+    std::map<codelex::Lang, const OwnerRule*> first_of;
+    for (const OwnerRule& r : rules())
+        if (!r.owner_symbol.empty()) first_of.emplace(lexer_language(fs::u8path(r.owner_file)), &r);
+    // Most owners are C++ files under src/, so a case without one checked
+    // the guard on none of them.
+    REQUIRE(first_of.count(codelex::Lang::Cpp) == 1);
+    for (const auto& entry : first_of) {
+        const codelex::Lang lang = entry.first;
+        const OwnerRule& r = *entry.second;
         INFO(r.question << rule_suffix(r.rules_file) << ": " << r.owner_file << ", " << r.owner_symbol);
-        const codelex::Lang lang = lexer_language(fs::u8path(r.owner_file));
         const std::string text = hydra::read_file_text((sourcetree::root() / fs::u8path(r.owner_file)).u8string());
         CHECK(owner_gone(r, sourcetree::root()).empty());
         CHECK(names_outside_comments(text, r.owner_symbol, lang));
 
-        const std::string mark = python ? "# " : "// ";
+        // The line comment mark of the owner file's language.
+        const std::string mark =
+            lang == codelex::Lang::Cpp || lang == codelex::Lang::TypeScript ? "// " : "# ";
         std::string commented, line;
         std::istringstream in(text);
         while (std::getline(in, line)) commented += mark + line + "\n";

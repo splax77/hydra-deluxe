@@ -1,6 +1,6 @@
 # gm_player_slots_B5220.asm (build 6142, RVA `0xB5220`)
 
-Made 2026-11-26, session 80607634, with `py tools/ch_mcp/chdis.py --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0xB5220 0xA40` (581 lines). It is `GameManager`'s private void ʳʷʺʼʺʲˁʳʻʼʾ() (`dump.cs` lines 25565 and 25566). Our name: the player-slot builder. The listing is the same, line for line, as `docs/audit/note-shuffle/step0/open34/gamemanager_b5220.asm`, which the Note Shuffle work made on 2026-10-09; this copy lives here so the reference can cite it.
+Made 2026-11-26, session 80607634, with `py `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" 0xB5220 0xA40` (581 lines). It is `GameManager`'s private void ʳʷʺʼʺʲˁʳʻʼʾ() (`dump.cs` lines 25565 and 25566). Our name: the player-slot builder. The listing is the same, line for line, as `docs/audit/note-shuffle/step0/open34/gamemanager_b5220.asm`, which the Note Shuffle work made on 2026-10-09; this copy lives here so the reference can cite it.
 
 It makes three arrays of four slots each, then fills a slot only for a slot of `GlobalVariables.playerList` that holds a player. A slot it does not fill stays null.
 

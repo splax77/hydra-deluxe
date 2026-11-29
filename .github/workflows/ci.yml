@@ -390,15 +390,6 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@v7
 
-      # No test run here imports the mcp package, so only pytest is installed.
-      - name: Install pytest
-        run: py -m pip install pytest
-
-      # Only this named path: tools\ch_probe\experiments holds scripts that
-      # pytest would collect and that drive the real game.
-      - name: Run the Python tool tests
-        run: py -m pytest tools/ch_probe/tests -q
-
       # Self-test of tools/ci_build_folder.ps1, the script behind the saved
       # build folder. Its header says what it checks.
       - name: Run the build folder self-test

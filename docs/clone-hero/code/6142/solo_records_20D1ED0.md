@@ -1,5 +1,5 @@
 # solo_records_20D1ED0.asm  (build 6142, RVA 0x20D1ED0, a static method of class #8265, the solo record builder)
-Made with chdis.py over the whole method (the next method starts at 0x20D2440), 2026-11-08, session 77057df2. It takes a track (rbx) and the track's note list (r14) and returns a list of built solo records (class #8291), which goes into the note-list struct at +0x20.
+Made with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) over the whole method (the next method starts at 0x20D2440), 2026-11-08, session 77057df2. It takes a track (rbx) and the track's note list (r14) and returns a list of built solo records (class #8291), which goes into the note-list struct at +0x20.
 Lines 53 to 62: read the track's instrument byte (+0x58) and its solo list (+0x78); the drum flag is set for instrument 6 or 9.
 Lines 74 to 98: r15 = the first note's tick (+0x40); rdi = the last note's tick plus its length (+0x40 plus +0x48).
 Lines 99 to 124: walk the track's solo list; skip a solo whose start (+0x10) plus length (+0x18) is below the first note's tick, or whose start is past the last note's end.

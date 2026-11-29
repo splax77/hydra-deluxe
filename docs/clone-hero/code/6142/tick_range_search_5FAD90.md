@@ -1,6 +1,6 @@
 # tick_range_search_5FAD90.asm (build 6142, RVA `0x5FAD90`)
 
-Made 2026-11-08 with `tools/ch_mcp/chdis.py` (140 lines). Starts at the method's first instruction. `dump.cs` lines 533562 to 533566 name it as a static generic method taking a read-only span and two `long`s, returning a pair of `int`s; this RVA is the shared `<object>` copy.
+Made 2026-11-08 with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) (140 lines). Starts at the method's first instruction. `dump.cs` lines 533562 to 533566 name it as a static generic method taking a read-only span and two `long`s, returning a pair of `int`s; this RVA is the shared `<object>` copy.
 
 Plain words: binary-search a tick-sorted span for the first and last items whose start tick (`+0x10`) lies in [low, high]. Return (-1, -1) when none does.
 

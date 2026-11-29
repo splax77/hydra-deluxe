@@ -1,5 +1,5 @@
 # engine_solo_count_20F7610.asm  (build 6142, RVA 0x20F7610, a method of the engine base class #8288, the solo end and its bonus)
-Made with chdis.py over the whole method (the next method starts at 0x20F7830), 2026-11-08, session 77057df2. rbx = the engine.
+Made with `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) over the whole method (the next method starts at 0x20F7830), 2026-11-08, session 77057df2. rbx = the engine.
 Lines 12 and 13: do nothing unless the in-solo byte (+0x43) is set; line 18 clears it.
 Lines 25 to 49: when +0x164 is at least 50 (0x32), the bonus is ((hit / total) - 0.5) x 2 x hit x 10, rounded by 0x182C49A60 (a function the dump does not name) and multiplied by 10, where hit is +0x168 and total is +0x16C (the record's note count, copied by 0x20F62C0). Below 50 the bonus is 0.
 Line 50: the bonus is added to +0xA0.
