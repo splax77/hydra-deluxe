@@ -166,10 +166,11 @@ bool replay_keeps_margin(const ReplayResult& r, const ChordTimes& chords, size_t
                                     [&](size_t k) { return chords.sides_ms[k]; }, i, t, extra);
 }
 
-// Whether the press row `press` is judged by an end (end_band's rules).
+// Whether the press row `press` is judged by a point behind it: an end
+// (end_band's rules) or a fill's deadline (an early_fill press).
 bool end_judged(const json& press) {
     const std::string rule = press.at("rule").get<std::string>();
-    return rule == "sp_end" || rule == "squeeze_out_inside" || rule == "squeeze_in";
+    return rule == "sp_end" || rule == "squeeze_out_inside" || rule == "squeeze_in" || rule == "early_fill";
 }
 
 // Each aimed press of the file `s` by the pad each of its gems is on
@@ -257,6 +258,11 @@ struct PathFacts {
     // By chord place, where a press can first reach its note: the latest
     // first_judge_ms among its own chord and every earlier one (TM-50).
     std::vector<double> reach;
+    // By ready chord place, the deadline of the fill an activation activates
+    // on, for each activation whose fill needs the ready note hit early
+    // (early_fill_needs_timing of Activation::own_fill_e_offset): the chord's
+    // time plus that figure (fill_e_offset).
+    std::map<size_t, double> early_deadline;
 };
 
 PathFacts facts_of(const CorpusSchedule& cs) {
@@ -277,6 +283,13 @@ PathFacts facts_of(const CorpusSchedule& cs) {
     for (size_t a = 0; a < cs.acts.size(); ++a) {
         const Activation& act = *cs.acts[a];
         f.act_at[act.timecode.ticks()] = a;
+        REQUIRE(act.own_fill_e_offset.has_value());
+        if (early_fill_needs_timing(*act.own_fill_e_offset)) {
+            const std::optional<int> ready = f.chords.at(*act.sp_ready_tick());
+            REQUIRE(ready.has_value());
+            f.early_deadline[static_cast<size_t>(*ready)] =
+                r.chords[static_cast<size_t>(*ready)].ms + *act.own_fill_e_offset;
+        }
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
             const std::optional<int64_t> tick = act.squeeze_chord_tick(k);
             REQUIRE(tick.has_value());
@@ -335,6 +348,12 @@ Band owner_band(const CorpusSchedule& cs, const PathFacts& f, size_t i, const js
     // A skip_fill press goes in its fill chord's whole window, whatever bands
     // the chord's own presses.
     if (press.at("rule").get<std::string>() == "skip_fill") return window_band(ms, side);
+    // The ready chord of a fill that needs the early hit: its window's front
+    // edge to that fill's deadline.
+    if (const auto d = f.early_deadline.find(i); d != f.early_deadline.end()) {
+        const Band w = window_band(ms, side);
+        return Band{w.from_ms, d->second, w.from_strict};
+    }
     if (f.anchor_of.count(i) > 0) return window_band(ms, side);
     if (const auto sq = f.squeezed_of.find(i); sq != f.squeezed_of.end()) {
         const SqueezeSplit& s = f.timed[sq->second].split;
@@ -359,10 +378,14 @@ Band owner_band(const CorpusSchedule& cs, const PathFacts& f, size_t i, const js
 
 // An activation at `act_tick` on `song` whose meter was ready (two bars
 // stored), with `steps` as its SP-end steps and a 1:1 ratio after its end.
+// Its own fill has time to spare (kSpareFigureMs), so its ready chord is
+// pressed plain.
+constexpr double kSpareFigureMs = 100.0;  // test input: a fill figure with time to spare
 Activation activation_at(const Song& song, int64_t act_tick, std::vector<SpEndStep> steps) {
     Activation act;
     act.timecode = song.timecode(act_tick);
     act.bank_rise_ticks = {0, act_tick};
+    act.own_fill_e_offset = kSpareFigureMs;
     act.sp_end_steps = std::move(steps);
     act.transfer_post = TransferScale{1.0, 1.0};
     return act;
@@ -492,7 +515,9 @@ TEST_CASE("schedule from engine: a paid chord whose window reaches past its end 
         INFO(cs.chart);
         const PathFacts f = facts_of(cs);
         for (const auto& [i, list] : f.presses) {
-            if (f.squeeze_chords.count(i) > 0 || f.anchor_of.count(i) > 0) continue;
+            // An early-fill ready chord is banded to its fill's deadline
+            // (owner_band, the case "every press's band is its one owner's").
+            if (f.squeeze_chords.count(i) > 0 || f.anchor_of.count(i) > 0 || f.early_deadline.count(i) > 0) continue;
             const std::vector<double> ends = paid_ends(cs, f, i);
             if (ends.empty()) continue;
             const double ms = cs.replay.result.chords[i].ms;
@@ -559,6 +584,10 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
                     ++late_gems;
                     REQUIRE_FALSE(aim.is_null());
                     CHECK(replay_keeps_margin(cs.replay.result, f.chords, i, ms + aim.get<double>(), b.from_ms));
+                } else if (rule == "early_fill") {
+                    // The margin before its fill's deadline, unless it gave
+                    // its aim up on its pad.
+                    if (!aim.is_null()) CHECK(ms + aim.get<double>() == judge_at(b.to_ms - m));
                 } else if (end_judged(*press) && ms >= b.to_ms) {
                     ++end_past;
                     CHECK(aim.is_null());

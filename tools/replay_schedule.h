@@ -112,6 +112,17 @@ struct MarginStop : std::runtime_error {
     double last_ms;   // the later limit: its window's back edge, or the end it must be judged by
 };
 
+// The stop schedule_json throws when the margin is 0 and an activation's own
+// fill needs the ready note hit early: the press would aim on the fill's
+// deadline, where the fill no longer appears (FL-19 on
+// docs/clone-hero/04-fills.md). A std::runtime_error with the same plain
+// line as every other stop, naming the ready chord (ReplayChord::index), so a
+// caller tells it from the others by its type.
+struct EarlyFillNoRoom : std::runtime_error {
+    EarlyFillNoRoom(const std::string& line, int chord_index) : std::runtime_error(line), chord_index(chord_index) {}
+    int chord_index;
+};
+
 // A band as the file writes it: "from_ms", "to_ms", "from_strict".
 nlohmann::json band_json(const Band& band);
 
@@ -156,7 +167,10 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 // Activation::window_end_tick), the point the meter reached the activation
 // level (Activation::sp_ready_tick), every SP-end step with its anchor
 // (Activation::end_anchor_tick) and every squeeze with its own end, anchor,
-// stored ratios and steady spans. Throws std::runtime_error with a plain line
+// stored ratios and steady spans, and "early_fill": the figure at its own fill
+// (Activation::own_fill_e_offset), whether that fill needs the ready note hit
+// early (early_fill_needs_timing) and the chord on the ready tick, or null.
+// Throws std::runtime_error with a plain line
 // when the record lacks a fact the schedule needs; nothing is worked out
 // again. `chords` names each chord in the file by its place (chord_times).
 nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, const SongTiming& timing);
@@ -180,7 +194,13 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // carries "safe_ms", Hydra's safe sum, and "feasible" from it; a squeeze that
 // is not feasible throws, naming its chord, its anchor and the sum. A declined
 // chord whose "kept_gems" is empty has nothing of its own to send, so it gets
-// no press of its own (D354 item 1). Every declined chord gets one more press
+// no press of its own (D354 item 1). The ready chord of an activation whose
+// "early_fill" needs the early hit gets rule "early_fill" on every gem: band
+// from its window's front to the fill's deadline, aim `margin_ms` before that
+// deadline. It throws naming the chord when no chord is on the ready tick,
+// when another rule times that chord too, when `margin_ms` is 0
+// (EarlyFillNoRoom), or when the
+// press could make a passed fill whose gem is kept appear. Every declined chord gets one more press
 // after its own, rule "skip_fill": no gems, aim and band from its chord's
 // window_band, and one pad, written as "pad" (lane_bit), "color" and "cymbal",
 // on no gem of a chord whose window is open at the chord's time. A declined
