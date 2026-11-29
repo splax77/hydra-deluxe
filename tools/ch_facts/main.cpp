@@ -40,8 +40,8 @@ namespace {
 
 // The installed game, and where each build's dump folder sits, one folder
 // per build number.
-const char* const kGameDir = R"(C:\Clone Hero\1.1 june\Clone Hero)";
-const char* const kDumpsRoot = R"(C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps)";
+const std::string kGameDir = R"(C:\Clone Hero\1.1 june\Clone Hero)";
+const std::string kDumpsRoot = R"(C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps)";
 
 struct Args {
     std::vector<std::string> positional;
