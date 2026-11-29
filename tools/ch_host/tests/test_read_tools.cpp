@@ -170,25 +170,74 @@ TEST_CASE("the clock object walk's fields are in build 6142's facts table") {
 
 namespace {
 
-// The doubles kept from build 6142's GameAssembly.dll .rdata, by RVA: each
-// line of the kept file is an RVA and the 8 bytes there, as hex in memory
+// The 8 bytes at each RVA kept from build 6142's GameAssembly.dll .rdata:
+// each line of the kept file is an RVA and the bytes there, as hex in memory
 // order.
-std::map<std::uint64_t, double> kept_rdata() {
+std::map<std::uint64_t, std::string> kept_rdata_bytes() {
     const std::string path = std::string(CH_RUNS_DIR) + "/gameassembly-6142-rdata/window-constants.txt";
     std::ifstream in(hydra::os_path(fs::u8path(path)), std::ios::binary);
     REQUIRE_MESSAGE(in, path);
-    std::map<std::uint64_t, double> out;
+    std::map<std::uint64_t, std::string> out;
     std::string rva, hex;
     while (in >> rva >> hex) {
         REQUIRE(hex.size() == 2 * sizeof(double));
-        unsigned char bytes[sizeof(double)];
+        std::string bytes(sizeof(double), '\0');
         for (std::size_t i = 0; i < sizeof(double); ++i)
-            bytes[i] = static_cast<unsigned char>(std::stoul(hex.substr(2 * i, 2), nullptr, 16));
-        double v = 0;
-        std::memcpy(&v, bytes, sizeof(v));
-        out[std::stoull(rva, nullptr, 16)] = v;
+            bytes[i] = static_cast<char>(std::stoul(hex.substr(2 * i, 2), nullptr, 16));
+        out[std::stoull(rva, nullptr, 16)] = bytes;
     }
     return out;
+}
+
+// The same kept constants as doubles, by RVA.
+std::map<std::uint64_t, double> kept_rdata() {
+    std::map<std::uint64_t, double> out;
+    for (const auto& [rva, bytes] : kept_rdata_bytes()) {
+        double v = 0;
+        std::memcpy(&v, bytes.data(), sizeof(v));
+        out[rva] = v;
+    }
+    return out;
+}
+
+// Build 6142's window fields and its three search patterns, made by
+// scan_pattern from the kept constants: normal mode, then the precision pair
+// in both orders, as GameMemory::all_patterns makes them from the game.
+struct KeptPatterns {
+    std::uint64_t back_at = 0;
+    std::uint64_t front_at = 0;
+    std::string back, front;  // the normal-mode constants' bytes
+    std::string normal, precision, precision_swapped;
+};
+
+KeptPatterns kept_patterns() {
+    const ch_host::FieldOffsets offsets =
+        ch_host::FieldOffsets::load(std::string(CH_FACTS_DIR) + "/facts-6142.tsv", "6142");
+    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
+    const std::map<std::uint64_t, std::string> rdata = kept_rdata_bytes();
+    KeptPatterns k;
+    k.back_at = offsets.at("OFF_BACK_WINDOW");
+    k.front_at = offsets.at("OFF_FRONT_WINDOW");
+    k.back = rdata.at(rvas.normal_back);
+    k.front = rdata.at(rvas.normal_front);
+    const std::string& p1 = rdata.at(rvas.precision_back);
+    const std::string& p2 = rdata.at(rvas.precision_front);
+    k.normal = ch_host::scan_pattern(k.back, k.front, k.back_at, k.front_at);
+    k.precision = ch_host::scan_pattern(p1, p2, k.back_at, k.front_at);
+    k.precision_swapped = ch_host::scan_pattern(p2, p1, k.back_at, k.front_at);
+    return k;
+}
+
+// A region of `size` zero bytes with the normal-mode window constants written
+// into an engine-shaped object at each of `objects` (offsets into the
+// region), at the object's back and front window fields.
+std::string region_with_engines(std::size_t size, const std::vector<std::size_t>& objects, const KeptPatterns& k) {
+    std::string region(size, '\0');
+    for (std::size_t at : objects) {
+        region.replace(at + k.back_at, k.back.size(), k.back);
+        region.replace(at + k.front_at, k.front.size(), k.front);
+    }
+    return region;
 }
 
 }  // namespace
@@ -217,6 +266,55 @@ TEST_CASE("the engine search refuses a build kit_facts.json has no window consta
     } catch (const ch_host::GameMemoryError& e) {
         CHECK(std::string(e.what()).find("no ENGINE_WINDOW_CONSTANTS entry for build 4045") != std::string::npos);
     }
+}
+
+TEST_CASE("each search pattern of build 6142 is its back window's bytes, then its front's, as an engine holds them") {
+    const KeptPatterns k = kept_patterns();
+    const std::string object = region_with_engines(k.front_at + k.front.size(), {0}, k);
+    // The normal pattern is the object's bytes from its back window on.
+    CHECK(k.normal == object.substr(k.back_at));
+    // The three patterns differ, so a scan for one never finds another's
+    // objects.
+    CHECK(k.normal != k.precision);
+    CHECK(k.normal != k.precision_swapped);
+    CHECK(k.precision != k.precision_swapped);
+}
+
+TEST_CASE("the search refuses a layout with a gap between the back and front windows, before any scan") {
+    const KeptPatterns k = kept_patterns();
+    try {
+        ch_host::scan_pattern(k.back, k.front, k.back_at, k.back_at + 2 * k.back.size());
+        FAIL("a layout with a gap came back as a pattern");
+    } catch (const ch_host::GameMemoryError& e) {
+        CHECK(std::string(e.what()).find("cannot search this layout") != std::string::npos);
+    }
+    // The front window before the back is refused too.
+    CHECK_THROWS_AS(ch_host::scan_pattern(k.back, k.front, k.front_at, k.back_at), ch_host::GameMemoryError);
+}
+
+TEST_CASE("a region's normal-mode engines are found at their starts, in order, and no precision pattern finds them") {
+    const KeptPatterns k = kept_patterns();
+    const std::uint64_t base = 0x7ff600000000;  // any region start: each hit is base plus its object's offset
+    // The last object's front window ends at the region's last byte.
+    const std::size_t last = 0x400 - (k.front_at + k.front.size());
+    const std::vector<std::size_t> objects = {0x40, 0x200, last};
+    const std::string region = region_with_engines(0x400, objects, k);
+    const std::vector<std::uint64_t> hits = ch_host::pattern_hits(base, region, k.normal, k.back_at);
+    CHECK(hits == std::vector<std::uint64_t>{base + 0x40, base + 0x200, base + last});
+    CHECK(ch_host::pattern_hits(base, region, k.precision, k.back_at).empty());
+    CHECK(ch_host::pattern_hits(base, region, k.precision_swapped, k.back_at).empty());
+}
+
+TEST_CASE("an object holding the normal windows in the wrong order, or only one of them, is not an engine") {
+    const KeptPatterns k = kept_patterns();
+    const std::uint64_t base = 0x10000;
+    std::string swapped(0x100, '\0');
+    swapped.replace(0x40 + k.back_at, k.front.size(), k.front);
+    swapped.replace(0x40 + k.front_at, k.back.size(), k.back);
+    CHECK(ch_host::pattern_hits(base, swapped, k.normal, k.back_at).empty());
+    std::string back_only(0x100, '\0');
+    back_only.replace(0x40 + k.back_at, k.back.size(), k.back);
+    CHECK(ch_host::pattern_hits(base, back_only, k.normal, k.back_at).empty());
 }
 
 namespace ch_host::menu {

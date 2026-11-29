@@ -19,6 +19,8 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "waits.h"
 
@@ -99,6 +101,22 @@ struct WindowConstantRvas {
 // names no entry for the build, or an entry lacks one of the four.
 WindowConstantRvas window_constant_rvas(const std::string& kit_facts_path, const std::string& build);
 
+// The bytes an engine object holds from its back window on: `back`, then
+// `front` (engine_finder.scan_pattern). `back_at` and `front_at` are the
+// object's OFF_BACK_WINDOW and OFF_FRONT_WINDOW. The scan matches one
+// contiguous run, so a layout with a gap between the two windows cannot be
+// searched; that throws GameMemoryError instead of scanning for the wrong
+// shape.
+std::string scan_pattern(const std::string& back, const std::string& front, std::uint64_t back_at,
+                         std::uint64_t front_at);
+
+// The object address of every match of `pattern` in `data`, the bytes of one
+// region that starts at `base`, in the order they sit
+// (engine_finder.hits_in_region). The pattern starts at the back window, so
+// each object starts `back_at` before its match.
+std::vector<std::uint64_t> pattern_hits(std::uint64_t base, std::string_view data, std::string_view pattern,
+                                        std::uint64_t back_at);
+
 class GameMemory {
 public:
     // Opens the game's process read-only by its executable name. Throws
@@ -114,6 +132,31 @@ public:
     // when the build has none, or the search finds none within `cap`, saying
     // so with the cap's name.
     std::uint64_t find_engine(const Cap& cap);
+
+    // The window pattern a normal-mode engine holds (engine_finder's
+    // normal_pattern), and every pattern find_engine searches: normal mode,
+    // then the precision pair in both orders (all_patterns). Each is
+    // scan_pattern of the window constants read from GameAssembly.dll at
+    // window_constant_rvas for the offsets' build. Throws GameMemoryError as
+    // scan_pattern and window_constant_rvas do, when the game has no
+    // GameAssembly.dll, or on a short read of a constant.
+    std::string normal_pattern() const;
+    std::vector<std::string> all_patterns() const;
+
+    // Every object address whose bytes hold `pattern`, in the game's
+    // committed writable memory, in scan order (engine_finder's
+    // scan_for_engine). Objects inside GameAssembly.dll are kept, as the
+    // Python's scan kept them; find_engine drops those itself. A region the
+    // read cannot get is skipped. The region size bounds are run_limits.json's
+    // ENGINE_REGION_MIN_BYTES and ENGINE_REGION_MAX_BYTES.
+    std::vector<std::uint64_t> scan_for_engine(const std::string& pattern) const;
+
+    // Whether the engine-shaped object at `address` holds a hit window
+    // (engine_finder's holds_a_window): its total window is not below
+    // run_limits.json's ENGINE_EMPTY_WINDOW_S. One that does not is an empty
+    // or freed object, not a live engine. Throws GameMemoryError when the
+    // object cannot be read.
+    bool holds_a_window(std::uint64_t address) const;
 
     // Reads from the engine `find_engine` found, or from `engine` when given.
     // Throws GameMemoryError before find_engine ran or on a short read of the
@@ -135,6 +178,17 @@ public:
 private:
     template <class T>
     T field(const char* name) const;
+
+    // GameAssembly.dll's load address in the game. Throws GameMemoryError
+    // when the game has none loaded.
+    std::uint64_t module_base() const;
+    // The window patterns: normal mode only, or all of them.
+    std::vector<std::string> patterns(bool all) const;
+    // scan_for_engine and holds_a_window with their limits already read, so
+    // find_engine reads run_limits.json once per search.
+    std::vector<std::uint64_t> scan_hits(const std::string& pattern, std::uint64_t back_at, std::uint64_t region_min,
+                                         std::uint64_t region_max) const;
+    bool holds_a_window(std::uint64_t address, std::uint64_t total_at, double empty_window_s) const;
 
     void* process_ = nullptr;  // the Windows HANDLE, opened read-only
     FieldOffsets offsets_;
