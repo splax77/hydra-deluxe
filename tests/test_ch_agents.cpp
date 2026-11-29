@@ -1046,7 +1046,7 @@ std::vector<std::string> own_number_findings(const std::string& kit) {
 
 // The class gamemanager.ts names GameManager by, or "" when it names none.
 std::string game_manager_class(const std::string& gamemanager) {
-    static const std::regex rx(R"(const\s+CLASS_NAME\s*=\s*"([^"]+)")", kRx);
+    static const std::regex rx(R"rx(const\s+CLASS_NAME\s*=\s*"([^"]+)")rx", kRx);
     std::smatch m;
     return std::regex_search(gamemanager, m, rx) ? m[1].str() : std::string();
 }
@@ -1140,7 +1140,7 @@ std::vector<std::string> stop_path_findings(const std::string& kit) {
 
 // The field gamemanager.ts reads to tell a destroyed object, or "".
 std::string native_object_field(const std::string& gamemanager) {
-    static const std::regex rx(R"(NATIVE_OBJECT_FIELD\s*=\s*"([^"]+)")", kRx);
+    static const std::regex rx(R"rx(NATIVE_OBJECT_FIELD\s*=\s*"([^"]+)")rx", kRx);
     std::smatch m;
     return std::regex_search(gamemanager, m, rx) ? m[1].str() : std::string();
 }
