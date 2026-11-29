@@ -12,6 +12,7 @@
 #include <thread>
 
 #include "app/launch_program.h"
+#include "core/strutil.h"
 #include "core/winstr.h"
 #include "facts.h"
 #include "json.hpp"
@@ -136,6 +137,22 @@ std::string file_in(const std::string& dir, const std::string& name) {
     return (fs::path(hydra::os_path(dir)) / name).u8string();
 }
 
+// The Managed folders of this game install: one for each *_Data folder that
+// holds a folder named Managed. The name is matched with letter case ignored,
+// as Windows matches file names.
+std::vector<std::string> game_managed_folders(const std::string& game_dir) {
+    std::vector<std::string> out;
+    for (const hydra::DirEntry& data : hydra::list_dir(game_dir)) {
+        if (!data.is_dir || !ends_with(data.name, "_Data")) continue;
+        for (const hydra::DirEntry& e : hydra::list_dir(file_in(game_dir, data.name)))
+            if (e.is_dir && hydra::to_lower_ascii(e.name) == "managed") {
+                out.push_back((fs::path(hydra::os_path(game_dir)) / data.name / "Managed").u8string());
+                break;
+            }
+    }
+    return out;
+}
+
 using ojson = nlohmann::ordered_json;
 
 // One reader type in the facts.json class shape. dump.cs prints no base for a
@@ -250,12 +267,7 @@ std::map<std::string, uint64_t> run_dump(const std::string& game_dir, const std:
 
 std::string write_mono_facts(const std::string& game_dir, const std::string& version, const std::string& out_dir,
                              const std::string& reader_script, std::string* summary) {
-    std::vector<std::string> managed;
-    for (const hydra::DirEntry& e : hydra::list_dir(game_dir)) {
-        if (!e.is_dir || !ends_with(e.name, "_Data")) continue;
-        std::string m = (fs::path(hydra::os_path(game_dir)) / e.name / "Managed").u8string();
-        if (hydra::is_directory_utf8(m)) managed.push_back(m);
-    }
+    const std::vector<std::string> managed = game_managed_folders(game_dir);
     if (managed.size() != 1)
         throw FactsError(game_dir + ": expected one *_Data\\Managed folder, found " + std::to_string(managed.size()));
     std::vector<std::wstring> args = {L"-NoProfile", L"-NonInteractive", L"-File", hydra::win32_path(reader_script),
