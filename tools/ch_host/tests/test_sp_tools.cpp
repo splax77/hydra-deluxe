@@ -2,20 +2,30 @@
 // real watch files: the whole watch of the kept run of row R1 of the CH1 plan
 // (Hail The Sun at 5000%, under hydra-data), and the head of the LS-R1 watch
 // under testdata/ch_runs, written before the game's half field was read. No
-// input is made up except the clock reads StoppedCheck is fed.
+// input is made up except the clock reads StoppedCheck is fed. ch_sp_compare's
+// case calls the real worker, ch_host.exe, which runs the real hydra_replay.
+
+// ch_test_child.h brings windows.h and the shared limit().
+#include "ch_test_child.h"
 
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "app/launch_program.h"
 #include "core/winstr.h"
 #include "doctest.h"
+#include "json.hpp"
 #include "sp_watch.h"
 #include "waits.h"
 
 namespace fs = std::filesystem;
 using namespace ch_host;
+using ch_test::limit;
+using nlohmann::json;
 
 namespace {
 
@@ -28,6 +38,83 @@ const std::string kWatchNoHalf = std::string(CH_RUNS_DIR) + "/ls-r1-run1/sp_watc
 std::vector<sp::WatchRow> rows_r1() {
     REQUIRE_MESSAGE(hydra::file_exists_utf8(kWatchR1), "the kept run R1's watch is not on this machine: " << kWatchR1);
     return sp::load_watch_rows(kWatchR1);
+}
+
+// The text of one tools/call of `tool` with `arguments` on the real worker,
+// ch_host.exe, served on stdio as ch_mcp starts it. Its input closes after the
+// call, and the worker answers every call it took before it exits.
+std::string worker_call(const std::string& tool, const json& arguments) {
+    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE in_read = nullptr, in_write = nullptr, out_read = nullptr, out_write = nullptr;
+    REQUIRE(CreatePipe(&in_read, &in_write, &sa, 0));
+    REQUIRE(CreatePipe(&out_read, &out_write, &sa, 0));
+    SetHandleInformation(in_write, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
+    HANDLE err = nullptr;
+    const HANDLE self = GetCurrentProcess();
+    DuplicateHandle(self, GetStdHandle(STD_ERROR_HANDLE), self, &err, 0, TRUE, DUPLICATE_SAME_ACCESS);
+    hydra::app::ChildStdio stdio{in_read, out_write, err};
+    const HANDLE process = static_cast<HANDLE>(
+        hydra::app::start_child_process(hydra::win32_path(std::string(CH_HOST_EXE)), {}, &stdio));
+    CloseHandle(in_read);
+    CloseHandle(out_write);
+    if (err) CloseHandle(err);
+
+    auto output = std::make_shared<std::string>();
+    std::thread reader([out_read, output] {
+        char chunk[65536];
+        for (;;) {
+            DWORD got = 0;
+            if (!ReadFile(out_read, chunk, static_cast<DWORD>(sizeof chunk), &got, nullptr) || got == 0) break;
+            output->append(chunk, got);
+        }
+        CloseHandle(out_read);
+    });
+    const std::vector<json> requests = {
+        json{{"jsonrpc", "2.0"},
+             {"id", 1},
+             {"method", "initialize"},
+             {"params",
+              {{"protocolVersion", "2025-06-18"},
+               {"capabilities", json::object()},
+               {"clientInfo", {{"name", "test_sp_tools"}, {"version", "1"}}}}}},
+        json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}},
+        json{{"jsonrpc", "2.0"},
+             {"id", 2},
+             {"method", "tools/call"},
+             {"params", {{"name", tool}, {"arguments", arguments}}}},
+    };
+    for (const json& message : requests) {
+        const std::string line = message.dump() + "\n";
+        DWORD wrote = 0;
+        CHECK(WriteFile(in_write, line.data(), static_cast<DWORD>(line.size()), &wrote, nullptr));
+    }
+    CloseHandle(in_write);
+
+    // The call runs hydra_replay under REPLAY_CAP_S; the worker's exit after
+    // it gets FRONT_EXIT_CAP_S, as the front gives it.
+    const Cap replay = limit("REPLAY_CAP_S");
+    const Cap exit_cap = limit("FRONT_EXIT_CAP_S");
+    const Cap cap{replay.name + " + " + exit_cap.name, replay.seconds + exit_cap.seconds};
+    const Cap poll = limit("FRONT_POLL_S");
+    const auto exited = [process] { return WaitForSingleObject(process, 0) == WAIT_OBJECT_0; };
+    const WaitResult r = wait_capped(cap, exited, nullptr, &poll);
+    if (r.capped()) TerminateProcess(process, 1);
+    reader.join();
+    CloseHandle(process);
+    REQUIRE_MESSAGE(!r.capped(), r.cap_line());
+
+    std::size_t start = 0;
+    for (std::size_t end = output->find('\n'); end != std::string::npos; end = output->find('\n', start)) {
+        std::string line = output->substr(start, end - start);
+        start = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+        const json reply = json::parse(line);
+        if (reply.contains("id") && reply["id"] == 2) return reply.at("result").at("content").at(0).at("text").get<std::string>();
+    }
+    FAIL("ch_host gave no tools/call result: " << *output);
+    return {};
 }
 
 }  // namespace
@@ -158,4 +245,23 @@ TEST_CASE("the clock check waits for the first move, then ends on a stall or a j
     const auto jumped = back.check(10.0 - 2 * jump - 0.5, 0.2);
     REQUIRE(jumped.has_value());
     CHECK(jumped->rfind("clock jumped back", 0) == 0);
+}
+
+// ch_sp_compare on the real worker, which runs the real hydra_replay
+// ch-sp-compare beside it. A score file that is not there is a refusal
+// (exit 2), and the reply is one "compare failed" line naming the file, as
+// sp_tools.ch_sp_compare's was, never the exit code.
+TEST_CASE("ch_sp_compare answers a file hydra_replay cannot read with one compare failed line naming it") {
+    const std::string dir = ch_test::case_folder("sp_compare_refusal");
+    const std::string missing = hydra::join_folder(dir, "no_such_score.json");
+    REQUIRE_FALSE(hydra::file_exists_utf8(missing));
+    const std::string reply = worker_call(
+        "ch_sp_compare", json{{"watch_csv", kWatchNoHalf}, {"score_json", missing}, {"schedule_json", missing}});
+    INFO("reply: " << reply);
+    CHECK(reply.rfind("compare failed: ", 0) == 0);
+    CHECK(reply.find(missing) != std::string::npos);
+    CHECK(reply.find('\n') == std::string::npos);
+    CHECK(reply.find("exited") == std::string::npos);
+    // The reason is hydra_replay's, without its own "not compared" lead-in.
+    CHECK(reply.find("not compared") == std::string::npos);
 }

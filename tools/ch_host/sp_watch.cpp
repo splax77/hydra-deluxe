@@ -569,9 +569,29 @@ void run_watch(Watch& w) {
         w.error = std::string("could not open the game: ") + e.what();
         return;
     }
+    // A build-drift refusal ends the watch under its error end, named by its
+    // type, as sp_tools._run_watch's did; only a search that finds no engine
+    // ends it under no_engine.
+    auto drift_error = [&w](const BuildMismatchError& e) {
+        std::lock_guard g(w.mutex);
+        w.error = std::string("BuildMismatchError: ") + e.what();
+    };
+    try {
+        // The check on the watch's own read of the game, before any search,
+        // as the Python ran it: an engine handed in, or one the attach
+        // already found, is read by the RVAs the check vouches for. Any other
+        // failure of it goes to watch_body's error end.
+        memory->verify_targets();
+    } catch (const BuildMismatchError& e) {
+        drift_error(e);
+        return;
+    }
     std::uint64_t engine = 0;
     try {
         engine = w.find_engine ? w.find_engine() : find_engine_once(cap("ENGINE_SEARCH_CAP_S"));
+    } catch (const BuildMismatchError& e) {
+        drift_error(e);
+        return;
     } catch (const GameMemoryError& e) {
         std::lock_guard g(w.mutex);
         w.no_engine = e.what();
@@ -775,6 +795,28 @@ std::string between(const json& args) {
     return joined(lines);
 }
 
+// The words hydra_replay's ch-sp-compare puts before a refusal's reason
+// (guarded in tools/replay_ch_compare.cpp).
+constexpr const char* kNotCompared = "not compared: ";
+
+// The reason in a refusal hydra_replay printed: its last line
+// (tools/replay_ch_compare.h says the reason comes last), without the words
+// before it.
+std::string refusal_reason(const std::string& said) {
+    std::string last;
+    std::size_t start = 0;
+    while (start < said.size()) {
+        std::size_t end = said.find('\n', start);
+        if (end == std::string::npos) end = said.size();
+        std::string line = said.substr(start, end - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty()) last = std::move(line);
+        start = end + 1;
+    }
+    const std::string prefix = kNotCompared;
+    if (last.rfind(prefix, 0) == 0) last.erase(0, prefix.size());
+    return last;
+}
 
 // hydra_replay ch-sp-compare's report, printed as it came.
 std::string compare(const json& args) {
@@ -794,9 +836,12 @@ std::string compare(const json& args) {
     try {
         // Its exit codes are tools/replay_ch_compare.h's. The codes ch_compare
         // (compare_tools.cpp) prints bare are printed bare here too, as they
-        // came; any other code, a refusal among them, is named with the lines.
+        // came; any code past its refusal's is named with the lines.
         const game_files::ProgramRun run = game_files::run_program_exit(replay, command, "REPLAY_CAP_S");
         if (run.exit_code == 0 || run.exit_code == 1) return run.said;
+        // A refusal: one line, as sp_tools.ch_sp_compare's "compare failed"
+        // line was, with the reason hydra_replay gives last.
+        if (run.exit_code == 2) return "compare failed: " + refusal_reason(run.said);
         return "hydra_replay ch-sp-compare exited " + std::to_string(run.exit_code) + ": " + run.said;
     } catch (const std::exception& e) {
         // It could not start, or its cap passed first.

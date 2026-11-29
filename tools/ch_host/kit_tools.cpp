@@ -1344,6 +1344,11 @@ std::string status() {
         lines.push_back("kit agent: not attached; call ch_kit_setup");
         return with_foreground();
     }
+    // A held agent the game or a detach dropped says why, as the Python's did.
+    if (const std::optional<std::string> gone = kit_owner::held_gone_reason()) {
+        lines.push_back("kit agent: not attached (" + *gone + "); call ch_kit_setup");
+        return with_foreground();
+    }
     const json message = {{"type", "status"}, {"tag", kit_fact(facts, "KIT_TAG")}};
     const Cap status_cap = cap("READ_CAP_S");
     const Cap window = cap("KIT_RATE_WINDOW_S");

@@ -128,6 +128,13 @@ bool held() {
     return h.agent != nullptr;
 }
 
+std::optional<std::string> held_gone_reason() {
+    Held& h = held_store();
+    std::lock_guard<std::mutex> g(h.state_lock);
+    if (!h.agent || h.agent->alive()) return std::nullopt;
+    return h.agent->gone_reason().value_or("None");
+}
+
 std::vector<std::string> open_lines() {
     Held& h = held_store();
     std::lock_guard<std::mutex> g(h.state_lock);
