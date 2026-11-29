@@ -16,7 +16,7 @@ namespace fcvideo {
 
 // How far, in grey levels from 0 to 255, the ink's average must stand from the
 // background's average before a box counts as holding anything drawn. A tool
-// setting, not a fact about the game. Why 64, a quarter of the grey range: the
+// setting owned by the tool ("Tools own them"), not a fact about the game. Why 64, a quarter of the grey range: the
 // shading across a HUD panel's own background (bands, a glow at its edge, a
 // border line) moves its grey by a few tens of levels, and text drawn to be
 // read stands out by far more. Below the setting the box is treated as blank.

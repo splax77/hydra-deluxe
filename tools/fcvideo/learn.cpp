@@ -19,7 +19,8 @@ namespace {
 // matched at 0.812 and 0.815, and a digit never taught matched its best wrong
 // shape at up to 0.784. This sits between the two. Wrong shapes
 // can score higher than that beside a right one (0.821 was seen), which is
-// what the lead is for.
+// what the lead is for. A tool setting, owned by the tool under the user's
+// label "Tools own them" (plan R12); a caller overrides it through MatchSettings.
 constexpr double kDefaultMinLikeness = 0.8;
 
 // How far the best shape must lead the best shape that would spell the number
@@ -31,7 +32,8 @@ constexpr double kDefaultMinLikeness = 0.8;
 // 882645 on the stream layout. No glyph's best shape was a wrong digit, and
 // the highest wrong shape beside a right one scored 0.821. This sits well
 // below the smallest lead, so a right digit with a near twin still reads,
-// while two shapes within it of each other leave the glyph unread.
+// while two shapes within it of each other leave the glyph unread. A tool
+// setting ("Tools own them"); a caller overrides it through MatchSettings.
 constexpr double kDefaultMinLead = 0.05;
 
 // Two sizes of one character agree when they differ by at most this many
@@ -39,6 +41,7 @@ constexpr double kDefaultMinLead = 0.05;
 // move each edge by about a pixel, which the pixel slack covers; the share
 // covers the wider soft edge of a larger glyph. Sizes are compared within one
 // video, so a glyph of another size is another character or another layout.
+// Both are tool settings ("Tools own them"); callers override them through MatchSettings.
 constexpr int kDefaultSizeSlackPx = 2;
 constexpr double kDefaultSizeSlackFraction = 0.2;
 
