@@ -1006,14 +1006,20 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
             const Chord& chord = song.sequence[i].chord;
             const std::string first_rule = list.front()->at("rule").get<std::string>();
             INFO("chord " << ci << " " << first_rule);
-            if (squeeze_rules.count(first_rule) > 0) {
+            // A squeeze-out's late press, timed or needing no timing.
+            auto is_late = [](const json* p) {
+                return p->at("rule") == "squeeze_out_late" || p->at("rule") == "needs_no_timing_late";
+            };
+            if (squeeze_rules.count(first_rule) > 0 || std::any_of(list.begin(), list.end(), is_late)) {
                 for (size_t k = 0; k < list.size(); ++k) {
-                    if (list[k]->at("rule") != "squeeze_out_late") continue;
+                    if (!is_late(list[k])) continue;
                     ++late_presses;
                     CHECK(list[k]->at("gems").get<std::vector<size_t>>() ==
                           sqout_late_notes(chord, cfg.rules.sqout_rule));
-                    for (size_t m = k + 1; m < list.size(); ++m)
+                    for (size_t m = k + 1; m < list.size(); ++m) {
                         CHECK(list[m]->at("rule") != "squeeze_out_inside");
+                        CHECK(list[m]->at("rule") != "needs_no_timing");
+                    }
                 }
                 continue;
             }
@@ -1679,6 +1685,112 @@ TEST_CASE("schedule: a squeeze-in that needs no timing is judged by its own end"
     }
 }
 
+namespace {
+
+// A squeeze-out whose chord 4 (tick 3072) is already past the end it
+// squeezes out against, the activation's one end at `end_tick`, so it needs
+// no timing. Its anchor is the activation, chord 1 at tick 768, pressed on
+// time. `schedule` is the file at the default margin.
+json untimed_squeeze_out(const Song& song, int64_t end_tick) {
+    Activation act;
+    act.timecode = song.timecode(768);
+    act.bank_rise_ticks = {0, 768};  // two bars stored, so its meter was ready (Activation::sp_ready_tick)
+    act.e_offset = kSpareFigureMs;
+    act.sp_end_steps = {{768, end_tick, SpEndKind::Activation}};
+    SPSqueeze out{};
+    out.kind = SqueezeKind::SqOut;
+    out.offset_ms = offset_from_sp_end(song.timecode(3072).ms(), song.timecode(end_tick).ms());
+    REQUIRE(out.needs_no_timing());
+    act.sqinouts.push_back(out);
+    act.sqout_tick = 3072;
+    act.transfer_post = TransferScale{1.0, 1.0};
+    const json s = schedule::schedule_json(song, {&act}, replay_path(song, {}), core::default_rules(),
+                                           schedule::kDefaultMarginMs);
+    CHECK(s["activations"][0]["squeezes"][0]["needs_no_timing"].get<bool>());
+    CHECK(presses_of(s, 1, "anchor").empty());  // no lead on the activation
+    return s;
+}
+
+}  // namespace
+
+TEST_CASE("schedule: a squeeze-out that needs no timing keeps the margin past the end its anchor gives late") {
+    // Its late gem (sqout_late_notes, the chord's one gem) is banded after
+    // its end (late_gem_band). An anchor lands at or after its aim, so the
+    // gem must be judged the margin past the end the anchor gives landing the
+    // margin late (end_at_lead_ms from the activation's tick). On time stays
+    // when it already does that; otherwise the press moves to it.
+    const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
+    const double margin = schedule::kDefaultMarginMs;
+    const double chord_ms = song.timecode(3072).ms();
+    {
+        // Tick 3071, one tick before the chord: on time is not the margin
+        // past the late end, so the press moves there.
+        const json s = untimed_squeeze_out(song, 3071);
+        const double late_end = end_at_lead_ms(768, 3071, Press::Late, margin, song.timing());
+        REQUIRE(chord_ms - late_end < margin);
+        const std::vector<json> p = presses_of(s, 4, "needs_no_timing_late");
+        REQUIRE(p.size() == 1);
+        CHECK(p[0]["band"]["from_ms"].get<double>() == song.timecode(3071).ms());
+        CHECK(p[0]["band"]["from_strict"].get<bool>());
+        REQUIRE_FALSE(p[0]["aim_ms"].is_null());
+        CHECK(chord_ms + p[0]["aim_ms"].get<double>() == doctest::Approx(late_end + margin));
+    }
+    {
+        // Tick 3060, 12 ticks before the chord: on time is already the margin
+        // past the late end, so the press stays on time.
+        const json s = untimed_squeeze_out(song, 3060);
+        const double late_end = end_at_lead_ms(768, 3060, Press::Late, margin, song.timing());
+        REQUIRE(chord_ms - late_end >= margin);
+        const std::vector<json> p = presses_of(s, 4, "needs_no_timing_late");
+        REQUIRE(p.size() == 1);
+        CHECK(p[0]["aim_ms"].get<double>() == 0.0);
+    }
+}
+
+TEST_CASE("schedule: a squeeze-in that needs no timing is banded by its end at its led anchor's aim") {
+    // One activation at tick 768 with two squeezes on one anchor, the
+    // activation's chord 1: a squeeze-in on chord 4 (tick 3072) inside its
+    // first end at tick 3080, so it needs no timing, and a timed squeeze-out
+    // on chord 5 (tick 3840) just before its final end at tick 3850. The
+    // squeeze-out leads the anchor early, which moves the first end earlier
+    // too, so the squeeze-in's press is judged by the end at that aim
+    // (end_at_lead_ms), not by the end with the anchor on time.
+    const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
+    Activation act;
+    act.timecode = song.timecode(768);
+    act.bank_rise_ticks = {0, 768};
+    act.e_offset = kSpareFigureMs;
+    act.sp_end_steps = {{768, 3080, SpEndKind::Activation}, {3072, 3850, SpEndKind::SqIn}};
+    SPSqueeze in{};
+    in.kind = SqueezeKind::SqIn;
+    in.offset_ms = offset_from_sp_end(song.timecode(3072).ms(), song.timecode(3080).ms());
+    REQUIRE(in.needs_no_timing());
+    in.transfer = TransferScale{1.0, 1.0};
+    SPSqueeze out{};
+    out.kind = SqueezeKind::SqOut;
+    out.offset_ms = offset_from_sp_end(song.timecode(3840).ms(), song.timecode(3850).ms());
+    REQUIRE_FALSE(out.needs_no_timing());
+    act.sqinouts = {in, out};
+    act.sqout_tick = 3840;
+    act.transfer_post = TransferScale{1.0, 1.0};
+    const json s = schedule::schedule_json(song, {&act}, replay_path(song, {}), core::default_rules(),
+                                           schedule::kDefaultMarginMs);
+    const json& led = s["activations"][0]["squeezes"][1];
+    REQUIRE(led.contains("anchor_aim_ms"));
+    const double anchor_aim = led["anchor_aim_ms"].get<double>();
+    REQUIRE(anchor_aim < 0.0);  // the anchor is led early
+    const std::vector<json> anchor = presses_of(s, 1, "anchor");
+    REQUIRE(anchor.size() == 1);
+    CHECK(anchor[0]["aim_ms"].get<double>() == anchor_aim);
+    const double end_at_aim = end_at_lead_ms(768, 3080, Press::Late, anchor_aim, song.timing());
+    const double stored_end = s["activations"][0]["squeezes"][0]["end_ms"].get<double>();
+    REQUIRE(end_at_aim < stored_end);
+    const std::vector<json> p = presses_of(s, 4, "needs_no_timing");
+    REQUIRE(p.size() == 1);
+    REQUIRE(end_at_aim < p[0]["window_to_ms"].get<double>());
+    CHECK(p[0]["band"]["to_ms"].get<double>() == doctest::Approx(end_at_aim));
+}
+
 TEST_CASE("schedule: a squeeze the game cannot make is not feasible") {
     // A 200 ms gap against two 53.59 ms sides: both rooms negative, and that
     // is a feasibility, not a stop. Whether the file calls it feasible is
@@ -1944,6 +2056,13 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     CHECK(late[0]["band"]["from_ms"].get<double>() == end_ms);
     CHECK(late[0]["band"]["from_strict"].get<bool>());
     CHECK(file_keeps_margin(sch, 4, end_ms + late[0]["aim_ms"].get<double>(), end_ms));
+    // An anchor lands at or after its aim, so the late gem is judged the
+    // margin past the end its anchor (chord 2, tick 1536) gives landing the
+    // margin late (end_at_lead_ms), which is later than the planned end.
+    const double margin = sch["margin_ms"].get<double>();
+    const double late_end = end_at_lead_ms(1536, 3072, Press::Late, margin, o.song.timing());
+    REQUIRE(late_end > q["planned_end_ms"].get<double>());
+    CHECK(end_ms + late[0]["aim_ms"].get<double>() == doctest::Approx(late_end + margin));
 
     // The squeeze-in, chord 1240's shape: the hand-built squeeze-in with its
     // chord moved onto its end and the anchor's side set to the chord's.
