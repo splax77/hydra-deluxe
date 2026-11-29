@@ -35,6 +35,9 @@
 #include "app/launch_program.h"
 #include "core/squeeze_split.h"
 #include "core/winstr.h"
+#include "source_tree.h"
+#include "temp_util.h"
+#include "testdata_dirs.h"
 
 using json = nlohmann::json;
 namespace fs = std::filesystem;
@@ -69,8 +72,7 @@ DryRun dry_run(const std::string& run, const char* out_name) {
     const json doc = read_json_file(schedule);
     REQUIRE(doc["path_source"]["index"].is_number_integer());
     REQUIRE(doc["speed_percent"].is_number_integer());
-    const fs::path out = fs::temp_directory_path() / "hydra_ch_scheduler" / out_name;
-    fs::create_directories(out);
+    const fs::path out = fs::u8path(testtemp::temp_dir(std::string("ch_scheduler_") + out_name));
     const std::vector<std::string> args = {"dry-run",
                                            "--schedule", schedule,
                                            "--kit-log", kit_log,
@@ -251,8 +253,8 @@ TEST_CASE("ch scheduler: on the kept run R1 each pad's presses went down in char
 }
 
 TEST_CASE("ch launch: on the kept replies of ls-d0-run1 both byte checks passed, the write read back, then the loader ran") {
-    const json patch = read_json_file(std::string(HYDRA_SOURCE_DIR) + "/tools/ch_mcp/launch_patch.json");
-    const std::string replies = std::string(HYDRA_TESTDATA_DIR) + "/ch_runs/ls-d0-run1/launch-20261031-141438.jsonl";
+    const json patch = read_json_file((sourcetree::root() / "tools/ch_mcp/launch_patch.json").u8string());
+    const std::string replies = corpus::testdata_root() + "/ch_runs/ls-d0-run1/launch-20261031-141438.jsonl";
     REQUIRE_MESSAGE(fs::exists(fs::u8path(replies)), "missing kept replies " << replies);
     std::vector<json> status;
     std::istringstream in(hydra::read_file_text(replies));
