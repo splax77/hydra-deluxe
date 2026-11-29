@@ -11,10 +11,13 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <regex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "blind_test_util.h"
@@ -174,41 +177,93 @@ TEST_CASE("blind find: the copy at the base gives back the kept seams.tsv, save 
     // starts with the kept name and is longer, the kept name is that test
     // case's first literal, a second literal follows it, and every other cell
     // is the kept one.
+    //
+    // Rows are compared one test at a time: a test is a run of rows with the
+    // same test, test_file, test_line and test_case cells. The tests must come
+    // in the same order with the same cells, and each test's rows must be the
+    // same rows, the same number of times, in any order.
     const Table got = parse_table(table_text(found().seams));
     const Table want = parse_table(kept("seams.tsv"));
     REQUIRE(got.columns == want.columns);
     CHECK(got.rows.size() == want.rows.size());
     const size_t c_test = *got.column("test"), c_file = *got.column("test_file"), c_line = *got.column("test_line"),
                  c_case = *got.column("test_case");
+    using Row = std::vector<std::string>;
+    // Each test's rows, as [first, past-the-end) row indexes.
+    const auto tests_of = [&](const Table& t) {
+        std::vector<std::pair<size_t, size_t>> runs;
+        for (size_t r = 0; r < t.rows.size(); ++r) {
+            const bool same = !runs.empty() && t.cell(r, c_test) == t.cell(r - 1, c_test) &&
+                              t.cell(r, c_file) == t.cell(r - 1, c_file) &&
+                              t.cell(r, c_line) == t.cell(r - 1, c_line) &&
+                              t.cell(r, c_case) == t.cell(r - 1, c_case);
+            if (same)
+                runs.back().second = r + 1;
+            else
+                runs.push_back({r, r + 1});
+        }
+        return runs;
+    };
+    const auto joined = [](const Row& row) {
+        std::string s;
+        for (size_t c = 0; c < row.size(); ++c) s += (c ? "\t" : "") + row[c];
+        return s;
+    };
+    const std::vector<std::pair<size_t, size_t>> got_tests = tests_of(got), want_tests = tests_of(want);
+    CHECK(got_tests.size() == want_tests.size());
     KindsCopy copy(base_copy().dest);
     static const std::regex joined_name(R"re(TEST_CASE\w*\s*\(\s*"((?:[^"\\]|\\.)*)"\s*")re");
     int cut_short = 0;
-    for (size_t i = 0; i < std::min(got.rows.size(), want.rows.size()); ++i) {
-        if (got.rows[i] == want.rows[i]) continue;
-        INFO("seams.tsv line " << i + 2);
-        for (size_t c = 0; c < got.columns.size(); ++c) {
-            if (c == c_test) continue;
+    for (size_t k = 0; k < std::min(got_tests.size(), want_tests.size()); ++k) {
+        const size_t gi = got_tests[k].first, wi = want_tests[k].first;
+        INFO("kept seams.tsv line " << wi + 2 << ", test " << want.cell(wi, c_test));
+        for (const size_t c : {c_file, c_line, c_case}) {
             INFO("column: " << got.columns[c]);
-            CHECK(got.cell(i, c) == want.cell(i, c));
+            CHECK(got.cell(gi, c) == want.cell(wi, c));
         }
-        const std::string& name = got.cell(i, c_test);
-        const std::string& cut = want.cell(i, c_test);
-        CHECK(got.cell(i, c_case) == std::string(kTestCaseWord));
-        CHECK(cut.size() < name.size());
-        CHECK(hydra::starts_with(name, cut));
-        const KindsFile* f = copy.file(got.cell(i, c_file));
-        REQUIRE(f != nullptr);
-        const int line = std::stoi(got.cell(i, c_line));
-        const auto u =
-            std::find_if(f->units.begin(), f->units.end(), [&](const Unit& x) { return x.start == line; });
-        REQUIRE(u != f->units.end());
-        CHECK(u->test_case);
-        CHECK(u->name == name);
-        const std::string raw = unit_raw(f->view, *u);
-        std::smatch m;
-        REQUIRE(std::regex_search(raw, m, joined_name));
-        CHECK(m[1].str() == cut);
-        ++cut_short;
+        const std::string& name = got.cell(gi, c_test);
+        const std::string& cut = want.cell(wi, c_test);
+        if (name != cut) {
+            CHECK(got.cell(gi, c_case) == std::string(kTestCaseWord));
+            CHECK(cut.size() < name.size());
+            CHECK(hydra::starts_with(name, cut));
+            const KindsFile* f = copy.file(got.cell(gi, c_file));
+            REQUIRE(f != nullptr);
+            const int line = std::stoi(got.cell(gi, c_line));
+            const auto u =
+                std::find_if(f->units.begin(), f->units.end(), [&](const Unit& x) { return x.start == line; });
+            REQUIRE(u != f->units.end());
+            CHECK(u->test_case);
+            CHECK(u->name == name);
+            const std::string raw = unit_raw(f->view, *u);
+            std::smatch m;
+            REQUIRE(std::regex_search(raw, m, joined_name));
+            CHECK(m[1].str() == cut);
+            ++cut_short;
+        }
+        // The old reader's order within a test came from a set's iteration order.
+        const auto rows_of = [&](const Table& t, std::pair<size_t, size_t> run) {
+            std::vector<Row> rows(t.rows.begin() + static_cast<std::ptrdiff_t>(run.first),
+                                  t.rows.begin() + static_cast<std::ptrdiff_t>(run.second));
+            for (Row& row : rows) {
+                // A short row's missing cells read as empty, as Table::cell
+                // reads them. The test cell was checked above, so both sides
+                // carry the kept name.
+                if (row.size() < t.columns.size()) row.resize(t.columns.size());
+                row[c_test] = cut;
+            }
+            std::sort(rows.begin(), rows.end());
+            return rows;
+        };
+        const std::vector<Row> got_rows = rows_of(got, got_tests[k]), want_rows = rows_of(want, want_tests[k]);
+        if (got_rows == want_rows) continue;
+        std::vector<Row> only_got, only_want;
+        std::set_difference(got_rows.begin(), got_rows.end(), want_rows.begin(), want_rows.end(),
+                            std::back_inserter(only_got));
+        std::set_difference(want_rows.begin(), want_rows.end(), got_rows.begin(), got_rows.end(),
+                            std::back_inserter(only_want));
+        for (const Row& row : only_want) FAIL_CHECK("a kept row the C++ did not write: " << joined(row));
+        for (const Row& row : only_got) FAIL_CHECK("a row the C++ wrote that the kept table lacks: " << joined(row));
     }
     CHECK(cut_short > 0);
 }
