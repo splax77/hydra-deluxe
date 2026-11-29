@@ -269,17 +269,6 @@ namespace {
 
 const std::string kFactsTable = std::string(CH_FACTS_DIR) + "/facts-6142.tsv";
 
-std::vector<std::string> text_lines(const std::string& text) {
-    std::vector<std::string> lines;
-    std::istringstream in(text);
-    std::string line;
-    while (std::getline(in, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        lines.push_back(line);
-    }
-    return lines;
-}
-
 }  // namespace
 
 TEST_CASE("every method a note trace hooks is a method the real facts table cites on the drum engine's class") {
@@ -358,8 +347,12 @@ TEST_CASE("note_counts prints hydra_replay ch-note-counts' lines for the kept tr
     const std::size_t notes = kept_notes().size();
     for (const std::size_t since : {std::size_t{0}, std::size_t{2}}) {
         INFO("since " << since);
-        const std::vector<std::string> lines =
-            text_lines(note_counts(HYDRA_REPLAY_EXE, trace_log, manifest, since));
+        std::vector<std::string> lines;
+        std::istringstream printed(note_counts(HYDRA_REPLAY_EXE, trace_log, manifest, since));
+        for (std::string line; std::getline(printed, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            lines.push_back(line);
+        }
         REQUIRE(lines.size() == 2);
         // Each count is out of what it counts: the calls from `since` on, and
         // every note of the manifest.

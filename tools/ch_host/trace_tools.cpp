@@ -427,13 +427,13 @@ std::vector<std::string> tab_columns(const std::string& line) {
     return cols;
 }
 
-// The facts table's columns, named by its own header line (build, kind,
-// typedef_index, class, member, rva, offset, cited).
-constexpr std::size_t kColBuild = 0;
-constexpr std::size_t kColKind = 1;
-constexpr std::size_t kColTypedef = 2;
-constexpr std::size_t kColRva = 5;
-constexpr std::size_t kColCited = 7;
+// Where the column named `name` sits in the facts table's header line.
+// Throws std::runtime_error naming the table when the header lacks it.
+std::size_t column_of(const std::vector<std::string>& header, const std::string& name, const std::string& table) {
+    const auto at = std::find(header.begin(), header.end(), name);
+    if (at == header.end()) throw std::runtime_error("the facts table " + table + " has no " + name + " column");
+    return static_cast<std::size_t>(at - header.begin());
+}
 
 // A number as Python's f"{v:g}" writes it.
 std::string g_text(double v) {
@@ -452,8 +452,10 @@ std::string rva_hex(std::int64_t v) {
 // A manifest time as Python printed the manifest's number: a whole number
 // without a fraction.
 std::string ms_text(double v) {
-    if (std::floor(v) == v && std::fabs(v) < 1e15) return std::to_string(static_cast<long long>(v));
-    return value_text(json(v));
+    if (std::floor(v) != v) return value_text(json(v));
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.0f", v);
+    return buf;
 }
 
 std::string fixed1(double v, bool sign) {
@@ -474,14 +476,27 @@ CitedMethod cited_method(const std::string& table_path, const std::string& build
     std::istringstream in(text);
     std::string line;
     std::vector<CitedMethod> found;
+    // The first line that is not a comment names the columns.
+    std::optional<std::vector<std::string>> header;
+    std::size_t col_build = 0, col_kind = 0, col_typedef = 0, col_rva = 0, col_cited = 0, needed = 0;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty() || line[0] == '#') continue;
         const std::vector<std::string> cols = tab_columns(line);
-        if (cols.size() <= kColCited) continue;
-        if (cols[kColBuild] != build || cols[kColKind] != "method" || cols[kColCited] != name) continue;
+        if (!header) {
+            header = cols;
+            col_build = column_of(cols, "build", table_path);
+            col_kind = column_of(cols, "kind", table_path);
+            col_typedef = column_of(cols, "typedef_index", table_path);
+            col_rva = column_of(cols, "rva", table_path);
+            col_cited = column_of(cols, "cited", table_path);
+            needed = std::max({col_build, col_kind, col_typedef, col_rva, col_cited});
+            continue;
+        }
+        if (cols.size() <= needed) continue;
+        if (cols[col_build] != build || cols[col_kind] != "method" || cols[col_cited] != name) continue;
         try {
-            found.push_back(CitedMethod{std::stoll(cols[kColTypedef]), std::stoll(cols[kColRva], nullptr, 0)});
+            found.push_back(CitedMethod{std::stoll(cols[col_typedef]), std::stoll(cols[col_rva], nullptr, 0)});
         } catch (const std::exception&) {
             throw std::runtime_error("the facts table " + table_path + " has a method row for " + name +
                                      " whose type index or RVA is not a number");

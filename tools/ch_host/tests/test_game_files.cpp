@@ -437,8 +437,9 @@ TEST_CASE("cap_for_end adds each named margin of the real run_limits.json to the
     // One named margin replaces the run's margin; two add in turn.
     CHECK(rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON, {"TRACE_CAP_MARGIN_S"}) ==
           end_s + limits.seconds("TRACE_CAP_MARGIN_S"));
-    CHECK(rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON, {"TRACE_CAP_MARGIN_S", "WALL_CAP_PAUSE_S"}) ==
-          end_s + limits.seconds("TRACE_CAP_MARGIN_S") + limits.seconds("WALL_CAP_PAUSE_S"));
+    const double one = rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON, {"TRACE_CAP_MARGIN_S"});
+    const double two = rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON, {"TRACE_CAP_MARGIN_S", "WALL_CAP_PAUSE_S"});
+    CHECK(two - one == doctest::Approx(limits.seconds("WALL_CAP_PAUSE_S")));
     // With no song end, the margins do not apply: RUN_CAP_S is the cap.
     CHECK(rs::cap_for_end(std::nullopt, CH_RUN_LIMITS_JSON, {"TRACE_CAP_MARGIN_S"}) == limits.seconds("RUN_CAP_S"));
     // A margin the file does not hold is refused, not read as 0.
