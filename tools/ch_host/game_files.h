@@ -198,4 +198,7 @@ std::optional<std::string> wait_stats(const std::string& scorestats_path, const 
 // file's order, each player's record under its own heading.
 std::string stats_text(const std::string& path);
 
+// The last stats copy ch_wait_stats made, for ch_status; nullopt before the first.
+std::optional<std::string> last_stats_copy();
+
 }  // namespace ch_host::game_files

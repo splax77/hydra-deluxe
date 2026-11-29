@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -526,12 +527,34 @@ std::vector<std::string> restore_registry(const std::string& backup_dir, const R
     return lines;
 }
 
+namespace {
+
+// json.dumps(value, ensure_ascii=False) as the Python ch_stats printed a value
+// that is not a string: each comma and colon is followed by one space.
+std::string python_json_text(const nlohmann::ordered_json& v) {
+    if (v.is_array()) {
+        std::string out = "[";
+        for (const auto& item : v) out += (out.size() > 1 ? ", " : "") + python_json_text(item);
+        return out + "]";
+    }
+    if (v.is_object()) {
+        std::string out = "{";
+        for (const auto& [key, item] : v.items())
+            out += (out.size() > 1 ? ", " : "") + nlohmann::ordered_json(key).dump(-1, ' ', false) + ": " +
+                   python_json_text(item);
+        return out + "}";
+    }
+    return v.dump(-1, ' ', false);
+}
+
+}  // namespace
+
 std::string stats_text(const std::string& path) {
     std::string bytes = read_bytes(path);
     if (bytes.rfind("\xef\xbb\xbf", 0) == 0) bytes.erase(0, 3);
     const nlohmann::ordered_json stats = nlohmann::ordered_json::parse(bytes);
     auto value_text = [](const nlohmann::ordered_json& v) {
-        return v.is_string() ? v.get<std::string>() : v.dump(-1, ' ', false);
+        return v.is_string() ? v.get<std::string>() : python_json_text(v);
     };
     std::ostringstream out;
     out << "stats: " << path;
@@ -627,6 +650,15 @@ namespace {
 std::mutex last_stats_mutex;
 std::optional<std::string> last_stats;
 
+}  // namespace
+
+std::optional<std::string> last_stats_copy() {
+    std::lock_guard<std::mutex> lock(last_stats_mutex);
+    return last_stats;
+}
+
+namespace {
+
 std::string wait_stats_reply() {
     const std::optional<run_state::Run> run = run_state::current();
     if (!run) return "no run is open; start one with ch_start(song_folder)";
@@ -634,7 +666,9 @@ std::string wait_stats_reply() {
     const double cap_s = run_state::cap_for_end(
         run->song_length_ms ? std::optional<double>(static_cast<double>(*run->song_length_ms)) : std::nullopt);
     std::vector<std::string> lines;
-    lines.push_back("waiting up to " + std::to_string(static_cast<long long>(cap_s)) + " s for " + kScorestats +
+    char cap_text[32];
+    std::snprintf(cap_text, sizeof cap_text, "%.1f", cap_s);
+    lines.push_back(std::string("waiting up to ") + cap_text + " s for " + kScorestats +
                     " to change (the song's " + std::to_string(run->song_length_ms.value_or(0)) +
                     " ms from hydra_replay limits, plus RUN_CAP_EXTRA_S)");
     const std::string path = hydra::join_folder(ch_machine::game_documents_dir(), kScorestats);

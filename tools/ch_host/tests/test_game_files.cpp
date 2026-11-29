@@ -243,6 +243,22 @@ TEST_CASE("the registry: the restore says unchanged, restored, or names rewired.
             CHECK(std::string(e.what()).find("still differs") != std::string::npos);
         }
     }
+    SUBCASE("a reg.exe call passes its cap") {
+        // A real program that runs far longer than the cap it runs under:
+        // FOREGROUND_POLL_S (0.1 s) stands in for REG_CAP_S, whose 30 s is too
+        // long to wait in a test. run_program ends the program at the cap and
+        // says so, and the restore names rewired.reg.
+        const gf::RegRunner too_slow = [](const std::vector<std::string>&) {
+            gf::run_program("C:/Windows/System32/PING.EXE", {"-n", "30", "127.0.0.1"}, "FOREGROUND_POLL_S");
+        };
+        try {
+            gf::restore_registry(backup, too_slow);
+            FAIL("the restore did not refuse");
+        } catch (const gf::RestoreError& e) {
+            CHECK(e.name == gf::kRegistryBackup);
+            CHECK(std::string(e.what()).find("FOREGROUND_POLL_S") != std::string::npos);
+        }
+    }
     SUBCASE("a reg.exe call fails") {
         key.set(L"changed by the run");
         // A backup export reg.exe cannot import.
@@ -319,6 +335,27 @@ TEST_CASE("ch_stats prints each field of a kept stats file as read") {
             else CHECK_MESSAGE(has_line("  " + key + ": " + value.dump()), key);
         }
     }
+}
+
+TEST_CASE("ch_stats prints a list or an object as Python's json.dumps did: a space after each comma and colon") {
+    // The kept real file with one player's modifiers made two and one nested
+    // object added, since the kept files hold no list of two.
+    nlohmann::ordered_json stats = nlohmann::ordered_json::parse(read_file(fs::u8path(kKeptStats)));
+    stats["players"][0]["modifiers"] = nlohmann::ordered_json::array({"DoubleKick", "NoFail"});
+    stats["players"][0]["nested"] = nlohmann::ordered_json::parse(R"({"a": 1, "b": [1, 2]})");
+    ScratchFolder copy("stats_text");
+    const fs::path path = copy.path / "scorestats.json";
+    write_file(path, stats.dump(2));
+    const std::vector<std::string> lines = lines_of(gf::stats_text(path.u8string()));
+    auto has_line = [&](const std::string& want) {
+        for (std::string line : lines) {
+            if (!line.empty() && line.back() == '\n') line.pop_back();
+            if (line == want) return true;
+        }
+        return false;
+    };
+    CHECK(has_line("  modifiers: [\"DoubleKick\", \"NoFail\"]"));
+    CHECK(has_line("  nested: {\"a\": 1, \"b\": [1, 2]}"));
 }
 
 namespace {
