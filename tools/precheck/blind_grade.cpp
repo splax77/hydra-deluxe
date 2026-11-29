@@ -532,7 +532,7 @@ std::string grade_report(const GradeResult& result, const std::vector<SliceRange
     out += "missed: " + std::to_string(missed) + "\n";
     for (const GradedHit& h : result.hits)
         if (!h.found)
-            out += "miss: " + label(h.test) + " | " + h.path + ":" + std::to_string(h.line) + " | " +
+            out += std::string(kMissLine) + label(h.test) + " | " + h.path + ":" + std::to_string(h.line) + " | " +
                    joined(h.labels) + "\n";
     return out;
 }

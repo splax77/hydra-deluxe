@@ -16,6 +16,7 @@
 #include <tuple>
 #include <utility>
 
+#include "blind_grade.h"
 #include "blind_strip.h"
 #include "code_lexer.h"
 #include "core/strutil.h"
@@ -527,6 +528,103 @@ std::vector<FactsSection> read_facts_lenient(const std::string& path) {
         }
     }
     return sections;
+}
+
+// ---- The made-up-input list ----
+
+namespace {
+
+constexpr const char* kTraceKey = "trace: ";
+constexpr const char* kNone = "-";
+constexpr const char* kByFacts = "pass 1";
+constexpr const char* kBySearch = "found by search, not by pass 1";
+constexpr const char* kOpen = "open";
+
+// The text after the input line's first "trace: ", or empty when it has none.
+std::string trace_text(const FactsInput& in) {
+    const size_t at = in.raw.find(kTraceKey);
+    return at == std::string::npos ? std::string() : in.raw.substr(at + std::string(kTraceKey).size());
+}
+
+bool listed_source(const std::string& source) {
+    const std::vector<std::string>& listed = made_up_sources();
+    const std::vector<std::string>& known = source_words();
+    return std::find(listed.begin(), listed.end(), source) != listed.end() ||
+           std::find(known.begin(), known.end(), source) == known.end();
+}
+
+// The stand-in word `text` opens with, or `text` itself when it opens with
+// none; "-" when there is no stand-in.
+std::string stand_in_word(const std::optional<std::string>& text) {
+    if (!text || text->empty()) return kNone;
+    std::vector<std::string> words = stand_in_words();
+    std::stable_sort(words.begin(), words.end(),
+                     [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
+    for (const std::string& w : words)
+        if (*text == w || text->rfind(w + " ", 0) == 0) return w;
+    return *text;
+}
+
+std::string table_cell(const std::string& text) {
+    std::string out;
+    for (char c : text) {
+        if (c == '|') out += '\\';
+        out += c;
+    }
+    return out;
+}
+
+using ListRow = std::array<std::string, 7>;  // every column but the status, which is always open
+
+const std::array<const char*, 8> kListColumns = {"test",     "input", "source word", "replaced function",
+                                                 "stand-in word", "cites", "found by", "status"};
+
+}  // namespace
+
+bool is_made_up(const FactsInput& in) {
+    const std::string source = in.source.value_or("");
+    if (listed_source(source)) return true;
+    for (const std::string& part : split_on(trace_text(in), kTraceSep)) {
+        const std::optional<Cite> c = parse_cite(hydra::trim(part));
+        if (c && excusing_bare(source, *c)) return false;
+    }
+    return true;
+}
+
+MadeUpList made_up_list(const std::string& facts, const std::string& grader_output) {
+    std::vector<ListRow> rows;
+    for (const FactsSection& s : read_facts_lenient(facts)) {
+        for (const FactsInput& in : s.inputs) {
+            if (!is_made_up(in)) continue;
+            std::string cites = trace_text(in);
+            if (cites.empty()) {
+                for (size_t i = 0; i < in.trace.size(); ++i) cites += (i ? "; " : "") + in.trace[i].text;
+            }
+            if (cites.empty()) cites = kNone;
+            const std::string source = in.source && !in.source->empty() ? *in.source : "no source word";
+            const std::string replaced = in.replaces && !in.replaces->empty() ? *in.replaces : kNone;
+            rows.push_back({s.name, in.name, source, replaced, stand_in_word(in.stands_in), cites, kByFacts});
+        }
+    }
+    for (const std::string& line : universal_lines(hydra::read_file_text(grader_output))) {
+        if (line.rfind(kMissLine, 0) != 0) continue;
+        const std::vector<std::string> parts = split_on(line.substr(std::string(kMissLine).size()), kFieldSep);
+        if (parts.size() != 3) throw std::runtime_error("grader miss line needs three fields: " + line);
+        rows.push_back({parts[0], "seam: " + parts[2], kNone, kNone, kNone, parts[1], kBySearch});
+    }
+    MadeUpList list;
+    list.text = "|";
+    for (const char* c : kListColumns) list.text += std::string(" ") + c + " |";
+    list.text += "\n|";
+    for (size_t i = 0; i < kListColumns.size(); ++i) list.text += "---|";
+    list.text += "\n";
+    for (const ListRow& r : rows) {
+        list.text += "|";
+        for (const std::string& c : r) list.text += " " + table_cell(c) + " |";
+        list.text += std::string(" ") + kOpen + " |\n";
+    }
+    list.rows = static_cast<int>(rows.size());
+    return list;
 }
 
 // ---- check_facts ----

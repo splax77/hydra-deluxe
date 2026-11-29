@@ -2,7 +2,9 @@
 // repo's own forms file and real test files of this checkout.
 #include "doctest.h"
 
+#include <filesystem>
 #include <regex>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -100,4 +102,30 @@ TEST_CASE("blind seams: a file codelex does not read as C++ is refused") {
     CHECK_THROWS_AS(find_seams(repo_file(kSeamFormsFile), kSeamFormsFile, forms()), std::invalid_argument);
     const ExeOutput run = run_precheck_exe({"--repo", sourcetree::root().u8string(), "--seams", kSeamFormsFile});
     CHECK(run.exit_code != 0);
+}
+
+TEST_CASE("blind seams: every test type in tests/ that holds a ScopedHook member is named by the wrapper form") {
+    const SeamForm* wrapper = nullptr;
+    for (const SeamForm& f : forms())
+        if (f.label == "seam wrapper object") wrapper = &f;
+    REQUIRE(wrapper != nullptr);
+    const std::regex member(R"(^\s+(?:std::optional<\s*)?ScopedHook\s*>?\s+\w+\s*;)");
+    const std::regex head(R"(^(?:class|struct)\s+(\w+))");
+    std::set<std::string> holders;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(sourcetree::root() / "tests")) {
+        if (!entry.is_regular_file()) continue;
+        const std::string ext = entry.path().extension().string();
+        if (ext != ".cpp" && ext != ".h") continue;
+        std::string owner;
+        for (const std::string& line : split_lines(hydra::read_file_text(entry.path().u8string()))) {
+            std::smatch m;
+            if (std::regex_search(line, m, head)) owner = m[1].str();
+            if (std::regex_search(line, member) && !owner.empty()) holders.insert(owner);
+        }
+    }
+    REQUIRE_FALSE(holders.empty());
+    for (const std::string& name : holders) {
+        CAPTURE(name);
+        CHECK(std::regex_search("    " + name + " gate;", wrapper->regex));
+    }
 }
