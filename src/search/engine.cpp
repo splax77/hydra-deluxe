@@ -212,6 +212,9 @@ struct Act {
     int32_t sq_tail;
     int32_t depth;
     double e_offset;
+    // The e_offset at the activation's own fill (Activation::own_fill_e_offset),
+    // or NO_DOUBLE when none was worked out.
+    double own_fill_e_offset;
     // The SP-end steps so far, an index into ends_, or -1. Copied off the
     // live path when the activation closes. The clamp note and the collected
     // phrases are steps of it.
@@ -353,6 +356,8 @@ struct OutPath {
 struct OutAct {
     int32_t act_node, deact_edge, sq_begin, sq_end;
     double e_offset;
+    // Act::own_fill_e_offset, or NO_DOUBLE.
+    double own_fill_e_offset;
     // Only set (non-NO_TIME) on a path's last activation when it never
     // deactivated: the engine's tracked SP end, extensions included.
     int64_t final_sp_end;
@@ -420,6 +425,7 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
                                       out_tick_e_offsets.begin() + oa.skip_end);
     act.frontend_sp_points = node->branch_edge->frontend_sp_points;
     act.e_offset = oa.e_offset;
+    if (has_value(oa.own_fill_e_offset)) act.own_fill_e_offset = oa.own_fill_e_offset;
     // The window the engine judged this activation's fill by, the
     // graph's, so the activation's own E tests give the search's answer.
     act.e_window_ms = graph.early_fill_window_ms();
@@ -646,7 +652,8 @@ private:
     const EdgeView& edge(int32_t i) const { return en_.edge_views[(size_t)i]; }
     const ScoreGraphEdge* eobj(int32_t i) const { return en_.edges[(size_t)i]; }
 
-    int32_t new_act(int32_t parent, int32_t act_node, int32_t skips, double e_offset) {
+    int32_t new_act(int32_t parent, int32_t act_node, int32_t skips, double e_offset,
+                    double own_fill_e_offset) {
         Act a;
         a.parent = parent;
         a.act_node = act_node;
@@ -655,6 +662,7 @@ private:
         a.sq_tail = -1;
         a.depth = (parent < 0 ? 0 : acts_[(size_t)parent].depth) + 1;
         a.e_offset = e_offset;
+        a.own_fill_e_offset = own_fill_e_offset;
         a.end_tail = -1;
         a.bank_tail = -1;
         a.skip_tail = -1;
@@ -1318,7 +1326,7 @@ bool Engine::branch_activate(Path& p, Path* child) {
     close_last_activation(c);
 
     c.act_tail = new_act(p.act_tail, p.node, p.currentskips,
-                         recorded_e_offset(p.skipped_e_offset, e_offset));
+                         recorded_e_offset(p.skipped_e_offset, e_offset), e_offset);
     acts_[(size_t)c.act_tail].bank_tail = p.bank_tail;
     c.bank_tail = -1;
     acts_[(size_t)c.act_tail].skip_tail = p.skip_tail;
@@ -1895,6 +1903,7 @@ OutAct Engine::emit_act(const Act& a) {
     oa.act_node = a.act_node;
     oa.deact_edge = a.deact_edge;
     oa.e_offset = a.e_offset;
+    oa.own_fill_e_offset = a.own_fill_e_offset;
     oa.sq_begin = (int32_t)out_sqs_.size();
     for (size_t k = sq_scratch_.size(); k-- > 0;) {
         OutSq os;
@@ -2045,6 +2054,8 @@ void Engine::own_early_fill(const Variant& var, OutAct* next) {
         : shared.empty()                ? NO_DOUBLE
                                         : at_ready(fill_deadline_at(shared.front()));
     const double own = at_ready(edge(node(next->act_node).branch_edge).activation_fill_deadline_ms);
+    // With no own figure the leader's own-fill figure stays, as e_offset does.
+    if (has_value(own)) next->own_fill_e_offset = own;
     if (has_value(first_passed) || has_value(own)) {
         next->e_offset = recorded_e_offset(first_passed, own);
     } else if (var.skip_tail >= 0 || (int32_t)shared.size() != next->skip_end - next->skip_begin) {

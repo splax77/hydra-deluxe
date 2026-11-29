@@ -711,6 +711,13 @@ struct Activation {
     // passed that fill over (search/engine.cpp, branch_activate). The first
     // is e_offset. Empty on a hand-built activation.
     std::vector<double> skipped_fill_e_offsets;
+    // The e_offset (fill_e_offset) at the fill this activation activates on,
+    // as the search worked it out there (search/engine.cpp, branch_activate
+    // and the D38 rebuild own_early_fill). With no fill passed over it is
+    // e_offset; with one passed over, e_offset is that fill's figure and this
+    // is still the activation's own. Stamped at copy-out, never stored. Unset
+    // on a hand-built activation.
+    std::optional<double> own_fill_e_offset;
 
     // Fills passed over before this activation: one per stored fill.
     int skips() const { return static_cast<int>(skipped_fill_ticks.size()); }
