@@ -10,6 +10,7 @@
 #include "app/analysis.h"       // analyze_chart_file
 #include "app/config.h"         // Settings, kLegacyFillsFlag
 #include "app/ini_errors.h"     // parse_whole_number
+#include "app/path_view.h"      // activation_number
 #include "app/rules_file.h"     // load_tool_rules
 #include "core/backend_value.h" // after_sp_end
 #include "core/note_window.h"   // chord_times, squeeze_presses, transfer_side
@@ -118,10 +119,9 @@ FarTier far_tier(double effective_ms) {
 std::vector<FarActivation> far_squeezes(const Song& song, const Path& path, double reach_ms) {
     const ChordTimes chords = chord_times(song);
     std::vector<FarActivation> out;
-    int number = 0;
     for (const Activation& act : path.walk_activations()) {
         FarActivation fa;
-        fa.number = ++number;
+        fa.number = app::activation_number(out.size());
         fa.act_tick = act.timecode.ticks();
         fa.act_ms = act.timecode.ms();
         fa.deact_tick = act.deact_tick();

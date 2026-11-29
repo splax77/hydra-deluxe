@@ -283,6 +283,8 @@ std::optional<WindowRowView> early_fill_window_view(const Activation& act,
 
 }  // namespace
 
+int activation_number(size_t position) { return static_cast<int>(position) + 1; }
+
 // `record` is unused; the parameter stays so the callers keep their shape.
 ActivationsView build_activations(const Path& path, const HydraRecord& /*record*/,
                                   const SongTiming* timing, const ChordTimes& chords,
@@ -299,7 +301,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         std::string ntn = act.notationstr();
         std::string meas = format_measure(act.timecode);
         av.difficult = act.is_difficult();
-        av.number = static_cast<int>(view.acts.size()) + 1;
+        av.number = activation_number(view.acts.size());
         av.notation = ntn;
         av.measure = meas;
         av.sp_bars = act.sp_meter();
