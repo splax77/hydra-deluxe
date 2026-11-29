@@ -5,11 +5,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ch_test_child.h"
+#include "kit_session.h"
 #include "kit_tools.h"
 #include "play_message.h"
 #include "play_tools.h"
@@ -314,4 +317,55 @@ TEST_CASE("ch_kit_teardown with no kit agent attached tears nothing down and say
     // a running play on a live kit, which only the game can give.
     REQUIRE_FALSE(ch_host::play_running());
     CHECK(kit::teardown() == "no kit agent attached; nothing to tear down");
+}
+
+// ---- the one held kit agent ----------------------------------------------------------
+
+TEST_CASE("the kit owner readies a held agent on a checked setup reply and gives it back") {
+    // The setup reply is a kept one; its bindings are what kit_bindings reads
+    // back, and the agent is the real session on a real child.
+    const json setup = without_id(kept_payload_with("ls-e-run1", "kit-1-setup.jsonl", "maps"));
+    std::vector<std::pair<int, int>> expected;  // element id, action id
+    for (const json& m : setup.at("maps"))
+        for (const json& b : m.at("bindings"))
+            expected.emplace_back(b.at("element_id").get<int>(), b.at("action_id").get<int>());
+    REQUIRE_FALSE(expected.empty());
+
+    Child child;
+    const std::string dir = case_folder("kit_owner");
+    const std::string agent = built_agent(dir, "kit", reply_module({json::object(), json{{"pong", true}}}));
+    Lines out;
+    auto session =
+        std::make_unique<ch_host::LiveSession>(live_options(agent, join_folder(dir, "out.jsonl"), child, out));
+    session->start(kRunCap);
+
+    REQUIRE_FALSE(ch_host::kit_owner::held());
+    ch_host::kit_owner::hold(std::move(session));
+    CHECK(ch_host::kit_owner::held());
+    // Held is not ready: nothing but the setup and the teardown may send.
+    CHECK_FALSE(ch_host::kit_ready());
+    CHECK(ch_host::kit_bindings().empty());
+    CHECK_THROWS_AS(ch_host::kit_request(json{{"type", "ping"}}, kRunCap), ch_host::KitNotReady);
+
+    ch_host::kit_owner::mark_ready(setup);
+    CHECK(ch_host::kit_ready());
+    const std::vector<ch_host::KitBinding> bindings = ch_host::kit_bindings();
+    REQUIRE(bindings.size() == expected.size());
+    for (std::size_t i = 0; i < bindings.size(); ++i) {
+        CHECK(bindings[i].element_id == expected[i].first);
+        CHECK(bindings[i].action_id == expected[i].second);
+    }
+    const auto by_action = ch_host::kit_binding_for_action(expected.front().second);
+    REQUIRE(by_action.has_value());
+    CHECK(by_action->action_id == expected.front().second);
+    CHECK(ch_host::kit_request(json{{"type", "ping"}}, kRunCap) == json{{"pong", true}});
+
+    std::unique_ptr<ch_host::LiveSession> given_back = ch_host::kit_owner::release();
+    REQUIRE(given_back != nullptr);
+    CHECK_FALSE(ch_host::kit_owner::held());
+    CHECK_FALSE(ch_host::kit_ready());
+    CHECK(ch_host::kit_bindings().empty());
+    CHECK_THROWS_AS(ch_host::kit_request(json{{"type", "ping"}}, kRunCap), ch_host::KitNotReady);
+    CHECK(ch_host::kit_owner::release() == nullptr);
+    given_back->detach();
 }
