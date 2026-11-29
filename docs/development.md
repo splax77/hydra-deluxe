@@ -497,8 +497,8 @@ hit to appear. Each activation's entry carries `early_fill`: the engine's
 own figure for that fill (`e_offset_ms`, from
 `Activation::own_fill_e_offset`), whether it needs the early hit
 (`needs_early_hit`) and the chord on the ready tick (`ready_chord`). When it
-does, that chord's presses carry the rule `early_fill` and aim ahead of the
-fill's deadline. A press near a limit the game judges it by keeps a safety
+does, that chord's presses carry the rule `early_fill`, with their aim and
+band in the file like any other press. A press near a limit the game judges it by keeps a safety
 margin past that limit. `--margin N` sets it in whole played ms; without the
 flag it is `kDefaultMarginMs`, and the file's top level records the margin
 the schedule applied as `margin_ms`. Which presses carry the margin, where an
