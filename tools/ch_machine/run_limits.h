@@ -25,6 +25,10 @@ public:
     // it is missing or is not that kind of value.
     double number(const std::string& name) const;
     std::vector<std::string> names(const std::string& name) const;
+    // A number whose unit is "s", for the host's caps (tools/ch_host/waits.h).
+    double seconds(const std::string& name) const;
+    // A whole number, such as the game's range for a setting.
+    long long whole(const std::string& name) const;
 
     const std::string& path() const { return path_; }
 

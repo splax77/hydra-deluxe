@@ -3,11 +3,11 @@
 // launch.cpp starts a program minimized and not active, so the user's window
 // stays in front (Safety rule S6 on docs/agents/clone-hero-mcp.md).
 // foreground.cpp counts how often the game's window came to the front anyway;
-// the count is information only. recorder_link.cpp starts and ends the
-// machine recorder, ch_machine.exe (Safety rule S2).
+// the count is information only. ch_machine's recorder_link.cpp starts and
+// ends the machine recorder, ch_machine.exe (Safety rule S2).
 //
-// Port of the launch half of tools/ch_mcp/bot_run.py, of foreground.py and of
-// recorder_link.py (task NP-CH1-H1).
+// Port of the launch half of tools/ch_mcp/bot_run.py and of foreground.py
+// (task NP-CH1-H1).
 
 #pragma once
 
@@ -15,6 +15,9 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "quiet.h"
+#include "recorder_link.h"
 
 namespace ch_host {
 
@@ -68,39 +71,10 @@ private:
     std::unique_ptr<State> state_;
 };
 
-// The machine recorder beside a run (recorder_link.cpp). One at a time.
-class RecorderLink {
-public:
-    RecorderLink();
-    ~RecorderLink();
-
-    // Start ch_machine.exe on a new folder machine-N under `session_dir`, not
-    // waiting for it. One still running is stopped first. Returns the lines
-    // for the reply; throws what the start threw.
-    std::vector<std::string> start(const std::string& session_dir, unsigned long worker_pid,
-                                   double run_cap_s);
-    // Write one line to the recorder's stdin; the reply line when that failed.
-    std::optional<std::string> send(const std::string& line);
-    bool running() const;
-    // Close its stdin, wait RECORDER_EXIT_CAP_S, then terminate it and wait
-    // once more. The reply line, or nullopt when there was none.
-    std::optional<std::string> stop();
-    // The recorder's state, for ch_status and ch_open_items.
-    std::string line() const;
-
-private:
-    struct State;
-    std::unique_ptr<State> state_;
-};
-
-// The quiet check is R1's library (tools/ch_host/quiet.cpp on claude/ch1-r1),
-// not written yet. This declaration is what ch_start calls; R1's header
-// replaces it when it lands.
-struct QuietReport {
-    bool quiet = false;
-    std::vector<std::string> lines;  // the report's lines, put first in the reply
-    std::string refusal;             // the refusal text when not quiet
-};
-QuietReport quiet_report();
+// The machine recorder beside a run is ch_machine::RecorderLink
+// (tools/ch_machine/recorder_link.h), and the quiet check ch_start runs first
+// is ch_machine::quiet_report (tools/ch_machine/quiet.h).
+using ch_machine::QuietReport;
+using ch_machine::RecorderLink;
 
 }  // namespace ch_host

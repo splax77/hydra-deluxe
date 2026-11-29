@@ -17,6 +17,7 @@
 #include "game_files.h"
 #include "json.hpp"
 #include "launch.h"
+#include "run_limits.h"
 #include "waits.h"
 
 namespace fs = std::filesystem;
@@ -111,8 +112,7 @@ struct ScratchKey {
 };
 
 long long limit_value(const char* name) {
-    const nlohmann::json limits = nlohmann::json::parse(read_file(fs::u8path(ch_host::run_limits_path())));
-    return limits.at("limits").at(name).at("value").get<long long>();
+    return ch_machine::RunLimits::load(ch_host::run_limits_path()).whole(name);
 }
 
 }  // namespace

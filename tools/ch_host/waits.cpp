@@ -7,7 +7,7 @@
 #include <thread>
 
 #include "core/winstr.h"
-#include "json.hpp"
+#include "run_limits.h"
 
 namespace ch_host {
 
@@ -27,25 +27,12 @@ std::chrono::milliseconds Cap::duration() const {
 }
 
 std::string run_limits_path() {
-    return hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), "run_limits.json");
+    return hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), ch_machine::kRunLimitsFile);
 }
 
 Cap read_cap(const std::string& path, std::string_view name) {
     const std::string key(name);
-    nlohmann::json doc;
-    try {
-        doc = nlohmann::json::parse(hydra::read_file_text(path));
-    } catch (const std::exception& e) {
-        throw std::runtime_error(path + " could not be read for " + key + ": " + e.what());
-    }
-    const nlohmann::json* limits = doc.contains("limits") ? &doc["limits"] : nullptr;
-    if (!limits || !limits->is_object() || !limits->contains(key))
-        throw std::runtime_error(path + " holds no limit named " + key);
-    const nlohmann::json& row = (*limits)[key];
-    if (!row.is_object() || !row.contains("value") || !row["value"].is_number() ||
-        row.value("unit", std::string()) != "s")
-        throw std::runtime_error(path + ": " + key + " is not a number in seconds");
-    return Cap{key, row["value"].get<double>()};
+    return Cap{key, ch_machine::RunLimits::load(path).seconds(key)};
 }
 
 Cap cap(std::string_view name) { return read_cap(run_limits_path(), name); }

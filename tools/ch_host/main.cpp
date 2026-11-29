@@ -4,22 +4,22 @@
 // main.cpp holds no tool of the game. It runs every ToolFile linked into the
 // exe (tools.h), adds ch_open_items, which the front's ch_reload asks before
 // it swaps workers, and serves. The tool files are H1's, H2's and P1's.
+//
+// Given a command first (play-message or dry-run, play_message.h), it runs
+// that command instead and never serves.
 
 #include <exception>
 #include <string>
 #include <vector>
 
+#include "core/winstr.h"
 #include "mcp_server.h"
+#include "play_message.h"
 #include "tools.h"
 
 namespace ch_host {
 
 namespace {
-
-std::vector<const ToolFile*>& linked_files() {
-    static std::vector<const ToolFile*> files;
-    return files;
-}
 
 // ch_open_items' words for "nothing is open". front.cpp reads the same
 // words; any other reply counts as something open, so a changed word refuses
@@ -28,26 +28,15 @@ constexpr const char* kNothingOpen = "nothing open";
 
 }  // namespace
 
-void Registry::add_tool(mcp::Tool tool) { server_.add_tool(std::move(tool)); }
-
-void Registry::add_open_items(OpenItemsReader reader) { readers_.push_back(std::move(reader)); }
-
-std::vector<std::string> Registry::open_items() const {
-    std::vector<std::string> lines;
-    for (const OpenItemsReader& reader : readers_)
-        for (std::string& line : reader()) lines.push_back(std::move(line));
-    return lines;
-}
-
-ToolFile::ToolFile(const char* file_name, Add file_add) : name(file_name), add(file_add) {
-    linked_files().push_back(this);
-}
-
-const std::vector<const ToolFile*>& tool_files() { return linked_files(); }
-
 }  // namespace ch_host
 
 int main() {
+    const std::vector<std::string> argv = hydra::utf8_argv();
+    if (argv.size() >= 2 && (argv[1] == "play-message" || argv[1] == "dry-run")) {
+        const std::vector<std::string> rest(argv.begin() + 2, argv.end());
+        return argv[1] == "play-message" ? ch_host::play_message_command(rest) : ch_host::dry_run_command(rest);
+    }
+
     // The instructions are the Python worker's (tools/ch_mcp/server.py,
     // build_server), carried as they are until the switch-over changes them.
     mcp::Server server(

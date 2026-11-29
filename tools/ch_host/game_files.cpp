@@ -16,6 +16,7 @@
 #include "app/launch_program.h"
 #include "core/winstr.h"
 #include "json.hpp"
+#include "run_limits.h"
 #include "tools.h"
 #include "waits.h"
 
@@ -169,16 +170,9 @@ void set_game_setting(const std::string& path, const std::string& key, const std
 namespace {
 
 // A whole-number limit from run_limits.json, such as the game's range for a
-// setting. waits.h's read_cap reads only seconds, so this reads its own.
+// setting.
 long long count_limit(const std::string& name) {
-    const std::string path = run_limits_path();
-    const nlohmann::json limits = nlohmann::json::parse(read_bytes(path));
-    const nlohmann::json* entry = limits.contains("limits") && limits["limits"].contains(name)
-                                      ? &limits["limits"][name]
-                                      : nullptr;
-    if (entry == nullptr || !entry->contains("value") || !(*entry)["value"].is_number_integer())
-        throw std::runtime_error(path + " has no whole-number " + name);
-    return (*entry)["value"].get<long long>();
+    return ch_machine::RunLimits::load(run_limits_path()).whole(name);
 }
 
 }  // namespace
@@ -355,9 +349,7 @@ std::string stats_text(const std::string& path) {
     return out.str();
 }
 
-// The tool registration. tools.h's ToolFile is defined in main.cpp, which
-// ch_host_tests does not link, so the test build leaves this part out.
-#ifndef CH_HOST_TESTS
+// The tool registration (tools.h).
 namespace {
 
 // The last stats copy ch_wait_stats made. ch_wait_stats is not built yet
@@ -388,6 +380,5 @@ const ch_host::ToolFile kFile("game_files", [](ch_host::Registry& r) {
 });
 
 }  // namespace
-#endif  // CH_HOST_TESTS
 
 }  // namespace ch_host::game_files

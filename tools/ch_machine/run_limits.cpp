@@ -41,6 +41,22 @@ double RunLimits::number(const std::string& name) const {
     return v.get<double>();
 }
 
+double RunLimits::seconds(const std::string& name) const {
+    const double v = number(name);  // throws first when the entry is missing
+    const nlohmann::json& entry = *limits_.find(name);
+    const auto unit = entry.find("unit");
+    if (unit == entry.end() || !unit->is_string() || unit->get<std::string>() != "s")
+        throw std::runtime_error(path_ + ": entry \"" + name + "\" is not a number in seconds");
+    return v;
+}
+
+long long RunLimits::whole(const std::string& name) const {
+    const nlohmann::json& v = value(name);
+    if (!v.is_number_integer())
+        throw std::runtime_error(path_ + ": entry \"" + name + "\" is not a whole number");
+    return v.get<long long>();
+}
+
 std::vector<std::string> RunLimits::names(const std::string& name) const {
     const nlohmann::json& v = value(name);
     std::vector<std::string> out;
