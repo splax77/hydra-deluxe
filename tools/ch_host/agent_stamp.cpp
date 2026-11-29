@@ -272,8 +272,7 @@ std::string write_stamp(const std::string& js_path) {
     const nlohmann::json stamp = make_stamp(js_path);
     const std::string path = stamp_path(js_path);
     // Two-space indent, keys sorted, non-ASCII escaped and one closing
-    // newline: the text build_stamp.py writes with json.dump(indent=2,
-    // sort_keys=True).
+    // newline.
     std::ofstream f(hydra::os_path(path), std::ios::binary | std::ios::trunc);
     f << stamp.dump(2, ' ', true) << "\n";
     f.close();

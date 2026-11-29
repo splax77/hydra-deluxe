@@ -4,6 +4,8 @@
 // this test exe, with a small agent the test writes and loads into it. The
 // agents send messages kept from real runs under testdata/ch_runs; a script
 // the test loads is input for the real code, never a stand-in for Frida.
+// The write-stamp cases attach to nothing: they run the real ch_host.exe's
+// write-stamp command on an agent the test lays out.
 
 #include <cstdlib>
 #include <cstring>
@@ -15,6 +17,7 @@
 #include <vector>
 
 #include "ch_test_child.h"
+#include "core/strutil.h"
 
 using namespace ch_host;
 using namespace ch_test;
@@ -286,6 +289,64 @@ TEST_CASE("a stale or missing agent is refused before attaching") {
           EndReason::refused_agent);
     CHECK(out2.lines == std::vector<std::string>{*missing});
     CHECK_FALSE(fs::exists(hydra::os_path(log)));
+}
+
+namespace {
+
+// `ch_host.exe write-stamp` with `args`, as the agent build scripts in
+// tools/ch_mcp/agent/package.json run it.
+hydra::app::ProgramOutput run_write_stamp(const std::vector<std::string>& args) {
+    REQUIRE_MESSAGE(fs::exists(os_path(std::string(CH_HOST_EXE))), "ch_host is not built: " << CH_HOST_EXE);
+    std::vector<std::wstring> wide = {L"write-stamp"};
+    for (const std::string& a : args) wide.push_back(hydra::utf8_to_wide(a));
+    return hydra::app::run_program(hydra::win32_path(std::string(CH_HOST_EXE)), wide, true);
+}
+
+}  // namespace
+
+TEST_CASE("ch_host write-stamp writes the stamp check_agent accepts") {
+    // A copy of a real agent source in a bundle laid out as frida-compile
+    // lays one out. The stamp built_agent wrote is removed, so the only stamp
+    // check_agent can read is the one the command writes.
+    const std::string dir = case_folder("write_stamp_command");
+    const std::string agent = built_agent(dir, "clock", replay_module({}, true));
+    write_session_text(join_folder(dir, "clock.ts"), hydra::read_file_text(real_agent_file("clock.ts")));
+    fs::remove(os_path(stamp_path(agent)));
+    REQUIRE(check_agent(agent).has_value());
+
+    const hydra::app::ProgramOutput r = run_write_stamp({agent});
+    INFO("ch_host write-stamp printed: " << r.out);
+    CHECK(r.exit_code == 0);
+    CHECK(line_holds(r.out, stamp_path(agent)));
+    CHECK_FALSE(check_agent(agent).has_value());
+
+    // The stamp covers the source: an edit after it was written makes the
+    // agent stale, naming the edited file.
+    {
+        std::ofstream f(os_path(join_folder(dir, "clock.ts")), std::ios::binary | std::ios::app);
+        f << "// an edit after the stamp\n";
+    }
+    const std::optional<std::string> stale = check_agent(agent);
+    REQUIRE(stale.has_value());
+    CHECK(line_holds(*stale, "clock.ts"));
+}
+
+TEST_CASE("ch_host write-stamp refuses a missing agent and a wrong argument count") {
+    const std::string dir = case_folder("write_stamp_refusal");
+    const std::string missing = join_folder(dir, "clock.js");
+    const hydra::app::ProgramOutput gone = run_write_stamp({missing});
+    INFO("ch_host write-stamp printed: " << gone.out);
+    CHECK(gone.exit_code == 2);
+    CHECK(hydra::starts_with(gone.out, "refused: "));
+    CHECK(line_holds(gone.out, missing));
+    CHECK_FALSE(fs::exists(os_path(stamp_path(missing))));
+
+    for (const std::vector<std::string>& args : {std::vector<std::string>{}, std::vector<std::string>{missing, missing}}) {
+        const hydra::app::ProgramOutput r = run_write_stamp(args);
+        INFO("ch_host write-stamp printed: " << r.out);
+        CHECK(r.exit_code == 2);
+        CHECK(hydra::starts_with(r.out, "refused: "));
+    }
 }
 
 // ---- LiveAgentTest -------------------------------------------------------------

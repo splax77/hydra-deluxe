@@ -5,13 +5,15 @@
 // exe (tools.h), adds ch_open_items, which the front's ch_reload asks before
 // it swaps workers, and serves. The tool files are H1's, H2's and P1's.
 //
-// Given a command first (play-message or dry-run, play_message.h), it runs
-// that command instead and never serves.
+// Given a command first (play-message or dry-run, play_message.h, or
+// write-stamp, agent_stamp.h), it runs that command instead and never serves.
 
+#include <cstdio>
 #include <exception>
 #include <string>
 #include <vector>
 
+#include "agent_stamp.h"
 #include "core/winstr.h"
 #include "mcp_server.h"
 #include "play_message.h"
@@ -26,6 +28,22 @@ namespace {
 // a reload instead of letting one through.
 constexpr const char* kNothingOpen = "nothing open";
 
+// `ch_host write-stamp <agent .js>`: writes the build stamp beside a just-built
+// agent (write_stamp). The agent build scripts in tools/ch_mcp/agent/package.json
+// run it after each frida-compile. Prints the stamp's path and exits 0, or
+// prints a refusal line and exits 2, as play-message does.
+int write_stamp_command(const std::vector<std::string>& args) {
+    try {
+        if (args.size() != 1) throw StampError("give one argument, the built agent .js to stamp");
+        const std::string path = write_stamp(args[0]);
+        std::printf("build stamp: %s\n", path.c_str());
+        return 0;
+    } catch (const std::exception& e) {
+        std::printf("%s\n", refusal_line(std::string("build stamp not written: ") + e.what()).c_str());
+        return 2;
+    }
+}
+
 }  // namespace
 
 }  // namespace ch_host
@@ -36,6 +54,8 @@ int main() {
         const std::vector<std::string> rest(argv.begin() + 2, argv.end());
         return argv[1] == "play-message" ? ch_host::play_message_command(rest) : ch_host::dry_run_command(rest);
     }
+    if (argv.size() >= 2 && argv[1] == "write-stamp")
+        return ch_host::write_stamp_command(std::vector<std::string>(argv.begin() + 2, argv.end()));
 
     // The instructions are the Python worker's (tools/ch_mcp/server.py (removed; git show b205e16ed:tools/ch_mcp/server.py),
     // build_server), carried as they are until the switch-over changes them.
