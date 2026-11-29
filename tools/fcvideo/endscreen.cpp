@@ -1,37 +1,16 @@
 #include "endscreen.h"
 
-#include "win_include.h"
-
 #include <sstream>
 #include <string_view>
 #include <stdexcept>
 
-#include "app/launch_program.h"
 #include "core/strutil.h"
 #include "core/winstr.h"
+#include "ocr.h"  // run_winocr, powershell_path_arg
 
 namespace fcvideo {
 
 namespace {
-
-// Windows PowerShell, which carries the Windows Runtime types winocr.ps1
-// loads; PowerShell 7 does not.
-std::wstring windows_powershell() {
-    wchar_t sys[MAX_PATH];
-    UINT n = GetSystemDirectoryW(sys, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) throw std::runtime_error("could not find the Windows system folder");
-    return std::wstring(sys, n) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
-}
-
-// A path inside a PowerShell single-quoted string: each quote doubled.
-std::wstring ps_single_quoted(const std::wstring& s) {
-    std::wstring out = L"'";
-    for (wchar_t ch : s) {
-        out += ch;
-        if (ch == L'\'') out += L'\'';
-    }
-    return out + L"'";
-}
 
 std::string trim_line_end(std::string s) {
     while (!s.empty() && (s.back() == '\r' || s.back() == '\n')) s.pop_back();
@@ -40,22 +19,30 @@ std::string trim_line_end(std::string s) {
 
 }  // namespace
 
+std::vector<std::string> split_output_lines(const std::string& output) {
+    std::vector<std::string> lines;
+    std::istringstream in(output);
+    std::string line;
+    while (std::getline(in, line)) lines.push_back(trim_line_end(line));
+    return lines;
+}
+
+std::string join_output_words(const std::vector<std::string>& lines) {
+    std::string said;
+    for (const std::string& l : lines) {
+        if (l.empty()) continue;
+        if (!said.empty()) said += " ";
+        said += l;
+    }
+    return said;
+}
+
 EndScreen parse_winocr_output(const std::string& image, const std::string& output, unsigned long exit_code) {
     EndScreen e;
     e.image = image;
-    std::vector<std::string> lines;
-    {
-        std::istringstream in(output);
-        std::string line;
-        while (std::getline(in, line)) lines.push_back(trim_line_end(line));
-    }
+    const std::vector<std::string> lines = split_output_lines(output);
     if (exit_code != 0) {
-        std::string said;
-        for (const std::string& l : lines) {
-            if (l.empty()) continue;
-            if (!said.empty()) said += " ";
-            said += l;
-        }
+        const std::string said = join_output_words(lines);
         e.unread_reason = "winocr.ps1 exited " + std::to_string(exit_code) + (said.empty() ? "" : ": " + said);
         return e;
     }
@@ -104,21 +91,9 @@ EndScreen parse_winocr_output(const std::string& image, const std::string& outpu
 EndScreen read_end_screen(const std::string& script, const std::string& image) {
     if (!hydra::file_exists_utf8(script)) throw std::runtime_error("winocr.ps1 not found: " + script);
     if (!hydra::file_exists_utf8(image)) throw std::runtime_error("end-screen frame not found: " + image);
-    // The script prints through Write-Host; the output encoding is set to UTF-8
-    // first so a line with a non-ASCII letter comes through whole.
-    // PowerShell takes a path as the shell does, so a long one goes in its
-    // short form (shell_path).
-    const std::wstring script_arg = hydra::shell_path(hydra::win32_path(script));
-    const std::wstring image_arg = hydra::shell_path(hydra::win32_path(image));
-    if (script_arg.empty() || image_arg.empty())
-        throw std::runtime_error("path too long for PowerShell: " + (script_arg.empty() ? script : image));
-    std::wstring command = L"[Console]::OutputEncoding = [Text.Encoding]::UTF8; & " + ps_single_quoted(script_arg) +
-                           L" -Path " + ps_single_quoted(image_arg) + L"; exit $LASTEXITCODE";
-    // The script's error text and its printed lines come back as one stream, so
-    // a failing script's own words reach unread_reason.
-    const hydra::app::ProgramOutput c = hydra::app::run_program(
-        windows_powershell(), {L"-NoProfile", L"-NonInteractive", L"-ExecutionPolicy", L"Bypass", L"-Command", command},
-        true);
+    const std::wstring image_arg = powershell_path_arg(image);
+    if (image_arg.empty()) throw std::runtime_error("path too long for PowerShell: " + image);
+    const hydra::app::ProgramOutput c = run_winocr(script, L"-Path " + image_arg);
     return parse_winocr_output(image, c.out, c.exit_code);
 }
 

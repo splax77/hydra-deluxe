@@ -1101,7 +1101,12 @@ add_library(hydra_fcvideo_lib STATIC
     tools/fcvideo/hud.cpp
     tools/fcvideo/endscreen.cpp
     tools/fcvideo/report.cpp
-    tools/fcvideo/album.cpp)
+    tools/fcvideo/album.cpp
+    tools/fcvideo/glyphs.cpp
+    tools/fcvideo/learn.cpp
+    tools/fcvideo/ocr.cpp
+    tools/fcvideo/boxes.cpp
+    tools/fcvideo/discsearch.cpp)
 target_include_directories(hydra_fcvideo_lib PRIVATE tools/fcvideo third_party/stb PUBLIC third_party/json)
 target_link_libraries(hydra_fcvideo_lib PUBLIC hydra_platform PRIVATE hydra_warnings)
 target_link_libraries(hydra_tests PRIVATE hydra_fcvideo_lib)
@@ -1187,7 +1192,7 @@ target_compile_definitions(hydra_tests PRIVATE
 # as JSON, so this stays out of hydra_app, and core/ stays free of the JSON
 # library.
 add_library(hydra_replay_json STATIC tools/replay_json.cpp tools/replay_schedule.cpp
-    tools/replay_find.cpp tools/replay_far.cpp tools/replay_ch_compare.cpp)
+    tools/replay_find.cpp tools/replay_far.cpp tools/replay_video.cpp tools/replay_ch_compare.cpp)
 target_include_directories(hydra_replay_json PUBLIC tools third_party/json)
 target_link_libraries(hydra_replay_json PUBLIC hydra_app PRIVATE hydra_warnings)
 target_link_libraries(hydra_replay PRIVATE hydra_replay_json)

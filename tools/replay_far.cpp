@@ -8,7 +8,7 @@
 #include <utility>
 
 #include "app/analysis.h"       // analyze_chart_file
-#include "app/config.h"         // Settings, kLegacyFillsFlag
+#include "app/config.h"         // Settings
 #include "app/ini_errors.h"     // parse_whole_number
 #include "app/path_view.h"      // activation_number
 #include "app/rules_file.h"     // load_tool_rules
@@ -16,6 +16,7 @@
 #include "core/note_window.h"   // chord_times, squeeze_presses, transfer_side
 #include "core/squeeze_split.h" // SqueezeGeometry, equal_room_lead_ms, anchor_goes_early
 #include "core/unknown_option.h"
+#include "replay_args.h"         // take_shared_switch
 
 namespace hydra {
 
@@ -191,14 +192,7 @@ int run_far(const std::vector<std::string>& args, const EmitJson& emit) {
     double reach_ms = kDefaultFarReachMs;
     for (size_t i = 2; i < args.size(); ++i) {
         const std::string& k = args[i];
-        if (k == "--pretty") {
-            pretty = true;
-            continue;
-        }
-        if (k == app::kLegacyFillsFlag) {
-            legacy_fills = true;
-            continue;
-        }
+        if (take_shared_switch(k, pretty, legacy_fills)) continue;
         if (k != "--chart" && k != "--index" && k != "--reach" && k != "--rules" && k != "--out") {
             std::fprintf(stderr, "%s\n%s", unknown_option_line(k).c_str(), far_usage());
             return 2;
