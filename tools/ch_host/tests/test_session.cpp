@@ -190,7 +190,7 @@ public:
         exe_ = join_folder(hydra::parent_folder(self), hydra::wide_to_utf8(kChildExeName));
         std::error_code ec;
         fs::copy_file(os_path(self), os_path(exe_), fs::copy_options::overwrite_existing, ec);
-        REQUIRE_MESSAGE(session_file_there(exe_), std::string("copying the test exe to ") + exe_ + " failed");
+        REQUIRE_MESSAGE(session_file_there(exe_), (std::string("copying the test exe to ") + exe_ + " failed"));
 
         SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
         HANDLE in_read = nullptr, out_write = nullptr;
@@ -215,7 +215,7 @@ public:
         // How long a new child gets to say it is ready: the cap a new worker
         // gets to answer, the nearest process start run_limits.json holds.
         const WaitResult ready = wait_capped(limit("WORKER_START_CAP_S"), [this] { return said_ready(); }, &woken_);
-        REQUIRE_MESSAGE(!ready.capped(), std::string("the child never said it was ready: ") + ready.cap_line());
+        REQUIRE_MESSAGE(!ready.capped(), (std::string("the child never said it was ready: ") + ready.cap_line()));
     }
 
     ~Child() {
