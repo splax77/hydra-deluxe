@@ -56,13 +56,15 @@ struct Binding {
     int action_id = 0;
 };
 
-// The bindings of a setup reply (kit.ts's setup, its `bindings` list), in
-// the reply's order. Throws PlayRefused when the reply holds none.
+// The bindings of a setup reply (kit.ts's setup: a `maps` list, each map
+// with its `enabled` flag and its `bindings` list), from the enabled maps
+// only, in the reply's order. Throws PlayRefused when no enabled map holds
+// one.
 std::vector<Binding> setup_bindings(const nlohmann::json& setup_reply);
 
 // The setup reply in a kit log (the JSON lines a LiveSession writes): the
-// first `send` payload that holds `bindings`. Throws PlayRefused naming the
-// log when it holds none.
+// first `send` payload whose `maps` list holds a map with bindings. Throws
+// PlayRefused naming the log when it holds none.
 nlohmann::json setup_reply_in_kit_log(const std::string& kit_log);
 
 // The pad path the kit agent's play reply says it found (kit.ts answers a

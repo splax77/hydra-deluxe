@@ -110,20 +110,40 @@ const json& kit_fact(const json& facts, std::string_view name) {
 
 // ---- the kit agent's read-back -----------------------------------------------
 
+namespace {
+
+// Whether a setup reply's `maps` list holds at least one map with a
+// `bindings` list: the shape kit.ts's setup answers with.
+bool has_mapped_bindings(const json& reply) {
+    if (!reply.contains("maps") || !reply["maps"].is_array()) return false;
+    for (const json& m : reply["maps"])
+        if (m.is_object() && m.contains("bindings") && m["bindings"].is_array()) return true;
+    return false;
+}
+
+}  // namespace
+
 std::vector<Binding> setup_bindings(const json& setup_reply) {
-    if (!setup_reply.contains("bindings") || !setup_reply["bindings"].is_array() || setup_reply["bindings"].empty())
-        throw PlayRefused("the kit agent's setup reply holds no bindings; run ch_kit_setup again");
+    // Only an enabled map's bindings fire in the game, so only they count, as
+    // kit_tools.py's binding_problems counts them.
     std::vector<Binding> out;
-    for (const json& b : setup_reply["bindings"])
-        out.push_back({whole(b.value("element_id", json()), "a binding's element_id"),
-                       whole(b.value("action_id", json()), "a binding's action_id")});
+    if (setup_reply.contains("maps") && setup_reply["maps"].is_array())
+        for (const json& m : setup_reply["maps"]) {
+            if (!m.is_object() || m.value("enabled", json()) != json(true)) continue;
+            if (!m.contains("bindings") || !m["bindings"].is_array()) continue;
+            for (const json& b : m["bindings"])
+                out.push_back({whole(b.value("element_id", json()), "a binding's element_id"),
+                               whole(b.value("action_id", json()), "a binding's action_id")});
+        }
+    if (out.empty())
+        throw PlayRefused("the kit agent's setup reply holds no enabled map with bindings; run ch_kit_setup again");
     return out;
 }
 
 json setup_reply_in_kit_log(const std::string& kit_log) {
     json found;
     if (!each_payload(kit_log, [&](const json& p) {
-            if (!p.contains("bindings")) return false;
+            if (!has_mapped_bindings(p)) return false;
             found = p;
             return true;
         }))
