@@ -103,7 +103,7 @@ TEST_CASE("a gap counts only when it is longer than the threshold") {
 TEST_CASE("the watch's CSV reads back as the rows it wrote") {
     const std::vector<sp::WatchRow> rows = rows_r1();
     const fs::path dir = fs::temp_directory_path() / "ch_host_sp_tools";
-    fs::create_directories(dir);
+    fs::create_directories(hydra::os_path(dir));
     const std::string path = hydra::wide_to_utf8((dir / "round_trip.csv").wstring());
     {
         std::FILE* f = hydra::fopen_utf8(path, L"wb");

@@ -626,7 +626,7 @@ std::string watch_start(const json& args) {
                                : "run cap: " + g_text(cap_s) + " s (default; no song length for " + *song_folder + ")";
     }
     std::string csv_path;
-    const bool absolute = out && std::filesystem::path(hydra::utf8_to_wide(*out)).is_absolute();
+    const bool absolute = out && hydra::os_path(*out).is_absolute();
     if (!absolute) {
         const std::optional<std::string> dir = run_state::session_dir();
         if (!dir) {
