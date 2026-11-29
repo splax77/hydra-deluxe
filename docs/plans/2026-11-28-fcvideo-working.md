@@ -110,10 +110,12 @@ The brief gave no new scout map. These rows are the parent plan's, copied for th
 | T4: Which boxes are tried, and in what order? | `layout_candidates` (`tools/fcvideo/hud.h:51`) for the presets. The order across `--roi`, presets and the search has no code yet. Tool-owned under answer 2. | "every entry whose size matches exactly, as written; then every entry of the same shape" | found for the presets; none for the order, task FB1 builds it |
 | T5: Which part of the picture is searched for the score box, and how strong must a pixel be to count? | `score_activity`, `box_from_activity` (`tools/fcvideo/hud.h:113`, `:118`). The region and the cutoff have no value. Tool-owned under answer 2. | "The smallest rectangle holding every pixel whose strength is at least `fraction` of the map's strongest" | found for the functions; rules R6 and R7 say how the two settings are handled |
 | T6: Which song time does a video frame show? | None yet. `Alignment::offset_ms` (`tools/fcvideo/align.h:35`) holds the offset. Tool-owned under answer 2: a fact about the file. | README lines 679 to 681 | none; task FW1 builds it |
-| M9: At which song times does the multiplier disc's number change, so the disc box can be found? | Not searched. A planner may not fill a row. | | task SM1 |
-| M10: Until what song time is the on-screen score certain to hold no Star Power points, so the score-box search knows where to stop? | Not searched. | | task SM1 |
+| M9: At which song times does the multiplier disc's number change, so the disc box can be found? | `ReplayChord::multiplier_shown` (`src/core/replay.h:209`), set by `shown_multiplier` (`src/core/timing.h:63`); `hydra_replay score` writes it and each chord's `ms` (`tools/replay.cpp:493`, `:507`). The number changes at the `ms` of each chord whose `multiplier_shown` differs from the chord before. | `src/core/timing.h:60-61` "The multiplier the game's disc shows for a chord: its combo multiplier, times kStarPowerMultiplier when Star Power pays the chord."; `src/core/replay.h:206-208` "It is Hydra's figure, not a claim about what the game's disc reads on a chord hit just after SP ends." | found (SM1). The second quote is why FS1 uses only changes before the first chord Star Power pays (row M10), where no Star Power end is near. |
+| M10: Until what song time is the on-screen score certain to hold no Star Power points, so the score-box search knows where to stop? | `ReplayChord::in_sp` (`src/core/replay.h:205`), written per chord by `hydra_replay score` (`tools/replay.cpp:503`). The time is the `ms` of the first chord with `in_sp` true, in a score file made with a path. | `src/core/replay.h:202-204` "Star Power paid this chord something: at least one window's core::paid_by_sp is true for it" | found (SM1), for a score file made with `--path`. A score file made with no path has no such chord. |
 
-M9 and M10 are the same kind of question as M8: a number Hydra wrote, used inside the walled tool to find pixels. The README's own answers are in rows P21 and P22. They are not copied into a task. SM1 says who owns each, the way SM0 did for M8.
+SM1's two rows came from one read-only scout, each re-read by a second scout that tried to refute it; both were confirmed. M9 and M10 are the same kind of question as M8: a number Hydra wrote, used inside the walled tool to find pixels.
+
+Which path's score file `read` takes is the README's rule, line 86: "By default the pass stops where Hydra's optimal path makes its first activation". So the chain makes the score file with `hydra_replay score --path 0`, the best path (row V-O12). A run whose player activated earlier than that path gives a stretch with doubled scores in it; the stage's message names `--probe-until`, which overrides the time.
 
 ## The rules
 
@@ -256,11 +258,18 @@ Acceptance, using the real `tools/fcvideo/data/layouts.json`:
 
 ### FS1: find the disc box by behaviour
 
-One executor. Waits for: SM1's row M9 with an owner, or the user's answer if it is `none`. Owns `tools/fcvideo/discsearch.h`, `tools/fcvideo/discsearch.cpp` (new) and `tests/test_fcvideo_discsearch.cpp` (new). Builds rule R11.
+One executor. Waits for: SM1's row M9 with an owner (found), and FG1 for `cut_glyphs`. Owns `tools/fcvideo/discsearch.h`, `tools/fcvideo/discsearch.cpp` (new) and `tests/test_fcvideo_discsearch.cpp` (new). Builds rule R11.
 
 Until this task lands, the disc box comes from a preset or from `--roi disc=`. A run with neither marks the disc stage failed, naming `--roi disc=` and row M9, and reads the score anyway.
 
-Acceptance: written when M9's row exists, because the test's expected values come from the owner that row names, called in the test. The task is not dispatched before then.
+It reads the change times from the score file (row M9), keeping only those before the first chord Star Power pays (row M10). Then, over the teaching stretch, it finds the part of the picture whose pixels change at those times and sit still between them, the way `score_activity` does for the score box. A disc box it finds must also read as one glyph or two (rule R2, with FG1's `cut_glyphs`).
+
+Acceptance:
+
+- The change-time list, on the score file the test makes with `hydra_replay`'s own writer from a chart in `testdata/input` with `--path 0`, equals the `ms` of every chord whose `multiplier_shown` differs from the chord before, up to the first chord whose `in_sp` is true. The test works that list out from the engine's replay rows, called in the test. It fails if a change is missed, a Star Power change is let in, or the list runs past the first paid chord.
+- A score file with no paid chord gives every change and says so; a score file with no change gives an empty list, and the search then marks the disc stage failed naming `--roi disc=`. Nothing throws.
+- Finding the box in real frames has no test, because it needs a video. Its check is RD1, on the stream layout no preset covers.
+- The reviewer greps the task's files for number literals and reads each hit (R12), and for `refs.json`, `ytdl`, `source_video`, `.mkv`, `.webm` and `.mp4` (S5).
 
 ### VC1a: `hydra_replay video-check`, the part that needs no answer
 
