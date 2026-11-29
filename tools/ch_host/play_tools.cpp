@@ -1219,7 +1219,8 @@ std::string schedule_chart_folder(const json& schedule, const std::string& sched
                           " names no chart, so the song it is for is unknown; make it again with hydra_replay "
                           "schedule; nothing started");
     const std::string text = chart.get<std::string>();
-    const std::filesystem::path path(hydra::utf8_to_wide(text));
+    // Read as given: os_path would make a relative path full first.
+    const std::filesystem::path path = std::filesystem::u8path(text);
     if (!path.is_absolute())
         throw PlayRefused("refused: " + schedule_path + " names its chart by the relative path " + text +
                           ", so the song folder it is for is unknown; make it again with an absolute --chart; "

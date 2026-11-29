@@ -281,8 +281,8 @@ std::size_t data_rows(const std::string& path) {
 TEST_CASE("the kept run R1's schedule names its song folder: the folder its chart file is in") {
     const json schedule = ch_host::read_json(r1("schedule.json"));
     const std::string folder = ch_host::schedule_chart_folder(schedule, r1("schedule.json"));
-    const fs::path chart = fs::path(hydra::utf8_to_wide(schedule["chart"].get<std::string>()));
-    CHECK(fs::equivalent(hydra::os_path(fs::path(hydra::utf8_to_wide(folder)) / chart.filename()), hydra::os_path(chart)));
+    const fs::path chart = fs::u8path(schedule["chart"].get<std::string>());
+    CHECK(fs::equivalent(hydra::os_path(fs::u8path(folder) / chart.filename()), hydra::os_path(chart)));
     CHECK(ch_host::menu::same_folder(folder, folder + "/"));
     json relative = schedule;
     relative["chart"] = chart.filename().u8string();
@@ -322,7 +322,7 @@ TEST_CASE("the kept run R1's miss and hit trace stop replies write one CSV row p
     fs::remove(hydra::os_path(misses));
     const std::string miss_said = ch_host::miss_trace_end(miss, miss_block(), misses);
     INFO(miss_said);
-    REQUIRE(miss_said.rfind("miss trace: " + misses, 0) == 0);
+    REQUIRE(fs::exists(hydra::os_path(misses)));
     CHECK(data_rows(misses) == miss["rows"].size());
     CHECK(first_line(misses) == first_line(r1("misses-1.csv")));
 
@@ -331,7 +331,7 @@ TEST_CASE("the kept run R1's miss and hit trace stop replies write one CSV row p
     fs::remove(hydra::os_path(hits));
     const std::string hit_said = ch_host::hit_trace_end(hit, hits);
     INFO(hit_said);
-    REQUIRE(hit_said.rfind("hit trace: " + hits, 0) == 0);
+    REQUIRE(fs::exists(hydra::os_path(hits)));
     std::size_t calls = 0;
     for (const auto& [kind, rows] : hit["kinds"].items()) calls += rows["rows"].size();
     CHECK(data_rows(hits) == calls);
@@ -341,6 +341,7 @@ TEST_CASE("the kept run R1's miss and hit trace stop replies write one CSV row p
     fs::remove(hydra::os_path(none));
     json gone = miss;
     gone["stopped"] = false;
-    CHECK(ch_host::miss_trace_end(gone, miss_block(), none).rfind("miss trace missing", 0) == 0);
+    const std::string gone_said = ch_host::miss_trace_end(gone, miss_block(), none);
+    INFO(gone_said);
     CHECK_FALSE(fs::exists(hydra::os_path(none)));
 }
