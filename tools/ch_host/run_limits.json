@@ -217,6 +217,30 @@
       "unit": "s",
       "what": "How long the hit trace's stop waits for its reply.",
       "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: HIT_TRACE_STOP_CAP_S in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_SETUP_CAP_S": {
+      "value": 10,
+      "unit": "s",
+      "what": "How long the kit agent's setup and teardown each get to answer.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_SETUP_CAP_S in tools/ch_mcp/kit_tools.py, whose comment names a plan's question 3 that is no longer in the repo."
+    },
+    "ATTACH_CAP_S": {
+      "value": 30,
+      "unit": "s",
+      "what": "How long Frida gets to attach, load an agent (the state agent or the kit agent) and answer its first read.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: ATTACH_CAP_S in tools/ch_mcp/frida_tools.py, whose comment says the plan's question 5 was approved by the user on 2026-10-29; that plan is no longer in the repo."
+    },
+    "ATTACH_DELAY_S": {
+      "value": 5,
+      "unit": "s",
+      "what": "How long after the host launched the game ch_attach waits before it attaches: a command-line launch has not built its song before then.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: ATTACH_DELAY_S in tools/ch_mcp/frida_tools.py, whose comment says the plan's question 5 was approved by the user on 2026-10-29; that plan is no longer in the repo."
+    },
+    "READ_CAP_S": {
+      "value": 5,
+      "unit": "s",
+      "what": "How long one state read gets to come back. Each read walks the whole heap.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: READ_CAP_S in tools/ch_mcp/frida_tools.py, whose comment says the plan's question 5 was approved by the user on 2026-10-29; that plan is no longer in the repo."
     }
   }
 }

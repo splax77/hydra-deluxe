@@ -72,16 +72,23 @@ std::optional<KitBinding> kit_binding_for_action(int action_id);
 // For kit_tools.cpp only: the setup and the teardown own the agent's life.
 namespace kit_owner {
 
-// Takes the started agent and the setup reply. `checked` is true when the
-// reply passed every check; a false one keeps the agent only until
-// teardown_lines() runs.
-void take(std::unique_ptr<LiveSession> agent, const nlohmann::json& setup_reply, bool checked);
+// Holds the started agent, not yet checked: kit_ready() stays false.
+void hold(std::unique_ptr<LiveSession> agent);
 
-// Sends `message` (kit_tools.cpp builds it, as kit_tools.py teardown_message
-// did, with the kit tag and the placeholder tags) when an agent is held, detaches it and says
-// what happened, one line each. Says the kit was not set up when nothing is
-// held. Never throws: a failed teardown is a line.
-std::vector<std::string> teardown_lines(const nlohmann::json& message, const Cap& cap);
+// Marks the held agent's setup reply as checked: kit_ready() turns true and
+// kit_bindings() gives the reply's bindings.
+void mark_ready(const nlohmann::json& setup_reply);
+
+// Posts `message` to the held agent whether or not it is ready, for the
+// setup and the teardown themselves. Throws KitNotReady when none is held.
+nlohmann::json owner_request(const nlohmann::json& message, const Cap& cap);
+
+// Hands the held agent back and forgets it, so the caller tears it down and
+// detaches it; nullptr when none is held. kit_ready() is false after.
+std::unique_ptr<LiveSession> release();
+
+// Whether an agent is held, ready or not.
+bool held();
 
 // One line while an agent is held (ch_open_items reads it), none otherwise.
 std::vector<std::string> open_lines();

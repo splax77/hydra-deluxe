@@ -19,7 +19,7 @@ struct Held {
     bool checked = false;
 };
 
-Held& held() {
+Held& held_store() {
     static Held h;
     return h;
 }
@@ -42,7 +42,7 @@ std::vector<KitBinding> bindings_of(const nlohmann::json& reply) {
 }
 
 LiveSession& ready_agent() {
-    Held& h = held();
+    Held& h = held_store();
     std::lock_guard<std::mutex> g(h.state_lock);
     if (!h.agent || !h.checked || !h.agent->alive()) throw KitNotReady(kNotSetUp);
     return *h.agent;
@@ -51,13 +51,13 @@ LiveSession& ready_agent() {
 }  // namespace
 
 bool kit_ready() {
-    Held& h = held();
+    Held& h = held_store();
     std::lock_guard<std::mutex> g(h.state_lock);
     return h.agent && h.checked && h.agent->alive();
 }
 
 nlohmann::json kit_request(const nlohmann::json& message, const Cap& cap) {
-    Held& h = held();
+    Held& h = held_store();
     std::lock_guard<std::mutex> one(h.request_lock);
     return ready_agent().request(message, cap);
 }
@@ -65,13 +65,13 @@ nlohmann::json kit_request(const nlohmann::json& message, const Cap& cap) {
 void kit_listen(Listener listener) { ready_agent().listen(std::move(listener)); }
 
 std::vector<KitBinding> kit_bindings() {
-    Held& h = held();
+    Held& h = held_store();
     std::lock_guard<std::mutex> g(h.state_lock);
     return h.checked ? h.bindings : std::vector<KitBinding>{};
 }
 
 std::optional<nlohmann::json> kit_setup_reply() {
-    Held& h = held();
+    Held& h = held_store();
     std::lock_guard<std::mutex> g(h.state_lock);
     return h.setup_reply;
 }
@@ -84,39 +84,52 @@ std::optional<KitBinding> kit_binding_for_action(int action_id) {
 
 namespace kit_owner {
 
-void take(std::unique_ptr<LiveSession> agent, const nlohmann::json& setup_reply, bool checked) {
-    Held& h = held();
+void hold(std::unique_ptr<LiveSession> agent) {
+    Held& h = held_store();
     std::lock_guard<std::mutex> g(h.state_lock);
     h.agent = std::move(agent);
-    h.setup_reply = setup_reply;
-    h.bindings = bindings_of(setup_reply);
-    h.checked = checked;
+    h.setup_reply.reset();
+    h.bindings.clear();
+    h.checked = false;
 }
 
-std::vector<std::string> teardown_lines(const nlohmann::json& message, const Cap& cap) {
-    Held& h = held();
+void mark_ready(const nlohmann::json& setup_reply) {
+    Held& h = held_store();
+    std::lock_guard<std::mutex> g(h.state_lock);
+    h.setup_reply = setup_reply;
+    h.bindings = bindings_of(setup_reply);
+    h.checked = h.agent != nullptr;
+}
+
+nlohmann::json owner_request(const nlohmann::json& message, const Cap& cap) {
+    Held& h = held_store();
     std::lock_guard<std::mutex> one(h.request_lock);
-    std::unique_ptr<LiveSession> agent;
+    LiveSession* agent = nullptr;
     {
         std::lock_guard<std::mutex> g(h.state_lock);
-        agent = std::move(h.agent);
-        h.checked = false;
-        h.bindings.clear();
+        agent = h.agent.get();
     }
-    if (!agent) return {kNotSetUp};
-    std::vector<std::string> lines;
-    try {
-        nlohmann::json reply = agent->request(message, cap);
-        lines.push_back("teardown: " + reply.dump());
-    } catch (const std::exception& e) {
-        lines.push_back(std::string("teardown failed: ") + e.what());
-    }
-    lines.push_back(agent->detach());
-    return lines;
+    if (agent == nullptr) throw KitNotReady(kNotSetUp);
+    return agent->request(message, cap);
+}
+
+std::unique_ptr<LiveSession> release() {
+    Held& h = held_store();
+    std::lock_guard<std::mutex> one(h.request_lock);
+    std::lock_guard<std::mutex> g(h.state_lock);
+    h.checked = false;
+    h.bindings.clear();
+    return std::move(h.agent);
+}
+
+bool held() {
+    Held& h = held_store();
+    std::lock_guard<std::mutex> g(h.state_lock);
+    return h.agent != nullptr;
 }
 
 std::vector<std::string> open_lines() {
-    Held& h = held();
+    Held& h = held_store();
     std::lock_guard<std::mutex> g(h.state_lock);
     if (!h.agent) return {};
     return {h.checked ? "the kit agent is attached and set up" : "the kit agent is attached, not yet checked"};

@@ -2,6 +2,7 @@
 // of real runs under testdata/ch_runs and on the real data files the agents
 // read. No case stands in for the game or for Frida.
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -221,4 +222,80 @@ TEST_CASE("the step loader refuses the real menu_steps.json with one item change
     }
     std::filesystem::remove(hydra::os_path(copy));
     CHECK(refusal.find("lists an item that cannot be pressed: 'enter' is not a kit: item") != std::string::npos);
+}
+
+// ---- The kit (S8, S10) -----------------------------------------------------------
+
+namespace ch_host::kit {
+struct SetupVerdict {
+    std::vector<std::string> lines;
+    bool ready = false;
+};
+SetupVerdict check_setup(const json& reply, const json& facts);
+std::optional<json> next_after_setup(const json& reply, const json& facts);
+json teardown_message(const json& facts);
+}  // namespace ch_host::kit
+
+namespace {
+
+json kit_facts() {
+    return read_json(std::filesystem::u8path(CH_RUN_LIMITS_JSON).parent_path() / "kit_facts.json");
+}
+
+// The kit's item names: the keys of KIT_ELEMENTS in kit_facts.json.
+std::vector<std::string> kit_names(const json& facts) {
+    std::vector<std::string> names;
+    for (const auto& [name, _] : facts.at("facts").at("KIT_ELEMENTS").at("value").items()) names.push_back(name);
+    return names;
+}
+
+// The setup reply of a kept kit log: its second message, the reply to the
+// setup request, with the id the request gave taken off.
+json setup_reply_of(const std::string& run, const std::string& name) {
+    const std::vector<json> messages = recorded(run, name);
+    REQUIRE(messages.size() >= 2);
+    json reply = messages[1].at("payload");
+    REQUIRE(reply.contains("maps"));
+    reply.erase("id");
+    return reply;
+}
+
+}  // namespace
+
+TEST_CASE("a kept setup reply whose bindings match is ready, and nothing is sent after it") {
+    // Row R1's run (psb2-ls2): the kit on definition 1, every binding as KIT_BINDINGS.
+    const json facts = kit_facts();
+    const json reply = setup_reply_of("psb2-ls2", "kit-1-setup.jsonl");
+    const ch_host::kit::SetupVerdict v = ch_host::kit::check_setup(reply, facts);
+    CHECK(v.ready);
+    REQUIRE_FALSE(v.lines.empty());
+    CHECK(starts_with(v.lines.back(), "bindings: all "));
+    CHECK_FALSE(ch_host::kit::next_after_setup(reply, facts).has_value());
+}
+
+TEST_CASE("a setup whose read-back differs is torn down: the teardown is the next message sent (S8)") {
+    // Row R1's setup reply with the bindings the kit read back in run ls-e-run1,
+    // where the kit was built from another definition (its kick a button).
+    const json facts = kit_facts();
+    json reply = setup_reply_of("psb2-ls2", "kit-1-setup.jsonl");
+    reply["maps"] = setup_reply_of("ls-e-run1", "kit-1-setup.jsonl").at("maps");
+    const ch_host::kit::SetupVerdict v = ch_host::kit::check_setup(reply, facts);
+    CHECK_FALSE(v.ready);
+    CHECK(std::find(v.lines.begin(), v.lines.end(), "refused: the kit's bindings differ from KIT_BINDINGS:") !=
+          v.lines.end());
+    const std::optional<json> next = ch_host::kit::next_after_setup(reply, facts);
+    REQUIRE(next.has_value());
+    CHECK(next->at("type") == "teardown");
+    CHECK(*next == ch_host::kit::teardown_message(facts));
+}
+
+TEST_CASE("the step loader takes the real menu_steps.json, and every item in it is a kit item (S10)") {
+    const json facts = kit_facts();
+    const json steps = ch_host::menu::load_steps((ch_mcp_data() / "menu_steps.json").u8string(), kit_names(facts));
+    REQUIRE(steps.at("steps").size() > 0);
+    for (const json& step : steps.at("steps")) {
+        for (const json& item : step.at("items")) {
+            CHECK(starts_with(item.get<std::string>(), "kit:"));
+        }
+    }
 }

@@ -96,6 +96,11 @@
       "what": "The Rewired custom controller definition the kit is built from.",
       "source": "IN-82 on docs/clone-hero/07-internals.md: a real MIDI kit is custom controller definition 1, MIDI Drums."
     },
+    "KIT_DEFINITION_NAME": {
+      "value": "MIDI Drums",
+      "what": "The name of the definition KIT_DEFINITION_ID, as ch_kit_setup's reply prints it.",
+      "source": "IN-82 on docs/clone-hero/07-internals.md: definition 1 is named \"MIDI Drums\" in the game's level1."
+    },
     "KIT_MAP_CATEGORY_ID": {
       "value": 1,
       "what": "The map category (Gameplay) of the drum map setup loads onto the kit's player.",
