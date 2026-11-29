@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -126,5 +127,25 @@ private:
     double stall_s_;
     double jump_back_s_;
 };
+
+// The engine search a run's watch uses: the live engine's address, or a
+// GameMemoryError when it finds none. ch_run_chart passes the attached
+// engine for a held song, whose clock stands still.
+using EngineSearch = std::function<std::uint64_t()>;
+
+// What watch_for_run started: the engine's address and the watch's CSV line,
+// or no engine and why the watch failed.
+struct RunWatch {
+    std::optional<std::uint64_t> engine;
+    std::string text;
+};
+
+// Start the watch for ch_run_chart with `find_engine` as its search and wait
+// for that search, so the auto-player uses the same engine; ported from
+// SpTools.watch_for_run in tools/ch_mcp/sp_tools.py. `cap_s` is the watch's
+// run cap. The wait ends when the search does; its cap is
+// ENGINE_SEARCH_CAP_S plus READ_CAP_S (run_limits.json). `song_end_ms` is the
+// song's end for the gap line; with none the open run's length is used.
+RunWatch watch_for_run(double cap_s, EngineSearch find_engine, std::optional<long long> song_end_ms);
 
 }  // namespace ch_host::sp
