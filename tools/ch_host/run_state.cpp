@@ -222,6 +222,10 @@ std::optional<std::string> quiet_refusal(std::vector<std::string>* quiet_lines) 
     return std::nullopt;
 }
 
+std::string launch_agent_path() { return (fs::u8path(CH_AGENT_DIR) / "launch.js").u8string(); }
+
+std::string launch_patch_path() { return CH_LAUNCH_PATCH_JSON; }
+
 std::vector<std::string> launch_command(const std::string& exe, const StartRequest& request) {
     if (!request.song_folder) return {exe};
     std::vector<std::string> command = {exe, "--song", *request.song_folder, "--player", request.player};
@@ -239,6 +243,8 @@ namespace {
 struct Tools {
     std::mutex mutex;  // one start, stop or status at a time
     std::optional<Started> game;
+    // The human launch's agent and patch; its game is moved into `game`.
+    std::unique_ptr<HumanLaunch> human;
     std::unique_ptr<ForegroundWatch> watch;
     std::unique_ptr<RecorderLink> recorder;
     std::optional<std::string> session;  // the newest session folder
@@ -393,6 +399,10 @@ bool stop_all(std::vector<std::string>& lines) {
             t.watch->stop();
             lines.push_back(t.watch->line());
         }
+        if (t.human) {
+            lines.push_back("launch agent: " + t.human->agent->detach());
+            t.human.reset();
+        }
         if (t.game && t.game->running()) {
             TerminateProcess(static_cast<HANDLE>(t.game->process), 1);
             const DWORD waited = WaitForSingleObject(static_cast<HANDLE>(t.game->process),
@@ -455,9 +465,6 @@ std::string ch_start(const StartRequest& request) {
     const std::string documents = ch_machine::game_documents_dir();
     std::optional<game_files::SongLimits> limits;
     if (auto refusal = start_refusal(request, documents, &limits)) return *refusal;
-    if (request.human)
-        return "refused: the human launch (human=True) is not built in the C++ host yet; nothing was started and "
-               "no file was changed";
     std::vector<std::string> lines;
     if (t.from_marker)
         return "refused: a previous worker left a backup open: " + backup_dir().value_or("") + ", " +
@@ -501,21 +508,45 @@ std::string ch_start(const StartRequest& request) {
     write_marker(backup, lines);
     const std::vector<std::string> command = launch_command(kGameExe, request);
     const auto stats_before = game_files::file_state(hydra::join_folder(documents, game_files::kScorestats));
-    try {
-        for (std::string& line : game_files::set_run_settings(documents, request.frame_multiplier))
-            lines.push_back(std::move(line));
-        lines.push_back("starting: " + joined(command));
-        t.game = start_minimized(command);
-    } catch (const std::exception& e) {
-        if (auto line = t.recorder->stop()) lines.push_back(*line);
-        lines.push_back(std::string("could not start the game: ") + e.what());
+    const std::string settings = hydra::join_folder(documents, game_files::kSettings);
+    auto failed_start = [&](const std::string& line) {
+        if (auto stopped = t.recorder->stop()) lines.push_back(*stopped);
+        lines.push_back(line);
         if (restore(backup, lines)) delete_marker(lines);
         else adopt_backup(backup);
         t.game.reset();
+        t.human.reset();
         return joined(lines);
+    };
+    try {
+        // The patch file is read first, so a bad one stops the launch before
+        // any setting is changed.
+        const nlohmann::json patch = request.human ? read_launch_patch(launch_patch_path()) : nlohmann::json();
+        const game_files::FrameSettings before = game_files::frame_settings(settings);
+        for (std::string& line : game_files::set_run_settings(documents, request.frame_multiplier))
+            lines.push_back(std::move(line));
+        lines.push_back(game_files::record_frame_settings(session, settings, before));
+        lines.push_back("starting: " + joined(command));
+        if (request.human) {
+            t.human = std::make_unique<HumanLaunch>(launch_human(
+                command, launch_agent_path(), patch, hydra::join_folder(session, "launch.jsonl"), request.song_speed,
+                request.hold, [&lines](const std::string& line) { lines.push_back(line); }));
+            t.game = std::move(t.human->game);
+        } else {
+            t.game = start_minimized(command);
+        }
+    } catch (const LaunchFailed& e) {
+        return failed_start(std::string("the human launch failed: ") + e.what());
+    } catch (const std::exception& e) {
+        return failed_start(std::string("could not start the game: ") + e.what());
     }
     lines.push_back("game process id: " + std::to_string(t.game->pid));
-    open_run({t.game->pid, Clock::now(), session, backup, length, stats_before, request.song_folder});
+    Run run{t.game->pid, Clock::now(), session, backup, length, stats_before, request.song_folder};
+    if (t.human) {
+        run.song_speed = t.human->song_speed;
+        run.song_held = t.human->hold;
+    }
+    open_run(std::move(run));
     if (auto line = t.recorder->send("pid " + std::to_string(t.game->pid))) lines.push_back(*line);
     t.watch = std::make_unique<ForegroundWatch>(t.game->pid);
     if (!length)
@@ -535,6 +566,10 @@ std::string ch_status() {
         lines.push_back("game: started by the server, pid " + std::to_string(run->pid) + ", " +
                         (running ? "running" : "not running"));
         lines.push_back("backup folder: " + run->backup_dir);
+        if (t.human) {
+            lines.push_back("player: human (" + t.human->form + " launch)");
+            for (std::string& line : request_launch_status(*t.human, cap("READ_CAP_S"))) lines.push_back(std::move(line));
+        }
     } else if (const std::optional<std::string> adopted = backup_dir()) {
         lines.push_back("game: not started by the server");
         lines.push_back("backup folder: " + *adopted);
@@ -561,7 +596,10 @@ const ch_host::ToolFile kRunFile("run_state", [](ch_host::Registry& r) {
     r.add_tool({"ch_start",
                 "Check the machine is quiet, start a machine recorder, back up the Rewired registry key, set "
                 "settings.ini's pause_on_focus_lost line (and simulated_frame_multiplier with frame_multiplier), then "
-                "launch the game minimized. With song_folder the bot plays it; with none the game opens at its menu.",
+                "launch the game minimized. With song_folder the bot plays it; with none the game opens at its menu. "
+                "With human=True and a song folder a human player on the virtual kit plays it instead, through the "
+                "launch agent's patch (song_speed sets the game's speed then, and hold, on by default, holds the song "
+                "at its first frame until a release).",
                 {{"type", "object"},
                  {"properties",
                   {{"song_folder", {{"type", "string"}}},
@@ -569,7 +607,8 @@ const ch_host::ToolFile kRunFile("run_state", [](ch_host::Registry& r) {
                    {"profile", {{"type", "string"}}},
                    {"human", {{"type", "boolean"}}},
                    {"frame_multiplier", {{"type", "integer"}}},
-                   {"song_speed", {{"type", "integer"}}}}}},
+                   {"song_speed", {{"type", "integer"}}},
+                   {"hold", {{"type", "boolean"}}}}}},
                 nullptr,
                 [](const nlohmann::json& args) {
                     StartRequest request;
@@ -581,6 +620,7 @@ const ch_host::ToolFile kRunFile("run_state", [](ch_host::Registry& r) {
                     request.human = args.contains("human") && args["human"].is_boolean() && args["human"].get<bool>();
                     request.frame_multiplier = whole_arg(args, "frame_multiplier");
                     request.song_speed = whole_arg(args, "song_speed");
+                    if (args.contains("hold") && args["hold"].is_boolean()) request.hold = args["hold"].get<bool>();
                     return mcp::ToolResult::ok(ch_start(request));
                 }});
     r.add_tool({"ch_stop",

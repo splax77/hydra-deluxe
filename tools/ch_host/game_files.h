@@ -30,6 +30,9 @@ inline constexpr const char* kFrameMultiplier = "simulated_frame_multiplier";
 inline constexpr const char* kFramerate = "framerate";
 inline constexpr const char* kVsync = "vsync";
 inline constexpr const char* kVsyncOff = "0";
+inline constexpr const char* kSongIni = "song.ini";
+inline constexpr const char* kSongSection = "song";
+inline constexpr const char* kSongTitleKey = "name";
 
 // Where Rewired saves the bindings. The key has a dot in "Inc.".
 inline constexpr const char* kRegistryKey = "HKCU\\Software\\srylain Inc.\\Clone Hero";
@@ -61,6 +64,16 @@ std::optional<std::string> get_video_setting(const std::string& path, const std:
 // of the file stays as it was, the line's own spacing and ending included.
 void set_game_setting(const std::string& path, const std::string& key, const std::string& value);
 
+// Replace the title in a song folder's song.ini with `title_for` of it. A
+// title line with no title, or a file with no title line, gives `title_for`
+// an empty string. Every title line in the song section changes, because the
+// readers disagree on which of two wins. A file with no title line gets one,
+// under its [song] header when it has one. Every other byte stays. Throws
+// SettingNotFound when the file has no song section, std::runtime_error when
+// it cannot be read or written. Port of tools/ch_mcp/game_files.py's
+// set_song_title.
+void set_song_title(const std::string& folder, const std::function<std::string(const std::string&)>& title_for);
+
 // Why ch_start refuses to set the multiplier to `value`, or nullopt. A value
 // outside the game's range (FRAME_MULTIPLIER_MIN and _MAX in run_limits.json),
 // a settings.ini with no multiplier line, and one whose vsync line does not
@@ -74,6 +87,25 @@ std::optional<std::string> frame_multiplier_refusal(const std::string& settings_
 // throws, so the launch stops rather than run at a multiplier nobody asked for.
 std::vector<std::string> set_run_settings(const std::string& documents_dir,
                                           std::optional<long long> frame_multiplier);
+
+// The frame settings as settings.ini holds them now: framerate and vsync from
+// [video], the multiplier from [game]. A value that cannot be read is nullopt.
+struct FrameSettings {
+    std::optional<std::string> framerate;
+    std::optional<std::string> vsync;
+    std::optional<std::string> frame_multiplier;
+};
+FrameSettings frame_settings(const std::string& settings_path);
+
+// The session folder's record of a start's frame settings.
+inline constexpr const char* kFrameSettingsFile = "frame-settings.json";
+// Write kFrameSettingsFile into `session_dir`: framerate and vsync read now,
+// and the multiplier as `before` held it (read before set_run_settings) and
+// as the file holds it now. Returns the one reply line saying what it holds.
+// A record that cannot be written is that line, and the run goes on. The
+// frame step a run really gets is measured on the frames, not taken from here.
+std::string record_frame_settings(const std::string& session_dir, const std::string& settings_path,
+                                  const FrameSettings& before);
 
 // Runs reg.exe with the arguments after the program name; throws
 // std::runtime_error naming the command when it exits non-zero, and when

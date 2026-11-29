@@ -131,7 +131,14 @@ struct StartRequest {
     bool human = false;
     std::optional<long long> frame_multiplier;
     std::optional<long long> song_speed;
+    // Arm the launch agent's hold at the song's first frame; only a human
+    // launch with a song folder loads that agent, so only it holds.
+    bool hold = true;
 };
+
+// The launch agent and the patch file the human launch loads.
+std::string launch_agent_path();
+std::string launch_patch_path();
 
 // Why ch_start refuses `request` before it stops an open run, checks the
 // machine, backs up or launches anything, or nullopt. With a song folder it

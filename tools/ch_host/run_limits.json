@@ -67,6 +67,18 @@
       "what": "How long a launch waits for the started process to be ready: the human launch's attach to the paused game, and the launch test's wait for its program's window.",
       "source": "Question 1 of docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 7a9f5b1c1^:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md, line 132), recommended 20 s, answered by the user on 2026-10-31 (tools/ch_mcp/bot_run.py's LAUNCH_ATTACH_CAP_S)."
     },
+    "LAUNCH_ARM_CAP_S": {
+      "value": 5,
+      "unit": "s",
+      "what": "How long the human launch waits for the launch agent's reply to its arm message.",
+      "source": "Question 1 of docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 7a9f5b1c1^:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md, line 132), recommended 5 s, answered by the user on 2026-10-31 (tools/ch_mcp/bot_run.py's LAUNCH_ARM_CAP_S)."
+    },
+    "LAUNCH_PATCH_CAP_S": {
+      "value": 30,
+      "unit": "s",
+      "what": "How long after the resume the human launch waits for the launch agent to say patched (and, with a song speed, that the speed is set).",
+      "source": "Question 1 of docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 7a9f5b1c1^:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md, line 132), recommended 30 s counted from the resume, answered by the user on 2026-10-31 (tools/ch_mcp/bot_run.py's LAUNCH_PATCH_CAP_S)."
+    },
     "FRAME_MULTIPLIER_MIN": {
       "value": 1,
       "unit": "count",
