@@ -1023,6 +1023,7 @@ set(CH_HOST_SOURCES
     tools/ch_host/agent_stamp.cpp
     tools/ch_host/menu_tools.cpp
     tools/ch_host/trace_tools.cpp
+    tools/ch_host/sp_watch.cpp
     tools/ch_host/kit_session.cpp
     tools/ch_host/game_memory.cpp
     tools/ch_host/kit_tools.cpp
@@ -1051,6 +1052,7 @@ add_executable(ch_host_tests EXCLUDE_FROM_ALL
     tools/ch_host/tests/test_session.cpp
     tools/ch_host/tests/test_tools.cpp
     tools/ch_host/tests/test_game_files.cpp
+    tools/ch_host/tests/test_sp_tools.cpp
     ${CH_HOST_SOURCES}
 )
 add_dependencies(ch_host_tests frida_devkit ch_mcp ch_host)
