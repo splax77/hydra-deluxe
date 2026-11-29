@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <map>
@@ -12,6 +13,8 @@
 #include "json.hpp"
 
 #include "app/path_view.h"  // activation_number
+#include "core/model.h"        // timing_within_limit
+#include "core/note_window.h"  // kWindowBackMs
 #include "core/timing.h"
 #include "core/unknown_option.h"
 #include "core/winstr.h"
@@ -723,6 +726,95 @@ int ch_hit_report(const std::vector<std::string>& args, std::ostream& out) {
     return 0;
 }
 
+// ---- ch-note-counts ----------------------------------------------------------------
+
+// The song times of a note trace's calls, in ms, in the order the agent sent
+// them. Each line of the trace log is one Frida message; a call is a `send`
+// payload carrying `call` and `songTime` (agent/trace.ts owns the shape),
+// and songTime is in seconds, the game's unit.
+std::vector<double> trace_call_ms(const std::string& path) {
+    std::string text;
+    try {
+        text = read_file_text(path);
+    } catch (const std::exception& e) {
+        throw Refused("cannot read " + path + ": " + e.what());
+    }
+    std::vector<double> out;
+    std::istringstream lines(text);
+    std::string line;
+    int number = 0;
+    while (std::getline(lines, line)) {
+        ++number;
+        if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
+        const json message = json::parse(line, nullptr, false);
+        if (message.is_discarded())
+            throw Refused(path + " line " + std::to_string(number) + " is not valid JSON");
+        if (!message.is_object() || !message.contains("payload")) continue;
+        const json& payload = message["payload"];
+        if (!payload.is_object() || !payload.contains("call")) continue;
+        if (!payload.contains("songTime") || !payload["songTime"].is_number())
+            throw Refused(path + " line " + std::to_string(number) + " is a call with no numeric songTime");
+        out.push_back(payload["songTime"].get<double>() * 1000.0);
+    }
+    return out;
+}
+
+// The note times of a probe song's manifest.json, in ms (probe_songs.manifest
+// owns the shape: a `notes` list of `index` and `time_ms`).
+std::vector<double> manifest_note_ms(const std::string& path) {
+    const json manifest = read_json(path);
+    if (!manifest.is_object() || !manifest.contains("notes") || !manifest["notes"].is_array())
+        throw Refused(path + " holds no `notes` list");
+    std::vector<double> out;
+    for (const json& n : manifest["notes"]) {
+        if (!n.is_object() || !n.contains("time_ms") || !n["time_ms"].is_number())
+            throw Refused(path + " has a note without a numeric `time_ms`: " + n.dump());
+        out.push_back(n["time_ms"].get<double>());
+    }
+    return out;
+}
+
+// Whether any of `others` lies within the note window's back edge of `t`,
+// either side. The limit and the comparison are Hydra's (note_window.h's
+// kWindowBackMs, model.h's timing_within_limit).
+bool any_within_window(double t, const std::vector<double>& others) {
+    for (const double o : others)
+        if (timing_within_limit(std::fabs(t - o), kWindowBackMs)) return true;
+    return false;
+}
+
+int ch_note_counts(const std::vector<std::string>& args, std::ostream& out) {
+    const auto f = parse_flags(args, {"--trace", "--manifest", "--since"}, {});
+    const std::string trace_path = required(f, "--trace", "ch-note-counts");
+    const std::string manifest_path = required(f, "--manifest", "ch-note-counts");
+    long long since = 0;
+    if (const std::optional<std::string> s = flag(f, "--since")) {
+        const std::optional<long long> n = whole_number(*s);
+        if (!n || *n < 0) throw Refused("--since needs a whole number of 0 or more, not \"" + *s + "\"");
+        since = *n;
+    }
+    const std::vector<double> calls = trace_call_ms(trace_path);
+    const std::vector<double> notes = manifest_note_ms(manifest_path);
+    const size_t first = std::min(calls.size(), static_cast<size_t>(since));
+    const std::vector<double> counted(calls.begin() + static_cast<std::ptrdiff_t>(first), calls.end());
+
+    // A call is within the window of its nearest note exactly when it is
+    // within the window of some note, so no line-up is needed here.
+    int calls_within = 0;
+    for (const double c : counted)
+        if (any_within_window(c, notes)) ++calls_within;
+    int notes_alone = 0;
+    for (const double n : notes)
+        if (!any_within_window(n, calls)) ++notes_alone;
+
+    std::ostringstream limit;
+    limit << kWindowBackMs;
+    out << "calls within " << limit.str() << " ms of their nearest note (kWindowBackMs): " << calls_within << " of "
+        << counted.size() << "\n";
+    out << "notes with no call within " << limit.str() << " ms: " << notes_alone << " of " << notes.size() << "\n";
+    return 0;
+}
+
 // Runs one command, turning a refusal or an unreadable file into exit 2.
 int guarded(int (*command)(const std::vector<std::string>&, std::ostream&),
             const std::vector<std::string>& args, std::ostream& out) {
@@ -751,6 +843,10 @@ int run_ch_hit_report(const std::vector<std::string>& args, std::ostream& out) {
     return guarded(ch_hit_report, args, out);
 }
 
+int run_ch_note_counts(const std::vector<std::string>& args, std::ostream& out) {
+    return guarded(ch_note_counts, args, out);
+}
+
 const char* ch_compare_usage() {
     return "  hydra_replay ch-compare --stats <scorestats.json> --score <score.json>\n"
            "                     [--player-index N] [--checksum <md5> --speed N --no-fail on|off\n"
@@ -759,6 +855,8 @@ const char* ch_compare_usage() {
            "                     --press-log <press.csv>\n"
            "  hydra_replay ch-hit-report --hits <hits.csv> --press-log <press.csv>\n"
            "                     [--misses <misses.csv>]\n"
+           "  hydra_replay ch-note-counts --trace <trace.jsonl> --manifest <manifest.json>\n"
+           "                     [--since N]\n"
            "ch-compare passes a Clone Hero run when the game's score equals the score\n"
            "file's final.total and the game played the checksum, speed, no-fail and\n"
            "modifiers the run asked for (D354 item 6); its other lines are clues.\n"

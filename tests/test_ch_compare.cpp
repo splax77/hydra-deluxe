@@ -22,6 +22,7 @@
 #include "json.hpp"
 
 #include "app/config.h"
+#include "core/note_window.h"  // kWindowBackMs
 #include "core/replay.h"
 #include "core/winstr.h"
 #include "parse/song.h"
@@ -29,6 +30,7 @@
 #include "replay_json.h"  // windows_from_json
 #include "search/graph.h"
 #include "temp_util.h"
+#include "testdata_dirs.h"  // corpus::testdata_root
 
 using namespace hydra;
 using json = nlohmann::json;
@@ -279,4 +281,108 @@ TEST_CASE("ch-hit-report: the hit trace's rows joined to the presses by frame" *
     CHECK(holds(line_starting(r, "Hit report: "), "Hit report: " + std::to_string(hit_rows) + " hits,"));
     CHECK(line_starting(r, "Hits with no press down on their frame: ") ==
           "Hits with no press down on their frame: " + std::to_string(unpressed));
+}
+
+// ---- ch-note-counts ------------------------------------------------------------
+// The kept args-mode trace of live step L3 and its Window Map probe song's
+// manifest are in the repo (testdata/ch_runs/2026-10-28-l3), so these cases
+// run in every hydra_tests run.
+
+namespace {
+
+std::string l3_file(const std::string& name) { return corpus::testdata_root() + "/ch_runs/2026-10-28-l3/" + name; }
+
+// How many lines of a trace log are `send` messages carrying a call.
+size_t calls_in(const std::string& trace) {
+    std::istringstream in(read_file_text(trace));
+    size_t n = 0;
+    for (std::string line; std::getline(in, line);) {
+        if (line.empty()) continue;
+        const json m = json::parse(line);
+        if (m.contains("payload") && m["payload"].is_object() && m["payload"].contains("call")) ++n;
+    }
+    return n;
+}
+
+std::string window_text() {
+    std::ostringstream s;
+    s << kWindowBackMs;
+    return s.str();
+}
+
+std::vector<std::string> note_count_args(const std::string& trace, const std::string& manifest) {
+    return {"hydra_replay", "ch-note-counts", "--trace", trace, "--manifest", manifest};
+}
+
+// The number before " of " in a count line, and the one after it.
+std::pair<long long, long long> note_count_of(const std::string& line) {
+    const size_t colon = line.rfind(": ");
+    REQUIRE(colon != std::string::npos);
+    const size_t of = line.find(" of ", colon);
+    REQUIRE(of != std::string::npos);
+    return {std::stoll(line.substr(colon + 2, of - colon - 2)), std::stoll(line.substr(of + 4))};
+}
+
+}  // namespace
+
+TEST_CASE("ch-note-counts: the kept trace's calls and the manifest's notes, counted against the note window") {
+    const std::string trace = l3_file("trace-wm-args.jsonl");
+    const std::string manifest = l3_file("Window Map/manifest.json");
+    const size_t calls = calls_in(trace);
+    const size_t notes = json::parse(read_file_text(manifest)).at("notes").size();
+    REQUIRE(calls > 0);
+    const Ran r = run(ch_compare::run_ch_note_counts, note_count_args(trace, manifest));
+    REQUIRE(r.code == 0);
+    const auto within = note_count_of(line_starting(r, "calls within " + window_text() + " ms of their nearest note"));
+    CHECK(within.second == static_cast<long long>(calls));
+    CHECK(within.first <= within.second);
+    const auto alone = note_count_of(line_starting(r, "notes with no call within " + window_text() + " ms: "));
+    CHECK(alone.second == static_cast<long long>(notes));
+    CHECK(alone.first <= alone.second);
+
+    // --since skips calls for the first count only; past the last call none is left.
+    std::vector<std::string> args = note_count_args(trace, manifest);
+    args.insert(args.end(), {"--since", std::to_string(calls)});
+    const Ran past = run(ch_compare::run_ch_note_counts, args);
+    REQUIRE(past.code == 0);
+    CHECK(note_count_of(line_starting(past, "calls within ")) == std::pair<long long, long long>{0, 0});
+    CHECK(note_count_of(line_starting(past, "notes with no call within ")) == alone);
+}
+
+TEST_CASE("ch-note-counts: a call on the window's edge counts, one past it does not") {
+    // Two notes far apart. One call sits exactly the window's back edge after
+    // the first note; the other sits just past the edge after the second.
+    const std::string dir = temp_dir("ch_note_counts");
+    const std::string manifest = dir + "/manifest.json";
+    const std::string trace = dir + "/trace.jsonl";
+    const double first = 1000.0;
+    const double second = first + 100 * kWindowBackMs;
+    json notes = json::array();
+    notes.push_back({{"index", 0}, {"time_ms", first}});
+    notes.push_back({{"index", 1}, {"time_ms", second}});
+    std::ofstream(manifest) << json{{"notes", notes}}.dump();
+    {
+        std::ofstream t(trace);
+        for (const double ms : {first + kWindowBackMs, second + kWindowBackMs + 1}) {
+            json payload = {{"call", "hit"}, {"songTime", ms / 1000.0}, {"args", json::array()}};
+            t << json{{"type", "send"}, {"payload", payload}}.dump() << "\n";
+        }
+        // A message that is not a call is passed over.
+        t << json{{"type", "send"}, {"payload", {{"done", "song over"}}}}.dump() << "\n";
+    }
+    const Ran r = run(ch_compare::run_ch_note_counts, note_count_args(trace, manifest));
+    REQUIRE(r.code == 0);
+    CHECK(note_count_of(line_starting(r, "calls within ")) == std::pair<long long, long long>{1, 2});
+    CHECK(note_count_of(line_starting(r, "notes with no call within ")) == std::pair<long long, long long>{1, 2});
+    remove_dir(dir);
+}
+
+TEST_CASE("ch-note-counts refuses a missing flag and an unreadable trace with exit 2") {
+    const std::string manifest = l3_file("Window Map/manifest.json");
+    const Ran no_trace = run(ch_compare::run_ch_note_counts, {"hydra_replay", "ch-note-counts", "--manifest", manifest});
+    CHECK(no_trace.code == 2);
+    CHECK(holds(no_trace.lines.back(), "--trace"));
+    const Ran missing = run(ch_compare::run_ch_note_counts, note_count_args(l3_file("no-such-trace.jsonl"), manifest));
+    CHECK(missing.code == 2);
+    CHECK(holds(missing.lines.back(), "no-such-trace.jsonl"));
 }

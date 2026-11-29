@@ -44,7 +44,6 @@ constexpr std::uint32_t kDynamicsStopBit = 0x10;
 // The dynamic word play_message's pad_axis takes for a ghost (kit_tools.py's DYNAMIC_GHOST).
 constexpr const char* kDynamicGhost = "ghost";
 
-const char* const kNotAttached = "not attached; call ch_attach first";
 // The word state_words gives a song whose clock is moving.
 const char* const kPlaying = "playing";
 

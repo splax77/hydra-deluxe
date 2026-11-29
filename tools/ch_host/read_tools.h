@@ -48,6 +48,10 @@ std::string attach();
 // The built state agent ch_attach loads, for a run's builds record.
 std::string state_agent_path();
 
+// The words every tool that needs ch_attach first replies with when nothing
+// is attached.
+inline constexpr const char* kNotAttached = "not attached; call ch_attach first";
+
 // Whether the state agent is attached and its session is alive.
 bool state_attached();
 
