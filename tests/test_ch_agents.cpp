@@ -1638,7 +1638,7 @@ std::vector<std::string> bare_wait_findings(const std::vector<HostFile>& files) 
         {"WaitForMultipleObjectsEx", 3}, {"MsgWaitForMultipleObjects", 3}, {"MsgWaitForMultipleObjectsEx", 2},
         {"SignalObjectAndWait", 2},   {"WaitOnAddress", 3}};
     static const std::regex call(
-        R"(\b(Sleep|SleepEx|sleep_for|sleep_until|WaitForSingleObject|WaitForSingleObjectEx|WaitForMultipleObjects|WaitForMultipleObjectsEx|MsgWaitForMultipleObjects|MsgWaitForMultipleObjectsEx|SignalObjectAndWait|WaitOnAddress)\s*\(|\.\s*(wait|wait_for|wait_until)\s*\()",
+        R"(\b(Sleep|SleepEx|sleep_for|sleep_until|WaitForSingleObject|WaitForSingleObjectEx|WaitForMultipleObjects|WaitForMultipleObjectsEx|MsgWaitForMultipleObjects|MsgWaitForMultipleObjectsEx|SignalObjectAndWait|WaitOnAddress)\s*\(|(?:\.|->)\s*(wait|wait_for|wait_until)\s*\()",
         kRx);
     std::vector<std::string> found;
     for (const HostFile& f : files) {
@@ -1707,4 +1707,17 @@ TEST_CASE("ch agents: the wait scan catches a bare sleep added to a real host fi
     // The same line in wait_capped's own file is no finding.
     file.rel = kWaitOwner;
     CHECK(bare_wait_findings({file}).empty());
+}
+
+TEST_CASE("ch agents: the wait scan catches a wait called through a pointer") {
+    const std::vector<HostFile> files = host_sources();
+    const auto it = std::find_if(files.begin(), files.end(),
+                                 [](const HostFile& f) { return f.rel == "tools/ch_host/tools.cpp"; });
+    REQUIRE(it != files.end());
+    HostFile file = *it;
+    const auto [text, n] = appended(file.text, "state_->ready->wait_for(lock, std::chrono::seconds(1));");
+    file.text = text;
+    const std::vector<std::string> f = bare_wait_findings({file});
+    if (!one_finding(f)) return;
+    CHECK(hydra::starts_with(f[0], file.rel + ":" + std::to_string(n) + ": a bare wait_for"));
 }
