@@ -139,14 +139,19 @@
     "ENGINE_WINDOW_CONSTANTS": {
       "value": {
         "6142": {
-          "RVA_CONST_NORMAL_BACK": {"rva": "0x31406E0", "source": "tools/ch_probe/constants.py line 168: DAT_1831406e0, expect 0.085 s (85 ms)"},
-          "RVA_CONST_NORMAL_FRONT": {"rva": "0x31406C8", "source": "tools/ch_probe/constants.py line 169: DAT_1831406c8, expect 0.0375 s (37.5 ms)"},
-          "RVA_CONST_PRECISION_BACK": {"rva": "0x31406D0", "source": "tools/ch_probe/constants.py line 170: DAT_1831406d0, expect 0.040 s (40 ms)"},
-          "RVA_CONST_PRECISION_FRONT": {"rva": "0x31406B8", "source": "tools/ch_probe/constants.py line 171: DAT_1831406b8, expect 0.025 s (25 ms)"}
+          "RVA_CONST_NORMAL_BACK": {"rva": "0x31406E0", "expect_s": 0.085, "source": "tools/ch_probe/constants.py line 168: DAT_1831406e0, expect 0.085 s (85 ms); the expected value is EXPECT_NORMAL_BACK_S at line 227, which process.check_normal_constants checks"},
+          "RVA_CONST_NORMAL_FRONT": {"rva": "0x31406C8", "expect_s": 0.0375, "source": "tools/ch_probe/constants.py line 169: DAT_1831406c8, expect 0.0375 s (37.5 ms); the expected value is EXPECT_NORMAL_FRONT_S at line 228, which process.check_normal_constants checks"},
+          "RVA_CONST_PRECISION_BACK": {"rva": "0x31406D0", "expect_s": 0.040, "source": "tools/ch_probe/constants.py line 170: DAT_1831406d0, expect 0.040 s (40 ms); the expected value is the comment on that line (EXPECT_PRECISION_BACK_S at line 229 holds it too)"},
+          "RVA_CONST_PRECISION_FRONT": {"rva": "0x31406B8", "expect_s": 0.025, "source": "tools/ch_probe/constants.py line 171: DAT_1831406b8, expect 0.025 s (25 ms); the expected value is the comment on that line"}
         }
       },
-      "what": "The RVAs in GameAssembly.dll of the four hit-window constants the engine search matches, keyed by the build number ch_attach reads, then by the constant's name in tools/ch_probe/constants.py. GameMemory::find_engine reads the bytes at each one and looks for them side by side in the game's heap; a build with no entry here is refused.",
-      "source": "TM-18 on docs/clone-hero/03-timing.md: the engine's constructor reads these four constants (code/6142/engine_ctor_20DF680.asm lines 78 to 91) and stores a back and a front window at +0x30 and +0x38. The RVAs are carried over from the Python unchanged: tools/ch_probe/constants.py lines 168 to 171, which engine_finder.all_patterns reads; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Each constant's own source names its constants.py line, its Ghidra DAT name and the value the Python's comment expects."
+      "what": "The RVAs in GameAssembly.dll of the four hit-window constants the engine search matches, keyed by the build number ch_attach reads, then by the constant's name in tools/ch_probe/constants.py, each with the value in seconds the build holds there (expect_s). GameMemory::find_engine reads the bytes at each RVA and looks for them side by side in the game's heap; a build with no entry here is refused. GameMemory::verify_targets reads the two normal-mode constants first and refuses when either is not its expect_s, within WINDOW_CONSTANT_TOLERANCE_MS: that catches a Clone Hero update that moved the addresses.",
+      "source": "TM-18 on docs/clone-hero/03-timing.md: the engine's constructor reads these four constants (code/6142/engine_ctor_20DF680.asm lines 78 to 91) and stores a back and a front window at +0x30 and +0x38. The RVAs are carried over from the Python unchanged: tools/ch_probe/constants.py lines 168 to 171, which engine_finder.all_patterns reads; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Each constant's own source names its constants.py line, its Ghidra DAT name and where the Python holds its expected value. The build-drift check is the Python's Process.verify_targets (tools/ch_probe/process.py), which every engine search ran first."
+    },
+    "WINDOW_CONSTANT_TOLERANCE_MS": {
+      "value": 0.5,
+      "what": "How far, in ms, a normal-mode window constant read from GameAssembly.dll may sit from its ENGINE_WINDOW_CONSTANTS expect_s before GameMemory::verify_targets calls the build moved.",
+      "source": "CONST_MATCH_TOLERANCE_MS in tools/ch_probe/constants.py (line 236), the tolerance process.check_normal_constants used, carried over unchanged; the Python's comment there says it is an engineering choice that no rule or ruling names. Carried under \"the point is to port what we already have\" (session 445c375e)."
     },
     "GAME_DEFAULT_SONG_SPEED": {
       "value": 100,

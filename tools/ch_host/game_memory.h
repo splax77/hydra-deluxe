@@ -34,6 +34,21 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// The engine search ran to its cap and no song's clock moved
+// (engine_finder.EngineSearchTimeout).
+class EngineSearchTimeout : public GameMemoryError {
+public:
+    using GameMemoryError::GameMemoryError;
+};
+
+// The running game's normal-mode window constants are not the values
+// kit_facts.json expects at their RVAs, so the addresses point at the wrong
+// bytes, almost always because Clone Hero updated (process.BuildMismatchError).
+class BuildMismatchError : public GameMemoryError {
+public:
+    using GameMemoryError::GameMemoryError;
+};
+
 // The field offsets of one build, each keyed by its constant name in the
 // facts table (OFF_SONG_CLOCK, OFF_SP_AMOUNT and the rest).
 class FieldOffsets {
@@ -101,6 +116,28 @@ struct WindowConstantRvas {
 // names no entry for the build, or an entry lacks one of the four.
 WindowConstantRvas window_constant_rvas(const std::string& kit_facts_path, const std::string& build);
 
+// The values in seconds the build holds at those four RVAs (each one's
+// expect_s in ENGINE_WINDOW_CONSTANTS), and how far a read may sit from one
+// (WINDOW_CONSTANT_TOLERANCE_MS, in seconds here).
+struct WindowConstantExpects {
+    double normal_back_s = 0;
+    double normal_front_s = 0;
+    double precision_back_s = 0;
+    double precision_front_s = 0;
+    double tolerance_s = 0;
+};
+
+// The expected values for `build` from `kit_facts_path`. Throws
+// GameMemoryError as window_constant_rvas does, or when an entry lacks an
+// expect_s or the file lacks the tolerance.
+WindowConstantExpects window_constant_expects(const std::string& kit_facts_path, const std::string& build);
+
+// The build-drift check's decision (process.check_normal_constants): the two
+// normal-mode window constants read from the game, in seconds, against
+// `expect`. Throws BuildMismatchError naming each one that sits farther than
+// the tolerance from its expected value.
+void check_normal_constants(double back_s, double front_s, const WindowConstantExpects& expect);
+
 // The bytes an engine object holds from its back window on: `back`, then
 // `front` (engine_finder.scan_pattern). `back_at` and `front_at` are the
 // object's OFF_BACK_WINDOW and OFF_FRONT_WINDOW. The scan matches one
@@ -126,15 +163,31 @@ public:
     GameMemory(const GameMemory&) = delete;
     GameMemory& operator=(const GameMemory&) = delete;
 
+    // Which window patterns an engine search matches: every one
+    // (all_patterns, sp_watch.find_engine_live's search) or the normal-mode
+    // one alone (normal_pattern, play_chart.find_normal_engine's search).
+    enum class Patterns { all, normal_only };
+
     // The live engine object's address, through the capped engine search the
-    // Python ran (sp_watch.find_engine_live). The window constants it matches
-    // are window_constant_rvas for the offsets' build. Throws GameMemoryError
-    // when the build has none, or the search finds none within `cap`, saying
-    // so with the cap's name.
-    std::uint64_t find_engine(const Cap& cap);
+    // Python ran over `which` patterns. verify_targets runs first, as the
+    // Python's did before every search. The window constants it matches are
+    // window_constant_rvas for the offsets' build. Throws BuildMismatchError
+    // from verify_targets, EngineSearchTimeout when the search finds none
+    // within `cap` (saying so with the cap's name), and GameMemoryError when
+    // the build has no window constants.
+    std::uint64_t find_engine(const Cap& cap, Patterns which = Patterns::all);
+
+    // The build-drift check (process.Process.verify_targets): reads the two
+    // normal-mode window constants from GameAssembly.dll at their
+    // window_constant_rvas and applies check_normal_constants with
+    // window_constant_expects, both for the offsets' build. Throws
+    // BuildMismatchError when either is off, and GameMemoryError when the
+    // build has no entry, the game has no GameAssembly.dll or a read is short.
+    void verify_targets() const;
 
     // The window pattern a normal-mode engine holds (engine_finder's
-    // normal_pattern), and every pattern find_engine searches: normal mode,
+    // normal_pattern), and every pattern find_engine searches with
+    // Patterns::all: normal mode,
     // then the precision pair in both orders (all_patterns). Each is
     // scan_pattern of the window constants read from GameAssembly.dll at
     // window_constant_rvas for the offsets' build. Throws GameMemoryError as

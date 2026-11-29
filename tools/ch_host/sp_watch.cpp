@@ -792,8 +792,14 @@ std::string compare(const json& args) {
         command.push_back(*press_csv);
     }
     try {
-        return game_files::run_program(replay, command, "REPLAY_CAP_S");
+        // Its exit codes are tools/replay_ch_compare.h's. The codes ch_compare
+        // (compare_tools.cpp) prints bare are printed bare here too, as they
+        // came; any other code, a refusal among them, is named with the lines.
+        const game_files::ProgramRun run = game_files::run_program_exit(replay, command, "REPLAY_CAP_S");
+        if (run.exit_code == 0 || run.exit_code == 1) return run.said;
+        return "hydra_replay ch-sp-compare exited " + std::to_string(run.exit_code) + ": " + run.said;
     } catch (const std::exception& e) {
+        // It could not start, or its cap passed first.
         return std::string("compare failed: ") + e.what();
     }
 }

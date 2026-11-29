@@ -59,22 +59,86 @@ SpRead::SpRead()
       raw_s(std::numeric_limits<double>::quiet_NaN()),
       corr_s(std::numeric_limits<double>::quiet_NaN()) {}
 
-WindowConstantRvas window_constant_rvas(const std::string& kit_facts_path, const std::string& build) {
-    constexpr const char* kFact = "ENGINE_WINDOW_CONSTANTS";
-    nlohmann::json facts;
+namespace {
+
+constexpr const char* kWindowFact = "ENGINE_WINDOW_CONSTANTS";
+constexpr const char* kToleranceFact = "WINDOW_CONSTANT_TOLERANCE_MS";
+
+nlohmann::json read_kit_facts(const std::string& kit_facts_path) {
     try {
-        facts = read_json(kit_facts_path);
+        return read_json(kit_facts_path);
     } catch (const std::exception& e) {
         throw GameMemoryError(std::string("the engine search needs the window constants: ") + e.what());
     }
+}
+
+// The ENGINE_WINDOW_CONSTANTS entry for `build` in `facts`, read from
+// `kit_facts_path`.
+const nlohmann::json& window_entry(const nlohmann::json& facts, const std::string& kit_facts_path,
+                                   const std::string& build) {
     const nlohmann::json* by_build = nullptr;
-    if (facts.contains("facts") && facts["facts"].contains(kFact) && facts["facts"][kFact].contains("value"))
-        by_build = &facts["facts"][kFact]["value"];
+    if (facts.contains("facts") && facts["facts"].contains(kWindowFact) &&
+        facts["facts"][kWindowFact].contains("value"))
+        by_build = &facts["facts"][kWindowFact]["value"];
     if (by_build == nullptr || !by_build->is_object() || !by_build->contains(build)) {
         throw GameMemoryError(std::string("the engine search needs the window constants' RVAs, and ") +
-                              kit_facts_path + " has no " + kFact + " entry for build " + build);
+                              kit_facts_path + " has no " + kWindowFact + " entry for build " + build);
     }
-    const nlohmann::json& entry = (*by_build)[build];
+    return (*by_build)[build];
+}
+
+}  // namespace
+
+WindowConstantExpects window_constant_expects(const std::string& kit_facts_path, const std::string& build) {
+    const nlohmann::json facts = read_kit_facts(kit_facts_path);
+    const nlohmann::json& entry = window_entry(facts, kit_facts_path, build);
+    auto expect = [&](const char* name) -> double {
+        if (!entry.contains(name) || !entry[name].contains("expect_s") || !entry[name]["expect_s"].is_number())
+            throw GameMemoryError(std::string(kWindowFact) + " for build " + build + " in " + kit_facts_path +
+                                  " has no expect_s for " + name);
+        return entry[name]["expect_s"].get<double>();
+    };
+    WindowConstantExpects e;
+    e.normal_back_s = expect("RVA_CONST_NORMAL_BACK");
+    e.normal_front_s = expect("RVA_CONST_NORMAL_FRONT");
+    e.precision_back_s = expect("RVA_CONST_PRECISION_BACK");
+    e.precision_front_s = expect("RVA_CONST_PRECISION_FRONT");
+    if (!facts["facts"].contains(kToleranceFact) || !facts["facts"][kToleranceFact].contains("value") ||
+        !facts["facts"][kToleranceFact]["value"].is_number())
+        throw GameMemoryError(kit_facts_path + " has no " + kToleranceFact +
+                              ", so the build-drift check cannot say how close a window constant must be");
+    constexpr double kMsPerS = 1000.0;
+    e.tolerance_s = facts["facts"][kToleranceFact]["value"].get<double>() / kMsPerS;
+    return e;
+}
+
+void check_normal_constants(double back_s, double front_s, const WindowConstantExpects& expect) {
+    std::vector<std::string> problems;
+    auto check = [&](const char* side, double read_s, double expect_s) {
+        const double off = std::abs(read_s - expect_s);
+        if (off <= expect.tolerance_s) return;
+        std::ostringstream text;
+        text.precision(6);
+        text << std::fixed << side << " window read " << read_s << " s, expected ";
+        text.unsetf(std::ios::floatfield);
+        text << expect_s << " s (off by " << std::fixed << off << ")";
+        problems.push_back(text.str());
+    };
+    check("back", back_s, expect.normal_back_s);
+    check("front", front_s, expect.normal_front_s);
+    if (problems.empty()) return;
+    std::string details;
+    for (const std::string& p : problems) details += (details.empty() ? "" : "; ") + p;
+    throw BuildMismatchError(
+        "address pipeline check failed -- the running build does not match the addresses in kit_facts.json's " +
+        std::string(kWindowFact) +
+        ". This usually means Clone Hero updated. Re-run Ghidra and update those RVAs. Details: " + details);
+}
+
+WindowConstantRvas window_constant_rvas(const std::string& kit_facts_path, const std::string& build) {
+    constexpr const char* kFact = kWindowFact;
+    const nlohmann::json facts = read_kit_facts(kit_facts_path);
+    const nlohmann::json& entry = window_entry(facts, kit_facts_path, build);
     auto rva = [&](const char* name) -> std::uint64_t {
         if (!entry.contains(name) || !entry[name].contains("rva") || !entry[name]["rva"].is_string())
             throw GameMemoryError(std::string(kFact) + " for build " + build + " in " + kit_facts_path +
@@ -199,6 +263,17 @@ std::vector<std::string> GameMemory::patterns(bool all) const {
     return out;
 }
 
+void GameMemory::verify_targets() const {
+    const WindowConstantRvas rvas = window_constant_rvas(kit_facts_path(), offsets_.build());
+    const WindowConstantExpects expect = window_constant_expects(kit_facts_path(), offsets_.build());
+    const std::uint64_t base = module_base();
+    double back_s = 0;
+    double front_s = 0;
+    read_bytes(base + rvas.normal_back, &back_s, sizeof(back_s));
+    read_bytes(base + rvas.normal_front, &front_s, sizeof(front_s));
+    check_normal_constants(back_s, front_s, expect);
+}
+
 std::string GameMemory::normal_pattern() const { return patterns(false).front(); }
 
 std::vector<std::string> GameMemory::all_patterns() const { return patterns(true); }
@@ -257,13 +332,16 @@ bool GameMemory::holds_a_window(std::uint64_t address, std::uint64_t total_at, d
 }
 
 // The capped engine search, ported from tools/ch_probe/engine_finder.py
-// (find_live_engine over all_patterns, which sp_watch.find_engine_live ran).
+// (find_live_engine_capped, over all_patterns as sp_watch.find_engine_live
+// ran it or over normal_pattern alone as play_chart.find_normal_engine did).
 // The engine object keeps copies of the two hit-window constants side by side
 // at OFF_BACK_WINDOW and OFF_FRONT_WINDOW, so every match of those bytes in
 // the game's writable memory is an engine-shaped object. Clone Hero leaves old
 // engines on the heap after a restart, frozen at their last clock, so the live
 // one is the first candidate whose song clock moves between two reads.
-std::uint64_t GameMemory::find_engine(const Cap& search_cap) {
+std::uint64_t GameMemory::find_engine(const Cap& search_cap, Patterns which) {
+    // The build-drift check, before anything is read by the RVAs it vouches for.
+    verify_targets();
     const ch_machine::RunLimits limits = ch_machine::RunLimits::load(run_limits_path());
     const Cap reread_gap = cap("ENGINE_REREAD_GAP_S");
     const Cap retry_pause = cap("ENGINE_RETRY_PAUSE_S");
@@ -277,7 +355,7 @@ std::uint64_t GameMemory::find_engine(const Cap& search_cap) {
     const std::uint64_t total_at = offsets_.at("OFF_TOTAL_WINDOW");
     const std::uint64_t clock_at = offsets_.at("OFF_SONG_CLOCK");
 
-    const std::vector<std::string> searched = all_patterns();
+    const std::vector<std::string> searched = patterns(which == Patterns::all);
     const std::uint64_t module_start = module_base();
 
     auto read_double = [&](std::uint64_t address, double* out) {
@@ -326,7 +404,7 @@ std::uint64_t GameMemory::find_engine(const Cap& search_cap) {
             std::ostringstream text;
             text << "no song's clock moved within " << search_cap.name << " (" << search_cap.seconds
                  << " s), so the engine search found no live engine";
-            throw GameMemoryError(text.str());
+            throw EngineSearchTimeout(text.str());
         }
         wait_capped(retry_pause, [] { return false; });
     }

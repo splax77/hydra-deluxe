@@ -422,11 +422,12 @@ std::uint64_t find_engine_once(const Cap& search_cap) {
     return find_engine_fresh(search_cap);
 }
 
-std::uint64_t find_engine_fresh(const Cap& search_cap) {
+std::uint64_t find_engine_fresh(const Cap& search_cap, bool normal_only) {
     const std::optional<AttachFacts> f = attach_facts();
     if (!f) throw GameMemoryError("no build read yet; call ch_attach first");
     GameMemory memory(run_state::kProcessName, FieldOffsets::load(f->facts_table, f->build));
-    const std::uint64_t engine = memory.find_engine(search_cap);
+    const std::uint64_t engine = memory.find_engine(
+        search_cap, normal_only ? GameMemory::Patterns::normal_only : GameMemory::Patterns::all);
     std::lock_guard<std::mutex> g(state_lock);
     if (facts && facts->version == f->version) facts->engine = engine;
     return engine;

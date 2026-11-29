@@ -1275,7 +1275,7 @@ add_library(hydra_fcvideo_lib STATIC
     tools/fcvideo/endscreen.cpp
     tools/fcvideo/report.cpp
     tools/fcvideo/album.cpp)
-target_include_directories(hydra_fcvideo_lib PRIVATE tools/fcvideo third_party/stb PUBLIC third_party/json)
+target_include_directories(hydra_fcvideo_lib PRIVATE tools/fcvideo tools third_party/stb PUBLIC third_party/json)
 target_link_libraries(hydra_fcvideo_lib PUBLIC hydra_platform PRIVATE hydra_warnings)
 target_link_libraries(hydra_tests PRIVATE hydra_fcvideo_lib)
 add_executable(hydra_fcvideo EXCLUDE_FROM_ALL tools/fcvideo/main.cpp)

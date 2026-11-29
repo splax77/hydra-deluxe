@@ -254,9 +254,10 @@ struct PlayPlan {
 
 // The live engine's address and the game's dynamics threshold, read raw from
 // the game (game_memory.h). The engine is searched fresh for every play
-// (read_tools.h's find_engine_fresh, capped by ENGINE_SEARCH_CAP_S), as the
-// Python's live_in_game searched at the start of each play: a song restart
-// makes a new engine object. ch_run_chart passes the engine its watch found
+// (read_tools.h's find_engine_fresh, capped by ENGINE_SEARCH_CAP_S), over the
+// normal-mode pattern only, as the Python's live_in_game searched at the
+// start of each play (play_chart.find_normal_engine): a song restart makes a
+// new engine object, and the auto-player does not play a precision-mode one. ch_run_chart passes the engine its watch found
 // instead, so the watch and the play share one search. The threshold is read
 // only when a press holds a ghost gem, as play_chart.py's with_axes read it;
 // otherwise it stays unset.
@@ -268,7 +269,7 @@ struct GameInputs {
 GameInputs game_inputs(const std::vector<PlanPress>& plan, std::optional<std::uint64_t> engine) {
     GameInputs in;
     try {
-        in.engine = engine ? *engine : find_engine_fresh(cap("ENGINE_SEARCH_CAP_S"));
+        in.engine = engine ? *engine : find_engine_fresh(cap("ENGINE_SEARCH_CAP_S"), true);
         if (holds_ghost(plan)) {
             const std::optional<AttachFacts> f = attach_facts();
             if (!f) throw GameMemoryError("no build read yet; call ch_attach first");
@@ -941,13 +942,15 @@ std::uint64_t engine_by_path() {
 // the objects the engine search's own scan (GameMemory::scan_for_engine) finds
 // holding the normal-mode window pattern (GameMemory::normal_pattern), on the
 // game opened read-only, and it must hold a hit window
-// (GameMemory::holds_a_window), as the search's live engine must. Throws
-// GameMemoryError when the game cannot be opened or read, or no build has
-// been read yet.
+// (GameMemory::holds_a_window), as the search's live engine must. The
+// build-drift check (GameMemory::verify_targets) runs before the scan, as
+// the Python's did. Throws GameMemoryError when the game cannot be opened or
+// read, no build has been read yet, or the check finds the build moved.
 std::optional<std::string> held_engine_refusal(std::uint64_t address) {
     const std::optional<AttachFacts> f = attach_facts();
     if (!f) throw GameMemoryError("no build read yet; call ch_attach first");
     GameMemory memory(run_state::kProcessName, FieldOffsets::load(f->facts_table, f->build));
+    memory.verify_targets();  // the build-drift check, before the scan reads by its RVAs
     const std::vector<std::uint64_t> hits = memory.scan_for_engine(memory.normal_pattern());
     if (std::find(hits.begin(), hits.end(), address) == hits.end())
         return "the engine by path, " + hex_address(address) + ", is not among the " + std::to_string(hits.size()) +
@@ -1171,7 +1174,18 @@ mcp::ToolResult run_chart(const json& args) {
         return run_stopped(lines, part, at, text, teardown);
     };
     try {
-    sp::EngineSearch search = [] { return find_engine_fresh(cap("ENGINE_SEARCH_CAP_S")); };
+    // The run's search is the play's, over normal-mode engines only
+    // (game_tools.find_run_engine): the watch shares its engine with the play,
+    // and the auto-player does not play a precision-mode one.
+    sp::EngineSearch search = [] {
+        try {
+            return find_engine_fresh(cap("ENGINE_SEARCH_CAP_S"), true);
+        } catch (const EngineSearchTimeout& e) {
+            throw EngineSearchTimeout(std::string(e.what()) +
+                                      " (ch_run_chart searched normal-mode engines only, as ch_play_chart does; "
+                                      "a precision-mode engine is not found here)");
+        }
+    };
     if (held) {
         began = std::chrono::steady_clock::now();
         const auto [found, text] = held_engine();
