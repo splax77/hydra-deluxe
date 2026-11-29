@@ -8,11 +8,11 @@ The first kind is two names on `docs/agents/audit-method.md` line 60: the blind 
 
 The second kind is `build-cpp\Release\hydra_doc_shrink.exe` on `docs/agents/doc-screenshots.md` line 17. It is a real build target. It is only missing because the main checkout's build folder has not built it yet. The fix is a checker rule: a path to an `.exe` under `build-cpp` counts as live when the repo's `CMakeLists.txt` defines that program with `add_executable`. `CMakeLists.txt` is the one place that says which programs the repo builds, so the rule asks it instead of the disk. A program whose target is gone is still flagged.
 
-The third kind is four lines in two test files, `tests/test_handoff_scrape.cpp` and `tests/test_handoff_table.cpp`. Each names a dated handoff inside a string, so the test can read that handoff at a pinned commit and feed it to the handoff checker as input. Whether that counts as citing a handoff is the user's call, so it is question 1, and the plan carries both answers. If test input is not a citation, the checker skips a handoff path written inside a string in a file under `tests/`, and still flags one in a comment. If it is, the two tests stop naming handoffs: their input is written into the tests themselves, with no handoff path in it.
+The third kind is four lines in two test files, `tests/test_handoff_scrape.cpp` and `tests/test_handoff_table.cpp`. Each names a dated handoff inside a string, so the test can read that handoff at a pinned commit and feed it to the handoff checker as input. These lines are real cites: CLAUDE.md says a handoff is never cited "by any file", and a test is a file. So the checker is right, and the fix is in the tests. The two tests stop naming handoffs: their input is written into the tests themselves, with no handoff path in it.
 
 ## What the user asked for
 
-The session that started this one asked for a plan that names, for each of the three kinds, either a checker rule or a page rewording, with the fixture question put to the user and not decided here. After the user's yes the change goes through one executor, one fresh reviewer and the builds below, and the next session start prints none of the seven lines.
+The session that started this one asked for a plan that names, for each of the three kinds, either a checker rule or a page rewording. It asked for the fixture question to go to the user. The user answered that it was never a question: their earlier ruling and CLAUDE.md already settle it. After the user's yes the change goes through one executor, one fresh reviewer and the builds below, and the next session start prints none of the seven lines.
 
 The ruling the third kind turns on is the user's 2026-11-21 line in `docs/agents/rulings/agents-and-workflow.md`: "a handoff isnt proof of anything. it should never be cited anywhere by anything. it only exists as a summary the next session can pick up." `docs/agents/handoff.md`, "A handoff is never a source", carries it out: only the handoffs folder names handoff files, and quoted words keep the path as typed.
 
@@ -20,9 +20,7 @@ The ruling the third kind turns on is the user's 2026-11-21 line in `docs/agents
 
 The rewording was tried. With line 60 changed as task PF1 says, `hydra_pointers.exe --repo` on this branch's worktree printed no line for `audit-method.md`. The edit was then put back, since nothing is approved yet.
 
-The four test lines are input, not citations, in the sense that each is a string a test passes to `git show`. None of the four handoffs is still in `docs/handoffs/`; the tests read them at the commits they name.
-
-The checker already has two exemptions of the same shape as the third kind's first answer. A name inside quotes on a rulings page or a session card is skipped, because those pages keep the user's words as typed. The new rule would add `tests/` to the same kind of list, with string quotes in place of quoted words.
+Each of the four test lines is a string a test passes to `git show`. None of the four handoffs is still in `docs/handoffs/`; the tests read them at the commits they name.
 
 ## Premise map
 
@@ -39,11 +37,7 @@ The checker already has two exemptions of the same shape as the third kind's fir
 | P9: the four test lines are strings the tests pass to `git show` at a pinned commit | code | `tests/test_handoff_scrape.cpp:28-40` and `tests/test_handoff_table.cpp:27-38` | checked 2026-11-29 |
 | P10: the user ruled that a handoff is never cited anywhere by anything | ruling | `docs/agents/rulings/agents-and-workflow.md:11` "a handoff isnt proof of anything. it should never be cited anywhere by anything." | checked 2026-11-29 |
 | P11: a backticked name with no slash and no known file extension is not read as a path, so a bare folder name is never judged | code | `tools/pointers/doc_names.cpp:276` `if (has_separator(p)) return true;` and `tools/pointers/doc_names.cpp:278` `for (size_t i = 0; i < kKnownExtensionCount; ++i)` | checked 2026-11-29 |
-| P12: whether test input that names a handoff is a citation under P10 | unchecked | `docs/agents/handoff.md:7`, which names docs, plans, records, cards, notes and code comments but not test input | question 1 |
-
-## Questions
-
-1. Two tests name four dated handoffs inside strings, to read them at pinned commits as input for the handoff checker. Does your ruling that a handoff "should never be cited anywhere by anything" cover that? If not, the checker skips a handoff path inside a string in `tests/` and still flags one in a comment (PF3a). If it does, the tests are rewritten to carry their own input and name no handoff (PF3b).
+| P12: no file, test files included, names a handoff | code | `CLAUDE.md` "A handoff is never cited, by any file" | checked 2026-11-29 |
 
 ## Builds
 
@@ -51,7 +45,7 @@ Two builds, one at a time. The first is on the branch's worktree after its revie
 
 ## The tasks
 
-One executor does PF1, PF2 and whichever of PF3a or PF3b question 1 picks, on one branch, since all of them touch the checker or its pages. One fresh reviewer reads that branch.
+One executor does PF1, PF2 and PF3, on one branch, since all of them touch the checker, its pages or its tests. One fresh reviewer reads that branch.
 
 ### PF1: reword line 60 of the audit page
 
@@ -61,11 +55,7 @@ On `docs/agents/audit-method.md` line 60, "The destination must be" names the `h
 
 In `tools/pointers/judge.cpp`, before a name is reported missing (P4), a path of the form `build-cpp\Release\<name>.exe` (a leading `.\` or `./` allowed, either slash; the docs use no other build folder for programs) is live when the repo root's `CMakeLists.txt` has a line that starts, after blanks, with `add_executable(` and then exactly `<name>`, ended by a blank or `)` (P5). A longer target name does not count: `add_executable(hydra_doc_shrink_lib` must not make `hydra_doc_shrink.exe` live, and a commented-out line must not either. A target named by a variable, as the fuzz targets are, is not matched and is judged as now. The judge reads `CMakeLists.txt` once per run. Any other missing path, including a typo in `Release` or a folder other than `Release`, is judged as now. `tools/pointers/judge.h` says the rule beside the other live-file rules. Tests in `tests/test_pointers_judge.cpp` cover a defined target with no exe on disk (live), an exe whose target is not defined (missing), a target that exists only as a longer name (missing), a commented-out `add_executable` line (missing), a typo in the middle folder (missing), and a non-exe path under `build-cpp` (judged as now).
 
-### PF3a (if question 1 is "not a citation"): skip handoff paths in test strings
-
-In `tools/pointers/cites.cpp`, a file under `tests/` gets the same in-quotes skip that pages quoting people get (P8), with double quotes as the test's string quotes, except that a path after a `//` on its line is always a cite, because one stray quote in a comment would otherwise hide it (`in_quotes` only counts quotes before the path). `tools/pointers/cites.h` and the "never a source" paragraph of `docs/agents/handoff.md` say so. Tests in `tests/test_pointers_cites.cpp` cover a path inside a string in `tests/` (skipped), a path in a `//` comment in `tests/` (a cite), a path in a `//` comment after one stray double quote (a cite), and a path inside quotes in a file outside `tests/` and the quoting folders (a cite).
-
-### PF3b (if question 1 is "a citation"): the tests carry their own input
+### PF3: the tests carry their own input
 
 `tests/test_handoff_scrape.cpp` and `tests/test_handoff_table.cpp` stop reading the four handoffs at pinned commits. Each test's input becomes text written in the test file, holding the parts of each handoff the test checks, with no dated handoff path anywhere in it. Each test still checks what it checks now. The checker is unchanged.
 
