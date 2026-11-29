@@ -2,7 +2,9 @@
 // kept run, with no game. It builds the run's play message (kept_run_message,
 // play_message.h), steps PressSchedule once per row of the kept frame clock
 // log, at the clock and frame number the run logged, starting at the log's
-// first row, and names every press with the read it went down on. It works
+// first row and playing the log's steps again when the scheduler outlasts it
+// (the driver below says how), and names every press with the read it went
+// down on. A failure names the slots the scheduler still holds open. It works
 // out no window or band: the scheduler picks every read. It replaces
 // tools/ch_mcp/agent/frame_dry_run.py's frame clock route.
 //
@@ -27,10 +29,38 @@ using nlohmann::json;
 
 // The driver. It reads {"play", "frames"} from the input file, steps one
 // PressSchedule frame by frame until it stops, and writes the tally, or
-// {"error"}, to the output file. %IN%, %OUT% and %URL% are JSON texts.
+// {"error", "open"}, to the output file. %IN%, %OUT% and %URL% are JSON texts.
+//
+// When the scheduler is still running at the log's last row, the log's steps
+// are played again from the top, each pass carrying on from the clock and
+// frame the last one reached, as frame_dry_run.py's driver does. The wall
+// follows the clock, so a press that went up near the log's end still waits
+// out the score delay before it is reported, as in a live run whose wall
+// goes on after the song's last frame.
 const char* const kDriver = R"JS(
 import { readFileSync, writeFileSync } from "node:fs";
 const outPath = %OUT%;
+let sched = null;
+// Every slot the scheduler has not reported, from its own state.
+const openSlots = () => sched === null ? [] : [...sched.slots.values()]
+    .filter((s) => s.state !== "done")
+    .sort((a, b) => a.entry.seq - b.entry.seq)
+    .map((s) => ({ seq: s.entry.seq, index: s.entry.index, state: s.state, after_seq: s.entry.after_seq,
+                   at_ms: s.entry.at_ms ?? null, band: s.entry.band ?? null, down_frame: s.downFrame,
+                   judged_ms: s.judgedMs, up_frame: s.upFrame, up_wall_ms: s.upMs }));
+const bandText = (b) => b === null ? "none"
+    : `${b.from_strict ? "(" : "["}${b.from_ms}, ${b.to_ms}]`;
+const slotText = (s) => `seq ${s.seq} (chord ${s.index}, ${s.state}, band ${bandText(s.band)} ms`
+    + (s.after_seq === null ? "" : `, after seq ${s.after_seq}`)
+    + (s.down_frame === null ? "" : `, down on frame ${s.down_frame} at ${s.judged_ms} ms`)
+    + (s.up_frame === null ? "" : `, up on frame ${s.up_frame} at wall ${s.up_wall_ms} ms`) + ")";
+// What the scheduler still holds open, for a failure: how many, the first and
+// the last, and where every one is written.
+const openText = (open) => open.length === 0 ? "no slot is still open"
+    : `${open.length} slots still open, first ${slotText(open[0])}`
+      + (open.length > 1 ? `, last ${slotText(open[open.length - 1])}` : "")
+      + `; every open slot is in ${outPath}`;
+const fail = (text) => { const e = new Error(text); e.open = true; throw e; };
 try {
 const { PressSchedule } = await import(%URL%);
 const c = JSON.parse(readFileSync(%IN%, "utf8"));
@@ -41,22 +71,47 @@ const ci = header.indexOf("clock_ms");
 if (fi < 0 || ci < 0) {
     throw new Error(`${c.frames} has no frame or clock_ms column`);
 }
-const sched = new PressSchedule(c.play, () => 0);
-const t = { entries: sched.slots.size, first_clock_ms: null, frames: 0, sent: 0, skipped: 0,
-            skipped_seqs: [], past_band_seqs: [], stop: null, presses: [] };
-const readClocks = [];
-const entryOf = new Map(c.play.entries.map((e) => [e.seq, e]));
-let wall0 = null;
-for (let k = 1; k < lines.length && sched.stopReason === null; k++) {
+// One pass of the log: each row's clock and frame, relative to its first.
+const relClock = new Float64Array(lines.length - 1);
+const relFrame = new Float64Array(lines.length - 1);
+let clock0 = null, frame0 = null;
+for (let k = 1; k < lines.length; k++) {
     const cells = lines[k].split(",");
     const clock = Number(cells[ci]), frame = Number(cells[fi]);
     if (!Number.isFinite(clock) || !Number.isInteger(frame)) {
         throw new Error(`${c.frames} line ${k + 1} is not a frame and a clock: ${lines[k]}`);
     }
-    if (wall0 === null) { wall0 = clock; t.first_clock_ms = clock; }
+    if (clock0 === null) { clock0 = clock; frame0 = frame; }
+    relClock[k - 1] = clock - clock0;
+    relFrame[k - 1] = frame - frame0;
+    // The wall follows the clock, so a row that does not move it forward
+    // would hold the wall still or turn it back. The one still clock let
+    // through is the log's first one, held while the song waits for its
+    // release, which the scheduler reads as no stall (clockMoved).
+    const held = k > 1 && relClock[k - 2] === 0 && relClock[k - 1] === 0;
+    if (k > 1 && !((relClock[k - 1] > relClock[k - 2] || held) && relFrame[k - 1] > relFrame[k - 2])) {
+        throw new Error(`${c.frames} line ${k + 1} does not move the clock and the frame forward`);
+    }
+}
+if (relClock.length < 2) {
+    throw new Error(`${c.frames} holds fewer than two frames, so no step`);
+}
+const period = relClock.length - 1;
+const span = relClock[period], frameSpan = relFrame[period];
+sched = new PressSchedule(c.play, () => 0);
+const t = { entries: sched.slots.size, first_clock_ms: clock0, log_frames: relClock.length, frames: 0, loops: 0,
+            sent: 0, skipped: 0, skipped_seqs: [], past_band_seqs: [], stop: null, presses: [] };
+const readClocks = [];
+const entryOf = new Map(c.play.entries.map((e) => [e.seq, e]));
+for (let k = 0; sched.stopReason === null; k++) {
+    const loop = Math.floor(k / period), j = k % period;
+    const rel = loop * span + relClock[j];
+    const frame = frame0 + loop * frameSpan + relFrame[j];
+    const clock = clock0 + rel;
     readClocks.push(clock);
-    const s = sched.step(frame, clock, clock - wall0);
+    const s = sched.step(frame, clock, rel);
     t.frames += 1;
+    t.loops = loop;
     for (const e of s.events) {
         if (e.kind === "skipped") {
             t.skipped += e.count;
@@ -75,9 +130,16 @@ for (let k = 1; k < lines.length && sched.stopReason === null; k++) {
             throw new Error(`the scheduler sent an event of kind ${JSON.stringify(e.kind)}, which its contract does not name`);
         }
     }
+    // The scheduler stops itself at its cap (stopFor); a frame past it with
+    // no stop is a fault in the scheduler, not a long run.
+    if (sched.stopReason === null && rel >= c.play.cap_ms) {
+        fail(`frame ${frame} (step ${t.frames}, pass ${loop + 1} of ${c.frames}) is past the play's cap_ms `
+             + `${c.play.cap_ms} and the scheduler did not stop; ${openText(openSlots())}`);
+    }
 }
-if (t.stop === null) {
-    throw new Error(`${c.frames} ended after ${t.frames} frames with the scheduler still running`);
+if (t.sent + t.skipped !== t.entries) {
+    fail(`the scheduler stopped (${t.stop}) after ${t.frames} frames having reported ${t.sent + t.skipped} `
+         + `of ${t.entries} entries; ${openText(openSlots())}`);
 }
 for (const n of t.presses) {
     let lo = 0, hi = readClocks.length - 1;
@@ -93,7 +155,9 @@ for (const n of t.presses) {
 }
 writeFileSync(outPath, JSON.stringify(t));
 } catch (err) {
-    writeFileSync(outPath, JSON.stringify({ error: String(err && err.stack ? err.stack : err) }));
+    const out = { error: String(err && err.open ? err.message : err && err.stack ? err.stack : err) };
+    if (err && err.open) { out.open = openSlots(); }
+    writeFileSync(outPath, JSON.stringify(out));
 }
 )JS";
 
@@ -185,9 +249,11 @@ int dry_run_command(const std::vector<std::string>& args) {
                         ms_text(n["read_before_ms"]).c_str(), ms_text(n["read_after_ms"]).c_str(),
                         ms_text(n["at_ms"]).c_str(), band.c_str());
         }
-        std::printf("dry run: %d entries, %d sent, %d skipped, %zu past their band, stop %s, %d frames; tally in %s\n",
+        std::printf("dry run: %d entries, %d sent, %d skipped, %zu past their band, stop %s, %d frames "
+                    "(the log's %d rows, played again %d times); tally in %s\n",
                     t["entries"].get<int>(), t["sent"].get<int>(), t["skipped"].get<int>(), t["past_band_seqs"].size(),
-                    t["stop"].dump().c_str(), t["frames"].get<int>(), tally_path.c_str());
+                    t["stop"].dump().c_str(), t["frames"].get<int>(), t["log_frames"].get<int>(),
+                    t["loops"].get<int>(), tally_path.c_str());
         return 0;
     } catch (const std::exception& e) {
         std::printf("%s\n", refusal_line(e.what()).c_str());
