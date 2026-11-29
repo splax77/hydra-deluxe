@@ -17,7 +17,10 @@
 #include <string>
 #include <vector>
 
+#include <map>
+
 #include "audio_chart_fixtures.h"
+#include "precheck_fixture.h"
 #include "core/strutil.h"
 #include "core/winstr.h"
 #include "json.hpp"
@@ -301,5 +304,211 @@ TEST_CASE("at session start a check that cannot run says so as a systemMessage, 
         REQUIRE(j.size() == 1);
         const std::string msg = j.at("systemMessage").get<std::string>();
         CHECK(starts_with(msg, "hydra_pointers could not check the doc pointers, so nothing was checked: "));
+    }
+}
+
+// ---- --rev and --since: a check of a commit, on a small repo this test
+// writes. Its page, files and .gitignore are input the real checker reads.
+
+namespace {
+
+// The page every case below writes, below the fixture repo's root.
+const char kRevPage[] = "docs/agents/page.md";
+// That page as the checker shows it.
+const char kRevPageShown[] = "docs\\agents\\page.md";
+
+// A fixture repo, and a memory folder and gates folder beside it, all in the
+// temp folder. The gates folder's parent is the hooks root, which is in no
+// git repo.
+struct RevRepo {
+    precheck_fixture::FixtureRepo repo;
+    std::string side = testtemp::temp_path("pointers_rev_side", "");
+    std::string gates = hydra::join_folder(side, "gates");
+    std::string memory = hydra::join_folder(side, "memory");
+
+    explicit RevRepo(const std::map<std::string, std::string>& base) : repo("pointers_rev_repo", base) {
+        testtemp::remove_dir(side);
+        fs::create_directories(hydra::os_path(gates));
+        fs::create_directories(hydra::os_path(memory));
+    }
+    ~RevRepo() { testtemp::remove_dir(side); }
+
+    std::string head() const { return precheck::run_git(repo.dir, {"rev-parse", "HEAD"}).at(0); }
+    void write(const std::string& rel, const std::string& text) const {
+        precheck_fixture::write_fixture_file(repo.dir, rel, text);
+    }
+    pointers::Outcome run(const std::vector<std::string>& more) const {
+        std::vector<std::string> a = {"--memory", memory, "--gates", gates, "--repo", repo.dir};
+        a.insert(a.end(), more.begin(), more.end());
+        return pointers::run(a, repo.dir);
+    }
+    std::vector<std::string> broken(const std::string& rev) const {
+        return pointers::check(repo.dir, memory, gates, rev).broken;
+    }
+};
+
+// The findings among `lines` that are on `shown` and name `pointer`.
+std::vector<std::string> naming(const std::vector<std::string>& lines, const std::string& shown,
+                                const std::string& pointer) {
+    std::vector<std::string> out;
+    for (const std::string& l : lines)
+        if (starts_with(l, shown + ":") && l.find(": " + pointer + " (") != std::string::npos) out.push_back(l);
+    return out;
+}
+
+// The lines a --since run printed before its summary line, and that line.
+struct SinceOutput {
+    std::vector<std::string> findings;
+    std::string summary;
+};
+
+SinceOutput since_output(const pointers::Outcome& o) {
+    std::vector<std::string> lines = printed_lines(o.out);
+    REQUIRE_FALSE(lines.empty());
+    SinceOutput s;
+    s.summary = lines.back();
+    lines.pop_back();
+    s.findings = lines;
+    return s;
+}
+
+}  // namespace
+
+TEST_CASE("--rev reads the committed page and files, never an uncommitted edit") {
+    SUBCASE("a break made on disk only is not reported") {
+        RevRepo r({{"tools/live.cpp", "x\n"}, {kRevPage, "# Page\n\nSee `tools/live.cpp`.\n"}});
+        r.write(kRevPage, "# Page\n\nSee `tools/gone.cpp`.\n");
+        fs::remove(fs::path(hydra::os_path(r.repo.dir)) / "tools" / "live.cpp");
+        // The disk really is broken: a check of the work tree finds the break.
+        CHECK(naming(r.broken(""), kRevPageShown, "tools/gone.cpp").size() == 1);
+        CHECK(naming(r.broken(r.head()), kRevPageShown, "tools/gone.cpp").empty());
+        CHECK(naming(r.broken(r.head()), kRevPageShown, "tools/live.cpp").empty());
+        const pointers::Outcome o = r.run({"--rev", "HEAD"});
+        CHECK(naming(printed_lines(o.out), kRevPageShown, "tools/live.cpp").empty());
+        CHECK(naming(printed_lines(o.out), kRevPageShown, "tools/gone.cpp").empty());
+    }
+    SUBCASE("a folder written with a trailing slash is found in the commit as on disk") {
+        RevRepo r({{"tools/live.cpp", "x\n"}, {kRevPage, "# Page\n\nThe folder `tools/` holds `tools/live.cpp`.\n"}});
+        CHECK(naming(r.broken(""), kRevPageShown, "tools/").empty());
+        CHECK(naming(r.broken(r.head()), kRevPageShown, "tools/").empty());
+    }
+    SUBCASE("a break committed and fixed on disk only is still reported") {
+        RevRepo r({{"tools/live.cpp", "x\n"}, {kRevPage, "# Page\n\nSee `tools/gone.cpp`.\n"}});
+        r.write(kRevPage, "# Page\n\nSee `tools/live.cpp`.\n");
+        CHECK(naming(r.broken(""), kRevPageShown, "tools/gone.cpp").empty());
+        const pointers::Outcome o = r.run({"--rev", "HEAD"});
+        CHECK(o.code == 1);
+        CHECK(naming(printed_lines(o.out), kRevPageShown, "tools/gone.cpp").size() == 1);
+    }
+}
+
+TEST_CASE("--since prints only the break the newer commit adds, though the old one moved down a line") {
+    RevRepo r({{"tools/live.cpp", "x\n"}, {kRevPage, "# Page\n\nSee `tools/one.cpp`.\n"}});
+    const std::string a = r.head();
+    r.repo.commit_tip({{kRevPage, "# Page\n\nA new line.\n\nSee `tools/one.cpp`.\nAlso `tools/two.cpp`.\n"}});
+    const std::string b = r.head();
+    // Both commits hold the first break, on different lines.
+    REQUIRE(naming(r.broken(a), kRevPageShown, "tools/one.cpp").size() == 1);
+    REQUIRE(naming(r.broken(b), kRevPageShown, "tools/one.cpp").size() == 1);
+    CHECK(naming(r.broken(a), kRevPageShown, "tools/one.cpp") != naming(r.broken(b), kRevPageShown, "tools/one.cpp"));
+
+    const pointers::Outcome o = r.run({"--rev", b, "--since", a});
+    CHECK(o.code == 1);
+    CHECK(o.err.empty());
+    const SinceOutput s = since_output(o);
+    CHECK(s.findings == naming(r.broken(b), kRevPageShown, "tools/two.cpp"));
+    CHECK(s.findings.size() == 1);
+    CHECK(starts_with(s.summary, "pointers: 1 added since " + a + "; "));
+
+    const pointers::Outcome same = r.run({"--rev", a, "--since", a});
+    CHECK(same.code == 0);
+    CHECK(since_output(same).findings.empty());
+}
+
+TEST_CASE("--since finds the break a commit makes by deleting a file an unchanged page names") {
+    RevRepo r({{"tools/live.cpp", "x\n"}, {kRevPage, "# Page\n\nSee `tools/live.cpp`.\n"}});
+    r.repo.commit_delete("tools/live.cpp");
+    const pointers::Outcome o = r.run({"--rev", "HEAD", "--since", "HEAD~1"});
+    CHECK(o.code == 1);
+    const SinceOutput s = since_output(o);
+    REQUIRE(s.findings.size() == 1);
+    CHECK(naming(s.findings, kRevPageShown, "tools/live.cpp").size() == 1);
+}
+
+TEST_CASE("with --rev an ignored path is judged by the disk, the same at both commits") {
+    RevRepo r({{".gitignore", "cache/\n"},
+               {"tools/live.cpp", "x\n"},
+               {kRevPage, "# Page\n\nBuilt into `cache/built.cpp`.\n"}});
+    r.repo.commit_tip({{"tools/live.cpp", "y\n"}});
+    SUBCASE("the folder is on disk") {
+        r.write("cache/built.cpp", "z\n");
+        CHECK(naming(r.broken(""), kRevPageShown, "cache/built.cpp").empty());
+        CHECK(naming(r.broken("HEAD"), kRevPageShown, "cache/built.cpp").empty());
+        CHECK(naming(r.broken("HEAD~1"), kRevPageShown, "cache/built.cpp").empty());
+        const pointers::Outcome o = r.run({"--rev", "HEAD", "--since", "HEAD~1"});
+        CHECK(o.code == 0);
+        CHECK(since_output(o).findings.empty());
+    }
+    SUBCASE("the folder is not on disk") {
+        CHECK(naming(r.broken(""), kRevPageShown, "cache/built.cpp").size() == 1);
+        CHECK(naming(r.broken("HEAD"), kRevPageShown, "cache/built.cpp").size() == 1);
+        CHECK(naming(r.broken("HEAD~1"), kRevPageShown, "cache/built.cpp").size() == 1);
+        const pointers::Outcome o = r.run({"--rev", "HEAD", "--since", "HEAD~1"});
+        CHECK(o.code == 0);
+        CHECK(since_output(o).findings.empty());
+    }
+}
+
+TEST_CASE("--since names a memory note the commit breaks, and never one broken at both commits") {
+    RevRepo r({{"tools/live.cpp", "x\n"}, {kRevPage, "# Page\n"}});
+    audiochart::write_text_file(hydra::join_folder(r.memory, "note.md"),
+                                "See `tools/live.cpp`.\nAnd `tools/never.cpp`.\n");
+    r.repo.commit_delete("tools/live.cpp");
+    const pointers::Outcome o = r.run({"--rev", "HEAD", "--since", "HEAD~1"});
+    CHECK(o.code == 1);
+    const SinceOutput s = since_output(o);
+    CHECK(naming(s.findings, "memory\\note.md", "tools/live.cpp").size() == 1);
+    CHECK(naming(s.findings, "memory\\note.md", "tools/never.cpp").empty());
+    // The note's other pointer is broken at both commits.
+    CHECK(naming(r.broken("HEAD~1"), "memory\\note.md", "tools/never.cpp").size() == 1);
+    CHECK(s.findings.size() == 1);
+}
+
+TEST_CASE("--since passes a commit that adds a handoff cite and no break") {
+    const std::string handoff = removed_handoff();
+    RevRepo r({{"tools/live.cpp", "x\n"}, {handoff, "# Old\n"}, {kRevPage, "# Page\n"}});
+    r.repo.commit_tip({{kRevPage, "# Page\n\nRead `" + handoff + "` first.\n"}});
+    // The commit does cite a handoff, and the plain --rev exit code counts it.
+    const pointers::Outcome plain = r.run({"--rev", "HEAD"});
+    CHECK(plain.code == 1);
+    CHECK(pointers::check(r.repo.dir, r.memory, r.gates, "HEAD").cites.size() == 1);
+    CHECK(naming(r.broken("HEAD"), kRevPageShown, handoff).empty());
+    const pointers::Outcome o = r.run({"--rev", "HEAD", "--since", "HEAD~1"});
+    CHECK(o.code == 0);
+    CHECK(since_output(o).findings.empty());
+}
+
+TEST_CASE("--since needs --rev, neither goes with --session-start, and a name that is no commit checks nothing") {
+    RevRepo r({{kRevPage, "# Page\n"}});
+    const pointers::Outcome no_rev = r.run({"--since", "HEAD"});
+    CHECK(no_rev.code == 2);
+    CHECK(no_rev.out.empty());
+    CHECK(starts_with(no_rev.err, "usage: hydra_pointers "));
+    CHECK(no_rev.err.find("error: ") != std::string::npos);
+
+    for (const std::vector<std::string>& args : std::vector<std::vector<std::string>>{
+             {"--session-start", "--rev", "HEAD"}, {"--session-start", "--rev", "HEAD", "--since", "HEAD"}}) {
+        const pointers::Outcome hook = r.run(args);
+        CHECK(hook.code == 0);
+        const nlohmann::json j = nlohmann::json::parse(hook.out);
+        CHECK(starts_with(j.at("systemMessage").get<std::string>(), "hydra_pointers could not check"));
+    }
+
+    for (const std::vector<std::string>& args : std::vector<std::vector<std::string>>{
+             {"--rev", "no-such-commit"}, {"--rev", "HEAD", "--since", "no-such-commit"}}) {
+        const pointers::Outcome o = r.run(args);
+        CHECK(o.code == 1);
+        CHECK(o.out.empty());
+        CHECK(o.err.find("nothing was checked") != std::string::npos);
     }
 }
