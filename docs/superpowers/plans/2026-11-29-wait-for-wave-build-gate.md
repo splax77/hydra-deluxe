@@ -1,0 +1,420 @@
+# The wait-for-the-wave build gate (plan, 2026-11-29)
+
+Nothing in this plan is approved to build. It goes to one fresh reviewer, then to the user.
+
+## The short version
+
+A main session asks for a build pass before every build. This plan adds one rule to the hook that sees that request. While an executor or reviewer that this session launched is still running, the pass is refused, and the refusal names those agents. When the last one finishes, the same request goes through. Nothing is counted, no plan is read, and nobody types anything.
+
+The planning turned up three things the proposal did not know. They shape the design, so they come first.
+
+1. **The agent records do not say what type an agent is.** The hooks keep one small record per agent, and it holds call counts and times only (P4). So "executor or reviewer, not scout or planner" cannot be read today. Task G1 adds the type to the record, from the field Claude Code already sends with every agent call (P16).
+2. **A "still running" record does not always clear.** On this machine today, 13 of 1,224 agent records are unfinished, and 8 of those are from earlier days (P20; my count of `gates\state\agents\` on 2026-11-29). Five of the 8 have no stop on record at all. So the `finished` flag alone would strand a pass, which is the old gate's failure. The design adds one exit that needs no stop: the agent time limit the progress hook already keeps (P15). Question 2 puts that exit to the user, because it narrows the rule's words.
+3. **The red-run exception meets the rule.** Hydra's review page lets a main session build a branch before review when a brief asked for a red run (P25). Under the rule as worded, that build waits while any other executor of the session still runs. Question 1 asks whether that is wanted.
+
+## The rule
+
+On 2026-11-29 session 71c7d0fb proposed the text below, and the user answered "change the hook text now and create handoff to plan the rest." (P21; that session has no card yet, so task C0 writes it before any go). This is the proposal, word for word:
+
+> Keep the one good idea from the plan-run gate: review first, then build the joined result once. Drop the budget, the plan state and the typed allows.
+>
+> 1. **Change the hook text.** When an executor returns, send its branch to a reviewer without building it. Reviewed branches merge into one join branch, and that join is built once. If it fails, a fresh executor fixes the join, followed by one rebuild.
+> 2. **Add one rule to the build-pass hook.** Refuse a main session's pass while any executor or reviewer it launched is still running, and name the agents still running. Scouts and planners don't count. The rule reads only live facts, so it can't strand a build nobody planned for. The last agent finishes, and the pass goes through. No counts, no plan table, no typed line. Different presets, like mutation builds, are already treated as separate builds. The existing "already covered" rule stays.
+> 3. **Test it on its own cases before calling it done.** Replay these 14 days of transcripts through the rule. Then run the cases that broke the old gate: a precheck rebuild, a mutation build outside any plan, main moving, and a merge while another session works.
+>
+> Based on the scan, the rule alone would have held back those 149 builds. The hook-text change removes the per-branch builds the rule can't see. Neither change touches solo fix-build-test loops with no agents running: one session built 26 times with no agents out. That would need its own fix.
+
+Part 1 is done. The hook text changed in hooks merge `a0d382a7ef73e7bfc8e5072a22b0b4ea54269b6b`, and Hydra's pages followed in Hydra merge `7d84c71793d065ad7a657fd14abfdcf6c2ee62c1` after the user said "Yes, change them" (P22). This plan covers parts 2 and 3.
+
+Each sentence of part 2 and part 3 has a home in this plan:
+
+- "Refuse a main session's pass while any executor or reviewer it launched is still running": the rule in "What the gate reads", built by G2 and G3.
+- "name the agents still running": "The refusal text", built by G3.
+- "Scouts and planners don't count": "Which agent types count", built by G1 and G2.
+- "reads only live facts, so it can't strand a build": "How an agent stops counting", built by G2 and proved by G3's tests and R1.
+- "The last agent finishes, and the pass goes through": G3's release tests and W1.
+- "No counts, no plan table, no typed line": Global constraints 1 to 3, checked in G3.
+- "Different presets ... are already treated as separate builds" and "The existing 'already covered' rule stays": the gate changes nothing in `build_rules.py` (P6, P7); G3 tests that `covered()` still answers.
+- "Replay these 14 days of transcripts": tasks G4 and R1.
+- "the cases that broke the old gate": the four named tests in G3, and the live check W1.
+- The solo loop ("one session built 26 times with no agents out") is out of scope. See "Out of scope".
+
+## Existing owners (agent rule 15)
+
+**Which of this session's agents are still running.** One function answers it: `running_agents` in `C:\Users\Patrick\.claude\gates\stall.py` (P1). It reads this session's folder of agent records and keeps the ones whose `finished` field is not set. The wake hook asks the same function (P2). I searched every `.py` file in `C:\Users\Patrick\.claude\gates\` for `finished`, `agents_dir`, `running`, `parked` and `agent_type`. Every other reader of the flag sits inside `stall.py` itself (its stall notices, its past-limit notice, its check-in) or checks one record before closing it by hand in `agent_stop.py`. So there is one owner, and the gate calls it.
+
+**When an agent is past its limit.** `stall.py` already works this out for its "past its time limit and has not handed back" notice: the agent's first call is more than `LIMIT_SECONDS` ago, and that number is the progress hook's own `MINUTES_STOP` (P15). The gate uses that same comparison and that same constant. G2 moves the comparison into one small function in `stall.py` that both the notice and the gate call, so it is written once.
+
+**What type an agent is.** No owner exists. The search above found `agent_type` read only from the hook input of the call in hand (`blind.py`, `percall.py`, `review_dispatch.py`, `agent_stop.py`), and never from a record. The record is made by `progress.check` with no type in it (P4). So the type has to be carried into the record. G1 does that in `progress.check`, which is the one place a record is made and updated on an agent's call.
+
+**Whether a folder's last build still covers it.** `covered()` in `build_rules.py` (P6). The gate does not touch it.
+
+**Where a main session's pass request is judged.** `_main_session` in `percall.py`, at the line that calls `_build_covered` (P5). The hooks' own page says a new per-call rule becomes a module `percall.py` calls, never a second registration (P27). The new check goes on the line before it.
+
+## What the gate reads
+
+When a main session calls `hydra_build_pass`, the hook asks one new function in `stall.py`, here called `wave_running(session_id, now, root)`. It returns the agents that hold the pass. An agent holds the pass when all four of these are true:
+
+1. Its record is in this session's own folder. Another session's agents are never read (P28).
+2. `running_agents` returns it, meaning its `finished` field is not set (P1).
+3. Its record's `agent_type` is `executor` or `reviewer` (G1 writes the field).
+4. Its first call is not more than the progress hook's time limit ago (P15). Question 2 asks about this one.
+
+If the list is empty, the gate says nothing, and the request goes on to the existing "already covered" check exactly as today. If the list is not empty, the request is refused with "The refusal text".
+
+The gate reads the pass request's tool name and the session id, and nothing else. It does not read `repo`, `preset` or `target`. So it holds every preset alike, a mutation build included, and it cannot tell a "planned" build from an unplanned one.
+
+The gate refuses only on proof. If the check raises, cannot read the folder, or meets a record it cannot parse, the pass is handed out and one `systemMessage` line says why. This is how `_build_covered` already behaves (P8). A record with no `agent_type`, or a type that is not a text value, does not hold the pass.
+
+The new check runs before the "already covered" check. Both only refuse, so the order changes no outcome except which sentence a doubly-refused request gets. Running it first is what lets the live check W1 see the release without spending a build.
+
+## Which agent types count
+
+`executor` and `reviewer` count. `scout`, `planner`, `claim-checker`, `card-writer`, `blind-auditor`, `origin-tracer`, `run-miss-tracer` and every other type do not. The names are the agent files in `C:\Users\Patrick\.claude\agents\` (P29). `reviewer` already has a constant, `REVIEWER_TYPE` in `agent_stop.py` (P29). `executor` has none, so G2 adds one constant beside the new function and nothing else spells the word.
+
+The hook tells the types apart by the `agent_type` field of the hook input. Every tool call an agent makes carries it, and the main session's calls do not (P16). An agent started with the `Agent` tool has the `subagent_type` its dispatch named. An agent a Workflow script starts has the script's `agentType`. A live probe saw a Workflow reviewer's first call carry `agent_type: "reviewer"` (P16). For a Workflow executor the same field at a tool call was never probed (P18), though its stop does carry it: of 1,445 Workflow agent start files on this machine, every one of the 510 marked `executor` has a stop line that says `executor` (P17b). W1 settles the tool-call half on the live hook.
+
+G1 writes the type into the record on every call, under the record's lock. So the gate reads one record and never a transcript.
+
+## How an agent stops counting
+
+This is the part the old gate got wrong, so each way is traced.
+
+**A normal hand-back.** The agent's stop runs `agent_stop.py`, which sets `finished` through the one function that writes it (P3, P9). The agent no longer holds the pass.
+
+**An `Agent` call that returns in the foreground.** The PostToolUse hook also marks the record finished when the call's result says the agent completed (P10). A background launch marks nothing, which is right, because that agent is still running (P11).
+
+**An agent that stops to wait on its own background work.** It is parked, not finished, and its record stays unfinished (P12). It still holds the pass. That is correct: it will resume. Its next stop marks it finished.
+
+**A Workflow agent.** No `Agent` call returns for it, so only its stop marks it. The stop hook does fire for Workflow agents (P17, P17b).
+
+**A TaskStop.** Whether Claude Code runs the stop hook for an agent the main session stops with TaskStop is not known. The hooks' probe notes never tried it (P19). W1 tries it.
+
+**A crash, a killed agent, or a killed session.** No stop runs, so `finished` is never set. This is the case behind the stale records in the short version (P20).
+
+So the `finished` flag does not end on its own in the last two cases. The fourth condition ends them. Thirty minutes after its first call (`MINUTES_STOP`, the progress hook's number), an agent's every call is refused except a git command, its status line and its final report (P15). It can no longer edit a file. From that moment it does not hold the pass, whether or not anything ever marks it finished. So the longest a dead agent can hold a pass is 30 minutes from that agent's own first call, and the hold ends without anyone doing anything. A session resumed the next day meets its own old dead records, and they hold nothing.
+
+There is also a by-hand close, `agent_stop.py --finish` (P13). The gate does not rely on it. As the Python check is written, a main session cannot start it from a shell (P14), and a rule that needs a hand-run command would be the typed line the proposal drops.
+
+One window stays open. A record is made on an agent's first tool call (P31), so an agent that was launched and has not yet made a call holds nothing. The gate lets a pass through in that window. That errs toward building, never toward stranding. It is listed under "Out of scope".
+
+## How it avoids each way the old gate failed
+
+The two cards report four failures (P33). Each has one line of this design against it.
+
+1. **It was a budget, not a rule.** The old gate gave a plan one build per phase. The new gate keeps no number. `wave_running` returns agents, and the refusal depends only on whether that list is empty. Global constraint 1; G3 tests that ten requests in a row with no agent running all pass.
+2. **It kept state across sessions, which typed lines opened and closed.** The new gate writes nothing. It reads the agent records the progress and stop hooks already keep for their own reasons, and only this session's folder. Nothing is opened, so nothing can be left open. Global constraints 2 and 3; G3 tests that the check leaves the state folder byte-for-byte as it found it, and that another session's running executor holds nothing.
+3. **It never touched the real loop.** The old gate counted builds inside a plan's phases, so builds outside a phase table were either stranded or unseen. The new gate looks at the one moment the waste happens: a pass asked for while a code-writing agent is still out. R1 replays 14 days of real pass requests through it to show which ones it holds.
+4. **Nobody tested it on its own case.** G3 holds a named test for each of the four cases that broke the old gate and for each row of the hooks page's "Normal work a gate must let through" that a pass request can meet. R1 replays real history. W1 runs the gate live, in both directions, before the work is called done.
+
+## The refusal text
+
+`<n>` is how many agents hold the pass. Each agent gets one line. The times are the hook's own clock from the record.
+
+```
+Build pass held: <n> agent(s) this session launched are still running.
+executor <agent id>: first call <HH:MM>, last call <HH:MM>
+reviewer <agent id>: first call <HH:MM>, last call <HH:MM>
+Review first, then build the joined result once. This pass goes through once they have finished: ask for it again after the last one hands back. Nothing else is needed. If one of them is dead, it stops holding the pass <M> minutes after its first call.
+```
+
+`<M>` is read from `progress.MINUTES_STOP`, never typed. If question 2 is answered "no time exit", the last sentence is dropped.
+
+When the check cannot run, the pass is handed out with this `systemMessage`:
+
+```
+The wait-for-the-wave check could not run, so this pass is handed out: <error type>: <error>
+```
+
+## Do the pages agree with each other, and with the gate
+
+I read the posture text and the four Hydra pages against each other (P24).
+
+They agree on the rule itself: review first, no build of a branch, one build of the join, a failed join goes to a fresh executor and one rebuild.
+
+Three gaps:
+
+1. **"Of the same work" against "any".** The posture text and Hydra's review page say never to build while an executor or reviewer "of the same work" still runs (P24). The gate cannot know which work an agent belongs to, and the rule's words say "any executor or reviewer it launched". So the hook is wider than the pages. D1 and G5 add one sentence to each page saying what the hook does.
+2. **The red-run exception.** Question 1.
+3. **A second failed fix.** Hydra's review page says that if the fix of a failed join fails the build too, the main session stops and tells the user (P24). The posture text stops at "build the join once more". G5 adds that sentence to the posture text.
+
+One more thing is outside both repos. The memory note `one-build-per-wave.md` says "No hook enforces it". After this lands, that line is wrong. M1 has the main session correct it.
+
+## The tasks
+
+G1 to G5 and D1 touch different files and run at the same time. Each hooks task works in its own worktree under `C:\Users\Patrick\.claude\worktrees\`, cut from hooks `main`, and gets one fresh reviewer. D1 works in a Hydra worktree and gets one fresh reviewer. No agent runs Python, so no agent runs a hooks test; the main session runs them all in J1. Each task is sized for one Opus executor inside 100 tool calls and 20 minutes.
+
+G2, G3 and G4 are written against names this plan fixes: the record field `agent_type`, and the function `stall.wave_running(session_id, now, root=None)`, which returns a list of `(agent_id, record)` pairs in agent id order.
+
+### C0: Write the card for session 71c7d0fb
+
+Who: the main session, before it asks for a go. Files: the new card under Hydra's `docs/sessions/` and that folder's index and checker records, written the usual way.
+
+The plan's two quotes from that session (P21, P22) sit in no card today, so they are `unchecked`. C0 writes the card from the transcript, which exists.
+
+Acceptance criteria:
+- The card holds both quotes exactly: "change the hook text now and create handoff to plan the rest." and "Yes, change them". Check: the card checker passes, and a search of the card finds each.
+- If the transcript does not hold either quote as the user's typed words, the main session stops and tells the user before any go.
+
+### G1: The agent record holds the agent's type
+
+Who: one executor. Files: `gates/progress.py`, `gates/tests/test_progress.py`.
+
+In `progress.check`, inside the function that already runs under the record's lock, write the hook input's `agent_type` into the record as `agent_type` when it is a non-empty text value. Leave the field alone otherwise. Write it on every call, not only the first, so a record the status helper or the stop hook made first still gets it.
+
+Acceptance criteria, each a test in `test_progress.py` that calls `progress.check` and reads the record back:
+- A call with `agent_type: "executor"` leaves `agent_type` equal to it. The same for `reviewer` and `scout`.
+- A call with no `agent_type`, or one that is not text, writes no `agent_type` field. An earlier value stays.
+- A record that already exists with no type gains the type on the agent's next call.
+- A status call writes the type too.
+- Every existing test in `test_progress.py` still passes unchanged.
+
+### G2: One function says which agents hold a pass
+
+Who: one executor. Files: `gates/stall.py`, `gates/tests/test_stall.py`.
+
+Add `wave_running` as "What the gate reads" describes, built on `running_agents`. Add the constant for the executor type beside it and use `agent_stop.REVIEWER_TYPE` for the other. Move the past-limit comparison that `_past_limit` holds into one small function, and call it from both `_past_limit` and `wave_running`. If question 2 is answered "no time exit", leave `_past_limit` as it is and drop condition 4.
+
+Acceptance criteria, each a test in `test_stall.py` that writes records into a temp root and calls `wave_running`:
+- An unfinished `executor` holds. An unfinished `reviewer` holds.
+- An unfinished `scout`, `planner`, `claim-checker` and `card-writer` each hold nothing.
+- An unfinished record with no `agent_type`, and one whose type is a number, hold nothing.
+- A finished executor holds nothing. The record is finished by calling `agent_stop.finish`, never by typing the flag.
+- A parked executor (the record `agent_stop.py` leaves for one) holds, and holds nothing after its next stop.
+- An executor in another session's folder holds nothing for this session.
+- With question 2 as planned: an unfinished executor holds one second before the limit and holds nothing one second after it. The limit is read from `progress.MINUTES_STOP` by name. An executor with no readable `first` time holds nothing.
+- `_past_limit`'s existing tests still pass unchanged, which shows the moved comparison still gives the notice.
+- A session with no agents folder returns an empty list and raises nothing.
+
+### G3: The pass request asks the function, and refuses with the agents' names
+
+Who: one executor. Files: `gates/percall.py`, new `gates/tests/test_percall_wave_gate.py`.
+
+In `_main_session`, before the `_build_covered` call, ask `stall.wave_running` when the tool is `BUILD_PASS_TOOL`. Refuse with "The refusal text" when it returns agents. Hand the pass out with the `systemMessage` when it raises. Change nothing in `_build_covered` or `build_rules.py`.
+
+Acceptance criteria, each a test that calls `percall.body` with a main session's `hydra_build_pass` input and a temp state root. The agent records are made by calling `progress.check` with real-shaped inputs, and ended by calling `agent_stop.body` or `agent_stop.agent_returned`, so the test goes through the real writers.
+
+The rule:
+- With one executor running, the request is denied, and the reason holds that agent's id, the word `executor`, and the sentence that the pass goes through once they have finished.
+- With an executor and a reviewer running, both ids are in the reason, and `<n>` is 2.
+- After each one's stop, the next request is not denied by this check. This is tested four ways: a stop with a saved hand-back, an `Agent` call that returns `completed`, a parked agent's second stop, and a Workflow-shaped stop (an input with a transcript path under `subagents\workflows\`).
+- With only a scout and a planner running, the request is not denied.
+- An agent's own `hydra_build_pass` call still gets the "Agents never build" refusal, unchanged.
+- A tool call that is not `hydra_build_pass` is never touched by the check, with executors running.
+
+No budget, no state, no typed line:
+- Ten requests in a row with no agent running: none is denied by this check.
+- Before and after a refused request and a passed one, every file under the temp state root has the same bytes, apart from the refusal log line `common.run` writes.
+- With an executor running, a request made after `allow build`, `allow merge` or any other text was "typed" in the session is still denied, and with none running it passes without one. The test feeds the prompt through `prompt.py`'s parts the way the waiver tests do.
+
+Never strands:
+- A record left unfinished with no stop at all (the dead-agent case) is denied before the limit and passes after it. With question 2 as "no time exit" this test is replaced by one that shows the by-hand close releases it.
+- When `stall.wave_running` raises, the pass is handed out and the `systemMessage` names the error. The test makes it raise by pointing the state root at a file.
+- A record file holding bytes that are not JSON does not deny the request.
+
+The four cases that broke the old gate:
+- **A precheck rebuild.** A request for the main checkout with target `hydra_precheck`, no agents running, in a session that has already made other pass requests: not denied by this check.
+- **A mutation build outside any plan.** A request with preset `mutation`, no agents running, and no plan file anywhere: not denied. The same request with an executor running is denied, and passes after that executor's stop.
+- **Main moving.** In a temp git repo, a request is made, `main` gains a commit, and the request is made again, with no agents running: this check denies neither. The check's answer is also the same before and after the move with an executor running.
+- **A merge while another session works.** Another session's folder holds a running executor and a running reviewer. This session's request is not denied. And the hook's answer to a `git merge` shell call in this session is the same with and without those records, which shows the gate has no say in a merge.
+
+The rows of "Normal work a gate must let through" (P30) that a pass request can meet:
+- A release whose only change is the version bump: a request with no agents running passes. (Same shape as the precheck case; one test names both.)
+- The merge that removes the gate itself: with `stall.wave_running` missing (the test removes the attribute), the pass is handed out with the `systemMessage`, and a `git merge` call is not judged by this check at all.
+- `main` moving while several sessions work: the main-moving test above, run with another session's agents present.
+- The step the gate was built for sitting outside a plan's phase table: the mutation test above.
+- Work reviewed in another session, branch or worktree: a request whose `repo` is a worktree another session's reviewer signed, with that reviewer finished and in the other session's folder, passes.
+- A check run from a worktree, not the main checkout: a request whose `cwd` and `repo` are a worktree passes with no agents running, and is denied with one running.
+
+The other three rows (a plan committed by the main session, a reviewer's path-only edit, an HTML page) are about review stamps and documents. A pass request carries no commit, author or document, so the gate's input cannot meet them. The reviewer checks that claim against the code.
+
+The existing rule stays:
+- With no agents running and a folder `covered()` says is covered, the request still gets the covered refusal, word for word as today. `test_percall_build_gate.py` passes unchanged.
+- With an executor running and a covered folder, the request gets the wave refusal.
+
+### G4: The replay
+
+Who: one executor. Files: new `gates/tests/test_wave_replay.py`.
+
+A shell cannot start Python except as the hooks' own test command (P26), so the replay is a hooks test file. It does nothing unless the main session asks: it reads a request file, `gates/state/replay/wave_request.json`, holding the transcript folder and the first and last day. With no such file the test skips, so a whole-suite run never reads the user's transcripts. It uses P17b's start files only where they exist; an `Agent`-tool agent's type comes from its own start file the same way.
+
+For each main-session transcript in the range, it lists every `hydra_build_pass` call with its time. For each agent of that session it reads the agent's transcript under `subagents\` or `subagents\workflows\<run>\` for its first and last record times, and its `agent-<id>.meta.json` for its type. For each pass request it writes those agents' records into a temp root, as they stood at that moment, and calls the production `stall.wave_running`. It never works the answer out itself.
+
+It writes a report to `gates/state/replay/wave_report.txt` (gitignored) and prints the totals. The report holds, per session: each pass request, whether the rule holds it, and which agents hold it.
+
+Acceptance criteria:
+- For every held request, the test calls `wave_running` again at the time that session's last holding agent ended, or at that agent's limit if it never ended, and requires an empty list. A request that would never be released fails the test and is named. This is the "allowed once that session's agents finish" promise, checked on every held request, not on a sample.
+- The report gives the counts the proposal claimed, each with how it was counted: all pass requests in the range (the proposal said 550 builds), requests held by the rule (the proposal said 149), and requests that repeat an earlier request for the same folder, preset and target in the same session (the proposal said 382 rebuilds). It also gives the largest number of requests one session made with no agent ever running (the proposal said 26). The test asserts none of these numbers; they are a recount, not a pin (P23).
+- The report lists separately every request held only by an agent that never stopped, so the time exit's effect on real history is visible.
+- An agent with no start file or an unreadable transcript is counted and listed as "type unknown" and holds nothing, as in the live rule.
+- With no request file the test skips with a message that says how to ask.
+
+### G5: The hooks page and the posture text say what the hook does
+
+Who: one executor. Files: `gates/README.md`, `model-postures.md` (both in the hooks repo).
+
+Acceptance criteria:
+- `gates/README.md` gains one paragraph after the build gate's, saying what the wave check reads, which function owns it, that it refuses only on proof and that it writes nothing. It points at `stall.wave_running` and does not restate the conditions.
+- The `percall.py` paragraph's list of main-session checks names the new check in its place.
+- `model-postures.md` gains one sentence saying the hook refuses a pass while any executor or reviewer the session launched is still running, whatever work it belongs to, and that the pass goes through when they finish.
+- `model-postures.md` gains the sentence about a second failed fix: stop and tell the user (gap 3).
+- If question 1 is answered "the red run waits too", the posture text says nothing more. If it is answered otherwise, this task changes nothing for it; the answer comes back as a new plan step.
+- The reviewer checks every label and number on both pages against the code.
+
+### D1: Hydra's pages say what the hook does
+
+Who: one executor. Files: `docs/agents/derive-once-review.md`, `docs/agents/agent-rules.md` (Hydra).
+
+Acceptance criteria:
+- Each page gains one sentence, beside its "never build while one of them still runs" text, saying the build-pass hook refuses a pass while any executor or reviewer the session launched is still running, and naming `stall.py` in the hooks' gates folder as the owner. Neither page restates the conditions.
+- Step 2 of "For the orchestrator" says, for the red-run exception, what question 1's answer makes true: a red run asked for while other executors run waits for them.
+- `CLAUDE.md` rule 14 and the preamble's build paragraph are read and left alone unless they contradict the new sentences; the executor's report says which it found.
+- `hydra_pointers.exe` from the main checkout, run by the main session in J1, reports no broken pointer on the two pages.
+
+### J1: Join, test and merge
+
+Who: the main session. Waits for: every reviewer of G1 to G5 and D1.
+
+Merge the five signed hooks branches into one join branch in its own hooks worktree. Run the tests the hooks page's rule names (P26): the test files for the scripts the merge changed. Those are `test_progress.py`, `test_stall.py`, `test_percall_wave_gate.py` and `test_wave_replay.py`, plus the tests of scripts that import the changed ones: `test_percall_build_gate.py`, `test_percall_handback.py`, `test_percall_key.py`, `test_percall_python.py`, `test_percall_review.py`, `test_percall_rewrite.py` and `test_wake.py`. The merge touches no shared file (`common.py`, `lib\`, `settings.fragment.json`, `tests\lib\`), so the whole suite is not run. No Hydra build is needed: the Hydra change is two pages.
+
+Acceptance criteria:
+- Every named test file passes on the join, with its pass count in the report.
+- A failing test goes, with every failure at once, to one fresh executor on the join, and a fresh reviewer reads only that fix. Then the tests run once more.
+- R1 has passed before the join is merged into hooks `main`.
+- The hooks merge is fast-forward only. `settings.fragment.json` did not change, so `sync_settings.py` is not run.
+
+### R1: Run the replay on 2026-11-15 to 2026-11-29
+
+Who: the main session, on the join, before the merge.
+
+Write the request file with the Hydra project's transcript folder and the two days, then run `test_wave_replay.py` with the hooks' own test command against the join's worktree.
+
+Acceptance criteria:
+- The test passes: every held request is released at its agents' end.
+- The main session reports to the user the recounted figures beside the proposal's 550, 149, 382 and 26, and says where they differ and why (P23). A difference is reported, never smoothed over.
+- The main session reports how many requests were held only by an agent that never stopped, and for how long (P20).
+- If the replay holds a request made with no executor or reviewer of that session running, that is a bug in the rule: stop, do not merge, and tell the user.
+
+### W1: Run the gate on its own case, live
+
+Who: the main session, after J1's merge. This needs the user's yes, because it launches two executors and may run one build.
+
+1. Launch one executor from a Workflow script with a brief that makes it wait in the foreground for about two minutes and change nothing. Read its record: it must hold `agent_type` `executor`. This settles P18.
+2. While it runs, ask `hydra_build_pass` for the Hydra main checkout. The request must be refused with the wave refusal naming that agent.
+3. When it has handed back, ask again. The request must not be refused by the wave check. If the folder is already covered, the covered refusal comes back, and that is a pass for this step. If a pass is handed out, the main checkout's build was needed, and the main session runs it.
+4. Launch a second executor the same way with the `Agent` tool, stop it with TaskStop after its first call, and read its record. Report whether `finished` is set. This settles P19. Either way, ask for the pass once more at the limit and confirm it goes through.
+
+Acceptance criteria:
+- Steps 2 and 3 behave as written. If either does not, the gate is rolled back the way the hooks page's "Rolling back" says, and the user is told.
+- The result of step 4 is written into the hooks' `tests\probe_results.md` by a one-line doc change that goes through its own review.
+- Cap: one attempt at each step. A step that fails is reported, not retried.
+
+### M1: Correct the memory note
+
+Who: the main session, after W1. File: the memory note `one-build-per-wave.md`.
+
+Acceptance criteria:
+- The note's line "No hook enforces it" is replaced by one that names the wave check, and the index line in `MEMORY.md` matches.
+
+## Global constraints
+
+1. The gate keeps no count of builds, requests or agents across calls. Check: G3, "Ten requests in a row".
+2. The gate writes no state. Check: G3, the byte-for-byte test.
+3. No typed line opens or closes anything. Check: G3, the typed-text test.
+4. The gate refuses only on proof; anything it cannot read hands the pass out. Check: G3, "Never strands".
+5. `build_rules.py` and `_build_covered` are not edited. Check: J1's diff holds neither, and `test_percall_build_gate.py` passes unchanged.
+6. No agent runs Python or a hooks test. Check: each brief names no test to run; J1 runs them.
+7. The plan leaves the repo in the merge that finishes W1, with any line that names it reworded as the project's rule asks.
+
+## Questions for the user
+
+1. **Should a red-run build wait for the session's other executors?** Hydra's review page lets a main session build a branch before review when a brief asked for a failing-first run. Under the rule as you approved it, that build is refused while any other executor or reviewer of the session is running, and goes through when they finish. What you would see: in a wave of several tasks, a red run happens after the wave's agents have all handed back, not as soon as its own executor returns. The other choice is to let a red run through, which needs the session to say "this is a red run", and that is a typed line of the kind the rule drops.
+2. **Should an agent past its 30-minute limit stop holding the pass?** The rule says "while any executor or reviewer it launched is still running". The hooks cannot always tell a dead agent from a running one: 8 old records on this machine were never closed. The plan lets an agent go on holding a pass only until 30 minutes after its first call, the limit the progress hook already enforces, after which the agent can only commit and report. What you would see: a session whose agent died waits at most 30 minutes for its build, with nothing to type. An agent that is still alive and committing past its limit no longer holds the build back. The other choice is no time exit: then a dead agent holds every build in that session until someone closes its record by hand, and a hook change is needed to let the session run that command.
+
+## Out of scope, for the user to approve
+
+- **Solo fix-build-test loops.** A session with no agents out is never held. The proposal says so itself: "one session built 26 times with no agents out. That would need its own fix."
+- **Per-branch builds made with no agent running.** The hook-text change (part 1) covers these; the gate cannot see them.
+- **An agent that was launched and has not made its first tool call.** It has no record yet, so it holds nothing for those few seconds.
+- **An executor dispatched under another type**, such as `general-purpose`. The hook reads the type it is given. The posture text already says every dispatch names its type.
+- **Agents of another session.** They never hold this session's pass.
+- **Letting a main session run `agent_stop.py --finish`.** The Python check refuses it today. The gate does not need it if question 2 is answered as planned.
+
+## Promise map
+
+| Promise | Plan line | Task | The check that proves it |
+|---|---|---|---|
+| A pass is refused while an executor or reviewer the session launched is running | "What the gate reads" | G2, G3 | G2 "An unfinished executor holds"; G3 "With one executor running, the request is denied" |
+| The refusal names the agents still running | "The refusal text" | G3 | G3 tests the reason holds each id and type |
+| The refusal says the pass goes through once they finish | "The refusal text" | G3 | G3 tests the sentence is in the reason |
+| Scouts, planners, claim-checkers and card writers do not count | "Which agent types count" | G2, G3 | G2's four-type test; G3 "only a scout and a planner running" |
+| The type is read from the record, for Workflow agents too | "Which agent types count" | G1, W1 | G1's tests; W1 step 1 reads a live Workflow executor's record |
+| The last agent finishes and the pass goes through | "How an agent stops counting" | G3, G4, W1 | G3's four release tests; G4's release check on every held request; W1 step 3 |
+| A parked agent still holds, then releases | "How an agent stops counting" | G2, G3 | G2 parked test; G3 "a parked agent's second stop" |
+| A dead agent never strands a pass | "How an agent stops counting" | G2, G3, W1 | G2 limit test; G3 "Never strands"; W1 step 4 |
+| The limit is the progress hook's own number, written once | "Existing owners" | G2 | G2 reads `progress.MINUTES_STOP` by name; `_past_limit` tests pass unchanged |
+| The gate refuses only on proof | "What the gate reads" | G3 | G3 raise test, bad-JSON test, missing-function test |
+| No counts | Global constraint 1 | G3 | "Ten requests in a row" |
+| No state, no plan table | Global constraint 2 | G3 | byte-for-byte test |
+| No typed line | Global constraint 3 | G3 | typed-text test |
+| Another session's agents hold nothing | "What the gate reads" | G2, G3 | G2 other-folder test; G3 "A merge while another session works" |
+| The gate has no say in a merge | "How it avoids each way" 2 | G3 | G3 `git merge` answer test |
+| The "already covered" rule stays, unedited | Global constraint 5 | G3, J1 | `test_percall_build_gate.py` unchanged and passing; J1's diff |
+| Different presets stay separate builds | "The rule" | G3 | the mutation test passes with no agents; `build_rules.py` not in the diff |
+| Each of the four cases that broke the old gate passes | "The tasks", G3 | G3 | the four named tests |
+| Each reachable row of "Normal work a gate must let through" passes | G3 | G3 | the six row tests; the reviewer checks the three rows called unreachable |
+| The 14 days are replayed and every held build is released | G4, R1 | G4, R1 | G4's release assertion; R1's run |
+| The proposal's figures are recounted and reported | R1 | G4, R1 | R1's report beside 550, 149, 382, 26 |
+| The replay runs only when asked | G4 | G4 | skip test with no request file |
+| The gate is run on its own case before done | W1 | W1 | W1 steps 2 and 3 |
+| The pages say what the hook does | "Do the pages agree" | G5, D1 | each task's criteria; reviewer checks labels against code |
+| Hooks tests at merge follow the hooks page's rule | J1 | J1 | J1's list and pass counts |
+| No agent runs Python | Global constraint 6 | J1 | briefs name no test; J1 runs them |
+| The two quotes from 71c7d0fb sit in a card before a go | C0 | C0 | card checker; search of the card |
+| The memory note stops saying no hook enforces it | "Do the pages agree" | M1 | the note's new line |
+| The plan leaves the repo when its work is done | Global constraint 7 | W1 | the finishing merge removes the file |
+
+## Premise map
+
+| Premise | Kind | Source | Status |
+|---|---|---|---|
+| P1: One function returns this session's agents that have not finished, by the `finished` field. | code | `C:\Users\Patrick\.claude\gates\stall.py:76-79` `def running_agents(session_id, root=None):` | checked 2026-11-29 |
+| P2: The wake hook asks that same function whether any agent is still running. | code | `C:\Users\Patrick\.claude\gates\wake.py:45` `return bool(stall.running_agents(data["session_id"], root))` | checked 2026-11-29 |
+| P3: One function writes the finished value of the flag. | code | `C:\Users\Patrick\.claude\gates\agent_stop.py:444-448` `rec["finished"] = True` | checked 2026-11-29 |
+| P4: A new agent record is made with `finished` false and no type field. | code | `C:\Users\Patrick\.claude\gates\progress.py:101-103` `"warned_minutes": False, "finished": False, "status_calls": [],` | checked 2026-11-29 |
+| P5: A main session's pass request is judged in `_main_session`, at the call to `_build_covered`. | code | `C:\Users\Patrick\.claude\gates\percall.py:466` `refusal, note = _build_covered(data)` and `C:\Users\Patrick\.claude\gates\percall.py:439` `if data.get("tool_name") != BUILD_PASS_TOOL or not isinstance(tool_input, dict):` | checked 2026-11-29 |
+| P6: `covered()` owns the "already covered" answer. | code | `C:\Users\Patrick\.claude\gates\build_rules.py:135` `def covered(repo_dir, preset, targets):` | checked 2026-11-29 |
+| P7: A build record of another preset never covers a request, so presets are separate builds. | code | `C:\Users\Patrick\.claude\gates\build_rules.py:66` `if rec["preset"] != preset or not set(targets) <= set(t):` | checked 2026-11-29 |
+| P8: When the covered check cannot run, the pass is handed out with a note. | code | `C:\Users\Patrick\.claude\gates\percall.py:449` `The build gate could not run, so this pass is handed out` | checked 2026-11-29 |
+| P9: An agent's stop marks its record finished unless it is parked. | code | `C:\Users\Patrick\.claude\gates\agent_stop.py:619` `finish(rec)` | checked 2026-11-29 |
+| P10: An `Agent` call that returns completed marks the record finished. | code | `C:\Users\Patrick\.claude\gates\agent_stop.py:518` `lambda rec: finish(rec or {})` | checked 2026-11-29 |
+| P11: A background launch marks nothing. | code | `C:\Users\Patrick\.claude\gates\agent_stop.py:482-483` `if status == AGENT_LAUNCHED:` | checked 2026-11-29 |
+| P12: A parked agent's record stays unfinished. | code | `C:\Users\Patrick\.claude\gates\agent_stop.py:615` `rec["finished"] = False` | checked 2026-11-29 |
+| P13: A record can be closed by hand with `agent_stop.py --finish`. | code | `C:\Users\Patrick\.claude\gates\agent_stop.py:531` `FINISH_USAGE = "python -I agent_stop.py %s <session id> <agent id>" % FINISH_FLAG` | checked 2026-11-29 |
+| P14: The Python check lets a main session start only the hooks' test command or a file git lists in Hydra and its side repos, and the by-hand close is neither. | code | `C:\Users\Patrick\.claude\gates\percall.py:276` `if not (_is_hook_test(words) or _starts_listed(words, cwd)):` and `C:\Users\Patrick\.claude\gates\percall.py:100` `Hydra and its two side repos` | checked 2026-11-29 |
+| P15: Thirty minutes after its first call an agent's calls are refused except a report, a git command and a status line, and `stall.py` already compares a first call with that same limit. | code | `C:\Users\Patrick\.claude\gates\progress.py:15` `MINUTES_WARN, MINUTES_STOP = 20, 30` and `C:\Users\Patrick\.claude\gates\progress.py:161` `if record["calls"] >= CALL_STOP or minutes >= MINUTES_STOP:` and `C:\Users\Patrick\.claude\gates\progress.py:151` `exempt = data.get("tool_name") in REPORT_TOOLS or command.startswith("git ")` and `C:\Users\Patrick\.claude\gates\stall.py:24` `LIMIT_SECONDS = progress.MINUTES_STOP * 60` and `C:\Users\Patrick\.claude\gates\stall.py:136` `now - first <= LIMIT_SECONDS` | checked 2026-11-29 |
+| P16: An agent's tool calls carry `agent_type` and the main session's do not, and a Workflow reviewer's first call was seen to carry it. | code | `C:\Users\Patrick\.claude\gates\README.md:238` `the main session's carry neither` and `C:\Users\Patrick\.claude\gates\README.md:238` `a Workflow reviewer's first tool call carried both` | checked 2026-11-29 |
+| P17: The stop hook fires for an agent a Workflow script launches. | code | `C:\Users\Patrick\.claude\gates\README.md:234` `for an agent a Workflow script launches` | checked 2026-11-29 |
+| P17b: Of 1,445 Workflow agent start files in the Hydra project's transcript folder, 7 have no stop line, and all 510 marked executor have a stop line whose type is executor. | unchecked | `C:\Users\Patrick\.claude\gates\state\agent_stop.jsonl` is the stop log I joined to the `agent-<id>.meta.json` files under the transcript folder's `subagents\workflows\` folders on 2026-11-29; the count is mine and nothing re-runs it yet | G4 |
+| P18: A Workflow executor's tool calls carry `agent_type: "executor"`. | unchecked | `C:\Users\Patrick\.claude\gates\tests\probe_results.md` holds the probe for a Workflow reviewer only | W1 |
+| P19: Claude Code runs the stop hook for an agent stopped with TaskStop. | unchecked | `C:\Users\Patrick\.claude\gates\tests\probe_results.md` was searched for TaskStop and holds no mention of it | W1 |
+| P20: 13 of 1,224 agent records were unfinished on 2026-11-29, 8 of them older than that day, and 5 of those 8 have no line in the stop log. | unchecked | `C:\Users\Patrick\.claude\gates\state\agent_stop.jsonl` and the record files under the gates state folder's agents folder, counted by me once | R1 |
+| P21: The user answered the proposal with "change the hook text now and create handoff to plan the rest." | unchecked | `docs/sessions/index.md` has no card for session 71c7d0fb; the words are quoted in this plan's brief, and a search of that session's transcript finds the text | C0 |
+| P22: The user said "Yes, change them" to matching Hydra's pages. | unchecked | `docs/sessions/index.md` has no card for session 71c7d0fb; the words are quoted in this plan's brief, and a search of that session's transcript finds the text | C0 |
+| P23: The proposal's figures: 550 builds in the 14 days, 149 started while an executor or reviewer ran, 382 rebuilds, and one session with 26 builds and no agents. | unchecked | `docs/sessions/index.md` has no card for the session that counted them; nobody has recounted them | R1 |
+| P24: The posture text and Hydra's pages say review first, no build of a branch, one build of the join, and never build while an executor or reviewer of the same work runs; only the review page says to stop after a second failed fix. | code | `C:\Users\Patrick\.claude\model-postures.md:11` `Never build while an executor or reviewer of the same work is still running.` and `docs/agents/derive-once-review.md:222` `never build while one of them still runs` and `docs/agents/derive-once-review.md:222` `If that fix fails the build too, stop and tell the user.` and `docs/agents/agent-rules.md:20` `The main session builds after review, once, when everything is ready.` and `CLAUDE.md:80` `It builds once, after review` and `docs/agents/brief-preamble.md:61` `The main session builds after review, once every branch of the work is signed.` | checked 2026-11-29 |
+| P25: Hydra's review page lets a branch be built before review for a red run a brief asked for. | code | `docs/agents/derive-once-review.md:209` `The one exception is a red run` | checked 2026-11-29 |
+| P26: A shell may start Python only as the hooks' test command with a test file name, and a hooks merge runs the test files for the scripts it changed. | code | `C:\Users\Patrick\.claude\gates\percall.py:110` `HOOK_TEST_FILE = r"test_\w+\.py"` and `C:\Users\Patrick\.claude\gates\README.md:208` `A merge runs the test files for the scripts it changed.` | checked 2026-11-29 |
+| P27: A new per-call rule becomes a module `percall.py` calls. | code | `C:\Users\Patrick\.claude\gates\README.md:142` `A new per-call rule becomes a module` | checked 2026-11-29 |
+| P28: Agent records are kept one folder per session. | code | `C:\Users\Patrick\.claude\gates\common.py:125-126` `return os.path.join(agents_root(root), check_id(session_id))` | checked 2026-11-29 |
+| P29: The agent types are the files in the hooks repo's agents folder, and only reviewer has a constant. | code | `C:\Users\Patrick\.claude\gates\agent_stop.py:33` `REVIEWER_TYPE = "reviewer"` and `C:\Users\Patrick\.claude\agents\executor.md` and `C:\Users\Patrick\.claude\agents\reviewer.md` | checked 2026-11-29 |
+| P30: The hooks page lists nine situations a gate must let through, and it is the one home of that list. | code | `C:\Users\Patrick\.claude\gates\README.md:168-180` `This page is the one home of the list.` | checked 2026-11-29 |
+| P31: An agent's record is made on its first tool call. | code | `C:\Users\Patrick\.claude\gates\progress.py:100` `if record is None:` | checked 2026-11-29 |
+| P32: A pass request never waits; it hands back a pass or a reason. | code | `docs/development.md:125-126` `The call never waits` | checked 2026-11-29 |
+| P33: The old plan-run gate failed four ways: it was a budget, it kept state that typed lines opened and closed, it missed the real loop, and nobody ran it on its own case. | unchecked | `docs/sessions/2026-11-25-1ee040a7.md` and `docs/sessions/2026-11-24-974771b7.md` report it; the gate's code is gone from hooks `main` and was not read | G3 |
+| P34: The user said one build comes when everything is ready. | ruling | `docs/sessions/2026-11-21-c9413f4f.md:26` `i thought we were supposed to one build when everything is ready` | checked 2026-11-29 |
+| P35: The user said memory does not enforce rules, which is why this is a hook. | ruling | `docs/sessions/2026-11-24-7d77876e.md:16` `memory is not a reliable way to enforce rules` | checked 2026-11-29 |
+| P36: The user said a move of main calls for no new test of the combination. | ruling | `docs/sessions/2026-11-23-c8e04ae2.md:29` `you dont need to test the new combination every time main moves.` | checked 2026-11-29 |
+| P37: The user said different kinds of builds must be told apart while unneeded builds are limited. | ruling | `docs/sessions/2026-11-25-1ee040a7.md:20` `the whole point of this work was for different kinds of builds to be recognized as different while still limiting unnecessary builds.` | checked 2026-11-29 |
+| P38: The user said a gate that breaks at once is not a good gate. | ruling | `docs/sessions/2026-11-25-1ee040a7.md:22` `a gate that breaks the instant you build it isnt a good gate` | checked 2026-11-29 |
+| P39: The user said routine steps must not need manual approval. | ruling | `docs/sessions/2026-11-25-1ee040a7.md:27` `if I have to manually approve everything then all this work was pointless` | checked 2026-11-29 |
