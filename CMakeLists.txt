@@ -1109,6 +1109,9 @@ foreach(ch_read_target ch_host ch_host_tests)
     target_link_libraries(${ch_read_target} PRIVATE ch_facts_core)
     target_compile_definitions(${ch_read_target} PRIVATE CH_FACTS_DIR="${CMAKE_SOURCE_DIR}/docs/clone-hero/code")
 endforeach()
+# R4b's test of the note trace's core (trace_tools.cpp, already in
+# CH_HOST_SOURCES); it reads the kept L3 trace under testdata/ch_runs.
+target_sources(ch_host_tests PRIVATE tools/ch_host/tests/test_trace_tools.cpp)
 target_compile_definitions(ch_host_tests PRIVATE
     CH_KIT_FACTS_JSON="${CMAKE_SOURCE_DIR}/tools/ch_host/kit_facts.json"
     HYDRA_TESTDATA_DIR="${CMAKE_SOURCE_DIR}/testdata"

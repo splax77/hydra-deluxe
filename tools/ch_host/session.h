@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -44,6 +45,7 @@ enum class EndReason {
     detached,       // the process closed or Frida dropped the session
     not_running,    // nothing to attach to
     refused_agent,  // the agent's build stamp is stale or missing (agent_stamp.h)
+    stopped,        // the caller's RunStop ended the run before the agent did
 };
 
 std::string end_reason_text(EndReason reason);
@@ -76,6 +78,23 @@ std::optional<EndReason> ends_run(const nlohmann::json& payload);
 // Sees each payload on Frida's thread; returns an end reason to end the run.
 using OnPayload = std::function<std::optional<EndReason>(const nlohmann::json& payload)>;
 
+// Ends a run_agent run before its cap, from any thread, as the Python's
+// TraceSession.stop() did for ch_trace_stop and ch_method_watch_stop. The run
+// waits on this stop's waker, so stop() ends its wait at once. One RunStop
+// serves one run, and must outlive it. A stop asked before the run starts
+// ends it as soon as its agent is loaded and its start message posted.
+class RunStop {
+public:
+    void stop();
+    bool stopped() const;
+    Waker& waker() { return waker_; }
+
+private:
+    mutable std::mutex mutex_;
+    bool stopped_ = false;
+    Waker waker_;
+};
+
 // Runs the compiled agent at `agent_path` inside `target` for at most `cap`
 // and writes every message to `log_path`, one JSON line each. `on_payload`
 // sees each payload; when it returns an end reason the run ends. `start`
@@ -85,10 +104,12 @@ using OnPayload = std::function<std::optional<EndReason>(const nlohmann::json& p
 // its error, and says it through `out`, before anything attaches or any log
 // opens. A target that is not running returns EndReason::not_running and
 // says so through `out`; any other Frida failure throws std::runtime_error
-// after detaching.
+// after detaching. With `stop` given, a stop() before the agent ends or the
+// cap passes ends the run with EndReason::stopped; a run the agent, a detach
+// or the cap ended first keeps that reason.
 RunResult run_agent(const std::string& agent_path, const AttachTarget& target, const Cap& cap,
                     const OnPayload& on_payload, const std::string& log_path,
-                    const nlohmann::json& start, const OutLine& out);
+                    const nlohmann::json& start, const OutLine& out, RunStop* stop = nullptr);
 
 // ---- LiveSession -------------------------------------------------------------
 
