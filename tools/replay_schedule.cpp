@@ -415,9 +415,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         // clears the fill (FL-19 on docs/clone-hero/04-fills.md), and no
         // engine owner says how much earlier is early enough.
         if (!(margin_ms > 0.0))
-            stop(chord_name(r) + " makes Star Power ready for " + who +
-                 ", whose fill needs it hit early, and the margin is 0 ms, so its press would aim on the fill's "
-                 "deadline, where the fill no longer appears");
+            throw EarlyFillNoRoom(chord_name(r) + " makes Star Power ready for " + who +
+                                      ", whose fill needs it hit early, and the margin is 0 ms, so its press would "
+                                      "aim on the fill's deadline, where the fill no longer appears",
+                                  replay.chords[r].index);
         if (early_fill_at.count(r) > 0)
             stop(chord_name(r) + " makes Star Power ready for two activations whose fills need it hit early; no "
                  "rule times both");

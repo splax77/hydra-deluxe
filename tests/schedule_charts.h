@@ -86,6 +86,10 @@ inline std::optional<nlohmann::json> corpus_path_schedule(const Song& song, cons
     } catch (const schedule::MarginStop& e) {
         margin_stops.push_back(e);
         return std::nullopt;
+    } catch (const schedule::EarlyFillNoRoom&) {
+        // Margin 0 on a path whose fill needs an early hit: the stop the case
+        // "at margin 0 an early fill stops the schedule" checks by name.
+        return std::nullopt;
     } catch (const std::runtime_error& e) {
         if (stopped_on_short_squeeze(e.what(), song, acts, rules)) return std::nullopt;
         throw;
