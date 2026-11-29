@@ -31,10 +31,16 @@ namespace {
 // The kept run of row R1.
 const std::string kRunR1 = "C:/Users/Patrick/Downloads/Hydra/hydra-data/ch-mcp-runs/2026-11-28/psb2-ls2";
 
-// The kept run's schedule made again by hydra_replay schedule, so it holds each
-// activation's `number` and each squeeze's `words`. schedule.json beside it is
-// the file the run was played from and stays as it was.
-const char* const kR1Schedule = "schedule-v2.json";
+// The schedule the kept run played, as it was. A case that holds the schedule
+// against anything the run wrote (its kit log, its press log) reads this one,
+// because the run's presses came from it.
+const char* const kR1PlayedSchedule = "schedule.json";
+
+// The kept run's schedule made again by a later hydra_replay schedule, so it
+// holds each activation's `number`, each squeeze's `words` and the file's
+// `squeeze_in_kind`. Its press timings are that later build's, not the run's,
+// so only a case that reads those fields and nothing the run wrote reads it.
+const char* const kR1RemadeSchedule = "schedule-v2.json";
 
 std::string r1(const char* name) { return kRunR1 + "/" + name; }
 
@@ -119,7 +125,7 @@ void check_carried(const json& doc, const std::vector<ch_host::PlanPress>& plan)
 }  // namespace
 
 TEST_CASE("play_message carries the schedule's band, aim, window and order: the kept run R1") {
-    const std::string path = r1(kR1Schedule);
+    const std::string path = r1(kR1PlayedSchedule);
     const json doc = ch_host::read_json(path);
     const std::vector<ch_host::PlanPress> plan = ch_host::press_plan(doc, path);
     check_carried(doc, plan);
@@ -148,7 +154,7 @@ TEST_CASE("play_message carries the schedule's band, aim, window and order: the 
 }
 
 TEST_CASE("the kept run R1 holds ghost gems, so its play reads the dynamics threshold; without them none is read") {
-    const std::string path = r1(kR1Schedule);
+    const std::string path = r1(kR1PlayedSchedule);
     const std::vector<ch_host::PlanPress> plan = ch_host::press_plan(ch_host::read_json(path), path);
     CHECK(ch_host::holds_ghost(plan));
 
@@ -185,7 +191,7 @@ TEST_CASE("each pad of the kept run R1 is one kit element of the bindings the ga
     const json facts = ch_host::read_json(CH_KIT_FACTS_JSON);
     const std::vector<ch_host::Binding> bindings =
         ch_host::setup_bindings(ch_host::setup_reply_in_kit_log(r1("kit-1.jsonl")));
-    const std::string path = r1(kR1Schedule);
+    const std::string path = r1(kR1PlayedSchedule);
     const std::vector<ch_host::PlanPress> plan = ch_host::press_plan(ch_host::read_json(path), path);
     std::map<std::uint32_t, int> element_of;
     for (const ch_host::PlanPress& p : plan)
@@ -283,8 +289,8 @@ std::size_t data_rows(const std::string& path) {
 }
 
 TEST_CASE("the kept run R1's schedule names its song folder: the folder its chart file is in") {
-    const json schedule = ch_host::read_json(r1(kR1Schedule));
-    const std::string folder = ch_host::schedule_chart_folder(schedule, r1(kR1Schedule));
+    const json schedule = ch_host::read_json(r1(kR1PlayedSchedule));
+    const std::string folder = ch_host::schedule_chart_folder(schedule, r1(kR1PlayedSchedule));
     const fs::path chart = fs::u8path(schedule["chart"].get<std::string>());
     CHECK(fs::equivalent(hydra::os_path(fs::u8path(folder) / chart.filename()), hydra::os_path(chart)));
     CHECK(ch_host::menu::same_folder(folder, folder + "/"));
@@ -365,11 +371,12 @@ TEST_CASE("the kept run R1's miss and hit trace stop replies write one CSV row p
     CHECK_FALSE(fs::exists(hydra::os_path(none)));
 }
 
-// The plan lines are read from the kept run R1's schedule as written. Each
-// expectation below is that file's own value, put in the words
+// The plan lines are read from the kept run R1's remade schedule as written,
+// because they name each squeeze by its `words`. Each expectation below is
+// that file's own value, put in the words
 // game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) chords_to_play printed it in.
 TEST_CASE("the plan lines of the kept run R1 name its declined chords, squeezes and anchors from the file") {
-    const std::string path = r1(kR1Schedule);
+    const std::string path = r1(kR1RemadeSchedule);
     const json doc = ch_host::read_json(path);
     const std::vector<ch_host::PlanPress> plan = ch_host::press_plan(doc, path);
     const std::vector<std::string> lines = ch_host::plan_lines(doc, plan, path);
@@ -435,7 +442,9 @@ TEST_CASE("the plan lines of the kept run R1 name its declined chords, squeezes 
 }
 
 TEST_CASE("a schedule missing a key the plan lines read is refused as unreadable, naming the file") {
-    const std::string path = r1(kR1Schedule);
+    // The remade file, so the plan lines find every squeeze's `words` and
+    // reach the key this case erases.
+    const std::string path = r1(kR1RemadeSchedule);
     json doc = ch_host::read_json(path);
     const std::vector<ch_host::PlanPress> plan = ch_host::press_plan(doc, path);
     bool erased = false;
@@ -460,7 +469,7 @@ TEST_CASE("a schedule missing a key the plan lines read is refused as unreadable
 // The refusal for a squeeze the game cannot make names it by the file's
 // `words`, the same text the plan lines print, and never by its `kind`.
 TEST_CASE("the refusal for a squeeze the game cannot make names it by the file's words") {
-    const std::string path = r1(kR1Schedule);
+    const std::string path = r1(kR1RemadeSchedule);
     json doc = ch_host::read_json(path);
     json* first = nullptr;
     for (json& act : doc["activations"])
@@ -501,7 +510,7 @@ TEST_CASE("the refusal for a squeeze the game cannot make names it by the file's
 }
 
 TEST_CASE("the kept run R1's gems are named by their pad words") {
-    const json doc = ch_host::read_json(r1(kR1Schedule));
+    const json doc = ch_host::read_json(r1(kR1PlayedSchedule));
     // Chord 0 of R1 is one green cymbal.
     CHECK(ch_host::pad_words(doc["chords"][0]["gems"][0]) == "green cymbal");
     std::set<std::string> words;

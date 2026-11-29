@@ -47,6 +47,11 @@ namespace {
 
 const std::string kRunR1 = "C:/Users/Patrick/Downloads/Hydra/hydra-data/ch-mcp-runs/2026-11-28/psb2-ls2/";
 
+// The kept run's schedule made again by a later hydra_replay schedule, so it
+// holds each activation's `number`, which the dry run's named lines read.
+// schedule.json beside it is the file the run played, and stays as it was.
+const char* const kRemadeSchedule = "schedule-v2.json";
+
 json read_json_file(const std::string& path) {
     REQUIRE_MESSAGE(fs::exists(fs::u8path(path)), "missing file " << path);
     return json::parse(hydra::read_file_text(path));
@@ -66,10 +71,7 @@ struct DryRun {
 // gems its report names, by the exit rule of dry_run_command in
 // tools/ch_host/dry_run.cpp. Its refusal, or any other exit, fails the case.
 DryRun dry_run(const std::string& run, const char* out_name) {
-    // schedule-v2.json is the run's schedule made again by hydra_replay
-    // schedule (it holds `number` and `words`); schedule.json beside it is the
-    // file the run was played from and stays as it was.
-    const std::string schedule = run + "schedule-v2.json";
+    const std::string schedule = run + kRemadeSchedule;
     const std::string kit_log = run + "kit-1.jsonl";
     const std::string frames = run + "frame_clock-1.csv";
     for (const std::string& f : {schedule, kit_log, frames})
