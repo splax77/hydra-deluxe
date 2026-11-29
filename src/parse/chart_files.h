@@ -58,6 +58,12 @@ struct NotesFilePick {
 // rule for the scan and the .sng loader.
 std::optional<NotesFilePick> pick_notes_file(const std::vector<std::string>& names);
 
+// pick_notes_file over a folder's listing: the entry it picks, counting only
+// files (a folder named notes.mid is never the notes file), or nullptr when
+// the listing holds none. The scan and every other reader of a song folder
+// ask this one.
+const DirEntry* pick_notes_entry(const std::vector<DirEntry>& listing);
+
 // "song.ini", any case.
 bool is_song_ini(std::string_view filename);
 

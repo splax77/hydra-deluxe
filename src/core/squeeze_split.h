@@ -125,6 +125,13 @@ struct Band {
     bool from_strict = false;
 };
 
+// Whether a song time `ms` comes before `band`'s front edge, by the band's
+// own words above. The one place a front edge is read against `from_strict`.
+bool before_band_front(const Band& band, double ms);
+
+// Whether a song time `ms` is inside `band`, by the band's own words above.
+bool inside_band(const Band& band, double ms);
+
 // The middle of `band`: where a banded press aims, the same room from each
 // edge (the user's equal split).
 double band_middle_ms(const Band& band);

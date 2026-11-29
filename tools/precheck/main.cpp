@@ -14,6 +14,11 @@
 //   hydra_precheck [--repo <folder>] --check-bars <folder> [--bars <B1,B2,...>] [--copy <copy>]
 //   hydra_precheck [--repo <folder>] --kinds <copy> <seams> <coverage> <matched> <out>
 //                  [--answers <file>] [--at <commit>]
+//   hydra_precheck [--repo <folder>] --match-records <copy> <out> [--records-commit <commit>]
+//   hydra_precheck --check-facts <copy> <facts>
+//   hydra_precheck --check-traces <copy> <kinds.md> <trace file> [<trace file> ...]
+//   hydra_precheck --check-traces --format
+//   hydra_precheck --facts-format
 //
 // --range defaults to main...HEAD and --repo to the current folder. A single
 // bare argument is read as the range. It never writes to the repository.
@@ -44,7 +49,15 @@
 // the kinds summary, and the results line when --answers gives the user's
 // answers. With --at, the joined table says which test files changed between
 // the base its records were read at and that commit, in --repo.
+// --match-records joins each old audit record, read in --repo at
+// --records-commit (blind_records.h's commit when not given), to its test in
+// the copy whose root is <copy>, and writes matched.tsv and unmatched.tsv
+// into the folder <out> (blind_match.h).
+// --check-facts, --check-traces and --facts-format check what a blind
+// auditor wrote, or print a format (blind_checks.h). Each takes every
+// argument after it as its own and exits 2 on a usage error.
 
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -60,9 +73,12 @@
 #include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "precheck/blind_bars.h"
+#include "precheck/blind_checks.h"
 #include "precheck/blind_copy.h"
 #include "precheck/blind_grade.h"
 #include "precheck/blind_kinds.h"
+#include "precheck/blind_match.h"
+#include "precheck/blind_records.h"
 #include "precheck/blind_seams.h"
 #include "precheck/blind_strip.h"
 #include "precheck/check_rows.h"
@@ -97,6 +113,10 @@ struct Options {
     std::vector<std::string> kinds;        // the copy, seams, coverage, matched and out folder, when given
     std::optional<std::string> answers;    // --answers
     std::optional<std::string> at;         // --at
+    std::vector<std::string> match_records;     // the copy and the out folder, when given
+    std::optional<std::string> records_commit;  // --records-commit
+    std::string blind_check;               // a blind_checks.h mode's flag, when given
+    std::vector<std::string> blind_args;   // every argument after it
     bool help = false;
 };
 
@@ -113,7 +133,12 @@ const char* const kUsage =
     "       hydra_precheck [--repo <folder>] --grade-seams <copy> <slice ranges> <facts>\n"
     "       hydra_precheck [--repo <folder>] --check-bars <folder> [--bars <B1,B2,...>] [--copy <copy>]\n"
     "       hydra_precheck [--repo <folder>] --kinds <copy> <seams> <coverage> <matched> <out>\n"
-    "                      [--answers <file>] [--at <commit>]\n";
+    "                      [--answers <file>] [--at <commit>]\n"
+    "       hydra_precheck [--repo <folder>] --match-records <copy> <out> [--records-commit <commit>]\n"
+    "       hydra_precheck --check-facts <copy> <facts>\n"
+    "       hydra_precheck --check-traces <copy> <kinds.md> <trace file> [<trace file> ...]\n"
+    "       hydra_precheck --check-traces --format\n"
+    "       hydra_precheck --facts-format\n";
 
 Options parse_options(const std::vector<std::string>& args) {
     Options o;
@@ -123,6 +148,11 @@ Options parse_options(const std::vector<std::string>& args) {
             if (i + 1 >= args.size()) throw std::invalid_argument(a + " needs a value");
             return args[++i];
         };
+        if (precheck::is_blind_check_flag(a)) {
+            o.blind_check = a;
+            o.blind_args.assign(args.begin() + static_cast<std::ptrdiff_t>(i) + 1, args.end());
+            break;
+        }
         if (a == "--repo") o.repo = value();
         else if (a == "--range") {
             o.range = value();
@@ -154,6 +184,10 @@ Options parse_options(const std::vector<std::string>& args) {
             }
         } else if (a == "--answers") o.answers = value();
         else if (a == "--at") o.at = value();
+        else if (a == "--match-records") {
+            o.match_records.push_back(value());
+            o.match_records.push_back(value());
+        } else if (a == "--records-commit") o.records_commit = value();
         else if (a == "--help" || a == "-h") o.help = true;
         else if (!a.empty() && a[0] == '-') throw std::invalid_argument(hydra::unknown_option_line(a));
         else if (!o.range_given) {
@@ -183,6 +217,16 @@ Options parse_options(const std::vector<std::string>& args) {
     if (!o.kinds.empty() && (range_mode || o.range_given || o.whole_tree || !o.blind_copy.empty() ||
                              !o.seams_file.empty() || !o.grade_seams.empty() || !o.check_bars.empty()))
         throw std::invalid_argument("--kinds takes a copy, three tables and a folder, not a range or another mode");
+    if (o.records_commit && o.match_records.empty())
+        throw std::invalid_argument("--records-commit goes with --match-records");
+    if (!o.match_records.empty() && (range_mode || o.range_given || o.whole_tree || !o.blind_copy.empty() ||
+                                     !o.seams_file.empty() || !o.grade_seams.empty() || !o.check_bars.empty() ||
+                                     !o.kinds.empty() || !o.blind_check.empty()))
+        throw std::invalid_argument("--match-records takes a copy and a folder, not a range or another mode");
+    if (!o.blind_check.empty() && (range_mode || o.range_given || o.whole_tree || !o.blind_copy.empty() ||
+                                   !o.seams_file.empty() || !o.grade_seams.empty() || !o.check_bars.empty() ||
+                                   !o.kinds.empty() || !o.match_records.empty()))
+        throw std::invalid_argument(o.blind_check + " takes its own arguments, not a range or another mode");
     return o;
 }
 
@@ -279,6 +323,25 @@ int print_kinds(const Options& o) {
     return 0;
 }
 
+// The join of the old audit's records to the copy's tests: matched.tsv and
+// unmatched.tsv in the out folder, and a line saying how many rows each holds.
+int print_match_records(const Options& o) {
+    using namespace precheck;
+    Repo repo(o.repo);
+    const std::string commit = o.records_commit.value_or(kRecordsCommit);
+    const RecordsRead read = read_records(repo, commit, kRecordsFolder);
+    CopyTests tests(o.match_records[0]);
+    const std::vector<MatchedRecord> rows = match_records(read, tests, repo, repo.resolve_commit(commit), kRecordsFolder);
+    const std::vector<MatchedRecord> unmatched = unmatched_rows(rows);
+    const std::string& out = o.match_records[1];
+    std::filesystem::create_directories(hydra::os_path(out));
+    write_whole(hydra::join_folder(out, "matched.tsv"), table_text(matched_table(rows)));
+    write_whole(hydra::join_folder(out, "unmatched.tsv"), table_text(matched_table(unmatched)));
+    std::cout << "wrote matched.tsv (" << rows.size() << " rows) and unmatched.tsv (" << unmatched.size()
+              << " rows) to " << out << "\n";
+    return 0;
+}
+
 int print_code_mask(const std::string& file) {
     const std::string text = read_whole(file);
     const std::optional<std::string> masked = precheck::code_mask(text, file);
@@ -326,6 +389,8 @@ int run(const Options& o) {
         return print_seam_grade(o.repo, o.grade_seams[0], o.grade_seams[1], o.grade_seams[2]);
     if (!o.check_bars.empty()) return print_bars(o);
     if (!o.kinds.empty()) return print_kinds(o);
+    if (!o.match_records.empty()) return print_match_records(o);
+    if (!o.blind_check.empty()) return run_blind_check(o.blind_check, o.blind_args, std::cout, std::cerr);
 
     const std::set<int> disabled = parse_disable(o.disable);
     Repo repo(o.repo);
