@@ -71,6 +71,10 @@ int64_t parse_dec(std::string_view digits);
 // Python's repr() of a str, for the messages and listings that print one.
 std::string py_repr(std::string_view s);
 
+// Python's repr() of a float: the shortest digits that read back, in Python's
+// layout. The listings and ch_snapshot's ghost axis value print this way.
+std::string py_float_repr(double x);
+
 // A whole file's bytes, and a file written as given. Both throw FactsError
 // naming the path.
 std::string read_file(const std::string& path);

@@ -17,6 +17,7 @@
 #include "facts.h"
 #include "game_memory.h"
 #include "json.hpp"
+#include "play_message.h"
 #include "read_tools.h"
 #include "table.h"
 #include "trace_tools.h"
@@ -180,7 +181,7 @@ std::map<std::uint64_t, std::string> kept_rdata_bytes() {
     std::map<std::uint64_t, std::string> out;
     std::string rva, hex;
     while (in >> rva >> hex) {
-        REQUIRE(hex.size() == 2 * sizeof(double));
+        REQUIRE_MESSAGE(hex.size() == 16, "each kept line holds an RVA, then 8 bytes as 16 hex digits");
         std::string bytes(sizeof(double), '\0');
         for (std::size_t i = 0; i < sizeof(double); ++i)
             bytes[i] = static_cast<char>(std::stoul(hex.substr(2 * i, 2), nullptr, 16));
@@ -338,13 +339,14 @@ TEST_CASE("row R1's menu block prints each class's counts, no selected song and 
     REQUIRE(!reads.empty());
     const json& menu = reads.front().at("menu");
     const std::vector<std::string> lines = ch_host::menu::menu_lines(menu_fields(), &menu);
-    auto has = [&](const std::string& line) { return std::find(lines.begin(), lines.end(), line) != lines.end(); };
-    CHECK(has("PlayerSelectionMenu: 0 live, 0 destroyed; active: []"));
-    CHECK(has("MainMenu: 0 live, 0 destroyed; active: []; onlineMenuActive: []"));
-    CHECK(has("selected song: none"));
-    CHECK(has("GlobalVariables currentSongFolder: " + menu.at("globals").at("currentSongFolder").get<std::string>()));
-    CHECK(has("GlobalVariables gameMode: 0"));
-    CHECK(has("GlobalVariables playerCount: 1"));
+    const std::vector<std::string> expected = {
+        "PlayerSelectionMenu: 0 live, 0 destroyed; active: []",
+        "MainMenu: 0 live, 0 destroyed; active: []; onlineMenuActive: []",
+        "selected song: none",
+        "GlobalVariables currentSongFolder: " + menu.at("globals").at("currentSongFolder").get<std::string>(),
+        "GlobalVariables gameMode: 0",
+        "GlobalVariables playerCount: 1"};
+    for (const std::string& line : expected) CHECK_MESSAGE(std::count(lines.begin(), lines.end(), line) == 1, line);
     // A class with no live object prints no instance lines.
     for (const std::string& line : lines) CHECK_MESSAGE(line.find("[0]") == std::string::npos, line);
 }
@@ -359,11 +361,9 @@ TEST_CASE("a read with no menu block says so") {
 TEST_CASE("ch_open_song refuses a player that is not <Instrument>,<Difficulty> before it reads or presses") {
     // One word with no comma is not two words.
     const std::string reply = ch_host::menu::open_song("C:/no such song", "Drums");
-    CHECK(reply.rfind("refused: ", 0) == 0);
-    CHECK(reply.find("is not <Instrument>,<Difficulty>; nothing pressed") != std::string::npos);
-    // Refused before any step ran: no step read the game.
-    CHECK(reply.find("stopped at") == std::string::npos);
-    CHECK(reply.find("last read") == std::string::npos);
+    // The whole reply: refused before any step ran, so no step read the game
+    // and no "stopped at" or "last read" line follows.
+    CHECK(reply == "refused: player 'Drums' is not <Instrument>,<Difficulty>; nothing pressed");
 }
 
 TEST_CASE("ch_open_song with nothing attached stops at the real step file's first step, having pressed nothing") {
@@ -383,4 +383,17 @@ TEST_CASE("ch_open_song with nothing attached stops at the real step file's firs
     CHECK(reply.find("not attached; call ch_attach first") != std::string::npos);
     CHECK(reply.find("kit items pressed so far: none") != std::string::npos);
     CHECK(reply.find("last read: none") != std::string::npos);
+}
+
+TEST_CASE("kit_facts.json's engine offsets for the kit agent equal the facts table's, so the two homes cannot drift") {
+    // play_message.cpp sends these two offsets to the kit agent from
+    // kit_facts.json; GameMemory reads the same fields from the facts table.
+    const json facts = ch_host::read_json(CH_KIT_FACTS_JSON);
+    const ch_host::FieldOffsets offsets =
+        ch_host::FieldOffsets::load(std::string(CH_FACTS_DIR) + "/facts-6142.tsv", "6142");
+    for (const char* name : {"OFF_SONG_CLOCK", "OFF_SCORE"}) {
+        INFO(name);
+        const std::string text = facts.at("facts").at(name).at("value").get<std::string>();
+        CHECK(std::stoull(text, nullptr, 0) == offsets.at(name));
+    }
 }

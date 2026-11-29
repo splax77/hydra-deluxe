@@ -23,6 +23,7 @@
 #include "play_message.h"
 #include "run_state.h"
 #include "session.h"
+#include "text.h"
 #include "tools.h"
 
 namespace ch_host {
@@ -130,10 +131,8 @@ std::vector<std::string> engine_lines(std::uint32_t flags, std::uint32_t thresho
         "bit " + hex(kDynamicsStopBit) + ": " + ((flags & kDynamicsStopBit) ? "set" : "clear"),
         "dynamics threshold: " + std::to_string(threshold) + " (OFF_DYN_THRESHOLD, +" + hex(threshold_offset) + ")"};
     try {
-        std::ostringstream value;
-        value.precision(17);
-        value << pad_axis(read_json(kit_facts_path()), kDynamicGhost, static_cast<int>(threshold));
-        lines.push_back("ghost axis value: " + value.str() + " (play_message's pad_axis)");
+        const double axis = pad_axis(read_json(kit_facts_path()), kDynamicGhost, static_cast<int>(threshold));
+        lines.push_back("ghost axis value: " + ch_facts::py_float_repr(axis) + " (play_message's pad_axis)");
     } catch (const std::exception& e) {
         lines.push_back(std::string("ghost axis value: none is possible (") + e.what() + ")");
     }
