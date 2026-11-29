@@ -879,7 +879,7 @@ namespace {
 // that timing difficult.
 void check_row_reads_activation(size_t i, const Activation& act, const ActivationRowView& av) {
     CAPTURE(i);
-    CHECK(av.number == static_cast<int>(i) + 1);
+    CHECK(av.number == activation_number(i));
     CHECK(av.measure == format_measure(act.timecode));
     CHECK(av.notation == act.notationstr());
     CHECK(av.sp_bars == act.sp_meter());

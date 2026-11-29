@@ -8,7 +8,7 @@
 
 #include "app/display_format.h"
 #include "app/path_costs.h"  // costs_nothing
-#include "app/path_view.h"   // activation_badges
+#include "app/path_view.h"   // activation_badges, activation_number
 #include "core/backend_value.h"  // after_sp_end
 
 namespace hydra::pathbuilder {
@@ -81,7 +81,7 @@ std::string fill_reason(const PreviewScene& scene, size_t fill_index, FillRefusa
         // scene copies as sp_end_tick.
         const app::PreviewActivation& a = scene.activations[i];
         if (a.sp_window() && fill.chord_tick > a.tick && !core::after_sp_end(fill.chord_tick, a.sp_end_tick))
-            return "Star Power is already on here. Activation " + std::to_string(i + 1) +
+            return "Star Power is already on here. Activation " + std::to_string(app::activation_number(i)) +
                    " runs until " + measure_at(timing, a.sp_end_tick) + ".";
     }
     kind = FillRefusal::BeforeLast;
