@@ -277,6 +277,36 @@
       "unit": "s",
       "what": "How long the play loop waits for the kit agent's next event before it looks again at a stop request and at the kit session. It times no press: the agent fires every press on the game's frames.",
       "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_EVENT_WAIT_S in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_HOLD_FRAMES": {
+      "value": 2,
+      "unit": "game frames",
+      "what": "How many game frames a ch_kit_press press, and the frame probe's one press, holds when the caller names no hold_frames.",
+      "source": "Carried over from the Python unchanged. The Python's comment cites the user's answer to the kit plan's question 2 on 2026-10-30, which this port did not trace; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_HOLD_FRAMES in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_REWRITE": {
+      "value": 0,
+      "unit": "flag, 0 off or 1 on",
+      "what": "Whether a ch_kit_press press writes its values again on every tick of its hold when the caller does not say.",
+      "source": "Carried over from the Python unchanged (False there). The Python's comment cites live step LS-K1, where presses of green held 1, 2 and 3 frames with rewrite off each read Green on from the frame after the down write until the up frame; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_REWRITE in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_PRESS_ON_MAIN": {
+      "value": 0,
+      "unit": "flag, 0 off or 1 on",
+      "what": "Whether a ch_kit_press press runs on the game's main thread when the caller does not say; off runs it on Frida's own thread.",
+      "source": "Carried over from the Python unchanged (False there). The Python's comment cites live step LS-K1's three presses, which ran with main thread off; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_PRESS_ON_MAIN in tools/ch_mcp/kit_tools.py."
+    },
+    "KIT_WATCH_MAX_S": {
+      "value": 60,
+      "unit": "s",
+      "what": "The longest watch ch_kit_watch accepts; a longer one is refused, naming this entry.",
+      "source": "Carried over from the Python unchanged. The Python's comment cites the user's answer to the kit plan's K7 question on 2026-10-30, \"Cap at 60 s (Recommended)\", which this port did not trace; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_WATCH_MAX_S in tools/ch_mcp/kit_tools.py."
+    },
+    "FRAME_PROBE_SECONDS": {
+      "value": 5,
+      "unit": "s",
+      "what": "The longest frame probe ch_kit_frame_probe accepts, and the length of one whose caller names no seconds.",
+      "source": "Carried over from the Python unchanged. The Python's comment cites the 5 s the user accepted for live step LS-G1 (D339 item 3), which this port did not trace; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: FRAME_PROBE_SECONDS in tools/ch_mcp/kit_tools.py."
     }
   }
 }

@@ -15,6 +15,7 @@
 #include "core/winstr.h"
 #include "doctest.h"
 #include "json.hpp"
+#include "kit_tools.h"
 #include "session.h"
 
 using nlohmann::json;
@@ -225,16 +226,6 @@ TEST_CASE("the step loader refuses the real menu_steps.json with one item change
 }
 
 // ---- The kit (S8, S10) -----------------------------------------------------------
-
-namespace ch_host::kit {
-struct SetupVerdict {
-    std::vector<std::string> lines;
-    bool ready = false;
-};
-SetupVerdict check_setup(const json& reply, const json& facts);
-std::optional<json> next_after_setup(const json& reply, const json& facts);
-json teardown_message(const json& facts);
-}  // namespace ch_host::kit
 
 namespace {
 
