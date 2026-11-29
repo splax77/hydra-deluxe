@@ -841,7 +841,7 @@ TableResult build_table(const TableInputs& in) {
     check_names(loaded.classes, names, map_errors, map_warnings);
 
     std::string dll_name = fs::path(hydra::os_path(in.dll_path)).filename().u8string();
-    std::string text = "# Clone Hero game facts the pages cite; written by tools/ch_mcp/dump_facts.py --tsv\n";
+    std::string text = "# Clone Hero game facts the pages cite; written by ch_facts table (tools/ch_facts)\n";
     text += "# version: " + loaded.version + "\n";
     text += "# " + dll_name + " md5: " + file_md5(in.dll_path) + "\n";
     text += std::string(kTableColumns) + "\n";

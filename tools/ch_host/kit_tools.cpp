@@ -55,11 +55,11 @@ constexpr int kElementTypeAxis = 0;
 constexpr int kElementTypeButton = 1;
 
 // The order the fault lines print the x64 general registers in, as
-// kit_tools.py FAULT_REGISTERS. Any other register follows, by name.
+// kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) FAULT_REGISTERS. Any other register follows, by name.
 const std::vector<std::string> kFaultRegisters = {"rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp", "r8",
                                                   "r9",  "r10", "r11", "r12", "r13", "r14", "r15", "rip"};
 
-// Python's str() of a JSON value, so the lines read as kit_tools.py wrote
+// Python's str() of a JSON value, so the lines read as kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) wrote
 // them: None, True and False for the three literals, a string as is.
 std::string py_text(const json& v) {
     if (v.is_null()) return "None";
@@ -257,7 +257,7 @@ std::vector<std::string> binding_problems(const json& maps, const json& facts) {
     std::set<std::string> checked;
     for (const auto& [_, e] : kit_fact(facts, "KIT_ELEMENTS").items()) {
         names[e.at("id").dump()] = e.at("name").get<std::string>();
-        checked.insert(e.at("id").dump());  // every element is type-checked (kit_tools.py KIT_TYPE_CHECKED)
+        checked.insert(e.at("id").dump());  // every element is type-checked (kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) KIT_TYPE_CHECKED)
     }
     std::vector<std::string> problems;
     // KIT_BINDINGS in the Python's own order: by element id as a number.
@@ -422,7 +422,7 @@ std::vector<std::string> fault_lines(const std::optional<json>& reply) {
 
 namespace {
 
-// The prefix a menu step names a kit item with (kit_tools.py KIT_PREFIX;
+// The prefix a menu step names a kit item with (kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) KIT_PREFIX;
 // menu_steps.json's kit: items).
 const std::string kKitPrefix = "kit:";
 
@@ -467,7 +467,7 @@ std::string trim_text(std::string s) {
     return s;
 }
 
-// A comma list as text, or a list, as its entries (kit_tools.py's
+// A comma list as text, or a list, as its entries (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)
 // items.split(",") or list(items)).
 std::vector<json> entries_of(const json& v) {
     std::vector<json> out;
@@ -674,14 +674,14 @@ std::vector<std::string> status_lines(const json& first, const json& second, dou
 
 namespace {
 
-// The pad the frame probe presses once (kit_tools.py FRAME_PROBE_ITEM,
+// The pad the frame probe presses once (kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) FRAME_PROBE_ITEM,
 // design point 2's probe, task IG2).
 const std::string kFrameProbeItem = "green";
 // The file the probe's whole reply is saved to in the session folder, with a
-// number that makes it new (kit_tools.py FRAME_PROBE_FILE_PREFIX).
+// number that makes it new (kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) FRAME_PROBE_FILE_PREFIX).
 const std::string kFrameProbeFilePrefix = "frame_probe-";
 // The probe's three marks in a frame: each kind's word, the reply list that
-// holds its rows, and its name in the report (kit_tools.py
+// holds its rows, and its name in the report (kit_tools.py (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)
 // FRAME_PROBE_MARKS). The first two words are where a press can be written;
 // kit.ts's frameProbe holds the same words.
 struct MarkKind {

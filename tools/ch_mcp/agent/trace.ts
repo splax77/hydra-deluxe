@@ -8,7 +8,7 @@
 // a return value. What an agent may change in the game, and the checks that
 // hold it to that, are in docs/agents/clone-hero-mcp.md, "Safety rules".
 //
-// frida_attach.run_agent posts the start message. trace_hits.py adds the
+// frida_attach.run_agent posts the start message. trace_hits.py (removed; git show b205e16ed:tools/ch_mcp/trace_hits.py) adds the
 // settings below to it, receives every message this agent sends, and ends the
 // run on the signal ends_run reads.
 //
@@ -26,7 +26,7 @@
 //   cap        the wall-clock cap is about to pass: the agent stops
 //              END_POLL_MS before the runner's cap_s, counted from the start
 //              message, so a song that never starts or stays paused still
-//              ends. trace_hits.py owns both caps' numbers.
+//              ends. trace_hits.py (removed; git show b205e16ed:tools/ch_mcp/trace_hits.py) owns both caps' numbers.
 
 import "frida-il2cpp-bridge";
 import { findGameManager, GAME_MANAGER } from "./gamemanager.js";

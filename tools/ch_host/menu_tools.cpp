@@ -6,7 +6,7 @@
 // owners of the rest: kit_tools.h's press_items presses each kit item,
 // read_tools.h's state_read reads the game, and run_state.h's ensure_backup
 // takes the backup. ch_menu is here too: one state read printed as its menu block
-// (frida_tools.py's menu_lines). The state read's shape is agent/menu.ts's and
+// (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) menu_lines). The state read's shape is agent/menu.ts's and
 // agent/state.ts's; menu_fields.json names each field the agent reads.
 
 #include <algorithm>
@@ -41,7 +41,7 @@ using nlohmann::json;
 
 namespace {
 
-// The block of a state read agent/menu.ts sends (frida_tools.py's MENU_BLOCK).
+// The block of a state read agent/menu.ts sends (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) MENU_BLOCK).
 constexpr const char* kMenuBlock = "menu";
 
 // The menu classes the expect words look at, by the name agent/menu.ts sends.
@@ -55,7 +55,7 @@ constexpr const char* kPlayerScreen = "PlayerSelectionMenu";
 constexpr const char* kInstrumentKey = "instrument";
 constexpr const char* kDifficultyKey = "difficulty";
 
-// The prefix a step's item carries to name a kit element (kit_tools.py's
+// The prefix a step's item carries to name a kit element (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)
 // KIT_PREFIX).
 constexpr const char* kKitPrefix = "kit:";
 
@@ -199,7 +199,7 @@ std::optional<std::string> loaded_folder(const json& state) {
 using ExpectTest = std::function<bool(const json& state, const std::string& target)>;
 
 // The expect words a step may name, each a test of one read against the
-// target folder, in the order menu_tools.py lists them. The _live words take
+// target folder, in the order menu_tools.py (removed; git show b205e16ed:tools/ch_mcp/menu_tools.py) lists them. The _live words take
 // a live object for a menu on screen: the state agent counts a menu as live
 // once its per-frame Update has run since the attach. The _active words take
 // a live object whose GameObject is active. menu_steps.json marks the steps
@@ -431,7 +431,7 @@ json load_steps(const std::string& path, const std::vector<std::string>& kit_nam
     return data;
 }
 
-// ---- ch_menu: the menu block as lines (frida_tools.py's menu_lines) ----------
+// ---- ch_menu: the menu block as lines (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) menu_lines) ----------
 
 std::string highlighted_row_text(const json& menu_fields, const json& values);
 
@@ -662,7 +662,7 @@ std::string menu_tool() {
     return text;
 }
 
-// ---- ch_open_song: the walk (menu_tools.py's MenuTools) ----------------------
+// ---- ch_open_song: the walk (menu_tools.py's (removed; git show b205e16ed:tools/ch_mcp/menu_tools.py) MenuTools) ----------------------
 
 // menu_steps.json, beside menu_fields.json in tools/ch_mcp.
 std::string steps_path() {
@@ -673,7 +673,7 @@ std::string steps_path() {
 // scrolls the song list is not checked on the game, and docs/clone-hero has
 // no page for it: the user's settings.ini has drum_pad_scrolling = 1, and How
 // to Play says the Blue fret opens the search tool, so Blue is an unchecked
-// pick (menu_tools.py's SEARCH_NEXT_ITEM). The checked-in menu_steps.json has
+// pick (menu_tools.py's (removed; git show b205e16ed:tools/ch_mcp/menu_tools.py) SEARCH_NEXT_ITEM). The checked-in menu_steps.json has
 // no search step.
 const std::string kSearchNextItem = std::string(kKitPrefix) + "blue";
 // The step that waits for this word is the search step.

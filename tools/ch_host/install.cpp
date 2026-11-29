@@ -3,7 +3,7 @@
 // and a title marked as a probe, so nobody mistakes a song with no audio for a
 // real one in the game's or Hydra's list.
 //
-// Port of tools/ch_mcp/install_chart.py (removed; git show b205e16ed:tools/ch_mcp/install_chart.py) and game_tools.py's ch_install_chart
+// Port of tools/ch_mcp/install_chart.py (removed; git show b205e16ed:tools/ch_mcp/install_chart.py) and game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) ch_install_chart
 // (task NP-CH1-R3d). The notes file and the song end come from
 // `hydra_replay limits --song` (game_files::song_limits); the host reads no
 // chart. The ffmpeg call runs under INSTALL_CAP_S (run_limits.json).
@@ -58,7 +58,7 @@ std::string ffmpeg_on_path() {
     return hydra::wide_to_utf8(std::wstring(buf, n));
 }
 
-// The silent song.ogg at `path`, `length_ms` long: probe_songs.py's
+// The silent song.ogg at `path`, `length_ms` long: probe_songs.py's (removed; git show b205e16ed:tools/ch_probe/probe_songs.py)
 // write_silent_ogg call.
 void write_silent_ogg(const std::string& path, double length_ms) {
     char seconds[32];

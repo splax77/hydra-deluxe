@@ -555,7 +555,7 @@ std::string note_counts(const std::string& replay_exe, const std::string& trace_
 namespace {
 
 constexpr const char* kAgentFile = "trace.js";
-// trace_hits.py's MODE_ARGS: trace.ts sends each call with its arguments.
+// trace_hits.py's (removed; git show b205e16ed:tools/ch_mcp/trace_hits.py) MODE_ARGS: trace.ts sends each call with its arguments.
 constexpr const char* kModeArgs = "args";
 const char* const kNoTraceStarted = "no trace started";
 const char* const kTraceRunning = "a trace is already running; call ch_trace_stop first";

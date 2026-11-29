@@ -1,4 +1,4 @@
-# Clone Hero game facts the pages cite; written by tools/ch_mcp/dump_facts.py --tsv
+# Clone Hero game facts the pages cite; written by ch_facts table (tools/ch_facts)
 # version: 1.1.0.6142-final
 # GameAssembly.dll md5: 106e15e5bf799ea62f916e8ceaf38bc6
 build	kind	typedef_index	class	member	rva	offset	cited

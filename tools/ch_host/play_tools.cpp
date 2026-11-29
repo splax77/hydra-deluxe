@@ -64,12 +64,12 @@ const char* const kHeldGameRefused =
     "ch_run_chart releases; use ch_run_chart, or ch_start with hold=False; nothing started";
 const char* const kNoRouteNoKit = "refused: no route given and the kit is not set up; call ch_kit_setup first";
 
-// The press log's send column words (play_chart.py's SENT, DECLINED, SKIP_FILL).
+// The press log's send column words (play_chart.py's (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py) SENT, DECLINED, SKIP_FILL).
 const char* const kSent = "sent";
 const char* const kDeclined = "declined";
 const char* const kSkipFill = "skip_fill";
 
-// The kit agent's event kinds and stop reasons (kit_tools.py's EVENT_ and
+// The kit agent's event kinds and stop reasons (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) EVENT_ and
 // STOP_REASON_ words, which kit.ts sends).
 const char* const kEventSkipped = "skipped";
 const char* const kEventSent = "sent";
@@ -79,7 +79,7 @@ const char* const kEventError = "agent_error";
 const char* const kStopJumpedBack = "jumped_back";
 const std::set<std::string> kStopWords = {"done", "past_end", "stopped", "cap", "frozen"};
 
-// The fields a sent event and a past_band event must hold (kit_tools.py's
+// The fields a sent event and a past_band event must hold (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)
 // PRESS_EVENT_FIELDS and PAST_BAND_EVENT_FIELDS).
 const std::vector<const char*> kSentFields = {"seq",          "index",       "clock_ms_at_press", "down_frame",
                                               "up_frame",     "down_ms",     "up_ms",             "score_before",
@@ -136,7 +136,7 @@ struct Play {
     // ch_run_chart's wait for the first press.
     Waker pressed;
     // Set, and `pressed` woken, once the kit agent replied to the play
-    // message, which it does once it holds the whole schedule (kit_tools.py's
+    // message, which it does once it holds the whole schedule (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)
     // GamePlayer.play_replied): a held song may be released then.
     std::atomic<bool> play_replied{false};
 };
@@ -171,7 +171,7 @@ void append_row(const std::string& path, const json& row) {
     if (!out) throw std::runtime_error("could not write " + path);
 }
 
-// The press log's line (game_tools.py's _press_log_line).
+// The press log's line (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _press_log_line).
 std::string press_log_line(const Play& p) {
     if (!p.log_note.empty()) return p.log_note;
     return "press log: " + p.log_path;
@@ -189,7 +189,7 @@ std::map<int, bool> declined_of(const json& schedule, const std::string& path) {
     return out;
 }
 
-// What the send column says for `press` (play_chart.py's send_word).
+// What the send column says for `press` (play_chart.py's (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py) send_word).
 std::string send_word(const PlanPress& press, const std::map<int, bool>& declined) {
     if (press.rule == kSkipFill) return kSkipFill;
     auto it = declined.find(press.chord);
@@ -197,7 +197,7 @@ std::string send_word(const PlanPress& press, const std::map<int, bool>& decline
 }
 
 // The agent_note of a press the agent sent a past_band event for
-// (play_chart.py's past_band_note).
+// (play_chart.py's (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py) past_band_note).
 std::string past_band_note(const json& ev) {
     const json& band = ev.at("band");
     const std::string front = band.at("from_strict").get<bool>() ? "(" : "[";
@@ -215,7 +215,7 @@ std::string clock_text(double d) {
     return s;
 }
 
-// The rows of one frame clock message (kit_tools.py's frame_clock_rows).
+// The rows of one frame clock message (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) frame_clock_rows).
 // Throws std::runtime_error naming what is wrong.
 std::vector<std::pair<std::int32_t, double>> frame_clock_rows(const FrameClockMessage& msg) {
     const json& p = msg.payload;
@@ -267,7 +267,7 @@ struct PlayPlan {
 // start of each play (play_chart.find_normal_engine): a song restart makes a
 // new engine object, and the auto-player does not play a precision-mode one.
 // ch_run_chart passes the engine its watch found instead, so the watch and the play share one search. The threshold is read
-// only when a press holds a ghost gem, as play_chart.py's with_axes read it;
+// only when a press holds a ghost gem, as play_chart.py's (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py) with_axes read it;
 // otherwise it stays unset.
 struct GameInputs {
     std::uint64_t engine = 0;
@@ -292,7 +292,7 @@ GameInputs game_inputs(const std::vector<PlanPress>& plan, std::optional<std::ui
     return in;
 }
 
-// The pad read before the play (game_tools.py's _pad_read): which pad path
+// The pad read before the play (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _pad_read): which pad path
 // the song's drums player is on. The block is kit_facts.json's SLOT53, the
 // same block the play message carries (pad_read.json's, without its about
 // text). Returns what the read found, for the line after "pad read: ok, ",
@@ -301,7 +301,7 @@ std::string pad_read() {
     const json block = kit_fact(read_json(kit_facts_path()), "SLOT53");
     const Cap press = cap("KIT_PRESS_CAP_S");
     // The agent waits up to KIT_PRESS_CAP_S for the next GameManager.Update,
-    // and the reply gets that again (kit_tools.py's watch_cap_s).
+    // and the reply gets that again (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) watch_cap_s).
     const Cap reply{"KIT_PRESS_CAP_S twice", press.seconds * 2};
     json r;
     try {
@@ -351,7 +351,7 @@ void post_stop_play() {
     }
 }
 
-// The play loop (play_chart.py's play_in_game). Returns the number of the
+// The play loop (play_chart.py's (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py) play_in_game). Returns the number of the
 // agent's plays that ended in a stop event, which is how many frame clock
 // logs it owes.
 int play_events(Play& p, const PlayPlan& pp) {
@@ -545,7 +545,7 @@ int play_events(Play& p, const PlayPlan& pp) {
 }
 
 // The frame clock logs the agent owes after its stop events
-// (play_chart.py's collect_frame_clock and game_tools.py's
+// (play_chart.py's (removed; git show b205e16ed:tools/ch_probe/experiments/play_chart.py) collect_frame_clock and game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)
 // _end_frame_clock_log). Returns the status line.
 std::string end_frame_clock_log(Play& p, int plays) {
     if (plays == 0)
@@ -583,7 +583,7 @@ std::string end_frame_clock_log(Play& p, int plays) {
 }
 
 // ---- ch_run_chart's traces on the kit agent ---------------------------------
-// The message words are kit.ts's miss and hit trace contract (kit_tools.py's
+// The message words are kit.ts's miss and hit trace contract (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py)
 // MISS_TRACE_ and HIT_TRACE_ types).
 
 const char* const kMissTraceStart = "miss_trace_start";
@@ -594,7 +594,7 @@ const char* const kHitTraceCount = "hit_trace_count";
 const char* const kHitTraceStop = "hit_trace_stop";
 
 // The keys of miss_trace.json the hit trace's note block carries
-// (kit_tools.py's _NOTE_BLOCK_KEYS): the note's class and fields have their
+// (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) _NOTE_BLOCK_KEYS): the note's class and fields have their
 // one home in miss_trace.json.
 const std::vector<const char*> kNoteBlockKeys = {"note_image", "note_class", "note_fields"};
 
@@ -611,7 +611,7 @@ std::string ch_mcp_file(const char* name) {
     return (std::filesystem::u8path(CH_AGENT_DIR).parent_path() / name).u8string();
 }
 
-// Take the miss trace's hook out and write its rows (game_tools.py's
+// Take the miss trace's hook out and write its rows (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)
 // _end_miss_trace). A trace the agent could not hand back writes no file.
 std::string end_miss_trace(const Play& p) {
     json reply;
@@ -635,7 +635,7 @@ std::string end_hit_trace(const Play& p) {
 
 // The miss trace's line once the first press is in: what became of it when
 // the play has ended, else how many calls the agent has seen so far
-// (game_tools.py's _miss_line).
+// (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _miss_line).
 std::string miss_line(const Play& p) {
     {
         std::lock_guard lock(p.m);
@@ -676,7 +676,7 @@ std::string hit_line(const Play& p) {
     return "hit trace: " + said + " so far; rows go to " + p.hit_path + " when the play ends";
 }
 
-// The play thread (game_tools.py's _play_body on the kit route).
+// The play thread (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _play_body on the kit route).
 void build_message(PlayPlan& pp, std::optional<std::uint64_t> engine);
 
 void play_body(std::shared_ptr<Play> p, std::shared_ptr<PlayPlan> pp) {
@@ -739,14 +739,14 @@ void play_body(std::shared_ptr<Play> p, std::shared_ptr<PlayPlan> pp) {
     p->pressed.wake();
 }
 
-// The first press's line (game_tools.py's first_press_line); `rows` holds at
+// The first press's line (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) first_press_line); `rows` holds at
 // least one.
 std::string first_press_line(const std::vector<json>& rows) {
     return "first press chord index " + value_text(rows.front()["index"]) + " at " +
            value_text(rows.front()["chart_ms"]) + " ms";
 }
 
-// Which chords the run dropped (game_tools.py's dropped_line): a row saying
+// Which chords the run dropped (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) dropped_line): a row saying
 // "dropped" in the send column, each chord once, in the order the rows hold
 // them; a chord whose first row is not dropped says it holds a later group
 // only.
@@ -781,7 +781,7 @@ std::string fixed_seconds(double v) {
     return buf;
 }
 
-// Who the points scored between presses go to (game_tools.py's
+// Who the points scored between presses go to (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)
 // scored_between_lines): each amount to the latest declined chord before it
 // not yet credited, or "unexplained" when none waits. One line, none when no
 // row carries a non-zero amount.
@@ -809,7 +809,7 @@ std::vector<std::string> scored_between_lines(const std::vector<json>& rows) {
     return {"scored between presses: " + items};
 }
 
-// ch_play_status's lines (game_tools.py's _play_lines).
+// ch_play_status's lines (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _play_lines).
 std::vector<std::string> play_lines(const Play& p) {
     // The miss and hit lines ask the kit agent, so they are made outside the
     // lock.
@@ -1010,7 +1010,7 @@ mcp::ToolResult play_chart(const json& args) {
     return mcp::ToolResult::ok(joined(lines));
 }
 
-// How long a part of ch_run_chart took (game_tools.py's _seconds_since).
+// How long a part of ch_run_chart took (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _seconds_since).
 std::string seconds_since(std::chrono::steady_clock::time_point began) {
     std::ostringstream s;
     s.setf(std::ios::fixed);
@@ -1019,7 +1019,7 @@ std::string seconds_since(std::chrono::steady_clock::time_point began) {
     return s.str();
 }
 
-// ch_run_chart's reply when `part` failed (game_tools.py's _run_stopped): the
+// ch_run_chart's reply when `part` failed (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _run_stopped): the
 // parts that passed, the line naming it, its own reply, then the clean-up's.
 mcp::ToolResult run_stopped(std::vector<std::string> lines, const std::string& part,
                             std::chrono::steady_clock::time_point began, const std::string& text,
@@ -1041,7 +1041,7 @@ std::string hex_address(std::uint64_t address) {
     return s.str();
 }
 
-// ---- a held song (game_tools.py's _held_engine, _let_go, _release_after_play) ----
+// ---- a held song (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) _held_engine, _let_go, _release_after_play) ----
 
 // The hold part of the open human launch's status (launch.h's hold_state).
 // Throws LaunchFailed when no human launch is open, and as hold_state throws.
@@ -1060,7 +1060,7 @@ std::string hold_word(const std::optional<json>& hold) {
 // The engine's address through the pointer path (kit.ts's engineByPath), read
 // on the next GameManager.Update return. The agent waits at most
 // KIT_PRESS_CAP_S for that Update, and the reply gets that again
-// (kit_tools.py's watch_cap_s), as for the pad read. Throws as kit_request
+// (kit_tools.py's (removed; git show b205e16ed:tools/ch_mcp/kit_tools.py) watch_cap_s), as for the pad read. Throws as kit_request
 // does, and std::runtime_error when the reply holds no address.
 std::uint64_t engine_by_path() {
     const Cap press = cap("KIT_PRESS_CAP_S");
@@ -1074,7 +1074,7 @@ std::uint64_t engine_by_path() {
 }
 
 // Why the engine address a held run read by the pointer path may not be
-// played on, or nullopt (game_tools.py's check_held_engine). It must be one of
+// played on, or nullopt (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) check_held_engine). It must be one of
 // the objects the engine search's own scan (GameMemory::scan_for_engine) finds
 // holding the normal-mode window pattern (GameMemory::normal_pattern), on the
 // game opened read-only, and it must hold a hit window
@@ -1263,7 +1263,7 @@ mcp::ToolResult run_chart(const json& args) {
     }
     try {
         // The launch agent is in the record, first, only for a game the host
-        // launched for a human player (game_tools.py's run_agent_paths).
+        // launched for a human player (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py) run_agent_paths).
         std::vector<std::string> agents = {state_agent_path(), kit::kit_agent_path()};
         if (run_state::human_launch()) agents.insert(agents.begin(), run_state::launch_agent_path());
         const json record = builds_record(agents, pp->schedule);

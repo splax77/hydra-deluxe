@@ -46,7 +46,7 @@ using nlohmann::json;
 //
 // When the scheduler is still running at the log's last row, the log's steps
 // are played again from the top, each pass carrying on from the clock and
-// frame the last one reached, as frame_dry_run.py's driver does. The wall
+// frame the last one reached, as frame_dry_run.py's (removed; git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py) driver does. The wall
 // follows the clock, so a press that went up near the log's end still waits
 // out the score delay before it is reported, as in a live run whose wall
 // goes on after the song's last frame.
@@ -221,7 +221,7 @@ std::string ms_text(const json& v) {
     return buf;
 }
 
-// A band as frame_dry_run.py's _band_text wrote it.
+// A band as frame_dry_run.py's (removed; git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py) _band_text wrote it.
 std::string band_text(const json& band) {
     if (band.is_null()) return "none";
     return std::string(band.at("from_strict").get<bool>() ? "(" : "[") + ms_text(band.at("from_ms")) + ", " +
@@ -229,7 +229,7 @@ std::string band_text(const json& band) {
 }
 
 // The pads of `element_ids` by their KIT_ELEMENTS names in kit_facts.json,
-// joined by "+" (frame_dry_run.py's _pads).
+// joined by "+" (frame_dry_run.py's (removed; git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py) _pads).
 std::string pads_text(const json& facts, const std::vector<int>& element_ids) {
     const json& elements = kit_fact(facts, "KIT_ELEMENTS");
     std::string out;
@@ -254,7 +254,7 @@ std::vector<int> ids_of(const json& list) {
 // One line per press sent, in the order the scheduler reported them: its seq,
 // chord, pads, aim and the clock of the read it went down on, its band and
 // window as the play message carries them, and the reads either side of that
-// read (frame_dry_run.py's press_lines).
+// read (frame_dry_run.py's (removed; git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py) press_lines).
 std::vector<std::string> press_lines(const json& t, const json& facts) {
     std::vector<std::string> lines;
     for (const json& n : t.at("presses")) {
@@ -286,7 +286,7 @@ bool inside(const json& band, double clock_ms) {
 // activating gem of an activation that pays it, and a gem read before or on
 // the read of the gem before it on one of its pads, in chart order. The
 // activating gem is the press of the activation's chord that follows no other
-// group. Empty when the run pressed every gem as asked (frame_dry_run.py's
+// group. Empty when the run pressed every gem as asked (frame_dry_run.py's (removed; git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py)
 // named_lines).
 std::vector<std::string> named_lines(const json& t, const json& play, const json& schedule, const json& facts) {
     std::map<int, const json*> entries;
@@ -368,7 +368,7 @@ std::vector<std::string> named_lines(const json& t, const json& play, const json
 
 // The first frame's clock for an even step: two start leads before the
 // earliest time any entry gives, its aim or its band's front edge
-// (frame_dry_run.py's start_clock_ms).
+// (frame_dry_run.py's (removed; git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py) start_clock_ms).
 double start_clock_ms(const json& play) {
     std::optional<double> earliest;
     for (const json& e : play.at("entries")) {

@@ -7,7 +7,7 @@
 // reads its arguments; nothing changes an argument or a return value, writes
 // game memory or calls a game method.
 //
-// method_watch.py builds the class list from start_candidates.json and posts
+// method_watch.py (removed; git show b205e16ed:tools/ch_mcp/method_watch.py) builds the class list from start_candidates.json and posts
 // it in the start message, then runs this agent through
 // frida_attach.run_agent. The run ends when method_watch stops it or its cap
 // passes: either way the runner detaches, which removes every hook. The agent
@@ -32,7 +32,7 @@ interface WatchClass {
     hook: "all" | "listed" | "by_name";
     rvas: number[];     // for "listed": the methods' RVAs
     names: string[];    // for "by_name": the method names, every overload
-    skip_rvas: number[];  // for "all": addresses not to hook (method_watch.py's shared_rvas)
+    skip_rvas: number[];  // for "all": addresses not to hook (method_watch.py's (removed; git show b205e16ed:tools/ch_mcp/method_watch.py) shared_rvas)
 }
 
 // One address an "all" class left unhooked, as the start reply names it.

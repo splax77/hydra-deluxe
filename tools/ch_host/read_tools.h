@@ -85,12 +85,12 @@ std::uint64_t find_engine_fresh(const Cap& cap, bool normal_only = false);
 // The one word (or short phrase) for the game's state, from a state.ts reply
 // (`snapshot`, or null when nothing is attached); `running` is false when the
 // last attach found no game process. The agent never names a state: this is
-// the one home of these words (frida_tools.py's state_words).
+// the one home of these words (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) state_words).
 std::string state_words(const nlohmann::json* snapshot, bool running);
 
 // A value as the read tools print it: a text as it is, anything else as
 // Python's json.dumps(value, ensure_ascii=False) wrote it, so a reply reads
-// as the Python tool's did (frida_tools.py's _value_text).
+// as the Python tool's did (frida_tools.py's (removed; git show b205e16ed:tools/ch_mcp/frida_tools.py) _value_text).
 std::string value_text(const nlohmann::json& value);
 
 // Every GameManager field a state read holds, in its order, as `name: value`.

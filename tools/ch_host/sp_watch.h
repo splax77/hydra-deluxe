@@ -1,6 +1,6 @@
 // The Star Power watch's rows and the questions the tools ask of them,
 // ported from tools/ch_mcp/sp_tools.py (removed; git show b205e16ed:tools/ch_mcp/sp_tools.py) and the parts of
-// tools/ch_probe/experiments/sp_watch.py (removed; git show b205e16ed:tools/ch_probe/experiments/sp_watch.py) and sp_compare.py those tools call.
+// tools/ch_probe/experiments/sp_watch.py (removed; git show b205e16ed:tools/ch_probe/experiments/sp_watch.py) and sp_compare.py (removed; git show b205e16ed:tools/ch_probe/experiments/sp_compare.py) those tools call.
 //
 // A row is one read of the engine's Star Power fields (GameMemory::sp_read),
 // with the wall time it was read at. The watch writes a row only when a field

@@ -46,7 +46,7 @@ inline constexpr const char* kReadyLine = "ch_host session child ready\n";
 // never this exe.
 inline constexpr const wchar_t* kChildExeName = L"ch_host_session_child.exe";
 
-// The cap in frida_attach.py's usage line (`--cap 93`): a run that is meant
+// The cap in frida_attach.py's (removed; git show b205e16ed:tools/ch_mcp/frida_attach.py) usage line (`--cap 93`): a run that is meant
 // to end on its own gets this long, and no case waits on it.
 inline const Cap kRunCap{"RUN_CAP_S", 93.0};
 // A cap short enough that the real wait reaches it at once; frida_attach's

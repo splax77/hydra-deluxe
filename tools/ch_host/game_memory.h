@@ -7,7 +7,7 @@
 // or loads code into it.
 //
 // Every field offset is read by its constant name from the Clone Hero facts
-// table (docs/clone-hero/code/facts-<build>.tsv, the table dump_facts.py
+// table (docs/clone-hero/code/facts-<build>.tsv, the table dump_facts.py (removed; git show b205e16ed:tools/ch_mcp/dump_facts.py)
 // writes), for the build ch_attach read. No offset is typed in this file or
 // its .cpp. A name the table lacks refuses, naming it.
 
@@ -93,7 +93,7 @@ struct SpRead {
     double sp_end_s = 0;               // OFF_SP_END_TIME
     std::uint32_t sp_overflow_u32 = 0; // OFF_SP_OVERFLOW
     // The clock object's fields, reached from the engine block through the
-    // walk on docs/clone-hero/03-timing.md, TM-47 (engine.py's clock_block).
+    // walk on docs/clone-hero/03-timing.md, TM-47 (engine.py's (removed; git show b205e16ed:tools/ch_probe/engine.py) clock_block).
     // NaN when a pointer on the way is null or a read fails, so losing them
     // never ends a watch.
     double audio_s;  // #707+0x20 in the facts table

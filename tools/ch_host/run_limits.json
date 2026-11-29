@@ -246,19 +246,19 @@
       "value": 0.15,
       "unit": "s",
       "what": "The start cursor skips presses less than this far ahead of the song clock when the play starts.",
-      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: START_LEAD_MS = 150 in live.py."
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: START_LEAD_MS = 150 in live.py (removed; git show b205e16ed:tools/ch_probe/experiments/live.py)."
     },
     "STALL_S": {
       "value": 5,
       "unit": "s",
       "what": "The play stops when the song clock has not moved for this long.",
-      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: STALL_S in live.py."
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: STALL_S in live.py (removed; git show b205e16ed:tools/ch_probe/experiments/live.py)."
     },
     "JUMP_BACK_S": {
       "value": 1,
       "unit": "s",
       "what": "The play stops when the song clock falls back by more than this.",
-      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: JUMP_BACK_S in live.py."
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: JUMP_BACK_S in live.py (removed; git show b205e16ed:tools/ch_probe/experiments/live.py)."
     },
     "DRY_RUN_NODE_CAP_S": {
       "value": 900,

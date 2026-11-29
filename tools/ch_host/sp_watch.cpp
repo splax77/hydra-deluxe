@@ -164,7 +164,7 @@ std::vector<WatchRow> load_watch_rows(const std::string& path) {
     const std::vector<std::string> header = ch_machine::split_csv_line(line, whole);
     std::map<std::string, std::size_t> at;
     for (std::size_t i = 0; i < header.size(); ++i) at[header[i]] = i;
-    // The columns an older watch file may lack (overlay_logs.py's late
+    // The columns an older watch file may lack (overlay_logs.py's (removed; git show b205e16ed:tools/ch_probe/experiments/overlay_logs.py) late
     // groups): the game's half and the clock object's three.
     const std::vector<std::string> late = {kHalfCol, wcol::kAudioS, wcol::kRawS, wcol::kCorrS};
     auto is_late = [&](const std::string& col) { return std::find(late.begin(), late.end(), col) != late.end(); };

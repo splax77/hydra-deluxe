@@ -30,7 +30,7 @@ import { applyPatch, readHold, readPatch, readSpeed, requestRelease, waitingStat
 import type { GameCall, HoldPlan, Io, Patch, SpeedPlan, Status } from "./launch_core.js";
 
 // The game functions this agent may call, by their names in
-// launch_patch.json's `calls` (tests/test_frida_attach.py pins the two to
+// launch_patch.json's `calls` (tests/test_frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_frida_attach.py) pins the two to
 // each other). callGame refuses any other.
 const ALLOWED_CALLS = ["int_setting_set", "pause_toggle", "pause_menu_resume"];
 
@@ -66,7 +66,7 @@ let observer: ModuleObserver | null = null;
 
 // The only function that changes the game's code. The observer's callback
 // and its deferred branch both call it, and nothing else does
-// (tests/test_frida_attach.py checks this).
+// (tests/test_frida_attach.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_frida_attach.py) checks this).
 function patchModule(patch: Patch, module: Module, speed: SpeedPlan | null,
                      hold: HoldPlan | null): void {
     const base = module.base;

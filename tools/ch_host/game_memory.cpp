@@ -217,7 +217,7 @@ std::vector<std::uint64_t> pattern_hits(std::uint64_t base, std::string_view dat
 }
 
 std::uint64_t GameMemory::module_base() const {
-    // The module the RVAs are offsets into (constants.py's MODULE_NAME).
+    // The module the RVAs are offsets into (constants.py's (removed; git show b205e16ed:tools/ch_probe/constants.py) MODULE_NAME).
     const DWORD pid = GetProcessId(static_cast<HANDLE>(process_));
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
     if (snap == INVALID_HANDLE_VALUE) throw GameMemoryError("cannot list the game's modules");

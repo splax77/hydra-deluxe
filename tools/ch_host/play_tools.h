@@ -16,7 +16,7 @@ namespace ch_host {
 bool play_running();
 
 // The song folder of the chart the schedule was made from: the folder of its
-// `chart`, the --chart file hydra_replay schedule read (game_tools.py's
+// `chart`, the --chart file hydra_replay schedule read (game_tools.py's (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)
 // schedule_chart_folder). Throws PlayRefused (play_message.h) when the
 // schedule names no chart, or names it by a relative path.
 std::string schedule_chart_folder(const nlohmann::json& schedule, const std::string& schedule_path);
