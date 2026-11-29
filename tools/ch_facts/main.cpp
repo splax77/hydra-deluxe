@@ -13,6 +13,9 @@
 // `check` is `table ... --check`: it rebuilds the table and exits 1 when the
 // file on disk differs. Each command prints one plain line per refusal.
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 
 #include <cstdio>
