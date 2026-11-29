@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <filesystem>
 #include <optional>
 #include <regex>
 #include <string>
@@ -33,16 +34,17 @@ using blind_test::repo_file;
 
 namespace {
 
-const std::vector<SeamForm>& forms() {
-    static const std::vector<SeamForm> f = parse_seam_forms(repo_file(kSeamFormsFile));
-    return f;
+// This checkout's forms file, and the tables of the base copy found with it,
+// each made once.
+struct BaseSeams {
+    std::vector<SeamForm> forms = parse_seam_forms(repo_file(kSeamFormsFile));
+    FoundSeams found = find_copy_seams(base_copy().dest, forms);
+};
+const BaseSeams& base_seams() {
+    static const BaseSeams b;
+    return b;
 }
-
-// The tables of the base copy, found once with this checkout's forms file.
-const FoundSeams& found() {
-    static const FoundSeams f = find_copy_seams(base_copy().dest, forms());
-    return f;
-}
+const FoundSeams& found() { return base_seams().found; }
 
 // The old reader's misreads, each a unit one table lists and the other does
 // not.
@@ -120,7 +122,7 @@ const Tallies& tallies() {
                 REQUIRE(f != nullptr);
                 const View& v = f->view;
                 const GradeResult result = own_seams(
-                    base_copy().dest, {SliceRange{"code/" + path, 1, std::max(1, v.line_count())}}, forms());
+                    base_copy().dest, {SliceRange{"code/" + path, 1, std::max(1, v.line_count())}}, base_seams().forms);
                 const std::optional<size_t> quote = misread_quote(v);
                 FileTally ft;
                 ft.path = path;
@@ -269,11 +271,13 @@ TEST_CASE("blind find: file_kinds.tsv is the kept one, save the tests the old re
             }
             continue;
         }
-        // The kind's files: those of its folder whose name ends with its suffix.
+        // The kind's files: those of its folder whose extension, in lower
+        // case, is its suffix.
         long long files = 0, listed = 0, kept_tests = 0, listed_none = 0, kept_none = 0;
         for (size_t i = 0; i < t.files.size(); ++i) {
             const FileTally& ft = t.files[i];
-            if (hydra::parent_folder(ft.path) != folder || !hydra::ends_with(hydra::to_lower_ascii(ft.path), suffix))
+            if (hydra::parent_folder(ft.path) != folder ||
+                hydra::to_lower_ascii(std::filesystem::u8path(ft.path).extension().string()) != suffix)
                 continue;
             ++placed[i];
             ++files;
