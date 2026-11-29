@@ -5,6 +5,7 @@
 #include <set>
 
 #include "core/strutil.h"
+#include "core/winstr.h"  // join_folder
 #include "json.hpp"
 
 namespace ch_facts {
@@ -567,8 +568,8 @@ const std::string kDumpsRoot = R"(C:\Users\Patrick\Downloads\Hydra\hydra-data\ch
 
 }  // namespace
 
-std::string dump_folder(const std::string& version) { return kDumpsRoot + "\\" + build_number(version); }
+std::string dump_folder(const std::string& version) { return hydra::join_folder(kDumpsRoot, build_number(version)); }
 
-std::string facts_file(const std::string& version) { return dump_folder(version) + "\\facts.json"; }
+std::string facts_file(const std::string& version) { return hydra::join_folder(dump_folder(version), "facts.json"); }
 
 }  // namespace ch_facts

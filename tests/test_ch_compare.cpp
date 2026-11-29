@@ -315,7 +315,7 @@ std::vector<std::string> note_count_args(const std::string& trace, const std::st
 }
 
 // The number before " of " in a count line, and the one after it.
-std::pair<long long, long long> count_of(const std::string& line) {
+std::pair<long long, long long> note_count_of(const std::string& line) {
     const size_t colon = line.rfind(": ");
     REQUIRE(colon != std::string::npos);
     const size_t of = line.find(" of ", colon);
@@ -333,10 +333,10 @@ TEST_CASE("ch-note-counts: the kept trace's calls and the manifest's notes, coun
     REQUIRE(calls > 0);
     const Ran r = run(ch_compare::run_ch_note_counts, note_count_args(trace, manifest));
     REQUIRE(r.code == 0);
-    const auto within = count_of(line_starting(r, "calls within " + window_text() + " ms of their nearest note"));
+    const auto within = note_count_of(line_starting(r, "calls within " + window_text() + " ms of their nearest note"));
     CHECK(within.second == static_cast<long long>(calls));
     CHECK(within.first <= within.second);
-    const auto alone = count_of(line_starting(r, "notes with no call within " + window_text() + " ms: "));
+    const auto alone = note_count_of(line_starting(r, "notes with no call within " + window_text() + " ms: "));
     CHECK(alone.second == static_cast<long long>(notes));
     CHECK(alone.first <= alone.second);
 
@@ -345,8 +345,8 @@ TEST_CASE("ch-note-counts: the kept trace's calls and the manifest's notes, coun
     args.insert(args.end(), {"--since", std::to_string(calls)});
     const Ran past = run(ch_compare::run_ch_note_counts, args);
     REQUIRE(past.code == 0);
-    CHECK(count_of(line_starting(past, "calls within ")) == std::pair<long long, long long>{0, 0});
-    CHECK(count_of(line_starting(past, "notes with no call within ")) == alone);
+    CHECK(note_count_of(line_starting(past, "calls within ")) == std::pair<long long, long long>{0, 0});
+    CHECK(note_count_of(line_starting(past, "notes with no call within ")) == alone);
 }
 
 TEST_CASE("ch-note-counts: a call on the window's edge counts, one past it does not") {
@@ -372,8 +372,8 @@ TEST_CASE("ch-note-counts: a call on the window's edge counts, one past it does 
     }
     const Ran r = run(ch_compare::run_ch_note_counts, note_count_args(trace, manifest));
     REQUIRE(r.code == 0);
-    CHECK(count_of(line_starting(r, "calls within ")) == std::pair<long long, long long>{1, 2});
-    CHECK(count_of(line_starting(r, "notes with no call within ")) == std::pair<long long, long long>{1, 2});
+    CHECK(note_count_of(line_starting(r, "calls within ")) == std::pair<long long, long long>{1, 2});
+    CHECK(note_count_of(line_starting(r, "notes with no call within ")) == std::pair<long long, long long>{1, 2});
     remove_dir(dir);
 }
 
