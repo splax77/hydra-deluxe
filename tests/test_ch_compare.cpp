@@ -352,7 +352,7 @@ TEST_CASE("ch-note-counts: the kept trace's calls and the manifest's notes, coun
 TEST_CASE("ch-note-counts: a call on the window's edge counts, one past it does not") {
     // Two notes far apart. One call sits exactly the window's back edge after
     // the first note; the other sits just past the edge after the second.
-    const std::string dir = temp_dir("ch_note_counts");
+    const std::string dir = testtemp::temp_dir("ch_note_counts");
     const std::string manifest = dir + "/manifest.json";
     const std::string trace = dir + "/trace.jsonl";
     const double first = 1000.0;
@@ -374,7 +374,7 @@ TEST_CASE("ch-note-counts: a call on the window's edge counts, one past it does 
     REQUIRE(r.code == 0);
     CHECK(note_count_of(line_starting(r, "calls within ")) == std::pair<long long, long long>{1, 2});
     CHECK(note_count_of(line_starting(r, "notes with no call within ")) == std::pair<long long, long long>{1, 2});
-    remove_dir(dir);
+    testtemp::remove_dir(dir);
 }
 
 TEST_CASE("ch-note-counts refuses a missing flag and an unreadable trace with exit 2") {
