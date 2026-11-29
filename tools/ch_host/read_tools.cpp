@@ -387,7 +387,7 @@ std::optional<AttachFacts> attach_facts() {
 std::string facts_table_for(const std::string& build) {
     const std::string path = (std::filesystem::u8path(CH_FACTS_DIR) / ("facts-" + build + ".tsv")).u8string();
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(std::filesystem::u8path(path), ec)) {
+    if (!std::filesystem::is_regular_file(hydra::os_path(std::filesystem::u8path(path)), ec)) {
         throw std::runtime_error("unknown build " + build + ": no facts for it at " + path +
                                  "; run ch_facts dump and ch_facts facts");
     }

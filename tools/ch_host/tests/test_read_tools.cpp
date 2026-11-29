@@ -73,7 +73,7 @@ TEST_CASE("every kept state read under testdata/ch_runs gets one of the state wo
     const std::vector<std::string> words = {"menu (no live GameManager)", "loading", "song over", "paused",
                                             "playing", "loaded, not started"};
     int seen = 0;
-    for (const auto& entry : fs::recursive_directory_iterator(fs::u8path(CH_RUNS_DIR))) {
+    for (const auto& entry : fs::recursive_directory_iterator(hydra::os_path(fs::u8path(CH_RUNS_DIR)))) {
         const std::string name = entry.path().filename().u8string();
         if (name.rfind("state-", 0) != 0 || entry.path().extension() != ".jsonl") continue;
         for (const json& read : payloads(entry.path().u8string())) {
@@ -92,7 +92,7 @@ TEST_CASE("the installed build's facts table is found by the build number of the
     REQUIRE(!version.empty());
     const std::string build = ch_facts::build_number(version);
     CHECK(build == "6142");
-    CHECK(fs::equivalent(fs::u8path(ch_host::facts_table_for(build)), fs::u8path(table)));
+    CHECK(fs::equivalent(hydra::os_path(fs::u8path(ch_host::facts_table_for(build))), hydra::os_path(fs::u8path(table))));
 }
 
 TEST_CASE("a build with no facts table is refused, naming the build") {

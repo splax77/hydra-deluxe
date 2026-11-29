@@ -163,12 +163,12 @@ std::uint64_t GameMemory::find_engine(const Cap& search_cap) {
     const DWORD pid = GetProcessId(static_cast<HANDLE>(process_));
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
     if (snap == INVALID_HANDLE_VALUE) throw GameMemoryError("cannot list the game's modules");
-    MODULEENTRY32W module{};
-    module.dwSize = sizeof(module);
+    MODULEENTRY32W dll{};
+    dll.dwSize = sizeof(dll);
     std::uint64_t module_base = 0;
-    for (BOOL ok = Module32FirstW(snap, &module); ok; ok = Module32NextW(snap, &module)) {
-        if (_wcsicmp(module.szModule, L"GameAssembly.dll") == 0) {
-            module_base = reinterpret_cast<std::uint64_t>(module.modBaseAddr);
+    for (BOOL ok = Module32FirstW(snap, &dll); ok; ok = Module32NextW(snap, &dll)) {
+        if (_wcsicmp(dll.szModule, L"GameAssembly.dll") == 0) {
+            module_base = reinterpret_cast<std::uint64_t>(dll.modBaseAddr);
             break;
         }
     }
@@ -193,14 +193,17 @@ std::uint64_t GameMemory::find_engine(const Cap& search_cap) {
 
     const auto started = std::chrono::steady_clock::now();
     const std::uint64_t module_end = module_base + module_span;
-    constexpr std::uint64_t kUserLimit = 0x7FFFFFFFFFFF;  // user-mode limit on 64-bit Windows
+    // The highest address a program may hold, as Windows reports it.
+    SYSTEM_INFO system{};
+    GetSystemInfo(&system);
+    const auto user_limit = reinterpret_cast<std::uint64_t>(system.lpMaximumApplicationAddress);
     while (true) {
         std::vector<std::uint64_t> candidates;  // in scan order, so scan order decides ties
         for (const std::string& pattern : patterns) {
             std::uint64_t address = 0;
             MEMORY_BASIC_INFORMATION mbi{};
             std::vector<char> data;
-            while (address < kUserLimit &&
+            while (address < user_limit &&
                    VirtualQueryEx(static_cast<HANDLE>(process_), reinterpret_cast<LPCVOID>(address), &mbi,
                                   sizeof(mbi)) != 0) {
                 const DWORD p = mbi.Protect;
