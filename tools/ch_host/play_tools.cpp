@@ -257,8 +257,8 @@ struct PlayPlan {
 // (read_tools.h's find_engine_fresh, capped by ENGINE_SEARCH_CAP_S), over the
 // normal-mode pattern only, as the Python's live_in_game searched at the
 // start of each play (play_chart.find_normal_engine): a song restart makes a
-// new engine object, and the auto-player does not play a precision-mode one. ch_run_chart passes the engine its watch found
-// instead, so the watch and the play share one search. The threshold is read
+// new engine object, and the auto-player does not play a precision-mode one.
+// ch_run_chart passes the engine its watch found instead, so the watch and the play share one search. The threshold is read
 // only when a press holds a ghost gem, as play_chart.py's with_axes read it;
 // otherwise it stays unset.
 struct GameInputs {
