@@ -190,6 +190,11 @@ std::vector<std::string> split_command_line_utf8(const std::wstring& command_lin
 // here instead.
 std::vector<std::string> utf8_argv();
 
+// Switches stdout and stderr to binary mode, so a tool writes its bytes as
+// they are: UTF-8 text and "\n" line breaks. In the default text mode the C
+// runtime writes each "\n" as "\r\n". Call it before the first write.
+void binary_stdio();
+
 }  // namespace hydra
 
 #endif  // HYDRA_CORE_WINSTR_H

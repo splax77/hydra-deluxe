@@ -26,7 +26,7 @@ from tools.ch_mcp import game_files  # noqa: E402
 from tools.ch_mcp import game_tools as GT  # noqa: E402
 from tools.ch_mcp import kit_tools as KT  # noqa: E402
 from tools.ch_mcp import server as S  # noqa: E402
-from tools.hydra_ui_mcp import REPLY_CAP_CHARS  # noqa: E402
+from tools.ch_mcp.server import REPLY_CAP_CHARS  # noqa: E402
 # A real Star Power watch piece of Pitch Dark's run, the chart, and Hydra's
 # files for it in testdata/replay.
 from tools.ch_probe.tests.test_sp_compare import (  # noqa: E402
