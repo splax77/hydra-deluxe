@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 
+#include "core/strutil.h"
 #include "core/winstr.h"
 
 namespace ch_facts {
@@ -57,15 +58,9 @@ bool keyed_by_name(const std::string& build) { return build == "4045"; }
 bool without_properties(const std::string& build) { return build == "4045"; }
 const std::string kUnlistedPropertyKind = "property-unlisted";
 
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 bool is_file_span(const std::string& span) {
-    std::string l = lower(span);
     for (const char* ext : kFileExts)
-        if (ends_with(l, std::string(".") + ext)) return true;
+        if (hydra::ends_with_ci(span, std::string(".") + ext)) return true;
     return false;
 }
 

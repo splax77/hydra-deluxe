@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <memory>
 
+#include "core/strutil.h"
 #include "core/winstr.h"
 
 namespace ch_facts {
@@ -170,13 +171,9 @@ std::string join(const std::vector<std::string>& parts, std::string_view sep) {
     return out;
 }
 
-bool starts_with(std::string_view s, std::string_view prefix) {
-    return s.size() >= prefix.size() && s.substr(0, prefix.size()) == prefix;
-}
+bool starts_with(std::string_view s, std::string_view prefix) { return hydra::starts_with(s, prefix); }
 
-bool ends_with(std::string_view s, std::string_view suffix) {
-    return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
-}
+bool ends_with(std::string_view s, std::string_view suffix) { return hydra::ends_with(s, suffix); }
 
 bool is_ascii_digit(char c) { return c >= '0' && c <= '9'; }
 

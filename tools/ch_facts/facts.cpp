@@ -4,6 +4,7 @@
 #include <map>
 #include <set>
 
+#include "core/strutil.h"
 #include "json.hpp"
 
 namespace ch_facts {
@@ -524,9 +525,7 @@ std::vector<Class> classes_from_json(std::string_view text, std::string* game_ve
 Loaded load_classes(const std::string& path, const std::optional<std::string>& version) {
     std::string text = read_file(path);
     Loaded out;
-    std::string lower = path;
-    for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    if (ends_with(lower, ".json")) {
+    if (hydra::ends_with_ci(path, ".json")) {
         std::string described;
         out.classes = classes_from_json(text, &described);
         if (version && *version != described) throw FactsError(path + " describes " + described + ", not " + *version);

@@ -224,8 +224,8 @@ std::map<std::string, uint64_t> run_dump(const std::string& game_dir, const std:
     fs::create_directories(hydra::os_path(out_dir), ec);
     // The dumper is built for .NET 7; this lets a newer runtime run it.
     SetEnvironmentVariableW(L"DOTNET_ROLL_FORWARD", L"Major");
-    CappedRun run = run_capped(hydra::utf8_to_wide(dumper),
-                               {hydra::utf8_to_wide(dll), hydra::utf8_to_wide(metas[0]), hydra::utf8_to_wide(out_dir)},
+    CappedRun run = run_capped(hydra::win32_path(dumper),
+                               {hydra::win32_path(dll), hydra::win32_path(metas[0]), hydra::win32_path(out_dir)},
                                kDumperCapMs);
     if (run.timed_out)
         throw FactsError("Il2CppDumper did not finish in " + std::to_string(kDumperCapMs / 1000) +
@@ -253,14 +253,14 @@ std::string write_mono_facts(const std::string& game_dir, const std::string& ver
     }
     if (managed.size() != 1)
         throw FactsError(game_dir + ": expected one *_Data\\Managed folder, found " + std::to_string(managed.size()));
-    std::vector<std::wstring> args = {L"-NoProfile", L"-NonInteractive", L"-File", hydra::utf8_to_wide(reader_script),
+    std::vector<std::wstring> args = {L"-NoProfile", L"-NonInteractive", L"-File", hydra::win32_path(reader_script),
                                       L"-Out"};
     std::vector<std::string> missing;
     std::vector<std::wstring> paths;
     for (const char* name : kGameAssemblies) {
         std::string p = file_in(managed[0], name);
         if (!hydra::file_exists_utf8(p)) missing.push_back(name);
-        paths.push_back(hydra::utf8_to_wide(p));
+        paths.push_back(hydra::win32_path(p));
     }
     if (!missing.empty()) throw FactsError(managed[0] + ": missing " + join(missing, ", "));
     wchar_t pwsh[MAX_PATH];
@@ -269,7 +269,7 @@ std::string write_mono_facts(const std::string& game_dir, const std::string& ver
     std::error_code ec;
     fs::create_directories(hydra::os_path(out_dir), ec);
     std::string reader_out = file_in(out_dir, "reader.json");
-    args.push_back(hydra::utf8_to_wide(reader_out));
+    args.push_back(hydra::win32_path(reader_out));
     args.insert(args.end(), paths.begin(), paths.end());
     CappedRun run = run_capped(pwsh, args, kReaderCapMs);
     if (run.timed_out) throw FactsError("mono_reader.ps1 did not finish in " + std::to_string(kReaderCapMs / 1000) + " s");
