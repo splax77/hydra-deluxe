@@ -62,6 +62,29 @@ std::vector<std::string> raw_lines(const std::string& path) {
 
 // ---- ch_kit_press -----------------------------------------------------------------
 
+TEST_CASE("item_names is every KIT_ELEMENTS name, and each one parses as itself") {
+    const json facts = kit_facts();
+    const std::vector<std::string> names = kit::item_names(facts);
+    CHECK(names.size() == elements(facts).size());
+    for (const std::string& name : names) {
+        INFO(name);
+        CHECK(elements(facts).contains(name));
+        CHECK(kit::parse_items(json("kit:" + name), facts) == std::vector<std::string>{name});
+    }
+}
+
+TEST_CASE("press_items says a press was not sent when the item is unknown or the kit is not set up") {
+    const kit::PressResult unknown = kit::press_items(json{{"items", "no such pad"}});
+    CHECK_FALSE(unknown.sent);
+    CHECK(unknown.text.find("no such pad") != std::string::npos);
+    // The test process sets no kit up, so a known item is refused before
+    // anything is sent.
+    const std::string known = kit::item_names(kit_facts()).front();
+    const kit::PressResult not_set_up = kit::press_items(json{{"items", json::array({"kit:" + known})}});
+    CHECK_FALSE(not_set_up.sent);
+    CHECK(not_set_up.text == "the kit is not set up; call ch_kit_setup first");
+}
+
 TEST_CASE("parse_items takes each kit_facts name with or without kit:, in any case, once") {
     const json facts = kit_facts();
     std::vector<std::string> all;

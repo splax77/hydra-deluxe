@@ -945,6 +945,11 @@ private:
     std::string current_label_;  // the label of the step running now
 };
 
+}  // namespace
+
+// ch_open_song: walk the menus toward the song in `song_folder`, to play it
+// as `player` (ch_start's "<Instrument>,<Difficulty>"). The tool's text is
+// its reply.
 std::string open_song(const std::string& song_folder, const std::string& player) {
     std::lock_guard<std::mutex> g(walk_lock);
     json kit_facts;
@@ -970,6 +975,8 @@ std::string open_song(const std::string& song_folder, const std::string& player)
     Walk walk(fields, song_folder);
     return walk.run(steps, player, target.first, target.second);
 }
+
+namespace {
 
 const ToolFile kMenuFile("menu_tools", [](Registry& r) {
     r.add_tool({"ch_open_song",

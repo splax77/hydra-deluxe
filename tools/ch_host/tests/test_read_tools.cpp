@@ -126,6 +126,7 @@ TEST_CASE("the engine search's window fields sit side by side in build 6142's fa
 namespace ch_host::menu {
 std::vector<std::string> menu_lines(const json& menu_fields, const json* menu);
 std::string menu_fields_path();
+std::string open_song(const std::string& song_folder, const std::string& player);
 }  // namespace ch_host::menu
 
 namespace {
@@ -157,4 +158,31 @@ TEST_CASE("row R1's menu block prints each class's counts, no selected song and 
 TEST_CASE("a read with no menu block says so") {
     CHECK(ch_host::menu::menu_lines(menu_fields(), nullptr) ==
           std::vector<std::string>{"menu: not read (the agent sent no menu block)"});
+}
+
+// ---- ch_open_song -----------------------------------------------------------------
+
+TEST_CASE("ch_open_song refuses a player that is not <Instrument>,<Difficulty> before it reads or presses") {
+    const std::string reply = ch_host::menu::open_song("C:/no such song", "Drums");
+    CHECK(reply.rfind("refused: player 'Drums' is not <Instrument>,<Difficulty>", 0) == 0);
+    CHECK(reply.find("; nothing pressed") != std::string::npos);
+}
+
+TEST_CASE("ch_open_song with nothing attached stops at the real step file's first step, having pressed nothing") {
+    // The real menu_steps.json, beside menu_fields.json.
+    std::ifstream in(hydra::os_path(fs::u8path(ch_host::menu::menu_fields_path()).parent_path() / "menu_steps.json"),
+                     std::ios::binary);
+    REQUIRE(in);
+    const json steps = json::parse(in).at("steps");
+    REQUIRE(!steps.empty());
+    const std::string first = "step 1 (" + steps.front().at("name").get<std::string>() + ")";
+    // The test process attaches to no game, so the step's first read fails
+    // the way state_read says when nothing is attached.
+    REQUIRE(!ch_host::state_attached());
+    const std::string reply = ch_host::menu::open_song("C:/no such song", "Drums,Expert");
+    INFO(reply);
+    CHECK(reply.find("stopped at " + first + ": no read came back: ") != std::string::npos);
+    CHECK(reply.find("not attached; call ch_attach first") != std::string::npos);
+    CHECK(reply.find("kit items pressed so far: none") != std::string::npos);
+    CHECK(reply.find("last read: none") != std::string::npos);
 }
