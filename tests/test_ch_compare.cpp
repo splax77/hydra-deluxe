@@ -334,7 +334,7 @@ namespace {
 
 // The schedule `hydra_replay schedule` wrote for the probe chart Trippin SP
 // Spike, kept in the repo beside the host's tests: its activation at tick
-// 34944 needs the early hit, so its ready chord has early_fill presses. The
+// 34944 is an early fill, so its ready chord has early_fill presses. The
 // host's test_play_message.cpp reads the same file.
 const std::string kEarlyFillSchedule =
     corpus::testdata_root() + "/../tools/ch_host/tests/data/early_fill_schedule.json";
@@ -378,7 +378,7 @@ std::string ready_line(const Ran& r, size_t k) {
 }  // namespace
 
 TEST_CASE("ch-sp-compare: the ready line holds the early_fill press's judge time from the file, and only when the "
-          "file says the fill needs the early hit") {
+          "file says the fill is an early fill") {
     const json schedule = read_json_file(kEarlyFillSchedule);
     const json& acts = schedule.at("activations");
     REQUIRE(!acts.empty());
@@ -393,7 +393,7 @@ TEST_CASE("ch-sp-compare: the ready line holds the early_fill press's judge time
             CAPTURE(k);
             const std::string line = ready_line(r, k);
             const json& ef = acts.at(k).at("early_fill");
-            if (!ef.at("needs_early_hit").get<bool>()) {
+            if (!ef.at("e_critical").get<bool>()) {
                 CHECK_FALSE(holds(line, "early_fill press"));
                 CHECK_FALSE(holds(line, "early fill"));
                 continue;
@@ -414,12 +414,12 @@ TEST_CASE("ch-sp-compare: the ready line holds the early_fill press's judge time
         }
         CHECK(with > 0);
     }
-    SUBCASE("the file's needs_early_hit decides, not the tool") {
-        // The same file with every activation's needs_early_hit false: no
-        // ready line names an early-fill press, though the presses and the
-        // figures are still in the file.
+    SUBCASE("the file's e_critical decides, not the tool") {
+        // The same file with every activation's e_critical false: no ready
+        // line names an early-fill press, though the presses and the figures
+        // are still in the file.
         json said_no = schedule;
-        for (json& act : said_no.at("activations")) act.at("early_fill").at("needs_early_hit") = false;
+        for (json& act : said_no.at("activations")) act.at("early_fill").at("e_critical") = false;
         const Ran r = sp_compare_on_schedule(said_no, "ch_sp_compare_early_fill_no");
         REQUIRE(r.code == 0);
         for (size_t k = 0; k < acts.size(); ++k) {

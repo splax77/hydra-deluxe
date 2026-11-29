@@ -120,6 +120,13 @@ void check_skipped_fill_figures(const Activation& act) {
                              std::to_string(act.skipped_fill_e_offsets.size()) +
                              " early-fill figures, so whether each fill appears is not known");
 }
+
+// Whether the fill `act` activates on is an early fill (E): is_e0 of its own
+// figure (Activation::own_fill_e_offset) with nothing skipped, at the window
+// the activation's search ran under (Activation::e_window_ms). The file's
+// "e_critical" and the early-fill press both ask it. The caller has checked
+// that the figure is set.
+bool own_fill_is_e_critical(const Activation& act) { return is_e0(*act.own_fill_e_offset, 0, act.e_window_ms); }
 }  // namespace
 
 // ---- the aims ----------------------------------------------------------------
@@ -244,15 +251,17 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
     }
 
     // The early-fill figure at the fill this activation activates on, as the
-    // search worked it out (Activation::own_fill_e_offset), and whether that
-    // fill needs the ready note hit early (early_fill_needs_timing). A
-    // searched activation always holds the figure, so an unset one is not one
-    // record.
+    // search worked it out (Activation::own_fill_e_offset), whether that fill
+    // needs the ready note hit early (early_fill_needs_timing), and whether it
+    // is an early fill, so its ready chord gets the early-fill press
+    // (own_fill_is_e_critical). A searched activation always holds the
+    // figure, so an unset one is not one record.
     if (!act.own_fill_e_offset)
         throw std::runtime_error(who + " holds no early-fill figure for its own fill "
                                  "(Activation::own_fill_e_offset is unset), so whether its fill appears is not known");
     const nlohmann::json early_fill{{"e_offset_ms", *act.own_fill_e_offset},
                                     {"needs_early_hit", early_fill_needs_timing(*act.own_fill_e_offset)},
+                                    {"e_critical", own_fill_is_e_critical(act)},
                                     {"ready_chord", or_null(chords.at(*ready))}};
 
     return nlohmann::json{
@@ -388,54 +397,40 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     auto valid = [&](int chord) { return chord >= 0 && static_cast<size_t>(chord) < n; };
     auto chord_name = [&](size_t i) { return "chord " + std::to_string(replay.chords[i].index); };
 
-    // ---- each activation whose own fill needs the ready note hit early
+    // ---- each activation whose own fill is an early fill (E)
     // The ready chord is the one on Activation::sp_ready_tick, and whether
-    // its fill needs the early hit is early_fill_needs_timing of the figure
-    // the search worked out at that fill (Activation::own_fill_e_offset,
-    // which activation_json has checked is set). The fill's deadline is the
-    // ready chord's time plus that figure (fill_e_offset), and the press aims
-    // margin_ms before it (the early-fill press, below).
+    // its fill is an early fill is own_fill_is_e_critical (activation_json
+    // has checked the figure is set). The fill's deadline is the ready
+    // chord's time plus that figure (fill_e_offset), and the press is judged
+    // by it with the margin before it (the early-fill press, below).
     struct EarlyFill {
         size_t act;
-        double e_offset_ms;  // the own figure, at or below zero here
+        double e_offset_ms;  // the own figure
     };
     std::map<size_t, EarlyFill> early_fill_at;  // ready chord -> its activation
     for (size_t a = 0; a < acts.size(); ++a) {
         const Activation& act = *acts[a];
+        if (!own_fill_is_e_critical(act)) continue;
         const double own = *act.own_fill_e_offset;
-        if (!early_fill_needs_timing(own)) continue;
         const std::string who = "the activation at " + tick_text(act.timecode.ticks());
         const int64_t ready = *act.sp_ready_tick();
         const std::optional<int> rc = chords.at(ready);
         if (!rc || !valid(*rc))
-            stop(who + "'s fill needs Star Power ready early, and no chord sits on its ready " + tick_text(ready) +
-                 " (the bar arrived at an earlier Star Power end), so no press can be moved early for it");
+            stop(who + "'s fill is an early fill, and no chord sits on its ready " + tick_text(ready) +
+                 " (the bar arrived at an earlier Star Power end), so no press can be timed for it");
         const size_t r = static_cast<size_t>(*rc);
-        // A press aimed on the deadline is judged on it, where the game
-        // clears the fill (FL-19 on docs/clone-hero/04-fills.md), and no
-        // engine owner says how much earlier is early enough.
-        if (!(margin_ms > 0.0))
+        // A fill that needs the early hit has its deadline at or before the
+        // chord's time. A press aimed on the deadline is judged on it, where
+        // the game clears the fill (FL-19 on docs/clone-hero/04-fills.md),
+        // and no engine owner says how much earlier is early enough.
+        if (early_fill_needs_timing(own) && !(margin_ms > 0.0))
             throw EarlyFillNoRoom(chord_name(r) + " makes Star Power ready for " + who +
                                       ", whose fill needs it hit early, and the margin is 0 ms, so its press would "
                                       "aim on the fill's deadline, where the fill no longer appears",
                                   replay.chords[r].index);
         if (early_fill_at.count(r) > 0)
-            stop(chord_name(r) + " makes Star Power ready for two activations whose fills need it hit early; no "
+            stop(chord_name(r) + " makes Star Power ready for two activations whose fills are early fills; no "
                  "rule times both");
-        // A passed fill whose gem is kept (fill_gem_left_out) is one the path
-        // counts on not appearing. The press goes down at or after its aim,
-        // so a passed deadline at or after the aim could make that fill
-        // appear.
-        const double aim_ms = own - margin_ms;
-        for (size_t k = 0; k < act.skipped_fill_ticks.size(); ++k) {
-            if (fill_gem_left_out(act, k)) continue;
-            const double passed = act.skipped_fill_e_offsets[k];
-            if (passed >= aim_ms)
-                stop(chord_name(r) + "'s early-fill press for " + who + " aims at " + std::to_string(aim_ms) +
-                     " ms off its time, and the fill the path passed over at " +
-                     tick_text(act.skipped_fill_ticks[k]) + " has its deadline at " + std::to_string(passed) +
-                     " ms off that time, at or after the aim, so the press could make that fill appear");
-        }
         early_fill_at[r] = EarlyFill{a, own};
     }
 
@@ -659,8 +654,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         const ReplayChord& c = replay.chords[i];
         const int ci = static_cast<int>(i);
         const auto early = early_fill_at.find(i);
-        // The ready chord of a fill that needs the early hit takes the
-        // early-fill press; a chord that another rule times too stops.
+        // The ready chord of an early fill takes the early-fill press; a
+        // chord that another rule times too stops.
         if (early != early_fill_at.end()) {
             const char* other = by_anchor.count(ci) > 0     ? "leads a squeeze"
                                 : squeeze_at.count(ci) > 0  ? "is a squeeze"
@@ -669,7 +664,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                                                             : nullptr;
             if (other)
                 stop(chord_name(i) + " makes Star Power ready for the activation at " +
-                     tick_text(acts[early->second.act]->timecode.ticks()) + ", whose fill needs it hit early, and " +
+                     tick_text(acts[early->second.act]->timecode.ticks()) + ", whose fill is an early fill, and " +
                      other + "; no rule times both");
         }
         if (gets_no_press(i)) continue;
@@ -753,13 +748,13 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         const std::vector<std::vector<size_t>> groups = press_groups(mults, sent[i], flagged(i));
         if (early != early_fill_at.end()) {
             // Every gem shares the aim: the phrase is credited on the gem hit
-            // last (SP-35 on docs/clone-hero/05-star-power.md). The band runs
-            // from the window's front edge to the fill's deadline, and the aim
-            // is the margin before that deadline; the margin pass then holds
-            // it the margin clear of where the press can first reach its note.
-            const double deadline_off = early->second.e_offset_ms;
-            const Band band{window.from_ms, c.ms + deadline_off, window.from_strict};
-            add_groups(i, groups, deadline_off - margin_ms, band, "early_fill", std::nullopt, Margin::ByEnd);
+            // last (SP-35 on docs/clone-hero/05-star-power.md). The press is
+            // judged by the fill's deadline the way an sp_end press is judged
+            // by its end: end_band at the deadline, aimed on time, and the
+            // margin pass moves that aim to the margin before the band's end
+            // when on time would not keep it.
+            const Band band = end_band(c.ms, side, c.ms + early->second.e_offset_ms);
+            add_groups(i, groups, band_aim_ms(window, c.ms), band, "early_fill", std::nullopt, Margin::ByEnd);
             continue;
         }
         if (const auto e = end_of(i)) {
@@ -835,6 +830,30 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             hold_front(p);
         else if (end - (t + *p.aim_ms) < margin)
             p.aim_ms = end - margin - t;
+    }
+    // A passed fill whose gem is kept (fill_gem_left_out) is one the path
+    // counts on not appearing. An early-fill press goes down at or after its
+    // aim, as the margin pass left it, so a passed deadline at or after that
+    // aim could make that fill appear. Every early-fill press has an aim
+    // here: it starts on time (band_aim_ms of its window) and the margin pass
+    // only moves it. Its groups share that aim, so the first one found is it.
+    for (const auto& entry : early_fill_at) {
+        const size_t r = entry.first;
+        const Activation& act = *acts[entry.second.act];
+        const auto press = std::find_if(presses.begin(), presses.end(), [&](const Press& p) {
+            return p.chord == r && std::string_view(p.rule) == "early_fill" && p.aim_ms;
+        });
+        if (press == presses.end()) continue;
+        const double aim_ms = *press->aim_ms;
+        for (size_t k = 0; k < act.skipped_fill_ticks.size(); ++k) {
+            if (fill_gem_left_out(act, k)) continue;
+            const double passed = act.skipped_fill_e_offsets[k];
+            if (passed >= aim_ms)
+                stop(chord_name(r) + "'s early-fill press for the activation at " + tick_text(act.timecode.ticks()) +
+                     " aims at " + std::to_string(aim_ms) + " ms off its time, and the fill the path passed over at " +
+                     tick_text(act.skipped_fill_ticks[k]) + " has its deadline at " + std::to_string(passed) +
+                     " ms off that time, at or after the aim, so the press could make that fill appear");
+        }
     }
     // On one pad, taken in chart order, an aimed press not strictly after the
     // aimed press before it gives up its aim when it does not carry the
