@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "core/winstr.h"
 #include "doctest.h"
 #include "game_files.h"
 #include "json.hpp"
@@ -39,12 +40,12 @@ const char* kKeptStats =
 const char* kHarmlessProgram = "C:/Windows/System32/charmap.exe";
 
 std::string read_file(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
+    std::ifstream f(hydra::os_path(p), std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
 }
 
 void write_file(const fs::path& p, const std::string& bytes) {
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    std::ofstream f(hydra::os_path(p), std::ios::binary | std::ios::trunc);
     f.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 }
 
@@ -55,20 +56,21 @@ struct ScratchFolder {
         wchar_t tmp[MAX_PATH];
         GetTempPathW(MAX_PATH, tmp);
         path = fs::path(tmp) / ("ch_host_test_" + name + "_" + std::to_string(GetCurrentProcessId()));
-        fs::remove_all(path);
-        fs::create_directories(path);
+        fs::remove_all(hydra::os_path(path));
+        fs::create_directories(hydra::os_path(path));
     }
     ~ScratchFolder() {
         std::error_code ec;
-        fs::remove_all(path, ec);
+        fs::remove_all(hydra::os_path(path), ec);
     }
 };
 
 // Every file under `root`, by its path relative to root, with its bytes.
 std::map<std::string, std::string> every_file(const fs::path& root) {
     std::map<std::string, std::string> files;
-    for (const auto& entry : fs::recursive_directory_iterator(root))
-        if (entry.is_regular_file()) files[fs::relative(entry.path(), root).u8string()] = read_file(entry.path());
+    for (const auto& entry : fs::recursive_directory_iterator(hydra::os_path(root)))
+        if (entry.is_regular_file())
+            files[fs::relative(entry.path(), hydra::os_path(root)).u8string()] = read_file(entry.path());
     return files;
 }
 
@@ -121,10 +123,10 @@ long long limit_value(const char* name) {
 }  // namespace
 
 TEST_CASE("the write list: a run's start and stop change only settings.ini's two named lines (S1, S4)") {
-    REQUIRE(fs::is_regular_file(kGameUserFolder / gf::kSettings));
+    REQUIRE(fs::is_regular_file(hydra::os_path(kGameUserFolder / gf::kSettings)));
     ScratchFolder copy("user_folder");
     ScratchFolder backups("backups");
-    fs::copy(kGameUserFolder, copy.path, fs::copy_options::recursive);
+    fs::copy(hydra::os_path(kGameUserFolder), hydra::os_path(copy.path), fs::copy_options::recursive);
     const std::map<std::string, std::string> before = every_file(copy.path);
     const fs::path settings = copy.path / gf::kSettings;
 
@@ -158,7 +160,7 @@ TEST_CASE("the write list: a run's start and stop change only settings.ini's two
         gf::restore_registry(backup);
         CHECK(gf::get_game_setting(settings.u8string(), gf::kFrameMultiplier) == held);
         const fs::path record_path = backups.path / gf::kFrameSettingsFile;
-        REQUIRE_MESSAGE(fs::is_regular_file(record_path), line);
+        REQUIRE_MESSAGE(fs::is_regular_file(hydra::os_path(record_path)), line);
         const nlohmann::json record = nlohmann::json::parse(read_file(record_path));
         const std::string multiplier_key = gf::kFrameMultiplier;
         CHECK(record.at(multiplier_key + "_before") == held);
@@ -212,7 +214,7 @@ TEST_CASE("the registry: the restore says unchanged, restored, or names rewired.
     ScratchFolder backups("registry");
     ScratchKey key;
     const std::string backup = gf::backup(backups.path.u8string(), key.reg_name);
-    REQUIRE(fs::is_regular_file(fs::u8path(backup) / gf::kRegistryBackup));
+    REQUIRE(fs::is_regular_file(hydra::os_path(fs::u8path(backup) / gf::kRegistryBackup)));
 
     SUBCASE("nothing moved") {
         const std::vector<std::string> lines = gf::restore_registry(backup);
@@ -276,7 +278,7 @@ TEST_CASE("the registry: the restore says unchanged, restored, or names rewired.
 TEST_CASE("the refusals: a bad frame_multiplier is refused and the file is only read (S4)") {
     ScratchFolder copy("refusal");
     const fs::path settings = copy.path / gf::kSettings;
-    fs::copy_file(kGameUserFolder / gf::kSettings, settings);
+    fs::copy_file(hydra::os_path(kGameUserFolder / gf::kSettings), hydra::os_path(settings));
     const std::string bytes = read_file(settings);
 
     const long long low = limit_value("FRAME_MULTIPLIER_MIN");
@@ -385,7 +387,7 @@ StartTraces start_traces() {
     StartTraces t;
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);
-    for (const auto& entry : fs::directory_iterator(fs::path(tmp))) {
+    for (const auto& entry : fs::directory_iterator(hydra::os_path(fs::path(tmp)))) {
         const std::string name = entry.path().filename().u8string();
         if (name.rfind(rs::kSessionPrefix, 0) == 0) t.sessions.push_back(name);
         if (name == rs::kOpenRunMarker) t.marker = true;
@@ -415,7 +417,7 @@ std::string pro_drums_player() {
 }  // namespace
 
 TEST_CASE("the refusals: a song_speed outside hydra_replay limits' range is refused before anything runs (S5)") {
-    const std::string song = fs::absolute(kCorpusSong).u8string();
+    const std::string song = fs::absolute(hydra::os_path(kCorpusSong)).u8string();
     const gf::SongLimits limits = gf::song_limits(song);
     const StartTraces before = start_traces();
     for (const long long speed : {limits.min_speed_percent - 1, limits.max_speed_percent + 1}) {
@@ -442,7 +444,7 @@ TEST_CASE("the refusals: a song_speed outside hydra_replay limits' range is refu
 
 TEST_CASE("the refusals: a bad frame_multiplier is refused by ch_start's check before anything runs (S4)") {
     ScratchFolder copy("start_refusal");
-    fs::copy_file(kGameUserFolder / gf::kSettings, copy.path / gf::kSettings);
+    fs::copy_file(hydra::os_path(kGameUserFolder / gf::kSettings), hydra::os_path(copy.path / gf::kSettings));
     const std::string bytes = read_file(copy.path / gf::kSettings);
     const StartTraces before = start_traces();
     rs::StartRequest request;
@@ -463,7 +465,7 @@ TEST_CASE("the refusals: a machine that is not quiet is refused before anything 
     REQUIRE(!compilers.empty());
     ScratchFolder folder("not_quiet");
     const fs::path fake = folder.path / (compilers.front() + ".exe");
-    fs::copy_file("C:/Windows/System32/PING.EXE", fake);
+    fs::copy_file(hydra::os_path(std::string("C:/Windows/System32/PING.EXE")), hydra::os_path(fake));
     ch_host::Started busy = ch_host::start_minimized({fake.u8string(), "-n", "60", "127.0.0.1"});
     REQUIRE(busy.pid != 0);
     const StartTraces before = start_traces();

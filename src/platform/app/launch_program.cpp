@@ -136,7 +136,7 @@ void launch_program(const std::wstring& exe, const std::vector<std::wstring>& ar
     CloseHandle(static_cast<HANDLE>(start_child_process(exe, args)));
 }
 
-StartedProgram start_minimized_program(const std::wstring& exe, const std::vector<std::wstring>& args,
+MinimizedStart start_minimized_program(const std::wstring& exe, const std::vector<std::wstring>& args,
                                        const std::wstring& folder, bool suspended) {
     std::wstring cmd = command_line(exe, args);
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
@@ -158,7 +158,7 @@ StartedProgram start_minimized_program(const std::wstring& exe, const std::vecto
     if (null_in != INVALID_HANDLE_VALUE) CloseHandle(null_in);
     if (null_out != INVALID_HANDLE_VALUE) CloseHandle(null_out);
     if (!ok) throw_start_failure(error, exe);
-    StartedProgram started;
+    MinimizedStart started;
     started.pid = pi.dwProcessId;
     started.process = pi.hProcess;
     if (suspended) {

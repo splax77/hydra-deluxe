@@ -92,7 +92,7 @@ void Started::resume() {
 Started start_minimized(const std::vector<std::string>& command, bool suspended) {
     if (command.empty()) throw std::runtime_error("start_minimized: no program given");
     const std::vector<std::string> args(command.begin() + 1, command.end());
-    hydra::app::StartedProgram p;
+    hydra::app::MinimizedStart p;
     try {
         p = hydra::app::start_minimized_program(hydra::win32_path(command[0]), hydra::wide_arguments(args),
                                                 hydra::win32_path(hydra::parent_folder(command[0])), suspended);

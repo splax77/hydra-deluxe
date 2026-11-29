@@ -49,7 +49,7 @@ void launch_program(const std::wstring& exe, const std::vector<std::wstring>& ar
 // A program started for a caller that watches it: its process id, its process
 // HANDLE and, when it started suspended, its main thread's HANDLE (null
 // otherwise). The caller closes both handles.
-struct StartedProgram {
+struct MinimizedStart {
     unsigned long pid = 0;
     void* process = nullptr;
     void* thread = nullptr;
@@ -60,7 +60,7 @@ struct StartedProgram {
 // suspended when `suspended` is set. Its standard input and output go to NUL
 // and its standard error is this program's. Throws as start_child_process
 // does.
-StartedProgram start_minimized_program(const std::wstring& exe, const std::vector<std::wstring>& args,
+MinimizedStart start_minimized_program(const std::wstring& exe, const std::vector<std::wstring>& args,
                                        const std::wstring& folder, bool suspended);
 
 // What a finished program printed, and its exit code.
