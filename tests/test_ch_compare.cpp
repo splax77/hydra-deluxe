@@ -28,6 +28,7 @@
 #include "replay_ch_compare.h"
 #include "replay_json.h"  // windows_from_json
 #include "search/graph.h"
+#include "temp_util.h"
 
 using namespace hydra;
 using json = nlohmann::json;
@@ -201,9 +202,7 @@ TEST_CASE("ch-compare: a score file for another path changes clue lines, and onl
     const json score = read_json_file(kScore);
     const int run_index = score.at("path_source").at("index").get<int>();
     const int other = run_index == 0 ? 1 : 0;
-    const fs::path dir = fs::temp_directory_path() / "hydra_test_ch_compare";
-    fs::create_directories(dir);
-    const std::string out = (dir / "other_path_score.json").u8string();
+    const std::string out = temp_path("ch_compare_other_path", ".json");
     fs::remove(fs::path(out));
     // `hydra_replay score` writes the other path's file, as it wrote the run's.
     const std::string cmd = std::string("\"\"") + HYDRA_REPLAY_EXE + "\" score --chart \"" +

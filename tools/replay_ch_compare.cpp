@@ -12,6 +12,7 @@
 #include "json.hpp"
 
 #include "core/timing.h"
+#include "core/unknown_option.h"
 #include "core/winstr.h"
 
 namespace hydra::ch_compare {
@@ -37,7 +38,7 @@ std::map<std::string, std::vector<std::string>> parse_flags(const std::vector<st
     std::map<std::string, std::vector<std::string>> out;
     for (size_t i = 2; i < args.size(); ++i) {
         const std::string& k = args[i];
-        if (!allowed.count(k)) throw Refused("unknown option " + k + " for " + args[1]);
+        if (!allowed.count(k)) throw Refused(unknown_option_line(k));
         if (i + 1 >= args.size()) throw Refused("missing value for " + k);
         std::vector<std::string>& v = out[k];
         if (!v.empty() && !repeatable.count(k)) throw Refused(k + " is given twice");
