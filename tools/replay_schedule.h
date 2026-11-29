@@ -114,7 +114,8 @@ struct MarginStop : std::runtime_error {
 
 // The stop schedule_json throws when the margin is 0 and an activation's
 // tightest fill figure (the smallest of its fills' engine figures) needs the
-// ready note hit early (early_fill_needs_timing): the press would aim on the fill's deadline, where the fill no longer appears (FL-19 on
+// ready note hit early (early_fill_needs_timing): the press would aim on the
+// fill's deadline, where the fill no longer appears (FL-19 on
 // docs/clone-hero/04-fills.md). A std::runtime_error with the same plain
 // line as every other stop, naming the ready chord (ReplayChord::index), so a
 // caller tells it from the others by its type.
@@ -175,8 +176,8 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 // smallest of those engine figures), whether it needs the ready note hit
 // early ("needs_early_hit", early_fill_needs_timing), whether it is an early
 // fill, so the ready chord gets the early-fill press ("e_critical", is_e0
-// with no skips at Activation::e_window_ms), and the chord
-// on the ready tick, or null. Throws std::runtime_error with a plain line
+// with no skips at Activation::e_window_ms), and the chord on the ready tick,
+// or null. Throws std::runtime_error with a plain line
 // when the record lacks a fact the schedule needs; nothing is worked out
 // again. `chords` names each chord in the file by its place (chord_times).
 nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, const SongTiming& timing);
@@ -207,8 +208,8 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // margin, the way an end-judged press is ("the margin" in
 // replay_schedule.cpp). It throws naming the chord when no chord is on the
 // ready tick, when another rule times that chord too, or when `margin_ms` is
-// 0 and the fill needs the early hit (EarlyFillNoRoom). Every declined chord gets one more press
-// after its own, rule "skip_fill": no gems, aim and band from its chord's
+// 0 and the fill needs the early hit (EarlyFillNoRoom). Every declined chord
+// gets one more press after its own, rule "skip_fill": no gems, aim and band from its chord's
 // window_band, and one pad, written as "pad" (lane_bit), "color" and "cymbal",
 // on no gem of a chord whose window is open at the chord's time. A declined
 // chord with no such pad, or whose window overlaps another activation gem's
