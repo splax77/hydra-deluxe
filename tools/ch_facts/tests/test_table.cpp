@@ -42,7 +42,7 @@ TableResult table_for(const std::string& dump, const std::optional<std::string>&
     in.pages_dir = pages();
     in.dll_path = dll;
     in.repo = source_repo();
-    in.constants_path = (fs::path(source_repo()) / "tools" / "ch_probe" / "constants.py").u8string();
+    in.kit_facts_path = (fs::path(source_repo()) / "tools" / "ch_host" / "kit_facts.json").u8string();
     return build_table(in);
 }
 

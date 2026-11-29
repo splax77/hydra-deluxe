@@ -1,5 +1,5 @@
 {
-  "about": "The kit's fixed facts and the game's addresses that play_message.cpp puts in the kit agent's play message. They are Clone Hero facts, not Hydra's. Each entry names the Clone Hero block, dump line or decision it comes from. An entry with no such record is not in this file: play_message refuses, naming the entry, when it needs one that is missing.",
+  "about": "The kit's fixed facts and the game's addresses that play_message.cpp puts in the kit agent's play message, and the one home of the game's method addresses and drum engine offsets the tools name, which ch_facts table checks against the dump (kit_constants in tools/ch_facts/table.cpp says which entries it reads). They are Clone Hero facts, not Hydra's. Each entry names the Clone Hero block, dump line or decision it comes from. An entry with no such record is not in this file: play_message refuses, naming the entry, when it needs one that is missing.",
   "build": "1.1.0.6142",
   "facts": {
     "PAD_ACTIONS": {
@@ -157,6 +157,116 @@
       "value": 100,
       "what": "The song speed, in percent, of a game whose start set none: the schedule's speed_percent must equal it before a play starts in a game the host did not launch.",
       "source": "The song speed setting's default of 100 on docs/clone-hero/03-timing.md (the rule above TM-58); TM-58: the setting is loaded from no ini file. Python: GAME_DEFAULT_SONG_SPEED in tools/ch_mcp/game_tools.py (removed; git show b205e16ed:tools/ch_mcp/game_tools.py)."
+    },
+    "RVA_WINDOW_FORMULA": {
+      "value": "0x20DDDA0",
+      "what": "The RVA of the drum engine's dynamic hit-window formula, a method in GameAssembly.dll.",
+      "source": "tools/ch_probe/constants.py:38 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged."
+    },
+    "RVA_DRUMS_ENGINE_CTOR": {
+      "value": "0x20DF680",
+      "what": "The RVA of the drum engine's constructor. The class whose .ctor sits here is the drum engine, the class every OFF_* entry in this file is an offset into.",
+      "source": "tools/ch_probe/constants.py:43 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; TM-18 on docs/clone-hero/03-timing.md cites the constructor's listing, code/6142/engine_ctor_20DF680.asm."
+    },
+    "RVA_BASE_ENGINE_CTOR_DRUMS": {
+      "value": "0x100E960",
+      "what": "The RVA of the shared base-engine setup the drum engine's constructor calls.",
+      "source": "tools/ch_probe/constants.py:46 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged."
+    },
+    "RVA_NOTE_PROCESSING": {
+      "value": "0x20DCC90",
+      "what": "The RVA of the drum engine's per-note hit loop, where a hit is matched to a note.",
+      "source": "tools/ch_probe/constants.py:50 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged."
+    },
+    "RVA_HIT_CHECK": {
+      "value": "0x100DAB0",
+      "what": "The RVA of the base engine's hit-decision comparison against the window field.",
+      "source": "tools/ch_probe/constants.py:55 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged."
+    },
+    "RVA_NOTE_SCORE_ADD": {
+      "value": "0x20DEEC0",
+      "what": "The RVA of the drum engine method that adds a hit's points to the score.",
+      "source": "tools/ch_probe/constants.py:70 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; IN-17 and IN-19 on docs/clone-hero/07-internals.md."
+    },
+    "RVA_NOTE_DYNAMICS": {
+      "value": "0x20DE770",
+      "what": "The RVA of the drum engine method that handles a hit's accent and ghost flags.",
+      "source": "tools/ch_probe/constants.py:73 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; IN-17 on docs/clone-hero/07-internals.md."
+    },
+    "OFF_TOTAL_WINDOW": {
+      "value": "0x20",
+      "what": "The drum engine's total search window, a double, at this offset of the engine.",
+      "source": "tools/ch_probe/constants.py:87 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged."
+    },
+    "OFF_BACK_WINDOW": {
+      "value": "0x30",
+      "what": "The drum engine's back clamp of the half-gap, a double, at this offset of the engine.",
+      "source": "tools/ch_probe/constants.py:90 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; TM-18 on docs/clone-hero/03-timing.md (the constructor stores a back and a front clamp at +0x30 and +0x38)."
+    },
+    "OFF_FRONT_WINDOW": {
+      "value": "0x38",
+      "what": "The drum engine's front clamp of the half-gap, a double, at this offset of the engine.",
+      "source": "tools/ch_probe/constants.py:93 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; TM-18 on docs/clone-hero/03-timing.md (the constructor stores a back and a front clamp at +0x30 and +0x38)."
+    },
+    "OFF_ROUND_START": {
+      "value": "0x2E0",
+      "what": "The song clock at the start of a double lane's current round, a double in seconds, at this offset of the drum engine.",
+      "source": "tools/ch_probe/constants.py:106 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; IN-12 on docs/clone-hero/07-internals.md and TM-14 on docs/clone-hero/03-timing.md."
+    },
+    "OFF_SP_AMOUNT": {
+      "value": "0x68",
+      "what": "The Star Power amount, a whole number of chart ticks, at this offset of the drum engine.",
+      "source": "tools/ch_probe/constants.py:119 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; SP-09 on docs/clone-hero/05-star-power.md."
+    },
+    "OFF_SP_MAX": {
+      "value": "0x1B0",
+      "what": "The Star Power maximum (a full meter), in the amount's unit, at this offset of the drum engine.",
+      "source": "tools/ch_probe/constants.py:123 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; SP-09 and SP-11 on docs/clone-hero/05-star-power.md."
+    },
+    "OFF_SP_HALF": {
+      "value": "0x1B8",
+      "what": "The game's own half of the full meter, which its can-activate test compares with the amount, at this offset of the drum engine.",
+      "source": "tools/ch_probe/constants.py:128 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; SP-10 and SP-16 on docs/clone-hero/05-star-power.md."
+    },
+    "OFF_SP_ACTIVE": {
+      "value": "0x42",
+      "what": "The Star Power active flag, set by activation, at this offset of the drum engine.",
+      "source": "tools/ch_probe/constants.py:132 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; SP-19 on docs/clone-hero/05-star-power.md."
+    },
+    "OFF_SP_MULTIPLIER": {
+      "value": "0x48",
+      "what": "The score multiplier, doubled by activation, at this offset of the drum engine.",
+      "source": "tools/ch_probe/constants.py:136 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; SP-19 on docs/clone-hero/05-star-power.md."
+    },
+    "OFF_SP_END_TIME": {
+      "value": "0x120",
+      "what": "The Star Power end time, a double in song seconds, set by activation, at this offset of the drum engine.",
+      "source": "tools/ch_probe/constants.py:140 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; SP-19 on docs/clone-hero/05-star-power.md."
+    },
+    "OFF_SP_OVERFLOW": {
+      "value": "0x130",
+      "what": "A byte of the drum engine at this offset. The name is the old tools' first reading, and it is wrong: the byte is not an overflow flag; SP-13 on docs/clone-hero/05-star-power.md says what it means.",
+      "source": "tools/ch_probe/constants.py:145 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; SP-13 on docs/clone-hero/05-star-power.md."
+    },
+    "OFF_FLAGS": {
+      "value": "0x198",
+      "what": "The drum engine's flags dword at this offset; bit 0x1000 is precision mode.",
+      "source": "tools/ch_probe/constants.py:148 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged."
+    },
+    "OFF_DYN_THRESHOLD": {
+      "value": "0x2C0",
+      "what": "The dynamics threshold, a dword the hit handler compares a lane's velocity with, at this offset of the drum engine.",
+      "source": "tools/ch_probe/constants.py:153 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; SC-13 on docs/clone-hero/06-scoring.md."
+    },
+    "OFF_NOTE_COUNT": {
+      "value": "0x8C",
+      "what": "The note count the processing loop uses, a dword, at this offset of the drum engine.",
+      "source": "tools/ch_probe/constants.py:156 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged."
+    },
+    "OFF_ENGINE_LISTENER": {
+      "value": "0x1A0",
+      "what": "The drum engine's listener, a pointer, at this offset of the engine; in a played song it is the DrumsPlayer.",
+      "source": "tools/ch_probe/constants.py:325 (removed; git show b205e16ed:tools/ch_probe/constants.py), carried over unchanged; TM-47 on docs/clone-hero/03-timing.md gives the walk from the engine to the clock."
     }
   }
 }
