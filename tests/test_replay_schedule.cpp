@@ -1734,6 +1734,7 @@ TEST_CASE("schedule: a squeeze-out that needs no timing keeps the margin past th
         CHECK(p[0]["band"]["from_strict"].get<bool>());
         REQUIRE_FALSE(p[0]["aim_ms"].is_null());
         CHECK(chord_ms + p[0]["aim_ms"].get<double>() == doctest::Approx(late_end + margin));
+        CHECK(p[0]["clears_ms"].get<double>() == doctest::Approx(late_end));  // the file records that end
     }
     {
         // Tick 3060, 12 ticks before the chord: on time is already the margin
@@ -1781,7 +1782,9 @@ TEST_CASE("schedule: a squeeze-in that needs no timing is banded by its end at i
     REQUIRE(anchor_aim < 0.0);  // the anchor is led early
     const std::vector<json> anchor = presses_of(s, 1, "anchor");
     REQUIRE(anchor.size() == 1);
-    CHECK(anchor[0]["aim_ms"].get<double>() == anchor_aim);
+    // The press row's aim is its judge time less its chord's time, so it
+    // matches the split's aim to rounding only.
+    CHECK(anchor[0]["aim_ms"].get<double>() == doctest::Approx(anchor_aim));
     const double end_at_aim = end_at_lead_ms(768, 3080, Press::Late, anchor_aim, song.timing());
     const double stored_end = s["activations"][0]["squeezes"][0]["end_ms"].get<double>();
     REQUIRE(end_at_aim < stored_end);
@@ -1949,8 +1952,9 @@ TEST_CASE("schedule: press groups") {
     // The two-gem squeeze-out: the inside gem judged by the end the late
     // gem's band starts at, aimed at its own time, or the margin before the
     // end when its time is closer to it; the late gem last, aimed the margin
-    // after the later of its band's front and where it can first reach its
-    // note.
+    // after the latest of the end it must clear ("clears_ms", its end with
+    // its anchor the margin late, no earlier than its band's front) and where
+    // it can first reach its note.
     const double m = s["margin_ms"].get<double>();
     const double ms4 = s["chords"][4]["ms"].get<double>();
     const std::vector<json> inside = presses_of(s, 4, "squeeze_out_inside");
@@ -1962,7 +1966,8 @@ TEST_CASE("schedule: press groups") {
     CHECK(inside[0]["band"]["from_ms"].get<double>() == doctest::Approx(inside[0]["window_from_ms"].get<double>()));
     REQUIRE(ms4 < end);
     CHECK(ms4 + inside[0]["aim_ms"].get<double>() == doctest::Approx(std::min(ms4, end - m)));
-    CHECK(file_keeps_margin(s, 4, ms4 + late[0]["aim_ms"].get<double>(), late[0]["band"]["from_ms"].get<double>()));
+    CHECK(late[0]["clears_ms"].get<double>() >= late[0]["band"]["from_ms"].get<double>());
+    CHECK(file_keeps_margin(s, 4, ms4 + late[0]["aim_ms"].get<double>(), late[0]["clears_ms"].get<double>()));
     size_t inside_at = 0, late_at = 0;
     for (size_t k = 0; k < s["presses"].size(); ++k) {
         const json& p = s["presses"][k];
@@ -2050,12 +2055,13 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     CHECK(anchor[0]["aim_ms"].get<double>() == 0.0);
     // The late gem is judged after the end, which is its own chord's time:
     // its band starts there, strict, and it aims the margin after the later
-    // of that end and where it can first reach its note.
+    // of the end it must clear (its "clears_ms") and where it can first
+    // reach its note.
     const std::vector<json> late = presses_of(sch, 4, "squeeze_out_late");
     REQUIRE(late.size() == 1);
     CHECK(late[0]["band"]["from_ms"].get<double>() == end_ms);
     CHECK(late[0]["band"]["from_strict"].get<bool>());
-    CHECK(file_keeps_margin(sch, 4, end_ms + late[0]["aim_ms"].get<double>(), end_ms));
+    CHECK(file_keeps_margin(sch, 4, end_ms + late[0]["aim_ms"].get<double>(), late[0]["clears_ms"].get<double>()));
     // An anchor lands at or after its aim, so the late gem is judged the
     // margin past the end its anchor (chord 2, tick 1536) gives landing the
     // margin late (end_at_lead_ms), which is later than the planned end.
@@ -2063,6 +2069,7 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     const double late_end = end_at_lead_ms(1536, 3072, Press::Late, margin, o.song.timing());
     REQUIRE(late_end > q["planned_end_ms"].get<double>());
     CHECK(end_ms + late[0]["aim_ms"].get<double>() == doctest::Approx(late_end + margin));
+    CHECK(late[0]["clears_ms"].get<double>() == doctest::Approx(late_end));
 
     // The squeeze-in, chord 1240's shape: the hand-built squeeze-in with its
     // chord moved onto its end and the anchor's side set to the chord's.
@@ -3144,8 +3151,9 @@ size_t chord_place(const json& s, const json& p) {
 TEST_CASE("schedule: every press that carries the margin keeps the margin its own file records") {
     // The same corpus paths scheduled at two margins: the default and a wider
     // one this test names. Each file's "margin_ms" is the margin it was given.
-    // Every late gem is judged that margin past the latest of its real
-    // limits; every end-judged press with an aim is judged at least that
+    // Every timed late gem is judged that margin past the latest of its real
+    // limits, the end it must clear being the one its row records
+    // ("clears_ms"); every end-judged press with an aim is judged at least that
     // margin before its end; every end-judged press with no aim starts that
     // margin after where it can first reach its note. Fails if a constant is
     // still used in place of the argument (the wider margin's presses would
@@ -3170,8 +3178,11 @@ TEST_CASE("schedule: every press that carries the margin keeps the margin its ow
                     if (p["rule"] == "squeeze_out_late") {
                         ++late;
                         REQUIRE_FALSE(p["aim_ms"].is_null());
-                        CHECK(file_keeps_margin(s, i, ms + p["aim_ms"].get<double>(),
-                                                band["from_ms"].get<double>()));
+                        // The end it must clear is never before its band's
+                        // front, so the aim is measured past that end.
+                        const double clears = p["clears_ms"].get<double>();
+                        CHECK(clears >= band["from_ms"].get<double>());
+                        CHECK(file_keeps_margin(s, i, ms + p["aim_ms"].get<double>(), clears));
                     } else if (judged_by_end(p) && p["aim_ms"].is_null()) {
                         ++end_held;
                         CHECK(file_keeps_margin(s, i, band["from_ms"].get<double>()));

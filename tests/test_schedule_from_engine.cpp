@@ -412,10 +412,13 @@ Band owner_band(const CorpusSchedule& cs, const PathFacts& f, size_t i, const js
         return s.squeeze_band;
     }
     // A squeeze that needs no timing: its late gems after its end at its
-    // anchor's aim, every other press judged by that end.
-    if (const auto u = f.untimed_end.find(i); u != f.untimed_end.end())
-        return press.at("rule").get<std::string>() == "needs_no_timing_late" ? late_gem_band(ms, side, u->second)
-                                                                             : end_band(ms, side, u->second);
+    // anchor's aim, inside their window (the whole window when that end
+    // comes before it opens), every other press judged by that end.
+    if (const auto u = f.untimed_end.find(i); u != f.untimed_end.end()) {
+        if (press.at("rule").get<std::string>() != "needs_no_timing_late") return end_band(ms, side, u->second);
+        const Band window = window_band(ms, side);
+        return u->second < window.from_ms ? window : late_gem_band(ms, side, u->second);
+    }
     if (f.squeeze_chords.count(i) > 0) return window_band(ms, side);
     const double last = last_judge_ms(ms, side);
     for (double end : paid_ends(cs, f, i))
@@ -646,16 +649,17 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
                     // the margin late, its band's front, and where it can
                     // first reach its note.
                     const double earliest = std::max({f.late_end.at(i), b.from_ms, f.reach[i]});
-                    if (rule == "squeeze_out_late") {
-                        ++late_gems;
-                        CHECK(judged == judge_at(earliest + m));
-                    } else if (ms - earliest >= m) {
+                    // The file records the end it clears.
+                    CHECK(press->at("clears_ms").get<double>() == doctest::Approx(f.late_end.at(i)));
+                    if (rule != "squeeze_out_late" && ms - earliest >= m) {
+                        // On time is already the margin or more past every
+                        // limit, so it sits on no limit plus the margin.
                         ++untimed_on_time;
                         CHECK(aim.get<double>() == 0.0);
-                    } else {
-                        ++untimed_moved;
-                        CHECK(judged == judge_at(earliest + m));
+                        continue;
                     }
+                    ++(rule == "squeeze_out_late" ? late_gems : untimed_moved);
+                    CHECK(judged == judge_at(earliest + m));
                     CHECK(replay_keeps_margin(cs.replay.result, f.chords, i, judged,
                                               cs.schedule.at("margin_ms").get<double>(), f.late_end.at(i)));
                 } else if (rule == "early_fill") {
@@ -821,31 +825,45 @@ TEST_CASE("schedule from engine: on one pad no two aimed presses are out of char
     CHECK_MESSAGE(check_path(written) > 0, "the written chart holds no press that gave up its aim");
 }
 
-TEST_CASE("schedule from engine: every corpus margin stop is Burnout's chord 299") {
+TEST_CASE("schedule from engine: every corpus margin stop is one of the three the schedule names") {
     // The plan's rule: a press that cannot be the user's margin clear of both
     // its limits stops the schedule. The corpus walk passes over every path
     // that stops so (test::corpus_path_schedule, by the stop's type
-    // schedule::MarginStop). At the app's default settings that stop is right
-    // for Green Day - Burnout, on chord 299's late gem, and on no other
-    // chart. This case requires every margin stop the walk passed over to be
-    // that one, so the pass can never hide a different stop. Each stop's line
-    // names its chord and both its limits, and the limits are less than the
-    // margin apart, which is why it stopped.
+    // schedule::MarginStop). At the app's default settings the schedule stops
+    // so on three charts: Green Day - Burnout on chord 299's late gem, and
+    // Four Year Strong - Wasting Time (Eternal Summer) on chord 733 and
+    // Mutemath - Allies on chord 221, each a needs_no_timing press. This case
+    // requires every margin stop the walk passed over to be one of those, and
+    // each of those to stop, so the pass can never hide a different stop.
+    // Each stop's line names its chord and both its limits, and the limits
+    // are less than the margin apart, which is why it stopped.
+    struct Known {
+        std::string chart;
+        int chord;
+        std::string press;  // how the line names the press
+        int seen = 0;
+    };
+    std::vector<Known> known{{corpus::chart_named("Green Day - Burnout"), 299, "chord 299's late gem"},
+                             {corpus::chart_named("Four Year Strong - Wasting Time"), 733,
+                              "chord 733's needs_no_timing press"},
+                             {corpus::chart_named("Mutemath - Allies"), 221, "chord 221's needs_no_timing press"}};
+    for (const Known& k : known) REQUIRE_FALSE(k.chart.empty());
     const CorpusSchedules& all = corpus_schedules();
     report_corpus_failures(all);
-    const std::string burnout = corpus::chart_named("Green Day - Burnout");
-    REQUIRE_FALSE(burnout.empty());
-    REQUIRE_FALSE(all.margin_stops.empty());
     for (const ChartMarginStop& m : all.margin_stops) {
         const std::string line = m.stop.what();
         INFO(m.chart << ": " << line);
-        CHECK(m.chart == burnout);
-        CHECK(m.stop.chord_index == 299);
-        CHECK(says(line, "chord 299's late gem"));
+        const auto k = std::find_if(known.begin(), known.end(), [&](const Known& x) {
+            return x.chart == m.chart && x.chord == m.stop.chord_index;
+        });
+        REQUIRE(k != known.end());
+        ++k->seen;
+        CHECK(says(line, k->press));
         CHECK(says(line, std::to_string(m.stop.first_ms)));
         CHECK(says(line, std::to_string(m.stop.last_ms)));
         CHECK(m.stop.last_ms - m.stop.first_ms < kMargin);
     }
+    for (const Known& k : known) CHECK_MESSAGE(k.seen > 0, k.chart << " chord " << k.chord << " did not stop");
 }
 
 TEST_CASE("schedule from engine: plain and anchor presses keep their band and aim") {
@@ -1504,16 +1522,30 @@ TEST_CASE("schedule from engine: a late gem less than the margin before its wind
     REQUIRE(g.has_value());
     REQUIRE(g->squeeze_chord == 5);
     const SqueezeJudgeTimes t = squeeze_judge_times(*g);
-    const Band late = split_at_lead(*g, t.lead_ms).squeeze_band;
+    const SqueezeSplit split = split_at_lead(*g, t.lead_ms);
+    const Band late = split.squeeze_band;
     for (size_t k = 0; k <= 5; ++k) REQUIRE(first_judge_ms(replay.chords[k].ms, chords.sides_ms[k]) < late.from_ms);
     REQUIRE(late.to_ms == last_judge_ms(replay.chords[5].ms, chords.sides_ms[5]));
     REQUIRE(late.to_ms - late.from_ms < m);
+    // The first limit is the end the late gem must clear: its end with the
+    // anchor the margin late (end_at_lead_ms), later than its band's front.
+    const double late_end = end_at_lead_ms(*act.squeeze_anchor_tick(0), *act.squeeze_end_tick(0), Press::Late,
+                                           split.anchor_aim_ms + m, song.timing());
+    REQUIRE(late_end > late.from_ms);
 
-    const std::string line = stop_line(song, {&act}, replay, rules, kMargin);
+    std::optional<schedule::MarginStop> stop;
+    try {
+        (void)schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+    } catch (const schedule::MarginStop& e) {
+        stop = e;
+    }
+    REQUIRE(stop.has_value());
+    const std::string line = stop->what();
     INFO(line);
-    REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 5's late gem"));
-    CHECK(says(line, std::to_string(late.from_ms)));
+    CHECK(stop->first_ms == doctest::Approx(late_end));
+    CHECK(stop->last_ms == late.to_ms);
+    CHECK(says(line, std::to_string(stop->first_ms)));
     CHECK(says(line, std::to_string(late.to_ms)));
     CHECK(says(line, "cannot be the margin clear of both"));
 }

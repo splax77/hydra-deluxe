@@ -766,11 +766,15 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 if (untimed && late_gems.empty()) continue;
                 // The late press goes after the end, not the frame after the
                 // inside groups, so it names no group to follow. It must clear
-                // the end its anchor gives landing the margin late.
+                // the end its anchor gives landing the margin late. An end
+                // before its window opens leaves the whole window after it,
+                // since no press is judged outside its own window.
                 Press late;
                 late.chord = i;
                 late.gems = late_gems;
-                late.band = t ? t->split.squeeze_band : late_gem_band(c.ms, side, end_ms);
+                late.band = t                         ? t->split.squeeze_band
+                            : end_ms < window.from_ms ? window
+                                                      : late_gem_band(c.ms, side, end_ms);
                 late.aim_ms = band_aim_ms(late.band, c.ms);
                 late.group = 0;
                 for (auto p = presses.rbegin(); p != presses.rend() && p->chord == i; ++p)
@@ -1099,6 +1103,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             row["color"] = color_str(p.pad->colortype);
             row["cymbal"] = p.pad->is_cymbal();
         }
+        // A late gem's aim is measured past this end as well as its band's
+        // front, so the file records it.
+        if (p.margin == Margin::LateGem) row["clears_ms"] = p.clears_ms;
         press_list.push_back(std::move(row));
     }
 

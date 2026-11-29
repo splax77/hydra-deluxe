@@ -212,10 +212,12 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // squeeze-in's press, and a squeeze-out's gems paid inside, get rule
 // "needs_no_timing": end_band at that end, aimed on time and kept the margin
 // before it the same way. A squeeze-out's late gems get rule
-// "needs_no_timing_late": late_gem_band after that end, aimed on time when
-// that is the margin past the end its anchor gives landing the margin late,
-// else moved to the margin past it. Every squeeze-out late gem clears that
-// later end, since a press, an anchor's too, only lands at or after its aim.
+// "needs_no_timing_late": late_gem_band after that end (the whole window
+// when that end comes before the window opens), aimed on time when that is
+// the margin past the end its anchor gives landing the margin late, else
+// moved to the margin past it. Every squeeze-out late gem clears that later
+// end, since a press, an anchor's too, only lands at or after its aim; its
+// row records that end as "clears_ms".
 // It throws naming the chord when no chord is on the
 // ready tick, when another rule times that chord too, or when `margin_ms` is
 // 0 and the fill needs the early hit (EarlyFillNoRoom). Every declined chord
