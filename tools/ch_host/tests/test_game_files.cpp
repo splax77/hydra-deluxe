@@ -274,7 +274,9 @@ TEST_CASE("the refusals: a bad frame_multiplier is refused and the file is only 
     CHECK(read_file(settings) == bytes);
 }
 
-TEST_CASE("the launch: a started program's window is minimized and not in front (S6)") {
+// S6 asks only for the minimized start: whether the window comes to the front
+// is not checked, as the user ruled on 2026-11-28 (clone-hero-mcp.md, S6).
+TEST_CASE("the launch: a started program's window is minimized (S6)") {
     ch_host::Started started = ch_host::start_minimized({kHarmlessProgram});
     REQUIRE(started.pid != 0);
     HWND window = nullptr;
@@ -284,11 +286,9 @@ TEST_CASE("the launch: a started program's window is minimized and not in front 
         [&] { return (window = static_cast<HWND>(ch_host::main_window(started.pid))) != nullptr; }, nullptr,
         &poll);
     const bool minimized = window != nullptr && IsIconic(window) != 0;
-    const bool in_front = window != nullptr && GetForegroundWindow() == window;
     TerminateProcess(static_cast<HANDLE>(started.process), 0);
     REQUIRE_MESSAGE(!waited.capped(), waited.cap_line());
     CHECK(minimized);
-    CHECK_FALSE(in_front);
 }
 
 TEST_CASE("ch_stats prints each field of a kept stats file as read") {

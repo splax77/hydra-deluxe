@@ -193,11 +193,11 @@ std::string refusal_line(const std::string& text);
 
 // ---- the logs a play writes --------------------------------------------------
 
-// The columns of each CSV log a play writes, in order.
+// The columns of the press log and the frame clock log, in order. The miss
+// and hit trace logs' columns are trace_tools.h's miss_csv_columns and
+// hit_csv_columns.
 const std::vector<std::string>& press_log_columns();
 const std::vector<std::string>& frame_clock_columns();
-const std::vector<std::string>& miss_log_columns();
-const std::vector<std::string>& hit_log_columns();
 
 // Writes `columns` as a CSV header line to a new file at `path`. Throws
 // std::runtime_error naming the file when it cannot be written.

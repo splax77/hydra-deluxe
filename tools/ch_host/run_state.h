@@ -21,6 +21,10 @@
 
 #include "game_files.h"
 
+namespace ch_host {
+struct HumanLaunch;  // launch.h
+}
+
 namespace ch_host::run_state {
 
 using Clock = std::chrono::steady_clock;
@@ -77,6 +81,25 @@ std::optional<std::string> backup_dir();
 // holds its own lock (as ch_stop's stop hooks are run under the run tools'
 // lock) may call it.
 std::optional<std::string> foreground_line();
+
+// Whether the open run's game is a human launch (launch.h's launch_human),
+// whose launch agent stays attached; false for a bot launch, a menu launch,
+// an adopted game or no run. ch_run_chart's builds record names the launch
+// agent only then, as the Python's run_agent_paths did.
+bool human_launch();
+// Run `use` on the open run's human launch under the run tools' lock, and
+// return true; return false, running nothing, when there is none. `use` must
+// not call another function of this file, which takes the same lock.
+// ch_run_chart reads and releases the hold through it (launch.h's hold_state
+// and request_release).
+bool with_human_launch(const std::function<void(HumanLaunch&)>& use);
+// Send `line` to the open run's machine recorder (ch_machine's
+// RecorderLink::send): nullopt when it went, or the line for the reply when
+// the write failed or no recorder was started.
+std::optional<std::string> tell_recorder(const std::string& line);
+// The recorder's samples line (RecorderLink::samples_line), or the line
+// saying none was started.
+std::string recorder_samples_line();
 
 // What ch_stop runs, before it closes the game, for one tool file's clean-up
 // (the kit, a play session, a trace). It returns its reply lines. A hook that

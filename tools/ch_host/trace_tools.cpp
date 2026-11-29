@@ -150,9 +150,8 @@ std::string ended_line(const RunResult& result) {
 
 namespace {
 
-// The outcome words of a miss trace row (kit_tools.py's MISS_OUTCOME_*).
-// Neither bit set once the handler returned is the drum hit's early return
-// (IN-104), or a state that could not be read.
+// The outcome words of a miss trace row; trace_tools.h's miss_outcomes lists
+// them.
 const char* const kMissed = "missed";
 const char* const kGranted = "granted";
 const char* const kNeither = "neither";
@@ -199,6 +198,11 @@ const std::vector<std::string>& miss_csv_columns() {
                                                      "state_at_entry", "state_after", "engine_clock_ms",
                                                      "frame"};
     return columns;
+}
+
+const std::vector<std::string>& miss_outcomes() {
+    static const std::vector<std::string> words = {kMissed, kGranted, kNeither};
+    return words;
 }
 
 std::vector<std::vector<std::string>> miss_csv_rows(const json& reply, const json& block) {
