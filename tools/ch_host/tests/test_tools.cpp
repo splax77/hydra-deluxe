@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/winstr.h"
 #include "doctest.h"
 #include "json.hpp"
 #include "session.h"
@@ -40,7 +41,7 @@ std::filesystem::path ch_mcp_data() { return std::filesystem::u8path(CH_MCP_DATA
 // The messages in testdata/ch_runs/<run>/<name>, one JSON line each, as the
 // agent's log kept them.
 std::vector<json> recorded(const std::string& run, const std::string& name) {
-    std::ifstream in(ch_runs() / run / name, std::ios::binary);
+    std::ifstream in(hydra::os_path(ch_runs() / run / name), std::ios::binary);
     REQUIRE_MESSAGE(in.good(), "cannot open testdata/ch_runs/", run, "/", name);
     std::vector<json> messages;
     std::string line;
@@ -58,7 +59,7 @@ std::vector<json> payloads_of(const std::vector<json>& messages) {
 }
 
 json read_json(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(hydra::os_path(path), std::ios::binary);
     REQUIRE_MESSAGE(in.good(), "cannot open ", path.u8string());
     return json::parse(in);
 }
@@ -69,9 +70,9 @@ bool starts_with(const std::string& text, const std::string& prefix) { return te
 // under testdata/ch_runs.
 std::vector<std::filesystem::path> kept_state_logs() {
     std::vector<std::filesystem::path> logs;
-    for (const auto& run : std::filesystem::directory_iterator(ch_runs())) {
+    for (const auto& run : std::filesystem::directory_iterator(hydra::os_path(ch_runs()))) {
         if (!run.is_directory()) continue;
-        for (const auto& file : std::filesystem::directory_iterator(run.path())) {
+        for (const auto& file : std::filesystem::directory_iterator(hydra::os_path(run.path()))) {
             const std::string name = file.path().filename().u8string();
             if (starts_with(name, "state-") && file.path().extension() == ".jsonl") logs.push_back(file.path());
         }
@@ -209,7 +210,7 @@ TEST_CASE("the step loader refuses the real menu_steps.json with one item change
 
     const std::filesystem::path copy = std::filesystem::temp_directory_path() / "ch_host_tests_menu_steps.json";
     {
-        std::ofstream out(copy, std::ios::binary);
+        std::ofstream out(hydra::os_path(copy), std::ios::binary);
         out << steps.dump(2);
     }
     std::string refusal;
@@ -218,6 +219,6 @@ TEST_CASE("the step loader refuses the real menu_steps.json with one item change
     } catch (const std::runtime_error& e) {
         refusal = e.what();
     }
-    std::filesystem::remove(copy);
+    std::filesystem::remove(hydra::os_path(copy));
     CHECK(refusal.find("lists an item that cannot be pressed: 'enter' is not a kit: item") != std::string::npos);
 }

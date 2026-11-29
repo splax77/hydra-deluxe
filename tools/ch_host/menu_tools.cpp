@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/winstr.h"
 #include "json.hpp"
 
 namespace ch_host::menu {
@@ -166,8 +167,8 @@ bool same_folder(const std::optional<std::string>& a, const std::optional<std::s
     auto resolve = [](const std::string& path) {
         std::error_code ec;
         std::filesystem::path p = std::filesystem::u8path(path);
-        std::filesystem::path resolved = std::filesystem::weakly_canonical(p, ec);
-        if (ec) resolved = std::filesystem::absolute(p, ec).lexically_normal();
+        std::filesystem::path resolved = std::filesystem::weakly_canonical(hydra::os_path(p), ec);
+        if (ec) resolved = std::filesystem::absolute(hydra::os_path(p), ec).lexically_normal();
         std::string text = resolved.make_preferred().u8string();
         while (text.size() > 1 && (text.back() == '\\' || text.back() == '/')) text.pop_back();
         return lower(text);
@@ -384,7 +385,7 @@ public:
 json load_steps(const std::string& path, const std::vector<std::string>& kit_names) {
     json data;
     try {
-        std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+        std::ifstream in(hydra::os_path(path), std::ios::binary);
         if (!in) throw std::runtime_error("the file could not be opened");
         data = json::parse(in);
     } catch (const std::exception& e) {
