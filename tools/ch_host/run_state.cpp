@@ -259,6 +259,14 @@ Tools& tools() {
     return t;
 }
 
+// Guards Tools::watch for foreground_line. Whoever sets or resets the watch
+// holds both this and Tools::mutex, so a reader under Tools::mutex needs
+// nothing more.
+std::mutex& watch_mutex() {
+    static std::mutex m;
+    return m;
+}
+
 std::string temp_root() {
     wchar_t buf[MAX_PATH + 1] = {};
     const DWORD n = GetTempPathW(MAX_PATH + 1, buf);
@@ -420,7 +428,10 @@ bool stop_all(std::vector<std::string>& lines) {
                             "closing it, run " + restore_hint(run->backup_dir));
         close_run();
         t.game.reset();
-        t.watch.reset();
+        {
+            std::lock_guard watch_lock(watch_mutex());
+            t.watch.reset();
+        }
         delete_marker(lines);
         return true;
     }
@@ -549,13 +560,28 @@ std::string ch_start(const StartRequest& request) {
     }
     open_run(std::move(run));
     if (auto line = t.recorder->send("pid " + std::to_string(t.game->pid))) lines.push_back(*line);
-    t.watch = std::make_unique<ForegroundWatch>(t.game->pid);
+    {
+        auto watch = std::make_unique<ForegroundWatch>(t.game->pid);
+        std::lock_guard watch_lock(watch_mutex());
+        t.watch = std::move(watch);
+    }
     if (!length)
         lines.push_back("song length: none (no song on the command line; pick one in the game's menu)");
     else
         lines.push_back("song length: " + std::to_string(*length) + " ms, from hydra_replay limits");
     return joined(lines);
 }
+
+}  // namespace
+
+std::optional<std::string> foreground_line() {
+    std::lock_guard watch_lock(watch_mutex());
+    const Tools& t = tools();
+    if (!t.watch) return std::nullopt;
+    return t.watch->line();
+}
+
+namespace {
 
 std::string ch_status() {
     std::lock_guard lock(tools().mutex);

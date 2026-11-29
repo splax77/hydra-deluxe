@@ -67,6 +67,36 @@
       "what": "How long a launch waits for the started process to be ready: the human launch's attach to the paused game, and the launch test's wait for its program's window.",
       "source": "Question 1 of docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 7a9f5b1c1^:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md, line 132), recommended 20 s, answered by the user on 2026-10-31 (tools/ch_mcp/bot_run.py's LAUNCH_ATTACH_CAP_S)."
     },
+    "FOREGROUND_LOCK_CAP_S": {
+      "value": 20,
+      "unit": "s",
+      "what": "The longest a start holds the foreground lock (Safety rule S6) while it waits for the started program to show a visible top-level window, counted from the start, or from the resume for a suspended start (launch.h's start_minimized).",
+      "source": "No Python number: the Python never released its lock. Safety rule S6 on docs/agents/clone-hero-mcp.md keeps the game's window out of the front, and the main session's probe of 2026-11-28 in session 80ccda02 (scratchpad ch1-h1b/probe_s6_lock.ps1, on charmap) found that a lock released once the new process had a visible window kept that window out of the front for the 6 s it watched, while no lock let it take the front at 300 ms. The value is LAUNCH_ATTACH_CAP_S's 20 s, the cap a launch already waits for its program's window; no decision names a value of its own for this cap."
+    },
+    "MENU_STEP_CAP_S": {
+      "value": 10,
+      "unit": "s",
+      "what": "How long a ch_open_song step waits, after its last press, for its expect word to hold.",
+      "source": "The user's ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md), kept as D272 ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md, line 21): \"10 s per step\". Carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: MENU_STEP_CAP_S in tools/ch_mcp/menu_tools.py."
+    },
+    "MENU_POLL_S": {
+      "value": 0.5,
+      "unit": "s",
+      "what": "How often a ch_open_song step reads the game while it waits for its expect word.",
+      "source": "The user's ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md), kept as D272 ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md, line 21): \"a read every 0.5 s\". Carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: MENU_POLL_S in tools/ch_mcp/menu_tools.py."
+    },
+    "MENU_KEY_GAP_S": {
+      "value": 0.25,
+      "unit": "s",
+      "what": "The wait between two ch_open_song presses.",
+      "source": "The user's ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md), kept as D272 ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md, line 21): \"0.25 s between presses\". Carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: MENU_KEY_GAP_S in tools/ch_probe/input_driver.py."
+    },
+    "SEARCH_DOWN_CAP": {
+      "value": 10,
+      "unit": "count",
+      "what": "How many scroll presses ch_open_song's search step makes looking for the target song.",
+      "source": "The user's ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-star-power-and-song-start.md), kept as D272 ruling 3 in docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md, line 21): \"10 scroll presses\". Carried over from the Python unchanged; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: SEARCH_DOWN_CAP in tools/ch_mcp/menu_tools.py."
+    },
     "LAUNCH_ARM_CAP_S": {
       "value": 5,
       "unit": "s",
