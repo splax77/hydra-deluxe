@@ -2490,3 +2490,116 @@ TEST_CASE("schedule: on every corpus path every written press has room inside it
     });
     CHECK(rows > 0);
 }
+
+namespace {
+
+// Whether the press row `p` is judged by an end (end_band's rules).
+bool judged_by_end(const json& p) {
+    const std::string rule = p["rule"].get<std::string>();
+    return rule == "sp_end" || rule == "squeeze_out_inside" || rule == "squeeze_in";
+}
+
+// The place in the file `s`'s "chords" of the chord a press row names.
+size_t chord_place(const json& s, const json& p) {
+    const int index = p["chord"].get<int>();
+    for (size_t k = 0; k < s["chords"].size(); ++k)
+        if (s["chords"][k]["index"].get<int>() == index) return k;
+    throw std::runtime_error("press names chord " + std::to_string(index) + ", which the file has no row for");
+}
+
+}  // namespace
+
+TEST_CASE("schedule: every press that carries the margin keeps the margin its own file records") {
+    // The same corpus paths scheduled at two margins: the default and a wider
+    // one this test names. Each file's "margin_ms" is the margin it was given.
+    // Every late gem is judged that margin past the latest of its real
+    // limits; every end-judged press with an aim is judged at least that
+    // margin before its end; every end-judged press with no aim starts that
+    // margin after where it can first reach its note. Fails if a constant is
+    // still used in place of the argument (the wider margin's presses would
+    // sit only the default from their limits), or if a file records a
+    // different number than it applied.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    const double wider = 2 * schedule::kDefaultMarginMs;  // any margin other than the default
+    for (const double margin : {schedule::kDefaultMarginMs, wider}) {
+        INFO("margin " << margin);
+        int late = 0, end_aimed = 0, end_held = 0;
+        for_each_corpus_schedule(
+            cfg,
+            [&](const std::string& path, const Song&, const std::vector<const Activation*>&, const PathReplay&,
+                const json& s) {
+                INFO(path);
+                REQUIRE(s["margin_ms"].get<double>() == margin);
+                for (const json& p : s["presses"]) {
+                    const size_t i = chord_place(s, p);
+                    const double ms = s["chords"][i]["ms"].get<double>();
+                    const json& band = p["band"];
+                    INFO("chord " << p["chord"].get<int>() << " " << p["rule"].get<std::string>());
+                    if (p["rule"] == "squeeze_out_late") {
+                        ++late;
+                        REQUIRE_FALSE(p["aim_ms"].is_null());
+                        CHECK(file_keeps_margin(s, i, ms + p["aim_ms"].get<double>(),
+                                                band["from_ms"].get<double>()));
+                    } else if (judged_by_end(p) && p["aim_ms"].is_null()) {
+                        ++end_held;
+                        CHECK(file_keeps_margin(s, i, band["from_ms"].get<double>()));
+                    } else if (judged_by_end(p)) {
+                        ++end_aimed;
+                        const double judged = ms + p["aim_ms"].get<double>();
+                        CHECK(band["to_ms"].get<double>() - judged >= margin - 1e-9);
+                    }
+                }
+            },
+            margin);
+        CHECK_MESSAGE(late > 0, "no corpus late gem at this margin");
+        CHECK_MESSAGE(end_aimed > 0, "no corpus end-judged press with an aim at this margin");
+        CHECK_MESSAGE(end_held > 0, "no corpus end-judged press with no aim at this margin");
+    }
+}
+
+TEST_CASE("schedule: at margin 0 an aimed end-judged press keeps the aim and band its owners give") {
+    // At margin 0 an end-judged press with an aim is judged where band_aim_ms
+    // of its band puts it, and its band is end_band's: from its window's
+    // front edge to its end. Fails if a margin is applied when the setting is
+    // 0 (the aim would move before its chord's time, or the band's front
+    // would move).
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    int aimed = 0;
+    for_each_corpus_schedule(
+        cfg,
+        [&](const std::string& path, const Song&, const std::vector<const Activation*>&, const PathReplay&,
+            const json& s) {
+            INFO(path);
+            REQUIRE(s["margin_ms"].get<double>() == 0.0);
+            for (const json& p : s["presses"]) {
+                if (!judged_by_end(p) || p["aim_ms"].is_null()) continue;
+                INFO("chord " << p["chord"].get<int>() << " " << p["rule"].get<std::string>());
+                ++aimed;
+                const double ms = s["chords"][chord_place(s, p)]["ms"].get<double>();
+                const json& b = p["band"];
+                const schedule::Band band{b["from_ms"].get<double>(), b["to_ms"].get<double>(),
+                                          b["from_strict"].get<bool>()};
+                const std::optional<double> want = schedule::band_aim_ms(band, ms);
+                REQUIRE(want.has_value());
+                CHECK(p["aim_ms"].get<double>() == doctest::Approx(*want));
+                CHECK(band.from_ms == doctest::Approx(p["window_from_ms"].get<double>()));
+            }
+        },
+        0.0);
+    CHECK(aimed > 0);
+}
+
+TEST_CASE("schedule: --margin's text becomes the margin, or a line naming the flag") {
+    // No flag gives the default by name; a whole number of 0 or more gives
+    // that number; a negative number and text that is not a whole number each
+    // throw a line naming --margin. Fails if the default is typed as a second
+    // number, or a bad value is passed through.
+    CHECK(schedule::margin_from_flag(std::nullopt) == schedule::kDefaultMarginMs);
+    CHECK(schedule::margin_from_flag(std::string("0")) == 0.0);
+    CHECK(schedule::margin_from_flag(std::string("12")) == 12.0);
+    for (const char* bad : {"-1", "abc", "2.5"}) {
+        INFO(bad);
+        const std::string line = thrown_by([&] { (void)schedule::margin_from_flag(std::string(bad)); });
+        CHECK(line.find("--margin") != std::string::npos);
+    }
+}
