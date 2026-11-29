@@ -349,6 +349,8 @@ TEST_CASE("the gap summary counts exactly the row pairs whose wall time differs 
     const sp::GapSummary s = sp::gap_summary(rows, gap_ms, std::nullopt);
     CHECK(s.count == want);
     if (want > 0) CHECK(s.longest_ms == doctest::Approx(longest));
+}
+
 // ch_sp_compare on the real worker, which runs the real hydra_replay
 // ch-sp-compare beside it. A score file that is not there is a refusal
 // (exit 2), and the reply is one "compare failed" line naming the file, as
