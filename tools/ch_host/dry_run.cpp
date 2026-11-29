@@ -460,7 +460,7 @@ int dry_run_command(const std::vector<std::string>& args) {
         const json schedule = read_json(*schedule_path);
         const json facts = read_json(kit_facts_path());
         std::printf("%s: %zu presses, cap %s ms\n",
-                    std::filesystem::path(hydra::utf8_to_wide(*schedule_path)).filename().u8string().c_str(),
+                    std::filesystem::path(hydra::win32_path(*schedule_path)).filename().u8string().c_str(),
                     play.at("entries").size(), play.at("cap_ms").dump().c_str());
 
         struct List {
