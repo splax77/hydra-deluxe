@@ -11,11 +11,14 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "ch_test_child.h"
 #include "method_watch.h"
+#include "run_limits.h"
+#include "run_state.h"
 #include "trace_tools.h"
 
 using namespace ch_host;
@@ -257,5 +260,114 @@ TEST_CASE("load_candidates names the file it cannot read") {
         FAIL("a missing candidate file was read");
     } catch (const method_watch::CandidatesError& e) {
         CHECK(line_holds(e.what(), missing));
+    }
+}
+
+// ---- the trace tools' parts ----------------------------------------------------------
+
+namespace {
+
+const std::string kFactsTable = std::string(CH_FACTS_DIR) + "/facts-6142.tsv";
+
+std::vector<std::string> text_lines(const std::string& text) {
+    std::vector<std::string> lines;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+}  // namespace
+
+TEST_CASE("every method a note trace hooks is a method the real facts table cites on the drum engine's class") {
+    const CitedMethod ctor = cited_method(kFactsTable, "6142", "RVA_DRUMS_ENGINE_CTOR");
+    for (const bool dynamics : {false, true}) {
+        const std::vector<std::string> names = hooked_method_facts(dynamics);
+        REQUIRE_FALSE(names.empty());
+        for (const std::string& name : names) {
+            INFO(name);
+            const CitedMethod m = cited_method(kFactsTable, "6142", name);
+            CHECK(m.typedef_index == ctor.typedef_index);
+            CHECK(m.rva != ctor.rva);
+        }
+    }
+    // The dynamics option adds a method and keeps the default ones.
+    const std::vector<std::string> plain = hooked_method_facts(false);
+    const std::vector<std::string> with = hooked_method_facts(true);
+    CHECK(with.size() == plain.size() + 1);
+    CHECK(std::equal(plain.begin(), plain.end(), with.begin()));
+}
+
+TEST_CASE("cited_method refuses a name the facts table does not cite, and a build it holds no row for, by name") {
+    try {
+        cited_method(kFactsTable, "6142", "RVA_NO_SUCH_METHOD");
+        FAIL("a name the table lacks was read");
+    } catch (const std::runtime_error& e) {
+        CHECK(line_holds(e.what(), "RVA_NO_SUCH_METHOD"));
+        CHECK(line_holds(e.what(), kFactsTable));
+    }
+    CHECK_THROWS_AS(cited_method(kFactsTable, "no-such-build", "RVA_DRUMS_ENGINE_CTOR"), std::runtime_error);
+}
+
+TEST_CASE("trace_caps: the song cap is the end plus TRACE_CAP_MARGIN_S and the wall cap adds WALL_CAP_PAUSE_S") {
+    const ch_machine::RunLimits limits = ch_machine::RunLimits::load(CH_RUN_LIMITS_JSON);
+    const double end_ms = 187250.0;
+    const TraceCaps caps = trace_caps(end_ms, CH_RUN_LIMITS_JSON);
+    CHECK(caps.song_cap_s == doctest::Approx(end_ms / 1000.0 + limits.seconds("TRACE_CAP_MARGIN_S")));
+    CHECK(caps.wall_cap_s == doctest::Approx(caps.song_cap_s + limits.seconds("WALL_CAP_PAUSE_S")));
+    // A trace's caps are not the run's: the run cap of the same end differs.
+    CHECK(caps.song_cap_s != ch_host::run_state::cap_for_end(end_ms, CH_RUN_LIMITS_JSON));
+}
+
+TEST_CASE("engine_lines names the kept trace's engine and each of its shape checks") {
+    const std::vector<json> payloads = payloads_of(recorded(kRun, "trace-wm-args.jsonl"));
+    const std::vector<json> engines = with_key(payloads, "engine");
+    REQUIRE_FALSE(engines.empty());
+    const json& engine = engines.front()["engine"];
+    const std::vector<std::string> lines = engine_lines(payloads);
+    REQUIRE(lines.size() == 2);
+    CHECK(line_holds(lines[0], engine["name"].get<std::string>()));
+    CHECK(line_holds(lines[0], engine["image"].get<std::string>()));
+    for (auto it = engine["shape"].begin(); it != engine["shape"].end(); ++it)
+        CHECK(line_holds(lines[1], it.key() + (it.value().get<bool>() ? " yes" : " no")));
+    CHECK(engine_lines({}) == std::vector<std::string>{"engine: not reported"});
+}
+
+TEST_CASE("lined_up_lines numbers each kept call from `since` and names the note line_up paired it with") {
+    const std::vector<json> calls = kept_calls();
+    const std::size_t since = 3;
+    REQUIRE(calls.size() > since);
+    const std::vector<LinedUp> lined =
+        line_up(std::vector<json>(calls.begin() + static_cast<std::ptrdiff_t>(since), calls.end()), kept_notes());
+    const std::vector<std::string> lines = lined_up_lines(lined, since);
+    REQUIRE(lines.size() == lined.size());
+    for (std::size_t i = 0; i != lines.size(); ++i) {
+        INFO(lines[i]);
+        CHECK(lines[i].rfind("call " + std::to_string(since + i) + ": ", 0) == 0);
+        CHECK(line_holds(lines[i], "nearest note " + std::to_string(lined[i].note_index) + " at "));
+    }
+}
+
+TEST_CASE("note_counts prints hydra_replay ch-note-counts' lines for the kept trace, counting from `since`") {
+    const std::string trace_log = kept_file(kRun, "trace-wm-args.jsonl");
+    const std::string manifest = join_folder(kept_file(kRun, "Window Map"), "manifest.json");
+    const std::size_t calls = kept_calls().size();
+    const std::size_t notes = kept_notes().size();
+    for (const std::size_t since : {std::size_t{0}, std::size_t{2}}) {
+        INFO("since " << since);
+        const std::vector<std::string> lines =
+            text_lines(note_counts(HYDRA_REPLAY_EXE, trace_log, manifest, since));
+        REQUIRE(lines.size() == 2);
+        // Each count is out of what it counts: the calls from `since` on, and
+        // every note of the manifest.
+        const std::string calls_end = " of " + std::to_string(calls - since);
+        const std::string notes_end = " of " + std::to_string(notes);
+        REQUIRE(lines[0].size() > calls_end.size());
+        REQUIRE(lines[1].size() > notes_end.size());
+        CHECK(lines[0].compare(lines[0].size() - calls_end.size(), calls_end.size(), calls_end) == 0);
+        CHECK(lines[1].compare(lines[1].size() - notes_end.size(), notes_end.size(), notes_end) == 0);
     }
 }

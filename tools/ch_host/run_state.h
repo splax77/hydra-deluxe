@@ -55,6 +55,11 @@ bool song_held();
 double cap_for_end(std::optional<double> length_ms);
 // The same, read from the limits file at `run_limits`.
 double cap_for_end(std::optional<double> length_ms, const std::string& run_limits);
+// The same with the song's margin made of the run_limits.json entries named
+// in `margins`, added in turn, in place of RUN_CAP_EXTRA_S. The note trace's
+// song cap and wall cap come through here (trace_tools.cpp).
+double cap_for_end(std::optional<double> length_ms, const std::string& run_limits,
+                   const std::vector<std::string>& margins);
 
 // Make sure the Rewired key is backed up before a tool changes anything the
 // backup covers: the open run's backup when one exists, else a new one for

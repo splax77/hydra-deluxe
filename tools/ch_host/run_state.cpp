@@ -95,9 +95,16 @@ bool song_held() {
     return state().run && state().run->song_held;
 }
 
-double cap_for_end(std::optional<double> length_ms, const std::string& run_limits) {
+double cap_for_end(std::optional<double> length_ms, const std::string& run_limits,
+                   const std::vector<std::string>& margins) {
     if (!length_ms) return read_cap(run_limits, "RUN_CAP_S").seconds;
-    return *length_ms / 1000.0 + read_cap(run_limits, "RUN_CAP_EXTRA_S").seconds;
+    double cap_s = *length_ms / 1000.0;
+    for (const std::string& margin : margins) cap_s += read_cap(run_limits, margin).seconds;
+    return cap_s;
+}
+
+double cap_for_end(std::optional<double> length_ms, const std::string& run_limits) {
+    return cap_for_end(length_ms, run_limits, {"RUN_CAP_EXTRA_S"});
 }
 
 double cap_for_end(std::optional<double> length_ms) {

@@ -423,3 +423,24 @@ TEST_CASE("the refusals: a machine that is not quiet is refused before anything 
     REQUIRE(refusal.has_value());
     check_untouched(before);
 }
+
+TEST_CASE("cap_for_end adds each named margin of the real run_limits.json to the song end, in seconds") {
+    const ch_machine::RunLimits limits = ch_machine::RunLimits::load(CH_RUN_LIMITS_JSON);
+    // A song end of 200 s and a half, so a cap that drops the fraction or the
+    // ms-to-s step differs.
+    const double end_ms = 200500.0;
+    const double end_s = end_ms / 1000.0;
+    // With no margin named, the run's own margin: every existing caller's cap.
+    CHECK(rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON) == end_s + limits.seconds("RUN_CAP_EXTRA_S"));
+    CHECK(rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON, {"RUN_CAP_EXTRA_S"}) ==
+          rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON));
+    // One named margin replaces the run's margin; two add in turn.
+    CHECK(rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON, {"TRACE_CAP_MARGIN_S"}) ==
+          end_s + limits.seconds("TRACE_CAP_MARGIN_S"));
+    CHECK(rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON, {"TRACE_CAP_MARGIN_S", "WALL_CAP_PAUSE_S"}) ==
+          end_s + limits.seconds("TRACE_CAP_MARGIN_S") + limits.seconds("WALL_CAP_PAUSE_S"));
+    // With no song end, the margins do not apply: RUN_CAP_S is the cap.
+    CHECK(rs::cap_for_end(std::nullopt, CH_RUN_LIMITS_JSON, {"TRACE_CAP_MARGIN_S"}) == limits.seconds("RUN_CAP_S"));
+    // A margin the file does not hold is refused, not read as 0.
+    CHECK_THROWS_AS(rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON, {"NO_SUCH_MARGIN_S"}), std::runtime_error);
+}

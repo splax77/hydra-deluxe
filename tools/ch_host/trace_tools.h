@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -16,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "facts.h"
 #include "json.hpp"
 #include "session.h"
 
@@ -139,5 +142,55 @@ public:
 private:
     std::shared_ptr<State> state_;
 };
+
+// ---- ch_trace_start, ch_notes and ch_trace_stop (frida_tools.py) -------------
+// The tools themselves are registered in trace_tools.cpp; these are the parts
+// they are built from.
+
+// One method row of the facts table (docs/clone-hero/code/facts-<build>.tsv):
+// the type index of the class that holds it and its RVA.
+struct CitedMethod {
+    std::int64_t typedef_index = 0;
+    std::int64_t rva = 0;
+};
+
+// The method row of `table_path` that `build` cites under `name` (the
+// table's last column). Throws std::runtime_error naming the table and the
+// name when it cannot be read, holds no such row, or holds more than one.
+CitedMethod cited_method(const std::string& table_path, const std::string& build, const std::string& name);
+
+// The facts table names of the methods a note trace hooks: the Python's
+// PER_NOTE_DEFAULT_RVAS (tools/ch_probe/constants.py), then RVA_NOTE_DYNAMICS
+// when `with_dynamics` is set.
+std::vector<std::string> hooked_method_facts(bool with_dynamics);
+
+// A note trace's two caps for Hydra's song end `end_ms`, from
+// run_state::cap_for_end and the limits file at `run_limits`: the song cap
+// the agent counts in song time played, and the wall cap run_agent detaches
+// on. Throws std::runtime_error when the file lacks a margin.
+struct TraceCaps {
+    double song_cap_s = 0;
+    double wall_cap_s = 0;
+};
+TraceCaps trace_caps(double end_ms, const std::string& run_limits);
+
+// The dump's name for each method of `engine` at `rvas`, in order. Throws
+// std::runtime_error when an address matches anything but one method.
+std::vector<std::string> method_names_by_rva(const ch_facts::Class& engine, const std::vector<std::int64_t>& rvas);
+
+// The engine lines of a trace's payloads (trace_hits.py's engine_lines): the
+// class, image and base the agent's `engine` payload names, then its shape
+// checks.
+std::vector<std::string> engine_lines(const std::vector<nlohmann::json>& payloads);
+
+// One line per lined-up call, numbered from `since` (ch_notes' call lines).
+std::vector<std::string> lined_up_lines(const std::vector<LinedUp>& lined, std::size_t since);
+
+// hydra_replay ch-note-counts' lines for the trace log `trace_log` against
+// the manifest `manifest`, counting the calls from index `since` on, through
+// game_files::run_program under REPLAY_CAP_S. Throws std::runtime_error when
+// the program cannot run or passes its cap.
+std::string note_counts(const std::string& replay_exe, const std::string& trace_log, const std::string& manifest,
+                        std::size_t since);
 
 }  // namespace ch_host::trace
