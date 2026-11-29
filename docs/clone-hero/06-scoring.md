@@ -216,7 +216,7 @@ Found: 2026-10-30, session b02ab3e6 (the reference build)
 
 Rule: A ghost on the kick pays double like any ghost.
 Label: Proven in a live run
-Evidence: docs/adr/0012-kick-dynamics-are-priced.md line 23: "Ghost kicks are proven by video on this chart." (the Who chart; 36 ghost kicks explain 1,142,235 against 1,143,035). The video is Won't Get Fooled Again Pro Drums FC (YouTube id T_HRmf0PlQQ), listed in C:\Users\Patrick\Downloads\Hydra\video-tools\refs.json; not re-run for this page.
+Evidence: docs/adr/0012-kick-dynamics-are-priced.md line 23: "Ghost kicks are proven by video on this chart." (the Who chart; 36 ghost kicks explain 1,142,235 against 1,143,035). The video is Won't Get Fooled Again Pro Drums FC (YouTube id T_HRmf0PlQQ), listed in `docs/audit/2026-11-28-video-tools-record/refs.json` (case `wont_get_fooled_again`); not re-run for this page.
 Game code (6142): none
 Hydra: `ChordNote::basescore` in src/core/model.cpp line 84
 Ruling: card 528e137d: "velocity 1 is a ghost, 127 is an accent, on both the normal kick and the 2x kick pitch" (02:58 UTC)
@@ -258,7 +258,7 @@ Found: 2026-10-30, session b02ab3e6 (the reference build); the runs, 2026-11-08,
 
 Rule: The game pays the solo bonus in one lump when the solo ends, so a score curve trails the per-note total during a solo.
 Label: Proven in a live run
-Evidence: the video Swim to the Moon Pro Drums FC (YouTube id OoE7PMv-ekk), 2026-08-17 (card e61236dc); C:\Users\Patrick\Downloads\Hydra\video-tools\README.md lines 457 and 458 record it. The result file was not kept.
+Evidence: the video Swim to the Moon Pro Drums FC (YouTube id OoE7PMv-ekk), 2026-08-17; its card (docs/sessions/2026-08-17-e61236dc.md) is the record. The result file was not kept.
 Game code (6142): none
 Hydra: `chord_score_table` in src/core/scoring.cpp line 99 books it per chord (the totals agree)
 Ruling: none needed: a display difference only

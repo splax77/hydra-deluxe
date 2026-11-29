@@ -1,0 +1,110 @@
+{
+ "comment": "Reference runs for check_refs.py. Each case re-reads the video's .fcvideo.npz cache beside the video, so a case takes seconds. The expected numbers come from the .fcreport.json already sitting beside each video; never edit a number here to make a case pass. The two Violation cases are the same run: the original half-speed recording read with --speed 0.5, and the sped-up re-encode of it, which has to be told its offset because its audio has been time-stretched twice and no longer correlates. A case may also carry a cold_flags list: those flags are added only by check_refs.py --cold, for a case that needs something extra when there is no cache to lean on. All of them are empty today.",
+ "cases": [
+  {
+   "name": "swim_to_the_moon",
+   "video": "C:\\ytdl\\videos\\Swim to the Moon Pro Drums FC [OoE7PMv-ekk].mkv",
+   "md5": "a79bc2d92c393a953a4795091556c1bf",
+   "flags": [],
+   "cold_flags": [],
+   "losses": 14,
+   "total": 4820
+  },
+  {
+   "name": "divine_inner_tension",
+   "video": "C:\\ytdl\\videos\\Hail The Sun - Divine Inner Tension (Album) Pro Drums FC [vNE8uDtWp30].webm",
+   "md5": "c98cc0f1c84b2650b500aa116bf6aea8",
+   "flags": [],
+   "cold_flags": [],
+   "losses": 27,
+   "total": 9640
+  },
+  {
+   "name": "new_age_filth",
+   "video": "C:\\ytdl\\videos\\Hail The Sun - New Age Filth (Album) Pro Drums FC [upHToPciv7s].mkv",
+   "md5": "332d584f8a6f63c3cca0cde3f7a2ba8b",
+   "flags": [],
+   "cold_flags": [],
+   "losses": 24,
+   "total": 8040
+  },
+  {
+   "name": "the_violation",
+   "video": "C:\\ytdl\\videos\\The Violation FC 2x60 [2MqPDMH4-MY].mkv",
+   "md5": "94511ab43162cbfeb612debe0e899a01",
+   "flags": ["--offset", "24191.3", "--known-loss", "4:15"],
+   "cold_flags": [],
+   "losses": 7,
+   "total": 2455
+  },
+  {
+   "name": "the_violation_half_speed",
+   "video": "C:\\ytdl\\videos\\The Violation FIRST EVER Pro Drums FC [2MqPDMH4-MY].mkv",
+   "md5": "94511ab43162cbfeb612debe0e899a01",
+   "flags": ["--speed", "0.5", "--known-loss", "4:15"],
+   "cold_flags": [],
+   "losses": 7,
+   "total": 2455
+  },
+  {
+   "name": "desecration_day",
+   "video": "C:\\ytdl\\videos\\Desecration Day Pro Drums FC [68yrLU78FLo].mkv",
+   "md5": "87a757f9d99a08ccb02b0a59377d6e27",
+   "flags": ["--offset", "6410", "--probe-until", "19", "--legacy-fills"],
+   "cold_flags": [],
+   "losses": 5,
+   "total": 1660
+  },
+  {
+   "name": "colors_album_ch10",
+   "video": "C:\\ytdl\\videos\\Colors by Between the Buried and Me Expert Pro Drums 100% FC [3OiIn7XYuSE].mkv",
+   "md5": "972bcc35b49ab456244c4f5145f7ab2f",
+   "flags": ["--legacy-fills",
+             "--roi", "score=1288,382,303,52",
+             "--roi", "disc=1735,648,68,72",
+             "--roi-shift", "73.866-128.928=score:139,380",
+             "--roi-shift", "73.866-128.928=disc:-517,-2",
+             "--roi-shift", "1413.645-1425.390=score:139,380",
+             "--roi-shift", "1413.645-1425.390=disc:-517,-2",
+             "--roi-shift", "1667.565-1680.244=score:139,380",
+             "--roi-shift", "1667.565-1680.244=disc:-517,-2",
+             "--roi-shift", "2055.853-2074.471=score:139,380",
+             "--roi-shift", "2055.853-2074.471=disc:-517,-2",
+             "--roi-shift", "2907.220-2955.051=score:139,380",
+             "--roi-shift", "2907.220-2955.051=disc:-517,-2",
+             "--roi-shift", "3038.084-3072.936=score:139,380",
+             "--roi-shift", "3038.084-3072.936=disc:-517,-2",
+             "--roi-shift", "3444.790-3459.121=score:139,380",
+             "--roi-shift", "3444.790-3459.121=disc:-517,-2",
+             "--roi-shift", "3489.618-3500.312=score:139,380",
+             "--roi-shift", "3489.618-3500.312=disc:-517,-2",
+             "--roi-shift", "3889.134-4062.925=score:139,380",
+             "--roi-shift", "3889.134-4062.925=disc:-517,-2"],
+   "cold_flags": [],
+   "losses": 104,
+   "total": 33900
+  },
+  {
+   "name": "wont_get_fooled_again",
+   "video": "C:\\ytdl\\videos\\Won't Get Fooled Again Pro Drums FC [T_HRmf0PlQQ].mkv",
+   "md5": "af44d5c8d941bb33444d18e7871cdc77",
+   "flags": [
+    "--roi",
+    "score=836,438,184,46",
+    "--roi",
+    "disc=698,642,84,80"
+   ],
+   "cold_flags": [],
+   "losses": 3,
+   "total": 800
+  },
+  {
+   "name": "pursuit_of_happiness",
+   "video": "C:\\ytdl\\videos\\The Pursuit of Happiness Pro Drums 99% -14 [Yc7_M3VQlCM].mkv",
+   "md5": "0ee7c8a1ddab3e352580323e4f8de50c",
+   "flags": [],
+   "cold_flags": [],
+   "refuse": true
+  }
+ ]
+}
