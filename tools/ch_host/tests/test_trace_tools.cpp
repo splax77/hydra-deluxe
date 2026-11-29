@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <optional>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -53,6 +55,74 @@ TEST_CASE("manifest_notes names the path when the folder has no manifest") {
     } catch (const std::runtime_error& e) {
         CHECK(std::string(e.what()).find("manifest.json") != std::string::npos);
     }
+}
+
+namespace {
+
+// `hydra_replay score`'s file for the kept probe song's own chart, written
+// into a fresh case folder that holds no manifest.
+std::string made_score(const std::string& folder) {
+    const std::string out = join_folder(folder, "score.json");
+    const std::string chart = join_folder(kept_file(kRun, "Window Map"), "notes.chart");
+    const std::string cmd =
+        std::string("\"\"") + HYDRA_REPLAY_EXE + "\" score --chart \"" + chart + "\" --out \"" + out + "\"\"";
+    REQUIRE(std::system(cmd.c_str()) == 0);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("song_notes takes the manifest when the folder has one, else the score file's chords") {
+    const std::string folder = case_folder("song_notes_score");
+    const std::string score = made_score(folder);
+    const json written = json::parse(hydra::read_file_text(score));
+
+    const SongNotes from_manifest = song_notes(kept_file(kRun, "Window Map"), score);
+    CHECK(from_manifest.from_manifest);
+    CHECK(from_manifest.path == join_folder(kept_file(kRun, "Window Map"), "manifest.json"));
+    CHECK(from_manifest.notes.size() == kept_notes().size());
+
+    const SongNotes from_score = song_notes(folder, score);
+    CHECK_FALSE(from_score.from_manifest);
+    CHECK(from_score.path == score);
+    REQUIRE(from_score.notes.size() == written["chords"].size());
+    REQUIRE_FALSE(from_score.notes.empty());
+    for (std::size_t i = 0; i != from_score.notes.size(); ++i) {
+        CHECK(from_score.notes[i].index == written["chords"][i]["index"].get<long long>());
+        CHECK(from_score.notes[i].time_ms == written["chords"][i]["ms"].get<double>());
+    }
+}
+
+TEST_CASE("song_notes names the manifest and the score file when it has neither") {
+    const std::string folder = case_folder("song_notes_neither");
+    for (const std::optional<std::string>& score :
+         {std::optional<std::string>{}, std::optional<std::string>{join_folder(folder, "no-such-score.json")}}) {
+        try {
+            song_notes(folder, score);
+            FAIL("a folder with no manifest and no score file gave notes");
+        } catch (const std::runtime_error& e) {
+            const std::string what = e.what();
+            CHECK(what.find(join_folder(folder, "manifest.json")) != std::string::npos);
+            CHECK(what.find(score ? "no score JSON at " + *score : std::string("no score JSON was given")) !=
+                  std::string::npos);
+        }
+    }
+}
+
+TEST_CASE("note_counts passes a score file on as --score and counts its chords") {
+    const std::string folder = case_folder("note_counts_score");
+    const SongNotes notes = song_notes(folder, made_score(folder));
+    REQUIRE_FALSE(notes.from_manifest);
+    std::istringstream printed(note_counts(HYDRA_REPLAY_EXE, kept_file(kRun, "trace-wm-args.jsonl"), notes, 0));
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(printed, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(line);
+    }
+    REQUIRE(lines.size() == 2);
+    const std::string notes_end = " of " + std::to_string(notes.notes.size());
+    REQUIRE(lines[1].size() > notes_end.size());
+    CHECK(lines[1].compare(lines[1].size() - notes_end.size(), notes_end.size(), notes_end) == 0);
 }
 
 TEST_CASE("line_up pairs each kept call with a note no other note is nearer to") {
@@ -342,7 +412,8 @@ TEST_CASE("lined_up_lines gives each kept call from `since` one line naming it a
 
 TEST_CASE("note_counts prints hydra_replay ch-note-counts' lines for the kept trace, counting from `since`") {
     const std::string trace_log = kept_file(kRun, "trace-wm-args.jsonl");
-    const std::string manifest = join_folder(kept_file(kRun, "Window Map"), "manifest.json");
+    const SongNotes manifest = song_notes(kept_file(kRun, "Window Map"), std::nullopt);
+    REQUIRE(manifest.from_manifest);
     const std::size_t calls = kept_calls().size();
     const std::size_t notes = kept_notes().size();
     for (const std::size_t since : {std::size_t{0}, std::size_t{2}}) {

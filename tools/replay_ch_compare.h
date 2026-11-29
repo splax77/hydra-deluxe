@@ -99,7 +99,8 @@ int run_ch_sp_compare(const std::vector<std::string>& args, std::ostream& out);
 int run_ch_hit_report(const std::vector<std::string>& args, std::ostream& out);
 // A note trace's counts against the note window (ch_host's ch_notes prints
 // them): how many calls from --since on have a note within the window, and
-// how many notes have no call within it.
+// how many notes have no call within it. The notes are a probe song's
+// manifest (--manifest) or a `hydra_replay score` file's chords (--score).
 int run_ch_note_counts(const std::vector<std::string>& args, std::ostream& out);
 
 const char* ch_compare_usage();
