@@ -995,6 +995,63 @@ target_link_libraries(frida_probe PRIVATE hydra_platform hydra_warnings
 # link instead of two (LNK4098).
 target_link_options(frida_probe PRIVATE /NODEFAULTLIB:LIBCMT)
 
+# ---- ch_mcp, ch_host, ch_host_tests: the Clone Hero host (built on demand) -
+# ch_mcp is the front Claude Code starts: MCP over stdio, with ch_host as its
+# child, every call forwarded, and ch_reload and ch_call of its own. It links
+# no Frida. ch_host is the worker that holds every other tool and links the
+# frida-core devkit, so it and its tests stay out of the default build as
+# frida_probe does, and CI never fetches the devkit. All three sit behind the
+# tool wall (tests/test_layering.cpp): hydra_platform is the one Hydra library
+# they link. Each copies tools/ch_host/run_limits.json beside itself, where
+# waits.cpp reads every cap by name.
+add_executable(ch_mcp EXCLUDE_FROM_ALL tools/ch_host/front.cpp tools/ch_host/waits.cpp)
+target_link_libraries(ch_mcp PRIVATE hydra_platform hydra_mcp_protocol hydra_warnings)
+add_custom_command(TARGET ch_mcp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json" "$<TARGET_FILE_DIR:ch_mcp>/run_limits.json")
+
+set(CH_HOST_SOURCES
+    tools/ch_host/waits.cpp
+    tools/ch_host/session.cpp
+    tools/ch_host/agent_stamp.cpp
+)
+add_executable(ch_host EXCLUDE_FROM_ALL tools/ch_host/main.cpp ${CH_HOST_SOURCES})
+add_dependencies(ch_host frida_devkit)
+# SYSTEM and /NODEFAULTLIB:LIBCMT: as frida_probe, above, says.
+target_include_directories(ch_host SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
+target_include_directories(ch_host PRIVATE tools/ch_host third_party/json)
+target_link_libraries(ch_host PRIVATE hydra_platform hydra_mcp_protocol hydra_warnings
+    "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
+target_link_options(ch_host PRIVATE /NODEFAULTLIB:LIBCMT)
+add_custom_command(TARGET ch_host POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json" "$<TARGET_FILE_DIR:ch_host>/run_limits.json")
+
+# The host's tests start the real ch_mcp and ch_host, and a child copy of
+# themselves for the Frida session's cases. CH_RUN_LIMITS_JSON is the source
+# copy, so a test reads each cap by name from the file a person edits.
+add_executable(ch_host_tests EXCLUDE_FROM_ALL
+    tools/ch_host/tests/test_front.cpp
+    tools/ch_host/tests/test_session.cpp
+    ${CH_HOST_SOURCES}
+)
+add_dependencies(ch_host_tests frida_devkit ch_mcp ch_host)
+target_include_directories(ch_host_tests SYSTEM PRIVATE "${FRIDA_DEVKIT_DIR}")
+target_include_directories(ch_host_tests PRIVATE tools/ch_host third_party/doctest third_party/json)
+target_link_libraries(ch_host_tests PRIVATE hydra_platform hydra_mcp_protocol hydra_warnings
+    "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
+target_link_options(ch_host_tests PRIVATE /NODEFAULTLIB:LIBCMT)
+# doctest.h specializes std::tuple, which newer MSVC flags (C5285); harmless.
+target_compile_options(ch_host_tests PRIVATE /wd5285)
+target_compile_definitions(ch_host_tests PRIVATE
+    CH_MCP_EXE="$<TARGET_FILE:ch_mcp>"
+    CH_HOST_EXE="$<TARGET_FILE:ch_host>"
+    CH_RUN_LIMITS_JSON="${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json"
+)
+add_custom_command(TARGET ch_host_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json" "$<TARGET_FILE_DIR:ch_host_tests>/run_limits.json")
+
 # ---- hydra_gen_section_names: writes the section-name table (on demand) --
 # Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it
 # rewrites src/parse/section_names_table.cpp. It reads one text file and
