@@ -7,7 +7,9 @@
 // clock step (--even-step-ms) from start_clock_ms. For each list it names
 // every press with its pads, the read it went down on, its band and window,
 // then every gem the run did not press as the schedule asks (named_lines),
-// and it exits 1 when it names one. A failure names the slots the scheduler
+// and it exits 1 when it names one. It exits 0 when it names none, and 2 when
+// it refuses (the Python exited 1 for a refusal too; 2 keeps a refusal apart
+// from a run that named a gem). A failure names the slots the scheduler
 // still holds open. It works out no window or band: the scheduler picks every
 // read. It replaces tools/ch_mcp/agent/frame_dry_run.py.
 //

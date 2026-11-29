@@ -83,10 +83,8 @@ DryRun dry_run(const std::string& run, const char* out_name) {
                                            "--speed", std::to_string(doc["speed_percent"].get<int>()),
                                            "--frames", frames,
                                            "--out", out.u8string()};
-    std::vector<std::wstring> wide;
-    for (const std::string& a : args) wide.push_back(hydra::utf8_to_wide(a));
     const hydra::app::ProgramOutput r =
-        hydra::app::run_program(fs::u8path(CH_HOST_EXE).wstring(), wide, true);
+        hydra::app::run_program(fs::u8path(CH_HOST_EXE).wstring(), hydra::wide_arguments(args), true);
     // A missing Node is dry_run.cpp's refusal, printed here, and fails the case.
     INFO("ch_host dry-run printed: " << r.out);
     REQUIRE((r.exit_code == 0 || r.exit_code == 1));
@@ -194,6 +192,16 @@ bool held_by_order(const Press& p, const std::map<int, Press>& all) {
 }
 
 }  // namespace
+
+TEST_CASE("ch scheduler: a dry run that refuses exits 2, not the 1 that a named gem gives" * doctest::skip()) {
+    REQUIRE_MESSAGE(fs::exists(fs::u8path(CH_HOST_EXE)), "ch_host is not built: " << CH_HOST_EXE);
+    // No frame source and no schedule: the arguments are refused before anything starts.
+    const hydra::app::ProgramOutput r =
+        hydra::app::run_program(fs::u8path(CH_HOST_EXE).wstring(), {L"dry-run"}, true);
+    INFO("ch_host dry-run printed: " << r.out);
+    CHECK(r.exit_code == 2);
+    CHECK(r.out.rfind("refused: ", 0) == 0);
+}
 
 TEST_CASE("ch scheduler: every press on the kept run R1 went down inside its band, or was named past it" *
           doctest::skip()) {
