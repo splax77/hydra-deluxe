@@ -8,7 +8,14 @@
 //     in the safety section of docs/agents/clone-hero-mcp.md);
 //   * an agent imports nothing but the Frida bridge, its sibling agent files
 //     and data files in tools/ch_mcp, and opens no file or socket, so the
-//     only thing that reaches an agent is a message from the host.
+//     only thing that reaches an agent is a message from the host;
+//   * kit.ts's play hooks GameManager.Update once, holds no number of its
+//     own, replies without waiting and always takes its hook out;
+//   * only gamemanager.ts names the native object field, and the walks skip
+//     destroyed objects;
+//   * launch.ts patches the game only from its module observer and sends an
+//     error key only for a fault;
+//   * every agent build script ends by itself.
 //
 // Each check also runs once on a real agent with one bad line added, so a
 // broken pattern cannot let every agent pass.
@@ -18,9 +25,11 @@
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <regex>
 #include <set>
+#include <sstream>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -862,4 +871,650 @@ TEST_CASE("ch agents: launch.ts's list is launch_patch.json's calls, and neither
     // The check reads a hex number when one is there.
     CHECK(hex_literal_lines(launch + "\nconst at = 0xFE5F50;\n") ==
           std::vector<std::string>{"const at = 0xFE5F50;"});
+}
+
+// ------------------------------- kit.ts's play hook, the launch agent, builds
+// Ported from the play-hook, destroyed-skip, launch-patch, error-key and
+// build-script cases of the former Python test of the agents. Each check
+// reads the agent files as text.
+
+namespace {
+
+const char* const kPackageJson = "tools/ch_mcp/agent/package.json";
+const std::string kStateAgent = "state.ts";
+
+bool has(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
+
+size_t count_of(const std::string& s, const std::string& what) {
+    size_t n = 0;
+    for (size_t at = s.find(what); at != std::string::npos; at = s.find(what, at + what.size())) ++n;
+    return n;
+}
+
+size_t count_of(const std::string& s, const std::regex& rx) {
+    return static_cast<size_t>(std::distance(std::sregex_iterator(s.begin(), s.end(), rx), std::sregex_iterator()));
+}
+
+// `text` with `line` on a line of its own right after the one line that
+// holds `anchor`, and the new line's number. Fails the case unless `anchor`
+// is in `text` exactly once.
+std::pair<std::string, int> added_after(const std::string& text, const std::string& anchor, const std::string& line) {
+    REQUIRE_MESSAGE(count_of(text, anchor) == 1, anchor);
+    std::string out = text;
+    size_t e = out.find('\n', out.find(anchor));
+    if (e == std::string::npos) {
+        out += '\n';
+        e = out.size() - 1;
+    }
+    out.insert(e + 1, line + "\n");
+    return {out, line_number(out, e + 1)};
+}
+
+// `text` with `line` added at its end, and the added line's number.
+std::pair<std::string, int> appended(std::string text, const std::string& line) {
+    if (!text.empty() && text.back() != '\n') text += '\n';
+    text += line + "\n";
+    return {text, line_number(text, text.size() - 1)};
+}
+
+struct TopFunction {
+    size_t begin;      // the index its declaration line starts at
+    std::string text;  // from that line to the "}" that closes it
+};
+
+// Each top-level function of an agent, by name: a line that starts with a
+// function declaration, up to and with the "}" that starts a later line. A
+// later function of the same name replaces an earlier one.
+std::map<std::string, TopFunction> top_functions(const std::string& text) {
+    static const std::regex head(R"((?:export\s+)?(?:async\s+)?function\s+(\w+)\s*(?:<[^()]*?>)?\s*\()", kRx);
+    std::map<std::string, TopFunction> out;
+    size_t b = 0;
+    while (b < text.size()) {
+        size_t e = text.find('\n', b);
+        if (e == std::string::npos) e = text.size();
+        const std::string line = text.substr(b, e - b);
+        std::smatch m;
+        if (std::regex_search(line, m, head, std::regex_constants::match_continuous)) {
+            size_t close = std::string::npos;
+            for (size_t ls = e + 1; ls < text.size();) {
+                if (text[ls] == '}') {
+                    close = ls;
+                    break;
+                }
+                const size_t next = text.find('\n', ls);
+                if (next == std::string::npos) break;
+                ls = next + 1;
+            }
+            if (close != std::string::npos) {
+                out.insert_or_assign(m[1].str(), TopFunction{b, text.substr(b, close + 1 - b)});
+                e = text.find('\n', close);
+                if (e == std::string::npos) break;
+            }
+        }
+        b = e + 1;
+    }
+    return out;
+}
+
+// The text of the top-level function `name`, or "" when there is none.
+std::string body_of(const std::map<std::string, TopFunction>& fns, const std::string& name) {
+    const auto it = fns.find(name);
+    return it == fns.end() ? std::string() : it->second.text;
+}
+
+// ------------------------------------------------------ kit.ts's play hook
+// The play messages hook GameManager.Update (the in-game timing block of
+// kit.ts). Every number a play runs by comes in its message, so the block
+// holds no number of its own; the play replies once its hooks are in, so it
+// never waits; and every way a play stops reaches unhook, the one function
+// that takes the hook out and lifts every pad.
+
+const char* const kTimingStart = "// ---- in-game timing";
+const char* const kTimingEnd = "// ---- end of in-game timing";
+// The one number the block may hold, and the line it sits on: the unit
+// change from the clock's seconds to the scheduler's ms. 0 is allowed
+// anywhere, for comparisons and the hook's first argument.
+const std::string kUnitLine = "const MS_PER_S = 1000;";
+
+// `line` with each quoted string on it taken out: a quote, any characters
+// but that quote (a backslash takes the next one with it), and the same
+// quote. A template string goes whole, with what its ${...} holds.
+std::string without_strings(const std::string& line) {
+    std::string out;
+    for (size_t i = 0; i < line.size();) {
+        const char q = line[i];
+        if (q == '"' || q == '\'' || q == '`') {
+            size_t j = i + 1;
+            while (j < line.size() && line[j] != q) j += line[j] == '\\' ? 2 : 1;
+            if (j < line.size()) {
+                i = j + 1;
+                continue;
+            }
+        }
+        out += line[i++];
+    }
+    return out;
+}
+
+// Every number written in kit.ts's in-game timing block outside comments and
+// strings, other than 0 and kUnitLine's own, as "kit.ts:<line>: holds the
+// number <n>: <line>"; and the block's lack of kUnitLine.
+std::vector<std::string> own_number_findings(const std::string& kit) {
+    const std::string code = blanked(kit, false);
+    struct Line {
+        int n;
+        std::string text;
+        std::string code;
+    };
+    std::vector<Line> lines;
+    int n = 0;
+    for (size_t b = 0; b <= kit.size();) {
+        size_t e = kit.find('\n', b);
+        if (e == std::string::npos) e = kit.size();
+        lines.push_back({++n, kit.substr(b, e - b), code.substr(b, e - b)});
+        if (e == kit.size()) break;
+        b = e + 1;
+    }
+    auto first = [&](const char* marker) {
+        for (size_t i = 0; i < lines.size(); ++i)
+            if (hydra::starts_with(lines[i].text, marker)) return static_cast<std::ptrdiff_t>(i);
+        return static_cast<std::ptrdiff_t>(-1);
+    };
+    const std::ptrdiff_t start = first(kTimingStart);
+    const std::ptrdiff_t end = first(kTimingEnd);
+    if (start < 0 || end <= start) return {"kit.ts has no in-game timing block"};
+    static const std::regex number(R"(\b\d+(?:\.\d+)?\b)", kRx);
+    std::vector<std::string> found;
+    bool unit_line = false;
+    for (std::ptrdiff_t i = start + 1; i < end; ++i) {
+        const Line& l = lines[static_cast<size_t>(i)];
+        const std::string c = hydra::trim(without_strings(l.code));
+        if (c == kUnitLine) {
+            unit_line = true;
+            continue;
+        }
+        for (std::sregex_iterator it(c.begin(), c.end(), number), stop; it != stop; ++it) {
+            const std::string token = (*it)[0].str();
+            if (token != "0")
+                found.push_back(kKitAgent + ":" + std::to_string(l.n) + ": holds the number " + token + ": " +
+                                hydra::trim(l.text));
+        }
+    }
+    if (!unit_line) found.push_back("the in-game timing block lacks " + kUnitLine);
+    return found;
+}
+
+// The class gamemanager.ts names GameManager by, or "" when it names none.
+std::string game_manager_class(const std::string& gamemanager) {
+    static const std::regex rx(R"(const\s+CLASS_NAME\s*=\s*"([^"]+)")", kRx);
+    std::smatch m;
+    return std::regex_search(gamemanager, m, rx) ? m[1].str() : std::string();
+}
+
+// Why kit.ts might hook GameManager.Update other than once: it looks Update
+// up other than once, or not on GAME_MANAGER; it places a hook at other than
+// one site; its list lacks Update; kit_methods.json (`data`) lists Update on
+// some class other than gamemanager.ts's GameManager; or it does not import
+// the scheduler.
+std::vector<std::string> update_hook_findings(const std::string& kit, const std::string& gamemanager,
+                                              const nlohmann::json& data) {
+    std::vector<std::string> found;
+    const std::string code = blanked(kit, false);
+    static const std::regex update_lookup(R"(\.\s*(?:method|tryMethod)\s*(?:<[^>]*>)?\s*\(\s*(["'])Update\1)", kRx);
+    const size_t lookups = count_of(code, update_lookup);
+    if (lookups != 1) found.push_back("kit.ts looks up Update " + std::to_string(lookups) + " times, expected once");
+    if (!has(code, ".class(GAME_MANAGER).method(\"Update\", 0)"))
+        found.push_back("kit.ts does not look up Update on GAME_MANAGER");
+    const size_t hooks = count_of(kit, "Interceptor.attach(");
+    if (hooks != 1) found.push_back("kit.ts holds " + std::to_string(hooks) + " Interceptor.attach( sites, expected 1");
+    const std::vector<std::string> listed = allowed_calls(kit);
+    if (std::find(listed.begin(), listed.end(), "Update") == listed.end())
+        found.push_back("Update is not in kit.ts's ALLOWED_CALLS");
+    const std::string klass = game_manager_class(gamemanager);
+    std::vector<std::string> classes;
+    for (const nlohmann::json& m : data.at("methods"))
+        if (m.at("name").get<std::string>() == "Update") classes.push_back(m.at("class").get<std::string>());
+    if (klass.empty() || classes != std::vector<std::string>{klass})
+        found.push_back("kit_methods.json does not list Update once, on gamemanager.ts's CLASS_NAME");
+    if (!has(code, "import { PressSchedule } from \"./press_schedule.js\";"))
+        found.push_back("kit.ts does not import PressSchedule from press_schedule.js");
+    return found;
+}
+
+// Why kit.ts's play case would wait for its schedule before replying: a
+// play case that does not reply with startPlay through settled, or a
+// startPlay that is async, awaits, sleeps or chains a promise.
+std::vector<std::string> play_waits_findings(const std::string& kit) {
+    std::vector<std::string> found;
+    static const std::regex play_case(
+        R"(case\s+"play"\s*:\s*return\s+settled\(\s*\(\)\s*=>\s*startPlay\(m\)\s*\)\s*;)", kRx);
+    if (!std::regex_search(blanked(kit, false), play_case))
+        found.push_back("the play case does not reply with settled(() => startPlay(m))");
+    static const std::regex async_start(R"(async\s+function\s+startPlay\b)", kRx);
+    if (std::regex_search(kit, async_start)) found.push_back("startPlay is async");
+    const std::string body = body_of(top_functions(kit), "startPlay");
+    if (body.empty()) {
+        found.push_back("no function startPlay");
+        return found;
+    }
+    for (const std::string word : {"await", "sleep(", ".then(", "Promise"})
+        if (has(body, word)) found.push_back("startPlay holds " + word);
+    return found;
+}
+
+// Every place a play can stop that does not reach unhook: a function that
+// steps or stops the scheduler without applyStep, an applyStep that does not
+// call endPlay, an endPlay, teardown or frameProbe that does not call unhook,
+// an unhook that does not detach and write the lift, and a detach or a hook
+// placed anywhere else. What a function must call is read from its code with
+// comments blanked; what it must not hold is read from its whole text.
+std::vector<std::string> stop_path_findings(const std::string& kit) {
+    const std::map<std::string, TopFunction> fns = top_functions(kit);
+    const std::map<std::string, TopFunction> code = top_functions(blanked(kit, false));
+    std::vector<std::string> found;
+    std::string inside;
+    for (const auto& [name, fn] : fns) {
+        const std::string& body = fn.text;
+        inside += body;
+        const bool stops = has(body, "schedule.step(") || has(body, "schedule.stop(");
+        if (stops && name != "applyStep" && !has(body_of(code, name), "applyStep("))
+            found.push_back(name + " steps or stops the scheduler without applyStep");
+        if (has(body, ".detach()") && name != "unhook") found.push_back(name + " detaches a hook outside unhook");
+        if (has(body, "Interceptor.attach(") && name != "placeHook")
+            found.push_back(name + " places a hook outside placeHook");
+    }
+    for (const auto& [name, needs] : std::vector<std::pair<std::string, std::string>>{
+             {"applyStep", "endPlay("}, {"endPlay", "unhook("}, {"teardown", "unhook("}, {"frameProbe", "unhook("},
+             {"unhook", ".detach()"}, {"unhook", "write(kit, pads, true)"}}) {
+        if (!has(body_of(code, name), needs)) found.push_back(name + " does not call " + needs);
+    }
+    if (count_of(kit, ".detach()") != count_of(inside, ".detach()"))
+        found.push_back("a detach sits outside every function");
+    return found;
+}
+
+// ------------------------------------------------- destroyed Unity objects
+// One owner for "is this Unity object destroyed": gamemanager.ts, which
+// names the native object field and exports isDestroyed. menu.ts and kit.ts
+// import it, and kit.ts's engine walk tests each player with it.
+
+// The field gamemanager.ts reads to tell a destroyed object, or "".
+std::string native_object_field(const std::string& gamemanager) {
+    static const std::regex rx(R"(NATIVE_OBJECT_FIELD\s*=\s*"([^"]+)")", kRx);
+    std::smatch m;
+    return std::regex_search(gamemanager, m, rx) ? m[1].str() : std::string();
+}
+
+// Every agent other than gamemanager.ts that names the native object field,
+// as "<file>:<line>: ...", and each missing piece of the one owner.
+std::vector<std::string> destroyed_skip_findings(const std::vector<Agent>& all) {
+    const std::string& gm = agent_named(all, kGameManagerAgent).text;
+    const std::string field = native_object_field(gm);
+    if (field.empty()) return {"gamemanager.ts names no NATIVE_OBJECT_FIELD"};
+    std::vector<std::string> found;
+    for (const Agent& a : all) {
+        if (a.name == kGameManagerAgent) continue;
+        for (size_t at = a.text.find(field); at != std::string::npos; at = a.text.find(field, at + field.size())) {
+            const int n = line_number(a.text, at);
+            found.push_back(a.name + ":" + std::to_string(n) + ": names " + field + ", which only " +
+                            kGameManagerAgent + " may: " + line_at(a.text, n));
+        }
+    }
+    if (!has(blanked(gm, false), "export function isDestroyed("))
+        found.push_back("gamemanager.ts does not export isDestroyed");
+    static const std::regex import_rx(R"((?:^|\n)import\s*\{[^}]*\bisDestroyed\b[^}]*\}\s*from\s*"\./gamemanager\.js")",
+                                      kRx);
+    for (const std::string& name : {kMenuAgent, kKitAgent})
+        if (!std::regex_search(blanked(agent_named(all, name).text, false), import_rx))
+            found.push_back(name + " does not import isDestroyed from gamemanager.js");
+    const std::string walk = body_of(top_functions(blanked(agent_named(all, kKitAgent).text, false)), "engineByPath");
+    if (!has(walk, "isDestroyed("))
+        found.push_back("kit.ts's engineByPath does not test its players with isDestroyed");
+    return found;
+}
+
+// The objects state.ts's readState returns, each as (its line, its text).
+std::vector<std::pair<int, std::string>> read_state_replies(const std::string& state) {
+    const std::map<std::string, TopFunction> fns = top_functions(blanked(state, false));
+    const auto it = fns.find("readState");
+    REQUIRE_MESSAGE(it != fns.end(), "state.ts has no function readState");
+    const std::string& body = it->second.text;
+    static const std::regex ret(R"(\breturn\s*\{)", kRx);
+    std::vector<std::pair<int, std::string>> out;
+    for (std::sregex_iterator m(body.begin(), body.end(), ret), end; m != end; ++m) {
+        const size_t open = static_cast<size_t>(m->position(0) + m->length(0)) - 1;
+        out.push_back({line_number(state, it->second.begin + static_cast<size_t>(m->position(0))),
+                       body.substr(open, close_of(body, open, '{', '}') - open)});
+    }
+    return out;
+}
+
+// Every object readState returns that holds no `destroyed` key, written out
+// or as a shorthand, as "state.ts:<line>: ...".
+std::vector<std::string> state_reply_findings(const std::string& state) {
+    static const std::regex key(R"([{,]\s*destroyed\s*[:,}])", kRx);
+    std::vector<std::string> found;
+    for (const auto& [n, reply] : read_state_replies(state))
+        if (!std::regex_search(reply, key))
+            found.push_back(kStateAgent + ":" + std::to_string(n) + ": readState returns no destroyed count: " +
+                            line_at(state, n));
+    return found;
+}
+
+// --------------------------------------------------- the launch agent's patch
+// launch.ts changes the game's code only from its module observer: the
+// observer and the patch each appear once, the patch sits in one top-level
+// function, and that function is called from the observer's callback, from
+// its setImmediate branch, and from nowhere else.
+
+const std::string kObserver = "Process.attachModuleObserver(";
+const std::string kPatchCode = "Memory.patchCode(";
+
+std::vector<std::string> patch_findings(const std::string& text) {
+    std::vector<std::string> found;
+    for (const std::string& what : {kObserver, kPatchCode}) {
+        const size_t n = count_of(text, what);
+        if (n != 1) found.push_back(std::to_string(n) + " " + what + " sites, expected 1");
+    }
+    if (!found.empty()) return found;
+    std::vector<std::string> holders;
+    for (const auto& [name, fn] : top_functions(text))
+        if (has(fn.text, kPatchCode)) holders.push_back(name);
+    if (holders.size() != 1)
+        return {kPatchCode + " sits in " + std::to_string(holders.size()) + " top-level functions, expected 1"};
+    const std::string& patcher = holders.front();
+    const size_t observer_at = text.find(kObserver);
+    const size_t paren = observer_at + kObserver.size() - 1;
+    const std::string observer = text.substr(observer_at, close_of(text, paren, '(', ')') - observer_at);
+    const std::regex call("\\b" + patcher + "\\(", kRx);
+    const std::regex deferred("setImmediate\\(\\(\\)\\s*=>\\s*" + patcher + "\\(", kRx);
+    const size_t calls = count_of(text, call);
+    // The definition, the deferred call and the direct call.
+    if (calls != 3)
+        found.push_back(patcher + "( appears " + std::to_string(calls) +
+                        " times, expected its definition and the observer's two calls");
+    if (count_of(observer, call) != 2 || count_of(observer, deferred) != 1)
+        found.push_back("the observer's callback does not call " + patcher +
+                        " once directly and once through setImmediate");
+    return found;
+}
+
+// ------------------------------------------------- the launch agent's errors
+// The host fails a read on any reply that carries an `error` key, so
+// launch.ts builds one only inside a catch block, and launch_core.ts builds
+// none.
+
+const std::regex& error_key() {
+    static const std::regex rx(R"(\berror\s*:)", kRx);
+    return rx;
+}
+
+std::vector<std::string> error_key_findings(const std::string& launch, const std::string& core) {
+    std::vector<std::string> found;
+    const std::string code = blanked(launch, false);
+    static const std::regex catch_open(R"(\bcatch\s*\([^)]*\)\s*\{)", kRx);
+    std::vector<std::pair<size_t, size_t>> catches;
+    for (std::sregex_iterator m(code.begin(), code.end(), catch_open), end; m != end; ++m) {
+        const size_t open = static_cast<size_t>(m->position(0) + m->length(0)) - 1;
+        catches.push_back({open, close_of(code, open, '{', '}')});
+    }
+    for (std::sregex_iterator m(code.begin(), code.end(), error_key()), end; m != end; ++m) {
+        const size_t at = static_cast<size_t>(m->position(0));
+        if (std::none_of(catches.begin(), catches.end(), [&](const auto& c) { return c.first < at && at < c.second; })) {
+            const int n = line_number(launch, at);
+            found.push_back(kLaunchListed + ":" + std::to_string(n) + ": sends an error key outside a catch: " +
+                            line_at(launch, n));
+        }
+    }
+    const std::string core_code = blanked(core, false);
+    for (std::sregex_iterator m(core_code.begin(), core_code.end(), error_key()), end; m != end; ++m) {
+        const int n = line_number(core, static_cast<size_t>(m->position(0)));
+        found.push_back(kLaunchCore + ":" + std::to_string(n) + ": builds an error key: " + line_at(core, n));
+    }
+    return found;
+}
+
+// ----------------------------------------------------- the agent build scripts
+// A watch build never exits, so it would run with no cap. Every agent no
+// other agent imports is one the loaders start, so each has one build
+// script, and no script builds anything else.
+
+std::vector<std::string> build_script_findings(const std::vector<Agent>& all, const nlohmann::json& package) {
+    static const std::regex import_rx(R"(from\s+"\./(\w+)\.js")", kRx);
+    std::set<std::string> imported;
+    for (const Agent& a : all)
+        for (std::sregex_iterator m(a.text.begin(), a.text.end(), import_rx), end; m != end; ++m)
+            imported.insert((*m)[1].str() + ".ts");
+    std::set<std::string> entries;
+    for (const Agent& a : all)
+        if (!imported.count(a.name)) entries.insert(a.name);
+    std::vector<std::string> found;
+    if (entries.empty()) found.push_back("every agent is imported by another, so no loader starts one");
+    static const std::regex ts_rx(R"(\b(\w+\.ts)\b)", kRx);
+    std::map<std::string, int> built;
+    const nlohmann::json& scripts = package.at("scripts");
+    for (auto it = scripts.begin(); it != scripts.end(); ++it) {
+        const std::string script = it.key();
+        const std::string command = it.value().get<std::string>();
+        for (std::sregex_iterator m(command.begin(), command.end(), ts_rx), end; m != end; ++m) {
+            const std::string ts = (*m)[1].str();
+            ++built[ts];
+            if (!entries.count(ts)) found.push_back(script + " builds " + ts + ", which another agent imports");
+        }
+        std::istringstream words(command);
+        for (std::string w; words >> w;)
+            if (w == "-w" || w == "--watch") found.push_back(script + " never ends: it runs " + w);
+    }
+    for (const std::string& e : entries) {
+        const int n = built.count(e) ? built.at(e) : 0;
+        if (n != 1) found.push_back(e + " is built by " + std::to_string(n) + " scripts, expected 1");
+    }
+    return found;
+}
+
+// The findings one to a line, for a failed check's message.
+std::string joined(const std::vector<std::string>& found) {
+    std::string out;
+    for (const std::string& f : found) out += f + "\n";
+    return out;
+}
+
+std::string package_json_text() {
+    return hydra::read_file_text((sourcetree::root() / fs::u8path(kPackageJson)).u8string());
+}
+
+}  // namespace
+
+TEST_CASE("ch agents: kit.ts hooks GameManager.Update once") {
+    const std::vector<Agent> all = agents();
+    const std::string& kit = agent_named(all, kKitAgent).text;
+    const std::string& gm = agent_named(all, kGameManagerAgent).text;
+    REQUIRE_FALSE(game_manager_class(gm).empty());
+    no_findings(update_hook_findings(kit, gm, kit_methods()));
+}
+
+TEST_CASE("ch agents: the Update-hook check catches a second hook added to kit.ts") {
+    const std::vector<Agent> all = agents();
+    const std::string& kit = agent_named(all, kKitAgent).text;
+    const std::string& gm = agent_named(all, kGameManagerAgent).text;
+    const nlohmann::json data = kit_methods();
+    REQUIRE(update_hook_findings(kit, gm, data).empty());
+    for (const std::string bad : {"const again = Il2Cpp.domain.assembly(GAME).image.class(GAME_MANAGER).method(\"Update\", 0);",
+                                  "keep(Interceptor.attach(ptr(1), {}));"}) {
+        CAPTURE(bad);
+        const std::vector<std::string> f = update_hook_findings(appended(kit, bad).first, gm, data);
+        INFO(joined(f));
+        CHECK(f.size() == 1);
+    }
+}
+
+TEST_CASE("ch agents: kit.ts's play holds no number of its own") {
+    no_findings(own_number_findings(agent_named(agents(), kKitAgent).text));
+}
+
+TEST_CASE("ch agents: the number check catches a number added to kit.ts's play") {
+    // One real kit.ts line from outside the block put into it: setup's
+    // LoadMap lookup, which names its parameter count.
+    const std::string kit = agent_named(agents(), kKitAgent).text;
+    REQUIRE(own_number_findings(kit).empty());
+    const size_t at = kit.find(".method(\"LoadMap\"");
+    REQUIRE(at != std::string::npos);
+    const std::string added = line_at(kit, line_number(kit, at));
+    const auto [text, n] = added_after(kit, kUnitLine, added);
+    const std::vector<std::string> f = own_number_findings(text);
+    INFO(joined(f));
+    REQUIRE(f.size() == 1);
+    CHECK(hydra::starts_with(f[0], kKitAgent + ":" + std::to_string(n) + ": holds the number "));
+    CHECK(hydra::ends_with(f[0], ": " + added));
+}
+
+TEST_CASE("ch agents: kit.ts's play replies without waiting") {
+    no_findings(play_waits_findings(agent_named(agents(), kKitAgent).text));
+}
+
+TEST_CASE("ch agents: the wait check catches a wait added to kit.ts's play") {
+    const std::string kit = agent_named(agents(), kKitAgent).text;
+    REQUIRE(play_waits_findings(kit).empty());
+    // Each line goes into startPlay, just after it arms the stall timer.
+    for (const auto& c : std::vector<std::pair<std::string, std::string>>{
+             {"    void sleep(stallMs);", "startPlay holds sleep("},
+             {"    await nothing;", "startPlay holds await"},
+             {"    nothing.then(() => {});", "startPlay holds .then("}}) {
+        const std::string& bad = c.first;
+        const std::string& finding = c.second;
+        CAPTURE(bad);
+        CHECK(play_waits_findings(added_after(kit, "    armStallTimer(p, stallMs);", bad).first) ==
+              std::vector<std::string>{finding});
+    }
+}
+
+TEST_CASE("ch agents: every way kit.ts's play stops takes the hook out") {
+    no_findings(stop_path_findings(agent_named(agents(), kKitAgent).text));
+}
+
+TEST_CASE("ch agents: the stop check catches a stop that skips unhook, added to kit.ts") {
+    const std::string kit = agent_named(agents(), kKitAgent).text;
+    REQUIRE(stop_path_findings(kit).empty());
+    const std::string status = "function status(m: Message) {";
+    CHECK(stop_path_findings(added_after(kit, status, "    play?.schedule.stop(Date.now());").first) ==
+          std::vector<std::string>{"status steps or stops the scheduler without applyStep"});
+    CHECK(stop_path_findings(added_after(kit, status, "    Interceptor.attach(ptr(1), {});").first) ==
+          std::vector<std::string>{"status places a hook outside placeHook"});
+    CHECK(stop_path_findings(added_after(kit, "function endPlay(", "    hook?.detach();").first) ==
+          std::vector<std::string>{"endPlay detaches a hook outside unhook"});
+    CHECK(stop_path_findings(appended(kit, "hook?.detach();").first) ==
+          std::vector<std::string>{"a detach sits outside every function"});
+}
+
+TEST_CASE("ch agents: only gamemanager.ts names the native object field, and the walks skip destroyed objects") {
+    no_findings(destroyed_skip_findings(agents()));
+}
+
+TEST_CASE("ch agents: the destroyed check catches the native object field named in a second agent") {
+    std::vector<Agent> all = agents();
+    REQUIRE(destroyed_skip_findings(all).empty());
+    const std::string field = native_object_field(agent_named(all, kGameManagerAgent).text);
+    const auto [texts, n] = with_line(all, kStateAgent, "const raw = gm.field(\"" + field + "\").value;");
+    const std::vector<std::string> f = destroyed_skip_findings(texts);
+    INFO(joined(f));
+    REQUIRE(f.size() == 1);
+    CHECK(hydra::starts_with(f[0], kStateAgent + ":" + std::to_string(n) + ": names " + field));
+}
+
+TEST_CASE("ch agents: state.ts sends the destroyed count in both its replies") {
+    const std::string state = agent_named(agents(), kStateAgent).text;
+    // One reply when a live GameManager is found, one when none is.
+    CHECK(read_state_replies(state).size() == 2);
+    const std::map<std::string, TopFunction> fns = top_functions(blanked(state, false));
+    CHECK(has(body_of(fns, "readState"), "lookUpGameManager()"));
+    no_findings(state_reply_findings(state));
+}
+
+TEST_CASE("ch agents: the reply check catches a reply with no destroyed count, added to state.ts") {
+    const std::string state = agent_named(agents(), kStateAgent).text;
+    REQUIRE(state_reply_findings(state).empty());
+    const auto [text, n] =
+        added_after(state, "    const speed = songSpeedBlock();", "    if (speed === null) return { found: false, menu };");
+    const std::vector<std::string> f = state_reply_findings(text);
+    INFO(joined(f));
+    REQUIRE(f.size() == 1);
+    CHECK(hydra::starts_with(f[0], kStateAgent + ":" + std::to_string(n) + ": "));
+}
+
+TEST_CASE("ch agents: launch.ts patches the game only from its module observer") {
+    no_findings(patch_findings(agent_named(agents(), kLaunchListed).text));
+}
+
+TEST_CASE("ch agents: the patch check catches a patch outside the observer, added to launch.ts") {
+    const std::string good = agent_named(agents(), kLaunchListed).text;
+    REQUIRE(patch_findings(good).empty());
+    const std::string calls = "patchModule( appears 4 times, expected its definition and the observer's two calls";
+    for (const auto& c : std::vector<std::pair<std::string, std::string>>{
+             {"Memory.patchCode(p, 1, () => {});", "2 Memory.patchCode( sites, expected 1"},
+             {"Process.attachModuleObserver({});", "2 Process.attachModuleObserver( sites, expected 1"},
+             {"patchModule(armed!, Process.getModuleByName(\"x\"));", calls}}) {
+        const std::string& bad = c.first;
+        const std::string& finding = c.second;
+        CAPTURE(bad);
+        CHECK(patch_findings(appended(good, bad).first) == std::vector<std::string>{finding});
+    }
+    // With the deferred branch gone, the observer calls the patch once.
+    const std::string deferred = "setImmediate(() => patchModule(patch, module, speed, hold));";
+    REQUIRE(count_of(good, deferred) == 1);
+    std::string none = good;
+    none.replace(none.find(deferred), deferred.size(), "return;");
+    CHECK(patch_findings(none) ==
+          std::vector<std::string>{
+              "patchModule( appears 2 times, expected its definition and the observer's two calls",
+              "the observer's callback does not call patchModule once directly and once through setImmediate"});
+}
+
+TEST_CASE("ch agents: launch.ts sends an error key only for a fault") {
+    const std::vector<Agent> all = agents();
+    const std::string& launch = agent_named(all, kLaunchListed).text;
+    // launch.ts does send one, so the check has a site to read.
+    CHECK(count_of(blanked(launch, false), error_key()) > 0);
+    no_findings(error_key_findings(launch, agent_named(all, kLaunchCore).text));
+}
+
+TEST_CASE("ch agents: the error-key check catches an error key sent with no fault") {
+    const std::vector<Agent> all = agents();
+    const std::string& launch = agent_named(all, kLaunchListed).text;
+    const std::string& core = agent_named(all, kLaunchCore).text;
+    REQUIRE(error_key_findings(launch, core).empty());
+    {
+        const auto [text, n] = appended(launch, "send({ type: \"status\", error: \"no fault\" });");
+        const std::vector<std::string> f = error_key_findings(text, core);
+        INFO(joined(f));
+        REQUIRE(f.size() == 1);
+        CHECK(hydra::starts_with(f[0], kLaunchListed + ":" + std::to_string(n) + ": sends an error key outside a catch"));
+    }
+    {
+        const auto [text, n] = appended(core, "const reply = { error: \"no fault\" };");
+        const std::vector<std::string> f = error_key_findings(launch, text);
+        INFO(joined(f));
+        REQUIRE(f.size() == 1);
+        CHECK(hydra::starts_with(f[0], kLaunchCore + ":" + std::to_string(n) + ": builds an error key"));
+    }
+}
+
+TEST_CASE("ch agents: the agent build scripts end by themselves") {
+    no_findings(build_script_findings(agents(), nlohmann::json::parse(package_json_text())));
+}
+
+TEST_CASE("ch agents: the build-script check catches a watch build and a build of an imported agent") {
+    const std::vector<Agent> all = agents();
+    const std::string package = package_json_text();
+    REQUIRE(build_script_findings(all, nlohmann::json::parse(package)).empty());
+    // menu.ts is imported by state.ts, so no script may build it.
+    for (const auto& c : std::vector<std::pair<std::string, std::string>>{
+             {"        \"watch\": \"frida-compile --watch\",", "watch never ends: it runs --watch"},
+             {"        \"build:menu\": \"frida-compile -o menu.js menu.ts\",",
+              "build:menu builds menu.ts, which another agent imports"}}) {
+        const std::string& bad = c.first;
+        const std::string& finding = c.second;
+        CAPTURE(bad);
+        const std::string text = added_after(package, "\"scripts\": {", bad).first;
+        CHECK(build_script_findings(all, nlohmann::json::parse(text)) == std::vector<std::string>{finding});
+    }
 }
