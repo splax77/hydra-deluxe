@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/count_words.h"
 #include "launch.h"
 #include "waits.h"
 
@@ -90,7 +91,7 @@ std::string ForegroundWatch::line() const {
         n = state_->count;
         times = state_->game_times;
     }
-    std::string text = "foreground went to the game " + std::to_string(n) + (n == 1 ? " time" : " times");
+    std::string text = "foreground went to the game " + hydra::counted(static_cast<int64_t>(n), "time", "times");
     if (running()) text += " so far";
     if (!times.empty()) {
         text += "\nforeground went to the game at (since the watch started): ";

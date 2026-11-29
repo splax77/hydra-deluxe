@@ -954,8 +954,8 @@
     },
     {
       "question": "How is a count written next to its noun?",
-      "owner": "counted (and has_have, for the verb after it) in src/core/model.cpp",
-      "owner_file": "src/core/model.cpp",
+      "owner": "counted (and has_have, for the verb after it) in src/platform/core/count_words.cpp",
+      "owner_file": "src/platform/core/count_words.cpp",
       "owner_symbol": "counted",
       "date": "2026-10-04",
       "decision": "D48, Q12 (audit finding 14; phase 3 task O1; M_D review finding 4)",
@@ -978,12 +978,12 @@
       ],
       "owner_lines": [
         {
-          "file": "src/core/model.cpp",
+          "file": "src/platform/core/count_words.cpp",
           "line_text": "return group_thousands(n) + \" \" + (n == 1 ? one : many);",
           "why": "counted, the owner"
         },
         {
-          "file": "src/core/model.cpp",
+          "file": "src/platform/core/count_words.cpp",
           "line_text": "return n == 1 ? \"has\" : \"have\";",
           "why": "has_have, the owner"
         }

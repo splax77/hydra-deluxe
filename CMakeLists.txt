@@ -337,6 +337,7 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 # these owners and still cannot see a chart (plan G4).
 add_library(hydra_platform STATIC
     src/platform/core/winstr.cpp
+    src/platform/core/count_words.cpp
     src/platform/core/error_kind.h
     src/platform/core/strutil.cpp
     src/platform/core/unknown_option.h

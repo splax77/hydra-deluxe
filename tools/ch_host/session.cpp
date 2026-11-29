@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "agent_stamp.h"
+#include "core/count_words.h"
 #include "core/winstr.h"
 
 namespace ch_host {
@@ -358,8 +359,8 @@ RunResult run_agent(const std::string& agent_path, const AttachTarget& target, c
                 seen = run.result.payloads.size();
             }
             if (was_cap) {
-                out(waited.cap_line() + " before the agent finished; " + std::to_string(seen) +
-                    (seen == 1 ? " message" : " messages") + " seen");
+                out(waited.cap_line() + " before the agent finished; " +
+                    hydra::counted(static_cast<int64_t>(seen), "message", "messages") + " seen");
             }
         }
     } catch (const std::exception& e) {

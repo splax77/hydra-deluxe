@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "agent_stamp.h"
+#include "core/count_words.h"
 #include "core/winstr.h"
 #include "game_memory.h"
 #include "kit_session.h"
@@ -147,7 +148,7 @@ std::shared_ptr<Play> g_play;
 bool running(const std::shared_ptr<Play>& p) { return p && p->running.load(); }
 
 std::string plural(std::size_t n, const char* one, const char* many) {
-    return std::to_string(n) + " " + (n == 1 ? one : many);
+    return hydra::counted(static_cast<int64_t>(n), one, many);
 }
 
 // A number as the Python's csv module wrote it: a JSON number as the agent
