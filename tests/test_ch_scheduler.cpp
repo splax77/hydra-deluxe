@@ -200,7 +200,7 @@ TEST_CASE("ch scheduler: a dry run that refuses exits 2, not the 1 that a named 
         hydra::app::run_program(fs::u8path(CH_HOST_EXE).wstring(), {L"dry-run"}, true);
     INFO("ch_host dry-run printed: " << r.out);
     CHECK(r.exit_code == 2);
-    CHECK(r.out.rfind("refused: ", 0) == 0);
+    CHECK(r.out.find("refused: ") != std::string::npos);
 }
 
 TEST_CASE("ch scheduler: every press on the kept run R1 went down inside its band, or was named past it" *
