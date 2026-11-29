@@ -52,7 +52,7 @@ Never run a full library test: no `hydra_batch --whole-library`, and no compare 
 
 If a timing test fails while the machine is busy, report it once. Do not rerun the suite to chase it.
 
-If your brief asks for a failing-first test, write it and hand it back; you cannot run it red, because that needs a build. The main session runs a test red only when a brief asks for it, and it passes the exact red line to the reviewer. Otherwise the reviewer reads the test and says what would make it fail.
+If your brief asks for a failing-first test, write it and hand it back. The reviewer reads the test and says what would make it fail.
 
 ## Builds
 
