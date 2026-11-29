@@ -1,0 +1,100 @@
+// The one reader and writer of Clone Hero's own files and its Rewired
+// registry key (Safety rules S1, S3 and S4 on docs/agents/clone-hero-mcp.md).
+//
+// No file in the game's folders is backed up, restored, moved or deleted.
+// The only file written is settings.ini, and only the value of one line of
+// its [game] section at a time. The registry key is exported into a backup
+// folder before a run and put back after it.
+//
+// Port of tools/ch_mcp/game_files.py (task NP-CH1-H1).
+
+#pragma once
+
+#include <functional>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace ch_host::game_files {
+
+// The game's names. Names, not numbers: run_limits.json holds the numbers.
+inline constexpr const char* kSettings = "settings.ini";
+inline constexpr const char* kScorestats = "scorestats.json";
+inline constexpr const char* kGameSection = "game";
+inline constexpr const char* kVideoSection = "video";
+inline constexpr const char* kPauseOnFocusLost = "pause_on_focus_lost";
+inline constexpr const char* kPauseOnFocusLostRunValue = "0";
+inline constexpr const char* kFrameMultiplier = "simulated_frame_multiplier";
+inline constexpr const char* kFramerate = "framerate";
+inline constexpr const char* kVsync = "vsync";
+inline constexpr const char* kVsyncOff = "0";
+
+// Where Rewired saves the bindings. The key has a dot in "Inc.".
+inline constexpr const char* kRegistryKey = "HKCU\\Software\\srylain Inc.\\Clone Hero";
+inline constexpr const char* kRegistryBackup = "rewired.reg";
+inline constexpr const char* kRegistryCheckSuffix = ".check";
+inline constexpr const char* kAfterRunSuffix = ".after-run";
+inline constexpr const char* kRegistryLineName = "rewired registry";
+inline constexpr const char* kBackupPrefix = "backup-";
+inline constexpr const char* kBackupManifest = "backup.json";
+
+// No single `key = value` line for the key in the section.
+struct SettingNotFound : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+// The registry key could not be put back. `name` is its backup entry's name.
+struct RestoreError : std::runtime_error {
+    RestoreError(std::string entry, const std::string& error);
+    std::string name;
+};
+
+// The value of the one `key = value` line in [game], spacing stripped.
+// Throws SettingNotFound for none or several, std::runtime_error when the
+// file cannot be read.
+std::string get_game_setting(const std::string& path, const std::string& key);
+// The same for [video], but nullopt when the section has no such line.
+std::optional<std::string> get_video_setting(const std::string& path, const std::string& key);
+// Rewrite the value of the one `key = value` line in [game]. Every other byte
+// of the file stays as it was, the line's own spacing and ending included.
+void set_game_setting(const std::string& path, const std::string& key, const std::string& value);
+
+// Why ch_start refuses to set the multiplier to `value`, or nullopt. A value
+// outside the game's range (FRAME_MULTIPLIER_MIN and _MAX in run_limits.json),
+// a settings.ini with no multiplier line, and one whose vsync line does not
+// read kVsyncOff are refused. The file is only read.
+std::optional<std::string> frame_multiplier_refusal(const std::string& settings_path, long long value);
+
+// ch_start's one write to the game's files: settings.ini's pause line set to
+// its run value and, with `frame_multiplier`, the multiplier's line. Nothing
+// puts either back. Returns the reply's lines. A pause line that cannot be
+// set is a line, and the run goes on; a multiplier line that cannot be set
+// throws, so the launch stops rather than run at a multiplier nobody asked for.
+std::vector<std::string> set_run_settings(const std::string& documents_dir,
+                                          std::optional<long long> frame_multiplier);
+
+// Runs reg.exe with the arguments after the program name; throws
+// std::runtime_error naming the command when it exits non-zero, and when
+// REG_CAP_S (run_limits.json) passes first.
+using RegRunner = std::function<void(const std::vector<std::string>& args)>;
+void run_reg(const std::vector<std::string>& args);
+
+// Make a new dated folder under `backup_root`, export `key` into it as
+// kRegistryBackup and write the manifest. No file is copied. Throws on any
+// failure, so a failed backup stops the launch. Returns the folder.
+std::string backup(const std::string& backup_root, const std::string& key = kRegistryKey,
+                   const RegRunner& reg = run_reg);
+
+// Put back the key the manifest of `backup_dir` names, and return its one
+// line: "rewired registry: unchanged" or "rewired registry: restored".
+// Throws RestoreError named kRegistryBackup when the key still differs after
+// the import or reg.exe fails or passes its cap.
+std::vector<std::string> restore_registry(const std::string& backup_dir,
+                                          const RegRunner& reg = run_reg);
+
+// ch_stats' reply: every field of a stats copy as `name: value` lines in the
+// file's order, each player's record under its own heading.
+std::string stats_text(const std::string& path);
+
+}  // namespace ch_host::game_files

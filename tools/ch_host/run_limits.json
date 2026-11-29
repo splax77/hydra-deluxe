@@ -24,6 +24,48 @@
       "unit": "s",
       "what": "How often the front's wait on a forwarded call looks at whether the worker still runs. A forwarded call has no cap of its own.",
       "source": "Question 4 of docs/superpowers/plans/2026-11-06-ch-server-reload.md (removed; git show 6804353f:docs/superpowers/plans/2026-11-06-ch-server-reload.md). The user took its recommended side, no fixed cap and a 0.5 s look, on 2026-11-06 in session f1fabefd: \"Yes, take all nine\"."
+    },
+    "REG_CAP_S": {
+      "value": 30,
+      "unit": "s",
+      "what": "How long one reg.exe call (the Rewired key's export, delete or import) may take. A call that passes it fails like one that exits non-zero, so the backup stops the launch and the restore names rewired.reg.",
+      "source": "The user chose \"Cap at 30 s (Recommended)\" on 2026-10-31 at 02:12 UTC in session a5f17ca5 (docs/sessions/2026-10-31-a5f17ca5.md, line 24), on the question about the server running reg.exe to back up and restore the game's registry key."
+    },
+    "RECORDER_EXIT_CAP_S": {
+      "value": 2,
+      "unit": "s",
+      "what": "How long ch_stop waits for the machine recorder to exit after its stdin closes, and again after it is terminated.",
+      "source": "Question 18 of docs/superpowers/plans/2026-11-07-ch-run-timing.md (removed; git show 9c3fc9a2d^:docs/superpowers/plans/2026-11-07-ch-run-timing.md), recommended 2 s. The user approved the plan's decisions as written on 2026-11-07 in session 7d216054: \"yes to all create a handoff\"."
+    },
+    "FOREGROUND_POLL_S": {
+      "value": 0.1,
+      "unit": "s",
+      "what": "How often the foreground watch reads which window is in front, from ch_start to ch_stop.",
+      "source": "Question 4 of docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md (removed; git show 6804353f:docs/superpowers/plans/2026-10-30-ch-mcp-in-game-input.md, line 117). The user chose \"Every 0.1 s (Recommended)\" on 2026-10-30."
+    },
+    "LAUNCH_ATTACH_CAP_S": {
+      "value": 20,
+      "unit": "s",
+      "what": "How long a launch waits for the started process to be ready: the human launch's attach to the paused game, and the launch test's wait for its program's window.",
+      "source": "Question 1 of docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 7a9f5b1c1^:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md, line 132), recommended 20 s, answered by the user on 2026-10-31 (tools/ch_mcp/bot_run.py's LAUNCH_ATTACH_CAP_S)."
+    },
+    "FRAME_MULTIPLIER_MIN": {
+      "value": 1,
+      "unit": "count",
+      "what": "The smallest simulated_frame_multiplier ch_start sets; a smaller frame_multiplier is refused before anything runs.",
+      "source": "TM-61 on docs/clone-hero/03-timing.md: the game builds the simulated_frame_multiplier setting with minimum 1 and maximum 25."
+    },
+    "FRAME_MULTIPLIER_MAX": {
+      "value": 25,
+      "unit": "count",
+      "what": "The largest simulated_frame_multiplier ch_start sets; a larger frame_multiplier is refused before anything runs.",
+      "source": "TM-61 on docs/clone-hero/03-timing.md: the game builds the simulated_frame_multiplier setting with minimum 1 and maximum 25."
+    },
+    "LAUNCH_POLL_S": {
+      "value": 0.5,
+      "unit": "s",
+      "what": "How often a launch wait looks again at a state nothing wakes it for.",
+      "source": "Question 1 of docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md (removed; git show 7a9f5b1c1^:docs/superpowers/plans/2026-10-31-ch-mcp-direct-start.md, line 132): \"The poll is LAUNCH_POLL_S = 0.5\", answered by the user on 2026-10-31."
     }
   }
 }

@@ -1023,6 +1023,12 @@ target_include_directories(ch_host PRIVATE tools/ch_host third_party/json)
 target_link_libraries(ch_host PRIVATE hydra_platform hydra_mcp_protocol hydra_warnings
     "${FRIDA_DEVKIT_DIR}/frida-core.lib" setupapi)
 target_link_options(ch_host PRIVATE /NODEFAULTLIB:LIBCMT)
+target_sources(ch_host PRIVATE
+    tools/ch_host/game_files.cpp
+    tools/ch_host/launch.cpp
+    tools/ch_host/foreground.cpp
+    tools/ch_host/recorder_link.cpp
+)
 add_custom_command(TARGET ch_host POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json" "$<TARGET_FILE_DIR:ch_host>/run_limits.json")
@@ -1047,6 +1053,16 @@ target_compile_definitions(ch_host_tests PRIVATE
     CH_MCP_EXE="$<TARGET_FILE:ch_mcp>"
     CH_HOST_EXE="$<TARGET_FILE:ch_host>"
     CH_RUN_LIMITS_JSON="${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json"
+)
+# game_files.cpp's tool registration needs main.cpp, so CH_HOST_TESTS leaves
+# it out of the test build.
+target_sources(ch_host_tests PRIVATE
+    tools/ch_host/tests/test_game_files.cpp
+    tools/ch_host/game_files.cpp
+    tools/ch_host/launch.cpp
+)
+target_compile_definitions(ch_host_tests PRIVATE
+    CH_HOST_TESTS
 )
 add_custom_command(TARGET ch_host_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
