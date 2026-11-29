@@ -10,6 +10,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <string_view>
 
 #include "core/strutil.h"
 #include "core/winstr.h"
@@ -43,10 +44,34 @@ const char kGitShowStart[] = "`git show ";
 // The retired hook folder's name, beside the gates folder.
 const char kOldHooksFolder[] = "hooks";
 
+// Where the docs name a built program: the build folder and configuration
+// below the repo root, and a program's extension. The docs name programs
+// under no other build folder.
+const char kBuildOutputFolder[] = "build-cpp/Release/";
+const char kProgramExtension[] = ".exe";
+
+// The file at the repo root that says which programs the repo builds, and the
+// opening of a line in it that defines one.
+const char kCMakeFile[] = "CMakeLists.txt";
+const char kAddExecutable[] = "add_executable(";
+
 std::string slashes(std::string s) {
     for (char& c : s)
         if (c == '\\') c = '/';
     return s;
+}
+
+// The program a name gives as a build output, or empty when the name is not
+// one. A leading "./" is allowed; "\" and "/" count the same.
+std::string build_output_program(const std::string& name) {
+    std::string s = slashes(name);
+    if (hydra::starts_with(s, "./")) s = s.substr(2);
+    const std::string folder = kBuildOutputFolder;
+    const std::string ext = kProgramExtension;
+    if (!hydra::starts_with(s, folder) || !hydra::ends_with(s, ext)) return "";
+    if (s.size() <= folder.size() + ext.size()) return "";
+    const std::string program = s.substr(folder.size(), s.size() - folder.size() - ext.size());
+    return program.find('/') == std::string::npos ? program : "";
 }
 
 // A UTF-8 path as a std::filesystem path, through core/winstr.h's owner, and
@@ -198,6 +223,8 @@ std::optional<std::string> Judge::judge(const std::string& name, const std::stri
         const fs::path full = (wide_path(root) / wide_path(p)).lexically_normal();
         if (leads_as_written(wide_path(root), full)) return live(utf8_of(full));
     }
+    const std::string program = build_output_program(p);
+    if (!program.empty() && built_programs().count(program)) return std::nullopt;
     return broken(p);
 }
 
@@ -291,6 +318,28 @@ const std::vector<std::pair<std::string, std::string>>& Judge::index() {
         };
     walk(hooks_root_, "", true);
     return *index_;
+}
+
+const std::set<std::string>& Judge::built_programs() {
+    if (built_programs_) return *built_programs_;
+    built_programs_.emplace();
+    const std::string file = hydra::join_folder(places_.repo_root, kCMakeFile);
+    if (!hydra::file_exists_utf8(file)) return *built_programs_;
+    const std::string text = hydra::read_file_text(file);
+    const size_t open_len = sizeof(kAddExecutable) - 1;
+    for (std::string_view line : precheck::split_line_views(text)) {
+        const size_t b = line.find_first_not_of(" \t");
+        if (b == std::string_view::npos) continue;
+        line.remove_prefix(b);
+        if (line.substr(0, open_len) != kAddExecutable) continue;
+        line.remove_prefix(open_len);
+        // The name ends at a blank, a ")" or the line's end. A name given by
+        // a variable is not a program's own name, so it is left out.
+        const std::string_view program = line.substr(0, line.find_first_of(" \t)"));
+        if (!program.empty() && program.find('$') == std::string_view::npos)
+            built_programs_->insert(std::string(program));
+    }
+    return *built_programs_;
 }
 
 const std::set<std::string>& Judge::old_names() {

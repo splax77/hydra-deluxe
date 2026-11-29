@@ -57,7 +57,7 @@ A blind auditor is a finder for an audit of the tests that reads only the code. 
 
 `C:\Users\Patrick\Downloads\Hydra\hydra-test\build-cpp\Release\hydra_precheck.exe --repo C:\Users\Patrick\Downloads\Hydra\hydra-test --blind-copy <commit> C:\Users\Patrick\Downloads\Hydra\hydra-blind --preamble C:\Users\Patrick\.claude\gates\blind-preamble.md`
 
-The destination must be `C:\Users\Patrick\Downloads\Hydra\hydra-blind`. The hooks' blind check confines a blind auditor to that one folder (`BLIND_ROOT` in `C:\Users\Patrick\.claude\gates\blind.py`), so a copy written anywhere else is one the auditor cannot read. The folder must be missing or empty, or the command stops and writes nothing. The `--preamble` file becomes `BLIND-PREAMBLE.md` in the copy, the page the auditor reads first.
+The destination must be the `hydra-blind` folder that the command above names. The hooks' blind check confines a blind auditor to that one folder (`BLIND_ROOT` in `C:\Users\Patrick\.claude\gates\blind.py`), so a copy written anywhere else is one the auditor cannot read. The folder must be missing or empty, or the command stops and writes nothing. The `--preamble` file becomes `<copy>\BLIND-PREAMBLE.md`, the page the auditor reads first.
 
 ### 4. Verify
 
