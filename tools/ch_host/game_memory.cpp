@@ -4,6 +4,7 @@
 #include "json.hpp"
 #include "play_message.h"
 #include "run_limits.h"
+#include "table.h"
 
 #include <algorithm>
 #include <chrono>
@@ -23,48 +24,23 @@
 
 namespace ch_host {
 
-namespace {
-
-std::vector<std::string> split_tabs(const std::string& line) {
-    std::vector<std::string> cols;
-    std::string::size_type start = 0;
-    while (true) {
-        auto tab = line.find('\t', start);
-        cols.push_back(line.substr(start, tab - start));
-        if (tab == std::string::npos) break;
-        start = tab + 1;
-    }
-    return cols;
-}
-
-// The facts table's columns, as dump_facts.py --tsv writes a field row: the
-// build, the kind, the type's index, the type's name, the field's name, the
-// method RVA (empty for a field), the field offset and the constant name.
-constexpr std::size_t kColBuild = 0;
-constexpr std::size_t kColKind = 1;
-constexpr std::size_t kColOffset = 6;
-constexpr std::size_t kColName = 7;
-
-}  // namespace
-
 FieldOffsets FieldOffsets::load(const std::string& table_path, const std::string& build) {
-    std::ifstream in(hydra::os_path(std::filesystem::u8path(table_path)), std::ios::binary);
-    if (!in) throw GameMemoryError("cannot read the facts table " + table_path);
+    ch_facts::FactsTable table;
+    try {
+        table = ch_facts::read_table(table_path);
+    } catch (const std::exception& e) {
+        throw GameMemoryError(e.what());
+    }
     FieldOffsets result;
     result.build_ = build;
-    std::string line;
-    while (std::getline(in, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || line[0] == '#') continue;
-        auto cols = split_tabs(line);
-        if (cols.size() <= kColName) continue;
-        if (cols[kColBuild] != build || cols[kColKind] != "field") continue;
-        if (cols[kColName].empty() || cols[kColOffset].empty()) continue;
+    for (const ch_facts::TableRow& row : table.rows) {
+        if (row.build != build || row.kind != "field") continue;
+        if (row.cited.empty() || row.offset.empty()) continue;
         try {
-            result.offsets_[cols[kColName]] = std::stoull(cols[kColOffset], nullptr, 0);
+            result.offsets_[row.cited] = std::stoull(row.offset, nullptr, 0);
         } catch (const std::exception&) {
             throw GameMemoryError("the facts table " + table_path + " has an offset that is not a number for " +
-                                  cols[kColName] + ": " + cols[kColOffset]);
+                                  row.cited + ": " + row.offset);
         }
     }
     if (result.offsets_.empty())

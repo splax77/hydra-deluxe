@@ -39,6 +39,31 @@ struct TableResult {
 // lookups and in the build's names map) and every warning.
 TableResult build_table(const TableInputs& in);
 
+// One row of a facts table, each column's text as build_table writes it.
+struct TableRow {
+    std::string build;
+    std::string kind;  // "class", "field", "method" and the rest build_table writes
+    std::string typedef_index;
+    std::string cls;
+    std::string member;
+    std::string rva;
+    std::string offset;
+    std::string cited;
+};
+
+// A facts table read back: the version its header comment names (empty when
+// it names none) and its rows, for every build it holds, in file order.
+struct FactsTable {
+    std::string version;
+    std::vector<TableRow> rows;
+};
+
+// The facts table at `path`, the one reader of the file build_table writes.
+// Throws FactsError naming the file when it cannot be read, when its first
+// line that is not a comment is not the column line build_table writes, or
+// when a row has a different number of columns.
+FactsTable read_table(const std::string& path);
+
 // The top-level `NAME = <int>` lines of constants.py, in file order, with
 // their line numbers.
 struct Constant {

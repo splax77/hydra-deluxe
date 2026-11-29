@@ -29,6 +29,7 @@
 #include "game_memory.h"
 #include "read_tools.h"
 #include "run_state.h"
+#include "table.h"
 #include "tools.h"
 #include "waits.h"
 
@@ -415,26 +416,6 @@ std::vector<std::string> TraceRun::lines() const {
 
 namespace {
 
-std::vector<std::string> tab_columns(const std::string& line) {
-    std::vector<std::string> cols;
-    std::string::size_type start = 0;
-    while (true) {
-        const auto tab = line.find('\t', start);
-        cols.push_back(line.substr(start, tab - start));
-        if (tab == std::string::npos) break;
-        start = tab + 1;
-    }
-    return cols;
-}
-
-// Where the column named `name` sits in the facts table's header line.
-// Throws std::runtime_error naming the table when the header lacks it.
-std::size_t column_of(const std::vector<std::string>& header, const std::string& name, const std::string& table) {
-    const auto at = std::find(header.begin(), header.end(), name);
-    if (at == header.end()) throw std::runtime_error("the facts table " + table + " has no " + name + " column");
-    return static_cast<std::size_t>(at - header.begin());
-}
-
 // A number as Python's f"{v:g}" writes it.
 std::string g_text(double v) {
     std::ostringstream s;
@@ -467,36 +448,12 @@ std::string fixed1(double v, bool sign) {
 }  // namespace
 
 CitedMethod cited_method(const std::string& table_path, const std::string& build, const std::string& name) {
-    std::string text;
-    try {
-        text = hydra::read_file_text(table_path);
-    } catch (const std::exception& e) {
-        throw std::runtime_error("cannot read the facts table " + table_path + ": " + e.what());
-    }
-    std::istringstream in(text);
-    std::string line;
+    const ch_facts::FactsTable table = ch_facts::read_table(table_path);
     std::vector<CitedMethod> found;
-    // The first line that is not a comment names the columns.
-    std::optional<std::vector<std::string>> header;
-    std::size_t col_build = 0, col_kind = 0, col_typedef = 0, col_rva = 0, col_cited = 0, needed = 0;
-    while (std::getline(in, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || line[0] == '#') continue;
-        const std::vector<std::string> cols = tab_columns(line);
-        if (!header) {
-            header = cols;
-            col_build = column_of(cols, "build", table_path);
-            col_kind = column_of(cols, "kind", table_path);
-            col_typedef = column_of(cols, "typedef_index", table_path);
-            col_rva = column_of(cols, "rva", table_path);
-            col_cited = column_of(cols, "cited", table_path);
-            needed = std::max({col_build, col_kind, col_typedef, col_rva, col_cited});
-            continue;
-        }
-        if (cols.size() <= needed) continue;
-        if (cols[col_build] != build || cols[col_kind] != "method" || cols[col_cited] != name) continue;
+    for (const ch_facts::TableRow& row : table.rows) {
+        if (row.build != build || row.kind != "method" || row.cited != name) continue;
         try {
-            found.push_back(CitedMethod{std::stoll(cols[col_typedef]), std::stoll(cols[col_rva], nullptr, 0)});
+            found.push_back(CitedMethod{std::stoll(row.typedef_index), std::stoll(row.rva, nullptr, 0)});
         } catch (const std::exception&) {
             throw std::runtime_error("the facts table " + table_path + " has a method row for " + name +
                                      " whose type index or RVA is not a number");

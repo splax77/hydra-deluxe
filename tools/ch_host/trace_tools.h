@@ -155,8 +155,9 @@ struct CitedMethod {
 };
 
 // The method row of `table_path` that `build` cites under `name` (the
-// table's `cited` column; its header line names the columns). Throws std::runtime_error naming the table and the
-// name when it cannot be read, holds no such row, or holds more than one.
+// table's `cited` column), read through ch_facts::read_table. Throws
+// std::runtime_error naming the table and the name when it cannot be read,
+// holds no such row, or holds more than one.
 CitedMethod cited_method(const std::string& table_path, const std::string& build, const std::string& name);
 
 // The facts table names of the methods a note trace hooks: the Python's

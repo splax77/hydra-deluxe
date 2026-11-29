@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
@@ -17,6 +18,8 @@
 #include "game_memory.h"
 #include "json.hpp"
 #include "read_tools.h"
+#include "table.h"
+#include "trace_tools.h"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -39,18 +42,6 @@ std::vector<json> payloads(const std::string& path) {
 }
 
 std::string kept_r1(const char* name) { return std::string(CH_KEPT_RUN) + "/" + name; }
-
-// The version the facts table's own header names ("# version: <v>").
-std::string table_version(const std::string& path) {
-    std::ifstream in(hydra::os_path(fs::u8path(path)), std::ios::binary);
-    std::string line;
-    const std::string prefix = "# version: ";
-    while (std::getline(in, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.rfind(prefix, 0) == 0) return line.substr(prefix.size());
-    }
-    return "";
-}
 
 }  // namespace
 
@@ -90,7 +81,7 @@ TEST_CASE("every kept state read under testdata/ch_runs gets one of the state wo
 
 TEST_CASE("the installed build's facts table is found by the build number of the version it names") {
     const std::string table = std::string(CH_FACTS_DIR) + "/facts-6142.tsv";
-    const std::string version = table_version(table);
+    const std::string version = ch_facts::read_table(table).version;
     REQUIRE(!version.empty());
     const std::string build = ch_facts::build_number(version);
     CHECK(build == "6142");
@@ -123,6 +114,45 @@ TEST_CASE("the engine search's window fields sit side by side in build 6142's fa
     CHECK(offsets.at("OFF_FRONT_WINDOW") - offsets.at("OFF_BACK_WINDOW") == sizeof(double));
     CHECK_NOTHROW(offsets.at("OFF_TOTAL_WINDOW"));
     CHECK_NOTHROW(offsets.at("OFF_SONG_CLOCK"));
+}
+
+TEST_CASE("FieldOffsets holds each field row the one table reader reads for the build, at that row's offset") {
+    const std::string path = std::string(CH_FACTS_DIR) + "/facts-6142.tsv";
+    const ch_facts::FactsTable table = ch_facts::read_table(path);
+    const ch_host::FieldOffsets offsets = ch_host::FieldOffsets::load(path, "6142");
+    std::size_t fields = 0;
+    for (const ch_facts::TableRow& row : table.rows) {
+        if (row.build != "6142" || row.kind != "field" || row.cited.empty()) continue;
+        INFO(row.cited);
+        CHECK(offsets.at(row.cited) == std::stoull(row.offset, nullptr, 16));
+        ++fields;
+    }
+    CHECK(fields > 0);
+}
+
+TEST_CASE("a facts table whose column line is not the one ch_facts writes is refused by both of its users") {
+    // The real 6142 table with its column line's last two names swapped.
+    const std::string real = std::string(CH_FACTS_DIR) + "/facts-6142.tsv";
+    std::ifstream in(hydra::os_path(fs::u8path(real)), std::ios::binary);
+    REQUIRE(in);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string columns = "\trva\toffset\tcited";
+    const auto at = text.find(columns);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, columns.size(), "\trva\tcited\toffset");
+    const fs::path bad = fs::temp_directory_path() / "hydra_ch_host_test_bad_columns.tsv";
+    {
+        std::ofstream out(bad, std::ios::binary);
+        out << text;
+    }
+    CHECK_THROWS_AS(ch_host::FieldOffsets::load(bad.u8string(), "6142"), ch_host::GameMemoryError);
+    try {
+        ch_host::trace::cited_method(bad.u8string(), "6142", "RVA_DRUMS_ENGINE_CTOR");
+        FAIL("a table with the wrong column line was read");
+    } catch (const std::runtime_error& e) {
+        CHECK(std::string(e.what()).find("column line") != std::string::npos);
+    }
+    fs::remove(bad);
 }
 
 TEST_CASE("the clock object walk's fields are in build 6142's facts table") {

@@ -886,6 +886,35 @@ TableResult build_table(const TableInputs& in) {
     return out;
 }
 
+FactsTable read_table(const std::string& path) {
+    const std::string version_prefix = "# version: ";
+    const std::vector<std::string> columns = split_on(kTableColumns, '\t');
+    FactsTable out;
+    bool header = false;
+    for (const std::string& line : split_lines(universal_newlines(read_file(path)))) {
+        if (line.empty()) continue;
+        if (line[0] == '#') {
+            if (!header && out.version.empty() && starts_with(line, version_prefix))
+                out.version = line.substr(version_prefix.size());
+            continue;
+        }
+        const std::vector<std::string> cols = split_on(line, '\t');
+        if (!header) {
+            if (cols != columns)
+                throw FactsError("the facts table " + path + " does not start with the column line " +
+                                 py_repr(kTableColumns));
+            header = true;
+            continue;
+        }
+        if (cols.size() != columns.size())
+            throw FactsError("the facts table " + path + " has a row with " + std::to_string(cols.size()) +
+                             " columns, not " + std::to_string(columns.size()) + ": " + py_repr(line));
+        out.rows.push_back({cols[0], cols[1], cols[2], cols[3], cols[4], cols[5], cols[6], cols[7]});
+    }
+    if (!header) throw FactsError("the facts table " + path + " has no column line");
+    return out;
+}
+
 std::string line_diff(const std::string& old_text, const std::string& new_text, const std::string& old_name,
                       const std::string& new_name) {
     if (old_text == new_text) return "";
