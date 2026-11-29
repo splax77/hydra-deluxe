@@ -19,6 +19,7 @@ using nlohmann::json;
 
 const char* const kRemake = "make the file again with hydra_replay schedule";
 const char* const kSkipFill = "skip_fill";
+const char* const kDynamicGhost = "ghost";  // the gem dynamic hydra_replay writes for a ghost
 
 // One object of a schedule file, read by key. A missing key is refused,
 // naming the file, the object and the key, and is never read with a default
@@ -351,6 +352,13 @@ json entry_fields(const PlanPress& p) {
     return e;
 }
 
+bool holds_ghost(const std::vector<PlanPress>& plan) {
+    for (const PlanPress& press : plan)
+        for (const std::string& d : press.dynamics)
+            if (d == kDynamicGhost) return true;
+    return false;
+}
+
 double pad_axis(const json& facts, const std::string& dynamic, std::optional<int> threshold) {
     const int top = kit_fact(facts, "TOP_VELOCITY").get<int>();
     int velocity = 0;
@@ -358,7 +366,7 @@ double pad_axis(const json& facts, const std::string& dynamic, std::optional<int
         velocity = top;
     } else if (dynamic == "none") {
         velocity = kit_fact(facts, "PLAIN_VELOCITY").get<int>();
-    } else if (dynamic == "ghost") {
+    } else if (dynamic == kDynamicGhost) {
         const int below = kit_fact(facts, "GHOST_VELOCITY_BELOW_THRESHOLD").get<int>();
         if (!threshold)
             throw PlayRefused("no ghost press is possible: the engine's dynamics threshold (OFF_DYN_THRESHOLD) "

@@ -32,8 +32,11 @@
 #include <vector>
 
 #include "core/winstr.h"
+#include "game_memory.h"
 #include "kit_session.h"
 #include "play_message.h"
+#include "play_tools.h"
+#include "read_tools.h"
 #include "run_state.h"
 #include "tools.h"
 #include "waits.h"
@@ -222,21 +225,32 @@ struct PlayPlan {
 };
 
 // The live engine's address and the game's dynamics threshold, read raw from
-// the game (game_memory.h). See the report of task NP-CH1-P1b: no C++ owner
-// yet names the game's process, the build and facts table its offsets are
-// read from, or the engine search's cap, so this refuses before anything
-// starts rather than make one up.
+// the game (game_memory.h). The engine is searched fresh for every play
+// (read_tools.h's find_engine_fresh, capped by ENGINE_SEARCH_CAP_S), as the
+// Python's live_in_game searched at the start of each play: a song restart
+// makes a new engine object. The threshold is read only when a press holds a
+// ghost gem, as play_chart.py's with_axes read it; otherwise it stays unset.
 struct GameInputs {
     std::uint64_t engine = 0;
-    std::int32_t threshold = 0;
+    std::optional<int> threshold;
 };
-// noinline: a Release build that inlines a function which always throws
-// marks the rest of plan_play unreachable, and /W4 /WX rejects that (C4702).
-__declspec(noinline) GameInputs game_inputs() {
-    throw PlayRefused(
-        "refused: the engine search and the dynamics threshold read are not wired yet: no C++ owner names the "
-        "game's process, the facts table and build its offsets come from, or the engine search's cap; nothing "
-        "started");
+
+GameInputs game_inputs(const std::vector<PlanPress>& plan) {
+    GameInputs in;
+    try {
+        in.engine = find_engine_fresh(cap("ENGINE_SEARCH_CAP_S"));
+        if (holds_ghost(plan)) {
+            const std::optional<AttachFacts> f = attach_facts();
+            if (!f) throw GameMemoryError("no build read yet; call ch_attach first");
+            GameMemory memory(run_state::kProcessName, FieldOffsets::load(f->facts_table, f->build));
+            memory.use_engine(in.engine);
+            in.threshold = static_cast<int>(memory.dyn_threshold());
+        }
+    } catch (const GameMemoryError& e) {
+        throw PlayRefused(std::string("refused: the engine search or the dynamics threshold read failed, so "
+                                      "nothing started: ") + e.what());
+    }
+    return in;
 }
 
 // The pad read before the play (game_tools.py's _pad_read): which pad path
@@ -644,7 +658,7 @@ std::shared_ptr<PlayPlan> plan_play(const std::string& schedule_path, int path_i
     pp->play_reply_cap = Cap{"the run's cap (song_length_ms + RUN_CAP_EXTRA_S)", limits.cap_ms / 1000.0};
     std::vector<Binding> bindings;
     for (const KitBinding& b : kit_bindings()) bindings.push_back({b.element_id, b.action_id});
-    const GameInputs game = game_inputs();
+    const GameInputs game = game_inputs(pp->plan);
     const json entries = play_entries(pp->plan, facts, bindings, game.threshold);
     pp->message = play_message(entries, facts, bindings, game.engine, limits);
     return pp;
@@ -703,12 +717,17 @@ mcp::ToolResult play_chart(const json& args) {
 }
 
 mcp::ToolResult run_chart(const json&) {
-    // See the report of task NP-CH1-P1b: the attach, the song check, the kit
-    // setup for a run, the Star Power watch and the miss and hit traces have
-    // no C++ function a play tool can call yet.
+    // The Python's ch_run_chart ran the attach, the song check, the kit setup
+    // for a run, the Star Power watch, the pad read, the miss trace and, when
+    // asked, the hit trace, then the play. The watch has its owner
+    // (sp_watch.h's watch_for_run), and the pad read and the play are here.
+    // The attach and the kit setup live only inside the ch_attach and
+    // ch_kit_setup tools (read_tools.cpp and kit_tools.cpp declare no function
+    // for them), the song check's loaded_folder is in no header, and the miss
+    // and hit traces are not ported, so this refuses rather than skip a part.
     return mcp::ToolResult::ok(
-        "refused: ch_run_chart is not wired yet: the attach, the song check, the kit setup, the Star Power watch "
-        "and the miss and hit traces have no C++ function this tool can call; nothing started");
+        "refused: ch_run_chart is not wired yet: the attach, the song check, the kit setup and the miss and hit "
+        "traces have no C++ function this tool can call; nothing started");
 }
 
 std::vector<std::string> stop_lines() {
@@ -794,5 +813,10 @@ const ch_host::ToolFile kFile("play_tools", [](ch_host::Registry& r) {
 });
 
 }  // namespace
+
+bool play_running() {
+    std::lock_guard lock(g_mutex);
+    return running(g_play);
+}
 
 }  // namespace ch_host
