@@ -160,6 +160,10 @@ std::vector<std::string> engine_read_lines(const json& snapshot) {
     }
 }
 
+}  // namespace
+
+std::string state_agent_path() { return (std::filesystem::u8path(CH_AGENT_DIR) / kStateAgentFile).u8string(); }
+
 std::string attach() {
     std::lock_guard<std::mutex> g(state_lock);
     std::vector<std::string> lines;
@@ -174,7 +178,7 @@ std::string attach() {
     }
     facts = found;  // a new attach may be a new game process, so no engine carries over
     lines.push_back("build: " + found.version + " (facts: " + found.facts_table + ")");
-    const std::string agent_path = (std::filesystem::u8path(CH_AGENT_DIR) / kStateAgentFile).u8string();
+    const std::string agent_path = state_agent_path();
     const std::optional<run_state::Clock::time_point> launched = run_state::launched_at();
     if (!launched) {
         const std::vector<std::string> backup = run_state::ensure_backup();
@@ -238,6 +242,8 @@ std::string attach() {
     lines.insert(lines.end(), fields.begin(), fields.end());
     return reply_text(lines);
 }
+
+namespace {
 
 std::string detach() {
     std::lock_guard<std::mutex> g(state_lock);
