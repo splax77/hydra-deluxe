@@ -1,11 +1,14 @@
 // The hydra_precheck modes that check a blind auditor's facts and traces
 // files, and print their formats (tools/precheck/blind_checks.h). Every case
 // runs the mode on real files: the recheck's kept kinds file and trace brief
-// in docs/audit/2026-11-20-script-first-recheck/, and a copy that holds this
-// checkout's tests/test_update_state.cpp, the file the kept pilot graded.
+// in docs/audit/2026-11-20-script-first-recheck/, a copy that holds this
+// checkout's tests/test_update_state.cpp, the file the kept pilot graded, and
+// pilot 2's own facts, comparison, grade and made-up-input files, kept in
+// tools/blind_copy/fixtures/pilot2/.
 #include "doctest.h"
 
 #include <filesystem>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -104,6 +107,41 @@ std::string not_traced_file(size_t skip) {
     std::string t;
     for (size_t i = 0; i + skip < kinds.size(); ++i) t += "## " + kinds[i] + "\nnot traced: reached my limit\n\n";
     return t;
+}
+
+// Pilot 2's kept files, by repo path.
+constexpr const char* kPilot2 = "tools/blind_copy/fixtures/pilot2";
+
+std::string pilot2_path(const std::string& name) {
+    return hydra::join_folder(sourcetree::root().u8string(), std::string(kPilot2) + "/" + name);
+}
+
+std::vector<std::string> pilot2_lines(const std::string& name) {
+    return split_lines(blind_test::repo_file(std::string(kPilot2) + "/" + name));
+}
+
+// The value of the `| <field>: ` piece of a claim row, read up to the next
+// " | " or the end of the row.
+std::string claim_field(const std::string& row, const std::string& field) {
+    const std::string head = std::string(kFieldSep) + field + ": ";
+    const size_t at = row.rfind(head);
+    if (at == std::string::npos) return "";
+    const size_t from = at + head.size();
+    const size_t end = row.find(kFieldSep, from);
+    return row.substr(from, end == std::string::npos ? std::string::npos : end - from);
+}
+
+// The reasons check_compare gave each line of the comparison file.
+std::map<int, std::vector<std::string>> reasons_by_line(const std::vector<std::pair<int, std::string>>& rejections) {
+    std::map<int, std::vector<std::string>> by;
+    for (const auto& [n, why] : rejections) by[n].push_back(why);
+    return by;
+}
+
+bool any_holds(const std::vector<std::string>& reasons, const std::string& fragment) {
+    for (const std::string& r : reasons)
+        if (r.find(fragment) != std::string::npos) return true;
+    return false;
 }
 
 }  // namespace
@@ -205,4 +243,77 @@ TEST_CASE("blind checks: --facts-format prints the facts format, which names eve
     for (const std::string& w : source_words()) CHECK_MESSAGE(r.out.find(w) != std::string::npos, w);
     for (const std::string& w : stand_in_words()) CHECK_MESSAGE(r.out.find(w) != std::string::npos, w);
     CHECK(run_mode("--facts-format", {"extra"}).code == 2);
+}
+
+TEST_CASE("blind checks: --made-up-inputs on pilot 2's facts and grade writes pilot 2's kept made-up-input list") {
+    const Copy c("made_up");
+    const std::string out = hydra::join_folder(c.dir, "made-up.md");
+    const Run r = run_mode("--made-up-inputs", {pilot2_path("pilot2-facts.md"), pilot2_path("ls4-grade.txt"), out});
+    CHECK(r.code == 0);
+    CHECK(r.err.empty());
+    // Compared line by line, so a checkout with \r\n endings reads the same.
+    const std::vector<std::string> kept = pilot2_lines("pilot2-made-up.md");
+    const std::vector<std::string> got = split_lines(corpus::read_bytes(out));
+    CHECK(got.size() == kept.size());
+    for (size_t i = 0; i < kept.size() && i < got.size(); ++i) CHECK_MESSAGE(got[i] == kept[i], "line " << i + 1);
+    // Every line under the table's two header lines is one row.
+    REQUIRE(kept.size() > 2);
+    CHECK(r.out == "wrote " + std::to_string(kept.size() - 2) + " rows to " + out + "\n");
+}
+
+// Which cited files main holds changes as main moves, so this case leaves the
+// quote lookups alone and checks the rules that read only the comparison and
+// facts files: the result word against the facts field. It runs once with an
+// empty folder as main and once with this checkout, and the rules must hold
+// row by row in both.
+TEST_CASE("blind checks: --check-compare on pilot 2's files applies the result rules to every claim row, whatever main holds") {
+    const Copy c("compare");
+    const std::string empty_main = hydra::join_folder(c.dir, "empty-main");
+    std::filesystem::create_directories(hydra::os_path(empty_main));
+    const std::string compare = pilot2_path("pilot2-compare.md");
+    const std::string facts = pilot2_path("pilot2-facts.md");
+    const std::vector<std::string> rows = pilot2_lines("pilot2-compare.md");
+    const std::string unbacked = "no fact backs this";
+    const std::string names_lines = "result '" + unbacked + "' names facts lines; use none or another result";
+
+    for (const std::string& main_root : {empty_main, sourcetree::root().u8string()}) {
+        CAPTURE(main_root);
+        const std::map<int, std::vector<std::string>> by = reasons_by_line(check_compare(compare, facts, main_root));
+        int unbacked_with_lines = 0;
+        int unbacked_with_none = 0;
+        int claim_rows = 0;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const std::string& row = rows[i];
+            if (row.rfind("claim: ", 0) != 0) continue;
+            ++claim_rows;
+            const int n = static_cast<int>(i + 1);
+            CAPTURE(n);
+            const auto it = by.find(n);
+            const std::vector<std::string> reasons = it == by.end() ? std::vector<std::string>{} : it->second;
+            const std::string result = claim_field(row, "result");
+            const std::string facts_field = claim_field(row, "facts");
+            REQUIRE_FALSE(result.empty());
+            REQUIRE_FALSE(facts_field.empty());
+
+            // Every result pilot 2 wrote is one of the three words, whole.
+            CHECK_FALSE(any_holds(reasons, "result '" + result + "' is not one of"));
+            CHECK_FALSE(any_holds(reasons, "text after the result"));
+
+            // The result rules apply only to a facts field check_compare could read.
+            const bool facts_problem = any_holds(reasons, "facts line ") || any_holds(reasons, "facts field '") ||
+                                       any_holds(reasons, "facts range ");
+            if (result == unbacked) {
+                if (facts_field == "none") ++unbacked_with_none;
+                else ++unbacked_with_lines;
+                CHECK(any_holds(reasons, names_lines) == (facts_field != "none" && !facts_problem));
+            } else {
+                CHECK(any_holds(reasons, "with facts: none; it needs a facts line") ==
+                      (facts_field == "none" && !facts_problem));
+            }
+        }
+        // Pilot 2 has claim rows on both sides of the unbacked rule.
+        CHECK(claim_rows > 0);
+        CHECK(unbacked_with_lines > 0);
+        CHECK(unbacked_with_none > 0);
+    }
 }
