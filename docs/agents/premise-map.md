@@ -1,4 +1,6 @@
-# Premise maps: what a plan's facts stand on
+# Premise maps: what a plan's facts and choices stand on
+
+This page covers both of a plan's maps. The Premise map proves the facts a plan stands on. The Promise map's "Chosen by" column says who chose each promise; "Who chose each promise" below is the one home of that rule.
 
 A premise is a fact a plan uses but does not build. "A kit on Player1 makes a drums player" is one. "Window Map has Star Power phrases" is another. Both once sat in a plan as flat sentences with their source never opened, and both were false. Facts like these cost live runs. A plan already proves every promise it makes in its Promise map (a table that ties each promise to a task and a check). The Premise map is the other half: it proves the facts the plan stands on.
 
@@ -66,6 +68,23 @@ Each word says what kind of thing the fact was read from.
 A premise about a file's own content is sourced by the lines of that file that show it, cited as `path:N` or `path:A-B` (the Source rule in "Rules for the table"). "The planner's instructions say nothing about premises" is sourced by the lines of the planner's instruction file the author read to see that; a claim that a whole file holds nothing is sourced by a Read of the whole file, cited as its full line range.
 
 A premise about the world (the game, the code, a past run) is sourced by the thing itself. A file that only reports on it does not count. That means a handoff, another plan, a session card, a memory note, or a Clone Hero block with no proof label. A session card counts only as the place a `ruling`'s quoted words sit. A row whose only source is one of those, or nothing, is `unchecked`, and its Status must name a task in the plan, a question number or a live step.
+
+## Who chose each promise
+
+A fact needs a source, and so does a choice. A plan can set a binding rule nobody showed the user, such as "a new tool links nothing of Hydra's", and point only at its own text for it. The no-Python plan did exactly that, and the user called a plan citing itself "an insane gaping hole for agents to launder shit through" (session 80ccda02).
+
+So the Promise map has five columns: Promise, Plan line, Chosen by, Task, and The check that proves it. The Chosen by cell holds one of two things.
+
+1. The user's own words, written as a Confirmed ruling line is written but without its date: `"<exact words>" (session <id>)` for words the user typed, or `chose "<label>" to "<whole question>" (session <id>)` for a label the user clicked. The hook gives the cell to the ruling gate's words test, so a quote passes only when the user typed it in that session, and a label only when the user chose it for that exact question. A next-step-box click is a chosen label, never typed words. A ruling line or a session card quote passes too, because the words test reads the transcript or card they came from.
+2. `question N`, where N is a numbered item under the plan's own heading that starts `## Questions`.
+
+Anything else is refused: an empty cell, the plan's own text, another plan, a handoff, an agent's message, a paraphrase.
+
+**Standing rules get no row.** A promise is a must, never or limit the plan itself sets. A rule the plan obeys because a rules page already says it, such as "A step holds at most one `(never tried)` call" from "The call list of a live step" below, is not a promise of the plan. The plan names that page and line in its text and gives it no Promise row.
+
+**What the hook checks.** When a reviewer stamps a range that changes a plan under `docs/plans/` or `docs/superpowers/plans/`, the hook judges each Promise row the range added or changed. A map with no Chosen by column fails every judged row. A failure refuses the stamp, and the refusal names each row with its fix. A plan that already existed at Hydra commit `336c65bac` is not judged for Chosen by, because the user chose to hold only new plans to it ("Only new plans", session 75f70577); its Premise rows are still judged. `premise_evidence.py` in the hooks' gates folder owns this check.
+
+**What the reviewer checks.** The hook checks a cell's form, not its meaning. A quote or a question can be real and still not be about the choice it is cited for, such as a question that took the choice as given instead of asking it. The plan's reviewer reads each cell against its promise, and checks each standing rule the plan names against the line it cites. `docs/agents/doc-review.md`, step 2, "Plans", says how, together with the reviewer's comparison of the plan with the proposal the user answered.
 
 ## The call list of a live step
 
