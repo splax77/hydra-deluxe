@@ -1114,7 +1114,7 @@ target_compile_definitions(hydra_tests PRIVATE
 # as JSON, so this stays out of hydra_app, and core/ stays free of the JSON
 # library.
 add_library(hydra_replay_json STATIC tools/replay_json.cpp tools/replay_schedule.cpp
-    tools/replay_find.cpp tools/replay_far.cpp)
+    tools/replay_find.cpp tools/replay_far.cpp tools/replay_video.cpp)
 target_include_directories(hydra_replay_json PUBLIC tools third_party/json)
 target_link_libraries(hydra_replay_json PUBLIC hydra_app PRIVATE hydra_warnings)
 target_link_libraries(hydra_replay PRIVATE hydra_replay_json)
