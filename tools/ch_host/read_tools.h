@@ -73,6 +73,11 @@ std::uint64_t find_engine_fresh(const Cap& cap);
 // the one home of these words (frida_tools.py's state_words).
 std::string state_words(const nlohmann::json* snapshot, bool running);
 
+// A value as the read tools print it: a text as it is, anything else as
+// Python's json.dumps(value, ensure_ascii=False) wrote it, so a reply reads
+// as the Python tool's did (frida_tools.py's _value_text).
+std::string value_text(const nlohmann::json& value);
+
 // Every GameManager field a state read holds, in its order, as `name: value`.
 // The menu block is left out: ch_menu prints it.
 std::vector<std::string> field_lines(const nlohmann::json& snapshot);

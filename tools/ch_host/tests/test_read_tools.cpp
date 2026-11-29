@@ -122,3 +122,39 @@ TEST_CASE("the engine search's window fields sit side by side in build 6142's fa
     CHECK_NOTHROW(offsets.at("OFF_TOTAL_WINDOW"));
     CHECK_NOTHROW(offsets.at("OFF_SONG_CLOCK"));
 }
+
+namespace ch_host::menu {
+std::vector<std::string> menu_lines(const json& menu_fields, const json* menu);
+std::string menu_fields_path();
+}  // namespace ch_host::menu
+
+namespace {
+
+json menu_fields() {
+    std::ifstream in(hydra::os_path(fs::u8path(ch_host::menu::menu_fields_path())), std::ios::binary);
+    REQUIRE(in);
+    return json::parse(in);
+}
+
+}  // namespace
+
+TEST_CASE("row R1's menu block prints each class's counts, no selected song and GlobalVariables' fields") {
+    const std::vector<json> reads = payloads(kept_r1("state-1.jsonl"));
+    REQUIRE(!reads.empty());
+    const json& menu = reads.front().at("menu");
+    const std::vector<std::string> lines = ch_host::menu::menu_lines(menu_fields(), &menu);
+    auto has = [&](const std::string& line) { return std::find(lines.begin(), lines.end(), line) != lines.end(); };
+    CHECK(has("PlayerSelectionMenu: 0 live, 0 destroyed; active: []"));
+    CHECK(has("MainMenu: 0 live, 0 destroyed; active: []; onlineMenuActive: []"));
+    CHECK(has("selected song: none"));
+    CHECK(has("GlobalVariables currentSongFolder: " + menu.at("globals").at("currentSongFolder").get<std::string>()));
+    CHECK(has("GlobalVariables gameMode: 0"));
+    CHECK(has("GlobalVariables playerCount: 1"));
+    // A class with no live object prints no instance lines.
+    for (const std::string& line : lines) CHECK_MESSAGE(line.find("[0]") == std::string::npos, line);
+}
+
+TEST_CASE("a read with no menu block says so") {
+    CHECK(ch_host::menu::menu_lines(menu_fields(), nullptr) ==
+          std::vector<std::string>{"menu: not read (the agent sent no menu block)"});
+}

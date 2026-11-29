@@ -72,10 +72,6 @@ std::string cap_note(const SessionError& e, const Cap& c) {
     return e.reason() == EndReason::cap ? " (" + c.name + ")" : "";
 }
 
-std::string value_text(const json& value) {
-    return value.is_string() ? value.get<std::string>() : value.dump(-1, ' ', false);
-}
-
 std::string hex(std::uint64_t value) {
     std::ostringstream text;
     text << "0x" << std::hex << value;
@@ -341,6 +337,31 @@ std::string state_words(const json* snapshot, bool running) {
     if (flag("isPaused")) return "paused";
     if (flag("isSongPlaying")) return kPlaying;
     return "loaded, not started";
+}
+
+std::string value_text(const json& value) {
+    if (value.is_string()) return value.get<std::string>();
+    if (value.is_array()) {
+        std::string out = "[";
+        for (std::size_t i = 0; i < value.size(); ++i) {
+            if (i) out += ", ";
+            out += value[i].is_string() ? value[i].dump(-1, ' ', false) : value_text(value[i]);
+        }
+        return out + "]";
+    }
+    if (value.is_object()) {
+        std::string out = "{";
+        bool first = true;
+        for (auto it = value.begin(); it != value.end(); ++it) {
+            if (!first) out += ", ";
+            first = false;
+            const json& item = it.value();
+            out += json(it.key()).dump(-1, ' ', false) + ": " +
+                   (item.is_string() ? item.dump(-1, ' ', false) : value_text(item));
+        }
+        return out + "}";
+    }
+    return value.dump(-1, ' ', false);
 }
 
 std::vector<std::string> field_lines(const json& snapshot) {
