@@ -229,7 +229,7 @@ Options parse_options(const std::vector<std::string>& args) {
     if (!o.blind_check.empty() && (range_mode || o.range_given || o.whole_tree || !o.blind_copy.empty() ||
                                    !o.seams_file.empty() || !o.grade_seams.empty() || !o.check_bars.empty() ||
                                    !o.kinds.empty() || !o.match_records.empty()))
-        throw std::invalid_argument(o.blind_check +" takes its own arguments, not a range or another mode");
+        throw std::invalid_argument(o.blind_check + " takes its own arguments, not a range or another mode");
     return o;
 }
 
