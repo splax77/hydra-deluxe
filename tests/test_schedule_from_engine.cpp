@@ -81,8 +81,9 @@ struct CorpusSchedules {
     app::AnalysisSettings cfg;
 };
 
-const CorpusSchedules& corpus_schedules() {
-    static const CorpusSchedules all = [] {
+// Every stored path of every corpus chart, scheduled at `margin_ms`.
+CorpusSchedules build_corpus_schedules(double margin_ms) {
+    {
         CorpusSchedules out;
         out.cfg = app::Settings().to_analysis_settings();
         for (const std::string& path : corpus::chart_paths()) {
@@ -101,7 +102,7 @@ const CorpusSchedules& corpus_schedules() {
                     for (const Activation& a : p->walk_activations()) s.acts.push_back(&a);
                     s.replay = replay_stored_path(song, *p, out.cfg.rules);
                     std::optional<json> sch =
-                        test::corpus_path_schedule(song, s.acts, s.replay.result, out.cfg.rules, kMargin, stops);
+                        test::corpus_path_schedule(song, s.acts, s.replay.result, out.cfg.rules, margin_ms, stops);
                     if (!sch) continue;
                     s.schedule = std::move(*sch);
                     out.paths.push_back(std::move(s));
@@ -112,7 +113,17 @@ const CorpusSchedules& corpus_schedules() {
             }
         }
         return out;
-    }();
+    }
+}
+
+const CorpusSchedules& corpus_schedules() {
+    static const CorpusSchedules all = build_corpus_schedules(kMargin);
+    return all;
+}
+
+// The same paths scheduled at margin 0: no extra room past any real limit.
+const CorpusSchedules& corpus_schedules_at_zero() {
+    static const CorpusSchedules all = build_corpus_schedules(0.0);
     return all;
 }
 
@@ -568,6 +579,64 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
     CHECK_MESSAGE(end_far > 0, "no corpus press judged by an end is the margin or more before it");
     CHECK_MESSAGE(end_near > 0, "no corpus press judged by an end is less than the margin before it");
     CHECK_MESSAGE(end_past > 0, "no corpus press judged by an end is on it or past it");
+}
+
+TEST_CASE("schedule from engine: at margin 0 every late-gem and end-judged press sits on its limits and no further") {
+    // The same corpus paths scheduled at margin 0. Margin 0 is no extra room
+    // past each real limit, not dropping a limit: a press keeps every limit it
+    // depends on. So, for each press but an anchor's: its band is its owner's
+    // (owner_band: window_band, end_band, late_gem_band or the split's band);
+    // an aimed press aims where band_aim_ms of that band puts it; a
+    // squeeze-out's late gem aims at the later of its band's front and where
+    // it can first reach its note (reach, the opening of its own chord's and
+    // every earlier chord's window, TM-50); a press with no aim is on or past
+    // its end or gave up its aim on its pad, and its band starts at reach when
+    // that is later than its owner's front. Nothing else moves. Fails if any
+    // margin is added at 0 (an aim or front off its limit), if a limit is
+    // dropped (a late gem before reach, a held band keeping an earlier front),
+    // or if a file records another margin.
+    const CorpusSchedules& all = corpus_schedules_at_zero();
+    report_corpus_failures(all);
+    int late = 0, aimed = 0, held = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        REQUIRE(cs.schedule.at("margin_ms").get<double>() == 0.0);
+        const PathFacts f = facts_of(cs);
+        for (const auto& [i, list] : f.presses) {
+            const double ms = cs.replay.result.chords[i].ms;
+            for (const json* press : list) {
+                const std::string rule = press->at("rule").get<std::string>();
+                INFO("chord " << i << " " << rule);
+                const Band owner = owner_band(cs, f, i, *press);
+                const json& aim = press->at("aim_ms");
+                if (rule == "anchor") {
+                    check_band(*press, owner);
+                    continue;
+                }
+                if (rule == "squeeze_out_late") {
+                    ++late;
+                    check_band(*press, owner);
+                    REQUIRE_FALSE(aim.is_null());
+                    CHECK(ms + aim.get<double>() == judge_at(std::max(owner.from_ms, f.reach[i])));
+                    continue;
+                }
+                const std::optional<double> want = schedule::band_aim_ms(owner, ms);
+                if (!aim.is_null()) {
+                    ++aimed;
+                    check_band(*press, owner);
+                    REQUIRE(want.has_value());
+                    CHECK(aim.get<double>() == *want);
+                    continue;
+                }
+                ++held;
+                if (want) CHECK(lost_to_a_margin_holder(cs.schedule, f.chords, i, *press));
+                check_band(*press, f.reach[i] > owner.from_ms ? Band{f.reach[i], owner.to_ms, false} : owner);
+            }
+        }
+    }
+    CHECK_MESSAGE(late > 0, "no corpus path has a squeeze-out's late gem");
+    CHECK_MESSAGE(aimed > 0, "no corpus press has an aim");
+    CHECK_MESSAGE(held > 0, "no corpus press is without an aim");
 }
 
 TEST_CASE("schedule from engine: every aim and band lies inside its chord's window") {
