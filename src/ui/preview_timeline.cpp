@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "app/display_format.h"  // format_duration
+#include "app/path_view.h"       // activation_number
 #include "core/model.h"   // sp_ready_tick
 #include "core/timing.h"  // kSpActivationBars
 #include "imgui_internal.h"  // IM_PI
@@ -909,7 +910,7 @@ TimelineEvents PreviewTimeline::draw(const TimelineInput& in) const {
                 dl->AddRect(ImVec2(mn.x - out, mn.y - out), ImVec2(mx.x + out, mx.y + out), kSelectedColor,
                             rem(kBandRoundingRem), ImDrawFlags_None, px(kSelectedW));
             }
-            const std::string n = std::to_string(b.activation + 1);
+            const std::string n = std::to_string(app::activation_number(b.activation));
             const ImVec2 sz = ImGui::CalcTextSize(n.c_str());
             dl->PushClipRect(mn, mx, true);
             dl->AddText(ImVec2((mn.x + mx.x - sz.x) * 0.5f, (mn.y + mx.y - sz.y) * 0.5f), kBandTextColor, n.c_str());

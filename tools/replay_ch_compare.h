@@ -64,7 +64,8 @@ std::optional<FirstPress> landing_chord(const std::vector<FirstPress>& firsts, d
 // A run of Star Power watch rows with the flag set: the first row with it set,
 // entered from a row with it clear (or the watch's first row), and the first
 // row after it with the flag clear, unset when it never cleared. `number` is
-// the game's activation number, counted from 1 in the order the game made them.
+// app::activation_number (app/path_view.h) of its place in the order the game
+// made them, so it reads the way Hydra numbers its own activations.
 struct GameActivation {
     int number = 0;
     size_t flip_row = 0;
@@ -80,11 +81,13 @@ double watch_clock_ms(const CsvTable& watch, size_t row);
 // (docs/plans/2026-11-28-clone-hero-in-cpp.md, "path 1").
 int path_number(int index);
 
-// The number the Paths tab gives the activation at `position` (from 0) of a
-// path: ActivationRowView::number in app/path_view.h, which build_activations
-// fills while walking a Path. The run folder holds no Path, only the windows
-// hydra_replay wrote, so this carries the same count over the same order.
-int activation_number(size_t position);
+// The word a clue line gives after "(clue): ": whether the game's count
+// equals Hydra's, or that the run folder cannot say. A clue decides nothing
+// (D354 item 6), so these words are its own, not a pass or a fail, and not
+// the fill page's row statuses (app/fill_report.h) either.
+inline constexpr const char* kClueSame = "same";
+inline constexpr const char* kClueDiffers = "differs";
+inline constexpr const char* kClueUnknown = "unknown";
 
 // The commands. `args` is the whole command line (args[1] is the command).
 // Each writes its report to `out` and returns the exit code: ch-compare 0 for

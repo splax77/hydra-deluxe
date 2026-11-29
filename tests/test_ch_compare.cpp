@@ -114,14 +114,18 @@ void check_verdict_from_decisive_lines(const Ran& r) {
     CHECK(r.code == (pass ? 0 : 1));
 }
 
-// Every clue line reads "same" or "differs", never pass or FAIL.
+// Every clue line reads one of the clue words (ch_compare::kClue*), never
+// pass or FAIL.
 void check_clues_decide_nothing(const Ran& r) {
     int clues = 0;
     for (const std::string& l : r.lines) {
         if (!holds(l, "(clue): ")) continue;
         ++clues;
         const std::string word = l.substr(l.find("(clue): ") + 8);
-        CHECK((word.rfind("same;", 0) == 0 || word.rfind("differs;", 0) == 0 || word.rfind("unknown;", 0) == 0));
+        bool known = false;
+        for (const char* w : {ch_compare::kClueSame, ch_compare::kClueDiffers, ch_compare::kClueUnknown})
+            known = known || word.rfind(std::string(w) + ";", 0) == 0;
+        CHECK(known);
         CHECK_FALSE(holds(l, "pass"));
         CHECK_FALSE(holds(l, "FAIL"));
     }

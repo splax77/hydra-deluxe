@@ -11,6 +11,7 @@
 
 #include "json.hpp"
 
+#include "app/path_view.h"  // activation_number
 #include "core/timing.h"
 #include "core/unknown_option.h"
 #include "core/winstr.h"
@@ -243,7 +244,7 @@ std::vector<GameActivation> game_activations(const CsvTable& watch) {
     while (i < n) {
         if (active(i) && (i == 0 || !active(i - 1))) {
             GameActivation a;
-            a.number = static_cast<int>(found.size()) + 1;
+            a.number = app::activation_number(found.size());
             a.flip_row = i;
             for (size_t k = i + 1; k < n; ++k)
                 if (!active(k)) { a.drop_row = k; break; }
@@ -262,13 +263,11 @@ double watch_clock_ms(const CsvTable& watch, size_t row) {
 
 int path_number(int index) { return index + 1; }
 
-int activation_number(size_t position) { return static_cast<int>(position) + 1; }
-
 namespace {
 
 // ---- ch-compare ------------------------------------------------------------------
 
-const char* clue_word(bool same) { return same ? "same" : "differs"; }
+const char* clue_word(bool same) { return same ? kClueSame : kClueDiffers; }
 const char* verdict_word(bool ok) { return ok ? "pass" : "FAIL"; }
 
 std::string modifiers_text(const std::vector<std::string>& m) {
@@ -385,7 +384,7 @@ int ch_compare(const std::vector<std::string>& args, std::ostream& out) {
     const long long played = field(stats, "playback_speed", stats_path).get<long long>();
     const std::string mode = score.contains("chartmode") ? score.at("chartmode").get<std::string>() : "";
     if (!score.contains("speed_percent")) {
-        out << "speed (clue): unknown; game playback_speed " << played << " " << game_src
+        out << "speed (clue): " << kClueUnknown << "; game playback_speed " << played << " " << game_src
             << "; Hydra's score names no speed_percent " << hydra_src << "\n";
     } else {
         const long long hs = score.at("speed_percent").get<long long>();
@@ -522,7 +521,7 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
         if (k < acts.size()) {
             const json& want = acts.at(k);
             const json& wc = field(want, "chord", schedule_path);
-            out << "; Hydra's activation " << activation_number(k) << ": ";
+            out << "; Hydra's activation " << app::activation_number(k) << ": ";
             if (wc.is_null()) {
                 out << "on no chord of the schedule\n";
             } else {
@@ -531,7 +530,7 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
                     << (landed && landed->chord == hydra_chord ? "the same chord" : "another chord") << "\n";
             }
         } else {
-            out << "; Hydra's path has no activation " << activation_number(k) << "\n";
+            out << "; Hydra's path has no activation " << app::activation_number(k) << "\n";
         }
 
         // The shown multiplier on the row before the flip and on the flip
@@ -571,9 +570,9 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
     }
     for (size_t k = game.size(); k < acts.size(); ++k) {
         const json& wc = field(acts.at(k), "chord", schedule_path);
-        out << "Hydra's activation " << activation_number(k) << " ("
+        out << "Hydra's activation " << app::activation_number(k) << " ("
             << (wc.is_null() ? std::string("on no chord of the schedule") : chord_text(wc.get<int>()))
-            << "): the game made no activation " << activation_number(k) << "\n";
+            << "): the game made no activation " << app::activation_number(k) << "\n";
     }
 
     // The ready lines: for each of Hydra's activations, its ready point from
@@ -589,7 +588,7 @@ int ch_sp_compare(const std::vector<std::string>& args, std::ostream& out) {
         const std::string hydra = ready.is_null()
             ? std::string("no ready point in the schedule")
             : "Hydra ready at " + ms_text(ready.get<double>()) + " (the schedule's sp_ready_ms)";
-        out << "ready for activation " << activation_number(k) << ": " << hydra << "; ";
+        out << "ready for activation " << app::activation_number(k) << ": " << hydra << "; ";
         const json& wc = field(act, "chord", schedule_path);
         const auto it = wc.is_null() ? chord_at.end() : chord_at.find(wc.get<int>());
         if (it == chord_at.end()) {
