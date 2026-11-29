@@ -75,6 +75,9 @@ TEST_CASE("blind match end to end: the records joined to the base's copy are the
     const size_t c_record = col("record"), c_match = col("match"), c_name = col("test name"),
                  c_lines = col(std::string("test lines at ") + kKindsBase), c_state = col("state"),
                  c_newest = col("newest copy"), c_test_state = col("test state");
+    // The found test's own cells, which the kept row leaves empty.
+    const std::vector<size_t> test_cells = {c_name, c_lines, c_newest, c_test_state};
+    // The cells allowed to differ from the kept row: the test's own and the match.
     const std::vector<size_t> found_cells = {c_match, c_name, c_lines, c_newest, c_test_state};
     KindsCopy files(copy.dest);
     // Whether the copy holds a test case in `file` whose full joined name is
@@ -111,7 +114,7 @@ TEST_CASE("blind match end to end: the records joined to the base's copy are the
                           m.test_lines.end();
         CHECK(m.match == std::string(same ? kSamePlace : kMoved));
         // The kept row names no test, so it holds none of the found test's cells.
-        for (size_t c : found_cells) CHECK(want.cell(i, c).empty());
+        for (size_t c : test_cells) CHECK(want.cell(i, c).empty());
         // The cells that do not hang on the test found are the kept ones.
         for (size_t c = 0; c < got.columns.size(); ++c) {
             if (std::find(found_cells.begin(), found_cells.end(), c) != found_cells.end()) continue;
