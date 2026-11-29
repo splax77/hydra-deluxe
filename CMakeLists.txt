@@ -1052,6 +1052,30 @@ add_custom_command(TARGET ch_host_tests POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/tools/ch_host/run_limits.json" "$<TARGET_FILE_DIR:ch_host_tests>/run_limits.json")
 
+# P1's files: the schedule-to-press owner (play_message.cpp) and the dry run
+# (dry_run.cpp), which runs press_schedule.ts under Node. kit_facts.json goes
+# beside each exe, as run_limits.json does.
+set(CH_PLAY_SOURCES
+    tools/ch_host/play_message.cpp
+    tools/ch_host/dry_run.cpp
+)
+target_sources(ch_host PRIVATE ${CH_PLAY_SOURCES})
+target_sources(ch_host_tests PRIVATE ${CH_PLAY_SOURCES} tools/ch_host/tests/test_play_message.cpp)
+foreach(ch_play_target ch_host ch_host_tests)
+    target_compile_definitions(${ch_play_target} PRIVATE
+        CH_PRESS_SCHEDULE_TS="${CMAKE_SOURCE_DIR}/tools/ch_mcp/agent/press_schedule.ts")
+    add_custom_command(TARGET ${ch_play_target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_SOURCE_DIR}/tools/ch_host/kit_facts.json" "$<TARGET_FILE_DIR:${ch_play_target}>/kit_facts.json")
+endforeach()
+# test_play_message.cpp runs hydra_replay schedule on a corpus chart.
+add_dependencies(ch_host_tests hydra_replay)
+target_compile_definitions(ch_host_tests PRIVATE
+    CH_KIT_FACTS_JSON="${CMAKE_SOURCE_DIR}/tools/ch_host/kit_facts.json"
+    HYDRA_TESTDATA_DIR="${CMAKE_SOURCE_DIR}/testdata"
+    HYDRA_REPLAY_EXE="$<TARGET_FILE:hydra_replay>"
+)
+
 # ---- hydra_gen_section_names: writes the section-name table (on demand) --
 # Run by hand after data/clone-hero-1.1.0.6142-section-names.tsv changes; it
 # rewrites src/parse/section_names_table.cpp. It reads one text file and
