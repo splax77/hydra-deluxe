@@ -1024,6 +1024,7 @@ set(CH_HOST_SOURCES
     tools/ch_host/menu_tools.cpp
     tools/ch_host/trace_tools.cpp
     tools/ch_host/sp_watch.cpp
+    tools/ch_host/compare_tools.cpp
     tools/ch_host/kit_session.cpp
     tools/ch_host/game_memory.cpp
     tools/ch_host/kit_tools.cpp
@@ -1119,6 +1120,9 @@ endforeach()
 # R4b's test of the note trace's core (trace_tools.cpp, already in
 # CH_HOST_SOURCES); it reads the kept L3 trace under testdata/ch_runs.
 target_sources(ch_host_tests PRIVATE tools/ch_host/tests/test_trace_tools.cpp)
+# TL1's test of the tool list: the real ch_mcp's tools/list against the Python
+# server's saved list under testdata/ch_runs/tool-lists.
+target_sources(ch_host_tests PRIVATE tools/ch_host/tests/test_tool_list.cpp)
 target_compile_definitions(ch_host_tests PRIVATE
     CH_KIT_FACTS_JSON="${CMAKE_SOURCE_DIR}/tools/ch_host/kit_facts.json"
     HYDRA_TESTDATA_DIR="${CMAKE_SOURCE_DIR}/testdata"

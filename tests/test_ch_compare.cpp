@@ -1,5 +1,6 @@
 // hydra_replay ch-compare, ch-sp-compare and ch-hit-report
-// (tools/replay_ch_compare.h), on a kept Clone Hero run.
+// (tools/replay_ch_compare.h), on a kept Clone Hero run. The host's ch_compare
+// and ch_sp_compare tools print these commands' lines.
 //
 // The run is row R1 of the CH1 plan: one whole run of Hail The Sun -
 // Discography (2025) at 5000%, kept under hydra-data on this machine. Its
@@ -14,6 +15,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -253,11 +256,76 @@ TEST_CASE("ch-sp-compare: each flag lands on the latest chord pressed at or befo
 
     // The command prints one activation line per flag, numbered from 1.
     const Ran r = run(ch_compare::run_ch_sp_compare,
-                      {"hydra_replay", "ch-sp-compare", "--watch", kWatch, "--schedule", kSchedule,
-                       "--press-log", kPressLog});
+                      {"hydra_replay", "ch-sp-compare", "--watch", kWatch, "--score", kScore, "--schedule",
+                       kSchedule, "--press-log", kPressLog});
     CHECK(r.code == 0);
+    REQUIRE(!r.lines.empty());
+    // With a press log, the first line says the judged times were used.
+    CHECK(r.lines.front().rfind("press times: the game's judged times", 0) == 0);
     for (const ch_compare::GameActivation& a : flags)
         line_starting(r, "activation " + std::to_string(a.number) + " at ");
+}
+
+TEST_CASE("ch-sp-compare refuses a run with no score file, before reading a file") {
+    // The files do not exist: the refusal comes first, so none is opened.
+    const Ran r = run(ch_compare::run_ch_sp_compare,
+                      {"hydra_replay", "ch-sp-compare", "--watch", "no-such-watch.csv", "--schedule",
+                       "no-such-schedule.json"});
+    CHECK(r.code == 2);
+    REQUIRE(!r.lines.empty());
+    CHECK(holds(r.lines.back(), "--score"));
+}
+
+TEST_CASE("ch-sp-compare: Hydra's activations are the score file's" * doctest::skip()) {
+    const json score = read_json_file(kScore);
+    const std::vector<ch_compare::HydraActivation> acts = ch_compare::score_activations(kScore);
+    REQUIRE(acts.size() == score.at("activations").size());
+    // Each activation's chord is the score's chord at its activation tick.
+    std::map<long long, int> chord_at_tick;
+    for (const json& c : score.at("chords")) chord_at_tick[c.at("tick").get<long long>()] = c.at("index").get<int>();
+    for (size_t k = 0; k < acts.size(); ++k) {
+        CAPTURE(k);
+        CHECK(acts[k].act_tick == score.at("activations").at(k).at("act_tick").get<long long>());
+        const auto it = chord_at_tick.find(acts[k].act_tick);
+        CHECK(acts[k].chord.has_value() == (it != chord_at_tick.end()));
+        if (acts[k].chord && it != chord_at_tick.end()) CHECK(*acts[k].chord == it->second);
+    }
+
+    const Ran r = run(ch_compare::run_ch_sp_compare,
+                      {"hydra_replay", "ch-sp-compare", "--watch", kWatch, "--score", kScore, "--schedule",
+                       kSchedule, "--press-log", kPressLog});
+    CHECK(holds(line_starting(r, "activations: "),
+                "Hydra " + std::to_string(acts.size()) + " (" + kScore + ")"));
+}
+
+TEST_CASE("ch-sp-compare with no press log lands flags by the schedule's planned press times" * doctest::skip()) {
+    const json schedule = read_json_file(kSchedule);
+    const std::vector<ch_compare::FirstPress> planned = ch_compare::planned_first_presses(kSchedule);
+    // One planned time per chord the schedule's presses name, in chord order.
+    std::set<int> pressed;
+    for (const json& p : schedule.at("presses")) pressed.insert(p.at("chord").get<int>());
+    REQUIRE(planned.size() == pressed.size());
+    auto want = pressed.begin();
+    for (const ch_compare::FirstPress& f : planned) CHECK(f.chord == *want++);
+
+    const Ran r = run(ch_compare::run_ch_sp_compare,
+                      {"hydra_replay", "ch-sp-compare", "--watch", kWatch, "--score", kScore, "--schedule",
+                       kSchedule});
+    CHECK(r.code == 0);
+    REQUIRE(!r.lines.empty());
+    // With none, it says the planned times were used.
+    CHECK(r.lines.front().rfind("press times: planned", 0) == 0);
+    // Each flag is landed on the latest chord planned at or before it, as
+    // with judged times.
+    const ch_compare::CsvTable watch = ch_compare::read_csv(kWatch);
+    for (const ch_compare::GameActivation& a : ch_compare::game_activations(watch)) {
+        CAPTURE(a.number);
+        const std::string line = line_starting(r, "activation " + std::to_string(a.number) + " at ");
+        if (a.flip_row == 0) continue;
+        const std::optional<ch_compare::FirstPress> landed =
+            ch_compare::landing_chord(planned, ch_compare::watch_clock_ms(watch, a.flip_row));
+        if (landed) CHECK(holds(line, "chord " + std::to_string(landed->chord) + " ("));
+    }
 }
 
 TEST_CASE("ch-hit-report: the hit trace's rows joined to the presses by frame" * doctest::skip()) {

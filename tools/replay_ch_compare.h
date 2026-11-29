@@ -56,6 +56,29 @@ struct FirstPress {
 };
 std::vector<FirstPress> first_presses(const std::vector<LoggedPress>& presses);
 
+// The earliest time each chord's presses were planned to be judged at, by
+// chord index, in chord order, read from the `presses` list of the schedule
+// at `schedule_path`: a press's own judge target, or for a press with no aim
+// the front of its band (tools/replay_schedule.h says what each field means).
+// ch-sp-compare reads these when no press log is given. Throws, naming the
+// file, for a press that names a chord the file does not hold or lacks a
+// field it reads.
+std::vector<FirstPress> planned_first_presses(const std::string& schedule_path);
+
+// One of Hydra's activations as the score file holds it (tools/replay.cpp
+// writes it from the engine): its activation tick and deactivation node, and
+// the index of the score's chord at that tick, unset when no chord of the
+// score sits there. `number` is app::activation_number of its place.
+struct HydraActivation {
+    int number = 0;
+    long long act_tick = 0;
+    std::optional<int> chord;
+    double deact_ms = 0.0;
+};
+// The score file's activations, in order. Throws naming the file for a field
+// it lacks.
+std::vector<HydraActivation> score_activations(const std::string& score_path);
+
 // The chord a game event at `at_ms` belongs to: the latest chord, in chart
 // order, whose first press is at or before the event (D354 item 4). Unset when
 // no chord was pressed at or before it. `firsts` is first_presses' answer.
@@ -93,7 +116,9 @@ inline constexpr const char* kClueUnknown = "unknown";
 // Each writes its report to `out` and returns the exit code: ch-compare 0 for
 // a pass and 1 for a fail; the others 0 once the report printed, whatever it
 // holds. All of them return 2 for a bad argument or a file that could not be
-// read, with the reason as the last line.
+// read, with the reason as the last line. ch-sp-compare's first line names
+// which press times it used: the press log's judged times, or the schedule's
+// planned ones when no press log is given.
 int run_ch_compare(const std::vector<std::string>& args, std::ostream& out);
 int run_ch_sp_compare(const std::vector<std::string>& args, std::ostream& out);
 int run_ch_hit_report(const std::vector<std::string>& args, std::ostream& out);
