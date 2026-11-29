@@ -2,8 +2,8 @@
   "rules": [
     {
       "question": "How is a file written so a reader never sees half of it?",
-      "owner": "write_file_replacing in src/app/report_files.cpp",
-      "owner_file": "src/app/report_files.cpp",
+      "owner": "write_file_replacing in src/platform/app/file_replace.cpp",
+      "owner_file": "src/platform/app/file_replace.cpp",
       "owner_symbol": "write_file_replacing",
       "date": "2026-10-11",
       "decision": "D114 item 20, concept audit M74",
@@ -17,7 +17,7 @@
       ],
       "owner_lines": [
         {
-          "file": "src/app/report_files.cpp",
+          "file": "src/platform/app/file_replace.cpp",
           "line_text": "std::ios::openmode mode = std::ios::out | std::ios::trunc;",
           "why": "write_file_replacing, the owner"
         }

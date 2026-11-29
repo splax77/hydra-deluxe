@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "app/file_replace.h"  // write_file_replacing, the run marker's writer
 #include "core/winstr.h"
 #include "doctest.h"
 #include "game_files.h"
@@ -496,4 +497,30 @@ TEST_CASE("cap_for_end adds each named margin of the real run_limits.json to the
     CHECK(rs::cap_for_end(std::nullopt, CH_RUN_LIMITS_JSON, {"TRACE_CAP_MARGIN_S"}) == limits.seconds("RUN_CAP_S"));
     // A margin the file does not hold is refused, not read as 0.
     CHECK_THROWS_AS(rs::cap_for_end(end_ms, CH_RUN_LIMITS_JSON, {"NO_SUCH_MARGIN_S"}), std::runtime_error);
+}
+
+TEST_CASE("the run marker's write: a file already there is kept whole, and a missing one is written whole") {
+    // write_marker writes through write_file_replacing with IfPresent::Keep,
+    // so a marker another worker left is never replaced. Fails if Keep
+    // replaces the old file, leaves its temp behind, or gives no reason.
+    using hydra::app::IfPresent;
+    using hydra::app::LineEnds;
+    const ScratchFolder dir("marker_write");
+    const fs::path marker = dir.path / "open_run.json";
+    const std::string first = R"({"pid":1,"folder":"first"})";
+    const std::string second = R"({"pid":2,"folder":"second"})";
+
+    std::string why;
+    REQUIRE(hydra::app::write_file_replacing(marker, first, LineEnds::AsGiven, IfPresent::Keep, &why));
+    CHECK(read_file(marker) == first);
+    CHECK_FALSE(fs::exists(hydra::os_path(hydra::app::replacing_temp_path(marker))));
+
+    CHECK_FALSE(hydra::app::write_file_replacing(marker, second, LineEnds::AsGiven, IfPresent::Keep, &why));
+    CHECK(read_file(marker) == first);
+    CHECK_FALSE(fs::exists(hydra::os_path(hydra::app::replacing_temp_path(marker))));
+    CHECK(why.find(marker.u8string()) != std::string::npos);
+
+    // Replace, the settings' and report pages' mode, swaps the new bytes in.
+    REQUIRE(hydra::app::write_file_replacing(marker, second, LineEnds::AsGiven, IfPresent::Replace));
+    CHECK(read_file(marker) == second);
 }

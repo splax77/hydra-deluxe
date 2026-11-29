@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "app/file_replace.h"  // write_file_replacing, the one whole-file write
 #include "core/winstr.h"
 #include "json.hpp"
 #include "launch.h"
@@ -310,21 +311,11 @@ std::string new_session_folder() {
 
 // Name `folder` in the marker; a marker already there is never replaced.
 void write_marker(const std::string& folder, std::vector<std::string>& lines) {
-    const std::string path = marker_path();
-    const std::string temp = path + "." + std::to_string(GetCurrentProcessId()) + ".tmp";
-    try {
-        {
-            std::ofstream f(hydra::os_path(temp), std::ios::binary | std::ios::trunc);
-            f << nlohmann::json{{"pid", GetCurrentProcessId()}, {"folder", folder}}.dump();
-            if (!f) throw std::runtime_error("could not write " + temp);
-        }
-        if (!MoveFileExW(hydra::win32_path(temp).c_str(), hydra::win32_path(path).c_str(), 0))
-            throw std::runtime_error("could not rename it to " + path + ": Windows error " +
-                                     std::to_string(GetLastError()));
-    } catch (const std::exception& e) {
-        std::error_code ec;
-        fs::remove(hydra::os_path(temp), ec);
-        lines.push_back(std::string("open-run marker not written (") + e.what() +
+    std::string why;
+    if (!hydra::app::write_file_replacing(
+            fs::u8path(marker_path()), nlohmann::json{{"pid", GetCurrentProcessId()}, {"folder", folder}}.dump(),
+            hydra::app::LineEnds::AsGiven, hydra::app::IfPresent::Keep, &why)) {
+        lines.push_back("open-run marker not written (" + why +
                         "); if this worker is killed, restore by hand with " + restore_hint(folder));
         return;
     }
