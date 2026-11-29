@@ -31,14 +31,19 @@
 #include <thread>
 #include <vector>
 
+#include "agent_stamp.h"
 #include "core/winstr.h"
 #include "game_memory.h"
 #include "kit_session.h"
+#include "kit_tools.h"
+#include "menu_tools.h"
 #include "play_message.h"
 #include "play_tools.h"
 #include "read_tools.h"
 #include "run_state.h"
+#include "sp_watch.h"
 #include "tools.h"
+#include "trace_tools.h"
 #include "waits.h"
 
 namespace ch_host {
@@ -112,6 +117,18 @@ struct Play {
     std::string pad_line;
     int sent = 0, declined = 0, skip_fill = 0, skipped = 0, jumped_back = 0;
     std::optional<int> threshold;
+
+    // ch_run_chart's traces: where their rows go (empty for none), the miss
+    // trace's block (miss_trace.json) and what became of each once the play
+    // ended (empty until then).
+    std::string miss_path;
+    std::string hit_path;
+    json miss_block;
+    std::string miss_note;
+    std::string hit_note;
+    // Woken at each press row and when the play thread ends, for
+    // ch_run_chart's wait for the first press.
+    Waker pressed;
 };
 
 std::mutex g_mutex;
@@ -218,27 +235,35 @@ std::vector<std::pair<std::int32_t, double>> frame_clock_rows(const FrameClockMe
 
 // Everything a play needs before its thread starts.
 struct PlayPlan {
+    json schedule;
+    json facts;  // kit_facts.json
     std::vector<PlanPress> plan;
     std::map<int, bool> declined;
+    PlayLimits limits;
     json message;
     Cap play_reply_cap;  // the play message's reply comes once the agent has the whole schedule
+    // Whether the play thread runs the pad read first; ch_run_chart runs it
+    // as its own part before the play.
+    bool read_pads = true;
 };
 
 // The live engine's address and the game's dynamics threshold, read raw from
 // the game (game_memory.h). The engine is searched fresh for every play
 // (read_tools.h's find_engine_fresh, capped by ENGINE_SEARCH_CAP_S), as the
 // Python's live_in_game searched at the start of each play: a song restart
-// makes a new engine object. The threshold is read only when a press holds a
-// ghost gem, as play_chart.py's with_axes read it; otherwise it stays unset.
+// makes a new engine object. ch_run_chart passes the engine its watch found
+// instead, so the watch and the play share one search. The threshold is read
+// only when a press holds a ghost gem, as play_chart.py's with_axes read it;
+// otherwise it stays unset.
 struct GameInputs {
     std::uint64_t engine = 0;
     std::optional<int> threshold;
 };
 
-GameInputs game_inputs(const std::vector<PlanPress>& plan) {
+GameInputs game_inputs(const std::vector<PlanPress>& plan, std::optional<std::uint64_t> engine) {
     GameInputs in;
     try {
-        in.engine = find_engine_fresh(cap("ENGINE_SEARCH_CAP_S"));
+        in.engine = engine ? *engine : find_engine_fresh(cap("ENGINE_SEARCH_CAP_S"));
         if (holds_ghost(plan)) {
             const std::optional<AttachFacts> f = attach_facts();
             if (!f) throw GameMemoryError("no build read yet; call ch_attach first");
@@ -256,7 +281,8 @@ GameInputs game_inputs(const std::vector<PlanPress>& plan) {
 // The pad read before the play (game_tools.py's _pad_read): which pad path
 // the song's drums player is on. The block is kit_facts.json's SLOT53, the
 // same block the play message carries (pad_read.json's, without its about
-// text). Returns the line for the status, or throws PlayRefused with why.
+// text). Returns what the read found, for the line after "pad read: ok, ",
+// or throws PlayRefused with why.
 std::string pad_read() {
     const json block = kit_fact(read_json(kit_facts_path()), "SLOT53");
     const Cap press = cap("KIT_PRESS_CAP_S");
@@ -298,7 +324,7 @@ std::string pad_read() {
     const std::string timed_words = timed == 0 ? "the timed list at +" + list_at + " is null (IN-115)"
                                                : "the timed list at +" + list_at + " is not null, 0x" + hex.str() +
                                                      " (IN-115)";
-    return "pad read: ok, player " + text_of(r.value("player_class", json())) + " at 0x" +
+    return "player " + text_of(r.value("player_class", json())) + " at 0x" +
            (r.contains("player") && r["player"].is_string() ? r["player"].get<std::string>() : std::string()) + "; " +
            path_words + "; " + timed_words;
 }
@@ -496,6 +522,7 @@ int play_events(Play& p, const PlayPlan& pp) {
                 p.log_note = std::string("press log not written to ") + p.log_path + ": " + e.what();
             }
         }
+        p.pressed.wake();
     }
 }
 
@@ -537,6 +564,100 @@ std::string end_frame_clock_log(Play& p, int plays) {
     return "frame clock log: " + p.frame_clock_path + " (" + plural(rows.size(), "frame", "frames") + ")";
 }
 
+// ---- ch_run_chart's traces on the kit agent ---------------------------------
+// The message words are kit.ts's miss and hit trace contract (kit_tools.py's
+// MISS_TRACE_ and HIT_TRACE_ types).
+
+const char* const kMissTraceStart = "miss_trace_start";
+const char* const kMissTraceCount = "miss_trace_count";
+const char* const kMissTraceStop = "miss_trace_stop";
+const char* const kHitTraceStart = "hit_trace_start";
+const char* const kHitTraceCount = "hit_trace_count";
+const char* const kHitTraceStop = "hit_trace_stop";
+
+// The keys of miss_trace.json the hit trace's note block carries
+// (kit_tools.py's _NOTE_BLOCK_KEYS): the note's class and fields have their
+// one home in miss_trace.json.
+const std::vector<const char*> kNoteBlockKeys = {"note_image", "note_class", "note_fields"};
+
+// Whether a reply value counts as set, the way Python's truth test read it.
+bool truthy(const json& v) {
+    if (v.is_null()) return false;
+    if (v.is_boolean()) return v.get<bool>();
+    if (v.is_number()) return v.get<double>() != 0;
+    if (v.is_string()) return !v.get<std::string>().empty();
+    return !v.empty();
+}
+
+std::string ch_mcp_file(const char* name) {
+    return (std::filesystem::u8path(CH_AGENT_DIR).parent_path() / name).u8string();
+}
+
+// Take the miss trace's hook out and write its rows (game_tools.py's
+// _end_miss_trace). A trace the agent could not hand back writes no file.
+std::string end_miss_trace(const Play& p) {
+    json reply;
+    try {
+        reply = kit_request({{"type", kMissTraceStop}}, cap("KIT_PRESS_CAP_S"));
+    } catch (const std::exception& e) {
+        return "miss trace missing, not written to " + p.miss_path + ": " + e.what();
+    }
+    return miss_trace_end(reply, p.miss_block, p.miss_path);
+}
+
+std::string end_hit_trace(const Play& p) {
+    json reply;
+    try {
+        reply = kit_request({{"type", kHitTraceStop}}, cap("HIT_TRACE_STOP_CAP_S"));
+    } catch (const std::exception& e) {
+        return "hit trace missing, not written to " + p.hit_path + ": " + e.what();
+    }
+    return hit_trace_end(reply, p.hit_path);
+}
+
+// The miss trace's line once the first press is in: what became of it when
+// the play has ended, else how many calls the agent has seen so far
+// (game_tools.py's _miss_line).
+std::string miss_line(const Play& p) {
+    {
+        std::lock_guard lock(p.m);
+        if (!p.miss_note.empty()) return p.miss_note;
+    }
+    json reply;
+    try {
+        reply = kit_request({{"type", kMissTraceCount}}, cap("KIT_PRESS_CAP_S"));
+    } catch (const std::exception& e) {
+        return std::string("miss trace: count unread (") + e.what() + "); rows go to " + p.miss_path +
+               " when the play ends";
+    }
+    if (!truthy(reply.value("hooked", json())))
+        return "miss trace: no hook in; nothing will be written to " + p.miss_path;
+    return "miss trace: " + value_text(reply.value("count", json())) + " calls so far; rows go to " + p.miss_path +
+           " when the play ends";
+}
+
+std::string hit_line(const Play& p) {
+    {
+        std::lock_guard lock(p.m);
+        if (!p.hit_note.empty()) return p.hit_note;
+    }
+    json reply;
+    try {
+        reply = kit_request({{"type", kHitTraceCount}}, cap("KIT_PRESS_CAP_S"));
+    } catch (const std::exception& e) {
+        return std::string("hit trace: count unread (") + e.what() + "); rows go to " + p.hit_path +
+               " when the play ends";
+    }
+    if (!truthy(reply.value("hooked", json())))
+        return "hit trace: no hooks in; nothing will be written to " + p.hit_path;
+    const json counts = reply.value("counts", json::object());
+    std::string said;
+    for ([[maybe_unused]] const auto& [kind, fields] : trace::hit_trace_fields())
+        said += (said.empty() ? "" : ", ") + value_text(counts.is_object() ? counts.value(kind, json()) : json()) +
+                " " + kind;
+    return "hit trace: " + said + " so far; rows go to " + p.hit_path + " when the play ends";
+}
+
 // The play thread (game_tools.py's _play_body on the kit route).
 void play_body(std::shared_ptr<Play> p, std::shared_ptr<PlayPlan> pp) {
     int plays = 0;
@@ -557,8 +678,8 @@ void play_body(std::shared_ptr<Play> p, std::shared_ptr<PlayPlan> pp) {
             }
             p->waker.wake();
         });
-        {
-            const std::string line = pad_read();
+        if (pp->read_pads) {
+            const std::string line = "pad read: ok, " + pad_read();
             std::lock_guard lock(p->m);
             p->pad_line = line;
         }
@@ -566,6 +687,17 @@ void play_body(std::shared_ptr<Play> p, std::shared_ptr<PlayPlan> pp) {
     } catch (const std::exception& e) {
         std::lock_guard lock(p->m);
         p->error = e.what();
+    }
+    // The traces end whatever ended the play, as the Python's finally did.
+    if (!p->miss_path.empty()) {
+        const std::string note = end_miss_trace(*p);
+        std::lock_guard lock(p->m);
+        p->miss_note = note;
+    }
+    if (!p->hit_path.empty()) {
+        const std::string note = end_hit_trace(*p);
+        std::lock_guard lock(p->m);
+        p->hit_note = note;
     }
     const std::string frames = p->frame_clock_path.empty() ? std::string() : end_frame_clock_log(*p, plays);
     try {
@@ -580,6 +712,7 @@ void play_body(std::shared_ptr<Play> p, std::shared_ptr<PlayPlan> pp) {
             p->log_note = "press log: " + p->log_path + " (" + plural(p->rows.size(), "row", "rows") + ")";
     }
     p->running.store(false);
+    p->pressed.wake();
 }
 
 // ch_play_status's lines (game_tools.py's _play_lines, the parts this port
@@ -634,33 +767,42 @@ std::optional<std::string> text_arg(const json& args, const char* key) {
     return std::nullopt;
 }
 
-// The game's song speed for the speed refusal. See the report of task
-// NP-CH1-P1b: run_state.h holds no song speed, so a run the host started is
-// refused here rather than assumed to be at the game's default; a game the
-// host did not start is at the game's default, GAME_DEFAULT_SONG_SPEED.
+// The game's song speed for the speed refusal: the speed the open run's
+// launch set (run_state.h's song_speed), else the game's default,
+// GAME_DEFAULT_SONG_SPEED, as the Python's started_song_speed gave it.
 int game_song_speed(const json& facts) {
-    if (run_state::launched())
-        throw PlayRefused("refused: run_state.h records no song speed for the open run, so the speed the "
-                          "schedule must match is unknown; nothing started");
+    if (const std::optional<long long> set = run_state::song_speed()) return static_cast<int>(*set);
     return kit_fact(facts, "GAME_DEFAULT_SONG_SPEED").get<int>();
 }
 
-// The checks and the message, before anything starts. Throws PlayRefused.
-std::shared_ptr<PlayPlan> plan_play(const std::string& schedule_path, int path_index) {
-    const json schedule = read_json(schedule_path);
-    if (auto r = path_refusal(schedule, schedule_path, path_index)) throw PlayRefused(*r);
-    const json facts = read_json(kit_facts_path());
-    if (auto r = speed_refusal(schedule, schedule_path, game_song_speed(facts))) throw PlayRefused(*r);
+// The checks on the schedule and the presses, before anything starts. Throws
+// PlayRefused.
+std::shared_ptr<PlayPlan> read_plan(const std::string& schedule_path, int path_index) {
     auto pp = std::make_shared<PlayPlan>();
-    pp->plan = press_plan(schedule, schedule_path);
-    pp->declined = declined_of(schedule, schedule_path);
-    const PlayLimits limits = read_play_limits(run_limits_path(), schedule);
-    pp->play_reply_cap = Cap{"the run's cap (song_length_ms + RUN_CAP_EXTRA_S)", limits.cap_ms / 1000.0};
+    pp->schedule = read_json(schedule_path);
+    if (auto r = path_refusal(pp->schedule, schedule_path, path_index)) throw PlayRefused(*r);
+    pp->facts = read_json(kit_facts_path());
+    if (auto r = speed_refusal(pp->schedule, schedule_path, game_song_speed(pp->facts))) throw PlayRefused(*r);
+    pp->plan = press_plan(pp->schedule, schedule_path);
+    pp->declined = declined_of(pp->schedule, schedule_path);
+    pp->limits = read_play_limits(run_limits_path(), pp->schedule);
+    pp->play_reply_cap = Cap{"the run's cap (song_length_ms + RUN_CAP_EXTRA_S)", pp->limits.cap_ms / 1000.0};
+    return pp;
+}
+
+// The play message, on the kit's bindings and `engine` (none searches for
+// it). Throws PlayRefused.
+void build_message(PlayPlan& pp, std::optional<std::uint64_t> engine) {
     std::vector<Binding> bindings;
     for (const KitBinding& b : kit_bindings()) bindings.push_back({b.element_id, b.action_id});
-    const GameInputs game = game_inputs(pp->plan);
-    const json entries = play_entries(pp->plan, facts, bindings, game.threshold);
-    pp->message = play_message(entries, facts, bindings, game.engine, limits);
+    const GameInputs game = game_inputs(pp.plan, engine);
+    const json entries = play_entries(pp.plan, pp.facts, bindings, game.threshold);
+    pp.message = play_message(entries, pp.facts, bindings, game.engine, pp.limits);
+}
+
+std::shared_ptr<PlayPlan> plan_play(const std::string& schedule_path, int path_index) {
+    std::shared_ptr<PlayPlan> pp = read_plan(schedule_path, path_index);
+    build_message(*pp, std::nullopt);
     return pp;
 }
 
@@ -716,18 +858,269 @@ mcp::ToolResult play_chart(const json& args) {
     return mcp::ToolResult::ok(joined(lines));
 }
 
-mcp::ToolResult run_chart(const json&) {
-    // The Python's ch_run_chart ran the attach, the song check, the kit setup
-    // for a run, the Star Power watch, the pad read, the miss trace and, when
-    // asked, the hit trace, then the play. The watch has its owner
-    // (sp_watch.h's watch_for_run), and the pad read and the play are here.
-    // The attach and the kit setup live only inside the ch_attach and
-    // ch_kit_setup tools (read_tools.cpp and kit_tools.cpp declare no function
-    // for them), the song check's loaded_folder is in no header, and the miss
-    // and hit traces are not ported, so this refuses rather than skip a part.
-    return mcp::ToolResult::ok(
-        "refused: ch_run_chart is not wired yet: the attach, the song check, the kit setup and the miss and hit "
-        "traces have no C++ function this tool can call; nothing started");
+std::mutex g_run_mutex;  // one ch_run_chart at a time, as under the Python server's lock
+
+// How long a part of ch_run_chart took (game_tools.py's _seconds_since).
+std::string seconds_since(std::chrono::steady_clock::time_point began) {
+    std::ostringstream s;
+    s.setf(std::ios::fixed);
+    s.precision(2);
+    s << std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() << " s";
+    return s.str();
+}
+
+// ch_run_chart's reply when `part` failed (game_tools.py's _run_stopped): the
+// parts that passed, the line naming it, its own reply, then the clean-up's.
+mcp::ToolResult run_stopped(std::vector<std::string> lines, const std::string& part,
+                            std::chrono::steady_clock::time_point began, const std::string& text,
+                            const std::optional<std::string>& teardown = std::nullopt) {
+    lines.push_back(part + ": FAILED after " + seconds_since(began) + "; the run stopped at " + part);
+    lines.push_back(text);
+    if (teardown) lines.push_back(*teardown);
+    return mcp::ToolResult::ok(joined(lines));
+}
+
+// The clean-up after a part past the watch failed: the kit's teardown, which
+// takes the traces out with the kit. The Python also stopped the Star Power
+// watch here; sp_watch.h gives another tool no stop, so the reply says so.
+std::string kit_and_watch_down() {
+    return kit::teardown() +
+           "\nStar Power watch: left running to its own end (sp_watch.h has no stop another tool can call)";
+}
+
+// The first run number whose files are not in the session folder yet, so a
+// worker started again in the same session never writes over a kept run.
+int next_run_number(const std::string& folder) {
+    for (int n = 1;; ++n) {
+        const std::string tail = std::to_string(n);
+        bool used = false;
+        for (const char* name : {"builds-", "press-", "frame_clock-", "misses-", "hits-"}) {
+            const std::string ext = std::string(name) == "builds-" ? ".json" : ".csv";
+            std::error_code ec;
+            if (std::filesystem::exists(hydra::os_path(hydra::join_folder(folder, name + tail + ext)), ec)) used = true;
+        }
+        if (!used) return n;
+    }
+}
+
+mcp::ToolResult run_chart(const json& args) {
+    std::lock_guard run_lock(g_run_mutex);
+    if (play_running()) return mcp::ToolResult::ok(kPlayAlreadyRunning);
+    const auto song_folder = text_arg(args, "song_folder");
+    const auto score_json = text_arg(args, "score_json");
+    const auto schedule_json = text_arg(args, "schedule_json");
+    if (!song_folder || !score_json || !schedule_json)
+        return mcp::ToolResult::ok("refused: give song_folder, score_json and schedule_json");
+    const auto kit_player = text_arg(args, "kit_player");
+    const int path_index = args.contains("path_index") && args["path_index"].is_number_integer()
+                               ? args["path_index"].get<int>()
+                               : 0;
+    const bool hit_trace = args.contains("hit_trace") && args["hit_trace"].is_boolean() && args["hit_trace"].get<bool>();
+    if (args.contains("probes_json") && !args["probes_json"].is_null())
+        return mcp::ToolResult::ok("refused: probes_json needs the window-edge probe, which the host has no port of "
+                                   "yet; nothing started");
+    if (run_state::song_held())
+        return mcp::ToolResult::ok(
+            "refused: the open run's launch holds the song at its first frame, and the host has no port yet of "
+            "the engine read by pointer path or of the hold's release, so the song would stay held; start the game "
+            "without the hold; nothing started");
+
+    std::shared_ptr<PlayPlan> pp;
+    std::string chart_folder;
+    std::optional<long long> song_end_ms;
+    auto p = std::make_shared<Play>();
+    std::string builds_path;
+    try {
+        pp = read_plan(*schedule_json, path_index);
+        pp->read_pads = false;
+        chart_folder = schedule_chart_folder(pp->schedule, *schedule_json);
+        if (!menu::same_folder(*song_folder, chart_folder))
+            return mcp::ToolResult::ok("refused: song_folder " + *song_folder +
+                                       " is not the folder of the schedule's chart, " + chart_folder +
+                                       "; nothing started");
+        // read_plan refused a schedule with no numeric song_length_ms.
+        song_end_ms = std::llround(pp->schedule["song_length_ms"].get<double>());
+        const std::optional<std::string> dir = run_state::session_dir();
+        if (!dir) throw PlayRefused("refused: no run is open, so there is no session folder for the logs; nothing started");
+        const std::string n = std::to_string(next_run_number(*dir));
+        builds_path = hydra::join_folder(*dir, "builds-" + n + ".json");
+        p->log_path = hydra::join_folder(*dir, "press-" + n + ".csv");
+        p->frame_clock_path = hydra::join_folder(*dir, "frame_clock-" + n + ".csv");
+        p->miss_path = hydra::join_folder(*dir, "misses-" + n + ".csv");
+        if (hit_trace) p->hit_path = hydra::join_folder(*dir, "hits-" + n + ".csv");
+    } catch (const std::exception& e) {
+        return mcp::ToolResult::ok(refusal_line(e.what()));
+    }
+    try {
+        // The launch agent is in the record only for a game the host launched
+        // for a human player; run_state.h does not say which launch it was, so
+        // the report of NP-CH1-R5a names this gap.
+        const json record = builds_record({state_agent_path(), kit::kit_agent_path()}, pp->schedule);
+        std::ofstream out(hydra::os_path(builds_path), std::ios::binary | std::ios::trunc);
+        out << record.dump(2, ' ', true) << "\n";
+        if (!out) throw std::runtime_error("could not write " + builds_path);
+    } catch (const std::exception& e) {
+        return mcp::ToolResult::ok("refused: could not write the run's builds record " + builds_path + ": " +
+                                   e.what() + "; nothing started");
+    }
+    std::vector<std::string> lines;
+    const double cap_s = pp->play_reply_cap.seconds;
+
+    auto began = std::chrono::steady_clock::now();
+    const std::string attached = attach();
+    if (!state_attached()) return run_stopped(lines, "attach", began, attached);
+    lines.push_back("attach: ok, " + seconds_since(began));
+
+    began = std::chrono::steady_clock::now();
+    std::optional<std::string> loaded;
+    try {
+        loaded = menu::loaded_folder(state_read(cap("READ_CAP_S")));
+    } catch (const StateUnread& e) {
+        return run_stopped(lines, "song check", began, std::string("no read came back: ") + e.what() + "; nothing pressed");
+    }
+    if (!menu::same_folder(loaded, chart_folder))
+        return run_stopped(lines, "song check", began,
+                           "the game has the song folder " + (loaded ? json(*loaded).dump() : std::string("null")) +
+                               " loaded, not the schedule's chart folder " + chart_folder + "; nothing pressed");
+    lines.push_back("song check: ok, " + seconds_since(began) + ", " + *loaded + " is loaded");
+
+    began = std::chrono::steady_clock::now();
+    const kit::RunSetup setup = kit::setup_for_run(kit_player);
+    if (!setup.built) return run_stopped(lines, "kit setup", began, setup.text);
+    lines.push_back("kit setup: ok, " + seconds_since(began));
+
+    began = std::chrono::steady_clock::now();
+    const sp::RunWatch watch =
+        sp::watch_for_run(cap_s, [] { return find_engine_fresh(cap("ENGINE_SEARCH_CAP_S")); }, song_end_ms);
+    if (!watch.engine) return run_stopped(lines, "watch", began, watch.text, kit::teardown());
+    const std::uint64_t engine = *watch.engine;
+    std::ostringstream engine_hex;
+    engine_hex << "0x" << std::hex << engine;
+    lines.push_back("watch: ok, " + seconds_since(began) + ", engine " + engine_hex.str() + ", " + watch.text);
+    // The Python sent the recorder "engine <address>" here; run_state.cpp
+    // holds the recorder and exports no send, so the reply says so.
+    lines.push_back("machine recorder: not told the engine " + engine_hex.str() +
+                    " (run_state.h has no send to the recorder for another tool)");
+
+    began = std::chrono::steady_clock::now();
+    try {
+        const std::string pad = pad_read();
+        std::lock_guard lock(p->m);
+        p->pad_line = "pad read: ok, " + pad;
+        lines.push_back("pad read: ok, " + seconds_since(began) + ", " + pad);
+    } catch (const std::exception& e) {
+        return run_stopped(lines, "pad read", began, e.what(), kit_and_watch_down());
+    }
+
+    began = std::chrono::steady_clock::now();
+    try {
+        build_message(*pp, engine);
+    } catch (const std::exception& e) {
+        return run_stopped(lines, "play", began, refusal_line(e.what()), kit_and_watch_down());
+    }
+    // The play message's clock address is the traces' too: one sum of the
+    // engine and OFF_SONG_CLOCK.
+    const std::uint64_t clock_addr = pp->message.at("clock_addr").get<std::uint64_t>();
+
+    began = std::chrono::steady_clock::now();
+    {
+        std::string why;
+        try {
+            p->miss_block = read_json(ch_mcp_file("miss_trace.json"));
+            const TraceStarted s = miss_trace_started(
+                kit_request(miss_trace_start_message(p->miss_block, engine, clock_addr), cap("KIT_PRESS_CAP_S")));
+            if (s.hooked) {
+                lines.push_back("miss trace: ok, " + seconds_since(began) + ", " + s.text);
+            } else {
+                why = s.text + "; its hook is out";
+                try {
+                    kit_request({{"type", kMissTraceStop}}, cap("KIT_PRESS_CAP_S"));
+                } catch (const std::exception& e) {
+                    why = s.text + "; its hook may still be in until the kit's teardown: " + e.what();
+                }
+            }
+        } catch (const std::exception& e) {
+            why = std::string("the kit agent did not hook the miss handler: ") + e.what();
+        }
+        if (!why.empty()) return run_stopped(lines, "miss trace", began, why, kit_and_watch_down());
+    }
+
+    if (hit_trace) {
+        began = std::chrono::steady_clock::now();
+        std::string why;
+        try {
+            const json block = read_json(ch_mcp_file("hit_trace.json"));
+            const TraceStarted s = hit_trace_started(kit_request(
+                hit_trace_start_message(block, p->miss_block, engine, clock_addr), cap("KIT_PRESS_CAP_S")));
+            if (s.hooked) {
+                lines.push_back("hit trace: ok, " + seconds_since(began) + ", " + s.text);
+            } else {
+                why = s.text + "; its hooks are out";
+                try {
+                    kit_request({{"type", kHitTraceStop}}, cap("KIT_PRESS_CAP_S"));
+                } catch (const std::exception& e) {
+                    why = s.text + "; its hooks may still be in until the kit's teardown: " + e.what();
+                }
+            }
+        } catch (const std::exception& e) {
+            why = std::string("the kit agent did not start the hit trace: ") + e.what();
+        }
+        // The kit's teardown takes the miss trace out with it.
+        if (!why.empty()) return run_stopped(lines, "hit trace", began, why, kit_and_watch_down());
+    }
+
+    began = std::chrono::steady_clock::now();
+    try {
+        write_csv_header(p->log_path, press_log_columns());
+    } catch (const std::exception& e) {
+        p->log_note = std::string("press log not written to ") + p->log_path + ": " + e.what();
+    }
+    p->score_json = *score_json;
+    std::set<int> chords;
+    for (const PlanPress& press : pp->plan) chords.insert(press.chord);
+    p->chord_count = chords.size();
+    p->running.store(true);
+    {
+        std::lock_guard lock(g_mutex);
+        g_play = p;
+    }
+    std::thread(play_body, p, pp).detach();
+    const WaitResult first = wait_capped(pp->play_reply_cap, [&] {
+        std::lock_guard lock(p->m);
+        return !p->rows.empty() || !p->running.load();
+    }, &p->pressed);
+    bool no_rows = false;
+    {
+        std::lock_guard lock(p->m);
+        no_rows = p->rows.empty();
+    }
+    if (no_rows) {
+        p->stop_asked.store(true);
+        p->waker.wake();
+        wait_capped(cap("READ_CAP_S"), [&] { return !p->running.load(); }, &p->pressed);
+        std::vector<std::string> said = play_lines(*p);
+        if (first.capped())
+            said.insert(said.begin(), "no press inside the run cap of " + json(cap_s).dump() +
+                                          " s; the call stopped the run");
+        return run_stopped(lines, "play", began, joined(said), kit_and_watch_down());
+    }
+    json first_row;
+    {
+        std::lock_guard lock(p->m);
+        first_row = p->rows.front();
+    }
+    lines.push_back("play: ok, " + seconds_since(began) + " to the first press, " + std::to_string(p->chord_count) +
+                    " chords from " + *score_json + ", run cap " + json(cap_s).dump() + " s");
+    lines.push_back("builds record: " + builds_path);
+    {
+        std::lock_guard lock(p->m);
+        lines.push_back(press_log_line(*p));
+    }
+    lines.push_back(miss_line(*p));
+    if (!p->hit_path.empty()) lines.push_back(hit_line(*p));
+    lines.push_back("first press chord index " + value_text(first_row["index"]) + " at " +
+                    value_text(first_row["chart_ms"]) + " ms");
+    return mcp::ToolResult::ok(joined(lines));
 }
 
 std::vector<std::string> stop_lines() {
@@ -817,6 +1210,114 @@ const ch_host::ToolFile kFile("play_tools", [](ch_host::Registry& r) {
 bool play_running() {
     std::lock_guard lock(g_mutex);
     return running(g_play);
+}
+
+std::string schedule_chart_folder(const json& schedule, const std::string& schedule_path) {
+    const json chart = schedule.is_object() ? schedule.value("chart", json()) : json();
+    if (!chart.is_string() || chart.get<std::string>().empty())
+        throw PlayRefused("refused: " + schedule_path +
+                          " names no chart, so the song it is for is unknown; make it again with hydra_replay "
+                          "schedule; nothing started");
+    const std::string text = chart.get<std::string>();
+    const std::filesystem::path path(hydra::utf8_to_wide(text));
+    if (!path.is_absolute())
+        throw PlayRefused("refused: " + schedule_path + " names its chart by the relative path " + text +
+                          ", so the song folder it is for is unknown; make it again with an absolute --chart; "
+                          "nothing started");
+    return path.parent_path().u8string();
+}
+
+json miss_trace_start_message(const json& block, std::uint64_t engine_addr, std::uint64_t clock_addr) {
+    return {{"type", kMissTraceStart}, {"block", block}, {"engine_addr", engine_addr}, {"clock_addr", clock_addr}};
+}
+
+json hit_trace_start_message(const json& block, const json& miss_block, std::uint64_t engine_addr,
+                             std::uint64_t clock_addr) {
+    json note = json::object();
+    for (const char* key : kNoteBlockKeys) note[key] = miss_block.at(key);
+    return {{"type", kHitTraceStart}, {"block", block}, {"note", note}, {"engine_addr", engine_addr},
+            {"clock_addr", clock_addr}};
+}
+
+TraceStarted miss_trace_started(const json& reply) {
+    const json columns = reply.value("columns", json());
+    const json want = trace::miss_row_fields();
+    if (columns != want)
+        return {false, "the kit agent's miss trace columns are " + columns.dump() + ", not " + want.dump()};
+    return {true, "handler hooked at " + value_text(reply.value("hooked", json()))};
+}
+
+TraceStarted hit_trace_started(const json& reply) {
+    const json columns = reply.value("columns", json());
+    json want = json::object();
+    for (const auto& [kind, fields] : trace::hit_trace_fields()) want[kind] = fields;
+    if (columns != want)
+        return {false, "the kit agent's hit trace columns are " + columns.dump() + ", not " + want.dump()};
+    const json hooked = reply.value("hooked", json::object());
+    std::string text;
+    for ([[maybe_unused]] const auto& [kind, fields] : trace::hit_trace_fields())
+        text += (text.empty() ? "" : ", ") + kind + " at " +
+                value_text(hooked.is_object() ? hooked.value(kind, json()) : json());
+    return {true, "hooked " + text};
+}
+
+std::string miss_trace_end(const json& reply, const json& block, const std::string& path) {
+    if (!truthy(reply.value("stopped", json())))
+        return "miss trace missing, not written to " + path +
+               ": the kit agent had no trace in (a kit teardown takes it out with the kit)";
+    std::vector<std::vector<std::string>> rows;
+    try {
+        rows = trace::miss_csv_rows(reply, block);
+        trace::write_csv(path, trace::miss_csv_columns(), rows);
+    } catch (const std::exception& e) {
+        return "miss trace not written to " + path + ": " + e.what();
+    }
+    // The outcome counts, each word in the order the rows first give it;
+    // trace_tools.cpp keeps the outcome words to itself.
+    const std::vector<std::string>& columns = trace::miss_csv_columns();
+    const std::size_t at =
+        static_cast<std::size_t>(std::find(columns.begin(), columns.end(), "outcome") - columns.begin());
+    std::vector<std::pair<std::string, int>> counts;
+    for (const auto& row : rows) {
+        auto it = std::find_if(counts.begin(), counts.end(), [&](const auto& c) { return c.first == row.at(at); });
+        if (it == counts.end()) counts.push_back({row.at(at), 1});
+        else ++it->second;
+    }
+    std::string counted;
+    for (const auto& [word, n] : counts) counted += (counted.empty() ? "" : ", ") + std::to_string(n) + " " + word;
+    std::string extra;
+    if (truthy(reply.value("other_engine", json())))
+        extra += "; " + value_text(reply["other_engine"]) + " calls on another engine left out";
+    if (truthy(reply.value("errors", json())))
+        extra += "; " + value_text(reply["errors"]) + " reads failed, the first: " +
+                 value_text(reply.value("first_error", json()));
+    return "miss trace: " + path + " (" + plural(rows.size(), "call", "calls") + ": " + counted + extra + ")";
+}
+
+std::string hit_trace_end(const json& reply, const std::string& path) {
+    if (!truthy(reply.value("stopped", json())))
+        return "hit trace missing, not written to " + path +
+               ": the kit agent had no trace in (a kit teardown takes it out with the kit)";
+    std::vector<std::vector<std::string>> rows;
+    std::string counts;
+    try {
+        rows = trace::hit_csv_rows(reply);
+        for ([[maybe_unused]] const auto& [kind, fields] : trace::hit_trace_fields())
+            counts += (counts.empty() ? "" : ", ") + std::to_string(reply.at("kinds").at(kind).value("rows", json::array()).size()) +
+                      " " + kind;
+        trace::write_csv(path, trace::hit_csv_columns(), rows);
+    } catch (const std::exception& e) {
+        return "hit trace not written to " + path + ": " + e.what();
+    }
+    std::string extra;
+    if (truthy(reply.value("other_engine", json())))
+        extra += "; " + value_text(reply["other_engine"]) + " calls on another engine left out";
+    if (truthy(reply.value("null_note", json())))
+        extra += "; " + value_text(reply["null_note"]) + " hits with no note left out";
+    if (truthy(reply.value("errors", json())))
+        extra += "; " + value_text(reply["errors"]) + " reads failed, the first: " +
+                 value_text(reply.value("first_error", json()));
+    return "hit trace: " + path + " (" + plural(rows.size(), "row", "rows") + ": " + counts + extra + ")";
 }
 
 }  // namespace ch_host
