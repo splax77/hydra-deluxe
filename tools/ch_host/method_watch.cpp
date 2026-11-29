@@ -16,6 +16,7 @@
 #include "read_tools.h"
 #include "run_state.h"
 #include "session.h"
+#include "text.h"
 #include "tools.h"
 #include "trace_tools.h"
 #include "waits.h"
@@ -116,6 +117,7 @@ std::string args_text(const json& value) {
         }
         return out + "}";
     }
+    if (value.is_number_float()) return ch_facts::py_float_repr(value.get<double>());
     return value.dump();
 }
 

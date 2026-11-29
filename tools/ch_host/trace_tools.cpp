@@ -42,8 +42,9 @@ namespace {
 
 bool is_sample(const json& payload) { return payload.is_object() && payload.contains("songTime"); }
 
-// A song time as the summary prints it: the number as the agent sent it.
-std::string time_text(const json& value) { return value.dump(); }
+// A song time as the summary prints it: the number as the agent sent it, as
+// Python's str() wrote it.
+std::string time_text(const json& value) { return value_text(value); }
 
 // Whether a later sample's songTime is before an earlier one's. A value that
 // is not a number compares as Python's would not; the agent always sends a

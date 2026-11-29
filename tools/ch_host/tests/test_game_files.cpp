@@ -322,18 +322,31 @@ TEST_CASE("ch_stats prints each field of a kept stats file as read") {
         }
         return false;
     };
+    // A text, whole number, true/false or null is printed exactly as the file
+    // holds it. A float, list or object is printed in json.dumps' form, which
+    // the case below pins; here its text must read back as the file's value.
+    auto prints_field = [&](const std::string& prefix, const nlohmann::ordered_json& value) {
+        if (value.is_string()) return has_line(prefix + value.get<std::string>());
+        if (!value.is_number_float() && !value.is_array() && !value.is_object())
+            return has_line(prefix + value.dump());
+        for (const std::string& line : lines) {
+            std::string l = line;
+            if (!l.empty() && l.back() == '\n') l.pop_back();
+            if (l.rfind(prefix, 0) != 0) continue;
+            const auto read_back = nlohmann::ordered_json::parse(l.substr(prefix.size()), nullptr, false);
+            if (!read_back.is_discarded() && read_back == value) return true;
+        }
+        return false;
+    };
     for (const auto& [key, value] : stats.items()) {
         if (key == "players") continue;
-        if (value.is_string()) CHECK_MESSAGE(has_line(key + ": " + value.get<std::string>()), key);
-        else CHECK_MESSAGE(has_line(key + ": " + value.dump()), key);
+        CHECK_MESSAGE(prints_field(key + ": ", value), key);
     }
     REQUIRE(stats.contains("players"));
     for (size_t i = 0; i < stats["players"].size(); ++i) {
         CHECK(has_line("players[" + std::to_string(i) + "]:"));
-        for (const auto& [key, value] : stats["players"][i].items()) {
-            if (value.is_string()) CHECK_MESSAGE(has_line("  " + key + ": " + value.get<std::string>()), key);
-            else CHECK_MESSAGE(has_line("  " + key + ": " + value.dump()), key);
-        }
+        for (const auto& [key, value] : stats["players"][i].items())
+            CHECK_MESSAGE(prints_field("  " + key + ": ", value), key);
     }
 }
 

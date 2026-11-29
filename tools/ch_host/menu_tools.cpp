@@ -83,6 +83,7 @@ std::string py_json(const json& value) {
         }
         return out + "}";
     }
+    if (value.is_number_float()) return ch_facts::py_float_repr(value.get<double>());
     return value.dump(-1, ' ', true);
 }
 

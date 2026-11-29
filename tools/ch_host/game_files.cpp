@@ -20,6 +20,7 @@
 #include "json.hpp"
 #include "report.h"
 #include "run_limits.h"
+#include "text.h"
 #include "tools.h"
 #include "run_state.h"
 #include "waits.h"
@@ -544,6 +545,9 @@ std::string python_json_text(const nlohmann::ordered_json& v) {
                    python_json_text(item);
         return out + "}";
     }
+    // json.dumps writes a float as its repr; nlohmann's dump can write more
+    // digits than that.
+    if (v.is_number_float()) return ch_facts::py_float_repr(v.get<double>());
     return v.dump(-1, ' ', false);
 }
 

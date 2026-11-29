@@ -44,6 +44,7 @@
 #include "read_tools.h"
 #include "run_state.h"
 #include "sp_watch.h"
+#include "text.h"
 #include "tools.h"
 #include "trace_tools.h"
 #include "waits.h"
@@ -200,16 +201,16 @@ std::string send_word(const PlanPress& press, const std::map<int, bool>& decline
 std::string past_band_note(const json& ev) {
     const json& band = ev.at("band");
     const std::string front = band.at("from_strict").get<bool>() ? "(" : "[";
-    return ev.at("kind").get<std::string>() + " band " + front + band.at("from_ms").dump() + ", " +
-           band.at("to_ms").dump() + "] read " + ev.at("clock_ms").dump();
+    return ev.at("kind").get<std::string>() + " band " + front + value_text(band.at("from_ms")) + ", " +
+           value_text(band.at("to_ms")) + "] read " + value_text(ev.at("clock_ms"));
 }
 
 // A frame clock value as the Python wrote it: a whole double as a whole
 // number, as JSON would have given it.
 std::string clock_text(double d) {
-    // json's text of a double is the shortest one that reads back the same,
-    // with ".0" after a whole one; the Python wrote a whole one bare.
-    std::string s = json(d).dump();
+    // repr of a double is the shortest text that reads back the same, with
+    // ".0" after a whole one; the Python wrote a whole one bare.
+    std::string s = ch_facts::py_float_repr(d);
     if (s.size() > 2 && s.compare(s.size() - 2, 2, ".0") == 0) s.resize(s.size() - 2);
     return s;
 }
@@ -406,7 +407,7 @@ int play_events(Play& p, const PlayPlan& pp) {
                 post_stop_play();
             } else if (stopping_since &&
                        std::chrono::steady_clock::now() - *stopping_since > press_cap.duration()) {
-                end("stopped", "asked to stop; the agent sent no stop within " + json(press_cap.seconds).dump() +
+                end("stopped", "asked to stop; the agent sent no stop within " + ch_facts::py_float_repr(press_cap.seconds) +
                                    " s (KIT_PRESS_CAP_S)");
                 return plays_ended;
             }
@@ -975,7 +976,7 @@ mcp::ToolResult play_chart(const json& args) {
     lines.push_back("play session started: " + std::to_string(p->chord_count) + " chords from " + *score_json);
     lines.push_back("route: kit (presses through the virtual kit inside the game; the pad read runs before the "
                     "first press)");
-    lines.push_back("run cap: " + json(pp->play_reply_cap.seconds).dump() + " s");
+    lines.push_back("run cap: " + ch_facts::py_float_repr(pp->play_reply_cap.seconds) + " s");
     return mcp::ToolResult::ok(joined(lines));
 }
 
@@ -1085,7 +1086,7 @@ std::pair<std::optional<std::uint64_t>, std::string> held_engine() {
         if (state == kHoldHeld) break;
         if (state != kHoldArmed) return {std::nullopt, hold ? hold_line(*hold) : std::string("no hold")};
         if (std::chrono::steady_clock::now() - began >= search.duration())
-            return {std::nullopt, "the song was not held within " + json(search.seconds).dump() + " s (" + search.name +
+            return {std::nullopt, "the song was not held within " + ch_facts::py_float_repr(search.seconds) + " s (" + search.name +
                                       "); " + hold_line(*hold)};
         wait_capped(poll, [] { return false; });
     }
@@ -1141,7 +1142,7 @@ std::pair<bool, std::string> let_go() {
         if (state != kHoldHeld && state != kHoldReleasing)
             return {false, "release: FAILED; " + (hold ? hold_line(*hold) : std::string("no hold"))};
         if (std::chrono::steady_clock::now() - began >= stall.duration())
-            return {false, "release: MISSED, not released within " + json(stall.seconds).dump() + " s (" + stall.name +
+            return {false, "release: MISSED, not released within " + ch_facts::py_float_repr(stall.seconds) + " s (" + stall.name +
                                "); " + hold_line(*hold)};
         wait_capped(poll, [] { return false; });
     }
@@ -1407,7 +1408,7 @@ mcp::ToolResult run_chart(const json& args) {
         wait_capped(cap("READ_CAP_S"), [&] { return !p->running.load(); }, &p->pressed);
         std::vector<std::string> said = play_lines(*p);
         if (first.capped())
-            said.insert(said.begin(), "no press inside the run cap of " + json(cap_s).dump() +
+            said.insert(said.begin(), "no press inside the run cap of " + ch_facts::py_float_repr(cap_s) +
                                           " s; the call stopped the run");
         return run_stopped(lines, "play", began, joined(said), kit_and_watch_down());
     }
@@ -1417,7 +1418,7 @@ mcp::ToolResult run_chart(const json& args) {
         first_row = p->rows.front();
     }
     lines.push_back("play: ok, " + seconds_since(began) + " to the first press, " + std::to_string(p->chord_count) +
-                    " chords from " + *score_json + ", run cap " + json(cap_s).dump() + " s");
+                    " chords from " + *score_json + ", run cap " + ch_facts::py_float_repr(cap_s) + " s");
     lines.push_back("builds record: " + builds_path);
     {
         std::lock_guard lock(p->m);

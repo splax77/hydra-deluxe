@@ -366,6 +366,9 @@ std::string value_text(const json& value) {
         }
         return out + "}";
     }
+    // json.dumps writes a float as its repr; nlohmann's dump can write more
+    // digits than that.
+    if (value.is_number_float()) return ch_facts::py_float_repr(value.get<double>());
     return value.dump(-1, ' ', false);
 }
 

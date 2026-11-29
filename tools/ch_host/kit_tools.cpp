@@ -39,6 +39,7 @@
 #include "report.h"
 #include "run_state.h"
 #include "session.h"
+#include "text.h"
 #include "tools.h"
 #include "waits.h"
 
@@ -64,6 +65,7 @@ std::string py_text(const json& v) {
     if (v.is_null()) return "None";
     if (v.is_boolean()) return v.get<bool>() ? "True" : "False";
     if (v.is_string()) return v.get<std::string>();
+    if (v.is_number_float()) return ch_facts::py_float_repr(v.get<double>());
     return v.dump();
 }
 
@@ -435,7 +437,7 @@ std::string num_text(double v) {
     // Whole and inside long long's range, so the cast below keeps it exactly.
     const double most = static_cast<double>(std::numeric_limits<long long>::max());
     if (std::isfinite(v) && v == std::floor(v) && std::fabs(v) < most) return std::to_string(static_cast<long long>(v));
-    return json(v).dump();
+    return ch_facts::py_float_repr(v);
 }
 
 std::string fixed(double v, int places) {
@@ -601,7 +603,7 @@ std::vector<std::string> press_lines(const std::vector<std::string>& names, cons
     if (show_flags)
         lines.push_back("rewrite " + flag_text(get(reply, "rewrite")) + ", main thread " +
                         flag_text(get(reply, "on_main")) + " (as the agent ran it)");
-    if (value) lines.push_back("pads and kick pressed at value " + json(*value).dump());
+    if (value) lines.push_back("pads and kick pressed at value " + ch_facts::py_float_repr(*value));
     const auto seen = seen_lines(reply);
     lines.insert(lines.end(), seen.begin(), seen.end());
     return lines;
