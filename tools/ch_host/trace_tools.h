@@ -50,14 +50,9 @@ std::vector<nlohmann::json> with_key(const std::vector<nlohmann::json>& payloads
 // wins. Empty when `notes` is.
 std::vector<LinedUp> line_up(const std::vector<nlohmann::json>& calls, const std::vector<Note>& notes);
 
-// How many calls sit within `limit_ms` of their nearest note, either side,
-// the limit itself included.
-int count_within(const std::vector<LinedUp>& lined, double limit_ms);
-
-// How many notes have no call within `limit_ms`, either side, the limit
-// itself included. count_within counts calls; this counts notes, so a note
-// no call came near is not hidden by a call paired with it from afar.
-int notes_without_call(const std::vector<nlohmann::json>& calls, const std::vector<Note>& notes, double limit_ms);
+// The counts against the note window (how many calls have a note within it,
+// how many notes have no call within it) are hydra_replay ch-note-counts';
+// ch_notes runs it on the trace's log.
 
 // How the run ended, plus the agent's own reason when it sent a `done`.
 std::string ended_line(const RunResult& result);

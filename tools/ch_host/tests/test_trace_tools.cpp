@@ -75,39 +75,6 @@ TEST_CASE("line_up pairs each kept call with a note no other note is nearer to")
     CHECK(line_up(calls, {}).empty());
 }
 
-TEST_CASE("count_within counts the limit itself and nothing beyond it") {
-    const std::vector<LinedUp> lined = line_up(kept_calls(), kept_notes());
-    REQUIRE_FALSE(lined.empty());
-    double widest = 0;
-    for (const LinedUp& x : lined) widest = std::max(widest, std::fabs(x.diff_ms));
-    CHECK(count_within(lined, widest) == static_cast<int>(lined.size()));
-    CHECK(count_within(lined, -1) == 0);
-    // A call exactly at the limit is counted.
-    CHECK(count_within(lined, std::fabs(lined.front().diff_ms)) >= 1);
-}
-
-TEST_CASE("notes_without_call counts notes, not calls") {
-    const std::vector<json> calls = kept_calls();
-    const std::vector<Note> notes = kept_notes();
-    const std::vector<LinedUp> lined = line_up(calls, notes);
-    double widest = 0;
-    for (const LinedUp& x : lined) widest = std::max(widest, std::fabs(x.diff_ms));
-    // At a limit below zero no note has a call; with no calls, none does.
-    CHECK(notes_without_call(calls, notes, -1) == static_cast<int>(notes.size()));
-    CHECK(notes_without_call({}, notes, widest) == static_cast<int>(notes.size()));
-    // Each note some call was paired with at `widest` has a call within it.
-    int paired = 0;
-    for (const Note& n : notes) {
-        for (const LinedUp& x : lined) {
-            if (x.note_index == n.index) {
-                ++paired;
-                break;
-            }
-        }
-    }
-    CHECK(notes_without_call(calls, notes, widest) <= static_cast<int>(notes.size()) - paired);
-}
-
 // ---- the miss and hit trace files ---------------------------------------------
 
 namespace {

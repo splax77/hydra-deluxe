@@ -91,12 +91,16 @@ inline constexpr const char* kClueUnknown = "unknown";
 
 // The commands. `args` is the whole command line (args[1] is the command).
 // Each writes its report to `out` and returns the exit code: ch-compare 0 for
-// a pass and 1 for a fail; the other two 0 once the report printed, whatever
-// it holds. All three return 2 for a bad argument or a file that could not be
+// a pass and 1 for a fail; the others 0 once the report printed, whatever it
+// holds. All of them return 2 for a bad argument or a file that could not be
 // read, with the reason as the last line.
 int run_ch_compare(const std::vector<std::string>& args, std::ostream& out);
 int run_ch_sp_compare(const std::vector<std::string>& args, std::ostream& out);
 int run_ch_hit_report(const std::vector<std::string>& args, std::ostream& out);
+// A note trace's counts against the note window (ch_host's ch_notes prints
+// them): how many calls from --since on have a note within the window, and
+// how many notes have no call within it.
+int run_ch_note_counts(const std::vector<std::string>& args, std::ostream& out);
 
 const char* ch_compare_usage();
 

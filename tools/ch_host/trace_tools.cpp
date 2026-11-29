@@ -132,31 +132,6 @@ std::vector<LinedUp> line_up(const std::vector<json>& calls, const std::vector<N
     return out;
 }
 
-int count_within(const std::vector<LinedUp>& lined, double limit_ms) {
-    int count = 0;
-    for (const LinedUp& x : lined) {
-        if (std::fabs(x.diff_ms) <= limit_ms) ++count;
-    }
-    return count;
-}
-
-int notes_without_call(const std::vector<json>& calls, const std::vector<Note>& notes, double limit_ms) {
-    std::vector<double> call_ms;
-    for (const json& call : calls) call_ms.push_back(call_ms_of(call));
-    int count = 0;
-    for (const Note& n : notes) {
-        bool close_by = false;
-        for (double t : call_ms) {
-            if (std::fabs(t - n.time_ms) <= limit_ms) {
-                close_by = true;
-                break;
-            }
-        }
-        if (!close_by) ++count;
-    }
-    return count;
-}
-
 std::string ended_line(const RunResult& result) {
     const std::vector<json> done = with_key(result.payloads, "done");
     const std::string said = done.empty() ? "" : " (agent: " + value_text(done.back()["done"]) + ")";
