@@ -10,13 +10,8 @@
 // by the main session from the running Python server. Its "about" line says
 // which tools it leaves out and the user's answer that drops them.
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
+// ch_test_child.h brings windows.h and the shared limit().
+#include "ch_test_child.h"
 
 #include <filesystem>
 #include <map>
@@ -43,7 +38,7 @@ struct Params {
     std::set<std::string> required;
 };
 
-std::string joined(const std::set<std::string>& items) {
+std::string comma_list(const std::set<std::string>& items) {
     std::string text;
     for (const std::string& item : items) text += (text.empty() ? "" : ", ") + item;
     return text.empty() ? "none" : text;
@@ -55,8 +50,6 @@ std::set<std::string> minus(const std::set<std::string>& a, const std::set<std::
         if (!b.count(item)) out.insert(item);
     return out;
 }
-
-ch_host::Cap limit(const char* name) { return ch_host::read_cap(CH_RUN_LIMITS_JSON, name); }
 
 // Every message ch_mcp.exe wrote for initialize, then tools/list, with its
 // input closed after them, so it answers both and exits. Its whole output is
@@ -108,8 +101,8 @@ std::vector<json> front_replies() {
     CloseHandle(in_write);
 
     // The front's own exit gives its worker FRONT_EXIT_CAP_S.
-    const ch_host::Cap cap = limit("FRONT_EXIT_CAP_S");
-    const ch_host::Cap poll = limit("FRONT_POLL_S");
+    const ch_host::Cap cap = ch_test::limit("FRONT_EXIT_CAP_S");
+    const ch_host::Cap poll = ch_test::limit("FRONT_POLL_S");
     const auto exited = [process] { return WaitForSingleObject(process, 0) == WAIT_OBJECT_0; };
     const ch_host::WaitResult r = ch_host::wait_capped(cap, exited, nullptr, &poll);
     if (r.capped()) TerminateProcess(process, 1);
@@ -176,9 +169,9 @@ TEST_CASE("TL1: the C++ server lists the Python server's tools, each with the sa
     for (const auto& [name, _] : cpp) cpp_names.insert(name);
     for (const auto& [name, _] : python) python_names.insert(name);
     CHECK_MESSAGE(minus(python_names, cpp_names).empty(),
-                  "tools the Python server lists and the C++ one does not: ", joined(minus(python_names, cpp_names)));
+                  "tools the Python server lists and the C++ one does not: ", comma_list(minus(python_names, cpp_names)));
     CHECK_MESSAGE(minus(cpp_names, python_names).empty(),
-                  "tools the C++ server lists and the Python one does not: ", joined(minus(cpp_names, python_names)));
+                  "tools the C++ server lists and the Python one does not: ", comma_list(minus(cpp_names, python_names)));
 
     // Plain names, not structured bindings: INFO captures them in a lambda,
     // which C++17 does not allow for a binding.
@@ -190,13 +183,13 @@ TEST_CASE("TL1: the C++ server lists the Python server's tools, each with the sa
         const Params& c = found->second;
         INFO("tool ", name);
         CHECK_MESSAGE(minus(py.names, c.names).empty(),
-                      "parameters only the Python server takes: ", joined(minus(py.names, c.names)));
+                      "parameters only the Python server takes: ", comma_list(minus(py.names, c.names)));
         CHECK_MESSAGE(minus(c.names, py.names).empty(),
-                      "parameters only the C++ server takes: ", joined(minus(c.names, py.names)));
+                      "parameters only the C++ server takes: ", comma_list(minus(c.names, py.names)));
         CHECK_MESSAGE(minus(py.required, c.required).empty(),
-                      "required only by the Python server: ", joined(minus(py.required, c.required)));
+                      "required only by the Python server: ", comma_list(minus(py.required, c.required)));
         CHECK_MESSAGE(minus(c.required, py.required).empty(),
-                      "required only by the C++ server: ", joined(minus(c.required, py.required)));
+                      "required only by the C++ server: ", comma_list(minus(c.required, py.required)));
     }
 }
 
