@@ -35,6 +35,11 @@ struct GlyphOptions {
 std::vector<Rect> cut_glyphs(const Grey& box);
 std::vector<Rect> cut_glyphs(const Grey& box, const GlyphOptions& options);
 
+// The part of `box` inside `r`, in its own pixels. The one place the tool cuts
+// a rectangle out of a grey picture. A rectangle that is empty or reaches
+// outside `box` gives an empty picture.
+Grey crop_grey(const Grey& box, const Rect& r);
+
 }  // namespace fcvideo
 
 #endif  // HYDRA_FCVIDEO_GLYPHS_H

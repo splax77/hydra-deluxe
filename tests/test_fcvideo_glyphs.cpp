@@ -51,17 +51,6 @@ std::string number_in_name(const fs::path& png) {
     return n.number;
 }
 
-// The part of a picture inside `r`.
-Grey cut(const Grey& g, const Rect& r) {
-    Grey out;
-    out.w = r.w;
-    out.h = r.h;
-    out.px.reserve(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
-    for (int y = r.y; y < r.y + r.h; ++y)
-        for (int x = r.x; x < r.x + r.w; ++x) out.px.push_back(g.at(x, y));
-    return out;
-}
-
 // What the text reader printed for a picture, from the .ocr.txt beside it,
 // parsed by the tool's own parser of the reader's output.
 std::string saved_text(const fs::path& png) {
@@ -137,7 +126,7 @@ TEST_CASE("fcvideo glyphs: a score crop's blank margin, cut out of it, gives no 
             const std::vector<Rect> rects = cut_glyphs(g);
             if (rects.empty() || rects.front().x == 0) continue;
             INFO(png.u8string() << " margin width " << rects.front().x);
-            CHECK(cut_glyphs(cut(g, Rect{0, 0, rects.front().x, g.h})).empty());
+            CHECK(cut_glyphs(crop_grey(g, Rect{0, 0, rects.front().x, g.h})).empty());
             ++margins;
         }
     CHECK(margins > 0);

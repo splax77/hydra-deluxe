@@ -72,17 +72,6 @@ std::vector<std::string> characters(const std::string& text) {
     return out;
 }
 
-Grey crop(const Grey& box, const Rect& r) {
-    Grey g;
-    g.w = r.w;
-    g.h = r.h;
-    g.px.resize(static_cast<size_t>(std::max(r.w, 0)) * static_cast<size_t>(std::max(r.h, 0)));
-    for (int y = 0; y < r.h; ++y)
-        for (int x = 0; x < r.w; ++x)
-            g.px[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)] = box.at(r.x + x, r.y + y);
-    return g;
-}
-
 bool size_agrees(int a, int b, const MatchSettings& s) {
     return std::abs(a - b) <= s.size_slack_px + s.size_slack_fraction * std::max(a, b);
 }
@@ -156,7 +145,7 @@ ShapeSet learn_shapes(const std::vector<Lesson>& lessons, const MatchSettings& s
                 seen.emplace_back(chars[k], std::vector<Grey>{});
                 it = seen.end() - 1;
             }
-            it->second.push_back(crop(lesson.box, glyphs[k]));
+            it->second.push_back(crop_grey(lesson.box, glyphs[k]));
         }
     }
 
@@ -212,7 +201,7 @@ NumberRead read_number(const Grey& box, const ShapeSet& set, const MatchSettings
     std::string digits;
     for (size_t k = 0; k < glyphs.size(); ++k) {
         const std::string where = "glyph " + std::to_string(k + 1) + " of " + std::to_string(glyphs.size());
-        const Grey g = crop(box, glyphs[k]);
+        const Grey g = crop_grey(box, glyphs[k]);
         std::vector<std::pair<const LearnedShape*, double>> scored;
         for (const LearnedShape& shape : set.shapes) {
             if (!size_agrees(g.w, shape.w, settings) || !size_agrees(g.h, shape.h, settings)) continue;

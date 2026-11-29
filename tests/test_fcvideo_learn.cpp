@@ -224,3 +224,31 @@ TEST_CASE("fcvideo learn: a lesson whose text has a character more than its glyp
         }
     }
 }
+
+TEST_CASE("fcvideo learn: a lesson with a character that is not a digit still teaches, and the number is spelled without it") {
+    // The corpus holds no crop the text reader read with a letter beside the
+    // number, so the real crops are relabelled: each separator mark in a saved
+    // text becomes "S", the way the reader saw a star icon as a trailing "S".
+    // The glyph count still equals the character count, so every glyph teaches.
+    const MatchSettings settings = default_match_settings();
+    for (const Layout& l : layouts()) {
+        std::vector<Lesson> lessons;
+        for (const Crop* c : of_kind(l, "score")) {
+            if (c->overlap || digits_of(c->saved) != c->number) continue;
+            std::string text = c->saved;
+            for (char& ch : text)
+                if (ch == ',' || ch == '.') ch = 'S';
+            lessons.push_back(Lesson{c->pic, text});
+        }
+        const ShapeSet set = learn_shapes(lessons, settings);
+        bool has_mark = false;
+        for (const LearnedShape& s : set.shapes) has_mark = has_mark || s.ch == "S";
+        CHECK_MESSAGE(has_mark, l.name);
+        for (const Crop* c : of_kind(l, "score")) {
+            if (c->overlap || digits_of(c->saved) != c->number) continue;
+            const NumberRead r = read_number(c->pic, set, settings);
+            MESSAGE(describe(l.name + "/" + c->name(), r));
+            CHECK_MESSAGE(r.value == as_number(c->number), l.name << "/" << c->name());
+        }
+    }
+}

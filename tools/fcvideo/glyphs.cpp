@@ -71,6 +71,18 @@ struct InkPatch {
 
 }  // namespace
 
+Grey crop_grey(const Grey& box, const Rect& r) {
+    Grey out;
+    if (r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x + r.w > box.w || r.y + r.h > box.h) return out;
+    out.w = r.w;
+    out.h = r.h;
+    out.px.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
+    for (int y = 0; y < r.h; ++y)
+        for (int x = 0; x < r.w; ++x)
+            out.px[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)] = box.at(r.x + x, r.y + y);
+    return out;
+}
+
 std::vector<Rect> cut_glyphs(const Grey& box) { return cut_glyphs(box, GlyphOptions{}); }
 
 std::vector<Rect> cut_glyphs(const Grey& box, const GlyphOptions& options) {

@@ -41,6 +41,14 @@ struct EndScreen {
 // "[x,y] text"), so this is the one place that knows it.
 EndScreen parse_winocr_output(const std::string& image, const std::string& output, unsigned long exit_code);
 
+// winocr.ps1's printed output as lines, each without its line end. The one
+// splitter of it; ocr.h's batch reader uses it too.
+std::vector<std::string> split_output_lines(const std::string& output);
+
+// The non-empty lines joined by single spaces: the script's own words, as a
+// reason.
+std::string join_output_words(const std::vector<std::string>& lines);
+
 // Runs winocr.ps1 (`script`, beside the exe) on `image` with Windows
 // PowerShell and parses what it printed. A script that cannot be started
 // throws std::runtime_error naming the file; a script that starts and fails

@@ -19,22 +19,30 @@ std::string trim_line_end(std::string s) {
 
 }  // namespace
 
+std::vector<std::string> split_output_lines(const std::string& output) {
+    std::vector<std::string> lines;
+    std::istringstream in(output);
+    std::string line;
+    while (std::getline(in, line)) lines.push_back(trim_line_end(line));
+    return lines;
+}
+
+std::string join_output_words(const std::vector<std::string>& lines) {
+    std::string said;
+    for (const std::string& l : lines) {
+        if (l.empty()) continue;
+        if (!said.empty()) said += " ";
+        said += l;
+    }
+    return said;
+}
+
 EndScreen parse_winocr_output(const std::string& image, const std::string& output, unsigned long exit_code) {
     EndScreen e;
     e.image = image;
-    std::vector<std::string> lines;
-    {
-        std::istringstream in(output);
-        std::string line;
-        while (std::getline(in, line)) lines.push_back(trim_line_end(line));
-    }
+    const std::vector<std::string> lines = split_output_lines(output);
     if (exit_code != 0) {
-        std::string said;
-        for (const std::string& l : lines) {
-            if (l.empty()) continue;
-            if (!said.empty()) said += " ";
-            said += l;
-        }
+        const std::string said = join_output_words(lines);
         e.unread_reason = "winocr.ps1 exited " + std::to_string(exit_code) + (said.empty() ? "" : ": " + said);
         return e;
     }

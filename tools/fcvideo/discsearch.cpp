@@ -12,19 +12,6 @@ namespace {
 // What every failure of the search tells the user to do instead.
 const char* const kGiveDiscBox = "give --roi disc=x,y,w,h";
 
-// The part of `pic` inside `r`, which must lie inside it.
-Grey disc_crop(const Grey& pic, const Rect& r) {
-    Grey out;
-    out.w = r.w;
-    out.h = r.h;
-    out.px.resize(static_cast<size_t>(r.w) * static_cast<size_t>(r.h));
-    for (int y = 0; y < r.h; ++y)
-        for (int x = 0; x < r.w; ++x)
-            out.px[static_cast<size_t>(y) * static_cast<size_t>(r.w) + static_cast<size_t>(x)] =
-                pic.at(r.x + x, r.y + y);
-    return out;
-}
-
 bool box_in_picture(const Rect& r, const Grey& pic) {
     return r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= pic.w && r.y + r.h <= pic.h;
 }
@@ -36,11 +23,16 @@ std::vector<DiscChord> load_disc_chords(const std::string& path) {
     if (!doc.contains("chords") || !doc.at("chords").is_array())
         throw RunError(path + " has no \"chords\" list; is it hydra_replay score's file?");
     std::vector<DiscChord> out;
-    for (const nlohmann::json& c : doc.at("chords")) {
-        for (const char* key : {"ms", "multiplier_shown", "in_sp"})
-            if (!c.contains(key)) throw RunError(path + ": a chord has no \"" + key + "\"");
-        out.push_back(DiscChord{c.at("ms").get<double>(), c.at("multiplier_shown").get<int>(),
-                                c.at("in_sp").get<bool>()});
+    try {
+        for (const nlohmann::json& c : doc.at("chords")) {
+            for (const char* key : {"ms", "multiplier_shown", "in_sp"})
+                if (!c.contains(key)) throw RunError(path + ": a chord has no \"" + key + "\"");
+            out.push_back(DiscChord{c.at("ms").get<double>(), c.at("multiplier_shown").get<int>(),
+                                    c.at("in_sp").get<bool>()});
+        }
+    } catch (const nlohmann::json::exception& e) {
+        // A field of the wrong type is the file's fault, said as RunError says it.
+        throw RunError(path + ": a chord field has the wrong type (" + e.what() + ")");
     }
     return out;
 }
@@ -152,7 +144,7 @@ DiscSearch find_disc_box(const std::vector<DiscWindow>& windows, const std::vect
         // follows a change of the number, so the number is drawn there.
         for (size_t i = 0; i < windows.size() && t.reason.empty(); ++i) {
             if (windows[i].run == 0) continue;
-            const size_t n = cut_glyphs(disc_crop(means[i], *t.box)).size();
+            const size_t n = cut_glyphs(crop_grey(means[i], *t.box)).size();
             if (n < kDiscMinGlyphs || n > kDiscMaxGlyphs)
                 t.reason = "the box cuts into " + std::to_string(n) + " glyphs at song time " +
                            std::to_string(static_cast<long long>(windows[i].start_ms)) + " ms, not one or two";

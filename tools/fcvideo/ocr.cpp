@@ -49,29 +49,6 @@ bool separator_follows_blanks(std::string_view text, size_t i) {
     return i < text.size() && is_separator(text[i]);
 }
 
-std::string trim_line_end(std::string s) {
-    while (!s.empty() && (s.back() == '\r' || s.back() == '\n')) s.pop_back();
-    return s;
-}
-
-std::vector<std::string> split_lines(const std::string& output) {
-    std::vector<std::string> lines;
-    std::istringstream in(output);
-    std::string line;
-    while (std::getline(in, line)) lines.push_back(trim_line_end(line));
-    return lines;
-}
-
-std::string join_words(const std::vector<std::string>& lines) {
-    std::string said;
-    for (const std::string& l : lines) {
-        if (hydra::trim_view(l).empty()) continue;
-        if (!said.empty()) said += " ";
-        said += l;
-    }
-    return said;
-}
-
 // A scale as PowerShell reads a number: the shortest form that gives it back.
 std::string scale_text(double scale) {
     char buf[64];
@@ -161,7 +138,7 @@ OcrRead parse_ocr_read(const std::string& output, unsigned long exit_code) {
         // With exit code 0 the script's own failure line is the reason (a
         // many-pictures block that failed); parse_winocr_output's own reason
         // carries it already when the script exited non-zero.
-        const std::string said = join_words(split_lines(output));
+        const std::string said = join_output_words(split_output_lines(output));
         r.unread_reason = exit_code != 0 || said.empty() ? e.unread_reason : "winocr.ps1 said: " + said;
         return r;
     }
@@ -175,7 +152,7 @@ OcrRead parse_ocr_read(const std::string& output, unsigned long exit_code) {
 
 std::vector<OcrRead> parse_ocr_batch(const std::string& output, unsigned long exit_code,
                                      const std::vector<std::string>& images, const std::vector<double>& scales) {
-    const std::vector<std::string> lines = split_lines(output);
+    const std::vector<std::string> lines = split_output_lines(output);
     std::vector<std::string> blocks;
     std::vector<std::string> outside;  // the script's words outside any finished block
     std::optional<std::vector<std::string>> open;
@@ -208,7 +185,7 @@ std::vector<OcrRead> parse_ocr_batch(const std::string& output, unsigned long ex
     const size_t wanted = images.size() * scales.size();
     std::vector<OcrRead> reads;
     reads.reserve(wanted);
-    const std::string said = join_words(outside);
+    const std::string said = join_output_words(outside);
     for (size_t i = 0; i < wanted; ++i) {
         OcrRead r;
         if (blocks.size() > wanted) {
