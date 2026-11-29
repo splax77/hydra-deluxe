@@ -112,9 +112,10 @@ struct MarginStop : std::runtime_error {
     double last_ms;   // the later limit: its window's back edge, or the end it must be judged by
 };
 
-// The stop schedule_json throws when the margin is 0 and an activation's own
-// fill needs the ready note hit early (early_fill_needs_timing): the press
-// would aim on the fill's deadline, where the fill no longer appears (FL-19 on
+// The stop schedule_json throws when the margin is 0 and an activation's
+// tightest fill figure (the smallest of its fills' engine figures) needs the
+// ready note hit early (early_fill_needs_timing): the press would aim on the
+// fill's deadline, where the fill no longer appears (FL-19 on
 // docs/clone-hero/04-fills.md). A std::runtime_error with the same plain
 // line as every other stop, naming the ready chord (ReplayChord::index), so a
 // caller tells it from the others by its type.
@@ -167,12 +168,16 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 // Activation::window_end_tick), the point the meter reached the activation
 // level (Activation::sp_ready_tick), every SP-end step with its anchor
 // (Activation::end_anchor_tick) and every squeeze with its own end, anchor,
-// stored ratios and steady spans, and "early_fill": the figure at its own fill
-// (Activation::own_fill_e_offset), whether that fill needs the ready note hit
+// stored ratios and steady spans, "skipped_fills": each fill it passed over,
+// with its figure (Activation::skipped_fill_e_offsets) and "left_out", true
+// for every one, since the search records only fills that appeared; and
+// "early_fill": the tightest figure of the fills the ready note must make
+// appear, each passed-over fill and the fill it lands on ("e_offset_ms", the
+// smallest of those engine figures), whether it needs the ready note hit
 // early ("needs_early_hit", early_fill_needs_timing), whether it is an early
-// fill, so its ready chord gets the early-fill press ("e_critical", is_e0 at
-// Activation::e_window_ms), and the chord on the ready tick, or null.
-// Throws std::runtime_error with a plain line
+// fill, so the ready chord gets the early-fill press ("e_critical", is_e0
+// with no skips at Activation::e_window_ms), and the chord on the ready tick,
+// or null. Throws std::runtime_error with a plain line
 // when the record lacks a fact the schedule needs; nothing is worked out
 // again. `chords` names each chord in the file by its place (chord_times).
 nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, const SongTiming& timing);
@@ -198,13 +203,13 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // chord whose "kept_gems" is empty has nothing of its own to send, so it gets
 // no press of its own (D354 item 1). The ready chord of an activation whose
 // "early_fill" is "e_critical" gets rule "early_fill" on every gem: end_band
-// at the fill's deadline, aimed on time, and moved to `margin_ms` before the
-// band's end when on time would not keep that margin, the way an end-judged
-// press is ("the margin" in replay_schedule.cpp). It throws naming the chord when no chord is on the
-// ready tick, when another rule times that chord too, when `margin_ms` is 0
-// and the fill needs the early hit (EarlyFillNoRoom), or when the
-// press could make a passed fill whose gem is kept appear. Every declined chord gets one more press
-// after its own, rule "skip_fill": no gems, aim and band from its chord's
+// at the ready chord's time plus "e_offset_ms", aimed on time, and
+// moved to `margin_ms` before the band's end when on time would not keep that
+// margin, the way an end-judged press is ("the margin" in
+// replay_schedule.cpp). It throws naming the chord when no chord is on the
+// ready tick, when another rule times that chord too, or when `margin_ms` is
+// 0 and the fill needs the early hit (EarlyFillNoRoom). Every declined chord
+// gets one more press after its own, rule "skip_fill": no gems, aim and band from its chord's
 // window_band, and one pad, written as "pad" (lane_bit), "color" and "cymbal",
 // on no gem of a chord whose window is open at the chord's time. A declined
 // chord with no such pad, or whose window overlaps another activation gem's

@@ -488,18 +488,22 @@ deep the search; this is how you get its number anyway.
 `hydra_replay schedule` plans every press of one path for the auto-player in
 `tools/ch_probe`, so the player only has to send them. Give it the chart, the
 file `dump` wrote and a path index (`--chart`, `--path`, `--index`, `--out`).
-For each fill the path passes over with time to spare it sends every gem but
-the fill's activation note, and marks that chord `declined` with the gems it
-sends in `kept_gems`. Whether a passed-over fill has time to spare is
-`early_fill_needs_timing` in src/core/model.h, asked on that fill's own
-early-fill figure. The fill an activation activates on can need an early
-hit to appear. Each activation's entry carries `early_fill`: the engine's
-own figure for that fill (`e_offset_ms`, from
-`Activation::own_fill_e_offset`), whether it needs the early hit
-(`needs_early_hit`), whether it is an early fill (`e_critical`, the test
-behind the E mark) and the chord on the ready tick (`ready_chord`). When it
-is an early fill, that chord's presses carry the rule `early_fill`, with
-their aim and band in the file like any other press. A press near a limit the game judges it by keeps a safety
+The engine records a fill as passed over only when it appeared, so for every
+fill the path passes over the schedule sends every gem but the fill's
+activation note, and marks that chord `declined` with the gems it sends in
+`kept_gems`. The chord that makes Star Power ready must make every fill the
+activation needs appear: each fill it passes over and the fill it lands on.
+Each fill's deadline is that chord's time plus the engine's figure for it
+(`Activation::skipped_fill_e_offsets`, `Activation::own_fill_e_offset`), so
+the tightest deadline comes from the smallest figure. Each activation's entry
+carries `early_fill`: that smallest figure (`e_offset_ms`), whether it needs
+the early hit (`needs_early_hit`, `early_fill_needs_timing` in
+src/core/model.h), whether it is an early fill (`e_critical`, `is_e0` with no
+skips, the test behind the E mark) and the chord on the ready tick
+(`ready_chord`). When it is an early fill, that chord's presses carry the
+rule `early_fill`, with their aim and band in the file like any other press.
+Under `--legacy-fills` the engine's figures are the CH 1.0 ones, so the same
+rule gives the 1.0 schedule. A press near a limit the game judges it by keeps a safety
 margin past that limit. `--margin N` sets it in whole played ms; without the
 flag it is `kDefaultMarginMs`, and the file's top level records the margin
 the schedule applied as `margin_ms`. Which presses carry the margin, where an
@@ -508,7 +512,7 @@ tools/replay_schedule.h's.
 Each activation's entry lists the fills it passed over in
 `skipped_fills`, one object per fill in chart order: its `tick`, its
 `chord`, its figure (`e_offset_ms`, from `Activation::skipped_fill_e_offsets`)
-and `left_out`, whether its gem is left out. Each activation also carries the `number` the screen shows for it (`index` is its place from 0), each squeeze carries the `words` its badge says (`squeeze_badge_words` in src/app/path_view.cpp), and the file's top level names the `kind` a squeeze-in has (`squeeze_in_kind`), so a reader prints the screen's words and counts nothing itself. It replays the path the way `score` does and writes one JSON
+and `left_out`, true for every one. Each activation also carries the `number` the screen shows for it (`index` is its place from 0), each squeeze carries the `words` its badge says (`squeeze_badge_words` in src/app/path_view.cpp), and the file's top level names the `kind` a squeeze-in has (`squeeze_in_kind`), so a reader prints the screen's words and counts nothing itself. It replays the path the way `score` does and writes one JSON
 file. For every chord the file gives its window side: the game's own hit window for that note,
 which the gaps to the chords either side set
 (docs/clone-hero/03-timing.md, TM-18 to TM-22 and TM-51). Every time in the

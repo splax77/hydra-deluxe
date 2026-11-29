@@ -51,9 +51,8 @@ using hydra::test::rules_with;
 
 namespace {
 
-// The own-fill figure a hand-built activation gets, so its ready chord is
-// pressed plain (Activation::own_fill_e_offset; schedule_json refuses an
-// activation without one).
+// The early-fill figure a hand-built activation gets, so it is no early fill
+// and its ready chord is pressed plain (Activation::e_offset).
 constexpr double kSpareFigureMs = 100.0;  // test input: a fill figure with time to spare
 
 // The colours a declined chord of `colours` sends: the chord is built for
@@ -305,19 +304,16 @@ TEST_CASE("schedule: paid_by matches in_sp on every corpus path") {
     }
 }
 
-TEST_CASE("schedule: a passed-over fill is declined exactly when it has time to spare") {
+TEST_CASE("schedule: every passed-over fill is declined") {
     // On the corpus: the declined rows are exactly the fills some activation
-    // passed over (Activation::skipped_fill_ticks) for which
-    // early_fill_needs_timing is false on that fill's own figure
-    // (Activation::skipped_fill_e_offsets, at the same place). The schedule
-    // times no early hit, so a fill that needs one never appears and its
-    // chord is pressed in full; a row that is not declined carries no
-    // kept_gems. Each declined row sends every gem of its chord but the
-    // chord's activation note (Chord::activation_note).
+    // passed over (Activation::skipped_fill_ticks). The search records a fill
+    // as passed over only when it appeared, so the schedule leaves out the
+    // gem of every one, whatever its figure; a row that is not declined
+    // carries no kept_gems. Each declined row sends every gem of its chord
+    // but the chord's activation note (Chord::activation_note).
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     size_t declined_rows = 0;
     size_t left_out_ticks = 0;
-    size_t with_time_to_spare = 0;
     size_t needing_an_early_hit = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song& song,
                                       const std::vector<const Activation*>& acts, const PathReplay& pr,
@@ -325,15 +321,9 @@ TEST_CASE("schedule: a passed-over fill is declined exactly when it has time to 
         INFO(path);
         std::set<int64_t> left_out;
         for (const Activation* a : acts) {
-            REQUIRE(a->skipped_fill_e_offsets.size() == a->skipped_fill_ticks.size());
-            for (size_t k = 0; k < a->skipped_fill_ticks.size(); ++k) {
-                if (early_fill_needs_timing(a->skipped_fill_e_offsets[k])) {
-                    ++needing_an_early_hit;
-                } else {
-                    ++with_time_to_spare;
-                    left_out.insert(a->skipped_fill_ticks[k]);
-                }
-            }
+            left_out.insert(a->skipped_fill_ticks.begin(), a->skipped_fill_ticks.end());
+            for (double figure : a->skipped_fill_e_offsets)
+                if (early_fill_needs_timing(figure)) ++needing_an_early_hit;
         }
         left_out_ticks += left_out.size();
         std::set<int64_t> marked;
@@ -358,22 +348,19 @@ TEST_CASE("schedule: a passed-over fill is declined exactly when it has time to 
         CHECK(marked == left_out);
     });
     CHECK(declined_rows == left_out_ticks);
-    // With no passed-over fill of one kind, half the rule above is checked on
-    // nothing.
-    CHECK_MESSAGE(with_time_to_spare > 0, "no corpus path passes over a fill with time to spare");
+    CHECK(left_out_ticks > 0);
+    // A fill that needs an early hit is the one a per-figure rule would keep;
+    // with none on the corpus the check above could not tell the two apart.
     CHECK_MESSAGE(needing_an_early_hit > 0, "no corpus path passes over a fill that needs an early hit");
 }
 
 TEST_CASE("schedule: each activation's entry lists every fill it passed over") {
     // On the corpus: each activation's "skipped_fills" has one entry per
     // Activation::skipped_fill_ticks, in that order, with the fill's own
-    // figure (Activation::skipped_fill_e_offsets). Its "left_out" is true
-    // exactly when early_fill_needs_timing says that figure needs no early
-    // hit, and it is the same answer the fill's chord row gives as "declined".
+    // figure (Activation::skipped_fill_e_offsets). Its "left_out" is true for
+    // every fill, and the fill's chord row says "declined" too.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     size_t entries = 0;
-    size_t with_time_to_spare = 0;
-    size_t needing_an_early_hit = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&,
                                       const std::vector<const Activation*>& acts, const PathReplay&,
                                       const json& s) {
@@ -392,22 +379,15 @@ TEST_CASE("schedule: each activation's entry lists every fill it passed over") {
                 INFO("fill " << k);
                 CHECK(fills[k]["tick"].get<int64_t>() == act.skipped_fill_ticks[k]);
                 CHECK(fills[k]["e_offset_ms"].get<double>() == act.skipped_fill_e_offsets[k]);
-                const bool left_out = fills[k]["left_out"].get<bool>();
-                const bool needs_early_hit = early_fill_needs_timing(act.skipped_fill_e_offsets[k]);
-                CHECK(left_out == !needs_early_hit);
-                ++(needs_early_hit ? needing_an_early_hit : with_time_to_spare);
+                CHECK(fills[k]["left_out"].get<bool>());
                 const auto row = declined_at.find(act.skipped_fill_ticks[k]);
                 REQUIRE(row != declined_at.end());
-                CHECK(left_out == row->second);
+                CHECK(row->second);
             }
         }
     });
     // With no passed-over fill on any stored path every check above is empty.
     CHECK(entries > 0);
-    // With no passed-over fill of one kind, a schedule that leaves out every
-    // fill's gem, or none, would pass the early_fill_needs_timing check above.
-    CHECK_MESSAGE(with_time_to_spare > 0, "no corpus path passes over a fill with time to spare");
-    CHECK_MESSAGE(needing_an_early_hit > 0, "no corpus path passes over a fill that needs an early hit");
 }
 
 namespace {
@@ -516,11 +496,12 @@ double check_early_fill_presses(const json& s, const FillBPath& w) {
 
 // A hand-built activation at tick 3072 of plain_song's chart whose meter was
 // ready at `ready_tick`, ending at tick 3800, with its own fill's figure
-// `own_ms`.
-Activation ready_at(const Song& song, int64_t ready_tick, std::optional<double> own_ms) {
+// `own_ms`. With no fill passed over, e_offset is that same figure.
+Activation ready_at(const Song& song, int64_t ready_tick, double own_ms) {
     Activation act;
     act.timecode = song.timecode(3072);
     act.bank_rise_ticks = {0, ready_tick};
+    act.e_offset = own_ms;
     act.own_fill_e_offset = own_ms;
     act.sp_end_steps = {{3072, 3800, SpEndKind::Activation}};
     act.transfer_post = TransferScale{1.0, 1.0};
@@ -609,7 +590,7 @@ TEST_CASE("schedule: an early-fill ready chord judged by an earlier Star Power e
     Activation first;
     first.timecode = song.timecode(768);
     first.bank_rise_ticks = {0, 384};
-    first.own_fill_e_offset = kSpareFigureMs;
+    first.e_offset = kSpareFigureMs;
     first.sp_end_steps = {{768, 1550, SpEndKind::Activation}};
     first.transfer_post = TransferScale{1.0, 1.0};
     const Activation second = ready_at(song, 1536, kEarlyFigureMs);
@@ -627,35 +608,6 @@ TEST_CASE("schedule: an early-fill ready chord judged by an earlier Star Power e
     INFO(line);
     CHECK(line.find("chord 2 makes Star Power ready") != std::string::npos);
     CHECK(line.find("no rule times both") != std::string::npos);
-}
-
-TEST_CASE("schedule: a kept passed fill whose deadline is at or after the early-fill aim stops naming the chord") {
-    // The activation at tick 3072 was ready at chord 2 (tick 1536) with a
-    // figure of -10 ms, so its press aims at -10 less the margin. It passed
-    // over the fill at tick 2304, whose figure needs an early hit too, so
-    // its gem is kept. With that fill's figure at -12 ms its deadline is
-    // after the aim, and the press could make it appear: the schedule stops.
-    // With -40 ms its deadline is before the aim and the schedule builds.
-    // Fails if a file is written for the first, or the stop is always thrown.
-    const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
-    const ReplayResult r = replay_path(song, {});
-    auto line_for = [&](double passed_ms) {
-        Activation act = ready_at(song, 1536, kEarlyFigureMs);
-        act.skipped_fill_ticks = {2304};
-        act.skipped_fill_e_offsets = {passed_ms};
-        REQUIRE(early_fill_needs_timing(passed_ms));  // kept, not left out
-        return thrown_by(
-            [&] { (void)schedule::schedule_json(song, {&act}, r, core::default_rules(), schedule::kDefaultMarginMs); });
-    };
-    constexpr double after_aim_ms = -12.0;   // test input: later than -10 less the margin
-    constexpr double before_aim_ms = -40.0;  // test input: earlier than it
-    REQUIRE(after_aim_ms >= kEarlyFigureMs - schedule::kDefaultMarginMs);
-    REQUIRE(before_aim_ms < kEarlyFigureMs - schedule::kDefaultMarginMs);
-    const std::string stop = line_for(after_aim_ms);
-    INFO(stop);
-    CHECK(stop.find("chord 2's early-fill press") != std::string::npos);
-    CHECK(stop.find("tick 2304") != std::string::npos);
-    CHECK(line_for(before_aim_ms).empty());
 }
 
 TEST_CASE("schedule: an early-fill press with no room for the margin on both sides is a MarginStop") {
@@ -680,19 +632,6 @@ TEST_CASE("schedule: an early-fill press with no room for the margin on both sid
     CHECK(stopped);
 }
 
-TEST_CASE("schedule: an activation with no own early-fill figure stops naming its tick") {
-    // Activation::own_fill_e_offset unset is not one record: a searched
-    // activation always holds it. Fails if a file is written.
-    const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
-    const Activation act = ready_at(song, 1536, std::nullopt);
-    const ReplayResult r = replay_path(song, {});
-    const std::string line = thrown_by(
-        [&] { (void)schedule::schedule_json(song, {&act}, r, core::default_rules(), schedule::kDefaultMarginMs); });
-    INFO(line);
-    CHECK(line.find("the activation at tick 3072") != std::string::npos);
-    CHECK(line.find("own_fill_e_offset is unset") != std::string::npos);
-}
-
 namespace {
 
 // The schedule, at the default margin, of one hand-built activation on
@@ -705,10 +644,18 @@ struct ReadyChordSchedule {
     double side_ms = 0.0;
 };
 
-ReadyChordSchedule ready_chord_schedule(double own_ms) {
+// With `passed_ms` set, the activation also passed over the fill on chord 3
+// (tick 2304), whose figure that is; as the engine records it, e_offset is
+// then the passed fill's figure.
+ReadyChordSchedule ready_chord_schedule(double own_ms, std::optional<double> passed_ms = std::nullopt) {
     const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
     ReadyChordSchedule out;
     out.act = ready_at(song, 1536, own_ms);
+    if (passed_ms) {
+        out.act.skipped_fill_ticks = {2304};
+        out.act.skipped_fill_e_offsets = {*passed_ms};
+        out.act.e_offset = *passed_ms;
+    }
     const ReplayResult r = replay_path(song, {});
     out.s = schedule::schedule_json(song, {&out.act}, r, core::default_rules(), schedule::kDefaultMarginMs);
     out.chord_ms = r.chords[2].ms;
@@ -717,13 +664,14 @@ ReadyChordSchedule ready_chord_schedule(double own_ms) {
 }
 
 // Checks that the schedule `w` calls its activation's fill an early fill
-// (e_critical, no early hit needed), and that every press on its ready chord
-// is an early_fill press banded to `deadline_ms` with an aim set. Returns those
-// presses, so each case checks its own aim.
+// (e_critical, with needs_early_hit early_fill_needs_timing of the file's
+// figure), and that every press on its ready chord is an early_fill press
+// banded to `deadline_ms` with an aim set. Returns those presses, so each case
+// checks its own aim.
 std::vector<json> early_fill_presses(const ReadyChordSchedule& w, double deadline_ms) {
     const json& ef = w.s["activations"][0]["early_fill"];
     CHECK(ef["e_critical"].get<bool>());
-    CHECK_FALSE(ef["needs_early_hit"].get<bool>());
+    CHECK(ef["needs_early_hit"].get<bool>() == early_fill_needs_timing(ef["e_offset_ms"].get<double>()));
     std::vector<json> on = presses_on(w.s, ready_index(w.s, 0));
     REQUIRE_FALSE(on.empty());
     for (const json& p : on) {
@@ -734,7 +682,81 @@ std::vector<json> early_fill_presses(const ReadyChordSchedule& w, double deadlin
     return on;
 }
 
+// The chord row at `tick` in schedule `s`.
+const json& row_at_tick(const json& s, int64_t tick) {
+    for (const json& row : s["chords"])
+        if (row["tick"].get<int64_t>() == tick) return row;
+    FAIL("no chord row at tick " << tick);
+    throw std::logic_error("unreachable");
+}
+
+// Checks that the one fill `w` passed over, on chord 3 (tick 2304), has its
+// gem left out: its skipped_fills entry says so and its chord row is declined.
+void check_passed_fill_left_out(const ReadyChordSchedule& w) {
+    const json& fills = w.s["activations"][0]["skipped_fills"];
+    REQUIRE(fills.size() == 1);
+    CHECK(fills[0]["left_out"].get<bool>());
+    CHECK(row_at_tick(w.s, 2304)["declined"].get<bool>());
+}
+
 }  // namespace
+
+TEST_CASE("schedule: a passed-over fill with less spare than the margin times the ready note") {
+    // The activation's own fill has time to spare outside the early-fill
+    // window, and the fill it passed over has 2 ms to spare, under the margin.
+    // The ready note must make both appear, so the passed fill's deadline
+    // times it: early_fill on every gem, banded to that deadline and aimed
+    // the margin before it, and the passed fill's gem is left out. Fails if
+    // the schedule reads only the own fill's figure (a plain press), or keeps
+    // the passed fill's gem.
+    constexpr double passed = 2.0;  // test input: spare, under the default margin
+    const ReadyChordSchedule w = ready_chord_schedule(kSpareFigureMs, passed);
+    REQUIRE_FALSE(is_e0(kSpareFigureMs, 0, w.act.e_window_ms));
+    REQUIRE(is_e0(passed, 0, w.act.e_window_ms));
+    REQUIRE_FALSE(early_fill_needs_timing(passed));
+    REQUIRE(passed < schedule::kDefaultMarginMs);
+    CHECK(w.s["activations"][0]["early_fill"]["e_offset_ms"].get<double>() == passed);
+    const double deadline = w.chord_ms + passed;
+    for (const json& p : early_fill_presses(w, deadline))
+        CHECK(w.chord_ms + p["aim_ms"].get<double>() ==
+              doctest::Approx(deadline - schedule::kDefaultMarginMs).epsilon(1e-12));
+    check_passed_fill_left_out(w);
+}
+
+TEST_CASE("schedule: a passed-over fill that needs an early hit has its gem left out and the ready note aimed early") {
+    // The fill passed over needs the ready note hit 10 ms early
+    // (kEarlyFigureMs), and the activation's own fill has time to spare. The
+    // engine records the passed fill as shown, so its gem is left out, and
+    // the ready note is aimed the margin before that fill's deadline, which
+    // is before the chord's time. Fails if the passed fill's gem is kept, or
+    // the ready note is pressed plain or on time.
+    const ReadyChordSchedule w = ready_chord_schedule(kSpareFigureMs, kEarlyFigureMs);
+    REQUIRE(early_fill_needs_timing(kEarlyFigureMs));
+    CHECK(w.s["activations"][0]["early_fill"]["needs_early_hit"].get<bool>());
+    const double deadline = w.chord_ms + kEarlyFigureMs;
+    for (const json& p : early_fill_presses(w, deadline)) {
+        CHECK(w.chord_ms + p["aim_ms"].get<double>() ==
+              doctest::Approx(deadline - schedule::kDefaultMarginMs).epsilon(1e-12));
+        CHECK(p["aim_ms"].get<double>() < 0.0);
+    }
+    check_passed_fill_left_out(w);
+}
+
+TEST_CASE("schedule: with no fill passed over the own fill's figure times the ready note") {
+    // Nothing passed over, and the own fill needs the ready note hit 10 ms
+    // early: the file's figure is the own fill's, no chord is declined, and
+    // the ready note is aimed the margin before that fill's deadline. Fails if
+    // a chord is declined or the press is timed by anything but that figure.
+    const ReadyChordSchedule w = ready_chord_schedule(kEarlyFigureMs);
+    const json& act = w.s["activations"][0];
+    CHECK(act["skipped_fills"].empty());
+    CHECK(act["early_fill"]["e_offset_ms"].get<double>() == kEarlyFigureMs);
+    for (const json& row : w.s["chords"]) CHECK_FALSE(row["declined"].get<bool>());
+    const double deadline = w.chord_ms + kEarlyFigureMs;
+    for (const json& p : early_fill_presses(w, deadline))
+        CHECK(w.chord_ms + p["aim_ms"].get<double>() ==
+              doctest::Approx(deadline - schedule::kDefaultMarginMs).epsilon(1e-12));
+}
 
 TEST_CASE("schedule: an early fill with less spare than the margin is pressed the margin before its deadline") {
     // SP ready 2 ms before the fill's deadline: inside the early-fill window,
@@ -786,11 +808,14 @@ TEST_CASE("schedule: a fill outside the early-fill window gets no early_fill pre
 
 TEST_CASE("schedule: on the corpus a ready chord gets early_fill presses exactly when its fill is an early fill") {
     // For every activation of every corpus path whose schedule builds: its
-    // "early_fill" entry is the engine's figure, early_fill_needs_timing of
-    // it, is_e0 of it at the activation's own window, and the chord on its
-    // ready tick; and its ready chord's presses are all early_fill when the
-    // fill is an early fill and none are when it is not. Fails on an
-    // early_fill press on a fill outside the window, or a missed one.
+    // "early_fill" entry is Activation::e_offset (the corpus runs the default
+    // fill rule, where the first passed-over fill's figure is the tightest),
+    // no figure of a fill it needs is below it, its needs_early_hit is
+    // early_fill_needs_timing of it, its e_critical is Activation::
+    // is_e_critical, and its ready chord is the chord on its ready tick; and
+    // its ready chord's presses are all early_fill when the fill is an early
+    // fill and none are when it is not. Fails on an early_fill press on a
+    // fill outside the window, or a missed one.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int activations = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song& song,
@@ -804,9 +829,11 @@ TEST_CASE("schedule: on the corpus a ready chord gets early_fill presses exactly
             const Activation& act = *acts[a];
             REQUIRE(act.own_fill_e_offset.has_value());
             const json& ef = s["activations"][a]["early_fill"];
-            CHECK(ef["e_offset_ms"].get<double>() == *act.own_fill_e_offset);
-            CHECK(ef["needs_early_hit"].get<bool>() == early_fill_needs_timing(*act.own_fill_e_offset));
-            const bool e_fill = is_e0(*act.own_fill_e_offset, 0, act.e_window_ms);
+            CHECK(ef["e_offset_ms"].get<double>() == act.e_offset);
+            CHECK(*act.own_fill_e_offset >= act.e_offset);
+            for (double figure : act.skipped_fill_e_offsets) CHECK(figure >= act.e_offset);
+            CHECK(ef["needs_early_hit"].get<bool>() == early_fill_needs_timing(act.e_offset));
+            const bool e_fill = act.is_e_critical();
             CHECK(ef["e_critical"].get<bool>() == e_fill);
             const std::optional<int> ready = chords.at(*act.sp_ready_tick());
             if (!ready) {
@@ -824,15 +851,19 @@ TEST_CASE("schedule: on the corpus a ready chord gets early_fill presses exactly
     CHECK(activations > 0);
 }
 
-TEST_CASE("schedule: of two fills passed over, the one that needs an early hit is pressed in full") {
+TEST_CASE("schedule: under the 1.0 rule two fills passed over are both left out and the tighter one times the ready note") {
     // The chart "each passed-over fill keeps its own e_offset" in
     // test_fills_and_skips.cpp uses, from the same helper: 120 BPM at 480
     // ticks a beat, a note every 960 ticks, phrases ending at 960 and at
     // kReadyTick, fills ending at 19200 (A), 24960 (B, 3456 ticks long) and
     // 28800 (C), under the 1.0 fill rule, with the path pinned to activate on
-    // C. A is passed over with time to spare and B with SP late, so the
-    // schedule leaves out A's gem and presses B in full. Every chord is one
-    // Red, its own activation note, so A sends nothing.
+    // C. A is passed over with time to spare and B with SP late. The engine
+    // records both as shown, so the schedule leaves out both gems, and the
+    // ready note must make A, B and C appear: its figure is the smallest of
+    // the three engine figures, which is B's or tighter, so it needs the
+    // early hit and gets the early_fill press. Every chord is one Red, its
+    // own activation note, so each passed fill sends nothing. Fails if B's gem
+    // is kept, or the ready note is timed by A's figure (e_offset).
     constexpr int64_t kReadyTick = 18048;
     const Song song = test::make_ch10_fill_song(kReadyTick);
     ScoreGraph graph(song, 4, FillDeadlineRule::Ch10);
@@ -858,36 +889,38 @@ TEST_CASE("schedule: of two fills passed over, the one that needs an early hit i
 
     const PathReplay pr = replay_stored_path(song, path);
     const json s = schedule::schedule_json(song, acts, pr.result, core::default_rules(), schedule::kDefaultMarginMs);
-    const auto row_at = [&](int64_t tick) -> const json& {
-        for (const json& row : s["chords"])
-            if (row["tick"].get<int64_t>() == tick) return row;
-        FAIL("no chord row at tick " << tick);
-        throw std::logic_error("unreachable");
-    };
-
-    // B: not declined, no kept_gems, and its presses send every gem.
-    const json& b = row_at(fill_ticks[1]);
-    CHECK_FALSE(b["declined"].get<bool>());
-    CHECK_FALSE(b.contains("kept_gems"));
-    const int b_index = b["index"].get<int>();
-    std::set<size_t> b_sent;
-    for (const json& p : s["presses"])
-        if (p["chord"].get<int>() == b_index)
-            for (size_t g : p["gems"].get<std::vector<size_t>>()) b_sent.insert(g);
-    std::set<size_t> b_all;
-    for (size_t g = 0; g < b["gems"].size(); ++g) b_all.insert(g);
-    CHECK(b_sent == b_all);
-
-    // A: declined, as today, with nothing left to send.
-    const json& a = row_at(fill_ticks[0]);
-    CHECK(a["declined"].get<bool>());
-    CHECK(a["kept_gems"].empty());
+    // A and B: declined, with nothing left to send.
+    for (size_t k = 0; k < 2; ++k) {
+        const json& row = row_at_tick(s, fill_ticks[k]);
+        INFO("fill " << k);
+        CHECK(row["declined"].get<bool>());
+        CHECK(row["kept_gems"].empty());
+    }
 
     // The activation's entry says the same.
-    const json& fills = s["activations"][0]["skipped_fills"];
+    const json& entry = s["activations"][0];
+    const json& fills = entry["skipped_fills"];
     REQUIRE(fills.size() == 2);
     CHECK(fills[0]["left_out"].get<bool>());
-    CHECK_FALSE(fills[1]["left_out"].get<bool>());
+    CHECK(fills[1]["left_out"].get<bool>());
+
+    // The ready note is timed by the smallest engine figure, at or below B's.
+    REQUIRE(act.own_fill_e_offset.has_value());
+    const double smallest =
+        std::min({act.skipped_fill_e_offsets[0], act.skipped_fill_e_offsets[1], *act.own_fill_e_offset});
+    const json& ef = entry["early_fill"];
+    CHECK(ef["e_offset_ms"].get<double>() == smallest);
+    CHECK(ef["needs_early_hit"].get<bool>());
+    CHECK(ef["e_critical"].get<bool>());
+    REQUIRE_FALSE(ef["ready_chord"].is_null());
+    const int ready = ready_index(s, 0);
+    const double deadline = chord_row(s, ready)["ms"].get<double>() + smallest;
+    const std::vector<json> on = presses_on(s, ready);
+    REQUIRE_FALSE(on.empty());
+    for (const json& p : on) {
+        CHECK(p["rule"].get<std::string>() == "early_fill");
+        CHECK(p["band"]["to_ms"].get<double>() == doctest::Approx(deadline).epsilon(1e-12));
+    }
 }
 
 TEST_CASE("schedule: ends_sp marks the chord where each window's Star Power is over") {
@@ -1404,7 +1437,7 @@ Overfill overfill() {
     o.song.sequence[4].chord.add_note(NoteColor::Kick);
     o.act.timecode = o.song.timecode(768);
     o.act.bank_rise_ticks = {0, 768};  // two bars, so the ready point is known
-    o.act.own_fill_e_offset = kSpareFigureMs;
+    o.act.e_offset = kSpareFigureMs;
     o.act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {1536, 3082, SpEndKind::Clamped}};
     SPSqueeze out{};
     out.kind = SqueezeKind::SqOut;
@@ -1498,7 +1531,7 @@ TEST_CASE("schedule: feasible is Hydra's safe sum, short below zero") {
         o.song.sequence[4].chord.add_note(NoteColor::Kick);
         o.act.timecode = o.song.timecode(768);
         o.act.bank_rise_ticks = {0, 768};
-        o.act.own_fill_e_offset = kSpareFigureMs;
+        o.act.e_offset = kSpareFigureMs;
         o.act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {1536, end_tick, SpEndKind::Clamped}};
         SPSqueeze out{};
         out.kind = SqueezeKind::SqOut;
@@ -1574,7 +1607,7 @@ TEST_CASE("schedule: a squeeze that needs no timing is pressed plain") {
     Activation act;
     act.timecode = song.timecode(768);
     act.bank_rise_ticks = {0, 768};  // two bars stored, so its meter was ready (Activation::sp_ready_tick)
-    act.own_fill_e_offset = kSpareFigureMs;
+    act.e_offset = kSpareFigureMs;
     act.sp_end_steps = {{768, 3104, SpEndKind::Activation}, {3072, 3900, SpEndKind::SqIn}};
     SPSqueeze in{};
     in.kind = SqueezeKind::SqIn;
@@ -1638,7 +1671,7 @@ TEST_CASE("schedule: a timed squeeze-in is banded from its window's front edge t
         Activation act;
         act.timecode = song.timecode(768);
         act.bank_rise_ticks = {0, 768};  // two bars stored, so its meter was ready (Activation::sp_ready_tick)
-        act.own_fill_e_offset = kSpareFigureMs;
+        act.e_offset = kSpareFigureMs;
         act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {3010, 3600, SpEndKind::SqIn}};
         SPSqueeze in{};
         in.kind = SqueezeKind::SqIn;
@@ -1833,7 +1866,7 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     o.song.sequence[4].chord.add_note(NoteColor::Kick);
     o.act.timecode = o.song.timecode(768);
     o.act.bank_rise_ticks = {0, 768};
-    o.act.own_fill_e_offset = kSpareFigureMs;
+    o.act.e_offset = kSpareFigureMs;
     o.act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {1536, 3072, SpEndKind::Clamped}};
     SPSqueeze out{};
     out.kind = SqueezeKind::SqOut;
@@ -1952,7 +1985,7 @@ TEST_CASE("schedule: sp_ready_tick is the second bank arrival") {
     Activation act;
     act.timecode = song.timecode(768);
     act.bank_rise_ticks = {192, 384, 576};
-    act.own_fill_e_offset = kSpareFigureMs;
+    act.e_offset = kSpareFigureMs;
     act.sp_end_steps = {{768, 3840, SpEndKind::Activation}, {1536, 4608, SpEndKind::Collected}};
     act.transfer_post = TransferScale{1.0, 1.0};
     REQUIRE(act.sp_ready_tick() == std::optional<int64_t>(384));
@@ -2176,7 +2209,7 @@ TEST_CASE("schedule: an activation with no end in the record stops the schedule"
     Activation act;
     act.timecode = song.timecode(768);
     act.bank_rise_ticks = {0, 768};
-    act.own_fill_e_offset = kSpareFigureMs;
+    act.e_offset = kSpareFigureMs;
     SPSqueeze out{};
     out.kind = SqueezeKind::SqOut;
     out.offset_ms = -10.0;
@@ -2199,7 +2232,7 @@ TEST_CASE("schedule: a squeeze led by a chord the replay lacks stops the schedul
     Activation act;
     act.timecode = song.timecode(768);
     act.bank_rise_ticks = {0, 768};
-    act.own_fill_e_offset = kSpareFigureMs;
+    act.e_offset = kSpareFigureMs;
     act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {3840, 4000, SpEndKind::Clamped}};
     SPSqueeze out{};
     out.kind = SqueezeKind::SqOut;
@@ -2222,7 +2255,7 @@ TEST_CASE("schedule: an anchor that is also an end stops the schedule") {
     Activation early;
     early.timecode = o.song.timecode(0);
     early.bank_rise_ticks = {0, 0};
-    early.own_fill_e_offset = kSpareFigureMs;
+    early.e_offset = kSpareFigureMs;
     early.sp_end_steps = {{0, 1536, SpEndKind::Activation}};
     early.transfer_post = TransferScale{1.0, 1.0};
     const std::string stop = schedule_stop(o.song, {&early, &o.act}, replay_path(o.song, {}));
@@ -2276,8 +2309,8 @@ TEST_CASE("schedule: a skipped fill with no chord under it stops the schedule") 
         const std::string stop = schedule_stop(o.song, {&o.act}, replay_path(o.song, {}));
         CHECK(stop.find("no chord at skipped fill tick 3000") != std::string::npos);
     }
-    // The same for a fill that needs an early hit: its chord is pressed in
-    // full, but a fill with no chord under it is still a chart mismatch.
+    // The same for a fill that needs an early hit: a fill with no chord under
+    // it is a chart mismatch whatever its figure.
     {
         Overfill o = overfill();
         constexpr double figure_ms = -10.0;
@@ -2668,7 +2701,7 @@ TEST_CASE("schedule: a chord paid inside that falls after an end moved earlier t
     const int64_t end_tick = 3073;
     o.act.timecode = o.song.timecode(768);
     o.act.bank_rise_ticks = {0, 768};
-    o.act.own_fill_e_offset = kSpareFigureMs;
+    o.act.e_offset = kSpareFigureMs;
     o.act.sp_end_steps = {{768, 3000, SpEndKind::Activation}, {1536, end_tick, SpEndKind::Clamped}};
     SPSqueeze out{};
     out.kind = SqueezeKind::SqOut;
