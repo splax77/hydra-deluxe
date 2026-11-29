@@ -325,6 +325,18 @@
       "unit": "bytes",
       "what": "The engine search skips a committed writable memory region larger than this (256 MiB).",
       "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: the 256 * 1024 * 1024 bound in scan_for_engine, tools/ch_probe/engine_finder.py."
+    },
+    "SP_WATCH_POLL_S": {
+      "value": 0.004,
+      "unit": "s",
+      "what": "How long the Star Power watch sleeps between two reads of the engine.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: POLL_S in tools/ch_probe/experiments/sp_watch.py."
+    },
+    "SP_GAP_MS": {
+      "value": 50,
+      "unit": "ms",
+      "what": "ch_sp_watch_status counts the gaps in wall time between watch rows longer than this.",
+      "source": "Carried over from the Python unchanged. The Python's comment cites question 7 of docs/superpowers/plans/2026-11-07-ch-run-timing.md, answered by the user, and says it is the number LS-O2's hand count used; this port did not trace that answer. The user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: GAP_MS in tools/ch_mcp/sp_tools.py."
     }
   }
 }
