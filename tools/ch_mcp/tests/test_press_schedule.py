@@ -206,8 +206,8 @@ def down_op(out, seq):
 # Run 3's slow stretch: the clocks the play hook logged on game frames 56000
 # to 56320, saved by task M1 from hydra-data's
 # ch-mcp-runs/2026-11-26/pad-timing/live-3/frame_clock-1.csv.
-SLOW_STRETCH_CSV = os.path.join(_HERE, "slow_frames_data", "run3-56000-56320",
-                                "frame_clock-1.csv")
+SLOW_STRETCH_CSV = os.path.join(_HERE, "..", "..", "..", "testdata", "ch_runs",
+                                "2026-11-26-pad-timing-run3-56000-56320", "frame_clock-1.csv")
 
 
 def slow_stretch():
