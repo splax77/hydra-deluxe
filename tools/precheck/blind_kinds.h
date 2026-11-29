@@ -291,6 +291,12 @@ struct KindsFile {
     std::vector<Unit> units;
 };
 
+// Every file under code/<folder> of the copy whose root is `root`, as repo
+// paths (without the leading "code/"): a folder's own files in byte order,
+// then each subfolder's in byte order of its name. Throws
+// std::invalid_argument when the copy has no such folder.
+std::vector<std::string> copy_files_under(const std::string& root, const std::string& folder);
+
 // The files of a blind copy, each read the first time a step asks for it.
 class KindsCopy {
 public:
@@ -299,9 +305,8 @@ public:
     // The file at repo path `path` under the copy's code/, or null when the
     // copy holds no such file.
     const KindsFile* file(const std::string& path);
-    // The C++ files (range.h, is_cpp) under the copy's code/<folder>, as repo
-    // paths: a folder's own files in byte order, then each subfolder's in
-    // byte order of its name.
+    // The C++ files (range.h, is_cpp) of copy_files_under(root, folder), in
+    // its order.
     std::vector<std::string> cpp_files_under(const std::string& folder);
     // Every using alias (using_aliases) of the copy's src/ headers, read in
     // cpp_files_under's order; a name keeps the first type it is given.

@@ -67,10 +67,12 @@ std::vector<SliceRange> parse_slice_ranges(const std::string& arg);
 // One test of the slice. `test` holds its name (empty when the unit has none)
 // and its lines. `listed` is false for a unit with no name or no body, which
 // the report leaves off its test lines though it still owns its seams.
+// `test_case` is the unit's own (Unit::test_case): a test case or a UI test.
 struct GradedTest {
     std::string path;
     TestCaseSpan test;
     bool listed = true;
+    bool test_case = false;
     bool has_section = false;
 };
 
@@ -113,6 +115,11 @@ GradeResult own_seams(const std::string& copy, const std::vector<SliceRange>& ra
 // file cannot be read.
 GradeResult grade_seams(const std::string& copy, const std::vector<SliceRange>& ranges, const std::string& facts,
                         const std::vector<SeamForm>& forms);
+
+// How the report and the seams table name test `test` of `result` (its index
+// in GradeResult::tests, or -1 for none): its name, or "<path>:<first line>"
+// when it has none, or "no test".
+std::string test_label(const GradeResult& result, int test);
 
 // The grader's report: a line per slice file, per listed test and per hit,
 // then the counts and a line per missed hit.

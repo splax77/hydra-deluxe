@@ -396,6 +396,7 @@ GradeResult own_seams(const std::string& copy, const std::vector<SliceRange>& ra
         g.test.first_line = t.start;
         g.test.last_line = t.end;
         g.listed = t.test_case || (!t.name.empty() && t.body);
+        g.test_case = t.test_case;
         const int test_index = static_cast<int>(result.tests.size());
         result.tests.push_back(std::move(g));
 
@@ -485,6 +486,12 @@ GradeResult grade_seams(const std::string& copy, const std::vector<SliceRange>& 
     return result;
 }
 
+std::string test_label(const GradeResult& result, int test) {
+    if (test < 0) return "no test";
+    const GradedTest& t = result.tests[static_cast<size_t>(test)];
+    return t.test.name.empty() ? t.path + ":" + std::to_string(t.test.first_line) : t.test.name;
+}
+
 std::string grade_report(const GradeResult& result, const std::vector<SliceRange>& ranges) {
     std::string out;
     for (const auto& [path, count] : result.line_counts) {
@@ -496,11 +503,7 @@ std::string grade_report(const GradeResult& result, const std::vector<SliceRange
             }
         out += "slice file: " + path + " | lines: " + std::to_string(count) + " | range: " + spans + "\n";
     }
-    auto label = [&](int test) {
-        if (test < 0) return std::string("no test");
-        const GradedTest& t = result.tests[static_cast<size_t>(test)];
-        return t.test.name.empty() ? t.path + ":" + std::to_string(t.test.first_line) : t.test.name;
-    };
+    auto label = [&](int test) { return test_label(result, test); };
     auto joined = [](const std::vector<std::string>& labels) {
         std::string s;
         for (const std::string& l : labels) s += (s.empty() ? "" : ", ") + l;
