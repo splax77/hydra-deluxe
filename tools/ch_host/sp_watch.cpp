@@ -534,7 +534,7 @@ Summary watch_loop(Watch& w, GameMemory& memory, std::FILE* out) {
             s.reason = "stopped";
             break;
         }
-        std::this_thread::sleep_for(poll.duration());
+        wait_capped(poll, [] { return false; });
         WatchRow row;
         try {
             row = read();

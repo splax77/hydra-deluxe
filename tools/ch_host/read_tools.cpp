@@ -193,7 +193,8 @@ std::string attach() {
             line << "waited " << remaining << " s, so the attach comes " << delay.seconds
                  << " s after the launch (ATTACH_DELAY_S)";
             lines.push_back(line.str());
-            std::this_thread::sleep_for(std::chrono::duration<double>(remaining));
+            // Nothing ends this wait early: it is the rest of ATTACH_DELAY_S.
+            wait_capped(Cap{delay.name, remaining}, [] { return false; });
         }
     }
     const std::optional<std::string> folder = run_state::session_dir();

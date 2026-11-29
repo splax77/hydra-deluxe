@@ -4,6 +4,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -314,7 +315,8 @@ std::string run_program(const std::string& program, const std::vector<std::strin
     CloseHandle(in_read);
 
     // The reader ends when the program's end of the pipe closes, which is when
-    // it exits or is terminated below; it then wakes the wait.
+    // it exits or is terminated below; it then wakes the wait. The program's
+    // exit is waited for after that, in what is left of the same cap.
     Waker waker;
     std::string said;
     bool done = false;
@@ -323,17 +325,30 @@ std::string run_program(const std::string& program, const std::vector<std::strin
         char buf[512];
         DWORD n = 0;
         while (ReadFile(read_end, buf, sizeof buf, &n, nullptr) && n > 0) said.append(buf, n);
-        WaitForSingleObject(pi.hProcess, INFINITE);
         {
             std::lock_guard<std::mutex> lock(done_mutex);
             done = true;
         }
         waker.wake();
     });
-    const WaitResult result = wait_capped(cap(cap_name), [&] {
+    const Cap whole = cap(cap_name);
+    WaitResult result = wait_capped(whole, [&] {
         std::lock_guard<std::mutex> lock(done_mutex);
         return done;
     }, &waker);
+    if (!result.capped()) {
+        const Cap rest{whole.name, (std::max)(0.0, whole.seconds - result.waited_s)};
+        try {
+            result = wait_for_exit(pi.hProcess, rest);
+        } catch (...) {
+            TerminateProcess(pi.hProcess, 1);
+            reader.join();
+            CloseHandle(read_end);
+            CloseHandle(pi.hProcess);
+            throw;
+        }
+        result.cap = whole;
+    }
     if (result.capped()) TerminateProcess(pi.hProcess, 1);
     reader.join();
     CloseHandle(read_end);
@@ -343,6 +358,29 @@ std::string run_program(const std::string& program, const std::vector<std::strin
     if (result.capped()) throw std::runtime_error(command + " did not finish: " + result.cap_line());
     if (code != 0) throw std::runtime_error(command + " exited " + std::to_string(code) + ": " + strip(said));
     return said;
+}
+
+namespace {
+
+// Wakes the Waker at `context` when the process wait registered with it fires.
+VOID CALLBACK wake_on_exit(PVOID context, BOOLEAN) { static_cast<Waker*>(context)->wake(); }
+
+}  // namespace
+
+WaitResult wait_for_exit(void* process, const Cap& cap) {
+    const HANDLE handle = static_cast<HANDLE>(process);
+    Waker waker;
+    HANDLE registered = nullptr;
+    if (!RegisterWaitForSingleObject(&registered, handle, wake_on_exit, &waker,
+                                     static_cast<ULONG>(cap.duration().count()), WT_EXECUTEONLYONCE))
+        throw std::runtime_error("could not watch a process for its exit (RegisterWaitForSingleObject error " +
+                                 std::to_string(GetLastError()) + ")");
+    const WaitResult result =
+        wait_capped(cap, [handle] { return WaitForSingleObject(handle, 0) == WAIT_OBJECT_0; }, &waker);
+    // INVALID_HANDLE_VALUE: return only once no wake_on_exit still runs, so
+    // `waker` outlives every call of it.
+    UnregisterWaitEx(registered, INVALID_HANDLE_VALUE);
+    return result;
 }
 
 SongLimits song_limits(const std::string& song_folder) {
