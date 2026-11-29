@@ -20,10 +20,12 @@
 #include <vector>
 
 #include "../tools/fcvideo/learn.h"
-#include "image/decode.h"
+#include "fcvideo_test_util.h"
 #include "source_tree.h"
 
 using namespace fcvideo;
+using fcvideo_test::digits_of;
+using fcvideo_test::load_grey;
 
 namespace {
 
@@ -39,18 +41,6 @@ struct Layout {
     std::string name;
     std::vector<Crop> crops;
 };
-
-Grey load_grey(const std::filesystem::path& p) {
-    const std::vector<uint8_t> bytes = read_file(p.u8string());
-    const hydra::image::DecodedImage img = hydra::image::decode_image(bytes);
-    REQUIRE_MESSAGE(!img.empty(), "cannot decode " << p.u8string());
-    Grey g;
-    g.w = img.width;
-    g.h = img.height;
-    g.px.resize(static_cast<size_t>(img.width) * static_cast<size_t>(img.height));
-    for (size_t i = 0; i < g.px.size(); ++i) g.px[i] = luma(&img.rgba[i * 4]);
-    return g;
-}
 
 // The lines between winocr.ps1's "FullText:" line and its "---LINES---" line.
 std::string saved_full_text(const std::filesystem::path& p) {
@@ -99,13 +89,6 @@ std::vector<Layout> layouts() {
     }
     std::sort(out.begin(), out.end(), [](const Layout& a, const Layout& b) { return a.name < b.name; });
     return out;
-}
-
-std::string digits_of(const std::string& s) {
-    std::string d;
-    for (char ch : s)
-        if (ch >= '0' && ch <= '9') d += ch;
-    return d;
 }
 
 std::string lesson_text(const Crop& c) { return digits_of(c.saved) == c.number ? c.saved : c.number; }

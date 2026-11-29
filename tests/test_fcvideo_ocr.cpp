@@ -13,23 +13,26 @@
 #include <optional>
 #include <regex>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "../tools/fcvideo/endscreen.h"
 #include "../tools/fcvideo/ocr.h"
+#include "fcvideo_test_util.h"
 #include "source_tree.h"
 #include "temp_util.h"
 #include "testdata_dirs.h"
 
-#include "core/strutil.h"
 #include "core/winstr.h"
 
 namespace {
 
+using fcvideo_test::digits_of;
+
 namespace fs = std::filesystem;
 
-constexpr const char* kSavedTextEnd = ".ocr.txt";
+// A saved text's file name ends ".ocr.txt": these are its two extensions.
+constexpr const char* kSavedTextExtension = ".txt";
+constexpr const char* kSavedTextInnerExtension = ".ocr";
 
 // One saved text of the corpus: what the crop's file name says it shows, and
 // what winocr.ps1 printed for it.
@@ -49,9 +52,9 @@ std::vector<SavedText> saved_texts() {
         if (!layout.is_directory()) continue;
         for (const fs::directory_entry& f : fs::directory_iterator(hydra::os_path(layout.path().u8string()))) {
             const std::string name = f.path().filename().u8string();
-            const std::string_view end = kSavedTextEnd;
-            if (!hydra::ends_with(name, end) || name.size() == end.size()) continue;
-            const std::string stem = name.substr(0, name.size() - end.size());
+            const fs::path inner = f.path().stem();
+            if (f.path().extension() != kSavedTextExtension || inner.extension() != kSavedTextInnerExtension) continue;
+            const std::string stem = inner.stem().u8string();
             const size_t us = stem.find('_');
             if (us == std::string::npos) continue;
             SavedText t;
@@ -66,14 +69,6 @@ std::vector<SavedText> saved_texts() {
 }
 
 bool names_a_number(const SavedText& t) { return t.kind == "score" || t.kind == "disc"; }
-
-// Every digit of `text`, in order, and nothing else.
-std::string digits_of(const std::string& text) {
-    std::string d;
-    for (char c : text)
-        if (c >= '0' && c <= '9') d += c;
-    return d;
-}
 
 // Whether a letter sits between the first and the last digit of `text`.
 bool letter_among_digits(const std::string& text) {

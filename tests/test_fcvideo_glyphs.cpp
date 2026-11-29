@@ -14,10 +14,11 @@
 #include "../tools/fcvideo/digits.h"
 #include "../tools/fcvideo/endscreen.h"
 #include "../tools/fcvideo/glyphs.h"
-#include "image/decode.h"
+#include "fcvideo_test_util.h"
 #include "source_tree.h"
 
 using namespace fcvideo;
+using fcvideo_test::load_grey;
 namespace fs = std::filesystem;
 
 namespace {
@@ -50,19 +51,6 @@ std::string number_in_name(const fs::path& png) {
     for (char c : digits)
         if (c < '0' || c > '9') return "";
     return digits;
-}
-
-// A picture as the tool sees a box: decoded by Hydra's image reader and turned
-// to grey by the tool's own luma.
-Grey load_grey(const fs::path& png) {
-    const hydra::image::DecodedImage img = hydra::image::decode_image(read_file(png.u8string()));
-    REQUIRE_MESSAGE(!img.empty(), "cannot decode " << png.u8string());
-    Grey g;
-    g.w = img.width;
-    g.h = img.height;
-    g.px.resize(static_cast<size_t>(g.w) * static_cast<size_t>(g.h));
-    for (size_t i = 0; i < g.px.size(); ++i) g.px[i] = luma(&img.rgba[i * 4]);
-    return g;
 }
 
 // The part of a picture inside `r`.

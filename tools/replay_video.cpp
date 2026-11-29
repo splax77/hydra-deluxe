@@ -12,13 +12,14 @@
 #include <utility>
 
 #include "app/analysis.h"    // analyze_chart_file
-#include "app/config.h"      // Settings, kLegacyFillsFlag
+#include "app/config.h"      // Settings
 #include "app/rules_file.h"  // load_tool_rules
 #include "core/model.h"      // kNormalSpeedPercent, kMinSpeedPercent, kMaxSpeedPercent
 #include "core/replay.h"     // replay_path
 #include "core/unknown_option.h"
 #include "core/winstr.h"     // os_path
 #include "parse/song.h"      // load_songpath
+#include "replay_args.h"     // take_shared_switch
 #include "replay_json.h"     // result_json
 #include "search/graph.h"    // fill_rule_for, fill_rule_name
 
@@ -208,14 +209,7 @@ int run_video_check(const std::vector<std::string>& args, const EmitOrderedJson&
     bool legacy_fills = false;
     for (size_t i = 2; i < args.size(); ++i) {
         const std::string& k = args[i];
-        if (k == "--pretty") {
-            pretty = true;
-            continue;
-        }
-        if (k == app::kLegacyFillsFlag) {
-            legacy_fills = true;
-            continue;
-        }
+        if (take_shared_switch(k, pretty, legacy_fills)) continue;
         if (k != "--readings" && k != "--chart" && k != "--rules" && k != "--out") {
             std::fprintf(stderr, "%s\n%s", unknown_option_line(k).c_str(), video_check_usage());
             return 2;
