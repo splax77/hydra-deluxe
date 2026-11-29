@@ -200,6 +200,14 @@ std::optional<std::string> start_refusal(const StartRequest& request, const std:
     return std::nullopt;
 }
 
+std::optional<std::string> quiet_refusal(std::vector<std::string>* quiet_lines) {
+    const ch_machine::RunLimits run_limits = ch_machine::RunLimits::load(run_limits_path());
+    const ch_machine::QuietReport report = ch_machine::quiet_report(run_limits, ch_machine::home_folder());
+    if (!report.quiet) return ch_machine::refusal_text(report);
+    if (quiet_lines) *quiet_lines = report.lines;
+    return std::nullopt;
+}
+
 std::vector<std::string> launch_command(const std::string& exe, const StartRequest& request) {
     if (!request.song_folder) return {exe};
     std::vector<std::string> command = {exe, "--song", *request.song_folder, "--player", request.player};
@@ -448,12 +456,12 @@ std::string ch_start(const StartRequest& request) {
         }
     }
     const ch_machine::RunLimits run_limits = ch_machine::RunLimits::load(run_limits_path());
-    const ch_machine::QuietReport report = ch_machine::quiet_report(run_limits, ch_machine::home_folder());
-    if (!report.quiet) {
-        lines.push_back(ch_machine::refusal_text(report));
+    std::vector<std::string> quiet_lines;
+    if (auto refusal = quiet_refusal(&quiet_lines)) {
+        lines.push_back(*refusal);
         return joined(lines);
     }
-    lines.insert(lines.end(), report.lines.begin(), report.lines.end());
+    lines.insert(lines.end(), quiet_lines.begin(), quiet_lines.end());
     const std::string session = new_session_folder();
     const std::optional<long long> length = limits ? limits->song_length_ms : std::nullopt;
     if (request.song_folder && !length) {

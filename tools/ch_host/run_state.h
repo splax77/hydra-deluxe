@@ -121,6 +121,12 @@ struct StartRequest {
 std::optional<std::string> start_refusal(const StartRequest& request, const std::string& documents_dir,
                                          std::optional<game_files::SongLimits>* limits);
 
+// ch_start's quiet check (ch_machine::quiet_report): the refusal text for a
+// machine that is not quiet, or nullopt with the report's lines put in
+// `quiet_lines`. ch_start runs it after start_refusal and before the session
+// folder, the backup or the launch.
+std::optional<std::string> quiet_refusal(std::vector<std::string>* quiet_lines);
+
 // The game's whole command line. With no song folder it gets no flags, the
 // way the user starts it by hand.
 std::vector<std::string> launch_command(const std::string& exe, const StartRequest& request);

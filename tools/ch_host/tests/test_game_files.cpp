@@ -17,11 +17,14 @@
 #include "game_files.h"
 #include "json.hpp"
 #include "launch.h"
+#include "quiet.h"
 #include "run_limits.h"
+#include "run_state.h"
 #include "waits.h"
 
 namespace fs = std::filesystem;
 namespace gf = ch_host::game_files;
+namespace rs = ch_host::run_state;
 
 namespace {
 
@@ -274,4 +277,98 @@ TEST_CASE("ch_stats prints each field of a kept stats file as read") {
             else CHECK_MESSAGE(has_line("  " + key + ": " + value.dump()), key);
         }
     }
+}
+
+namespace {
+
+// What a refused start must leave as it was: the temp folder's session
+// folders and marker, and the processes named like the game.
+struct StartTraces {
+    std::vector<std::string> sessions;
+    bool marker = false;
+    int games = 0;
+};
+
+StartTraces start_traces() {
+    StartTraces t;
+    wchar_t tmp[MAX_PATH];
+    GetTempPathW(MAX_PATH, tmp);
+    for (const auto& entry : fs::directory_iterator(fs::path(tmp))) {
+        const std::string name = entry.path().filename().u8string();
+        if (name.rfind(rs::kSessionPrefix, 0) == 0) t.sessions.push_back(name);
+        if (name == rs::kOpenRunMarker) t.marker = true;
+    }
+    for (const ch_machine::Proc& p : ch_machine::list_processes())
+        if (p.name == rs::kProcessName) ++t.games;
+    return t;
+}
+
+void check_untouched(const StartTraces& before) {
+    const StartTraces after = start_traces();
+    CHECK(after.sessions == before.sessions);
+    CHECK(after.marker == before.marker);
+    CHECK(after.games == before.games);
+}
+
+// A corpus song with a song.ini, under testdata/input.
+const fs::path kCorpusSong = fs::u8path(CH_RUNS_DIR) / ".." / "input" / "test_pitch_dark_ratio";
+
+}  // namespace
+
+TEST_CASE("the refusals: a song_speed outside hydra_replay limits' range is refused before anything runs (S5)") {
+    const std::string song = fs::absolute(kCorpusSong).u8string();
+    const gf::SongLimits limits = gf::song_limits(song);
+    const StartTraces before = start_traces();
+    for (const long long speed : {limits.min_speed_percent - 1, limits.max_speed_percent + 1}) {
+        rs::StartRequest request;
+        request.song_folder = song;
+        request.human = true;
+        request.song_speed = speed;
+        std::optional<gf::SongLimits> read;
+        const std::optional<std::string> refusal = rs::start_refusal(request, kGameUserFolder.u8string(), &read);
+        REQUIRE(refusal.has_value());
+        CHECK(refusal->find("song_speed " + std::to_string(speed)) != std::string::npos);
+    }
+    // The game's normal speed on the same song passes this check.
+    rs::StartRequest request;
+    request.song_folder = song;
+    request.human = true;
+    request.song_speed = limits.normal_speed_percent;
+    std::optional<gf::SongLimits> read;
+    CHECK_FALSE(rs::start_refusal(request, kGameUserFolder.u8string(), &read).has_value());
+    check_untouched(before);
+}
+
+TEST_CASE("the refusals: a bad frame_multiplier is refused by ch_start's check before anything runs (S4)") {
+    ScratchFolder copy("start_refusal");
+    fs::copy_file(kGameUserFolder / gf::kSettings, copy.path / gf::kSettings);
+    const std::string bytes = read_file(copy.path / gf::kSettings);
+    const StartTraces before = start_traces();
+    rs::StartRequest request;
+    request.frame_multiplier = limit_value("FRAME_MULTIPLIER_MAX") + 1;
+    std::optional<gf::SongLimits> read;
+    const std::optional<std::string> refusal = rs::start_refusal(request, copy.path.u8string(), &read);
+    REQUIRE(refusal.has_value());
+    CHECK(refusal->find("frame_multiplier") != std::string::npos);
+    CHECK(read_file(copy.path / gf::kSettings) == bytes);
+    check_untouched(before);
+}
+
+TEST_CASE("the refusals: a machine that is not quiet is refused before anything runs (S2)") {
+    // A real process with a compiler's name: ping.exe copied as the first of
+    // quiet_compiler_names, so the quiet check sees a compiler running.
+    const std::vector<std::string> compilers =
+        ch_machine::RunLimits::load(ch_host::run_limits_path()).names("quiet_compiler_names");
+    REQUIRE(!compilers.empty());
+    ScratchFolder folder("not_quiet");
+    const fs::path fake = folder.path / (compilers.front() + ".exe");
+    fs::copy_file("C:/Windows/System32/PING.EXE", fake);
+    ch_host::Started busy = ch_host::start_minimized({fake.u8string(), "-n", "60", "127.0.0.1"});
+    REQUIRE(busy.pid != 0);
+    const StartTraces before = start_traces();
+    const std::optional<std::string> refusal = rs::quiet_refusal(nullptr);
+    TerminateProcess(static_cast<HANDLE>(busy.process), 0);
+    WaitForSingleObject(static_cast<HANDLE>(busy.process), INFINITE);
+    REQUIRE(refusal.has_value());
+    check_untouched(before);
 }
