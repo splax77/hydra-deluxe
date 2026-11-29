@@ -187,6 +187,27 @@ enum class KeptStrengths { from_dynamics, plain };
 nlohmann::json kept_run_message(const std::vector<std::string>& args,
                                 KeptStrengths strengths = KeptStrengths::from_dynamics);
 
+// ---- the plan lines a play's reply carries -----------------------------------
+
+// What a play's reply says about the schedule before any press (game_tools.py's
+// chords_to_play): declined_line, then squeeze_lines, then order_lines. Every
+// number in them is the file's, printed; none is worked out here. `plan` is
+// press_plan's for the same `schedule`. Throws PlayRefused, saying the file
+// could not be read, for a key the lines read that the file lacks.
+std::vector<std::string> plan_lines(const nlohmann::json& schedule, const std::vector<PlanPress>& plan,
+                                    const std::string& schedule_path);
+
+// The words a reply names a gem's pad by, from its `color` and `cymbal`
+// (game_tools.py's _LANE_WORDS through play_chart.py's _KEY_FOR_PAD), as
+// "kick", "red", "yellow tom" or "blue cymbal". Throws PlayRefused for a pair
+// neither table holds.
+std::string pad_words(const nlohmann::json& gem);
+
+// The pad words of each gem `press` sends, joined by ", ": the chord's gems
+// its `gems` names, or a skip_fill press's own pad (game_tools.py's
+// _gem_words of Press.lanes).
+std::string press_gem_words(const nlohmann::json& schedule, const PlanPress& press);
+
 // The line a command prints for a refusal: the text, with "refused: " in
 // front when it does not already start so.
 std::string refusal_line(const std::string& text);
@@ -210,10 +231,11 @@ void write_csv_header(const std::string& path, const std::vector<std::string>& c
 // the exit code; prints one line saying what it wrote or why it refused.
 int play_message_command(const std::vector<std::string>& args);
 
-// `ch_host dry-run --schedule <json> --kit-log <jsonl> --frames <csv>
-// --path-index N --speed N --out <folder>`: press_schedule.ts under Node on
-// that message, frame by frame on the kept frame clock log, from its first
-// row. dry_run.cpp.
+// `ch_host dry-run --schedule <json> --kit-log <jsonl> --path-index N
+// --speed N --out <folder>` with `--frames <csv>`, `--even-step-ms <ms>` or
+// both: press_schedule.ts under Node on that message, frame by frame on each
+// list given. Returns 1 when a list names a gem not pressed as the schedule
+// asks, 2 on a refusal, else 0. dry_run.cpp.
 int dry_run_command(const std::vector<std::string>& args);
 
 }  // namespace ch_host
