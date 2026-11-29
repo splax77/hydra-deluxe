@@ -12,12 +12,12 @@
 //                the same id, so a late reply is logged and dropped.
 //
 // Every wait goes through wait_capped (waits.h). Every cap is the caller's,
-// read from run_limits.json; this file holds none. The Safety rules the
-// session keeps are on docs/agents/clone-hero-mcp.md, "Safety rules".
+// read by name from run_limits.json; this file holds none. The Safety rules
+// the session keeps are on docs/agents/clone-hero-mcp.md, "Safety rules".
 //
-// frida_init() must have run once in the process before any call here.
-// Frida delivers messages on its own thread, so a listener must return
-// quickly and must not call back into the session.
+// The session calls frida_init() itself, once per process. Frida delivers
+// messages on its own thread, so a listener must return quickly and must not
+// call back into the session.
 
 #pragma once
 
@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "json.hpp"
+#include "waits.h"
 
 namespace ch_host {
 
@@ -55,13 +56,14 @@ struct AttachTarget {
 
 // Prints one line of the session's own report (a cap reached, a detach that
 // reported an error). The tool that owns the session decides where it goes.
+// It may be called from the log writer's thread.
 using OutLine = std::function<void(const std::string&)>;
 
 // ---- run_agent ---------------------------------------------------------------
 
 struct RunResult {
     EndReason reason = EndReason::cap;
-    double cap_s = 0;
+    Cap cap;                               // the cap the run had
     std::vector<nlohmann::json> payloads;  // every `send` payload, in order
     std::optional<std::string> error;      // the agent's or script's error text
 };
@@ -70,14 +72,17 @@ struct RunResult {
 // key ends the run. nullopt keeps it going.
 std::optional<EndReason> ends_run(const nlohmann::json& payload);
 
+// Sees each payload on Frida's thread; returns an end reason to end the run.
 using OnPayload = std::function<std::optional<EndReason>(const nlohmann::json& payload)>;
 
-// Runs the compiled agent at `agent_path` inside `target` for at most `cap_s`
-// seconds and writes every message to `log_path`, one JSON line each.
-// `on_payload` sees each payload; when it returns an end reason the run ends.
-// `start` holds the agent's own settings: they ride in the start message
-// beside its `type` and `cap_s`, which they cannot replace.
-RunResult run_agent(const std::string& agent_path, const AttachTarget& target, double cap_s,
+// Runs the compiled agent at `agent_path` inside `target` for at most `cap`
+// and writes every message to `log_path`, one JSON line each. `on_payload`
+// sees each payload; when it returns an end reason the run ends. `start`
+// holds the agent's own settings: they ride in the start message beside its
+// `type` and `cap_s` (the cap's seconds), which they cannot replace. A target
+// that is not running returns EndReason::not_running and says so through
+// `out`; any other Frida failure throws std::runtime_error after detaching.
+RunResult run_agent(const std::string& agent_path, const AttachTarget& target, const Cap& cap,
                     const OnPayload& on_payload, const std::string& log_path,
                     const nlohmann::json& start, const OutLine& out);
 
@@ -122,9 +127,9 @@ struct LiveSessionOptions {
     std::string log_path;    // the JSON-lines message log, written fresh
     AttachTarget target;
     // How long detach() waits for the log writer to finish before it says
-    // the log may lack its last lines. The caller reads it from
-    // run_limits.json.
-    double log_writer_cap_s = 0;
+    // the log may lack its last lines. The caller reads it by name from
+    // run_limits.json (LOG_WRITER_CAP_S).
+    Cap log_writer_cap;
     OutLine out;
 };
 
@@ -136,19 +141,20 @@ public:
     LiveSession& operator=(const LiveSession&) = delete;
 
     // Attaches, loads the agent and returns its reply to the first read,
-    // waiting at most `cap_s`. Throws AttachFailed. One LiveSession attaches
-    // once; a second start() throws std::logic_error.
-    nlohmann::json start(double cap_s);
+    // waiting at most `cap`. Throws AttachFailed. One LiveSession attaches
+    // once; a second start() throws std::logic_error. A Frida failure that
+    // is not a missing process or a bad agent throws std::runtime_error.
+    nlohmann::json start(const Cap& cap);
 
     // Posts {"type": "read"} with the next id and returns the reply, id
     // removed. A `found: false` reply is data, not a failure. Throws
     // ReadFailed naming the cap, the detach reason or the agent's error.
-    nlohmann::json read(double cap_s);
+    nlohmann::json read(const Cap& cap);
 
     // Posts `message` with the next id. The message names its own text
     // `type` and carries no `id`; anything else throws std::invalid_argument.
     // Fails as read() does, naming the message's type.
-    nlohmann::json request(const nlohmann::json& message, double cap_s);
+    nlohmann::json request(const nlohmann::json& message, const Cap& cap);
 
     // Detaches once and says what happened. A second call detaches nothing
     // and says the session was already detached.
@@ -165,7 +171,7 @@ public:
     struct State;  // the fields Frida's thread shares with the caller
 
 private:
-    nlohmann::json do_request(const nlohmann::json& message, double cap_s, const std::string& what);
+    nlohmann::json do_request(const nlohmann::json& message, const Cap& cap, const std::string& what);
 
     LiveSessionOptions options_;
     std::shared_ptr<State> state_;
