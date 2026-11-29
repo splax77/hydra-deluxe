@@ -559,4 +559,16 @@ std::string build_number(const std::string& version) {
                      ": no facts for it; run ch_facts dump and ch_facts facts (no build number in the version string)");
 }
 
+namespace {
+
+// Where each build's dump folder sits on this machine, one folder per build
+// number.
+const std::string kDumpsRoot = R"(C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps)";
+
+}  // namespace
+
+std::string dump_folder(const std::string& version) { return kDumpsRoot + "\\" + build_number(version); }
+
+std::string facts_file(const std::string& version) { return dump_folder(version) + "\\facts.json"; }
+
 }  // namespace ch_facts
