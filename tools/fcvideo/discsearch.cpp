@@ -13,7 +13,7 @@ namespace {
 const char* const kGiveDiscBox = "give --roi disc=x,y,w,h";
 
 // The part of `pic` inside `r`, which must lie inside it.
-Grey crop(const Grey& pic, const Rect& r) {
+Grey disc_crop(const Grey& pic, const Rect& r) {
     Grey out;
     out.w = r.w;
     out.h = r.h;
@@ -25,7 +25,7 @@ Grey crop(const Grey& pic, const Rect& r) {
     return out;
 }
 
-bool inside(const Rect& r, const Grey& pic) {
+bool box_in_picture(const Rect& r, const Grey& pic) {
     return r.w > 0 && r.h > 0 && r.x >= 0 && r.y >= 0 && r.x + r.w <= pic.w && r.y + r.h <= pic.h;
 }
 
@@ -142,7 +142,7 @@ DiscSearch find_disc_box(const std::vector<DiscWindow>& windows, const std::vect
         DiscTry t;
         t.cutoff = cutoff;
         t.box = box_from_activity(act, cutoff);
-        if (!t.box || !inside(*t.box, means.front())) {
+        if (!t.box || !box_in_picture(*t.box, means.front())) {
             t.box.reset();
             t.reason = "no pixel changes with the disc's number";
             out.tried.push_back(t);
@@ -152,7 +152,7 @@ DiscSearch find_disc_box(const std::vector<DiscWindow>& windows, const std::vect
         // follows a change of the number, so the number is drawn there.
         for (size_t i = 0; i < windows.size() && t.reason.empty(); ++i) {
             if (windows[i].run == 0) continue;
-            const size_t n = cut_glyphs(crop(means[i], *t.box)).size();
+            const size_t n = cut_glyphs(disc_crop(means[i], *t.box)).size();
             if (n < kDiscMinGlyphs || n > kDiscMaxGlyphs)
                 t.reason = "the box cuts into " + std::to_string(n) + " glyphs at song time " +
                            std::to_string(static_cast<long long>(windows[i].start_ms)) + " ms, not one or two";
