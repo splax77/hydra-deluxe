@@ -189,7 +189,7 @@ The game's real rule (GD lines 768 to 781, the window formula at RVA `0x20DDDA0`
 
 One end: with the constants under `RVA_FORMULA_PRECISION` fed into the normal shape, an input of 170 ms gives 171.43126 ms and 75 ms gives 96.29316 ms, the two ends of `tools/ch_probe/experiments/results/poll_windows.csv`. Other end: the table now named normal gives -242 and -78 ms, which no run ever stored.
 
-What the tool does today: no tool predicts a window now. The normal-window prediction read `RVA_FORMULA_NORMAL`, so it predicted the wrong curve; it lived in tools/ch_probe/experiments/analysis.py (removed; `git show a081f660:tools/ch_probe/experiments/analysis.py`), lines 227 to 251. The constants read in tools/ch_probe/engine.py still files each table's values under that table's name. Owner: tools/ch_probe/constants.py (a swap of the two table names). Nothing in src/ reads it. Page row IN-16.
+What the tool does today: no tool predicts a window now. The normal-window prediction read `RVA_FORMULA_NORMAL`, so it predicted the wrong curve; it lived in tools/ch_probe/experiments/analysis.py (removed; `git show a081f660:tools/ch_probe/experiments/analysis.py`), lines 227 to 251. The constants read in tools/ch_probe/engine.py still files each table's values under that table's name. Owner: none now. The two table names lived in tools/ch_probe/constants.py (removed; `git show b205e16ed:tools/ch_probe/constants.py`), and tools/ch_host/kit_facts.json, which took over the tools' addresses, does not carry them. Nothing in src/ reads them. Page row IN-16.
 
 ### Q-77 RVA_BASE_ENGINE_CTOR_DRUMS holds the other instantiation's constructor
 
@@ -197,7 +197,7 @@ The game's real rule (`dump.cs` lines 527295 to 527306, `script.json`): `0x100E9
 
 One end: a hook placed at `0x100E960` during a drums song never fires for the drum engine. Other end: a hook at `0x100EAE0` fires once when the drum engine is built.
 
-What the tool does today: `RVA_BASE_ENGINE_CTOR_DRUMS = 0x100E960` (tools/ch_probe/constants.py line 46). Nothing uses it except a test fixture copy (tools/ch_mcp/tests/test_dump_facts.py line 409). Owner: constants.py. Page row IN-23. Same family as Q-72.
+What the tool does today: `RVA_BASE_ENGINE_CTOR_DRUMS = 0x100E960` (tools/ch_probe/constants.py line 46). Nothing uses it except a test fixture copy (tools/ch_mcp/tests/test_dump_facts.py line 409). Owner: the RVA_BASE_ENGINE_CTOR_DRUMS entry in tools/ch_host/kit_facts.json, carried over from constants.py unchanged. Page row IN-23. Same family as Q-72.
 
 ### Q-79 OFF_SP_OVERFLOW (+0x130) is described as set only on an overfill, but every gain sets it
 
@@ -205,7 +205,7 @@ The game's real rule: the gain method `0x20F4FA0` sets the byte at +0x130 on eve
 
 One end: a quarter-meter phrase with no clamp: the flag turns on (run1_cal0 first flip at 5.715 s with 1440 ticks in the meter). Other end: Star Power active: the flag reads 0 in all 11,436 active rows of run1_cal0.
 
-What the tool does today: `OFF_SP_OVERFLOW = 0x130` (constants.py line 140) with the comment at lines 137 to 140 saying it is set only when a phrase overfills the meter. Owner: constants.py (name and comment). Page row IN-27.
+What the tool does today: `OFF_SP_OVERFLOW = 0x130` (constants.py line 140) with the comment at lines 137 to 140 saying it is set only when a phrase overfills the meter. Owner: the OFF_SP_OVERFLOW entry in tools/ch_host/kit_facts.json (its name and its "what" text), carried over from constants.py. Page row IN-27.
 
 ### Q-83 Two sections on one tick: one section in the game, two in Hydra
 

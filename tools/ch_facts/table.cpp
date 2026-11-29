@@ -14,6 +14,7 @@
 
 #include "core/strutil.h"
 #include "core/winstr.h"
+#include "json.hpp"
 
 namespace ch_facts {
 
@@ -24,16 +25,13 @@ namespace {
 // The build a page fact belongs to when nothing on the page names another
 // (task K5a of the Clone Hero reference plan; removed, read it with git show
 // 444631e6:docs/superpowers/plans/2026-10-30-clone-hero-reference.md).
-// constants.py describes this build too (its docstring), so its facts are
-// this build's.
 const std::string kDefaultBuild = "6142";
 
-// The `RVA_*` names in constants.py that are .rdata data addresses, not
-// methods, so no dump line names them (docs/clone-hero/README.md, "Page
-// rules").
-bool is_data_address(const std::string& name) {
-    return starts_with(name, "RVA_CONST_") || starts_with(name, "RVA_FORMULA_") || name == "RVA_HITCHECK_THRESHOLD";
-}
+// The kit_facts.json entries kit_constants takes. Every top-level `RVA_*`
+// entry there is a method address and every `OFF_*` entry an offset into the
+// drum engine object; the .rdata data addresses sit inside
+// ENGINE_HALF_GAP_CLAMPS, not at the top level, so none is taken.
+bool is_kit_constant(const std::string& name) { return starts_with(name, "RVA_") || starts_with(name, "OFF_"); }
 // The constant that names the drum engine, whose object every OFF_* is in.
 const std::string kEngineCtorName = "RVA_DRUMS_ENGINE_CTOR";
 
@@ -414,23 +412,9 @@ std::vector<Row> lookup(const Index& index, const std::string& build, const Fact
     return rows;
 }
 
-// The name of every `.py` file under tools/, which a dotted span's left part
-// may name instead of a game class.
-std::set<std::string> python_modules(const std::string& tools_dir) {
-    std::set<std::string> names;
-    std::error_code ec;
-    fs::recursive_directory_iterator it(hydra::os_path(tools_dir), ec), end;
-    for (; !ec && it != end; it.increment(ec)) {
-        if (!it->is_regular_file(ec)) continue;
-        std::string name = it->path().filename().u8string();
-        if (ends_with(name, ".py")) names.insert(name.substr(0, name.size() - 3));
-    }
-    return names;
-}
-
 // The game fact a backticked span cites, or none. This is the one place that
 // decides which spans are game facts.
-std::optional<Fact> game_fact(std::string_view raw, const std::set<std::string>& modules) {
+std::optional<Fact> game_fact(std::string_view raw) {
     std::string span(strip(raw));
     auto all_hex = [](std::string_view s) { return !s.empty() && std::all_of(s.begin(), s.end(), is_hex_digit); };
     auto all_dec = [](std::string_view s) { return !s.empty() && std::all_of(s.begin(), s.end(), is_ascii_digit); };
@@ -463,11 +447,9 @@ std::optional<Fact> game_fact(std::string_view raw, const std::set<std::string>&
     size_t dot = span.find('.');
     if (dot != std::string::npos && is_identifier(std::string_view(span).substr(0, dot)) &&
         is_identifier(std::string_view(span).substr(dot + 1)) && !is_file_span(span)) {
-        std::string left = span.substr(0, dot);
-        if (modules.count(left)) return std::nullopt;
         Fact f;
         f.form = "name";
-        f.left = left;
+        f.left = span.substr(0, dot);
         f.member = span.substr(dot + 1);
         return f;
     }
@@ -612,7 +594,7 @@ std::optional<std::string> place_build(const fs::path& path, const std::string& 
 // Every game fact the .md pages under `pages_dir` cite for `build`, and an
 // error for each of that build's spans holding a non-ASCII character.
 std::vector<Cited> page_facts(const std::string& repo, const std::string& pages_dir, const std::string& build,
-                              const std::set<std::string>& modules, std::vector<std::string>& errors) {
+                              std::vector<std::string>& errors) {
     std::vector<std::pair<std::string, fs::path>> paths;
     std::error_code ec;
     fs::recursive_directory_iterator it(hydra::os_path(pages_dir), ec), end;
@@ -636,20 +618,20 @@ std::vector<Cited> page_facts(const std::string& repo, const std::string& pages_
                                  shown_map + " instead");
                 continue;
             }
-            if (auto fact = game_fact(s.text, modules)) cited.push_back({where, std::string(strip(s.text)), *fact});
+            if (auto fact = game_fact(s.text)) cited.push_back({where, std::string(strip(s.text)), *fact});
         }
     }
     return cited;
 }
 
-// The method addresses and engine offsets constants.py names, as facts.
-// Every `RVA_*` but the data addresses is a method address; every `OFF_*` is
-// an offset into the drum engine object, the class whose .ctor sits at the
-// file's own engine-constructor RVA.
-std::vector<Cited> constants_facts(const std::string& repo, const std::string& constants_path,
-                                   const std::vector<Class>& classes, std::vector<std::string>& errors) {
-    std::vector<Constant> values = read_constants(constants_path);
-    std::string shown = display_path(repo, constants_path);
+// The method addresses and engine offsets kit_facts.json names, as facts.
+// Every `RVA_*` is a method address; every `OFF_*` is an offset into the drum
+// engine object, the class whose .ctor sits at the file's own
+// engine-constructor RVA.
+std::vector<Cited> constants_facts(const std::string& repo, const std::string& kit_facts_path,
+                                   const std::vector<Constant>& values, const std::vector<Class>& classes,
+                                   std::vector<std::string>& errors) {
+    std::string shown = display_path(repo, kit_facts_path);
     std::map<std::string, int64_t> by_name;
     for (const Constant& c : values) by_name[c.name] = c.value;
     std::optional<int64_t> engine_index;
@@ -665,8 +647,8 @@ std::vector<Cited> constants_facts(const std::string& repo, const std::string& c
     }
     std::vector<Cited> cited;
     for (const Constant& c : values) {
-        std::string where = shown + ":" + std::to_string(c.line);
-        if (starts_with(c.name, "RVA_") && !is_data_address(c.name)) {
+        std::string where = shown + " facts." + c.name;
+        if (starts_with(c.name, "RVA_")) {
             Fact f;
             f.form = "rva";
             f.address = c.value;
@@ -773,49 +755,35 @@ void check_names(const std::vector<Class>& classes, const NamesMap& names, std::
 
 }  // namespace
 
-std::vector<Constant> read_constants(const std::string& constants_path) {
-    // A top-level assignment of one name to one int literal, as Python's
-    // parser sees `NAME = 123` or `NAME = 0x1F` at the start of a line.
-    std::vector<Constant> out;
-    std::vector<std::string> lines = split_lines(universal_newlines(read_file(constants_path)));
-    for (size_t n = 0; n < lines.size(); ++n) {
-        const std::string& line = lines[n];
-        size_t j = 0;
-        if (line.empty() || !is_ident_start(line[0])) continue;
-        while (j < line.size() && is_ident_char(line[j])) ++j;
-        std::string name = line.substr(0, j);
-        size_t k = j;
-        while (k < line.size() && line[k] == ' ') ++k;
-        if (k >= line.size() || line[k] != '=' || (k + 1 < line.size() && line[k + 1] == '=')) continue;
-        ++k;
-        while (k < line.size() && line[k] == ' ') ++k;
-        size_t v = k;
-        while (k < line.size() && (is_hex_digit(line[k]) || line[k] == 'x' || line[k] == 'X' || line[k] == '_')) ++k;
-        std::string literal = line.substr(v, k - v);
-        std::string_view tail = strip(std::string_view(line).substr(k));
-        if (!tail.empty() && tail[0] != '#') continue;
-        literal.erase(std::remove(literal.begin(), literal.end(), '_'), literal.end());
-        if (literal.empty()) continue;
-        int64_t value = 0;
-        if (starts_with(literal, "0x") || starts_with(literal, "0X")) {
-            std::string_view digits = std::string_view(literal).substr(2);
-            if (digits.empty() || !std::all_of(digits.begin(), digits.end(), is_hex_digit)) continue;
-            value = static_cast<int64_t>(parse_hex(digits));
-        } else {
-            if (!std::all_of(literal.begin(), literal.end(), is_ascii_digit)) continue;
-            value = parse_dec(literal);
-        }
-        out.push_back({name, value, static_cast<int>(n + 1)});
+KitConstants kit_constants(const std::string& kit_facts_path) {
+    nlohmann::json doc;
+    try {
+        doc = nlohmann::json::parse(read_file(kit_facts_path));
+    } catch (const nlohmann::json::exception& e) {
+        throw FactsError("cannot read " + kit_facts_path + ": " + e.what());
+    }
+    KitConstants out;
+    auto build = doc.find("build");
+    if (build == doc.end() || !build->is_string()) throw FactsError(kit_facts_path + " names no build");
+    out.build = build_number(build->get<std::string>());
+    auto facts = doc.find("facts");
+    if (facts == doc.end() || !facts->is_object()) throw FactsError(kit_facts_path + " holds no facts");
+    for (const auto& [name, entry] : facts->items()) {
+        if (!is_kit_constant(name)) continue;
+        auto value = entry.find("value");
+        std::string text = value != entry.end() && value->is_string() ? value->get<std::string>() : "";
+        std::string_view digits = std::string_view(text).substr(std::min<size_t>(2, text.size()));
+        if (!starts_with(text, "0x") || digits.empty() || !std::all_of(digits.begin(), digits.end(), is_hex_digit))
+            throw FactsError(kit_facts_path + ": the value of " + name + " is not hex text such as \"0x1A0\"");
+        out.constants.push_back({name, static_cast<int64_t>(parse_hex(digits))});
     }
     return out;
 }
 
-int64_t constant_value(const std::string& constants_path, const std::string& name) {
-    std::optional<int64_t> found;
-    for (const Constant& c : read_constants(constants_path))
-        if (c.name == name) found = c.value;
-    if (!found) throw FactsError(constants_path + " has no " + name);
-    return *found;
+int64_t constant_value(const std::string& kit_facts_path, const std::string& name) {
+    for (const Constant& c : kit_constants(kit_facts_path).constants)
+        if (c.name == name) return c.value;
+    throw FactsError(kit_facts_path + " has no " + name);
 }
 
 std::string file_md5(const std::string& path) {
@@ -860,10 +828,11 @@ TableResult build_table(const TableInputs& in) {
     TableResult out;
     std::vector<std::string> errors;
     NamesMap names(load_names(in.repo, names_path(in.pages_dir, build), build, errors), build);
-    std::set<std::string> modules = python_modules((fs::path(hydra::os_path(in.repo)) / "tools").u8string());
-    std::vector<Cited> cited = page_facts(in.repo, in.pages_dir, build, modules, errors);
-    if (build == kDefaultBuild) {
-        std::vector<Cited> more = constants_facts(in.repo, in.constants_path, loaded.classes, errors);
+    std::vector<Cited> cited = page_facts(in.repo, in.pages_dir, build, errors);
+    // kit_facts.json's addresses and offsets are facts of the build it names.
+    KitConstants kit = kit_constants(in.kit_facts_path);
+    if (build == kit.build) {
+        std::vector<Cited> more = constants_facts(in.repo, in.kit_facts_path, kit.constants, loaded.classes, errors);
         cited.insert(cited.end(), more.begin(), more.end());
     }
     Index index(loaded.classes, loaded.instances);
