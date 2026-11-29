@@ -38,6 +38,24 @@ struct Note {
 // std::runtime_error naming the path when it is missing or not that shape.
 std::vector<Note> manifest_notes(const std::string& song_folder);
 
+// A `hydra_replay score` file's chords as notes, one per chord: each chord's
+// `index` and `ms` (tools/replay.cpp writes the file). Throws
+// std::runtime_error naming the path when it is missing or not that shape.
+std::vector<Note> score_notes(const std::string& score_json);
+
+// The notes a trace lines its calls up with and the file they came from.
+struct SongNotes {
+    std::string path;
+    bool from_manifest = true;  // false: from a score file
+    std::vector<Note> notes;
+};
+
+// The song folder's manifest.json when it has one, else the score file
+// `score_json` (trace_hits.py's song_notes). Throws std::runtime_error naming
+// both when neither is there, and naming the file read when it is not the
+// right shape.
+SongNotes song_notes(const std::string& song_folder, const std::optional<std::string>& score_json);
+
 // One call next to the note nearest its songTime.
 struct LinedUp {
     nlohmann::json call;
@@ -160,8 +178,9 @@ struct CitedMethod {
 };
 
 // The method row of `table_path` that `build` cites under `name` (the
-// table's `cited` column; its header line names the columns). Throws std::runtime_error naming the table and the
-// name when it cannot be read, holds no such row, or holds more than one.
+// table's `cited` column), read through ch_facts::read_table. Throws
+// std::runtime_error naming the table and the name when it cannot be read,
+// holds no such row, or holds more than one.
 CitedMethod cited_method(const std::string& table_path, const std::string& build, const std::string& name);
 
 // The facts table names of the methods a note trace hooks: the Python's
@@ -192,10 +211,11 @@ std::vector<std::string> engine_lines(const std::vector<nlohmann::json>& payload
 std::vector<std::string> lined_up_lines(const std::vector<LinedUp>& lined, std::size_t since);
 
 // hydra_replay ch-note-counts' lines for the trace log `trace_log` against
-// the manifest `manifest`, counting the calls from index `since` on, through
-// game_files::run_program under REPLAY_CAP_S. Throws std::runtime_error when
-// the program cannot run or passes its cap.
-std::string note_counts(const std::string& replay_exe, const std::string& trace_log, const std::string& manifest,
+// the file `notes` came from (--manifest or --score, by its kind), counting
+// the calls from index `since` on, through game_files::run_program under
+// REPLAY_CAP_S. Throws std::runtime_error when the program cannot run or
+// passes its cap.
+std::string note_counts(const std::string& replay_exe, const std::string& trace_log, const SongNotes& notes,
                         std::size_t since);
 
 }  // namespace ch_host::trace

@@ -445,6 +445,39 @@ TEST_CASE("ch-note-counts: a call on the window's edge counts, one past it does 
     testtemp::remove_dir(dir);
 }
 
+TEST_CASE("ch-note-counts takes the notes from a score file instead, one per chord of the file") {
+    // `hydra_replay score` writes the score file for the kept probe song's own
+    // chart, as ch_trace_start's caller makes it.
+    const testtemp::ScopedFile score("ch_note_counts_score", ".json");
+    const std::string chart = l3_file("Window Map/notes.chart");
+    const std::string cmd = std::string("\"\"") + HYDRA_REPLAY_EXE + "\" score --chart \"" + chart + "\" --out \"" +
+                            score.path + "\"\"";
+    REQUIRE(std::system(cmd.c_str()) == 0);
+    const size_t chords = json::parse(read_file_text(score.path)).at("chords").size();
+    REQUIRE(chords > 0);
+
+    const std::string trace = l3_file("trace-wm-args.jsonl");
+    const Ran r =
+        run(ch_compare::run_ch_note_counts, {"hydra_replay", "ch-note-counts", "--trace", trace, "--score", score.path});
+    REQUIRE(r.code == 0);
+    CHECK(note_count_of(line_starting(r, "calls within ")).second == static_cast<long long>(calls_in(trace)));
+    const auto alone = note_count_of(line_starting(r, "notes with no call within " + window_text() + " ms: "));
+    CHECK(alone.second == static_cast<long long>(chords));
+    CHECK(alone.first <= alone.second);
+}
+
+TEST_CASE("ch-note-counts refuses both --manifest and --score, and neither, with exit 2") {
+    const std::string trace = l3_file("trace-wm-args.jsonl");
+    const std::string manifest = l3_file("Window Map/manifest.json");
+    const Ran both = run(ch_compare::run_ch_note_counts, {"hydra_replay", "ch-note-counts", "--trace", trace,
+                                                          "--manifest", manifest, "--score", manifest});
+    CHECK(both.code == 2);
+    CHECK(holds(both.lines.back(), "exactly one of --manifest"));
+    const Ran neither = run(ch_compare::run_ch_note_counts, {"hydra_replay", "ch-note-counts", "--trace", trace});
+    CHECK(neither.code == 2);
+    CHECK(holds(neither.lines.back(), "exactly one of --manifest"));
+}
+
 TEST_CASE("ch-note-counts refuses a missing flag and an unreadable trace with exit 2") {
     const std::string manifest = l3_file("Window Map/manifest.json");
     const Ran no_trace = run(ch_compare::run_ch_note_counts, {"hydra_replay", "ch-note-counts", "--manifest", manifest});

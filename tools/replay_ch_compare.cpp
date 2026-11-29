@@ -285,7 +285,7 @@ std::optional<FirstPress> landing_chord(const std::vector<FirstPress>& firsts, d
 
 std::vector<GameActivation> game_activations(const CsvTable& watch) {
     const size_t flag_col = watch.column("sp_active_byte");
-    auto active = [&](size_t r) { return cell_whole(watch, r, flag_col) != 0; };
+    auto active = [&](size_t r) { return ch_machine::sp_flag_set(cell_whole(watch, r, flag_col)); };
     std::vector<GameActivation> found;
     for (const ch_machine::ActivationRows& run : ch_machine::activation_rows(watch.rows.size(), active)) {
         GameActivation a;
@@ -484,7 +484,8 @@ std::vector<bool> game_ready_rows(const CsvTable& w) {
     const size_t amount_col = w.column("sp_amount_u64");
     std::vector<bool> out(w.rows.size());
     for (size_t r = 0; r < w.rows.size(); ++r)
-        out[r] = cell_whole(w, r, flag_col) == 0 && cell_whole(w, r, half_col) <= cell_whole(w, r, amount_col);
+        out[r] = !ch_machine::sp_flag_set(cell_whole(w, r, flag_col)) &&
+                 cell_whole(w, r, half_col) <= cell_whole(w, r, amount_col);
     return out;
 }
 
@@ -824,6 +825,21 @@ std::vector<double> manifest_note_ms(const std::string& path) {
     return out;
 }
 
+// The chord times of a `hydra_replay score` file, in ms, one note per chord
+// (tools/replay.cpp writes the `chords` list, each with its `ms`).
+std::vector<double> score_note_ms(const std::string& path) {
+    const json score = read_json(path);
+    const json& chords = field(score, "chords", path);
+    if (!chords.is_array()) throw Refused(path + ": \"chords\" is not a list");
+    std::vector<double> out;
+    for (const json& c : chords) {
+        const json& ms = field(c, "ms", path);
+        if (!ms.is_number()) throw Refused(path + " has a chord whose \"ms\" is not a number: " + c.dump());
+        out.push_back(ms.get<double>());
+    }
+    return out;
+}
+
 // Whether any of `others` lies within the note window's back edge of `t`,
 // either side. The limit and the comparison are Hydra's (note_window.h's
 // kWindowBackMs, model.h's timing_within_limit).
@@ -834,9 +850,14 @@ bool any_within_window(double t, const std::vector<double>& others) {
 }
 
 int ch_note_counts(const std::vector<std::string>& args, std::ostream& out) {
-    const auto f = parse_flags(args, {"--trace", "--manifest", "--since"}, {});
+    const auto f = parse_flags(args, {"--trace", "--manifest", "--score", "--since"}, {});
     const std::string trace_path = required(f, "--trace", "ch-note-counts");
-    const std::string manifest_path = required(f, "--manifest", "ch-note-counts");
+    // The notes come from a probe song's manifest or from a score file: one of
+    // the two, never both.
+    const std::optional<std::string> manifest_path = flag(f, "--manifest");
+    const std::optional<std::string> score_path = flag(f, "--score");
+    if (manifest_path.has_value() == score_path.has_value())
+        throw Refused("ch-note-counts needs exactly one of --manifest <manifest.json> and --score <score.json>");
     long long since = 0;
     if (const std::optional<std::string> s = flag(f, "--since")) {
         const std::optional<long long> n = whole_number(*s);
@@ -844,7 +865,7 @@ int ch_note_counts(const std::vector<std::string>& args, std::ostream& out) {
         since = *n;
     }
     const std::vector<double> calls = trace_call_ms(trace_path);
-    const std::vector<double> notes = manifest_note_ms(manifest_path);
+    const std::vector<double> notes = manifest_path ? manifest_note_ms(*manifest_path) : score_note_ms(*score_path);
     const size_t first = std::min(calls.size(), static_cast<size_t>(since));
     const std::vector<double> counted(calls.begin() + static_cast<std::ptrdiff_t>(first), calls.end());
 
@@ -905,8 +926,8 @@ const char* ch_compare_usage() {
            "                     --schedule <schedule.json> [--press-log <press.csv>]\n"
            "  hydra_replay ch-hit-report --hits <hits.csv> --press-log <press.csv>\n"
            "                     [--misses <misses.csv>]\n"
-           "  hydra_replay ch-note-counts --trace <trace.jsonl> --manifest <manifest.json>\n"
-           "                     [--since N]\n"
+           "  hydra_replay ch-note-counts --trace <trace.jsonl>\n"
+           "                     (--manifest <manifest.json> | --score <score.json>) [--since N]\n"
            "ch-compare passes a Clone Hero run when the game's score equals the score\n"
            "file's final.total and the game played the checksum, speed, no-fail and\n"
            "modifiers the run asked for (D354 item 6); its other lines are clues.\n"

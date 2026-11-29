@@ -221,7 +221,7 @@ std::vector<WatchRow> load_watch_rows(const std::string& path) {
 
 bool game_ready(const WatchRow& row) { return row.half && *row.half <= row.amount; }
 
-bool is_active(const WatchRow& row) { return row.active != 0; }
+bool is_active(const WatchRow& row) { return ch_machine::sp_flag_set(row.active); }
 
 std::string format_ms(double ms) {
     char buf[64];

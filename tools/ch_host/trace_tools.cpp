@@ -29,6 +29,7 @@
 #include "game_memory.h"
 #include "read_tools.h"
 #include "run_state.h"
+#include "table.h"
 #include "tools.h"
 #include "waits.h"
 
@@ -115,6 +116,39 @@ std::vector<Note> manifest_notes(const std::string& song_folder) {
         notes.push_back(Note{n["index"].get<long long>(), n["time_ms"].get<double>()});
     }
     return notes;
+}
+
+std::vector<Note> score_notes(const std::string& score_json) {
+    std::string text;
+    try {
+        text = hydra::read_file_text(score_json);
+    } catch (const std::exception& e) {
+        throw std::runtime_error("cannot read " + score_json + ": " + e.what());
+    }
+    const json score = json::parse(text, nullptr, false);
+    if (!score.is_object() || !score.contains("chords") || !score["chords"].is_array())
+        throw std::runtime_error(score_json + " holds no `chords` list");
+    std::vector<Note> notes;
+    for (const json& c : score["chords"]) {
+        if (!c.is_object() || !c.contains("index") || !c.contains("ms") || !c["index"].is_number_integer() ||
+            !c["ms"].is_number())
+            throw std::runtime_error(score_json + " has a chord without a whole `index` and a numeric `ms`: " +
+                                     c.dump());
+        notes.push_back(Note{c["index"].get<long long>(), c["ms"].get<double>()});
+    }
+    return notes;
+}
+
+SongNotes song_notes(const std::string& song_folder, const std::optional<std::string>& score_json) {
+    const auto is_file = [](const std::string& p) {
+        std::error_code ec;
+        return std::filesystem::is_regular_file(hydra::os_path(std::filesystem::u8path(p)), ec);
+    };
+    const std::string manifest = hydra::join_folder(song_folder, "manifest.json");
+    if (is_file(manifest)) return SongNotes{manifest, true, manifest_notes(song_folder)};
+    if (score_json && is_file(*score_json)) return SongNotes{*score_json, false, score_notes(*score_json)};
+    const std::string score = score_json ? "no score JSON at " + *score_json : std::string("no score JSON was given");
+    throw std::runtime_error("no notes to line the calls up with: no manifest at " + manifest + ", and " + score);
 }
 
 std::vector<json> with_key(const std::vector<json>& payloads, const std::string& key) {
@@ -419,26 +453,6 @@ std::vector<std::string> TraceRun::lines() const {
 
 namespace {
 
-std::vector<std::string> tab_columns(const std::string& line) {
-    std::vector<std::string> cols;
-    std::string::size_type start = 0;
-    while (true) {
-        const auto tab = line.find('\t', start);
-        cols.push_back(line.substr(start, tab - start));
-        if (tab == std::string::npos) break;
-        start = tab + 1;
-    }
-    return cols;
-}
-
-// Where the column named `name` sits in the facts table's header line.
-// Throws std::runtime_error naming the table when the header lacks it.
-std::size_t column_of(const std::vector<std::string>& header, const std::string& name, const std::string& table) {
-    const auto at = std::find(header.begin(), header.end(), name);
-    if (at == header.end()) throw std::runtime_error("the facts table " + table + " has no " + name + " column");
-    return static_cast<std::size_t>(at - header.begin());
-}
-
 // A number as Python's f"{v:g}" writes it.
 std::string g_text(double v) {
     std::ostringstream s;
@@ -471,36 +485,12 @@ std::string fixed1(double v, bool sign) {
 }  // namespace
 
 CitedMethod cited_method(const std::string& table_path, const std::string& build, const std::string& name) {
-    std::string text;
-    try {
-        text = hydra::read_file_text(table_path);
-    } catch (const std::exception& e) {
-        throw std::runtime_error("cannot read the facts table " + table_path + ": " + e.what());
-    }
-    std::istringstream in(text);
-    std::string line;
+    const ch_facts::FactsTable table = ch_facts::read_table(table_path);
     std::vector<CitedMethod> found;
-    // The first line that is not a comment names the columns.
-    std::optional<std::vector<std::string>> header;
-    std::size_t col_build = 0, col_kind = 0, col_typedef = 0, col_rva = 0, col_cited = 0, needed = 0;
-    while (std::getline(in, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || line[0] == '#') continue;
-        const std::vector<std::string> cols = tab_columns(line);
-        if (!header) {
-            header = cols;
-            col_build = column_of(cols, "build", table_path);
-            col_kind = column_of(cols, "kind", table_path);
-            col_typedef = column_of(cols, "typedef_index", table_path);
-            col_rva = column_of(cols, "rva", table_path);
-            col_cited = column_of(cols, "cited", table_path);
-            needed = std::max({col_build, col_kind, col_typedef, col_rva, col_cited});
-            continue;
-        }
-        if (cols.size() <= needed) continue;
-        if (cols[col_build] != build || cols[col_kind] != "method" || cols[col_cited] != name) continue;
+    for (const ch_facts::TableRow& row : table.rows) {
+        if (row.build != build || row.kind != "method" || row.cited != name) continue;
         try {
-            found.push_back(CitedMethod{std::stoll(cols[col_typedef]), std::stoll(cols[col_rva], nullptr, 0)});
+            found.push_back(CitedMethod{std::stoll(row.typedef_index), std::stoll(row.rva, nullptr, 0)});
         } catch (const std::exception&) {
             throw std::runtime_error("the facts table " + table_path + " has a method row for " + name +
                                      " whose type index or RVA is not a number");
@@ -560,11 +550,13 @@ std::vector<std::string> lined_up_lines(const std::vector<LinedUp>& lined, std::
     return lines;
 }
 
-std::string note_counts(const std::string& replay_exe, const std::string& trace_log, const std::string& manifest,
+std::string note_counts(const std::string& replay_exe, const std::string& trace_log, const SongNotes& notes,
                         std::size_t since) {
-    std::string out = game_files::run_program(
-        replay_exe, {"ch-note-counts", "--trace", trace_log, "--manifest", manifest, "--since", std::to_string(since)},
-        "REPLAY_CAP_S");
+    std::string out = game_files::run_program(replay_exe,
+                                              {"ch-note-counts", "--trace", trace_log,
+                                               notes.from_manifest ? "--manifest" : "--score", notes.path, "--since",
+                                               std::to_string(since)},
+                                              "REPLAY_CAP_S");
     while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
     return out;
 }
@@ -584,8 +576,7 @@ const char* const kNoGameManager =
 // One trace: its run, the notes it lines its calls up with and its log.
 struct Trace {
     std::unique_ptr<TraceRun> run;
-    std::vector<Note> notes;
-    std::string manifest;
+    SongNotes notes;
     std::string log_path;
 };
 
@@ -617,6 +608,11 @@ std::string trace_start(const json& args) {
     if (!args.contains("song_folder") || !args["song_folder"].is_string())
         return std::string("give song_folder, the song's folder; ") + kNoTraceStarted;
     const std::string song_folder = args["song_folder"].get<std::string>();
+    std::optional<std::string> score_json;
+    if (args.contains("score_json") && !args["score_json"].is_null()) {
+        if (!args["score_json"].is_string()) return std::string("score_json must be a path; ") + kNoTraceStarted;
+        score_json = args["score_json"].get<std::string>();
+    }
     bool with_dynamics = false;
     if (args.contains("with_dynamics") && !args["with_dynamics"].is_null()) {
         if (!args["with_dynamics"].is_boolean()) return "with_dynamics must be true or false";
@@ -650,14 +646,13 @@ std::string trace_start(const json& args) {
         return std::string(e.what()) + "\n" + kNoTraceStarted;
     }
     if (!snapshot.value("found", false)) return kNoGameManager;
-    const std::string manifest = hydra::join_folder(song_folder, "manifest.json");
-    std::vector<Note> notes;
+    SongNotes notes;
     try {
-        notes = manifest_notes(song_folder);
+        notes = song_notes(song_folder, score_json);
     } catch (const std::exception& e) {
         return std::string(e.what()) + "; " + kNoTraceStarted;
     }
-    if (notes.empty()) return "no notes in " + manifest + "; " + kNoTraceStarted;
+    if (notes.notes.empty()) return "no notes in " + notes.path + "; " + kNoTraceStarted;
 
     // Hydra's song end comes from one hydra_replay run, outside the lock, so
     // the other tools still answer while it runs.
@@ -701,7 +696,6 @@ std::string trace_start(const json& args) {
     ++g_count;
     auto t = std::make_unique<Trace>();
     t->notes = notes;
-    t->manifest = manifest;
     t->log_path = hydra::join_folder(*folder, "trace-" + std::to_string(g_count) + ".jsonl");
     TraceRun::Options o;
     o.agent_path = agent_path;
@@ -724,7 +718,7 @@ std::string trace_start(const json& args) {
     for (std::size_t i = 0; i != methods.size(); ++i)
         hooked += (i ? ", " : "") + methods[i] + " (" + rva_hex(rvas[i]) + ")";
     lines.push_back("hooked methods: " + hooked);
-    lines.push_back("notes: " + std::to_string(notes.size()) + " from " + manifest);
+    lines.push_back("notes: " + std::to_string(notes.notes.size()) + " from " + notes.path);
     lines.push_back("song cap: " + g_text(caps.song_cap_s) + " s of song played; wall cap: " +
                     g_text(caps.wall_cap_s) + " s");
     return joined(lines);
@@ -742,12 +736,12 @@ std::string notes_now(const json& args) {
     const std::vector<json> calls = g_trace->run->calls();
     const std::size_t first = std::min(since, calls.size());
     const std::vector<LinedUp> lined =
-        line_up(std::vector<json>(calls.begin() + static_cast<std::ptrdiff_t>(first), calls.end()), g_trace->notes);
+        line_up(std::vector<json>(calls.begin() + static_cast<std::ptrdiff_t>(first), calls.end()), g_trace->notes.notes);
     std::vector<std::string> lines = engine_lines(g_trace->run->payloads());
     for (std::string& l : lined_up_lines(lined, since)) lines.push_back(std::move(l));
     const std::string replay = hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), game_files::kReplayExe);
     try {
-        lines.push_back(note_counts(replay, g_trace->log_path, g_trace->manifest, since));
+        lines.push_back(note_counts(replay, g_trace->log_path, g_trace->notes, since));
     } catch (const std::exception& e) {
         lines.push_back(std::string("note counts failed: ") + e.what());
     }
@@ -773,9 +767,12 @@ const ch_host::ToolFile kFile("trace_tools", [](ch_host::Registry& r) {
     r.add_tool({"ch_trace_start",
                 "Hook the engine method that runs once per hit note (and the dynamics one with with_dynamics=true) "
                 "in a background trace, after one state read shows a live GameManager. The song folder's "
-                "manifest.json gives the notes. Both caps start from Hydra's song end for the folder's chart, so a "
-                "folder with no chart, or one hydra_replay finds no end for, starts no trace. Needs ch_attach first.",
-                schema({{"song_folder", {{"type", "string"}}}, {"with_dynamics", {{"type", "boolean"}}}},
+                "manifest.json gives the notes, else the hydra_replay score file score_json. Both caps start from "
+                "Hydra's song end for the folder's chart, so a folder with no chart, or one hydra_replay finds no "
+                "end for, starts no trace. Needs ch_attach first.",
+                schema({{"song_folder", {{"type", "string"}}},
+                        {"score_json", {{"type", "string"}}},
+                        {"with_dynamics", {{"type", "boolean"}}}},
                        json::array({"song_folder"})),
                 nullptr, [](const json& args) { return mcp::ToolResult::ok(trace_start(args)); }});
     r.add_tool({"ch_notes",

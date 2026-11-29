@@ -10,9 +10,12 @@
 // code, and no target lists it or a twin .cpp as a source, so the layering
 // test (tests/test_layering.cpp) lets either include it.
 //
-// Each caller says whether a row has the flag set, and each numbers the runs
-// itself: replay_ch_compare.cpp uses app::activation_number, which ch_host
-// cannot reach, and sp_watch.cpp counts from 1.
+// It also holds the one rule for whether a row's Star Power flag is set,
+// sp_flag_set, which ch_host's is_active and hydra_replay's game_activations
+// and game_ready_rows all call. Each caller reads the flag's value from its
+// own row type, and each numbers the runs itself: replay_ch_compare.cpp uses
+// app::activation_number, which ch_host cannot reach, and sp_watch.cpp counts
+// from 1.
 #pragma once
 
 #include <cstddef>
@@ -20,6 +23,10 @@
 #include <vector>
 
 namespace ch_machine {
+
+// Whether a watch row's Star Power flag is set, given the value the watch
+// wrote for it (its sp_active_byte column).
+constexpr bool sp_flag_set(long long flag_value) { return flag_value != 0; }
 
 // One run of rows with the Star Power flag set.
 struct ActivationRows {

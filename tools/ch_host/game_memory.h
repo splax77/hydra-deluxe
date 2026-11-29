@@ -36,7 +36,8 @@ public:
 // facts table (OFF_SONG_CLOCK, OFF_SP_AMOUNT and the rest).
 class FieldOffsets {
 public:
-    // Reads every `field` row of `table_path` whose build column is `build`.
+    // Reads every `field` row of `table_path` whose build column is `build`,
+    // through the table's one reader, ch_facts::read_table.
     // Throws GameMemoryError when the file cannot be read or holds no row for
     // the build.
     static FieldOffsets load(const std::string& table_path, const std::string& build);
