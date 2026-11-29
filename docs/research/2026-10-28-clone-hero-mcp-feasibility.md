@@ -38,7 +38,7 @@ Put together with bot launches, those files make a cheap first win for Hydra. Ha
 
 ## The obfuscation, measured
 
-The game was scrambled with Beebyte Obfuscator 3.13.0; the dump contains a marker class named `__BB_OBFUSCATOR_VERSION_3_13_0`. Beebyte replaces names with strings of odd Unicode letters such as `ʺʻʻˁˀʹʿʲʻʴʿ`. On 2026-10-28 a scout ran Il2CppDumper v6.7.46, a tool that rebuilds a Unity game's class list from its files, and counted the result. Il2CppDumper was already in `C:\Users\Patrick\Downloads\Il2CppDumper-net7-v6.7.46\`. It needs `DOTNET_ROLL_FORWARD=Major` to run on the installed .NET 8 and 10. The durable copy is in `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps\6142\`, made by `tools/ch_mcp/dump_build.py`.
+The game was scrambled with Beebyte Obfuscator 3.13.0; the dump contains a marker class named `__BB_OBFUSCATOR_VERSION_3_13_0`. Beebyte replaces names with strings of odd Unicode letters such as `ʺʻʻˁˀʹʿʲʻʴʿ`. On 2026-10-28 a scout ran Il2CppDumper v6.7.46, a tool that rebuilds a Unity game's class list from its files, and counted the result. Il2CppDumper was already in `C:\Users\Patrick\Downloads\Il2CppDumper-net7-v6.7.46\`. It needs `DOTNET_ROLL_FORWARD=Major` to run on the installed .NET 8 and 10. The durable copy is in `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps\6142\`, made by `tools/ch_mcp/dump_build.py` (removed; `git show b205e16ed:tools/ch_mcp/dump_build.py`).
 
 Only 4 of the 95 assemblies the scout counted (the DLLs that hold the game's code) are scrambled:
 
