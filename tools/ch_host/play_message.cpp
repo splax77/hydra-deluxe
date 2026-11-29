@@ -1,6 +1,7 @@
 #include "play_message.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <map>
@@ -520,6 +521,265 @@ std::optional<std::string> arg_of(const std::vector<std::string>& args, const ch
 }
 
 }  // namespace
+
+// ---- the plan lines ----------------------------------------------------------
+
+namespace {
+
+// A time in ms to two places, with trailing zeros dropped (game_tools.py's
+// _ms_text).
+std::string ms_text(double ms) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.2f", ms);
+    std::string s = buf;
+    while (!s.empty() && s.back() == '0') s.pop_back();
+    if (!s.empty() && s.back() == '.') s.pop_back();
+    return s;
+}
+
+// `v` to `places` places, as Python's f"{v:.Nf}".
+std::string fixed_text(double v, int places) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.*f", places, v);
+    return buf;
+}
+
+// `v` to one place with a comma between each three whole digits, as Python's
+// f"{v:,.1f}".
+std::string grouped_text(double v) {
+    const std::string plain = fixed_text(v, 1);
+    const std::size_t digits_from = (!plain.empty() && plain[0] == '-') ? 1 : 0;
+    const std::size_t point = plain.find('.');
+    std::string whole_part = plain.substr(digits_from, point - digits_from);
+    std::string out;
+    for (std::size_t k = 0; k < whole_part.size(); ++k) {
+        if (k && (whole_part.size() - k) % 3 == 0) out += ',';
+        out += whole_part[k];
+    }
+    return plain.substr(0, digits_from) + out + plain.substr(point);
+}
+
+std::string joined_with(const std::vector<std::string>& items, const char* between) {
+    std::string out;
+    for (std::size_t k = 0; k < items.size(); ++k) out += (k ? between : "") + items[k];
+    return out;
+}
+
+// The schedule's two squeeze kinds (`kind` of a squeeze, tools/replay_schedule.cpp)
+// and the short and long words a reply says for each (game_tools.py's
+// _SQUEEZE_WORDS).
+std::pair<std::string, std::string> squeeze_words(const json& kind, const std::string& path) {
+    if (kind == "SqIn") return {"in", "squeeze-in"};
+    if (kind == "SqOut") return {"out", "squeeze-out"};
+    throw PlayRefused("could not read " + path + ": a squeeze's kind " + kind.dump() + " is neither SqIn nor SqOut");
+}
+
+// Every squeeze of the schedule, in activation order (game_tools.py's _squeezes).
+std::vector<const json*> all_squeezes(const json& schedule, const std::string& path) {
+    std::vector<const json*> out;
+    const json& acts = Fields(schedule, path, "the file")["activations"];
+    for (std::size_t k = 0; k < acts.size(); ++k) {
+        const json& squeezes = Fields(acts[k], path, "entry " + std::to_string(k) + " of `activations`")["squeezes"];
+        for (const json& q : squeezes) out.push_back(&q);
+    }
+    return out;
+}
+
+// A squeeze's `ratio` as the reply prints it: one number when early and late
+// are the same, else both (game_tools.py's _ratio_text).
+std::string ratio_text(const json& ratio, const std::string& path) {
+    const Fields r(ratio, path, "a squeeze's `ratio`");
+    const double early = r["early"].get<double>();
+    const double late = r["late"].get<double>();
+    if (early == late) return "ratio " + fixed_text(early, 4);
+    return "ratio " + fixed_text(early, 4) + " early, " + fixed_text(late, 4) + " late";
+}
+
+// A squeeze's two rooms to one place: once when they print the same, else
+// each (game_tools.py's _room_text).
+std::string room_text(double anchor_room_ms, double squeeze_room_ms) {
+    const std::string anchor = fixed_text(anchor_room_ms, 1);
+    const std::string squeeze = fixed_text(squeeze_room_ms, 1);
+    if (anchor == squeeze) return "room " + anchor + " ms both presses";
+    return "anchor room " + anchor + " ms, squeeze room " + squeeze + " ms";
+}
+
+// One line per timed squeeze: which chord leads it, by how much and which
+// way, the end that plans, its ratio and both presses' rooms. Every number is
+// the file's (game_tools.py's anchor_lines).
+std::vector<std::string> anchor_lines(const json& schedule, const std::string& path) {
+    std::vector<std::string> lines;
+    for (const json* raw : all_squeezes(schedule, path)) {
+        const Fields q(*raw, path, "a squeeze");
+        if (q["needs_no_timing"].get<bool>()) continue;
+        const double aim = q["anchor_aim_ms"].get<double>();
+        lines.push_back("chord " + q["anchor_chord"].dump() + " pressed " + fixed_text(std::abs(aim), 1) + " ms " +
+                        (aim < 0 ? "early" : "late") + " for the " + squeeze_words(q["kind"], path).second +
+                        " at chord " + q["chord"].dump() + " (end planned " +
+                        grouped_text(q["planned_end_ms"].get<double>()) + " ms, " + ratio_text(q["ratio"], path) +
+                        ", " +
+                        room_text(q["anchor_room_ms"].get<double>(), q["squeeze_room_ms"].get<double>()) + ")");
+    }
+    return lines;
+}
+
+// The schedule's chord rows by their index.
+std::map<int, const json*> rows_by_index(const json& schedule, const std::string& path) {
+    std::map<int, const json*> rows;
+    const json& chords = Fields(schedule, path, "the file")["chords"];
+    for (std::size_t k = 0; k < chords.size(); ++k)
+        rows[whole(Fields(chords[k], path, "entry " + std::to_string(k) + " of `chords`")["index"],
+                   path + ": a chord's index")] = &chords[k];
+    return rows;
+}
+
+std::string gem_words_of(const json& schedule, const PlanPress& press, const json& row, const std::string& path) {
+    const json& entry = Fields(schedule, path, "the file")["presses"].at(press.file_place);
+    if (press.rule == kSkipFill) return pad_words(entry);
+    const json& gems = Fields(row, path, "chord " + std::to_string(press.chord))["gems"];
+    std::vector<std::string> words;
+    for (const json& g : Fields(entry, path, "a press of chord " + std::to_string(press.chord))["gems"])
+        words.push_back(pad_words(gems.at(g.get<std::size_t>())));
+    return joined_with(words, ", ");
+}
+
+// press_plan's presses grouped by chord, each group in firing order (game_tools.py's
+// _presses_by_index).
+std::map<int, std::vector<const PlanPress*>> presses_by_chord(const std::vector<PlanPress>& plan) {
+    std::map<int, std::vector<const PlanPress*>> by;
+    for (const PlanPress& p : plan) by[p.chord].push_back(&p);
+    return by;
+}
+
+// Which chords the schedule declines, each with the gems its `kept_gems` still
+// sends (game_tools.py's declined_line).
+std::string declined_line(const json& schedule, const std::string& path) {
+    std::vector<std::string> items;
+    const json& chords = Fields(schedule, path, "the file")["chords"];
+    for (std::size_t k = 0; k < chords.size(); ++k) {
+        const Fields row(chords[k], path, "entry " + std::to_string(k) + " of `chords`");
+        if (!row["declined"].get<bool>()) continue;
+        std::vector<std::string> words;
+        for (const json& g : row["kept_gems"]) words.push_back(pad_words(row["gems"].at(g.get<std::size_t>())));
+        const std::string sent = words.empty() ? std::string("nothing sent") : joined_with(words, ", ");
+        items.push_back(row["index"].dump() + " (" + sent + ")");
+    }
+    return "declined: chords " + (items.empty() ? std::string("none") : joined_with(items, ", "));
+}
+
+// The squeezes: each squeeze chord and, for each of its presses, the judge
+// time the file aims it at (or "no aim") and the band it must land in, or that
+// it needs no timing; then anchor_lines. None when the file has no squeeze
+// (game_tools.py's squeeze_lines).
+std::vector<std::string> squeeze_lines(const json& schedule, const std::vector<PlanPress>& plan,
+                                       const std::string& path) {
+    const std::vector<const json*> squeezes = all_squeezes(schedule, path);
+    if (squeezes.empty()) return {};
+    const auto by_chord = presses_by_chord(plan);
+    const auto rows = rows_by_index(schedule, path);
+    std::vector<std::string> items;
+    for (const json* raw : squeezes) {
+        const Fields q(*raw, path, "a squeeze");
+        const std::string chord_text = q["chord"].dump();
+        const std::string short_word = squeeze_words(q["kind"], path).first;
+        if (q["needs_no_timing"].get<bool>()) {
+            items.push_back("chord " + chord_text + " " + short_word + " (needs no timing)");
+            continue;
+        }
+        const int chord = whole(q["chord"], path + ": a squeeze's chord");
+        const auto presses = by_chord.find(chord);
+        if (presses == by_chord.end())
+            throw PlayRefused("could not read " + path + ": the squeeze at chord " + chord_text +
+                              " has no press in `presses`");
+        std::vector<std::string> clauses;
+        for (const PlanPress* press : presses->second) {
+            const json& band = press->band;
+            const std::string front = band.at("from_strict").get<bool>() ? "(" : "[";
+            const json at = at_ms(*press);
+            const std::string when = at.is_null() ? std::string("no aim") : "aimed at " + ms_text(at.get<double>()) + " ms";
+            const std::string gems =
+                q["kind"] == "SqIn" ? std::string() : gem_words_of(schedule, *press, *rows.at(press->chord), path) + " ";
+            clauses.push_back(gems + when + ", band " + front + ms_text(band.at("from_ms").get<double>()) + ", " +
+                              ms_text(band.at("to_ms").get<double>()) + "] ms");
+        }
+        items.push_back("chord " + chord_text + " " + short_word + " (" + joined_with(clauses, "; ") + ")");
+    }
+    std::vector<std::string> lines{"squeezes: " + joined_with(items, ", ")};
+    for (std::string& l : anchor_lines(schedule, path)) lines.push_back(std::move(l));
+    return lines;
+}
+
+// When the kit puts a later order group down, in the kit agent's scheduler's
+// words (press_schedule.ts; game_tools.py's _LATER_GROUP_WHEN for the kit
+// route, the one route the host has).
+const char* const kLaterGroupWhen = "the frame after";
+
+// The chords pressed in order groups: each such chord, its first press's
+// gems, then each later press's gems with when the kit puts it down. A timed
+// squeeze-out's presses are the squeeze line's. None when no chord is split
+// (game_tools.py's order_lines).
+std::vector<std::string> order_lines(const json& schedule, const std::vector<PlanPress>& plan,
+                                     const std::string& path) {
+    const auto by_chord = presses_by_chord(plan);
+    std::set<int> squeeze_outs;
+    for (const json* raw : all_squeezes(schedule, path)) {
+        const Fields q(*raw, path, "a squeeze");
+        if (q["kind"] == "SqOut" && !q["needs_no_timing"].get<bool>())
+            squeeze_outs.insert(whole(q["chord"], path + ": a squeeze's chord"));
+    }
+    std::vector<std::string> items;
+    const json& chords = Fields(schedule, path, "the file")["chords"];
+    for (std::size_t k = 0; k < chords.size(); ++k) {
+        const json& row = chords[k];
+        const int index = whole(Fields(row, path, "entry " + std::to_string(k) + " of `chords`")["index"],
+                                path + ": a chord's index");
+        const auto presses = by_chord.find(index);
+        if (presses == by_chord.end() || presses->second.size() < 2 || squeeze_outs.count(index)) continue;
+        std::vector<std::string> parts{gem_words_of(schedule, *presses->second.front(), row, path)};
+        for (std::size_t p = 1; p < presses->second.size(); ++p)
+            parts.push_back("then " + gem_words_of(schedule, *presses->second[p], row, path) + " " + kLaterGroupWhen);
+        items.push_back(std::to_string(index) + " (" + joined_with(parts, ", ") + ")");
+    }
+    if (items.empty()) return {};
+    return {"order: chords " + joined_with(items, ", ")};
+}
+
+}  // namespace
+
+std::string pad_words(const json& gem) {
+    const json& color = gem.at("color");
+    const bool cymbal = gem.at("cymbal").get<bool>();
+    if (color == "Kick" && !cymbal) return "kick";
+    if (color == "Red" && !cymbal) return "red";
+    if (color == "Yellow") return cymbal ? "yellow cymbal" : "yellow tom";
+    if (color == "Blue") return cymbal ? "blue cymbal" : "blue tom";
+    if (color == "Green") return cymbal ? "green cymbal" : "green tom";
+    throw PlayRefused("no pad has color " + color.dump() + " with cymbal " + (cymbal ? "true" : "false"));
+}
+
+std::string press_gem_words(const json& schedule, const PlanPress& press) {
+    const std::string path = "the schedule";
+    const auto rows = rows_by_index(schedule, path);
+    const auto row = rows.find(press.chord);
+    if (row == rows.end()) throw PlayRefused("the schedule holds no chord " + std::to_string(press.chord));
+    return gem_words_of(schedule, press, *row->second, path);
+}
+
+std::vector<std::string> plan_lines(const json& schedule, const std::vector<PlanPress>& plan,
+                                    const std::string& schedule_path) {
+    try {
+        std::vector<std::string> lines{declined_line(schedule, schedule_path)};
+        for (std::string& l : squeeze_lines(schedule, plan, schedule_path)) lines.push_back(std::move(l));
+        for (std::string& l : order_lines(schedule, plan, schedule_path)) lines.push_back(std::move(l));
+        return lines;
+    } catch (const json::exception& e) {
+        throw PlayRefused("could not read " + schedule_path + ": " + e.what());
+    } catch (const PlayRefused& e) {
+        const std::string what = e.what();
+        if (what.rfind("could not read ", 0) == 0 || what.rfind(schedule_path, 0) == 0) throw;
+        throw PlayRefused("could not read " + schedule_path + ": " + what);
+    }
+}
 
 std::string refusal_line(const std::string& text) {
     const std::string mark = "refused: ";

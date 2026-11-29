@@ -254,6 +254,9 @@ struct PlayPlan {
     // Whether the play thread runs the pad read first; ch_run_chart runs it
     // as its own part before the play.
     bool read_pads = true;
+    // What the reply says about the schedule before any press (play_message.h's
+    // plan_lines): its declined, squeeze and order lines.
+    std::vector<std::string> plan_lines;
 };
 
 // The live engine's address and the game's dynamics threshold, read raw from
@@ -672,6 +675,8 @@ std::string hit_line(const Play& p) {
 }
 
 // The play thread (game_tools.py's _play_body on the kit route).
+void build_message(PlayPlan& pp, std::optional<std::uint64_t> engine);
+
 void play_body(std::shared_ptr<Play> p, std::shared_ptr<PlayPlan> pp) {
     int plays = 0;
     try {
@@ -691,6 +696,10 @@ void play_body(std::shared_ptr<Play> p, std::shared_ptr<PlayPlan> pp) {
             }
             p->waker.wake();
         });
+        // ch_play_chart leaves the engine search to this thread, as the
+        // Python's _engine_then_pad_read did: the engine first, then the pad
+        // read. ch_run_chart built the message on the engine its watch found.
+        if (pp->message.is_null()) build_message(*pp, std::nullopt);
         if (pp->read_pads) {
             const std::string line = "pad read: ok, " + pad_read();
             std::lock_guard lock(p->m);
@@ -760,6 +769,13 @@ std::string dropped_line(const std::vector<json>& rows) {
 std::string g_number(double v) {
     char buf[64];
     std::snprintf(buf, sizeof buf, "%g", v);
+    return buf;
+}
+
+// A count of seconds as Python's `:.0f` wrote it.
+std::string fixed_seconds(double v) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.0f", v);
     return buf;
 }
 
@@ -901,7 +917,17 @@ std::shared_ptr<PlayPlan> read_plan(const std::string& schedule_path, int path_i
     pp->declined = declined_of(pp->schedule, schedule_path);
     pp->limits = read_play_limits(run_limits_path(), pp->schedule);
     pp->play_reply_cap = Cap{"the run's cap (song_length_ms + RUN_CAP_EXTRA_S)", pp->limits.cap_ms / 1000.0};
+    pp->plan_lines = ch_host::plan_lines(pp->schedule, pp->plan, schedule_path);
     return pp;
+}
+
+// ch_play_chart with no song_folder, as the Python's ran it: the run's song
+// end is not taken from the schedule, so the cap is run_state::cap_for_end's
+// for no song length (RUN_CAP_S), in the reply and the play message alike.
+void use_cap_for_no_song(PlayPlan& pp) {
+    const double cap_s = run_state::cap_for_end(std::nullopt, run_limits_path());
+    pp.limits.cap_ms = cap_s * 1000.0;
+    pp.play_reply_cap = Cap{"the run's cap with no song folder (RUN_CAP_S)", cap_s};
 }
 
 // The play message, on the kit's bindings and `engine` (none searches for
@@ -912,12 +938,6 @@ void build_message(PlayPlan& pp, std::optional<std::uint64_t> engine) {
     const GameInputs game = game_inputs(pp.plan, engine);
     const json entries = play_entries(pp.plan, pp.facts, bindings, game.threshold);
     pp.message = play_message(entries, pp.facts, bindings, game.engine, pp.limits);
-}
-
-std::shared_ptr<PlayPlan> plan_play(const std::string& schedule_path, int path_index) {
-    std::shared_ptr<PlayPlan> pp = read_plan(schedule_path, path_index);
-    build_message(*pp, std::nullopt);
-    return pp;
 }
 
 std::string session_file(const std::string& name) {
@@ -952,7 +972,10 @@ mcp::ToolResult play_chart(const json& args) {
     std::shared_ptr<PlayPlan> pp;
     auto p = std::make_shared<Play>();
     try {
-        pp = plan_play(*schedule_json, path_index);
+        pp = read_plan(*schedule_json, path_index);
+        // With a song folder the cap is the schedule's song end's (read_plan's,
+        // through run_state::cap_for_end); with none it is the cap for no song end.
+        if (!text_arg(args, "song_folder")) use_cap_for_no_song(*pp);
         for (const std::string& l : run_state::ensure_backup()) lines.push_back(l);
         if (const auto log = text_arg(args, "log")) {
             // Whether the path as given is absolute: os_path would make a long
@@ -973,9 +996,15 @@ mcp::ToolResult play_chart(const json& args) {
     g_play = p;
     std::thread(play_body, p, pp).detach();
     lines.push_back("play session started: " + std::to_string(p->chord_count) + " chords from " + *score_json);
-    lines.push_back("route: kit (presses through the virtual kit inside the game; the pad read runs before the "
-                    "first press)");
-    lines.push_back("run cap: " + json(pp->play_reply_cap.seconds).dump() + " s");
+    lines.push_back("route: kit (presses through the virtual kit inside the game; the pad read runs once the "
+                    "song's engine is found, before the first press)");
+    lines.push_back("run cap: " + g_number(pp->play_reply_cap.seconds) + " s");
+    for (const std::string& l : pp->plan_lines) lines.push_back(l);
+    // The engine search runs on the play's thread (play_body), as the
+    // Python's did, so the call returns before the song starts.
+    lines.push_back("waiting for a moving clock (cap " + fixed_seconds(cap("ENGINE_SEARCH_CAP_S").seconds) +
+                    " s): start the song from the game's menu; a song launched with a bot is played by the bot, "
+                    "not by keys");
     return mcp::ToolResult::ok(joined(lines));
 }
 
@@ -1199,8 +1228,9 @@ mcp::ToolResult run_chart(const json& args) {
                                : 0;
     const bool hit_trace = args.contains("hit_trace") && args["hit_trace"].is_boolean() && args["hit_trace"].get<bool>();
     if (args.contains("probes_json") && !args["probes_json"].is_null())
-        return mcp::ToolResult::ok("refused: probes_json needs the window-edge probe, which the host has no port of "
-                                   "yet; nothing started");
+        return mcp::ToolResult::ok("refused: probes_json is ch_edge_probe's probes file, and ch_edge_probe is not "
+                                   "part of the C++ host: the user dropped it from the port (answer 6 of the CH1 "
+                                   "plan, \"Drop both\"); nothing started");
     std::shared_ptr<PlayPlan> pp;
     std::string chart_folder;
     std::optional<long long> song_end_ms;
@@ -1418,6 +1448,7 @@ mcp::ToolResult run_chart(const json& args) {
     }
     lines.push_back("play: ok, " + seconds_since(began) + " to the first press, " + std::to_string(p->chord_count) +
                     " chords from " + *score_json + ", run cap " + json(cap_s).dump() + " s");
+    for (const std::string& l : pp->plan_lines) lines.push_back(l);
     lines.push_back("builds record: " + builds_path);
     {
         std::lock_guard lock(p->m);
@@ -1455,7 +1486,9 @@ const ch_host::ToolFile kFile("play_tools", [](ch_host::Registry& r) {
                 "Start the auto-player on the virtual kit on `schedule_json`, the hydra_replay schedule of one path "
                 "of the chart whose score JSON is `score_json`. `log` is where the press log goes (a relative path "
                 "goes in the session folder). `route` may only be \"kit\". A schedule made from another path than "
-                "`path_index`, or at another song speed than the game's, is refused.",
+                "`path_index`, or at another song speed than the game's, is refused. With `song_folder` the run "
+                "cap is the schedule's song end plus RUN_CAP_EXTRA_S; with none it is RUN_CAP_S. The call returns "
+                "at once and the engine search runs after it: start the song from the game's menu.",
                 {{"type", "object"},
                  {"properties",
                   {{"score_json", {{"type", "string"}}},
