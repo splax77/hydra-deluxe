@@ -70,6 +70,8 @@ During teaching, a frame teaches only when its glyph count equals the character 
 
 This replaces the README's "Fit the grid to the whole number" (lines 275 to 285), which measures one grid early and stretches it to the places the score will grow into. The README's requirement is kept: the layout is measured from the video, never assumed. Its method is not, because it assumes the number grows leftward on a fixed pitch.
 
+**Is that swap yours to decide?** No. It is a choice about how pixels are read, and it states no game or Hydra fact, so under "Tools own them" it belongs to the tool. It is not a question, and no engine value is involved. You still see it here, because the README is the written spec and would say the opposite of what the tool does. Task RM1 rewrites that README paragraph to match, so the two never disagree. Rule R8 (a box is judged by R2 alone until the engine-side gates are answered) is the same kind of choice and is listed under "Out of scope" for your approval.
+
 ### A cheap check first
 
 `read` starts with a calibrate pass on the teaching frames only: find the boxes, cut the glyphs, run the text reader, learn the shapes, read the disc. It takes seconds. Only when it ends does the full decode start. `hydra_fcvideo calibrate` runs that pass alone and stops (the README's `--calibrate`, line 87). It saves a crop of each box it chose beside its output, by asking `ffmpeg` for them, so the boxes can be checked by eye.
@@ -145,13 +147,15 @@ Each rule is a pixel-reading rule. Under the label "Tools own them" (the parent 
 
 The main session builds. Agents build nothing.
 
+The new test files are picked up by a glob, but a new `.cpp` of the tool must be listed in `hydra_fcvideo_lib` in `CMakeLists.txt`. Four wave 1 tasks add files to that one list, so none of them edits it. The main session adds the four new lines (`glyphs.cpp`, `learn.cpp`, `ocr.cpp`, `boxes.cpp`) when it joins wave 1 and before build 1. FW1 adds only its own two (`pass.cpp`, `stages.cpp`). VC1a's one `CMakeLists.txt` line is in a different list and is its own.
+
 Two builds get to the working state. Build 1 joins wave 1: FG1, FL1, FO1, FB1 and VC1a. It builds `hydra_tests` and `hydra_replay`. Build 2 is FW1. It builds `hydra_tests` and `hydra_fcvideo`. RD1 runs on build 2.
 
 A third build is needed only if SM1 finds an owner for M9 after wave 1 has been built, because FS1 then lands on its own. After that, each batch of answered questions is one more build, for the VC2 tasks it unlocks. No task changes `src/ui`, so no real-app GUI check is needed.
 
 ## The tasks
 
-Executors are Opus agents, each in its own worktree cut from main. Scouts are read-only Sonnet agents. Every brief carries the status rule. The order is: PRE1, SM1 and DP0 first, side by side. Then wave 1, five executors side by side. Then FW1. Then RD1.
+Executors are Opus agents, each in its own worktree cut from main. Scouts are read-only Sonnet agents. Every brief carries the status rule. The order is: PRE1, SM1 and DP0 first, side by side. Then wave 1, five executors side by side. Then FW1. Then RD1. Then RM1.
 
 ### PRE1: put the user's words where a plan can cite them
 
@@ -283,7 +287,7 @@ Acceptance, on a chart in `testdata/input`:
 
 ### FW1: connect the readers to `read`, with the chains and the stages
 
-One executor. Waits for: FG1, FL1, FO1 and FB1 merged, and SM1's row M10. Owns `tools/fcvideo/main.cpp`, `tools/fcvideo/pass.h` and `tools/fcvideo/pass.cpp` (new), `tools/fcvideo/stages.h` and `tools/fcvideo/stages.cpp` (new), `tools/fcvideo/hud.h` and `tools/fcvideo/hud.cpp` for the reading's new fields, `tools/fcvideo/align.*`, `tools/fcvideo/decode.*`, the `hydra_fcvideo` lines of `CMakeLists.txt` (it adds every new file of wave 1 and its own), and `tests/test_fcvideo_pass.cpp` (new). Uses rows T5, T6, M8 and SM1's rows.
+One executor. Waits for: FG1, FL1, FO1 and FB1 merged, and SM1's report on row M10 (an owner, or `none`; with `none` the search skips as stage 2 says). Owns `tools/fcvideo/main.cpp`, `tools/fcvideo/pass.h` and `tools/fcvideo/pass.cpp` (new), `tools/fcvideo/stages.h` and `tools/fcvideo/stages.cpp` (new), `tools/fcvideo/hud.h` and `tools/fcvideo/hud.cpp` for the reading's new fields, `tools/fcvideo/align.*`, `tools/fcvideo/decode.*`, the `hydra_fcvideo_lib` lines of `CMakeLists.txt` for its own two new files only (the main session added wave 1's, see "Builds"), and `tests/test_fcvideo_pass.cpp` (new). Uses rows T5, T6, M8 and SM1's rows.
 
 `read` gains these stages, in this order. `calibrate` runs the first four and stops.
 
@@ -324,6 +328,14 @@ Acceptance:
 - No path, name or id of a video is written into any tracked file. `git status --short` shows no changed tracked file when it ends (S5).
 - A layout that failed becomes a corpus folder: the main session cuts its crops as DP0 does and reports the new folder, so the failure is a test case from then on.
 
+### RM1: make the README say what the tool does
+
+One executor, in the `video-tools` repo (its own branch and review). Waits for: RD1. Owns `README.md` there and nothing else.
+
+It rewrites the paragraph "Fit the grid to the whole number" (lines 275 to 285) to the method of "How the digits are read" and rules R1 to R3, and the lines that say the digits are read from shipped pictures, so the README matches the tool as RD1 ran it. It adds `calibrate`'s crops and the `stages` list where the README describes outputs. It touches no other method.
+
+Acceptance: the reviewer reads the README against `tools/fcvideo/main.cpp` and the readings file as RD1 produced it, and finds no sentence that describes a grid fitted to the whole number or a shipped digit picture used to read.
+
 ### VC2: one answer of `video-check` per answered question
 
 One executor per answered row, side by side where they own different files. Each waits for its own question: VC2-M1 for question 2, VC2-M2 for 3, VC2-M3 for 4, VC2-M4 for 5, VC2-M5 for 6, VC2-M6 for 7, VC2-M7 for 8, VC2-Q3 for 9. Each owns one new file, `tools/replay_video_<row>.cpp`, and one new test file.
@@ -363,6 +375,7 @@ For the user to approve.
 - Removing the ten shipped digit pictures and `digits.json`. `read` stops using them; deleting them is a separate yes.
 - Reliability of the audio alignment and of the end-screen read on an unseen video. This plan changes neither; RD1 reports their stages like any other.
 - One command that runs all five. The main session runs them in order.
+- Per-frame glyph cutting in place of the README's fitted grid (R1 to R3), and judging a box by rule R2 alone (R8). Both are tool-owned reading choices, listed so you can say no.
 - Rewriting the skill and the memory notes that still name the Python scripts. That is the parent plan's SR3.
 
 ## Promise map
@@ -398,6 +411,8 @@ For the user to approve.
 | A setup time with no owner skips its step with a reason; nothing falls back to a time of its own | FW1 stage 2 | FW1, SM1 | The reviewer names the skip line; SM1's rows |
 | A new layout becomes a test case | DP0; RD1 | DP0, FG1, FL1, RD1 | The tests list `testdata/fcvideo/` instead of naming layouts; RD1 turns a failed layout into a folder |
 | The rows the map lacks get a scout, not a planner's guess | Owner map | SM1 | SM1's two rows, each re-read by a second scout |
+| The README states the method the tool uses | "Is that swap yours to decide?" | RM1 | The reviewer's read of the README against `main.cpp` and RD1's readings file |
+| Wave 1's new library files are listed once, by the main session | "Builds" | main session | Build 1 links; no wave 1 task edits that list |
 | The user's words are citable | U1, U2 | PRE1 | PRE1's fixed-string grep |
 | The corpus names no video and each crop shows the number in its name | DP0 | DP0 | The main session opens each; the wave 1 reviewer's grep |
 | The end screen reads as before after `winocr.ps1` changes | FO1 | FO1 | The unchanged end-screen tests pass in build 1 |
