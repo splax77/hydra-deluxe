@@ -141,9 +141,8 @@ FolderScan scan_folders(const RunLimits& limits, const std::string& home) {
             const std::string directory = waiting.back();
             waiting.pop_back();
             WIN32_FIND_DATAW data;
-            const std::wstring pattern = hydra::win32_path(hydra::join_folder(directory, "*"));
-            HANDLE h = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr,
-                                        FIND_FIRST_EX_LARGE_FETCH);
+            HANDLE h = FindFirstFileExW(hydra::win32_path(hydra::join_folder(directory, "*")).c_str(), FindExInfoBasic,
+                                        &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
             if (h == INVALID_HANDLE_VALUE) {
                 const DWORD error = GetLastError();
                 // A build removed it mid-scan, so there is nothing left to read.
