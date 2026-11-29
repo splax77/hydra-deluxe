@@ -937,16 +937,25 @@ std::uint64_t engine_by_path() {
 }
 
 // Why the engine address a held run read by the pointer path may not be
-// played on, or nullopt (game_tools.py's check_held_engine). The Python
-// required the address to be among the objects the engine finder's own scan
-// finds holding the normal-mode window pattern, and to hold a hit window.
-// game_memory.h owns that scan (GameMemory::find_engine) but exports neither
-// its candidate list nor its window check, and this file may not copy them,
-// so every address is refused until game_memory.h exports them.
+// played on, or nullopt (game_tools.py's check_held_engine). It must be one of
+// the objects the engine search's own scan (GameMemory::scan_for_engine) finds
+// holding the normal-mode window pattern (GameMemory::normal_pattern), on the
+// game opened read-only, and it must hold a hit window
+// (GameMemory::holds_a_window), as the search's live engine must. Throws
+// GameMemoryError when the game cannot be opened or read, or no build has
+// been read yet.
 std::optional<std::string> held_engine_refusal(std::uint64_t address) {
-    return "the engine by path, " + hex_address(address) +
-           ", was not checked: game_memory.h exports no list of the objects its scan finds holding the "
-           "normal-mode window pattern, nor its hit-window check, so the host refuses to play on it";
+    const std::optional<AttachFacts> f = attach_facts();
+    if (!f) throw GameMemoryError("no build read yet; call ch_attach first");
+    GameMemory memory(run_state::kProcessName, FieldOffsets::load(f->facts_table, f->build));
+    const std::vector<std::uint64_t> hits = memory.scan_for_engine(memory.normal_pattern());
+    if (std::find(hits.begin(), hits.end(), address) == hits.end())
+        return "the engine by path, " + hex_address(address) + ", is not among the " + std::to_string(hits.size()) +
+               " objects holding the normal-mode window pattern (GameMemory::scan_for_engine)";
+    if (!memory.holds_a_window(address))
+        return "the engine by path, " + hex_address(address) +
+               ", holds no hit window, so it is an empty or freed object (GameMemory::holds_a_window)";
+    return std::nullopt;
 }
 
 // A held run's engine: wait for the hold to say held (asked every
@@ -980,7 +989,13 @@ std::pair<std::optional<std::uint64_t>, std::string> held_engine() {
     } catch (const std::exception& e) {
         return {std::nullopt, std::string("the kit agent's engine_by_path failed: ") + e.what()};
     }
-    if (auto refusal = held_engine_refusal(address)) return {std::nullopt, *refusal};
+    std::optional<std::string> refusal;
+    try {
+        refusal = held_engine_refusal(address);
+    } catch (const GameMemoryError& e) {
+        return {std::nullopt, std::string("checking the engine by path failed: ") + e.what()};
+    }
+    if (refusal) return {std::nullopt, *refusal};
     return {address, "engine " + hex_address(address) + "; " + hold_line(*hold)};
 }
 

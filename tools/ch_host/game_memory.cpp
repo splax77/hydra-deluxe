@@ -133,6 +133,129 @@ void GameMemory::read_bytes(std::uint64_t address, void* out, std::size_t size) 
     }
 }
 
+std::string scan_pattern(const std::string& back, const std::string& front, std::uint64_t back_at,
+                         std::uint64_t front_at) {
+    if (front_at < back_at || front_at - back_at != back.size()) {
+        throw GameMemoryError("the front window sits " + std::to_string(front_at - back_at) +
+                              " bytes after the back window, not right after its " + std::to_string(back.size()) +
+                              " bytes; the scan matches one contiguous run and cannot search this layout");
+    }
+    return back + front;
+}
+
+std::vector<std::uint64_t> pattern_hits(std::uint64_t base, std::string_view data, std::string_view pattern,
+                                        std::uint64_t back_at) {
+    std::vector<std::uint64_t> hits;
+    if (pattern.empty()) return hits;
+    for (auto pos = data.find(pattern); pos != std::string_view::npos; pos = data.find(pattern, pos + 1))
+        hits.push_back(base + pos - back_at);
+    return hits;
+}
+
+std::uint64_t GameMemory::module_base() const {
+    // The module the RVAs are offsets into (constants.py's MODULE_NAME).
+    const DWORD pid = GetProcessId(static_cast<HANDLE>(process_));
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+    if (snap == INVALID_HANDLE_VALUE) throw GameMemoryError("cannot list the game's modules");
+    MODULEENTRY32W dll{};
+    dll.dwSize = sizeof(dll);
+    std::uint64_t base = 0;
+    for (BOOL ok = Module32FirstW(snap, &dll); ok; ok = Module32NextW(snap, &dll)) {
+        if (_wcsicmp(dll.szModule, L"GameAssembly.dll") == 0) {
+            base = reinterpret_cast<std::uint64_t>(dll.modBaseAddr);
+            break;
+        }
+    }
+    CloseHandle(snap);
+    if (base == 0) throw GameMemoryError("the game has no GameAssembly.dll loaded");
+    return base;
+}
+
+std::vector<std::string> GameMemory::patterns(bool all) const {
+    const std::uint64_t back_at = offsets_.at("OFF_BACK_WINDOW");
+    const std::uint64_t front_at = offsets_.at("OFF_FRONT_WINDOW");
+    constexpr std::size_t kWindowBytes = sizeof(double);
+    // The layout check runs before any read, so a layout the scan cannot
+    // search is what refuses, whatever else is missing.
+    scan_pattern(std::string(kWindowBytes, '\0'), std::string(kWindowBytes, '\0'), back_at, front_at);
+
+    // The window constants' RVAs in GameAssembly.dll for this build.
+    const WindowConstantRvas rvas = window_constant_rvas(kit_facts_path(), offsets_.build());
+    const std::uint64_t base = module_base();
+    auto raw = [&](std::uint64_t rva) {
+        std::string bytes(kWindowBytes, '\0');
+        read_bytes(base + rva, bytes.data(), bytes.size());
+        return bytes;
+    };
+    std::vector<std::string> out;
+    out.push_back(scan_pattern(raw(rvas.normal_back), raw(rvas.normal_front), back_at, front_at));
+    if (!all) return out;
+    // The precision pair in both orders, because the precision labels are
+    // not confirmed live (engine_finder.all_patterns).
+    const std::string p1 = raw(rvas.precision_back);
+    const std::string p2 = raw(rvas.precision_front);
+    out.push_back(scan_pattern(p1, p2, back_at, front_at));
+    out.push_back(scan_pattern(p2, p1, back_at, front_at));
+    return out;
+}
+
+std::string GameMemory::normal_pattern() const { return patterns(false).front(); }
+
+std::vector<std::string> GameMemory::all_patterns() const { return patterns(true); }
+
+std::vector<std::uint64_t> GameMemory::scan_for_engine(const std::string& pattern) const {
+    const ch_machine::RunLimits limits = ch_machine::RunLimits::load(run_limits_path());
+    return scan_hits(pattern, offsets_.at("OFF_BACK_WINDOW"),
+                     static_cast<std::uint64_t>(limits.whole("ENGINE_REGION_MIN_BYTES")),
+                     static_cast<std::uint64_t>(limits.whole("ENGINE_REGION_MAX_BYTES")));
+}
+
+std::vector<std::uint64_t> GameMemory::scan_hits(const std::string& pattern, std::uint64_t back_at,
+                                                 std::uint64_t region_min, std::uint64_t region_max) const {
+    // The highest address a program may hold, as Windows reports it.
+    SYSTEM_INFO system{};
+    GetSystemInfo(&system);
+    const auto user_limit = reinterpret_cast<std::uint64_t>(system.lpMaximumApplicationAddress);
+    std::vector<std::uint64_t> hits;
+    std::uint64_t address = 0;
+    MEMORY_BASIC_INFORMATION mbi{};
+    std::vector<char> data;
+    while (address < user_limit &&
+           VirtualQueryEx(static_cast<HANDLE>(process_), reinterpret_cast<LPCVOID>(address), &mbi, sizeof(mbi)) !=
+               0) {
+        const DWORD p = mbi.Protect;
+        const bool rw =
+            p == PAGE_READWRITE || p == PAGE_WRITECOPY || p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY;
+        const auto base = reinterpret_cast<std::uint64_t>(mbi.BaseAddress);
+        const std::uint64_t size = mbi.RegionSize;
+        if (mbi.State == MEM_COMMIT && rw && size >= region_min && size <= region_max) {
+            data.resize(static_cast<std::size_t>(size));
+            SIZE_T got = 0;
+            if (ReadProcessMemory(static_cast<HANDLE>(process_), mbi.BaseAddress, data.data(), data.size(), &got) &&
+                got == data.size()) {
+                const std::vector<std::uint64_t> found =
+                    pattern_hits(base, std::string_view(data.data(), data.size()), pattern, back_at);
+                hits.insert(hits.end(), found.begin(), found.end());
+            }
+        }
+        const std::uint64_t next = base + size;
+        if (next <= address) break;
+        address = next;
+    }
+    return hits;
+}
+
+bool GameMemory::holds_a_window(std::uint64_t address) const {
+    const ch_machine::RunLimits limits = ch_machine::RunLimits::load(run_limits_path());
+    return holds_a_window(address, offsets_.at("OFF_TOTAL_WINDOW"), limits.seconds("ENGINE_EMPTY_WINDOW_S"));
+}
+
+bool GameMemory::holds_a_window(std::uint64_t address, std::uint64_t total_at, double empty_window_s) const {
+    double total = 0;
+    read_bytes(address + total_at, &total, sizeof(total));
+    return total >= empty_window_s;
+}
+
 // The capped engine search, ported from tools/ch_probe/engine_finder.py
 // (find_live_engine over all_patterns, which sp_watch.find_engine_live ran).
 // The engine object keeps copies of the two hit-window constants side by side
@@ -151,47 +274,11 @@ std::uint64_t GameMemory::find_engine(const Cap& search_cap) {
     const auto region_max = static_cast<std::uint64_t>(limits.whole("ENGINE_REGION_MAX_BYTES"));
 
     const std::uint64_t back_at = offsets_.at("OFF_BACK_WINDOW");
-    const std::uint64_t front_at = offsets_.at("OFF_FRONT_WINDOW");
     const std::uint64_t total_at = offsets_.at("OFF_TOTAL_WINDOW");
     const std::uint64_t clock_at = offsets_.at("OFF_SONG_CLOCK");
-    constexpr std::size_t kWindowBytes = sizeof(double);
-    // The scan matches one contiguous run (engine_finder.scan_pattern), so a
-    // layout with a gap between the two windows cannot be searched.
-    if (front_at < back_at || front_at - back_at != kWindowBytes) {
-        throw GameMemoryError("the front window sits " + std::to_string(front_at - back_at) +
-                              " bytes after the back window, not right after its " + std::to_string(kWindowBytes) +
-                              " bytes; the scan matches one contiguous run and cannot search this layout");
-    }
 
-    // The window constants' RVAs in GameAssembly.dll for this build: normal
-    // mode, and the precision pair in both orders, because the precision
-    // labels are not confirmed live (engine_finder.all_patterns).
-    const WindowConstantRvas rvas = window_constant_rvas(kit_facts_path(), offsets_.build());
-
-    // The module the RVAs are offsets into (constants.py's MODULE_NAME).
-    const DWORD pid = GetProcessId(static_cast<HANDLE>(process_));
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
-    if (snap == INVALID_HANDLE_VALUE) throw GameMemoryError("cannot list the game's modules");
-    MODULEENTRY32W dll{};
-    dll.dwSize = sizeof(dll);
-    std::uint64_t module_base = 0;
-    for (BOOL ok = Module32FirstW(snap, &dll); ok; ok = Module32NextW(snap, &dll)) {
-        if (_wcsicmp(dll.szModule, L"GameAssembly.dll") == 0) {
-            module_base = reinterpret_cast<std::uint64_t>(dll.modBaseAddr);
-            break;
-        }
-    }
-    CloseHandle(snap);
-    if (module_base == 0) throw GameMemoryError("the game has no GameAssembly.dll loaded");
-
-    auto raw = [&](std::uint64_t rva) {
-        std::string bytes(kWindowBytes, '\0');
-        read_bytes(module_base + rva, bytes.data(), bytes.size());
-        return bytes;
-    };
-    const std::string p1 = raw(rvas.precision_back);
-    const std::string p2 = raw(rvas.precision_front);
-    const std::string patterns[3] = {raw(rvas.normal_back) + raw(rvas.normal_front), p1 + p2, p2 + p1};
+    const std::vector<std::string> searched = all_patterns();
+    const std::uint64_t module_start = module_base();
 
     auto read_double = [&](std::uint64_t address, double* out) {
         SIZE_T got = 0;
@@ -201,52 +288,25 @@ std::uint64_t GameMemory::find_engine(const Cap& search_cap) {
     };
 
     const auto started = std::chrono::steady_clock::now();
-    const std::uint64_t module_end = module_base + module_span;
-    // The highest address a program may hold, as Windows reports it.
-    SYSTEM_INFO system{};
-    GetSystemInfo(&system);
-    const auto user_limit = reinterpret_cast<std::uint64_t>(system.lpMaximumApplicationAddress);
+    const std::uint64_t module_end = module_start + module_span;
     while (true) {
         std::vector<std::uint64_t> candidates;  // in scan order, so scan order decides ties
-        for (const std::string& pattern : patterns) {
-            std::uint64_t address = 0;
-            MEMORY_BASIC_INFORMATION mbi{};
-            std::vector<char> data;
-            while (address < user_limit &&
-                   VirtualQueryEx(static_cast<HANDLE>(process_), reinterpret_cast<LPCVOID>(address), &mbi,
-                                  sizeof(mbi)) != 0) {
-                const DWORD p = mbi.Protect;
-                const bool rw = p == PAGE_READWRITE || p == PAGE_WRITECOPY || p == PAGE_EXECUTE_READWRITE ||
-                                p == PAGE_EXECUTE_WRITECOPY;
-                const auto base = reinterpret_cast<std::uint64_t>(mbi.BaseAddress);
-                const std::uint64_t size = mbi.RegionSize;
-                if (mbi.State == MEM_COMMIT && rw && size >= region_min && size <= region_max) {
-                    data.resize(static_cast<std::size_t>(size));
-                    SIZE_T got = 0;
-                    if (ReadProcessMemory(static_cast<HANDLE>(process_), mbi.BaseAddress, data.data(), data.size(),
-                                          &got) &&
-                        got == data.size()) {
-                        const std::string_view view(data.data(), data.size());
-                        for (auto pos = view.find(pattern); pos != std::string_view::npos;
-                             pos = view.find(pattern, pos + 1)) {
-                            const std::uint64_t hit = base + pos - back_at;
-                            const bool in_module = module_base <= hit && hit < module_end;
-                            if (!in_module && std::find(candidates.begin(), candidates.end(), hit) == candidates.end())
-                                candidates.push_back(hit);
-                        }
-                    }
-                }
-                const std::uint64_t next = base + size;
-                if (next <= address) break;
-                address = next;
+        for (const std::string& pattern : searched) {
+            for (std::uint64_t hit : scan_hits(pattern, back_at, region_min, region_max)) {
+                const bool in_module = module_start <= hit && hit < module_end;
+                if (!in_module && std::find(candidates.begin(), candidates.end(), hit) == candidates.end())
+                    candidates.push_back(hit);
             }
         }
 
         std::vector<std::pair<std::uint64_t, double>> first;
         for (std::uint64_t e : candidates) {
-            double total = 0;
             double clock = 0;
-            if (!read_double(e + total_at, &total) || total < empty_window_s) continue;
+            try {
+                if (!holds_a_window(e, total_at, empty_window_s)) continue;
+            } catch (const GameMemoryError&) {
+                continue;  // an unreadable candidate
+            }
             if (read_double(e + clock_at, &clock)) first.emplace_back(e, clock);
         }
 
