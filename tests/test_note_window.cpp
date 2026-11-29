@@ -24,6 +24,7 @@
 #include "parse/chart_reading.h"
 #include "record_fixtures.h"  // test::build_fixture_song
 #include "corpus_util.h"  // corpus::read_bytes
+#include "json.hpp"
 #include "source_tree.h"  // for_each_source_file, root: the shared walk of the repo
 
 using namespace hydra;
@@ -654,4 +655,17 @@ TEST_CASE("note window: a squeeze-in that forces the squeezed-out chord reads sh
     CHECK_FALSE(unforced->is_short());
     // The check moves only the reading, never the figure.
     CHECK(unforced->safe_ms == forced->safe_ms);
+}
+
+// The Clone Hero host sits behind the tool wall and cannot call this header,
+// so its build-drift check holds the normal pair in kit_facts.json (each
+// expect_s, in seconds). TM-18 names one pair; this pins both homes to it.
+TEST_CASE("kit_facts.json's expected normal window constants are the engine's normal clamps") {
+    const std::string path = (sourcetree::root() / "tools" / "ch_host" / "kit_facts.json").string();
+    const nlohmann::json facts = corpus::load_json(path);
+    const nlohmann::json& entry = facts.at("facts").at("ENGINE_WINDOW_CONSTANTS").at("value").at("6142");
+    constexpr double kMsPerS = 1000.0;
+    CHECK(entry.at("RVA_CONST_NORMAL_BACK").at("expect_s").get<double>() * kMsPerS == doctest::Approx(kWindowBackMs));
+    CHECK(entry.at("RVA_CONST_NORMAL_FRONT").at("expect_s").get<double>() * kMsPerS ==
+          doctest::Approx(kWindowFrontMs));
 }

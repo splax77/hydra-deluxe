@@ -193,6 +193,41 @@ TEST_CASE("the status lines give every player of the kept status reply, and its 
     CHECK(std::find(lines.begin(), lines.end(), "frame rate: not known (no two frame counts)") == lines.end());
 }
 
+// ch_kit_status's "not attached (<why>)" line reads held_gone_reason. A real
+// session on the child copy of this exe, on kept launch statuses, is held as
+// the kit agent and then detached; the reason given is the session's own.
+// What the game itself drops a kit agent for needs the running game.
+TEST_CASE("a held kit agent says why it is gone once it is not alive, and nothing while it is") {
+    REQUIRE_FALSE(ch_host::kit_owner::held());
+    CHECK_FALSE(ch_host::kit_owner::held_gone_reason().has_value());
+    std::vector<json> statuses;
+    for (const json& p : payloads_of(recorded("ls-d0-run1", "launch-20261031-141438.jsonl")))
+        statuses.push_back(without_id(p));
+    REQUIRE_FALSE(statuses.empty());
+    Child child;
+    const std::string dir = case_folder("held_gone_reason");
+    const std::string agent = built_agent(dir, "kit", reply_module(statuses));
+    Lines out;
+    auto session = std::make_unique<ch_host::LiveSession>(live_options(agent, join_folder(dir, "out.jsonl"), child, out));
+    session->start(kRunCap);
+    ch_host::LiveSession* held = session.get();
+    ch_host::kit_owner::hold(std::move(session));
+    // Whatever the checks below do, the held agent is let go, so no later
+    // case finds a kit agent held.
+    struct Release {
+        ~Release() {
+            if (auto a = ch_host::kit_owner::release()) a->detach();
+        }
+    } release;
+    CHECK_FALSE(ch_host::kit_owner::held_gone_reason().has_value());
+    held->detach();
+    REQUIRE_FALSE(held->alive());
+    const std::optional<std::string> why = held->gone_reason();
+    REQUIRE(why.has_value());
+    CHECK(ch_host::kit_owner::held_gone_reason() == why);
+    CHECK(ch_host::kit_owner::held());
+}
+
 // ---- ch_kit_frame_probe -------------------------------------------------------------
 
 TEST_CASE("the kept frame probe reply is judged on its own rows") {

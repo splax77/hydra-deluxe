@@ -75,8 +75,12 @@ nlohmann::json state_read(const Cap& cap);
 std::uint64_t find_engine_once(const Cap& cap);
 
 // The capped engine search run now, its address kept for find_engine_once.
-// ch_snapshot searches this way every time, as the Python did.
-std::uint64_t find_engine_fresh(const Cap& cap);
+// ch_snapshot searches this way every time, as the Python did. `normal_only`
+// searches the normal-mode window pattern alone, as the Python's plays did
+// (play_chart.find_normal_engine); otherwise every pattern is searched
+// (sp_watch.find_engine_live). Either way the build-drift check runs first
+// (GameMemory::find_engine).
+std::uint64_t find_engine_fresh(const Cap& cap, bool normal_only = false);
 
 // The one word (or short phrase) for the game's state, from a state.ts reply
 // (`snapshot`, or null when nothing is attached); `running` is false when the

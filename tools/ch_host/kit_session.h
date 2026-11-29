@@ -90,6 +90,11 @@ std::unique_ptr<LiveSession> release();
 // Whether an agent is held, ready or not.
 bool held();
 
+// Why the held agent is gone (its LiveSession::gone_reason) once it is no
+// longer alive. Nullopt when none is held or the held one is alive; a dead one
+// with no reason recorded gives "None", as the Python printed its None.
+std::optional<std::string> held_gone_reason();
+
 // One line while an agent is held (ch_open_items reads it), none otherwise.
 std::vector<std::string> open_lines();
 

@@ -4,12 +4,14 @@
 // here attaches to Clone Hero or starts it.
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/winstr.h"
@@ -316,6 +318,82 @@ TEST_CASE("an object holding the normal windows in the wrong order, or only one 
     std::string back_only(0x100, '\0');
     back_only.replace(0x40 + k.back_at, k.back.size(), k.back);
     CHECK(ch_host::pattern_hits(base, back_only, k.normal, k.back_at).empty());
+}
+
+// ---- the build-drift check --------------------------------------------------------
+
+TEST_CASE("build 6142's kept .rdata bytes hold each window constant's expected value at its RVA") {
+    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::WindowConstantExpects expect = ch_host::window_constant_expects(CH_KIT_FACTS_JSON, "6142");
+    const std::map<std::uint64_t, double> rdata = kept_rdata();
+    CHECK(expect.tolerance_s > 0);
+    const std::pair<std::uint64_t, double> pairs[] = {{rvas.normal_back, expect.normal_back_s},
+                                                      {rvas.normal_front, expect.normal_front_s},
+                                                      {rvas.precision_back, expect.precision_back_s},
+                                                      {rvas.precision_front, expect.precision_front_s}};
+    for (const auto& [rva, expect_s] : pairs) {
+        INFO("rva " << rva);
+        REQUIRE(rdata.count(rva) == 1);
+        CHECK(std::abs(rdata.at(rva) - expect_s) <= expect.tolerance_s);
+    }
+}
+
+TEST_CASE("the build-drift check passes build 6142's kept normal-mode constants") {
+    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::WindowConstantExpects expect = ch_host::window_constant_expects(CH_KIT_FACTS_JSON, "6142");
+    const std::map<std::uint64_t, double> rdata = kept_rdata();
+    CHECK_NOTHROW(ch_host::check_normal_constants(rdata.at(rvas.normal_back), rdata.at(rvas.normal_front), expect));
+}
+
+TEST_CASE("the build-drift check refuses constants read from moved addresses, naming each side that is off") {
+    // A Clone Hero update that moved the constants makes the old RVAs read
+    // other bytes; the kept precision pair is one such read.
+    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::WindowConstantExpects expect = ch_host::window_constant_expects(CH_KIT_FACTS_JSON, "6142");
+    const std::map<std::uint64_t, double> rdata = kept_rdata();
+    const double back = rdata.at(rvas.normal_back);
+    const double front = rdata.at(rvas.normal_front);
+    try {
+        ch_host::check_normal_constants(rdata.at(rvas.precision_back), rdata.at(rvas.precision_front), expect);
+        FAIL("the precision pair passed as the normal pair");
+    } catch (const ch_host::BuildMismatchError& e) {
+        const std::string text = e.what();
+        CHECK(text.find("Clone Hero updated") != std::string::npos);
+        CHECK(text.find("back window read") != std::string::npos);
+        CHECK(text.find("front window read") != std::string::npos);
+    }
+    // Only the front off: only the front is named.
+    try {
+        ch_host::check_normal_constants(back, rdata.at(rvas.precision_front), expect);
+        FAIL("a wrong front window passed");
+    } catch (const ch_host::BuildMismatchError& e) {
+        const std::string text = e.what();
+        CHECK(text.find("back window read") == std::string::npos);
+        CHECK(text.find("front window read") != std::string::npos);
+    }
+    // The swapped normal pair is refused too.
+    CHECK_THROWS_AS(ch_host::check_normal_constants(front, back, expect), ch_host::BuildMismatchError);
+}
+
+TEST_CASE("the build-drift check takes a read within its tolerance and refuses one beyond it") {
+    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
+    const ch_host::WindowConstantExpects expect = ch_host::window_constant_expects(CH_KIT_FACTS_JSON, "6142");
+    const std::map<std::uint64_t, double> rdata = kept_rdata();
+    const double back = rdata.at(rvas.normal_back);
+    const double front = rdata.at(rvas.normal_front);
+    CHECK_NOTHROW(ch_host::check_normal_constants(back + expect.tolerance_s * 0.9, front - expect.tolerance_s * 0.9,
+                                                  expect));
+    CHECK_THROWS_AS(ch_host::check_normal_constants(back + expect.tolerance_s * 2, front, expect),
+                    ch_host::BuildMismatchError);
+    CHECK_THROWS_AS(ch_host::check_normal_constants(back, front - expect.tolerance_s * 2, expect),
+                    ch_host::BuildMismatchError);
+}
+
+TEST_CASE("a build-drift refusal is a GameMemoryError, so every engine search's caller reports it") {
+    // The searches' callers catch GameMemoryError (read_tools, play_tools,
+    // sp_watch); a refusal outside it would end the tool instead.
+    const ch_host::WindowConstantExpects expect = ch_host::window_constant_expects(CH_KIT_FACTS_JSON, "6142");
+    CHECK_THROWS_AS(ch_host::check_normal_constants(0, 0, expect), ch_host::GameMemoryError);
 }
 
 namespace ch_host::menu {

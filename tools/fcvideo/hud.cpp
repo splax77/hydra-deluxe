@@ -5,7 +5,7 @@
 
 // The score file's chords: one reader for every tool, header-only beside the
 // Clone Hero watch's own (its comment says why the path is spelled out).
-#include "../ch_machine/note_files.h"
+#include "ch_machine/note_files.h"
 
 namespace fcvideo {
 
