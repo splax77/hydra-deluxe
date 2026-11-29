@@ -334,10 +334,10 @@ namespace {
 
 // The schedule `hydra_replay schedule` wrote for the probe chart Trippin SP
 // Spike, kept in the repo beside the host's tests: its activation at tick
-// 34944 needs the early hit, so its ready chord has early_fill presses.
-std::string early_fill_schedule() {
-    return corpus::testdata_root() + "/../tools/ch_host/tests/data/early_fill_schedule.json";
-}
+// 34944 needs the early hit, so its ready chord has early_fill presses. The
+// host's test_play_message.cpp reads the same file.
+const std::string kEarlyFillSchedule =
+    corpus::testdata_root() + "/../tools/ch_host/tests/data/early_fill_schedule.json";
 
 // A time as the report prints it (ms_text in tools/replay_ch_compare.cpp).
 std::string report_ms(double ms) {
@@ -379,7 +379,7 @@ std::string ready_line(const Ran& r, size_t k) {
 
 TEST_CASE("ch-sp-compare: the ready line holds the early_fill press's judge time from the file, and only when the "
           "file says the fill needs the early hit") {
-    const json schedule = read_json_file(early_fill_schedule());
+    const json schedule = read_json_file(kEarlyFillSchedule);
     const json& acts = schedule.at("activations");
     REQUIRE(!acts.empty());
     std::map<int, double> chord_ms;
