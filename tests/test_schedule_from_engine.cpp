@@ -259,10 +259,10 @@ struct PathFacts {
     // By chord place, where a press can first reach its note: the latest
     // first_judge_ms among its own chord and every earlier one (TM-50).
     std::vector<double> reach;
-    // By ready chord place, the deadline of the fill an activation activates
-    // on, for each activation whose fill is an early fill (is_e0 of
-    // Activation::own_fill_e_offset at Activation::e_window_ms): the chord's
-    // time plus that figure (fill_e_offset).
+    // By ready chord place, the tightest deadline of the fills an activation
+    // needs, for each activation that is an early fill. The corpus runs the
+    // default fill rule, where that is Activation::e_offset and the test is
+    // Activation::is_e_critical: the chord's time plus that figure.
     std::map<size_t, double> early_deadline;
 };
 
@@ -284,12 +284,11 @@ PathFacts facts_of(const CorpusSchedule& cs) {
     for (size_t a = 0; a < cs.acts.size(); ++a) {
         const Activation& act = *cs.acts[a];
         f.act_at[act.timecode.ticks()] = a;
-        REQUIRE(act.own_fill_e_offset.has_value());
-        if (is_e0(*act.own_fill_e_offset, 0, act.e_window_ms)) {
+        if (act.is_e_critical()) {
             const std::optional<int> ready = f.chords.at(*act.sp_ready_tick());
             REQUIRE(ready.has_value());
             f.early_deadline[static_cast<size_t>(*ready)] =
-                r.chords[static_cast<size_t>(*ready)].ms + *act.own_fill_e_offset;
+                r.chords[static_cast<size_t>(*ready)].ms + act.e_offset;
         }
         for (size_t k = 0; k < act.sqinouts.size(); ++k) {
             const std::optional<int64_t> tick = act.squeeze_chord_tick(k);
@@ -383,6 +382,7 @@ Activation activation_at(const Song& song, int64_t act_tick, std::vector<SpEndSt
     act.timecode = song.timecode(act_tick);
     act.bank_rise_ticks = {0, act_tick};
     act.own_fill_e_offset = kSpareFigureMs;
+    act.e_offset = kSpareFigureMs;  // with no fill passed over, e_offset is the own fill's figure
     act.sp_end_steps = std::move(steps);
     act.transfer_post = TransferScale{1.0, 1.0};
     return act;
@@ -912,7 +912,7 @@ std::vector<const json*> chord_presses_under(const json& s, int chord, const std
 
 TEST_CASE("schedule from engine: every chord with a gem left out has exactly one skip_fill press") {
     // On every corpus path: each chord row marked declined (the fill's gem is
-    // left out, fill_gem_left_out) has exactly one skip_fill press, and no
+    // left out, as every passed-over fill's is) has exactly one skip_fill press, and no
     // other chord has one. The press has no gems and names one pad. Fails by
     // name when no corpus path leaves a fill's gem out, so it never passes on
     // nothing.
@@ -1033,37 +1033,6 @@ TEST_CASE("schedule from engine: a skip_fill press aims at its chord's time insi
         CHECK(aim.get<double>() == 0.0);
         check_band(*sp.row, window_band(cs.replay.result.chords[sp.chord].ms, f.chords.sides_ms[sp.chord]));
     });
-}
-
-TEST_CASE("schedule from engine: a passed-over fill that needs an early hit gets no skip_fill press") {
-    // On every corpus path: a fill an activation passed over whose own figure
-    // needs an early hit (early_fill_needs_timing true) has its gem pressed,
-    // so its chord gets no skip_fill press, unless another activation left
-    // the same fill's gem out. Fails by name when the corpus holds no such
-    // fill.
-    const CorpusSchedules& all = corpus_schedules();
-    report_corpus_failures(all);
-    int checked = 0;
-    for (const CorpusSchedule& cs : all.paths) {
-        INFO(cs.chart);
-        std::set<int64_t> left_out;
-        std::set<int64_t> pressed_fills;
-        for (const Activation* a : cs.acts) {
-            REQUIRE(a->skipped_fill_e_offsets.size() == a->skipped_fill_ticks.size());
-            for (size_t k = 0; k < a->skipped_fill_ticks.size(); ++k)
-                (early_fill_needs_timing(a->skipped_fill_e_offsets[k]) ? pressed_fills : left_out)
-                    .insert(a->skipped_fill_ticks[k]);
-        }
-        for (const json& row : cs.schedule.at("chords")) {
-            const int64_t tick = row.at("tick").get<int64_t>();
-            if (pressed_fills.count(tick) == 0 || left_out.count(tick) > 0) continue;
-            ++checked;
-            const int idx = row.at("index").get<int>();
-            INFO("chord " << idx);
-            CHECK(chord_presses_under(cs.schedule, idx, "skip_fill").empty());
-        }
-    }
-    CHECK_MESSAGE(checked > 0, "no corpus path passes over a fill that needs an early hit");
 }
 
 TEST_CASE("schedule from engine: a skip_fill pad avoids an earlier chord whose press is still due") {
