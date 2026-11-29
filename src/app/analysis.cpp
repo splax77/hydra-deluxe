@@ -410,11 +410,6 @@ namespace {
 // leave here without a rootfolder.
 void scan_folder(const std::string& dir, const std::vector<DirEntry>& entries,
                  std::vector<PendingChart>& charts, std::vector<std::string>& subpaths) {
-    // The folder's files, by name and entry in the same order, so the
-    // notes-file pick's index leads back to the entry (pending_chart_of
-    // fingerprints it).
-    std::vector<std::string> file_names;
-    std::vector<const DirEntry*> files;
     std::vector<const DirEntry*> found_archives;
     std::vector<const DirEntry*> subdirs;
     for (const DirEntry& e : entries) {
@@ -422,8 +417,6 @@ void scan_folder(const std::string& dir, const std::vector<DirEntry>& entries,
             subdirs.push_back(&e);
             continue;
         }
-        file_names.push_back(e.name);
-        files.push_back(&e);
         if (chart_kind_of(e.name) != ChartKind::Folder) found_archives.push_back(&e);
     }
 
@@ -431,8 +424,7 @@ void scan_folder(const std::string& dir, const std::vector<DirEntry>& entries,
         std::optional<PendingChart> pc = pending_chart_of(dir, chart, entries);
         if (pc) charts.push_back(std::move(*pc));
     };
-    const std::optional<NotesFilePick> pick = pick_notes_file(file_names);
-    if (pick) add_chart(*files[pick->index]);
+    if (const DirEntry* notes = pick_notes_entry(entries)) add_chart(*notes);
     for (const DirEntry* archive : found_archives) add_chart(*archive);
 
     for (const DirEntry* sub : subdirs) subpaths.push_back(join_folder(dir, sub->name));

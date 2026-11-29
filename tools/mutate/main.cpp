@@ -32,9 +32,6 @@
 // It decides nothing about the game and reads no chart. Every step that runs
 // hydra_tests is the main session's (agent rule 14).
 
-#include <fcntl.h>
-#include <io.h>
-
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
@@ -332,9 +329,7 @@ int run_command(const Options& o) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    // Bytes out as they are: UTF-8 text and "\n" line breaks.
-    _setmode(_fileno(stdout), _O_BINARY);
-    _setmode(_fileno(stderr), _O_BINARY);
+    hydra::binary_stdio();  // core/winstr.h
     std::vector<std::string> args;
     for (int i = 1; i < argc; ++i) args.push_back(hydra::wide_to_utf8(argv[i]));
     if (args.size() == 1 && (args[0] == "--help" || args[0] == "-h")) {

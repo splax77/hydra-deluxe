@@ -850,16 +850,16 @@ std::vector<HitRow> sort_replacement(KindsCopy& copy, const KindsFile& f, Span s
     return {unsorted(row, "the replacement is neither a lambda, a helper call nor a parameter: " + one_space(without_literals(inner)))};
 }
 
-// The folder `real` (the copy path `rel`) walked as cpp_files_under says.
-void walk_cpp(const std::string& real, const std::string& rel, std::vector<std::string>& out) {
+// The folder `real` (the repo path `rel`) walked as copy_files_under says.
+void walk_files(const std::string& real, const std::string& rel, std::vector<std::string>& out) {
     std::vector<hydra::DirEntry> entries = hydra::list_dir(real);
     std::sort(entries.begin(), entries.end(),
               [](const hydra::DirEntry& a, const hydra::DirEntry& b) { return a.name < b.name; });
     for (const auto& e : entries) {
-        if (!e.is_dir && is_cpp(rel + "/" + e.name)) out.push_back(rel + "/" + e.name);
+        if (!e.is_dir) out.push_back(rel + "/" + e.name);
     }
     for (const auto& e : entries) {
-        if (e.is_dir) walk_cpp(hydra::join_folder(real, e.name), rel + "/" + e.name, out);
+        if (e.is_dir) walk_files(hydra::join_folder(real, e.name), rel + "/" + e.name, out);
     }
 }
 
@@ -898,12 +898,19 @@ const KindsFile* KindsCopy::file(const std::string& path) {
     return it->second ? &*it->second : nullptr;
 }
 
-std::vector<std::string> KindsCopy::cpp_files_under(const std::string& folder) {
-    const auto real = copy_file(root_, "code/" + folder);
+std::vector<std::string> copy_files_under(const std::string& root, const std::string& folder) {
+    const auto real = copy_file(root, "code/" + folder);
     if (!real || !hydra::is_directory_utf8(*real))
-        throw std::invalid_argument("the copy has no code/" + folder + " folder: " + root_);
+        throw std::invalid_argument("the copy has no code/" + folder + " folder: " + root);
     std::vector<std::string> out;
-    walk_cpp(*real, folder, out);
+    walk_files(*real, folder, out);
+    return out;
+}
+
+std::vector<std::string> KindsCopy::cpp_files_under(const std::string& folder) {
+    std::vector<std::string> out;
+    for (std::string& p : copy_files_under(root_, folder))
+        if (is_cpp(p)) out.push_back(std::move(p));
     return out;
 }
 

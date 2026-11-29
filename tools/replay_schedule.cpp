@@ -74,8 +74,7 @@ nlohmann::json band_json(const Band& band) {
 }
 
 std::optional<double> band_aim_ms(const Band& band, double chord_ms) {
-    const bool before_front = chord_ms < band.from_ms || (chord_ms == band.from_ms && band.from_strict);
-    if (before_front) return band.from_ms - chord_ms;
+    if (before_band_front(band, chord_ms)) return band.from_ms - chord_ms;
     if (chord_ms >= band.to_ms) return std::nullopt;
     return 0.0;
 }

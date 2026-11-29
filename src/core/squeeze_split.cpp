@@ -90,6 +90,12 @@ double floored_lead_ms(double lead_ms) { return std::max(0.0, lead_ms); }
 
 // ---- bands ------------------------------------------------------------------
 
+bool before_band_front(const Band& band, double ms) {
+    return band.from_strict ? ms <= band.from_ms : ms < band.from_ms;
+}
+
+bool inside_band(const Band& band, double ms) { return !before_band_front(band, ms) && ms <= band.to_ms; }
+
 double band_middle_ms(const Band& band) { return (band.from_ms + band.to_ms) / 2.0; }
 
 Band window_band(double chord_ms, double side_ms) {
