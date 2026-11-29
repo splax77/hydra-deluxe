@@ -10,20 +10,18 @@
 #include <string>
 
 #include "core/winstr.h"
+#include "tests/test_support.h"
 #include "disasm.h"
 
 namespace fs = std::filesystem;
 using namespace ch_facts;
+using ch_facts_tests::require_on_disk;
 
 namespace {
 
 const std::string kDll6142 = R"(C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll)";
 const std::string kDumps6142 = R"(C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps\6142)";
 
-void require_on_disk(const std::string& path) {
-    INFO("not on this machine: " << path);
-    REQUIRE(hydra::file_exists_utf8(path));
-}
 
 // The listing file's lines, and the RVA its name ends with.
 std::vector<std::string> listing(const std::string& name, uint64_t* rva) {

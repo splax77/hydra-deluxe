@@ -17,7 +17,10 @@
 
 namespace ch_facts {
 
-// The most bytes one listing reads when the caller gives no limit.
+// The most bytes one listing reads when the caller gives no limit. It is the
+// Python tool's DEFAULT_MAXBYTES (tools/ch_mcp/chdis.py), which no rule sourced;
+// the user chose to carry the Python's unsourced numbers over unchanged
+// (2026-11-28, session 80ccda02).
 constexpr uint64_t kDefaultMaxBytes = 0x1200;
 
 struct Section {

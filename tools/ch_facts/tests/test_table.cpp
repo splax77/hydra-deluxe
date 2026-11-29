@@ -11,10 +11,12 @@
 #include <string>
 
 #include "core/winstr.h"
+#include "tests/test_support.h"
 #include "table.h"
 
 namespace fs = std::filesystem;
 using namespace ch_facts;
+using ch_facts_tests::require_on_disk;
 
 namespace {
 
@@ -24,16 +26,12 @@ const std::string kDumpsRoot = R"(C:\Users\Patrick\Downloads\Hydra\hydra-data\ch
 const std::string kDll6142 = R"(C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll)";
 const std::string kDll4045 = R"(C:\Clone Hero\1.0 old\Clone Hero\Clone Hero_Data\Managed\Assembly-CSharp.dll)";
 
-std::string repo() { return HYDRA_SOURCE_DIR; }
-std::string pages() { return (fs::path(repo()) / "docs" / "clone-hero").u8string(); }
+std::string source_repo() { return HYDRA_SOURCE_DIR; }
+std::string pages() { return (fs::path(source_repo()) / "docs" / "clone-hero").u8string(); }
 std::string checked_in(const std::string& build) {
     return (fs::path(pages()) / "code" / ("facts-" + build + ".tsv")).u8string();
 }
 
-void require_on_disk(const std::string& path) {
-    INFO("not on this machine: " << path);
-    REQUIRE(hydra::file_exists_utf8(path));
-}
 
 TableResult table_for(const std::string& dump, const std::optional<std::string>& version, const std::string& dll) {
     require_on_disk(dump);
@@ -43,8 +41,8 @@ TableResult table_for(const std::string& dump, const std::optional<std::string>&
     in.version = version;
     in.pages_dir = pages();
     in.dll_path = dll;
-    in.repo = repo();
-    in.constants_path = (fs::path(repo()) / "tools" / "ch_probe" / "constants.py").u8string();
+    in.repo = source_repo();
+    in.constants_path = (fs::path(source_repo()) / "tools" / "ch_probe" / "constants.py").u8string();
     return build_table(in);
 }
 

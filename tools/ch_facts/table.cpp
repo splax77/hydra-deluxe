@@ -847,8 +847,7 @@ std::string file_md5(const std::string& path) {
 std::optional<std::string> enclosing_repo(const std::string& path) {
     fs::path folder = fs::absolute(hydra::os_path(path)).lexically_normal();
     while (true) {
-        std::error_code ec;
-        if (fs::exists(folder / ".git", ec)) return folder.u8string();
+        if (hydra::file_exists_utf8((folder / ".git").u8string())) return folder.u8string();
         fs::path parent = folder.parent_path();
         if (parent == folder) return std::nullopt;
         folder = parent;
