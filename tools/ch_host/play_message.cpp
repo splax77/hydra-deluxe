@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "core/winstr.h"
+#include "run_state.h"
 #include "waits.h"
 
 namespace ch_host {
@@ -431,7 +432,6 @@ PlayLimits read_play_limits(const std::string& run_limits, const json& schedule)
     l.start_lead_ms = seconds("START_LEAD_S") * 1000.0;
     l.stall_ms = seconds("STALL_S") * 1000.0;
     l.jump_back_ms = seconds("JUMP_BACK_S") * 1000.0;
-    const double extra_s = seconds("RUN_CAP_EXTRA_S");
     if (!missing.empty()) {
         std::string names;
         for (const std::string& n : missing) names += (names.empty() ? "" : ", ") + n;
@@ -440,7 +440,12 @@ PlayLimits read_play_limits(const std::string& run_limits, const json& schedule)
     }
     if (!schedule.contains("song_length_ms") || !schedule["song_length_ms"].is_number())
         throw PlayRefused("the schedule names no song end, so the run has no cap; nothing started");
-    l.cap_ms = schedule["song_length_ms"].get<double>() + extra_s * 1000.0;
+    try {
+        l.cap_ms = run_state::cap_for_end(schedule["song_length_ms"].get<double>(), run_limits) * 1000.0;
+    } catch (const std::runtime_error& e) {
+        throw PlayRefused(std::string(e.what()) + "; no number goes in the message without a record beside it; "
+                          "nothing started");
+    }
     return l;
 }
 

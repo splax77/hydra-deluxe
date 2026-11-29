@@ -11,13 +11,18 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "json.hpp"
 #include "quiet.h"
 #include "recorder_link.h"
+#include "session.h"
+#include "waits.h"
 
 namespace ch_host {
 
@@ -33,6 +38,12 @@ struct Started {
     ~Started();
 
     bool running() const;
+    // Resume the main thread of a program started suspended. Throws
+    // std::runtime_error when it was not started suspended, was already
+    // resumed, or Windows refuses.
+    void resume();
+
+    void* thread = nullptr;  // the main thread's handle, owned, kept only for a suspended start
 };
 
 // Start `command` (the program, then its arguments) in the program's own
@@ -40,7 +51,83 @@ struct Started {
 // and stdout go to NUL: the host's own stdin and stdout are the MCP channel.
 // `suspended` starts the main thread suspended. Throws std::runtime_error
 // naming the command when Windows refuses.
+//
+// A minimized start alone does not keep the window out of the front: a
+// process started by the foreground process may set the foreground window
+// (SetForegroundWindow, Remarks, on Microsoft Learn). So before the start,
+// when this host is the foreground process, it locks the foreground
+// (LockSetForegroundWindow with LSFW_LOCK), which no process can pass while it
+// holds. The lock is left in place: Windows itself lifts it when the user
+// presses ALT or clicks another window (LockSetForegroundWindow, Remarks).
+// When this host is not the foreground process the lock call fails, and the
+// program it starts has no right inherited from it either.
 Started start_minimized(const std::vector<std::string>& command, bool suspended = false);
+
+// ---- The human launch (port of tools/ch_mcp/bot_run.py's launch_human) ----
+
+// The `state` words of the launch agent's arm and status replies
+// (tools/ch_mcp/agent/launch.ts). Idle means the agent holds no arm, which
+// after an arm reply is a fault.
+inline constexpr const char* kLaunchIdle = "idle";
+inline constexpr const char* kLaunchWaiting = "waiting";
+inline constexpr const char* kLaunchPatched = "patched";
+inline constexpr const char* kLaunchRefused = "refused";
+// launch_patch.json's `launch` value this host builds: start the game
+// suspended, then resume its main thread.
+inline constexpr const char* kLaunchSuspended = "suspended";
+// ch_status's loader line and its three words.
+inline constexpr const char* kLoaderLine = "loader ran after patch: ";
+inline constexpr const char* kLoaderYes = "yes";
+inline constexpr const char* kLoaderNo = "no";
+inline constexpr const char* kLoaderNotYet = "not yet";
+
+// A human launch that failed or was refused. Its text says what happened to
+// the game (killed, or never started).
+class LaunchFailed : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+// A game started for a human player, with the launch agent still attached.
+struct HumanLaunch {
+    Started game;
+    std::unique_ptr<LiveSession> agent;
+    nlohmann::json patch;  // launch_patch.json, whole, as the arm sent it
+    std::string form;      // launch_patch.json's `launch`
+    // The speed the agent says it set (its speed part's `after`); nullopt
+    // when the launch asked for none.
+    std::optional<long long> song_speed;
+    bool hold = false;  // the arm asked the agent to hold the song at its first frame
+};
+
+// launch_patch.json at `path`, with its `launch` form checked. Throws
+// LaunchFailed naming the file and what is wrong; nothing was started then.
+nlohmann::json read_launch_patch(const std::string& path);
+
+// Start `command` for a human player, in the order the Python's launch_human
+// keeps: start it suspended and minimized, attach the launch agent at
+// `agent_path` by process id, send arm with the whole `patch`, resume the main
+// thread once the arm reply has come, then ask for the status every
+// LAUNCH_POLL_S until it says patched (and, with `song_speed`, until the agent
+// says the speed is set). The caps are LAUNCH_ATTACH_CAP_S, LAUNCH_ARM_CAP_S
+// and LAUNCH_PATCH_CAP_S (from the resume). A refusal, a failure or a cap
+// kills the game, detaches the agent and throws LaunchFailed naming it. Each
+// step's line goes to `out`; the agent's log goes to `log_path`.
+HumanLaunch launch_human(const std::vector<std::string>& command, const std::string& agent_path,
+                         const nlohmann::json& patch, const std::string& log_path,
+                         std::optional<long long> song_speed, bool hold,
+                         const std::function<void(const std::string&)>& out);
+
+// Whether the game's command-line loader ran after the patch: kLoaderYes when
+// it ran and read the patch's `write` bytes at its first run, kLoaderNo when
+// it read other bytes, kLoaderNotYet when it has not run.
+std::string loader_ran(const nlohmann::json& status, const nlohmann::json& patch);
+// The launch agent's status reply as reply lines, ending with the loader line.
+std::vector<std::string> launch_status_lines(const nlohmann::json& status, const nlohmann::json& patch);
+// Ask the launch agent for its status under `cap` and return
+// launch_status_lines of it, with a warning after a kLoaderNo, or the one
+// line naming the failure.
+std::vector<std::string> request_launch_status(HumanLaunch& launch, const Cap& cap);
 
 // The window of process `pid` that Windows shows the user (visible, top
 // level, not owned), or nullptr when it has none yet.

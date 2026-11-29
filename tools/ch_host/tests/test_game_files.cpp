@@ -147,6 +147,25 @@ TEST_CASE("the write list: a run's start and stop change only settings.ini's two
         CHECK(gf::get_game_setting(settings.u8string(), gf::kFrameMultiplier) == std::to_string(multiplier));
         CHECK(lines.back().find("set from " + held + " to " + std::to_string(multiplier)) != std::string::npos);
     }
+    SUBCASE("a start with song_speed") {
+        // The human launch sets the speed in the game's memory, so its file
+        // steps are a plain start's plus the frame-settings record, which goes
+        // into the session folder, not the user folder.
+        const std::string backup = gf::backup(backups.path.u8string(), key.reg_name);
+        const gf::FrameSettings frames_before = gf::frame_settings(settings.u8string());
+        gf::set_run_settings(copy.path.u8string(), std::nullopt);
+        const std::string line = gf::record_frame_settings(backups.path.u8string(), settings.u8string(), frames_before);
+        gf::restore_registry(backup);
+        CHECK(gf::get_game_setting(settings.u8string(), gf::kFrameMultiplier) == held);
+        const fs::path record_path = backups.path / gf::kFrameSettingsFile;
+        REQUIRE_MESSAGE(fs::is_regular_file(record_path), line);
+        const nlohmann::json record = nlohmann::json::parse(read_file(record_path));
+        const std::string multiplier_key = gf::kFrameMultiplier;
+        CHECK(record.at(multiplier_key + "_before") == held);
+        CHECK(record.at(multiplier_key + "_after") == held);
+        const std::optional<std::string> framerate = gf::get_video_setting(settings.u8string(), gf::kFramerate);
+        CHECK(record.at(gf::kFramerate) == (framerate ? nlohmann::json(*framerate) : nlohmann::json()));
+    }
 
     const std::map<std::string, std::string> after = every_file(copy.path);
     REQUIRE(after.size() == before.size());
@@ -163,6 +182,29 @@ TEST_CASE("the write list: a run's start and stop change only settings.ini's two
         const std::string name = old_lines[i].substr(0, old_lines[i].find('='));
         const bool named = name.rfind(gf::kPauseOnFocusLost, 0) == 0 || name.rfind(gf::kFrameMultiplier, 0) == 0;
         CHECK_MESSAGE(named, "settings.ini line " << i + 1 << " changed: " << old_lines[i]);
+    }
+}
+
+TEST_CASE("set_song_title: every title line in the song section changes and no other byte does") {
+    ScratchFolder song("song_title");
+    const fs::path ini = song.path / gf::kSongIni;
+    auto mark = [](const std::string& title) { return "Marked - " + title; };
+    SUBCASE("two title lines, other sections left alone") {
+        const std::string head = "[song]\r\nname = One\r\nartist = A\r\n";
+        const std::string tail = "[other]\r\nname = Not this\r\n";
+        write_file(ini, head + "name=Two\r\n" + tail);
+        gf::set_song_title(song.path.u8string(), mark);
+        CHECK(read_file(ini) == "[song]\r\nname = Marked - One\r\nartist = A\r\nname=Marked - Two\r\n" + tail);
+    }
+    SUBCASE("no title line: one goes under the [song] header, with the file's line ending") {
+        write_file(ini, "[song]\nartist = A\n");
+        gf::set_song_title(song.path.u8string(), mark);
+        CHECK(read_file(ini) == "[song]\nname = Marked - \nartist = A\n");
+    }
+    SUBCASE("no song section") {
+        write_file(ini, "[other]\nname = X\n");
+        CHECK_THROWS_AS(gf::set_song_title(song.path.u8string(), mark), gf::SettingNotFound);
+        CHECK(read_file(ini) == "[other]\nname = X\n");
     }
 }
 

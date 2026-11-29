@@ -1031,6 +1031,7 @@ set(CH_HOST_SOURCES
     tools/ch_host/launch.cpp
     tools/ch_host/foreground.cpp
     tools/ch_host/run_state.cpp
+    tools/ch_host/install.cpp
 )
 add_executable(ch_host EXCLUDE_FROM_ALL tools/ch_host/main.cpp ${CH_HOST_SOURCES})
 add_dependencies(ch_host frida_devkit)
@@ -1086,6 +1087,9 @@ target_sources(ch_host_tests PRIVATE ${CH_PLAY_SOURCES} tools/ch_host/tests/test
 # The kit tools find the compiled agents (kit.js and the rest) in tools/ch_mcp/agent.
 target_compile_definitions(ch_host PRIVATE CH_AGENT_DIR="${CMAKE_SOURCE_DIR}/tools/ch_mcp/agent")
 target_compile_definitions(ch_host_tests PRIVATE CH_AGENT_DIR="${CMAKE_SOURCE_DIR}/tools/ch_mcp/agent")
+# The human launch's patch file (run_state.cpp's launch_patch_path).
+target_compile_definitions(ch_host PRIVATE CH_LAUNCH_PATCH_JSON="${CMAKE_SOURCE_DIR}/tools/ch_mcp/launch_patch.json")
+target_compile_definitions(ch_host_tests PRIVATE CH_LAUNCH_PATCH_JSON="${CMAKE_SOURCE_DIR}/tools/ch_mcp/launch_patch.json")
 foreach(ch_play_target ch_host ch_host_tests)
     target_compile_definitions(${ch_play_target} PRIVATE
         CH_PRESS_SCHEDULE_TS="${CMAKE_SOURCE_DIR}/tools/ch_mcp/agent/press_schedule.ts")

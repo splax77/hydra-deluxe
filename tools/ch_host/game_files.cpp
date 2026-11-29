@@ -169,6 +169,56 @@ void set_game_setting(const std::string& path, const std::string& key, const std
     write_bytes(path, joined);
 }
 
+void set_song_title(const std::string& folder, const std::function<std::string(const std::string&)>& title_for) {
+    const std::string path = (fs::u8path(folder) / kSongIni).u8string();
+    std::vector<std::string> lines = split_lines(read_bytes(path));
+    // The song section's lines: keys before any header count too, as the
+    // Python's _song_section_lines reads them.
+    std::vector<size_t> entries, titles, headers;
+    std::string section;
+    bool in_any_section = false;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::string line = lines[i];
+        if (i == 0 && line.rfind("\xef\xbb\xbf", 0) == 0) line.erase(0, 3);
+        line = strip(line);
+        if (line.empty() || line[0] == ';' || line[0] == '#') continue;
+        if (line.front() == '[' && line.back() == ']') {
+            section = lower(strip(line.substr(1, line.size() - 2)));
+            in_any_section = true;
+            if (section == kSongSection) {
+                entries.push_back(i);
+                headers.push_back(i);
+            }
+            continue;
+        }
+        if ((in_any_section && section != kSongSection) || line.find('=') == std::string::npos) continue;
+        entries.push_back(i);
+        if (lower(strip(line.substr(0, line.find('=')))) == kSongTitleKey) titles.push_back(i);
+    }
+    if (entries.empty()) throw SettingNotFound(std::string("no [") + kSongSection + "] section in " + path);
+    for (size_t i : titles) {
+        const LineParts parts = split_setting(lines[i]);
+        lines[i] = parts.head + title_for(parts.value) + parts.tail;
+    }
+    if (titles.empty()) {
+        // A title line after the [song] header (or the first song line),
+        // ended the way the file's first line ends.
+        std::string all;
+        for (const std::string& line : lines) all += line;
+        const size_t brk = all.find_first_of("\r\n");
+        std::string ending = "\n";
+        if (brk != std::string::npos)
+            ending = all.compare(brk, 2, "\r\n") == 0 ? "\r\n" : all.substr(brk, 1);
+        const size_t after = headers.empty() ? entries.front() : headers.front();
+        const std::string line = std::string(kSongTitleKey) + " = " + title_for("");
+        const bool ends_a_line = !lines[after].empty() && (lines[after].back() == '\r' || lines[after].back() == '\n');
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(after) + 1, ends_a_line ? line + ending : ending + line);
+    }
+    std::string joined;
+    for (const std::string& line : lines) joined += line;
+    write_bytes(path, joined);
+}
+
 namespace {
 
 // A whole-number limit from run_limits.json, such as the game's range for a
@@ -334,6 +384,47 @@ std::optional<std::string> song_speed_refusal(std::optional<long long> song_spee
     return std::nullopt;
 }
 
+FrameSettings frame_settings(const std::string& settings_path) {
+    FrameSettings read;
+    auto video = [&](const char* key) -> std::optional<std::string> {
+        try {
+            return get_video_setting(settings_path, key);
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    };
+    read.framerate = video(kFramerate);
+    read.vsync = video(kVsync);
+    try {
+        read.frame_multiplier = get_game_setting(settings_path, kFrameMultiplier);
+    } catch (const std::exception&) {
+        read.frame_multiplier = std::nullopt;
+    }
+    return read;
+}
+
+std::string record_frame_settings(const std::string& session_dir, const std::string& settings_path,
+                                  const FrameSettings& before) {
+    const FrameSettings after = frame_settings(settings_path);
+    auto value = [](const std::optional<std::string>& v) { return v ? nlohmann::ordered_json(*v) : nlohmann::ordered_json(); };
+    auto text = [](const std::optional<std::string>& v) { return v ? *v : std::string("None"); };
+    const std::string multiplier = kFrameMultiplier;
+    nlohmann::ordered_json record;
+    record[kFramerate] = value(after.framerate);
+    record[kVsync] = value(after.vsync);
+    record[multiplier + "_before"] = value(before.frame_multiplier);
+    record[multiplier + "_after"] = value(after.frame_multiplier);
+    const std::string path = (fs::u8path(session_dir) / kFrameSettingsFile).u8string();
+    try {
+        write_bytes(path, record.dump(1));
+    } catch (const std::exception& e) {
+        return std::string("frame settings not recorded (") + e.what() + ")";
+    }
+    return std::string("frame settings: ") + kFramerate + " " + text(after.framerate) + ", " + kVsync + " " +
+           text(after.vsync) + ", " + multiplier + " " + text(before.frame_multiplier) + " before and " +
+           text(after.frame_multiplier) + " after; recorded in " + path;
+}
+
 std::string backup(const std::string& backup_root, const std::string& key, const RegRunner& reg) {
     const fs::path folder = fs::u8path(backup_root) / (std::string(kBackupPrefix) + stamp());
     if (!fs::create_directories(hydra::os_path(folder)))
@@ -480,7 +571,8 @@ std::string wait_stats_reply() {
     const std::optional<run_state::Run> run = run_state::current();
     if (!run) return "no run is open; start one with ch_start(song_folder)";
     if (!run->song_folder) return "no song was launched from the command line; nothing to wait for";
-    const double cap_s = run_state::cap_for_end(run->song_length_ms);
+    const double cap_s = run_state::cap_for_end(
+        run->song_length_ms ? std::optional<double>(static_cast<double>(*run->song_length_ms)) : std::nullopt);
     std::vector<std::string> lines;
     lines.push_back("waiting up to " + std::to_string(static_cast<long long>(cap_s)) + " s for " + kScorestats +
                     " to change (the song's " + std::to_string(run->song_length_ms.value_or(0)) +
