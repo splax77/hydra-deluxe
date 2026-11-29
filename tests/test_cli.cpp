@@ -1320,10 +1320,10 @@ TEST_CASE("hydra_replay limits writes the engine's speed values and the song's f
     // The song's length is app::song_length_ms's answer for the picked chart
     // at normal speed under default settings (D75, D255); null when none.
     const hydra::app::Settings defaults;
-    const hydra::Song song = hydra::load_songpath(picked, defaults.reading(), defaults.rules,
-                                                  hydra::fill_rule_for(defaults.legacy_fills));
+    const hydra::Song loaded = hydra::load_songpath(picked, defaults.reading(), defaults.rules,
+                                                    hydra::fill_rule_for(defaults.legacy_fills));
     const std::optional<double> length =
-        hydra::app::song_length_ms(hydra::app::chart_timing_meta(std::nullopt, picked), song);
+        hydra::app::song_length_ms(hydra::app::chart_timing_meta(std::nullopt, picked), loaded);
     REQUIRE(doc.contains("song_length_ms"));
     if (length) CHECK(doc["song_length_ms"].get<double>() == doctest::Approx(*length));
     else CHECK(doc["song_length_ms"].is_null());
