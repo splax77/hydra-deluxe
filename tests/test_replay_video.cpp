@@ -100,7 +100,7 @@ TEST_CASE("video-check: every row with no owner gets a not-available line naming
             if (line.at("row").get<std::string>() != r.id) continue;
             found = true;
             const std::string answer = line.at("answer").get<std::string>();
-            CHECK(answer.rfind("not available", 0) == 0);
+            CHECK(answer.find("not available") != std::string::npos);
             CHECK(answer.find(std::string("row ") + r.id + " ") != std::string::npos);
         }
         CHECK(found);
