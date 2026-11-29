@@ -75,7 +75,7 @@ HANDLE start_recorder(const std::vector<std::wstring>& args, Pipe& in, const std
                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     REQUIRE(log != INVALID_HANDLE_VALUE);
     hydra::app::ChildStdio stdio{in.read, log, log};
-    HANDLE proc = static_cast<HANDLE>(hydra::app::start_child_process(hydra::utf8_to_wide(CH_MACHINE_EXE), all, &stdio));
+    HANDLE proc = static_cast<HANDLE>(hydra::app::start_child_process(hydra::win32_path(CH_MACHINE_EXE), all, &stdio));
     CloseHandle(log);
     return proc;
 }
@@ -145,7 +145,7 @@ std::string fixed(const char* format, double v) {
 TEST_CASE("the recorder ends when its stdin closes") {
     const std::string folder = scratch_folder("stdin");
     Pipe in;
-    HANDLE proc = start_recorder({L"--out", hydra::utf8_to_wide(folder), L"--parent", self_pid(), L"--cap-s", L"600"},
+    HANDLE proc = start_recorder({L"--out", hydra::wide_argument(folder), L"--parent", self_pid(), L"--cap-s", L"600"},
                                  in, folder);
     wait_for_samples(folder);
     in.close_write();
@@ -160,16 +160,16 @@ TEST_CASE("the recorder ends when its parent dies") {
     const std::string folder = scratch_folder("parent");
     Pipe holder_in;
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
-    HANDLE nul = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING,
-                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE nul = CreateFileW(hydra::win32_path(std::wstring(L"NUL")).c_str(), GENERIC_WRITE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     REQUIRE(nul != INVALID_HANDLE_VALUE);
     hydra::app::ChildStdio holder_stdio{holder_in.read, nul, nul};
     HANDLE holder = static_cast<HANDLE>(hydra::app::start_child_process(
-        hydra::utf8_to_wide(hydra::exe_path_utf8()), {L"--hold"}, &holder_stdio));
+        hydra::win32_path(hydra::exe_path_utf8()), {L"--hold"}, &holder_stdio));
     CloseHandle(nul);
     Pipe in;
     HANDLE proc = start_recorder(
-        {L"--out", hydra::utf8_to_wide(folder), L"--parent", std::to_wstring(GetProcessId(holder)), L"--cap-s", L"600"},
+        {L"--out", hydra::wide_argument(folder), L"--parent", std::to_wstring(GetProcessId(holder)), L"--cap-s", L"600"},
         in, folder);
     wait_for_samples(folder);
     TerminateProcess(holder, 1);
@@ -184,7 +184,7 @@ TEST_CASE("the recorder ends when its parent dies") {
 TEST_CASE("the recorder ends when its cap passes") {
     const std::string folder = scratch_folder("cap");
     Pipe in;
-    HANDLE proc = start_recorder({L"--out", hydra::utf8_to_wide(folder), L"--parent", self_pid(), L"--cap-s", L"1"},
+    HANDLE proc = start_recorder({L"--out", hydra::wide_argument(folder), L"--parent", self_pid(), L"--cap-s", L"1"},
                                  in, folder);
     const DWORD waited = WaitForSingleObject(proc, kWaitCapMs);
     if (waited != WAIT_OBJECT_0) TerminateProcess(proc, 1);
@@ -308,7 +308,7 @@ TEST_CASE("the quiet check's refusal names the real build program it found") {
     // cmake is on the compiler list (run_limits.json, quiet_compiler_names);
     // `-E sleep` keeps the real program running while the check looks.
     HANDLE build = static_cast<HANDLE>(
-        hydra::app::start_child_process(hydra::utf8_to_wide(CH_MACHINE_CMAKE), {L"-E", L"sleep", L"60"}));
+        hydra::app::start_child_process(hydra::win32_path(CH_MACHINE_CMAKE), {L"-E", L"sleep", L"60"}));
     const DWORD pid = GetProcessId(build);
     const QuietReport report = quiet_report(limits, home_folder());
     TerminateProcess(build, 1);
