@@ -149,6 +149,28 @@ FactsCheck check_facts(const std::string& copy, const std::string& facts);
 // a "rejected:" or "ok:" line with the counts.
 std::string facts_report(const FactsCheck& check);
 
+// ---- The made-up-input list ----
+
+// Whether input `in` goes on the made-up-input list: its source is one of
+// made_up_sources() or no source word at all, or it is labelled a file under
+// testdata or a real network reply but no cite of its trace field can back
+// the label (excusing_bare). Whether the cited file is there is
+// check_facts's question, not this one's.
+bool is_made_up(const FactsInput& in);
+
+// What made_up_list wrote.
+struct MadeUpList {
+    std::string text;  // the Markdown table
+    int rows = 0;
+};
+
+// The made-up-input list: a table with one row per input of the facts file
+// `facts` that is_made_up holds for, then one per "miss: " line of the seam
+// grader's report `grader_output` (blind_grade.h's grade_report). Every row
+// is open; nothing here closes one. Throws std::runtime_error when a file
+// cannot be read or a miss line does not hold three fields.
+MadeUpList made_up_list(const std::string& facts, const std::string& grader_output);
+
 // ---- The traces file ----
 
 // The traces format as the trace brief copies it.

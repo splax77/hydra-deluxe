@@ -20,6 +20,8 @@
 //   hydra_precheck --check-traces <copy> <kinds.md> <trace file> [<trace file> ...]
 //   hydra_precheck --check-traces --format
 //   hydra_precheck --facts-format
+//   hydra_precheck --check-compare <comparison file> <facts file> <main root>
+//   hydra_precheck --made-up-inputs <facts file> <grader output> [<out file>]
 //
 // --range defaults to main...HEAD and --repo to the current folder. A single
 // bare argument is read as the range. It never writes to the repository.
@@ -57,8 +59,9 @@
 // --records-commit (blind_records.h's commit when not given), to its test in
 // the copy whose root is <copy>, and writes matched.tsv and unmatched.tsv
 // into the folder <out> (blind_match.h).
-// --check-facts, --check-traces and --facts-format check what a blind
-// auditor wrote, or print a format (blind_checks.h). Each takes every
+// --check-facts, --check-traces, --facts-format, --check-compare and
+// --made-up-inputs check what a blind auditor wrote, print a format or write
+// the made-up-input list (blind_checks.h). Each takes every
 // argument after it as its own and exits 2 on a usage error.
 
 #include <cstddef>
@@ -145,7 +148,9 @@ const char* const kUsage =
     "       hydra_precheck --check-facts <copy> <facts>\n"
     "       hydra_precheck --check-traces <copy> <kinds.md> <trace file> [<trace file> ...]\n"
     "       hydra_precheck --check-traces --format\n"
-    "       hydra_precheck --facts-format\n";
+    "       hydra_precheck --facts-format\n"
+    "       hydra_precheck --check-compare <comparison file> <facts file> <main root>\n"
+    "       hydra_precheck --made-up-inputs <facts file> <grader output> [<out file>]\n";
 
 Options parse_options(const std::vector<std::string>& args) {
     Options o;

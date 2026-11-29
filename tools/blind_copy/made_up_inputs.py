@@ -6,7 +6,7 @@ It writes one row for every `input:` except one that says "a file under
 testdata" or "a real network reply" and cites a file that can back the label
 (see facts_format.excusing_bare), so an unknown or missing source word is
 listed. It also writes one row for every `miss:` line of
-grade_seams.py's output. Every row is open: this script never closes one.
+hydra_precheck --grade-seams's output. Every row is open: this script never closes one.
 With no <out file> it writes to stdout.
 """
 

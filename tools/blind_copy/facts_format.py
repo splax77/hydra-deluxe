@@ -2,8 +2,7 @@
 
 hydra_precheck --check-facts checks a facts file against the same format,
 from its C++ copy in tools/precheck/blind_formats.h, and hydra_precheck
---facts-format prints it. grade_seams.py and made_up_inputs.py read facts
-through this file. Run it to print the format text a blind auditor's brief
+--facts-format prints it. made_up_inputs.py reads facts through this file. Run it to print the format text a blind auditor's brief
 copies:
 
     py -I tools/blind_copy/facts_format.py

@@ -11,12 +11,20 @@
 //       checks the stand-in traces against the kinds of kinds.md, or prints
 //       the traces format;
 //   --facts-format
-//       prints the facts format.
+//       prints the facts format;
+//   --check-compare <comparison file> <facts file> <main root>
+//       checks pass 2's comparison file against its format, beside the facts
+//       file, each quote against the line it cites in main's checkout;
+//   --made-up-inputs <facts file> <grader output> [<out file>]
+//       writes the made-up-input list (blind_formats.h's made_up_list) to
+//       <out file>, or prints it when none is given.
 //
 // A check prints one line per problem and a closing line with the counts. It
 // returns 0 when the file is clean and 1 when it holds a problem. A usage
 // error (wrong arguments, a named file missing, a copy with no code folder)
-// writes why to `err` and returns 2.
+// writes why to `err` and returns 2. --made-up-inputs judges nothing: it
+// returns 0 once the list is written, and 2 when a file cannot be read or
+// written or a miss line is malformed.
 #pragma once
 
 #include <ostream>
