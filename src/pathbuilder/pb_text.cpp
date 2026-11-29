@@ -8,7 +8,8 @@
 
 #include "app/display_format.h"
 #include "app/path_costs.h"  // costs_nothing
-#include "app/path_view.h"   // activation_badges, activation_number
+#include "app/activation_number.h"
+#include "app/path_view.h"   // activation_badges
 #include "core/backend_value.h"  // after_sp_end
 
 namespace hydra::pathbuilder {

@@ -328,7 +328,7 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 # Long paths, file sizes and UTF-8 (core/winstr), the error kinds its throws
 # carry (core/error_kind.h), the string helpers (core/strutil), the
 # unknown-option line (core/unknown_option.h), starting a program
-# (app/launch_program) and a database's side files (store/side_files). The files live under src/platform,
+# (app/launch_program), writing a file whole (app/file_replace), the number an activation shows (app/activation_number) and a database's side files (store/side_files). The files live under src/platform,
 # in subfolders named for the library that calls them most, so an include
 # line names them as "core/winstr.h" and the like, beside the engine's own
 # core, app and store headers. No file here includes
@@ -342,6 +342,8 @@ add_library(hydra_platform STATIC
     src/platform/core/strutil.cpp
     src/platform/core/unknown_option.h
     src/platform/app/launch_program.cpp
+    src/platform/app/file_replace.cpp
+    src/platform/app/activation_number.cpp
     src/platform/store/side_files.cpp
 )
 target_include_directories(hydra_platform PUBLIC src/platform)

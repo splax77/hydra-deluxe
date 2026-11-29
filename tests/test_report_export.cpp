@@ -25,7 +25,7 @@
 #include "app/path_report_view.h"
 #include "app/report.h"  // ReportRow
 #include "app/report_export.h"
-#include "app/report_files.h"   // replacing_temp_path
+#include "app/file_replace.h"   // replacing_temp_path
 #include "app/report_view.h"
 #include "app/user_messages.h"  // plain_error
 #include "app/xlsx.h"

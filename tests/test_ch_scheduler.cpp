@@ -66,7 +66,10 @@ struct DryRun {
 // gems its report names, by the exit rule of dry_run_command in
 // tools/ch_host/dry_run.cpp. Its refusal, or any other exit, fails the case.
 DryRun dry_run(const std::string& run, const char* out_name) {
-    const std::string schedule = run + "schedule.json";
+    // schedule-v2.json is the run's schedule made again by hydra_replay
+    // schedule (it holds `number` and `words`); schedule.json beside it is the
+    // file the run was played from and stays as it was.
+    const std::string schedule = run + "schedule-v2.json";
     const std::string kit_log = run + "kit-1.jsonl";
     const std::string frames = run + "frame_clock-1.csv";
     for (const std::string& f : {schedule, kit_log, frames})

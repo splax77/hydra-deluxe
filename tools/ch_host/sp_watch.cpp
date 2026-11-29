@@ -24,6 +24,7 @@
 #include <mutex>
 #include <thread>
 
+#include "app/activation_number.h"
 #include "core/winstr.h"
 #include "csv_text.h"
 #include "game_files.h"
@@ -234,7 +235,7 @@ std::vector<Activation> find_activations(const std::vector<WatchRow>& rows) {
     std::vector<Activation> found;
     for (const ch_machine::ActivationRows& run :
          ch_machine::activation_rows(rows.size(), [&](std::size_t i) { return is_active(rows[i]); }))
-        found.push_back({static_cast<int>(found.size()) + 1, run.flip_row, run.drop_row});
+        found.push_back({hydra::app::activation_number(found.size()), run.flip_row, run.drop_row});
     return found;
 }
 

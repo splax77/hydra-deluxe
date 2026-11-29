@@ -10,6 +10,7 @@
 #include <optional>
 #include <tuple>
 
+#include "app/activation_number.h"
 #include "app/config.h"          // Settings: the sp_cap setting's floor
 #include "app/display_format.h"  // clock_str, kFactSeparator
 #include "core/replay.h"

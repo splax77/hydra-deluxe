@@ -87,7 +87,7 @@ std::string format_ms(double ms);
 // One activation as the rows show it: a run of rows with the flag set,
 // entered from a row with it clear, or already set at the first row.
 struct Activation {
-    int number = 0;                  // 1-based, in the order the game made them
+    int number = 0;                  // app::activation_number of its place, in the order the game made them
     std::size_t flip_row = 0;        // the first row with the flag set
     std::optional<std::size_t> drop_row;  // the first row after it with the flag clear
 };
