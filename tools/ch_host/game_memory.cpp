@@ -1,11 +1,16 @@
 #include "game_memory.h"
 
 #include "core/winstr.h"
+#include "run_limits.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <vector>
 
 #define WIN32_LEAN_AND_MEAN
@@ -104,9 +109,155 @@ void GameMemory::read_bytes(std::uint64_t address, void* out, std::size_t size) 
     }
 }
 
-std::uint64_t GameMemory::find_engine(const Cap& cap) {
-    // Not ported yet: the Python's capped engine search (sp_watch.find_engine_live).
-    throw GameMemoryError("the engine search is not ported to the host yet (cap " + cap.name + ")");
+// The capped engine search, ported from tools/ch_probe/engine_finder.py
+// (find_live_engine over all_patterns, which sp_watch.find_engine_live ran).
+// The engine object keeps copies of the two hit-window constants side by side
+// at OFF_BACK_WINDOW and OFF_FRONT_WINDOW, so every match of those bytes in
+// the game's writable memory is an engine-shaped object. Clone Hero leaves old
+// engines on the heap after a restart, frozen at their last clock, so the live
+// one is the first candidate whose song clock moves between two reads.
+std::uint64_t GameMemory::find_engine(const Cap& search_cap) {
+    const ch_machine::RunLimits limits = ch_machine::RunLimits::load(run_limits_path());
+    const Cap reread_gap = cap("ENGINE_REREAD_GAP_S");
+    const Cap retry_pause = cap("ENGINE_RETRY_PAUSE_S");
+    const double empty_window_s = limits.seconds("ENGINE_EMPTY_WINDOW_S");
+    const double clock_moved_s = limits.seconds("ENGINE_CLOCK_MOVED_S");
+    const auto module_span = static_cast<std::uint64_t>(limits.whole("ENGINE_MODULE_SPAN"));
+    const auto region_min = static_cast<std::uint64_t>(limits.whole("ENGINE_REGION_MIN_BYTES"));
+    const auto region_max = static_cast<std::uint64_t>(limits.whole("ENGINE_REGION_MAX_BYTES"));
+
+    const std::uint64_t back_at = offsets_.at("OFF_BACK_WINDOW");
+    const std::uint64_t front_at = offsets_.at("OFF_FRONT_WINDOW");
+    const std::uint64_t total_at = offsets_.at("OFF_TOTAL_WINDOW");
+    const std::uint64_t clock_at = offsets_.at("OFF_SONG_CLOCK");
+    constexpr std::size_t kWindowBytes = sizeof(double);
+    // The scan matches one contiguous run (engine_finder.scan_pattern), so a
+    // layout with a gap between the two windows cannot be searched.
+    if (front_at < back_at || front_at - back_at != kWindowBytes) {
+        throw GameMemoryError("the front window sits " + std::to_string(front_at - back_at) +
+                              " bytes after the back window, not right after its " + std::to_string(kWindowBytes) +
+                              " bytes; the scan matches one contiguous run and cannot search this layout");
+    }
+
+    // The window constants' RVAs in GameAssembly.dll, by their names in
+    // tools/ch_probe/constants.py: normal mode, and the precision pair in
+    // both orders, because the precision labels are not confirmed live
+    // (engine_finder.all_patterns).
+    const char* const kConstNames[4] = {"RVA_CONST_NORMAL_BACK", "RVA_CONST_NORMAL_FRONT", "RVA_CONST_PRECISION_BACK",
+                                        "RVA_CONST_PRECISION_FRONT"};
+    std::uint64_t rvas[4] = {};
+    std::string missing;
+    for (int i = 0; i < 4; ++i) {
+        try {
+            rvas[i] = offsets_.at(kConstNames[i]);
+        } catch (const GameMemoryError&) {
+            missing += (missing.empty() ? "" : ", ") + std::string(kConstNames[i]);
+        }
+    }
+    if (!missing.empty()) {
+        throw GameMemoryError("the engine search needs the window constants' RVAs, and the facts table names none of " +
+                              missing + "; they are in tools/ch_probe/constants.py only");
+    }
+
+    // The module the RVAs are offsets into (constants.py's MODULE_NAME).
+    const DWORD pid = GetProcessId(static_cast<HANDLE>(process_));
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+    if (snap == INVALID_HANDLE_VALUE) throw GameMemoryError("cannot list the game's modules");
+    MODULEENTRY32W module{};
+    module.dwSize = sizeof(module);
+    std::uint64_t module_base = 0;
+    for (BOOL ok = Module32FirstW(snap, &module); ok; ok = Module32NextW(snap, &module)) {
+        if (_wcsicmp(module.szModule, L"GameAssembly.dll") == 0) {
+            module_base = reinterpret_cast<std::uint64_t>(module.modBaseAddr);
+            break;
+        }
+    }
+    CloseHandle(snap);
+    if (module_base == 0) throw GameMemoryError("the game has no GameAssembly.dll loaded");
+
+    auto raw = [&](std::uint64_t rva) {
+        std::string bytes(kWindowBytes, '\0');
+        read_bytes(module_base + rva, bytes.data(), bytes.size());
+        return bytes;
+    };
+    const std::string p1 = raw(rvas[2]);
+    const std::string p2 = raw(rvas[3]);
+    const std::string patterns[3] = {raw(rvas[0]) + raw(rvas[1]), p1 + p2, p2 + p1};
+
+    auto read_double = [&](std::uint64_t address, double* out) {
+        SIZE_T got = 0;
+        return ReadProcessMemory(static_cast<HANDLE>(process_), reinterpret_cast<LPCVOID>(address), out,
+                                 sizeof(double), &got) &&
+               got == sizeof(double);
+    };
+
+    const auto started = std::chrono::steady_clock::now();
+    const std::uint64_t module_end = module_base + module_span;
+    constexpr std::uint64_t kUserLimit = 0x7FFFFFFFFFFF;  // user-mode limit on 64-bit Windows
+    while (true) {
+        std::vector<std::uint64_t> candidates;  // in scan order, so scan order decides ties
+        for (const std::string& pattern : patterns) {
+            std::uint64_t address = 0;
+            MEMORY_BASIC_INFORMATION mbi{};
+            std::vector<char> data;
+            while (address < kUserLimit &&
+                   VirtualQueryEx(static_cast<HANDLE>(process_), reinterpret_cast<LPCVOID>(address), &mbi,
+                                  sizeof(mbi)) != 0) {
+                const DWORD p = mbi.Protect;
+                const bool rw = p == PAGE_READWRITE || p == PAGE_WRITECOPY || p == PAGE_EXECUTE_READWRITE ||
+                                p == PAGE_EXECUTE_WRITECOPY;
+                const auto base = reinterpret_cast<std::uint64_t>(mbi.BaseAddress);
+                const std::uint64_t size = mbi.RegionSize;
+                if (mbi.State == MEM_COMMIT && rw && size >= region_min && size <= region_max) {
+                    data.resize(static_cast<std::size_t>(size));
+                    SIZE_T got = 0;
+                    if (ReadProcessMemory(static_cast<HANDLE>(process_), mbi.BaseAddress, data.data(), data.size(),
+                                          &got) &&
+                        got == data.size()) {
+                        const std::string_view view(data.data(), data.size());
+                        for (auto pos = view.find(pattern); pos != std::string_view::npos;
+                             pos = view.find(pattern, pos + 1)) {
+                            const std::uint64_t hit = base + pos - back_at;
+                            const bool in_module = module_base <= hit && hit < module_end;
+                            if (!in_module && std::find(candidates.begin(), candidates.end(), hit) == candidates.end())
+                                candidates.push_back(hit);
+                        }
+                    }
+                }
+                const std::uint64_t next = base + size;
+                if (next <= address) break;
+                address = next;
+            }
+        }
+
+        std::vector<std::pair<std::uint64_t, double>> first;
+        for (std::uint64_t e : candidates) {
+            double total = 0;
+            double clock = 0;
+            if (!read_double(e + total_at, &total) || total < empty_window_s) continue;
+            if (read_double(e + clock_at, &clock)) first.emplace_back(e, clock);
+        }
+
+        wait_capped(reread_gap, [] { return false; });
+
+        for (const auto& [e, c0] : first) {
+            double c1 = 0;
+            if (!read_double(e + clock_at, &c1)) continue;
+            if (std::abs(c1 - c0) > clock_moved_s) {
+                engine_ = e;
+                return e;
+            }
+        }
+
+        const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        if (waited >= search_cap.seconds) {
+            std::ostringstream text;
+            text << "no song's clock moved within " << search_cap.name << " (" << search_cap.seconds
+                 << " s), so the engine search found no live engine";
+            throw GameMemoryError(text.str());
+        }
+        wait_capped(retry_pause, [] { return false; });
+    }
 }
 
 void GameMemory::use_engine(std::uint64_t engine) { engine_ = engine; }

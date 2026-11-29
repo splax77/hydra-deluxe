@@ -277,6 +277,54 @@
       "unit": "s",
       "what": "How long the play loop waits for the kit agent's next event before it looks again at a stop request and at the kit session. It times no press: the agent fires every press on the game's frames.",
       "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: KIT_EVENT_WAIT_S in tools/ch_mcp/kit_tools.py."
+    },
+    "ENGINE_SEARCH_CAP_S": {
+      "value": 120,
+      "unit": "s",
+      "what": "How long the engine search waits for a playing song before it gives up (ch_snapshot and the Star Power tools).",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: ENGINE_SEARCH_CAP_S in tools/ch_probe/engine_finder.py."
+    },
+    "ENGINE_REREAD_GAP_S": {
+      "value": 0.12,
+      "unit": "s",
+      "what": "The pause between an engine candidate's two song-clock reads: long enough for a playing song to move its clock.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: REREAD_GAP_S in tools/ch_probe/engine_finder.py."
+    },
+    "ENGINE_RETRY_PAUSE_S": {
+      "value": 0.4,
+      "unit": "s",
+      "what": "The pause before the engine search scans again when no candidate's clock moved (no song playing yet).",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: RETRY_PAUSE_S in tools/ch_probe/engine_finder.py."
+    },
+    "ENGINE_EMPTY_WINDOW_S": {
+      "value": 0.001,
+      "unit": "s",
+      "what": "An engine candidate whose total hit window (OFF_TOTAL_WINDOW) is below this is an empty or freed object, not a live engine.",
+      "source": "Carried over from the Python unchanged. The Python's comment says D54 recorded it as the probe always used it, with no new measurement; this port did not trace D54. The user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: ENGINE_EMPTY_WINDOW_S in tools/ch_probe/constants.py."
+    },
+    "ENGINE_CLOCK_MOVED_S": {
+      "value": 0.000001,
+      "unit": "s",
+      "what": "An engine candidate whose song clock moved more than this between its two reads belongs to the song that is playing.",
+      "source": "Carried over from the Python unchanged. The Python's comment says D54 recorded it as the probe always used it, with no new measurement; this port did not trace D54. The user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: ENGINE_CLOCK_MOVED_S in tools/ch_probe/constants.py."
+    },
+    "ENGINE_MODULE_SPAN": {
+      "value": 67108864,
+      "unit": "bytes",
+      "what": "Engine-shaped matches less than this (0x4000000) past GameAssembly.dll's base are the module's own copies of the window constants, not engine objects, so the search skips them.",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: MODULE_SPAN in tools/ch_probe/engine_finder.py."
+    },
+    "ENGINE_REGION_MIN_BYTES": {
+      "value": 256,
+      "unit": "bytes",
+      "what": "The engine search skips a committed writable memory region smaller than this (0x100).",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: the 0x100 bound in scan_for_engine, tools/ch_probe/engine_finder.py."
+    },
+    "ENGINE_REGION_MAX_BYTES": {
+      "value": 268435456,
+      "unit": "bytes",
+      "what": "The engine search skips a committed writable memory region larger than this (256 MiB).",
+      "source": "Carried over from the Python unchanged. No earlier decision records this value; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Python: the 256 * 1024 * 1024 bound in scan_for_engine, tools/ch_probe/engine_finder.py."
     }
   }
 }

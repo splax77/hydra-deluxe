@@ -18,6 +18,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "json.hpp"
 #include "waits.h"
@@ -58,7 +59,22 @@ nlohmann::json state_read(const Cap& cap);
 // The live engine's address: the one attach_facts() holds, or the capped
 // engine search (GameMemory::find_engine) run once and kept. Throws
 // GameMemoryError (game_memory.h) when the search finds none within `cap` or
-// nothing was attached.
+// no ch_attach read a build. A song restart makes a new engine object, so a
+// caller that may span a restart uses find_engine_fresh.
 std::uint64_t find_engine_once(const Cap& cap);
+
+// The capped engine search run now, its address kept for find_engine_once.
+// ch_snapshot searches this way every time, as the Python did.
+std::uint64_t find_engine_fresh(const Cap& cap);
+
+// The one word (or short phrase) for the game's state, from a state.ts reply
+// (`snapshot`, or null when nothing is attached); `running` is false when the
+// last attach found no game process. The agent never names a state: this is
+// the one home of these words (frida_tools.py's state_words).
+std::string state_words(const nlohmann::json* snapshot, bool running);
+
+// Every GameManager field a state read holds, in its order, as `name: value`.
+// The menu block is left out: ch_menu prints it.
+std::vector<std::string> field_lines(const nlohmann::json& snapshot);
 
 }  // namespace ch_host

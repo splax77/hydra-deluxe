@@ -1093,6 +1093,15 @@ foreach(ch_play_target ch_host ch_host_tests)
 endforeach()
 # test_play_message.cpp runs hydra_replay schedule on a corpus chart.
 add_dependencies(ch_host_tests hydra_replay)
+# R3a's files: ch_attach and the read tools. ch_attach reads the build number
+# through ch_facts_core (its one owner) and each build's facts table from
+# docs/clone-hero/code.
+target_sources(ch_host PRIVATE tools/ch_host/read_tools.cpp)
+target_sources(ch_host_tests PRIVATE tools/ch_host/read_tools.cpp tools/ch_host/tests/test_read_tools.cpp)
+foreach(ch_read_target ch_host ch_host_tests)
+    target_link_libraries(${ch_read_target} PRIVATE ch_facts_core)
+    target_compile_definitions(${ch_read_target} PRIVATE CH_FACTS_DIR="${CMAKE_SOURCE_DIR}/docs/clone-hero/code")
+endforeach()
 target_compile_definitions(ch_host_tests PRIVATE
     CH_KIT_FACTS_JSON="${CMAKE_SOURCE_DIR}/tools/ch_host/kit_facts.json"
     HYDRA_TESTDATA_DIR="${CMAKE_SOURCE_DIR}/testdata"
@@ -1124,6 +1133,8 @@ add_custom_command(TARGET ch_machine POST_BUILD
 # row R1 and start a real cmake for the quiet check to find.
 set(CH_MACHINE_KEPT_RUN "C:/Users/Patrick/Downloads/Hydra/hydra-data/ch-mcp-runs/2026-11-28/psb2-ls2"
     CACHE PATH "The kept Clone Hero run whose machine-1 recording ch_machine_tests reads")
+# test_read_tools.cpp reads the same kept run's state log (row R1).
+target_compile_definitions(ch_host_tests PRIVATE CH_KEPT_RUN="${CH_MACHINE_KEPT_RUN}")
 add_executable(ch_machine_tests EXCLUDE_FROM_ALL tools/ch_machine/tests/test_ch_machine.cpp)
 target_include_directories(ch_machine_tests PRIVATE third_party/doctest)
 hydra_doctest_options(ch_machine_tests)
