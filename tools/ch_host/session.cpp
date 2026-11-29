@@ -189,6 +189,7 @@ std::string end_reason_text(EndReason reason) {
         case EndReason::detached: return "detached";
         case EndReason::not_running: return "not running";
         case EndReason::refused_agent: return "refused agent";
+        case EndReason::stopped: return "stopped";
     }
     return "unknown";
 }
@@ -206,11 +207,27 @@ SessionError::SessionError(EndReason reason, const std::string& message, std::op
 
 // ---- run_agent ---------------------------------------------------------------
 
+void RunStop::stop() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        stopped_ = true;
+    }
+    waker_.wake();
+}
+
+bool RunStop::stopped() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return stopped_;
+}
+
 namespace {
 
 struct RunState {
     std::mutex mutex;
-    Waker waker;
+    Waker own_waker;
+    // The waker the run waits on: the caller's RunStop's when it gave one,
+    // so a stop() and an agent message wake the same wait.
+    Waker* waker = &own_waker;
     bool ended = false;
     RunResult result;
     std::FILE* log = nullptr;  // null once closed
@@ -251,7 +268,7 @@ void run_on_message(FridaScript*, const gchar* text, GBytes*, gpointer user_data
             }
         }
     }
-    run->waker.wake();
+    run->waker->wake();
 }
 
 void run_on_detached(FridaSession*, FridaSessionDetachReason reason, FridaCrash*, gpointer user_data) {
@@ -260,14 +277,14 @@ void run_on_detached(FridaSession*, FridaSessionDetachReason reason, FridaCrash*
         std::lock_guard<std::mutex> lock(run->mutex);
         run->finish(EndReason::detached, detached_text(detach_reason_word(reason)));
     }
-    run->waker.wake();
+    run->waker->wake();
 }
 
 }  // namespace
 
 RunResult run_agent(const std::string& agent_path, const AttachTarget& target, const Cap& cap,
                     const OnPayload& on_payload, const std::string& log_path, const nlohmann::json& start,
-                    const OutLine& out) {
+                    const OutLine& out, RunStop* stop) {
     if (const std::optional<std::string> refusal = check_agent(agent_path)) {
         out(*refusal);
         RunResult refused;
@@ -299,6 +316,7 @@ RunResult run_agent(const std::string& agent_path, const AttachTarget& target, c
     run.result.reason = EndReason::cap;
     run.result.cap = cap;
     run.on_payload = &on_payload;
+    if (stop != nullptr) run.waker = &stop->waker();
     gulong detached_handler = 0;
     gulong message_handler = 0;
     FridaScript* script = nullptr;
@@ -315,11 +333,18 @@ RunResult run_agent(const std::string& agent_path, const AttachTarget& target, c
         frida_script_post(script, message.dump().c_str(), nullptr);
         const WaitResult waited = wait_capped(
             cap,
-            [&run] {
+            [&run, stop] {
+                if (stop != nullptr && stop->stopped()) return true;
                 std::lock_guard<std::mutex> lock(run.mutex);
                 return run.ended;
             },
-            &run.waker);
+            run.waker);
+        if (!waited.capped() && stop != nullptr && stop->stopped()) {
+            // Only a run nothing else ended is stopped; finish keeps an
+            // earlier end. It ends before the detach below, as the cap does.
+            std::lock_guard<std::mutex> lock(run.mutex);
+            run.finish(EndReason::stopped);
+        }
         if (waited.capped()) {
             std::size_t seen = 0;
             bool was_cap = false;

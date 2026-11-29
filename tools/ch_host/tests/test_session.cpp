@@ -93,6 +93,64 @@ TEST_CASE("run_agent detaches after the cap") {
     CHECK(line_holds(out.lines[0], "; " + std::to_string(r.payloads.size()) + " message"));
 }
 
+// ---- StopTest ----------------------------------------------------------------
+
+TEST_CASE("run_agent ends at a stop before its cap") {
+    // One real clock sample, which ends no run, so only the stop can end it
+    // before kRunCap. The stop comes from Frida's thread when the sample
+    // arrives, as ch_trace_stop's comes from another thread mid-run.
+    const std::vector<json> first = {recorded("2026-10-28-l2", "clock.jsonl").at(0)};
+    REQUIRE_FALSE(ends_run(first[0]["payload"]).has_value());
+    Child child;
+    const std::string dir = case_folder("stop");
+    const std::string agent = built_agent(dir, "clock", replay_module(first));
+    const std::string log = join_folder(dir, "out.jsonl");
+    RunStop stop;
+    const OnPayload stop_on_sample = [&stop](const json&) -> std::optional<EndReason> {
+        stop.stop();
+        return std::nullopt;
+    };
+    Lines out;
+    const RunResult r =
+        run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, stop_on_sample, log, json::object(), out.sink(), &stop);
+    CHECK(r.reason == EndReason::stopped);
+    CHECK(end_reason_text(r.reason) == "stopped");
+    CHECK_FALSE(r.error.has_value());
+    CHECK(r.payloads == payloads_of(first));
+    CHECK(payloads_of(read_log(log)) == r.payloads);
+    // A stop is not the cap, so no cap line is said.
+    CHECK(out.lines.empty());
+    // Detached: the child is still running.
+    CHECK(WaitForSingleObject(child.process(), 0) == WAIT_TIMEOUT);
+}
+
+TEST_CASE("a stop asked before the run ends it once the agent is loaded") {
+    Child child;
+    const std::string dir = case_folder("stop_first");
+    const std::string agent = built_agent(dir, "clock", replay_module({}));
+    RunStop stop;
+    stop.stop();
+    Lines out;
+    const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run,
+                                  join_folder(dir, "out.jsonl"), json::object(), out.sink(), &stop);
+    CHECK(r.reason == EndReason::stopped);
+    CHECK(out.lines.empty());
+}
+
+TEST_CASE("a run the agent ends keeps its own end when a stop is given") {
+    const std::vector<json> msgs = recorded("2026-10-28-l3", "trace-ew-count.jsonl");
+    Child child;
+    const std::string dir = case_folder("stop_unused");
+    const std::string agent = built_agent(dir, "trace", replay_module(msgs));
+    RunStop stop;
+    Lines out;
+    const RunResult r = run_agent(agent, AttachTarget{"", child.pid()}, kRunCap, ends_run,
+                                  join_folder(dir, "out.jsonl"), json::object(), out.sink(), &stop);
+    CHECK(r.reason == EndReason::done);
+    CHECK(r.payloads == payloads_of(msgs));
+    CHECK_FALSE(stop.stopped());
+}
+
 TEST_CASE("run_agent attaches by process name") {
     Child child;
     const std::string dir = case_folder("by_name");
