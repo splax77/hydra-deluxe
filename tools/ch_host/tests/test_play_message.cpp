@@ -394,8 +394,8 @@ TEST_CASE("the plan lines of the kept run R1 name its declined chords, squeezes 
     for (const json& act : doc["activations"])
         for (const json& q : act["squeezes"]) {
             if (q["needs_no_timing"].get<bool>()) {
-                const std::string short_word = q["kind"] == "SqIn" ? "in" : "out";
-                CHECK(lines[1].find("chord " + q["chord"].dump() + " " + short_word + " (needs no timing)") !=
+                CHECK(lines[1].find("chord " + q["chord"].dump() + " " + q["words"].get<std::string>() +
+                                    " (needs no timing)") !=
                       std::string::npos);
             } else {
                 timed.push_back(q);
@@ -410,16 +410,16 @@ TEST_CASE("the plan lines of the kept run R1 name its declined chords, squeezes 
     }
     // The first timed squeeze, word for word: chord 974 leads the squeeze-out
     // at chord 1041 with an anchor_aim_ms of -0.0, which is not below 0, so
-    // the Python printed it late.
-    CHECK(lines[2] ==
-          "chord 974 pressed 0.0 ms late for the squeeze-out at chord 1041 (end planned 4,393.8 ms, ratio 0.4955 "
+    // the Python printed it late. It is named in the file's `words`.
+    CHECK(lines[2] == "chord 974 pressed 0.0 ms late for the " + timed[0]["words"].get<std::string>() +
+                          " at chord 1041 (end planned 4,393.8 ms, ratio 0.4955 "
           "early, 0.8702 late, anchor room 48.1 ms, squeeze room 64.4 ms)");
 
     // An order line exactly when a chord outside the timed squeeze-outs has
     // two presses or more.
     std::set<int> timed_outs;
     for (const json& q : timed)
-        if (q["kind"] == "SqOut") timed_outs.insert(q["chord"].get<int>());
+        if (q["kind"] != doc["squeeze_in_kind"]) timed_outs.insert(q["chord"].get<int>());
     std::map<int, int> presses_of;
     for (const json& e : doc["presses"]) ++presses_of[e["chord"].get<int>()];
     bool split = false;

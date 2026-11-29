@@ -59,13 +59,24 @@ constexpr BadgeWord kBadgeWords[] = {
     {TimingPart::EarlyFill, "early fill"},
 };
 
+}  // namespace
+
 std::string badge_word(TimingPart part) {
     for (const BadgeWord& w : kBadgeWords)
         if (w.part == part) return w.word;
     throw std::logic_error("activation_badges: no word for this TimingPart");
 }
 
-}  // namespace
+std::vector<std::string> squeeze_badge_words(const Activation& act) {
+    // Activation::badge_timings owns which part each squeeze is, and lists
+    // the squeezes in sqinouts order; every part but the early fill is one.
+    std::vector<std::string> out;
+    for (const ActivationTiming& t : act.badge_timings())
+        if (t.part != TimingPart::EarlyFill) out.push_back(badge_word(t.part));
+    if (out.size() != act.sqinouts.size())
+        throw std::logic_error("squeeze_badge_words: badge_timings lists a different number of squeezes than sqinouts");
+    return out;
+}
 
 std::vector<ActivationBadge> activation_badges(const Activation& act) {
     // The activation says which timings it has, in which order, and which

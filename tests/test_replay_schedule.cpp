@@ -689,6 +689,36 @@ TEST_CASE("schedule: each activation's number is the one a screen shows for its 
     CHECK(seen > 0);
 }
 
+TEST_CASE("schedule: each squeeze carries the word its badge says, and the file the squeeze-in's kind") {
+    // On every corpus squeeze, "words" is the badge's word for its kind: a
+    // squeeze-in reads as the SqueezeIn badge, a squeeze-out as the
+    // SqueezeOut badge. The file's squeeze_in_kind is the kind a squeeze-in
+    // carries, so a reader tells the two apart by it. Fails if the file
+    // writes its own word, or the in and out words swapped.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    const std::string in_kind = SPSqueeze{SqueezeKind::SqIn, 0.0}.type_name();
+    int seen = 0;
+    for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>& acts,
+                                      const PathReplay&, const json& s) {
+        INFO(path);
+        CHECK(s["squeeze_in_kind"].get<std::string>() == in_kind);
+        REQUIRE(s["activations"].size() == acts.size());
+        for (size_t a = 0; a < acts.size(); ++a) {
+            const json& squeezes = s["activations"][a]["squeezes"];
+            REQUIRE(squeezes.size() == acts[a]->sqinouts.size());
+            for (size_t k = 0; k < squeezes.size(); ++k) {
+                INFO("activation " << a << ", squeeze " << k);
+                ++seen;
+                const bool is_in = acts[a]->sqinouts[k].kind == SqueezeKind::SqIn;
+                CHECK((squeezes[k]["kind"] == s["squeeze_in_kind"]) == is_in);
+                CHECK(squeezes[k]["words"].get<std::string>() ==
+                      app::badge_word(is_in ? TimingPart::SqueezeIn : TimingPart::SqueezeOut));
+            }
+        }
+    });
+    CHECK(seen > 0);
+}
+
 TEST_CASE("schedule: no press carries a live re-aim key") {
     // The player plays each press at its aim and re-aims nothing during the
     // run, so no press row carries a read of the end, a read range, a

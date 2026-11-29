@@ -188,6 +188,8 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
                                  std::to_string(kSpActivationBars) + ", so when its meter was ready is not known");
 
     nlohmann::json squeezes = nlohmann::json::array();
+    // The word each squeeze's badge says, so a reader prints the screen's word.
+    const std::vector<std::string> words = app::squeeze_badge_words(act);
     for (size_t k = 0; k < act.sqinouts.size(); ++k) {
         const SPSqueeze& q = act.sqinouts[k];
         const std::optional<int64_t> end = act.squeeze_end_tick(k);
@@ -209,6 +211,7 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 
         nlohmann::json one{{"index", k},
                            {"kind", q.type_name()},
+                           {"words", words.at(k)},
                            {"offset_ms", q.offset()},
                            {"chord_tick", *chord_tick},
                            {"chord", or_null(chords.at(*chord_tick))},
@@ -840,6 +843,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
 
     return nlohmann::json{{"hydra_replay_build", replay_build()},
                           {"constants", constants_json()},
+                          // The `kind` a squeeze-in carries, in the engine's
+                          // spelling, so a reader tells in from out by it.
+                          {"squeeze_in_kind", SPSqueeze{SqueezeKind::SqIn, 0.0}.type_name()},
                           {"activations", act_list},
                           {"chords", chord_list},
                           {"presses", press_list}};

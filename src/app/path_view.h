@@ -264,6 +264,14 @@ ActivationsView build_activations(const Path& path, const HydraRecord& record,
 // No badge here has a tag; build_activations adds them.
 std::vector<ActivationBadge> activation_badges(const Activation& act);
 
+// The word a badge says for one timing part, e.g. "squeeze out".
+std::string badge_word(TimingPart part);
+
+// Each squeeze of `act`, in sqinouts order, in the word its badge says
+// (badge_word of the part Activation::badge_timings gives it), so a tool that
+// names a squeeze names it as the Paths tab does.
+std::vector<std::string> squeeze_badge_words(const Activation& act);
+
 // The longest text one activation badge can hold, for laying out a row that
 // must fit any badge. path_view.cpp says why it is the longest.
 std::string longest_activation_badge();
