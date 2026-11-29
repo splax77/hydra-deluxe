@@ -12,6 +12,7 @@
 #include <set>
 #include <utility>
 
+#include "core/strutil.h"
 #include "core/winstr.h"
 #include "csv_text.h"
 #include "quiet.h"
@@ -107,10 +108,7 @@ std::string ms_text(int64_t ns, const char* format = "%.1f") {
 }
 std::string wall_text(int64_t ns) { return fmt("%.3f", static_cast<double>(ns) / 1e9); }
 std::string shown(double v) { return fmt("%g", v); }
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
+std::string lower(const std::string& s) { return hydra::to_lower_ascii(s); }
 std::string stem(const std::string& name) {
     const auto dot = name.rfind('.');
     return lower(dot == std::string::npos || dot == 0 ? name : name.substr(0, dot));
@@ -278,7 +276,7 @@ int64_t write_of(const ProcessRow& r) { return r.write_bytes; }
 int64_t faults_of(const ProcessRow& r) { return r.hard_faults; }
 
 // The value of the one `key = value` line in [video], empty when there is
-// none. Throws Refused-free text through `problem` when there is more than one.
+// none. With more than one, it is empty and `problem` says how many.
 std::optional<std::string> video_setting(const std::string& text, const std::string& key, std::string& problem) {
     std::vector<std::string> found;
     bool in_section = false;

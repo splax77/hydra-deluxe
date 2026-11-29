@@ -16,6 +16,7 @@
 #include <set>
 #include <stdexcept>
 
+#include "core/strutil.h"
 #include "core/winstr.h"
 
 namespace ch_machine {
@@ -44,10 +45,7 @@ const std::regex kProgram(R"rx(^\s*("[^"]*"|\S+))rx");
 const std::regex kWorktree(R"rx([A-Za-z]:[\\/][^"\s]*?[\\/]worktrees[\\/][^\\/"\s]+)rx");
 const std::regex kAnyPath(R"rx([A-Za-z]:[\\/][^"\s]+)rx");
 
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
+std::string lower(const std::string& s) { return hydra::to_lower_ascii(s); }
 
 // A name without its last extension, as os.path.splitext leaves it.
 std::string stem(const std::string& name) {

@@ -324,9 +324,10 @@ TEST_CASE("every run_limits entry names its source") {
     const RunLimits limits = RunLimits::beside_exe();
     const nlohmann::json file = nlohmann::json::parse(hydra::read_file_text(limits.path()));
     REQUIRE(file["limits"].is_object());
-    for (const auto& [name, entry] : file["limits"].items()) {
+    for (const auto& item : file["limits"].items()) {
+        const std::string name = item.key();
         INFO(name);
-        if (entry["value"].is_array())
+        if (item.value()["value"].is_array())
             CHECK_NOTHROW(limits.names(name));
         else
             CHECK_NOTHROW(limits.number(name));

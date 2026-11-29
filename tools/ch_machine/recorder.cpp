@@ -20,6 +20,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "csv_text.h"
 #include "run_limits.h"
@@ -393,6 +394,10 @@ double own_process_time_s() {
     return static_cast<double>(ticks(kernel) + ticks(user)) / 1e7;
 }
 
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
 // Sleeps on a high-resolution timer, the one that wakes on time at the
 // recorder's rate.
 class Sleeper {
@@ -659,7 +664,7 @@ int record_command(const std::vector<std::string>& args) {
             if (!parse_unsigned(v, 16, o.clock_offset)) throw std::invalid_argument(a + ": " + v + " is not hex");
             o.has_clock_offset = true;
         } else {
-            throw std::invalid_argument("unknown option " + a);
+            throw std::invalid_argument(hydra::unknown_option_line(a));
         }
     }
     if (!has_out || !has_parent) throw std::invalid_argument("give --out and --parent");
