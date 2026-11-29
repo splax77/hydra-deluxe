@@ -81,13 +81,13 @@ std::vector<std::string> RecorderLink::start(const std::string& recorder_exe, co
     do {
         ++count_;
         folder = hydra::join_folder(session_dir, kFolderPrefix + std::to_string(count_));
-    } while (hydra::file_exists_utf8(folder) || hydra::is_directory_utf8(folder));
+    } while (hydra::file_exists_utf8(folder));  // true for a folder as well as a file
 
     char offset[32];
     std::snprintf(offset, sizeof offset, "%#llx", static_cast<unsigned long long>(clock_offset));
-    const std::vector<std::wstring> args = {
-        L"record", L"--out", hydra::utf8_to_wide(folder), L"--parent", std::to_wstring(worker_pid),
-        L"--run-cap-s", hydra::utf8_to_wide(number(run_cap_s)), L"--clock-offset", hydra::utf8_to_wide(offset)};
+    const std::vector<std::wstring> args = hydra::wide_arguments(
+        {"record", "--out", folder, "--parent", std::to_string(worker_pid), "--run-cap-s", number(run_cap_s),
+         "--clock-offset", offset});
 
     HANDLE read_end = nullptr, write_end = nullptr, log = INVALID_HANDLE_VALUE;
     try {
@@ -105,7 +105,7 @@ std::vector<std::string> RecorderLink::start(const std::string& recorder_exe, co
         if (log == INVALID_HANDLE_VALUE)
             throw std::runtime_error("could not create the log (error " + std::to_string(GetLastError()) + ")");
         hydra::app::ChildStdio stdio{read_end, log, log};
-        process_ = hydra::app::start_child_process(hydra::utf8_to_wide(recorder_exe), args, &stdio);
+        process_ = hydra::app::start_child_process(hydra::win32_path(recorder_exe), args, &stdio);
     } catch (const std::exception& e) {
         for (HANDLE h : {read_end, write_end})
             if (h) CloseHandle(h);
