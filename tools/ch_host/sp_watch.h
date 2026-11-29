@@ -21,30 +21,47 @@
 
 namespace ch_host::sp {
 
-// One watch row. Each field carries the CSV column it is written under; the
-// width in the name is the width GameMemory::sp_read reads.
+// One watch row: every column the Python's watch wrote (WATCH_COLUMNS in
+// tools/ch_probe/experiments/overlay_logs.py). Each field carries the CSV
+// column it is written under; the width in the name is the width
+// GameMemory::sp_read reads.
 struct WatchRow {
     double wall_s = 0;              // wall_s: when the row was read
     double clock_s = 0;             // clock_s
     std::uint32_t score = 0;        // score
+    std::uint32_t amount_u32 = 0;   // sp_amount_u32
     std::uint64_t amount = 0;       // sp_amount_u64
+    std::uint32_t max_u32 = 0;      // sp_max_u32
     std::uint64_t max = 0;          // sp_max_u64
     // sp_half_u64: the game's own half of the meter. Watch files written
     // before the field was read lack the column, and load with none here.
     std::optional<std::uint64_t> half;
     std::uint32_t active = 0;       // sp_active_byte
-    std::uint32_t multiplier = 0;   // sp_mult_byte
+    std::uint32_t active_u32 = 0;   // sp_active_u32
+    std::uint32_t mult_byte = 0;    // sp_mult_byte
+    std::uint32_t multiplier = 0;   // sp_mult_u32, the width the Python's lines print
     double end_s = 0;               // sp_end_s
     std::uint32_t overflow = 0;     // sp_overflow_u32
+    double round_start_s = 0;       // round_start_s
+    // audio_s, raw_s and corr_s: the clock object's fields, NaN when the walk
+    // to it found nothing. Watch files written before they were read lack
+    // the columns, and load as NaN here.
+    double audio_s = 0;
+    double raw_s = 0;
+    double corr_s = 0;
 };
 
 // The columns the watch writes, in order, and load_watch_rows reads.
 const std::vector<std::string>& watch_columns();
 
+// The watch file's header line, without the line end.
+std::string watch_header();
+
 // A read as a row at wall time `wall_s`.
 WatchRow row_of(double wall_s, const SpRead& read);
 
-// Whether two rows hold the same fields apart from the wall time: the watch
+// Whether two rows would write the same CSV cells apart from the wall time,
+// as sp_watch.logged_values compared them (so a NaN equals itself): the watch
 // writes a new row only when this is false.
 bool same_fields(const WatchRow& a, const WatchRow& b);
 
@@ -52,8 +69,8 @@ bool same_fields(const WatchRow& a, const WatchRow& b);
 std::string csv_line(const WatchRow& row);
 
 // A watch CSV's rows. Throws std::runtime_error naming the file when it
-// cannot be read, lacks a column other than sp_half_u64, or a cell is not a
-// number.
+// cannot be read, lacks a column other than sp_half_u64 and the three clock
+// object columns, or a cell is not a number.
 std::vector<WatchRow> load_watch_rows(const std::string& path);
 
 // Whether the row's meter has reached the game's own half, the comparison the

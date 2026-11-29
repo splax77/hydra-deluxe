@@ -1,12 +1,15 @@
 #include "game_memory.h"
 
 #include "core/winstr.h"
+#include "json.hpp"
+#include "play_message.h"
 #include "run_limits.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -48,6 +51,7 @@ FieldOffsets FieldOffsets::load(const std::string& table_path, const std::string
     std::ifstream in(hydra::os_path(std::filesystem::u8path(table_path)), std::ios::binary);
     if (!in) throw GameMemoryError("cannot read the facts table " + table_path);
     FieldOffsets result;
+    result.build_ = build;
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -72,6 +76,50 @@ std::uint64_t FieldOffsets::at(const std::string& name) const {
     auto it = offsets_.find(name);
     if (it == offsets_.end()) throw GameMemoryError("the facts table names no field " + name);
     return it->second;
+}
+
+SpRead::SpRead()
+    : audio_s(std::numeric_limits<double>::quiet_NaN()),
+      raw_s(std::numeric_limits<double>::quiet_NaN()),
+      corr_s(std::numeric_limits<double>::quiet_NaN()) {}
+
+WindowConstantRvas window_constant_rvas(const std::string& kit_facts_path, const std::string& build) {
+    constexpr const char* kFact = "ENGINE_WINDOW_CONSTANTS";
+    nlohmann::json facts;
+    try {
+        facts = read_json(kit_facts_path);
+    } catch (const std::exception& e) {
+        throw GameMemoryError(std::string("the engine search needs the window constants: ") + e.what());
+    }
+    const nlohmann::json* by_build = nullptr;
+    if (facts.contains("facts") && facts["facts"].contains(kFact) && facts["facts"][kFact].contains("value"))
+        by_build = &facts["facts"][kFact]["value"];
+    if (by_build == nullptr || !by_build->is_object() || !by_build->contains(build)) {
+        throw GameMemoryError(std::string("the engine search needs the window constants' RVAs, and ") +
+                              kit_facts_path + " has no " + kFact + " entry for build " + build);
+    }
+    const nlohmann::json& entry = (*by_build)[build];
+    auto rva = [&](const char* name) -> std::uint64_t {
+        if (!entry.contains(name) || !entry[name].contains("rva") || !entry[name]["rva"].is_string())
+            throw GameMemoryError(std::string(kFact) + " for build " + build + " in " + kit_facts_path +
+                                  " has no rva for " + name);
+        const std::string text = entry[name]["rva"].get<std::string>();
+        try {
+            std::size_t used = 0;
+            const std::uint64_t v = std::stoull(text, &used, 0);
+            if (used != text.size()) throw std::invalid_argument(text);
+            return v;
+        } catch (const std::exception&) {
+            throw GameMemoryError(std::string(kFact) + " for build " + build + ": the rva of " + name + " is " +
+                                  text + ", not a number");
+        }
+    };
+    WindowConstantRvas r;
+    r.normal_back = rva("RVA_CONST_NORMAL_BACK");
+    r.normal_front = rva("RVA_CONST_NORMAL_FRONT");
+    r.precision_back = rva("RVA_CONST_PRECISION_BACK");
+    r.precision_front = rva("RVA_CONST_PRECISION_FRONT");
+    return r;
 }
 
 GameMemory::GameMemory(const std::string& process_name, FieldOffsets offsets) : offsets_(std::move(offsets)) {
@@ -139,25 +187,10 @@ std::uint64_t GameMemory::find_engine(const Cap& search_cap) {
                               " bytes; the scan matches one contiguous run and cannot search this layout");
     }
 
-    // The window constants' RVAs in GameAssembly.dll, by their names in
-    // tools/ch_probe/constants.py: normal mode, and the precision pair in
-    // both orders, because the precision labels are not confirmed live
-    // (engine_finder.all_patterns).
-    const char* const kConstNames[4] = {"RVA_CONST_NORMAL_BACK", "RVA_CONST_NORMAL_FRONT", "RVA_CONST_PRECISION_BACK",
-                                        "RVA_CONST_PRECISION_FRONT"};
-    std::uint64_t rvas[4] = {};
-    std::string missing;
-    for (int i = 0; i < 4; ++i) {
-        try {
-            rvas[i] = offsets_.at(kConstNames[i]);
-        } catch (const GameMemoryError&) {
-            missing += (missing.empty() ? "" : ", ") + std::string(kConstNames[i]);
-        }
-    }
-    if (!missing.empty()) {
-        throw GameMemoryError("the engine search needs the window constants' RVAs, and the facts table names none of " +
-                              missing + "; they are in tools/ch_probe/constants.py only");
-    }
+    // The window constants' RVAs in GameAssembly.dll for this build: normal
+    // mode, and the precision pair in both orders, because the precision
+    // labels are not confirmed live (engine_finder.all_patterns).
+    const WindowConstantRvas rvas = window_constant_rvas(kit_facts_path(), offsets_.build());
 
     // The module the RVAs are offsets into (constants.py's MODULE_NAME).
     const DWORD pid = GetProcessId(static_cast<HANDLE>(process_));
@@ -180,9 +213,9 @@ std::uint64_t GameMemory::find_engine(const Cap& search_cap) {
         read_bytes(module_base + rva, bytes.data(), bytes.size());
         return bytes;
     };
-    const std::string p1 = raw(rvas[2]);
-    const std::string p2 = raw(rvas[3]);
-    const std::string patterns[3] = {raw(rvas[0]) + raw(rvas[1]), p1 + p2, p2 + p1};
+    const std::string p1 = raw(rvas.precision_back);
+    const std::string p2 = raw(rvas.precision_front);
+    const std::string patterns[3] = {raw(rvas.normal_back) + raw(rvas.normal_front), p1 + p2, p2 + p1};
 
     auto read_double = [&](std::uint64_t address, double* out) {
         SIZE_T got = 0;
@@ -273,18 +306,109 @@ T GameMemory::field(const char* name) const {
     return value;
 }
 
+namespace {
+
+// A block of bytes read in one go, and the fields decoded from it by offset.
+struct Block {
+    std::vector<unsigned char> bytes;
+    template <class T>
+    T at(std::uint64_t offset) const {
+        T value{};
+        std::memcpy(&value, bytes.data() + offset, sizeof(value));
+        return value;
+    }
+};
+
+// The bytes from 0 to the end of the furthest of `fields` (offset, width).
+std::size_t block_size(std::initializer_list<std::pair<std::uint64_t, std::size_t>> fields) {
+    std::uint64_t last = 0;
+    for (const auto& [offset, width] : fields) last = std::max<std::uint64_t>(last, offset + width);
+    return static_cast<std::size_t>(last);
+}
+
+}  // namespace
+
+// Ported from EngineModel.snapshot and decode_snapshot in
+// tools/ch_probe/engine.py: every watched engine field from one read of the
+// object, so the values belong to the same frame, then the clock object's
+// fields from the walk clock_block makes.
 SpRead GameMemory::sp_read() const {
+    if (!engine_) throw GameMemoryError("no engine found yet; the engine search runs first");
+    const std::uint64_t clock_at = offsets_.at("OFF_SONG_CLOCK");
+    const std::uint64_t score_at = offsets_.at("OFF_SCORE");
+    const std::uint64_t round_start_at = offsets_.at("OFF_ROUND_START");
+    const std::uint64_t flags_at = offsets_.at("OFF_FLAGS");
+    const std::uint64_t amount_at = offsets_.at("OFF_SP_AMOUNT");
+    const std::uint64_t max_at = offsets_.at("OFF_SP_MAX");
+    const std::uint64_t half_at = offsets_.at("OFF_SP_HALF");
+    const std::uint64_t active_at = offsets_.at("OFF_SP_ACTIVE");
+    const std::uint64_t mult_at = offsets_.at("OFF_SP_MULTIPLIER");
+    const std::uint64_t end_at = offsets_.at("OFF_SP_END_TIME");
+    const std::uint64_t overflow_at = offsets_.at("OFF_SP_OVERFLOW");
+    const std::uint64_t listener_at = offsets_.at("OFF_ENGINE_LISTENER");
+
+    Block engine;
+    engine.bytes.resize(block_size({{clock_at, sizeof(double)},
+                                    {score_at, sizeof(std::uint32_t)},
+                                    {round_start_at, sizeof(double)},
+                                    {flags_at, sizeof(std::uint32_t)},
+                                    {amount_at, sizeof(std::uint64_t)},
+                                    {max_at, sizeof(std::uint64_t)},
+                                    {half_at, sizeof(std::uint64_t)},
+                                    {active_at, sizeof(std::uint32_t)},
+                                    {mult_at, sizeof(std::uint32_t)},
+                                    {end_at, sizeof(double)},
+                                    {overflow_at, sizeof(std::uint32_t)},
+                                    {listener_at, sizeof(std::uint64_t)}}));
+    read_bytes(*engine_, engine.bytes.data(), engine.bytes.size());
+
     SpRead r;
-    r.clock_s = field<double>("OFF_SONG_CLOCK");
-    r.score = field<std::uint32_t>("OFF_SCORE");
-    r.flags = field<std::uint32_t>("OFF_FLAGS");
-    r.sp_amount = field<std::uint64_t>("OFF_SP_AMOUNT");
-    r.sp_max = field<std::uint64_t>("OFF_SP_MAX");
-    r.sp_half = field<std::uint64_t>("OFF_SP_HALF");
-    r.sp_active = field<std::uint8_t>("OFF_SP_ACTIVE");
-    r.sp_multiplier = field<std::uint8_t>("OFF_SP_MULTIPLIER");
-    r.sp_end_time_s = field<double>("OFF_SP_END_TIME");
-    r.sp_overflow = field<std::uint32_t>("OFF_SP_OVERFLOW");
+    r.clock_s = engine.at<double>(clock_at);
+    r.score = engine.at<std::uint32_t>(score_at);
+    r.round_start_s = engine.at<double>(round_start_at);
+    r.flags = engine.at<std::uint32_t>(flags_at);
+    r.sp_amount_u32 = engine.at<std::uint32_t>(amount_at);
+    r.sp_amount_u64 = engine.at<std::uint64_t>(amount_at);
+    r.sp_max_u32 = engine.at<std::uint32_t>(max_at);
+    r.sp_max_u64 = engine.at<std::uint64_t>(max_at);
+    r.sp_half_u64 = engine.at<std::uint64_t>(half_at);
+    r.sp_active_byte = engine.at<std::uint8_t>(active_at);
+    r.sp_active_u32 = engine.at<std::uint32_t>(active_at);
+    r.sp_mult_byte = engine.at<std::uint8_t>(mult_at);
+    r.sp_mult_u32 = engine.at<std::uint32_t>(mult_at);
+    r.sp_end_s = engine.at<double>(end_at);
+    r.sp_overflow_u32 = engine.at<std::uint32_t>(overflow_at);
+
+    // The walk on docs/clone-hero/03-timing.md, TM-47: the engine's listener
+    // (the drums player), its BasePlayer.gameManager, that manager's
+    // GameManager.sync (the clock object, class #707). Walked on every read,
+    // so a clock the game replaces is never read stale. A null pointer or a
+    // failed read leaves the three fields NaN, as clock_block did; a name the
+    // facts table lacks still refuses, as every other field does.
+    const std::uint64_t player_manager = offsets_.at("BasePlayer.gameManager");
+    const std::uint64_t manager_clock = offsets_.at("GameManager.sync");
+    const std::uint64_t corr_at = offsets_.at("#707+0x18");
+    const std::uint64_t audio_at = offsets_.at("#707+0x20");
+    const std::uint64_t raw_at = offsets_.at("#707+0x38");
+    try {
+        const std::uint64_t player = engine.at<std::uint64_t>(listener_at);
+        if (player == 0) return r;
+        std::uint64_t manager = 0;
+        read_bytes(player + player_manager, &manager, sizeof(manager));
+        if (manager == 0) return r;
+        std::uint64_t clock_object = 0;
+        read_bytes(manager + manager_clock, &clock_object, sizeof(clock_object));
+        if (clock_object == 0) return r;
+        Block block;
+        block.bytes.resize(
+            block_size({{corr_at, sizeof(float)}, {audio_at, sizeof(double)}, {raw_at, sizeof(double)}}));
+        read_bytes(clock_object, block.bytes.data(), block.bytes.size());
+        r.audio_s = block.at<double>(audio_at);
+        r.raw_s = block.at<double>(raw_at);
+        r.corr_s = static_cast<double>(block.at<float>(corr_at));
+    } catch (const GameMemoryError&) {
+        // The watch goes on without the clock object's fields.
+    }
     return r;
 }
 
