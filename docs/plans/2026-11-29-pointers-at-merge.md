@@ -68,6 +68,8 @@ One question is the user's. The user's rule said the gate would refuse "while th
 
 1. **Which breaks stop a merge?** (a) Only the breaks the merge adds (recommended). Breaks already on main are reported at session start, as now. Example: today's merge, which rewrote line 11 of `docs/agents/clone-hero-mcp.md` and deleted the file two lines of that page name, is refused. A later merge that touches no page is allowed, even though main still holds that page's other breaks. (b) Any break in the merged tree. Example: the same later merge that touches no page is refused too. With (b), every merge by every session is refused until main is clean. Main can also go bad with no commit at all: a page that names a branch stops being fine when that branch is deleted, and a page that names a hook file breaks when the hooks repo removes it. Under (b) either one would then block every session's merges.
 
+**Answered.** The user chose (a), 2026-11-29, typed: "only new breaks".
+
 ## Out of scope, for the user to approve
 
 - **Merges in the hooks repo.** A hooks merge that deletes a hook file can break a Hydra page that names it. This plan checks moves of Hydra's main only.
