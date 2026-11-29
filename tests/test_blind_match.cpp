@@ -110,6 +110,14 @@ TEST_CASE("blind match end to end: the records joined to the base's copy are the
             continue;
         }
         CHECK(copy_holds(m.test_file, m.test_name, m.test_lines));
+        // The test is one the record's own title names, not just any test of that file.
+        {
+            const TitleNames& named = m.record->names;
+            const auto has = [&](const std::vector<std::string>& v) {
+                return std::find(v.begin(), v.end(), m.test_name) != v.end();
+            };
+            CHECK((has(named.names) || has(named.tail_names)));
+        }
         const bool same = std::find(m.test_lines.begin(), m.test_lines.end(), m.record->place.line) !=
                           m.test_lines.end();
         CHECK(m.match == std::string(same ? kSamePlace : kMoved));
