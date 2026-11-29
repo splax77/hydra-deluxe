@@ -22,6 +22,8 @@
 #include <string>
 #include <vector>
 
+#include "pointers/judge.h"  // Commit
+
 namespace pointers {
 
 // One page the checker reads.
@@ -39,14 +41,20 @@ struct Page {
     // ruling keeps the user's words as typed, so a pointer inside its quotes
     // is not checked.
     bool ruling = false;
+    // The page's path in the commit it is read from, "/" between its parts;
+    // empty when its text is read from disk.
+    std::string stored;
 };
 
 // Every page read, in order: CLAUDE.md at the repo root, then each .md page
 // under docs/agents/ (a folder's own pages by name, then each subfolder by
 // name), then each .md file at the top of `memory`. The memory folder is read
 // at its top only: its archive subfolder holds retired notes, which name
-// retired things on purpose. A page that is not there is left out.
-std::vector<Page> documents(const std::string& repo_root, const std::string& memory);
+// retired things on purpose. A page that is not there is left out. With
+// `commit`, the repo's pages are the ones that commit holds; the memory notes
+// are read from disk either way, since no commit holds them.
+std::vector<Page> documents(const std::string& repo_root, const std::string& memory,
+                            const Commit* commit = nullptr);
 
 // The names git knows that are not files, so a page that writes one is not
 // pointing at a file: every local and remote-tracking branch of both repos,
@@ -64,6 +72,10 @@ struct Findings {
     int checked = 0;
     // Each line that cites a handoff, as pointers::cite_line prints it.
     std::vector<std::string> cites;
+    // For each line of `broken`, in its order, the same finding with its line
+    // number left out ("<shown>: <pointer> (<why>)"), so the findings of two
+    // commits compare when a page's lines shift.
+    std::vector<std::string> keys;
 
     bool clean() const { return broken.empty() && cites.empty(); }
 };
@@ -73,13 +85,22 @@ struct Findings {
 // starts "Sessions:", the line a memory note ends with, which names session
 // cards by their card names (CLAUDE.md, "Past sessions"); and, on a rulings
 // page, one inside quotes. A
-// pointer whose own line gives a git show that opens is not broken. Throws
-// precheck::GitError when git fails and std::runtime_error when a page does
-// not open.
-Findings check(const std::string& repo_root, const std::string& memory, const std::string& gates);
+// pointer whose own line gives a git show that opens is not broken. With
+// `rev`, the repo's pages, its files and the handoff scan are read from that
+// commit (Places::commit, pointers/judge.h, says what still comes from disk).
+// Throws precheck::GitError when git fails or `rev` is no commit, and
+// std::runtime_error when a page does not open.
+Findings check(const std::string& repo_root, const std::string& memory, const std::string& gates,
+               const std::string& rev = "");
 
 // "pointers: <n> checked, <n> broken; handoff cites: <n>".
 std::string summary(const Findings& f);
+
+// The broken lines of `now` that `before` does not account for: a finding
+// counts as added when `now` holds more copies of its key than `before` does,
+// and the copies past `before`'s count are the ones given, in `now`'s order.
+// Handoff cites are not compared.
+std::vector<std::string> added_breaks(const Findings& before, const Findings& now);
 
 // The memory notes folder and the hooks repo's gates folder on this machine
 // (docs/agents/this-machine.md names the gates folder; the memory folder is
@@ -97,14 +118,23 @@ struct Outcome {
 
 // The command line, without the program's own name:
 //
-//     hydra_pointers [--memory <folder>] [--gates <folder>] [--repo <root>] [--session-start]
+//     hydra_pointers [--memory <folder>] [--gates <folder>] [--repo <root>]
+//                    [--rev <commit> [--since <commit>]] [--session-start]
 //
 // By hand it prints each broken line and each cite, then the summary line,
 // and exits 0 when nothing is broken and nothing cites a handoff, 1 otherwise,
 // and 2 on a bad argument (a usage line and the reason go to stderr). When
-// the check itself fails (git or a page will not open) it says why on stderr,
-// prints no summary, and exits 1, since it cannot say the pages are sound.
-// --repo defaults to the git work tree holding `exe_folder`.
+// the check itself fails (git or a page will not open, or --rev or --since
+// is no commit) it says why on stderr, prints no summary, and exits 1, since
+// it cannot say the pages are sound. --repo defaults to the git work tree
+// holding `exe_folder`.
+//
+// --rev checks that commit of the --repo repo instead of its work tree, as
+// check() says. With --since as well it checks both commits and prints only
+// added_breaks(), then the line "pointers: <n> added since <since>; <rev's
+// summary>"; it exits 1 when a break was added and 0 otherwise, whatever the
+// handoff cites. --since without --rev, and either with --session-start, is a
+// bad argument.
 //
 // With --session-start (the SessionStart hook's form) it always exits 0. It
 // prints nothing when all is well; a hook reply holding the broken lines,

@@ -23,6 +23,7 @@
 // need only hydra_platform.
 #pragma once
 
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -32,6 +33,21 @@
 
 namespace pointers {
 
+// One commit of the Hydra repo, read once, for a check that reads a commit
+// instead of the work tree's disk.
+struct Commit {
+    // The commit's full hash.
+    std::string hash;
+    // Every file the commit holds, below the repo root, "/" between its parts
+    // and spelled as git stores it; and every folder above one of them.
+    std::set<std::string> files;
+    std::set<std::string> folders;
+};
+
+// The commit `name` means in the repo at `repo_root`, with its files. Throws
+// precheck::GitError when `name` is no commit or git fails.
+Commit read_commit(const std::string& repo_root, const std::string& name);
+
 // The folders a pointer is read against.
 struct Places {
     // The Hydra repo's work tree, as the caller names it.
@@ -39,6 +55,13 @@ struct Places {
     // The hooks repo's gates folder. Its parent folder is the hooks repo's
     // root, and the "hooks" folder beside it is the retired hook folder.
     std::string gates;
+    // When set, a path inside the Hydra repo exists when this commit holds it,
+    // as written, instead of when the disk does; the hint list is this
+    // commit's files and CMakeLists.txt is read from it. A path git ignores
+    // cannot be in a commit, so one that is on the disk of `repo_root` is
+    // still judged by that disk. Paths outside the repo are always read from
+    // disk.
+    std::optional<Commit> commit;
 };
 
 // Whether `rel`, a path below `root` with "/" or "\" between its parts, is
@@ -78,6 +101,12 @@ public:
     const std::string& hooks_root() const { return hooks_root_; }
 
 private:
+    // Whether `full`, reached from `root`, leads to a file or folder as
+    // written: from the commit when places_.commit says so, else from disk.
+    bool leads(const std::filesystem::path& root, const std::filesystem::path& full);
+    // Whether `rel`, a path below the repo root with "/" between its parts,
+    // is or sits below a path git ignores that is on the repo's disk.
+    bool ignored_on_disk(const std::string& rel);
     // The live file `full` is fine, or "retired" when it sits in the retired
     // hook folder.
     std::optional<std::string> live(const std::string& full) const;
@@ -97,6 +126,9 @@ private:
     std::optional<std::vector<std::pair<std::string, std::string>>> index_;
     std::optional<std::set<std::string>> old_names_;
     std::optional<std::set<std::string>> built_programs_;
+    // The ignored paths on the repo's disk, as git lists them: a folder ends
+    // with "/". Read once, and only when a commit is read.
+    std::optional<std::vector<std::string>> ignored_;
     // (repo root, "<commit>:<path>") -> whether it opens.
     std::map<std::pair<std::string, std::string>, bool> opens_;
 };

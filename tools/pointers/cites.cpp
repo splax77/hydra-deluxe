@@ -104,14 +104,19 @@ std::string cite_line(const std::string& shown, int line, const std::string& pat
 }
 
 std::vector<std::string> handoff_cites(const std::string& repo_root,
-                                       const std::vector<std::pair<std::string, std::string>>& outside_pages) {
+                                       const std::vector<std::pair<std::string, std::string>>& outside_pages,
+                                       const std::string& rev) {
     std::vector<std::string> cites;
     // git grep finds the lines that hold the folder's name, and handoff_paths
     // alone decides which of them name a dated handoff. -z keeps each file's
-    // name as stored and puts a NUL after it and after the line number.
+    // name as stored and puts a NUL after it and after the line number. In a
+    // commit, git grep writes each name after "<rev>:", which is taken off.
     const std::string handoffs_folder = std::string(kDocsPart) + "/" + kHandoffsPart + "/";
-    precheck::ChildProcess git({"git", "-C", repo_root, "grep", "-z", "-n", "-I", "-F", "-e", kHandoffsPart, "--",
-                                ".", ":!" + handoffs_folder});
+    std::vector<std::string> args = {"git", "-C", repo_root, "grep", "-z", "-n", "-I", "-F", "-e", kHandoffsPart};
+    if (!rev.empty()) args.push_back(rev);
+    for (const std::string& a : {std::string("--"), std::string("."), ":!" + handoffs_folder}) args.push_back(a);
+    const std::string rev_prefix = rev.empty() ? "" : rev + ":";
+    precheck::ChildProcess git(args);
     git.close_stdin();
     const std::string out = git.read_all();
     std::string err;
@@ -123,7 +128,9 @@ std::vector<std::string> handoff_cites(const std::string& repo_root,
         if (name_end == std::string::npos) continue;
         const size_t number_end = hit.find('\0', name_end + 1);
         if (number_end == std::string::npos) continue;
-        const std::string shown = hit.substr(0, name_end);
+        std::string shown = hit.substr(0, name_end);
+        if (!rev_prefix.empty() && shown.compare(0, rev_prefix.size(), rev_prefix) == 0)
+            shown = shown.substr(rev_prefix.size());
         const int n = std::stoi(hit.substr(name_end + 1, number_end - name_end - 1));
         const bool quoting = quotes_people(shown);
         for (const std::string& path : handoff_paths(hit.substr(number_end + 1), quoting))
