@@ -716,6 +716,24 @@ ReadyChordSchedule ready_chord_schedule(double own_ms) {
     return out;
 }
 
+// Checks that the schedule `w` calls its activation's fill an early fill
+// (e_critical, no early hit needed), and that every press on its ready chord
+// is an early_fill press banded to `deadline_ms` with an aim set. Returns those
+// presses, so each case checks its own aim.
+std::vector<json> early_fill_presses(const ReadyChordSchedule& w, double deadline_ms) {
+    const json& ef = w.s["activations"][0]["early_fill"];
+    CHECK(ef["e_critical"].get<bool>());
+    CHECK_FALSE(ef["needs_early_hit"].get<bool>());
+    std::vector<json> on = presses_on(w.s, ready_index(w.s, 0));
+    REQUIRE_FALSE(on.empty());
+    for (const json& p : on) {
+        CHECK(p["rule"].get<std::string>() == "early_fill");
+        CHECK(p["band"]["to_ms"].get<double>() == doctest::Approx(deadline_ms).epsilon(1e-12));
+        REQUIRE_FALSE(p["aim_ms"].is_null());
+    }
+    return on;
+}
+
 }  // namespace
 
 TEST_CASE("schedule: an early fill with less spare than the margin is pressed the margin before its deadline") {
@@ -731,15 +749,7 @@ TEST_CASE("schedule: an early fill with less spare than the margin is pressed th
     REQUIRE(own < schedule::kDefaultMarginMs);
     const double deadline = w.chord_ms + own;
     REQUIRE(deadline < last_judge_ms(w.chord_ms, w.side_ms));  // the deadline ends the band, not the window
-    const json& ef = w.s["activations"][0]["early_fill"];
-    CHECK(ef["e_critical"].get<bool>());
-    CHECK_FALSE(ef["needs_early_hit"].get<bool>());
-    const std::vector<json> on = presses_on(w.s, ready_index(w.s, 0));
-    REQUIRE_FALSE(on.empty());
-    for (const json& p : on) {
-        CHECK(p["rule"].get<std::string>() == "early_fill");
-        CHECK(p["band"]["to_ms"].get<double>() == doctest::Approx(deadline).epsilon(1e-12));
-        REQUIRE_FALSE(p["aim_ms"].is_null());
+    for (const json& p : early_fill_presses(w, deadline)) {
         CHECK(w.chord_ms + p["aim_ms"].get<double>() ==
               doctest::Approx(deadline - schedule::kDefaultMarginMs).epsilon(1e-12));
         CHECK(p["aim_ms"].get<double>() < 0.0);
@@ -758,17 +768,7 @@ TEST_CASE("schedule: an early fill with more spare than the margin is pressed on
     REQUIRE(own > schedule::kDefaultMarginMs);
     const double deadline = w.chord_ms + own;
     REQUIRE(deadline < last_judge_ms(w.chord_ms, w.side_ms));
-    const json& ef = w.s["activations"][0]["early_fill"];
-    CHECK(ef["e_critical"].get<bool>());
-    CHECK_FALSE(ef["needs_early_hit"].get<bool>());
-    const std::vector<json> on = presses_on(w.s, ready_index(w.s, 0));
-    REQUIRE_FALSE(on.empty());
-    for (const json& p : on) {
-        CHECK(p["rule"].get<std::string>() == "early_fill");
-        CHECK(p["band"]["to_ms"].get<double>() == doctest::Approx(deadline).epsilon(1e-12));
-        REQUIRE_FALSE(p["aim_ms"].is_null());
-        CHECK(p["aim_ms"].get<double>() == 0.0);
-    }
+    for (const json& p : early_fill_presses(w, deadline)) CHECK(p["aim_ms"].get<double>() == 0.0);
 }
 
 TEST_CASE("schedule: a fill outside the early-fill window gets no early_fill press") {
