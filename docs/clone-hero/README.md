@@ -133,7 +133,7 @@ Each page opens with three lines: what the page covers, which build it describes
 
 Each game fact has one home. Method addresses and field offsets that the tools use live in `tools/ch_probe/constants.py` (removed; `git show b205e16ed:tools/ch_probe/constants.py`); everything else lives in the game's dumps, outside the repo. A page's copy of a fact is checked against the facts table for its build, which holds only the facts the pages cite.
 
-What each kind of fact looks like on a page, and how it is checked. A page writes each one in backticks; the examples sit in a code block here only so dump_facts.py does not read them as facts this page cites.
+What each kind of fact looks like on a page, and how it is checked. A page writes each one in backticks; the examples sit in a code block here only so `ch_facts table` does not read them as facts this page cites.
 
 ```
 GameManager.songTime    a method or field of a readable class, checked by name
