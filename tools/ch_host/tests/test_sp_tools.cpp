@@ -5,6 +5,7 @@
 // input is made up except the clock reads StoppedCheck is fed.
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -100,6 +101,16 @@ TEST_CASE("a gap counts only when it is longer than the threshold") {
     CHECK(sp::gap_line(rows, 0, std::nullopt).find("(song length not known: every row counted)") != std::string::npos);
 }
 
+TEST_CASE("the host's watch writes the header the Python's watch wrote") {
+    REQUIRE_MESSAGE(hydra::file_exists_utf8(kWatchR1), "the kept run R1's watch is not on this machine: " << kWatchR1);
+    std::ifstream in(hydra::os_path(fs::u8path(kWatchR1)), std::ios::binary);
+    REQUIRE(in);
+    std::string kept;
+    REQUIRE(std::getline(in, kept));
+    if (!kept.empty() && kept.back() == '\r') kept.pop_back();
+    CHECK(sp::watch_header() == kept);
+}
+
 TEST_CASE("the watch's CSV reads back as the rows it wrote") {
     const std::vector<sp::WatchRow> rows = rows_r1();
     const fs::path dir = fs::temp_directory_path() / "ch_host_sp_tools";
@@ -108,9 +119,7 @@ TEST_CASE("the watch's CSV reads back as the rows it wrote") {
     {
         std::FILE* f = hydra::fopen_utf8(path, L"wb");
         REQUIRE(f != nullptr);
-        std::string header;
-        for (const std::string& c : sp::watch_columns()) header += (header.empty() ? "" : ",") + c;
-        std::fputs((header + "\n").c_str(), f);
+        std::fputs((sp::watch_header() + "\n").c_str(), f);
         for (const sp::WatchRow& r : rows) std::fputs((sp::csv_line(r) + "\n").c_str(), f);
         std::fclose(f);
     }

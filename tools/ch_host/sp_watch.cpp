@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -82,9 +83,16 @@ double parse_real(const std::string& cell, const std::string& path, const std::s
 
 const std::vector<std::string>& watch_columns() {
     static const std::vector<std::string> columns = {
-        "wall_s", "clock_s", "score", kAmountCol, kMaxCol, kHalfCol,
-        "sp_active_byte", "sp_mult_byte", "sp_end_s", "sp_overflow_u32"};
+        "wall_s",         "clock_s",        "score",         "sp_amount_u32",  kAmountCol, "sp_max_u32",
+        kMaxCol,          kHalfCol,         "sp_active_byte", "sp_active_u32", "sp_mult_byte", "sp_mult_u32",
+        "sp_end_s",       "sp_overflow_u32", "round_start_s", "audio_s",       "raw_s",      "corr_s"};
     return columns;
+}
+
+std::string watch_header() {
+    std::string header;
+    for (const std::string& col : watch_columns()) header += (header.empty() ? "" : ",") + col;
+    return header;
 }
 
 WatchRow row_of(double wall_s, const SpRead& read) {
@@ -92,28 +100,55 @@ WatchRow row_of(double wall_s, const SpRead& read) {
     r.wall_s = wall_s;
     r.clock_s = read.clock_s;
     r.score = read.score;
-    r.amount = read.sp_amount;
-    r.max = read.sp_max;
-    r.half = read.sp_half;
-    r.active = read.sp_active;
-    r.multiplier = read.sp_multiplier;
-    r.end_s = read.sp_end_time_s;
-    r.overflow = read.sp_overflow;
+    r.amount_u32 = read.sp_amount_u32;
+    r.amount = read.sp_amount_u64;
+    r.max_u32 = read.sp_max_u32;
+    r.max = read.sp_max_u64;
+    r.half = read.sp_half_u64;
+    r.active = read.sp_active_byte;
+    r.active_u32 = read.sp_active_u32;
+    r.mult_byte = read.sp_mult_byte;
+    r.multiplier = read.sp_mult_u32;
+    r.end_s = read.sp_end_s;
+    r.overflow = read.sp_overflow_u32;
+    r.round_start_s = read.round_start_s;
+    r.audio_s = read.audio_s;
+    r.raw_s = read.raw_s;
+    r.corr_s = read.corr_s;
     return r;
 }
 
-bool same_fields(const WatchRow& a, const WatchRow& b) {
-    return a.clock_s == b.clock_s && a.score == b.score && a.amount == b.amount && a.max == b.max &&
-           a.half == b.half && a.active == b.active && a.multiplier == b.multiplier && a.end_s == b.end_s &&
-           a.overflow == b.overflow;
+namespace {
+
+// The row's cells after wall_s, in watch_columns order, as the CSV writes them.
+std::vector<std::string> field_cells(const WatchRow& r) {
+    using ch_machine::number_text;
+    return {number_text(r.clock_s),
+            std::to_string(r.score),
+            std::to_string(r.amount_u32),
+            std::to_string(r.amount),
+            std::to_string(r.max_u32),
+            std::to_string(r.max),
+            r.half ? std::to_string(*r.half) : std::string(),
+            std::to_string(r.active),
+            std::to_string(r.active_u32),
+            std::to_string(r.mult_byte),
+            std::to_string(r.multiplier),
+            number_text(r.end_s),
+            std::to_string(r.overflow),
+            number_text(r.round_start_s),
+            number_text(r.audio_s),
+            number_text(r.raw_s),
+            number_text(r.corr_s)};
 }
 
+}  // namespace
+
+bool same_fields(const WatchRow& a, const WatchRow& b) { return field_cells(a) == field_cells(b); }
+
 std::string csv_line(const WatchRow& r) {
-    std::string line = ch_machine::number_text(r.wall_s) + "," + ch_machine::number_text(r.clock_s) + "," +
-                       std::to_string(r.score) + "," + std::to_string(r.amount) + "," + std::to_string(r.max) + "," +
-                       (r.half ? std::to_string(*r.half) : std::string()) + "," + std::to_string(r.active) + "," +
-                       std::to_string(r.multiplier) + "," + ch_machine::number_text(r.end_s) + "," +
-                       std::to_string(r.overflow);
+    std::string line = ch_machine::number_text(r.wall_s);
+    for (const std::string& cell : field_cells(r)) line += "," + cell;
     return line;
 }
 
@@ -127,9 +162,13 @@ std::vector<WatchRow> load_watch_rows(const std::string& path) {
     const std::vector<std::string> header = ch_machine::split_csv_line(line, whole);
     std::map<std::string, std::size_t> at;
     for (std::size_t i = 0; i < header.size(); ++i) at[header[i]] = i;
+    // The columns an older watch file may lack (overlay_logs.py's late
+    // groups): the game's half and the clock object's three.
+    const std::vector<std::string> late = {kHalfCol, "audio_s", "raw_s", "corr_s"};
+    auto is_late = [&](const std::string& col) { return std::find(late.begin(), late.end(), col) != late.end(); };
     std::vector<std::string> missing;
     for (const std::string& col : watch_columns()) {
-        if (col != kHalfCol && !at.count(col)) missing.push_back(col);
+        if (!is_late(col) && !at.count(col)) missing.push_back(col);
     }
     if (!missing.empty()) {
         std::string list;
@@ -147,17 +186,33 @@ std::vector<WatchRow> load_watch_rows(const std::string& path) {
             if (i >= cells.size()) throw std::runtime_error(path + ": a row is short of the column " + col);
             return cells[i];
         };
+        auto u32 = [&](const char* col) {
+            return static_cast<std::uint32_t>(parse_uint(cell(col), path, col));
+        };
+        // A clock object column the file lacks, or leaves empty, reads as NaN.
+        auto clock_field = [&](const char* col) {
+            if (!at.count(col) || cell(col).empty()) return std::numeric_limits<double>::quiet_NaN();
+            return parse_real(cell(col), path, col);
+        };
         WatchRow r;
         r.wall_s = parse_real(cell("wall_s"), path, "wall_s");
         r.clock_s = parse_real(cell("clock_s"), path, "clock_s");
-        r.score = static_cast<std::uint32_t>(parse_uint(cell("score"), path, "score"));
+        r.score = u32("score");
+        r.amount_u32 = u32("sp_amount_u32");
         r.amount = parse_uint(cell(kAmountCol), path, kAmountCol);
+        r.max_u32 = u32("sp_max_u32");
         r.max = parse_uint(cell(kMaxCol), path, kMaxCol);
         if (has_half && !cell(kHalfCol).empty()) r.half = parse_uint(cell(kHalfCol), path, kHalfCol);
-        r.active = static_cast<std::uint32_t>(parse_uint(cell("sp_active_byte"), path, "sp_active_byte"));
-        r.multiplier = static_cast<std::uint32_t>(parse_uint(cell("sp_mult_byte"), path, "sp_mult_byte"));
+        r.active = u32("sp_active_byte");
+        r.active_u32 = u32("sp_active_u32");
+        r.mult_byte = u32("sp_mult_byte");
+        r.multiplier = u32("sp_mult_u32");
         r.end_s = parse_real(cell("sp_end_s"), path, "sp_end_s");
-        r.overflow = static_cast<std::uint32_t>(parse_uint(cell("sp_overflow_u32"), path, "sp_overflow_u32"));
+        r.overflow = u32("sp_overflow_u32");
+        r.round_start_s = parse_real(cell("round_start_s"), path, "round_start_s");
+        r.audio_s = clock_field("audio_s");
+        r.raw_s = clock_field("raw_s");
+        r.corr_s = clock_field("corr_s");
         rows.push_back(r);
     }
     return rows;
@@ -391,8 +446,14 @@ struct Watch {
     // The song's length in ms, held here because ch_stop clears the open run
     // and a status call can come after it.
     std::optional<long long> song_end_ms;
+    // The engine search to use; empty uses find_engine_once.
+    EngineSearch find_engine;
     std::atomic<bool> stop{false};
+    // Set when the watch is about to poll, or when it ended before that.
+    std::atomic<bool> settled{false};
     std::atomic<bool> finished{false};
+    // Woken when `settled` or `finished` is set, so a wait on either ends then.
+    Waker waker;
 
     mutable std::mutex mutex;
     std::vector<WatchRow> rows;
@@ -522,7 +583,7 @@ void run_watch(Watch& w) {
     }
     std::uint64_t engine = 0;
     try {
-        engine = find_engine_once(cap("ENGINE_SEARCH_CAP_S"));
+        engine = w.find_engine ? w.find_engine() : find_engine_once(cap("ENGINE_SEARCH_CAP_S"));
     } catch (const GameMemoryError& e) {
         std::lock_guard g(w.mutex);
         w.no_engine = e.what();
@@ -537,15 +598,14 @@ void run_watch(Watch& w) {
     if (!parent.empty()) std::filesystem::create_directories(hydra::os_path(parent));
     std::FILE* out = hydra::fopen_utf8(w.csv_path, L"wb");
     if (!out) throw std::runtime_error("cannot write " + w.csv_path);
-    std::string header;
-    for (const std::string& col : watch_columns()) header += (header.empty() ? "" : ",") + col;
-    header += "\n";
-    std::fputs(header.c_str(), out);
+    std::fputs((watch_header() + "\n").c_str(), out);
     std::fflush(out);
     {
         std::lock_guard g(w.mutex);
         w.csv_written = true;
     }
+    w.settled = true;
+    w.waker.wake();
     try {
         Summary s = watch_loop(w, *memory, out);
         std::fclose(out);
@@ -567,7 +627,9 @@ void watch_body(std::shared_ptr<Watch> w) {
         std::lock_guard g(w->mutex);
         w->error = "an error that is not a std::exception";
     }
+    w->settled = true;
     w->finished = true;
+    w->waker.wake();
 }
 
 // Tell the watch to stop at its next poll, wait at most READ_CAP_S for it,
@@ -575,7 +637,7 @@ void watch_body(std::shared_ptr<Watch> w) {
 std::vector<std::string> stop_lines(Watch& w) {
     w.stop = true;
     const Cap read_cap = cap("READ_CAP_S");
-    wait_capped(read_cap, [&] { return w.finished.load(); });
+    wait_capped(read_cap, [&] { return w.finished.load(); }, &w.waker);
     if (w.running()) {
         return {"the Star Power watcher was still running after " + g_text(read_cap.seconds) +
                     " s (READ_CAP_S); it ends with the server",
@@ -598,6 +660,37 @@ std::optional<std::string> text_arg(const json& args, const char* name) {
 std::optional<double> number_arg(const json& args, const char* name) {
     if (args.contains(name) && args[name].is_number()) return args[name].get<double>();
     return std::nullopt;
+}
+
+const char* const kNoSessionFolder =
+    "no watch started: no run is open, so there is no session folder for the CSV";
+
+// Where the next watch's CSV goes: `out` when it is absolute, else `out` or
+// the next sp_watch-<n>.csv in the session folder; nullopt when a relative
+// path needs a session folder and no run is open. g_lock is held.
+std::optional<std::string> csv_path_for(const std::optional<std::string>& out) {
+    if (out && hydra::os_path(*out).is_absolute()) return *out;
+    const std::optional<std::string> dir = run_state::session_dir();
+    if (!dir) return std::nullopt;
+    return out ? hydra::join_folder(*dir, *out)
+               : hydra::join_folder(*dir, kCsvPrefix + std::to_string(g_count + 1) + ".csv");
+}
+
+// Start the watch thread with `search` as its engine search (empty uses
+// find_engine_once) and make it the current watch. g_lock is held.
+std::shared_ptr<Watch> launch(const std::string& csv_path, double cap_s, EngineSearch search,
+                              std::optional<long long> song_end_ms) {
+    ++g_count;
+    auto w = std::make_shared<Watch>();
+    w->csv_path = csv_path;
+    w->cap_s = cap_s;
+    w->song_end_ms = song_end_ms;
+    w->find_engine = std::move(search);
+    g_watch = w;
+    // Detached: the thread holds its own share of the watch and `finished`
+    // says when it is done, so nothing joins it.
+    std::thread(watch_body, w).detach();
+    return w;
 }
 
 std::string watch_start(const json& args) {
@@ -626,37 +719,18 @@ std::string watch_start(const json& args) {
                                      *song_folder + ")"
                                : "run cap: " + g_text(cap_s) + " s (default; no song length for " + *song_folder + ")";
     }
-    std::string csv_path;
-    const bool absolute = out && hydra::os_path(*out).is_absolute();
-    if (!absolute) {
-        const std::optional<std::string> dir = run_state::session_dir();
-        if (!dir) {
-            return "no watch started: no run is open, so there is no session folder for the CSV; give out as an "
-                   "absolute path";
-        }
-        csv_path = out ? hydra::join_folder(*dir, *out)
-                       : hydra::join_folder(*dir, kCsvPrefix + std::to_string(g_count + 1) + ".csv");
-    } else {
-        csv_path = *out;
-    }
+    const std::optional<std::string> csv_path = csv_path_for(out);
+    if (!csv_path) return std::string(kNoSessionFolder) + "; give out as an absolute path";
     std::vector<std::string> lines;
     try {
         lines = run_state::ensure_backup();
     } catch (const std::exception& e) {
         return std::string("no watch started: the backup failed: ") + e.what();
     }
-    ++g_count;
-    auto w = std::make_shared<Watch>();
-    w->csv_path = csv_path;
-    w->cap_s = cap_s;
-    w->song_end_ms = song_end_ms;
-    g_watch = w;
-    // Detached: the thread holds its own share of the watch and `finished`
-    // says when it is done, so nothing joins it.
-    std::thread(watch_body, w).detach();
+    launch(*csv_path, cap_s, nullptr, song_end_ms);
     lines.push_back("watching: waiting for a moving clock (cap " + g_text(cap("ENGINE_SEARCH_CAP_S").seconds) +
                     " s, ENGINE_SEARCH_CAP_S)");
-    lines.push_back("csv: " + csv_path);
+    lines.push_back("csv: " + *csv_path);
     lines.push_back(cap_line);
     return joined(lines);
 }
@@ -796,5 +870,35 @@ const ch_host::ToolFile kFile("sp_watch", [](ch_host::Registry& r) {
 });
 
 }  // namespace
+
+RunWatch watch_for_run(double cap_s, EngineSearch find_engine, std::optional<long long> song_end_ms) {
+    std::lock_guard lock(g_lock);
+    if (g_watch && g_watch->running()) return {std::nullopt, kWatchRunning};
+    if (!song_end_ms) song_end_ms = run_state::song_length_ms();
+    const std::optional<std::string> csv_path = csv_path_for(std::nullopt);
+    if (!csv_path) return {std::nullopt, kNoSessionFolder};
+    const std::shared_ptr<Watch> w = launch(*csv_path, cap_s, std::move(find_engine), song_end_ms);
+    // The search's own cap ends it; READ_CAP_S covers the scan that cap can
+    // run over by.
+    const Cap search = cap("ENGINE_SEARCH_CAP_S");
+    const Cap read = cap("READ_CAP_S");
+    const Cap settle{search.name + " + " + read.name, search.seconds + read.seconds};
+    const WaitResult waited = wait_capped(settle, [&] { return w->settled.load(); }, &w->waker);
+    std::optional<std::uint64_t> engine;
+    bool failed = false;
+    {
+        std::lock_guard g(w->mutex);
+        engine = w->engine;
+        failed = w->error.has_value();
+    }
+    if (!waited.capped() && engine && !failed) return {engine, w->csv_line_text()};
+    std::vector<std::string> lines;
+    if (waited.capped()) {
+        lines.push_back("the watch's engine search did not settle in " + g_text(settle.seconds) + " s (" +
+                        settle.name + "); the watch was stopped");
+    }
+    for (std::string& l : stop_lines(*w)) lines.push_back(std::move(l));
+    return {std::nullopt, joined(lines)};
+}
 
 }  // namespace ch_host::sp

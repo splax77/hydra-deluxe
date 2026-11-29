@@ -4,8 +4,10 @@
 // here attaches to Clone Hero or starts it.
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -121,6 +123,70 @@ TEST_CASE("the engine search's window fields sit side by side in build 6142's fa
     CHECK(offsets.at("OFF_FRONT_WINDOW") - offsets.at("OFF_BACK_WINDOW") == sizeof(double));
     CHECK_NOTHROW(offsets.at("OFF_TOTAL_WINDOW"));
     CHECK_NOTHROW(offsets.at("OFF_SONG_CLOCK"));
+}
+
+TEST_CASE("the clock object walk's fields are in build 6142's facts table") {
+    // sp_read walks to the clock object by these names (TM-47 on
+    // docs/clone-hero/03-timing.md); a missing one would refuse every read.
+    const ch_host::FieldOffsets offsets =
+        ch_host::FieldOffsets::load(std::string(CH_FACTS_DIR) + "/facts-6142.tsv", "6142");
+    for (const char* name : {"OFF_ENGINE_LISTENER", "OFF_ROUND_START", "BasePlayer.gameManager", "GameManager.sync",
+                             "#707+0x18", "#707+0x20", "#707+0x38"}) {
+        INFO(name);
+        CHECK_NOTHROW(offsets.at(name));
+    }
+    CHECK(offsets.build() == "6142");
+}
+
+namespace {
+
+// The doubles kept from build 6142's GameAssembly.dll .rdata, by RVA: each
+// line of the kept file is an RVA and the 8 bytes there, as hex in memory
+// order.
+std::map<std::uint64_t, double> kept_rdata() {
+    const std::string path = std::string(CH_RUNS_DIR) + "/gameassembly-6142-rdata/window-constants.txt";
+    std::ifstream in(hydra::os_path(fs::u8path(path)), std::ios::binary);
+    REQUIRE_MESSAGE(in, path);
+    std::map<std::uint64_t, double> out;
+    std::string rva, hex;
+    while (in >> rva >> hex) {
+        REQUIRE(hex.size() == 2 * sizeof(double));
+        unsigned char bytes[sizeof(double)];
+        for (std::size_t i = 0; i < sizeof(double); ++i)
+            bytes[i] = static_cast<unsigned char>(std::stoul(hex.substr(2 * i, 2), nullptr, 16));
+        double v = 0;
+        std::memcpy(&v, bytes, sizeof(v));
+        out[std::stoull(rva, nullptr, 16)] = v;
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("the engine search's window constants for build 6142 point at the back and front constants") {
+    const ch_host::WindowConstantRvas rvas = ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "6142");
+    const std::map<std::uint64_t, double> rdata = kept_rdata();
+    for (std::uint64_t rva : {rvas.normal_back, rvas.normal_front, rvas.precision_back, rvas.precision_front}) {
+        INFO("rva " << rva);
+        REQUIRE(rdata.count(rva) == 1);
+    }
+    // TM-18 on docs/clone-hero/03-timing.md: each mode's back window is wider
+    // than its front, and the normal pair is wider than the precision pair.
+    CHECK(rdata.at(rvas.normal_back) > rdata.at(rvas.normal_front));
+    CHECK(rdata.at(rvas.precision_back) > rdata.at(rvas.precision_front));
+    CHECK(rdata.at(rvas.normal_back) > rdata.at(rvas.precision_back));
+    CHECK(rdata.at(rvas.normal_front) > rdata.at(rvas.precision_front));
+}
+
+TEST_CASE("the engine search refuses a build kit_facts.json has no window constants for") {
+    // Build 4045 has a facts table but no window constants in kit_facts.json.
+    REQUIRE(hydra::file_exists_utf8(std::string(CH_FACTS_DIR) + "/facts-4045.tsv"));
+    try {
+        ch_host::window_constant_rvas(CH_KIT_FACTS_JSON, "4045");
+        FAIL("build 4045's window constants came back");
+    } catch (const ch_host::GameMemoryError& e) {
+        CHECK(std::string(e.what()).find("no ENGINE_WINDOW_CONSTANTS entry for build 4045") != std::string::npos);
+    }
 }
 
 namespace ch_host::menu {

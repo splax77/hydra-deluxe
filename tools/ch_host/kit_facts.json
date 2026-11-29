@@ -136,6 +136,18 @@
       "what": "The Rewired devices the kit agent switches off for the run, by the names its setup and status replies key each one's read-back with.",
       "source": "The user's rulings of 2026-10-30 as KIT_DEVICES in tools/ch_mcp/kit_tools.py cites them: the keyboard, \"Switch it off (Recommended)\", and the mouse, \"Switch it off too (Recommended)\"."
     },
+    "ENGINE_WINDOW_CONSTANTS": {
+      "value": {
+        "6142": {
+          "RVA_CONST_NORMAL_BACK": {"rva": "0x31406E0", "source": "tools/ch_probe/constants.py line 168: DAT_1831406e0, expect 0.085 s (85 ms)"},
+          "RVA_CONST_NORMAL_FRONT": {"rva": "0x31406C8", "source": "tools/ch_probe/constants.py line 169: DAT_1831406c8, expect 0.0375 s (37.5 ms)"},
+          "RVA_CONST_PRECISION_BACK": {"rva": "0x31406D0", "source": "tools/ch_probe/constants.py line 170: DAT_1831406d0, expect 0.040 s (40 ms)"},
+          "RVA_CONST_PRECISION_FRONT": {"rva": "0x31406B8", "source": "tools/ch_probe/constants.py line 171: DAT_1831406b8, expect 0.025 s (25 ms)"}
+        }
+      },
+      "what": "The RVAs in GameAssembly.dll of the four hit-window constants the engine search matches, keyed by the build number ch_attach reads, then by the constant's name in tools/ch_probe/constants.py. GameMemory::find_engine reads the bytes at each one and looks for them side by side in the game's heap; a build with no entry here is refused.",
+      "source": "TM-18 on docs/clone-hero/03-timing.md: the engine's constructor reads these four constants (code/6142/engine_ctor_20DF680.asm lines 78 to 91) and stores a back and a front window at +0x30 and +0x38. The RVAs are carried over from the Python unchanged: tools/ch_probe/constants.py lines 168 to 171, which engine_finder.all_patterns reads; the user chose \"Carry them as-is (Recommended)\" on 2026-11-28 in session 80ccda02 for the CH1 port, after saying \"the point is to port what we already have\" (session 445c375e). Each constant's own source names its constants.py line, its Ghidra DAT name and the value the Python's comment expects."
+    },
     "GAME_DEFAULT_SONG_SPEED": {
       "value": 100,
       "what": "The song speed, in percent, of a game whose start set none: the schedule's speed_percent must equal it before a play starts in a game the host did not launch.",
