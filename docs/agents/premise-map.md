@@ -75,7 +75,7 @@ A fact needs a source, and so does a choice. A plan can set a binding rule nobod
 
 So the Promise map has five columns: Promise, Plan line, Chosen by, Task, and The check that proves it. The Chosen by cell holds one of two things.
 
-1. The user's own words, written as a Confirmed ruling line is written but without its date: `"<exact words>" (session <id>)` for words the user typed, or `chose "<label>" to "<whole question>" (session <id>)` for a label the user clicked. The hook gives the cell to the ruling gate's words test, so a quote passes only when the user typed it in that session, and a label only when the user chose it for that exact question. A next-step-box click is a chosen label, never typed words. A ruling line or a session card quote passes too, because the words test reads the transcript or card they came from.
+1. The user's own words, written as a Confirmed ruling line is written but without its date: `"<exact words>" (session <id>)` for words the user typed, or `chose "<label>" to "<whole question>" (session <id>)` for a label the user clicked. The hook gives the cell to the ruling gate's words test, so a quote passes only when the user typed it in that session, and a label only when the user chose it for that exact question. A next-step-box click is a chosen label, never typed words. Words copied from a ruling line or a session card pass too, because the words test reads the transcript, or the card when the transcript is gone, for the session named.
 2. `question N`, where N is a numbered item under the plan's own heading that starts `## Questions`.
 
 Anything else is refused: an empty cell, the plan's own text, another plan, a handoff, an agent's message, a paraphrase.
