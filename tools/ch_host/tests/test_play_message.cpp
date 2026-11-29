@@ -349,7 +349,7 @@ TEST_CASE("the kept run R1's miss and hit trace stop replies write one CSV row p
     INFO(hit_said);
     REQUIRE(fs::exists(hydra::os_path(hits)));
     std::size_t calls = 0;
-    for (const auto& [kind, rows] : hit["kinds"].items()) calls += rows["rows"].size();
+    for (const auto& [kind, kind_block] : hit["kinds"].items()) calls += kind_block["rows"].size();
     CHECK(data_rows(hits) == calls);
 
     // A reply with no trace in writes no file.
