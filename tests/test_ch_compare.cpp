@@ -24,7 +24,9 @@
 
 #include "json.hpp"
 
+#include "app/activation_number.h"
 #include "app/config.h"
+#include "ch_machine/watch_activations.h"  // kWatchColumns
 #include "core/note_window.h"  // kWindowBackMs
 #include "core/replay.h"
 #include "core/winstr.h"
@@ -325,6 +327,119 @@ TEST_CASE("ch-sp-compare with no press log lands flags by the schedule's planned
         const std::optional<ch_compare::FirstPress> landed =
             ch_compare::landing_chord(planned, ch_compare::watch_clock_ms(watch, a.flip_row));
         if (landed) CHECK(holds(line, "chord " + std::to_string(landed->chord) + " ("));
+    }
+}
+
+namespace {
+
+// The schedule `hydra_replay schedule` wrote for the probe chart Trippin SP
+// Spike, kept in the repo beside the host's tests: its activation at tick
+// 34944 needs the early hit, so its ready chord has early_fill presses. The
+// host's test_play_message.cpp reads the same file.
+const std::string kEarlyFillSchedule =
+    corpus::testdata_root() + "/../tools/ch_host/tests/data/early_fill_schedule.json";
+
+// A time as the report prints it (ms_text in tools/replay_ch_compare.cpp).
+std::string report_ms(double ms) {
+    std::ostringstream s;
+    s.setf(std::ios::fixed);
+    s.precision(1);
+    s << ms << " ms";
+    return s.str();
+}
+
+// ch-sp-compare over `schedule` with a watch file that has the watch's header
+// and no rows, so the game made no activation and every ready line's Hydra
+// part comes from the schedule alone. The schedule is also the score file:
+// its activations carry the act_tick and deact_ms score_activations reads,
+// and its chords their tick and index, from the same path.
+Ran sp_compare_on_schedule(const json& schedule, const std::string& tag) {
+    const testtemp::ScopedFile watch(tag + "_watch", ".csv");
+    const testtemp::ScopedFile file(tag + "_schedule", ".json");
+    {
+        std::ofstream w(hydra::os_path(watch.path), std::ios::binary);
+        bool first = true;
+        for (const char* col : ch_machine::kWatchColumns) {
+            w << (first ? "" : ",") << col;
+            first = false;
+        }
+        w << "\n";
+        std::ofstream s(hydra::os_path(file.path), std::ios::binary);
+        s << schedule.dump();
+    }
+    return run(ch_compare::run_ch_sp_compare, {"hydra_replay", "ch-sp-compare", "--watch", watch.path, "--score",
+                                               file.path, "--schedule", file.path});
+}
+
+std::string ready_line(const Ran& r, size_t k) {
+    return line_starting(r, "ready for activation " + std::to_string(app::activation_number(k)) + ": ");
+}
+
+}  // namespace
+
+TEST_CASE("ch-sp-compare: the ready line holds the early_fill press's judge time from the file, and only when the "
+          "file says the fill needs the early hit") {
+    const json schedule = read_json_file(kEarlyFillSchedule);
+    const json& acts = schedule.at("activations");
+    REQUIRE(!acts.empty());
+    std::map<int, double> chord_ms;
+    for (const json& c : schedule.at("chords")) chord_ms[c.at("index").get<int>()] = c.at("ms").get<double>();
+
+    SUBCASE("as written") {
+        const Ran r = sp_compare_on_schedule(schedule, "ch_sp_compare_early_fill");
+        REQUIRE(r.code == 0);
+        size_t with = 0;
+        for (size_t k = 0; k < acts.size(); ++k) {
+            CAPTURE(k);
+            const std::string line = ready_line(r, k);
+            const json& ef = acts.at(k).at("early_fill");
+            if (!ef.at("needs_early_hit").get<bool>()) {
+                CHECK_FALSE(holds(line, "early_fill press"));
+                CHECK_FALSE(holds(line, "early fill"));
+                continue;
+            }
+            ++with;
+            // The judge target of the ready chord's first early_fill press in
+            // file order: its chord's ms plus its aim_ms, both the file's.
+            const int chord = ef.at("ready_chord").get<int>();
+            const json* first = nullptr;
+            for (const json& p : schedule.at("presses"))
+                if (p.at("chord").get<int>() == chord && p.at("rule").get<std::string>() == "early_fill") {
+                    first = &p;
+                    break;
+                }
+            REQUIRE(first != nullptr);
+            CHECK(holds(line, "the early_fill press of chord " + std::to_string(chord) + " judged at " +
+                                  report_ms(chord_ms.at(chord) + first->at("aim_ms").get<double>())));
+        }
+        CHECK(with > 0);
+    }
+    SUBCASE("the file's needs_early_hit decides, not the tool") {
+        // The same file with every activation's needs_early_hit false: no
+        // ready line names an early-fill press, though the presses and the
+        // figures are still in the file.
+        json said_no = schedule;
+        for (json& act : said_no.at("activations")) act.at("early_fill").at("needs_early_hit") = false;
+        const Ran r = sp_compare_on_schedule(said_no, "ch_sp_compare_early_fill_no");
+        REQUIRE(r.code == 0);
+        for (size_t k = 0; k < acts.size(); ++k) {
+            CAPTURE(k);
+            const std::string line = ready_line(r, k);
+            CHECK_FALSE(holds(line, "early_fill press"));
+            CHECK_FALSE(holds(line, "judged at"));
+        }
+    }
+    SUBCASE("a schedule made before early fills were planned records none, and no time is printed") {
+        json older = schedule;
+        for (json& act : older.at("activations")) act.erase("early_fill");
+        const Ran r = sp_compare_on_schedule(older, "ch_sp_compare_early_fill_older");
+        REQUIRE(r.code == 0);
+        for (size_t k = 0; k < acts.size(); ++k) {
+            CAPTURE(k);
+            const std::string line = ready_line(r, k);
+            CHECK(holds(line, "the schedule records no early fill for it"));
+            CHECK_FALSE(holds(line, "judged at"));
+        }
     }
 }
 
