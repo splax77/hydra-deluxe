@@ -490,7 +490,8 @@ std::string ch_start(const StartRequest& request) {
                         ", so the run would have no cap; nothing was started");
         return joined(lines);
     }
-    const double run_cap_s = cap_for_end(length);
+    const double run_cap_s =
+        cap_for_end(length ? std::optional<double>(static_cast<double>(*length)) : std::nullopt);
     if (!t.recorder) t.recorder = std::make_unique<RecorderLink>(run_limits.seconds("recorder_exit_cap_s"));
     const std::string recorder_exe = hydra::join_folder(hydra::parent_folder(hydra::exe_path_utf8()), kRecorderExe);
     for (std::string& line : t.recorder->start(recorder_exe, session, GetCurrentProcessId(), run_cap_s, 0))

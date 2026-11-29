@@ -571,7 +571,8 @@ std::string wait_stats_reply() {
     const std::optional<run_state::Run> run = run_state::current();
     if (!run) return "no run is open; start one with ch_start(song_folder)";
     if (!run->song_folder) return "no song was launched from the command line; nothing to wait for";
-    const double cap_s = run_state::cap_for_end(run->song_length_ms);
+    const double cap_s = run_state::cap_for_end(
+        run->song_length_ms ? std::optional<double>(static_cast<double>(*run->song_length_ms)) : std::nullopt);
     std::vector<std::string> lines;
     lines.push_back("waiting up to " + std::to_string(static_cast<long long>(cap_s)) + " s for " + kScorestats +
                     " to change (the song's " + std::to_string(run->song_length_ms.value_or(0)) +
