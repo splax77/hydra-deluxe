@@ -1510,7 +1510,7 @@ TEST_CASE("schedule from engine: a Red press just before an anchor judged before
     CHECK_FALSE(pad_order_failure(s, chords).has_value());
 }
 
-TEST_CASE("schedule from engine: an end-judged press whose end the anchor's span moves out fits at one point, the margin from its earliest point and the end") {
+TEST_CASE("schedule from engine: an end-judged press whose end the anchor's span moves out stays the margin from its earliest point and from the end") {
     // A timed squeeze-in: chord 5 (Red, tick 3046) against the end at tick
     // 3000, led late by the activation's chord 1. Chord 1 has no near
     // neighbour, so its window is wide; chord 5 has a near chord on each side
