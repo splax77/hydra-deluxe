@@ -500,14 +500,30 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // before, so an anchor can only land late: a press that must follow the
     // end reads it at `late_ms` = the margin, and one judged by the end reads
     // it at 0, since a late anchor only gives it more room.
+    //
+    // The end is a function of the activation, the step, `late_ms` and the
+    // anchor's offset alone, so end_cache keeps each one with the offset it
+    // was worked out at, and a call at the same offset reads it back. The
+    // offset is still read through anchor_aim_off_ms on every call, so a
+    // build that reads a kept end still counts as reading the anchor.
+    // `full_rebuild` works every end out afresh.
+    struct KeptEnd {
+        double aim;
+        double end;
+    };
+    std::vector<std::map<std::pair<size_t, double>, KeptEnd>> end_cache(acts.size());  // (step, late_ms) -> end
     auto end_at = [&](size_t a, size_t step, double late_ms) {
         const Activation& act = *acts[a];
         double aim = 0.0;
         if (const std::optional<int> ca = chords.at(act.end_anchor_tick(step))) aim = anchor_aim_off_ms(*ca);
+        std::map<std::pair<size_t, double>, KeptEnd>& kept = end_cache[a];
+        if (!full_rebuild)
+            if (const auto k = kept.find({step, late_ms}); k != kept.end() && k->second.aim == aim) return k->second.end;
         const std::optional<double> end = step_end_at_lead_ms(act, step, hydra::Press::Late, aim + late_ms, timing);
         if (!end)
             stop("the activation at " + tick_text(act.timecode.ticks()) + " has no SP-end step " +
                  std::to_string(step) + ", so where that end lands is not known");
+        if (!full_rebuild) kept[{step, late_ms}] = KeptEnd{aim, *end};
         return *end;
     };
     // The activation's final end: its last step.
@@ -675,6 +691,38 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // When the end comes past the window's back edge the band holds no time,
     // and the anchor's span keeps the anchor early enough to give it some.
     // Any other chord paid outside keeps its whole window.
+    //
+    // latest_clears holds, for each activation, the latest its final end can
+    // land the margin late at any offset the schedule gives its anchor. An
+    // anchor's offset is only ever its split's aim, the offset `fixed` names,
+    // or a time inside its own window (the anchor's span, below), so the
+    // latest is the largest of those, and a later anchor never gives an
+    // earlier end (step_end_at_lead_ms). An activation whose latest is before
+    // a chord's first judged point cannot band it at any offset, so the chord
+    // skips it without reading its anchor. `full_rebuild` visits every
+    // activation.
+    std::map<int, double> latest_off;  // timed anchor chord -> the latest offset it is given
+    for (const Timed& q : timed) {
+        const int anchor = q.g.anchor_chord;
+        const double anchor_ms = replay.chords[static_cast<size_t>(anchor)].ms;
+        double m = std::max(window_band(anchor_ms, sides[static_cast<size_t>(anchor)]).to_ms - anchor_ms,
+                            q.split.anchor_aim_ms);
+        if (const auto f = fixed.find(anchor); f != fixed.end()) m = std::max(m, f->second - anchor_ms);
+        latest_off[anchor] = m;
+    }
+    std::vector<double> latest_clears(acts.size(), std::numeric_limits<double>::infinity());
+    for (size_t a = 0; a < acts.size(); ++a) {
+        const Activation& act = *acts[a];
+        if (act.sp_end_steps.empty()) continue;
+        const size_t step = act.sp_end_steps.size() - 1;
+        double off = 0.0;
+        if (const std::optional<int> ca = chords.at(act.end_anchor_tick(step)))
+            if (const auto m = latest_off.find(*ca); m != latest_off.end()) off = m->second;
+        // No end leaves the activation unbounded, so final_end_at stops on it.
+        if (const std::optional<double> end =
+                step_end_at_lead_ms(act, step, hydra::Press::Late, off + margin_ms, timing))
+            latest_clears[a] = *end;
+    }
     auto outside_band = [&](size_t i) -> std::pair<Band, std::optional<int>> {
         const ReplayChord& c = replay.chords[i];
         Band band = window_band(c.ms, sides[i]);
@@ -685,6 +733,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             // (Activation::deact_tick, the node Hydra pays against).
             const std::optional<int64_t> deact = acts[a]->deact_tick();
             if (acts[a]->sp_end_steps.empty() || !deact || c.tick <= *deact) continue;
+            if (!full_rebuild && latest_clears[a] < first_judge_ms(c.ms, sides[i])) continue;
             const double clears = final_end_at(a, margin_ms);
             if (clears < first_judge_ms(c.ms, sides[i])) continue;
             Band after = late_gem_band(c.ms, sides[i], final_end_at(a, 0.0));
@@ -993,6 +1042,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         for (int a : chord_reads[i]) readers[a].insert(i);
     }
     built_off = anchor_off;
+    if (!built_once && progress) *progress << "schedule: built " << n << " chords' presses\n" << std::flush;
     built_once = true;
     };  // build_presses
 
@@ -1014,10 +1064,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // (TM-50) itself, so `follows` holds only a chord's later group after the
     // group before it. The anchor's span and the solver below both read it:
     // ranged_input over `presses`, ranged_of_chords over the chords `keep`
-    // takes, in chart order, from chord_presses.
-    auto ranged_of_chords = [&](auto&& keep) {
+    // takes from places `begin` to `end`, in chart order, from chord_presses.
+    auto ranged_of_chords = [&](size_t begin, size_t end, auto&& keep) {
         std::vector<RangedPress> out;
-        for (size_t i = 0; i < n; ++i) {
+        for (size_t i = begin; i < end; ++i) {
             if (!keep(i)) continue;
             const std::vector<Press>& own = chord_presses[i];
             std::vector<std::optional<size_t>> at(own.size());  // press -> its place in `out`
@@ -1126,6 +1176,11 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         }
         std::optional<std::set<size_t>> varying;  // the chords whose build reads this anchor
         std::optional<bool> rest_fits;            // whether every press of the other chords fits on its own
+        struct Cuts {
+            std::vector<double> to_before;   // the latest back edge of `rest`'s chords before place c
+            std::vector<double> from_after;  // the earliest front of `rest`'s chords at place c and after
+        };
+        std::optional<Cuts> rest_cuts;
         // Builds every press with the anchor judged `off` off its time.
         auto trial = [&](double off) {
             anchor_off[anchor] = off;
@@ -1193,32 +1248,58 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             trial(off);
             if (full_rebuild) return solve_press_ranges(chords, ranged_input().ranged).no_fit.empty();
             if (!rest_fits)
-                rest_fits = solve_press_ranges(chords, ranged_of_chords([&](size_t i) { return varying->count(i) == 0; }))
+                rest_fits = solve_press_ranges(chords, ranged_of_chords(0, n, [&](size_t i) { return varying->count(i) == 0; }))
                                 .no_fit.empty();
             if (!*rest_fits) return false;
             if (varying->empty()) return true;
             // Each chord's earliest band front and latest band back edge
             // among the presses the solver reads, then the cuts.
             const double inf = std::numeric_limits<double>::infinity();
-            std::vector<double> from_of(n, inf);
-            std::vector<double> to_of(n, -inf);
-            for (size_t i = 0; i < n; ++i)
+            auto edges = [&](size_t i) {
+                std::pair<double, double> e{inf, -inf};
                 for (const Press& p : chord_presses[i]) {
                     if (p.gems.empty()) continue;
-                    from_of[i] = std::min(from_of[i], p.band.from_ms);
-                    to_of[i] = std::max(to_of[i], p.band.to_ms);
+                    e.first = std::min(e.first, p.band.from_ms);
+                    e.second = std::max(e.second, p.band.to_ms);
                 }
-            std::vector<double> to_before(n + 1, -inf);  // the latest back edge of the chords before place c
-            for (size_t c = 0; c < n; ++c) to_before[c + 1] = std::max(to_before[c], to_of[c]);
-            std::vector<double> from_after(n + 1, inf);  // the earliest front of the chords at place c and after
-            for (size_t c = n; c-- > 0;) from_after[c] = std::min(from_after[c + 1], from_of[c]);
-            auto is_cut = [&](size_t c) { return c == 0 || c == n || to_before[c] < from_after[c]; };
+                return e;
+            };
+            // `rest`'s part of the cuts is the same at every time tried, so
+            // it is worked out once, the way rest_fits is.
+            if (!rest_cuts) {
+                rest_cuts.emplace();
+                rest_cuts->to_before.assign(n + 1, -inf);
+                for (size_t c = 0; c < n; ++c)
+                    rest_cuts->to_before[c + 1] =
+                        std::max(rest_cuts->to_before[c], varying->count(c) > 0 ? -inf : edges(c).second);
+                rest_cuts->from_after.assign(n + 1, inf);
+                for (size_t c = n; c-- > 0;)
+                    rest_cuts->from_after[c] =
+                        std::min(rest_cuts->from_after[c + 1], varying->count(c) > 0 ? inf : edges(c).first);
+            }
+            double varying_from = inf;
+            double varying_to = -inf;
+            for (size_t i : *varying) {
+                const auto [f, t] = edges(i);
+                varying_from = std::min(varying_from, f);
+                varying_to = std::max(varying_to, t);
+            }
+            // At a place at or before the first varying chord every varying
+            // chord is at or after it; at a place past the last, every one is
+            // before it.
+            const std::vector<double>& to_before = rest_cuts->to_before;
+            const std::vector<double>& from_after = rest_cuts->from_after;
+            auto is_cut_before = [&](size_t c) {
+                return c == 0 || c == n || to_before[c] < std::min(from_after[c], varying_from);
+            };
+            auto is_cut_past = [&](size_t c) {
+                return c == 0 || c == n || std::max(to_before[c], varying_to) < from_after[c];
+            };
             size_t first = *varying->begin();
-            while (!is_cut(first)) --first;
+            while (!is_cut_before(first)) --first;
             size_t past = *varying->rbegin() + 1;
-            while (!is_cut(past)) ++past;
-            return solve_press_ranges(chords, ranged_of_chords([&](size_t i) { return i >= first && i < past; }))
-                .no_fit.empty();
+            while (!is_cut_past(past)) ++past;
+            return solve_press_ranges(chords, ranged_of_chords(first, past, [](size_t) { return true; })).no_fit.empty();
         };
         const double start = std::clamp(q.split.anchor_aim_ms, *from, *to);
         if (!fits(start)) {

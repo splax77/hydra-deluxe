@@ -2089,12 +2089,15 @@ TEST_CASE("schedule from engine: the span search rebuilding only what an anchor 
     // command schedules it, where each time the span search tries rebuilds
     // only the chords whose build read the anchor and runs the solver on the
     // stretch between the cuts around them, and with `full_rebuild`, where
-    // every time builds every press and solves them all. The two must write
-    // the same file, or stop with the same type and the same line. Fails
-    // when a chord's presses read an anchor the tracking misses, when a cut
-    // lets a link through, or when the stretch or the other presses are
-    // solved wrongly: any of those changes a span, a judge time, a range or
-    // a row.
+    // every time builds every press, works every end out afresh, visits
+    // every activation for a chord paid outside and solves every press. The
+    // two must write the same file, or stop with the same type and the same
+    // line. Fails when a chord's presses read an anchor the tracking misses,
+    // when a kept end is read back at an offset it was not worked out at,
+    // when a skipped activation could have banded a chord paid outside, when
+    // a cut lets a link through, or when the stretch or the other presses
+    // are solved wrongly: any of those changes a span, a judge time, a range
+    // or a row.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     struct Outcome {
         std::optional<json> file;

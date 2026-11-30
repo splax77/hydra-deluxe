@@ -211,12 +211,14 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // presses. `fixed` judges each anchor it names (by its chord's place in the
 // chord list, as the squeeze row's "anchor_chord") at the song time it gives,
 // with no span searched; the row then writes "anchor_span" null.
-// `progress`, when set, gets one line per anchor whose span is searched,
-// naming its chord and the span found or that it has none; the file is the
-// same with or without it. `full_rebuild` builds every press and runs the
-// solver on every press at each time the span search tries, rather than
-// only what that time can change ("the anchor's span" in
-// replay_schedule.cpp); the file is the same either way, and only the test
+// `progress`, when set, gets one line once every chord's presses are first
+// built, then one line per anchor whose span is searched, naming its chord
+// and the span found or that it has none; the file is the same with or
+// without it. `full_rebuild` builds every press and runs the solver on every
+// press at each time the span search tries, rather than only what that time
+// can change ("the anchor's span" in replay_schedule.cpp), works every end
+// out afresh rather than reading a kept one, and visits every activation for
+// a chord paid outside; the file is the same either way, and only the test
 // that checks so sets it.
 using AnchorTimes = std::map<int, double>;
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
