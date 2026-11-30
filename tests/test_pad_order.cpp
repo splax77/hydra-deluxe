@@ -731,7 +731,7 @@ std::map<uint32_t, std::vector<PlacedHit>> earliest_by_pad(const ChordTimes& cho
 }
 
 // Each pad of `chords` once, as one note on it.
-std::vector<ChordNote> pads_of(const ChordTimes& chords) {
+std::vector<ChordNote> one_note_per_pad(const ChordTimes& chords) {
     std::map<uint32_t, ChordNote> out;
     for (const Chord& c : chords.chords)
         for (const ChordNote& n : c.note_list(true)) out.emplace(lane_bit(n), n);
@@ -905,7 +905,7 @@ TEST_CASE("solve_press_ranges: on every corpus chart a fit passes the pad-order 
             // Pad by pad, each press held to one point of its window, the
             // back edge and the front edge in turn, so the guard is asked of
             // the only placement the bands leave.
-            for (const ChordNote& pad : pads_of(chords)) {
+            for (const ChordNote& pad : one_note_per_pad(chords)) {
                 std::vector<RangedPress> pinned;
                 for (size_t p = 0; p < chords.chords.size(); ++p) {
                     const std::vector<size_t> on = notes_on_pad(chords, p, pad);
