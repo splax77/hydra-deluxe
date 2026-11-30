@@ -214,9 +214,9 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // `progress`, when set, gets one line once every chord's presses are first
 // built, then one line per anchor whose span is searched, naming its chord
 // and the span found or that it has none; the file is the same with or
-// without it. `full_rebuild` builds every press and runs the solver on every
-// press at each time the span search tries, rather than only what that time
-// can change ("the anchor's span" in replay_schedule.cpp), works every end
+// without it. `full_rebuild` builds every press at each time the span search
+// tries, rather than only what that time can change ("the anchor's span" in
+// replay_schedule.cpp), works the stretch's cuts out afresh, works every end
 // out afresh rather than reading a kept one, and visits every activation for
 // a chord paid outside; the file is the same either way, and only the test
 // that checks so sets it.
