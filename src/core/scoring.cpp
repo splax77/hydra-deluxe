@@ -1,5 +1,6 @@
 #include "core/scoring.h"
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -264,6 +265,25 @@ int multsqueeze_gain(const Chord& chord, int combo) {
         worst_total += note_value(best[n - 1 - i], per_note[i].multiplier).paid;
     }
     return best_total - worst_total;
+}
+
+std::vector<std::vector<size_t>> press_groups(const std::vector<int>& multipliers, const std::vector<size_t>& places,
+                                              std::optional<size_t> first) {
+    if (places.empty()) return std::vector<std::vector<size_t>>(1);
+    std::vector<std::vector<size_t>> groups;
+    std::vector<size_t> rest;
+    for (size_t p : places)
+        if (!first || p != *first) rest.push_back(p);
+    if (first && std::find(places.begin(), places.end(), *first) != places.end()) groups.push_back({*first});
+    std::set<int> levels;
+    for (size_t p : rest) levels.insert(multipliers.at(p));
+    for (int m : levels) {
+        std::vector<size_t> g;
+        for (size_t p : rest)
+            if (multipliers.at(p) == m) g.push_back(p);
+        groups.push_back(std::move(g));
+    }
+    return groups;
 }
 
 }  // namespace hydra
