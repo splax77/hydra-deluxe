@@ -1750,3 +1750,238 @@ TEST_CASE("schedule from engine: a squeeze Hydra marks not feasible stops the sc
         return std::all_of(parts.begin(), parts.end(), [&](const std::string& part) { return says(line, part); });
     }));
 }
+
+// ---- the anchor's span and the chords paid outside -------------------------
+
+namespace {
+
+// The chart a late squeeze-in is written on, its activation and its replay.
+struct SqueezeInChart {
+    Song song;
+    Activation act;
+    ReplayResult replay;
+};
+
+// A timed squeeze-in of the chord at `sqin_tick` against the end at tick
+// 3000, led late by the activation's chord 1 (tick 768; no step is a clamp,
+// so it is every step's anchor, Activation::end_anchor_tick). Collecting its
+// phrase gives the final end at `final_tick`, where the replay's window ends,
+// with `sqin_tick` squeezed in. The chords after tick 2304 are at
+// `late_ticks`, one note each of `colours`.
+SqueezeInChart squeeze_in_chart(const std::vector<int64_t>& late_ticks, const std::vector<NoteColor>& colours,
+                                int64_t sqin_tick, int64_t final_tick) {
+    std::vector<int64_t> ticks{0, 768, 1536, 2304};
+    ticks.insert(ticks.end(), late_ticks.begin(), late_ticks.end());
+    ticks.push_back(3840);
+    SqueezeInChart c{plain_song(ticks), Activation{}, ReplayResult{}};
+    for (size_t k = 0; k < late_ticks.size(); ++k) {
+        c.song.sequence[4 + k].chord = Chord{};
+        c.song.sequence[4 + k].chord.add_note(colours[k]);
+    }
+    c.act = activation_at(c.song, 768, {{768, 3000, SpEndKind::Activation}, {sqin_tick, final_tick, SpEndKind::SqIn}});
+    c.act.sqinouts.push_back(squeeze_in(c.song, sqin_tick, 3000));
+    ReplayWindow w;
+    w.act_tick = 768;
+    w.deact_tick = final_tick;
+    w.sqin_ticks = {sqin_tick};
+    c.replay = replay_path(c.song, {w});
+    return c;
+}
+
+// The press rows of chord `chord` in schedule `s`.
+std::vector<json> presses_of(const json& s, int chord) {
+    std::vector<json> out;
+    for (const json& p : s.at("presses"))
+        if (p.at("chord").get<int>() == chord) out.push_back(p);
+    return out;
+}
+
+// Where step `step` of `act` lands with its anchor judged `off_ms` off its
+// chord's time: the engine's step_end_at_lead_ms, the press Late taking the
+// signed offset as it is.
+double step_end(const Activation& act, size_t step, double off_ms, const Song& song) {
+    const std::optional<double> end = step_end_at_lead_ms(act, step, hydra::Press::Late, off_ms, song.timing());
+    REQUIRE(end.has_value());
+    return *end;
+}
+
+}  // namespace
+
+TEST_CASE("schedule from engine: a kick forced inside before a late squeeze-in is held before it, and a chord paid outside goes after the moved end") {
+    // Chord 4 (a Kick, tick 3020) sits after the final end (tick 3010), and
+    // the squeeze-in on chord 5 (a Kick, tick 3040) forces it inside by the
+    // same-pad order (hit_before). Its own deadline is the final end, but the
+    // game hits it before chord 5, so its latest must be no later than chord
+    // 5's, which is the margin before chord 5's own end: the step
+    // Activation::squeeze_end_step names, at the anchor's written judge time.
+    // Chord 6 (a Blue, tick 3056) is paid outside, and its window reaches the
+    // final end as the anchor moves it, so its earliest is after that end.
+    // Fails if chord 4 keeps the final end as its limit, if chord 6 can be
+    // judged before the moved end, or if the schedule stops.
+    const SqueezeInChart c =
+        squeeze_in_chart({3020, 3040, 3056}, {NoteColor::Kick, NoteColor::Kick, NoteColor::Blue}, 3040, 3010);
+    REQUIRE_FALSE(c.act.sqinouts[0].needs_no_timing());
+    REQUIRE(c.act.squeeze_end_step(0) == std::optional<size_t>(0));
+    const ChordTimes chords = chord_times(c.song);
+    // The premises: chord 4 is one of the notes hit_before lists for chord 5,
+    // and the replay pays it inside and chord 6 outside.
+    const std::vector<PadOrderNote> before = hit_before(chords, 5, 3010);
+    REQUIRE(std::any_of(before.begin(), before.end(), [](const PadOrderNote& n) { return n.chord_place == 4; }));
+    REQUIRE_FALSE(c.replay.chords[4].paid_by.empty());
+    REQUIRE(c.replay.chords[6].paid_by.empty());
+
+    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    INFO(line);
+    REQUIRE(line.empty());
+    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const json& row = s.at("activations").at(0).at("squeezes").at(0);
+    REQUIRE(row.at("anchor_judge_ms").is_number());
+    const double off = row.at("anchor_judge_ms").get<double>() - c.replay.chords[1].ms;
+    const double own_end = step_end(c.act, 0, off, c.song);
+    const double final_end = step_end(c.act, 1, off, c.song);
+    // The final end lands inside chord 4's window, so it is a limit chord 4
+    // could keep; it is later than chord 5's own end; chord 6's window
+    // reaches it.
+    REQUIRE(last_judge_ms(c.replay.chords[4].ms, chords.sides_ms[4]) > final_end);
+    REQUIRE(own_end < final_end);
+    REQUIRE(first_judge_ms(c.replay.chords[6].ms, chords.sides_ms[6]) <= final_end);
+
+    const std::vector<json> four = presses_of(s, 4);
+    const std::vector<json> five = presses_of(s, 5);
+    const std::vector<json> six = presses_of(s, 6);
+    REQUIRE(four.size() == 1);
+    REQUIRE(five.size() == 1);
+    REQUIRE(six.size() == 1);
+    CHECK(five[0].at("rule") == "squeeze_in");
+    CHECK(five[0].at("latest_ms").get<double>() == judge_at(own_end - kMargin));
+    CHECK(four[0].at("latest_ms").get<double>() <= five[0].at("latest_ms").get<double>());
+    CHECK(four[0].at("latest_ms").get<double>() < final_end - kMargin);
+    CHECK(six[0].at("earliest_ms").get<double>() > final_end);
+}
+
+TEST_CASE("schedule from engine: an anchor gives way to a chord paid outside whose window is wholly before the split's end") {
+    // The squeeze-in on chord 6 (a Kick, tick 3027) against the end at tick
+    // 3000; the final end is tick 3005. Chord 5 (a Blue, tick 3006) is paid
+    // outside, and with the anchor on the equal split the final end lands
+    // past chord 5's whole window. So the anchor is judged earlier than the
+    // split, at a time that leaves chord 5 time after the end. Chords 4 (a
+    // Yellow, tick 2990) and 7 (a Green, tick 3040) give chords 5 and 6 near
+    // neighbours. Fails if the anchor stays on the split, or if the schedule
+    // stops.
+    const SqueezeInChart c = squeeze_in_chart(
+        {2990, 3006, 3027, 3040}, {NoteColor::Yellow, NoteColor::Blue, NoteColor::Kick, NoteColor::Green}, 3027, 3005);
+    REQUIRE_FALSE(c.act.sqinouts[0].needs_no_timing());
+    REQUIRE(c.replay.chords[5].paid_by.empty());
+    const ChordTimes chords = chord_times(c.song);
+    const std::optional<SqueezeGeometry> g = squeeze_geometry(c.act, 0, chords, c.song.timing());
+    REQUIRE(g.has_value());
+    REQUIRE(g->anchor_chord == 1);
+    const SqueezeJudgeTimes t = squeeze_judge_times(*g);
+    // The premise: on the split, the final end is past chord 5's window.
+    const double split_off = t.anchor_judge_ms - c.replay.chords[1].ms;
+    REQUIRE(step_end(c.act, 1, split_off, c.song) > last_judge_ms(c.replay.chords[5].ms, chords.sides_ms[5]));
+
+    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    INFO(line);
+    REQUIRE(line.empty());
+    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const json& row = s.at("activations").at(0).at("squeezes").at(0);
+    REQUIRE(row.at("anchor_judge_ms").is_number());
+    CHECK(row.at("anchor_judge_ms").get<double>() < t.anchor_judge_ms);
+    const std::vector<json> anchor = presses_of(s, 1);
+    REQUIRE_FALSE(anchor.empty());
+    for (const json& p : anchor) {
+        REQUIRE(p.at("aim_ms").is_number());
+        CHECK(c.replay.chords[1].ms + p.at("aim_ms").get<double>() < t.anchor_judge_ms);
+    }
+    // Chord 5 is judged after the end the anchor's written time gives.
+    const double off = row.at("anchor_judge_ms").get<double>() - c.replay.chords[1].ms;
+    const std::vector<json> five = presses_of(s, 5);
+    REQUIRE(five.size() == 1);
+    CHECK(five[0].at("earliest_ms").get<double>() > step_end(c.act, 1, off, c.song));
+}
+
+TEST_CASE("schedule from engine: an anchor whose span holds the equal split's time is aimed on it") {
+    // Every corpus anchor of a timed squeeze: its written judge time against
+    // the engine's split (squeeze_judge_times) and its span ("anchor_span").
+    // An anchor whose span holds the split's time is judged there, and its
+    // press aims there; one whose span does not is judged at the span's
+    // nearest edge. Fails if an anchor that had no need to move is moved.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int anchors = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        const ChordTimes chords = chord_times(*cs.song);
+        for (size_t a = 0; a < cs.acts.size(); ++a) {
+            const Activation& act = *cs.acts[a];
+            for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                if (act.sqinouts[k].needs_no_timing()) continue;
+                const std::optional<SqueezeGeometry> g = squeeze_geometry(act, k, chords, cs.song->timing());
+                REQUIRE(g.has_value());
+                const SqueezeJudgeTimes t = squeeze_judge_times(*g);
+                const json& row = cs.schedule.at("activations").at(a).at("squeezes").at(k);
+                INFO(cs.chart << " activation " << a << " squeeze " << k);
+                REQUIRE(row.at("anchor_span").is_object());
+                const double from = row.at("anchor_span").at("from_ms").get<double>();
+                const double to = row.at("anchor_span").at("to_ms").get<double>();
+                const double judged = row.at("anchor_judge_ms").get<double>();
+                CHECK(judged == std::clamp(t.anchor_judge_ms, from, to));
+                const ReplayChord& ac = cs.replay.result.chords.at(static_cast<size_t>(g->anchor_chord));
+                for (const json& p : presses_of(cs.schedule, ac.index)) {
+                    if (p.at("rule") != "anchor") continue;
+                    REQUIRE(p.at("aim_ms").is_number());
+                    CHECK(ac.ms + p.at("aim_ms").get<double>() == judge_at(judged));
+                }
+                ++anchors;
+            }
+        }
+    }
+    MESSAGE(anchors << " corpus anchors checked");
+}
+
+TEST_CASE("schedule from engine: the times an anchor can be judged at form one run, the span the schedule found") {
+    // Every corpus anchor of a timed squeeze is judged at each of kSteps + 1
+    // evenly spaced times across its whole window (schedule_json's `fixed`),
+    // so every range is built at that time and the solver runs. The times at
+    // which a file is written must be one unbroken run (P30 in the
+    // range-and-order plan) and exactly the times inside the span the
+    // schedule found by halving ("anchor_span"). Fails if the span search
+    // misses a time that fits or accepts one that does not. A broken run is
+    // reported by its chart and anchor, never written into the case.
+    constexpr int kSteps = 16;  // test input: how many steps across each window are tried
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    for (const CorpusSchedule& cs : all.paths) {
+        const ChordTimes chords = chord_times(*cs.song);
+        for (size_t a = 0; a < cs.acts.size(); ++a) {
+            const Activation& act = *cs.acts[a];
+            for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                if (act.sqinouts[k].needs_no_timing()) continue;
+                const json& row = cs.schedule.at("activations").at(a).at("squeezes").at(k);
+                const int anchor = row.at("anchor_chord").get<int>();
+                const size_t ai = static_cast<size_t>(anchor);
+                const Band own = window_band(cs.replay.result.chords.at(ai).ms, chords.sides_ms.at(ai));
+                const double from = row.at("anchor_span").at("from_ms").get<double>();
+                const double to = row.at("anchor_span").at("to_ms").get<double>();
+                INFO(cs.chart << " activation " << a << " squeeze " << k << " anchor chord " << anchor);
+                int runs = 0;
+                bool last_fit = false;
+                for (int step = 0; step <= kSteps; ++step) {
+                    const double at = own.from_ms + (own.to_ms - own.from_ms) * step / kSteps;
+                    bool fit = true;
+                    try {
+                        (void)schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, kMargin,
+                                                      schedule::AnchorTimes{{anchor, at}});
+                    } catch (const schedule::NoFitStop&) {
+                        fit = false;
+                    }
+                    INFO("judged at " << at << " ms");
+                    CHECK(fit == (at >= from && at <= to));
+                    if (fit && !last_fit) ++runs;
+                    last_fit = fit;
+                }
+                CHECK(runs <= 1);
+            }
+        }
+    }
+}

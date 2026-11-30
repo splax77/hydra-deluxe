@@ -26,6 +26,7 @@
 #define HYDRA_TOOLS_REPLAY_SCHEDULE_H
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -165,8 +166,8 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // lane_bit (core/model.h), the one answer to which pad it is. A press timed
 // from an end names the activation ("timed_from_end"). Every press row's
 // "aim_ms" is its aim off its chord's time (aim_in_band_ms, moved to the
-// nearest point of its solved range; an anchor's is its squeeze_judge_times
-// target), or null for no aim. "room_ms" is null with
+// nearest point of its solved range; an anchor's is its "anchor_judge_ms"
+// below), or null for no aim. "room_ms" is null with
 // no aim. "window_from_ms" and "window_to_ms" are its chord's window edges,
 // "rule" which engine answer banded it, "group" its place among its chord's
 // groups and "follows" the group it goes down the frame after, or null. Each squeeze
@@ -196,8 +197,23 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // chord on every case with no engine owner. `replay` is replay_path over the same path's
 // windows. `rules` are the rules the path was priced under: a squeeze-out's
 // late press holds the gems they pay outside (sqout_late_notes).
+//
+// A chord Hydra pays outside every window (ReplayChord::paid_by empty) whose
+// window reaches an activation's final end, as that end's anchor moves it,
+// gets rule "plain" banded after that end (late_gem_band), as a late gem is.
+// Each timed squeeze's anchor is judged anywhere in its own window that
+// leaves every press its ends band time to be judged ("the anchor's span" in
+// replay_schedule.cpp): the squeeze row writes that span as "anchor_span"
+// ("from_ms", "to_ms") and the time chosen as "anchor_judge_ms",
+// squeeze_judge_times' time when the span holds it, else the span's nearest
+// point. An anchor whose span is empty is named in the NoFitStop, after the
+// presses. `fixed` judges each anchor it names (by its chord's place in the
+// chord list, as the squeeze row's "anchor_chord") at the song time it gives,
+// with no span searched; the row then writes "anchor_span" null.
+using AnchorTimes = std::map<int, double>;
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
-                             const ReplayResult& replay, const core::Rules& rules, double margin_ms);
+                             const ReplayResult& replay, const core::Rules& rules, double margin_ms,
+                             const AnchorTimes& fixed = {});
 
 // ---- the command's refusals ------------------------------------------------
 
