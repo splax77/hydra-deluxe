@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -90,6 +91,25 @@ bool returns(const ChordTimes& chords, const std::vector<PadOrderNote>& out, int
     for (const PadOrderNote& n : out)
         if (n.chord_place == place && note_at(chords, n).colortype == color) return true;
     return false;
+}
+
+// Calls `check` with the chord list of every corpus chart that has Expert
+// drum notes, read at normal speed and again at the top speed, which puts
+// chords closest together. The speed and the chart's path are captured for
+// each call's messages.
+void for_each_corpus_chord_list(const std::function<void(const ChordTimes&)>& check) {
+    for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
+        CAPTURE(speed);
+        app::Settings s;
+        s.speed_percent = speed;
+        const app::AnalysisSettings cfg = s.to_analysis_settings();
+        for (const std::string& file : corpus::chart_paths()) {
+            const Song& song = corpus::song(file, cfg.reading(), cfg.rules);
+            if (song.sequence.empty()) continue;
+            CAPTURE(file);
+            check(chord_times(song));
+        }
+    }
 }
 
 }  // namespace
@@ -666,30 +686,20 @@ TEST_CASE("reach_from_ms: a chord is reached only once every earlier chord's win
 
 TEST_CASE("reach_from_ms: on every corpus chart each chord's reach is one of the fronts at or before it, never before its own or the last") {
     size_t held_back = 0;
-    for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
-        CAPTURE(speed);
-        app::Settings s;
-        s.speed_percent = speed;
-        const app::AnalysisSettings cfg = s.to_analysis_settings();
-        for (const std::string& file : corpus::chart_paths()) {
-            const Song& song = corpus::song(file, cfg.reading(), cfg.rules);
-            if (song.sequence.empty()) continue;
-            CAPTURE(file);
-            const ChordTimes chords = chord_times(song);
-            const std::vector<double> reach = reach_from_ms(chords);
-            REQUIRE(reach.size() == chords.chords.size());
-            for (size_t i = 0; i < reach.size(); ++i) {
-                CAPTURE(i);
-                const int p = static_cast<int>(i);
-                CHECK(reach[i] >= opens_ms(chords, p));
-                if (i > 0) CHECK(reach[i] >= reach[i - 1]);
-                // Its own front, or the reach before it, which is a front at
-                // or before that chord.
-                CHECK((reach[i] == opens_ms(chords, p) || (i > 0 && reach[i] == reach[i - 1])));
-                if (reach[i] > opens_ms(chords, p)) ++held_back;
-            }
+    for_each_corpus_chord_list([&](const ChordTimes& chords) {
+        const std::vector<double> reach = reach_from_ms(chords);
+        REQUIRE(reach.size() == chords.chords.size());
+        for (size_t i = 0; i < reach.size(); ++i) {
+            CAPTURE(i);
+            const int p = static_cast<int>(i);
+            CHECK(reach[i] >= opens_ms(chords, p));
+            if (i > 0) CHECK(reach[i] >= reach[i - 1]);
+            // Its own front, or the reach before it, which is a front at
+            // or before that chord.
+            CHECK((reach[i] == opens_ms(chords, p) || (i > 0 && reach[i] == reach[i - 1])));
+            if (reach[i] > opens_ms(chords, p)) ++held_back;
         }
-    }
+    });
     // Some chord's reach is an earlier chord's front, or the case read only
     // its own fronts. The top speed puts chords close enough for it.
     CHECK(held_back > 0);
@@ -877,52 +887,41 @@ TEST_CASE("solve_press_ranges: every press with no fit is named, on two pads at 
 TEST_CASE("solve_press_ranges: on every corpus chart a fit passes the pad-order guard, and a refusal fails it") {
     size_t fitted_pads = 0;
     size_t refused_pads = 0;
-    for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
-        CAPTURE(speed);
-        app::Settings s;
-        s.speed_percent = speed;
-        const app::AnalysisSettings cfg = s.to_analysis_settings();
-        for (const std::string& file : corpus::chart_paths()) {
-            const Song& song = corpus::song(file, cfg.reading(), cfg.rules);
-            if (song.sequence.empty()) continue;
-            CAPTURE(file);
-            const ChordTimes chords = chord_times(song);
-
-            // Each chord banded by its own window, linked by pad order alone.
-            const std::vector<RangedPress> windows = window_presses(chords);
-            const PressSolution solved = solve_press_ranges(chords, windows);
-            for (size_t i = 0; i < windows.size(); ++i) {
-                const SolvedPress& sp = solved.presses[i];
-                CHECK_FALSE(sp.earliest < RangePoint{windows[i].band.from_ms, 0});
-                CHECK_FALSE(RangePoint{windows[i].band.to_ms, 0} < sp.latest);
-            }
-            if (solved.no_fit.empty())
-                for (const auto& [pad, hits] : earliest_by_pad(chords, windows, solved)) {
-                    CAPTURE(pad);
-                    CHECK_FALSE(pad_press_order_failure(chords, hits).has_value());
-                }
-
-            // Pad by pad, each press held to one point of its window, the
-            // back edge and the front edge in turn, so the guard is asked of
-            // the only placement the bands leave.
-            for (const ChordNote& pad : one_note_per_pad(chords)) {
-                std::vector<RangedPress> pinned;
-                for (size_t p = 0; p < chords.chords.size(); ++p) {
-                    const std::vector<size_t> on = notes_on_pad(chords, p, pad);
-                    if (on.empty()) continue;
-                    const int place = static_cast<int>(p);
-                    const double at = pinned.size() % 2 == 0 ? closes_ms(chords, place) : opens_ms(chords, place);
-                    pinned.push_back(RangedPress{place, on, one_point(at), {}});
-                }
-                const PressSolution pin = solve_press_ranges(chords, pinned);
-                std::vector<PlacedHit> hits;
-                for (const RangedPress& r : pinned) hits.push_back(PlacedHit{r.chord_place, r.band.from_ms, {}});
-                const bool guard_fails = pad_press_order_failure(chords, hits).has_value();
-                CHECK(pin.no_fit.empty() == !guard_fails);
-                ++(guard_fails ? refused_pads : fitted_pads);
-            }
+    for_each_corpus_chord_list([&](const ChordTimes& chords) {
+        // Each chord banded by its own window, linked by pad order alone.
+        const std::vector<RangedPress> windows = window_presses(chords);
+        const PressSolution solved = solve_press_ranges(chords, windows);
+        for (size_t i = 0; i < windows.size(); ++i) {
+            const SolvedPress& sp = solved.presses[i];
+            CHECK_FALSE(sp.earliest < RangePoint{windows[i].band.from_ms, 0});
+            CHECK_FALSE(RangePoint{windows[i].band.to_ms, 0} < sp.latest);
         }
-    }
+        if (solved.no_fit.empty())
+            for (const auto& [pad, hits] : earliest_by_pad(chords, windows, solved)) {
+                CAPTURE(pad);
+                CHECK_FALSE(pad_press_order_failure(chords, hits).has_value());
+            }
+
+        // Pad by pad, each press held to one point of its window, the back
+        // edge and the front edge in turn, so the guard is asked of the only
+        // placement the bands leave.
+        for (const ChordNote& pad : one_note_per_pad(chords)) {
+            std::vector<RangedPress> pinned;
+            for (size_t p = 0; p < chords.chords.size(); ++p) {
+                const std::vector<size_t> on = notes_on_pad(chords, p, pad);
+                if (on.empty()) continue;
+                const int place = static_cast<int>(p);
+                const double at = pinned.size() % 2 == 0 ? closes_ms(chords, place) : opens_ms(chords, place);
+                pinned.push_back(RangedPress{place, on, one_point(at), {}});
+            }
+            const PressSolution pin = solve_press_ranges(chords, pinned);
+            std::vector<PlacedHit> hits;
+            for (const RangedPress& r : pinned) hits.push_back(PlacedHit{r.chord_place, r.band.from_ms, {}});
+            const bool guard_fails = pad_press_order_failure(chords, hits).has_value();
+            CHECK(pin.no_fit.empty() == !guard_fails);
+            ++(guard_fails ? refused_pads : fitted_pads);
+        }
+    });
     // Both answers were met, or the case checked one direction only.
     CHECK(fitted_pads > 0);
     CHECK(refused_pads > 0);
