@@ -1694,13 +1694,18 @@ TEST_CASE("schedule: a squeeze-in that needs no timing is judged by its own end"
         CHECK(u.chord_ms + p[0]["aim_ms"].get<double>() == doctest::Approx(u.end_ms - margin));
     }
     {
-        // Tick 3104, 32 ticks after the chord: the band is end_band at that
-        // end, and the press stays on its chord's time.
+        // Tick 3104, 32 ticks after the chord: the band is the solved range
+        // inside end_band at that end, kept the margin before the end when
+        // the end comes before the window's back edge, and the press stays on
+        // its chord's time.
         const UntimedSqueezeIn u = untimed_squeeze_in(3104);
         const std::vector<json> p = presses_of(u.schedule, 4, "needs_no_timing");
         REQUIRE(p.size() == 1);
         const double side = u.schedule["chords"][4]["side_ms"].get<double>();
-        CHECK(p[0]["band"]["to_ms"].get<double>() == schedule::end_band(u.chord_ms, side, u.end_ms).to_ms);
+        const schedule::Band owner = schedule::end_band(u.chord_ms, side, u.end_ms);
+        const double margin = u.schedule["margin_ms"].get<double>();
+        CHECK(p[0]["band"]["to_ms"].get<double>() ==
+              (owner.to_ms < p[0]["window_to_ms"].get<double>() ? owner.to_ms - margin : owner.to_ms));
         CHECK(p[0]["aim_ms"].get<double>() == 0.0);
         CHECK_FALSE(p[0].contains("fallback"));
     }
@@ -2094,13 +2099,13 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     REQUIRE(anchor.size() == 1);
     CHECK(anchor[0]["aim_ms"].get<double>() == 0.0);
     // The late gem is judged after the end, which is its own chord's time:
-    // its band starts there, strict, and it aims the margin after the later
-    // of the end it must clear (its "clears_ms") and where it can first
-    // reach its note.
+    // its band is its solved range, which starts the margin past the later
+    // of the end it must clear and where it can first reach its note, so
+    // after the end and inside its window.
     const std::vector<json> late = presses_of(sch, 4, "squeeze_out_late");
     REQUIRE(late.size() == 1);
-    CHECK(late[0]["band"]["from_ms"].get<double>() == end_ms);
-    CHECK(late[0]["band"]["from_strict"].get<bool>());
+    CHECK(late[0]["band"]["from_ms"].get<double>() > end_ms);
+    CHECK(late[0]["band"]["to_ms"].get<double>() <= late[0]["window_to_ms"].get<double>());
     CHECK(file_keeps_margin(sch, 4, end_ms + late[0]["aim_ms"].get<double>()));
     // An anchor lands at or after its aim, so the late gem is judged the
     // margin past the end its anchor (chord 2, tick 1536) gives landing the
@@ -2951,14 +2956,20 @@ TEST_CASE("schedule: a chord paid inside that falls after an end moved earlier t
     REQUIRE(chord4.size() == 1);
     CHECK(chord4[0]["rule"] == "sp_end");
     CHECK(chord4[0]["timed_from_end"].get<size_t>() == 0);
-    // Its band ends where end_band at the moved end does, and its own time is
-    // past that band's last point, so it has no aim and its band starts the
-    // schedule's margin after where it can first reach its note.
+    // Its own time is past the last point of end_band at the moved end, so
+    // it has no aim. Its band is its solved range: it starts the schedule's
+    // margin after where it can first reach its note, and ends no later than
+    // the margin before that end when the end comes before its window's back
+    // edge, else no later than that back edge.
     const schedule::Band want = schedule::end_band(r.chords.at(4).ms, chord_times(o.song).sides_ms.at(4), moved_end);
     const json& band = chord4[0]["band"];
+    const double margin = s["margin_ms"].get<double>();
     CHECK(file_keeps_margin(s, 4, band["from_ms"].get<double>()));
-    CHECK(band["to_ms"].get<double>() == doctest::Approx(want.to_ms));
-    CHECK_FALSE(band["from_strict"].get<bool>());
+    if (want.to_ms < chord4[0]["window_to_ms"].get<double>())
+        CHECK(band["to_ms"].get<double>() <= doctest::Approx(want.to_ms - margin));
+    else
+        CHECK(band["to_ms"].get<double>() <= want.to_ms);
+    CHECK(band["from_ms"].get<double>() <= band["to_ms"].get<double>());
     REQUIRE(r.chords.at(4).ms >= want.to_ms);
     CHECK(chord4[0]["aim_ms"].is_null());
 }
