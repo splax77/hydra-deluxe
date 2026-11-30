@@ -1789,7 +1789,7 @@ SqueezeInChart squeeze_in_chart(const std::vector<int64_t>& late_ticks, const st
 }
 
 // The press rows of chord `chord` in schedule `s`.
-std::vector<json> presses_of(const json& s, int chord) {
+std::vector<json> every_press_of(const json& s, int chord) {
     std::vector<json> out;
     for (const json& p : s.at("presses"))
         if (p.at("chord").get<int>() == chord) out.push_back(p);
@@ -1846,9 +1846,9 @@ TEST_CASE("schedule from engine: a kick forced inside before a late squeeze-in i
     REQUIRE(own_end < final_end);
     REQUIRE(first_judge_ms(c.replay.chords[6].ms, chords.sides_ms[6]) <= final_end);
 
-    const std::vector<json> four = presses_of(s, 4);
-    const std::vector<json> five = presses_of(s, 5);
-    const std::vector<json> six = presses_of(s, 6);
+    const std::vector<json> four = every_press_of(s, 4);
+    const std::vector<json> five = every_press_of(s, 5);
+    const std::vector<json> six = every_press_of(s, 6);
     REQUIRE(four.size() == 1);
     REQUIRE(five.size() == 1);
     REQUIRE(six.size() == 1);
@@ -1888,7 +1888,7 @@ TEST_CASE("schedule from engine: an anchor gives way to a chord paid outside who
     const json& row = s.at("activations").at(0).at("squeezes").at(0);
     REQUIRE(row.at("anchor_judge_ms").is_number());
     CHECK(row.at("anchor_judge_ms").get<double>() < t.anchor_judge_ms);
-    const std::vector<json> anchor = presses_of(s, 1);
+    const std::vector<json> anchor = every_press_of(s, 1);
     REQUIRE_FALSE(anchor.empty());
     for (const json& p : anchor) {
         REQUIRE(p.at("aim_ms").is_number());
@@ -1896,7 +1896,7 @@ TEST_CASE("schedule from engine: an anchor gives way to a chord paid outside who
     }
     // Chord 5 is judged after the end the anchor's written time gives.
     const double off = row.at("anchor_judge_ms").get<double>() - c.replay.chords[1].ms;
-    const std::vector<json> five = presses_of(s, 5);
+    const std::vector<json> five = every_press_of(s, 5);
     REQUIRE(five.size() == 1);
     CHECK(five[0].at("earliest_ms").get<double>() > step_end(c.act, 1, off, c.song));
 }
@@ -1927,7 +1927,7 @@ TEST_CASE("schedule from engine: an anchor whose span holds the equal split's ti
                 const double judged = row.at("anchor_judge_ms").get<double>();
                 CHECK(judged == std::clamp(t.anchor_judge_ms, from, to));
                 const ReplayChord& ac = cs.replay.result.chords.at(static_cast<size_t>(g->anchor_chord));
-                for (const json& p : presses_of(cs.schedule, ac.index)) {
+                for (const json& p : every_press_of(cs.schedule, ac.index)) {
                     if (p.at("rule") != "anchor") continue;
                     REQUIRE(p.at("aim_ms").is_number());
                     CHECK(ac.ms + p.at("aim_ms").get<double>() == judge_at(judged));
