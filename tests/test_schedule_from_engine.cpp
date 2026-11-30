@@ -66,18 +66,18 @@ struct CorpusSchedule {
 // a stop on a corpus path fails the cases rather than being passed over. The
 // stops passed over are the ones test::corpus_path_schedule leaves with no
 // schedule to check. The case "a squeeze Hydra marks not feasible stops the
-// schedule" checks the first kind, and each margin stop is kept in
-// `margin_stops` with its chart for the case "every corpus margin stop is
-// Burnout's chord 299".
-struct ChartMarginStop {
+// schedule" checks the first kind, and each no-fit stop is kept in
+// `no_fit_stops` with its chart for the case "no corpus path stops with a
+// press that has no fit".
+struct ChartNoFitStop {
     std::string chart;
-    schedule::MarginStop stop;
+    schedule::NoFitStop stop;
 };
 
 struct CorpusSchedules {
     std::vector<CorpusSchedule> paths;
     std::vector<std::string> failures;
-    std::vector<ChartMarginStop> margin_stops;
+    std::vector<ChartNoFitStop> no_fit_stops;
     app::AnalysisSettings cfg;
 };
 
@@ -94,7 +94,7 @@ CorpusSchedules build_corpus_schedules(double margin_ms) {
                     continue;
                 }
                 const HydraRecord& rec = corpus::analyzed(path, out.cfg);
-                std::vector<schedule::MarginStop> stops;
+                std::vector<schedule::NoFitStop> stops;
                 for (const Path* p : rec.all_paths()) {
                     CorpusSchedule s;
                     s.chart = path;
@@ -107,7 +107,7 @@ CorpusSchedules build_corpus_schedules(double margin_ms) {
                     s.schedule = std::move(*sch);
                     out.paths.push_back(std::move(s));
                 }
-                for (const schedule::MarginStop& stop : stops) out.margin_stops.push_back({path, stop});
+                for (const schedule::NoFitStop& stop : stops) out.no_fit_stops.push_back({path, stop});
             } catch (const std::exception& e) {
                 out.failures.push_back(path + ": " + e.what());
             }
@@ -831,30 +831,25 @@ TEST_CASE("schedule from engine: on one pad no two aimed presses are out of char
     CHECK_MESSAGE(check_path(written) > 0, "the written chart holds no press that gave up its aim");
 }
 
-TEST_CASE("schedule from engine: every corpus margin stop is Burnout's chord 299") {
-    // The plan's rule: a press that cannot be the user's margin clear of both
-    // its limits stops the schedule. The corpus walk passes over every path
-    // that stops so (test::corpus_path_schedule, by the stop's type
-    // schedule::MarginStop). At the app's default settings that stop is right
-    // for Green Day - Burnout, on chord 299's late gem, and on no other
-    // chart. This case requires every margin stop the walk passed over to be
-    // that one, so the pass can never hide a different stop. Each stop's line
-    // names its chord and both its limits, and the limits are less than the
-    // margin apart, which is why it stopped.
+TEST_CASE("schedule from engine: no corpus path the old schedule wrote stops with a press that has no fit") {
+    // No path is lost: the corpus walk passes over every path whose schedule
+    // stops with a press that has no fit (test::corpus_path_schedule, by the
+    // stop's type schedule::NoFitStop). The schedule before the solver wrote
+    // every corpus path at the default settings but one, Green Day -
+    // Burnout's, which it stopped on chord 299's late gem. So every no-fit
+    // stop must be that path's, naming chord 299 in both its chord list and
+    // its line. A path that newly stops fails here and is reported to the
+    // user, never added to this case.
     const CorpusSchedules& all = corpus_schedules();
     report_corpus_failures(all);
     const std::string burnout = corpus::chart_named("Green Day - Burnout");
     REQUIRE_FALSE(burnout.empty());
-    REQUIRE_FALSE(all.margin_stops.empty());
-    for (const ChartMarginStop& m : all.margin_stops) {
+    for (const ChartNoFitStop& m : all.no_fit_stops) {
         const std::string line = m.stop.what();
         INFO(m.chart << ": " << line);
         CHECK(m.chart == burnout);
-        CHECK(m.stop.chord_index == 299);
-        CHECK(says(line, "chord 299's late gem"));
-        CHECK(says(line, std::to_string(m.stop.first_ms)));
-        CHECK(says(line, std::to_string(m.stop.last_ms)));
-        CHECK(m.stop.last_ms - m.stop.first_ms < kMargin);
+        CHECK(std::find(m.stop.chord_indices.begin(), m.stop.chord_indices.end(), 299) != m.stop.chord_indices.end());
+        for (const int chord : m.stop.chord_indices) CHECK(says(line, "chord " + std::to_string(chord) + "'s"));
     }
 }
 
@@ -1529,21 +1524,22 @@ TEST_CASE("schedule from engine: a late gem less than the margin before its wind
                                            split.anchor_aim_ms + m, song.timing());
     REQUIRE(late_end > late.from_ms);
 
-    std::optional<schedule::MarginStop> stop;
+    // The one margin rule keeps the late gem the margin past that end and its
+    // window's back edge takes none, so less than the margin between them
+    // leaves the press no fit, and the one stop names chord 5 with its
+    // window's back edge as its latest.
+    std::optional<schedule::NoFitStop> stop;
     try {
         (void)schedule::schedule_json(song, {&act}, replay, rules, kMargin);
-    } catch (const schedule::MarginStop& e) {
+    } catch (const schedule::NoFitStop& e) {
         stop = e;
     }
     REQUIRE(stop.has_value());
     const std::string line = stop->what();
     INFO(line);
-    CHECK(says(line, "chord 5's late gem"));
-    CHECK(stop->first_ms == doctest::Approx(late_end));
-    CHECK(stop->last_ms == late.to_ms);
-    CHECK(says(line, std::to_string(stop->first_ms)));
+    CHECK(stop->chord_indices == std::vector<int>{5});
+    CHECK(says(line, "chord 5's squeeze_out_late press"));
     CHECK(says(line, std::to_string(late.to_ms)));
-    CHECK(says(line, "cannot be the margin clear of both"));
 }
 
 TEST_CASE("schedule from engine: two squeezes on one anchor stop the schedule naming the chords") {

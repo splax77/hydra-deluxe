@@ -127,15 +127,15 @@ const std::vector<StoredPathSchedule>& stored_path_schedules(const std::string& 
             const Song& song = corpus::song(path, cfg.reading());
             const HydraRecord& rec = corpus::analyzed(path, cfg);
             std::vector<StoredPathSchedule> out;
-            // The margin stops test_schedule_from_engine.cpp's walk names
+            // The no-fit stops test_schedule_from_engine.cpp's walk names
             // over these same paths at the same default settings.
-            std::vector<schedule::MarginStop> margin_stops;
+            std::vector<schedule::NoFitStop> no_fit_stops;
             for (const Path* p : rec.all_paths()) {
                 StoredPathSchedule s;
                 for (const Activation& a : p->walk_activations()) s.acts.push_back(&a);
                 s.replay = replay_stored_path(song, *p, cfg.rules);
                 std::optional<json> sch =
-                    test::corpus_path_schedule(song, s.acts, s.replay.result, cfg.rules, margin_ms, margin_stops);
+                    test::corpus_path_schedule(song, s.acts, s.replay.result, cfg.rules, margin_ms, no_fit_stops);
                 if (!sch) continue;
                 s.schedule = std::move(*sch);
                 out.push_back(std::move(s));

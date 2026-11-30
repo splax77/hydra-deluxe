@@ -10,6 +10,7 @@
 #include "app/activation_number.h"  // the number a screen shows
 #include "app/path_view.h"       // squeeze_badge_words, the word a badge says
 #include "app/song_length.h"     // song_length_ms, the one song end (D255)
+#include "core/count_words.h"     // counted, has_have: a count beside its noun
 #include "core/pad_order.h"       // pad_press_order_failure (TM-50)
 #include "core/scoring.h"         // sqout_late_notes
 #include "core/squeeze_rating.h"  // steady_spans, step_transfer_scale
@@ -825,8 +826,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         return chord_name(presses[x].chord) + "'s " + presses[x].rule + " press";
     };
     if (!solution.no_fit.empty()) {
-        std::string line = std::to_string(solution.no_fit.size()) +
-                           (solution.no_fit.size() == 1 ? " press has" : " presses have") +
+        const int64_t count = static_cast<int64_t>(solution.no_fit.size());
+        std::string line = counted(count, "press", "presses") + " " + has_have(count) +
                            " no time left to be judged at the " + std::to_string(margin_ms) + " ms margin: ";
         std::vector<int> named;
         for (size_t k = 0; k < solution.no_fit.size(); ++k) {
