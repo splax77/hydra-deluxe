@@ -655,8 +655,8 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
                     // the margin late, its band's front, and where it can
                     // first reach its note.
                     const double earliest = std::max({f.late_end.at(i), b.from_ms, f.reach[i]});
-                    // The file records the end it clears.
-                    CHECK(press->at("clears_ms").get<double>() == doctest::Approx(f.late_end.at(i)));
+                    // Its solved range starts the margin past that limit.
+                    CHECK(press->at("earliest_ms").get<double>() == doctest::Approx(earliest + m));
                     if (rule != "squeeze_out_late" && ms - earliest >= m) {
                         // On time is already the margin or more past every
                         // limit, so it sits on no limit plus the margin.
