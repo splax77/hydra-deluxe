@@ -84,12 +84,10 @@ using hydra::SqueezeSplit;
 using hydra::window_band;
 
 // ---- the margin --------------------------------------------------------------
-// The margin a squeeze press keeps past each real limit it depends on: its
-// Star Power end, its own window's edges, and the opening of every earlier
-// chord's window (first_judge_ms, TM-50's walk exit). It is added past those
-// limits only, never trimmed off every band edge. schedule_json takes it as an
-// argument and writes it as "margin_ms"; `hydra_replay schedule --margin`
-// sets it (margin_from_flag).
+// The margin every press but an anchor keeps by one rule, applied before the
+// solver runs (replay_schedule.cpp, "the margin: one rule"). schedule_json
+// takes it as an argument and writes it as "margin_ms"; `hydra_replay
+// schedule --margin` sets it (margin_from_flag).
 //
 // The default is the user's ruling, filed in docs/agents/rulings/clone-hero.md:
 // "for the squeeze window, i will allow one arbitrary number - aim for a 5ms
@@ -98,30 +96,16 @@ using hydra::window_band;
 // setting, 5 ms when not given.
 inline constexpr double kDefaultMarginMs = 5.0;
 
-// The stop schedule_json throws when a press cannot be the margin clear of
-// both of its limits (replay_schedule.cpp, "the margin"). It is a
-// std::runtime_error with the same plain line as every other stop, and it
-// also names the chord (ReplayChord::index) and the two limits the press
-// falls between, so a caller tells this stop from the others by its type,
-// not by reading the line.
-struct MarginStop : std::runtime_error {
-    MarginStop(const std::string& line, int chord_index, double first_ms, double last_ms)
-        : std::runtime_error(line), chord_index(chord_index), first_ms(first_ms), last_ms(last_ms) {}
-    int chord_index;
-    double first_ms;  // the earlier limit: where the press can first be judged or first reach its note
-    double last_ms;   // the later limit: its window's back edge, or the end it must be judged by
-};
-
-// The stop schedule_json throws when the margin is 0 and an activation's
-// tightest fill figure (the smallest of its fills' engine figures) needs the
-// ready note hit early (early_fill_needs_timing): the press would aim on the
-// fill's deadline, where the fill no longer appears (FL-19 on
-// docs/clone-hero/04-fills.md). A std::runtime_error with the same plain
-// line as every other stop, naming the ready chord (ReplayChord::index), so a
-// caller tells it from the others by its type.
-struct EarlyFillNoRoom : std::runtime_error {
-    EarlyFillNoRoom(const std::string& line, int chord_index) : std::runtime_error(line), chord_index(chord_index) {}
-    int chord_index;
+// The stop schedule_json throws when some press has no time left to be judged
+// once the solver (solve_press_ranges, core/pad_order.h) has cut every range:
+// a std::runtime_error whose one line names every such press, its range and
+// the press that binds it, and which also lists each such press's chord
+// (ReplayChord::index), in press order, so a caller tells this stop from the
+// others by its type, not by reading the line.
+struct NoFitStop : std::runtime_error {
+    NoFitStop(const std::string& line, std::vector<int> chord_indices)
+        : std::runtime_error(line), chord_indices(std::move(chord_indices)) {}
+    std::vector<int> chord_indices;
 };
 
 // A band as the file writes it: "from_ms", "to_ms", "from_strict".
@@ -166,17 +150,23 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 
 // The whole schedule for one path: "constants", "activations", "chords",
 // "squeezes" inside each activation (each with its split and "feasible"), and
-// "presses" in chart order, and "margin_ms", the `margin_ms` it applied. A
-// press near a Star Power end then takes that margin past the real limits it
-// depends on, and on one pad the press that does not carry the margin gives
-// up its aim where two aims would break chart order; the rule is in
-// replay_schedule.cpp, "the margin". Each activation carries "clamp_tick",
+// "presses" in chart order, and "margin_ms", the `margin_ms` it applied.
+// Each press's range is its engine band with the margin rule applied
+// (replay_schedule.cpp, "the margin: one rule"); one call to
+// solve_press_ranges (core/pad_order.h) cuts each range by the pad order and
+// a chord's group order, and the press's row writes that solved range as
+// "band" (band_json) and its two ends as "earliest_ms" and "latest_ms". When
+// any press has no time left, it throws one std::runtime_error naming every
+// such press, its range and the press that binds it, and writes no file.
+// "presses_at_one_point" names each press aimed at the same song time as the
+// press it follows on a pad or the group it follows, which the kit plays
+// just after it. Each activation carries "clamp_tick",
 // Activation::clamp_tick, or null. Each chord's gems carry "pad", the gem's
 // lane_bit (core/model.h), the one answer to which pad it is. A press timed
 // from an end names the activation ("timed_from_end"). Every press row's
-// "band" (band_json) is where it may be judged, from one engine owner, and
-// "aim_ms" its aim off its chord's time (aim_in_band_ms; an anchor's is its
-// squeeze_judge_times target), or null for no aim. "room_ms" is null with
+// "aim_ms" is its aim off its chord's time (aim_in_band_ms, moved to the
+// nearest point of its solved range; an anchor's is its squeeze_judge_times
+// target), or null for no aim. "room_ms" is null with
 // no aim. "window_from_ms" and "window_to_ms" are its chord's window edges,
 // "rule" which engine answer banded it, "group" its place among its chord's
 // groups and "follows" the group it goes down the frame after, or null. Each squeeze
@@ -185,33 +175,25 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // chord whose "kept_gems" is empty has nothing of its own to send, so it gets
 // no press of its own (D354 item 1). The ready chord of an activation whose
 // "early_fill" is "e_critical" gets rule "early_fill" on every gem: end_band
-// at the ready chord's time plus "e_offset_ms", aimed on time, and
-// moved to `margin_ms` before the band's end when on time would not keep that
-// margin, the way an end-judged press is ("the margin" in
-// replay_schedule.cpp). A squeeze that needs no timing
+// at the ready chord's time plus "e_offset_ms", aimed on time.
+// A squeeze that needs no timing
 // (SPSqueeze::needs_no_timing) is not led for. A squeeze-out's gems paid
 // inside get rule "needs_no_timing": their whole window, aimed on time. A
 // squeeze-in's press gets rule "needs_no_timing" too, banded by its own end
 // as its anchor's aim moves it (a timed squeeze may lead that anchor):
-// end_band at that end, aimed on time and kept the margin before it the
-// same way. A squeeze-out's late gems get rule
+// end_band at that end. A squeeze-out's late gems get rule
 // "needs_no_timing_late": late_gem_band after that end (the whole window
-// when that end comes before the window opens), aimed on time when that is
-// the margin past the end its anchor gives landing the margin late, else
-// moved to the margin past it. Every squeeze-out late gem clears that later
-// end, since a press, an anchor's too, only lands at or after its aim; its
-// row records that end as "clears_ms".
+// when that end comes before the window opens), starting no earlier than
+// the end its anchor gives landing the margin late, since a press, an
+// anchor's too, only lands at or after its aim.
 // It throws naming the chord when no chord is on the
-// ready tick, when another rule times that chord too, or when `margin_ms` is
-// 0 and the fill needs the early hit (EarlyFillNoRoom). Every declined chord
+// ready tick, or when another rule times that chord too. Every declined chord
 // gets one more press after its own, rule "skip_fill": no gems, aim and band from its chord's
 // window_band, and one pad, written as "pad" (lane_bit), "color" and "cymbal",
 // on no gem of a chord whose window is open at the chord's time. A declined
 // chord with no such pad, or whose window overlaps another activation gem's
-// window, throws naming the chords. A press that cannot keep the margin clear
-// of both its limits throws MarginStop. Throws std::runtime_error naming the chord on every case
-// with no engine owner, and when the planned presses break chart order on a
-// pad (pad_press_order_failure). `replay` is replay_path over the same path's
+// window, throws naming the chords. Throws std::runtime_error naming the
+// chord on every case with no engine owner. `replay` is replay_path over the same path's
 // windows. `rules` are the rules the path was priced under: a squeeze-out's
 // late press holds the gems they pay outside (sqout_late_notes).
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
@@ -229,6 +211,17 @@ std::optional<std::string> path_flag_refusal(const std::string& path_file);
 // that number. Anything else throws
 // std::runtime_error with a line naming --margin.
 double margin_from_flag(const std::optional<std::string>& flag);
+
+// The line `hydra_replay schedule --rooms` refuses with when --margin is given
+// beside it (`margin_flag` set), or unset otherwise: the rooms report is the
+// schedule at margin 0.
+std::optional<std::string> rooms_margin_refusal(bool rooms, const std::optional<std::string>& margin_flag);
+
+// The rooms report of a schedule_json file written at margin 0: one row per
+// press with its chord, group, rule and the solver's "earliest_ms" and
+// "latest_ms", the press with the least time between them first, and the
+// file's "margin_ms".
+nlohmann::json rooms_json(const nlohmann::json& schedule);
 
 // The line it refuses with when the dump `doc` (read from `path_file`) holds
 // no path to plan, or unset when it holds one.

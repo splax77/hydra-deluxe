@@ -88,6 +88,7 @@ struct Args {
     std::optional<std::string> efill;
     std::optional<std::string> speed;
     std::optional<std::string> margin;  // --margin: schedule only (schedule::margin_from_flag)
+    bool rooms = false;  // --rooms: schedule only (schedule::rooms_json)
     bool safe_paths = false;  // --safe-paths: the app's "Safe paths" on
     std::optional<bool> prodrums;
     std::optional<bool> bass2x;
@@ -125,7 +126,7 @@ void usage() {
         "  hydra_replay schedule --chart <file> --path <dump-or-target.json> [--index N]\n"
         "                     [--out <json>] [--pretty]\n"
         "                     [--prodrums 0|1] [--bass2x 0|1] [--legacy-fills]\n"
-        "                     [--speed N] [--safe-paths] [--margin N]\n"
+        "                     [--speed N] [--safe-paths] [--margin N | --rooms]\n"
         "  hydra_replay selfcheck [--chart <file>] [--verbose]\n"
         "  hydra_replay limits [--song <folder>] [--out <json>] [--pretty]\n"
         "%s\n"
@@ -136,23 +137,16 @@ void usage() {
         "gems and the windows that paid it (tools/replay_schedule.h). A skipped\n"
         "fill's chord sends the gems kept_gems there names.\n"
         "--margin N, read by schedule only, is the safety margin in played ms\n"
-        "each squeeze press (but the inside gems of a squeeze-out that needs no\n"
-        "timing, which keep their whole window), each press judged by a Star\n"
-        "Power end and each press that makes Star Power ready for an early fill\n"
-        "keeps past the real limits it depends on. A press lands at or after its\n"
-        "aim, never before, so a squeeze-out's late gem clears the end its\n"
-        "anchor gives landing the margin late. Without it the margin is %.0f ms\n"
-        "(kDefaultMarginMs, the user's ruling). It takes a number of ms, 0 or\n"
-        "more, a fraction such as 0.35 included; a negative number or text that\n"
-        "is not a number is refused.\n"
-        "A margin too big for a press stops the schedule, naming the chord.\n"
-        "The chord that makes Star Power ready must make every fill its\n"
-        "activation needs appear: each fill it passes over and the fill it\n"
-        "lands on. The tightest of their deadlines times that chord.\n"
-        "When that deadline is at or before the time of the chord\n"
-        "that makes Star Power ready, that chord must be hit early, so\n"
-        "--margin 0 leaves its press no room and stops the schedule.\n"
-        "The file records it as \"margin_ms\".\n"
+        "every press but an anchor keeps after the first point it can be\n"
+        "judged and before any Star Power end or fill deadline that must judge\n"
+        "it. Without it the margin is %.0f ms (kDefaultMarginMs, the user's\n"
+        "ruling). It takes a number of ms, 0 or more, a fraction such as 0.35\n"
+        "included; a negative number or text that is not a number is refused.\n"
+        "The file records it as \"margin_ms\". When some press has no time\n"
+        "left, the schedule stops and names every such press at once.\n"
+        "--rooms, read by schedule only, prints each press's earliest and\n"
+        "latest judge time at margin 0 instead of the schedule, the press with\n"
+        "the least time first. It cannot be given with --margin.\n"
         "Omitting both --acts and --path scores the chart with no Star Power\n"
         "anywhere. --path reads a path straight out of a file dump or target\n"
         "wrote, so nothing is retyped and no field is lost -- in particular the\n"
@@ -716,7 +710,9 @@ int cmd_schedule(const Args& a, const app::Settings& s) {
         throw std::runtime_error(*r);
     if (!a.acts.empty())
         throw std::runtime_error("schedule reads its path from --path, not --acts");
-    const double margin_ms = schedule::margin_from_flag(a.margin);
+    if (const std::optional<std::string> r = schedule::rooms_margin_refusal(a.rooms, a.margin))
+        throw std::runtime_error(*r);
+    const double margin_ms = a.rooms ? 0.0 : schedule::margin_from_flag(a.margin);
 
     {
         std::ifstream in(hydra::os_path(a.path), std::ios::binary);
@@ -739,6 +735,7 @@ int cmd_schedule(const Args& a, const app::Settings& s) {
 
     const std::vector<ReplayWindow> windows = windows_from_args(a, song);
     json out = schedule::schedule_for_windows(song, s.to_analysis_settings(), windows, margin_ms);
+    if (a.rooms) out = schedule::rooms_json(out);
     out["chart"] = a.chart;
     out["chartmode"] = s.chartmode_key();
     out["path_source"] = json{{"file", a.path}, {"index", a.index}};
@@ -1012,6 +1009,7 @@ int main() {
             else if (k == "--depth") a.depth = setting_flag_number(k, next());
             else if (k == "--efill") a.efill = next();
             else if (k == "--margin") a.margin = next();
+            else if (k == "--rooms") a.rooms = true;
             else if (k == "--speed") a.speed = next();
             else if (k == "--safe-paths") a.safe_paths = true;
             else if (k == "--acts") a.acts = next();

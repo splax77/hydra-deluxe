@@ -22,7 +22,7 @@
 #include "core/timing.h"
 #include "corpus_util.h"
 #include "record_fixtures.h"  // act_ticks
-#include "replay_schedule.h"  // schedule::press_groups and schedule::kept_gems, the schedule's copies
+#include "replay_schedule.h"
 
 using namespace hydra;
 
@@ -190,35 +190,3 @@ TEST_CASE("scoring: press groups send the activating gem alone first, then the r
     CHECK(press_groups({}, {}, std::nullopt) == std::vector<std::vector<size_t>>(1));
 }
 
-// The engine's press_groups and the schedule's copy (schedule::press_groups,
-// which T3 of the range-and-order plan deletes) give the same groups for every
-// chord of every corpus path, on each set of gems the schedule sends: every
-// gem, and a declined chord's kept gems (schedule::kept_gems), each with the
-// activating gem flagged on an activation's chord and with none flagged.
-TEST_CASE("scoring: press groups match the schedule's copy on every corpus chord") {
-    int compared = 0;
-    for_each_replayed_corpus_path([&](const std::string& chart, const Song& song, const std::vector<int64_t>& act_ticks,
-                             const ReplayResult& replay) {
-        REQUIRE(replay.chords.size() <= song.sequence.size());
-        for (size_t i = 0; i < replay.chords.size(); ++i) {
-            const ReplayChord& c = replay.chords[i];
-            const hydra::Chord& chord = song.sequence[i].chord;
-            std::vector<int> mults;
-            for (const ReplayNote& n : c.notes) mults.push_back(n.multiplier);
-            std::vector<size_t> every;
-            for (size_t k = 0; k < c.notes.size(); ++k) every.push_back(k);
-            const bool is_activation = std::find(act_ticks.begin(), act_ticks.end(), c.tick) != act_ticks.end();
-            const std::optional<size_t> first = is_activation ? activating_place(chord, c.notes) : std::nullopt;
-            const std::vector<size_t> kept = schedule::kept_gems(chord, c.notes).places;
-            const std::vector<size_t>* const gem_sets[] = {&every, &kept};
-            for (const std::vector<size_t>* places : gem_sets) {
-                for (const std::optional<size_t> flag : {first, std::optional<size_t>{}}) {
-                    CHECK_MESSAGE(press_groups(mults, *places, flag) == schedule::press_groups(mults, *places, flag),
-                                  chart << ": chord " << c.index << " groups differ from the schedule's");
-                    ++compared;
-                }
-            }
-        }
-    });
-    CHECK(compared > 0);
-}

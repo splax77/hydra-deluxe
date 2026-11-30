@@ -17,7 +17,7 @@
 #include "core/song.h"
 #include "core/squeeze_split.h"
 #include "corpus_util.h"
-#include "replay_schedule.h"  // schedule::band_aim_ms, the schedule's copy
+#include "replay_schedule.h"
 
 using namespace hydra;
 
@@ -147,24 +147,4 @@ TEST_CASE("aim_in_band_ms: before the front aims at the front, on or past the ba
     CHECK(chord_ms + *aim_in_band_ms(late_on, chord_ms) == late_on.from_ms);
     // A late gem's band whose end is before the chord: on time.
     CHECK(aim_in_band_ms(late_gem_band(chord_ms, side_ms, chord_ms - 10.0), chord_ms) == std::optional<double>(0.0));
-}
-
-// The engine's aim_in_band_ms and the schedule's copy (schedule::band_aim_ms,
-// which T3 of the range-and-order plan deletes) give the same answer for
-// every band shape: a chord time before the front, on the front, inside, on
-// the back edge and past it, each against a strict and a non-strict front,
-// and against a band of one point.
-TEST_CASE("aim_in_band_ms: matches the schedule's copy on every band shape") {
-    const double from_ms = 990.0;
-    const double to_ms = 1010.0;
-    for (const bool strict : {false, true}) {
-        CAPTURE(strict);
-        for (const Band& band : {Band{from_ms, to_ms, strict}, Band{from_ms, from_ms, strict}}) {
-            CAPTURE(band.to_ms);
-            for (const double chord_ms : {from_ms - 10.0, from_ms, 1000.0, to_ms, to_ms + 10.0}) {
-                CAPTURE(chord_ms);
-                CHECK(aim_in_band_ms(band, chord_ms) == schedule::band_aim_ms(band, chord_ms));
-            }
-        }
-    }
 }
