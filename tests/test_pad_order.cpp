@@ -1,15 +1,19 @@
 // Chart order on one pad (core/pad_order.h): which earlier notes a press on a
-// chord's pads has to hit first, and whether a hit moved off its chord's time
-// leaves every nearby same-pad note a moment to be hit. Each case writes a
+// chord's pads has to hit first, whether a hit moved off its chord's time
+// leaves every nearby same-pad note a moment to be hit, where a press can
+// first reach its note, and the range solver. Each case writes a
 // .chart, or reads a corpus chart (testdata/input), with the real parser at a
 // named song speed where it matters, and asks the pad-order functions about
 // the parsed chords.
 
 #include "doctest.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -611,4 +615,372 @@ TEST_CASE("same_pad_walk: a place that is not in the list is refused") {
     CHECK_THROWS_AS(same_pad_walk(kicks, PlacedHit{3, 0.0}, std::nullopt), std::out_of_range);
     CHECK_THROWS_AS(same_pad_walk(kicks, PlacedHit{-1, 0.0}, std::nullopt), std::out_of_range);
     CHECK_THROWS_AS(same_pad_walk(kicks, PlacedHit{0, kicks.ms[0] + 1.0}, PlacedHit{3, 0.0}), std::out_of_range);
+}
+
+TEST_CASE("pad_press_order_failure: a press marked just after shares the time of the press before it") {
+    const ChordTimes kicks = drums_at_speed(three_chords("N 0 0"), kMaxSpeedPercent);
+    REQUIRE(kicks.chords.size() == 3);
+    // A time inside all three windows.
+    const double x = kicks.ms[1];
+    for (int place = 0; place < 3; ++place) {
+        REQUIRE(opens_ms(kicks, place) <= x);
+        REQUIRE(x < closes_ms(kicks, place));
+    }
+    // Two at one time: in order only when the later is marked.
+    CHECK(pad_press_order_failure(kicks, {PlacedHit{0, x, {}}, PlacedHit{1, x, {}}}) == std::optional<int>(1));
+    CHECK_FALSE(pad_press_order_failure(kicks, {PlacedHit{0, x, {}}, PlacedHit{1, x, {}, true}}).has_value());
+    // A chain of three at one time, each after the one before.
+    CHECK_FALSE(pad_press_order_failure(kicks, {PlacedHit{0, x, {}}, PlacedHit{1, x, {}, true},
+                                                PlacedHit{2, x, {}, true}})
+                    .has_value());
+    // The mark does not put a press after one judged later than its time.
+    const double before_x = opens_ms(kicks, 1);
+    REQUIRE(before_x < x);
+    CHECK(pad_press_order_failure(kicks, {PlacedHit{0, x, {}}, PlacedHit{1, before_x, {}, true}}) ==
+          std::optional<int>(1));
+    // Just after the window's back edge is outside it; on the edge is inside.
+    CHECK_FALSE(pad_press_order_failure(kicks, {PlacedHit{0, closes_ms(kicks, 0), {}}}).has_value());
+    CHECK(pad_press_order_failure(kicks, {PlacedHit{0, closes_ms(kicks, 0), {}, true}}) == std::optional<int>(0));
+    // Just after the front edge is inside.
+    CHECK_FALSE(pad_press_order_failure(kicks, {PlacedHit{0, opens_ms(kicks, 0), {}, true}}).has_value());
+}
+
+// ---- where a press first reaches its note (reach_from_ms) --------------------
+
+TEST_CASE("reach_from_ms: a chord is reached only once every earlier chord's window has opened, on any pad") {
+    for (const std::string& middle : {std::string("N 0 0"), std::string("N 1 0")}) {
+        CAPTURE(middle);
+        const ChordTimes chords = drums_at_speed(three_chords(middle), kMaxSpeedPercent);
+        REQUIRE(chords.chords.size() == 3);
+        // The last chord's window opens before the middle one's, which opens
+        // after the first one's.
+        REQUIRE(opens_ms(chords, 2) < opens_ms(chords, 1));
+        REQUIRE(opens_ms(chords, 0) <= opens_ms(chords, 1));
+        const std::vector<double> reach = reach_from_ms(chords);
+        REQUIRE(reach.size() == 3);
+        CHECK(reach[0] == opens_ms(chords, 0));
+        CHECK(reach[1] == opens_ms(chords, 1));
+        CHECK(reach[2] == opens_ms(chords, 1));
+    }
+}
+
+TEST_CASE("reach_from_ms: on every corpus chart each chord's reach is one of the fronts at or before it, never before its own or the last") {
+    size_t held_back = 0;
+    for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
+        CAPTURE(speed);
+        app::Settings s;
+        s.speed_percent = speed;
+        const app::AnalysisSettings cfg = s.to_analysis_settings();
+        for (const std::string& file : corpus::chart_paths()) {
+            const Song& song = corpus::song(file, cfg.reading(), cfg.rules);
+            if (song.sequence.empty()) continue;
+            CAPTURE(file);
+            const ChordTimes chords = chord_times(song);
+            const std::vector<double> reach = reach_from_ms(chords);
+            REQUIRE(reach.size() == chords.chords.size());
+            for (size_t i = 0; i < reach.size(); ++i) {
+                CAPTURE(i);
+                const int p = static_cast<int>(i);
+                CHECK(reach[i] >= opens_ms(chords, p));
+                if (i > 0) CHECK(reach[i] >= reach[i - 1]);
+                // Its own front, or the reach before it, which is a front at
+                // or before that chord.
+                CHECK((reach[i] == opens_ms(chords, p) || (i > 0 && reach[i] == reach[i - 1])));
+                if (reach[i] > opens_ms(chords, p)) ++held_back;
+            }
+        }
+    }
+    // Some chord's reach is an earlier chord's front, or the case read only
+    // its own fronts. The top speed puts chords close enough for it.
+    CHECK(held_back > 0);
+}
+
+// ---- the range solver (solve_press_ranges) -----------------------------------
+
+namespace {
+
+// One press per chord of `chords`, hitting every note, banded by its whole
+// window (window_band).
+std::vector<RangedPress> window_presses(const ChordTimes& chords) {
+    std::vector<RangedPress> out;
+    for (size_t p = 0; p < chords.chords.size(); ++p)
+        out.push_back(RangedPress{static_cast<int>(p), {}, window_band(chords.ms[p], chords.sides_ms[p]), {}});
+    return out;
+}
+
+// A band holding the one point `ms`.
+Band one_point(double ms) { return Band{ms, ms, false}; }
+
+// Each press judged at its solved earliest, as pad_press_order_failure reads
+// it, by the lane bit of each note it hits.
+std::map<uint32_t, std::vector<PlacedHit>> earliest_by_pad(const ChordTimes& chords,
+                                                           const std::vector<RangedPress>& presses,
+                                                           const PressSolution& solved) {
+    std::map<uint32_t, std::vector<PlacedHit>> out;
+    for (size_t i = 0; i < presses.size(); ++i) {
+        const Chord::NoteList notes = chords.chords[static_cast<size_t>(presses[i].chord_place)].note_list(true);
+        std::set<uint32_t> pads;
+        if (presses[i].notes.empty())
+            for (const ChordNote& n : notes) pads.insert(lane_bit(n));
+        for (size_t k : presses[i].notes) pads.insert(lane_bit(notes[k]));
+        const RangePoint at = solved.presses[i].earliest;
+        for (uint32_t pad : pads)
+            out[pad].push_back(PlacedHit{presses[i].chord_place, at.ms, {}, at.steps > 0});
+    }
+    return out;
+}
+
+// Each pad of `chords` once, as one note on it.
+std::vector<ChordNote> one_note_per_pad(const ChordTimes& chords) {
+    std::map<uint32_t, ChordNote> out;
+    for (const Chord& c : chords.chords)
+        for (const ChordNote& n : c.note_list(true)) out.emplace(lane_bit(n), n);
+    std::vector<ChordNote> notes;
+    for (const auto& entry : out) notes.push_back(entry.second);
+    return notes;
+}
+
+}  // namespace
+
+TEST_CASE("solve_press_ranges: three linked presses behind an early deadline each end a step before the next") {
+    const ChordTimes kicks = drums_at_speed(three_chords("N 0 0"), kMaxSpeedPercent);
+    REQUIRE(kicks.chords.size() == 3);
+    // A deadline every window has opened by, and before the first two
+    // windows' back edges.
+    const double fronts = std::max({opens_ms(kicks, 0), opens_ms(kicks, 1), opens_ms(kicks, 2)});
+    const double backs = std::min(closes_ms(kicks, 0), closes_ms(kicks, 1));
+    REQUIRE(fronts < backs);
+    const double deadline = (fronts + backs) / 2.0;
+    REQUIRE(deadline < closes_ms(kicks, 2));
+
+    std::vector<RangedPress> presses = window_presses(kicks);
+    presses[2].band = end_band(kicks.ms[2], kicks.sides_ms[2], deadline);
+    REQUIRE(presses[2].band.to_ms == deadline);
+    const PressSolution solved = solve_press_ranges(kicks, presses);
+    CHECK(solved.no_fit.empty());
+    CHECK(solved.presses[2].latest == RangePoint{deadline, 0});
+    CHECK(solved.presses[1].latest == RangePoint{deadline, -1});
+    CHECK(solved.presses[0].latest == RangePoint{deadline, -2});
+    CHECK_FALSE(solved.presses[2].latest_from.has_value());
+    CHECK(solved.presses[1].latest_from == std::optional<size_t>(2));
+    CHECK(solved.presses[0].latest_from == std::optional<size_t>(1));
+}
+
+TEST_CASE("solve_press_ranges: a press behind a one-point press starts a step after that point, not at chart times") {
+    const ChordTimes kicks = drums_at_speed("  9600 = N 0 0\n  9792 = N 0 0\n", kMaxSpeedPercent);
+    REQUIRE(kicks.chords.size() == 2);
+    const double a_ms = kicks.ms[0];
+    const double s_ms = kicks.ms[1];
+    REQUIRE(closes_ms(kicks, 0) >= s_ms);
+    REQUIRE(opens_ms(kicks, 1) <= a_ms);
+    // A point inside the first window, past the second window's front and
+    // past the first chord's time, and before the second chord's.
+    const double point = (a_ms + s_ms) / 2.0;
+
+    std::vector<RangedPress> presses = window_presses(kicks);
+    presses[0].band = one_point(point);
+    const PressSolution solved = solve_press_ranges(kicks, presses);
+    CHECK(solved.no_fit.empty());
+    CHECK(solved.presses[0].earliest == RangePoint{point, 0});
+    CHECK(solved.presses[0].latest == RangePoint{point, 0});
+    CHECK(solved.presses[1].earliest == RangePoint{point, 1});
+    CHECK(solved.presses[1].earliest_from == std::optional<size_t>(0));
+    CHECK(solved.presses[1].latest == RangePoint{closes_ms(kicks, 1), 0});
+}
+
+TEST_CASE("solve_press_ranges: a link the caller adds holds a press on another pad a step after") {
+    // One chord on two pads, pressed as two presses, the red after the kick.
+    const ChordTimes chords = drums_at_speed("  9600 = N 0 0\n  9600 = N 1 0\n", kMaxSpeedPercent);
+    REQUIRE(chords.chords.size() == 1);
+    const Chord::NoteList notes = chords.chords[0].note_list(true);
+    REQUIRE(notes.size() == 2);
+    REQUIRE_FALSE(same_pad(notes[0], notes[1]));
+    const double t = chords.ms[0];
+    const Band window = window_band(chords.ms[0], chords.sides_ms[0]);
+
+    std::vector<RangedPress> presses{RangedPress{0, {0}, one_point(t), {}}, RangedPress{0, {1}, window, {0}}};
+    const PressSolution solved = solve_press_ranges(chords, presses);
+    CHECK(solved.no_fit.empty());
+    CHECK(solved.presses[1].earliest == RangePoint{t, 1});
+    CHECK(solved.presses[1].earliest_from == std::optional<size_t>(0));
+    // With no link the two are on different pads and nothing holds the red.
+    presses[1].follows.clear();
+    CHECK(solve_press_ranges(chords, presses).presses[1].earliest == RangePoint{window.from_ms, 0});
+
+    // A loop, a press that follows itself, and a place not in a list are refused.
+    std::vector<RangedPress> looped = presses;
+    looped[0].follows = {1};
+    looped[1].follows = {0};
+    CHECK_THROWS_AS(solve_press_ranges(chords, looped), std::invalid_argument);
+    std::vector<RangedPress> itself = presses;
+    itself[0].follows = {0};
+    CHECK_THROWS_AS(solve_press_ranges(chords, itself), std::invalid_argument);
+    std::vector<RangedPress> outside = presses;
+    outside[0].follows = {2};
+    CHECK_THROWS_AS(solve_press_ranges(chords, outside), std::out_of_range);
+    outside = presses;
+    outside[0].notes = {2};
+    CHECK_THROWS_AS(solve_press_ranges(chords, outside), std::out_of_range);
+    outside = presses;
+    outside[0].chord_place = 1;
+    CHECK_THROWS_AS(solve_press_ranges(chords, outside), std::out_of_range);
+}
+
+TEST_CASE("solve_press_ranges: a strict band front puts the earliest a step past it") {
+    const ChordTimes kicks = drums_at_speed("  9600 = N 0 0\n", kMaxSpeedPercent);
+    REQUIRE(kicks.chords.size() == 1);
+    const double t = kicks.ms[0];
+    const Band late = late_gem_band(kicks.ms[0], kicks.sides_ms[0], t);
+    REQUIRE(late.from_strict);
+    const PressSolution solved = solve_press_ranges(kicks, {RangedPress{0, {}, late, {}}});
+    CHECK(solved.no_fit.empty());
+    CHECK(solved.presses[0].earliest == RangePoint{late.from_ms, 1});
+    // A strict front on the band's back edge leaves no point.
+    const PressSolution none = solve_press_ranges(kicks, {RangedPress{0, {}, Band{t, t, true}, {}}});
+    CHECK(none.no_fit == std::vector<size_t>{0});
+}
+
+TEST_CASE("solve_press_ranges: every press with no fit is named, on two pads at once") {
+    // Two kicks, then two reds, one beat apart at the top speed, so each
+    // pair's windows overlap.
+    const ChordTimes chords = drums_at_speed(
+        "  9600 = N 0 0\n"
+        "  9792 = N 0 0\n"
+        "  9984 = N 1 0\n"
+        "  10176 = N 1 0\n",
+        kMaxSpeedPercent);
+    REQUIRE(chords.chords.size() == 4);
+    REQUIRE_FALSE(chords_share_pad(chords, 1, 2));
+    // Each pair's first press held to its back edge and its second to its
+    // front edge, which comes first.
+    REQUIRE(opens_ms(chords, 1) < closes_ms(chords, 0));
+    REQUIRE(opens_ms(chords, 3) < closes_ms(chords, 2));
+    std::vector<RangedPress> presses = window_presses(chords);
+    presses[0].band = one_point(closes_ms(chords, 0));
+    presses[1].band = one_point(opens_ms(chords, 1));
+    presses[2].band = one_point(closes_ms(chords, 2));
+    presses[3].band = one_point(opens_ms(chords, 3));
+    const PressSolution solved = solve_press_ranges(chords, presses);
+    CHECK(solved.no_fit == std::vector<size_t>{0, 1, 2, 3});
+    // Each names the press that binds it.
+    CHECK(solved.presses[1].earliest_from == std::optional<size_t>(0));
+    CHECK(solved.presses[0].latest_from == std::optional<size_t>(1));
+    CHECK(solved.presses[3].earliest_from == std::optional<size_t>(2));
+    CHECK(solved.presses[2].latest_from == std::optional<size_t>(3));
+    // The one placement the bands leave breaks chart order on both pads.
+    CHECK(pad_press_order_failure(chords, {PlacedHit{0, presses[0].band.from_ms, {}},
+                                           PlacedHit{1, presses[1].band.from_ms, {}}}) == std::optional<int>(1));
+    CHECK(pad_press_order_failure(chords, {PlacedHit{2, presses[2].band.from_ms, {}},
+                                           PlacedHit{3, presses[3].band.from_ms, {}}}) == std::optional<int>(3));
+}
+
+TEST_CASE("solve_press_ranges: on every corpus chart a fit passes the pad-order guard, and a refusal fails it") {
+    size_t fitted_pads = 0;
+    size_t refused_pads = 0;
+    for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
+        CAPTURE(speed);
+        app::Settings s;
+        s.speed_percent = speed;
+        const app::AnalysisSettings cfg = s.to_analysis_settings();
+        for (const std::string& file : corpus::chart_paths()) {
+            const Song& song = corpus::song(file, cfg.reading(), cfg.rules);
+            if (song.sequence.empty()) continue;
+            CAPTURE(file);
+            const ChordTimes chords = chord_times(song);
+
+            // Each chord banded by its own window, linked by pad order alone.
+            const std::vector<RangedPress> windows = window_presses(chords);
+            const PressSolution solved = solve_press_ranges(chords, windows);
+            for (size_t i = 0; i < windows.size(); ++i) {
+                const SolvedPress& sp = solved.presses[i];
+                CHECK_FALSE(sp.earliest < RangePoint{windows[i].band.from_ms, 0});
+                CHECK_FALSE(RangePoint{windows[i].band.to_ms, 0} < sp.latest);
+            }
+            if (solved.no_fit.empty())
+                for (const auto& [pad, hits] : earliest_by_pad(chords, windows, solved)) {
+                    CAPTURE(pad);
+                    CHECK_FALSE(pad_press_order_failure(chords, hits).has_value());
+                }
+
+            // Pad by pad, each press held to one point of its window, the
+            // back edge and the front edge in turn, so the guard is asked of
+            // the only placement the bands leave.
+            for (const ChordNote& pad : one_note_per_pad(chords)) {
+                std::vector<RangedPress> pinned;
+                for (size_t p = 0; p < chords.chords.size(); ++p) {
+                    const std::vector<size_t> on = notes_on_pad(chords, p, pad);
+                    if (on.empty()) continue;
+                    const int place = static_cast<int>(p);
+                    const double at = pinned.size() % 2 == 0 ? closes_ms(chords, place) : opens_ms(chords, place);
+                    pinned.push_back(RangedPress{place, on, one_point(at), {}});
+                }
+                const PressSolution pin = solve_press_ranges(chords, pinned);
+                std::vector<PlacedHit> hits;
+                for (const RangedPress& r : pinned) hits.push_back(PlacedHit{r.chord_place, r.band.from_ms, {}});
+                const bool guard_fails = pad_press_order_failure(chords, hits).has_value();
+                CHECK(pin.no_fit.empty() == !guard_fails);
+                ++(guard_fails ? refused_pads : fitted_pads);
+            }
+        }
+    }
+    // Both answers were met, or the case checked one direction only.
+    CHECK(fitted_pads > 0);
+    CHECK(refused_pads > 0);
+}
+
+TEST_CASE("solve_press_ranges: every corpus squeeze the engine calls feasible fits with its same-pad neighbours") {
+    int asked = 0;
+    for (const int speed : {kNormalSpeedPercent, kMaxSpeedPercent}) {
+        CAPTURE(speed);
+        app::Settings s;
+        s.speed_percent = speed;
+        const app::AnalysisSettings cfg = s.to_analysis_settings();
+        // The top speed reads one chart, as the overlap check's own case
+        // does; the normal speed reads the whole corpus.
+        const std::vector<std::string> files = speed == kNormalSpeedPercent
+                                                   ? corpus::chart_paths()
+                                                   : std::vector<std::string>{corpus::chart_named("Green Day - Burnout")};
+        for (const std::string& file : files) {
+            REQUIRE_FALSE(file.empty());
+            const Song& song = corpus::song(file, cfg.reading(), cfg.rules);
+            if (song.sequence.empty()) continue;
+            CAPTURE(file);
+            const ChordTimes chords = chord_times(song);
+            const SongTiming& timing = song.timing();
+            for (const Path* path : corpus::analyzed(file, cfg).all_paths())
+                for (const Activation& act : path->all_activations())
+                    for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                        const std::optional<WindowEnds> row =
+                            squeeze_window_ends(act, k, chords, &timing, cfg.rules.sqout_rule);
+                        if (!row || row->is_short()) continue;
+                        const std::optional<SqueezeGeometry> g = squeeze_geometry(act, k, chords, timing);
+                        if (!g) continue;
+                        CAPTURE(k);
+                        ++asked;
+                        const SqueezeJudgeTimes t = squeeze_judge_times(*g);
+                        const size_t sq = static_cast<size_t>(t.squeeze_chord);
+                        // Every chord on its own window; the anchor at its
+                        // placed time; the squeezed chord's moved gems at
+                        // theirs, and a squeeze-out's inside gems on their
+                        // window.
+                        std::vector<RangedPress> presses = window_presses(chords);
+                        presses[static_cast<size_t>(t.anchor_chord)].band = one_point(t.anchor_judge_ms);
+                        if (is_sqin_squeeze(act.sqinouts[k])) {
+                            presses[sq].band = one_point(t.squeeze_judge_ms);
+                        } else {
+                            const std::vector<size_t> late = sqout_late_notes(chords.chords[sq], cfg.rules.sqout_rule);
+                            std::vector<size_t> inside;
+                            for (size_t n = 0; n < chords.chords[sq].note_list(true).size(); ++n)
+                                if (std::find(late.begin(), late.end(), n) == late.end()) inside.push_back(n);
+                            presses[sq].notes = late;
+                            presses[sq].band = one_point(t.squeeze_judge_ms);
+                            if (!inside.empty())
+                                presses.push_back(RangedPress{t.squeeze_chord, inside,
+                                                              window_band(chords.ms[sq], chords.sides_ms[sq]), {}});
+                        }
+                        CHECK(solve_press_ranges(chords, presses).no_fit.empty());
+                    }
+        }
+    }
+    CHECK(asked > 0);
 }
