@@ -1149,10 +1149,11 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
 
     // ---- the anchor's span
     // Each timed squeeze's anchor may be judged anywhere in its own window.
-    // Its span is the run of judge times at which every press fits: every
-    // press built at that time (build_presses) and the solver
-    // (solve_press_ranges) finding no press without time, the same answer
-    // the schedule gives at its chosen time. The times that fit form one run
+    // Its span is the run of judge times at which every press its judge time
+    // moves fits: every press built at that time (build_presses) and the
+    // solver (solve_press_ranges) finding none of those without time, the
+    // answer the schedule gives for them at its chosen time. The times that
+    // fit form one run
     // (P30 in the range-and-order plan, checked over the corpus by the
     // anchor-span test in test_schedule_from_engine.cpp), so each end of the
     // span is found by halving (last_lead_that_fits, core/squeeze_split.h)
@@ -1189,14 +1190,13 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // every press before it has a band that ends before every press after it
     // begins, so every link across it holds wherever the two presses are
     // placed in their bands. Cut at the latest cut at or before the first
-    // varying chord and the first one after the last: the presses fit when
-    // the stretch between fits and the presses before and after fit. Those
-    // are `rest`'s, and on each pad their links are a subset of `rest`'s own,
-    // so they fit when `rest` fits on its own; and when `rest` does not fit,
-    // no placement keeps every press, since every link of `rest` follows from
-    // the links through the varying presses between. So a time fits when
-    // `rest` fits and the stretch fits. `full_rebuild` runs the solver on
-    // every press at every time instead.
+    // varying chord and the first one after the last: the presses between
+    // are the ones the anchor's judge time can move or squeeze, and whether
+    // they fit does not depend on the presses before and after. So a time
+    // fits when that stretch fits. A press stuck outside the stretch is the
+    // same at every time tried, so no anchor time can free it; the solver's
+    // run on every press, after the search, names it in the schedule's stop.
+    // `full_rebuild` works the cuts out afresh at every time.
     std::vector<std::string> no_span;      // the stop's line for each anchor with an empty span
     std::vector<int> no_span_chords;       // each such anchor's chord (ReplayChord::index)
     for (const Timed& q : timed) {
@@ -1211,7 +1211,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             continue;
         }
         std::optional<std::set<size_t>> varying;  // the chords whose build reads this anchor
-        std::optional<bool> rest_fits;            // whether every press of the other chords fits on its own
         struct Cuts {
             std::vector<double> to_before;   // the latest back edge of `rest`'s chords before place c
             std::vector<double> from_after;  // the earliest front of `rest`'s chords at place c and after
@@ -1279,14 +1278,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             progress_line("no span (its ends leave some press no time)");
             continue;
         }
-        // Whether every press fits with the anchor judged `off` off its time.
+        // Whether the stretch the anchor moves fits with the anchor judged
+        // `off` off its time.
         auto fits = [&](double off) {
             trial(off);
-            if (full_rebuild) return solve_press_ranges(chords, ranged_input().ranged).no_fit.empty();
-            if (!rest_fits)
-                rest_fits = solve_press_ranges(chords, ranged_of_chords(0, n, [&](size_t i) { return varying->count(i) == 0; }))
-                                .no_fit.empty();
-            if (!*rest_fits) return false;
             if (varying->empty()) return true;
             // Each chord's earliest band front and latest band back edge
             // among the presses the solver reads, then the cuts.
@@ -1301,8 +1296,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 return e;
             };
             // `rest`'s part of the cuts is the same at every time tried, so
-            // it is worked out once, the way rest_fits is.
-            if (!rest_cuts) {
+            // it is worked out once; `full_rebuild` works it out afresh.
+            if (!rest_cuts || full_rebuild) {
                 rest_cuts.emplace();
                 rest_cuts->to_before.assign(n + 1, -inf);
                 for (size_t c = 0; c < n; ++c)
@@ -1344,9 +1339,11 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             row["anchor_judge_ms"] = nullptr;
             no_span.push_back(chord_name(ai) + "'s anchor press was tried at " + std::to_string(anchor_ms + start) +
                               " ms, the time nearest its aim at which every press its Star Power ends band keeps "
-                              "time of its own, and not every press fits there; no other time was tried");
+                              "time of its own, and the presses its judge time moves do not all fit there; no other "
+                              "time was tried");
             no_span_chords.push_back(replay.chords[ai].index);
-            progress_line("no span (not every press fits at " + std::to_string(anchor_ms + start) + " ms)");
+            progress_line("no span (the presses it moves do not all fit at " + std::to_string(anchor_ms + start) +
+                          " ms)");
             continue;
         }
         const double earliest = fits(lo) ? lo : -last_lead_that_fits(-start, -lo, [&](double u) { return fits(-u); });
