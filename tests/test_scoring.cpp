@@ -49,7 +49,7 @@ void for_each_replayed_corpus_path(Visit&& visit) {
         try {
             const Song& song = corpus::song(chart, cfg.reading(), cfg.rules);
             if (song.is_empty()) {
-                FAIL_CHECK(chart + " loads with no notes");
+                FAIL_CHECK((chart + " loads with no notes"));
                 continue;
             }
             const HydraRecord& rec = corpus::analyzed(chart, cfg);
@@ -58,7 +58,7 @@ void for_each_replayed_corpus_path(Visit&& visit) {
                 visit(chart, song, test::act_ticks(*p), replay.result);
             }
         } catch (const std::exception& e) {
-            FAIL_CHECK(chart + ": " + e.what());
+            FAIL_CHECK((chart + ": " + e.what()));
         }
     }
 }
