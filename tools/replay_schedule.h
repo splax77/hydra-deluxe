@@ -127,24 +127,6 @@ struct EarlyFillNoRoom : std::runtime_error {
 // A band as the file writes it: "from_ms", "to_ms", "from_strict".
 nlohmann::json band_json(const Band& band);
 
-// The aim of a press banded by `band` on the chord at `chord_ms`, off the
-// chord's time. A chord time before the band's front (a squeeze-out's late
-// gem) aims at the front. A chord time on the band's last point or after it
-// (a note paid on a Star Power end or just after it) has no aim: the press
-// goes on the first read inside its band (the user's option 3). Any other
-// chord time is the aim, so the aim is 0.
-std::optional<double> band_aim_ms(const Band& band, double chord_ms);
-
-// The groups a chord's gems `places` (into its Chord::note_list(true) order)
-// are pressed in, in firing order: `first`, the gem Chord::activation_note
-// names on an activation's chord, alone first, then the other gems by
-// `multipliers` (each gem's ReplayNote::multiplier, by its place), the lower
-// multiplier first, one group per multiplier, each in the order of `places`.
-// Empty `places` gives one empty group: a declined chord that sends nothing
-// is still one press.
-std::vector<std::vector<size_t>> press_groups(const std::vector<int>& multipliers, const std::vector<size_t>& places,
-                                              std::optional<size_t> first);
-
 // ---- the file --------------------------------------------------------------
 
 // One gem as the schedule and `hydra_replay score` both write it.
@@ -193,7 +175,7 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // lane_bit (core/model.h), the one answer to which pad it is. A press timed
 // from an end names the activation ("timed_from_end"). Every press row's
 // "band" (band_json) is where it may be judged, from one engine owner, and
-// "aim_ms" its aim off its chord's time (band_aim_ms; an anchor's is its
+// "aim_ms" its aim off its chord's time (aim_in_band_ms; an anchor's is its
 // squeeze_judge_times target), or null for no aim. "room_ms" is null with
 // no aim. "window_from_ms" and "window_to_ms" are its chord's window edges,
 // "rule" which engine answer banded it, "group" its place among its chord's
@@ -242,8 +224,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
 std::optional<std::string> path_flag_refusal(const std::string& path_file);
 
 // The margin `hydra_replay schedule --margin` names, in played ms: no flag
-// (`flag` unset) gives kDefaultMarginMs, and a whole number of 0 or more, read
-// by app::parse_whole_number, gives that number. Anything else throws
+// (`flag` unset) gives kDefaultMarginMs, and a number of 0 or more, a fraction
+// such as 0.35 included, read by parse_finite_number (core/strutil.h), gives
+// that number. Anything else throws
 // std::runtime_error with a line naming --margin.
 double margin_from_flag(const std::optional<std::string>& flag);
 

@@ -1942,21 +1942,8 @@ TEST_CASE("schedule: a squeeze-out that needs a 40 ms lead plans at equal room")
     CHECK(s.squeeze_room_ms == doctest::Approx(10.0));
 }
 
-TEST_CASE("schedule: press groups") {
-    // Places: 0 the flagged activation gem, then 1 and 2. The flagged gem
-    // goes alone first; the rest share one press at one multiplier.
-    CHECK(schedule::press_groups({2, 2, 2}, {0, 1, 2}, size_t{0}) == std::vector<std::vector<size_t>>{{0}, {1, 2}});
-    CHECK(schedule::press_groups({2, 2, 2}, {0, 1, 2}, size_t{2}) == std::vector<std::vector<size_t>>{{2}, {0, 1}});
-    // No flagged gem, one multiplier: one group.
-    CHECK(schedule::press_groups({1, 1}, {0, 1}, std::nullopt) == std::vector<std::vector<size_t>>{{0, 1}});
-    // A chord across a multiplier step: the lower multiplier first, each
-    // group in its places' order.
-    CHECK(schedule::press_groups({3, 2, 3}, {0, 1, 2}, std::nullopt) ==
-          std::vector<std::vector<size_t>>{{1}, {0, 2}});
-    CHECK(schedule::press_groups({4, 3, 3}, {0, 1, 2}, size_t{0}) == std::vector<std::vector<size_t>>{{0}, {1, 2}});
-    // A declined chord that sends nothing is still one press.
-    CHECK(schedule::press_groups({}, {}, std::nullopt) == std::vector<std::vector<size_t>>(1));
-
+TEST_CASE("schedule: press groups in the file") {
+    // press_groups itself is core's, tested in tests/test_scoring.cpp.
     // In the file: an activation chord of Red, Green and Kick at one
     // multiplier presses Green (its activation note) first, then the rest the
     // frame after. The later group's row names the group it follows and
@@ -2386,11 +2373,11 @@ TEST_CASE("schedule: every rule reads judge times, with no frame in them") {
     CHECK(e.to_ms == 1010.0);
     CHECK_FALSE(e.from_strict);
     // A chord time inside the band and before its last point is the aim.
-    CHECK(schedule::band_aim_ms(e, chord_ms) == std::optional<double>(0.0));
+    CHECK(hydra::aim_in_band_ms(e, chord_ms) == std::optional<double>(0.0));
     // A chord time on an end band's last point, or after it, has no aim.
     const schedule::Band on_end = schedule::end_band(chord_ms, side_ms, chord_ms);
-    CHECK_FALSE(schedule::band_aim_ms(on_end, chord_ms).has_value());
-    CHECK_FALSE(schedule::band_aim_ms(schedule::end_band(chord_ms, side_ms, 990.0), chord_ms).has_value());
+    CHECK_FALSE(hydra::aim_in_band_ms(on_end, chord_ms).has_value());
+    CHECK_FALSE(hydra::aim_in_band_ms(schedule::end_band(chord_ms, side_ms, 990.0), chord_ms).has_value());
     // An end past the back edge gives the whole window, not a band that
     // leaves it.
     CHECK(schedule::end_band(chord_ms, side_ms, chord_ms + side_ms + 20.0).to_ms == chord_ms + side_ms);
@@ -2399,8 +2386,8 @@ TEST_CASE("schedule: every rule reads judge times, with no frame in them") {
     CHECK(l.to_ms == chord_ms + side_ms);
     CHECK(l.from_strict);
     // A chord time before the band's front aims at the front.
-    REQUIRE(schedule::band_aim_ms(l, chord_ms).has_value());
-    CHECK(chord_ms + *schedule::band_aim_ms(l, chord_ms) == l.from_ms);
+    REQUIRE(hydra::aim_in_band_ms(l, chord_ms).has_value());
+    CHECK(chord_ms + *hydra::aim_in_band_ms(l, chord_ms) == l.from_ms);
 }
 
 // Each stop the schedule can make has its own test case below, so a failure
@@ -3230,7 +3217,7 @@ TEST_CASE("schedule: every press that carries the margin keeps the margin its ow
 }
 
 TEST_CASE("schedule: at margin 0 an aimed end-judged press keeps the aim and band its owners give") {
-    // At margin 0 an end-judged press with an aim is judged where band_aim_ms
+    // At margin 0 an end-judged press with an aim is judged where aim_in_band_ms
     // of its band puts it, and its band is end_band's: from its window's
     // front edge to its end. Fails if a margin is applied when the setting is
     // 0 (the aim would move before its chord's time, or the band's front
@@ -3251,7 +3238,7 @@ TEST_CASE("schedule: at margin 0 an aimed end-judged press keeps the aim and ban
                 const json& b = p["band"];
                 const schedule::Band band{b["from_ms"].get<double>(), b["to_ms"].get<double>(),
                                           b["from_strict"].get<bool>()};
-                const std::optional<double> want = schedule::band_aim_ms(band, ms);
+                const std::optional<double> want = hydra::aim_in_band_ms(band, ms);
                 REQUIRE(want.has_value());
                 CHECK(p["aim_ms"].get<double>() == doctest::Approx(*want));
                 CHECK(band.from_ms == doctest::Approx(p["window_from_ms"].get<double>()));
@@ -3262,14 +3249,16 @@ TEST_CASE("schedule: at margin 0 an aimed end-judged press keeps the aim and ban
 }
 
 TEST_CASE("schedule: --margin's text becomes the margin, or a line naming the flag") {
-    // No flag gives the default by name; a whole number of 0 or more gives
-    // that number; a negative number and text that is not a whole number each
-    // throw a line naming --margin. Fails if the default is typed as a second
-    // number, or a bad value is passed through.
+    // No flag gives the default by name; a number of 0 or more, a fraction
+    // such as 0.35 included, gives that number; a negative number and text
+    // that is not a number each throw a line naming --margin. Fails if the
+    // default is typed as a second number, a fraction is cut to a whole
+    // number or refused, or a bad value is passed through.
     CHECK(schedule::margin_from_flag(std::nullopt) == schedule::kDefaultMarginMs);
     CHECK(schedule::margin_from_flag(std::string("0")) == 0.0);
     CHECK(schedule::margin_from_flag(std::string("12")) == 12.0);
-    for (const char* bad : {"-1", "abc", "2.5"}) {
+    CHECK(schedule::margin_from_flag(std::string("0.35")) == 0.35);
+    for (const char* bad : {"-1", "-0.35", "abc", "0.35ms", "nan"}) {
         INFO(bad);
         const std::string line = thrown_by([&] { (void)schedule::margin_from_flag(std::string(bad)); });
         CHECK(line.find("--margin") != std::string::npos);

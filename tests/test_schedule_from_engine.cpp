@@ -705,7 +705,7 @@ TEST_CASE("schedule from engine: at margin 0 every late-gem and end-judged press
     // past each real limit, not dropping a limit: a press keeps every limit it
     // depends on. So, for each press but an anchor's: its band is its owner's
     // (owner_band: window_band, end_band, late_gem_band or the split's band);
-    // an aimed press aims where band_aim_ms of that band puts it; a
+    // an aimed press aims where aim_in_band_ms of that band puts it; a
     // squeeze-out's late gem aims at the later of its band's front and where
     // it can first reach its note (reach, the opening of its own chord's and
     // every earlier chord's window, TM-50); a press with no aim is on or past
@@ -744,7 +744,7 @@ TEST_CASE("schedule from engine: at margin 0 every late-gem and end-judged press
                     CHECK(ms + aim.get<double>() == judge_at(want));
                     continue;
                 }
-                const std::optional<double> want = schedule::band_aim_ms(owner, ms);
+                const std::optional<double> want = hydra::aim_in_band_ms(owner, ms);
                 if (!aim.is_null()) {
                     ++aimed;
                     check_band(*press, owner);
@@ -863,7 +863,7 @@ TEST_CASE("schedule from engine: plain, anchor and needs_no_timing presses keep 
     // is banded by its chord's window_band and aims at squeeze_judge_times'
     // anchor time. A plain press, and a squeeze-out's inside gems that need
     // no timing, are banded by window_band and aim at their chord's time
-    // (band_aim_ms over that band); a squeeze-in that needs no timing is
+    // (aim_in_band_ms over that band); a squeeze-in that needs no timing is
     // judged by its end (end_judged), so the end cases cover it, and a
     // squeeze-out's late gems that need no timing are the late-gem cases'.
     // The one exception is a press that gave up its aim to a margin holder on
@@ -901,7 +901,7 @@ TEST_CASE("schedule from engine: plain, anchor and needs_no_timing presses keep 
                     continue;
                 }
                 check_band(*press, window);
-                const std::optional<double> want = schedule::band_aim_ms(window, ms);
+                const std::optional<double> want = hydra::aim_in_band_ms(window, ms);
                 REQUIRE(want.has_value());
                 REQUIRE_FALSE(aim.is_null());
                 CHECK(aim.get<double>() == *want);
