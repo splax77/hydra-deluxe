@@ -147,10 +147,13 @@ int notes_sp_points(const std::vector<CategoryScores>& per_note,
                     const std::vector<size_t>& places);
 
 // One chord a window must pay because of the same-pad order: its tick and
-// the Star Power points of the notes the order forces inside.
+// the Star Power points of the notes the order forces inside, and those
+// notes' places in Chord::note_list(true), in that order. sp_points is
+// notes_sp_points of exactly those places.
 struct ForcedSpRow {
     int64_t tick = 0;
     int sp_points = 0;
+    std::vector<size_t> notes;
 };
 
 // Whether the squeezed-in chord on `sqin_tick` forces the window's

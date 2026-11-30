@@ -241,8 +241,9 @@ std::vector<ForcedSpRow> forced_sp_points(const ChordTimes& chords,
         const int64_t tick = chords.ticks.at(at);
         if (sqout_forced && *sqout_tick == tick) continue;
         category_scores(chords.chords.at(at), rows.at(at).combo_before, &per_note, sqout_rule);
-        out.push_back(ForcedSpRow{
-            tick, notes_sp_points(per_note, std::vector<size_t>(notes.begin(), notes.end()))});
+        std::vector<size_t> places(notes.begin(), notes.end());
+        const int sp = notes_sp_points(per_note, places);
+        out.push_back(ForcedSpRow{tick, sp, std::move(places)});
     }
     return out;
 }

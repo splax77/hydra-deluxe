@@ -563,8 +563,15 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // window's last judged point (last_judge_ms) is later than that end is
     // banded by end_band at it. Unset when no payment's end falls inside the
     // chord's window that way; the activation and that end otherwise.
-    auto end_of = [&](size_t i) -> std::optional<std::pair<size_t, double>> {
+    // `only`, when given, is set to the gems those payments pay
+    // (ReplayPayment::forced_notes) when every one of them pays only forced
+    // gems, and left unset when one pays the whole chord.
+    auto end_of = [&](size_t i, std::optional<std::set<size_t>>* only =
+                                    nullptr) -> std::optional<std::pair<size_t, double>> {
         std::optional<std::pair<size_t, double>> out;
+        bool whole = false;
+        std::set<size_t> forced;
+        if (only) only->reset();
         const double last = last_judge_ms(replay.chords[i].ms, sides[i]);
         for (const ReplayPayment& p : replay.chords[i].paid_by) {
             const size_t a = act_of(p.act_tick, i);
@@ -580,7 +587,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 stop(chord_name(i) + " is paid on two Star Power ends, at " + std::to_string(out->second) + " and " +
                      std::to_string(end) + " ms; no press is judged by both");
             out = std::pair<size_t, double>{a, end};
+            if (p.forced_notes.empty()) whole = true;
+            forced.insert(p.forced_notes.begin(), p.forced_notes.end());
         }
+        if (only && out && !whole) *only = std::move(forced);
         return out;
     };
 
@@ -1003,10 +1013,36 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             if (sp_end) mark_moved(first, final_anchor(sp_end->first), false);
             continue;
         }
-        if (const auto e = end_of(i)) {
+        std::optional<std::set<size_t>> only;  // the gems the end pays, when it pays only forced ones
+        if (const auto e = end_of(i, &only)) {
+            // A chord the end pays only some gems of (ReplayPayment::forced_notes)
+            // holds just those by the end. Its other gems are paid outside, so
+            // they are timed the way a chord paid outside is (outside_band),
+            // each group after the one before it.
+            std::vector<size_t> held, outside;
+            for (size_t g : sent[i]) (only && only->count(g) == 0 ? outside : held).push_back(g);
             const size_t first = built->size();
-            add_groups(i, groups, end_band(c.ms, side, e->second), "sp_end", e->first, e->second);
-            mark_moved(first, final_anchor(e->first), false);
+            if (!held.empty()) {
+                add_groups(i, press_groups(mults, held, flagged(i)), end_band(c.ms, side, e->second), "sp_end",
+                           e->first, e->second);
+                mark_moved(first, final_anchor(e->first), false);
+            }
+            if (!outside.empty()) {
+                const size_t base = built->size() - first;  // the groups already built for this chord
+                const size_t at = built->size();
+                const auto [band, by] = outside_band(i);
+                add_groups(i, press_groups(mults, outside, flagged(i)), band, "plain");
+                for (size_t x = at; x < built->size(); ++x) {
+                    Press& p = (*built)[x];
+                    p.group += base;
+                    if (p.follows) *p.follows += base;
+                }
+                if (base > 0) {
+                    (*built)[at].follows = base - 1;
+                    (*built)[at].follows_press = at - 1;
+                }
+                if (by) mark_moved(at, by, true);
+            }
             continue;
         }
         if (c.paid_by.empty()) {
