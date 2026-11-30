@@ -719,7 +719,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         for (const ReplayNote& note : c.notes) mults.push_back(note.multiplier);
 
         if (by_anchor.count(ci) > 0) {
-            if (squeeze_at.count(ci) > 0 || on_end || end_of(i))
+            if (squeeze_at.count(ci) > 0 || on_end)
                 stop(chord_name(i) + " leads a squeeze and is also a squeeze or an end; no rule times both");
             // Only the gem whose hit moves the end is judged at the anchor's
             // time. The end is measured from the latest clamp at or before
@@ -751,16 +751,29 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 stop(chord_name(i) + " anchors a squeeze on its activation, and no press of it sends the activating "
                      "gem (Chord::activation_note), so no press moves the end");
             // That group's range is the one point it is judged at
-            // (anchor_judge_ms), since every end it moves was read there.
-            // The chord's other groups are plain presses on its window,
-            // linked to it in firing order.
+            // (anchor_judge_ms), since every end it moves was read there
+            // (end_at), so no end judges it. The chord's other groups are
+            // linked to it in firing order and banded the way any other
+            // chord is: by the end their payment names (end_of) when their
+            // window reaches past it, as an sp_end press, else on their
+            // window.
             const double judge = anchor_judge_ms(ci);
             const size_t first = presses.size();
-            add_groups(i, groups, window, "plain");
+            if (const auto e = end_of(i)) {
+                add_groups(i, groups, end_band(c.ms, side, e->second), "sp_end", e->first, e->second);
+                mark_moved(first, final_anchor(e->first), false);
+            } else {
+                add_groups(i, groups, window, "plain");
+            }
             Press& pin = presses[first + *moving];
             pin.band = Band{judge, judge, false};
+            pin.aim_band = window;
             pin.rule = "anchor";
             pin.anchor = true;
+            pin.act = std::nullopt;
+            pin.judged_by_ms = std::nullopt;
+            pin.moved_by = std::nullopt;
+            pin.after_end = false;
             continue;
         }
 

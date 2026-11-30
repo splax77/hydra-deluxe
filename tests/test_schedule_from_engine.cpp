@@ -405,7 +405,9 @@ Band owner_band(const CorpusSchedule& cs, const PathFacts& f, size_t i, const js
     if (press.at("rule").get<std::string>() == "skip_fill") return window_band(ms, side);
     // The ready chord of an early fill: end_band at that fill's deadline.
     if (const auto d = f.early_deadline.find(i); d != f.early_deadline.end()) return end_band(ms, side, d->second);
-    if (f.anchor_of.count(i) > 0) return window_band(ms, side);
+    // An anchor's pinned press sits inside its window; the anchor chord's
+    // other presses are banded below like any other chord's.
+    if (f.anchor_of.count(i) > 0 && press.at("rule").get<std::string>() == "anchor") return window_band(ms, side);
     if (const auto sq = f.squeezed_of.find(i); sq != f.squeezed_of.end()) {
         const SqueezeSplit& s = f.timed[sq->second].split;
         if (press.at("rule").get<std::string>() == "squeeze_out_inside") {
@@ -645,7 +647,8 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
                 INFO("chord " << i << " " << rule);
                 const json& aim = press->at("aim_ms");
                 // The anchor press is the group whose hit moves the end; the
-                // anchor chord's other groups are plain presses.
+                // anchor chord's other groups are checked below like any
+                // other press, by their own rule.
                 if (const auto an = f.anchor_of.find(i); an != f.anchor_of.end() && rule == "anchor") {
                     REQUIRE_FALSE(aim.is_null());
                     CHECK(ms + aim.get<double>() == judge_at(f.timed[an->second].t.anchor_judge_ms));
@@ -2078,5 +2081,96 @@ TEST_CASE("schedule from engine: the times an anchor can be judged at form one r
                 CHECK(runs <= 1);
             }
         }
+    }
+}
+
+TEST_CASE("schedule from engine: an activation chord that anchors a squeeze-out and reaches past its own end is pinned in its span, its other gem judged by the end") {
+    // Chord 1 (Red and Yellow, tick 768) is the activation, and with no clamp
+    // it anchors the squeeze-out of chord 2 (a Kick alone, tick 784) against
+    // the activation's one end at tick 798 (Activation::end_anchor_tick). The
+    // replay pays chord 1 inside its own window. Judged early, the anchor pulls
+    // the end inside chord 1's own window, so chord 1's window reaches past
+    // its own end at some judge times. Chord 1's gem whose hit moves the end
+    // is pinned at the anchor's judge time; its other gem is a press like any
+    // other paid chord: judged by that end (sp_end) when its window reaches
+    // past it, else on its window. Fails if the schedule stops (as it did
+    // when an anchor whose window reaches past an end stopped at any judge
+    // time the span search tried), if the pinned press is not at the written
+    // judge time or that time is outside the span, if the other gem is not
+    // banded by the end the written judge time gives, or if any press has no
+    // range.
+    Song song = plain_song({0, 768, 784, 1536, 2304});
+    song.sequence[1].chord.add_note(NoteColor::Yellow);
+    song.sequence[2].chord = Chord{};
+    song.sequence[2].chord.add_note(NoteColor::Kick);
+    const int64_t end_tick = 798;
+    Activation act = activation_at(song, 768, {{768, end_tick, SpEndKind::Activation}});
+    act.sqout_tick = 784;
+    act.sqinouts.push_back(squeeze_out(song, 784, end_tick));
+    REQUIRE_FALSE(act.sqinouts[0].needs_no_timing());
+    REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(768));
+    REQUIRE(act.deact_anchor_tick() == std::optional<int64_t>(768));
+    ReplayWindow w;
+    w.act_tick = 768;
+    w.deact_tick = end_tick;
+    w.sqout_tick = 784;
+    const ReplayResult replay = replay_path(song, {w});
+    REQUIRE(replay.chords.size() == 5);
+    REQUIRE_FALSE(replay.chords[1].paid_by.empty());
+    REQUIRE(replay.chords[1].notes.size() == 2);
+    const ChordTimes chords = chord_times(song);
+    const std::optional<SqueezeGeometry> g = squeeze_geometry(act, 0, chords, song.timing());
+    REQUIRE(g.has_value());
+    REQUIRE(g->anchor_chord == 1);
+    // The premise: with the anchor judged at its window's front, the end
+    // lands before chord 1's window's back edge, so the span search tries a
+    // time at which chord 1 reaches past its own end.
+    const double ms1 = replay.chords[1].ms;
+    const double back1 = last_judge_ms(ms1, chords.sides_ms[1]);
+    REQUIRE(step_end(act, 0, first_judge_ms(ms1, chords.sides_ms[1]) - ms1, song) < back1);
+
+    const core::Rules rules = rules_with(core::SqOutRule::FirstNote);
+    const std::string line = stop_line(song, {&act}, replay, rules, kMargin);
+    INFO(line);
+    REQUIRE(line.empty());
+    const json s = schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+    const json& row = s.at("activations").at(0).at("squeezes").at(0);
+    REQUIRE(row.at("anchor_span").is_object());
+    REQUIRE(row.at("anchor_judge_ms").is_number());
+    const double judged = row.at("anchor_judge_ms").get<double>();
+    CHECK(judged >= row.at("anchor_span").at("from_ms").get<double>());
+    CHECK(judged <= row.at("anchor_span").at("to_ms").get<double>());
+    const double end = step_end(act, 0, judged - ms1, song);
+
+    const std::vector<json> one = every_press_of(s, 1);
+    REQUIRE(one.size() == 2);
+    int pinned = 0;
+    for (const json& p : one) {
+        INFO(p.dump());
+        if (p.at("rule") == "anchor") {
+            ++pinned;
+            REQUIRE(p.at("aim_ms").is_number());
+            CHECK(ms1 + p.at("aim_ms").get<double>() == judge_at(judged));
+            CHECK(p.at("timed_from_end").is_null());
+            continue;
+        }
+        // The other gem: judged by the end when chord 1's window reaches
+        // past it, the margin before it, else a plain press on its window.
+        if (back1 > end) {
+            CHECK(p.at("rule") == "sp_end");
+            CHECK(p.at("timed_from_end") == 0);
+            const double latest = p.at("latest_ms").get<double>();
+            CHECK((latest < end - kMargin || latest == judge_at(end - kMargin)));
+        } else {
+            CHECK(p.at("rule") == "plain");
+        }
+    }
+    CHECK(pinned == 1);
+    // Every press keeps a range of its own.
+    for (const json& p : s.at("presses")) {
+        INFO(p.dump());
+        REQUIRE(p.at("earliest_ms").is_number());
+        REQUIRE(p.at("latest_ms").is_number());
+        CHECK(p.at("earliest_ms").get<double>() <= p.at("latest_ms").get<double>());
     }
 }
