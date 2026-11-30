@@ -935,18 +935,60 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     }
     };  // build_presses
 
+    // ---- the solver's input
+    // One RangedPress per press with gems; the solver adds the pad order
+    // (TM-50) itself, so `follows` holds only a chord's later group after the
+    // group before it. The anchor's span and the solver below both read it.
+    struct RangedInput {
+        std::vector<RangedPress> ranged;
+        std::vector<size_t> of;  // the press each RangedPress came from
+    };
+    auto ranged_input = [&]() {
+        RangedInput in;
+        std::map<size_t, size_t> ranged_at;  // press -> its place in `ranged`
+        for (size_t x = 0; x < presses.size(); ++x) {
+            const Press& p = presses[x];
+            // RangedPress reads no notes as every note, so a press with none
+            // is not the solver's.
+            if (p.gems.empty()) continue;
+            RangedPress r;
+            r.chord_place = static_cast<int>(p.chord);
+            r.notes = p.gems;
+            r.band = p.band;
+            if (p.follows_press)
+                if (const auto f = ranged_at.find(*p.follows_press); f != ranged_at.end())
+                    r.follows.push_back(f->second);
+            ranged_at[x] = in.ranged.size();
+            in.of.push_back(x);
+            in.ranged.push_back(std::move(r));
+        }
+        return in;
+    };
+
     // ---- the anchor's span
     // Each timed squeeze's anchor may be judged anywhere in its own window.
-    // A press judged by an end the anchor moves needs that end late enough to
-    // leave it time, so it sets the anchor's earliest judge time; a press
-    // judged after such an end needs the end early enough, so it sets the
-    // latest. A later anchor always gives a later end (step_end_at_lead_ms),
-    // so each limit is one point, found by halving (last_lead_that_fits,
-    // core/squeeze_split.h) with every press built at the time tried. The
-    // anchor aims at squeeze_judge_times' time when it is in the span, else at
-    // the nearest point of the span. An anchor `fixed` names is judged there
-    // instead, and its span is not searched. Anchors are searched in chart
-    // order, each with the anchors before it already placed.
+    // Its span is the run of judge times at which every press fits: every
+    // press built at that time (build_presses) and the solver
+    // (solve_press_ranges) finding no press without time, the same answer
+    // the schedule gives at its chosen time. The times that fit form one run
+    // (P30 in the range-and-order plan, checked over the corpus by the
+    // anchor-span test in test_schedule_from_engine.cpp), so each end of the
+    // span is found by halving (last_lead_that_fits, core/squeeze_split.h)
+    // out from one time known to fit.
+    //
+    // That time comes from each press's own room. A press judged by an end
+    // the anchor moves needs that end late enough to leave its own band some
+    // time, and a press judged after such an end needs it early enough; a
+    // later anchor always gives a later end (step_end_at_lead_ms), so these
+    // give one earliest and one latest time, found by halving the same way.
+    // The search starts at squeeze_judge_times' time moved to the nearest
+    // point between those two. When those two leave no time, or the solver
+    // finds no fit at the start, the anchor is named in the stop, which says
+    // which time was tried. The anchor aims at squeeze_judge_times' time
+    // when it is in the span, else at the nearest point of the span. An
+    // anchor `fixed` names is judged there instead, and its span is not
+    // searched. Anchors are searched in chart order, each with the anchors
+    // before it already placed.
     std::vector<std::string> no_span;      // the stop's line for each anchor with an empty span
     std::vector<int> no_span_chords;       // each such anchor's chord (ReplayChord::index)
     for (const Timed& q : timed) {
@@ -999,35 +1041,37 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             no_span_chords.push_back(replay.chords[ai].index);
             continue;
         }
-        anchor_off[anchor] = std::clamp(q.split.anchor_aim_ms, *from, *to);
-        row["anchor_span"] = nlohmann::json{{"from_ms", anchor_ms + *from}, {"to_ms", anchor_ms + *to}};
+        // Whether every press fits with the anchor judged `off` off its time.
+        auto fits = [&](double off) {
+            anchor_off[anchor] = off;
+            build_presses();
+            return solve_press_ranges(chords, ranged_input().ranged).no_fit.empty();
+        };
+        const double start = std::clamp(q.split.anchor_aim_ms, *from, *to);
+        if (!fits(start)) {
+            anchor_off[anchor] = start;
+            row["anchor_span"] = nullptr;
+            row["anchor_judge_ms"] = nullptr;
+            no_span.push_back(chord_name(ai) + "'s anchor press was tried at " + std::to_string(anchor_ms + start) +
+                              " ms, the time nearest its aim at which every press its Star Power ends band keeps "
+                              "time of its own, and not every press fits there; no other time was tried");
+            no_span_chords.push_back(replay.chords[ai].index);
+            continue;
+        }
+        const double earliest = fits(lo) ? lo : -last_lead_that_fits(-start, -lo, [&](double u) { return fits(-u); });
+        const double latest = fits(hi) ? hi : last_lead_that_fits(start, hi, fits);
+        anchor_off[anchor] = std::clamp(q.split.anchor_aim_ms, earliest, latest);
+        row["anchor_span"] = nlohmann::json{{"from_ms", anchor_ms + earliest}, {"to_ms", anchor_ms + latest}};
         row["anchor_judge_ms"] = anchor_ms + anchor_off[anchor];
     }
     build_presses();
 
     // ---- the solver: every press's earliest and latest
-    // One RangedPress per press with gems; the solver adds the pad order
-    // (TM-50) itself, so `follows` holds only a chord's later group after the
-    // group before it. A press with no time left stops the schedule, and the
-    // one stop names every such press with the press that binds it.
-    std::vector<size_t> ranged_of;  // the press each RangedPress came from
-    std::map<size_t, size_t> ranged_at;  // press -> its place in `ranged`
-    std::vector<RangedPress> ranged;
-    for (size_t x = 0; x < presses.size(); ++x) {
-        const Press& p = presses[x];
-        // RangedPress reads no notes as every note, so a press with none is
-        // not the solver's.
-        if (p.gems.empty()) continue;
-        RangedPress r;
-        r.chord_place = static_cast<int>(p.chord);
-        r.notes = p.gems;
-        r.band = p.band;
-        if (p.follows_press)
-            if (const auto f = ranged_at.find(*p.follows_press); f != ranged_at.end()) r.follows.push_back(f->second);
-        ranged_at[x] = ranged.size();
-        ranged_of.push_back(x);
-        ranged.push_back(std::move(r));
-    }
+    // A press with no time left stops the schedule, and the one stop names
+    // every such press with the press that binds it.
+    const RangedInput input = ranged_input();
+    const std::vector<RangedPress>& ranged = input.ranged;
+    const std::vector<size_t>& ranged_of = input.of;
     const PressSolution solution = solve_press_ranges(chords, ranged);
     auto point_text = [](const RangePoint& pt) {
         return std::to_string(pt.ms) + " ms" +

@@ -1088,11 +1088,58 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
                 CHECK(notes.at(head[0]).colortype == top.colortype);
                 start = 1;
             }
+            // On an anchor chord only the group whose hit moves the end is
+            // pinned: its band is the one point the schedule judges the
+            // anchor at (its squeeze row's anchor_judge_ms). Each other group
+            // is a plain press on its own window, kept after the group it
+            // follows, so its range lies inside its window and starts no
+            // earlier than that group's; where the two aim at one time, the
+            // later goes just after and is listed in presses_at_one_point.
+            // Any other chord's groups share one band.
+            const auto pinned = std::find_if(list.begin(), list.end(),
+                                             [](const json* p) { return p->at("rule") == "anchor"; });
+            if (pinned != list.end()) {
+                const json& pb = (*pinned)->at("band");
+                std::optional<double> judged;
+                for (const json& a : s.at("activations"))
+                    for (const json& q : a.at("squeezes"))
+                        if (q.contains("anchor_judge_ms") && q.at("anchor_chord") == ci && q.at("anchor_judge_ms").is_number())
+                            judged = q.at("anchor_judge_ms").get<double>();
+                REQUIRE(judged.has_value());
+                CHECK(pb.at("from_ms").get<double>() == doctest::Approx(*judged).epsilon(1e-12));
+                CHECK(pb.at("to_ms").get<double>() == pb.at("from_ms").get<double>());
+            }
+            auto by_group = [&](int g) -> const json* {
+                for (const json* q : list)
+                    if (q->at("group").get<int>() == g) return q;
+                return nullptr;
+            };
             std::optional<int> last_mult;
             for (size_t k = start; k < list.size(); ++k) {
                 const json& p = *list[k];
                 INFO("press " << k << " " << p.at("rule").get<std::string>());
-                CHECK(p.at("band") == list.front()->at("band"));
+                if (pinned == list.end()) {
+                    CHECK(p.at("band") == list.front()->at("band"));
+                } else if (&p != *pinned) {
+                    const json& b = p.at("band");
+                    CHECK(b.at("from_ms").get<double>() >= p.at("window_from_ms").get<double>());
+                    CHECK(b.at("to_ms").get<double>() <= p.at("window_to_ms").get<double>());
+                    CHECK(b.at("from_ms").get<double>() <= b.at("to_ms").get<double>());
+                    if (!p.at("follows").is_null()) {
+                        const json* before = by_group(p.at("follows").get<int>());
+                        REQUIRE(before != nullptr);
+                        CHECK(b.at("from_ms").get<double>() >= before->at("band").at("from_ms").get<double>());
+                        if (p.at("aim_ms").is_number() && before->at("aim_ms").is_number() &&
+                            p.at("aim_ms").get<double>() == before->at("aim_ms").get<double>()) {
+                            bool listed = false;
+                            for (const json& e : s.at("presses_at_one_point"))
+                                listed = listed || (e.at("chord").get<int>() == ci && e.at("group") == p.at("group") &&
+                                                    e.at("after_chord").get<int>() == ci &&
+                                                    e.at("after_group") == before->at("group"));
+                            CHECK(listed);
+                        }
+                    }
+                }
                 const std::vector<size_t> held = p.at("gems").get<std::vector<size_t>>();
                 REQUIRE_FALSE(held.empty());
                 const int m = gems.at(held.front()).multiplier;
