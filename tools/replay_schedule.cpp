@@ -721,15 +721,46 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         if (by_anchor.count(ci) > 0) {
             if (squeeze_at.count(ci) > 0 || on_end || end_of(i))
                 stop(chord_name(i) + " leads a squeeze and is also a squeeze or an end; no rule times both");
-            // The anchor's range is the one point it is judged at
+            // Only the gem whose hit moves the end is judged at the anchor's
+            // time. The end is measured from the latest clamp at or before
+            // the squeeze's step, else from the activation
+            // (Activation::end_anchor_tick). A clamp's phrase is credited on
+            // the gem hit last (SP-35 on docs/clone-hero/05-star-power.md),
+            // so that is the chord's last group. Star Power starts on the
+            // activating gem's hit (SP-17), the group Chord::activation_note
+            // puts first (flagged).
+            const Timed& q = timed[by_anchor.at(ci)];
+            const Activation& anchor_act = *acts[q.act];
+            const size_t step = *anchor_act.squeeze_end_step(q.k);
+            std::optional<int64_t> clamp;
+            for (size_t s = 0; s <= step && s < anchor_act.sp_end_steps.size(); ++s)
+                if (is_clamp_kind(anchor_act.sp_end_steps[s].kind)) clamp = anchor_act.sp_end_steps[s].tick;
+            if (clamp && *clamp == anchor_act.timecode.ticks())
+                stop(chord_name(i) + " anchors a squeeze and is both its activation and its clamped phrase, so the "
+                     "gem that moves its end is the activating gem (SP-17) and the gem hit last (SP-35); no owner "
+                     "says which");
+            const std::vector<std::vector<size_t>> groups = press_groups(mults, sent[i], flagged(i));
+            std::optional<size_t> moving;  // the group whose hit moves the end
+            if (clamp) {
+                moving = groups.size() - 1;
+            } else if (const std::optional<size_t> top = flagged(i)) {
+                for (size_t g = 0; g < groups.size(); ++g)
+                    if (std::find(groups[g].begin(), groups[g].end(), *top) != groups[g].end()) moving = g;
+            }
+            if (!moving)
+                stop(chord_name(i) + " anchors a squeeze on its activation, and no press of it sends the activating "
+                     "gem (Chord::activation_note), so no press moves the end");
+            // That group's range is the one point it is judged at
             // (anchor_judge_ms), since every end it moves was read there.
+            // The chord's other groups are plain presses on its window,
+            // linked to it in firing order.
             const double judge = anchor_judge_ms(ci);
             const size_t first = presses.size();
-            add_groups(i, press_groups(mults, sent[i], flagged(i)), Band{judge, judge, false}, "anchor");
-            for (size_t x = first; x < presses.size(); ++x) {
-                presses[x].anchor = true;
-                presses[x].aim_band = window;
-            }
+            add_groups(i, groups, window, "plain");
+            Press& pin = presses[first + *moving];
+            pin.band = Band{judge, judge, false};
+            pin.rule = "anchor";
+            pin.anchor = true;
             continue;
         }
 

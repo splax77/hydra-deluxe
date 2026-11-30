@@ -644,7 +644,9 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
                 const std::string rule = press->at("rule").get<std::string>();
                 INFO("chord " << i << " " << rule);
                 const json& aim = press->at("aim_ms");
-                if (const auto an = f.anchor_of.find(i); an != f.anchor_of.end()) {
+                // The anchor press is the group whose hit moves the end; the
+                // anchor chord's other groups are plain presses.
+                if (const auto an = f.anchor_of.find(i); an != f.anchor_of.end() && rule == "anchor") {
                     REQUIRE_FALSE(aim.is_null());
                     CHECK(ms + aim.get<double>() == judge_at(f.timed[an->second].t.anchor_judge_ms));
                     continue;
@@ -654,9 +656,11 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
                     REQUIRE_FALSE(aim.is_null());
                     const double judged = ms + aim.get<double>();
                     // The latest limit it must clear: the end with its anchor
-                    // the margin late, its band's front, and where it can
-                    // first reach its note.
-                    const double earliest = std::max({f.late_end.at(i), b.from_ms, f.reach[i]});
+                    // the margin late, its owner's band front (the file's
+                    // band is its solved range, which already holds the
+                    // margin), and where it can first reach its note.
+                    const double earliest =
+                        std::max({f.late_end.at(i), owner_band(cs, f, i, *press).from_ms, f.reach[i]});
                     // Its solved range starts the margin past that limit.
                     CHECK(press->at("earliest_ms").get<double>() == doctest::Approx(earliest + m));
                     if (rule != "squeeze_out_late" && ms - earliest >= m) {
@@ -1952,15 +1956,16 @@ TEST_CASE("schedule from engine: a kick forced inside before a late squeeze-in i
 
 TEST_CASE("schedule from engine: an anchor gives way to a chord paid outside whose window is wholly before the split's end") {
     // The squeeze-in on chord 6 (a Kick, tick 3027) against the end at tick
-    // 3000; the final end is tick 3005. Chord 5 (a Blue, tick 3006) is paid
-    // outside, and with the anchor on the equal split the final end lands
+    // 3000; the final end is tick 3005. Chord 5 (a Blue, tick 3007, two ticks
+    // past the end so it sits past the backend leeway, Rules::backend_leeway_ms)
+    // is paid outside, and with the anchor on the equal split the final end lands
     // past chord 5's whole window. So the anchor is judged earlier than the
     // split, at a time that leaves chord 5 time after the end. Chords 4 (a
     // Yellow, tick 2990) and 7 (a Green, tick 3040) give chords 5 and 6 near
     // neighbours. Fails if the anchor stays on the split, or if the schedule
     // stops.
     const SqueezeInChart c = squeeze_in_chart(
-        {2990, 3006, 3027, 3040}, {NoteColor::Yellow, NoteColor::Blue, NoteColor::Kick, NoteColor::Green}, 3027, 3005);
+        {2990, 3007, 3027, 3040}, {NoteColor::Yellow, NoteColor::Blue, NoteColor::Kick, NoteColor::Green}, 3027, 3005);
     REQUIRE_FALSE(c.act.sqinouts[0].needs_no_timing());
     REQUIRE(c.replay.chords[5].paid_by.empty());
     const ChordTimes chords = chord_times(c.song);

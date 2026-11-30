@@ -2859,12 +2859,12 @@ PitchDark pitch_dark() {
 
 TEST_CASE("schedule: every end-band press runs from its window's front edge to its own end") {
     // A chord paid on a final end, each inside group of a squeeze-out and a
-    // squeeze-in: each band ends where end_band's does, at the end it must
-    // beat. An aimed press is banded from its window's front edge and aims at
-    // its chord's time, or the schedule's margin before the end when its time
-    // is closer to it. A press with no aim (its time on the end or after it,
-    // or its aim given up on its pad) is banded from the margin after where
-    // it can first reach its note.
+    // squeeze-in: each press's engine band is end_band's, from its window's
+    // front edge to the end it must beat, and the file writes its solved range
+    // (the margin rule in tools/replay_schedule.cpp). Every such press starts
+    // the margin after where it can first reach its note. An aimed press's
+    // chord time is before the end, and it aims at its chord's time or the
+    // nearest point of its solved range.
     std::set<std::string> seen;
     auto check = [&](const json& sch) {
         const double m = sch["margin_ms"].get<double>();
@@ -2876,15 +2876,17 @@ TEST_CASE("schedule: every end-band press runs from its window's front edge to i
             const size_t i = p["chord"].get<size_t>();
             const double ms = sch["chords"][i]["ms"].get<double>();
             const json& band = p["band"];
-            const double end = band["to_ms"].get<double>();
+            // The file's band is the press's solved range: it holds the
+            // margin after the first point it can be judged and, when the end
+            // comes before its window's back edge, the margin before the end.
+            const double back = band["to_ms"].get<double>();
             CHECK_FALSE(band["from_strict"].get<bool>());
-            CHECK(end <= p["window_to_ms"].get<double>());
-            if (p["aim_ms"].is_null()) {
-                CHECK(file_keeps_margin(sch, i, band["from_ms"].get<double>()));
-            } else {
-                CHECK(ms < end);
-                CHECK(band["from_ms"].get<double>() == doctest::Approx(p["window_from_ms"].get<double>()));
-                CHECK(ms + p["aim_ms"].get<double>() == doctest::Approx(std::min(ms, end - m)));
+            CHECK(back <= p["window_to_ms"].get<double>());
+            CHECK(file_keeps_margin(sch, i, band["from_ms"].get<double>()));
+            if (!p["aim_ms"].is_null()) {
+                CHECK(ms < back + m);
+                CHECK(ms + p["aim_ms"].get<double>() ==
+                      doctest::Approx(std::clamp(ms, band["from_ms"].get<double>(), back)));
             }
         }
     };
@@ -3151,7 +3153,7 @@ TEST_CASE("schedule: a lead that crosses a tempo change after the anchor fits at
 
 TEST_CASE("schedule: on every corpus path every written press has room inside its window") {
     // F3-A of PF3: a press row with an aim has room_ms above zero, and every
-    // press's band holds more than one judge time.
+    // press's band but an anchor's holds more than one judge time.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int rows = 0;
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>&,
@@ -3167,7 +3169,12 @@ TEST_CASE("schedule: on every corpus path every written press has room inside it
             // A press with no aim has no room figure; its band holds time.
             const schedule::Band band{p["band"]["from_ms"].get<double>(), p["band"]["to_ms"].get<double>(),
                                       p["band"]["from_strict"].get<bool>()};
-            CHECK(band.to_ms > band.from_ms);
+            // The file's band is the solved range, and an anchor's is the one
+            // point it is judged at, since every end it moves was read there.
+            if (rule == "anchor")
+                CHECK(band.to_ms == band.from_ms);
+            else
+                CHECK(band.to_ms > band.from_ms);
             if (p["aim_ms"].is_null()) {
                 CHECK(p["room_ms"].is_null());
                 continue;
