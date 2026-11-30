@@ -3286,11 +3286,12 @@ TEST_CASE("schedule: every press but an anchor stays the margin after the first 
 }
 
 TEST_CASE("schedule: at margin 0 an aimed end-judged press keeps the aim and band its owners give") {
-    // At margin 0 an end-judged press with an aim is judged where aim_in_band_ms
-    // of its band puts it, and its band is end_band's: from its window's
-    // front edge to its end. Fails if a margin is applied when the setting is
-    // 0 (the aim would move before its chord's time, or the band's front
-    // would move).
+    // At margin 0 an end-judged press with an aim is aimed at its chord's time
+    // when its solved range holds that time, and otherwise at a point of the
+    // range; the range starts on a real limit (file_keeps_margin at margin 0)
+    // with no margin added. Fails if a margin is applied when the setting is
+    // 0 (the aim would move off a chord time its range holds, or the front
+    // would sit past every limit), or if the aim leaves the range.
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     int aimed = 0;
     for_each_corpus_schedule(
@@ -3303,14 +3304,15 @@ TEST_CASE("schedule: at margin 0 an aimed end-judged press keeps the aim and ban
                 if (!judged_by_end(p) || p["aim_ms"].is_null()) continue;
                 INFO("chord " << p["chord"].get<int>() << " " << p["rule"].get<std::string>());
                 ++aimed;
-                const double ms = s["chords"][chord_place(s, p)]["ms"].get<double>();
-                const json& b = p["band"];
-                const schedule::Band band{b["from_ms"].get<double>(), b["to_ms"].get<double>(),
-                                          b["from_strict"].get<bool>()};
-                const std::optional<double> want = hydra::aim_in_band_ms(band, ms);
-                REQUIRE(want.has_value());
-                CHECK(p["aim_ms"].get<double>() == doctest::Approx(*want));
-                CHECK(band.from_ms == doctest::Approx(p["window_from_ms"].get<double>()));
+                const size_t place = chord_place(s, p);
+                const double ms = s["chords"][place]["ms"].get<double>();
+                const double from = p["band"]["from_ms"].get<double>();
+                const double to = p["band"]["to_ms"].get<double>();
+                const double at = ms + p["aim_ms"].get<double>();
+                CHECK(at >= from - 1e-9);
+                CHECK(at <= to + 1e-9);
+                if (ms > from && ms < to) CHECK(p["aim_ms"].get<double>() == 0.0);
+                CHECK(file_keeps_margin(s, place, from));
             }
         },
         0.0);
