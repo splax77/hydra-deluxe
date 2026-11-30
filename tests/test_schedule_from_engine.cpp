@@ -1628,9 +1628,13 @@ TEST_CASE("schedule from engine: a late gem less than the margin before its wind
     REQUIRE(stop.has_value());
     const std::string line = stop->what();
     INFO(line);
-    CHECK(stop->chord_indices == std::vector<int>{5});
-    CHECK(says(line, "chord 5's squeeze_out_late press"));
-    CHECK(says(line, std::to_string(late.to_ms)));
+    // Chord 5 is named. Chord 2, the squeeze's anchor, may be named too: the
+    // equal split leaves its span empty, and the stop names such an anchor.
+    CHECK(std::find(stop->chord_indices.begin(), stop->chord_indices.end(), 5) != stop->chord_indices.end());
+    for (const int named : stop->chord_indices) CHECK((named == 5 || named == 2));
+    CHECK(says(line, "chord 5's squeeze_out_late press can be judged no earlier than"));
+    CHECK(says(line, "no later than " + std::to_string(late.to_ms)));
+    CHECK(says(line, "its own band's back edge"));
 }
 
 TEST_CASE("schedule from engine: two squeezes on one anchor stop the schedule naming the chords") {
