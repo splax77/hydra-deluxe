@@ -786,7 +786,19 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                     add_groups(i, press_groups(mults, inside, flagged(i)), window, "needs_no_timing");
                 } else if (!inside.empty()) {
                     const double inside_end = final_end_at(a, 0.0);
-                    if (inside_end != split->aim_end_ms)
+                    // The two ends are one end when the squeeze's own step is
+                    // the activation's last step: the same anchor and end
+                    // tick give the same end at every judge time. Their ms
+                    // are two arithmetics of one value (step_end_at_lead_ms
+                    // and squeeze_end_at_lead_ms), so a compare of the ms
+                    // could throw on rounding at a time the anchor's span
+                    // tries.
+                    const Activation& sq_act = *acts[a];
+                    const size_t own_step = *sq_act.squeeze_end_step(k);
+                    const size_t last_step = sq_act.sp_end_steps.size() - 1;
+                    const bool one_end = sq_act.end_anchor_tick(own_step) == sq_act.end_anchor_tick(last_step) &&
+                                         sq_act.sp_end_steps[own_step].end_tick == sq_act.sp_end_steps[last_step].end_tick;
+                    if (!one_end)
                         stop(chord_name(i) + " is a squeeze-out whose inside gems are paid by the end at " +
                              std::to_string(inside_end) + " ms, and its squeeze split puts the end at " +
                              std::to_string(split->aim_end_ms) + " ms; no press is judged by two ends");
@@ -1010,6 +1022,14 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                     (s.earliest_from ? ", after " + press_name(ranged_of[*s.earliest_from]) : std::string(", its own band's front")) +
                     ", and no later than " + point_text(s.latest) +
                     (s.latest_from ? ", before " + press_name(ranged_of[*s.latest_from]) : std::string(", its own band's back edge"));
+        }
+        // The stop claims no other anchor time fails: it says where each
+        // anchor was judged when the solver ran.
+        if (!solution.no_fit.empty() && !timed.empty()) {
+            line += "; the anchors were judged at";
+            for (size_t k = 0; k < timed.size(); ++k)
+                line += (k > 0 ? ", " : " ") + chord_name(static_cast<size_t>(timed[k].g.anchor_chord)) + " " +
+                        std::to_string(anchor_judge_ms(timed[k].g.anchor_chord)) + " ms";
         }
         // Each anchor whose span is empty, after the presses; the solver ran
         // with that anchor on the equal split.

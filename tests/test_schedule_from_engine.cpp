@@ -280,7 +280,7 @@ struct PathFacts {
     std::map<int64_t, size_t> act_at;      // activation tick -> place
     std::map<size_t, std::vector<const json*>> presses;  // chord place -> its presses
     // By chord place, where a press can first reach its note: the latest
-    // first_judge_ms among its own chord and every earlier one (TM-50).
+    // reach_from_ms (core/pad_order.h, TM-50).
     std::vector<double> reach;
     // By ready chord place, the tightest deadline of the fills an activation
     // needs, for each activation that is an early fill. The corpus runs the
@@ -316,10 +316,7 @@ PathFacts facts_of(const CorpusSchedule& cs) {
     std::map<int, size_t> place_of;  // replay chord index -> place
     for (size_t i = 0; i < r.chords.size(); ++i) place_of[r.chords[i].index] = i;
     for (const json& p : cs.schedule.at("presses")) f.presses[place_of.at(p.at("chord").get<int>())].push_back(&p);
-    for (size_t i = 0; i < r.chords.size(); ++i) {
-        const double own = first_judge_ms(r.chords[i].ms, f.chords.sides_ms[i]);
-        f.reach.push_back(i == 0 ? own : std::max(f.reach.back(), own));
-    }
+    f.reach = reach_from_ms(f.chords);
 
     struct Named {
         size_t act, k, place;
