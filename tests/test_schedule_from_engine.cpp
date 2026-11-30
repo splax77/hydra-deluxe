@@ -1257,10 +1257,12 @@ TEST_CASE("schedule from engine: a skipped fill whose window overlaps another ac
 TEST_CASE("schedule from engine: a same-pad stream before an end note keeps its chart times") {
     // A Red stream (ticks 2960 to 2992, 8 ticks apart) runs up to a Red chord
     // on the activation's end at tick 3000, all on one pad. The end chord is
-    // paid inside on its end, so its band is end_band at that end and its
-    // chart time is the band's last point: it has no aim. Nothing moves the
-    // stream for it: every other chord's press aims at its own chart time.
-    // Fails if any stream chord's aim is not its chart time.
+    // paid inside on its end, so its owner's band is end_band at that end and
+    // its chart time is that band's last point: it has no aim, and its
+    // written range ends the margin before the end. Nothing moves the stream
+    // for it: every other chord's press aims at its own chart time. Fails if
+    // any stream chord's aim is not its chart time, or if the end chord's
+    // range reaches the end itself.
     const Song song = plain_song({0, 768, 1536, 2304, 2960, 2968, 2976, 2984, 2992, 3000, 3840});
     const Activation act = activation_at(song, 768, {{768, 3000, SpEndKind::Activation}});
     ReplayWindow w;
@@ -1282,7 +1284,7 @@ TEST_CASE("schedule from engine: a same-pad stream before an end note keeps its 
         if (i == 9) {
             end_pressed = true;
             CHECK(p.at("aim_ms").is_null());
-            CHECK(p.at("band").at("to_ms").get<double>() == end_ms);
+            CHECK(p.at("band").at("to_ms").get<double>() == end_ms - out.at("margin_ms").get<double>());
             continue;
         }
         REQUIRE_FALSE(p.at("aim_ms").is_null());
@@ -1331,12 +1333,14 @@ TEST_CASE("schedule from engine: two same-pad presses within the margin of one e
     const double end_ms = song.timecode(7200).ms();
     const std::vector<const json*> earlier = chord_presses_under(s, 4, "sp_end");
     const std::vector<const json*> later = chord_presses_under(s, 5, "sp_end");
-    // The case's premises: both are end-judged presses whose band ends at the
-    // end, and both chords are closer to it than the margin.
+    // The case's premises: both are end-judged presses whose written range
+    // ends the margin before the end (the earlier one's just before the
+    // later's, which is the same song time), and both chords are closer to
+    // the end than the margin.
     REQUIRE(earlier.size() == 1);
     REQUIRE(later.size() == 1);
-    REQUIRE(band_of(*earlier[0]).to_ms == end_ms);
-    REQUIRE(band_of(*later[0]).to_ms == end_ms);
+    REQUIRE(band_of(*earlier[0]).to_ms == end_ms - m);
+    REQUIRE(band_of(*later[0]).to_ms == end_ms - m);
     REQUIRE(end_ms - replay.chords[4].ms < m);
     REQUIRE(end_ms - replay.chords[5].ms < m);
 
