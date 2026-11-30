@@ -3304,6 +3304,69 @@ TEST_CASE("schedule: --rooms beside --margin is refused, and alone or without it
     CHECK_FALSE(schedule::rooms_margin_refusal(false, std::string("0.35")).has_value());
 }
 
+TEST_CASE("schedule: --margin 0.35 is recorded as 0.35 ms and keeps an early fill 0.35 ms before its deadline") {
+    // End to end: the flag's text goes through margin_from_flag into
+    // schedule_json. The ready chord's fill needs it hit 10 ms early
+    // (kEarlyFigureMs), so its deadline is before its chord's time and its
+    // press is aimed at the last point of its solved range, the margin before
+    // that deadline. Fails if the file records another margin, or if the aim
+    // is kept any other distance before the deadline (the default margin, or
+    // the flag read as a whole number).
+    const double margin = schedule::margin_from_flag(std::string("0.35"));
+    const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
+    const Activation act = ready_at(song, 1536, kEarlyFigureMs);
+    REQUIRE(early_fill_needs_timing(kEarlyFigureMs));
+    const ReplayResult r = replay_path(song, {});
+    const json s = schedule::schedule_json(song, {&act}, r, core::default_rules(), margin);
+    CHECK(s["margin_ms"].get<double>() == 0.35);
+    const double deadline = r.chords[2].ms + act.tightest_fill_e_offset();
+    const std::vector<json> on = presses_on(s, r.chords[2].index);
+    REQUIRE_FALSE(on.empty());
+    for (const json& p : on) {
+        CHECK(p["rule"].get<std::string>() == "early_fill");
+        REQUIRE_FALSE(p["aim_ms"].is_null());
+        CHECK(r.chords[2].ms + p["aim_ms"].get<double>() == doctest::Approx(deadline - 0.35).epsilon(1e-12));
+        CHECK(p["latest_ms"].get<double>() == doctest::Approx(deadline - 0.35).epsilon(1e-12));
+    }
+}
+
+TEST_CASE("schedule: two presses with no fit in two activations stop once, naming both chords") {
+    // Two activations, each an early fill whose deadline is the margin after
+    // its ready chord's window front (chord 2 for the first, chord 5 for the
+    // second), where each press can first reach its note. The one margin rule
+    // leaves neither press a point, so the schedule writes no file and its one
+    // NoFitStop names both chords, in its chord list and its line. Fails if a
+    // file is written, if the stop is another kind, or if it names only one.
+    const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840, 4608, 5376});
+    const ChordTimes chords = chord_times(song);
+    const double m = schedule::kDefaultMarginMs;
+    for (const size_t k : {size_t{2}, size_t{5}})
+        REQUIRE(reach_from_ms(chords).at(k) == first_judge_ms(chords.ms[k], chords.sides_ms[k]));
+    // Each figure puts its deadline the margin after its chord's window front.
+    Activation first = ready_at(song, 1536, -(chords.sides_ms[2] - m));
+    first.timecode = song.timecode(2304);
+    first.sp_end_steps = {{2304, 3000, SpEndKind::Activation}};
+    Activation second = ready_at(song, 3840, -(chords.sides_ms[5] - m));
+    second.timecode = song.timecode(4608);
+    second.sp_end_steps = {{4608, 5000, SpEndKind::Activation}};
+    REQUIRE(first.tightest_fill_is_early());
+    REQUIRE(second.tightest_fill_is_early());
+    const ReplayResult r = replay_path(song, {});
+    bool stopped = false;
+    try {
+        (void)schedule::schedule_json(song, {&first, &second}, r, core::default_rules(), m);
+    } catch (const schedule::NoFitStop& e) {
+        stopped = true;
+        const std::string line = e.what();
+        INFO(line);
+        for (const int chord : {r.chords[2].index, r.chords[5].index}) {
+            CHECK(std::find(e.chord_indices.begin(), e.chord_indices.end(), chord) != e.chord_indices.end());
+            CHECK(line.find("chord " + std::to_string(chord) + "'s early_fill press") != std::string::npos);
+        }
+    }
+    CHECK(stopped);
+}
+
 TEST_CASE("schedule: the rooms report lists every press of a margin-0 schedule, least time first") {
     // Over every corpus path at margin 0, the report holds one row per press
     // with that press's solver earliest and latest, and no row has less time
