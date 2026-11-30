@@ -21,6 +21,7 @@
 #include "core/scoring.h"
 #include "core/timing.h"
 #include "corpus_util.h"
+#include "record_fixtures.h"  // act_ticks
 #include "replay_schedule.h"  // schedule::press_groups and schedule::kept_gems, the schedule's copies
 
 using namespace hydra;
@@ -41,7 +42,7 @@ int first_x2_combo() {
 // result. A chart that loads empty or throws fails the running case by name,
 // so no chart is passed over quietly.
 template <typename Visit>
-void for_each_corpus_path(Visit&& visit) {
+void for_each_replayed_corpus_path(Visit&& visit) {
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     for (const std::string& chart : corpus::chart_paths()) {
         CAPTURE(chart);
@@ -53,10 +54,8 @@ void for_each_corpus_path(Visit&& visit) {
             }
             const HydraRecord& rec = corpus::analyzed(chart, cfg);
             for (const Path* p : rec.all_paths()) {
-                std::vector<int64_t> act_ticks;
-                for (const Activation& a : p->walk_activations()) act_ticks.push_back(a.timecode.ticks());
                 const PathReplay replay = replay_stored_path(song, *p, cfg.rules);
-                visit(chart, song, act_ticks, replay.result);
+                visit(chart, song, test::act_ticks(*p), replay.result);
             }
         } catch (const std::exception& e) {
             FAIL_CHECK(chart + ": " + e.what());
@@ -143,7 +142,7 @@ TEST_CASE("scoring: a chord crossing the x2 step pays each note at its own multi
 TEST_CASE("scoring: on every corpus activation chord across a multiplier step, the activating gem is paid at the lowest multiplier") {
     int activation_chords = 0;
     int across_a_step = 0;
-    for_each_corpus_path([&](const std::string& chart, const Song& song, const std::vector<int64_t>& act_ticks,
+    for_each_replayed_corpus_path([&](const std::string& chart, const Song& song, const std::vector<int64_t>& act_ticks,
                              const ReplayResult& replay) {
         REQUIRE(replay.chords.size() <= song.sequence.size());
         std::map<int64_t, size_t> place_of_tick;
@@ -198,7 +197,7 @@ TEST_CASE("scoring: press groups send the activating gem alone first, then the r
 // activating gem flagged on an activation's chord and with none flagged.
 TEST_CASE("scoring: press groups match the schedule's copy on every corpus chord") {
     int compared = 0;
-    for_each_corpus_path([&](const std::string& chart, const Song& song, const std::vector<int64_t>& act_ticks,
+    for_each_replayed_corpus_path([&](const std::string& chart, const Song& song, const std::vector<int64_t>& act_ticks,
                              const ReplayResult& replay) {
         REQUIRE(replay.chords.size() <= song.sequence.size());
         for (size_t i = 0; i < replay.chords.size(); ++i) {
