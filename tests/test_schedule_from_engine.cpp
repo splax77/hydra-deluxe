@@ -1473,11 +1473,11 @@ TEST_CASE("schedule from engine: a Red press just before an anchor judged before
     // the clamp that leads chord 4's squeeze-out early, so the engine's anchor
     // judge time for chord 3 falls before chord 2's time. On the Red pad the
     // two go in chart order, so the solver holds chord 2 no later than the
-    // anchor's point. Either chord 2 has time there, and the file aims it no
-    // later than the anchor, with the Red pad passing the guard read with
-    // "presses_at_one_point" as just after; or it has none, and the one
-    // NoFitStop names chord 2. Fails if a written file puts chord 2 after the
-    // anchor on the Red pad, or if the schedule stops any other way.
+    // anchor's point. Chord 2 has time there: the schedule writes a file that
+    // aims chord 2 no later than the anchor, and the Red pad passes the guard
+    // read with "presses_at_one_point" as just after. Fails if the schedule
+    // stops, if the file leaves chord 2 or the anchor with no aim, if it puts
+    // chord 2 after the anchor on the Red pad, or if any pad fails the guard.
     Song song = plain_song({0, 768, 1535, 1536, 3072, 3840});
     song.sequence[4].chord.add_note(NoteColor::Kick);
     Activation act =
@@ -1497,10 +1497,7 @@ TEST_CASE("schedule from engine: a Red press just before an anchor judged before
     try {
         s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
     } catch (const schedule::NoFitStop& e) {
-        INFO(e.what());
-        CHECK(std::find(e.chord_indices.begin(), e.chord_indices.end(), 2) != e.chord_indices.end());
-        CHECK(says(e.what(), "chord 2's plain press"));
-        return;
+        FAIL(e.what());
     }
     const std::vector<const json*> red = chord_presses_under(s, 2, "plain");
     const std::vector<const json*> anchor = chord_presses_under(s, 3, "anchor");
@@ -1513,22 +1510,20 @@ TEST_CASE("schedule from engine: a Red press just before an anchor judged before
     CHECK_FALSE(pad_order_failure(s, chords).has_value());
 }
 
-TEST_CASE("schedule from engine: an end-judged press whose end is less than twice the margin past its earliest point stops") {
+TEST_CASE("schedule from engine: an end-judged press whose end the anchor's span moves out fits at one point, the margin from its earliest point and the end") {
     // A timed squeeze-in: chord 5 (Red, tick 3046) against the end at tick
     // 3000, led late by the activation's chord 1. Chord 1 has no near
     // neighbour, so its window is wide; chord 5 has a near chord on each side
     // (a Yellow at tick 3036 and a Blue at 3056), so its window is narrow.
-    // The equal-room split then moves the end late until it sits only a few
-    // ms after chord 5's window opens: more than the margin, less than twice
-    // it, so at the split's anchor time no judge time is the margin clear of
-    // both. The anchor is not fixed there: its span lets it be judged later,
-    // which moves the end later. So either the schedule writes a file whose
-    // anchor is judged later than the split puts it, with the squeeze-in's
-    // solved range the margin after its opening and the margin before the end
-    // that written anchor time gives; or no anchor time leaves room, and the
-    // one NoFitStop names chord 5 or its anchor, chord 1. Fails if a written
-    // file keeps the anchor on the split, or puts the squeeze-in less than the
-    // margin from either limit, or if the schedule stops any other way.
+    // The equal-room split moves the end late until it sits only a few ms
+    // after chord 5's window opens: more than the margin, less than twice it,
+    // so at the split's anchor time no judge time is the margin clear of
+    // both. The anchor's span lets it be judged later than the split puts
+    // it, which moves the end later, so the squeeze-in fits the margin after
+    // its opening and the margin before the end that the written anchor time
+    // gives. Fails if the schedule stops, if the file keeps the anchor at or
+    // before the split's anchor time, or if it puts the squeeze-in less than
+    // the margin from either limit.
     const double m = kMargin;
     Song song = plain_song({0, 768, 1536, 2304, 3036, 3046, 3056, 3840});
     song.sequence[4].chord = Chord{};
@@ -1557,11 +1552,7 @@ TEST_CASE("schedule from engine: an end-judged press whose end is less than twic
     try {
         s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
     } catch (const schedule::NoFitStop& e) {
-        INFO(e.what());
-        const std::vector<int>& named = e.chord_indices;
-        CHECK((std::find(named.begin(), named.end(), 5) != named.end() ||
-               std::find(named.begin(), named.end(), 1) != named.end()));
-        return;
+        FAIL(e.what());
     }
     const json& sq = s.at("activations")[0].at("squeezes")[0];
     REQUIRE_FALSE(sq.at("anchor_judge_ms").is_null());
