@@ -2084,6 +2084,68 @@ TEST_CASE("schedule from engine: the times an anchor can be judged at form one r
     }
 }
 
+TEST_CASE("schedule from engine: the span search rebuilding only what an anchor moves writes the file a full rebuild writes") {
+    // Every stored path of every corpus chart, scheduled twice: as the
+    // command schedules it, where each time the span search tries rebuilds
+    // only the chords whose build read the anchor and runs the solver on the
+    // stretch between the cuts around them, and with `full_rebuild`, where
+    // every time builds every press and solves them all. The two must write
+    // the same file, or stop with the same type and the same line. Fails
+    // when a chord's presses read an anchor the tracking misses, when a cut
+    // lets a link through, or when the stretch or the other presses are
+    // solved wrongly: any of those changes a span, a judge time, a range or
+    // a row.
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    struct Outcome {
+        std::optional<json> file;
+        bool no_fit = false;
+        std::string stop;
+    };
+    auto run = [&](const Song& song, const std::vector<const Activation*>& acts, const ReplayResult& replay,
+                   bool full) {
+        Outcome out;
+        try {
+            out.file = schedule::schedule_json(song, acts, replay, cfg.rules, kMargin, {}, nullptr, full);
+        } catch (const schedule::NoFitStop& e) {
+            out.no_fit = true;
+            out.stop = e.what();
+        } catch (const std::exception& e) {
+            out.stop = e.what();
+        }
+        return out;
+    };
+    int compared = 0;
+    int with_span = 0;  // paths whose file holds an anchor span the search found
+    for (const std::string& path : corpus::chart_paths()) {
+        const Song& song = corpus::song(path, cfg.reading());
+        if (song.is_empty()) continue;
+        const HydraRecord& rec = corpus::analyzed(path, cfg);
+        for (const Path* p : rec.all_paths()) {
+            std::vector<const Activation*> acts;
+            for (const Activation& a : p->walk_activations()) acts.push_back(&a);
+            const PathReplay replay = replay_stored_path(song, *p, cfg.rules);
+            const Outcome part = run(song, acts, replay.result, false);
+            const Outcome full = run(song, acts, replay.result, true);
+            INFO(path);
+            CHECK(part.no_fit == full.no_fit);
+            CHECK(part.stop == full.stop);
+            REQUIRE(part.file.has_value() == full.file.has_value());
+            if (part.file) {
+                CHECK(*part.file == *full.file);
+                for (const json& act : part.file->at("activations"))
+                    for (const json& sq : act.at("squeezes"))
+                        if (sq.contains("anchor_span") && !sq.at("anchor_span").is_null()) {
+                            ++with_span;
+                            break;
+                        }
+            }
+            ++compared;
+        }
+    }
+    CHECK_MESSAGE(compared > 0, "no corpus path was scheduled");
+    CHECK_MESSAGE(with_span > 0, "no corpus path holds an anchor span, so no span search was compared");
+}
+
 TEST_CASE("schedule from engine: an activation chord that anchors a squeeze-out and reaches past its own end is pinned in its span, its other gem judged by the end") {
     // Chord 1 (Red and Yellow, tick 768) is the activation, and with no clamp
     // it anchors the squeeze-out of chord 2 (a Kick alone, tick 784) against

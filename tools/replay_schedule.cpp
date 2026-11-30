@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -242,7 +244,7 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
                              const ReplayResult& replay, const core::Rules& rules, double margin_ms,
-                             const AnchorTimes& fixed) {
+                             const AnchorTimes& fixed, std::ostream* progress, bool full_rebuild) {
     const ChordTimes chords = chord_times(song);
     const SongTiming& timing = song.timing();
     auto ms_of = [&](int64_t tick) { return timing.timecode(tick).ms(); };
@@ -470,9 +472,15 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // split and every end it moves read it here.
     std::map<int, double> anchor_off;  // anchor chord -> its offset
     for (const Timed& q : timed) anchor_off[q.g.anchor_chord] = q.split.anchor_aim_ms;
+    // While a chord's presses are built, the anchors of anchor_off they read
+    // (build_presses keeps them, so it rebuilds a chord only when one of them
+    // moved); unset outside a build.
+    std::set<int>* reading = nullptr;
     auto anchor_aim_off_ms = [&](int chord) -> double {
         const auto off = anchor_off.find(chord);
-        return off == anchor_off.end() ? 0.0 : off->second;
+        if (off == anchor_off.end()) return 0.0;
+        if (reading) reading->insert(chord);
+        return off->second;
     };
     auto anchor_judge_ms = [&](int chord) -> double {
         return replay.chords[static_cast<size_t>(chord)].ms + anchor_aim_off_ms(chord);
@@ -616,13 +624,20 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         std::optional<int> moved_by;
         bool after_end = false;
     };
+    // Every press in chart order, as the solver and the file read them
+    // (assemble_presses fills it from chord_presses).
     std::vector<Press> presses;
-    // Marks every press from place `first` on as banded by an end that the
-    // anchor `by` moves.
+    // Each chord's own presses, by chord place; a press's `follows_press`
+    // counts from its chord's first press here.
+    std::vector<std::vector<Press>> chord_presses(n);
+    // The chord whose presses are being built: its place in chord_presses.
+    std::vector<Press>* built = nullptr;
+    // Marks every press of the chord being built from place `first` on as
+    // banded by an end that the anchor `by` moves.
     auto mark_moved = [&](size_t first, std::optional<int> by, bool after_end) {
-        for (size_t x = first; x < presses.size(); ++x) {
-            presses[x].moved_by = by;
-            presses[x].after_end = after_end;
+        for (size_t x = first; x < built->size(); ++x) {
+            (*built)[x].moved_by = by;
+            (*built)[x].after_end = after_end;
         }
     };
     // Every group of one chord in one call shares its band. A later group goes
@@ -641,12 +656,12 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             p.group = g;
             if (g > 0) {
                 p.follows = g - 1;
-                p.follows_press = presses.size() - 1;
+                p.follows_press = built->size() - 1;
             }
             p.rule = rule;
             p.act = act;
             p.judged_by_ms = judged_by_ms;
-            presses.push_back(std::move(p));
+            built->push_back(std::move(p));
         }
     };
     // The band a chord Hydra pays outside every window gets (paid_by empty),
@@ -687,12 +702,38 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     };
     // The margin rule reads each press's reach (reach_from_ms, below).
     const std::vector<double> reach = reach_from_ms(chords);
-    // Builds every press with each anchor judged where anchor_off says, and
-    // applies the margin rule. The anchor's span calls it at each judge time
-    // it tries; the schedule calls it once more at the chosen times.
+    // Brings every chord's presses to what a build with each anchor judged
+    // where anchor_off says gives, with the margin rule applied. The anchor's
+    // span calls it at each judge time it tries; the schedule calls it once
+    // more at the chosen times. A chord's presses are a function of the
+    // anchors of anchor_off its build read (anchor_aim_off_ms keeps them), so
+    // the first call builds every chord and each later call rebuilds only the
+    // chords that read an anchor whose offset moved since; with
+    // `full_rebuild` every call builds every chord. The chords are built in
+    // chart order either way, so a stop names the same chord.
+    std::vector<std::set<int>> chord_reads(n);  // the anchors each chord's build read
+    std::map<int, std::set<size_t>> readers;    // anchor -> the chords whose build read it
+    std::map<int, double> built_off;            // anchor_off as the presses were last built
+    bool built_once = false;
     auto build_presses = [&]() {
-    presses.clear();
-    for (size_t i = 0; i < n; ++i) {
+    std::set<size_t> todo;
+    if (!built_once || full_rebuild) {
+        for (size_t i = 0; i < n; ++i) todo.insert(i);
+    } else {
+        for (const auto& [a, off] : anchor_off) {
+            const auto was = built_off.find(a);
+            if (was != built_off.end() && was->second == off) continue;
+            if (const auto r = readers.find(a); r != readers.end()) todo.insert(r->second.begin(), r->second.end());
+        }
+    }
+    for (size_t i : todo) {
+        for (int a : chord_reads[i]) readers[a].erase(i);
+        chord_reads[i].clear();
+        chord_presses[i].clear();
+    }
+    for (size_t i : todo) {
+        reading = &chord_reads[i];
+        built = &chord_presses[i];
         const ReplayChord& c = replay.chords[i];
         const int ci = static_cast<int>(i);
         const auto early = early_fill_at.find(i);
@@ -758,14 +799,14 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             // window reaches past it, as an sp_end press, else on their
             // window.
             const double judge = anchor_judge_ms(ci);
-            const size_t first = presses.size();
+            const size_t first = built->size();
             if (const auto e = end_of(i)) {
                 add_groups(i, groups, end_band(c.ms, side, e->second), "sp_end", e->first, e->second);
                 mark_moved(first, final_anchor(e->first), false);
             } else {
                 add_groups(i, groups, window, "plain");
             }
-            Press& pin = presses[first + *moving];
+            Press& pin = (*built)[first + *moving];
             pin.band = Band{judge, judge, false};
             pin.aim_band = window;
             pin.rule = "anchor";
@@ -789,7 +830,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             if (untimed && acts[a]->sqinouts[k].kind == SqueezeKind::SqIn) {
                 // Judged by that end, as an sp_end press is by its end.
                 const double end = squeeze_end_at(a, k, 0.0);
-                const size_t first = presses.size();
+                const size_t first = built->size();
                 add_groups(i, press_groups(mults, sent[i], flagged(i)), end_band(c.ms, side, end), "needs_no_timing",
                            a, end);
                 mark_moved(first, own_anchor, false);
@@ -846,7 +887,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                         stop(chord_name(i) + " is a squeeze-out whose inside gems are paid by the end at " +
                              std::to_string(inside_end) + " ms, and its squeeze split puts the end at " +
                              std::to_string(split->aim_end_ms) + " ms; no press is judged by two ends");
-                    const size_t first = presses.size();
+                    const size_t first = built->size();
                     add_groups(i, press_groups(mults, inside, std::nullopt), end_band(c.ms, side, split->aim_end_ms),
                                "squeeze_out_inside", a, split->aim_end_ms);
                     mark_moved(first, final_anchor(a), false);
@@ -873,16 +914,16 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                     late.band.from_strict = true;
                 }
                 late.group = 0;
-                for (auto p = presses.rbegin(); p != presses.rend() && p->chord == i; ++p)
+                for (auto p = built->rbegin(); p != built->rend() && p->chord == i; ++p)
                     late.group = std::max(late.group, p->group + 1);
                 late.rule = untimed ? "needs_no_timing_late" : "squeeze_out_late";
                 late.act = a;
                 late.moved_by = own_anchor;
                 late.after_end = true;
-                presses.push_back(std::move(late));
+                built->push_back(std::move(late));
             } else {
                 const SqueezeSplit& s = *split;
-                const size_t first = presses.size();
+                const size_t first = built->size();
                 add_groups(i, press_groups(mults, sent[i], std::nullopt), s.squeeze_band, "squeeze_in", a,
                            s.aim_end_ms);
                 mark_moved(first, t->g.anchor_chord, false);
@@ -906,28 +947,30 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             const double deadline = c.ms + early->second.e_offset_ms;
             const std::optional<std::pair<size_t, double>> sp_end = end_of(i);
             const double judged_by = sp_end ? std::min(deadline, sp_end->second) : deadline;
-            const size_t first = presses.size();
+            const size_t first = built->size();
             add_groups(i, groups, end_band(c.ms, side, judged_by), "early_fill",
                        sp_end ? std::optional<size_t>(sp_end->first) : std::nullopt, judged_by);
-            for (size_t x = first; x < presses.size(); ++x) presses[x].aim_band = window;
+            for (size_t x = first; x < built->size(); ++x) (*built)[x].aim_band = window;
             if (sp_end) mark_moved(first, final_anchor(sp_end->first), false);
             continue;
         }
         if (const auto e = end_of(i)) {
-            const size_t first = presses.size();
+            const size_t first = built->size();
             add_groups(i, groups, end_band(c.ms, side, e->second), "sp_end", e->first, e->second);
             mark_moved(first, final_anchor(e->first), false);
             continue;
         }
         if (c.paid_by.empty()) {
             const auto [band, by] = outside_band(i);
-            const size_t first = presses.size();
+            const size_t first = built->size();
             add_groups(i, groups, band, "plain");
             if (by) mark_moved(first, by, true);
             continue;
         }
         add_groups(i, groups, window, "plain");
     }
+    reading = nullptr;
+    built = nullptr;
 
     // ---- the margin: one rule
     // A press stays the margin after the first point it can be judged, and
@@ -937,21 +980,61 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // own back edge takes none. An anchor takes none: it sits on its judge
     // time. A link takes none: a press held behind another inherits that
     // press's range, which already holds the margin.
-    for (Press& p : presses) {
-        if (p.anchor) continue;
-        const double front = std::max(p.band.from_ms, reach.at(p.chord)) + margin_ms;
-        if (front > p.band.from_ms) {
-            p.band.from_ms = front;
-            p.band.from_strict = false;
+    for (size_t i : todo) {
+        for (Press& p : chord_presses[i]) {
+            if (p.anchor) continue;
+            const double front = std::max(p.band.from_ms, reach.at(p.chord)) + margin_ms;
+            if (front > p.band.from_ms) {
+                p.band.from_ms = front;
+                p.band.from_strict = false;
+            }
+            if (p.judged_by_ms) p.band.to_ms = std::min(p.band.to_ms, *p.judged_by_ms - margin_ms);
         }
-        if (p.judged_by_ms) p.band.to_ms = std::min(p.band.to_ms, *p.judged_by_ms - margin_ms);
+        for (int a : chord_reads[i]) readers[a].insert(i);
     }
+    built_off = anchor_off;
+    built_once = true;
     };  // build_presses
+
+    // Every chord's presses in chart order, into `presses`, each
+    // `follows_press` moved to count from the list's start.
+    auto assemble_presses = [&]() {
+        presses.clear();
+        for (size_t i = 0; i < n; ++i) {
+            const size_t base = presses.size();
+            for (Press p : chord_presses[i]) {
+                if (p.follows_press) *p.follows_press += base;
+                presses.push_back(std::move(p));
+            }
+        }
+    };
 
     // ---- the solver's input
     // One RangedPress per press with gems; the solver adds the pad order
     // (TM-50) itself, so `follows` holds only a chord's later group after the
-    // group before it. The anchor's span and the solver below both read it.
+    // group before it. The anchor's span and the solver below both read it:
+    // ranged_input over `presses`, ranged_of_chords over the chords `keep`
+    // takes, in chart order, from chord_presses.
+    auto ranged_of_chords = [&](auto&& keep) {
+        std::vector<RangedPress> out;
+        for (size_t i = 0; i < n; ++i) {
+            if (!keep(i)) continue;
+            const std::vector<Press>& own = chord_presses[i];
+            std::vector<std::optional<size_t>> at(own.size());  // press -> its place in `out`
+            for (size_t x = 0; x < own.size(); ++x) {
+                const Press& p = own[x];
+                if (p.gems.empty()) continue;
+                RangedPress r;
+                r.chord_place = static_cast<int>(p.chord);
+                r.notes = p.gems;
+                r.band = p.band;
+                if (p.follows_press && at[*p.follows_press]) r.follows.push_back(*at[*p.follows_press]);
+                at[x] = out.size();
+                out.push_back(std::move(r));
+            }
+        }
+        return out;
+    };
     struct RangedInput {
         std::vector<RangedPress> ranged;
         std::vector<size_t> of;  // the press each RangedPress came from
@@ -1002,6 +1085,32 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // anchor `fixed` names is judged there instead, and its span is not
     // searched. Anchors are searched in chart order, each with the anchors
     // before it already placed.
+    //
+    // A search moves only its own anchor, so a time it tries rebuilds only
+    // the chords whose build read that anchor (build_presses). `varying`
+    // holds them, from the search's first build: a chord that did not read
+    // the anchor then cannot read it at any other time, since its build ran
+    // the same way without it. Every other press is the same at every time
+    // tried; together they are `rest`.
+    //
+    // The solver is run on a stretch, not every press. Its earliest and
+    // latest are bounds every placement keeps, and judging each press at its
+    // earliest keeps every band and link when every press fits
+    // (solve_press_ranges, core/pad_order.cpp), so every press fits exactly
+    // when some placement keeps every band and link. Its links run from a
+    // chord's group to its later group and, on each pad, from a press to the
+    // next one in chart order. A cut between two chords is a place where
+    // every press before it has a band that ends before every press after it
+    // begins, so every link across it holds wherever the two presses are
+    // placed in their bands. Cut at the latest cut at or before the first
+    // varying chord and the first one after the last: the presses fit when
+    // the stretch between fits and the presses before and after fit. Those
+    // are `rest`'s, and on each pad their links are a subset of `rest`'s own,
+    // so they fit when `rest` fits on its own; and when `rest` does not fit,
+    // no placement keeps every press, since every link of `rest` follows from
+    // the links through the varying presses between. So a time fits when
+    // `rest` fits and the stretch fits. `full_rebuild` runs the solver on
+    // every press at every time instead.
     std::vector<std::string> no_span;      // the stop's line for each anchor with an empty span
     std::vector<int> no_span_chords;       // each such anchor's chord (ReplayChord::index)
     for (const Timed& q : timed) {
@@ -1015,16 +1124,40 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             row["anchor_judge_ms"] = f->second;
             continue;
         }
-        // Whether every press the anchor's ends band on the given side keeps
-        // time to be judged, with the anchor judged `off` off its time.
-        auto room = [&](double off, bool after_end) {
+        std::optional<std::set<size_t>> varying;  // the chords whose build reads this anchor
+        std::optional<bool> rest_fits;            // whether every press of the other chords fits on its own
+        // Builds every press with the anchor judged `off` off its time.
+        auto trial = [&](double off) {
             anchor_off[anchor] = off;
             build_presses();
-            for (const Press& p : presses)
-                if (p.moved_by == std::optional<int>(anchor) && p.after_end == after_end &&
-                    !inside_band(p.band, p.band.to_ms))
-                    return false;
+            if (!varying) {
+                const auto r = readers.find(anchor);
+                varying = r != readers.end() ? r->second : std::set<size_t>{};
+            }
+            if (full_rebuild) assemble_presses();
+        };
+        // Whether every press the anchor's ends band on the given side keeps
+        // time to be judged, with the anchor judged `off` off its time. Every
+        // press whose moved_by names the anchor was banded by an end or split
+        // its build read the anchor for, so it is a varying chord's.
+        auto room = [&](double off, bool after_end) {
+            trial(off);
+            auto keeps = [&](const Press& p) {
+                return !(p.moved_by == std::optional<int>(anchor) && p.after_end == after_end &&
+                         !inside_band(p.band, p.band.to_ms));
+            };
+            if (full_rebuild) {
+                for (const Press& p : presses)
+                    if (!keeps(p)) return false;
+                return true;
+            }
+            for (size_t i : *varying)
+                for (const Press& p : chord_presses[i])
+                    if (!keeps(p)) return false;
             return true;
+        };
+        auto progress_line = [&](const std::string& what) {
+            if (progress) *progress << "schedule: anchor " << chord_name(ai) << ": " << what << "\n" << std::flush;
         };
         const Band own = window_band(anchor_ms, sides[ai]);
         const double lo = own.from_ms - anchor_ms;
@@ -1052,13 +1185,40 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 why += ": the presses judged after its ends have no time even with it judged at its window's front";
             no_span.push_back(why);
             no_span_chords.push_back(replay.chords[ai].index);
+            progress_line("no span (its ends leave some press no time)");
             continue;
         }
         // Whether every press fits with the anchor judged `off` off its time.
         auto fits = [&](double off) {
-            anchor_off[anchor] = off;
-            build_presses();
-            return solve_press_ranges(chords, ranged_input().ranged).no_fit.empty();
+            trial(off);
+            if (full_rebuild) return solve_press_ranges(chords, ranged_input().ranged).no_fit.empty();
+            if (!rest_fits)
+                rest_fits = solve_press_ranges(chords, ranged_of_chords([&](size_t i) { return varying->count(i) == 0; }))
+                                .no_fit.empty();
+            if (!*rest_fits) return false;
+            if (varying->empty()) return true;
+            // Each chord's earliest band front and latest band back edge
+            // among the presses the solver reads, then the cuts.
+            const double inf = std::numeric_limits<double>::infinity();
+            std::vector<double> from_of(n, inf);
+            std::vector<double> to_of(n, -inf);
+            for (size_t i = 0; i < n; ++i)
+                for (const Press& p : chord_presses[i]) {
+                    if (p.gems.empty()) continue;
+                    from_of[i] = std::min(from_of[i], p.band.from_ms);
+                    to_of[i] = std::max(to_of[i], p.band.to_ms);
+                }
+            std::vector<double> to_before(n + 1, -inf);  // the latest back edge of the chords before place c
+            for (size_t c = 0; c < n; ++c) to_before[c + 1] = std::max(to_before[c], to_of[c]);
+            std::vector<double> from_after(n + 1, inf);  // the earliest front of the chords at place c and after
+            for (size_t c = n; c-- > 0;) from_after[c] = std::min(from_after[c + 1], from_of[c]);
+            auto is_cut = [&](size_t c) { return c == 0 || c == n || to_before[c] < from_after[c]; };
+            size_t first = *varying->begin();
+            while (!is_cut(first)) --first;
+            size_t past = *varying->rbegin() + 1;
+            while (!is_cut(past)) ++past;
+            return solve_press_ranges(chords, ranged_of_chords([&](size_t i) { return i >= first && i < past; }))
+                .no_fit.empty();
         };
         const double start = std::clamp(q.split.anchor_aim_ms, *from, *to);
         if (!fits(start)) {
@@ -1069,6 +1229,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                               " ms, the time nearest its aim at which every press its Star Power ends band keeps "
                               "time of its own, and not every press fits there; no other time was tried");
             no_span_chords.push_back(replay.chords[ai].index);
+            progress_line("no span (not every press fits at " + std::to_string(anchor_ms + start) + " ms)");
             continue;
         }
         const double earliest = fits(lo) ? lo : -last_lead_that_fits(-start, -lo, [&](double u) { return fits(-u); });
@@ -1076,8 +1237,11 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         anchor_off[anchor] = std::clamp(q.split.anchor_aim_ms, earliest, latest);
         row["anchor_span"] = nlohmann::json{{"from_ms", anchor_ms + earliest}, {"to_ms", anchor_ms + latest}};
         row["anchor_judge_ms"] = anchor_ms + anchor_off[anchor];
+        progress_line("span " + std::to_string(anchor_ms + earliest) + " to " + std::to_string(anchor_ms + latest) +
+                      " ms");
     }
     build_presses();
+    assemble_presses();
 
     // ---- the solver: every press's earliest and latest
     // A press with no time left stops the schedule, and the one stop names
@@ -1382,7 +1546,7 @@ nlohmann::json schedule_for_windows(const Song& song, const SearchSettings& sett
     std::vector<const Activation*> acts;
     for (const Activation& act : path.walk_activations()) acts.push_back(&act);
     const ReplayResult replay = replay_path(song, windows_for_path(path), settings.rules);
-    nlohmann::json out = schedule_json(song, acts, replay, settings.rules, margin_ms);
+    nlohmann::json out = schedule_json(song, acts, replay, settings.rules, margin_ms, {}, &std::cerr);
     out["speed_percent"] = song.speed_percent();
     out["safe_paths"] = settings.safe_paths;
     return out;

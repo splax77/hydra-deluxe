@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <ostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -210,10 +211,18 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // presses. `fixed` judges each anchor it names (by its chord's place in the
 // chord list, as the squeeze row's "anchor_chord") at the song time it gives,
 // with no span searched; the row then writes "anchor_span" null.
+// `progress`, when set, gets one line per anchor whose span is searched,
+// naming its chord and the span found or that it has none; the file is the
+// same with or without it. `full_rebuild` builds every press and runs the
+// solver on every press at each time the span search tries, rather than
+// only what that time can change ("the anchor's span" in
+// replay_schedule.cpp); the file is the same either way, and only the test
+// that checks so sets it.
 using AnchorTimes = std::map<int, double>;
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
                              const ReplayResult& replay, const core::Rules& rules, double margin_ms,
-                             const AnchorTimes& fixed = {});
+                             const AnchorTimes& fixed = {}, std::ostream* progress = nullptr,
+                             bool full_rebuild = false);
 
 // ---- the command's refusals ------------------------------------------------
 
@@ -250,7 +259,8 @@ std::optional<std::string> no_path_refusal(const nlohmann::json& doc, const std:
 // schedule_json stops. The rules are `settings.rules`, the ones the search
 // and the replay price under. The file adds "speed_percent", the speed `song`
 // is timed at (Song::speed_percent), and "safe_paths", `settings.safe_paths`.
-// `margin_ms` goes to schedule_json unchanged.
+// `margin_ms` goes to schedule_json unchanged, and schedule_json's
+// `progress` lines go to stderr.
 nlohmann::json schedule_for_windows(const Song& song, const SearchSettings& settings,
                                     const std::vector<ReplayWindow>& windows, double margin_ms);
 
