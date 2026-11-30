@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -1954,6 +1955,141 @@ TEST_CASE("schedule from engine: a kick forced inside before a late squeeze-in i
     CHECK(four[0].at("latest_ms").get<double>() <= five[0].at("latest_ms").get<double>());
     CHECK(four[0].at("latest_ms").get<double>() < final_end - kMargin);
     CHECK(six[0].at("earliest_ms").get<double>() > final_end);
+}
+
+namespace {
+
+// The chart of the case above, with chord 4 (tick 3020) a Kick and a Blue:
+// the late squeeze-in on chord 5 (a Kick, tick 3040) forces only chord 4's
+// Kick inside (hit_before), so the window pays chord 4 for that gem alone.
+// `extra` adds chords after tick 3840, and `windows` more replay windows.
+SqueezeInChart partly_forced_chart(const std::vector<int64_t>& extra = {},
+                                   const std::vector<ReplayWindow>& windows = {}) {
+    std::vector<int64_t> ticks{0, 768, 1536, 2304, 3020, 3040, 3056, 3840};
+    ticks.insert(ticks.end(), extra.begin(), extra.end());
+    SqueezeInChart c{plain_song(ticks), Activation{}, ReplayResult{}};
+    const NoteColor colours[] = {NoteColor::Kick, NoteColor::Kick, NoteColor::Blue};
+    for (size_t k = 0; k < 3; ++k) {
+        c.song.sequence[4 + k].chord = Chord{};
+        c.song.sequence[4 + k].chord.add_note(colours[k]);
+    }
+    c.song.sequence[4].chord.add_note(NoteColor::Blue);
+    c.act = activation_at(c.song, 768, {{768, 3000, SpEndKind::Activation}, {3040, 3010, SpEndKind::SqIn}});
+    c.act.sqinouts.push_back(squeeze_in(c.song, 3040, 3000));
+    ReplayWindow w;
+    w.act_tick = 768;
+    w.deact_tick = 3010;
+    w.sqin_ticks = {3040};
+    std::vector<ReplayWindow> all{w};
+    all.insert(all.end(), windows.begin(), windows.end());
+    c.replay = replay_path(c.song, all);
+    return c;
+}
+
+// The place, in ReplayChord::notes, of chord `i`'s gem on `colour`.
+size_t gem_on(const ReplayResult& replay, size_t i, NoteColor colour) {
+    const std::vector<ReplayNote>& notes = replay.chords.at(i).notes;
+    for (size_t k = 0; k < notes.size(); ++k)
+        if (notes[k].color == colour) return k;
+    FAIL("chord " << i << " has no gem on that pad");
+    return 0;
+}
+
+}  // namespace
+
+TEST_CASE("schedule from engine: a chord Star Power pays only for its forced gem holds that gem by the end and times its other gem after it") {
+    // Chord 4's Kick is forced inside by the late squeeze-in on chord 5, and
+    // its Blue is not: the replay's payment names the Kick alone
+    // (ReplayPayment::forced_notes). The schedule holds the Kick by the end
+    // (sp_end) and times the Blue the way a chord paid outside is timed, after
+    // the final end. Fails if the payment does not name the Kick alone, if the
+    // Blue is held by the end with the Kick (as when the whole chord was banded
+    // by its payment's end), or if the schedule stops.
+    const SqueezeInChart c = partly_forced_chart();
+    REQUIRE_FALSE(c.act.sqinouts[0].needs_no_timing());
+    const size_t kick = gem_on(c.replay, 4, NoteColor::Kick);
+    const size_t blue = gem_on(c.replay, 4, NoteColor::Blue);
+    REQUIRE(c.replay.chords[4].paid_by.size() == 1);
+    REQUIRE_FALSE(core::counted_without_squeeze(c.replay.chords[4].paid_by[0].offset_ms,
+                                                core::default_rules().backend_leeway_ms));
+    CHECK(c.replay.chords[4].paid_by[0].forced_notes == std::vector<size_t>{kick});
+
+    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    INFO(line);
+    REQUIRE(line.empty());
+    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const json& row = s.at("activations").at(0).at("squeezes").at(0);
+    REQUIRE(row.at("anchor_judge_ms").is_number());
+    const double off = row.at("anchor_judge_ms").get<double>() - c.replay.chords[1].ms;
+    const double final_end = step_end(c.act, 1, off, c.song);
+
+    int kick_presses = 0;
+    int blue_presses = 0;
+    for (const json& p : every_press_of(s, 4)) {
+        INFO(p.dump());
+        const std::vector<size_t> gems = p.at("gems").get<std::vector<size_t>>();
+        const bool has_kick = std::find(gems.begin(), gems.end(), kick) != gems.end();
+        const bool has_blue = std::find(gems.begin(), gems.end(), blue) != gems.end();
+        CHECK_FALSE((has_kick && has_blue));
+        if (has_kick) {
+            ++kick_presses;
+            CHECK(p.at("rule") == "sp_end");
+            CHECK(p.at("latest_ms").get<double>() < final_end);
+        }
+        if (has_blue) {
+            ++blue_presses;
+            CHECK(p.at("rule") == "plain");
+            CHECK(p.at("earliest_ms").get<double>() > final_end);
+        }
+    }
+    CHECK(kick_presses == 1);
+    CHECK(blue_presses == 1);
+}
+
+TEST_CASE("schedule from engine: an anchor whose own presses fit gets a span while a press elsewhere has no time, and the stop names that press") {
+    // The chart above, with a second activation at tick 7680 whose window
+    // ends at tick 9000 and whose replay window squeezes in chord 9 (a Red,
+    // tick 9200) far past that end. The forcing pays chord 9 inside, so it is
+    // judged by an end before its whole window opens: it has no time. That
+    // stretch is nowhere near the first activation's anchor, so the anchor's
+    // span search still finds a span, and the schedule's final stop names
+    // chord 9 and none of the anchor's chords. Fails if the anchor gets no
+    // span (the span search failing every time because of a press it does not
+    // move), or if the stop does not name chord 9.
+    ReplayWindow second;
+    second.act_tick = 7680;
+    second.deact_tick = 9000;
+    second.sqin_ticks = {9200};
+    const SqueezeInChart c = partly_forced_chart({7680, 9200}, {second});
+    REQUIRE(c.replay.chords.size() == 10);
+    REQUIRE_FALSE(c.act.sqinouts[0].needs_no_timing());
+    const Activation act2 = activation_at(c.song, 7680, {{7680, 9000, SpEndKind::Activation}});
+    const ChordTimes chords = chord_times(c.song);
+    // The premises: chord 9 is paid inside the second window, and its whole
+    // window is after that window's end.
+    REQUIRE_FALSE(c.replay.chords[9].paid_by.empty());
+    REQUIRE(first_judge_ms(c.replay.chords[9].ms, chords.sides_ms[9]) > c.song.timecode(9000).ms());
+
+    std::ostringstream progress;
+    bool stopped = false;
+    std::vector<int> named;
+    std::string what;
+    try {
+        (void)schedule::schedule_json(c.song, {&c.act, &act2}, c.replay, core::default_rules(), kMargin, {},
+                                      &progress);
+    } catch (const schedule::NoFitStop& e) {
+        stopped = true;
+        named = e.chord_indices;
+        what = e.what();
+    }
+    INFO(what);
+    INFO(progress.str());
+    REQUIRE(stopped);
+    CHECK(std::find(named.begin(), named.end(), c.replay.chords[9].index) != named.end());
+    for (size_t i : {size_t{1}, size_t{4}, size_t{5}, size_t{6}})
+        CHECK(std::find(named.begin(), named.end(), c.replay.chords[i].index) == named.end());
+    CHECK(progress.str().find("no span") == std::string::npos);
+    CHECK(progress.str().find(": span ") != std::string::npos);
 }
 
 TEST_CASE("schedule from engine: an anchor gives way to a chord paid outside whose window is wholly before the split's end") {
