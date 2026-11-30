@@ -35,6 +35,7 @@
 #include "core/replay.h"
 #include "core/rules.h"
 #include "core/scoring.h"
+#include "core/squeeze_rating.h"  // step_end_at_lead_ms
 #include "corpus_util.h"
 #include "parse/song.h"
 #include "record_fixtures.h"  // test::make_ch10_fill_song, the two-fill chart's builder
@@ -562,34 +563,69 @@ TEST_CASE("schedule: an early fill whose ready tick has no chord stops naming th
     CHECK(line.find("no chord sits on its ready") != std::string::npos);
 }
 
-TEST_CASE("schedule: an early-fill ready chord judged by an earlier Star Power end stops naming it") {
-    // A first activation at tick 768 ends at tick 1550, inside the window of
+TEST_CASE("schedule: an early-fill ready chord judged by an earlier Star Power end meets both deadlines") {
+    // A first activation at tick 768 ends at `deact`, inside the window of
     // chord 2 (tick 1536), which that window pays. A second activation at
-    // tick 3072 was ready at tick 1536 and its fill needs the early hit, so
-    // chord 2 is both its ready chord and end-judged. Fails if a file is
-    // written.
-    const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
-    Activation first;
-    first.timecode = song.timecode(768);
-    first.bank_rise_ticks = {0, 384};
-    first.e_offset = kSpareFigureMs;
-    first.sp_end_steps = {{768, 1550, SpEndKind::Activation}};
-    first.transfer_post = TransferScale{1.0, 1.0};
-    const Activation second = ready_at(song, 1536, kEarlyFigureMs);
-    ReplayWindow win;
-    win.act_tick = 768;
-    win.deact_tick = 1550;
-    const ReplayResult r = replay_path(song, {win});
-    // The case's premise, from the window's owner: chord 2's last judged
-    // point is past the first window's end.
-    const ChordTimes chords = chord_times(song);
-    REQUIRE(last_judge_ms(r.chords[2].ms, chords.sides_ms[2]) > song.timecode(1550).ms());
-    const std::string line = thrown_by([&] {
-        (void)schedule::schedule_json(song, {&first, &second}, r, core::default_rules(), schedule::kDefaultMarginMs);
-    });
-    INFO(line);
-    CHECK(line.find("chord 2 makes Star Power ready") != std::string::npos);
-    CHECK(line.find("no rule times both") != std::string::npos);
+    // tick 3072 was ready at tick 1536 and its fill is an early fill, so
+    // chord 2 is both its ready chord and judged by the first activation's
+    // end. Its press has two deadlines, each from its own owner: the fill's
+    // (the ready chord's time plus Activation::tightest_fill_e_offset) and the
+    // Star Power end's (step_end_at_lead_ms, its anchor on time). One case has
+    // the fill's deadline first, the other the end first. Fails if the
+    // schedule stops, if the press is not an early_fill press timed from the
+    // first activation's end, or if its latest point or its aim misses
+    // either deadline by less than the margin.
+    struct Case {
+        int64_t deact;  // test input: the first activation's end tick
+        double figure;  // test input: the second activation's fill figure
+    };
+    // Ticks 1550 and 1545 are 14 and 9 ticks past chord 2 at 192 ticks a
+    // beat and 120 BPM: about 36 and 23 ms, so a 10 ms early figure comes
+    // first in the one case and a 30 ms spare figure comes second in the
+    // other.
+    for (const Case k : {Case{1550, kEarlyFigureMs}, Case{1545, 30.0}}) {
+        CAPTURE(k.deact);
+        const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
+        Activation first;
+        first.timecode = song.timecode(768);
+        first.bank_rise_ticks = {0, 384};
+        first.e_offset = kSpareFigureMs;
+        first.sp_end_steps = {{768, k.deact, SpEndKind::Activation}};
+        first.transfer_post = TransferScale{1.0, 1.0};
+        const Activation second = ready_at(song, 1536, k.figure);
+        REQUIRE(second.tightest_fill_is_early());
+        ReplayWindow win;
+        win.act_tick = 768;
+        win.deact_tick = k.deact;
+        const ReplayResult r = replay_path(song, {win});
+        // The case's premise, from the window's owner: chord 2's last judged
+        // point is past the first window's end.
+        const ChordTimes chords = chord_times(song);
+        const std::optional<double> sp_end =
+            step_end_at_lead_ms(first, 0, hydra::Press::Late, 0.0, song.timing());
+        REQUIRE(sp_end.has_value());
+        REQUIRE(last_judge_ms(r.chords[2].ms, chords.sides_ms[2]) > *sp_end);
+        const double fill_deadline = r.chords[2].ms + second.tightest_fill_e_offset();
+        json s;
+        try {
+            s = schedule::schedule_json(song, {&first, &second}, r, core::default_rules(), schedule::kDefaultMarginMs);
+        } catch (const std::exception& e) {
+            FAIL("the schedule stopped: " << e.what());
+        }
+        const double margin = s["margin_ms"].get<double>();
+        const double chord_ms = r.chords[2].ms;
+        const std::vector<json> on = presses_on(s, r.chords[2].index);
+        REQUIRE_FALSE(on.empty());
+        for (const json& p : on) {
+            CHECK(p["rule"].get<std::string>() == "early_fill");
+            CHECK(p["timed_from_end"] == json(0));
+            for (const double deadline : {fill_deadline, *sp_end}) {
+                CHECK(p["latest_ms"].get<double>() <= deadline - margin);
+                REQUIRE_FALSE(p["aim_ms"].is_null());
+                CHECK(chord_ms + p["aim_ms"].get<double>() <= deadline - margin);
+            }
+        }
+    }
 }
 
 TEST_CASE("schedule: an early-fill press with no room for the margin on both sides has no fit") {

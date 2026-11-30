@@ -697,12 +697,13 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         const int ci = static_cast<int>(i);
         const auto early = early_fill_at.find(i);
         // The ready chord of an early fill takes the early-fill press; a
-        // chord that another rule times too stops.
+        // chord that another rule times too stops. One judged by a Star Power
+        // end as well is no stop: its press meets both deadlines (the
+        // early-fill press, below).
         if (early != early_fill_at.end()) {
             const char* other = by_anchor.count(ci) > 0     ? "leads a squeeze"
                                 : squeeze_at.count(ci) > 0  ? "is a squeeze"
                                 : declined.count(c.tick) > 0 ? "is a skipped fill"
-                                : end_of(i)                 ? "is judged by a Star Power end"
                                                             : nullptr;
             if (other)
                 stop(chord_name(i) + " makes Star Power ready for the activation at " +
@@ -841,11 +842,19 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             // by its end: end_band at the deadline. It aims on its chord's
             // time read against its whole window, so a deadline at or before
             // that time pulls the aim to the latest point of its solved range
-            // rather than leaving it with no aim.
+            // rather than leaving it with no aim. A chord that is also judged
+            // by a Star Power end (end_of) has both deadlines, each from its
+            // own owner, and is judged by whichever comes first; the anchor
+            // that moves that end then counts it among the presses its end
+            // judges, as it does an sp_end press.
             const double deadline = c.ms + early->second.e_offset_ms;
+            const std::optional<std::pair<size_t, double>> sp_end = end_of(i);
+            const double judged_by = sp_end ? std::min(deadline, sp_end->second) : deadline;
             const size_t first = presses.size();
-            add_groups(i, groups, end_band(c.ms, side, deadline), "early_fill", std::nullopt, deadline);
+            add_groups(i, groups, end_band(c.ms, side, judged_by), "early_fill",
+                       sp_end ? std::optional<size_t>(sp_end->first) : std::nullopt, judged_by);
             for (size_t x = first; x < presses.size(); ++x) presses[x].aim_band = window;
+            if (sp_end) mark_moved(first, final_anchor(sp_end->first), false);
             continue;
         }
         if (const auto e = end_of(i)) {
