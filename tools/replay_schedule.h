@@ -39,6 +39,7 @@
 
 #include "core/model.h"
 #include "core/note_window.h"  // the per-note window, ChordTimes
+#include "core/pad_order.h"    // RangedPress, the solver's input
 #include "core/replay.h"
 #include "core/rules.h"
 #include "store/record_store.h"  // ChartTimingMeta
@@ -222,12 +223,27 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // replay_schedule.cpp), works the stretch's cuts out afresh, works every end
 // out afresh rather than reading a kept one, and visits every activation for
 // a chord paid outside; the file is the same either way, and only the test
-// that checks so sets it.
+// that checks so sets it. `solve_input`, when set, gets the input of the one
+// solve_press_ranges call whose answer the press rows write (SolveInput); the
+// file is the same with or without it.
 using AnchorTimes = std::map<int, double>;
+struct SolveInput;
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
                              const ReplayResult& replay, const core::Rules& rules, double margin_ms,
                              const AnchorTimes& fixed = {}, std::ostream* progress = nullptr,
-                             bool full_rebuild = false);
+                             bool full_rebuild = false, SolveInput* solve_input = nullptr);
+
+// The input schedule_json's solver step reads, as that step built it: the one
+// builder ("the solver's input" in replay_schedule.cpp) makes it for the
+// schedule, and schedule_json hands out a copy of what it solved, so a caller that
+// calls solve_press_ranges on it again gets the answer the file wrote. Each
+// press the solver places has its RangedPress in `presses` and, at the same
+// place in `rows`, its press row's "chord" and "group", which name the row.
+struct SolveInput {
+    ChordTimes chords;
+    std::vector<RangedPress> presses;
+    std::vector<std::pair<int, size_t>> rows;
+};
 
 // ---- the command's refusals ------------------------------------------------
 

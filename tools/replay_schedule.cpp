@@ -244,7 +244,8 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
                              const ReplayResult& replay, const core::Rules& rules, double margin_ms,
-                             const AnchorTimes& fixed, std::ostream* progress, bool full_rebuild) {
+                             const AnchorTimes& fixed, std::ostream* progress, bool full_rebuild,
+                             SolveInput* solve_input) {
     const ChordTimes chords = chord_times(song);
     const SongTiming& timing = song.timing();
     auto ms_of = [&](int64_t tick) { return timing.timecode(tick).ms(); };
@@ -1360,6 +1361,14 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     const std::vector<RangedPress>& ranged = input.ranged;
     const std::vector<size_t>& ranged_of = input.of;
     const PressSolution solution = solve_press_ranges(chords, ranged);
+    // The caller's copy of what was solved, each press named by the "chord"
+    // and "group" its row writes (SolveInput, replay_schedule.h).
+    if (solve_input) {
+        solve_input->chords = chords;
+        solve_input->presses = ranged;
+        solve_input->rows.clear();
+        for (size_t x : ranged_of) solve_input->rows.emplace_back(replay.chords[presses[x].chord].index, presses[x].group);
+    }
     auto point_text = [](const RangePoint& pt) {
         return std::to_string(pt.ms) + " ms" +
                (pt.steps > 0 ? " (just after)" : pt.steps < 0 ? " (just before)" : "");
