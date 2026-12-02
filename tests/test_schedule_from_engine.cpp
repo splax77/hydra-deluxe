@@ -1372,7 +1372,6 @@ TEST_CASE("schedule from engine: two same-pad presses within the margin of one e
     INFO(line);
     REQUIRE(line.empty());
     const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
-    const ChordTimes chords = chord_times(song);
     const double end_ms = song.timecode(7200).ms();
     const std::vector<const json*> earlier = chord_presses_under(s, 4, "sp_end");
     const std::vector<const json*> later = chord_presses_under(s, 5, "sp_end");
@@ -1393,7 +1392,6 @@ TEST_CASE("schedule from engine: two same-pad presses within the margin of one e
     CHECK(earlier[0]->at("latest_ms").get<double>() <= end_ms - m);
     CHECK(later[0]->at("latest_ms").get<double>() <= end_ms - m);
     CHECK(placed_at(*earlier[0], replay.chords[4].ms) <= placed_at(*later[0], replay.chords[5].ms));
-    (void)chords;
 }
 
 TEST_CASE("schedule from engine: a press after a late gem on its pad is held behind it") {

@@ -543,7 +543,7 @@ row writes its solved range as `band`, its two ends as `earliest_ms` and
 group it `follows`. A step is "one press just before or after another at the
 same song time", and it holds no ms. A caller that wants the solver's input
 passes a `schedule::SolveInput` to `schedule_json`, which fills it from the
-same builder its own solve reads (tools/replay_schedule.h). The aim is read against the solved range
+same builder its own solve reads (tools/replay_schedule.h). A press the solver does not place has null step counts. The aim is read against the solved range
 by `aim_in_band_ms`, so no press is moved onto the last point of its range.
 A null aim means the press goes on the first read inside its range. That is
 also the aim of a press whose `latest_steps` is below 0, meaning another press
