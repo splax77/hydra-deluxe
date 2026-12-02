@@ -378,6 +378,52 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         early_fill_at[r] = EarlyFill{a, figure};
     }
 
+    // ---- the ready press's front
+    // A fill the search refused for an activation's ready time
+    // (fill_refuses over fill_e_offset, at the window that search ran under,
+    // Activation::e_window_ms) is neither activated on nor passed over, so
+    // the path does not list it and the schedule sends its chord whole. The
+    // game keeps a fill only when the clock at the ready hit, plus the lead,
+    // is before the fill's start (FL-24 on docs/clone-hero/04-fills.md), so
+    // a ready hit judged before a refused fill's deadline would show that
+    // fill and the kit would hit its activation gem. The phrase is credited on
+    // the gem hit last (SP-35 on docs/clone-hero/05-star-power.md). So every
+    // press of the ready chord gets a front no earlier than the deadline of
+    // each such fill that falls inside the chord's window. The front is not
+    // strict: the game clears a fill whose start equals the clock plus the
+    // lead. build_presses sets it before the margin rule, which keeps the
+    // margin after it like any other front. Each fill's deadline is the
+    // graph's own (activation_fill_deadline_ms, one per fill, under the
+    // search's fill rule), and the ready time is the one the file writes as
+    // "sp_ready_ms". The activation row writes the latest such deadline as
+    // "ready_not_before_ms", or null when there is none or no chord sits on
+    // the ready tick.
+    std::vector<double> fill_deadlines;
+    for (const SongTimestamp& ts : song.sequence)
+        if (ts.has_activation())
+            fill_deadlines.push_back(
+                activation_fill_deadline_ms(timing, ts.timecode.ticks(), *ts.activation_length, fill_rule));
+    std::map<size_t, double> ready_front;  // ready chord -> the front its presses get
+    for (size_t a = 0; a < acts.size(); ++a) {
+        const Activation& act = *acts[a];
+        // activation_json stopped on an activation with no ready tick.
+        const int64_t ready = *act.sp_ready_tick();
+        const double ready_ms = ms_of(ready);
+        std::optional<double> latest;
+        if (const std::optional<int> rc = chords.at(ready); rc && valid(*rc)) {
+            const size_t r = static_cast<size_t>(*rc);
+            const Band window = window_band(replay.chords[r].ms, sides[r]);
+            for (double deadline : fill_deadlines)
+                if (fill_refuses(fill_e_offset(deadline, ready_ms), act.e_window_ms) && inside_band(window, deadline))
+                    latest = latest ? std::max(*latest, deadline) : deadline;
+            if (latest) {
+                const auto [it, fresh] = ready_front.try_emplace(r, *latest);
+                if (!fresh) it->second = std::max(it->second, *latest);
+            }
+        }
+        act_list[a]["ready_not_before_ms"] = or_null(latest);
+    }
+
     // ---- each squeeze: its two judge times, its split and its anchor
     // The two hits are judged where the engine's split puts them
     // (squeeze_judge_times), and the squeeze press's band is the split's at
@@ -1065,6 +1111,14 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // time. A link takes none: a press held behind another inherits that
     // press's range, which already holds the margin.
     for (size_t i : todo) {
+        // The ready press's front, before the margin rule ("the ready
+        // press's front", above).
+        if (const auto rf = ready_front.find(i); rf != ready_front.end())
+            for (Press& p : chord_presses[i])
+                if (p.band.from_ms < rf->second) {
+                    p.band.from_ms = rf->second;
+                    p.band.from_strict = false;
+                }
         for (Press& p : chord_presses[i]) {
             if (p.anchor) continue;
             const double front = std::max(p.band.from_ms, reach.at(p.chord)) + margin_ms;

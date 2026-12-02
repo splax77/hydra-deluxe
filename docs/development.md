@@ -502,6 +502,12 @@ src/core/model.h), whether it is an early fill (`e_critical`, `is_e0` with no
 skips, the test behind the E mark) and the chord on the ready tick
 (`ready_chord`). When it is an early fill, that chord's presses carry the
 rule `early_fill`, with their aim and band in the file like any other press.
+A fill the search refused for an activation's ready time (`fill_refuses`) is
+not on the path, so its chord is sent whole. When such a fill's deadline
+(`activation_fill_deadline_ms`, under the search's fill rule) falls inside the
+ready chord's window, every press of that chord starts no earlier than the
+deadline, and the margin after it; the activation's entry writes the latest
+such deadline as `ready_not_before_ms`, or null when there is none.
 Under `--legacy-fills` the engine's figures are the CH 1.0 ones, so the same
 rule gives the 1.0 schedule. Every press but an anchor keeps a safety margin
 after the first point it can be judged and before any Star Power end or fill
