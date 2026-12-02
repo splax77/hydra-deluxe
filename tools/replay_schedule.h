@@ -156,8 +156,11 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // "presses" in chart order, and "margin_ms", the `margin_ms` it applied.
 // Each press's range is its engine band with the margin rule applied
 // (replay_schedule.cpp, "the margin: one rule"); one call to
-// solve_press_ranges (core/pad_order.h) cuts each range by the pad order and
-// a chord's group order, and the press's row writes that solved range as
+// solve_press_ranges (core/pad_order.h) cuts each range by the pad order, a
+// chord's group order and the activations each chord follows
+// ("the activations a press follows" in replay_schedule.cpp), and the
+// press's row writes those activations' "index" as "after_activations"
+// (empty when none) and that solved range as
 // "band" (band_json), its two ends as "earliest_ms" and "latest_ms", and the
 // solver's step counts at those ends as "earliest_steps" and "latest_steps"
 // (RangePoint::steps; null for a press the solver does not place). When

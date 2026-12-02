@@ -536,7 +536,12 @@ from the replay's `ReplayChord::paid_by` alone. Second, the margin rule above
 trims the band. Third, one call to `solve_press_ranges` (src/core/pad_order.h)
 cuts every range by the presses it must follow: on one pad the game hits
 notes in chart order (TM-50 on docs/clone-hero/03-timing.md), and a later
-group of one chord goes down the frame after the group before it. Each press
+group of one chord goes down the frame after the group before it. A chord an
+activation pays inside also goes down after that activation's activating gem,
+on any pad, because Star Power turns on inside that gem's hit (SP-17 on
+docs/clone-hero/05-star-power.md); each press that heads such a chord names
+those activations, by their `index`, in `after_activations`, which is empty
+for every other press. Each press
 row writes its solved range as `band`, its two ends as `earliest_ms` and
 `latest_ms`, the solver's step counts at those ends as `earliest_steps` and
 `latest_steps`, its `aim_ms`, its chord's window edges, its `group` and the
