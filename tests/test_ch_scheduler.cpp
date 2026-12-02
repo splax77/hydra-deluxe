@@ -32,7 +32,6 @@
 #include "doctest.h"
 
 #include <algorithm>
-#include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -334,12 +333,6 @@ std::map<int, double> judged_by_seq(const DryRun& d) {
     return out;
 }
 
-std::string ms_text(double v) {
-    char buf[64];
-    const auto r = std::to_chars(buf, buf + sizeof buf, v);
-    return std::string(buf, r.ptr);
-}
-
 // The written schedule, the first dry run over it, and the two entries the
 // cases read: the activation's chord's and the paid Yellow chord's. REQUIREs
 // the play message to name the activating entry in the paid entry's
@@ -355,7 +348,7 @@ const PaidCase& paid_case() {
     static const PaidCase c = [] {
         PaidCase out;
         out.s = paid_chord_schedule();
-        out.first = dry_run_written(out.s, {"--even-step-ms", ms_text(kFirstStepMs)}, "paid_first", "_even");
+        out.first = dry_run_written(out.s, {"--even-step-ms", json(kFirstStepMs).dump()}, "paid_first", "_even");
         out.act = entry_at_tick(out.first, out.s, kActTick);
         out.paid = entry_at_tick(out.first, out.s, kPaidTick);
         const json& named = out.paid["after_act_seqs"];
@@ -463,7 +456,7 @@ TEST_CASE("ch scheduler: a chord an activation pays on another pad goes down on 
     const double last = std::max(last_time_of(c.act), last_time_of(c.paid));
     REQUIRE(last > start);
     const double step = 2.0 * (last - start);
-    const DryRun d = dry_run_written(c.s, {"--even-step-ms", ms_text(step)}, "paid_wide", "_even");
+    const DryRun d = dry_run_written(c.s, {"--even-step-ms", json(step).dump()}, "paid_wide", "_even");
     const std::map<int, double> judged = judged_by_seq(d);
     const int act_seq = c.act["seq"].get<int>();
     const int paid_seq = c.paid["seq"].get<int>();
@@ -491,7 +484,7 @@ TEST_CASE("ch scheduler: a paid chord whose activating gem was skipped at load s
     const fs::path frames = fs::u8path(testtemp::temp_dir("ch_scheduler_paid_skip_frames")) / "frame_clock.csv";
     {
         std::ofstream f(frames, std::ios::binary | std::ios::trunc);
-        f << "frame,clock_ms\n0," << ms_text(clock0) << "\n1," << ms_text(clock0 + kFirstStepMs) << "\n";
+        f << "frame,clock_ms\n0," << json(clock0).dump() << "\n1," << json(clock0 + kFirstStepMs).dump() << "\n";
         REQUIRE(static_cast<bool>(f));
     }
     const DryRun d = dry_run_written(c.s, {"--frames", frames.u8string()}, "paid_skip", "");
@@ -525,21 +518,31 @@ TEST_CASE("ch scheduler: a play message whose entry has no after_act_seqs is ref
         const std::string script = "import { readFileSync } from \"node:fs\";\n"
                                    "const { PressSchedule } = await import(" + json("file:///" + ts).dump() + ");\n"
                                    "const play = JSON.parse(readFileSync(" + json(path).dump() + ", \"utf8\"));\n"
-                                   "try { new PressSchedule(play, () => 0); console.log(\"loaded\"); }\n"
-                                   "catch (e) { console.log(\"refused: \" + e.message); }\n";
-        return hydra::app::run_program(node, {L"--input-type=module", L"-e", hydra::wide_argument(script)}, true);
+                                   "let out;\n"
+                                   "try { out = { slots: new PressSchedule(play, () => 0).slots.size }; }\n"
+                                   "catch (e) { out = { error: String(e.message) }; }\n"
+                                   "console.log(JSON.stringify(out));\n";
+        const hydra::app::ProgramOutput r =
+            hydra::app::run_program(node, {L"--input-type=module", L"-e", hydra::wide_argument(script)}, true);
+        INFO("node printed: " << r.out);
+        REQUIRE(r.exit_code == 0);
+        return json::parse(r.out);
     };
     json play = c.first.play;
     play.erase("start_clock_ms");
-    const hydra::app::ProgramOutput whole = load(play, "whole.json");
-    INFO("the whole message: " << whole.out);
-    REQUIRE(whole.out.rfind("loaded", 0) == 0);
+    // As built, the message loads, one slot per entry.
+    const json whole = load(play, "whole.json");
+    REQUIRE_FALSE(whole.contains("error"));
+    CHECK(whole["slots"].get<size_t>() == play["entries"].size());
     for (json& e : play["entries"])
         if (e["seq"] == c.paid["seq"]) e.erase("after_act_seqs");
-    const hydra::app::ProgramOutput cut = load(play, "no_list.json");
-    INFO("with no list: " << cut.out);
-    CHECK(cut.out.rfind("refused: ", 0) == 0);
-    CHECK(cut.out.find("after_act_seqs") != std::string::npos);
+    // With the list taken out, the load refuses and names that entry.
+    const json cut = load(play, "no_list.json");
+    REQUIRE(cut.contains("error"));
+    const std::string error = cut["error"].get<std::string>();
+    INFO("the refusal: " << error);
+    CHECK(error.find("entry " + c.paid["seq"].dump()) != std::string::npos);
+    CHECK(error.find("after_act_seqs") != std::string::npos);
 }
 
 TEST_CASE("ch launch: on the kept replies of ls-d0-run1 both byte checks passed, the write read back, then the loader ran") {
