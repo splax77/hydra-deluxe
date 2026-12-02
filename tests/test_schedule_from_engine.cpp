@@ -3132,7 +3132,8 @@ TEST_CASE("schedule from engine: the solver is given an anchor's one point, so e
                 INFO("it follows chord " << p.at("chord").get<int>() << " group " << p.at("group").get<size_t>());
                 ++followed;
                 const RangePoint latest{p.at("latest_ms").get<double>(), p.at("latest_steps").get<int>()};
-                CHECK(latest < RangePoint{a.judge, 0});
+                const RangePoint judge{a.judge, 0};
+                CHECK(latest < judge);
             }
         }
     }
