@@ -106,7 +106,8 @@ CorpusSchedules build_corpus_schedules(double margin_ms) {
                     for (const Activation& a : p->walk_activations()) s.acts.push_back(&a);
                     s.replay = replay_stored_path(song, *p, out.cfg.rules);
                     std::optional<json> sch =
-                        test::corpus_path_schedule(song, s.acts, s.replay.result, out.cfg.rules, margin_ms, stops);
+                        test::corpus_path_schedule(song, s.acts, s.replay.result, out.cfg.rules,
+                                                   fill_rule_for(out.cfg.legacy_fills), margin_ms, stops);
                     if (!sch) continue;
                     s.schedule = std::move(*sch);
                     out.paths.push_back(std::move(s));
@@ -490,12 +491,12 @@ SPSqueeze squeeze_in(const Song& song, int64_t chord_tick, int64_t end_tick) {
     return in;
 }
 
-// The line schedule_json stops with on `song` at the margin `margin_ms`, or
-// empty when it writes a file.
+// The line schedule_json stops with on `song` under the fill rule
+// `fill_rule` at the margin `margin_ms`, or empty when it writes a file.
 std::string stop_line(const Song& song, const std::vector<const Activation*>& acts, const ReplayResult& replay,
-                      const core::Rules& rules, double margin_ms) {
+                      const core::Rules& rules, FillDeadlineRule fill_rule, double margin_ms) {
     try {
-        (void)schedule::schedule_json(song, acts, replay, rules, margin_ms);
+        (void)schedule::schedule_json(song, acts, replay, rules, fill_rule, margin_ms);
     } catch (const std::runtime_error& e) {
         return e.what();
     }
@@ -859,7 +860,7 @@ TEST_CASE("schedule from engine: on one pad no two aimed presses are out of char
     written.song = &w.song;
     written.acts = {&w.act};
     written.replay.result = replay_path(w.song, {});
-    written.schedule = schedule::schedule_json(w.song, written.acts, written.replay.result, w.rules, kMargin);
+    written.schedule = schedule::schedule_json(w.song, written.acts, written.replay.result, w.rules, kTestFillRule, kMargin);
     check_path(written);
 }
 
@@ -1136,10 +1137,10 @@ TEST_CASE("schedule from engine: a skip_fill pad avoids a later chord whose wind
         act.skipped_fill_ticks = {3000};
         act.skipped_fill_e_offsets = {figure_ms};
         const ReplayResult replay = replay_path(song, {});
-        const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kMargin);
+        const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
         INFO(line);
         REQUIRE(line.empty());
-        const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+        const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
         const std::vector<const json*> skip = chord_presses_under(s, 4, "skip_fill");
         REQUIRE(skip.size() == 1);
         return skip[0]->at("pad").get<uint32_t>();
@@ -1212,10 +1213,10 @@ TEST_CASE("schedule from engine: a skip_fill pad avoids an earlier chord whose p
     act.skipped_fill_e_offsets = {figure_ms};
     const core::Rules rules = rules_with(core::SqOutRule::FirstNote);
     const ReplayResult replay = replay_path(song, {});
-    const std::string line = stop_line(song, {&act}, replay, rules, kMargin);
+    const std::string line = stop_line(song, {&act}, replay, rules, kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+    const json s = schedule::schedule_json(song, {&act}, replay, rules, kTestFillRule, kMargin);
     const ChordTimes chords = chord_times(song);
     const double fill_ms = replay.chords[5].ms;
 
@@ -1259,7 +1260,7 @@ TEST_CASE("schedule from engine: a skipped fill with no free pad stops naming th
     const ChordTimes chords = chord_times(song);
     REQUIRE(first_judge_ms(replay.chords[5].ms, chords.sides_ms[5]) <= replay.chords[4].ms);
     REQUIRE(first_judge_ms(replay.chords[6].ms, chords.sides_ms[6]) <= replay.chords[4].ms);
-    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 4 is a skipped fill"));
@@ -1280,7 +1281,7 @@ TEST_CASE("schedule from engine: a skipped fill whose window overlaps another ac
     const ReplayResult replay = replay_path(song, {});
     const ChordTimes chords = chord_times(song);
     REQUIRE(first_judge_ms(replay.chords[5].ms, chords.sides_ms[5]) <= last_judge_ms(replay.chords[4].ms, chords.sides_ms[4]));
-    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 4 is a skipped fill"));
@@ -1308,10 +1309,10 @@ TEST_CASE("schedule from engine: a same-pad stream before an end note aims on it
     const ReplayResult replay = replay_path(song, {w});
     REQUIRE(replay.chords.size() == 11);
     REQUIRE_FALSE(replay.chords[9].paid_by.empty());
-    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json out = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+    const json out = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     const double end_ms = song.timecode(3000).ms();
     int stream = 0, held = 0;
     bool end_pressed = false;
@@ -1369,10 +1370,10 @@ TEST_CASE("schedule from engine: two same-pad presses within the margin of one e
     w.act_tick = 1920;
     w.deact_tick = 7200;
     const ReplayResult replay = replay_path(song, {w});
-    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+    const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     const double end_ms = song.timecode(7200).ms();
     const std::vector<const json*> earlier = chord_presses_under(s, 4, "sp_end");
     const std::vector<const json*> later = chord_presses_under(s, 5, "sp_end");
@@ -1411,10 +1412,10 @@ TEST_CASE("schedule from engine: a press after a late gem on its pad is held beh
     const Activation& act = w.act;
     const core::Rules& rules = w.rules;
     const ReplayResult replay = replay_path(song, {});
-    const std::string line = stop_line(song, {&act}, replay, rules, kMargin);
+    const std::string line = stop_line(song, {&act}, replay, rules, kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+    const json s = schedule::schedule_json(song, {&act}, replay, rules, kTestFillRule, kMargin);
     const ChordTimes chords = chord_times(song);
     const std::vector<const json*> late = chord_presses_under(s, 4, "squeeze_out_late");
     const std::vector<const json*> plain = chord_presses_under(s, 5, "plain");
@@ -1470,10 +1471,10 @@ TEST_CASE("schedule from engine: an end-judged press on its end goes from the ma
         act.sqout_tick = 3072;
         REQUIRE_FALSE(act.sqinouts[0].needs_no_timing());
         const ReplayResult replay = replay_path(song, {});
-        const std::string line = stop_line(song, {&act}, replay, rules, kMargin);
+        const std::string line = stop_line(song, {&act}, replay, rules, kTestFillRule, kMargin);
         INFO(line);
         REQUIRE(line.empty());
-        const json s = schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+        const json s = schedule::schedule_json(song, {&act}, replay, rules, kTestFillRule, kMargin);
         const ChordTimes chords = chord_times(song);
         const std::vector<const json*> inside = chord_presses_under(s, static_cast<int>(sq), "squeeze_out_inside");
         REQUIRE(inside.size() == 1);
@@ -1530,7 +1531,7 @@ TEST_CASE("schedule from engine: a Red press just before an anchor judged before
     REQUIRE(t.anchor_judge_ms <= replay.chords[2].ms);  // the engine's own anchor time, before chord 2
     json s;
     try {
-        s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+        s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     } catch (const schedule::NoFitStop& e) {
         FAIL(e.what());
     }
@@ -1586,7 +1587,7 @@ TEST_CASE("schedule from engine: an end-judged press whose end the anchor's span
 
     json s;
     try {
-        s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+        s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     } catch (const schedule::NoFitStop& e) {
         FAIL(e.what());
     }
@@ -1652,7 +1653,7 @@ TEST_CASE("schedule from engine: a late gem less than the margin before its wind
     // window's back edge as its latest.
     std::optional<schedule::NoFitStop> stop;
     try {
-        (void)schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+        (void)schedule::schedule_json(song, {&act}, replay, rules, kTestFillRule, kMargin);
     } catch (const schedule::NoFitStop& e) {
         stop = e;
     }
@@ -1682,7 +1683,7 @@ TEST_CASE("schedule from engine: two squeezes on one anchor stop the schedule na
     REQUIRE_FALSE(act.sqinouts[1].needs_no_timing());
     REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(768));
     REQUIRE(act.squeeze_anchor_tick(1) == std::optional<int64_t>(768));
-    const std::string line = stop_line(song, {&act}, replay_path(song, {}), core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&act}, replay_path(song, {}), core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "anchor chord 1 leads two squeezes"));
@@ -1726,7 +1727,7 @@ TEST_CASE("schedule from engine: an anchor that is also an end stops naming the 
     act.sqout_tick = 3072;
     REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(1536));
     REQUIRE(early.deact_tick() == std::optional<int64_t>(1536));
-    const std::string line = stop_line(song, {&early, &act}, replay_path(song, {}), core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&early, &act}, replay_path(song, {}), core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 2 leads a squeeze and is also a squeeze or an end"));
@@ -1769,7 +1770,7 @@ TEST_CASE("schedule from engine: a chord paid inside after an end a lead moved e
     REQUIRE(replay.chords[4].ms > moved_end);
     REQUIRE(last_judge_ms(replay.chords[4].ms, chords.sides_ms[4]) > moved_end);
 
-    const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+    const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     std::vector<json> chord4;
     for (const json& p : s["presses"])
         if (p["chord"].get<int>() == 4) chord4.push_back(p);
@@ -1830,7 +1831,7 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
         }
         REQUIRE(first_short.has_value());
 
-        const std::string line = stop_line(song, acts, pr.result, cfg.rules, kMargin);
+        const std::string line = stop_line(song, acts, pr.result, cfg.rules, fill_rule_for(cfg.legacy_fills), kMargin);
         INFO(line);
         REQUIRE_FALSE(line.empty());
         CHECK(says(line, "Hydra marks it not feasible"));
@@ -1872,7 +1873,7 @@ TEST_CASE("schedule from engine: a squeeze Hydra marks not feasible stops the sc
     }
     REQUIRE_FALSE(short_squeezes.empty());
 
-    const std::string line = stop_line(song, acts, pr.result, cfg.rules, kMargin);
+    const std::string line = stop_line(song, acts, pr.result, cfg.rules, fill_rule_for(cfg.legacy_fills), kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "Hydra marks it not feasible"));
@@ -1960,10 +1961,10 @@ TEST_CASE("schedule from engine: a kick forced inside before a late squeeze-in i
     REQUIRE_FALSE(c.replay.chords[4].paid_by.empty());
     REQUIRE(c.replay.chords[6].paid_by.empty());
 
-    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     const json& row = s.at("activations").at(0).at("squeezes").at(0);
     REQUIRE(row.at("anchor_judge_ms").is_number());
     const double off = row.at("anchor_judge_ms").get<double>() - c.replay.chords[1].ms;
@@ -2046,10 +2047,10 @@ TEST_CASE("schedule from engine: a chord Star Power pays only for its forced gem
                                                 core::default_rules().backend_leeway_ms));
     CHECK(c.replay.chords[4].paid_by[0].forced_notes == std::vector<size_t>{kick});
 
-    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     const json& row = s.at("activations").at(0).at("squeezes").at(0);
     REQUIRE(row.at("anchor_judge_ms").is_number());
     const double off = row.at("anchor_judge_ms").get<double>() - c.replay.chords[1].ms;
@@ -2107,7 +2108,7 @@ TEST_CASE("schedule from engine: an anchor whose own presses fit gets a span whi
     std::vector<int> named;
     std::string what;
     try {
-        (void)schedule::schedule_json(c.song, {&c.act, &act2}, c.replay, core::default_rules(), kMargin, {},
+        (void)schedule::schedule_json(c.song, {&c.act, &act2}, c.replay, core::default_rules(), kTestFillRule, kMargin, {},
                                       &progress);
     } catch (const schedule::NoFitStop& e) {
         stopped = true;
@@ -2147,10 +2148,10 @@ TEST_CASE("schedule from engine: an anchor gives way to a chord paid outside who
     const double split_off = t.anchor_judge_ms - c.replay.chords[1].ms;
     REQUIRE(step_end(c.act, 1, split_off, c.song) > last_judge_ms(c.replay.chords[5].ms, chords.sides_ms[5]));
 
-    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     const json& row = s.at("activations").at(0).at("squeezes").at(0);
     REQUIRE(row.at("anchor_judge_ms").is_number());
     CHECK(row.at("anchor_judge_ms").get<double>() < t.anchor_judge_ms);
@@ -2236,7 +2237,7 @@ TEST_CASE("schedule from engine: the times an anchor can be judged at form one r
                     const double at = own.from_ms + (own.to_ms - own.from_ms) * step / kSteps;
                     bool fit = true;
                     try {
-                        (void)schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, kMargin,
+                        (void)schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, fill_rule_for(all.cfg.legacy_fills), kMargin,
                                                       schedule::AnchorTimes{{anchor, at}});
                     } catch (const schedule::NoFitStop&) {
                         fit = false;
@@ -2276,7 +2277,7 @@ TEST_CASE("schedule from engine: the span search rebuilding only what an anchor 
                    bool full) {
         Outcome out;
         try {
-            out.file = schedule::schedule_json(song, acts, replay, cfg.rules, kMargin, {}, nullptr, full);
+            out.file = schedule::schedule_json(song, acts, replay, cfg.rules, fill_rule_for(cfg.legacy_fills), kMargin, {}, nullptr, full);
         } catch (const schedule::NoFitStop& e) {
             out.no_fit = true;
             out.stop = e.what();
@@ -2363,10 +2364,10 @@ TEST_CASE("schedule from engine: an activation chord that anchors a squeeze-out 
     REQUIRE(step_end(act, 0, first_judge_ms(ms1, chords.sides_ms[1]) - ms1, song) < back1);
 
     const core::Rules rules = rules_with(core::SqOutRule::FirstNote);
-    const std::string line = stop_line(song, {&act}, replay, rules, kMargin);
+    const std::string line = stop_line(song, {&act}, replay, rules, kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+    const json s = schedule::schedule_json(song, {&act}, replay, rules, kTestFillRule, kMargin);
     const json& row = s.at("activations").at(0).at("squeezes").at(0);
     REQUIRE(row.at("anchor_span").is_object());
     REQUIRE(row.at("anchor_judge_ms").is_number());
@@ -2550,10 +2551,10 @@ TEST_CASE("schedule from engine: a line of presses judged by one edge goes from 
     w.act_tick = 1920;
     w.deact_tick = 7200;
     const ReplayResult replay = replay_path(d.song, {w});
-    const std::string stop = stop_line(d.song, {&d.act}, replay, core::default_rules(), kMargin);
+    const std::string stop = stop_line(d.song, {&d.act}, replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(stop);
     REQUIRE(stop.empty());
-    const json s = schedule::schedule_json(d.song, {&d.act}, replay, core::default_rules(), kMargin);
+    const json s = schedule::schedule_json(d.song, {&d.act}, replay, core::default_rules(), kTestFillRule, kMargin);
     const ChordTimes chords = chord_times(d.song);
     std::map<int, size_t> place_of;
     for (size_t k = 0; k < s.at("chords").size(); ++k) place_of[s.at("chords")[k].at("index").get<int>()] = k;
@@ -2645,22 +2646,22 @@ TEST_CASE("schedule from engine: every press row's steps are the solver's own fo
         w.deact_tick = 7200;
         const ReplayResult replay = replay_path(d.song, {w});
         schedule::SolveInput in;
-        const json s = schedule::schedule_json(d.song, {&d.act}, replay, core::default_rules(), kMargin, {}, nullptr,
+        const json s = schedule::schedule_json(d.song, {&d.act}, replay, core::default_rules(), kTestFillRule, kMargin, {}, nullptr,
                                                false, &in);
         check(s, in);
         // The file is the same with or without the input handed out.
-        CHECK(s.at("presses") == schedule::schedule_json(d.song, {&d.act}, replay, core::default_rules(), kMargin)
+        CHECK(s.at("presses") == schedule::schedule_json(d.song, {&d.act}, replay, core::default_rules(), kTestFillRule, kMargin)
                                      .at("presses"));
     }
     {
         INFO("late_gem_before_a_kick");
         const WrittenPath w = late_gem_before_a_kick();
         const ReplayResult replay = replay_path(w.song, {});  // as the case "a press after a late gem" replays it
-        const std::string stop = stop_line(w.song, {&w.act}, replay, w.rules, kMargin);
+        const std::string stop = stop_line(w.song, {&w.act}, replay, w.rules, kTestFillRule, kMargin);
         INFO(stop);
         REQUIRE(stop.empty());
         schedule::SolveInput in;
-        const json s = schedule::schedule_json(w.song, {&w.act}, replay, w.rules, kMargin, {}, nullptr, false, &in);
+        const json s = schedule::schedule_json(w.song, {&w.act}, replay, w.rules, kTestFillRule, kMargin, {}, nullptr, false, &in);
         check(s, in);
     }
     const CorpusSchedules& all = corpus_schedules();
@@ -2668,7 +2669,7 @@ TEST_CASE("schedule from engine: every press row's steps are the solver's own fo
     for (const CorpusSchedule& cs : all.paths) {
         INFO(cs.chart);
         schedule::SolveInput in;
-        const json s = schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, kMargin, {},
+        const json s = schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, fill_rule_for(all.cfg.legacy_fills), kMargin, {},
                                                nullptr, false, &in);
         CHECK(s.at("presses") == cs.schedule.at("presses"));
         check(s, in);
@@ -2806,7 +2807,7 @@ TEST_CASE("schedule from engine: every chord an activation pays goes down after 
     for (const CorpusSchedule& cs : all.paths) {
         INFO(cs.chart);
         schedule::SolveInput in;
-        const json s = schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, kMargin, {},
+        const json s = schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, fill_rule_for(all.cfg.legacy_fills), kMargin, {},
                                                nullptr, false, &in);
         CHECK(s.at("presses") == cs.schedule.at("presses"));
         REQUIRE(in.presses.size() == in.rows.size());
@@ -3116,7 +3117,7 @@ TEST_CASE("schedule from engine: the solver is given an anchor's one point, so e
     for (const CorpusSchedule& cs : all.paths) {
         INFO(cs.chart);
         schedule::SolveInput in;
-        const json s = schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, kMargin, {},
+        const json s = schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, fill_rule_for(all.cfg.legacy_fills), kMargin, {},
                                                nullptr, false, &in);
         REQUIRE(s.at("presses") == cs.schedule.at("presses"));
         std::map<std::pair<int, size_t>, size_t> input_of;  // (chord, group) -> place in the solver's input

@@ -364,7 +364,8 @@ AnchorScheduleFile anchor_schedule_file() {
             const PathReplay replay = replay_stored_path(song, *p, cfg.rules);
             json doc;
             try {
-                doc = schedule::schedule_json(song, acts, replay.result, cfg.rules, schedule::kDefaultMarginMs);
+                doc = schedule::schedule_json(song, acts, replay.result, cfg.rules, fill_rule_for(cfg.legacy_fills),
+                                              schedule::kDefaultMarginMs);
             } catch (const std::runtime_error&) {
                 continue;
             }

@@ -136,7 +136,8 @@ const std::vector<StoredPathSchedule>& stored_path_schedules(const std::string& 
                 for (const Activation& a : p->walk_activations()) s.acts.push_back(&a);
                 s.replay = replay_stored_path(song, *p, cfg.rules);
                 std::optional<json> sch =
-                    test::corpus_path_schedule(song, s.acts, s.replay.result, cfg.rules, margin_ms, no_fit_stops);
+                    test::corpus_path_schedule(song, s.acts, s.replay.result, cfg.rules,
+                                               fill_rule_for(cfg.legacy_fills), margin_ms, no_fit_stops);
                 if (!sch) continue;
                 s.schedule = std::move(*sch);
                 out.push_back(std::move(s));
@@ -589,7 +590,7 @@ TEST_CASE("schedule: an early fill whose ready tick has no chord stops naming th
     REQUIRE(early_fill_needs_timing(kEarlyFigureMs));
     const ReplayResult r = replay_path(song, {});
     const std::string line = thrown_by(
-        [&] { (void)schedule::schedule_json(song, {&act}, r, core::default_rules(), schedule::kDefaultMarginMs); });
+        [&] { (void)schedule::schedule_json(song, {&act}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs); });
     INFO(line);
     CHECK(line.find("tick 1000") != std::string::npos);
     CHECK(line.find("no chord sits on its ready") != std::string::npos);
@@ -640,7 +641,7 @@ TEST_CASE("schedule: an early-fill ready chord judged by an earlier Star Power e
         const double fill_deadline = r.chords[2].ms + second.tightest_fill_e_offset();
         json s;
         try {
-            s = schedule::schedule_json(song, {&first, &second}, r, core::default_rules(), schedule::kDefaultMarginMs);
+            s = schedule::schedule_json(song, {&first, &second}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
         } catch (const std::exception& e) {
             FAIL("the schedule stopped: " << e.what());
         }
@@ -678,7 +679,7 @@ TEST_CASE("schedule: an early-fill press with no room for the margin on both sid
     const ReplayResult r = replay_path(song, {});
     bool stopped = false;
     try {
-        (void)schedule::schedule_json(song, {&act}, r, core::default_rules(), schedule::kDefaultMarginMs);
+        (void)schedule::schedule_json(song, {&act}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
     } catch (const schedule::NoFitStop& e) {
         stopped = true;
         CHECK(e.chord_indices == std::vector<int>{2});
@@ -712,7 +713,7 @@ ReadyChordSchedule ready_chord_schedule(double own_ms, std::optional<double> pas
         out.act.e_offset = *passed_ms;
     }
     const ReplayResult r = replay_path(song, {});
-    out.s = schedule::schedule_json(song, {&out.act}, r, core::default_rules(), schedule::kDefaultMarginMs);
+    out.s = schedule::schedule_json(song, {&out.act}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
     out.chord_ms = r.chords[2].ms;
     out.side_ms = chord_times(song).sides_ms[2];
     return out;
@@ -947,7 +948,8 @@ TEST_CASE("schedule: under the 1.0 rule two fills passed over are both left out 
     REQUIRE(early_fill_needs_timing(act.skipped_fill_e_offsets[1]));
 
     const PathReplay pr = replay_stored_path(song, path);
-    const json s = schedule::schedule_json(song, acts, pr.result, core::default_rules(), schedule::kDefaultMarginMs);
+    const json s = schedule::schedule_json(song, acts, pr.result, core::default_rules(), FillDeadlineRule::Ch10,
+                                           schedule::kDefaultMarginMs);
     // A and B: declined, with nothing left to send.
     for (size_t k = 0; k < 2; ++k) {
         const json& row = row_at_tick(s, fill_ticks[k]);
@@ -1324,7 +1326,7 @@ TEST_CASE("schedule: the window constants are written") {
     // constants, core/note_window.h's, and nothing of the schedule's own.
     const Song song = plain_song({0, 768});
     const ReplayResult r = replay_path(song, {});
-    const json s = schedule::schedule_json(song, {}, r, core::default_rules(), schedule::kDefaultMarginMs);
+    const json s = schedule::schedule_json(song, {}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
     const json& c = s["constants"];
     CHECK(c["window_front_ms"].get<double>() == kWindowFrontMs);
     CHECK(c["window_back_ms"].get<double>() == kWindowBackMs);
@@ -1344,7 +1346,7 @@ TEST_CASE("schedule: the constants hold no frame, judge delay, lead, lag, gap or
     // keys comes back.
     const Song song = plain_song({0, 768});
     const ReplayResult r = replay_path(song, {});
-    const json c = schedule::schedule_json(song, {}, r, core::default_rules(), schedule::kDefaultMarginMs)["constants"];
+    const json c = schedule::schedule_json(song, {}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs)["constants"];
     for (const char* key : {"frame_ms", "judge_early_ms", "sp_out_lag_ms", "room_margin_ms", "press_lead_ms",
                             "sp_end_lead_ms", "chord_order_gap_ms", "judge_late_ms"}) {
         INFO(key);
@@ -1363,7 +1365,7 @@ TEST_CASE("schedule: a plain press is judged at its chord's own time, banded by 
     // chord's time, which the range holds.
     const Song song = plain_song({0, 768, 960});
     const ReplayResult r = replay_path(song, {});
-    const json s = schedule::schedule_json(song, {}, r, core::default_rules(), schedule::kDefaultMarginMs);
+    const json s = schedule::schedule_json(song, {}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
     REQUIRE(s["presses"].size() == song.sequence.size());
     for (const json& p : s["presses"]) {
         const size_t place = p["chord"].get<size_t>();
@@ -1392,7 +1394,7 @@ TEST_CASE("schedule: sides come from the whole chart") {
     const double cap_side = window_side_ms(2 * kWindowBackMs, 2 * kWindowBackMs);
     const auto middle_side = [](const Song& song) {
         const ReplayResult r = replay_path(song, {});
-        const json s = schedule::schedule_json(song, {}, r, core::default_rules(), schedule::kDefaultMarginMs);
+        const json s = schedule::schedule_json(song, {}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
         REQUIRE(s["chords"].size() == 3);
         std::vector<double> ms;
         for (const json& row : s["chords"]) ms.push_back(row["ms"].get<double>());
@@ -1578,7 +1580,7 @@ TEST_CASE("schedule: the equal-room split on Freak's clamped squeeze") {
     // chord the clamp anchors the end on, never on the activation's chord 1.
     const Overfill o = overfill();
     const ReplayResult r = replay_path(o.song, {});
-    const json sch = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules(), schedule::kDefaultMarginMs);
+    const json sch = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
     const std::vector<json> anchor = presses_of(sch, 2, "anchor");
     REQUIRE(anchor.size() == 1);
     CHECK(anchor[0]["aim_ms"].get<double>() < 0.0);
@@ -1631,7 +1633,7 @@ TEST_CASE("schedule: feasible is Hydra's safe sum, short below zero") {
         REQUIRE(ends.has_value());
         REQUIRE_FALSE(ends->is_short());
         const json sch = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(),
-                                                 schedule::kDefaultMarginMs);
+                                                 kTestFillRule, schedule::kDefaultMarginMs);
         const json& q = sch["activations"][0]["squeezes"][0];
         CHECK(q["feasible"].get<bool>());
         CHECK(q["safe_ms"].get<double>() == ends->safe_ms);
@@ -1663,7 +1665,7 @@ TEST_CASE("schedule: feasible is Hydra's safe sum, short below zero") {
         INFO("chord tick " << chord_tick << " safe " << ends->safe_ms);
         json sch;
         const std::string stop = thrown_by([&] {
-            sch = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(), schedule::kDefaultMarginMs);
+            sch = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
         });
         INFO(stop);
         if (!ends->is_short()) {
@@ -1742,7 +1744,7 @@ UntimedSqueezeIn untimed_squeeze_in(int64_t end_tick) {
     act.sqinouts.push_back(in);
     act.transfer_post = TransferScale{1.0, 1.0};
     u.schedule = schedule::schedule_json(u.song, {&act}, replay_path(u.song, {}), core::default_rules(),
-                                         schedule::kDefaultMarginMs);
+                                         kTestFillRule, schedule::kDefaultMarginMs);
     const json& q = u.schedule["activations"][0]["squeezes"][0];
     CHECK(q["needs_no_timing"].get<bool>());
     CHECK(q["feasible"].get<bool>());
@@ -1821,7 +1823,7 @@ json untimed_squeeze_out(const Song& song, int64_t end_tick) {
     act.sqout_tick = 3072;
     act.transfer_post = TransferScale{1.0, 1.0};
     const json s = schedule::schedule_json(song, {&act}, replay_path(song, {}), core::default_rules(),
-                                           schedule::kDefaultMarginMs);
+                                           kTestFillRule, schedule::kDefaultMarginMs);
     CHECK(s["activations"][0]["squeezes"][0]["needs_no_timing"].get<bool>());
     CHECK(presses_of(s, 1, "anchor").empty());  // no lead on the activation
     return s;
@@ -1928,7 +1930,7 @@ TEST_CASE("schedule: a squeeze-in that needs no timing is banded by its end at i
     act.sqout_tick = 3840;
     act.transfer_post = TransferScale{1.0, 1.0};
     const json s = schedule::schedule_json(song, {&act}, replay_path(song, {}), core::default_rules(),
-                                           schedule::kDefaultMarginMs);
+                                           kTestFillRule, schedule::kDefaultMarginMs);
     const json& led = s["activations"][0]["squeezes"][1];
     REQUIRE(led.contains("anchor_aim_ms"));
     const double anchor_aim = led["anchor_aim_ms"].get<double>();
@@ -2003,7 +2005,7 @@ TEST_CASE("schedule: a timed squeeze-in is banded from its window's front edge t
         act.sqinouts.push_back(in);
         act.transfer_post = TransferScale{1.0, 1.0};
         const ReplayResult r = replay_path(song, {});
-        const json s = schedule::schedule_json(song, {&act}, r, core::default_rules(), schedule::kDefaultMarginMs);
+        const json s = schedule::schedule_json(song, {&act}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
         const std::vector<json> p = presses_of(s, 4, "squeeze_in");
         REQUIRE(p.size() == 1);
         const json& row = s["chords"][4];
@@ -2042,7 +2044,7 @@ TEST_CASE("schedule: every press row carries its chord's window edges") {
     // them, and every chord of the overfill shape is pressed.
     const Overfill o = overfill();
     const ReplayResult r = replay_path(o.song, {});
-    const json s = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules(), schedule::kDefaultMarginMs);
+    const json s = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
     std::set<size_t> pressed;
     for (const json& p : s["presses"]) pressed.insert(p["chord"].get<size_t>());
     CHECK(pressed.size() == o.song.sequence.size());
@@ -2084,7 +2086,7 @@ TEST_CASE("schedule: press groups in the file") {
     o.song.sequence[1].chord.add_note(NoteColor::Green);
     o.song.sequence[1].chord.add_note(NoteColor::Kick);
     const ReplayResult r = replay_path(o.song, {});
-    const json s = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules(), schedule::kDefaultMarginMs);
+    const json s = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
     const std::vector<json> act = presses_of(s, 1, "plain");
     REQUIRE(act.size() == 2);
     const json& gems = s["chords"][1]["gems"];
@@ -2210,7 +2212,7 @@ TEST_CASE("schedule: a squeeze whose end lies on its own chord is split with the
     o.act.sqinouts.push_back(out);
     o.act.sqout_tick = 3072;
     o.act.transfer_post = TransferScale{1.0, 1.0};
-    const json sch = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(), schedule::kDefaultMarginMs);
+    const json sch = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
     const json& q = sch["activations"][0]["squeezes"][0];
     REQUIRE(q.contains("anchor_aim_ms"));
     const double end_ms = q["end_ms"].get<double>();
@@ -2380,7 +2382,7 @@ TEST_CASE("schedule: the late press holds sqout_late_notes") {
     const Chord& chord4 = o.song.sequence[4].chord;
 
     // first_note: the late press holds place 0, the inside press place 1.
-    const json first = schedule::schedule_json(o.song, {&o.act}, r, rules_with(core::SqOutRule::FirstNote), schedule::kDefaultMarginMs);
+    const json first = schedule::schedule_json(o.song, {&o.act}, r, rules_with(core::SqOutRule::FirstNote), kTestFillRule, schedule::kDefaultMarginMs);
     const std::vector<json> late_first = presses_of(first, 4, "squeeze_out_late");
     const std::vector<json> inside_first = presses_of(first, 4, "squeeze_out_inside");
     REQUIRE(late_first.size() == 1);
@@ -2392,7 +2394,7 @@ TEST_CASE("schedule: the late press holds sqout_late_notes") {
 
     // whole_chord: the late press holds every place, and no gem is pressed
     // inside.
-    const json whole = schedule::schedule_json(o.song, {&o.act}, r, rules_with(core::SqOutRule::WholeChord), schedule::kDefaultMarginMs);
+    const json whole = schedule::schedule_json(o.song, {&o.act}, r, rules_with(core::SqOutRule::WholeChord), kTestFillRule, schedule::kDefaultMarginMs);
     const std::vector<json> late_whole = presses_of(whole, 4, "squeeze_out_late");
     REQUIRE(late_whole.size() == 1);
     CHECK(late_whole[0]["gems"].get<std::vector<size_t>>() == std::vector<size_t>{0, 1});
@@ -2407,13 +2409,13 @@ TEST_CASE("schedule: a squeeze-out with no inside gem is one late press") {
     // Under whole_chord, the overfill's two-gem chord 4 ...
     const Overfill o = overfill();
     const json whole = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}),
-                                               rules_with(core::SqOutRule::WholeChord), schedule::kDefaultMarginMs);
+                                               rules_with(core::SqOutRule::WholeChord), kTestFillRule, schedule::kDefaultMarginMs);
     // ... and, under first_note, the same shape with a one-gem chord 4.
     Overfill single = overfill();
     single.song.sequence[4].chord = Chord{};
     single.song.sequence[4].chord.add_note(NoteColor::Red);
     const json one_gem = schedule::schedule_json(single.song, {&single.act}, replay_path(single.song, {}),
-                                                 rules_with(core::SqOutRule::FirstNote), schedule::kDefaultMarginMs);
+                                                 rules_with(core::SqOutRule::FirstNote), kTestFillRule, schedule::kDefaultMarginMs);
     for (const json* s : {&whole, &one_gem}) {
         CHECK(presses_of(*s, 4, "squeeze_out_inside").empty());
         const std::vector<json> late = presses_of(*s, 4, "squeeze_out_late");
@@ -2430,7 +2432,7 @@ TEST_CASE("schedule: under first_note the late press is the first gem and the re
     // press holds the late gems and the inside press every other gem.
     const Overfill o = overfill();
     const ReplayResult r = replay_path(o.song, {});
-    const json s = schedule::schedule_json(o.song, {&o.act}, r, rules_with(core::SqOutRule::FirstNote), schedule::kDefaultMarginMs);
+    const json s = schedule::schedule_json(o.song, {&o.act}, r, rules_with(core::SqOutRule::FirstNote), kTestFillRule, schedule::kDefaultMarginMs);
     const std::vector<json> late = presses_of(s, 4, "squeeze_out_late");
     const std::vector<json> inside = presses_of(s, 4, "squeeze_out_inside");
     REQUIRE(late.size() == 1);
@@ -2470,7 +2472,7 @@ TEST_CASE("schedule: under first_note the late press is the first gem and the re
 
 TEST_CASE("schedule: hydra_replay_build is written") {
     const Song song = plain_song({0, 768});
-    const json s = schedule::schedule_json(song, {}, replay_path(song, {}), core::default_rules(), schedule::kDefaultMarginMs);
+    const json s = schedule::schedule_json(song, {}, replay_path(song, {}), core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
     REQUIRE(s.contains("hydra_replay_build"));
     const std::string build = s["hydra_replay_build"].get<std::string>();
     CHECK(build == std::string(schedule::replay_build()));
@@ -2499,7 +2501,7 @@ int press_count(const json& s, int chord, const std::string& rule) {
 // The line schedule_json stops with on `song`, `acts` and `replay` under the
 // default rules (thrown_by), or empty when it writes a file.
 std::string schedule_stop(const Song& song, const std::vector<const Activation*>& acts, const ReplayResult& replay) {
-    return thrown_by([&] { (void)schedule::schedule_json(song, acts, replay, core::default_rules(), schedule::kDefaultMarginMs); });
+    return thrown_by([&] { (void)schedule::schedule_json(song, acts, replay, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs); });
 }
 
 }  // namespace
@@ -2639,7 +2641,7 @@ TEST_CASE("schedule: an activation with no figure for a passed-over fill is not 
     Overfill o = overfill();
     o.act.skipped_fill_ticks = {3072};
     o.act.skipped_fill_e_offsets.clear();
-    CHECK_THROWS_AS(schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(), schedule::kDefaultMarginMs),
+    CHECK_THROWS_AS(schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs),
                     std::runtime_error);
 }
 
@@ -2759,7 +2761,7 @@ TEST_CASE("schedule: a squeeze-out that is also a skipped fill") {
         pass_over_with_time_to_spare(o.act, 3072);
         const Chord& chord4 = o.song.sequence[4].chord;
         const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}),
-                                               rules_with(core::SqOutRule::FirstNote), schedule::kDefaultMarginMs);
+                                               rules_with(core::SqOutRule::FirstNote), kTestFillRule, schedule::kDefaultMarginMs);
         const json& row = s["chords"][4];
         CHECK(row["declined"].get<bool>());
         const std::vector<size_t> kept = places_but_activation_note(row, chord4);
@@ -2781,7 +2783,7 @@ TEST_CASE("schedule: a squeeze-out that is also a skipped fill") {
         pass_over_with_time_to_spare(o.act, 3072);
         const Chord& chord4 = o.song.sequence[4].chord;
         const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}),
-                                               rules_with(core::SqOutRule::FirstNote), schedule::kDefaultMarginMs);
+                                               rules_with(core::SqOutRule::FirstNote), kTestFillRule, schedule::kDefaultMarginMs);
         const json& row = s["chords"][4];
         const std::vector<size_t> kept = places_but_activation_note(row, chord4);
         CHECK(row["kept_gems"].get<std::vector<size_t>>() == kept);
@@ -2828,7 +2830,7 @@ TEST_CASE("schedule: a squeeze-out that is also a skipped fill") {
             return std::find(kept.begin(), kept.end(), g) == kept.end();
         }));
         const std::string stop = thrown_by(
-            [&] { (void)schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), rules_with(c.rule), schedule::kDefaultMarginMs); });
+            [&] { (void)schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), rules_with(c.rule), kTestFillRule, schedule::kDefaultMarginMs); });
         REQUIRE_FALSE(stop.empty());
         CHECK(stop.find("chord 4 is a squeeze-out and a skipped fill") != std::string::npos);
         CHECK(stop.find("activation note") != std::string::npos);
@@ -2851,7 +2853,7 @@ TEST_CASE("schedule: one decline rule") {
 
     // The schedule writes no decline mode.
     const Song song = plain_song({0, 768});
-    CHECK_FALSE(schedule::schedule_json(song, {}, replay_path(song, {}), core::default_rules(), schedule::kDefaultMarginMs).contains("decline"));
+    CHECK_FALSE(schedule::schedule_json(song, {}, replay_path(song, {}), core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs).contains("decline"));
 
     // On every corpus path: each declined chord keeps every gem but its
     // activation note, and nothing else. Several corpus charts skip fills on
@@ -2882,7 +2884,7 @@ TEST_CASE("schedule: the first press group is the activation note") {
         o.song.sequence[1].chord.add_note(NoteColor::Kick);
         o.song.sequence[1].chord.add_note(NoteColor::Yellow);
         o.song.sequence[1].chord.add_note(NoteColor::Blue).cymbaltype = NoteCymbalType::Cymbal;
-        const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(), schedule::kDefaultMarginMs);
+        const json s = schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
         const std::vector<json> act = presses_of(s, 1, "plain");
         REQUIRE(!act.empty());
         REQUIRE(act[0]["gems"].size() == 1);
@@ -2967,7 +2969,8 @@ PitchDark pitch_dark() {
         std::vector<const Activation*> acts;
         for (const Activation& a : p->walk_activations()) acts.push_back(&a);
         const PathReplay pr = replay_stored_path(*pd.song, *p, cfg.rules);
-        json sch = schedule::schedule_json(*pd.song, acts, pr.result, cfg.rules, schedule::kDefaultMarginMs);
+        json sch = schedule::schedule_json(*pd.song, acts, pr.result, cfg.rules, fill_rule_for(cfg.legacy_fills),
+                                           schedule::kDefaultMarginMs);
         const bool timed_in = std::any_of(sch["presses"].begin(), sch["presses"].end(),
                                           [](const json& press) { return press["rule"] == "squeeze_in"; });
         if (!timed_in) continue;
@@ -3015,7 +3018,7 @@ TEST_CASE("schedule: every end-band press runs from its window's front edge to i
     };
     check(pitch_dark().sch);
     const Overfill o = overfill();
-    check(schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(), schedule::kDefaultMarginMs));
+    check(schedule::schedule_json(o.song, {&o.act}, replay_path(o.song, {}), core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs));
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     for_each_corpus_schedule(cfg, [&](const std::string& path, const Song&, const std::vector<const Activation*>&,
                                       const PathReplay&, const json& sch) {
@@ -3073,7 +3076,7 @@ TEST_CASE("schedule: a chord paid inside that falls after an end moved earlier t
     const double moved_end = schedule::squeeze_end_at_lead_ms(*g, t.lead_ms);
     REQUIRE(r.chords.at(3).ms < moved_end);
     REQUIRE(r.chords.at(4).ms > moved_end);
-    const json s = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules(), schedule::kDefaultMarginMs);
+    const json s = schedule::schedule_json(o.song, {&o.act}, r, core::default_rules(), kTestFillRule, schedule::kDefaultMarginMs);
     // Chord 4's one press is an sp_end press timed from activation 0's end.
     std::vector<json> chord4;
     for (const json& p : s["presses"])
@@ -3451,7 +3454,7 @@ TEST_CASE("schedule: --margin 0.35 is recorded as 0.35 ms and keeps an early fil
     const Activation act = ready_at(song, 1536, kEarlyFigureMs);
     REQUIRE(early_fill_needs_timing(kEarlyFigureMs));
     const ReplayResult r = replay_path(song, {});
-    const json s = schedule::schedule_json(song, {&act}, r, core::default_rules(), margin);
+    const json s = schedule::schedule_json(song, {&act}, r, core::default_rules(), kTestFillRule, margin);
     CHECK(s["margin_ms"].get<double>() == 0.35);
     const double deadline = r.chords[2].ms + act.tightest_fill_e_offset();
     const std::vector<json> on = presses_on(s, r.chords[2].index);
@@ -3487,7 +3490,7 @@ TEST_CASE("schedule: two presses with no fit in two activations stop once, namin
     const ReplayResult r = replay_path(song, {});
     bool stopped = false;
     try {
-        (void)schedule::schedule_json(song, {&first, &second}, r, core::default_rules(), m);
+        (void)schedule::schedule_json(song, {&first, &second}, r, core::default_rules(), kTestFillRule, m);
     } catch (const schedule::NoFitStop& e) {
         stopped = true;
         const std::string line = e.what();

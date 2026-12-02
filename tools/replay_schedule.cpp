@@ -17,6 +17,7 @@
 #include "core/scoring.h"         // sqout_late_notes
 #include "core/squeeze_rating.h"  // steady_spans, step_transfer_scale
 #include "core/strutil.h"         // parse_finite_number, the reader of --margin
+#include "search/graph.h"         // activation_fill_deadline_ms, fill_rule_for
 
 namespace hydra::schedule {
 
@@ -243,8 +244,8 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 }
 
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
-                             const ReplayResult& replay, const core::Rules& rules, double margin_ms,
-                             const AnchorTimes& fixed, std::ostream* progress, bool full_rebuild,
+                             const ReplayResult& replay, const core::Rules& rules, FillDeadlineRule fill_rule,
+                             double margin_ms, const AnchorTimes& fixed, std::ostream* progress, bool full_rebuild,
                              SolveInput* solve_input) {
     const ChordTimes chords = chord_times(song);
     const SongTiming& timing = song.timing();
@@ -1776,7 +1777,8 @@ nlohmann::json schedule_for_windows(const Song& song, const SearchSettings& sett
     std::vector<const Activation*> acts;
     for (const Activation& act : path.walk_activations()) acts.push_back(&act);
     const ReplayResult replay = replay_path(song, windows_for_path(path), settings.rules);
-    nlohmann::json out = schedule_json(song, acts, replay, settings.rules, margin_ms, {}, &std::cerr);
+    nlohmann::json out = schedule_json(song, acts, replay, settings.rules, fill_rule_for(settings.legacy_fills),
+                                       margin_ms, {}, &std::cerr);
     out["speed_percent"] = song.speed_percent();
     out["safe_paths"] = settings.safe_paths;
     return out;

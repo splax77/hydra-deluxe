@@ -232,10 +232,23 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // that checks so sets it. `solve_input`, when set, gets the input of the one
 // solve_press_ranges call whose answer the press rows write (SolveInput); the
 // file is the same with or without it.
+//
+// `fill_rule` is the fill rule the path's search ran under (search_graph
+// reads fill_rule_for(SearchSettings::legacy_fills)); it has no default, as
+// the chart loaders' has none (D115). Each fill's deadline is read under it
+// (activation_fill_deadline_ms). For each activation, every fill the search
+// refused for its ready time (fill_refuses over fill_e_offset, at the
+// activation's own e_window_ms) whose deadline is inside the ready chord's
+// window (inside_band) gives every press of the ready chord a band front no
+// earlier than that deadline, before the margin rule; the activation row
+// writes the latest such deadline as "ready_not_before_ms", or null when
+// there is none or no chord sits on the ready tick ("the ready press's
+// front" in replay_schedule.cpp).
 using AnchorTimes = std::map<int, double>;
 struct SolveInput;
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
-                             const ReplayResult& replay, const core::Rules& rules, double margin_ms,
+                             const ReplayResult& replay, const core::Rules& rules, FillDeadlineRule fill_rule,
+                             double margin_ms,
                              const AnchorTimes& fixed = {}, std::ostream* progress = nullptr,
                              bool full_rebuild = false, SolveInput* solve_input = nullptr);
 
@@ -286,7 +299,8 @@ std::optional<std::string> no_path_refusal(const nlohmann::json& doc, const std:
 // schedule_json stops. The rules are `settings.rules`, the ones the search
 // and the replay price under. The file adds "speed_percent", the speed `song`
 // is timed at (Song::speed_percent), and "safe_paths", `settings.safe_paths`.
-// `margin_ms` goes to schedule_json unchanged, and schedule_json's
+// The fill rule is fill_rule_for(`settings.legacy_fills`), the one the search
+// ran under. `margin_ms` goes to schedule_json unchanged, and schedule_json's
 // `progress` lines go to stderr.
 nlohmann::json schedule_for_windows(const Song& song, const SearchSettings& settings,
                                     const std::vector<ReplayWindow>& windows, double margin_ms);
