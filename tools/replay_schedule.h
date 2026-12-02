@@ -161,7 +161,9 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // ("the activations a press follows" in replay_schedule.cpp), and the
 // press's row writes those activations' "index" as "after_activations"
 // (empty when none) and that solved range as
-// "band" (band_json), its two ends as "earliest_ms" and "latest_ms", and the
+// "band" (band_json), but for an anchor's, whose band also holds the late
+// room "the aims" in replay_schedule.cpp gives it; its two ends as
+// "earliest_ms" and "latest_ms", and the
 // solver's step counts at those ends as "earliest_steps" and "latest_steps"
 // (RangePoint::steps; null for a press the solver does not place). When
 // any press has no time left, it throws one std::runtime_error naming every
@@ -169,7 +171,8 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // "presses_at_one_point" names each press placed at the same song time as the
 // press it follows on a pad or the group it follows, which the kit plays
 // just after it; a press is placed at its aim, or at its range's first point
-// when it has none. Each activation carries "clamp_tick",
+// when it has none ("the presses that share one song time" in
+// replay_schedule.cpp places an anchor). Each activation carries "clamp_tick",
 // Activation::clamp_tick, or null. Each chord's gems carry "pad", the gem's
 // lane_bit (core/model.h), the one answer to which pad it is. A press timed
 // from an end names the activation ("timed_from_end"). Every press row's

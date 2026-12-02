@@ -554,7 +554,13 @@ A null aim means the press goes on the first read inside its range. That is
 also the aim of a press whose `latest_steps` is below 0, meaning another press
 must go down after it before the same edge: the solver vouches only for
 judging each press at its earliest. An anchor keeps its own aim, its judge
-time. The top level's `presses_at_one_point` names each press placed at the
+time. The solver is given an anchor's judge time as one point, so every press
+ahead of it is solved to go before it. Its written `band` is wider, because
+the player sends it on the first read at or after its judge time, so it lands
+a little late. The band holds that late room: it runs from the judge time to
+the margin after it, cut at the anchor's window's back edge, and every press
+the anchor's ends band is built for it landing that late. At margin 0 it is
+one point. The top level's `presses_at_one_point` names each press placed at the
 same song time as the press it follows, which the player sends one pad read
 after it; a press with no aim is placed at the first point of its range.
 tools/replay_schedule.h owns the exact rule.

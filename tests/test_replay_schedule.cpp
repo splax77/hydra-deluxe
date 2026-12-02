@@ -1095,8 +1095,9 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
                 start = 1;
             }
             // On an anchor chord only the group whose hit moves the end is
-            // pinned: its band is the one point the schedule judges the
-            // anchor at (its squeeze row's anchor_judge_ms). Each other group
+            // pinned: its band starts at the one point the schedule judges
+            // the anchor at (its squeeze row's anchor_judge_ms), and its
+            // solved range is that point. Each other group
             // is a plain press on its own window, kept after the group it
             // follows, so its range lies inside its window and starts no
             // earlier than that group's; where the two aim at one time, the
@@ -1113,7 +1114,8 @@ TEST_CASE("schedule: gem order is the activating gem first and a squeeze-out's l
                             judged = q.at("anchor_judge_ms").get<double>();
                 REQUIRE(judged.has_value());
                 CHECK(pb.at("from_ms").get<double>() == doctest::Approx(*judged).epsilon(1e-12));
-                CHECK(pb.at("to_ms").get<double>() == pb.at("from_ms").get<double>());
+                CHECK((*pinned)->at("earliest_ms") == (*pinned)->at("latest_ms"));
+                CHECK(pb.at("from_ms") == (*pinned)->at("earliest_ms"));
             }
             auto by_group = [&](int g) -> const json* {
                 for (const json* q : list)
@@ -3290,10 +3292,11 @@ TEST_CASE("schedule: on every corpus path every written press has room inside it
             // A press with no aim has no room figure; its band holds time.
             const schedule::Band band{p["band"]["from_ms"].get<double>(), p["band"]["to_ms"].get<double>(),
                                       p["band"]["from_strict"].get<bool>()};
-            // The file's band is the solved range, and an anchor's is the one
-            // point it is judged at, since every end it moves was read there.
+            // The file's band is the solved range, and an anchor's starts at
+            // the one point it is judged at, its solved range; the anchor
+            // cases of test_schedule_from_engine.cpp say where it ends.
             if (rule == "anchor")
-                CHECK(band.to_ms == band.from_ms);
+                CHECK(p["earliest_ms"] == p["latest_ms"]);
             else
                 CHECK(band.to_ms > band.from_ms);
             if (p["aim_ms"].is_null()) {

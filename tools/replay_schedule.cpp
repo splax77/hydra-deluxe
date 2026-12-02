@@ -630,7 +630,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     struct Press {
         size_t chord = 0;
         std::vector<size_t> gems;
-        Band band;                       // its engine band; after the solver, its solved range
+        Band band;                       // its engine band; after the solver, its written band (the aims)
         Band aim_band;                   // an anchor's: the band aim_in_band_ms reads for its aim
         std::optional<double> aim_ms;    // off its chord's time, set from the solved range; unset: no aim
         size_t group = 0;                // its place among its chord's groups
@@ -852,7 +852,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                      "gem (Chord::activation_note), so no press moves the end");
             // That group's range is the one point it is judged at
             // (anchor_judge_ms), since every end it moves was read there
-            // (end_at), so no end judges it. The chord's other groups are
+            // (end_at), so no end judges it; its written band takes its late
+            // room after the solver ("the aims"). The chord's other groups are
             // linked to it in firing order and banded the way any other
             // chord is: by the end their payment names (end_of) when their
             // window reaches past it, as an sp_end press, else on their
@@ -1500,6 +1501,16 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // each press at its earliest (solve_press_ranges), and a step holds no ms.
     // An anchor aims where aim_in_band_ms puts it in its chord's window, moved
     // onto its one judge point.
+    //
+    // The solver is handed an anchor's one judge point, so every press ahead
+    // of it is solved to go before that point. The written band is wider: an
+    // anchor goes down on the first read at or after its judge time, so it
+    // lands late and never early, and every press its ends band was built for
+    // it landing up to the margin late (end_at's `late_ms`; a press judged by
+    // an end only gains room from a later end). So its written band runs from
+    // its judge point to the margin after it, cut at its window's back edge,
+    // since no press is judged outside its own window. At margin 0 it stays
+    // one point.
     for (size_t r = 0; r < ranged.size(); ++r) {
         Press& p = presses[ranged_of[r]];
         const SolvedPress& s = solution.presses[r];
@@ -1516,6 +1527,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             continue;
         }
         p.aim_ms = std::clamp(t + *own, s.earliest.ms, s.latest.ms) - t;
+        p.band.to_ms = std::max(p.band.to_ms, std::min(s.latest.ms + margin_ms, p.aim_band.to_ms));
     }
 
     // ---- the presses that share one song time with a press they follow
@@ -1523,12 +1535,14 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // song time as the press it follows goes down one pad read after it
     // (press_schedule.ts in tools/ch_mcp/agent), just after it with no number
     // of ms. A press is placed at its aim, or at the first point of its solved
-    // range when it has none. The file lists each such press so its chains
-    // can be counted.
+    // range when it has none; an anchor at its one solved point, its judge
+    // time, which its aim holds off its chord's time. The file lists each such
+    // press so its chains can be counted.
     nlohmann::json at_one_point = nlohmann::json::array();
     {
         auto judged = [&](size_t x) {
             const Press& q = presses[x];
+            if (q.anchor) return q.solved->earliest.ms;
             return q.aim_ms ? replay.chords[q.chord].ms + *q.aim_ms : q.solved->earliest.ms;
         };
         std::map<uint32_t, std::vector<size_t>> by_pad;  // each pad's solved presses, in chart order
