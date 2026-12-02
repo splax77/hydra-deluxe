@@ -538,11 +538,19 @@ cuts every range by the presses it must follow: on one pad the game hits
 notes in chart order (TM-50 on docs/clone-hero/03-timing.md), and a later
 group of one chord goes down the frame after the group before it. Each press
 row writes its solved range as `band`, its two ends as `earliest_ms` and
-`latest_ms`, its `aim_ms` (`aim_in_band_ms`, moved to the nearest point of the
-solved range; null for a press that goes on the first read inside its range),
-its chord's window edges, its `group` and the group it `follows`. The top
-level's `presses_at_one_point` names each press aimed at the same song time as
-the press it follows, which the player sends one pad read after it.
+`latest_ms`, the solver's step counts at those ends as `earliest_steps` and
+`latest_steps`, its `aim_ms`, its chord's window edges, its `group` and the
+group it `follows`. A step is "one press just before or after another at the
+same song time", and it holds no ms. The aim is read against the solved range
+by `aim_in_band_ms`, so no press is moved onto the last point of its range.
+A null aim means the press goes on the first read inside its range. That is
+also the aim of a press whose `latest_steps` is below 0, meaning another press
+must go down after it before the same edge: the solver vouches only for
+judging each press at its earliest. An anchor keeps its own aim, its judge
+time. The top level's `presses_at_one_point` names each press placed at the
+same song time as the press it follows, which the player sends one pad read
+after it; a press with no aim is placed at the first point of its range.
+tools/replay_schedule.h owns the exact rule.
 
 Every end a squeeze's anchor moves is the engine's `step_end_at_lead_ms`
 (src/core/squeeze_rating.h) at the anchor's judge time. The anchor may be

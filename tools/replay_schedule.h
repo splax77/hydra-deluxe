@@ -157,18 +157,21 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // (replay_schedule.cpp, "the margin: one rule"); one call to
 // solve_press_ranges (core/pad_order.h) cuts each range by the pad order and
 // a chord's group order, and the press's row writes that solved range as
-// "band" (band_json) and its two ends as "earliest_ms" and "latest_ms". When
+// "band" (band_json), its two ends as "earliest_ms" and "latest_ms", and the
+// solver's step counts at those ends as "earliest_steps" and "latest_steps"
+// (RangePoint::steps; null for a press the solver does not place). When
 // any press has no time left, it throws one std::runtime_error naming every
 // such press, its range and the press that binds it, and writes no file.
-// "presses_at_one_point" names each press aimed at the same song time as the
+// "presses_at_one_point" names each press placed at the same song time as the
 // press it follows on a pad or the group it follows, which the kit plays
-// just after it. Each activation carries "clamp_tick",
+// just after it; a press is placed at its aim, or at its range's first point
+// when it has none. Each activation carries "clamp_tick",
 // Activation::clamp_tick, or null. Each chord's gems carry "pad", the gem's
 // lane_bit (core/model.h), the one answer to which pad it is. A press timed
 // from an end names the activation ("timed_from_end"). Every press row's
-// "aim_ms" is its aim off its chord's time (aim_in_band_ms, moved to the
-// nearest point of its solved range; an anchor's is its "anchor_judge_ms"
-// below), or null for no aim. "room_ms" is null with
+// "aim_ms" is its aim off its chord's time, or null for no aim: the
+// replay_schedule.cpp step "the aims" decides it (an anchor's is its
+// "anchor_judge_ms" below). "room_ms" is null with
 // no aim. "window_from_ms" and "window_to_ms" are its chord's window edges,
 // "rule" which engine answer banded it, "group" its place among its chord's
 // groups and "follows" the group it goes down the frame after, or null. Each squeeze
@@ -177,7 +180,7 @@ nlohmann::json activation_json(const Activation& act, const ChordTimes& chords, 
 // chord whose "kept_gems" is empty has nothing of its own to send, so it gets
 // no press of its own (D354 item 1). The ready chord of an activation whose
 // "early_fill" is "e_critical" gets rule "early_fill" on every gem: end_band
-// at the ready chord's time plus "e_offset_ms", aimed on time.
+// at the ready chord's time plus "e_offset_ms".
 // A squeeze that needs no timing
 // (SPSqueeze::needs_no_timing) is not led for. A squeeze-out's gems paid
 // inside get rule "needs_no_timing": their whole window, aimed on time. A

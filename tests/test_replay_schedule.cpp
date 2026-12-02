@@ -488,8 +488,10 @@ int ready_index(const json& s, size_t a) {
 // The checks both written early-fill charts share: the one activation needs
 // the early hit, every gem of its ready chord is in an early_fill press, and
 // each such press's range keeps the file's own margin past its real limits
-// and before `deadline_ms` (check_end_judged_range), with its judge target on
-// that range's back edge. Returns the ready chord's time.
+// and before `deadline_ms` (check_end_judged_range). The deadline is before
+// the chord's time, so the press has no aim and goes on the first read inside
+// that range: no press is moved onto its range's back edge. Returns the ready
+// chord's time.
 double check_early_fill_presses(const json& s, const FillBPath& w) {
     REQUIRE(s["activations"].size() == 1);
     const json& act = s["activations"][0];
@@ -514,8 +516,9 @@ double check_early_fill_presses(const json& s, const FillBPath& w) {
     for (const json& p : on) {
         CHECK(p["rule"].get<std::string>() == "early_fill");
         check_end_judged_range(s, place, p, w.deadline_ms);
-        REQUIRE_FALSE(p["aim_ms"].is_null());
-        CHECK(chord_ms + p["aim_ms"].get<double>() == doctest::Approx(w.deadline_ms - margin).epsilon(1e-12));
+        REQUIRE(chord_ms >= w.deadline_ms - margin);
+        CHECK(p["aim_ms"].is_null());
+        CHECK(p["room_ms"].is_null());
         for (size_t g : p["gems"].get<std::vector<size_t>>()) pressed.insert(g);
     }
     std::set<size_t> every;
@@ -650,8 +653,10 @@ TEST_CASE("schedule: an early-fill ready chord judged by an earlier Star Power e
             CHECK(p["timed_from_end"] == json(0));
             for (const double deadline : {fill_deadline, *sp_end}) {
                 CHECK(p["latest_ms"].get<double>() <= deadline - margin);
-                REQUIRE_FALSE(p["aim_ms"].is_null());
-                CHECK(chord_ms + p["aim_ms"].get<double>() <= deadline - margin);
+                // No aim when the chord's time is past the range; else on
+                // the chord's time, inside the range.
+                if (p["aim_ms"].is_null()) CHECK(chord_ms >= p["latest_ms"].get<double>());
+                else CHECK(chord_ms + p["aim_ms"].get<double>() <= deadline - margin);
             }
         }
     }
@@ -717,8 +722,8 @@ ReadyChordSchedule ready_chord_schedule(double own_ms, std::optional<double> pas
 // (e_critical, with needs_early_hit early_fill_needs_timing of the file's
 // figure), and that every press on its ready chord is an early_fill press
 // whose range keeps the margin past its real limits and before `deadline_ms`
-// (check_end_judged_range), with an aim set. Returns those presses, so each
-// case checks its own aim.
+// (check_end_judged_range). Returns those presses, so each case checks its
+// own aim.
 std::vector<json> early_fill_presses(const ReadyChordSchedule& w, double deadline_ms) {
     const json& ef = w.s["activations"][0]["early_fill"];
     CHECK(ef["e_critical"].get<bool>());
@@ -728,9 +733,20 @@ std::vector<json> early_fill_presses(const ReadyChordSchedule& w, double deadlin
     for (const json& p : on) {
         CHECK(p["rule"].get<std::string>() == "early_fill");
         check_end_judged_range(w.s, ef["ready_chord"].get<size_t>(), p, deadline_ms);
-        REQUIRE_FALSE(p["aim_ms"].is_null());
     }
     return on;
+}
+
+// Checks that each early-fill press of `w` judged by `deadline_ms`, whose
+// chord's time is on or past the margin before that deadline, has no aim: it
+// goes on the first read inside its range, which ends the margin before the
+// deadline, and is never moved onto that range's back edge.
+void check_early_fill_unaimed(const ReadyChordSchedule& w, double deadline_ms) {
+    REQUIRE(w.chord_ms >= deadline_ms - schedule::kDefaultMarginMs);
+    for (const json& p : early_fill_presses(w, deadline_ms)) {
+        CHECK(p["aim_ms"].is_null());
+        CHECK(p["latest_ms"].get<double>() == doctest::Approx(deadline_ms - schedule::kDefaultMarginMs).epsilon(1e-12));
+    }
 }
 
 // The chord row at `tick` in schedule `s`.
@@ -757,8 +773,8 @@ TEST_CASE("schedule: a passed-over fill with less spare than the margin times th
     // window, and the fill it passed over has 2 ms to spare, under the margin.
     // The ready note must make both appear, so the passed fill's deadline
     // times it: early_fill on every gem, its range kept the margin before
-    // that deadline and aimed on that range's back edge, and the passed
-    // fill's gem is left out. Fails if
+    // that deadline with no aim (its chord's time is past the range), and the
+    // passed fill's gem is left out. Fails if
     // the schedule reads only the own fill's figure (a plain press), or keeps
     // the passed fill's gem.
     constexpr double passed = 2.0;  // test input: spare, under the default margin
@@ -769,54 +785,48 @@ TEST_CASE("schedule: a passed-over fill with less spare than the margin times th
     REQUIRE(passed < schedule::kDefaultMarginMs);
     CHECK(w.s["activations"][0]["early_fill"]["e_offset_ms"].get<double>() == passed);
     const double deadline = w.chord_ms + passed;
-    for (const json& p : early_fill_presses(w, deadline))
-        CHECK(w.chord_ms + p["aim_ms"].get<double>() ==
-              doctest::Approx(deadline - schedule::kDefaultMarginMs).epsilon(1e-12));
+    check_early_fill_unaimed(w, deadline);
     check_passed_fill_left_out(w);
 }
 
-TEST_CASE("schedule: a passed-over fill that needs an early hit has its gem left out and the ready note aimed early") {
+TEST_CASE("schedule: a passed-over fill that needs an early hit has its gem left out and the ready note judged early") {
     // The fill passed over needs the ready note hit 10 ms early
     // (kEarlyFigureMs), and the activation's own fill has time to spare. The
     // engine records the passed fill as shown, so its gem is left out, and
-    // the ready note is aimed the margin before that fill's deadline, which
-    // is before the chord's time. Fails if the passed fill's gem is kept, or
-    // the ready note is pressed plain or on time.
+    // the ready note's range ends the margin before that fill's deadline,
+    // which is before the chord's time, so it has no aim. Fails if the passed
+    // fill's gem is kept, or the ready note is pressed plain, on time or on
+    // its range's back edge.
     const ReadyChordSchedule w = ready_chord_schedule(kSpareFigureMs, kEarlyFigureMs);
     REQUIRE(early_fill_needs_timing(kEarlyFigureMs));
     CHECK(w.s["activations"][0]["early_fill"]["needs_early_hit"].get<bool>());
     const double deadline = w.chord_ms + kEarlyFigureMs;
-    for (const json& p : early_fill_presses(w, deadline)) {
-        CHECK(w.chord_ms + p["aim_ms"].get<double>() ==
-              doctest::Approx(deadline - schedule::kDefaultMarginMs).epsilon(1e-12));
-        CHECK(p["aim_ms"].get<double>() < 0.0);
-    }
+    check_early_fill_unaimed(w, deadline);
     check_passed_fill_left_out(w);
 }
 
 TEST_CASE("schedule: with no fill passed over the own fill's figure times the ready note") {
     // Nothing passed over, and the own fill needs the ready note hit 10 ms
     // early: the file's figure is the own fill's, no chord is declined, and
-    // the ready note is aimed the margin before that fill's deadline. Fails if
-    // a chord is declined or the press is timed by anything but that figure.
+    // the ready note's range ends the margin before that fill's deadline,
+    // with no aim. Fails if a chord is declined or the press is timed by
+    // anything but that figure.
     const ReadyChordSchedule w = ready_chord_schedule(kEarlyFigureMs);
     const json& act = w.s["activations"][0];
     CHECK(act["skipped_fills"].empty());
     CHECK(act["early_fill"]["e_offset_ms"].get<double>() == kEarlyFigureMs);
     for (const json& row : w.s["chords"]) CHECK_FALSE(row["declined"].get<bool>());
     const double deadline = w.chord_ms + kEarlyFigureMs;
-    for (const json& p : early_fill_presses(w, deadline))
-        CHECK(w.chord_ms + p["aim_ms"].get<double>() ==
-              doctest::Approx(deadline - schedule::kDefaultMarginMs).epsilon(1e-12));
+    check_early_fill_unaimed(w, deadline);
 }
 
-TEST_CASE("schedule: an early fill with less spare than the margin is pressed the margin before its deadline") {
+TEST_CASE("schedule: an early fill with less spare than the margin is pressed by the margin before its deadline") {
     // SP ready 2 ms before the fill's deadline: inside the early-fill window,
     // so the fill is an early fill, with time to spare but less than the
     // margin. Its ready chord is pressed early_fill on every gem, its range
-    // kept the margin before the deadline and aimed on that range's back
-    // edge. Fails if the chord gets a plain press, or the press stays on the
-    // chord's time.
+    // kept the margin before the deadline, with no aim because the chord's
+    // time is past that range. Fails if the chord gets a plain press, or the
+    // press keeps an aim on the chord's time or on the range's back edge.
     constexpr double own = 2.0;  // test input: spare, under the default margin
     const ReadyChordSchedule w = ready_chord_schedule(own);
     REQUIRE(is_e0(own, 0, w.act.e_window_ms));
@@ -824,11 +834,7 @@ TEST_CASE("schedule: an early fill with less spare than the margin is pressed th
     REQUIRE(own < schedule::kDefaultMarginMs);
     const double deadline = w.chord_ms + own;
     REQUIRE(deadline < last_judge_ms(w.chord_ms, w.side_ms));  // the deadline ends the band, not the window
-    for (const json& p : early_fill_presses(w, deadline)) {
-        CHECK(w.chord_ms + p["aim_ms"].get<double>() ==
-              doctest::Approx(deadline - schedule::kDefaultMarginMs).epsilon(1e-12));
-        CHECK(p["aim_ms"].get<double>() < 0.0);
-    }
+    check_early_fill_unaimed(w, deadline);
 }
 
 TEST_CASE("schedule: an early fill with more spare than the margin is pressed on time, banded to its deadline") {
@@ -1765,14 +1771,15 @@ TEST_CASE("schedule: a squeeze-in that needs no timing is judged by its own end"
     }
     {
         // Tick 3073, one tick after the chord: less than the margin after
-        // its time, so the press is aimed the margin before the end.
+        // its time, so the chord's time is past its range and the press has
+        // no aim; it goes on the first read inside that range.
         const UntimedSqueezeIn u = untimed_squeeze_in(3073);
         const double margin = u.schedule["margin_ms"].get<double>();
         const std::vector<json> p = presses_of(u.schedule, 4, "needs_no_timing");
         REQUIRE(p.size() == 1);
         REQUIRE(u.end_ms - u.chord_ms < margin);
         check_end_judged_range(u.schedule, 4, p[0], u.end_ms);
-        CHECK(u.chord_ms + p[0]["aim_ms"].get<double>() == doctest::Approx(u.end_ms - margin));
+        CHECK(p[0]["aim_ms"].is_null());
     }
     {
         // Tick 3104, 32 ticks after the chord: the band is the solved range
@@ -2000,11 +2007,10 @@ TEST_CASE("schedule: a timed squeeze-in is banded from its window's front edge t
         const json& row = s["chords"][4];
         // Its range runs from the margin past its real limits to the margin
         // before its own end as the split plans it. When its time is before
-        // that end it aims there, or on the range's back edge when its time
-        // is closer to the end than the margin. When its time is on the end
-        // or after it, it has no aim. Fails if the range reaches the end
-        // itself or the window's front edge, or if the aim leaves the
-        // nearest point of the range to the chord's time.
+        // that range's back edge it aims there. When its time is on that
+        // edge or after it, it has no aim. Fails if the range reaches the end
+        // itself or the window's front edge, or if the aim leaves a chord
+        // time the range holds or sits on the range's back edge.
         const double m = s["margin_ms"].get<double>();
         const json& q = s["activations"][0]["squeezes"][0];
         const json& band = p[0]["band"];
@@ -2012,9 +2018,9 @@ TEST_CASE("schedule: a timed squeeze-in is banded from its window's front edge t
         const double ms = row["ms"].get<double>();
         CHECK(band["to_ms"].get<double>() == doctest::Approx(end - m));
         CHECK(file_keeps_margin(s, 4, band["from_ms"].get<double>()));
-        if (ms < end) {
+        if (ms < band["to_ms"].get<double>()) {
             REQUIRE_FALSE(p[0]["aim_ms"].is_null());
-            CHECK(ms + p[0]["aim_ms"].get<double>() == doctest::Approx(std::min(ms, end - m)));
+            CHECK(ms + p[0]["aim_ms"].get<double>() == doctest::Approx(std::max(ms, band["from_ms"].get<double>())));
         } else {
             CHECK(p[0]["aim_ms"].is_null());
         }
@@ -2068,7 +2074,10 @@ TEST_CASE("schedule: press groups in the file") {
     // In the file: an activation chord of Red, Green and Kick at one
     // multiplier presses Green (its activation note) first, then the rest the
     // frame after. The later group's row names the group it follows and
-    // carries no gap in ms: the same aim and band as its head.
+    // carries no gap in ms: the same band as its head. The head must go down
+    // before the later group by the same edge, so its latest carries a step
+    // and it has no aim (it goes on the first read inside its range); the
+    // later group, which nothing follows, aims on its chord's time.
     Overfill o = overfill();
     o.song.sequence[1].chord.add_note(NoteColor::Green);
     o.song.sequence[1].chord.add_note(NoteColor::Kick);
@@ -2080,15 +2089,18 @@ TEST_CASE("schedule: press groups in the file") {
     CHECK(gems[act[0]["gems"][0].get<size_t>()]["color"] == "Green");
     CHECK(act[0]["group"].get<size_t>() == 0);
     CHECK(act[0]["follows"].is_null());
-    CHECK(act[0]["aim_ms"].get<double>() == 0.0);
+    CHECK(act[0]["latest_steps"].get<int>() < 0);
+    CHECK(act[0]["aim_ms"].is_null());
     CHECK(act[1]["group"].get<size_t>() == 1);
     CHECK(act[1]["follows"].get<size_t>() == 0);
-    CHECK(act[1]["aim_ms"].get<double>() == act[0]["aim_ms"].get<double>());
-    CHECK(act[1]["band"] == act[0]["band"]);
+    CHECK(act[1]["latest_steps"].get<int>() == 0);
+    CHECK(act[1]["aim_ms"].get<double>() == 0.0);
+    CHECK(act[1]["band"]["from_ms"] == act[0]["band"]["from_ms"]);
+    CHECK(act[1]["band"]["to_ms"] == act[0]["band"]["to_ms"]);
     CHECK_FALSE(act[1].contains("after_ms"));
     // The two-gem squeeze-out: the inside gem judged by the split's end,
-    // aimed at its own time, or the margin before the end when its time is
-    // closer to it; the late gem last, aimed the margin
+    // aimed at its own time, or with no aim when its time is past its range;
+    // the late gem last, aimed the margin
     // after the latest of the end it must clear ("clears_ms", its end with
     // its anchor the margin late, no earlier than its band's front) and where
     // it can first reach its note.
@@ -2106,8 +2118,13 @@ TEST_CASE("schedule: press groups in the file") {
     CHECK(late[0]["band"]["from_ms"].get<double>() > end);
     CHECK(file_keeps_margin(s, 4, in_band["from_ms"].get<double>()));
     REQUIRE(ms4 < end);
-    CHECK(ms4 + inside[0]["aim_ms"].get<double>() ==
-          doctest::Approx(std::clamp(ms4, in_band["from_ms"].get<double>(), in_band["to_ms"].get<double>())));
+    if (ms4 >= in_band["to_ms"].get<double>() || inside[0]["latest_steps"].get<int>() < 0) {
+        CHECK(inside[0]["aim_ms"].is_null());
+    } else {
+        REQUIRE_FALSE(inside[0]["aim_ms"].is_null());
+        CHECK(ms4 + inside[0]["aim_ms"].get<double>() ==
+              doctest::Approx(std::max(ms4, in_band["from_ms"].get<double>())));
+    }
     // Its solved range starts no earlier than its aim, and the aim keeps the
     // margin past its own limits: the end its anchor (chord 2) gives landing
     // the margin late (end_at_lead_ms) among them.
@@ -3420,11 +3437,12 @@ TEST_CASE("schedule: --rooms beside --margin is refused, and alone or without it
 TEST_CASE("schedule: --margin 0.35 is recorded as 0.35 ms and keeps an early fill 0.35 ms before its deadline") {
     // End to end: the flag's text goes through margin_from_flag into
     // schedule_json. The ready chord's fill needs it hit 10 ms early
-    // (kEarlyFigureMs), so its deadline is before its chord's time and its
-    // press is aimed at the last point of its solved range, the margin before
-    // that deadline. Fails if the file records another margin, or if the aim
-    // is kept any other distance before the deadline (the default margin, or
-    // the flag read as a whole number).
+    // (kEarlyFigureMs), so its deadline is before its chord's time: its
+    // solved range ends the margin before that deadline, and its press has no
+    // aim, so it goes on the first read inside that range. Fails if the file
+    // records another margin, if the range ends any other distance before the
+    // deadline (the default margin, or the flag read as a whole number), or if
+    // the press is aimed onto the range's last point.
     const double margin = schedule::margin_from_flag(std::string("0.35"));
     const Song song = plain_song({0, 768, 1536, 2304, 3072, 3840});
     const Activation act = ready_at(song, 1536, kEarlyFigureMs);
@@ -3437,8 +3455,7 @@ TEST_CASE("schedule: --margin 0.35 is recorded as 0.35 ms and keeps an early fil
     REQUIRE_FALSE(on.empty());
     for (const json& p : on) {
         CHECK(p["rule"].get<std::string>() == "early_fill");
-        REQUIRE_FALSE(p["aim_ms"].is_null());
-        CHECK(r.chords[2].ms + p["aim_ms"].get<double>() == doctest::Approx(deadline - 0.35).epsilon(1e-12));
+        CHECK(p["aim_ms"].is_null());
         CHECK(p["latest_ms"].get<double>() == doctest::Approx(deadline - 0.35).epsilon(1e-12));
     }
 }
