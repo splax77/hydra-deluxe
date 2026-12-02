@@ -2764,3 +2764,146 @@ TEST_CASE("schedule from engine: every early-fill press's range ends the margin 
     }
     CHECK_MESSAGE(checked > 0, "no corpus early-fill press has a deadline before its window's back edge");
 }
+
+TEST_CASE("schedule from engine: every chord an activation pays goes down after its activating gem, on every pad") {
+    // On every stored path of every testdata/input chart (corpus_schedules).
+    // schedule_json hands out the input of its one solve (schedule::SolveInput),
+    // and solve_press_ranges called again on it gives each press's earliest.
+    // An activation's activating press is the press of its chord ("chord" on
+    // the activation row) that sends the gem on the pad of
+    // Chord::activation_note, the engine's answer to which gem activates.
+    //
+    // First, whether an activation's own chord is in its own "paid_by": every
+    // activation's chord must list it (P24 of the chain-order plan), and the
+    // link skips that chord either way.
+    //
+    // Then, for every chord and every activation its "paid_by" names other
+    // than the activation whose chord it is: every press of the chord the
+    // solver places has an earliest point after the activating press's
+    // earliest, by RangePoint's own order; each press that heads the chord
+    // (no "follows", some gems) follows the activating press in the solver's
+    // input and lists those activations, in "paid_by" order, as its
+    // "after_activations"; every other press lists none. Every press of a
+    // chord no activation pays lists none.
+    //
+    // Fails if the link is missing or reaches only presses that share a pad
+    // with the activation's chord: the corpus must hold a paid chord with no
+    // pad in common with its activation's chord, and the case names the first
+    // it finds. Fails if no such chord is paid by an activation with a timed
+    // squeeze whose span was searched ("anchor_span" set), since that span
+    // search is the second builder of the solver's input; a span search that
+    // read other links than the final solve would leave a corpus path with a
+    // no-fit stop, which report_corpus_failures fails on. Fails if the corpus
+    // has no chord that no activation pays.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int linked = 0;
+    int off_pad = 0;
+    int timed_off_pad = 0;
+    int unpaid = 0;
+    std::string first_off_pad;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        schedule::SolveInput in;
+        const json s = schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, kMargin, {},
+                                               nullptr, false, &in);
+        CHECK(s.at("presses") == cs.schedule.at("presses"));
+        REQUIRE(in.presses.size() == in.rows.size());
+        const PressSolution again = solve_press_ranges(in.chords, in.presses);
+        REQUIRE(again.presses.size() == in.presses.size());
+        std::map<std::pair<int, size_t>, size_t> input_of;  // (chord, group) -> place in the solver's input
+        for (size_t r = 0; r < in.rows.size(); ++r) input_of[in.rows[r]] = r;
+        const json& chords = s.at("chords");
+        std::map<int, std::vector<const json*>> rows_of;  // chord index -> its press rows
+        for (const json& p : s.at("presses")) rows_of[p.at("chord").get<int>()].push_back(&p);
+        auto press_pads = [](const json& chord_row, const json& p) {
+            std::set<uint32_t> out;
+            for (size_t g : p.at("gems").get<std::vector<size_t>>())
+                out.insert(chord_row.at("gems").at(g).at("pad").get<uint32_t>());
+            return out;
+        };
+        auto chord_pads = [](const json& chord_row) {
+            std::set<uint32_t> out;
+            for (const json& g : chord_row.at("gems")) out.insert(g.at("pad").get<uint32_t>());
+            return out;
+        };
+
+        const json& acts = s.at("activations");
+        std::vector<size_t> act_place(acts.size());   // activation -> its chord's place
+        std::vector<size_t> activating(acts.size());  // activation -> its activating press, in the input
+        std::set<size_t> timed_acts;                  // activations with a timed squeeze whose span was searched
+        for (size_t a = 0; a < acts.size(); ++a) {
+            const json& act = acts[a];
+            INFO("activation " << a);
+            REQUIRE(act.at("index").get<size_t>() == a);
+            REQUIRE_FALSE(act.at("chord").is_null());
+            const size_t ap = act.at("chord").get<size_t>();
+            act_place[a] = ap;
+            const json& row = chords.at(ap);
+            const uint32_t pad = lane_bit(cs.song->sequence[ap].chord.activation_note());
+            std::optional<size_t> found;
+            for (const json* p : rows_of[row.at("index").get<int>()])
+                if (!p->at("latest_steps").is_null() && press_pads(row, *p).count(pad) > 0)
+                    found = input_of.at({p->at("chord").get<int>(), p->at("group").get<size_t>()});
+            REQUIRE(found.has_value());
+            activating[a] = *found;
+            bool own_listed = false;
+            for (const json& e : row.at("paid_by"))
+                if (!e.at("activation").is_null() && e.at("activation").get<size_t>() == a) own_listed = true;
+            CHECK_MESSAGE(own_listed, "an activation's own chord is not in its own paid_by");
+            for (const json& q : act.at("squeezes"))
+                if (!q.at("needs_no_timing").get<bool>() && q.contains("anchor_span") && q.at("anchor_span").is_object())
+                    timed_acts.insert(a);
+        }
+
+        for (size_t i = 0; i < chords.size(); ++i) {
+            const json& row = chords[i];
+            const int index = row.at("index").get<int>();
+            INFO("chord " << index);
+            if (row.at("paid_by").empty()) {
+                for (const json* p : rows_of[index]) {
+                    ++unpaid;
+                    CHECK(p->at("after_activations").empty());
+                }
+                continue;
+            }
+            std::vector<size_t> expect;  // the activations other than its own that pay it, in paid_by order
+            for (const json& e : row.at("paid_by")) {
+                REQUIRE_FALSE(e.at("activation").is_null());
+                const size_t a = e.at("activation").get<size_t>();
+                if (act_place.at(a) != i) expect.push_back(a);
+            }
+            for (const json* p : rows_of[index]) {
+                INFO("group " << p->at("group").get<size_t>());
+                const bool head = p->at("follows").is_null() && !p->at("gems").empty();
+                CHECK(p->at("after_activations") == (head ? json(expect) : json::array()));
+                if (p->at("latest_steps").is_null()) continue;
+                const size_t r = input_of.at({index, p->at("group").get<size_t>()});
+                for (size_t a : expect) {
+                    INFO("after activation " << a);
+                    ++linked;
+                    CHECK(again.presses[activating[a]].earliest < again.presses[r].earliest);
+                    if (head)
+                        CHECK(std::count(in.presses[r].follows.begin(), in.presses[r].follows.end(), activating[a]) ==
+                              1);
+                    const std::set<uint32_t> mine = chord_pads(row);
+                    const std::set<uint32_t> theirs = chord_pads(chords.at(act_place[a]));
+                    const bool shares = std::any_of(mine.begin(), mine.end(),
+                                                    [&](uint32_t pad) { return theirs.count(pad) > 0; });
+                    if (shares) continue;
+                    ++off_pad;
+                    if (timed_acts.count(a) > 0) ++timed_off_pad;
+                    if (first_off_pad.empty())
+                        first_off_pad = cs.chart + ": chord " + std::to_string(index) + ", paid by activation " +
+                                        std::to_string(a) + " on chord " +
+                                        std::to_string(chords.at(act_place[a]).at("index").get<int>());
+                }
+            }
+        }
+    }
+    MESSAGE("first paid chord with no pad in common with its activation's chord: " << first_off_pad);
+    CHECK(linked > 0);
+    CHECK_MESSAGE(off_pad > 0, "no corpus chord is paid by an activation whose chord shares none of its pads");
+    CHECK_MESSAGE(timed_off_pad > 0, "no corpus activation with a timed squeeze pays a chord on other pads");
+    CHECK_MESSAGE(unpaid > 0, "every corpus chord is paid by some activation");
+}
