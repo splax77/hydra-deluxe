@@ -1,6 +1,6 @@
 // The even split of a squeeze's two presses (core/squeeze_split.h), on the
 // best paths of two real charts at the normal speed and at the game's top
-// speed.
+// speed, and where a banded press aims (aim_in_band_ms).
 
 #include "doctest.h"
 
@@ -17,6 +17,7 @@
 #include "core/song.h"
 #include "core/squeeze_split.h"
 #include "corpus_util.h"
+#include "replay_schedule.h"
 
 using namespace hydra;
 
@@ -118,4 +119,32 @@ TEST_CASE("squeeze_judge_times: above lead zero the two presses keep equal room"
         });
     }
     CHECK(led > 0);
+}
+
+// Where a banded press aims, by aim_in_band_ms's own words: a chord time
+// before the band's front aims at the front, one on the band's last point or
+// after it has no aim, and any other is the aim. Each band is one of the
+// three band owners' (window_band, end_band, late_gem_band), so both a strict
+// and a non-strict front are read.
+TEST_CASE("aim_in_band_ms: before the front aims at the front, on or past the back has no aim, else on time") {
+    const double chord_ms = 1000.0;
+    const double side_ms = 40.0;
+    const Band window = window_band(chord_ms, side_ms);
+    CHECK(aim_in_band_ms(window, chord_ms) == std::optional<double>(0.0));
+    // An end band whose end is the chord's own time, or before it: no aim.
+    CHECK_FALSE(aim_in_band_ms(end_band(chord_ms, side_ms, chord_ms), chord_ms).has_value());
+    CHECK_FALSE(aim_in_band_ms(end_band(chord_ms, side_ms, chord_ms - 10.0), chord_ms).has_value());
+    // An end band whose end is after the chord: on time.
+    CHECK(aim_in_band_ms(end_band(chord_ms, side_ms, chord_ms + 10.0), chord_ms) == std::optional<double>(0.0));
+    // A late gem's band starts after its end. A chord before that end aims at
+    // the band's front; a chord on the end is before a strict front too.
+    const Band late = late_gem_band(chord_ms, side_ms, chord_ms + 10.0);
+    REQUIRE(aim_in_band_ms(late, chord_ms).has_value());
+    CHECK(chord_ms + *aim_in_band_ms(late, chord_ms) == late.from_ms);
+    const Band late_on = late_gem_band(chord_ms, side_ms, chord_ms);
+    REQUIRE(before_band_front(late_on, chord_ms));
+    REQUIRE(aim_in_band_ms(late_on, chord_ms).has_value());
+    CHECK(chord_ms + *aim_in_band_ms(late_on, chord_ms) == late_on.from_ms);
+    // A late gem's band whose end is before the chord: on time.
+    CHECK(aim_in_band_ms(late_gem_band(chord_ms, side_ms, chord_ms - 10.0), chord_ms) == std::optional<double>(0.0));
 }

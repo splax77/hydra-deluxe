@@ -50,11 +50,16 @@
 // skipped the whole band presses it late, on the next read its order allows,
 // and a "past_band" event names it (the user's answer 2 in that plan).
 //
-// Its order is two things. A later group of a chord goes down only on a read
-// after the group it follows went down, so the activating gem goes first
-// (SC-38). And on each kit element the entries go down in chart order, by
-// chord index: an entry waits while an earlier entry on one of its elements
-// is still pending.
+// Its order is three things. A later group of a chord goes down only on a
+// read after the group it follows went down, so the activating gem goes first
+// (SC-38). On each kit element the entries go down in chart order, by chord
+// index: an entry waits while an earlier entry on one of its elements is
+// still pending. And an entry goes down only on a read after each entry its
+// after_act_seqs names went down, on whatever pads they are, so Star Power is
+// on before a chord it pays is judged (SP-17, SP-19). It waits while such an
+// entry is pending or went down on this same read. One skipped at load is not
+// waited for. Which entries are named is the schedule's answer, carried by
+// the play message; the scheduler works out none.
 //
 // A press is answered "down" on one read and goes back up on the next. When
 // a pad may go down again is the game's rule (IN-119): on the GetButtonDown
@@ -80,6 +85,9 @@
 //                   strength GetAxis is answered with
 //   after_seq       for a later order group, the seq of the group it goes
 //                   down the read after; null for a head
+//   after_act_seqs  the seqs of the activating entries it goes down a read
+//                   after (the schedule's after_activations for its press);
+//                   required, an empty list when there are none
 // The message may also carry an entry's window (kit_tools.play_entry says
 // what it sends); the scheduler does not read it.
 //
@@ -140,6 +148,7 @@ export interface Entry {
     band: Band | null;
     elements: Element[];
     after_seq: number | null;
+    after_act_seqs: number[];
 }
 
 // The first song time a read could send `e` at: its aim, or its band's front
@@ -311,7 +320,19 @@ function readEntry(raw: unknown): Entry {
         band,
         elements: checked,
         after_seq: maybeNumber(o, "after_seq", where),
+        after_act_seqs: readSeqList(o, "after_act_seqs", where),
     };
+}
+
+// A required list of whole seqs. A message with no such list was made before
+// the field existed, so it is refused rather than read as an empty list.
+function readSeqList(o: { [key: string]: unknown }, key: string, where: string): number[] {
+    const v = o[key];
+    if (!Array.isArray(v) || v.some((s) => !Number.isInteger(s))) {
+        fail(`${where} needs a list of whole seqs "${key}"; make the play message again from a schedule `
+             + `that holds it: ${JSON.stringify(v)}`);
+    }
+    return v as number[];
 }
 
 // An entry's band as the message gave it, or null when it gives none.
@@ -571,14 +592,37 @@ export class PressSchedule {
         return out.sort(byPlan);
     }
 
-    // Every later group names a head the schedule holds.
+    // Every later group names a head the schedule holds, and every entry an
+    // after_act_seqs list names is another entry the schedule holds.
     checkHeads(slots: Map<number, Slot>): void {
         for (const s of slots.values()) {
             const head = s.entry.after_seq;
             if (head !== null && (head === s.entry.seq || !slots.has(head))) {
                 fail(`entry ${s.entry.seq} follows seq ${head}, which the schedule does not hold`);
             }
+            for (const act of s.entry.after_act_seqs) {
+                if (act === s.entry.seq || !slots.has(act)) {
+                    fail(`entry ${s.entry.seq} waits for the activating seq ${act}, which the schedule `
+                         + `does not hold`);
+                }
+            }
         }
+    }
+
+    // Whether an entry `s` names in after_act_seqs holds it on this read:
+    // one still pending, or one that went down on this same read. One that
+    // was skipped at load is not waited for.
+    waitsOnActivation(s: Slot, read: number): boolean {
+        for (const seq of s.entry.after_act_seqs) {
+            const act = this.slots.get(seq) as Slot;
+            if (act.outcome === "skipped") {
+                continue;
+            }
+            if (act.state === "pending" || read <= (act.downRead as number)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // One pad read: `frame` is the game frame it runs in, `clockMs` the
@@ -675,6 +719,13 @@ export class PressSchedule {
                 continue;
             }
             if (waitsOnPad(s)) {
+                continue;
+            }
+            // A chord an activation pays goes down on a read after that
+            // activation's activating gem, on every pad, so the gem has
+            // turned Star Power on before it is judged (SP-17 and SP-19 on
+            // docs/clone-hero/05-star-power.md).
+            if (this.waitsOnActivation(s, read)) {
                 continue;
             }
             s.state = "down";

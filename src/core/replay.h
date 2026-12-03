@@ -167,12 +167,20 @@ struct ReplayNote {
 // One window that paid a chord's doubling (ReplayChord::paid_by): the window's
 // two ticks, which name it whatever order the caller listed the windows in,
 // and the chord's offset from that window's SP end (offset_from_sp_end).
+// `forced_notes` is empty when the window pays the whole chord, the offset
+// alone counting it (core::counted_without_squeeze with nothing forced). When
+// the window pays it only because the same-pad order forces some of its notes
+// before a squeeze-in's press, it holds those notes' places, in
+// ReplayChord::notes order: the ForcedSpRow::notes the window's
+// forced_sp_points row names (core/scoring.h).
 struct ReplayPayment {
     int64_t act_tick = 0;
     int64_t deact_tick = 0;
     double offset_ms = 0.0;
+    std::vector<size_t> forced_notes;
     bool operator==(const ReplayPayment& o) const {
-        return act_tick == o.act_tick && deact_tick == o.deact_tick && offset_ms == o.offset_ms;
+        return act_tick == o.act_tick && deact_tick == o.deact_tick && offset_ms == o.offset_ms &&
+               forced_notes == o.forced_notes;
     }
     bool operator!=(const ReplayPayment& o) const { return !(*this == o); }
 };

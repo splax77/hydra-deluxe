@@ -587,7 +587,13 @@ std::string carried_price_diff(const Song& song, const Path& p, const core::Rule
                 offset, c.sp_value, c.sqout_sp_value, core::sqout_position(c.tick, w.sqout_tick),
                 rules.backend_leeway_ms, forced_on(w.forced, c.tick));
             sp_points += value;
-            if (value > 0) paid.push_back(ReplayPayment{w.act_tick, w.deact_tick, offset});
+            if (value > 0) {
+                ReplayPayment pay{w.act_tick, w.deact_tick, offset, {}};
+                if (!core::counted_without_squeeze(offset, rules.backend_leeway_ms))
+                    for (const ForcedSpRow& f : w.forced)
+                        if (f.tick == c.tick) pay.forced_notes = f.notes;
+                paid.push_back(std::move(pay));
+            }
         }
         if (sp_points != c.points.sp)
             return ": carried values price " + std::to_string(sp_points) +

@@ -23,7 +23,7 @@
 #include "core/replay.h"       // ReplayResult
 #include "core/rules.h"
 #include "parse/song.h"
-#include "replay_schedule.h"  // schedule_json, MarginStop
+#include "replay_schedule.h"  // schedule_json, NoFitStop
 
 namespace hydra::test {
 
@@ -67,28 +67,24 @@ inline bool stopped_on_short_squeeze(const std::string& line, const Song& song,
 }
 
 // The schedule (schedule::schedule_json) of one stored corpus path of `song`,
-// with the activations `acts` and the replay `replay` priced under `rules`, at
-// the margin `margin_ms`, or unset when the path has none to check. Both
+// with the activations `acts` and the replay `replay` priced under `rules`,
+// searched under the fill rule `fill_rule`, at the margin `margin_ms`, or
+// unset when the path has none to check. Both
 // schedule test files' corpus walks build each path's schedule here and
 // nowhere else. Two stops leave a path with no schedule. One is on a squeeze
 // Hydra marks not feasible (stopped_on_short_squeeze). The other is a press
-// that cannot keep the margin clear of both its limits, told apart by its type
-// (schedule::MarginStop), never by the chart; it is added to `margin_stops`,
-// so the case "every corpus margin stop is Burnout's chord 299" in
-// test_schedule_from_engine.cpp can name every one. Any other stop is
+// with no time left once the solver has cut every range, told apart by its
+// type (schedule::NoFitStop), never by the chart; it is added to
+// `no_fit_stops`, so a corpus case can name every one. Any other stop is
 // rethrown, so it fails the walk.
 inline std::optional<nlohmann::json> corpus_path_schedule(const Song& song, const std::vector<const Activation*>& acts,
                                                           const ReplayResult& replay, const core::Rules& rules,
-                                                          double margin_ms,
-                                                          std::vector<schedule::MarginStop>& margin_stops) {
+                                                          FillDeadlineRule fill_rule, double margin_ms,
+                                                          std::vector<schedule::NoFitStop>& no_fit_stops) {
     try {
-        return schedule::schedule_json(song, acts, replay, rules, margin_ms);
-    } catch (const schedule::MarginStop& e) {
-        margin_stops.push_back(e);
-        return std::nullopt;
-    } catch (const schedule::EarlyFillNoRoom&) {
-        // Margin 0 on a path whose fill needs an early hit: the stop the case
-        // "at margin 0 an early fill stops the schedule" checks by name.
+        return schedule::schedule_json(song, acts, replay, rules, fill_rule, margin_ms);
+    } catch (const schedule::NoFitStop& e) {
+        no_fit_stops.push_back(e);
         return std::nullopt;
     } catch (const std::runtime_error& e) {
         if (stopped_on_short_squeeze(e.what(), song, acts, rules)) return std::nullopt;
