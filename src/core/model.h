@@ -779,6 +779,18 @@ struct Activation {
     std::string notationstr() const;
     std::string notationstr_verbose() const;
     bool is_e_critical() const;  // is_e0(e_offset, 0, e_window_ms), skips aside
+    // The ready note has to make every fill this activation needs appear:
+    // each fill it passes over and the fill it lands on. Each one's deadline
+    // is the ready note's time plus that fill's figure, so the one that binds
+    // has the smallest figure: of e_offset, every skipped_fill_e_offsets
+    // entry and own_fill_e_offset when it is set. tests/test_model.cpp checks
+    // on the corpus whether it ever differs from e_offset.
+    double tightest_fill_e_offset() const;
+    // Whether the ready note must be hit early for the binding fill to
+    // appear: is_e0 of tightest_fill_e_offset with no skips, at e_window_ms.
+    // tests/test_model.cpp checks on the corpus whether it ever differs from
+    // is_e_critical.
+    bool tightest_fill_is_early() const;
     bool is_E0() const;
     std::optional<double> e_difficulty(bool verbose = false) const;
 

@@ -1,5 +1,6 @@
 #include "core/scoring.h"
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -240,8 +241,9 @@ std::vector<ForcedSpRow> forced_sp_points(const ChordTimes& chords,
         const int64_t tick = chords.ticks.at(at);
         if (sqout_forced && *sqout_tick == tick) continue;
         category_scores(chords.chords.at(at), rows.at(at).combo_before, &per_note, sqout_rule);
-        out.push_back(ForcedSpRow{
-            tick, notes_sp_points(per_note, std::vector<size_t>(notes.begin(), notes.end()))});
+        std::vector<size_t> places(notes.begin(), notes.end());
+        const int sp = notes_sp_points(per_note, places);
+        out.push_back(ForcedSpRow{tick, sp, std::move(places)});
     }
     return out;
 }
@@ -264,6 +266,25 @@ int multsqueeze_gain(const Chord& chord, int combo) {
         worst_total += note_value(best[n - 1 - i], per_note[i].multiplier).paid;
     }
     return best_total - worst_total;
+}
+
+std::vector<std::vector<size_t>> press_groups(const std::vector<int>& multipliers, const std::vector<size_t>& places,
+                                              std::optional<size_t> first) {
+    if (places.empty()) return std::vector<std::vector<size_t>>(1);
+    std::vector<std::vector<size_t>> groups;
+    std::vector<size_t> rest;
+    for (size_t p : places)
+        if (!first || p != *first) rest.push_back(p);
+    if (first && std::find(places.begin(), places.end(), *first) != places.end()) groups.push_back({*first});
+    std::set<int> levels;
+    for (size_t p : rest) levels.insert(multipliers.at(p));
+    for (int m : levels) {
+        std::vector<size_t> g;
+        for (size_t p : rest)
+            if (multipliers.at(p) == m) g.push_back(p);
+        groups.push_back(std::move(g));
+    }
+    return groups;
 }
 
 }  // namespace hydra

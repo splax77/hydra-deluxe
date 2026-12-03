@@ -503,15 +503,15 @@ skips, the test behind the E mark) and the chord on the ready tick
 (`ready_chord`). When it is an early fill, that chord's presses carry the
 rule `early_fill`, with their aim and band in the file like any other press.
 Under `--legacy-fills` the engine's figures are the CH 1.0 ones, so the same
-rule gives the 1.0 schedule. A press near a limit the game judges it by keeps a safety
-margin past that limit. `--margin N` sets it in whole played ms; without the
-flag it is `kDefaultMarginMs`, and the file's top level records the margin
-the schedule applied as `margin_ms`. A press lands at or after its aim,
-never before, and an anchor does too, so a squeeze-out's late gem keeps the
-margin past the end its anchor gives landing the margin late, and its press
-row records that end as `clears_ms`. Which presses
-carry the margin, where an early-fill press goes and which cases stop the
-schedule instead are tools/replay_schedule.h's.
+rule gives the 1.0 schedule. Every press but an anchor keeps a safety margin
+after the first point it can be judged and before any Star Power end or fill
+deadline that must judge it: one rule for every press. `--margin N` sets it
+in played ms, a fraction such as 0.35 included; without the flag it is
+`kDefaultMarginMs`, and the file's top level records the margin the schedule
+applied as `margin_ms`. `--rooms` prints each press's earliest and latest
+judge time at margin 0 instead, the tightest first, and cannot be given with
+`--margin`. Where an early-fill press goes and which cases stop the schedule
+are tools/replay_schedule.h's.
 Each activation's entry lists the fills it passed over in
 `skipped_fills`, one object per fill in chart order: its `tick`, its
 `chord`, its figure (`e_offset_ms`, from `Activation::skipped_fill_e_offsets`)
@@ -524,77 +524,39 @@ file is played time at the song speed the file records as `speed_percent`
 the file is the time the game should judge the press, not the time to send
 it. When to send a press so the game judges it then is the player's job,
 from the frame step it measures in the run, because the frame length is a
-game setting. For every press the file gives its aim (how far early or late
-of its chord the press should be judged), its `band` (where it may be judged,
-`from_ms` to `to_ms`), its chord's window edges (`window_from_ms`,
-`window_to_ms`), its `group` and the group it `follows`, and the Star Power
-end it assumes. A plain press aims at its chord's own time, and its band is
-its whole window. A press that must beat a Star Power end (a chord on a
-final end, a squeeze-out's inside groups, a chord paid inside before an end
-that moved earlier, and a squeeze-in) has a band from its window's front
-edge to that end, and aims at the middle. A squeeze-out's late gem has a
-band from just after its own end to its window's back edge, and aims at the
-middle too. A later group of one chord shares its head's aim and band and
-goes down the frame after the group it follows. Each read the player makes
-of the game's end, after a chord the file names, says which SP-end step it
-sees (`step`), that step's ratio (`ratio`, ms of end moved per ms of press,
-from `step_transfer_scale` in src/core/squeeze_rating.cpp) and the end
-planned there. A press timed from an end has two ends in play: the read end,
-which the player reads, and its own end, which the press must land before or
-after. It carries both as stored (`read_stored_end_ms`, `own_stored_end_ms`),
-the read its aim assumed (`aim_end_ms`), its own end as planned
-(`own_end_ms`) and the `conversion` from one to the other, an `early` and a
-`late` side: how many ms the own end moves for each ms the read end moves.
-The conversion is taken around the planned ends, not the stored ones: it is
-the slope of the own end against the read end at the anchor's planned judge
-offset (`plan_conversion` in tools/replay_schedule.cpp), and the press says
-so with `"conversion_from": "plan"`. It also carries `read_range_ms`, a
-`[low, high]` pair: the reads over which that conversion holds, around the
-read its aim assumed, as far as a read may stray before the read end or the
-own end leaves its steady span around its planned place (`steady_spans_at_ms`
-in src/core/squeeze_rating.cpp; a side with no tempo or time signature change
-past it is null). A file with no `conversion_from` is older: its conversion
-was taken around the stored ends, and the player still converts its reads
-around those. A press with no end carries null in each. Every press also
-carries `judge_after_ms`: the time it must be judged strictly after, because an
-earlier chord's press on one of its pads may be judged until then (TM-50 on
-docs/clone-hero/03-timing.md), or null when it has none. On one pad the
-game hits notes in chart order (TM-50), so when a press must be judged before
-earlier notes on its pads would be, every one of those notes that would still
-be unhit moves early, in chart order, each judged strictly after the one
-before it and inside its own window, with the most room each press can have
-and each aimed at the middle of its stretch (`chain_judge_times` in
-tools/replay_schedule.cpp). A moved press with no room inside its window, or
-on the wrong side of the Star Power end it is judged by, is not written: its
-chord is refused, and so is any press timed from the end read after that chord.
-A press judged after its
-own chord's time, such as an anchor led late, does the same the other way:
-the later notes on its pads that it would take move late, in chart order,
-after it. A chord whose own time changes Star Power stays put inside such a
-run, and the run is placed around it (`span_judge_times`). A moved chord whose Star
-Power pay changes, because the move takes it across an activation's start or
-end, is listed in the file's top-level `overage`: one row per change, with
-its `chord`, `planned_judge_ms`, `judge_ms`, `activation`, `pay` (`into_sp`
-or `out_of_sp`) and `points`, the chord's Star Power value as the engine
-prices it. `overage_points` is their sum: how far the run's score may differ
-from Hydra's because of those moves. For every
-squeeze it names the chord whose press moves the end and splits the room
-equally between the two presses. Every end a lead moves is worked out by
-the engine's rule at that lead (`end_at_lead_ms` in
-src/core/squeeze_rating.cpp): the end stays the same number of measures past
-the moved press, across any tempo or time signature change between, so the
-anchor's lead may pass a change on its own side, and a moved end may pass
-one too, because the conversion is taken at the plan. When that equal split
-would press the anchor the other way, the anchor takes lead zero, and the
-schedule refuses only when a press has no room there (`anchor_lead_ms` in
-tools/replay_schedule.cpp). It
-writes Hydra's safe sum for it (`safe_ms`, from `squeeze_window_ends` in
-src/core/note_window.cpp, the same sum the Dynamic Hit Window row prints) and
-says it is `feasible` exactly when that sum is not short. It also writes what
-the player should do if the end the game really stores crosses a threshold:
-the edge of the chord's window where the press's band runs out. Each
-threshold is written as a read, the read at which the own end reaches it. A path it
-cannot plan comes back as a list of refusals in the file, each in plain words.
+game setting.
+
+Each press gets a range in three steps. First, its band comes from one engine
+owner in src/core/squeeze_split.h: its whole window (`window_band`), its
+window up to the Star Power end or fill deadline that must judge it
+(`end_band`), or its window after an end it must follow (`late_gem_band`, for
+a squeeze-out's late gem and for a chord Hydra pays outside whose window
+reaches an end as its anchor moves it). Which chords are paid inside comes
+from the replay's `ReplayChord::paid_by` alone. Second, the margin rule above
+trims the band. Third, one call to `solve_press_ranges` (src/core/pad_order.h)
+cuts every range by the presses it must follow: on one pad the game hits
+notes in chart order (TM-50 on docs/clone-hero/03-timing.md), and a later
+group of one chord goes down the frame after the group before it. Each press
+row writes its solved range as `band`, its two ends as `earliest_ms` and
+`latest_ms`, its `aim_ms` (`aim_in_band_ms`, moved to the nearest point of the
+solved range; null for a press that goes on the first read inside its range),
+its chord's window edges, its `group` and the group it `follows`. The top
+level's `presses_at_one_point` names each press aimed at the same song time as
+the press it follows, which the player sends one pad read after it.
+
+Every end a squeeze's anchor moves is the engine's `step_end_at_lead_ms`
+(src/core/squeeze_rating.h) at the anchor's judge time. The anchor may be
+judged anywhere in its own window that leaves every press its ends band time
+to be judged; the schedule finds that span by halving on the engine's end
+function and writes it on the squeeze as `anchor_span`. The anchor is judged
+at the equal split (`squeeze_judge_times` in src/core/squeeze_split.h) when the
+span holds it, else at the span's nearest point, written as
+`anchor_judge_ms`. Each squeeze also carries Hydra's safe sum (`safe_ms`, from
+`squeeze_window_ends` in src/core/note_window.cpp, the same sum the Dynamic
+Hit Window row prints) and is `feasible` exactly when that sum is not short;
+a squeeze that is not feasible stops the schedule. When any press has no time
+left, or an anchor has no span, the schedule writes no file and its one stop
+names every such press and anchor.
 The schedule keeps no millisecond constant of its own; its `constants` are
 the game's window constants from src/core/note_window.h. No screen reads the
 schedule's code: Hydra's own judging keeps the fixed 85 ms timing step

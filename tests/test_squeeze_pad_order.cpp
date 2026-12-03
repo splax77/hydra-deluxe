@@ -9,7 +9,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -195,6 +197,60 @@ TEST_CASE("same-pad pay: the squeezed chord and each earlier kick after the end 
     CHECK(squeezes_after_end > 0);
     // Some forced kick-and-Blue chord past the leeway was checked.
     CHECK(kick_blue_forced > 0);
+}
+
+TEST_CASE("forced_sp_points: each row names the notes it pays, and a forced-only payment carries them") {
+    // Each row's notes are the squeezed chord's every note or the notes the
+    // same-pad order drags (hit_before); a kick-and-Blue chord past the
+    // leeway is dragged by its kick alone, so its row and its replay payment
+    // name only the kick.
+    const Song song = fast_song();
+    const ScoreGraph graph(song, kCloneHeroSpCap);
+    const ChordTimes chords = chord_times(song);
+    const core::SqOutRule rule = graph.rules().sqout_rule;
+    const ChordScoreTable table = chord_score_table(song, rule);
+    const double lw = graph.rules().backend_leeway_ms;
+    int partial = 0;
+    for (const Path& path : every_path(graph)) {
+        CAPTURE(path.pathstring());
+        const PathReplay r = replay_stored_path(song, path);
+        for (const Activation& act : path.walk_activations()) {
+            const std::vector<int64_t> late = late_sqins(act);
+            if (late.empty()) continue;
+            const int64_t end = *act.deact_tick();
+            const std::vector<ForcedSpRow> forced =
+                forced_sp_points(chords, table.rows, sqin_phrase_ticks(act), end, act.sqout_tick, rule);
+            // The notes each row should name: every note of a squeezed chord,
+            // and each dragged note.
+            std::map<int64_t, std::set<size_t>> expect;
+            for (const int64_t sq : late) {
+                const int place = *chords.at(sq);
+                for (size_t k = 0; k < song.sequence[(size_t)place].chord.note_list(true).size(); ++k)
+                    expect[sq].insert(k);
+                for (const PadOrderNote& n : hit_before(chords, place, end))
+                    expect[chords.ticks[(size_t)n.chord_place]].insert(n.note_place);
+            }
+            for (const ForcedSpRow& f : forced) {
+                CAPTURE(f.tick);
+                const auto e = expect.find(f.tick);
+                REQUIRE(e != expect.end());
+                CHECK(f.notes == std::vector<size_t>(e->second.begin(), e->second.end()));
+                const ReplayChord& c = r.result.chords[(size_t)*chords.at(f.tick)];
+                for (const ReplayPayment& p : c.paid_by) {
+                    if (p.act_tick != act.timecode.ticks() || p.deact_tick != end) continue;
+                    if (core::counted_without_squeeze(p.offset_ms, lw)) {
+                        // Counted by its offset: the window pays the whole chord.
+                        CHECK(p.forced_notes.empty());
+                    } else {
+                        CHECK(p.forced_notes == f.notes);
+                        if (f.notes.size() < c.notes.size()) ++partial;
+                    }
+                }
+            }
+        }
+    }
+    // Some chord was paid for only part of its notes.
+    CHECK(partial > 0);
 }
 
 TEST_CASE("same-pad pay: a forced Backend row reads counted, and its Points cell is the engine's price") {

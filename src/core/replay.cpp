@@ -208,7 +208,14 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
                 ++sp_paid;
                 sp_points += core::backend_row_value(offset, sg.sp, sg.sqout_sp, pos,
                                                      rules.backend_leeway_ms, forced_sp);
-                row.paid_by.push_back(ReplayPayment{w.act_tick, w.deact_tick, offset});
+                ReplayPayment pay{w.act_tick, w.deact_tick, offset, {}};
+                // Paid only because the same-pad order forces some notes:
+                // the window pays those notes, the ones its forced row names
+                // (core::backend_row_value prices this row at forced_sp).
+                if (!core::counted_without_squeeze(offset, rules.backend_leeway_ms))
+                    for (const ForcedSpRow& f : w.forced)
+                        if (f.tick == row.tick) pay.forced_notes = f.notes;
+                row.paid_by.push_back(std::move(pay));
             }
             // Erase-remove in place: keep the window unless it is past its
             // deactivation node and paid nothing here (see `open` above), and

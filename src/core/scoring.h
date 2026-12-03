@@ -147,10 +147,13 @@ int notes_sp_points(const std::vector<CategoryScores>& per_note,
                     const std::vector<size_t>& places);
 
 // One chord a window must pay because of the same-pad order: its tick and
-// the Star Power points of the notes the order forces inside.
+// the Star Power points of the notes the order forces inside, and those
+// notes' places in Chord::note_list(true), in that order. sp_points is
+// notes_sp_points of exactly those places.
 struct ForcedSpRow {
     int64_t tick = 0;
     int sp_points = 0;
+    std::vector<size_t> notes;
 };
 
 // Whether the squeezed-in chord on `sqin_tick` forces the window's
@@ -192,6 +195,20 @@ int forced_on(const std::vector<ForcedSpRow>& forced, int64_t tick);
 // best order is Chord::notes(true), cheapest first, so the dearest notes land
 // past the step; the worst order is the reverse. MultSqueeze::gain calls it.
 int multsqueeze_gain(const Chord& chord, int combo);
+
+// The groups a chord's gems `places` (into its Chord::note_list(true) order)
+// are pressed in, in firing order: `first`, the gem Chord::activation_note
+// names on an activation's chord, alone first, then the other gems by
+// `multipliers` (each gem's ReplayNote::multiplier, by its place), the lower
+// multiplier first, one group per multiplier, each in the order of `places`.
+// Empty `places` gives one empty group: a declined chord that sends nothing
+// is still one press. The game scores a chord's gems in the order they go
+// down (SC-38 on docs/clone-hero/06-scoring.md), so this order is what lets
+// each gem be paid at the multiplier Hydra priced it at. The activating gem
+// goes first without a change of pay only while Hydra pays it at the chord's
+// lowest multiplier; tests/test_scoring.cpp checks that on the corpus.
+std::vector<std::vector<size_t>> press_groups(const std::vector<int>& multipliers, const std::vector<size_t>& places,
+                                              std::optional<size_t> first);
 
 }  // namespace hydra
 
