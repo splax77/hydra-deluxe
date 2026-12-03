@@ -40,8 +40,8 @@ Run `gh issue view <number> --comments`.
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
 
 - **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. Create it with `publish.ps1 -Kind issue`, then add the label with `gh issue edit <n> --add-label wayfinder:map`.
-- **Child ticket**: an issue listed in a task list in the map body, with `Part of #<map>` at the top of the child body. Sessions cannot link GitHub sub-issues, because `gh api` is denied. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
-- **Blocking**: a `Blocked by: #<n>, #<n>` line at the top of the child body. Sessions cannot add GitHub's native issue dependencies, because `gh api` is denied. A ticket is unblocked when every issue in that line is closed.
+- **Child ticket**: an issue listed in a task list in the map body, with `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
+- **Blocking**: a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every issue in that line is closed.
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's task list), drop any with an open issue in its `Blocked by` line or with an assignee; first in map order wins.
 - **Claim**: `gh issue edit <n> --add-assignee @me` — the session's first write.
 - **Resolve**: `publish.ps1 -Kind issue-comment -Target <n> -BodyFile <file>` with the answer, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
