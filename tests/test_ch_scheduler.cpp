@@ -243,9 +243,9 @@ struct WrittenSchedule {
 WrittenSchedule paid_chord_schedule() {
     using namespace hydra;
     Song song = test::plain_song({0, kActTick, kPaidTick, 1536, 2304, kEndTick, 3840});
-    song.sequence[0].chord = Chord{};
+    song.sequence[0].chord = hydra::Chord{};
     song.sequence[0].chord.add_note(NoteColor::Blue);
-    song.sequence[2].chord = Chord{};
+    song.sequence[2].chord = hydra::Chord{};
     song.sequence[2].chord.add_note(NoteColor::Yellow);
     Activation act;
     act.timecode = song.timecode(kActTick);

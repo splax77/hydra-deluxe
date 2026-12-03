@@ -1710,7 +1710,7 @@ TEST_CASE("schedule from engine: a squeeze-out whose late gem a skipped fill lea
     REQUIRE(late.size() == 1);
     REQUIRE(chord4.note_list(true)[late[0]].colortype == chord4.activation_note().colortype);
     const std::string line =
-        stop_line(song, {&act}, replay_path(song, {}), rules_with(core::SqOutRule::FirstNote), kMargin);
+        stop_line(song, {&act}, replay_path(song, {}), rules_with(core::SqOutRule::FirstNote), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 4 is a squeeze-out and a skipped fill"));
