@@ -439,6 +439,98 @@ int64_t fill_b_deadline_tick() {
     return tick;
 }
 
+// ---- the ready press's front ------------------------------------------------
+// The written chart is make_ch10_fill_song with the ready phrase 19 ticks
+// (about 20 ms) after fill B's deadline, searched under the 1.0 fill rule with
+// an Early fill window of 10 ms and the path pinned to activate on fill C.
+// The search refuses B for that ready time, so the path does not list it.
+// Each premise is read from its owner and required, so a chart that stops
+// holding the case fails at once rather than passing.
+struct RefusedFillCase {
+    FillBPath w;
+    Path path;
+    double ready_ms = 0.0;
+    int ready_index = 0;  // the ready chord's ReplayChord::index
+    Band window;          // the ready chord's window
+};
+
+RefusedFillCase refused_fill_case() {
+    RefusedFillCase c{fill_b_path(fill_b_deadline_tick() + 19), Path{}, 0.0, 0, Band{}};
+    c.w.settings.early_fill_window_ms = 10.0;
+    std::vector<const SongTimestamp*> fills;
+    for (const SongTimestamp& ts : c.w.song.sequence)
+        if (ts.has_activation()) fills.push_back(&ts);
+    const TargetResult pinned = search_target(c.w.song, c.w.settings, activation_pins({fills[2]->timecode.ticks()}));
+    REQUIRE_FALSE(pinned.paths.empty());
+    c.path = pinned.paths.front();
+    const auto acts = c.path.walk_activations();
+    REQUIRE(acts.size() == 1);
+    const Activation& act = acts.front();
+    const std::optional<int64_t> ready = act.sp_ready_tick();
+    REQUIRE(ready.has_value());
+    c.ready_ms = c.w.song.timecode(*ready).ms();
+    const ChordTimes chords = chord_times(c.w.song);
+    const std::optional<int> rc = chords.at(*ready);
+    REQUIRE(rc.has_value());
+    c.window = window_band(c.ready_ms, chords.sides_ms.at(static_cast<size_t>(*rc)));
+    const PathReplay pr = replay_stored_path(c.w.song, c.path);
+    c.ready_index = pr.result.chords.at(static_cast<size_t>(*rc)).index;
+    // B is refused for this ready time and its deadline is inside the ready
+    // chord's window, after its front; no other fill is both.
+    REQUIRE(fill_refuses(fill_e_offset(c.w.deadline_ms, c.ready_ms), act.e_window_ms));
+    REQUIRE(inside_band(c.window, c.w.deadline_ms));
+    REQUIRE(c.window.from_ms < c.w.deadline_ms);
+    for (const SongTimestamp* f : fills) {
+        if (f == fills[1]) continue;
+        const double d =
+            activation_fill_deadline_ms(c.w.song.timing(), f->timecode.ticks(), *f->activation_length, FillDeadlineRule::Ch10);
+        CHECK_FALSE((fill_refuses(fill_e_offset(d, c.ready_ms), act.e_window_ms) && inside_band(c.window, d)));
+    }
+    return c;
+}
+
+TEST_CASE("schedule: a ready press goes no earlier than the deadline of a fill the search refused") {
+    // Every press of the ready chord has a solved earliest at or after B's
+    // deadline plus the run's margin, and the activation row's
+    // ready_not_before_ms is B's deadline. Fails without the front: the
+    // press's range then starts at its window's front plus the margin, which
+    // is before B's deadline plus the margin (the case requires the front
+    // before the deadline).
+    const RefusedFillCase c = refused_fill_case();
+    const double margin = schedule::kDefaultMarginMs;
+    const json s = schedule::schedule_for_windows(c.w.song, c.w.settings, windows_for_path(c.path), margin);
+    REQUIRE(s["activations"].size() == 1);
+    CHECK(s["activations"][0]["ready_not_before_ms"].get<double>() ==
+          doctest::Approx(c.w.deadline_ms).epsilon(1e-12));
+    std::vector<json> ready;
+    for (const json& p : s["presses"])
+        if (p["chord"].get<int>() == c.ready_index) ready.push_back(p);
+    REQUIRE_FALSE(ready.empty());
+    for (const json& p : ready) {
+        INFO("chord " << c.ready_index << " rule " << p["rule"].get<std::string>());
+        CHECK(p["earliest_ms"].get<double>() >= c.w.deadline_ms + margin);
+    }
+}
+
+TEST_CASE("schedule: a ready press the refused fill's deadline leaves no time stops with the no-fit report") {
+    // The same case at a margin that puts B's deadline plus the margin past
+    // the ready chord's window: the ready press has no time left, and the
+    // stop names its chord. Fails when the front is not set, because the
+    // press's range then starts at its window's front plus the margin, still
+    // inside the window.
+    const RefusedFillCase c = refused_fill_case();
+    const double margin = c.window.to_ms - c.w.deadline_ms + 1.0;
+    REQUIRE(c.window.from_ms + margin < c.window.to_ms);
+    std::optional<std::vector<int>> named;
+    try {
+        (void)schedule::schedule_for_windows(c.w.song, c.w.settings, windows_for_path(c.path), margin);
+    } catch (const schedule::NoFitStop& e) {
+        named = e.chord_indices;
+    }
+    REQUIRE(named.has_value());
+    CHECK(std::find(named->begin(), named->end(), c.ready_index) != named->end());
+}
+
 // The chord row of the file `s` with ReplayChord::index `index`.
 const json& chord_row(const json& s, int index) {
     for (const json& row : s["chords"])

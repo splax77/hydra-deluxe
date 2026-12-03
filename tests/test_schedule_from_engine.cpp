@@ -3184,3 +3184,55 @@ TEST_CASE("schedule from engine: every press an anchor follows is placed before 
     }
     CHECK_MESSAGE(checked > 0, "no corpus anchor follows another press");
 }
+
+TEST_CASE("schedule from engine: no ready press goes before a refused fill's deadline, and no listed fill is refused") {
+    // For every activation of every corpus path and every fill of the song,
+    // each fill's deadline read from its owner (activation_fill_deadline_ms,
+    // under the fill rule the search ran under) and the ready time from the
+    // activation (Activation::sp_ready_tick). When the search's test refuses
+    // the fill for that ready time (fill_refuses, at the activation's own
+    // e_window_ms), no press of the ready chord has a solved earliest before
+    // the deadline. And no fill the path lists (a skipped fill, or the
+    // activation's own chord when it is a fill) is refused: the schedule
+    // leaves out a listed fill's gem, so a refused one would cut a press the
+    // path needs early. Fails when the ready press's front is not set, or
+    // when the search lists a fill it refused.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    const FillDeadlineRule rule = fill_rule_for(all.cfg.legacy_fills);
+    for (const CorpusSchedule& cs : all.paths) {
+        const Song& song = *cs.song;
+        const ChordTimes chords = chord_times(song);
+        std::map<int64_t, double> deadline_at;  // fill tick -> its deadline
+        for (const SongTimestamp& ts : song.sequence)
+            if (ts.has_activation())
+                deadline_at[ts.timecode.ticks()] =
+                    activation_fill_deadline_ms(song.timing(), ts.timecode.ticks(), *ts.activation_length, rule);
+        for (size_t a = 0; a < cs.acts.size(); ++a) {
+            const Activation& act = *cs.acts[a];
+            const std::optional<int64_t> ready = act.sp_ready_tick();
+            REQUIRE(ready.has_value());
+            const double ready_ms = song.timecode(*ready).ms();
+            std::vector<int64_t> listed = act.skipped_fill_ticks;
+            if (deadline_at.count(act.timecode.ticks()) > 0) listed.push_back(act.timecode.ticks());
+            for (int64_t t : listed) {
+                INFO(cs.chart << " activation " << a << ": the listed fill at tick " << t);
+                REQUIRE(deadline_at.count(t) == 1);
+                CHECK_FALSE(fill_refuses(fill_e_offset(deadline_at.at(t), ready_ms), act.e_window_ms));
+            }
+            const std::optional<int> rc = chords.at(*ready);
+            if (!rc) continue;  // no chord on the ready tick: no press makes Star Power ready
+            const int index = cs.schedule.at("chords").at(static_cast<size_t>(*rc)).at("index").get<int>();
+            for (const auto& [t, deadline] : deadline_at) {
+                if (!fill_refuses(fill_e_offset(deadline, ready_ms), act.e_window_ms)) continue;
+                for (const json& p : cs.schedule.at("presses")) {
+                    if (p.at("chord").get<int>() != index || !p.contains("earliest_ms") || p.at("earliest_ms").is_null())
+                        continue;
+                    INFO(cs.chart << " activation " << a << ": chord " << index << "'s " << p.at("rule").get<std::string>()
+                                  << " press against the refused fill at tick " << t);
+                    CHECK(p.at("earliest_ms").get<double>() >= deadline);
+                }
+            }
+        }
+    }
+}
