@@ -287,22 +287,17 @@ bool inside(const json& band, double clock_ms) {
 // wrote, a gem never pressed, a gem read before or on the read of the
 // activating gem of an activation that pays it, and a gem read before or on
 // the read of the gem before it on one of its pads, in chart order. The
-// activating gem is the press of the activation's chord that follows no other
-// group. Empty when the run pressed every gem as asked (frame_dry_run.py's (removed; git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py)
+// activating gem is activating_entries' (play_message.h). Empty when the run pressed every gem as asked (frame_dry_run.py's (removed; git show b205e16ed:tools/ch_mcp/agent/frame_dry_run.py)
 // named_lines).
 std::vector<std::string> named_lines(const json& t, const json& play, const json& schedule, const json& facts) {
     std::map<int, const json*> entries;
     for (const json& e : play.at("entries")) entries[e.at("seq").get<int>()] = &e;
     std::map<int, double> read;
     for (const json& n : t.at("presses")) read[n.at("seq").get<int>()] = n.at("judged_ms").get<double>();
-    // Each activation's chord, and each chord's paying activations, from the
+    // Each activation's row, and each chord's paying activations, from the
     // schedule file as written.
-    std::map<int, int> act_chord;
     std::map<int, const json*> act_entry;
-    for (const json& a : schedule.at("activations")) {
-        act_chord[a.at("index").get<int>()] = a.at("chord").get<int>();
-        act_entry[a.at("index").get<int>()] = &a;
-    }
+    for (const json& a : schedule.at("activations")) act_entry[a.at("index").get<int>()] = &a;
     // The number the schedule wrote for an activation (replay_schedule.cpp
     // writes it from app::activation_number); read only when a line names one.
     auto act_number_text = [&](int act) {
@@ -317,9 +312,7 @@ std::vector<std::string> named_lines(const json& t, const json& play, const json
         std::set<int>& acts = paid_by[c.at("index").get<int>()];
         for (const json& p : c.at("paid_by")) acts.insert(p.at("activation").get<int>());
     }
-    std::map<int, int> head_of_chord;
-    for (const json& e : play.at("entries"))
-        if (e.at("after_seq").is_null()) head_of_chord[e.at("index").get<int>()] = e.at("seq").get<int>();
+    const std::map<int, int> activating = activating_entries(schedule, play.at("entries"));
 
     auto read_text = [&](int seq) { return read.count(seq) ? ms_text(read[seq]) : std::string("none"); };
     std::vector<std::string> out;
@@ -341,8 +334,8 @@ std::vector<std::string> named_lines(const json& t, const json& play, const json
         const auto acts = paid_by.find(e.at("index").get<int>());
         if (acts == paid_by.end()) continue;
         for (int act : acts->second) {
-            const auto head = head_of_chord.find(act_chord.at(act));
-            if (head == head_of_chord.end() || head->second == seq || !read.count(head->second)) continue;
+            const auto head = activating.find(act);
+            if (head == activating.end() || head->second == seq || !read.count(head->second)) continue;
             if (read[seq] <= read[head->second])
                 name(seq, "read before or with the activating gem of activation " + act_number_text(act) +
                               " (seq " + std::to_string(head->second) + ", read " + ms_text(read[head->second]) +

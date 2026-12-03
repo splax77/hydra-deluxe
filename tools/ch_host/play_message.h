@@ -18,6 +18,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -106,23 +107,36 @@ struct PlanPress {
     std::vector<std::uint32_t> pads;    // each gem's `pad`, or a skip_fill press's own
     std::vector<std::string> dynamics;  // each gem's `dynamic`; empty for skip_fill
     std::optional<int> after_seq;       // the seq of the head press a later group follows
+    nlohmann::json after_activations;   // the file's `after_activations`, activation indexes
+    std::vector<int> after_act_seqs;    // the seq of each one's activating entry, in that order
 };
 
 // Every press of `schedule`, read from `schedule_path`, in the order they
-// fire, each with its seq and its after_seq. Refuses, in load_schedule's
-// words, a file missing a key it reads (D318 item 2), with a squeeze it marks
-// not feasible, with no chords (D323 item 2), with a null song_length_ms
-// (D321 item 2), with a chord of no gems (D321 item 3), with a press that
-// names a chord or gem the file does not hold, and with a skip_fill press
-// that names a gem.
+// fire, each with its seq, its after_seq and its after_act_seqs (the
+// activating entry, by activating_entries, of each activation its
+// `after_activations` names). Refuses, in load_schedule's words, a file
+// missing a key it reads (D318 item 2), with a squeeze it marks not
+// feasible, with no chords (D323 item 2), with a null song_length_ms (D321
+// item 2), with a chord of no gems (D321 item 3), with a press that names a
+// chord or gem the file does not hold, with a skip_fill press that names a
+// gem, and with a press that names an activation the file does not hold or
+// one whose chord has no entry.
 std::vector<PlanPress> press_plan(const nlohmann::json& schedule, const std::string& schedule_path);
+
+// Which entry of `entries` (a play message's entries, or entry_fields of a
+// plan) is each activation's activating gem, by the activation's `index` in
+// `schedule`: the head entry of the activation's `chord`, the one entry of
+// that chord with no after_seq (the last of them in `entries`' order, when
+// the chord has more than one). An activation whose chord has no entry is
+// left out. The one answer press_plan and dry-run's named lines both read.
+std::map<int, int> activating_entries(const nlohmann::json& schedule, const nlohmann::json& entries);
 
 // The `at_ms` the message gives a press: the chord's time plus its aim, the
 // time the press should be judged at (D339 item 5), or null with no aim.
 nlohmann::json at_ms(const PlanPress& press);
 
-// The entry's carried fields: seq, index, at_ms, after_seq, and band and the
-// window when the file gives them. Every one is a file value; elements are
+// The entry's carried fields: seq, index, at_ms, after_seq, after_act_seqs,
+// and band and the window when the file gives them. Every one is a file value; elements are
 // play_entries'.
 nlohmann::json entry_fields(const PlanPress& press);
 

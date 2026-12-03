@@ -82,13 +82,15 @@ std::string corpus_schedule(const char* name, const std::vector<std::string>& ex
     return schedule;
 }
 
-// Every press of the plan carries its file entry's band, window, aim and
-// order link, and every file entry is in the plan once.
+// Every press of the plan carries its file entry's band, window, aim, order
+// link and activation link, and every file entry is in the plan once.
 void check_carried(const json& doc, const std::vector<ch_host::PlanPress>& plan) {
     const json& presses = doc["presses"];
     REQUIRE(plan.size() == presses.size());
     std::map<int, const json*> chord_of;
     for (const json& c : doc["chords"]) chord_of[c["index"].get<int>()] = &c;
+    std::map<int, int> act_chord_of;
+    for (const json& a : doc["activations"]) act_chord_of[a["index"].get<int>()] = a["chord"].get<int>();
     std::set<std::size_t> places;
     for (std::size_t k = 0; k < plan.size(); ++k) {
         const ch_host::PlanPress& p = plan[k];
@@ -119,7 +121,28 @@ void check_carried(const json& doc, const std::vector<ch_host::PlanPress>& plan)
             CHECK(head.chord == p.chord);
             CHECK(presses[head.file_place]["follows"].is_null());
         }
+        // The activation link: one seq for each activation the file's
+        // after_activations names, in its order, each the entry of that
+        // activation's chord that follows no group of it, and nothing else.
+        const json& acts = file["after_activations"];
+        REQUIRE(e["after_act_seqs"].is_array());
+        REQUIRE(e["after_act_seqs"].size() == acts.size());
+        for (std::size_t a = 0; a < acts.size(); ++a) {
+            INFO("activation " << acts[a].dump());
+            const int act_chord = act_chord_of.at(acts[a].get<int>());
+            const ch_host::PlanPress& head = plan.at(e["after_act_seqs"][a].get<std::size_t>());
+            CHECK(head.chord == act_chord);
+            CHECK_FALSE(head.after_seq.has_value());
+            CHECK(presses[head.file_place]["follows"].is_null());
+        }
     }
+}
+
+// How many presses of `doc` name an activation in their after_activations.
+std::size_t presses_after_an_activation(const json& doc) {
+    std::size_t n = 0;
+    for (const json& e : doc["presses"]) n += e["after_activations"].empty() ? 0 : 1;
+    return n;
 }
 
 }  // namespace
@@ -171,6 +194,55 @@ TEST_CASE("play_message carries the schedule's band, aim, window and order: a co
     const std::string path = corpus_schedule("carried", {});
     const json doc = ch_host::read_json(path);
     check_carried(doc, ch_host::press_plan(doc, path));
+}
+
+// The chord an activation pays inside Star Power goes down after the
+// activating gem (tools/replay_schedule.h owns which presses name it), and
+// the message names that gem's entry. check_carried holds each link to its
+// head entry; this case makes sure the chart has links to hold.
+TEST_CASE("play_message names each press's activating entries: a corpus chart") {
+    const std::string path = corpus_schedule("after_activations", {});
+    const json doc = ch_host::read_json(path);
+    REQUIRE(presses_after_an_activation(doc) > 0);
+    const std::vector<ch_host::PlanPress> plan = ch_host::press_plan(doc, path);
+    check_carried(doc, plan);
+}
+
+TEST_CASE("a schedule whose presses do not name their activations is refused, with the remake words") {
+    const std::string path = corpus_schedule("no_after_activations", {});
+    SUBCASE("a press row with no after_activations") {
+        json doc = ch_host::read_json(path);
+        REQUIRE(doc["presses"][0].contains("after_activations"));
+        doc["presses"][0].erase("after_activations");
+        try {
+            (void)ch_host::press_plan(doc, path);
+            FAIL("press_plan read a press with no after_activations");
+        } catch (const ch_host::PlayRefused& e) {
+            const std::string what = e.what();
+            INFO(what);
+            CHECK(what.find(path) != std::string::npos);
+            CHECK(what.find("`after_activations`") != std::string::npos);
+            CHECK(what.find("make the file again with hydra_replay schedule") != std::string::npos);
+        }
+    }
+    SUBCASE("a press row that names an activation the file does not hold") {
+        json doc = ch_host::read_json(path);
+        int unheld = 0;
+        for (const json& a : doc["activations"]) unheld = std::max(unheld, a["index"].get<int>() + 1);
+        REQUIRE(doc["presses"][0].contains("after_activations"));
+        doc["presses"][0]["after_activations"] = json::array({unheld});
+        try {
+            (void)ch_host::press_plan(doc, path);
+            FAIL("press_plan read a press that names an activation the file does not hold");
+        } catch (const ch_host::PlayRefused& e) {
+            const std::string what = e.what();
+            INFO(what);
+            CHECK(what.find(path) != std::string::npos);
+            CHECK(what.find("activation " + std::to_string(unheld) + ", which `activations` does not hold") !=
+                  std::string::npos);
+            CHECK(what.find("make the file again with hydra_replay schedule") != std::string::npos);
+        }
+    }
 }
 
 // The schedule `hydra_replay schedule` wrote for the probe chart Trippin SP

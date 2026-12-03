@@ -219,9 +219,10 @@ std::vector<PlanPress> press_plan(const json& schedule, const std::string& path)
 
     std::vector<std::string> infeasible;
     const json& acts = doc["activations"];
+    std::set<int> act_indexes;
     for (std::size_t k = 0; k < acts.size(); ++k) {
         const Fields act(acts[k], path, "entry " + std::to_string(k) + " of `activations`");
-        (void)whole(act["index"], path + ": an activation's index");
+        act_indexes.insert(whole(act["index"], path + ": an activation's index"));
         for (const char* key : {"chord", "sp_ready_ms", "clamp_tick"}) (void)act[key];
         const json& squeezes = act["squeezes"];
         for (std::size_t q = 0; q < squeezes.size(); ++q) {
@@ -285,6 +286,15 @@ std::vector<PlanPress> press_plan(const json& schedule, const std::string& path)
         p.window_to_ms = e["window_to_ms"];
         p.group = whole(e["group"], path + ": " + where + "'s group");
         p.follows = e["follows"];
+        p.after_activations = e["after_activations"];
+        if (!p.after_activations.is_array())
+            throw PlayRefused(path + ": " + where + "'s `after_activations` is not a list; " + kRemake);
+        for (const json& a : p.after_activations) {
+            const int act = whole(a, path + ": an entry of " + where + "'s `after_activations`");
+            if (!act_indexes.count(act))
+                throw PlayRefused(path + ": " + where + " follows the activating gem of activation " +
+                                  std::to_string(act) + ", which `activations` does not hold; " + kRemake);
+        }
         for (const char* key : {"timed_from_end", "room_ms"}) (void)e[key];
         p.rule = e["rule"].get<std::string>();
         if (p.rule == kSkipFill) {
@@ -345,7 +355,35 @@ std::vector<PlanPress> press_plan(const json& schedule, const std::string& path)
         home->later.push_back(k);
         plan[k].after_seq = plan[home->head].seq;
     }
+
+    // Each press that follows an activation's activating gem names that
+    // gem's entry by its seq.
+    json entries = json::array();
+    for (const PlanPress& p : plan) entries.push_back(entry_fields(p));
+    const std::map<int, int> activating = activating_entries(schedule, entries);
+    for (PlanPress& p : plan)
+        for (const json& a : p.after_activations) {
+            const int act = a.get<int>();
+            const auto head = activating.find(act);
+            if (head == activating.end())
+                throw PlayRefused(path + ": a press of chord " + std::to_string(p.chord) +
+                                  " follows the activating gem of activation " + std::to_string(act) +
+                                  ", whose chord has no press in `presses`; " + kRemake);
+            p.after_act_seqs.push_back(head->second);
+        }
     return plan;
+}
+
+std::map<int, int> activating_entries(const json& schedule, const json& entries) {
+    std::map<int, int> head_of_chord;
+    for (const json& e : entries)
+        if (e.at("after_seq").is_null()) head_of_chord[e.at("index").get<int>()] = e.at("seq").get<int>();
+    std::map<int, int> out;
+    for (const json& a : schedule.at("activations")) {
+        const auto head = head_of_chord.find(a.at("chord").get<int>());
+        if (head != head_of_chord.end()) out[a.at("index").get<int>()] = head->second;
+    }
+    return out;
 }
 
 json at_ms(const PlanPress& p) {
@@ -357,7 +395,8 @@ json entry_fields(const PlanPress& p) {
     json e{{"seq", p.seq},
            {"index", p.chord},
            {"at_ms", at_ms(p)},
-           {"after_seq", p.after_seq ? json(*p.after_seq) : json(nullptr)}};
+           {"after_seq", p.after_seq ? json(*p.after_seq) : json(nullptr)},
+           {"after_act_seqs", p.after_act_seqs}};
     if (!p.band.is_null()) e["band"] = p.band;
     if (!p.window_from_ms.is_null()) {
         e["window_from_ms"] = p.window_from_ms;
