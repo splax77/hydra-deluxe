@@ -502,6 +502,12 @@ src/core/model.h), whether it is an early fill (`e_critical`, `is_e0` with no
 skips, the test behind the E mark) and the chord on the ready tick
 (`ready_chord`). When it is an early fill, that chord's presses carry the
 rule `early_fill`, with their aim and band in the file like any other press.
+A fill the search refused for an activation's ready time (`fill_refuses`) is
+not on the path, so its chord is sent whole. When such a fill's deadline
+(`activation_fill_deadline_ms`, under the search's fill rule) falls inside the
+ready chord's window, every press of that chord starts no earlier than the
+deadline, and the margin after it; the activation's entry writes the latest
+such deadline as `ready_not_before_ms`, or null when there is none.
 Under `--legacy-fills` the engine's figures are the CH 1.0 ones, so the same
 rule gives the 1.0 schedule. Every press but an anchor keeps a safety margin
 after the first point it can be judged and before any Star Power end or fill
@@ -536,13 +542,34 @@ from the replay's `ReplayChord::paid_by` alone. Second, the margin rule above
 trims the band. Third, one call to `solve_press_ranges` (src/core/pad_order.h)
 cuts every range by the presses it must follow: on one pad the game hits
 notes in chart order (TM-50 on docs/clone-hero/03-timing.md), and a later
-group of one chord goes down the frame after the group before it. Each press
+group of one chord goes down the frame after the group before it. A chord an
+activation pays inside also goes down after that activation's activating gem,
+on any pad, because Star Power turns on inside that gem's hit (SP-17 on
+docs/clone-hero/05-star-power.md); each press that heads such a chord names
+those activations, by their `index`, in `after_activations`, which is empty
+for every other press. Each press
 row writes its solved range as `band`, its two ends as `earliest_ms` and
-`latest_ms`, its `aim_ms` (`aim_in_band_ms`, moved to the nearest point of the
-solved range; null for a press that goes on the first read inside its range),
-its chord's window edges, its `group` and the group it `follows`. The top
-level's `presses_at_one_point` names each press aimed at the same song time as
-the press it follows, which the player sends one pad read after it.
+`latest_ms`, the solver's step counts at those ends as `earliest_steps` and
+`latest_steps`, its `aim_ms`, its chord's window edges, its `group` and the
+group it `follows`. A step is "one press just before or after another at the
+same song time", and it holds no ms. A caller that wants the solver's input
+passes a `schedule::SolveInput` to `schedule_json`, which fills it from the
+same builder its own solve reads (tools/replay_schedule.h). A press the solver does not place has null step counts. The aim is read against the solved range
+by `aim_in_band_ms`, so no press is moved onto the last point of its range.
+A null aim means the press goes on the first read inside its range. That is
+also the aim of a press whose `latest_steps` is below 0, meaning another press
+must go down after it before the same edge: the solver vouches only for
+judging each press at its earliest. An anchor keeps its own aim, its judge
+time. The solver is given an anchor's judge time as one point, so every press
+ahead of it is solved to go before it. Its written `band` is wider, because
+the player sends it on the first read at or after its judge time, so it lands
+a little late. The band holds that late room: it runs from the judge time to
+the margin after it, cut at the anchor's window's back edge, and every press
+the anchor's ends band is built for it landing that late. At margin 0 it is
+one point. The top level's `presses_at_one_point` names each press placed at the
+same song time as the press it follows, which the player sends one pad read
+after it; a press with no aim is placed at the first point of its range.
+tools/replay_schedule.h owns the exact rule.
 
 Every end a squeeze's anchor moves is the engine's `step_end_at_lead_ms`
 (src/core/squeeze_rating.h) at the anchor's judge time. The anchor may be

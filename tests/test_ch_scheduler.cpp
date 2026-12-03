@@ -584,3 +584,128 @@ TEST_CASE("ch launch: on the kept replies of ls-d0-run1 both byte checks passed,
     CHECK(std::any_of(status.begin() + static_cast<std::ptrdiff_t>(patched_at), status.end(),
                       [](const json& s) { return s["loader_runs"].get<int>() > 0; }));
 }
+
+// ---- an anchor's band holds the read it is judged on ------------------------
+// The case below plays a schedule the real schedule code makes from a
+// testdata/input chart with a timed squeeze, on R1's kit log for the pads'
+// kit elements. It needs ch_host, so it carries the skip mark too. Its
+// headers sit here, beside the one case that reads them.
+
+#include <fstream>
+
+#include "app/analysis.h"
+#include "app/config.h"
+#include "core/replay.h"
+#include "corpus_util.h"
+#include "parse/song.h"
+#include "replay_schedule.h"
+
+namespace {
+
+// A schedule file the real schedule code wrote, and what the case reads of it.
+struct AnchorScheduleFile {
+    std::string chart;
+    std::string path;
+    json doc;
+};
+
+// The first stored path, in chart_paths() order, of a testdata/input chart
+// whose schedule at the default margin writes and holds an anchor press,
+// written to a file with the path_source and speed_percent hydra_replay
+// schedule adds (path_source names path 0, which the dry run is told). A
+// chart whose schedule stops is passed over: the schedule cases of
+// test_schedule_from_engine.cpp own those stops. REQUIREs that one exists.
+AnchorScheduleFile anchor_schedule_file() {
+    using namespace hydra;
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    for (const std::string& chart : corpus::chart_paths()) {
+        const Song& song = corpus::song(chart, cfg.reading());
+        if (song.is_empty()) continue;
+        const HydraRecord& rec = corpus::analyzed(chart, cfg);
+        for (const Path* p : rec.all_paths()) {
+            std::vector<const Activation*> acts;
+            for (const Activation& a : p->walk_activations()) acts.push_back(&a);
+            const PathReplay replay = replay_stored_path(song, *p, cfg.rules);
+            json doc;
+            try {
+                doc = schedule::schedule_json(song, acts, replay.result, cfg.rules, fill_rule_for(cfg.legacy_fills),
+                                              schedule::kDefaultMarginMs);
+            } catch (const std::runtime_error&) {
+                continue;
+            }
+            const bool anchored = std::any_of(doc["presses"].begin(), doc["presses"].end(),
+                                              [](const json& row) { return row["rule"] == "anchor"; });
+            if (!anchored) continue;
+            doc["path_source"] = json{{"file", chart}, {"index", 0}};
+            doc["speed_percent"] = song.speed_percent();
+            AnchorScheduleFile out;
+            out.chart = chart;
+            out.path = (fs::u8path(testtemp::temp_dir("ch_scheduler_anchor")) / "schedule.json").u8string();
+            std::ofstream f(fs::u8path(out.path), std::ios::binary | std::ios::trunc);
+            f << doc.dump();
+            REQUIRE(static_cast<bool>(f));
+            out.doc = std::move(doc);
+            return out;
+        }
+    }
+    FAIL("no stored path of a testdata/input chart writes a schedule with an anchor press");
+    return {};
+}
+
+}  // namespace
+
+TEST_CASE("ch scheduler: no anchor is read outside its band on an even frame list" * doctest::skip()) {
+    // A schedule the real schedule code wrote for a corpus path with a timed
+    // squeeze, played by `ch_host dry-run` on R1's kit log over an even frame
+    // list whose step is a quarter of the file's margin (test input: well
+    // inside the band an anchor's late room gives). An anchor goes down on
+    // the first read at or after its judge time, so a one-point band is
+    // missed on almost every read; the dry run then names the anchor's entry
+    // "read outside its band". Fails on a one-point band, and when the file
+    // holds no anchor entry the dry run sent.
+    const AnchorScheduleFile s = anchor_schedule_file();
+    INFO(s.chart);
+    const std::string kit_log = kRunR1 + "kit-1.jsonl";
+    REQUIRE_MESSAGE(fs::exists(fs::u8path(kit_log)), "missing kept-run file " << kit_log);
+    REQUIRE_MESSAGE(fs::exists(fs::u8path(CH_HOST_EXE)), "ch_host is not built: " << CH_HOST_EXE);
+    const double margin = s.doc["margin_ms"].get<double>();
+    REQUIRE(margin > 0.0);
+    const double step = margin / 4.0;
+    const fs::path out = fs::u8path(testtemp::temp_dir("ch_scheduler_anchor_dry"));
+    const std::vector<std::string> args = {"dry-run",
+                                           "--schedule", s.path,
+                                           "--kit-log", kit_log,
+                                           "--path-index", "0",
+                                           "--speed", std::to_string(s.doc["speed_percent"].get<int>()),
+                                           "--even-step-ms", json(step).dump(),
+                                           "--out", out.u8string()};
+    const hydra::app::ProgramOutput r =
+        hydra::app::run_program(fs::u8path(CH_HOST_EXE).wstring(), hydra::wide_arguments(args), true);
+    INFO("ch_host dry-run printed: " << r.out);
+    REQUIRE((r.exit_code == 0 || r.exit_code == 1));
+    const json input = read_json_file((out / "dry_run_input_even.json").u8string());
+    const json tally = read_json_file((out / "dry_run_even.json").u8string());
+    REQUIRE_FALSE(tally.contains("error"));
+    // The anchor entries: an entry of an anchor's chord whose band is the
+    // anchor row's band.
+    std::set<int> anchors;
+    for (const json& row : s.doc["presses"]) {
+        if (row["rule"] != "anchor") continue;
+        for (const json& e : input["play"]["entries"])
+            if (e["index"] == row["chord"] && e.contains("band") && e["band"] == row["band"])
+                anchors.insert(e["seq"].get<int>());
+    }
+    REQUIRE_FALSE(anchors.empty());
+    std::set<int> sent;
+    for (const json& n : tally["presses"]) sent.insert(n["seq"].get<int>());
+    for (int seq : anchors) CHECK_MESSAGE(sent.count(seq), "anchor seq " << seq << " was never sent");
+    // Every line the dry run named for reading an entry outside its band.
+    const std::regex outside_line(R"(NAMED seq (\d+),.*; read outside its band)");
+    std::istringstream lines(r.out);
+    for (std::string line; std::getline(lines, line);) {
+        std::smatch m;
+        if (!std::regex_search(line, m, outside_line)) continue;
+        INFO(line);
+        CHECK_FALSE(anchors.count(std::stoi(m[1].str())));
+    }
+}

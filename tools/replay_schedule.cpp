@@ -17,6 +17,7 @@
 #include "core/scoring.h"         // sqout_late_notes
 #include "core/squeeze_rating.h"  // steady_spans, step_transfer_scale
 #include "core/strutil.h"         // parse_finite_number, the reader of --margin
+#include "search/graph.h"         // activation_fill_deadline_ms, fill_rule_for
 
 namespace hydra::schedule {
 
@@ -243,8 +244,9 @@ nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& 
 }
 
 nlohmann::json schedule_json(const Song& song, const std::vector<const Activation*>& acts,
-                             const ReplayResult& replay, const core::Rules& rules, double margin_ms,
-                             const AnchorTimes& fixed, std::ostream* progress, bool full_rebuild) {
+                             const ReplayResult& replay, const core::Rules& rules, FillDeadlineRule fill_rule,
+                             double margin_ms, const AnchorTimes& fixed, std::ostream* progress, bool full_rebuild,
+                             SolveInput* solve_input) {
     const ChordTimes chords = chord_times(song);
     const SongTiming& timing = song.timing();
     auto ms_of = [&](int64_t tick) { return timing.timecode(tick).ms(); };
@@ -374,6 +376,52 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             stop(chord_name(r) + " makes Star Power ready for two activations whose fills are early fills; no "
                  "rule times both");
         early_fill_at[r] = EarlyFill{a, figure};
+    }
+
+    // ---- the ready press's front
+    // A fill the search refused for an activation's ready time
+    // (fill_refuses over fill_e_offset, at the window that search ran under,
+    // Activation::e_window_ms) is neither activated on nor passed over, so
+    // the path does not list it and the schedule sends its chord whole. The
+    // game keeps a fill only when the clock at the ready hit, plus the lead,
+    // is before the fill's start (FL-24 on docs/clone-hero/04-fills.md), so
+    // a ready hit judged before a refused fill's deadline would show that
+    // fill and the kit would hit its activation gem. The phrase is credited on
+    // the gem hit last (SP-35 on docs/clone-hero/05-star-power.md). So every
+    // press of the ready chord gets a front no earlier than the deadline of
+    // each such fill that falls inside the chord's window. The front is not
+    // strict: the game clears a fill whose start equals the clock plus the
+    // lead. build_presses sets it before the margin rule, which keeps the
+    // margin after it like any other front. Each fill's deadline is the
+    // graph's own (activation_fill_deadline_ms, one per fill, under the
+    // search's fill rule), and the ready time is the one the file writes as
+    // "sp_ready_ms". The activation row writes the latest such deadline as
+    // "ready_not_before_ms", or null when there is none or no chord sits on
+    // the ready tick.
+    std::vector<double> fill_deadlines;
+    for (const SongTimestamp& ts : song.sequence)
+        if (ts.has_activation())
+            fill_deadlines.push_back(
+                activation_fill_deadline_ms(timing, ts.timecode.ticks(), *ts.activation_length, fill_rule));
+    std::map<size_t, double> ready_front;  // ready chord -> the front its presses get
+    for (size_t a = 0; a < acts.size(); ++a) {
+        const Activation& act = *acts[a];
+        // activation_json stopped on an activation with no ready tick.
+        const int64_t ready = *act.sp_ready_tick();
+        const double ready_ms = ms_of(ready);
+        std::optional<double> latest;
+        if (const std::optional<int> rc = chords.at(ready); rc && valid(*rc)) {
+            const size_t r = static_cast<size_t>(*rc);
+            const Band window = window_band(replay.chords[r].ms, sides[r]);
+            for (double deadline : fill_deadlines)
+                if (fill_refuses(fill_e_offset(deadline, ready_ms), act.e_window_ms) && inside_band(window, deadline))
+                    latest = latest ? std::max(*latest, deadline) : deadline;
+            if (latest) {
+                const auto [it, fresh] = ready_front.try_emplace(r, *latest);
+                if (!fresh) it->second = std::max(it->second, *latest);
+            }
+        }
+        act_list[a]["ready_not_before_ms"] = or_null(latest);
     }
 
     // ---- each squeeze: its two judge times, its split and its anchor
@@ -629,8 +677,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     struct Press {
         size_t chord = 0;
         std::vector<size_t> gems;
-        Band band;                       // its engine band; after the solver, its solved range
-        Band aim_band;                   // the band aim_in_band_ms reads to say whether it aims
+        Band band;                       // its engine band; after the solver, its written band (the aims)
+        Band aim_band;                   // an anchor's: the band aim_in_band_ms reads for its aim
         std::optional<double> aim_ms;    // off its chord's time, set from the solved range; unset: no aim
         size_t group = 0;                // its place among its chord's groups
         std::optional<size_t> follows;   // the group it goes down the frame after
@@ -678,7 +726,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             p.chord = i;
             p.gems = groups[g];
             p.band = band;
-            p.aim_band = band;
             p.group = g;
             if (g > 0) {
                 p.follows = g - 1;
@@ -852,7 +899,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                      "gem (Chord::activation_note), so no press moves the end");
             // That group's range is the one point it is judged at
             // (anchor_judge_ms), since every end it moves was read there
-            // (end_at), so no end judges it. The chord's other groups are
+            // (end_at), so no end judges it; its written band takes its late
+            // room after the solver ("the aims"). The chord's other groups are
             // linked to it in firing order and banded the way any other
             // chord is: by the end their payment names (end_of) when their
             // window reaches past it, as an sp_end press, else on their
@@ -967,7 +1015,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 late.band = split                     ? split->squeeze_band
                             : end_ms < window.from_ms ? window
                                                       : late_gem_band(c.ms, side, end_ms);
-                late.aim_band = late.band;
                 if (const double clears = squeeze_end_at(a, k, margin_ms); clears > late.band.from_ms) {
                     late.band.from_ms = clears;
                     late.band.from_strict = true;
@@ -995,10 +1042,9 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             // Every gem shares the aim: the phrase is credited on the gem hit
             // last (SP-35 on docs/clone-hero/05-star-power.md). The press is
             // judged by the fill's deadline the way an sp_end press is judged
-            // by its end: end_band at the deadline. It aims on its chord's
-            // time read against its whole window, so a deadline at or before
-            // that time pulls the aim to the latest point of its solved range
-            // rather than leaving it with no aim. A chord that is also judged
+            // by its end: end_band at the deadline. Its aim is read against
+            // its solved range like any press that is not an anchor (the
+            // aims, below). A chord that is also judged
             // by a Star Power end (end_of) has both deadlines, each from its
             // own owner, and is judged by whichever comes first; the anchor
             // that moves that end then counts it among the presses its end
@@ -1009,7 +1055,6 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             const size_t first = built->size();
             add_groups(i, groups, end_band(c.ms, side, judged_by), "early_fill",
                        sp_end ? std::optional<size_t>(sp_end->first) : std::nullopt, judged_by);
-            for (size_t x = first; x < built->size(); ++x) (*built)[x].aim_band = window;
             if (sp_end) mark_moved(first, final_anchor(sp_end->first), false);
             continue;
         }
@@ -1066,6 +1111,14 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // time. A link takes none: a press held behind another inherits that
     // press's range, which already holds the margin.
     for (size_t i : todo) {
+        // The ready press's front, before the margin rule ("the ready
+        // press's front", above).
+        if (const auto rf = ready_front.find(i); rf != ready_front.end())
+            for (Press& p : chord_presses[i])
+                if (p.band.from_ms < rf->second) {
+                    p.band.from_ms = rf->second;
+                    p.band.from_strict = false;
+                }
         for (Press& p : chord_presses[i]) {
             if (p.anchor) continue;
             const double front = std::max(p.band.from_ms, reach.at(p.chord)) + margin_ms;
@@ -1095,18 +1148,83 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         }
     };
 
+    // ---- the activations a press follows
+    // Star Power turns on inside the activating gem's hit (SP-17 on
+    // docs/clone-hero/05-star-power.md), so a chord an activation pays
+    // (ReplayChord::paid_by) that is judged before that hit is paid without
+    // it. So every press that heads a chord such an activation pays goes down
+    // after that activation's activating press, on any pad: the press of the
+    // activation's chord that sends the gem `flagged` names. The chord's later
+    // groups follow its head already. An activation's own chord is skipped,
+    // since `flagged` already puts its activating gem first.
+    auto heads_its_chord = [](const Press& p) { return !p.gems.empty() && !p.follows; };
+    // The activations, by place in path order, whose activating press the
+    // presses heading chord `i` follow, in the order paid_by lists them.
+    auto after_activations = [&](size_t i) {
+        std::vector<size_t> out;
+        for (const ReplayPayment& p : replay.chords[i].paid_by)
+            if (p.act_tick != replay.chords[i].tick) out.push_back(act_of(p.act_tick, i));
+        return out;
+    };
+    // Activation `a`'s activating press, as its chord's place and the press's
+    // place among that chord's presses (chord_presses), for chord `paid`,
+    // which `a` pays.
+    auto activating_press = [&](size_t a, size_t paid) {
+        const std::optional<int> at = chords.at(acts[a]->timecode.ticks());
+        if (!at)
+            stop("activation " + std::to_string(app::activation_number(a)) + " sits on no chord, so " +
+                 chord_name(paid) + ", which it pays, has no activating gem to follow");
+        const size_t ac = static_cast<size_t>(*at);
+        if (ac > paid)
+            stop(chord_name(paid) + " is paid by the activation on " + chord_name(ac) +
+                 ", which comes after it, so the replay and the path disagree on where Star Power starts");
+        std::optional<std::pair<size_t, size_t>> found;
+        if (const std::optional<size_t> gem = flagged(ac))
+            for (size_t x = 0; x < chord_presses[ac].size() && !found; ++x) {
+                const std::vector<size_t>& gems = chord_presses[ac][x].gems;
+                if (std::find(gems.begin(), gems.end(), *gem) != gems.end()) found = std::pair<size_t, size_t>{ac, x};
+            }
+        if (!found)
+            stop(chord_name(ac) + " is an activation's chord, and no press of it sends the activating gem "
+                 "(Chord::activation_note), so " + chord_name(paid) + ", which it pays, has no press to follow");
+        return *found;
+    };
+    // Adds to `r` (press `p`'s RangedPress) each activating press `p` follows.
+    // `place` gives a press's place in the solver's input from its chord's
+    // place and its place among that chord's presses, or unset when that
+    // press is not in the input.
+    auto follow_activations = [&](const Press& p, RangedPress& r, auto&& place) {
+        if (!heads_its_chord(p)) return;
+        for (size_t a : after_activations(p.chord)) {
+            const auto [ac, x] = activating_press(a, p.chord);
+            if (const std::optional<size_t> at = place(ac, x)) r.follows.push_back(*at);
+        }
+    };
+
     // ---- the solver's input
     // One RangedPress per press with gems; the solver adds the pad order
-    // (TM-50) itself, so `follows` holds only a chord's later group after the
-    // group before it. The anchor's span and the solver below both read it:
-    // ranged_input over `presses`, ranged_of_chords over the chords `keep`
-    // takes from places `begin` to `end`, in chart order, from chord_presses.
+    // (TM-50) itself, so `follows` holds a chord's later group after the
+    // group before it and a paid chord's head after each activating press it
+    // follows (follow_activations). The anchor's span and the solver below
+    // both read it: ranged_input over `presses`, ranged_of_chords over the
+    // chords `keep` takes from places `begin` to `end`, in chart order, from
+    // chord_presses. An activating press before `begin` is not in the
+    // stretch, and the link to it is left out: the span's stretch starts at a
+    // cut, where every link across holds wherever its presses are placed
+    // ("the anchor's span").
     auto ranged_of_chords = [&](size_t begin, size_t end, auto&& keep) {
         std::vector<RangedPress> out;
+        // Each kept chord's presses -> their places in `out`, by chord place
+        // less `begin`.
+        std::vector<std::vector<std::optional<size_t>>> at(end - begin);
+        auto place = [&](size_t ci, size_t x) -> std::optional<size_t> {
+            if (ci < begin || ci >= end || x >= at[ci - begin].size()) return std::nullopt;
+            return at[ci - begin][x];
+        };
         for (size_t i = begin; i < end; ++i) {
             if (!keep(i)) continue;
             const std::vector<Press>& own = chord_presses[i];
-            std::vector<std::optional<size_t>> at(own.size());  // press -> its place in `out`
+            at[i - begin].assign(own.size(), std::nullopt);
             for (size_t x = 0; x < own.size(); ++x) {
                 const Press& p = own[x];
                 if (p.gems.empty()) continue;
@@ -1114,8 +1232,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 r.chord_place = static_cast<int>(p.chord);
                 r.notes = p.gems;
                 r.band = p.band;
-                if (p.follows_press && at[*p.follows_press]) r.follows.push_back(*at[*p.follows_press]);
-                at[x] = out.size();
+                if (p.follows_press)
+                    if (const std::optional<size_t> f = place(i, *p.follows_press)) r.follows.push_back(*f);
+                follow_activations(p, r, place);
+                at[i - begin][x] = out.size();
                 out.push_back(std::move(r));
             }
         }
@@ -1128,8 +1248,17 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     auto ranged_input = [&]() {
         RangedInput in;
         std::map<size_t, size_t> ranged_at;  // press -> its place in `ranged`
+        // Each chord's first press, by its place in `presses`, which
+        // assemble_presses fills in chord_presses' order.
+        std::vector<std::optional<size_t>> first_of(n);
+        auto place = [&](size_t ci, size_t x) -> std::optional<size_t> {
+            if (!first_of[ci]) return std::nullopt;
+            const auto f = ranged_at.find(*first_of[ci] + x);
+            return f != ranged_at.end() ? std::optional<size_t>(f->second) : std::nullopt;
+        };
         for (size_t x = 0; x < presses.size(); ++x) {
             const Press& p = presses[x];
+            if (!first_of[p.chord]) first_of[p.chord] = x;
             // RangedPress reads no notes as every note, so a press with none
             // is not the solver's.
             if (p.gems.empty()) continue;
@@ -1140,6 +1269,7 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
             if (p.follows_press)
                 if (const auto f = ranged_at.find(*p.follows_press); f != ranged_at.end())
                     r.follows.push_back(f->second);
+            follow_activations(p, r, place);
             ranged_at[x] = in.ranged.size();
             in.of.push_back(x);
             in.ranged.push_back(std::move(r));
@@ -1185,8 +1315,10 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     // earliest keeps every band and link when every press fits
     // (solve_press_ranges, core/pad_order.cpp), so every press fits exactly
     // when some placement keeps every band and link. Its links run from a
-    // chord's group to its later group and, on each pad, from a press to the
-    // next one in chart order. A cut between two chords is a place where
+    // chord's group to its later group, from an activating press to the
+    // heads of the later chords its activation pays (follow_activations), and,
+    // on each pad, from a press to the next one in chart order, so every link
+    // runs forward in chart order. A cut between two chords is a place where
     // every press before it has a band that ends before every press after it
     // begins, so every link across it holds wherever the two presses are
     // placed in their bands. Cut at the latest cut at or before the first
@@ -1364,6 +1496,14 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     const std::vector<RangedPress>& ranged = input.ranged;
     const std::vector<size_t>& ranged_of = input.of;
     const PressSolution solution = solve_press_ranges(chords, ranged);
+    // The caller's copy of what was solved, each press named by the "chord"
+    // and "group" its row writes (SolveInput, replay_schedule.h).
+    if (solve_input) {
+        solve_input->chords = chords;
+        solve_input->presses = ranged;
+        solve_input->rows.clear();
+        for (size_t x : ranged_of) solve_input->rows.emplace_back(replay.chords[presses[x].chord].index, presses[x].group);
+    }
     auto point_text = [](const RangePoint& pt) {
         return std::to_string(pt.ms) + " ms" +
                (pt.steps > 0 ? " (just after)" : pt.steps < 0 ? " (just before)" : "");
@@ -1407,37 +1547,62 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
     }
 
     // ---- the aims
-    // A press whose chord time aim_in_band_ms gives no aim in its aim band (a
-    // chord time on that band's last point or after it) has none: it goes on
-    // the first read inside its solved range. Any other press aims at the
-    // point aim_in_band_ms names, moved to the nearest point of its solved
-    // range when that point is outside it. Each press's written band is its
-    // solved range; its front is strict only where its own strict front set it.
+    // Each press's written band is its solved range; its front is strict only
+    // where its own strict front set it. A press that is not an anchor aims
+    // where aim_in_band_ms puts it in that range, and has no aim where it
+    // gives none, so it goes on the first read inside its range. A press whose
+    // solved latest carries steps (another press must go down after it before
+    // the same edge) has no aim either: the solver vouches only for judging
+    // each press at its earliest (solve_press_ranges), and a step holds no ms.
+    // An anchor aims where aim_in_band_ms puts it in its chord's window, moved
+    // onto its one judge point.
+    //
+    // The solver is handed an anchor's one judge point, so every press ahead
+    // of it is solved to go before that point. The written band is wider: an
+    // anchor goes down on the first read at or after its judge time, so it
+    // lands late and never early, and every press its ends band was built for
+    // it landing up to the margin late (end_at's `late_ms`; a press judged by
+    // an end only gains room from a later end). So its written band runs from
+    // its judge point to the margin after it, cut at its window's back edge,
+    // since no press is judged outside its own window. At margin 0 it stays
+    // one point.
     for (size_t r = 0; r < ranged.size(); ++r) {
         Press& p = presses[ranged_of[r]];
         const SolvedPress& s = solution.presses[r];
         p.solved = s;
         const double t = replay.chords[p.chord].ms;
         p.band = Band{s.earliest.ms, s.latest.ms, s.earliest_from ? false : p.band.from_strict};
+        if (!p.anchor) {
+            p.aim_ms = s.latest.steps < 0 ? std::optional<double>{} : aim_in_band_ms(p.band, t);
+            continue;
+        }
         const std::optional<double> own = aim_in_band_ms(p.aim_band, t);
         if (!own) {
             p.aim_ms.reset();
             continue;
         }
         p.aim_ms = std::clamp(t + *own, s.earliest.ms, s.latest.ms) - t;
+        p.band.to_ms = std::max(p.band.to_ms, std::min(s.latest.ms + margin_ms, p.aim_band.to_ms));
     }
 
     // ---- the presses that share one song time with a press they follow
-    // On one pad, or after the group before it, a press aimed at the same
+    // On one pad, or after the group before it, a press placed at the same
     // song time as the press it follows goes down one pad read after it
     // (press_schedule.ts in tools/ch_mcp/agent), just after it with no number
-    // of ms. The file lists each such press so its chains can be counted.
+    // of ms. A press is placed at its aim, or at the first point of its solved
+    // range when it has none; an anchor at its one solved point, its judge
+    // time, which its aim holds off its chord's time. The file lists each such
+    // press so its chains can be counted.
     nlohmann::json at_one_point = nlohmann::json::array();
     {
-        auto judged = [&](size_t x) { return replay.chords[presses[x].chord].ms + *presses[x].aim_ms; };
-        std::map<uint32_t, std::vector<size_t>> by_pad;  // each pad's aimed presses, in chart order
+        auto judged = [&](size_t x) {
+            const Press& q = presses[x];
+            if (q.anchor) return q.solved->earliest.ms;
+            return q.aim_ms ? replay.chords[q.chord].ms + *q.aim_ms : q.solved->earliest.ms;
+        };
+        std::map<uint32_t, std::vector<size_t>> by_pad;  // each pad's solved presses, in chart order
         for (size_t x = 0; x < presses.size(); ++x) {
-            if (!presses[x].solved || !presses[x].aim_ms) continue;
+            if (!presses[x].solved) continue;
             const Chord::NoteList notes = chords.chords[presses[x].chord].note_list(true);
             for (size_t g : presses[x].gems) by_pad[lane_bit(notes[g])].push_back(x);
         }
@@ -1447,9 +1612,8 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
                 if (judged(xs[k]) == judged(xs[k - 1])) after[xs[k]].insert(xs[k - 1]);
         for (size_t x = 0; x < presses.size(); ++x) {
             const Press& p = presses[x];
-            if (!p.solved || !p.aim_ms || !p.follows_press) continue;
-            const Press& before = presses[*p.follows_press];
-            if (before.aim_ms && judged(*p.follows_press) == judged(x)) after[x].insert(*p.follows_press);
+            if (!p.solved || !p.follows_press || !presses[*p.follows_press].solved) continue;
+            if (judged(*p.follows_press) == judged(x)) after[x].insert(*p.follows_press);
         }
         for (const auto& [x, befores] : after)
             for (size_t b : befores)
@@ -1590,6 +1754,13 @@ nlohmann::json schedule_json(const Song& song, const std::vector<const Activatio
         // place (a skip_fill press, which has no gems) has its band's edges.
         row["earliest_ms"] = p.solved ? p.solved->earliest.ms : p.band.from_ms;
         row["latest_ms"] = p.solved ? p.solved->latest.ms : p.band.to_ms;
+        // The solver's step counts at those two points; null for a press it
+        // does not place.
+        row["earliest_steps"] = p.solved ? nlohmann::json(p.solved->earliest.steps) : nlohmann::json(nullptr);
+        row["latest_steps"] = p.solved ? nlohmann::json(p.solved->latest.steps) : nlohmann::json(nullptr);
+        // The activations whose activating press this press follows
+        // (follow_activations), by their "index"; empty when none.
+        row["after_activations"] = heads_its_chord(p) ? after_activations(p.chord) : std::vector<size_t>{};
         press_list.push_back(std::move(row));
     }
 
@@ -1660,7 +1831,8 @@ nlohmann::json schedule_for_windows(const Song& song, const SearchSettings& sett
     std::vector<const Activation*> acts;
     for (const Activation& act : path.walk_activations()) acts.push_back(&act);
     const ReplayResult replay = replay_path(song, windows_for_path(path), settings.rules);
-    nlohmann::json out = schedule_json(song, acts, replay, settings.rules, margin_ms, {}, &std::cerr);
+    nlohmann::json out = schedule_json(song, acts, replay, settings.rules, fill_rule_for(settings.legacy_fills),
+                                       margin_ms, {}, &std::cerr);
     out["speed_percent"] = song.speed_percent();
     out["safe_paths"] = settings.safe_paths;
     return out;

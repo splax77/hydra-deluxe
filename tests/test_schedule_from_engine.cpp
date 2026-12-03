@@ -9,7 +9,9 @@
 #include "doctest.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <functional>
 #include <map>
 #include <optional>
@@ -104,7 +106,8 @@ CorpusSchedules build_corpus_schedules(double margin_ms) {
                     for (const Activation& a : p->walk_activations()) s.acts.push_back(&a);
                     s.replay = replay_stored_path(song, *p, out.cfg.rules);
                     std::optional<json> sch =
-                        test::corpus_path_schedule(song, s.acts, s.replay.result, out.cfg.rules, margin_ms, stops);
+                        test::corpus_path_schedule(song, s.acts, s.replay.result, out.cfg.rules,
+                                                   fill_rule_for(out.cfg.legacy_fills), margin_ms, stops);
                     if (!sch) continue;
                     s.schedule = std::move(*sch);
                     out.paths.push_back(std::move(s));
@@ -195,6 +198,20 @@ bool end_judged(const json& press) {
     const std::string rule = press.at("rule").get<std::string>();
     if (rule == "needs_no_timing") return !press.at("timed_from_end").is_null();
     return rule == "sp_end" || rule == "squeeze_out_inside" || rule == "squeeze_in" || rule == "early_fill";
+}
+
+// Whether the press row `press`'s solved latest carries steps
+// ("latest_steps" below 0): another press must go down after it before the
+// same edge.
+bool held_by_step(const json& press) {
+    return !press.at("latest_steps").is_null() && press.at("latest_steps").get<int>() < 0;
+}
+
+// Where the press row `press` of a chord at `chord_ms` is placed: at its aim,
+// or at the first point of its solved range when it has none.
+double placed_at(const json& press, double chord_ms) {
+    return press.at("aim_ms").is_null() ? press.at("earliest_ms").get<double>()
+                                        : chord_ms + press.at("aim_ms").get<double>();
 }
 
 // Whether the press row `press` is a squeeze-out's late gem, timed or not.
@@ -474,12 +491,12 @@ SPSqueeze squeeze_in(const Song& song, int64_t chord_tick, int64_t end_tick) {
     return in;
 }
 
-// The line schedule_json stops with on `song` at the margin `margin_ms`, or
-// empty when it writes a file.
+// The line schedule_json stops with on `song` under the fill rule
+// `fill_rule` at the margin `margin_ms`, or empty when it writes a file.
 std::string stop_line(const Song& song, const std::vector<const Activation*>& acts, const ReplayResult& replay,
-                      const core::Rules& rules, double margin_ms) {
+                      const core::Rules& rules, FillDeadlineRule fill_rule, double margin_ms) {
     try {
-        (void)schedule::schedule_json(song, acts, replay, rules, margin_ms);
+        (void)schedule::schedule_json(song, acts, replay, rules, fill_rule, margin_ms);
     } catch (const std::runtime_error& e) {
         return e.what();
     }
@@ -629,14 +646,15 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
     // margin past all three. A press
     // judged by an end or a fill's deadline aims at its chord's time when that
     // is inside its solved range, which ends the margin before that end, and
-    // at the range's back when its time is later; on the end or past it, an
-    // end-judged press has no aim, and an early-fill press still aims. Any
-    // other press keeps an aim, on its chord's time when its range holds it.
-    // Fails by name when the corpus holds no press of a kind.
+    // has no aim when its time is on the range's back or later, an early-fill
+    // press as well. Any other press aims on its chord's time when its range
+    // holds it. A press that is not an anchor and whose solved latest carries
+    // steps has no aim. Fails by name when the corpus holds no press of a
+    // kind.
     const double m = kMargin;
     const CorpusSchedules& all = corpus_schedules();
     report_corpus_failures(all);
-    int at_chart_time = 0, late_gems = 0, end_far = 0, end_near = 0, end_past = 0;
+    int at_chart_time = 0, late_gems = 0, end_far = 0, end_past = 0;
     int untimed_on_time = 0, untimed_moved = 0;
     for (const CorpusSchedule& cs : all.paths) {
         INFO(cs.chart);
@@ -656,6 +674,10 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
                     continue;
                 }
                 const Band b = band_of(*press);
+                if (held_by_step(*press)) {
+                    CHECK(aim.is_null());
+                    continue;
+                }
                 if (late_gem(*press)) {
                     REQUIRE_FALSE(aim.is_null());
                     const double judged = ms + aim.get<double>();
@@ -682,18 +704,13 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
                     // Its band is its solved range, which already ends the
                     // margin before the end or deadline that judges it
                     // (check_in_owner). It aims on its chord's time when that
-                    // is inside the range, at the range's back when its time
-                    // is later, and an sp_end-like press on or past its
-                    // engine band's back has no aim. An early-fill press is
-                    // read against its whole window, so it always aims.
+                    // is inside the range, and has no aim when its time is
+                    // on the range's back or later.
                     if (aim.is_null()) {
                         ++end_past;
-                        CHECK(rule != "early_fill");
                         CHECK(ms >= b.to_ms);
-                    } else if (ms > b.to_ms) {
-                        ++end_near;
-                        CHECK(ms + aim.get<double>() == judge_at(b.to_ms));
                     } else if (ms >= b.from_ms) {
+                        CHECK(ms < b.to_ms);
                         ++end_far;
                         CHECK(aim.get<double>() == 0.0);
                     }
@@ -711,7 +728,6 @@ TEST_CASE("schedule from engine: each press aims by the user's margin past its r
     CHECK_MESSAGE(late_gems > 0, "no corpus path has a squeeze-out's late gem");
     CHECK_MESSAGE(untimed_on_time + untimed_moved > 0, "no corpus path has a squeeze-out that needs no timing");
     CHECK_MESSAGE(end_far > 0, "no corpus press judged by an end is the margin or more before it");
-    CHECK_MESSAGE(end_near > 0, "no corpus press judged by an end is less than the margin before it");
     CHECK_MESSAGE(end_past > 0, "no corpus press judged by an end is on it or past it");
 }
 
@@ -725,7 +741,7 @@ TEST_CASE("schedule from engine: at margin 0 every press keeps every limit it de
     // (check_in_owner at margin 0); a squeeze-out's late gem starts no
     // earlier than the end it clears; an aimed press aims inside its solved
     // range; and a press with no aim has its chord's time at or past its
-    // range's back. Fails if a limit is dropped (a late gem before its end or
+    // range's back, or a solved latest that carries steps. Fails if a limit is dropped (a late gem before its end or
     // its reach, a range past its owner's band), or if a file records another
     // margin.
     const CorpusSchedules& all = corpus_schedules_at_zero();
@@ -746,6 +762,10 @@ TEST_CASE("schedule from engine: at margin 0 every press keeps every limit it de
                 if (rule == "anchor") continue;
                 if (late_gem(*press)) {
                     ++late;
+                    if (held_by_step(*press)) {
+                        CHECK(aim.is_null());
+                        continue;
+                    }
                     REQUIRE_FALSE(aim.is_null());
                     // At margin 0 the end it clears is its end at its
                     // anchor's aim, so its earliest point is the latest of
@@ -763,9 +783,10 @@ TEST_CASE("schedule from engine: at margin 0 every press keeps every limit it de
                     continue;
                 }
                 // No aim: its chord's time is at or past the last point it
-                // can be judged.
+                // can be judged, or another press must follow it before
+                // that point.
                 ++held;
-                CHECK(ms >= press->at("latest_ms").get<double>());
+                CHECK((ms >= press->at("latest_ms").get<double>() || held_by_step(*press)));
             }
         }
     }
@@ -806,10 +827,10 @@ TEST_CASE("schedule from engine: every aim and band lies inside its chord's wind
 TEST_CASE("schedule from engine: on one pad no two aimed presses are out of chart order") {
     // On every corpus path, each pad's written presses, with the file's
     // "presses_at_one_point" read as just after (aimed_by_pad), pass the
-    // engine's guard (pad_press_order_failure). No press gives up its aim to
-    // keep that order: a press has no aim only when its chord's time is at or
-    // past the last point it can be judged (its solved range's back,
-    // "latest_ms"). The same checks run on a written chart whose late gem is
+    // engine's guard (pad_press_order_failure). A press has no aim only when
+    // its chord's time is at or past the last point it can be judged (its
+    // solved range's back, "latest_ms"), or when that point carries steps
+    // ("latest_steps" below 0). The same checks run on a written chart whose late gem is
     // aimed after the next chord's time on its pad (late_gem_before_a_kick),
     // where the solver must hold that chord behind it. Fails if a pad's
     // presses are out of order, if a press with time left before its chord's
@@ -825,7 +846,7 @@ TEST_CASE("schedule from engine: on one pad no two aimed presses are out of char
             for (const json* press : list) {
                 if (!press->at("aim_ms").is_null()) continue;
                 INFO("chord " << i << " " << press->at("rule").get<std::string>());
-                CHECK(cs.replay.result.chords[i].ms >= press->at("latest_ms").get<double>());
+                CHECK((cs.replay.result.chords[i].ms >= press->at("latest_ms").get<double>() || held_by_step(*press)));
             }
         }
     };
@@ -839,7 +860,7 @@ TEST_CASE("schedule from engine: on one pad no two aimed presses are out of char
     written.song = &w.song;
     written.acts = {&w.act};
     written.replay.result = replay_path(w.song, {});
-    written.schedule = schedule::schedule_json(w.song, written.acts, written.replay.result, w.rules, kMargin);
+    written.schedule = schedule::schedule_json(w.song, written.acts, written.replay.result, w.rules, kTestFillRule, kMargin);
     check_path(written);
 }
 
@@ -896,14 +917,15 @@ TEST_CASE("schedule from engine: no corpus path the old schedule wrote stops wit
 
 TEST_CASE("schedule from engine: plain, anchor and needs_no_timing presses keep their band and aim") {
     // On every corpus path. An anchor's press is judged at one point inside
-    // its chord's window_band: its written band is that one point, and its
-    // aim is on it (the anchor cases below say where the point is). A plain
+    // its chord's window_band: its aim is on it, and its written band starts
+    // there (the anchor cases below say where the point is and where the band
+    // ends). A plain
     // press, and a squeeze-out's inside gems that need no timing, keep their
-    // chord's whole window as their engine band: each keeps an aim (its
-    // chord's time is inside that window, so it never loses one), its written
-    // band is its solved range inside that window, from no earlier than the
-    // margin after where it can first reach its note, and its aim lies in that
-    // range. A squeeze-in that needs no timing is judged by its end
+    // chord's whole window as their engine band: each keeps an aim unless its
+    // solved latest carries steps (its chord's time is inside that window),
+    // its written band is its solved range inside that window, from no
+    // earlier than the margin after where it can first reach its note, and
+    // its aim lies in that range. A squeeze-in that needs no timing is judged by its end
     // (end_judged), so the end cases cover it, and a squeeze-out's late gems
     // that need no timing are the late-gem cases'. Fails if a plain press
     // drops its aim, leaves its window, or is aimed outside its solved range,
@@ -923,6 +945,12 @@ TEST_CASE("schedule from engine: plain, anchor and needs_no_timing presses keep 
                 if (end_judged(*press)) continue;
                 INFO("chord " << i << " " << rule);
                 const json& aim = press->at("aim_ms");
+                if (rule != "anchor" && held_by_step(*press)) {
+                    CHECK(aim.is_null());
+                    CHECK(band_of(*press).from_ms >= window.from_ms);
+                    CHECK(band_of(*press).to_ms <= window.to_ms);
+                    continue;
+                }
                 REQUIRE_FALSE(aim.is_null());
                 const double judged = ms + aim.get<double>();
                 const Band b = band_of(*press);
@@ -931,7 +959,7 @@ TEST_CASE("schedule from engine: plain, anchor and needs_no_timing presses keep 
                 if (rule == "anchor") {
                     ++anchors;
                     REQUIRE(f.anchor_of.count(i) > 0);
-                    CHECK(b.from_ms == b.to_ms);
+                    CHECK(b.from_ms == press->at("earliest_ms").get<double>());
                     CHECK(judged == judge_at(b.from_ms));
                     continue;
                 }
@@ -1109,10 +1137,10 @@ TEST_CASE("schedule from engine: a skip_fill pad avoids a later chord whose wind
         act.skipped_fill_ticks = {3000};
         act.skipped_fill_e_offsets = {figure_ms};
         const ReplayResult replay = replay_path(song, {});
-        const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kMargin);
+        const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
         INFO(line);
         REQUIRE(line.empty());
-        const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+        const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
         const std::vector<const json*> skip = chord_presses_under(s, 4, "skip_fill");
         REQUIRE(skip.size() == 1);
         return skip[0]->at("pad").get<uint32_t>();
@@ -1185,10 +1213,10 @@ TEST_CASE("schedule from engine: a skip_fill pad avoids an earlier chord whose p
     act.skipped_fill_e_offsets = {figure_ms};
     const core::Rules rules = rules_with(core::SqOutRule::FirstNote);
     const ReplayResult replay = replay_path(song, {});
-    const std::string line = stop_line(song, {&act}, replay, rules, kMargin);
+    const std::string line = stop_line(song, {&act}, replay, rules, kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+    const json s = schedule::schedule_json(song, {&act}, replay, rules, kTestFillRule, kMargin);
     const ChordTimes chords = chord_times(song);
     const double fill_ms = replay.chords[5].ms;
 
@@ -1232,7 +1260,7 @@ TEST_CASE("schedule from engine: a skipped fill with no free pad stops naming th
     const ChordTimes chords = chord_times(song);
     REQUIRE(first_judge_ms(replay.chords[5].ms, chords.sides_ms[5]) <= replay.chords[4].ms);
     REQUIRE(first_judge_ms(replay.chords[6].ms, chords.sides_ms[6]) <= replay.chords[4].ms);
-    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 4 is a skipped fill"));
@@ -1253,7 +1281,7 @@ TEST_CASE("schedule from engine: a skipped fill whose window overlaps another ac
     const ReplayResult replay = replay_path(song, {});
     const ChordTimes chords = chord_times(song);
     REQUIRE(first_judge_ms(replay.chords[5].ms, chords.sides_ms[5]) <= last_judge_ms(replay.chords[4].ms, chords.sides_ms[4]));
-    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 4 is a skipped fill"));
@@ -1262,15 +1290,17 @@ TEST_CASE("schedule from engine: a skipped fill whose window overlaps another ac
 
 // ---- nothing is walked, on a chart the test writes -------------------------
 
-TEST_CASE("schedule from engine: a same-pad stream before an end note keeps its chart times") {
+TEST_CASE("schedule from engine: a same-pad stream before an end note aims on its chart times or goes at its front") {
     // A Red stream (ticks 2960 to 2992, 8 ticks apart) runs up to a Red chord
     // on the activation's end at tick 3000, all on one pad. The end chord is
     // paid inside on its end, so its owner's band is end_band at that end and
     // its chart time is that band's last point: it has no aim, and its
-    // written range ends the margin before the end. Nothing moves the stream
-    // for it: every other chord's press aims at its own chart time. Fails if
-    // any stream chord's aim is not its chart time, or if the end chord's
-    // range reaches the end itself.
+    // written range ends the margin before the end. A stream press that must
+    // go down before a later one by the same edge ("latest_steps" below 0)
+    // has no aim and goes at its front; every other press aims at its own
+    // chart time. Fails if a stream press keeps an aim with steps on its
+    // latest, if any other aim is not its chart time, if no stream press is
+    // held that way, or if the end chord's range reaches the end itself.
     const Song song = plain_song({0, 768, 1536, 2304, 2960, 2968, 2976, 2984, 2992, 3000, 3840});
     const Activation act = activation_at(song, 768, {{768, 3000, SpEndKind::Activation}});
     ReplayWindow w;
@@ -1279,12 +1309,12 @@ TEST_CASE("schedule from engine: a same-pad stream before an end note keeps its 
     const ReplayResult replay = replay_path(song, {w});
     REQUIRE(replay.chords.size() == 11);
     REQUIRE_FALSE(replay.chords[9].paid_by.empty());
-    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json out = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+    const json out = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     const double end_ms = song.timecode(3000).ms();
-    int stream = 0;
+    int stream = 0, held = 0;
     bool end_pressed = false;
     for (const json& p : out.at("presses")) {
         const size_t i = p.at("chord").get<size_t>();
@@ -1295,27 +1325,34 @@ TEST_CASE("schedule from engine: a same-pad stream before an end note keeps its 
             CHECK(p.at("band").at("to_ms").get<double>() == end_ms - out.at("margin_ms").get<double>());
             continue;
         }
+        if (i >= 4) ++stream;
+        if (held_by_step(p)) {
+            ++held;
+            CHECK(p.at("aim_ms").is_null());
+            continue;
+        }
         REQUIRE_FALSE(p.at("aim_ms").is_null());
         CHECK(p.at("aim_ms").get<double>() == 0.0);
-        if (i >= 4) ++stream;
     }
     CHECK(end_pressed);
     CHECK(stream == 6);  // chords 4 to 8 and the one after the end, chord 10
+    CHECK(held > 0);     // the stream's line behind the end chord
 }
 
 // ---- the margin on one pad, on charts the test writes ----------------------
 
-TEST_CASE("schedule from engine: two same-pad presses within the margin of one end share its margin point, the later just after") {
+TEST_CASE("schedule from engine: two same-pad presses within the margin of one end go from their fronts, neither on the margin point") {
     // The shape of a real pair (two Red chords both judged by one end, both
     // closer to it than the margin), at 480 ticks a beat so the two fit
     // inside the margin: Red at ticks 7196 and 7198, the activation's end at
-    // tick 7200 (a Yellow chord). Both are kept the margin before the end, and
-    // on one pad the earlier must be judged before the later, so both aim at
-    // the margin before the end, the earlier just before the later: the file's
-    // "presses_at_one_point" names chord 5 after chord 4. Fails if either
-    // loses its aim, if an aim is later than the margin before the end, if
-    // the list leaves the pair out, or if the guard, reading that list as
-    // just after, finds the pad out of order.
+    // tick 7200 (a Yellow chord). Both ranges end the margin before the end.
+    // The later's chord time is past its range, so it has no aim; the earlier
+    // must go down before the later by that same edge, so its latest carries
+    // a step and it has no aim either. Each goes on the first read inside its
+    // range, the earlier placed no later than the later. Fails if either is
+    // aimed (onto the margin point, where a pair stacks), if a range reaches
+    // past the margin before the end, or if the earlier is placed after the
+    // later.
     const double m = kMargin;
     Song song(480);  // 120 BPM, 1.042 ms a tick
     song.bpm_changes[0] = 120.0;
@@ -1333,11 +1370,10 @@ TEST_CASE("schedule from engine: two same-pad presses within the margin of one e
     w.act_tick = 1920;
     w.deact_tick = 7200;
     const ReplayResult replay = replay_path(song, {w});
-    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
-    const ChordTimes chords = chord_times(song);
+    const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     const double end_ms = song.timecode(7200).ms();
     const std::vector<const json*> earlier = chord_presses_under(s, 4, "sp_end");
     const std::vector<const json*> later = chord_presses_under(s, 5, "sp_end");
@@ -1352,49 +1388,45 @@ TEST_CASE("schedule from engine: two same-pad presses within the margin of one e
     REQUIRE(end_ms - replay.chords[4].ms < m);
     REQUIRE(end_ms - replay.chords[5].ms < m);
 
-    REQUIRE_FALSE(later[0]->at("aim_ms").is_null());
-    REQUIRE_FALSE(earlier[0]->at("aim_ms").is_null());
-    CHECK(replay.chords[5].ms + later[0]->at("aim_ms").get<double>() == judge_at(end_ms - m));
-    CHECK(replay.chords[4].ms + earlier[0]->at("aim_ms").get<double>() == judge_at(end_ms - m));
+    CHECK(later[0]->at("aim_ms").is_null());
+    CHECK(earlier[0]->at("aim_ms").is_null());
+    CHECK(earlier[0]->at("latest_steps").get<int>() < 0);
     CHECK(earlier[0]->at("latest_ms").get<double>() <= end_ms - m);
-    bool listed = false;
-    for (const json& e : s.at("presses_at_one_point"))
-        listed = listed || (e.at("chord").get<int>() == 5 && e.at("after_chord").get<int>() == 4);
-    CHECK(listed);
-    CHECK_FALSE(pad_order_failure(s, chords).has_value());
+    CHECK(later[0]->at("latest_ms").get<double>() <= end_ms - m);
+    CHECK(placed_at(*earlier[0], replay.chords[4].ms) <= placed_at(*later[0], replay.chords[5].ms));
 }
 
-TEST_CASE("schedule from engine: a press after a late gem on its pad is held behind it and keeps an aim") {
-    // The shape of a real pair (late_gem_before_a_kick): chord 4's late gem
-    // aims after chord 5's time, on the same pad. On one pad presses go in
-    // chart order, so the solver holds chord 5 behind the late gem: its
-    // earliest point is no earlier than the late gem's, it keeps an aim, it is
-    // judged no earlier than the late gem, and when the two share one time
-    // the file's "presses_at_one_point" names chord 5 after chord 4. Fails if
-    // either press loses its aim, if chord 5 is judged before the late gem,
-    // or if the guard, reading that list as just after, finds the pad out of
-    // order.
+TEST_CASE("schedule from engine: a press after a late gem on its pad is held behind it") {
+    // The shape of a real pair (late_gem_before_a_kick): chord 4's late gem's
+    // range starts after chord 5's time, on the same pad. On one pad presses
+    // go in chart order, so the solver holds chord 5 behind the late gem: its
+    // earliest point is no earlier than the late gem's, it is placed (at its
+    // aim, or its range's first point with none) no earlier than the late
+    // gem, and when the two share one time the file's
+    // "presses_at_one_point" names chord 5 after chord 4. Fails if chord 5 is
+    // placed before the late gem, if the list leaves out a pair placed at one
+    // time, or if the guard, reading that list as just after, finds the pad
+    // out of order.
     const WrittenPath w = late_gem_before_a_kick();
     const Song& song = w.song;
     const Activation& act = w.act;
     const core::Rules& rules = w.rules;
     const ReplayResult replay = replay_path(song, {});
-    const std::string line = stop_line(song, {&act}, replay, rules, kMargin);
+    const std::string line = stop_line(song, {&act}, replay, rules, kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+    const json s = schedule::schedule_json(song, {&act}, replay, rules, kTestFillRule, kMargin);
     const ChordTimes chords = chord_times(song);
     const std::vector<const json*> late = chord_presses_under(s, 4, "squeeze_out_late");
     const std::vector<const json*> plain = chord_presses_under(s, 5, "plain");
     REQUIRE(late.size() == 1);
     REQUIRE(plain.size() == 1);
-    REQUIRE_FALSE(late[0]->at("aim_ms").is_null());
-    // The case's premise: the late gem is judged at or after chord 5's time.
-    REQUIRE(replay.chords[4].ms + late[0]->at("aim_ms").get<double>() >= replay.chords[5].ms);
+    // The case's premise: the late gem's range starts at or after chord 5's
+    // time.
+    REQUIRE(late[0]->at("earliest_ms").get<double>() >= replay.chords[5].ms);
 
-    REQUIRE_FALSE(plain[0]->at("aim_ms").is_null());
-    const double late_judged = replay.chords[4].ms + late[0]->at("aim_ms").get<double>();
-    const double plain_judged = replay.chords[5].ms + plain[0]->at("aim_ms").get<double>();
+    const double late_judged = placed_at(*late[0], replay.chords[4].ms);
+    const double plain_judged = placed_at(*plain[0], replay.chords[5].ms);
     CHECK(plain[0]->at("earliest_ms").get<double>() >= late[0]->at("earliest_ms").get<double>());
     CHECK(plain_judged >= late_judged);
     CHECK(band_of(*plain[0]).to_ms <= last_judge_ms(replay.chords[5].ms, chords.sides_ms[5]));
@@ -1439,10 +1471,10 @@ TEST_CASE("schedule from engine: an end-judged press on its end goes from the ma
         act.sqout_tick = 3072;
         REQUIRE_FALSE(act.sqinouts[0].needs_no_timing());
         const ReplayResult replay = replay_path(song, {});
-        const std::string line = stop_line(song, {&act}, replay, rules, kMargin);
+        const std::string line = stop_line(song, {&act}, replay, rules, kTestFillRule, kMargin);
         INFO(line);
         REQUIRE(line.empty());
-        const json s = schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+        const json s = schedule::schedule_json(song, {&act}, replay, rules, kTestFillRule, kMargin);
         const ChordTimes chords = chord_times(song);
         const std::vector<const json*> inside = chord_presses_under(s, static_cast<int>(sq), "squeeze_out_inside");
         REQUIRE(inside.size() == 1);
@@ -1476,12 +1508,12 @@ TEST_CASE("schedule from engine: a Red press just before an anchor judged before
     // Chord 2 (Red, tick 1535) sits one tick before chord 3 (Red, tick 1536),
     // the clamp that leads chord 4's squeeze-out early, so the engine's anchor
     // judge time for chord 3 falls before chord 2's time. On the Red pad the
-    // two go in chart order, so the solver holds chord 2 no later than the
-    // anchor's point. Chord 2 has time there: the schedule writes a file that
-    // aims chord 2 no later than the anchor, and the Red pad passes the guard
-    // read with "presses_at_one_point" as just after. Fails if the schedule
-    // stops, if the file leaves chord 2 or the anchor with no aim, if it puts
-    // chord 2 after the anchor on the Red pad, or if any pad fails the guard.
+    // two go in chart order, so the solver holds chord 2 a step before the
+    // anchor's point: its latest carries a step, so it has no aim and goes at
+    // its range's first point, no later than the anchor, and the Red pad
+    // passes the guard read with "presses_at_one_point" as just after. Fails
+    // if the schedule stops, if the anchor has no aim, if chord 2 keeps an aim
+    // or is placed after the anchor, or if any pad fails the guard.
     Song song = plain_song({0, 768, 1535, 1536, 3072, 3840});
     song.sequence[4].chord.add_note(NoteColor::Kick);
     Activation act =
@@ -1499,7 +1531,7 @@ TEST_CASE("schedule from engine: a Red press just before an anchor judged before
     REQUIRE(t.anchor_judge_ms <= replay.chords[2].ms);  // the engine's own anchor time, before chord 2
     json s;
     try {
-        s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+        s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     } catch (const schedule::NoFitStop& e) {
         FAIL(e.what());
     }
@@ -1507,10 +1539,11 @@ TEST_CASE("schedule from engine: a Red press just before an anchor judged before
     const std::vector<const json*> anchor = chord_presses_under(s, 3, "anchor");
     REQUIRE(red.size() == 1);
     REQUIRE(anchor.size() == 1);
-    REQUIRE_FALSE(red[0]->at("aim_ms").is_null());
     REQUIRE_FALSE(anchor[0]->at("aim_ms").is_null());
-    CHECK(replay.chords[2].ms + red[0]->at("aim_ms").get<double>() <=
-          replay.chords[3].ms + anchor[0]->at("aim_ms").get<double>());
+    CHECK(red[0]->at("latest_steps").get<int>() < 0);
+    CHECK(red[0]->at("aim_ms").is_null());
+    CHECK(red[0]->at("latest_ms").get<double>() <= replay.chords[3].ms + anchor[0]->at("aim_ms").get<double>());
+    CHECK(placed_at(*red[0], replay.chords[2].ms) <= replay.chords[3].ms + anchor[0]->at("aim_ms").get<double>());
     CHECK_FALSE(pad_order_failure(s, chords).has_value());
 }
 
@@ -1554,7 +1587,7 @@ TEST_CASE("schedule from engine: an end-judged press whose end the anchor's span
 
     json s;
     try {
-        s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+        s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     } catch (const schedule::NoFitStop& e) {
         FAIL(e.what());
     }
@@ -1620,7 +1653,7 @@ TEST_CASE("schedule from engine: a late gem less than the margin before its wind
     // window's back edge as its latest.
     std::optional<schedule::NoFitStop> stop;
     try {
-        (void)schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+        (void)schedule::schedule_json(song, {&act}, replay, rules, kTestFillRule, kMargin);
     } catch (const schedule::NoFitStop& e) {
         stop = e;
     }
@@ -1650,7 +1683,7 @@ TEST_CASE("schedule from engine: two squeezes on one anchor stop the schedule na
     REQUIRE_FALSE(act.sqinouts[1].needs_no_timing());
     REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(768));
     REQUIRE(act.squeeze_anchor_tick(1) == std::optional<int64_t>(768));
-    const std::string line = stop_line(song, {&act}, replay_path(song, {}), core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&act}, replay_path(song, {}), core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "anchor chord 1 leads two squeezes"));
@@ -1694,7 +1727,7 @@ TEST_CASE("schedule from engine: an anchor that is also an end stops naming the 
     act.sqout_tick = 3072;
     REQUIRE(act.squeeze_anchor_tick(0) == std::optional<int64_t>(1536));
     REQUIRE(early.deact_tick() == std::optional<int64_t>(1536));
-    const std::string line = stop_line(song, {&early, &act}, replay_path(song, {}), core::default_rules(), kMargin);
+    const std::string line = stop_line(song, {&early, &act}, replay_path(song, {}), core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "chord 2 leads a squeeze and is also a squeeze or an end"));
@@ -1737,7 +1770,7 @@ TEST_CASE("schedule from engine: a chord paid inside after an end a lead moved e
     REQUIRE(replay.chords[4].ms > moved_end);
     REQUIRE(last_judge_ms(replay.chords[4].ms, chords.sides_ms[4]) > moved_end);
 
-    const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kMargin);
+    const json s = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule, kMargin);
     std::vector<json> chord4;
     for (const json& p : s["presses"])
         if (p["chord"].get<int>() == 4) chord4.push_back(p);
@@ -1798,7 +1831,7 @@ TEST_CASE("schedule from engine: feasible is the engine row's is_short for every
         }
         REQUIRE(first_short.has_value());
 
-        const std::string line = stop_line(song, acts, pr.result, cfg.rules, kMargin);
+        const std::string line = stop_line(song, acts, pr.result, cfg.rules, fill_rule_for(cfg.legacy_fills), kMargin);
         INFO(line);
         REQUIRE_FALSE(line.empty());
         CHECK(says(line, "Hydra marks it not feasible"));
@@ -1840,7 +1873,7 @@ TEST_CASE("schedule from engine: a squeeze Hydra marks not feasible stops the sc
     }
     REQUIRE_FALSE(short_squeezes.empty());
 
-    const std::string line = stop_line(song, acts, pr.result, cfg.rules, kMargin);
+    const std::string line = stop_line(song, acts, pr.result, cfg.rules, fill_rule_for(cfg.legacy_fills), kMargin);
     INFO(line);
     REQUIRE_FALSE(line.empty());
     CHECK(says(line, "Hydra marks it not feasible"));
@@ -1928,10 +1961,10 @@ TEST_CASE("schedule from engine: a kick forced inside before a late squeeze-in i
     REQUIRE_FALSE(c.replay.chords[4].paid_by.empty());
     REQUIRE(c.replay.chords[6].paid_by.empty());
 
-    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     const json& row = s.at("activations").at(0).at("squeezes").at(0);
     REQUIRE(row.at("anchor_judge_ms").is_number());
     const double off = row.at("anchor_judge_ms").get<double>() - c.replay.chords[1].ms;
@@ -2014,10 +2047,10 @@ TEST_CASE("schedule from engine: a chord Star Power pays only for its forced gem
                                                 core::default_rules().backend_leeway_ms));
     CHECK(c.replay.chords[4].paid_by[0].forced_notes == std::vector<size_t>{kick});
 
-    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     const json& row = s.at("activations").at(0).at("squeezes").at(0);
     REQUIRE(row.at("anchor_judge_ms").is_number());
     const double off = row.at("anchor_judge_ms").get<double>() - c.replay.chords[1].ms;
@@ -2075,7 +2108,7 @@ TEST_CASE("schedule from engine: an anchor whose own presses fit gets a span whi
     std::vector<int> named;
     std::string what;
     try {
-        (void)schedule::schedule_json(c.song, {&c.act, &act2}, c.replay, core::default_rules(), kMargin, {},
+        (void)schedule::schedule_json(c.song, {&c.act, &act2}, c.replay, core::default_rules(), kTestFillRule, kMargin, {},
                                       &progress);
     } catch (const schedule::NoFitStop& e) {
         stopped = true;
@@ -2115,10 +2148,10 @@ TEST_CASE("schedule from engine: an anchor gives way to a chord paid outside who
     const double split_off = t.anchor_judge_ms - c.replay.chords[1].ms;
     REQUIRE(step_end(c.act, 1, split_off, c.song) > last_judge_ms(c.replay.chords[5].ms, chords.sides_ms[5]));
 
-    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const std::string line = stop_line(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kMargin);
+    const json s = schedule::schedule_json(c.song, {&c.act}, c.replay, core::default_rules(), kTestFillRule, kMargin);
     const json& row = s.at("activations").at(0).at("squeezes").at(0);
     REQUIRE(row.at("anchor_judge_ms").is_number());
     CHECK(row.at("anchor_judge_ms").get<double>() < t.anchor_judge_ms);
@@ -2204,7 +2237,7 @@ TEST_CASE("schedule from engine: the times an anchor can be judged at form one r
                     const double at = own.from_ms + (own.to_ms - own.from_ms) * step / kSteps;
                     bool fit = true;
                     try {
-                        (void)schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, kMargin,
+                        (void)schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, fill_rule_for(all.cfg.legacy_fills), kMargin,
                                                       schedule::AnchorTimes{{anchor, at}});
                     } catch (const schedule::NoFitStop&) {
                         fit = false;
@@ -2244,7 +2277,7 @@ TEST_CASE("schedule from engine: the span search rebuilding only what an anchor 
                    bool full) {
         Outcome out;
         try {
-            out.file = schedule::schedule_json(song, acts, replay, cfg.rules, kMargin, {}, nullptr, full);
+            out.file = schedule::schedule_json(song, acts, replay, cfg.rules, fill_rule_for(cfg.legacy_fills), kMargin, {}, nullptr, full);
         } catch (const schedule::NoFitStop& e) {
             out.no_fit = true;
             out.stop = e.what();
@@ -2331,10 +2364,10 @@ TEST_CASE("schedule from engine: an activation chord that anchors a squeeze-out 
     REQUIRE(step_end(act, 0, first_judge_ms(ms1, chords.sides_ms[1]) - ms1, song) < back1);
 
     const core::Rules rules = rules_with(core::SqOutRule::FirstNote);
-    const std::string line = stop_line(song, {&act}, replay, rules, kMargin);
+    const std::string line = stop_line(song, {&act}, replay, rules, kTestFillRule, kMargin);
     INFO(line);
     REQUIRE(line.empty());
-    const json s = schedule::schedule_json(song, {&act}, replay, rules, kMargin);
+    const json s = schedule::schedule_json(song, {&act}, replay, rules, kTestFillRule, kMargin);
     const json& row = s.at("activations").at(0).at("squeezes").at(0);
     REQUIRE(row.at("anchor_span").is_object());
     REQUIRE(row.at("anchor_judge_ms").is_number());
@@ -2373,5 +2406,833 @@ TEST_CASE("schedule from engine: an activation chord that anchors a squeeze-out 
         REQUIRE(p.at("earliest_ms").is_number());
         REQUIRE(p.at("latest_ms").is_number());
         CHECK(p.at("earliest_ms").get<double>() <= p.at("latest_ms").get<double>());
+    }
+}
+
+// ---- the aim read against the solved range ---------------------------------
+
+TEST_CASE("schedule from engine: no press but an anchor is aimed anywhere but its chord's time or its range's front") {
+    // On every corpus path. For each solved press that is not an anchor: it
+    // has no aim, or its aim is its chord's time, or the first point of its
+    // solved range; where the range is wider than a point, the aim is never
+    // its last point; every aim lies inside "earliest_ms" to "latest_ms"; a
+    // press whose "latest_steps" is below 0 has no aim; and a press whose
+    // "latest_steps" is 0 and whose chord's time is inside its range (before
+    // its last point) aims on that time. Fails if a press is moved down to its
+    // latest, if a gap in ms is added to an aim (a spaced aim is none of the
+    // three), if an aim leaves its range, if a press with steps on its latest
+    // keeps an aim, or if a press nothing must follow drops an aim on time.
+    // Fails by name when the corpus holds none of the counted kinds.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int on_time = 0, at_front = 0, held = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        std::map<int, double> ms_of;  // chord index -> its time
+        for (const json& row : cs.schedule.at("chords")) ms_of[row.at("index").get<int>()] = row.at("ms").get<double>();
+        for (const json& p : cs.schedule.at("presses")) {
+            if (p.at("rule") == "anchor" || p.at("latest_steps").is_null()) continue;
+            const double ms = ms_of.at(p.at("chord").get<int>());
+            const double from = p.at("earliest_ms").get<double>();
+            const double to = p.at("latest_ms").get<double>();
+            INFO("chord " << p.at("chord").get<int>() << " " << p.at("rule").get<std::string>());
+            if (held_by_step(p)) {
+                ++held;
+                CHECK(p.at("aim_ms").is_null());
+                continue;
+            }
+            if (ms >= from && ms < to) {
+                REQUIRE_FALSE(p.at("aim_ms").is_null());
+                CHECK(p.at("aim_ms").get<double>() == 0.0);
+            }
+            if (p.at("aim_ms").is_null()) continue;
+            const double judged = ms + p.at("aim_ms").get<double>();
+            CHECK(judged >= from);
+            CHECK(judged <= to);
+            const bool time = p.at("aim_ms").get<double>() == 0.0;
+            const bool front = judged == judge_at(from);
+            CHECK((time || front));
+            (time ? on_time : at_front) += 1;
+            if (to > from) CHECK(judged != to);
+        }
+    }
+    CHECK_MESSAGE(on_time > 0, "no corpus press aims on its chord's time");
+    CHECK_MESSAGE(at_front > 0, "no corpus press aims at its range's front");
+    CHECK_MESSAGE(held > 0, "no corpus press has steps on its latest");
+}
+
+namespace {
+
+// The written chart "dense Red line": at 480 ticks a beat (1.042 ms a tick),
+// Red at ticks 0, 1920, 3840 and 5760, a Red stream two ticks apart from
+// tick 7184 to tick 7198, a Red chord on the activation's end at tick 7200,
+// and Red at tick 9600. The activation runs from tick 1920 to that end. Every
+// stream chord's window reaches past the end, so each is judged by it, and
+// on the one pad each must go down before the next: the presses share one
+// edge, and all but the last must be followed before it.
+struct DenseLine {
+    Song song;
+    Activation act;
+};
+
+DenseLine dense_red_line() {
+    DenseLine d{Song(480), Activation{}};
+    d.song.bpm_changes[0] = 120.0;
+    d.song.build_timing();
+    for (int64_t tick : {int64_t{0}, int64_t{1920}, int64_t{3840}, int64_t{5760}, int64_t{7184}, int64_t{7186},
+                         int64_t{7188}, int64_t{7190}, int64_t{7192}, int64_t{7194}, int64_t{7196}, int64_t{7198},
+                         int64_t{7200}, int64_t{9600}}) {
+        SongTimestamp ts;
+        ts.timecode = d.song.timecode(tick);
+        ts.chord.add_note(NoteColor::Red);
+        d.song.sequence.push_back(ts);
+    }
+    d.act = activation_at(d.song, 1920, {{1920, 7200, SpEndKind::Activation}});
+    return d;
+}
+
+// The pads (lane_bit) of the press row `p`'s gems, read from chord place `i`.
+std::vector<uint32_t> pads_of(const json& p, const ChordTimes& chords, size_t i) {
+    const Chord::NoteList notes = chords.chords[i].note_list(true);
+    std::vector<uint32_t> out;
+    for (size_t g : p.at("gems").get<std::vector<size_t>>()) out.push_back(lane_bit(notes[g]));
+    return out;
+}
+
+// The read-grid model of the kit over the file `s`: each press the solver
+// placed, in file order, wants its aim, or its earliest when it has none
+// (placed_at); `on_time`, when set, wants its chord's time instead. It goes
+// on the first point of the grid `anchor` + k * `step` at or after what it
+// wants, and on a point after the last press on any of its pads. The answer
+// is each press row's grid time.
+std::map<const json*, double> read_grid(const json& s, const ChordTimes& chords, double anchor, double step,
+                                        const json* on_time = nullptr) {
+    std::map<int, size_t> place_of;  // chord index -> place
+    for (size_t k = 0; k < s.at("chords").size(); ++k) place_of[s.at("chords")[k].at("index").get<int>()] = k;
+    std::map<uint32_t, int64_t> last_point;  // pad -> the grid point of its last press
+    std::map<const json*, double> out;
+    for (const json& p : s.at("presses")) {
+        if (p.at("latest_steps").is_null()) continue;
+        const size_t i = place_of.at(p.at("chord").get<int>());
+        const double chord_ms = s.at("chords")[i].at("ms").get<double>();
+        const double want = &p == on_time ? chord_ms : placed_at(p, chord_ms);
+        auto at = [&](int64_t k) { return anchor + static_cast<double>(k) * step; };
+        int64_t k = static_cast<int64_t>(std::ceil((want - anchor) / step));
+        while (at(k - 1) >= want) --k;
+        while (at(k) < want) ++k;
+        const std::vector<uint32_t> pads = pads_of(p, chords, i);
+        for (uint32_t pad : pads)
+            if (const auto l = last_point.find(pad); l != last_point.end()) k = std::max(k, l->second + 1);
+        for (uint32_t pad : pads) last_point[pad] = k;
+        out[&p] = at(k);
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("schedule from engine: a line of presses judged by one edge goes from the front, and every press lands by its latest") {
+    // On the written chart "dense Red line" (dense_red_line). The line is
+    // found in the file: the presses on one pad whose solved ranges end at
+    // one "latest_ms", the longest such set that holds a press with
+    // "latest_steps" below 0. Every press that is not an anchor and has
+    // steps on its latest has no aim. Then the read-grid model (read_grid)
+    // runs with a grid step just wider than the narrowest range of the line
+    // divided by the line's length, so the line needs several reads, and the
+    // grid starts at the line head's earliest: no press of the line lands
+    // past its "latest_ms". The same model with the head aimed at its chord's
+    // time lands some press of the line late, which is what the file must
+    // not do. Fails if no line is found, if a press with steps on its latest
+    // keeps an aim, if a press of the line lands past its latest, or if the
+    // head keeping its chord's time would not land the line late (the chart
+    // would then not tell the two rules apart).
+    const DenseLine d = dense_red_line();
+    ReplayWindow w;
+    w.act_tick = 1920;
+    w.deact_tick = 7200;
+    const ReplayResult replay = replay_path(d.song, {w});
+    const std::string stop = stop_line(d.song, {&d.act}, replay, core::default_rules(), kTestFillRule, kMargin);
+    INFO(stop);
+    REQUIRE(stop.empty());
+    const json s = schedule::schedule_json(d.song, {&d.act}, replay, core::default_rules(), kTestFillRule, kMargin);
+    const ChordTimes chords = chord_times(d.song);
+    std::map<int, size_t> place_of;
+    for (size_t k = 0; k < s.at("chords").size(); ++k) place_of[s.at("chords")[k].at("index").get<int>()] = k;
+
+    std::map<std::pair<uint32_t, double>, std::vector<const json*>> lines;  // (pad, latest_ms) -> presses
+    for (const json& p : s.at("presses")) {
+        if (p.at("latest_steps").is_null()) continue;
+        if (p.at("rule") != "anchor" && held_by_step(p)) {
+            INFO("chord " << p.at("chord").get<int>());
+            CHECK(p.at("aim_ms").is_null());
+        }
+        for (uint32_t pad : pads_of(p, chords, place_of.at(p.at("chord").get<int>())))
+            lines[{pad, p.at("latest_ms").get<double>()}].push_back(&p);
+    }
+    const std::vector<const json*>* line = nullptr;
+    for (const auto& [key, presses] : lines) {
+        const bool held = std::any_of(presses.begin(), presses.end(), [](const json* p) { return held_by_step(*p); });
+        if (held && (!line || presses.size() > line->size())) line = &presses;
+    }
+    REQUIRE_MESSAGE(line != nullptr, "the dense Red line chart has no line of presses judged by one edge");
+    REQUIRE(line->size() >= 3);
+    const json& head = *line->front();
+    INFO("the line's head is chord " << head.at("chord").get<int>() << ", " << line->size() << " presses long");
+
+    double narrowest = std::numeric_limits<double>::infinity();
+    for (const json* p : *line)
+        narrowest = std::min(narrowest, p->at("latest_ms").get<double>() - p->at("earliest_ms").get<double>());
+    REQUIRE(narrowest > 0.0);
+    const double step = std::nextafter(narrowest / static_cast<double>(line->size()),
+                                       std::numeric_limits<double>::infinity());
+    const double anchor = head.at("earliest_ms").get<double>();
+
+    const std::map<const json*, double> placed = read_grid(s, chords, anchor, step);
+    for (const json* p : *line) {
+        INFO("chord " << p->at("chord").get<int>() << " group " << p->at("group").get<size_t>());
+        CHECK(placed.at(p) <= p->at("latest_ms").get<double>());
+    }
+
+    // The head's chord time is inside its range, so the rule that gives no
+    // aim to a press with steps on its latest is what keeps it off that time.
+    const double head_ms = s.at("chords")[place_of.at(head.at("chord").get<int>())].at("ms").get<double>();
+    REQUIRE(head_ms >= head.at("earliest_ms").get<double>());
+    REQUIRE(head_ms < head.at("latest_ms").get<double>());
+    const std::map<const json*, double> on_time = read_grid(s, chords, anchor, step, &head);
+    const bool late = std::any_of(line->begin(), line->end(), [&](const json* p) {
+        return on_time.at(p) > p->at("latest_ms").get<double>();
+    });
+    CHECK_MESSAGE(late, "the head aimed at its chord's time lands no press of the line late");
+}
+
+TEST_CASE("schedule from engine: every press row's steps are the solver's own for the input the schedule solved") {
+    // On the written chart "dense Red line" (dense_red_line), on
+    // late_gem_before_a_kick, and on every stored path of every testdata/input
+    // chart (corpus_schedules). schedule_json hands out the input of its one
+    // solve (schedule::SolveInput); solve_press_ranges called again on it
+    // gives each press's earliest and latest, and the press row it names
+    // ("chord", "group") writes those ms and those steps. Every row the solver
+    // placed is named once. Fails if a row's "earliest_steps" or
+    // "latest_steps" is not the solver's, if its ms differ, or if a row with
+    // steps has no press in the input.
+    auto check = [](const json& s, const schedule::SolveInput& in) {
+        REQUIRE(in.presses.size() == in.rows.size());
+        const PressSolution again = solve_press_ranges(in.chords, in.presses);
+        REQUIRE(again.presses.size() == in.presses.size());
+        std::map<std::pair<int, size_t>, const json*> row_of;
+        size_t with_steps = 0;
+        for (const json& p : s.at("presses")) {
+            if (p.at("latest_steps").is_null()) continue;
+            ++with_steps;
+            row_of[{p.at("chord").get<int>(), p.at("group").get<size_t>()}] = &p;
+        }
+        CHECK(with_steps == in.presses.size());
+        for (size_t r = 0; r < in.rows.size(); ++r) {
+            INFO("chord " << in.rows[r].first << " group " << in.rows[r].second);
+            const auto row = row_of.find(in.rows[r]);
+            REQUIRE(row != row_of.end());
+            const json& p = *row->second;
+            CHECK(p.at("earliest_steps").get<int>() == again.presses[r].earliest.steps);
+            CHECK(p.at("latest_steps").get<int>() == again.presses[r].latest.steps);
+            CHECK(p.at("earliest_ms").get<double>() == again.presses[r].earliest.ms);
+            CHECK(p.at("latest_ms").get<double>() == again.presses[r].latest.ms);
+        }
+    };
+    {
+        INFO("dense Red line");
+        const DenseLine d = dense_red_line();
+        ReplayWindow w;
+        w.act_tick = 1920;
+        w.deact_tick = 7200;
+        const ReplayResult replay = replay_path(d.song, {w});
+        schedule::SolveInput in;
+        const json s = schedule::schedule_json(d.song, {&d.act}, replay, core::default_rules(), kTestFillRule, kMargin, {}, nullptr,
+                                               false, &in);
+        check(s, in);
+        // The file is the same with or without the input handed out.
+        CHECK(s.at("presses") == schedule::schedule_json(d.song, {&d.act}, replay, core::default_rules(), kTestFillRule, kMargin)
+                                     .at("presses"));
+    }
+    {
+        INFO("late_gem_before_a_kick");
+        const WrittenPath w = late_gem_before_a_kick();
+        const ReplayResult replay = replay_path(w.song, {});  // as the case "a press after a late gem" replays it
+        const std::string stop = stop_line(w.song, {&w.act}, replay, w.rules, kTestFillRule, kMargin);
+        INFO(stop);
+        REQUIRE(stop.empty());
+        schedule::SolveInput in;
+        const json s = schedule::schedule_json(w.song, {&w.act}, replay, w.rules, kTestFillRule, kMargin, {}, nullptr, false, &in);
+        check(s, in);
+    }
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        schedule::SolveInput in;
+        const json s = schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, fill_rule_for(all.cfg.legacy_fills), kMargin, {},
+                                               nullptr, false, &in);
+        CHECK(s.at("presses") == cs.schedule.at("presses"));
+        check(s, in);
+    }
+}
+
+TEST_CASE("schedule from engine: a press with no aim placed at the time of the press ahead of it is in presses_at_one_point") {
+    // On every stored path of every testdata/input chart (corpus_schedules).
+    // A press with no aim is placed at the first point of its solved range
+    // (placed_at). Where that is the time the press ahead of it is placed at,
+    // on one of its pads or as the group of its chord it follows, the kit
+    // plays it a read after that press, so the file's "presses_at_one_point"
+    // must name it after that press. Fails if such a press is left out, which
+    // is what a list built from aimed presses only does, or if the corpus holds
+    // no such press.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int found = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        const PathFacts f = facts_of(cs);
+        std::map<int, size_t> place_of;  // chord index -> place
+        for (size_t k = 0; k < cs.replay.result.chords.size(); ++k) place_of[cs.replay.result.chords[k].index] = k;
+        std::set<std::tuple<int, size_t, int, size_t>> listed;
+        for (const json& e : cs.schedule.at("presses_at_one_point"))
+            listed.insert({e.at("chord").get<int>(), e.at("group").get<size_t>(), e.at("after_chord").get<int>(),
+                           e.at("after_group").get<size_t>()});
+        auto placed = [&](const json& p) {
+            return placed_at(p, cs.replay.result.chords[place_of.at(p.at("chord").get<int>())].ms);
+        };
+        std::map<uint32_t, const json*> last_on;  // pad -> the last solver-placed press on it
+        std::map<std::pair<int, size_t>, const json*> row_of;  // (chord, group) -> its row
+        for (const json& p : cs.schedule.at("presses")) {
+            if (p.at("latest_steps").is_null()) continue;
+            const int chord = p.at("chord").get<int>();
+            const size_t group = p.at("group").get<size_t>();
+            const std::vector<uint32_t> pads = pads_of(p, f.chords, place_of.at(chord));
+            std::vector<const json*> ahead;
+            for (uint32_t pad : pads)
+                if (const auto l = last_on.find(pad); l != last_on.end()) ahead.push_back(l->second);
+            if (!p.at("follows").is_null())
+                if (const auto g = row_of.find({chord, p.at("follows").get<size_t>()}); g != row_of.end())
+                    ahead.push_back(g->second);
+            if (p.at("aim_ms").is_null())
+                for (const json* b : ahead) {
+                    if (placed(*b) != placed(p)) continue;
+                    ++found;
+                    INFO("chord " << chord << " group " << group << " after chord " << b->at("chord").get<int>());
+                    CHECK(listed.count({chord, group, b->at("chord").get<int>(), b->at("group").get<size_t>()}) > 0);
+                }
+            for (uint32_t pad : pads) last_on[pad] = &p;
+            row_of[{chord, group}] = &p;
+        }
+    }
+    CHECK_MESSAGE(found > 0, "no corpus press with no aim is placed at the time of the press ahead of it");
+}
+
+TEST_CASE("schedule from engine: every early-fill press's range ends the margin before its fill's deadline") {
+    // On every stored path of every testdata/input chart (corpus_schedules).
+    // For each activation whose binding fill must be hit early
+    // (Activation::tightest_fill_is_early), the deadline is its ready chord's
+    // time (Activation::sp_ready_tick) plus Activation::tightest_fill_e_offset,
+    // the owners the schedule reads. Every "early_fill" press of that chord
+    // whose deadline comes before its window's back edge ends no later than
+    // the file's margin before the deadline, aimed or not. Fails if an
+    // early-fill range reaches past that point, if an "early_fill" press sits
+    // on a chord no such activation readies, or if the corpus holds no
+    // early-fill press.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int checked = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        const ChordTimes chords = chord_times(*cs.song);
+        const double m = cs.schedule.at("margin_ms").get<double>();
+        std::map<int, double> deadline_of;  // ready chord index -> its fill's deadline
+        for (const Activation* a : cs.acts) {
+            if (!a->tightest_fill_is_early()) continue;
+            const std::optional<int> ready = chords.at(*a->sp_ready_tick());
+            REQUIRE(ready.has_value());
+            const ReplayChord& c = cs.replay.result.chords[static_cast<size_t>(*ready)];
+            deadline_of[c.index] = c.ms + a->tightest_fill_e_offset();
+        }
+        for (const json& p : cs.schedule.at("presses")) {
+            if (p.at("rule") != "early_fill") continue;
+            const int chord = p.at("chord").get<int>();
+            INFO("chord " << chord);
+            const auto d = deadline_of.find(chord);
+            REQUIRE(d != deadline_of.end());
+            if (!(d->second < p.at("window_to_ms").get<double>())) continue;
+            ++checked;
+            CHECK(p.at("latest_ms").get<double>() <= d->second - m);
+        }
+    }
+    CHECK_MESSAGE(checked > 0, "no corpus early-fill press has a deadline before its window's back edge");
+}
+
+TEST_CASE("schedule from engine: every chord an activation pays goes down after its activating gem, on every pad") {
+    // On every stored path of every testdata/input chart (corpus_schedules).
+    // schedule_json hands out the input of its one solve (schedule::SolveInput),
+    // and solve_press_ranges called again on it gives each press's earliest.
+    // An activation's activating press is the press of its chord ("chord" on
+    // the activation row) that sends the gem on the pad of
+    // Chord::activation_note, the engine's answer to which gem activates.
+    //
+    // First, whether an activation's own chord is in its own "paid_by": every
+    // activation's chord must list it (P24 of the chain-order plan), and the
+    // link skips that chord either way.
+    //
+    // Then, for every chord and every activation its "paid_by" names other
+    // than the activation whose chord it is: every press of the chord the
+    // solver places has an earliest point after the activating press's
+    // earliest, by RangePoint's own order; each press that heads the chord
+    // (no "follows", some gems) follows the activating press in the solver's
+    // input and lists those activations, in "paid_by" order, as its
+    // "after_activations"; every other press lists none. Every press of a
+    // chord no activation pays lists none.
+    //
+    // Fails if the link is missing or reaches only presses that share a pad
+    // with the activation's chord: the corpus must hold a paid chord with no
+    // pad in common with its activation's chord, and the case names the first
+    // it finds. Fails if no such chord is paid by an activation with a timed
+    // squeeze whose span was searched ("anchor_span" set), since that span
+    // search is the second builder of the solver's input; a span search that
+    // read other links than the final solve would leave a corpus path with a
+    // no-fit stop, which report_corpus_failures fails on. Fails if the corpus
+    // has no chord that no activation pays.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int linked = 0;
+    int off_pad = 0;
+    int timed_off_pad = 0;
+    int unpaid = 0;
+    std::string first_off_pad;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        schedule::SolveInput in;
+        const json s = schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, fill_rule_for(all.cfg.legacy_fills), kMargin, {},
+                                               nullptr, false, &in);
+        CHECK(s.at("presses") == cs.schedule.at("presses"));
+        REQUIRE(in.presses.size() == in.rows.size());
+        const PressSolution again = solve_press_ranges(in.chords, in.presses);
+        REQUIRE(again.presses.size() == in.presses.size());
+        std::map<std::pair<int, size_t>, size_t> input_of;  // (chord, group) -> place in the solver's input
+        for (size_t r = 0; r < in.rows.size(); ++r) input_of[in.rows[r]] = r;
+        const json& chords = s.at("chords");
+        std::map<int, std::vector<const json*>> rows_of;  // chord index -> its press rows
+        for (const json& p : s.at("presses")) rows_of[p.at("chord").get<int>()].push_back(&p);
+        auto press_pads = [](const json& chord_row, const json& p) {
+            std::set<uint32_t> out;
+            for (size_t g : p.at("gems").get<std::vector<size_t>>())
+                out.insert(chord_row.at("gems").at(g).at("pad").get<uint32_t>());
+            return out;
+        };
+        auto chord_pads = [](const json& chord_row) {
+            std::set<uint32_t> out;
+            for (const json& g : chord_row.at("gems")) out.insert(g.at("pad").get<uint32_t>());
+            return out;
+        };
+
+        const json& acts = s.at("activations");
+        std::vector<size_t> act_place(acts.size());   // activation -> its chord's place
+        std::vector<size_t> activating(acts.size());  // activation -> its activating press, in the input
+        std::set<size_t> timed_acts;                  // activations with a timed squeeze whose span was searched
+        for (size_t a = 0; a < acts.size(); ++a) {
+            const json& act = acts[a];
+            INFO("activation " << a);
+            REQUIRE(act.at("index").get<size_t>() == a);
+            REQUIRE_FALSE(act.at("chord").is_null());
+            const size_t ap = act.at("chord").get<size_t>();
+            act_place[a] = ap;
+            const json& row = chords.at(ap);
+            const uint32_t pad = lane_bit(cs.song->sequence[ap].chord.activation_note());
+            std::optional<size_t> found;
+            for (const json* p : rows_of[row.at("index").get<int>()])
+                if (!p->at("latest_steps").is_null() && press_pads(row, *p).count(pad) > 0)
+                    found = input_of.at({p->at("chord").get<int>(), p->at("group").get<size_t>()});
+            REQUIRE(found.has_value());
+            activating[a] = *found;
+            bool own_listed = false;
+            for (const json& e : row.at("paid_by"))
+                if (!e.at("activation").is_null() && e.at("activation").get<size_t>() == a) own_listed = true;
+            CHECK_MESSAGE(own_listed, "an activation's own chord is not in its own paid_by");
+            for (const json& q : act.at("squeezes"))
+                if (!q.at("needs_no_timing").get<bool>() && q.contains("anchor_span") && q.at("anchor_span").is_object())
+                    timed_acts.insert(a);
+        }
+
+        for (size_t i = 0; i < chords.size(); ++i) {
+            const json& row = chords[i];
+            const int index = row.at("index").get<int>();
+            INFO("chord " << index);
+            if (row.at("paid_by").empty()) {
+                for (const json* p : rows_of[index]) {
+                    ++unpaid;
+                    CHECK(p->at("after_activations").empty());
+                }
+                continue;
+            }
+            std::vector<size_t> expect;  // the activations other than its own that pay it, in paid_by order
+            for (const json& e : row.at("paid_by")) {
+                REQUIRE_FALSE(e.at("activation").is_null());
+                const size_t a = e.at("activation").get<size_t>();
+                if (act_place.at(a) != i) expect.push_back(a);
+            }
+            for (const json* p : rows_of[index]) {
+                INFO("group " << p->at("group").get<size_t>());
+                const bool head = p->at("follows").is_null() && !p->at("gems").empty();
+                CHECK(p->at("after_activations") == (head ? json(expect) : json::array()));
+                if (p->at("latest_steps").is_null()) continue;
+                const size_t r = input_of.at({index, p->at("group").get<size_t>()});
+                for (size_t a : expect) {
+                    INFO("after activation " << a);
+                    ++linked;
+                    CHECK(again.presses[activating[a]].earliest < again.presses[r].earliest);
+                    if (head)
+                        CHECK(std::count(in.presses[r].follows.begin(), in.presses[r].follows.end(), activating[a]) ==
+                              1);
+                    const std::set<uint32_t> mine = chord_pads(row);
+                    const std::set<uint32_t> theirs = chord_pads(chords.at(act_place[a]));
+                    const bool shares = std::any_of(mine.begin(), mine.end(),
+                                                    [&](uint32_t pad) { return theirs.count(pad) > 0; });
+                    if (shares) continue;
+                    ++off_pad;
+                    if (timed_acts.count(a) > 0) ++timed_off_pad;
+                    if (first_off_pad.empty())
+                        first_off_pad = cs.chart + ": chord " + std::to_string(index) + ", paid by activation " +
+                                        std::to_string(a) + " on chord " +
+                                        std::to_string(chords.at(act_place[a]).at("index").get<int>());
+                }
+            }
+        }
+    }
+    MESSAGE("first paid chord with no pad in common with its activation's chord: " << first_off_pad);
+    CHECK(linked > 0);
+    CHECK_MESSAGE(off_pad > 0, "no corpus chord is paid by an activation whose chord shares none of its pads");
+    CHECK_MESSAGE(timed_off_pad > 0, "no corpus activation with a timed squeeze pays a chord on other pads");
+    CHECK_MESSAGE(unpaid > 0, "every corpus chord is paid by some activation");
+}
+
+// ---- an anchor's band holds the read it is judged on -------------------------
+
+namespace {
+
+// One anchor press of a schedule file: its row, its place in "presses", its
+// chord's place, and its judge time, the one point the solver gave it (its
+// "earliest_ms").
+struct AnchorPress {
+    const json* row = nullptr;
+    size_t at = 0;
+    size_t place = 0;
+    double judge = 0.0;
+};
+
+// Each schedule chord's place by its "index".
+std::map<int, size_t> places_of(const json& s) {
+    std::map<int, size_t> out;
+    for (size_t k = 0; k < s.at("chords").size(); ++k) out[s.at("chords")[k].at("index").get<int>()] = k;
+    return out;
+}
+
+std::vector<AnchorPress> anchor_presses(const json& s) {
+    const std::map<int, size_t> place_of = places_of(s);
+    std::vector<AnchorPress> out;
+    for (size_t x = 0; x < s.at("presses").size(); ++x) {
+        const json& p = s.at("presses")[x];
+        if (p.at("rule") != "anchor") continue;
+        out.push_back({&p, x, place_of.at(p.at("chord").get<int>()), p.at("earliest_ms").get<double>()});
+    }
+    return out;
+}
+
+// The pads (the chord row's gem "pad", lane_bit) of the press row `p`.
+std::set<uint32_t> pads_of(const json& s, const std::map<int, size_t>& place_of, const json& p) {
+    const json& chord = s.at("chords").at(place_of.at(p.at("chord").get<int>()));
+    std::set<uint32_t> out;
+    for (size_t g : p.at("gems").get<std::vector<size_t>>()) out.insert(chord.at("gems").at(g).at("pad").get<uint32_t>());
+    return out;
+}
+
+// The press rows that the press at place `x` of "presses" follows: the group
+// of its chord its row names ("follows"), and on each of its pads the press
+// before it there in file order, which is chart order (the solver's pad
+// order, solve_press_ranges). A press with no gems (skip_fill) is on no pad.
+std::vector<size_t> followed_presses(const json& s, size_t x) {
+    const std::map<int, size_t> place_of = places_of(s);
+    const json& presses = s.at("presses");
+    const json& me = presses.at(x);
+    std::set<size_t> out;
+    if (!me.at("follows").is_null())
+        for (size_t y = 0; y < x; ++y)
+            if (presses[y].at("chord") == me.at("chord") && presses[y].at("group") == me.at("follows")) out.insert(y);
+    for (uint32_t pad : pads_of(s, place_of, me))
+        for (size_t y = x; y-- > 0;)
+            if (pads_of(s, place_of, presses[y]).count(pad) > 0) {
+                out.insert(y);
+                break;
+            }
+    return {out.begin(), out.end()};
+}
+
+}  // namespace
+
+TEST_CASE("schedule from engine: an anchor's band runs from its judge time to the margin after it") {
+    // On every stored path of every testdata/input chart. An anchor is judged
+    // on the first read at or after its judge time, so its band starts on its
+    // one solved point ("earliest_ms" equal to "latest_ms") and ends the
+    // file's margin after it, or at its window's back edge
+    // ("window_to_ms") when that comes first, since no press is judged
+    // outside its own window. At margin 0 (corpus_schedules_at_zero) the band
+    // is that one point. Fails on a one-point band at a margin above 0, on a
+    // band wider than the margin, and when no corpus anchor has its whole
+    // margin inside its window.
+    int whole_margin = 0, at_zero = 0;
+    for (const CorpusSchedules* all : {&corpus_schedules(), &corpus_schedules_at_zero()}) {
+        report_corpus_failures(*all);
+        for (const CorpusSchedule& cs : all->paths) {
+            INFO(cs.chart);
+            const double m = cs.schedule.at("margin_ms").get<double>();
+            for (const AnchorPress& a : anchor_presses(cs.schedule)) {
+                const json& p = *a.row;
+                INFO("chord " << p.at("chord").get<int>() << " at margin " << m);
+                CHECK(p.at("latest_ms").get<double>() == a.judge);
+                const Band b = band_of(p);
+                CHECK(b.from_ms == a.judge);
+                const double window_to = p.at("window_to_ms").get<double>();
+                CHECK(b.to_ms == std::min(a.judge + m, window_to));
+                if (m == 0.0) {
+                    ++at_zero;
+                    CHECK(b.to_ms == b.from_ms);
+                    continue;
+                }
+                if (a.judge < window_to) CHECK(b.to_ms > b.from_ms);
+                if (a.judge + m <= window_to) ++whole_margin;
+            }
+        }
+    }
+    CHECK_MESSAGE(whole_margin > 0, "no corpus anchor has its whole margin inside its window");
+    CHECK_MESSAGE(at_zero > 0, "no corpus anchor at margin 0");
+}
+
+TEST_CASE("schedule from engine: every press an anchor's end moves holds with the anchor at either end of its band") {
+    // On every stored path of every testdata/input chart. For each anchor and
+    // each SP-end step its chord moves (Activation::end_anchor_tick), the end
+    // lands where step_end_at_lead_ms puts it with the anchor judged at its
+    // band's front and at its band's back. A press judged by that end (its row
+    // names the activation in "timed_from_end", and end_judged) has its
+    // "latest_ms" at or before the end; a press judged after it (a
+    // squeeze-out's late gem, or a chord after the activation's stored end
+    // that Hydra pays outside, as outside_band takes it) has its
+    // "earliest_ms" after the end. An sp_end, early_fill or
+    // squeeze_out_inside press is judged by the activation's last step; a
+    // squeeze's own press by that squeeze's step (Activation::squeeze_end_step).
+    // Fails when the band is widened and a kind of press around the end is
+    // left built for the anchor on its one point, and when the corpus holds
+    // no press on either side.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int by_end = 0, after_end = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        const json& s = cs.schedule;
+        const ChordTimes chords = chord_times(*cs.song);
+        const SongTiming& timing = cs.song->timing();
+        const ReplayResult& r = cs.replay.result;
+        for (const AnchorPress& anchor : anchor_presses(s)) {
+            const double anchor_ms = r.chords[anchor.place].ms;
+            const Band band = band_of(*anchor.row);
+            INFO("anchor chord " << anchor.row->at("chord").get<int>());
+            for (size_t a = 0; a < cs.acts.size(); ++a) {
+                const Activation& act = *cs.acts[a];
+                if (act.sp_end_steps.empty()) continue;
+                const size_t last = act.sp_end_steps.size() - 1;
+                // The step that bands a press row of this activation, or unset.
+                auto step_of = [&](const json& p, size_t place) -> std::optional<size_t> {
+                    const std::string rule = p.at("rule").get<std::string>();
+                    if (rule == "sp_end" || rule == "early_fill" || rule == "squeeze_out_inside" || rule == "plain")
+                        return last;
+                    for (size_t k = 0; k < act.sqinouts.size(); ++k)
+                        if (act.squeeze_chord_tick(k) == std::optional<int64_t>(r.chords[place].tick))
+                            return act.squeeze_end_step(k);
+                    return std::nullopt;
+                };
+                for (size_t place = 0; place < r.chords.size(); ++place) {
+                    const ReplayChord& c = r.chords[place];
+                    // Whether a "plain" press of this chord with gems `gems`
+                    // is paid outside, after this activation's stored end.
+                    auto outside_after = [&](const std::vector<size_t>& gems) {
+                        const std::optional<int64_t> deact = act.deact_tick();
+                        if (!deact || c.tick <= *deact) return false;
+                        for (const ReplayPayment& pay : c.paid_by) {
+                            if (pay.forced_notes.empty()) return false;
+                            for (size_t g : gems)
+                                if (std::find(pay.forced_notes.begin(), pay.forced_notes.end(), g) !=
+                                    pay.forced_notes.end())
+                                    return false;
+                        }
+                        return true;
+                    };
+                    for (const json& p : s.at("presses")) {
+                        if (p.at("chord").get<int>() != c.index || p.at("latest_steps").is_null()) continue;
+                        const std::string rule = p.at("rule").get<std::string>();
+                        const bool named = !p.at("timed_from_end").is_null() && p.at("timed_from_end").get<size_t>() == a;
+                        const bool judged_by = named && end_judged(p);
+                        const bool judged_after =
+                            (named && late_gem(p)) ||
+                            (rule == "plain" && outside_after(p.at("gems").get<std::vector<size_t>>()));
+                        if (!judged_by && !judged_after) continue;
+                        const std::optional<size_t> step = step_of(p, place);
+                        REQUIRE(step.has_value());
+                        const std::optional<int> mover = chords.at(act.end_anchor_tick(*step));
+                        if (mover != std::optional<int>(static_cast<int>(anchor.place))) continue;
+                        INFO("chord " << c.index << " " << rule << ", activation " << a << " step " << *step);
+                        for (const double judged : {band.from_ms, band.to_ms}) {
+                            const std::optional<double> end =
+                                step_end_at_lead_ms(act, *step, Press::Late, judged - anchor_ms, timing);
+                            REQUIRE(end.has_value());
+                            INFO("anchor judged at " << judged << " ms puts the end at " << *end << " ms");
+                            if (judged_by)
+                                CHECK(p.at("latest_ms").get<double>() <= *end);
+                            else
+                                CHECK(p.at("earliest_ms").get<double>() > *end);
+                        }
+                        ++(judged_by ? by_end : after_end);
+                    }
+                }
+            }
+        }
+    }
+    CHECK_MESSAGE(by_end > 0, "no corpus press is judged by an end an anchor moves");
+    CHECK_MESSAGE(after_end > 0, "no corpus press is judged after an end an anchor moves");
+}
+
+TEST_CASE("schedule from engine: the solver is given an anchor's one point, so every press it follows ends before it") {
+    // On every stored path of every testdata/input chart. The solver's input
+    // (schedule::SolveInput) bands each anchor at its one judge point, and
+    // every press the anchor follows, as its chord's group or on one of its
+    // pads, has a solved latest ("latest_ms", "latest_steps") before the
+    // anchor's judge time by RangePoint's own order. Fails when the solver is
+    // handed the widened band, since those latest points then move to the
+    // judge time plus the margin.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int followed = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        schedule::SolveInput in;
+        const json s = schedule::schedule_json(*cs.song, cs.acts, cs.replay.result, all.cfg.rules, fill_rule_for(all.cfg.legacy_fills), kMargin, {},
+                                               nullptr, false, &in);
+        REQUIRE(s.at("presses") == cs.schedule.at("presses"));
+        std::map<std::pair<int, size_t>, size_t> input_of;  // (chord, group) -> place in the solver's input
+        for (size_t r = 0; r < in.rows.size(); ++r) input_of[in.rows[r]] = r;
+        for (const AnchorPress& a : anchor_presses(s)) {
+            INFO("anchor chord " << a.row->at("chord").get<int>());
+            const RangedPress& given = in.presses.at(input_of.at({a.row->at("chord").get<int>(), a.row->at("group").get<size_t>()}));
+            CHECK(given.band.from_ms == a.judge);
+            CHECK(given.band.to_ms == a.judge);
+            for (size_t y : followed_presses(s, a.at)) {
+                const json& p = s.at("presses")[y];
+                if (p.at("latest_steps").is_null()) continue;
+                INFO("it follows chord " << p.at("chord").get<int>() << " group " << p.at("group").get<size_t>());
+                ++followed;
+                const RangePoint latest{p.at("latest_ms").get<double>(), p.at("latest_steps").get<int>()};
+                const RangePoint judge{a.judge, 0};
+                CHECK(latest < judge);
+            }
+        }
+    }
+    CHECK_MESSAGE(followed > 0, "no corpus anchor follows another press");
+}
+
+TEST_CASE("schedule from engine: every press an anchor follows is placed before its judge time") {
+    // On every stored path of every testdata/input chart. Each press an
+    // anchor follows, as its chord's group or on one of its pads, is placed
+    // (placed_at: its aim, or its range's front with no aim) before the
+    // anchor's judge time, unless that press's whole solved range is the
+    // judge time. The file's "presses_at_one_point" lists, with the anchor as
+    // its later press, exactly those exceptions. Fails when a press is moved
+    // onto the anchor's judge time, as a clamp of its aim to its latest point
+    // does.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    int checked = 0;
+    for (const CorpusSchedule& cs : all.paths) {
+        INFO(cs.chart);
+        const json& s = cs.schedule;
+        const std::map<int, size_t> place_of = places_of(s);
+        for (const AnchorPress& a : anchor_presses(s)) {
+            const int chord = a.row->at("chord").get<int>();
+            const size_t group = a.row->at("group").get<size_t>();
+            INFO("anchor chord " << chord);
+            std::set<std::pair<int, size_t>> exceptions;
+            for (size_t y : followed_presses(s, a.at)) {
+                const json& p = s.at("presses")[y];
+                if (p.at("latest_steps").is_null()) continue;
+                const std::pair<int, size_t> name{p.at("chord").get<int>(), p.at("group").get<size_t>()};
+                INFO("it follows chord " << name.first << " group " << name.second);
+                ++checked;
+                if (p.at("earliest_ms").get<double>() == a.judge && p.at("latest_ms").get<double>() == a.judge) {
+                    exceptions.insert(name);
+                    continue;
+                }
+                const double ms = s.at("chords").at(place_of.at(name.first)).at("ms").get<double>();
+                CHECK(placed_at(p, ms) < a.judge);
+            }
+            std::set<std::pair<int, size_t>> listed;
+            for (const json& e : s.at("presses_at_one_point"))
+                if (e.at("chord").get<int>() == chord && e.at("group").get<size_t>() == group)
+                    listed.insert({e.at("after_chord").get<int>(), e.at("after_group").get<size_t>()});
+            CHECK(listed == exceptions);
+        }
+    }
+    CHECK_MESSAGE(checked > 0, "no corpus anchor follows another press");
+}
+
+TEST_CASE("schedule from engine: no ready press goes before a refused fill's deadline, and no listed fill is refused") {
+    // For every activation of every corpus path and every fill of the song,
+    // each fill's deadline read from its owner (activation_fill_deadline_ms,
+    // under the fill rule the search ran under) and the ready time from the
+    // activation (Activation::sp_ready_tick). When the search's test refuses
+    // the fill for that ready time (fill_refuses, at the activation's own
+    // e_window_ms), no press of the ready chord has a solved earliest before
+    // the deadline. And no fill the path lists (a skipped fill, or the
+    // activation's own chord when it is a fill) is refused: the schedule
+    // leaves out a listed fill's gem, so a refused one would cut a press the
+    // path needs early. Fails when the ready press's front is not set, or
+    // when the search lists a fill it refused.
+    const CorpusSchedules& all = corpus_schedules();
+    report_corpus_failures(all);
+    const FillDeadlineRule rule = fill_rule_for(all.cfg.legacy_fills);
+    for (const CorpusSchedule& cs : all.paths) {
+        const Song& song = *cs.song;
+        const ChordTimes chords = chord_times(song);
+        std::map<int64_t, double> deadline_at;  // fill tick -> its deadline
+        for (const SongTimestamp& ts : song.sequence)
+            if (ts.has_activation())
+                deadline_at[ts.timecode.ticks()] =
+                    activation_fill_deadline_ms(song.timing(), ts.timecode.ticks(), *ts.activation_length, rule);
+        for (size_t a = 0; a < cs.acts.size(); ++a) {
+            const Activation& act = *cs.acts[a];
+            const std::optional<int64_t> ready = act.sp_ready_tick();
+            REQUIRE(ready.has_value());
+            const double ready_ms = song.timecode(*ready).ms();
+            std::vector<int64_t> listed = act.skipped_fill_ticks;
+            if (deadline_at.count(act.timecode.ticks()) > 0) listed.push_back(act.timecode.ticks());
+            for (int64_t t : listed) {
+                INFO(cs.chart << " activation " << a << ": the listed fill at tick " << t);
+                REQUIRE(deadline_at.count(t) == 1);
+                CHECK_FALSE(fill_refuses(fill_e_offset(deadline_at.at(t), ready_ms), act.e_window_ms));
+            }
+            const std::optional<int> rc = chords.at(*ready);
+            if (!rc) continue;  // no chord on the ready tick: no press makes Star Power ready
+            const int index = cs.schedule.at("chords").at(static_cast<size_t>(*rc)).at("index").get<int>();
+            for (const auto& [t, deadline] : deadline_at) {
+                if (!fill_refuses(fill_e_offset(deadline, ready_ms), act.e_window_ms)) continue;
+                for (const json& p : cs.schedule.at("presses")) {
+                    if (p.at("chord").get<int>() != index || !p.contains("earliest_ms") || p.at("earliest_ms").is_null())
+                        continue;
+                    INFO(cs.chart << " activation " << a << ": chord " << index << "'s " << p.at("rule").get<std::string>()
+                                  << " press against the refused fill at tick " << t);
+                    CHECK(p.at("earliest_ms").get<double>() >= deadline);
+                }
+            }
+        }
     }
 }
