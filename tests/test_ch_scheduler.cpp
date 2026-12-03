@@ -50,6 +50,7 @@
 #include "core/rules.h"
 #include "core/squeeze_split.h"
 #include "core/winstr.h"
+#include "load_util.h"  // kTestFillRule
 #include "replay_schedule.h"
 #include "schedule_charts.h"  // plain_song
 #include "source_tree.h"
@@ -260,7 +261,8 @@ WrittenSchedule paid_chord_schedule() {
     REQUIRE(replay.chords.size() == song.sequence.size());
     REQUIRE_FALSE(replay.chords[2].paid_by.empty());
     WrittenSchedule out;
-    out.doc = schedule::schedule_json(song, {&act}, replay, core::default_rules(), schedule::kDefaultMarginMs);
+    out.doc = schedule::schedule_json(song, {&act}, replay, core::default_rules(), kTestFillRule,
+                                      schedule::kDefaultMarginMs);
     out.doc["path_source"] = json{{"file", "a chart test_ch_scheduler.cpp writes"}, {"index", 0}};
     for (const json& row : out.doc["chords"])
         out.index_at_tick[row["tick"].get<int64_t>()] = row["index"].get<int>();
