@@ -16,13 +16,24 @@
 // ch_host and runs them by name with --no-skip. A missing file, a missing
 // ch_host or a missing Node fails such a case; it never skips on its own.
 //
+// The activation-order cases play a schedule the real schedule code makes
+// from a written chart (schedule_charts.h's plain_song, with one chord moved
+// to another pad), on R1's kit log for the pads' kit elements. They need
+// ch_host too, so they carry the same skip mark.
+//
 // The launch case reads testdata/ch_runs/ls-d0-run1 and needs no build of the
 // host, so it runs in every build.
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 
 #include "doctest.h"
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <optional>
 #include <regex>
@@ -34,8 +45,13 @@
 #include "json.hpp"
 
 #include "app/launch_program.h"
+#include "core/model.h"
+#include "core/replay.h"
+#include "core/rules.h"
 #include "core/squeeze_split.h"
 #include "core/winstr.h"
+#include "replay_schedule.h"
+#include "schedule_charts.h"  // plain_song
 #include "source_tree.h"
 #include "temp_util.h"
 #include "testdata_dirs.h"
@@ -196,6 +212,153 @@ bool held_by_order(const Press& p, const std::map<int, Press>& all) {
     return false;
 }
 
+// ---- the activation-order cases ---------------------------------------------
+
+// The written chart's ticks: the activation's chord, the chord it pays on
+// another pad, and the end of its Star Power.
+constexpr int64_t kActTick = 768;
+constexpr int64_t kPaidTick = 1000;
+constexpr int64_t kEndTick = 3000;
+// test input: a fill figure with time to spare, so the ready chord is pressed plain
+constexpr double kSpareFigureMs = 100.0;
+// test input: the even step of the first dry run, which is read only for the
+// play message and its start clock
+constexpr double kFirstStepMs = 1.0;
+
+// A schedule the real schedule code made, written to a file, with its chord
+// rows' index by tick.
+struct WrittenSchedule {
+    std::string path;
+    json doc;
+    std::map<int64_t, int> index_at_tick;
+};
+
+// plain_song's Red chart with chord 0 moved to Blue and the chord at
+// kPaidTick moved to Yellow, so no chord before the activation's shares its
+// Red pad and the paid chord shares no pad with it. One activation at
+// kActTick ends at kEndTick; replay_path pays every chord inside it, the
+// Yellow one included. schedule_json makes the schedule; path_source, which
+// hydra_replay schedule adds and ch_host requires, names path 0.
+WrittenSchedule paid_chord_schedule() {
+    using namespace hydra;
+    Song song = test::plain_song({0, kActTick, kPaidTick, 1536, 2304, kEndTick, 3840});
+    song.sequence[0].chord = Chord{};
+    song.sequence[0].chord.add_note(NoteColor::Blue);
+    song.sequence[2].chord = Chord{};
+    song.sequence[2].chord.add_note(NoteColor::Yellow);
+    Activation act;
+    act.timecode = song.timecode(kActTick);
+    act.bank_rise_ticks = {0, kActTick};
+    act.own_fill_e_offset = kSpareFigureMs;
+    act.e_offset = kSpareFigureMs;
+    act.sp_end_steps = {{kActTick, kEndTick, SpEndKind::Activation}};
+    act.transfer_post = TransferScale{1.0, 1.0};
+    ReplayWindow w;
+    w.act_tick = kActTick;
+    w.deact_tick = kEndTick;
+    const ReplayResult replay = replay_path(song, {w});
+    REQUIRE(replay.chords.size() == song.sequence.size());
+    REQUIRE_FALSE(replay.chords[2].paid_by.empty());
+    WrittenSchedule out;
+    out.doc = schedule::schedule_json(song, {&act}, replay, core::default_rules(), schedule::kDefaultMarginMs);
+    out.doc["path_source"] = json{{"file", "a chart test_ch_scheduler.cpp writes"}, {"index", 0}};
+    for (const json& row : out.doc["chords"])
+        out.index_at_tick[row["tick"].get<int64_t>()] = row["index"].get<int>();
+    out.path = (fs::u8path(testtemp::temp_dir("ch_scheduler_paid")) / "schedule.json").u8string();
+    std::ofstream f(fs::u8path(out.path), std::ios::binary | std::ios::trunc);
+    f << out.doc.dump();
+    REQUIRE(static_cast<bool>(f));
+    return out;
+}
+
+// `ch_host dry-run` on `s` with R1's kit log and the frame arguments
+// `frame_args`. `tag` is the frame list's file tag in dry_run.cpp's run_list
+// ("" for --frames, "_even" for --even-step-ms). Its refusal fails the case;
+// exit 0 or 1 (a gem named or none) both carry a tally.
+DryRun dry_run_written(const WrittenSchedule& s, const std::vector<std::string>& frame_args, const char* out_name,
+                       const std::string& tag) {
+    const std::string kit_log = kRunR1 + "kit-1.jsonl";
+    REQUIRE_MESSAGE(fs::exists(fs::u8path(kit_log)), "missing kept-run file " << kit_log);
+    REQUIRE_MESSAGE(fs::exists(fs::u8path(CH_HOST_EXE)), "ch_host is not built: " << CH_HOST_EXE);
+    const fs::path out = fs::u8path(testtemp::temp_dir(std::string("ch_scheduler_") + out_name));
+    std::vector<std::string> args = {"dry-run",
+                                     "--schedule", s.path,
+                                     "--kit-log", kit_log,
+                                     "--path-index", "0",
+                                     "--speed", std::to_string(s.doc["speed_percent"].get<int>()),
+                                     "--out", out.u8string()};
+    args.insert(args.end(), frame_args.begin(), frame_args.end());
+    const hydra::app::ProgramOutput r =
+        hydra::app::run_program(fs::u8path(CH_HOST_EXE).wstring(), hydra::wide_arguments(args), true);
+    INFO("ch_host dry-run printed: " << r.out);
+    REQUIRE((r.exit_code == 0 || r.exit_code == 1));
+    DryRun d;
+    d.tally = read_json_file((out / ("dry_run" + tag + ".json")).u8string());
+    REQUIRE_FALSE(d.tally.contains("error"));
+    const json input = read_json_file((out / ("dry_run_input" + tag + ".json")).u8string());
+    d.play = input["play"];
+    d.play["start_clock_ms"] = input["start_clock_ms"];
+    return d;
+}
+
+// The one play-message entry of the chord at `tick`.
+const json& entry_at_tick(const DryRun& d, const WrittenSchedule& s, int64_t tick) {
+    const int index = s.index_at_tick.at(tick);
+    const json* found = nullptr;
+    for (const json& e : d.play["entries"]) {
+        if (e["index"].get<int>() != index) continue;
+        REQUIRE_MESSAGE(found == nullptr, "the chord at tick " << tick << " has more than one entry");
+        found = &e;
+    }
+    REQUIRE_MESSAGE(found != nullptr, "the chord at tick " << tick << " has no entry");
+    return *found;
+}
+
+// The last song time a read could still be before `e` may go: its band's
+// back edge, or its aim when it has no band.
+double last_time_of(const json& e) {
+    return e["band"].is_object() ? e["band"]["to_ms"].get<double>() : e["at_ms"].get<double>();
+}
+
+// The first song time `e` may go at: its band's front edge, or its aim when
+// it has no band.
+double first_time_of(const json& e) {
+    return e["band"].is_object() ? e["band"]["from_ms"].get<double>() : e["at_ms"].get<double>();
+}
+
+// The judged clock of each press the tally lists, by seq.
+std::map<int, double> judged_by_seq(const DryRun& d) {
+    std::map<int, double> out;
+    for (const json& n : d.tally["presses"]) out[n["seq"].get<int>()] = n["judged_ms"].get<double>();
+    return out;
+}
+
+// The written schedule, the first dry run over it, and the two entries the
+// cases read: the activation's chord's and the paid Yellow chord's. REQUIREs
+// the play message to name the activating entry in the paid entry's
+// after_act_seqs, which is the schedule's after_activations carried out.
+struct PaidCase {
+    WrittenSchedule s;
+    DryRun first;
+    json act;
+    json paid;
+};
+
+const PaidCase& paid_case() {
+    static const PaidCase c = [] {
+        PaidCase out;
+        out.s = paid_chord_schedule();
+        out.first = dry_run_written(out.s, {"--even-step-ms", json(kFirstStepMs).dump()}, "paid_first", "_even");
+        out.act = entry_at_tick(out.first, out.s, kActTick);
+        out.paid = entry_at_tick(out.first, out.s, kPaidTick);
+        const json& named = out.paid["after_act_seqs"];
+        REQUIRE(named.is_array());
+        CHECK(std::find(named.begin(), named.end(), out.act["seq"]) != named.end());
+        return out;
+    }();
+    return c;
+}
+
 }  // namespace
 
 TEST_CASE("ch scheduler: a dry run that refuses exits 2, not the 1 that a named gem gives" * doctest::skip()) {
@@ -279,6 +442,107 @@ TEST_CASE("ch scheduler: on the kept run R1 each pad's presses went down in char
         CHECK(head->second.judged_ms < p.judged_ms);
     }
     CHECK(later > 0);
+}
+
+TEST_CASE("ch scheduler: a chord an activation pays on another pad goes down on a read after its activating gem" *
+          doctest::skip()) {
+    // The even step is wide enough that the first read after the start clock
+    // is past both entries' last times, so the activating gem and the paid
+    // Yellow chord are both free to go on that one read: nothing earlier
+    // holds their pads, and neither is a later group. Fails when the kit
+    // ignores after_act_seqs, because both then go down on that read.
+    const PaidCase& c = paid_case();
+    const double start = c.first.play["start_clock_ms"].get<double>();
+    const double last = std::max(last_time_of(c.act), last_time_of(c.paid));
+    REQUIRE(last > start);
+    const double step = 2.0 * (last - start);
+    const DryRun d = dry_run_written(c.s, {"--even-step-ms", json(step).dump()}, "paid_wide", "_even");
+    const std::map<int, double> judged = judged_by_seq(d);
+    const int act_seq = c.act["seq"].get<int>();
+    const int paid_seq = c.paid["seq"].get<int>();
+    REQUIRE(judged.count(act_seq));
+    REQUIRE(judged.count(paid_seq));
+    INFO("step " << step << " ms; activating seq " << act_seq << " judged at " << judged.at(act_seq)
+                 << " ms, paid seq " << paid_seq << " judged at " << judged.at(paid_seq) << " ms");
+    // The premise: the activating gem's read was past the paid entry's last
+    // time, so its aim and band front held it on no read from there on.
+    REQUIRE(judged.at(act_seq) > last);
+    CHECK(judged.at(paid_seq) > judged.at(act_seq));
+}
+
+TEST_CASE("ch scheduler: a paid chord whose activating gem was skipped at load still goes down" * doctest::skip()) {
+    // The frame list is even and starts where the activating entry is less
+    // than the start lead ahead of the clock and the paid entry is not, so
+    // the first read skips the activating entry alone. Fails when the kit
+    // waits for a skipped entry: the paid entry then never goes down and the
+    // dry run fails with it still open.
+    const PaidCase& c = paid_case();
+    const double act_last = last_time_of(c.act);
+    const double paid_first = first_time_of(c.paid);
+    REQUIRE(act_last < paid_first);
+    const double clock0 = (act_last + paid_first) / 2.0 - c.first.play["start_lead_ms"].get<double>();
+    const fs::path frames = fs::u8path(testtemp::temp_dir("ch_scheduler_paid_skip_frames")) / "frame_clock.csv";
+    {
+        std::ofstream f(frames, std::ios::binary | std::ios::trunc);
+        f << "frame,clock_ms\n0," << json(clock0).dump() << "\n1," << json(clock0 + kFirstStepMs).dump() << "\n";
+        REQUIRE(static_cast<bool>(f));
+    }
+    const DryRun d = dry_run_written(c.s, {"--frames", frames.u8string()}, "paid_skip", "");
+    const int act_seq = c.act["seq"].get<int>();
+    const int paid_seq = c.paid["seq"].get<int>();
+    std::set<int> skipped;
+    for (const json& s : d.tally["skipped_seqs"]) skipped.insert(s.get<int>());
+    REQUIRE_MESSAGE(skipped.count(act_seq), "the activating seq " << act_seq << " was not skipped at load");
+    CHECK_FALSE(skipped.count(paid_seq));
+    CHECK_MESSAGE(judged_by_seq(d).count(paid_seq), "the paid seq " << paid_seq << " was never sent");
+}
+
+TEST_CASE("ch scheduler: a play message whose entry has no after_act_seqs is refused at load" * doctest::skip()) {
+    // The play message the dry run built, loaded into PressSchedule under
+    // Node as it is and with the paid entry's after_act_seqs taken out.
+    // Fails when the kit reads a missing list as an empty one.
+    const PaidCase& c = paid_case();
+    wchar_t buf[MAX_PATH];
+    const DWORD n = SearchPathW(nullptr, L"node.exe", nullptr, MAX_PATH, buf, nullptr);
+    REQUIRE_MESSAGE((n != 0 && n < MAX_PATH), "node is not on PATH");
+    const std::wstring node(buf);
+    const fs::path dir = fs::u8path(testtemp::temp_dir("ch_scheduler_no_list"));
+    const std::string ts = (sourcetree::root() / "tools/ch_mcp/agent/press_schedule.ts").generic_u8string();
+    const auto load = [&](const json& play, const char* name) {
+        const std::string path = (dir / name).generic_u8string();
+        {
+            std::ofstream f(fs::u8path(path), std::ios::binary | std::ios::trunc);
+            f << play.dump();
+            REQUIRE(static_cast<bool>(f));
+        }
+        const std::string script = "import { readFileSync } from \"node:fs\";\n"
+                                   "const { PressSchedule } = await import(" + json("file:///" + ts).dump() + ");\n"
+                                   "const play = JSON.parse(readFileSync(" + json(path).dump() + ", \"utf8\"));\n"
+                                   "let out;\n"
+                                   "try { out = { slots: new PressSchedule(play, () => 0).slots.size }; }\n"
+                                   "catch (e) { out = { error: String(e.message) }; }\n"
+                                   "console.log(JSON.stringify(out));\n";
+        const hydra::app::ProgramOutput r =
+            hydra::app::run_program(node, {L"--input-type=module", L"-e", hydra::wide_argument(script)}, true);
+        INFO("node printed: " << r.out);
+        REQUIRE(r.exit_code == 0);
+        return json::parse(r.out);
+    };
+    json play = c.first.play;
+    play.erase("start_clock_ms");
+    // As built, the message loads, one slot per entry.
+    const json whole = load(play, "whole.json");
+    REQUIRE_FALSE(whole.contains("error"));
+    CHECK(whole["slots"].get<size_t>() == play["entries"].size());
+    for (json& e : play["entries"])
+        if (e["seq"] == c.paid["seq"]) e.erase("after_act_seqs");
+    // With the list taken out, the load refuses and names that entry.
+    const json cut = load(play, "no_list.json");
+    REQUIRE(cut.contains("error"));
+    const std::string error = cut["error"].get<std::string>();
+    INFO("the refusal: " << error);
+    CHECK(error.find("entry " + c.paid["seq"].dump()) != std::string::npos);
+    CHECK(error.find("after_act_seqs") != std::string::npos);
 }
 
 TEST_CASE("ch launch: on the kept replies of ls-d0-run1 both byte checks passed, the write read back, then the loader ran") {
