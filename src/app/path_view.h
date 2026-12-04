@@ -15,7 +15,6 @@
 #include <string>
 #include <vector>
 
-#include "app/activation_number.h"  // ActivationRowView::number; callers of this header use it too
 #include "core/model.h"
 #include "core/note_window.h"  // ChordTimes
 #include "core/rules.h"
@@ -169,6 +168,12 @@ struct WindowRowView {
 // from the user's own words for a squeeze the overlap check marks short.
 inline constexpr const char* kOverlapFailureNote = "Short by the overlap failure:";
 
+// The number an activation shows on screen, from its `position` (from 0) in a
+// path's activations. Every screen, tool line and test that names an
+// activation by number asks this, so the screen and the files never count
+// apart (files keep the position).
+int activation_number(size_t position);
+
 // One activation as the Paths tab lists it: a one-line row, and what the row
 // shows when it is opened.
 struct ActivationRowView {
@@ -258,14 +263,6 @@ ActivationsView build_activations(const Path& path, const HydraRecord& record,
 // ActivationTiming::difficult. Empty when the activation has no timing.
 // No badge here has a tag; build_activations adds them.
 std::vector<ActivationBadge> activation_badges(const Activation& act);
-
-// The word a badge says for one timing part, e.g. "squeeze out".
-std::string badge_word(TimingPart part);
-
-// Each squeeze of `act`, in sqinouts order, in the word its badge says
-// (badge_word of the part Activation::badge_timings gives it), so a tool that
-// names a squeeze names it as the Paths tab does.
-std::vector<std::string> squeeze_badge_words(const Activation& act);
 
 // The longest text one activation badge can hold, for laying out a row that
 // must fit any badge. path_view.cpp says why it is the longest.

@@ -19,7 +19,7 @@
 #include <variant>
 
 #include "app/ini_errors.h"
-#include "app/file_replace.h"  // write_file_replacing
+#include "app/report_files.h"  // write_file_replacing
 #include "app/user_messages.h"  // ini_file_tool_text
 
 #include "core/model.h"

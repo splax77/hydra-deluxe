@@ -132,20 +132,9 @@ bool before_band_front(const Band& band, double ms);
 // Whether a song time `ms` is inside `band`, by the band's own words above.
 bool inside_band(const Band& band, double ms);
 
-// The middle of `band`, the same room from each edge (the user's equal
-// split): where the split below puts a squeeze press's aim
-// (SqueezeSplit::squeeze_aim_ms). The press schedule does not aim a banded
-// press here; aim_in_band_ms below is where it aims.
+// The middle of `band`: where a banded press aims, the same room from each
+// edge (the user's equal split).
 double band_middle_ms(const Band& band);
-
-// The aim of a press banded by `band` on the chord at `chord_ms`, off the
-// chord's time. A chord time before the band's front (before_band_front, a
-// squeeze-out's late gem) aims at the front. A chord time on the band's last
-// point or after it (a note paid on a Star Power end or just after it) has no
-// aim: the press goes on the first read inside its band (the user's option
-// 3). Any other chord time is the aim, so the aim is 0. The one owner of where
-// a press aims inside its band.
-std::optional<double> aim_in_band_ms(const Band& band, double chord_ms);
 
 // A press aimed at a point: its band is its chord's whole window.
 Band window_band(double chord_ms, double side_ms);

@@ -1,5 +1,4 @@
 #include "app/report_files.h"
-#include "app/file_replace.h"  // write_file_replacing
 #include "app/launch.h"
 
 #ifndef NOMINMAX
@@ -113,6 +112,48 @@ std::shared_ptr<StartedProgram> start_program(const std::wstring& exe, const std
     // An exe always hands back its process; without one there is nothing to
     // watch, and ended() stays false.
     return std::make_shared<StartedProgram>(info.hProcess);
+}
+
+std::filesystem::path replacing_temp_path(const std::filesystem::path& outpath) {
+    std::filesystem::path tmp = outpath;
+    tmp += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+    return tmp;
+}
+
+bool write_file_replacing(const std::filesystem::path& outpath, const std::string& bytes,
+                          LineEnds ends) {
+    // A reader can open the file at any moment, including mid-write. The
+    // bytes go to a temp name first and are swapped into place with one
+    // rename once complete. On FAT and exFAT a replacing rename is a delete
+    // and then a rename; a stop between the two loses the old file. A library
+    // file can't risk that, which is why rename_file in
+    // store/upgrade_files.cpp never replaces a file. Here it is acceptable,
+    // because a report page and the settings are written again on the next
+    // save. The temp name carries this process's id, because two Hydra
+    // windows can save one settings file at once, and a shared temp would let
+    // one swap in the other's half-written bytes.
+    const std::filesystem::path tmp = replacing_temp_path(outpath);
+    std::error_code ec;
+
+    // Text mode is Windows' own "\n" to "\r\n" conversion, the one the
+    // settings file was written with before it came through here.
+    std::ios::openmode mode = std::ios::out | std::ios::trunc;
+    if (ends == LineEnds::AsGiven) mode |= std::ios::binary;
+    std::ofstream f(os_path(tmp), mode);
+    if (!f) return false;
+    f << bytes;
+    f.close();
+    if (!f) {
+        std::filesystem::remove(os_path(tmp), ec);
+        return false;
+    }
+    std::filesystem::rename(os_path(tmp), os_path(outpath), ec);
+    if (ec) {
+        std::error_code ignored;
+        std::filesystem::remove(os_path(tmp), ignored);
+        return false;
+    }
+    return true;
 }
 
 void write_report_file(const std::filesystem::path& outpath, const std::string& html) {

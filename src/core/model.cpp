@@ -493,15 +493,6 @@ std::string MultSqueeze::howto(bool pro) const {
 // is_e0 with none skipped, at the window this activation's search ran under.
 bool Activation::is_e_critical() const { return is_e0(e_offset, 0, e_window_ms); }
 
-double Activation::tightest_fill_e_offset() const {
-    double tightest = e_offset;
-    for (double figure : skipped_fill_e_offsets) tightest = std::min(tightest, figure);
-    if (own_fill_e_offset) tightest = std::min(tightest, *own_fill_e_offset);
-    return tightest;
-}
-
-bool Activation::tightest_fill_is_early() const { return is_e0(tightest_fill_e_offset(), 0, e_window_ms); }
-
 bool Activation::is_E0() const { return is_e0(e_offset, skips(), e_window_ms); }
 
 std::optional<double> Activation::e_difficulty(bool verbose) const {
@@ -945,6 +936,32 @@ bool HydraRecord::is_optimal(const Path& path) const {
 }
 
 // ---- helpers ------------------------------------------------------------
+
+std::string group_thousands(int64_t n) {
+    bool neg = n < 0;
+    // Build the magnitude without overflowing on INT64_MIN.
+    uint64_t v = neg ? (~static_cast<uint64_t>(n) + 1ULL)
+                     : static_cast<uint64_t>(n);
+    std::string digits = std::to_string(v);
+
+    std::string out;
+    int cnt = 0;
+    for (int i = static_cast<int>(digits.size()) - 1; i >= 0; --i) {
+        out.push_back(digits[static_cast<size_t>(i)]);
+        if (++cnt % 3 == 0 && i != 0) out.push_back(',');
+    }
+    std::reverse(out.begin(), out.end());
+    if (neg) out = "-" + out;
+    return out;
+}
+
+std::string counted(int64_t n, const std::string& one, const std::string& many) {
+    return group_thousands(n) + " " + (n == 1 ? one : many);
+}
+
+const char* has_have(int64_t n) {
+    return n == 1 ? "has" : "have";
+}
 
 std::string format_ms(double ms) {
     char buf[64];

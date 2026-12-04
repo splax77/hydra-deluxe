@@ -98,12 +98,6 @@ bool inside_band(const Band& band, double ms) { return !before_band_front(band, 
 
 double band_middle_ms(const Band& band) { return (band.from_ms + band.to_ms) / 2.0; }
 
-std::optional<double> aim_in_band_ms(const Band& band, double chord_ms) {
-    if (before_band_front(band, chord_ms)) return band.from_ms - chord_ms;
-    if (chord_ms >= band.to_ms) return std::nullopt;
-    return 0.0;
-}
-
 Band window_band(double chord_ms, double side_ms) {
     return Band{first_judge_ms(chord_ms, side_ms), last_judge_ms(chord_ms, side_ms), false};
 }
