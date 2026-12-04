@@ -1,7 +1,8 @@
 // Tests of the document tokeniser in tools/pointers/doc_names.h. Every input
 // is real: the repo's own pages, the files git tracks, its remote and its
-// commit messages, and a branch git makes in a throwaway repo. A test that wraps a real name in backticks
-// or adds a line reference to it writes that text itself, as input.
+// commit messages, and a branch git makes in a throwaway repo. A test that
+// wraps a real name in backticks or adds a line reference to it writes that
+// text itself, as input.
 
 #include "doctest.h"
 
