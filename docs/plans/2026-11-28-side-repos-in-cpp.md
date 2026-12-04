@@ -1,5 +1,7 @@
 # Plan: the squeeze side repo in C++ (SR2)
 
+Note (2026-12-03): `tools/replay_schedule.cpp` and `tools/replay_schedule.h`, cited below, were removed with the press scheduler (removed; `git show bac43e1d1:tools/replay_schedule.cpp`, `git show bac43e1d1:tools/replay_schedule.h`).
+
 Cut 2026-11-28 by task FV-REMOVE, session 98915e19-c174-42c3-ab3c-b2b2b5441b0b, after the user typed: "im not convinced this is a useful tool. ditch the whole thing." The video tool, its `hydra_replay video-check` command and every row, task and question that existed only for them are gone. The full earlier plan is `docs/plans/2026-11-28-side-repos-in-cpp.md` at `git show 5e596f86a:docs/plans/2026-11-28-side-repos-in-cpp.md`, and the video tool's working plan is `docs/plans/2026-11-28-fcvideo-working.md` (removed; `git show 5e596f86a:docs/plans/2026-11-28-fcvideo-working.md`). VF1 and SQ1 are merged; PRE1 and CMP-S are what is left.
 
 Written 2026-11-28 by a planning agent, task NP-SR2-plan, session 445c375e-faf9-42a2-96b8-c3ea08a99909. Every task waits for the user's yes.

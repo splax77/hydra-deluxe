@@ -40,6 +40,6 @@ first build pass from the shell, with `tools/build_slot.ps1 -NewPass`; the
 command's form is in that script's header. `docs/agents/ui-testing.md`,
 "Setting it up", says so.
 
-The Clone Hero server, `tools/ch_mcp`, stays Python until its own task. It
+The Clone Hero server, `tools/ch_mcp` (removed; `git show bac43e1d1:tools/ch_mcp/kit_methods.json`), stays Python until its own task. It
 used the old helper's reply cap, which now lives in its own
 `tools/ch_mcp/server.py` (removed; `git show b205e16ed:tools/ch_mcp/server.py`), because no commit may add a Python file.

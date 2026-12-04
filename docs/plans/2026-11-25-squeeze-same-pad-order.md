@@ -1,5 +1,7 @@
 # Plan: a squeeze-in pays the notes it has to be hit after
 
+Note (2026-12-03): `tools/replay_schedule.cpp` and `tools/replay_schedule.h`, cited below, were removed with the press scheduler (removed; `git show bac43e1d1:tools/replay_schedule.cpp`, `git show bac43e1d1:tools/replay_schedule.h`).
+
 Status: draft for review. No work starts before the user's yes (agent rule 3).
 Task id of this plan: SQ-SAMEPAD-PLAN. Written 2026-11-25. Revised 2026-11-26 (SQ-SAMEPAD-PLAN-2): the Stale answer, the screen's activation numbers, two more shapes of the gap, and T3 reworked around the run-tool audit.
 

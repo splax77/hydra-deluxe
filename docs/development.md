@@ -320,9 +320,7 @@ lossless round-trips over that corpus. GUI changes are checked headlessly with
 The PowerShell tools have their own self-tests. The `tool-tests` job in
 `.github/workflows/ci.yml` runs them, and it is the owner of that list. The
 `hydra` MCP server's tests are C++, in `tests/test_hydra_mcp.cpp`, and run with
-`hydra_tests`. The Clone Hero tools' tests are C++ too, each its own target
-built on demand: `ch_host_tests`, `ch_machine_tests`, `ch_facts_tests` and
-`ch_facts_dis_tests` (see `CMakeLists.txt`). The derive-once precheck's own
+`hydra_tests`. The derive-once precheck's own
 self-test runs inside `hydra_tests`:
 
     build-cpp\Release\hydra_tests.exe "-sf=*test_precheck*"
@@ -485,115 +483,12 @@ nowhere else; back come that path's squeeze variants with their windows, meter
 and skips stamped the engine's way. The search folds equal-scoring paths into
 one another, so a real player's path is often not in any record no matter how
 deep the search; this is how you get its number anyway.
-`hydra_replay schedule` plans every press of one path for the auto-player in
-`tools/ch_probe`, so the player only has to send them. Give it the chart, the
-file `dump` wrote and a path index (`--chart`, `--path`, `--index`, `--out`).
-The engine records a fill as passed over only when it appeared, so for every
-fill the path passes over the schedule sends every gem but the fill's
-activation note, and marks that chord `declined` with the gems it sends in
-`kept_gems`. The chord that makes Star Power ready must make every fill the
-activation needs appear: each fill it passes over and the fill it lands on.
-Each fill's deadline is that chord's time plus the engine's figure for it
-(`Activation::skipped_fill_e_offsets`, `Activation::own_fill_e_offset`), so
-the tightest deadline comes from the smallest figure. Each activation's entry
-carries `early_fill`: that smallest figure (`e_offset_ms`), whether it needs
-the early hit (`needs_early_hit`, `early_fill_needs_timing` in
-src/core/model.h), whether it is an early fill (`e_critical`, `is_e0` with no
-skips, the test behind the E mark) and the chord on the ready tick
-(`ready_chord`). When it is an early fill, that chord's presses carry the
-rule `early_fill`, with their aim and band in the file like any other press.
-A fill the search refused for an activation's ready time (`fill_refuses`) is
-not on the path, so its chord is sent whole. When such a fill's deadline
-(`activation_fill_deadline_ms`, under the search's fill rule) falls inside the
-ready chord's window, every press of that chord starts no earlier than the
-deadline, and the margin after it; the activation's entry writes the latest
-such deadline as `ready_not_before_ms`, or null when there is none.
-Under `--legacy-fills` the engine's figures are the CH 1.0 ones, so the same
-rule gives the 1.0 schedule. Every press but an anchor keeps a safety margin
-after the first point it can be judged and before any Star Power end or fill
-deadline that must judge it: one rule for every press. `--margin N` sets it
-in played ms, a fraction such as 0.35 included; without the flag it is
-`kDefaultMarginMs`, and the file's top level records the margin the schedule
-applied as `margin_ms`. `--rooms` prints each press's earliest and latest
-judge time at margin 0 instead, the tightest first, and cannot be given with
-`--margin`. Where an early-fill press goes and which cases stop the schedule
-are tools/replay_schedule.h's.
-Each activation's entry lists the fills it passed over in
-`skipped_fills`, one object per fill in chart order: its `tick`, its
-`chord`, its figure (`e_offset_ms`, from `Activation::skipped_fill_e_offsets`)
-and `left_out`, true for every one. Each activation also carries the `number` the screen shows for it (`index` is its place from 0), each squeeze carries the `words` its badge says (`squeeze_badge_words` in src/app/path_view.cpp), and the file's top level names the `kind` a squeeze-in has (`squeeze_in_kind`), so a reader prints the screen's words and counts nothing itself. It replays the path the way `score` does and writes one JSON
-file. For every chord the file gives its window side: the game's own hit window for that note,
-which the gaps to the chords either side set
-(docs/clone-hero/03-timing.md, TM-18 to TM-22 and TM-51). Every time in the
-file is played time at the song speed the file records as `speed_percent`
-(TM-43 and TM-56 on the same page). Every press time in
-the file is the time the game should judge the press, not the time to send
-it. When to send a press so the game judges it then is the player's job,
-from the frame step it measures in the run, because the frame length is a
-game setting.
-
-Each press gets a range in three steps. First, its band comes from one engine
-owner in src/core/squeeze_split.h: its whole window (`window_band`), its
-window up to the Star Power end or fill deadline that must judge it
-(`end_band`), or its window after an end it must follow (`late_gem_band`, for
-a squeeze-out's late gem and for a chord Hydra pays outside whose window
-reaches an end as its anchor moves it). Which chords are paid inside comes
-from the replay's `ReplayChord::paid_by` alone. Second, the margin rule above
-trims the band. Third, one call to `solve_press_ranges` (src/core/pad_order.h)
-cuts every range by the presses it must follow: on one pad the game hits
-notes in chart order (TM-50 on docs/clone-hero/03-timing.md), and a later
-group of one chord goes down the frame after the group before it. A chord an
-activation pays inside also goes down after that activation's activating gem,
-on any pad, because Star Power turns on inside that gem's hit (SP-17 on
-docs/clone-hero/05-star-power.md); each press that heads such a chord names
-those activations, by their `index`, in `after_activations`, which is empty
-for every other press. Each press
-row writes its solved range as `band`, its two ends as `earliest_ms` and
-`latest_ms`, the solver's step counts at those ends as `earliest_steps` and
-`latest_steps`, its `aim_ms`, its chord's window edges, its `group` and the
-group it `follows`. A step is "one press just before or after another at the
-same song time", and it holds no ms. A caller that wants the solver's input
-passes a `schedule::SolveInput` to `schedule_json`, which fills it from the
-same builder its own solve reads (tools/replay_schedule.h). A press the solver does not place has null step counts. The aim is read against the solved range
-by `aim_in_band_ms`, so no press is moved onto the last point of its range.
-A null aim means the press goes on the first read inside its range. That is
-also the aim of a press whose `latest_steps` is below 0, meaning another press
-must go down after it before the same edge: the solver vouches only for
-judging each press at its earliest. An anchor keeps its own aim, its judge
-time. The solver is given an anchor's judge time as one point, so every press
-ahead of it is solved to go before it. Its written `band` is wider, because
-the player sends it on the first read at or after its judge time, so it lands
-a little late. The band holds that late room: it runs from the judge time to
-the margin after it, cut at the anchor's window's back edge, and every press
-the anchor's ends band is built for it landing that late. At margin 0 it is
-one point. The top level's `presses_at_one_point` names each press placed at the
-same song time as the press it follows, which the player sends one pad read
-after it; a press with no aim is placed at the first point of its range.
-tools/replay_schedule.h owns the exact rule.
-
-Every end a squeeze's anchor moves is the engine's `step_end_at_lead_ms`
-(src/core/squeeze_rating.h) at the anchor's judge time. The anchor may be
-judged anywhere in its own window that leaves every press its ends band time
-to be judged; the schedule finds that span by halving on the engine's end
-function and writes it on the squeeze as `anchor_span`. The anchor is judged
-at the equal split (`squeeze_judge_times` in src/core/squeeze_split.h) when the
-span holds it, else at the span's nearest point, written as
-`anchor_judge_ms`. Each squeeze also carries Hydra's safe sum (`safe_ms`, from
-`squeeze_window_ends` in src/core/note_window.cpp, the same sum the Dynamic
-Hit Window row prints) and is `feasible` exactly when that sum is not short;
-a squeeze that is not feasible stops the schedule. When any press has no time
-left, or an anchor has no span, the schedule writes no file and its one stop
-names every such press and anchor.
-The schedule keeps no millisecond constant of its own; its `constants` are
-the game's window constants from src/core/note_window.h. No screen reads the
-schedule's code: Hydra's own judging keeps the fixed 85 ms timing step
-(`kTimingStepMs`).
-`score`, `dump`, `target` and `schedule` take `--speed N` and `--safe-paths`,
+`score`, `dump` and `target` take `--speed N` and `--safe-paths`,
 the same as the app's "Song speed" and "Safe paths" settings. `--speed N`
 times the chart at N percent; a number outside the setting's range is pulled
 to its nearest edge, and 0 or text that is not a whole number is refused.
-Without either flag the run uses the setting's default. `dump`, `score` and
-`schedule` write the speed the chart was timed at as `speed_percent` and the
+Without either flag the run uses the setting's default. `dump` and `score`
+write the speed the chart was timed at as `speed_percent` and the
 Safe paths setting as `safe_paths`, so a file says which run made it.
 `hydra_replay selfcheck` is what keeps the numbers honest: it re-analyzes
 every corpus chart, replays every path the engine found, and fails if the

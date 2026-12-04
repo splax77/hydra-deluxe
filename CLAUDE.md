@@ -2,8 +2,6 @@ Ask questions if something is unclear. How to explain things lives in the user's
 
 ## Agent skills
 
-Clone Hero MCP: to drive Clone Hero as text, use the project's `ch` MCP server; see `docs/agents/clone-hero-mcp.md`.
-
 ### Clone Hero reference
 
 Read `docs/clone-hero/README.md` before any Clone Hero question, and before any plan, test or probe that touches the game. A session or agent that learns a Clone Hero fact updates its page in the same commit as the work that found it, never in a memory note.
