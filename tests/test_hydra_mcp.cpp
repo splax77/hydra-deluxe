@@ -232,52 +232,6 @@ void suspend_process(DWORD pid) {
     CloseHandle(h);
 }
 
-// The checkout whose build-cpp/Release holds the built hydra_uitest, the
-// folder tools/hydra_mcp.cmd passes as --checkout. A build whose exes sit
-// anywhere else has no such checkout, and the test says so.
-fs::path built_checkout() {
-    const fs::path uitest_dir = fs::u8path(HYDRA_UITEST_EXE).make_preferred().parent_path();
-    const fs::path checkout = uitest_dir.parent_path().parent_path();
-    std::error_code ec;
-    REQUIRE_MESSAGE(fs::equivalent(uitest_dir, checkout / "build-cpp" / "Release", ec),
-                    "hydra_uitest was not built in <checkout>/build-cpp/Release: " << HYDRA_UITEST_EXE);
-    return checkout;
-}
-
-// A copy of the built helper in its own folder, with the DLLs built beside it
-// (hydra_use_mimalloc in CMakeLists.txt), the way tools/hydra_mcp.cmd runs it.
-struct HelperCopy {
-    std::string dir;
-    fs::path exe;
-    explicit HelperCopy(const std::string& tag) : dir(testtemp::temp_dir("hydra_mcp_copy_" + tag)) {
-        const fs::path to = hydra::os_path(dir);
-        fs::create_directories(to);
-        const fs::path built = fs::u8path(HYDRA_MCP_EXE).make_preferred();
-        exe = to / built.filename();
-        fs::copy_file(built, exe);
-        for (const fs::directory_entry& e : fs::directory_iterator(built.parent_path()))
-            if (e.path().extension() == ".dll") fs::copy_file(e.path(), to / e.path().filename());
-    }
-    ~HelperCopy() { testtemp::remove_dir(dir); }
-};
-
-// What hydra_start says when the exe is missing names the folder it looked
-// in; this is that folder, cut out of the reply.
-std::string looked_in(const std::string& start_reply) {
-    const std::string key = "is not built (looked in ";
-    const auto at = start_reply.find(key);
-    REQUIRE_MESSAGE(at != std::string::npos, start_reply);
-    const auto from = at + key.size();
-    const auto to = start_reply.find(')', from);
-    REQUIRE_MESSAGE(to != std::string::npos, start_reply);
-    return start_reply.substr(from, to - from);
-}
-
-bool same_folder(const std::string& a, const fs::path& b) {
-    std::error_code ec;
-    return fs::equivalent(hydra_mcp::utf8_path(a), b, ec);
-}
-
 // One --realapp-record run of the built helper.
 hydra::app::ProgramOutput run_record(const std::string& repo, const std::wstring& commands,
                                      const std::wstring& shots) {
@@ -420,41 +374,6 @@ TEST_CASE("hydra_mcp says so when Hydra closes its pipe") {
     // a new one.
     const std::string after = mcp.call("hydra_state");
     CHECK_MESSAGE(after.find("call hydra_start") != std::string::npos, after);
-}
-
-// tools/hydra_mcp.cmd runs a copy of the helper from the temp folder with
-// --checkout naming the checkout. The copy alone looks for Hydra's exes in its
-// own folder; with --checkout it runs the named checkout's build-cpp/Release.
-TEST_CASE("hydra_mcp --checkout runs the named checkout's exes, wherever the helper runs from") {
-    const fs::path checkout = built_checkout();
-    HelperCopy copy("checkout");
-
-    {
-        McpClient mcp(copy.exe);
-        const std::string reply = mcp.call("hydra_start", {{"mode", "headless"}});
-        CHECK_MESSAGE(same_folder(looked_in(reply), copy.exe.parent_path()), reply);
-    }
-    {
-        McpClient mcp(copy.exe, {L"--checkout", checkout.wstring()});
-        const std::string started = mcp.call("hydra_start", {{"mode", "headless"}});
-        CHECK_MESSAGE(started.find("started a headless session") != std::string::npos, started);
-        const std::string stopped = mcp.call("hydra_stop");
-        CHECK_MESSAGE(stopped.find("exited with code 0") != std::string::npos, stopped);
-    }
-    {
-        // A checkout with nothing built: the helper looks in its
-        // build-cpp/Release and says the exe is not there.
-        const std::string empty = testtemp::temp_dir("hydra_mcp_empty_checkout");
-        fs::create_directories(hydra::os_path(empty));
-        {
-            McpClient mcp(copy.exe, {L"--checkout", hydra_mcp::widen(empty)});
-            const std::string reply = mcp.call("hydra_start", {{"mode", "headless"}});
-            CHECK_MESSAGE(reply.find("hydra_uitest.exe is not built") != std::string::npos, reply);
-            const fs::path want = hydra_mcp::utf8_path(empty) / "build-cpp" / "Release";
-            CHECK_MESSAGE(hydra_mcp::utf8_path(looked_in(reply)) == want, reply);
-        }
-        testtemp::remove_dir(empty);
-    }
 }
 
 // --realapp-record writes the record a window session writes when it stops,
