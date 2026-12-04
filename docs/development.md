@@ -320,8 +320,7 @@ lossless round-trips over that corpus. GUI changes are checked headlessly with
 The PowerShell tools have their own self-tests. The `tool-tests` job in
 `.github/workflows/ci.yml` runs them, and it is the owner of that list. The
 `hydra` MCP server's tests are C++, in `tests/test_hydra_mcp.cpp`, and run with
-`hydra_tests`. The Clone Hero machine tool's tests are C++ too, their own
-target built on demand: `ch_machine_tests` (see `CMakeLists.txt`). The derive-once precheck's own
+`hydra_tests`. The derive-once precheck's own
 self-test runs inside `hydra_tests`:
 
     build-cpp\Release\hydra_tests.exe "-sf=*test_precheck*"

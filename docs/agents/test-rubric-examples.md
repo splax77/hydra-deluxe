@@ -357,7 +357,7 @@ Read:       the test above, all of it; kX2StartCombo, kX3StartCombo and
             (src/core/scoring.cpp:47 and 58); MultSqueeze::applies' call
             (src/core/model.cpp:389); grep to_multiplier in src/, tools/
             and tests/; SC-05 (docs/clone-hero/06-scoring.md:53-61); the
-            hydra_replay schedule output for Pitch Dark (testdata/input/
+            hydra_replay schedule output (command removed) for Pitch Dark (testdata/input/
             test_pitch_dark_ratio), captured by the main session for the
             earlier G1; the commits that added this test and the two
             before it (e7de1c7c6, b5ff8909f, 60e6aa078).

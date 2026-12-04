@@ -8,7 +8,7 @@ Run Python as `py`. It starts the system Python 3.14.5 at `C:\Users\Patrick\AppD
 
 A bare `python` reaches a different install. In both shells it runs `C:\Python314\python.exe`, which is Python 3.14.7. The Microsoft Store alias (`C:\Users\Patrick\AppData\Local\Microsoft\WindowsApps\python.exe`) comes after it on the PATH. Use `py`, so every script runs on the same Python.
 
-Hydra itself has no Python. Its Clone Hero tool is C++: `tools/ch_machine`. pytest is not installed for `py`.
+Hydra itself has no Python. pytest is not installed for `py`.
 
 ## Clone Hero builds on disk
 
