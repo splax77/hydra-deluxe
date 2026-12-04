@@ -992,49 +992,6 @@ TEST_CASE("hydra_replay refuses --speed 0 and text, and pulls a speed outside th
     }
 }
 
-// The schedule file records the speed its song was timed at, read off the
-// song: for a run with no flag and one with --speed 200, the recorded speed
-// is the speed_percent() of a Song loaded at the same settings. The dump the
-// schedule reads its path from records it the same way. A typed constant
-// fails one of the two runs.
-TEST_CASE("hydra_replay schedule records the song speed it was made at") {
-    CliSandbox box("replay_schedule_speed");
-    const fs::path replay = box.copy_tool(HYDRA_REPLAY_EXE);
-    const std::string chart = (box.songs / "fixture" / "notes.chart").u8string();
-    const std::string dump_out = (box.dir / "dump.json").u8string();
-    const std::string schedule_out = (box.dir / "schedule.json").u8string();
-
-    const struct {
-        std::vector<std::string> flags;
-        hydra::app::Settings settings;
-    } runs[] = {
-        {{}, hydra::app::Settings{}},
-        {{"--speed", "200"}, settings_at_speed(200)},
-    };
-    for (const auto& run : runs) {
-        const int expected = hydra::load_songpath(chart, run.settings.reading()).speed_percent();
-        INFO("expected speed " << expected);
-        // The path limit is off, so the dump keeps a path at either speed for
-        // the schedule to plan.
-        std::vector<std::string> dump_args = {"dump", "--chart", chart, "--ms", "off", "--out", dump_out};
-        dump_args.insert(dump_args.end(), run.flags.begin(), run.flags.end());
-        const RunResult dumped = run_exe(replay, dump_args);
-        INFO("dump printed: " << dumped.output);
-        REQUIRE(dumped.exit_code == 0);
-        const nlohmann::json dump_doc = read_json_file(dump_out);
-        CHECK(dump_doc["speed_percent"].get<int>() == expected);
-        REQUIRE(!dump_doc["paths"].empty());
-
-        std::vector<std::string> schedule_args = {"schedule", "--chart", chart, "--ms", "off",
-                                                  "--path", dump_out, "--out", schedule_out};
-        schedule_args.insert(schedule_args.end(), run.flags.begin(), run.flags.end());
-        const RunResult scheduled = run_exe(replay, schedule_args);
-        INFO("schedule printed: " << scheduled.output);
-        REQUIRE(scheduled.exit_code == 0);
-        CHECK(read_json_file(schedule_out)["speed_percent"].get<int>() == expected);
-    }
-}
-
 // --safe-paths turns the app's "Safe paths" setting on in the settings the
 // run builds, and dump and score record that setting; without the flag it
 // keeps the app's default.
@@ -1264,67 +1221,4 @@ TEST_CASE("hydra_batch and hydra_fillcompare import no winhttp.dll") {
         CHECK(holds(bytes, "kernel32.dll"));
         CHECK_FALSE(holds(bytes, "winhttp.dll"));
     }
-}
-
-// `hydra_replay limits` hands the Clone Hero host the engine's song speed
-// values and, for a song folder, the song facts the host needs. Each value is
-// checked against its owner, called here. The song is the first corpus chart
-// whose song.ini says Pro Drums, so that fact reads true; its notes file is
-// the one the library scan found there.
-TEST_CASE("hydra_replay limits writes the engine's speed values and the song's facts") {
-    CliSandbox box("replay_limits");
-    const fs::path replay = box.copy_tool(HYDRA_REPLAY_EXE);
-
-    const std::string bare_out = (box.dir / "limits.json").u8string();
-    const RunResult bare = run_exe(replay, {"limits", "--out", bare_out});
-    INFO("printed: " << bare.output);
-    REQUIRE(bare.exit_code == 0);
-    const nlohmann::json bare_doc = read_json_file(bare_out);
-    CHECK(bare_doc["min_speed_percent"].get<int>() == hydra::kMinSpeedPercent);
-    CHECK(bare_doc["max_speed_percent"].get<int>() == hydra::kMaxSpeedPercent);
-    CHECK(bare_doc["normal_speed_percent"].get<int>() == hydra::kNormalSpeedPercent);
-    CHECK_FALSE(bare_doc.contains("notes_file"));
-
-    std::string notes;
-    for (const std::string& p : corpus::chart_paths()) {
-        const std::string name = p.substr(p.rfind('\\') + 1);
-        if (hydra::notes_file_format(name) == hydra::ChartFormat::None) continue;
-        if (!hydra::chart_drum_keys_beside(p).pro_drums) continue;
-        notes = p;
-        break;
-    }
-    REQUIRE_MESSAGE(!notes.empty(), "no corpus chart's song.ini says Pro Drums");
-    const std::string folder = notes.substr(0, notes.rfind('\\'));
-
-    const std::vector<hydra::DirEntry> listing = hydra::list_dir(folder);
-    const hydra::DirEntry* pick = hydra::pick_notes_entry(listing);
-    REQUIRE(pick);
-    const std::string picked = hydra::join_folder(folder, pick->name);
-    CHECK(picked == notes);
-
-    const std::string song_out = (box.dir / "limits_song.json").u8string();
-    const RunResult song = run_exe(replay, {"limits", "--song", folder, "--out", song_out});
-    INFO("printed: " << song.output);
-    REQUIRE(song.exit_code == 0);
-    const nlohmann::json doc = read_json_file(song_out);
-    CHECK(doc["min_speed_percent"].get<int>() == hydra::kMinSpeedPercent);
-    CHECK(doc["max_speed_percent"].get<int>() == hydra::kMaxSpeedPercent);
-    CHECK(doc["normal_speed_percent"].get<int>() == hydra::kNormalSpeedPercent);
-    CHECK(doc["notes_file"].get<std::string>() == picked);
-    CHECK(doc["pro_drums"].get<bool>() == hydra::chart_drum_keys_beside(picked).pro_drums);
-    CHECK(doc["pro_drums"].get<bool>());
-    const std::string hyhash = hydra::app::hash_chart_file(picked);
-    REQUIRE_FALSE(hyhash.empty());
-    CHECK(doc["hyhash"].get<std::string>() == hyhash);
-
-    // The song's length is app::song_length_ms's answer for the picked chart
-    // at normal speed under default settings (D75, D255); null when none.
-    const hydra::app::Settings defaults;
-    const hydra::Song loaded = hydra::load_songpath(picked, defaults.reading(), defaults.rules,
-                                                    hydra::fill_rule_for(defaults.legacy_fills));
-    const std::optional<double> length =
-        hydra::app::song_length_ms(hydra::app::chart_timing_meta(std::nullopt, picked), loaded);
-    REQUIRE(doc.contains("song_length_ms"));
-    if (length) CHECK(doc["song_length_ms"].get<double>() == doctest::Approx(*length));
-    else CHECK(doc["song_length_ms"].is_null());
 }

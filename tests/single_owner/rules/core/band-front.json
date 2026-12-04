@@ -36,7 +36,7 @@
         "tools",
         "tests"
       ],
-      "note": "A second copy of a band's front edge read against from_strict. Call before_band_front or inside_band. The live scheduler (tools/ch_mcp/agent/press_schedule.ts) runs inside the game and cannot call C++; this row reads C++ only."
+      "note": "A second copy of a band's front edge read against from_strict. Call before_band_front or inside_band."
     }
   ]
 }

@@ -38,14 +38,6 @@
         {
           "file": "tools/pointers/check.cpp",
           "why": "checks that the pointer check's --memory, --gates and repo arguments are folders, and tells a page from a folder; it reads no chart folder"
-        },
-        {
-          "file": "tools/ch_machine/quiet.cpp",
-          "why": "asks whether a checkout or worktree has a build folder before the quiet check counts it; it reads no chart folder"
-        },
-        {
-          "file": "tools/ch_machine/tests/test_ch_machine.cpp",
-          "why": "checks that a kept recording folder exists before the report test reads it; it reads no chart folder"
         }
       ],
       "owner_lines": [

@@ -61,10 +61,7 @@
 #include "replay_json.h"
 #include "replay_far.h"
 #include "replay_find.h"
-#include "replay_schedule.h"
-#include "replay_ch_compare.h"
 #include "corpus_util.h"
-#include "parse/chart_files.h"
 #include "parse/song.h"
 #include "search/pather.h"
 
@@ -87,8 +84,6 @@ struct Args {
     std::optional<int> depth;
     std::optional<std::string> efill;
     std::optional<std::string> speed;
-    std::optional<std::string> margin;  // --margin: schedule only (schedule::margin_from_flag)
-    bool rooms = false;  // --rooms: schedule only (schedule::rooms_json)
     bool safe_paths = false;  // --safe-paths: the app's "Safe paths" on
     std::optional<bool> prodrums;
     std::optional<bool> bass2x;
@@ -123,33 +118,9 @@ void usage() {
         "                     [--out <json>] [--pretty] [--prodrums 0|1] [--bass2x 0|1]\n"
         "                     [--difficulty expert|hard|medium|easy] [--legacy-fills]\n"
         "                     [--speed N] [--safe-paths]\n"
-        "  hydra_replay schedule --chart <file> --path <dump-or-target.json> [--index N]\n"
-        "                     [--out <json>] [--pretty]\n"
-        "                     [--prodrums 0|1] [--bass2x 0|1] [--legacy-fills]\n"
-        "                     [--speed N] [--safe-paths] [--margin N | --rooms]\n"
         "  hydra_replay selfcheck [--chart <file>] [--verbose]\n"
-        "  hydra_replay limits [--song <folder>] [--out <json>] [--pretty]\n"
         "%s\n"
         "%s\n"
-        "schedule writes the press schedule the auto-player sends for one path of\n"
-        "a dump: each activation's SP-end steps and the chord each end moves with,\n"
-        "each squeeze's end, anchor and stored ratios, and each chord's window side,\n"
-        "gems and the windows that paid it (tools/replay_schedule.h). Each press\n"
-        "has a range from its engine band and the margin, cut by the pad order and\n"
-        "its chord's group order; each squeeze's anchor is judged inside the span\n"
-        "its ends leave every press, on the equal split when the span holds it.\n"
-        "A skipped fill's chord sends the gems kept_gems there names.\n"
-        "--margin N, read by schedule only, is the safety margin in played ms\n"
-        "every press but an anchor keeps after the first point it can be\n"
-        "judged and before any Star Power end or fill deadline that must judge\n"
-        "it. Without it the margin is %.0f ms (kDefaultMarginMs, the user's\n"
-        "ruling). It takes a number of ms, 0 or more, a fraction such as 0.35\n"
-        "included; a negative number or text that is not a number is refused.\n"
-        "The file records it as \"margin_ms\". When some press has no time\n"
-        "left, the schedule stops and names every such press at once.\n"
-        "--rooms, read by schedule only, prints each press's earliest and\n"
-        "latest judge time at margin 0 instead of the schedule, the press with\n"
-        "the least time first. It cannot be given with --margin.\n"
         "Omitting both --acts and --path scores the chart with no Star Power\n"
         "anywhere. --path reads a path straight out of a file dump or target\n"
         "wrote, so nothing is retyped and no field is lost -- in particular the\n"
@@ -198,18 +169,12 @@ void usage() {
         "or text that is not a whole number, is refused.\n"
         "Every command but selfcheck takes --safe-paths: search with the app's\n"
         "\"Safe paths\" setting on. Without it the setting is off.\n"
-        "dump, score and schedule write the speed the chart was timed at as\n"
+        "dump and score write the speed the chart was timed at as\n"
         "\"speed_percent\" and the Safe paths setting as \"safe_paths\".\n"
-        "limits writes the engine's song speed limits and normal speed\n"
-        "(core/model.h). Given --song, a song folder, it also writes the notes\n"
-        "file the library scan would pick there, whether its song.ini says Pro\n"
-        "Drums, the song's id and its length as \"song_length_ms\" at normal\n"
-        "speed (cmd_limits names each owner). It takes no\n"
-        "other flag, --rules included.\n"
         "Every command takes --rules <file>: the rule choices to price under\n"
         "(default: hydra_rules.ini next to the exe). A bad file exits with 2.\n"
         "JSON is printed compact by default; --pretty indents it.\n",
-        hydra::find_usage(), hydra::far_usage(), hydra::schedule::kDefaultMarginMs, kSqueezeWindowMs);
+        hydra::find_usage(), hydra::far_usage(), kSqueezeWindowMs);
 }
 
 // ---- strict flag numbers -------------------------------------------------
@@ -501,9 +466,8 @@ int cmd_score(const Args& a, const app::Settings& s) {
 
     json chords = json::array();
     for (const ReplayChord& c : r.chords) {
-        // One gem's JSON, the same writer the schedule uses.
         json notes = json::array();
-        for (const ReplayNote& n : c.notes) notes.push_back(schedule::replay_note_json(n));
+        for (const ReplayNote& n : c.notes) notes.push_back(replay_note_json(n));
         json cum = score_json(c.cum);
         cum["total"] = c.cum.total();
         // The windows that paid this chord, as the replay recorded them
@@ -596,14 +560,14 @@ int cmd_dump(const Args& a, const app::Settings& s) {
 
     // "source" is always "analyzed". It stays in the JSON so scripts that read
     // it still work.
-    emit(json{{"hydra_replay_build", schedule::replay_build()},
+    emit(json{{"hydra_replay_build", replay_build()},
               {"hyhash", hyhash},
               {"chartmode", s.chartmode_key()},
               {"speed_percent", analysis.song.speed_percent()},
               {"safe_paths", s.safe_paths},
               {"source", "analyzed"},
               {"sp_cap", rec.sp_cap ? *rec.sp_cap : -1},
-              {"song_length_ms", schedule::song_length_json(
+              {"song_length_ms", song_length_json(
                                      app::chart_timing_meta(std::nullopt, a.chart), analysis.song)},
               {"result", result_json(rec)},
               {"paths", paths_json(rec.all_paths(), analysis.song.timing())}},
@@ -698,52 +662,6 @@ int cmd_target(const Args& a, const app::Settings& s) {
               {"failed_reason", found.failed_reason},
               {"realized_prefix", found.realized_prefix}},
          a.out, a.pretty);
-    return 0;
-}
-
-// ---- schedule ------------------------------------------------------------
-
-// `s` is settings_from(a). The path comes off the dump the way score reads
-// it (windows_from_args); schedule::schedule_for_windows pins it through the
-// engine and writes the file. Each refusal is one line, which main prints as
-// "error: ..." with exit 1.
-int cmd_schedule(const Args& a, const app::Settings& s) {
-    if (a.chart.empty()) { usage(); return 2; }
-    if (const std::optional<std::string> r = schedule::path_flag_refusal(a.path))
-        throw std::runtime_error(*r);
-    if (!a.acts.empty())
-        throw std::runtime_error("schedule reads its path from --path, not --acts");
-    if (const std::optional<std::string> r = schedule::rooms_margin_refusal(a.rooms, a.margin))
-        throw std::runtime_error(*r);
-    const double margin_ms = a.rooms ? 0.0 : schedule::margin_from_flag(a.margin);
-
-    {
-        std::ifstream in(hydra::os_path(a.path), std::ios::binary);
-        if (!in) throw std::runtime_error("cannot read --path file: " + a.path);
-        json doc;
-        try {
-            in >> doc;
-        } catch (const std::exception& e) {
-            throw std::runtime_error("--path file " + a.path + " is not valid JSON: " + e.what());
-        }
-        if (const std::optional<std::string> r = schedule::no_path_refusal(doc, a.path))
-            throw std::runtime_error(*r);
-    }
-
-    Song song = load_songpath(a.chart, s.reading(), s.rules, fill_rule_for(s.legacy_fills));
-    if (song.is_empty()) {
-        std::fprintf(stderr, "chart has no notes: %s\n", a.chart.c_str());
-        return 1;
-    }
-
-    const std::vector<ReplayWindow> windows = windows_from_args(a, song);
-    json out = schedule::schedule_for_windows(song, s.to_analysis_settings(), windows, margin_ms);
-    if (a.rooms) out = schedule::rooms_json(out);
-    out["chart"] = a.chart;
-    out["chartmode"] = s.chartmode_key();
-    out["path_source"] = json{{"file", a.path}, {"index", a.index}};
-    out["song_length_ms"] = schedule::song_length_json(app::chart_timing_meta(std::nullopt, a.chart), song);
-    emit(out, a.out, a.pretty);
     return 0;
 }
 
@@ -895,60 +813,6 @@ int cmd_selfcheck(const Args& a) {
     return tally.fail == 0 && tally.pinned_fail == 0 ? 0 : 1;
 }
 
-// ---- limits --------------------------------------------------------------
-
-// What the Clone Hero host asks Hydra before a launch, each value from its
-// one owner: the song speed constants in core/model.h; the notes file
-// pick_notes_entry chooses in the folder's listing (the library scan asks
-// the same function); ChartDrumKeys::pro_drums from chart_drum_keys_beside;
-// the id hash_chart_file gives; and the length app::song_length_ms gives
-// (song_length_ms, null when the chart states none). `args` is
-// the whole command line. A bad flag exits 2; a folder with no notes file,
-// or a notes file with no id, is refused with exit 1.
-int cmd_limits(const std::vector<std::string>& args) {
-    std::string song_dir, out;
-    bool pretty = false;
-    for (size_t i = 2; i < args.size(); ++i) {
-        const std::string& k = args[i];
-        if (k == "--pretty") { pretty = true; continue; }
-        if (k != "--song" && k != "--out") {
-            std::fprintf(stderr, "%s\n", hydra::unknown_option_line(k).c_str());
-            usage();
-            return 2;
-        }
-        if (i + 1 >= args.size()) {
-            std::fprintf(stderr, "missing value for %s\n", k.c_str());
-            return 2;
-        }
-        (k == "--song" ? song_dir : out) = args[++i];
-    }
-
-    json j{{"min_speed_percent", kMinSpeedPercent},
-           {"max_speed_percent", kMaxSpeedPercent},
-           {"normal_speed_percent", kNormalSpeedPercent}};
-    if (!song_dir.empty()) {
-        const std::vector<DirEntry> listing = list_dir(song_dir);
-        const DirEntry* pick = pick_notes_entry(listing);
-        if (!pick) throw std::runtime_error("no notes file in song folder: " + song_dir);
-        const std::string notes = join_folder(song_dir, pick->name);
-        const std::string hyhash = app::hash_chart_file(notes);
-        if (hyhash.empty()) throw std::runtime_error("cannot read the song's id from " + notes);
-        j["song"] = song_dir;
-        j["notes_file"] = notes;
-        j["pro_drums"] = chart_drum_keys_beside(notes).pro_drums;
-        j["hyhash"] = hyhash;
-        // The song's length at normal speed under the app's default settings,
-        // from app::song_length_ms (D75, D255) as the other commands write
-        // it; null when the chart gives none.
-        const app::Settings s = settings_from(Args{});
-        const Song song = load_songpath(notes, s.reading(), s.rules, fill_rule_for(s.legacy_fills));
-        j["song_length_ms"] =
-            schedule::song_length_json(app::chart_timing_meta(std::nullopt, notes), song);
-    }
-    emit(j, out, pretty);
-    return 0;
-}
-
 }  // namespace
 
 int main() {
@@ -968,19 +832,6 @@ int main() {
     if (args[1] == "far-squeezes") {
         try {
             return hydra::run_far(args, emit);
-        } catch (const std::exception& e) {
-            std::fprintf(stderr, "error: %s\n", e.what());
-            return 1;
-        }
-    }
-    if (args[1] == "ch-compare") return hydra::ch_compare::run_ch_compare(args, std::cout);
-    if (args[1] == "ch-sp-compare") return hydra::ch_compare::run_ch_sp_compare(args, std::cout);
-    if (args[1] == "ch-hit-report") return hydra::ch_compare::run_ch_hit_report(args, std::cout);
-    if (args[1] == "ch-note-counts") return hydra::ch_compare::run_ch_note_counts(args, std::cout);
-    // limits reads its own options from the whole command line.
-    if (args[1] == "limits") {
-        try {
-            return cmd_limits(args);
         } catch (const std::exception& e) {
             std::fprintf(stderr, "error: %s\n", e.what());
             return 1;
@@ -1011,8 +862,6 @@ int main() {
             else if (k == "--depth-mode") a.depth_mode = next();
             else if (k == "--depth") a.depth = setting_flag_number(k, next());
             else if (k == "--efill") a.efill = next();
-            else if (k == "--margin") a.margin = next();
-            else if (k == "--rooms") a.rooms = true;
             else if (k == "--speed") a.speed = next();
             else if (k == "--safe-paths") a.safe_paths = true;
             else if (k == "--acts") a.acts = next();
@@ -1051,7 +900,6 @@ int main() {
         if (a.command == "score") return cmd_score(a, s);
         if (a.command == "dump") return cmd_dump(a, s);
         if (a.command == "target") return cmd_target(a, s);
-        if (a.command == "schedule") return cmd_schedule(a, s);
         if (a.command == "selfcheck") return cmd_selfcheck(a);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
