@@ -57,7 +57,7 @@ const std::set<std::string>& left_out_extensions() {
 // .cs file in them, so none holds a comment that explains the code.
 const std::vector<std::string>& recorded_folders() {
     static const std::vector<std::string> folders = {
-        "testdata/ch_runs/", "tools/ch_probe/experiments/results/", "tools/blind_copy/fixtures/"};
+        "testdata/ch_runs/", "tools/blind_copy/fixtures/"};
     return folders;
 }
 const std::set<std::string>& recorded_extensions() {
