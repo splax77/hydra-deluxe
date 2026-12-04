@@ -15,6 +15,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "code_lexer.h"
@@ -322,8 +323,17 @@ TEST_CASE("precheck: what kind of file each tracked file of this repo is") {
     const std::set<std::string> tool_tests =
         listed({":(glob,icase)tools/**/tests/**", ":(glob,icase)tools/**/test_*.py"});
     REQUIRE_FALSE(under_tests.empty());
-    REQUIRE_FALSE(tool_tests.empty());
     REQUIRE(tool_tests.size() < under_tools.size());
+    // The repo may track no tool test at all, so the tool side of the rule is
+    // also checked on named paths, each one either side of it.
+    const std::vector<std::pair<std::string, bool>> tool_paths = {
+        {"tools/x/tests/a.cpp", true}, {"tools/x/y/Tests/a.json", true}, {"tools/x/test_y.py", true},
+        {"tools/x/a.cpp", false},      {"tools/x/test_y.cpp", false},    {"tools/x/test_y.ps1", false},
+        {"src/x/tests/a.cpp", false},  {"src/test_y.py", false}};
+    for (const auto& [path, is_test] : tool_paths) {
+        INFO(path);
+        CHECK(test_file(path) == is_test);
+    }
     std::set<std::string> test_files = under_tests;
     test_files.insert(tool_tests.begin(), tool_tests.end());
     for (const std::string& f : all) {
