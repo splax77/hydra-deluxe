@@ -8,11 +8,11 @@ Run Python as `py`. It starts the system Python 3.14.5 at `C:\Users\Patrick\AppD
 
 A bare `python` reaches a different install. In both shells it runs `C:\Python314\python.exe`, which is Python 3.14.7. The Microsoft Store alias (`C:\Users\Patrick\AppData\Local\Microsoft\WindowsApps\python.exe`) comes after it on the PATH. Use `py`, so every script runs on the same Python.
 
-Hydra itself has no Python. Its Clone Hero tools are C++: `tools/ch_machine` and `tools/ch_facts`. pytest is not installed for `py`.
+Hydra itself has no Python. Its Clone Hero tool is C++: `tools/ch_machine`. pytest is not installed for `py`.
 
 ## Clone Hero builds on disk
 
-Two copies of the game are installed. `C:\Clone Hero\1.1 june\Clone Hero` is build 6142, the one the facts table `docs/clone-hero/code/facts-6142.tsv` is read from: its `GameAssembly.dll` MD5 is the one that table's header names. `C:\Clone Hero\1.1 november\Clone Hero` is a different build. So the facts table's check, `ch_facts table ... --check` (`tools/ch_facts/main.cpp`), takes the June DLL: `ch_facts table C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-dumps\6142\dump.cs --version 1.1.0.6142-final --pages docs/clone-hero --out docs/clone-hero/code/facts-6142.tsv --dll "C:\Clone Hero\1.1 june\Clone Hero\GameAssembly.dll" --check`.
+Two copies of the game are installed. `C:\Clone Hero\1.1 june\Clone Hero` is build 6142, the one the facts table `docs/clone-hero/code/facts-6142.tsv` is read from: its `GameAssembly.dll` MD5 is the one that table's header names. `C:\Clone Hero\1.1 november\Clone Hero` is a different build. The tool that wrote and checked the facts table, `ch_facts` (`tools/ch_facts/main.cpp`, removed; `git show bac43e1d1:tools/ch_facts/main.cpp`), is removed, so the table is no longer generated.
 
 ## GitHub CLI
 

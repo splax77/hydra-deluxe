@@ -256,6 +256,8 @@ game, no ffmpeg and no hydra_replay. The layout's plan is "Which chart" and
 numbers pinned here are that plan's."""
 ```
 
+The plan the header names is docs/superpowers/plans/2026-11-12-early-fill-live-check.md (removed; `git show bac43e1d1:docs/superpowers/plans/2026-11-12-early-fill-live-check.md`).
+
 The test, lines 121 to 125:
 
 ```python
