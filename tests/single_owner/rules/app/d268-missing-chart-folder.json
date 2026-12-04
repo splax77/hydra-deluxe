@@ -24,14 +24,6 @@
           "why": "tells a file from a folder among the files of a store being upgraded; it reads no chart folder"
         },
         {
-          "file": "tools/precheck/blind_formats.cpp",
-          "why": "tells a file from a folder among the paths a blind-copy record cites; it reads no chart folder"
-        },
-        {
-          "file": "tools/precheck/blind_kinds.cpp",
-          "why": "tells a file from a folder inside a blind copy's code/ tree; it reads no chart folder"
-        },
-        {
           "file": "src/app/launch.cpp",
           "why": "checks that a program beside Hydra's exe is a file, not a folder, before launching it; it reads no chart folder"
         },
