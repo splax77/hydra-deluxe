@@ -390,7 +390,7 @@ inline size_t ts_regex_end(const std::string& t, size_t open) {
     return i;
 }
 
-// TypeScript, as the Frida agents under tools/ch_mcp/agent write it: // and
+// TypeScript: // and
 // /* */ comments, '...' and "..." strings with backslash escapes, regular
 // expression literals (read as strings), and `...` template strings, which
 // may span lines. A template's ${...} parts are code, read the same way, so a
