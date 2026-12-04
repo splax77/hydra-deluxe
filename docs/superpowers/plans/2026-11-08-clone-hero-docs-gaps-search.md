@@ -54,7 +54,7 @@ The decision log `docs/audit/2026-10-03-fix-decisions.md` (402 KB): 76 lines nam
 
 Hydra's own code and tests: 253 lines in 68 files under `src/`, 283 lines in 57 files under `tests/`, and 902 lines in 105 files under `tools/`, match "Clone Hero", "CH", "the game" or a seven-digit address. A comment that asserts what the game does is a claim with no block, or an "assumes" block's home.
 
-The tools' own docs: `tools/ch_probe/constants.py` (359 lines, the one home of method addresses and field offsets), `tools/ch_probe/SPEC.md` (16 KB), `tools/ch_probe/README.md`, `tools/ch_mcp/README.md` (18 KB) and `tools/ch_probe/experiments/results/overlay-spike/il2cpp-fields.md` (33 KB of game fields).
+The tools' own docs: `tools/ch_probe/constants.py` (359 lines, the one home of method addresses and field offsets), `tools/ch_probe/SPEC.md` (16 KB), `tools/ch_probe/README.md`, `tools/ch_mcp/README.md` (removed; `git show b205e16ed:tools/ch_mcp/README.md`) (18 KB) and `tools/ch_probe/experiments/results/overlay-spike/il2cpp-fields.md` (33 KB of game fields).
 
 Agent pages: `docs/agents/clone-hero-mcp.md` (removed; `git show bac43e1d1:docs/agents/clone-hero-mcp.md`) (74 lines) and `docs/agents/this-machine.md` (79 lines, the only agents page that names addresses).
 
