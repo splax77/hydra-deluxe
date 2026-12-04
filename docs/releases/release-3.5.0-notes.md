@@ -1,0 +1,13 @@
+Hydra Deluxe 3.5.0 counts the Star Power points a late squeeze in earns from earlier notes on the same pad, and marks a squeeze `short` when its presses would leave a nearby note on that pad impossible to hit. It also brings the Preview's sound back by itself when your audio device stops. Every saved result reads `Stale` after the update, so analyze your library once.
+
+**Update from the app.** If you run 2.12.0 or later, the bar at the top of the window offers this release the next time Hydra Deluxe starts; click `Update`. If you run 2.11.0 or 2.11.1 with its update check on, a line under the toolbar offers it once its daily check runs. From 2.10.2 or earlier, download the `-setup.exe` file below and run it.
+
+**Analyze your library once after updating.** The scoring changed, so every saved result reads `Stale`. Its tooltip says the result came from another Hydra version. Click `Analyze library...`, or click a song to refresh just that one.
+
+**A late squeeze in pays the same-pad notes before it.** Clone Hero hits the notes on one pad in chart order. So when you press a squeeze in after the Star Power end, the game also hits the earlier notes on that pad, and they earn Star Power points. Hydra now counts those points in the search and in the score. On a chart where this happens, the score and the best path can change. In `Backend timings`, such a row's `Points` cell shows the points it earns this way, and its `Rating` no longer reads `(uncounted)`.
+
+**A squeeze reads `short` when a same-pad note can't be hit.** Hydra splits a squeeze's two presses evenly across its window. When that split leaves a nearby note on the same pad impossible to hit, the squeeze's `Dynamic Hit Window` tag now reads `short` instead of `safe`. The squeeze box adds a line in warning color under its `Dynamic Hit Window:` row, naming the note and its measure: `Short by the overlap failure: the ... note at ... cannot be hit.` A squeeze in that would force the squeezed-out note to be hit both inside and outside Star Power also reads `short`, with no extra line.
+
+**`Safe paths` follows the new `short` readings.** With `Safe paths` on, an activation with a squeeze that now reads `short` counts as unsafe, so the safe path Hydra picks can change.
+
+**The Preview gets its sound back.** Before, if Windows took your audio device away while the Preview played, or the device failed to open, the Preview stayed muted. Now Hydra keeps trying to open a device until one works. When it does, the line `Hydra couldn't use your audio device; the preview is muted.` goes away and the sound picks up where the Preview is.
