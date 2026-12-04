@@ -280,8 +280,10 @@ jobs:
       # hang the run until it is cancelled.)
       # The unit-test slices run one at a time here. The GUI runner keeps its
       # own job count (tests/ui/uitest_main.cpp), as in the other jobs.
+      # The cap is about twice the step's slowest passing time under coverage,
+      # so an ordinary slow runner does not fail it.
       - name: Run hydra_tests
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: >
           & $env:CC collect --session-id $env:COVERAGE_SESSION --settings tools\coverage.settings.xml
           --output "$env:COVERAGE_OUT\hydra_tests.coverage" --nologo --
