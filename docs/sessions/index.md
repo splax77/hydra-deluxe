@@ -665,6 +665,8 @@
 - 2026-12-03 cb47a86b HTS chain order live run handoff (2026-12-03) | press-schedule, activation, squeeze, clone-hero, agents, planning | Ended with a handoff for the one-owner build, written after the user asked for one; the build had not started. [write-back]
 - 2026-12-03 c5649e51 Kicks relative to greens (2026-12-03) | chart, gem, tick, 2x-kick | The session ended with an answer in chat: in that roll, every kick shares its exact tick with a green note, so each kick is a chord with a green, 0 ms apart.
 - 2026-12-03 3719eddf One-owner press times build handoff (2026-12-03) | squeeze, activation, planning, review, clone-hero, agents | Ended unmerged: the one-owner press solver is not merged, Hail The Sun still refuses at the 0.35 ms margin, and the session stopped after writing a handoff on the squeeze-rating gap. [write-back]
+- 2026-12-03 8db6cf40 Squeeze moved end handoff (2026-12-03) | activation, squeeze, press-schedule, optimal-path, clone-hero, planning | The session ended with the user asking whether the frame rate can be sped up, after a live run on Hail The Sun that fell short of Hydra's optimal score. [write-back]
+- 2026-12-04 4aba95a1 Revert engine changes since November 29 (2026-12-04) | clone-hero, agents, hooks, docs, tests | The scrap was merged to main and pushed to GitHub, and the last full test run passed: 2,521 of 2,521 tests, 1 skipped, after the blind tools were gone.
 
 ## Proposed tags
 
