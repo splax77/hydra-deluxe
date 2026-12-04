@@ -56,7 +56,7 @@ Hydra's own code and tests: 253 lines in 68 files under `src/`, 283 lines in 57 
 
 The tools' own docs: `tools/ch_probe/constants.py` (359 lines, the one home of method addresses and field offsets), `tools/ch_probe/SPEC.md` (16 KB), `tools/ch_probe/README.md`, `tools/ch_mcp/README.md` (18 KB) and `tools/ch_probe/experiments/results/overlay-spike/il2cpp-fields.md` (33 KB of game fields).
 
-Agent pages: `docs/agents/clone-hero-mcp.md` (74 lines) and `docs/agents/this-machine.md` (79 lines, the only agents page that names addresses).
+Agent pages: `docs/agents/clone-hero-mcp.md` (removed; `git show bac43e1d1:docs/agents/clone-hero-mcp.md`) (74 lines) and `docs/agents/this-machine.md` (79 lines, the only agents page that names addresses).
 
 Public pages: `docs/UserGuide.md` (31 lines name the game) and `docs/differences-from-public-hydra.md` (22 lines). `docs/srb-format.md` (11 KB) and `docs/research/2026-10-28-clone-hero-mcp-feasibility.md` (25 KB).
 
@@ -120,7 +120,7 @@ S2 owns the Note Shuffle audit. Its jobs: `step0/FINDINGS.md` against page 02's 
 
 S3 owns live runs, plans and the decision log. Its jobs: the 23 run folders no page cites, each one's `replies.txt` read, with one grep across all the folders, for a result line that states a game rule or number (such as LS-M2's nine granted chords for FL-31, and the run that holds Freak chord 803, premise P12); the 8 plans' "What was checked" sections and Premise maps, each `run` or `data` row checked for a block; the 76 decision-log lines; and the six ADRs.
 
-S4 owns the reference's code folder and the tools. Its jobs: `two_x_kick_drop_20F0320.asm` and the uncited `4045/fill_deadline.md`; `code/README.md`'s facts tables against page 07 (every method and field in `facts-6142.tsv` that no block names); `constants.py` names against page 07; `il2cpp-fields.md` against page 07; `tools/ch_probe/SPEC.md` and the two tool READMEs; `docs/agents/clone-hero-mcp.md` and `this-machine.md`; and the 253 `src/` comment lines.
+S4 owns the reference's code folder and the tools. Its jobs: `two_x_kick_drop_20F0320.asm` and the uncited `4045/fill_deadline.md`; `code/README.md`'s facts tables against page 07 (every method and field in `facts-6142.tsv` that no block names); `constants.py` names against page 07; `il2cpp-fields.md` against page 07; `tools/ch_probe/SPEC.md` and the two tool READMEs; `docs/agents/clone-hero-mcp.md` (removed; `git show bac43e1d1:docs/agents/clone-hero-mcp.md`) and `this-machine.md`; and the 253 `src/` comment lines.
 
 Acceptance: each scout's report holds its rows in the seven-cell shape, a list of every file it opened, and the jobs it did not finish by name. The main session spot-checks three rows per scout against the source before T4 starts, and a row that does not match is dropped with a note. Cap per scout: 90 calls or 20 minutes.
 
@@ -229,5 +229,5 @@ There are no live steps in this plan, so it has no `## The live steps` section a
 | P32: the user said "are the facts actually unknown or did you never check what we already have documented?" and asked for this search | ruling | the same words quoted in this plan's brief by the main session | checked 2026-11-08 |
 | P33: the user said "Yes, plan it" to settling TM-50 first | ruling | this plan's line 3, which quotes the session's chat (`docs/superpowers/plans/2026-11-08-clone-hero-docs-gaps-search.md`) | checked 2026-11-08 |
 | P34: a game fact never lives in a memory note | code | `CLAUDE.md` "Clone Hero reference"; `docs/clone-hero/README.md` line 80 | checked 2026-11-08 |
-| P35: commit `fb1be3cd` on `claude/player-audit-plan` (not merged) rewrites TM-50 as Proven in the game's code, with the window array filled in chart order and each pressed pad hitting the earliest unjudged note | code | `git show fb1be3cd -- docs/clone-hero/03-timing.md` and `docs/audit/2026-11-08-player-audit/questions.md` in that commit, read today | checked 2026-11-08 |
+| P35: commit `fb1be3cd` on `claude/player-audit-plan` (not merged) rewrites TM-50 as Proven in the game's code, with the window array filled in chart order and each pressed pad hitting the earliest unjudged note | code | `git show fb1be3cd -- docs/clone-hero/03-timing.md` and `docs/audit/2026-11-08-player-audit/questions.md` (removed; `git show bac43e1d1:docs/audit/2026-11-08-player-audit/questions.md`) in that commit, read today | checked 2026-11-08 |
 | P36: the press handler's loop shape, skip test, pad mask, used-pad update and hit slot are as T0 describes | code | `docs/audit/drum-lanes/play/f20deaa0.asm` lines 72 to 162, 104 to 106, 109 to 114 and 152, read today | checked 2026-11-08 |

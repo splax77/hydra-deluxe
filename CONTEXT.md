@@ -564,7 +564,7 @@ from src/core/note_window.h, as the Paths tab's Dynamic Hit Window row does.
 Hydra's own ratings keep the fixed Timing step. The player in tools/ch_probe
 is to only send the presses, read the end and pick the written fallback
 (docs/adr/0030; the player tasks of
-docs/superpowers/plans/2026-11-08-replay-press-schedule.md build that).
+docs/superpowers/plans/2026-11-08-replay-press-schedule.md (removed; `git show bac43e1d1:docs/superpowers/plans/2026-11-08-replay-press-schedule.md`) build that).
 
 ### Squeezes
 
