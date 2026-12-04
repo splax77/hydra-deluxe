@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "app/song_length.h"     // song_length_ms, the one song end (D255)
+#include "core/model.h"           // color_str, dynamic_str
 #include "core/squeeze_rating.h"  // steady_spans
 #include "core/timing.h"  // SongTiming
 #include "store/record_store.h"  // record_of, RecordRow::best_path_text
@@ -208,6 +210,22 @@ nlohmann::json result_json(const HydraRecord& rec) {
     const std::optional<int64_t> best = rec.optimal_score();
     return nlohmann::json{{"score", best ? nlohmann::json(*best) : nlohmann::json(nullptr)},
                           {"bestpath", store::record_of(std::string(), rec).best_path_text()}};
+}
+
+nlohmann::json replay_note_json(const ReplayNote& n) {
+    return nlohmann::json{{"color", color_str(n.color)},
+                          {"cymbal", n.cymbal},
+                          {"sp_points", n.sp_points},
+                          {"multiplier", n.multiplier},
+                          {"dynamics_bonus", n.dynamics_bonus},
+                          {"dynamic", dynamic_str(n.dynamic)}};
+}
+
+const char* replay_build() { return __DATE__ " " __TIME__; }
+
+nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& song) {
+    const std::optional<double> ms = app::song_length_ms(meta, song);
+    return ms ? nlohmann::json(*ms) : nlohmann::json(nullptr);
 }
 
 }  // namespace hydra

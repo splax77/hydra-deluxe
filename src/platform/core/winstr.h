@@ -36,13 +36,6 @@ std::string wide_to_utf8(const std::wstring& w);
 std::wstring win32_path(const std::wstring& path);
 std::wstring win32_path(const std::string& utf8_path);
 
-// Command-line arguments for another program, as UTF-16 text for
-// app::start_child_process and its kin. An argument is text the other
-// program reads, so even one that names a file stays as written: no
-// win32_path prefix, which that program may not understand.
-std::vector<std::wstring> wide_arguments(const std::vector<std::string>& utf8_args);
-std::wstring wide_argument(const std::string& utf8_arg);
-
 // Whether the Windows shell (ShellExecute, Explorer, a browser's command line)
 // takes this path as it is: under 260 characters (MAX_PATH) and without a
 // \\?\ or \\.\ prefix, neither of which the shell understands. The one place

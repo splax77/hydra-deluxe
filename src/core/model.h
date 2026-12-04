@@ -25,7 +25,6 @@
 #include <vector>
 
 #include "core/backend_value.h"
-#include "core/count_words.h"
 #include "core/error_kind.h"
 #include "core/rules.h"
 #include "core/timing.h"
@@ -711,13 +710,6 @@ struct Activation {
     // passed that fill over (search/engine.cpp, branch_activate). The first
     // is e_offset. Empty on a hand-built activation.
     std::vector<double> skipped_fill_e_offsets;
-    // The e_offset (fill_e_offset) at the fill this activation activates on,
-    // as the search worked it out there (search/engine.cpp, branch_activate
-    // and the D38 rebuild own_early_fill). With no fill passed over it is
-    // e_offset; with one passed over, e_offset is that fill's figure and this
-    // is still the activation's own. Stamped at copy-out, never stored. Unset
-    // on a hand-built activation.
-    std::optional<double> own_fill_e_offset;
 
     // Fills passed over before this activation: one per stored fill.
     int skips() const { return static_cast<int>(skipped_fill_ticks.size()); }
@@ -779,18 +771,6 @@ struct Activation {
     std::string notationstr() const;
     std::string notationstr_verbose() const;
     bool is_e_critical() const;  // is_e0(e_offset, 0, e_window_ms), skips aside
-    // The ready note has to make every fill this activation needs appear:
-    // each fill it passes over and the fill it lands on. Each one's deadline
-    // is the ready note's time plus that fill's figure, so the one that binds
-    // has the smallest figure: of e_offset, every skipped_fill_e_offsets
-    // entry and own_fill_e_offset when it is set. tests/test_model.cpp checks
-    // on the corpus whether it ever differs from e_offset.
-    double tightest_fill_e_offset() const;
-    // Whether the ready note must be hit early for the binding fill to
-    // appear: is_e0 of tightest_fill_e_offset with no skips, at e_window_ms.
-    // tests/test_model.cpp checks on the corpus whether it ever differs from
-    // is_e_critical.
-    bool tightest_fill_is_early() const;
     bool is_E0() const;
     std::optional<double> e_difficulty(bool verbose = false) const;
 
@@ -1115,8 +1095,15 @@ struct HydraRecord {
 // one): each path, then its nested variants. Pointers into `roots`.
 std::vector<const Path*> flatten_paths(const std::vector<Path>& roots);
 
-// group_thousands, counted and has_have live in core/count_words.h, included
-// above.
+// Format an integer with thousands separators, matching Python's `{:,}`.
+std::string group_thousands(int64_t n);
+
+// A count next to its noun: "1 bar", "2 bars", "1,000 bars". Singular at
+// exactly 1, commas from 1,000 (D48 Q12). Every screen writes counts here.
+std::string counted(int64_t n, const std::string& one, const std::string& many);
+
+// The verb a sentence puts after such a count: "has" at exactly 1, else "have".
+const char* has_have(int64_t n);
 
 // Every timing a window needs, wherever a screen or the copied path shows
 // it: one decimal, a space, the unit ("163.5 ms", D57 item 1; D265). The

@@ -1,5 +1,4 @@
 #include "app/path_view.h"
-#include "app/activation_number.h"
 #include "app/config.h"  // Settings::search_depth_mode, bars_text, score_range_text
 #include "app/display_format.h"
 #include "app/preview_view.h"  // song_fraction, has_song_length
@@ -60,24 +59,13 @@ constexpr BadgeWord kBadgeWords[] = {
     {TimingPart::EarlyFill, "early fill"},
 };
 
-}  // namespace
-
 std::string badge_word(TimingPart part) {
     for (const BadgeWord& w : kBadgeWords)
         if (w.part == part) return w.word;
     throw std::logic_error("activation_badges: no word for this TimingPart");
 }
 
-std::vector<std::string> squeeze_badge_words(const Activation& act) {
-    // Activation::badge_timings owns which part each squeeze is, and lists
-    // the squeezes in sqinouts order; every part but the early fill is one.
-    std::vector<std::string> out;
-    for (const ActivationTiming& t : act.badge_timings())
-        if (t.part != TimingPart::EarlyFill) out.push_back(badge_word(t.part));
-    if (out.size() != act.sqinouts.size())
-        throw std::logic_error("squeeze_badge_words: badge_timings lists a different number of squeezes than sqinouts");
-    return out;
-}
+}  // namespace
 
 std::vector<ActivationBadge> activation_badges(const Activation& act) {
     // The activation says which timings it has, in which order, and which
@@ -294,6 +282,8 @@ std::optional<WindowRowView> early_fill_window_view(const Activation& act,
 }
 
 }  // namespace
+
+int activation_number(size_t position) { return static_cast<int>(position) + 1; }
 
 // `record` is unused; the parameter stays so the callers keep their shape.
 ActivationsView build_activations(const Path& path, const HydraRecord& /*record*/,

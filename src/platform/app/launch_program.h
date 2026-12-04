@@ -46,23 +46,6 @@ void* start_child_process(const std::wstring& exe, const std::vector<std::wstrin
 // handle is closed at once. Throws as start_child_process does.
 void launch_program(const std::wstring& exe, const std::vector<std::wstring>& args);
 
-// A program started for a caller that watches it: its process id, its process
-// HANDLE and, when it started suspended, its main thread's HANDLE (null
-// otherwise). The caller closes both handles.
-struct MinimizedStart {
-    unsigned long pid = 0;
-    void* process = nullptr;
-    void* thread = nullptr;
-};
-
-// Starts `exe` with `args` minimized, without taking the focus, in `folder`
-// (this program's own working folder when empty), with its main thread
-// suspended when `suspended` is set. Its standard input and output go to NUL
-// and its standard error is this program's. Throws as start_child_process
-// does.
-MinimizedStart start_minimized_program(const std::wstring& exe, const std::vector<std::wstring>& args,
-                                       const std::wstring& folder, bool suspended);
-
 // What a finished program printed, and its exit code.
 struct ProgramOutput {
     std::string out;  // its standard output, as bytes

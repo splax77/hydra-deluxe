@@ -24,7 +24,6 @@
 #include "app/html_page.h"
 #include "app/library_query.h"  // search_fold_table
 #include "app/report.h"
-#include "app/file_replace.h"  // replacing_temp_path
 #include "app/report_files.h"
 #include "core/model.h"           // group_thousands, format_ms
 #include "core/squeeze_rating.h"  // beyond_tier, timing_tiers

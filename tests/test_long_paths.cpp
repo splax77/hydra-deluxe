@@ -29,7 +29,6 @@
 #include "app/analysis.h"
 #include "app/config.h"
 #include "app/preview_source.h"
-#include "app/file_replace.h"  // replacing_temp_path
 #include "app/report_files.h"
 #include "audio/mapped_file.h"
 #include "audio/stem_reader.h"

@@ -782,18 +782,6 @@
         "double gap = st.timecode(69120).ms() - st.timecode(68880).ms();",
         "double gap = tick_ms(song, b) - tick_ms(song, a);"
       ],
-      "owner_lines": [
-        {
-          "file": "tests/test_replay_schedule.cpp",
-          "line_text": "CHECK(end_at_lead_ms(384, 3072, Press::Late, lead, timing) - end_ms == doctest::Approx(ratio->late * lead));",
-          "why": "a different question: how far end_at_lead_ms moves an SP end at a late lead, the moved end less the planned one. Neither time is a note, so offset_from_sp_end's note-to-end offset does not fit; the shift's owner is end_shift_ms in core/squeeze_split.h, which is built on end_at_lead_ms, the function this test checks"
-        },
-        {
-          "file": "tests/test_replay_schedule.cpp",
-          "line_text": "CHECK(end_at_lead_ms(384, 3072, Press::Early, lead, timing) - end_ms == doctest::Approx(-ratio->early * lead));",
-          "why": "the line above at an early lead: how far end_at_lead_ms moves the SP end, not a note's offset from it"
-        }
-      ],
       "scope": [
         "tests"
       ]
@@ -944,8 +932,8 @@
     },
     {
       "question": "How is a count written next to its noun?",
-      "owner": "counted (and has_have, for the verb after it) in src/platform/core/count_words.cpp",
-      "owner_file": "src/platform/core/count_words.cpp",
+      "owner": "counted (and has_have, for the verb after it) in src/core/model.cpp",
+      "owner_file": "src/core/model.cpp",
       "owner_symbol": "counted",
       "date": "2026-10-04",
       "decision": "D48, Q12 (audit finding 14; phase 3 task O1; M_D review finding 4)",
@@ -968,12 +956,12 @@
       ],
       "owner_lines": [
         {
-          "file": "src/platform/core/count_words.cpp",
+          "file": "src/core/model.cpp",
           "line_text": "return group_thousands(n) + \" \" + (n == 1 ? one : many);",
           "why": "counted, the owner"
         },
         {
-          "file": "src/platform/core/count_words.cpp",
+          "file": "src/core/model.cpp",
           "line_text": "return n == 1 ? \"has\" : \"have\";",
           "why": "has_have, the owner"
         }
@@ -2800,10 +2788,6 @@
         {
           "file": "src/core/note_window.cpp",
           "why": "Plan release-timings-two-checks, T3: the note-order check asks sqin_forces_sqout of a squeeze-in against D, the end forced_sp_points takes in replay.cpp and the search, so the row reads short for the case the pay skips"
-        },
-        {
-          "file": "tools/replay_schedule.cpp",
-          "why": "Owner map row T5-8: the press timing covers the gap from the squeezed chord to D; the ends_sp label reads Activation::window_end_tick instead"
         },
         {
           "file": "tools/replay_json.cpp",

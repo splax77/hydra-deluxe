@@ -54,13 +54,10 @@ const std::set<std::string>& left_out_extensions() {
 
 // Folders of recorded output: what a run of Clone Hero, a probe or a grader
 // printed, kept as a test's or a tool's input. A program wrote every .txt and
-// .cs file in them, so none holds a comment that explains the code, and a
-// reader such as tools/ch_mcp/tests/test_mono_facts.py (removed; git show b205e16ed:tools/ch_mcp/tests/test_mono_facts.py) reads the comments of
-// the recorded dump testdata/ch_runs/ch-dumps-6142/6142/dump-param-markers.cs
-// as data.
+// .cs file in them, so none holds a comment that explains the code.
 const std::vector<std::string>& recorded_folders() {
     static const std::vector<std::string> folders = {
-        "testdata/ch_runs/", "tools/ch_probe/experiments/results/", "tools/blind_copy/fixtures/"};
+        "testdata/ch_runs/", "tools/blind_copy/fixtures/"};
     return folders;
 }
 const std::set<std::string>& recorded_extensions() {

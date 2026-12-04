@@ -478,47 +478,6 @@ TEST_CASE("Skipped fills: every corpus activation keeps one e_offset per passed-
                   "no corpus variant shares a passed fill with a leader that came ready at another time");
 }
 
-// Activation::own_fill_e_offset over the same paths and settings as the test
-// above: the early-fill rule (fill_e_offset) at the deadline of the fill the
-// activation activates on, from the rule's owner, on the activation's own
-// SP-ready time (never its leader's, D38). It is always set by the search,
-// the search never activates on a fill it refuses, and with no fill passed
-// over it is the e_offset the activation records. An activation that passed
-// a fill is the case where e_offset holds another fill's figure; the corpus
-// must hold one, or the check could not tell the two figures apart.
-TEST_CASE("Skipped fills: every corpus activation keeps the e_offset of the fill it activates on") {
-    int checked = 0, passed = 0;
-    for (const app::AnalysisSettings& cfg :
-         {app::Settings().to_analysis_settings(), test::scores_settings(4)}) {
-        for (const std::string& chart : corpus::chart_paths()) {
-            const Song& song = song_with_notes(chart, cfg);
-            const HydraRecord& record = corpus::analyzed(chart, cfg);
-            const auto check = [&](const Path& p, const Path*) {
-                for (const Activation& act : p.walk_activations()) {
-                    CAPTURE(chart);
-                    CAPTURE(p.pathstring());
-                    CAPTURE(act.timecode.ticks());
-                    REQUIRE(act.own_fill_e_offset.has_value());
-                    ++checked;
-                    if (!act.skipped_fill_ticks.empty()) ++passed;
-
-                    const std::optional<int64_t> ready = act.sp_ready_tick();
-                    REQUIRE(ready.has_value());
-                    const double ready_ms = song.timecode(*ready).ms();
-                    const double deadline = corpus_fill_deadline_ms(song, act.timecode.ticks(), cfg);
-                    CHECK(*act.own_fill_e_offset == fill_e_offset(deadline, ready_ms));
-                    CHECK_FALSE(fill_refuses(*act.own_fill_e_offset, act.e_window_ms));
-                    if (act.skipped_fill_ticks.empty()) CHECK(*act.own_fill_e_offset == act.e_offset);
-                }
-            };
-            for (const Path& root : record.paths) each_path_with_leader(root, nullptr, check);
-            for (const Path& root : record.allzero_paths) each_path_with_leader(root, nullptr, check);
-        }
-    }
-    CHECK_MESSAGE(checked > 0, "no corpus activation was walked");
-    CHECK_MESSAGE(passed > 0, "no corpus activation passed over a fill");
-}
-
 // Two fills passed over before one activation, under the 1.0 rule, where a
 // fill that ends later can have the earlier deadline. 120 BPM at 480 ticks a
 // beat, a note every 960 ticks. Phrases end at 960 and at kReadyTick, so SP

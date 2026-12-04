@@ -361,8 +361,8 @@
       ],
       "exempt": [
         {
-          "file": "src/platform/app/file_replace.cpp",
-          "why": "write_file_replacing renames its own temp file onto the file it writes (a report page, the settings, a path file, ch_host's run marker), never a library file"
+          "file": "src/app/report_files.cpp",
+          "why": "renames its own report's temp file into place, never a library file"
         },
         {
           "file": "src/net/http.cpp",

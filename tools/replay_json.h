@@ -13,6 +13,8 @@
 #include "json.hpp"
 
 #include "core/replay.h"
+#include "parse/song.h"
+#include "store/record_store.h"  // ChartTimingMeta
 
 namespace hydra {
 
@@ -51,6 +53,20 @@ nlohmann::json paths_json(const std::vector<const Path*>& all, const SongTiming&
 // RecordRow::best_path_text's, so a record with no paths has none: "score"
 // is null and "bestpath" is "", the way hydra_batch prints "-".
 nlohmann::json result_json(const HydraRecord& rec);
+
+// One gem of a chord's "notes" list, as `hydra_replay score` writes it.
+nlohmann::json replay_note_json(const ReplayNote& note);
+
+// The build of the code that writes these files: the compile date and time of
+// replay_json.cpp. CMake stamps no git hash today, so there is none to add.
+// A build that changed only replay.cpp keeps the older stamp: it tells builds
+// apart by that file, not by every source. `hydra_replay dump` writes it as
+// "hydra_replay_build".
+const char* replay_build();
+
+// "song_length_ms" for a chart whose metadata is `meta`: Hydra's one song end,
+// app::song_length_ms (D255), or null when it gives none.
+nlohmann::json song_length_json(const store::ChartTimingMeta& meta, const Song& song);
 
 }  // namespace hydra
 
