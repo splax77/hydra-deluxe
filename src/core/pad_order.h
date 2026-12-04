@@ -16,8 +16,7 @@
 #include <vector>
 
 #include "core/model.h"
-#include "core/note_window.h"    // ChordTimes, first_judge_ms, last_judge_ms
-#include "core/squeeze_split.h"  // Band
+#include "core/note_window.h"  // ChordTimes, first_judge_ms, last_judge_ms
 
 namespace hydra {
 
@@ -56,16 +55,10 @@ std::vector<size_t> notes_on_pad(const ChordTimes& chords, size_t place, const C
 // notes really hit at that time, as places in its Chord::note_list(true); empty
 // means every note. A squeeze-out's late hit names its late gems
 // (overlap_failure, core/note_window.cpp, says which).
-//
-// `just_after` marks a press planned at the same song time as the press before
-// it on its pad and judged just after that press, with no number of ms between
-// them: the kit holds it until that press is down (press_schedule.ts in
-// tools/ch_mcp/agent). Only pad_press_order_failure reads it.
 struct PlacedHit {
     int chord_place = 0;
     double judge_ms = 0.0;
     std::vector<size_t> notes;
-    bool just_after = false;
 };
 
 // One chord the same-pad walk met, and the span the walk held it to: the
@@ -117,87 +110,8 @@ std::optional<int> same_pad_walk(const ChordTimes& chords, const PlacedHit& move
 // the place of the first chord whose press is outside its own window
 // (first_judge_ms to last_judge_ms, equal is inside) or is not strictly after
 // the press before it; unset when every press passes. Each press's `notes` is
-// not read. A press marked `just_after` is judged just after its `judge_ms`:
-// it is after a press before it at that same time, and inside its window only
-// when that time is before the window's back edge. Throws std::out_of_range
-// when a place is not in `chords`.
+// not read. Throws std::out_of_range when a place is not in `chords`.
 std::optional<int> pad_press_order_failure(const ChordTimes& chords, std::vector<PlacedHit> presses);
-
-// ---- the first point a press can reach its note ------------------------------
-
-// For each chord of `chords`, by place, the first song time a press can reach
-// its note: no press reaches a chord past an earlier chord, on any pad, whose
-// window has not opened (TM-50's walk exit), so this is the latest
-// first_judge_ms of the chord and every chord before it. Throws
-// std::out_of_range when the list's times or sides do not match its chords.
-std::vector<double> reach_from_ms(const ChordTimes& chords);
-
-// ---- the range solver --------------------------------------------------------
-// Each press gets the band it may be judged in and the presses it must come
-// after. The solver gives each press the earliest and the latest point it can
-// be judged at with every link kept, and names every press left with none.
-// The links are the pad order (TM-50: on one pad, presses go down in chart
-// order) and the ones the caller adds, such as a chord's later order group
-// after the group before it.
-
-// A point a press may be judged at: the song time `ms`, moved `steps` presses
-// along its links. A positive step is "just after" and a negative one "just
-// before": the two presses share one song time, and the kit plays the later
-// on a later pad read (press_schedule.ts in tools/ch_mcp/agent). A step holds
-// no number of ms. Points order by `ms`, then by `steps`.
-struct RangePoint {
-    double ms = 0.0;
-    int steps = 0;
-};
-bool operator==(const RangePoint& a, const RangePoint& b);
-bool operator<(const RangePoint& a, const RangePoint& b);
-
-// One press for the solver: its chord's place in `chords`, the notes it hits
-// (places in that chord's Chord::note_list(true), empty meaning every note,
-// as in PlacedHit), the band it may be judged in, and the places in the press
-// list of the presses it must come after, beside the pad order the solver
-// adds itself. A band's front, when strict, is not a point the press may sit
-// on, so the press's earliest is a step after it.
-struct RangedPress {
-    int chord_place = 0;
-    std::vector<size_t> notes;
-    Band band;
-    std::vector<size_t> follows;
-};
-
-// A press's solved range. `earliest_from` is the press whose earliest set this
-// one's, unset when the press's own band front did; `latest_from` is the press
-// whose latest set this one's, unset when its own band's back edge did.
-struct SolvedPress {
-    RangePoint earliest;
-    RangePoint latest;
-    std::optional<size_t> earliest_from;
-    std::optional<size_t> latest_from;
-    bool fits() const { return !(latest < earliest); }
-};
-
-// One SolvedPress for each press, in the order given, and the place of every
-// press with no fit, in that order.
-struct PressSolution {
-    std::vector<SolvedPress> presses;
-    std::vector<size_t> no_fit;
-};
-
-// The solver. On each pad (same_pad), the presses that hit a note there are
-// linked in chart order, by chord place and then by place in the list. Going
-// forward along the links, a press's earliest is the later of its band's
-// front and a step after the earliest of every press it follows; going
-// backward, its latest is the earlier of its band's back edge and a step
-// before the latest of every press that follows it. When every press fits,
-// judging each at its earliest keeps every band and every link, and, for
-// bands inside their chords' windows,
-// pad_press_order_failure, given each press at its earliest's `ms` with
-// `just_after` set for a positive step, passes on every pad. When one press
-// does not fit, no placement keeps them all.
-// Throws std::out_of_range when a chord place, a note place or a `follows`
-// place is not in its list, and std::invalid_argument when the links hold a
-// loop.
-PressSolution solve_press_ranges(const ChordTimes& chords, const std::vector<RangedPress>& presses);
 
 }  // namespace hydra
 

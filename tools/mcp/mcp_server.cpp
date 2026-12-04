@@ -1,9 +1,8 @@
 // The MCP protocol over stdio; see mcp_server.h for what it does and does not
 // hold.
 //
-// Every message shape here was read from the Python mcp package that serves
-// tools/ch_mcp (installed under
-// site-packages/mcp and site-packages/mcp_types). Each comment names the file
+// Every message shape here was read from the Python mcp package (installed
+// under site-packages/mcp and site-packages/mcp_types). Each comment names the file
 // and line, so a later reader can check a shape against its source.
 
 #include "mcp_server.h"
@@ -125,8 +124,7 @@ json Server::initialize_result(const json& params) const {
     return result;
 }
 
-// The tools/list result: every tool, in one page with no nextCursor
-// (tools/ch_mcp/front.py:233-235 (removed; git show b205e16ed:tools/ch_mcp/front.py) reads the same shape from its worker).
+// The tools/list result: every tool, in one page with no nextCursor.
 json Server::tools_list_result() const {
     json tools = json::array();
     for (const Tool& tool : tools_) {

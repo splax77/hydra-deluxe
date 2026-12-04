@@ -18,7 +18,7 @@
 
 #include "app/analysis.h"  // AnalysisSettings
 #include "app/config.h"
-#include "app/file_replace.h"  // replacing_temp_path
+#include "app/report_files.h"  // replacing_temp_path
 #include "core/model.h"
 #include "core/strutil.h"
 #include "core/version.h"

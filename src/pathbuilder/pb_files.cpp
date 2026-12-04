@@ -7,7 +7,7 @@
 
 #include "replay_json.h"
 
-#include "app/file_replace.h"  // write_file_replacing
+#include "app/report_files.h"  // write_file_replacing
 #include "app/user_messages.h"
 #include "core/error_kind.h"
 #include "core/winstr.h"  // os_path
