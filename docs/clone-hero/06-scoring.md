@@ -126,7 +126,7 @@ Rule: A pad press the game judges just before the window of the gem it was meant
 Label: Proven in a live run
 Evidence: LS-P2 run 1, 2026-11-22, on CHON - Petal (B), Pro Drums, `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-22\ls-p2-run1\`. The schedule `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-22\ls-p2-prep\schedule.json` gives chord 692 (a kick and a blue gem, Hydra's third activation) two press groups, each with `window_from_ms` 114,490.50. In `press-1.csv` the blue gem's group was judged at 114,490.03 ms (`judged_ms`), 0.47 ms before that, and the kick's group at 114,490.94 ms. In `sp_watch-1.csv` the score rises by 50, from 272,275 to 272,325, at clock 114,492.95 ms, and in the same row the multiplier (`sp_mult_byte`) falls from 4 to 1 while Star Power stays off; the next rise, of 65 with the multiplier still 1, comes at 114,662.07 ms, just after the window's close at 114,661.93 ms. `scorestats-CHON_-_Petal_B-20261122-110230.json` there reads `excess_hits` 1 and `max_streak` 881, and 881 is the number of gems before chord 692 in the schedule. LS-P2 run 2, with the same chord's blue group judged at 114,490.96 ms, inside the window, reads `excess_hits` 0 and `max_streak` 1,390 (`scorestats-after-run.json` in `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-22\ls-p2-run2\`). The stats file's `excess_hits` is the engine's overhit count (SC-37; TM-46 has the overhit path).
 Game code (6142): not read for this case; the overhit path is TM-46's, the press handler RVA `0x20DEAA0`, `docs/audit/drum-lanes/play/f20deaa0.asm` lines 201 to 209.
-Hydra: no owner: Hydra's paths press every gem inside its window. The press bands that keep a press inside it come from tools/replay_schedule.cpp.
+Hydra: no owner: Hydra's paths press every gem inside its window.
 Ruling: none needed: no Hydra rule depends on it
 Found: 2026-11-22, session 1390758e (LS-P2 runs 1 and 2).
 
@@ -406,7 +406,7 @@ Rule: When the end-of-song screen starts, the game builds a stats object, fills 
 Label: Proven in the game's code
 Evidence: Listing lines 87 (the literal), 171 to 181 (new object), 207 (fill), 242 (per player), 251 to 270 (folder, Path.Combine, serialiser, write) and 274 to 300 (the error text and Debug.LogError). The overwrite is read from the code only. The bot runs of 2026-10-28 copied the file after each run because the feasibility study (docs/research/2026-10-28-clone-hero-mcp-feasibility.md line 31) expected it to be overwritten; no run checked that an earlier file was gone (IN-37).
 Game code (6142): `EndOfSong.Start`, RVA `0x15DC20`, `code/6142/scorestats_writer_15DC20.asm` lines 171 to 300
-Hydra: no owner in src/; the tools read it (`SCORESTATS` in `tools/ch_mcp/game_files.py` (removed; `git show b205e16ed:tools/ch_mcp/game_files.py`); `tools/ch_mcp/compare_scorestats.py` (removed; `git show b205e16ed:tools/ch_mcp/compare_scorestats.py`))
+Hydra: no owner in src/.
 Ruling: none needed: a game file
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
