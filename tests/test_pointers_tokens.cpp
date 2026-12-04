@@ -1,6 +1,6 @@
 // Tests of the document tokeniser in tools/pointers/doc_names.h. Every input
-// is real: the repo's own pages, the files git tracks, its branches, its
-// remote and its commit messages. A test that wraps a real name in backticks
+// is real: the repo's own pages, the files git tracks, its remote and its
+// commit messages, and a branch git makes in a throwaway repo. A test that wraps a real name in backticks
 // or adds a line reference to it writes that text itself, as input.
 
 #include "doctest.h"
@@ -13,6 +13,7 @@
 
 #include "core/winstr.h"
 #include "precheck/git_text.h"
+#include "precheck_fixture.h"
 #include "source_tree.h"
 
 namespace {
@@ -132,9 +133,14 @@ TEST_CASE("a commit the repo holds is a commit, and a branch it holds is a branc
             CHECK(docnames::shape(hash) == docnames::Shape::Commit);
         }
 
+    // The branch half reads a throwaway repo this test makes, because a fresh
+    // clone (such as CI's checkout) holds no local claude/ branch. Git itself
+    // makes the branch and lists it back, so the name is one git accepts.
+    const precheck_fixture::FixtureRepo repo("pointers_tokens_branch", {{"README.md", "# Throwaway\n"}});
+    precheck_fixture::fixture_git(repo.dir, {"branch", "claude/tokens-throwaway"});
     const std::vector<std::string> branches =
-        tokens_repo_git({"for-each-ref", "--format=%(refname:short)", "refs/heads/claude/"});
-    REQUIRE(!branches.empty());
+        precheck::run_git(repo.dir, {"for-each-ref", "--format=%(refname:short)", "refs/heads/claude/"});
+    REQUIRE(branches == std::vector<std::string>{"claude/tokens-throwaway"});
     for (const std::string& branch : branches) {
         CAPTURE(branch);
         CHECK(docnames::shape(branch) == docnames::Shape::Branch);
