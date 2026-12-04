@@ -3,10 +3,6 @@
     "hydra": {
       "command": "cmd",
       "args": ["/c", "tools\\hydra_mcp.cmd"]
-    },
-    "ch": {
-      "command": "cmd",
-      "args": ["/c", "tools\\ch_mcp.cmd"]
     }
   }
 }
