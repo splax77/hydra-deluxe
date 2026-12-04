@@ -53,12 +53,6 @@ Finders search by the question each copy answers, not by a formula or a name, an
 
 A candidate's table is the most valuable thing the audit makes. When a table shows two homes giving different answers for one input, that row is a split. It must reach the user even if the candidate was written up as something else. Finding 306 was titled "a fixed 10 ms nobody chose", yet its own table showed the split at +3 ms. The question that came out of it asked only about the 10.
 
-A blind auditor is a finder for an audit of the tests that reads only the code. It is an agent of type `blind-auditor`, and it reads a copy of Hydra with every comment and doc stripped out. Make that copy from the main checkout with this command, naming the commit to audit:
-
-`C:\Users\Patrick\Downloads\Hydra\hydra-test\build-cpp\Release\hydra_precheck.exe --repo C:\Users\Patrick\Downloads\Hydra\hydra-test --blind-copy <commit> C:\Users\Patrick\Downloads\Hydra\hydra-blind --preamble C:\Users\Patrick\.claude\gates\blind-preamble.md`
-
-The destination must be the `hydra-blind` folder that the command above names. The hooks' blind check confines a blind auditor to that one folder (`BLIND_ROOT` in `C:\Users\Patrick\.claude\gates\blind.py`), so a copy written anywhere else is one the auditor cannot read. The folder must be missing or empty, or the command stops and writes nothing. The `--preamble` file becomes `<copy>\BLIND-PREAMBLE.md`, the page the auditor reads first.
-
 ### 4. Verify
 
 Fresh agents check every candidate against the code. A verifier never gets a candidate from a group it scouted. A candidate survives only if the verifier finds every home it relies on. For a disagreement, the verifier names the input where the homes differ. It marks each claim "by reading" or "proven by" a named run.
