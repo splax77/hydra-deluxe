@@ -126,4 +126,4 @@ The plan reviewer checks the facts three times. First it opens each `checked` ro
 
 A test can tell that a file exists but not what a line in it means, so whether a source says what its row says is the reviewer's job.
 
-Before a live run, the main session shows the user the step's call list. "The shape of a live run" on `docs/agents/clone-hero-mcp.md` says what that go request holds.
+Before a live run, the main session shows the user the step's call list.
