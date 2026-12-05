@@ -19,15 +19,12 @@
 #include "code_lexer.h"
 #include "core/winstr.h"
 #include "mutate/find.h"
+#include "mutate_source_file.h"
 #include "source_tree.h"
 
-namespace {
+using mutatetest::SourceFile;
 
-struct SourceFile {
-    std::string rel;
-    std::string path;
-    std::string text;
-};
+namespace {
 
 // The C++ files git lists under src/core, read as they are on disk.
 const std::vector<SourceFile>& core_files() {

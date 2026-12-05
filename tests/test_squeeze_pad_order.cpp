@@ -156,7 +156,7 @@ TEST_CASE("same-pad pay: the squeezed chord and each earlier kick after the end 
     int kick_blue_forced = 0;
     for (const Path& path : paths) {
         CAPTURE(path.pathstring());
-        const PathReplay r = replay_stored_path(song, path);
+        const hydra::PathReplay r = replay_stored_path(song, path);
         // G3: the search's score is the replay's.
         CHECK(r.faithful());
         for (const Activation& act : path.walk_activations()) {
@@ -267,7 +267,7 @@ TEST_CASE("same-pad pay: a dragged note inside the leeway of the final end is pa
     for (const Path* path : flatten_paths(roots)) {
         const std::string text = path->pathstring();
         CAPTURE(text);
-        const PathReplay r = replay_stored_path(song, *path);
+        const hydra::PathReplay r = replay_stored_path(song, *path);
         CHECK(r.faithful());
         for (const Activation& act : path->walk_activations()) {
             if (late_sqins(act).empty()) continue;
@@ -310,7 +310,7 @@ TEST_CASE("same-pad pay: a second squeeze-in that moves the end past the dragged
     for (const Path* path : flatten_paths(roots)) {
         const std::string text = path->pathstring();
         CAPTURE(text);
-        const PathReplay r = replay_stored_path(song, *path);
+        const hydra::PathReplay r = replay_stored_path(song, *path);
         CHECK(r.faithful());
         for (const Activation& act : path->walk_activations()) {
             const std::optional<int64_t> end = act.deact_tick();

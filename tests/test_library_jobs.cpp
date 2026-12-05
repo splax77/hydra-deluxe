@@ -46,6 +46,7 @@
 #include "net/dmbot_client.h"
 #include "parse/song.h"  // NoNotesError
 #include "scoped_hook.h"
+#include "record_lookup_same.h"  // same_answer
 #include "store/record_store.h"
 #include "store_fixtures.h"  // save_as_old_build
 #include "store_lock_holder.h"
@@ -754,13 +755,7 @@ hydra::app::ChartAnalyzer always(const AnalysisResult& real) {
                    const std::function<void(float)>&) -> AnalysisResult { return real; };
 }
 
-// Whether two answers say the same thing, field by field (RecordLookup has
-// no operator==).
-bool same_answer(const RecordLookup& a, const RecordLookup& b) {
-    return a.status == b.status && a.stale_build == b.stale_build &&
-           a.stale_rules == b.stale_rules && a.record == b.record &&
-           a.failure_kind == b.failure_kind && a.failure_text == b.failure_text;
-}
+using lookuptest::same_answer;
 
 // How many of the tray's answers are for `md5`.
 size_t answers_for(const SavedRows& rows, const std::string& md5) {
