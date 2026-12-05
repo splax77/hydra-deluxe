@@ -286,7 +286,7 @@ jobs:
       # hosted runner (it has two cores and two hyperthreads, which add little
       # for compiled code). The GUI runner keeps its own job count
       # (tests/ui/uitest_main.cpp), as in the other jobs.
-      # The cap is about twice the step's slowest passing time under coverage,
+      # The cap leaves wide room over the step's usual time under coverage,
       # so an ordinary slow runner does not fail it.
       - name: Run hydra_tests
         timeout-minutes: 10
