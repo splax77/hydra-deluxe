@@ -48,6 +48,30 @@
         ".github/workflows/ci.yml"
       ],
       "note": "A CI step that runs ctest names the entries a hosted runner skips through the workflow's one filter, so the skipped entry is written once. The walk reads no .yml file, so the case that checks the single files outside it reads ci.yml."
+    },
+    {
+      "question": "Which sccache version does the Coverage job install?",
+      "owner": "the version input of the Install sccache step in .github/workflows/ci.yml",
+      "owner_file": ".github/workflows/ci.yml",
+      "owner_symbol": "version",
+      "date": "2026-12-05",
+      "decision": "coverage build speed plan (2026-12-05), task T2, approved by the user in session 39308264-66d7-4553-814f-5da13ef074d5",
+      "added_by": "cov-t2-sccache-pin",
+      "pattern": "^(?!.*\\bversion:\\s*(\"[^\"]+\"|[^\\s,{}\"]+)).*mozilla-actions/sccache-action@",
+      "anchor": "sccache-action",
+      "must_match": [
+        "uses: mozilla-actions/sccache-action@v0.0.11",
+        "- { name: Install sccache, uses: mozilla-actions/sccache-action@v0.0.11 }",
+        "- { name: Install sccache, uses: mozilla-actions/sccache-action@v0.0.11, with: { version: \"\" } }"
+      ],
+      "must_not_match": [
+        "- { name: Install sccache, uses: mozilla-actions/sccache-action@v0.0.11, with: { version: \"v0.21.0\" } }",
+        "uses: actions/upload-artifact@v4"
+      ],
+      "scope": [
+        ".github/workflows/ci.yml"
+      ],
+      "note": "A sccache-action step with no version input on its own line installs the newest sccache, and a new release starts the GitHub cache from empty. The rule reads one line at a time, so the step is written on one line with its version beside the action. The walk reads no .yml file, so the case that checks the single files outside it reads ci.yml."
     }
   ]
 }

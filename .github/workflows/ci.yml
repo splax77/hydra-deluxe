@@ -238,8 +238,12 @@ jobs:
           if ($banner -notmatch 'Version 19\.51\.') { throw "expected cl 19.51, got: $banner" }
 
       # sccache runs each compile and keeps the object in GitHub's cache.
-      - name: Install sccache
-        uses: mozilla-actions/sccache-action@v0.0.11
+      # The sccache version is pinned, because sccache files its GitHub cache
+      # under its own version: a new release would start from an empty cache.
+      # A deliberate upgrade changes the version below, and the next run then
+      # fills the cache once. The step is one line so the single-owner rule in
+      # tests/single_owner/rules/root.json can see the pin beside the action.
+      - { name: Install sccache, uses: mozilla-actions/sccache-action@v0.0.11, with: { version: "v0.21.0" } }
 
       # Starts the server, and falls back to a local cache when GitHub's
       # cache storage is down (tools/sccache_start.ps1 says why).
@@ -313,12 +317,16 @@ jobs:
           if ($LASTEXITCODE) { throw "reportgenerator failed" }
           Get-Content "$env:COVERAGE_OUT\html\SummaryGithub.md" >> $env:GITHUB_STEP_SUMMARY
 
-      - name: Upload the HTML report
+      # The Cobertura file goes with the HTML, so its line numbers can be read
+      # without rerunning the job.
+      - name: Upload the HTML report and the Cobertura file
         timeout-minutes: 3
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: coverage-out/html
+          path: |
+            coverage-out/html
+            coverage-out/cobertura.xml
 
   # Every input the weekly fuzz run has kept, run once through the parsers with
   # no mutation, so a change that makes a saved input crash, hang or blow up
