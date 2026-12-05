@@ -341,11 +341,16 @@ TEST_CASE("a new search keeps the open song where it sat when it was on screen")
     const hydra::test::HeadlessImGui imgui;
     const std::size_t count = corpus_row_keys().size();
     RealList list(corpus_row_keys());
-    // A step to the far row scrolls the list, so the open song sits on screen
-    // with rows above it.
+    // A step to the far row scrolls the list down. The step leaves that row
+    // at the list's bottom edge, which lies below the window around the list,
+    // so ImGui does not show it; a click then opens the lowest row the window
+    // does show, with rows above it scrolled out of view.
     const Moved down = move_to_far_row(list, SelectionSource::Step);
-    const std::string& song = list.key(down.row);
-    REQUIRE(down.after.place.top.has_value());
+    const std::size_t row = shown_row(down.after);
+    const std::string& song = list.key(row);
+    const ListFrame open = select_row(list, row, SelectionSource::Click);
+    REQUIRE(open.place.top.has_value());
+    REQUIRE(row >= 3);
 
     // A search that drops the first three rows: at the same scroll offset the
     // open song would rise three rows.
@@ -353,66 +358,70 @@ TEST_CASE("a new search keeps the open song where it sat when it was on screen")
     const ListFrame after = two_frames_on(list, song);
     REQUIRE(after.place.top.has_value());
     // ImGui keeps scroll offsets in whole pixels.
-    CHECK(std::fabs(*after.place.top - *down.after.place.top) < 1.0f);
-    CHECK(after.list_scroll < down.after.list_scroll);
-    CHECK(after.parent_scroll == down.after.parent_scroll);
+    CHECK(std::fabs(*after.place.top - *open.place.top) < 1.0f);
+    CHECK(after.list_scroll < open.list_scroll);
+    CHECK(after.parent_scroll == open.parent_scroll);
 }
 
-TEST_CASE("narrowing the search and then emptying it keeps the open song where the narrow list showed it") {
-    const hydra::test::HeadlessImGui imgui;
-    const std::size_t count = corpus_row_keys().size();
-    RealList list(corpus_row_keys());
-    const ListFrame first = list.draw(RowHeight::OneLine, std::string(), std::nullopt);
-    const std::size_t row = far_row(first);
-    const std::string& song = list.key(row);
-    // A click opens a song below the view; a click never scrolls.
-    list.draw(RowHeight::OneLine, song, SelectionSource::Click);
-    const ListFrame clicked = list.draw(RowHeight::OneLine, song, std::nullopt);
-    REQUIRE_FALSE(fully_in_view(clicked, row));
+namespace {
 
-    // A search that starts the list at the open song shows it at the top.
-    list.search(rows_between(row, count));
-    const ListFrame narrow = two_frames_on(list, song);
-    REQUIRE(fully_in_view(narrow, row));
+// A fresh list whose far row, below the view, a click opened. A click never
+// scrolls, so the open song stays off screen.
+struct ClickedBelow {
+    hydra::test::HeadlessImGui imgui;
+    std::size_t count = corpus_row_keys().size();
+    RealList list{corpus_row_keys()};
+    std::size_t row = far_row(list.draw(RowHeight::OneLine, std::string(), std::nullopt));
+    ListFrame clicked = select_row(list, row, SelectionSource::Click);
+};
+
+}  // namespace
+
+TEST_CASE("narrowing the search and then emptying it keeps the open song where the narrow list showed it") {
+    ClickedBelow c;
+    const std::string& song = c.list.key(c.row);
+    REQUIRE_FALSE(fully_in_view(c.clicked, c.row));
+
+    // A search that starts the list one row above the open song shows it
+    // second from the top. The top row of a list scrolled to its start pokes
+    // out above the view by half the row spacing, so it is never wholly in
+    // view.
+    c.list.search(rows_between(c.row - 1, c.count));
+    const ListFrame narrow = two_frames_on(c.list, song);
+    REQUIRE(fully_in_view(narrow, c.row));
     REQUIRE(narrow.place.top.has_value());
 
     // The search box emptied: every row is back, and the open song stays
     // where the narrow list showed it.
-    list.search(rows_between(0, count));
-    const ListFrame emptied = two_frames_on(list, song);
-    CHECK(fully_in_view(emptied, row));
+    c.list.search(rows_between(0, c.count));
+    const ListFrame emptied = two_frames_on(c.list, song);
+    CHECK(fully_in_view(emptied, c.row));
     REQUIRE(emptied.place.top.has_value());
     CHECK(std::fabs(*emptied.place.top - *narrow.place.top) < 1.0f);
-    CHECK(emptied.parent_scroll == clicked.parent_scroll);
+    CHECK(emptied.parent_scroll == c.clicked.parent_scroll);
 }
 
 TEST_CASE("a new search brings in an open song that was not on screen, moving the list as little as it can") {
-    const hydra::test::HeadlessImGui imgui;
-    const std::size_t count = corpus_row_keys().size();
-    RealList list(corpus_row_keys());
-    const ListFrame first = list.draw(RowHeight::OneLine, std::string(), std::nullopt);
-    const std::size_t row = far_row(first);
-    const std::string& song = list.key(row);
-    list.draw(RowHeight::OneLine, song, SelectionSource::Click);
-    const ListFrame clicked = list.draw(RowHeight::OneLine, song, std::nullopt);
-    REQUIRE_FALSE(clicked.place.top.has_value());
+    ClickedBelow c;
+    const std::string& song = c.list.key(c.row);
+    REQUIRE_FALSE(c.clicked.place.top.has_value());
 
     SUBCASE("scrolled away: it comes in at the bottom edge") {
-        list.search(rows_without(count, 0));
-        const ListFrame after = two_frames_on(list, song);
-        CHECK(fully_in_view(after, row));
-        CHECK_FALSE(fully_in_view(after, row + 1));
-        CHECK(after.parent_scroll == clicked.parent_scroll);
+        c.list.search(rows_without(c.count, 0));
+        const ListFrame after = two_frames_on(c.list, song);
+        CHECK(fully_in_view(after, c.row));
+        CHECK_FALSE(fully_in_view(after, c.row + 1));
+        CHECK(after.parent_scroll == c.clicked.parent_scroll);
     }
 
     SUBCASE("hidden by the old search: no move while it is hidden, then it comes in") {
-        list.search(rows_without(count, row));
-        const ListFrame hidden = two_frames_on(list, song);
-        CHECK(hidden.list_scroll == clicked.list_scroll);
-        list.search(rows_between(0, count));
-        const ListFrame back = two_frames_on(list, song);
-        CHECK(fully_in_view(back, row));
-        CHECK_FALSE(fully_in_view(back, row + 1));
+        c.list.search(rows_without(c.count, c.row));
+        const ListFrame hidden = two_frames_on(c.list, song);
+        CHECK(hidden.list_scroll == c.clicked.list_scroll);
+        c.list.search(rows_between(0, c.count));
+        const ListFrame back = two_frames_on(c.list, song);
+        CHECK(fully_in_view(back, c.row));
+        CHECK_FALSE(fully_in_view(back, c.row + 1));
     }
 }
 
