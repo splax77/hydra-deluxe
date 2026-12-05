@@ -104,6 +104,13 @@ template <class Tick>
     }
 }
 
+// Waits for a background job's worker to finish (its finished()), as the
+// Preview load tests do.
+template <class Job>
+void wait_finished(const Job& job) {
+    wait_until([&] { return job.finished(); }, "the load job to finish");
+}
+
 }  // namespace testwait
 
 #endif  // HYDRA_TESTS_WAIT_UTIL_H

@@ -46,8 +46,7 @@
 #include "ui/library_jobs.h"  // ViewJob
 #include "ui/preview_controller.h"
 #include "ui/preview_load_job.h"
-#include "job_wait.h"  // wait_finished
-#include "wait_util.h"
+#include "wait_util.h"  // wait_finished
 #include "warp_util.h"
 
 using hydra::Difficulty;
