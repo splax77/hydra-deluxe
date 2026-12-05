@@ -6,22 +6,20 @@
 
 #include "core/strutil.h"
 #include "definitions.h"  // is_cpp_keyword
-#include "text.h"         // skip_space
+#include "text.h"         // skip_space, fold
 
 namespace precheck {
 
 namespace {
 
 bool word_start(char c) { return ident_start(c); }
-bool at(const std::string& s, size_t i, const std::string& lit) { return s.compare(i, lit.size(), lit) == 0; }
+bool starts_at(const std::string& s, size_t i, const std::string& lit) { return s.compare(i, lit.size(), lit) == 0; }
 
 bool at_icase(const std::string& s, size_t i, const std::string& lit) {
     return i <= s.size() && hydra::starts_with_ci(std::string_view(s).substr(i), lit);
 }
 
-std::string fold(const std::string& s) { return hydra::to_lower_ascii(s); }
-
-std::string trim(const std::string& s) { return hydra::trim(s); }
+using hydra::trim;
 
 struct Tail {
     size_t name_at, name_end, open;
@@ -33,7 +31,7 @@ struct Tail {
 std::optional<Tail> definition_tail(const std::string& s, size_t i) {
     size_t j = skip_space(s, i);
     if (j == i) return std::nullopt;
-    if (at(s, j, "[[")) {
+    if (starts_at(s, j, "[[")) {
         const size_t k = s.find(']', j + 2);
         if (k != std::string::npos && k + 1 < s.size() && s[k + 1] == ']') j = skip_space(s, k + 2);
     }
@@ -45,7 +43,7 @@ std::optional<Tail> definition_tail(const std::string& s, size_t i) {
     for (const bool with_final : {true, false}) {
         size_t k = j;
         if (with_final) {
-            if (!at(s, k, "final")) continue;
+            if (!starts_at(s, k, "final")) continue;
             k = skip_space(s, k + 5);
         }
         if (k < s.size() && s[k] == ':' && !(k + 1 < s.size() && s[k + 1] == ':')) {
@@ -118,7 +116,7 @@ void blank_access_labels(std::string& stmt) {
         size_t end = std::string::npos;
         for (const char* label : kLabels) {
             const std::string l = label;
-            if (!at(stmt, k, l)) continue;
+            if (!starts_at(stmt, k, l)) continue;
             const size_t c = skip_space(stmt, k + l.size());
             if (c < stmt.size() && stmt[c] == ':') end = c + 1;
             break;
@@ -157,12 +155,12 @@ std::vector<TypeDefinition> type_definitions(const std::string& code) {
         }
         std::optional<TypeDefinition> found;
         for (const KindSpelling& k : kKinds) {
-            if (!at(code, i, k.first)) continue;
+            if (!starts_at(code, i, k.first)) continue;
             size_t kind_end = i + std::string(k.first).size();
             std::string kind = k.first;
             if (k.second) {
                 const size_t j = skip_space(code, kind_end);
-                if (j == kind_end || !at(code, j, k.second)) continue;
+                if (j == kind_end || !starts_at(code, j, k.second)) continue;
                 kind_end = j + std::string(k.second).size();
                 kind += std::string(" ") + k.second;
             }

@@ -52,7 +52,7 @@ bool ident_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) ||
 
 namespace {
 
-bool space_char(char c) { return hydra::is_ascii_space(c); }
+using hydra::is_ascii_space;
 
 // "name::" qualifiers (with any spaces around the "::") dropped, every one,
 // left to right.
@@ -69,10 +69,10 @@ std::string drop_qualifiers(const std::string& t) {
         while (j < t.size() && word_char(t[j])) ++j;
         if (ident_start(t[i])) {
             size_t k = j;
-            while (k < t.size() && space_char(t[k])) ++k;
+            while (k < t.size() && is_ascii_space(t[k])) ++k;
             if (k + 1 < t.size() && t[k] == ':' && t[k + 1] == ':') {
                 k += 2;
-                while (k < t.size() && space_char(t[k])) ++k;
+                while (k < t.size() && is_ascii_space(t[k])) ++k;
                 i = k;
                 continue;
             }
@@ -86,12 +86,12 @@ std::string drop_qualifiers(const std::string& t) {
 // The body tokens: a word, a number (with its digit separators and any
 // suffix), an empty-looking string or char literal (the code view blanks
 // their insides), "->", "::", or any other one character.
-std::vector<std::string> tokens_of(const std::string& t) {
+std::vector<std::string> body_tokens(const std::string& t) {
     std::vector<std::string> out;
     size_t i = 0;
     while (i < t.size()) {
         const char c = t[i];
-        if (space_char(c)) {
+        if (is_ascii_space(c)) {
             ++i;
             continue;
         }
@@ -102,7 +102,7 @@ std::vector<std::string> tokens_of(const std::string& t) {
             while (j < t.size() && (word_char(t[j]) || t[j] == '.' || t[j] == '\'')) ++j;
         } else if (c == '"' || c == '\'') {
             size_t k = i + 1;
-            while (k < t.size() && space_char(t[k])) ++k;
+            while (k < t.size() && is_ascii_space(t[k])) ++k;
             if (k < t.size() && t[k] == c) j = k + 1;
         } else if (i + 1 < t.size() && ((c == '-' && t[i + 1] == '>') || (c == ':' && t[i + 1] == ':'))) {
             j = i + 2;
@@ -167,7 +167,7 @@ Normalised normalise(const std::string& text) {
     Normalised n;
     std::unordered_map<std::string, std::string> names;
     std::string prev;
-    for (const std::string& raw : tokens_of(drop_qualifiers(text))) {
+    for (const std::string& raw : body_tokens(drop_qualifiers(text))) {
         std::string tok = raw;
         if (tok[0] == '"') {
             tok = "S";
@@ -226,7 +226,7 @@ std::vector<Definition> definitions(const View& view, const Braces& braces, cons
             d.tokens = n.tokens;
         }
         size_t first = start;
-        while (first < open && space_char(code[first])) ++first;
+        while (first < open && is_ascii_space(code[first])) ++first;
         d.line = view.line_of(first);
         d.last_line = view.line_of(*end);
         defs.push_back(std::move(d));

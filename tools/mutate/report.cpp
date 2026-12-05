@@ -8,6 +8,7 @@
 #include "core/winstr.h"
 #include "json.hpp"
 #include "runner.h"
+#include "shared.h"
 
 namespace mutate {
 
@@ -16,10 +17,7 @@ namespace {
 namespace fs = std::filesystem;
 using ojson = nlohmann::ordered_json;
 
-fs::path as_path(const std::string& utf8) { return fs::u8path(utf8); }
-std::string utf8_of(const fs::path& p) { return p.u8string(); }
-
-ojson parse_json_file(const std::string& path, const std::string& text) {
+ojson json_or_report_error(const std::string& path, const std::string& text) {
     try {
         return ojson::parse(text);
     } catch (const nlohmann::json::exception& e) {
@@ -27,7 +25,7 @@ ojson parse_json_file(const std::string& path, const std::string& text) {
     }
 }
 
-const ojson& field(const ojson& j, const char* key, const std::string& path) {
+const ojson& field_or_report_error(const ojson& j, const char* key, const std::string& path) {
     if (!j.is_object() || !j.contains(key)) throw ReportError(std::string("report: ") + path + " has no " + key);
     return j.at(key);
 }
@@ -35,7 +33,7 @@ const ojson& field(const ojson& j, const char* key, const std::string& path) {
 template <class T>
 T field_as(const ojson& j, const char* key, const std::string& path) {
     try {
-        return field(j, key, path).get<T>();
+        return field_or_report_error(j, key, path).get<T>();
     } catch (const nlohmann::json::exception&) {
         throw ReportError(std::string("report: ") + path + " has a " + key + " of the wrong kind");
     }
@@ -105,8 +103,8 @@ std::string crash_words(const Crash& c) { return c.how + ", while " + c.test + "
 // mutants.json's switches and skipped spots, after read_listing has checked
 // its format.
 void read_mutants(const std::string& path, const std::string& text, Report& r) {
-    const ojson j = parse_json_file(path, text);
-    const ojson& mutants = field(j, "mutants", path);
+    const ojson j = json_or_report_error(path, text);
+    const ojson& mutants = field_or_report_error(j, "mutants", path);
     if (!mutants.is_array()) throw ReportError("report: " + path + " mutants is not a list");
     for (const ojson& x : mutants) {
         ReportMutant m;
@@ -117,7 +115,7 @@ void read_mutants(const std::string& path, const std::string& text, Report& r) {
         r.mutant_by_number[m.number] = m;
         r.mutants.push_back(std::move(m));
     }
-    const ojson& skipped = field(j, "skipped", path);
+    const ojson& skipped = field_or_report_error(j, "skipped", path);
     if (!skipped.is_array()) throw ReportError("report: " + path + " skipped is not a list");
     for (const ojson& x : skipped) {
         ReportSkip s;
@@ -170,23 +168,23 @@ BugResult stored_result(const ojson& j, const std::string& path) {
     if (!known)
         throw ReportError("report: bug " + std::to_string(r.number) + " has state " + r.state +
                           ", which this report has no words for; score the run again with rescore");
-    const ojson& files = field(j, "files", path);
+    const ojson& files = field_or_report_error(j, "files", path);
     if (!files.is_null()) r.files = strings_of(j, "files", path);
-    const ojson& code = field(j, "exit_code", path);
+    const ojson& code = field_or_report_error(j, "exit_code", path);
     if (!code.is_null()) r.exit_code = field_as<int64_t>(j, "exit_code", path);
     r.seconds = field_as<double>(j, "seconds", path);
     r.timed_out = field_as<bool>(j, "timed_out", path);
     r.why = strings_of(j, "why", path);
-    const ojson& crash = field(j, "crash", path);
+    const ojson& crash = field_or_report_error(j, "crash", path);
     if (!crash.is_null())
         r.crash = Crash{field_as<std::string>(crash, "test", path + " crash"),
                         field_as<std::string>(crash, "how", path + " crash")};
-    const ojson& caught = field(j, "caught_by", path);
+    const ojson& caught = field_or_report_error(j, "caught_by", path);
     if (!caught.is_array()) throw ReportError("report: " + path + " caught_by is not a list");
     for (const ojson& c : caught) {
         CaughtBy by;
         by.test = field_as<std::string>(c, "test", path + " caught_by");
-        const ojson& checks = field(c, "checks", path + " caught_by");
+        const ojson& checks = field_or_report_error(c, "checks", path + " caught_by");
         if (!checks.is_array()) throw ReportError("report: " + path + " has checks that are not a list");
         for (const ojson& at : checks) {
             if (!at.is_array() || at.size() != 2 || !at[0].is_string() || !at[1].is_number_integer())
@@ -227,7 +225,7 @@ std::map<int, BugResult> load_bugs(const std::string& run_dir, const ReadRunFile
         const std::string path = utf8_of(bugs_dir / as_path(e.name));
         const std::optional<std::string> text = read(path);
         if (!text) throw ReportError("report: " + path + " was listed and cannot be found");
-        BugResult bug = stored_result(parse_json_file(path, *text), path);
+        BugResult bug = stored_result(json_or_report_error(path, *text), path);
         if (utf8_of(as_path(e.name).stem()) != std::to_string(bug.number))
             throw ReportError("report: " + path + " holds bug " + std::to_string(bug.number));
         const int n = bug.number;

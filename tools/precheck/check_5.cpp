@@ -14,6 +14,7 @@
 #include "core/strutil.h"
 #include "definitions.h"
 #include "records.h"
+#include "text.h"  // fold
 #include "views.h"
 
 namespace precheck {
@@ -30,8 +31,6 @@ constexpr size_t kMinSharedFields = 4;     // field names two records share befo
 const char* const kWhy =
     "a second home for an idea that already has one; name the concept it extends, or reuse it (derive-once "
     "review, step 8)";
-
-std::string fold(const std::string& s) { return hydra::to_lower_ascii(s); }
 
 struct Home {
     std::string file;

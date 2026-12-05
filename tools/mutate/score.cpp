@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include "core/winstr.h"
+#include "shared.h"
 
 namespace mutate {
 
@@ -139,10 +140,7 @@ ojson optional_json(const std::optional<std::string>& s) { return s ? ojson(*s) 
 
 ojson crash_json(const Crash& c) { return ojson{{"test", c.test}, {"how", c.how}}; }
 
-fs::path as_path(const std::string& utf8) { return fs::u8path(utf8); }
-std::string utf8_of(const fs::path& p) { return p.u8string(); }
-
-ojson parse_json_file(const std::string& path, const std::string& text) {
+ojson json_or_score_error(const std::string& path, const std::string& text) {
     try {
         return ojson::parse(text);
     } catch (const nlohmann::json::exception& e) {
@@ -161,10 +159,10 @@ TestFiles files_of_json(const ojson& j, const std::string& where) {
     return out;
 }
 
-std::string files_text(const TestFiles& files) { return files_json(files).dump(); }
+std::string files_json_text(const TestFiles& files) { return files_json(files).dump(); }
 
 // A field the old file must hold, or ScoreError naming the file.
-const ojson& field(const ojson& j, const char* key, const std::string& path) {
+const ojson& field_or_score_error(const ojson& j, const char* key, const std::string& path) {
     if (!j.is_object() || !j.contains(key)) throw ScoreError(std::string("score: ") + path + " has no " + key);
     return j.at(key);
 }
@@ -484,7 +482,7 @@ TestFiles stored_test_files(const std::string& run_dir, const ReadRunFile& read)
     const std::string path = utf8_of(as_path(run_dir) / "map.json");
     const std::optional<std::string> text = read(path);
     if (!text) return std::nullopt;
-    const ojson j = parse_json_file(path, *text);
+    const ojson j = json_or_score_error(path, *text);
     if (!j.is_object() || !j.contains("test_files")) return std::nullopt;
     return files_of_json(j.at("test_files"), path + " test_files");
 }
@@ -493,15 +491,15 @@ std::map<std::string, StoredMapTest> stored_map_tests(const std::string& run_dir
     const std::string path = utf8_of(as_path(run_dir) / "map.json");
     const std::optional<std::string> text = read(path);
     if (!text) throw ScoreError("score: no " + path + "; " + run_dir + " is not a run folder");
-    const ojson j = parse_json_file(path, *text);
-    const ojson& tests = field(j, "tests", path);
+    const ojson j = json_or_score_error(path, *text);
+    const ojson& tests = field_or_score_error(j, "tests", path);
     if (!tests.is_array()) throw ScoreError("score: " + path + " tests is not a list");
     std::map<std::string, StoredMapTest> out;
     for (const ojson& t : tests) {
         StoredMapTest s;
-        s.id = field(t, "id", path).get<std::string>();
-        s.file = field(t, "file", path).get<std::string>();
-        s.line = field(t, "line", path).get<int>();
+        s.id = field_or_score_error(t, "id", path).get<std::string>();
+        s.file = field_or_score_error(t, "file", path).get<std::string>();
+        s.line = field_or_score_error(t, "line", path).get<int>();
         if (t.contains("seconds")) s.seconds = t.at("seconds").get<double>();
         out[s.id] = s;
     }
@@ -524,17 +522,17 @@ std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& 
         const std::string path = utf8_of(bugs / as_path(e.name));
         const std::optional<std::string> text = read(path);
         if (!text) throw ScoreError("score: " + path + " was listed and cannot be found");
-        ojson old = parse_json_file(path, *text);
-        const ojson& number = field(old, "number", path);
+        ojson old = json_or_score_error(path, *text);
+        const ojson& number = field_or_score_error(old, "number", path);
         if (!number.is_number_integer()) throw ScoreError("score: " + path + " has a number that is not whole");
         const int n = number.get<int>();
         if (utf8_of(as_path(e.name).stem()) != std::to_string(n))
             throw ScoreError("score: " + path + " holds bug " + std::to_string(n));
-        const TestFiles stored = files_of_json(field(old, "files", path), path + " files");
+        const TestFiles stored = files_of_json(field_or_score_error(old, "files", path), path + " files");
         const TestFiles now = files_for(n, m, test_files);
         if (stored != now)
-            throw ScoreError("score: bug " + std::to_string(n) + " was run on " + files_text(stored) +
-                             ", but the map now gives " + files_text(now) + "; its run cannot be scored again");
+            throw ScoreError("score: bug " + std::to_string(n) + " was run on " + files_json_text(stored) +
+                             ", but the map now gives " + files_json_text(now) + "; its run cannot be scored again");
         olds.emplace_back(n, std::move(old));
     }
     std::sort(olds.begin(), olds.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -542,14 +540,14 @@ std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& 
     std::vector<BugResult> results;
     for (const auto& [n, old] : olds) {
         const std::string path = utf8_of(bugs / (std::to_string(n) + ".json"));
-        const ojson& code = field(old, "exit_code", path);
+        const ojson& code = field_or_score_error(old, "exit_code", path);
         const std::optional<int64_t> exit_code =
             code.is_null() ? std::nullopt : std::optional<int64_t>(code.get<int64_t>());
         const TestFiles files = files_of_json(old.at("files"), path + " files");
         BugResult r = result_from_files(n, m, files, utf8_of(bugs / (std::to_string(n) + ".out")),
                                         utf8_of(bugs / (std::to_string(n) + ".log")), exit_code,
-                                        field(old, "seconds", path).get<double>(),
-                                        field(old, "timed_out", path).get<bool>(), read);
+                                        field_or_score_error(old, "seconds", path).get<double>(),
+                                        field_or_score_error(old, "timed_out", path).get<bool>(), read);
         if (old.contains("clean_seconds")) r.clean_seconds = old.at("clean_seconds").get<double>();
         if (old.contains("time_limit_seconds")) r.time_limit_seconds = old.at("time_limit_seconds").get<double>();
         write_run_file(path, json_file_text(to_json(r)));
@@ -558,7 +556,7 @@ std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& 
 
     const std::string summary_path = utf8_of(dir / "summary.json");
     if (const std::optional<std::string> text = read(summary_path)) {
-        const ojson old = parse_json_file(summary_path, *text);
+        const ojson old = json_or_score_error(summary_path, *text);
         ojson time_limit = old.contains("time_limit") ? old.at("time_limit") : ojson(nullptr);
         if (time_limit.is_null()) {
             // A summary with no time_limit record holds the one limit every
@@ -567,10 +565,10 @@ std::vector<BugResult> rescore(const std::string& run_dir, const ListingCounts& 
             time_limit["every_bug_run_seconds"] =
                 old.contains("time_limit_seconds") ? old.at("time_limit_seconds") : ojson(nullptr);
         }
-        const ojson summary = summarize(listing, m, field(old, "mapping_run_seconds", summary_path).get<double>(),
-                                        field(old, "mapping_run_exit_code", summary_path).get<int64_t>(),
-                                        field(old, "processes", summary_path).get<int>(), results,
-                                        field(old, "bug_phase_wall_seconds", summary_path).get<double>(),
+        const ojson summary = summarize(listing, m, field_or_score_error(old, "mapping_run_seconds", summary_path).get<double>(),
+                                        field_or_score_error(old, "mapping_run_exit_code", summary_path).get<int64_t>(),
+                                        field_or_score_error(old, "processes", summary_path).get<int>(), results,
+                                        field_or_score_error(old, "bug_phase_wall_seconds", summary_path).get<double>(),
                                         time_limit);
         write_run_file(summary_path, json_file_text(summary));
     }

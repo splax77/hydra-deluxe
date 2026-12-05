@@ -12,16 +12,14 @@
 #include "core/strutil.h"
 #include "definitions.h"
 #include "single_owner/rows.h"  // KnownCopy
+#include "text.h"                // fold
 #include "views.h"
 
 namespace precheck {
 
 namespace {
 
-std::string trim(const std::string& s) { return hydra::trim(s); }
-
-// Group keys compare with case ignored.
-std::string fold(const std::string& s) { return hydra::to_lower_ascii(s); }
+using hydra::trim;
 
 // The fix of the first known copy that one of `lines` is, trimmed, in
 // `file`; empty when none is. The line texts compare with case ignored.
@@ -42,14 +40,14 @@ std::string bracketed_known_copy(const std::string& fix) { return " (" + known_c
 // that owns them. The MIDI row ("Which test helper writes MThd/MTrk
 // chunks?") matches only the chunk tags, so a variable-length delta typed as
 // bytes has no row; when a row for it lands, this entry goes.
-struct Spelling {
+struct FixtureSpelling {
     std::regex rx;
     const char* owner;
     const char* what;
     const char* why;
 };
-const std::vector<Spelling>& spellings() {
-    static const std::vector<Spelling> list = {
+const std::vector<FixtureSpelling>& spellings() {
+    static const std::vector<FixtureSpelling> list = {
         {std::regex(R"(&\s*0x7[Ff]\b[^;]*\|\s*0x80|0x80\s*\|\s*\(|\{\s*0x8[1-9A-Fa-f],\s*0x[0-7][0-9A-Fa-f]\s*\})"),
          kVarlenOwner, kVarlenWhat, kVarlenWhy},
     };
@@ -161,7 +159,7 @@ void run_check_1(Context& ctx) {
         const View& v = views.get(tip, f);
         for (int ln : ctx.added.lines(f, v.line_count())) {
             const std::string text = v.line(v.no_comments, ln);
-            for (const Spelling& s : spellings()) {
+            for (const FixtureSpelling& s : spellings()) {
                 if (f == s.owner) continue;
                 if (!std::regex_search(text, s.rx)) continue;
                 std::string why = s.why;

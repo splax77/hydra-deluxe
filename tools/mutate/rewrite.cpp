@@ -12,6 +12,7 @@
 #include "core/winstr.h"
 #include "json.hpp"
 #include "score.h"
+#include "shared.h"
 
 namespace mutate {
 
@@ -181,11 +182,6 @@ std::vector<Interval> include_lines(const std::string& text) {
 }
 
 // --- files -------------------------------------------------------------------
-
-fs::path as_path(const std::string& utf8) { return fs::u8path(utf8); }
-
-// A path as UTF-8 for the file calls, with Windows' own separators.
-std::string utf8_of(const fs::path& p) { return p.u8string(); }
 
 // A path as UTF-8 with forward slashes, for what the listing names.
 std::string posix_of(const fs::path& p) { return p.generic_u8string(); }
