@@ -1638,7 +1638,7 @@ void Engine::reduce_group(const int32_t* members, int32_t n) {
             continue;
         }
 
-        SearchPath& leader =cur_[(size_t)leader_idx];
+        SearchPath& leader = cur_[(size_t)leader_idx];
         const SearchPath& p = cur_[(size_t)idx];
         // D55 item 5: a complete over-limit path tied with an inside leader
         // rides as its variant only at the top score. Below it the path is
