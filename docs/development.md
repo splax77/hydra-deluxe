@@ -372,7 +372,9 @@ not a score: there is no threshold, and nothing fails when the number drops.
 `Microsoft.CodeCoverage.Console` (shipped with Visual Studio, under
 `Common7\IDE\Extensions\Microsoft\CodeCoverage.Console`) needs before it can
 instrument a native exe. Instrumenting rewrites the exe in place so it records
-each line it runs. The build never ships.
+each line it runs. It also compiles without optimisation (`/Od` in place of
+`/O2`), which is faster and lets the report map every statement. The build
+never ships.
 
 The `coverage-ninja` preset is the same build through Ninja and the sccache
 compiler cache, in `build-coverage-ninja\`. CI uses it, so a night with few
