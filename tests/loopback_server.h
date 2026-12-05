@@ -145,6 +145,41 @@ public:
         return total;
     }
 
+    // Either form: the text of the last request the server read, from its
+    // request line to the blank line that ends its headers, as the client sent
+    // it. Empty before a request comes in.
+    std::string last_request() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return last_request_;
+    }
+
+    // The value of the header `name` in `request` (last_request()'s text),
+    // with the space after the colon dropped. The name is matched without
+    // regard to case, as HTTP reads it. Empty when the request has no such
+    // header.
+    static std::string header_value(const std::string& request, const std::string& name) {
+        const auto lower = [](std::string s) {
+            for (char& ch : s)
+                if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+            return s;
+        };
+        const std::string want = lower(name) + ":";
+        size_t line_start = request.find("\r\n");  // skip the request line
+        while (line_start != std::string::npos) {
+            line_start += 2;
+            const size_t line_end = request.find("\r\n", line_start);
+            if (line_end == std::string::npos || line_end == line_start) return {};
+            const std::string line = request.substr(line_start, line_end - line_start);
+            if (lower(line.substr(0, want.size())) == want) {
+                size_t value = want.size();
+                while (value < line.size() && (line[value] == ' ' || line[value] == '\t')) ++value;
+                return line.substr(value);
+            }
+            line_start = line_end;
+        }
+        return {};
+    }
+
     // Closes the port and ends every connection, held ones included, so a
     // client that asks afterwards is refused, as by a server that is down.
     // The destructor calls it; a second call does nothing.
@@ -263,6 +298,10 @@ private:
             if (n <= 0) break;
             request.append(buf, static_cast<size_t>(n));
         }
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            last_request_ = request;
+        }
         send_all(s, reply_.data(), reply_.size());
         if (stall_) {
             stalled_ = true;
@@ -296,14 +335,15 @@ private:
 
     void serve_connection(SOCKET s) {
         const std::string request = read_request(s);
-        if (!request.empty()) answer(s, request_target(request));
+        if (!request.empty()) answer(s, request);
         drain(s);
         std::lock_guard<std::mutex> lock(mutex_);
         open_.erase(std::remove(open_.begin(), open_.end(), s), open_.end());
         closesocket(s);
     }
 
-    void answer(SOCKET s, const std::string& target) {
+    void answer(SOCKET s, const std::string& request) {
+        const std::string target = request_target(request);
         std::string status_line = "404 Not Found";
         std::string body;
         RouteState* route = nullptr;  // std::map nodes stay put, and none is erased
@@ -312,6 +352,7 @@ private:
         {
             std::lock_guard<std::mutex> lock(mutex_);
             ++requests_[target];
+            last_request_ = request;
             const auto it = routes_.find(target);
             if (it != routes_.end()) {
                 route = &it->second;
@@ -347,6 +388,7 @@ private:
     // Route form, all guarded by mutex_.
     std::map<std::string, RouteState> routes_;
     std::map<std::string, int> requests_;
+    std::string last_request_;  // either form; guarded by mutex_
     std::vector<SOCKET> open_;  // connections a worker is still serving
     std::vector<std::thread> workers_;
 

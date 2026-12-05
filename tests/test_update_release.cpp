@@ -1,8 +1,13 @@
 // Tests for the updater's first pieces: the version rule (core/app_version.h),
-// reading GitHub's releases/latest reply (app/update_release) with its
-// refusals, the refusal's plain sentence, and the installed-exe rule
-// (app::installed_by_setup). The rules are D259's; docs/development.md,
-// "The version rule", keeps the plan's refusal list.
+// the version the HTTP User-Agent sends, reading GitHub's releases/latest
+// reply (app/update_release) with its refusals, the refusal's plain sentence,
+// and the installed-exe rule (app::installed_by_setup). The rules are D259's;
+// docs/development.md, "The version rule", keeps the plan's refusal list.
+//
+// CMakeLists.txt gives this file HYDRA_VERSION, the build's version text, so
+// it can check running_version() against it.
+
+#include "loopback_server.h"  // first: it brings in winsock2.h ahead of windows.h
 
 #include "doctest.h"
 
@@ -17,6 +22,7 @@
 #include "core/error_kind.h"
 #include "core/winstr.h"
 #include "json.hpp"
+#include "net/http.h"
 #include "scoped_hook.h"
 #include "source_tree.h"
 #include "testdata_dirs.h"
@@ -101,6 +107,18 @@ TEST_CASE("the running version parses through parse_version") {
     CHECK(parse_version(HYDRA_VERSION).has_value());
     CHECK(hydra::core::version_text(hydra::core::running_version()) == HYDRA_VERSION);
     CHECK(hydra::core::version_text(*parse_version("v2.10.2")) == "2.10.2");
+}
+
+TEST_CASE("a request's User-Agent is Hydra/ and the running version") {
+    hydra::net::set_fetcher({});  // the real WinHTTP transport
+    testnet::LoopbackServer server(testnet::http_response("200 OK", "{}"));
+    const std::string body =
+        hydra::net::http_get(server.url() + "/user-agent", nullptr, hydra::NetService::GitHub);
+    CHECK(body == "{}");
+    const std::string agent =
+        testnet::LoopbackServer::header_value(server.last_request(), "User-Agent");
+    CHECK(agent == "Hydra/" + hydra::core::version_text(hydra::core::running_version()));
+    CHECK(agent == std::string("Hydra/") + HYDRA_VERSION);
 }
 
 TEST_CASE("the v2.10.2 reply reads into the six fields") {

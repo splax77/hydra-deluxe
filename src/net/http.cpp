@@ -19,8 +19,8 @@
 #include <system_error>
 #include <vector>
 
+#include "core/app_version.h"
 #include "core/error_kind.h"
-#include "core/version.h"
 #include "core/winstr.h"
 
 namespace hydra::net {
@@ -175,7 +175,9 @@ public:
         // A real User-Agent: Cloudflare (which fronts the leaderboard) rejects
         // empty or missing ones with a 403 before the request reaches the API,
         // and GitHub's API asks every caller for one.
-        session_.h = WinHttpOpen(L"Hydra/" HYDRA_VERSION_W, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        const std::wstring user_agent =
+            hydra::utf8_to_wide("Hydra/" + core::version_text(core::running_version()));
+        session_.h = WinHttpOpen(user_agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS,
                                  WINHTTP_FLAG_ASYNC);
         if (!session_) fail("could not start the network session");

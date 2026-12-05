@@ -1,8 +1,8 @@
 // An app version as three whole numbers, and the one place two versions are
 // compared. The updater asks "is this release newer than the running app"
 // through parse_version and operator<, and the running app's own version
-// (HYDRA_VERSION) is read by the same parse, so both sides follow one rule
-// (docs/development.md, "The version rule").
+// (running_version, in app_version.cpp) is read by the same parse, so both
+// sides follow one rule (docs/development.md, "The version rule").
 
 #ifndef HYDRA_CORE_APP_VERSION_H
 #define HYDRA_CORE_APP_VERSION_H
@@ -14,7 +14,7 @@
 #include <string_view>
 #include <tuple>
 
-#include "core/version.h"  // HYDRA_VERSION
+#include "core/version.h"  // HYDRA_APP_NAME
 
 namespace hydra::core {
 
@@ -79,14 +79,10 @@ inline std::string named_version(const AppVersion& v) {
     return std::string(HYDRA_APP_NAME) + " " + version_text(v);
 }
 
-// The running app's version, read from HYDRA_VERSION by parse_version. The
-// build sets HYDRA_VERSION from CMakeLists.txt's project version; one that
-// does not parse is a build mistake, so this throws rather than guess.
-inline AppVersion running_version() {
-    const std::optional<AppVersion> v = parse_version(HYDRA_VERSION);
-    if (!v) throw std::logic_error("HYDRA_VERSION is not a version: " HYDRA_VERSION);
-    return *v;
-}
+// The running app's version, read by parse_version from the version
+// CMakeLists.txt's project() line gives app_version.cpp. One that does not
+// parse is a build mistake, so this throws std::logic_error rather than guess.
+AppVersion running_version();
 
 }  // namespace hydra::core
 

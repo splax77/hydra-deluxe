@@ -1123,10 +1123,21 @@ and D260; "Update check" in CONTEXT.md names the owner of each question.
 
 Which version is newer. A version is three whole numbers, with a leading `v`
 allowed; anything else is no version. `parse_version` in
-`src/core/app_version.h` reads both the release's tag and `HYDRA_VERSION`, so
-the two are read the same way. "Newer" means strictly greater, so an equal or
-older release is never offered, which rules out a rollback. That header is the
-only place two versions are compared.
+`src/core/app_version.h` reads both the release's tag and the running app's
+version, so the two are read the same way. "Newer" means strictly greater, so
+an equal or older release is never offered, which rules out a rollback. That
+header is the only place two versions are compared.
+
+Where the running version comes from. `running_version()` in
+`src/core/app_version.cpp` is the one reader of the build's version text,
+`HYDRA_VERSION`. `CMakeLists.txt` hands that definition to two files only, as
+a source-file property: `app_version.cpp` and `tests/test_update_release.cpp`,
+whose check compares the two. Every other file, the HTTP User-Agent in
+`src/net/http.cpp` included, asks `running_version()`. So a version bump
+changes the compile command of those two files, and every other file keeps
+the compile command it had. The single-owner rule "Which file reads the
+build's version text?" in `tests/single_owner/rules/core.json` fails if a
+third file names the macro.
 
 When an update is refused. Hydra never runs a downloaded installer unless a
 signature made with the project's private key checks out against the public
