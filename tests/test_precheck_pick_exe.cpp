@@ -33,7 +33,7 @@ using namespace precheck_fixture;
 
 namespace {
 
-const std::string kRunBase =
+const std::string kExeRunBase =
     "enum class Mode { A, B };\n"
     "void a() { int x = 1; }\n"
     "void b() { int y = 2; }\n"
@@ -71,7 +71,7 @@ TestPick exe_prints_pick(const ExeRepo& fx) {
 }
 
 std::string tip_changing_a() {
-    std::string tip = kRunBase;
+    std::string tip = kExeRunBase;
     tip.replace(tip.find("int x = 1;"), 10, "int x = 3;");
     return tip;
 }
@@ -127,7 +127,7 @@ void check_lines_name_pick(const TestPick& pick) {
 // The two-test fixture: both test files name the selector Mode::A, and the
 // tip changes a(), which run() calls under Mode::A.
 const std::map<std::string, std::string> kTwoTests = {
-    {"src/run.cpp", kRunBase},
+    {"src/run.cpp", kExeRunBase},
     {"tests/test_alpha.cpp", "int p() { return static_cast<int>(Mode::A); }\n"},
     {"tests/test_Zeta.cpp", "int q() { return static_cast<int>(Mode::A); }\n"}};
 
@@ -135,7 +135,7 @@ const std::map<std::string, std::string> kTwoTests = {
 
 TEST_CASE("precheck --tests: a test naming only the selector value is the tests line") {
     ExeRepo fx("precheck_pick_exe_a",
-               {{"src/run.cpp", kRunBase},
+               {{"src/run.cpp", kExeRunBase},
                 {"tests/test_mode.cpp", "int pick_mode() { return static_cast<int>(Mode::A); }\n"},
                 {"tests/test_other.cpp", "int other() { return 7; }\n"}});
     fx.commit_tip({{"src/run.cpp", tip_changing_a()}});
@@ -192,7 +192,7 @@ TEST_CASE("precheck --tests: a range changing no code prints no tests, not an em
 }
 
 TEST_CASE("precheck --tests: a bad range exits 1 with git's error on stderr") {
-    ExeRepo fx("precheck_pick_exe_bad", {{"src/run.cpp", kRunBase}});
+    ExeRepo fx("precheck_pick_exe_bad", {{"src/run.cpp", kExeRunBase}});
     const ExeRun r = run_tests_mode(fx.dir, "no-such-ref...HEAD");
     CHECK(r.code == 1);
     CHECK(r.lines.empty());

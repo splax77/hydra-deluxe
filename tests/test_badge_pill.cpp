@@ -12,7 +12,7 @@
 
 #include <vector>
 
-#include "app/path_view.h"  // longest_activation_badge
+#include "mono_row_metrics.h"
 #include "ui/activation_row_layout.h"
 #include "ui/badge_pill.h"
 #include "ui/details_view.h"
@@ -22,30 +22,23 @@ using hydra::ui::ActivationRowLayout;
 using hydra::ui::centred_text_x;
 using hydra::ui::pill_rect;
 using hydra::ui::PillRect;
+using monorow::kBars12;
+using monorow::kLine;
+using monorow::kNarrowRow;
+using monorow::longest_badge_w;
+using monorow::mono;
 
 namespace {
 
-constexpr float kMonoChar = 9.6f;
-constexpr float kLine = 16.0f;
-
-float mono(int chars) { return kMonoChar * static_cast<float>(chars); }
-
-float longest_w() {
-    return mono(static_cast<int>(hydra::app::longest_activation_badge().size()));
-}
-
-const float kBars12 = mono(7);  // "12 bars"
-const float kNarrowRow = hydra::ui::kMinPathDetailsW - 16.0f;
-
 // "early fill 0.0 ms", "squeeze in -224.0 ms" and the longest wording a badge can have.
-std::vector<float> mixed_badges() { return {mono(17), mono(20), longest_w()}; }
+std::vector<float> mixed_badges() { return {mono(17), mono(20), longest_badge_w()}; }
 
 // The row's layout with every pill sized for the longest badge, as the Paths tab does.
 ActivationRowLayout row(const std::vector<float>& ws, float row_w, float scale = 1.0f,
                         float measure_w = mono(11), float bars_w = kBars12) {
     std::vector<float> scaled = ws;
     for (float& w : scaled) w *= scale;
-    return activation_row_layout(measure_w * scale, bars_w * scale, scaled, longest_w() * scale,
+    return activation_row_layout(measure_w * scale, bars_w * scale, scaled, longest_badge_w() * scale,
                                  row_w * scale, kLine * scale, scale);
 }
 
@@ -64,13 +57,13 @@ TEST_CASE("badge pill: a row of the shortest badge and a row of the longest shar
             CAPTURE(scale);
             CAPTURE(row_w);
             const ActivationRowLayout shortest = row({mono(17)}, row_w, scale);
-            const ActivationRowLayout longest = row({longest_w()}, row_w, scale);
+            const ActivationRowLayout longest = row({longest_badge_w()}, row_w, scale);
             const ActivationRowLayout mixed = row(mixed_badges(), row_w, scale);
             CHECK(shortest.pill_w == doctest::Approx(longest.pill_w));
             CHECK(mixed.pill_w == doctest::Approx(longest.pill_w));
             // The one width is the pill around the longest badge's text (pill_width:
             // kRowBadgePad each side).
-            CHECK(longest.pill_w == doctest::Approx(hydra::ui::pill_width(longest_w() * scale, scale)));
+            CHECK(longest.pill_w == doctest::Approx(hydra::ui::pill_width(longest_badge_w() * scale, scale)));
             for (const PillRect& p : pills(mixed, scale))
                 CHECK(p.x1 - p.x0 == doctest::Approx(longest.pill_w));
         }
@@ -87,7 +80,7 @@ TEST_CASE("badge pill: text sits centred in its pill") {
         const float x = centred_text_x(p[0], short_w);
         CHECK(x + short_w * 0.5f == doctest::Approx((p[0].x0 + p[0].x1) * 0.5f));
         // The longest badge sits one pad in from each side.
-        const float long_w = longest_w() * scale;
+        const float long_w = longest_badge_w() * scale;
         const float lx = centred_text_x(p[2], long_w);
         CHECK(lx - p[2].x0 == doctest::Approx(hydra::ui::kRowBadgePad * scale));
         CHECK(p[2].x1 - (lx + long_w) == doctest::Approx(hydra::ui::kRowBadgePad * scale));
@@ -177,14 +170,14 @@ TEST_CASE("badge pill: the shared width grows only for a longer text") {
     // The shared width is the pill around the wider of the two texts (pill_width).
     for (float scale : {1.0f, 2.0f}) {
         CAPTURE(scale);
-        const float pill_text = longest_w() * scale;
+        const float pill_text = longest_badge_w() * scale;
         // A shorter text, and one as long, leave it at the pill text's width.
         CHECK(hydra::ui::shared_pill_width(pill_text, mono(13) * scale, scale) ==
               doctest::Approx(hydra::ui::pill_width(pill_text, scale)));
         CHECK(hydra::ui::shared_pill_width(pill_text, pill_text, scale) ==
               doctest::Approx(hydra::ui::pill_width(pill_text, scale)));
         // A longer one grows it to its own width.
-        const float longer = (longest_w() + mono(3)) * scale;
+        const float longer = (longest_badge_w() + mono(3)) * scale;
         CHECK(hydra::ui::shared_pill_width(pill_text, longer, scale) ==
               doctest::Approx(hydra::ui::pill_width(longer, scale)));
     }

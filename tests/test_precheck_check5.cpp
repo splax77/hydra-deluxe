@@ -35,9 +35,9 @@ using precheck_fixture::write_fixture_file;
 
 // main holds the first homes; feature adds one second home per probe and the
 // near misses.
-struct Fixture {
+struct Check5Fixture {
     std::string dir = testtemp::temp_dir("precheck_check5");
-    Fixture() {
+    Check5Fixture() {
         testtemp::remove_dir(dir);
         fs::create_directories(hydra::os_path(dir));
         fixture_git(dir, {"init", "-q", "-b", "main"});
@@ -92,7 +92,7 @@ struct Fixture {
         write_fixture_file(dir, "tests/strings_b.cpp", "const char* b() { return \"a sentence in two test files\"; }\n");
         commit_all(dir, "feature");
     }
-    ~Fixture() { testtemp::remove_dir(dir); }
+    ~Check5Fixture() { testtemp::remove_dir(dir); }
 };
 
 std::vector<std::string> field_names(const std::string& code) {
@@ -144,7 +144,7 @@ TEST_CASE("precheck record fields: comma lists, initialisers and arrays; not met
 }
 
 TEST_CASE("precheck check 5: the four second homes print F with their wording, the near misses do not") {
-    Fixture fx;
+    Check5Fixture fx;
     const std::vector<std::string> lines = exe_item_lines(fx.dir, "1,2,3,4");
     INFO([&] {
         std::string all;

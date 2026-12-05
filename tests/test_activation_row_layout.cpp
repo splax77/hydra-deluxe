@@ -19,10 +19,15 @@
 #include <optional>
 #include <vector>
 
-#include "app/path_view.h"  // longest_activation_badge
+#include "mono_row_metrics.h"
 #include "ui/activation_row_layout.h"
 #include "ui/details_view.h"
 
+using monorow::kBars12;
+using monorow::kLine;
+using monorow::kNarrowRow;
+using monorow::longest_badge_w;
+using monorow::mono;
 using hydra::ui::activation_row_layout;
 using hydra::ui::ActivationRowLayout;
 using hydra::ui::kRowBadgePad;
@@ -35,21 +40,7 @@ using hydra::ui::PillRect;
 
 namespace {
 
-constexpr float kMonoChar = 9.6f;
-constexpr float kLine = 16.0f;
-
-float mono(int chars) { return kMonoChar * static_cast<float>(chars); }
-
-// The widest wording a badge can have, in the app's words.
-float longest_badge_w() {
-    return mono(static_cast<int>(hydra::app::longest_activation_badge().size()));
-}
-
-const float kBars12 = mono(7);  // "12 bars"
 const float kBars3 = mono(6);   // "3 bars"
-
-// The narrowest details column, less a scrollbar.
-const float kNarrowRow = hydra::ui::kMinPathDetailsW - 16.0f;
 
 // The widest row the sweeps reach: three of the longest badge sit beside the
 // longest pieces there (the beside-the-bars test checks they do).

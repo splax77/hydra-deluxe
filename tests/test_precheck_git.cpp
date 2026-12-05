@@ -47,9 +47,9 @@ namespace {
 // src/a.cpp, deletes tests/b.cpp and touches the two excluded folders; f2
 // adds tools/new.py and a binary file); then main moves on with main2, which
 // edits line 1 of src/a.cpp.
-struct Fixture {
+struct GitDiffFixture {
     std::string dir = testtemp::temp_dir("precheck_git");
-    Fixture() {
+    GitDiffFixture() {
         testtemp::remove_dir(dir);
         fs::create_directories(hydra::os_path(dir));
         fixture_git(dir, {"init", "-q", "-b", "main"});
@@ -73,7 +73,7 @@ struct Fixture {
         write_fixture_file(dir,"src/a.cpp", "int uno;\nint two;\nint three;\n");
         commit_all(dir, "main2");
     }
-    ~Fixture() { testtemp::remove_dir(dir); }
+    ~GitDiffFixture() { testtemp::remove_dir(dir); }
 };
 
 // The files of this repo git lists under any of `pathspecs`.
@@ -163,7 +163,7 @@ const char* const kRealRange =
 }  // namespace
 
 TEST_CASE("precheck: the three range spellings name the commits git does") {
-    Fixture fx;
+    GitDiffFixture fx;
     Repo repo(fx.dir);
     const std::string main1 = repo.resolve_commit("main~1");
     const std::string main2 = repo.resolve_commit("main");
@@ -196,7 +196,7 @@ TEST_CASE("precheck: the three range spellings name the commits git does") {
 }
 
 TEST_CASE("precheck: the added lines of each range spelling") {
-    Fixture fx;
+    GitDiffFixture fx;
     Repo repo(fx.dir);
     auto added_of = [&](const std::string& spelling, bool whole) {
         const Range r = resolve_range(repo, spelling, whole, "");
@@ -228,7 +228,7 @@ TEST_CASE("precheck: the added lines of each range spelling") {
 }
 
 TEST_CASE("precheck: every file read goes through the one cat-file process") {
-    Fixture fx;
+    GitDiffFixture fx;
     Repo repo(fx.dir);
     CatFileBatch& files = repo.files();
     // The first read starts the process; after it no new git can start, so
@@ -352,7 +352,7 @@ TEST_CASE("precheck: what kind of file each tracked file of this repo is") {
 }
 
 TEST_CASE("precheck: the range size leaves out third_party and testdata") {
-    Fixture fx;
+    GitDiffFixture fx;
     Repo repo(fx.dir);
     const Range r = resolve_range(repo, "main...feature", false, "");
     // git's own numstat of the range, with its quoting of unusual names on.
@@ -413,7 +413,7 @@ TEST_CASE("precheck: the range size leaves out third_party and testdata") {
 // changes, so this asks the helper itself. git quotes a name in --name-only
 // the same way as in --numstat.
 TEST_CASE("precheck: a quoted numstat path loses both quotes") {
-    Fixture fx;
+    GitDiffFixture fx;
     Repo repo(fx.dir);
     const Range r = resolve_range(repo, "main...feature", false, "");
     std::optional<std::string> quoted;
@@ -531,7 +531,7 @@ TEST_CASE("precheck: --disable takes only check numbers 1 to the number of check
     }
 
     // The exe prints parse_disable's refusal on stderr and nothing else.
-    Fixture fx;
+    GitDiffFixture fx;
     const std::string past_last = "1," + std::to_string(n + 1);
     const ExeOutput bad = run_precheck_exe({"--repo", fx.dir, "--range", "main...feature", "--disable", past_last});
     CHECK(bad.exit_code != 0);
@@ -542,7 +542,7 @@ TEST_CASE("precheck: --disable takes only check numbers 1 to the number of check
 }
 
 TEST_CASE("precheck: the exe prints what the library gives for a range and the whole tree, and writes nothing") {
-    Fixture fx;
+    GitDiffFixture fx;
     Repo repo(fx.dir);
     const std::string short_tip = run_git(fx.dir, {"rev-parse", "--short=7", "feature"}).at(0);
 

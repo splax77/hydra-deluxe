@@ -57,15 +57,15 @@ One thing is outside this plan on purpose. Closing Hydra while a cancelled leade
 
 std::string preview_handoff() { return kPreviewHandoff; }
 
-struct Run {
+struct ScrapeRun {
     int exit_code = 0;
     std::vector<std::string> out;
 };
 
-Run run_scrape(const std::string& markdown, std::string_view since) {
+ScrapeRun run_scrape(const std::string& markdown, std::string_view since) {
     const doctext::GitRepo repo(sourcetree::root().u8string());
     std::ostringstream out;
-    Run r;
+    ScrapeRun r;
     r.exit_code = doctext::check_scrape(markdown, repo, since, out);
     std::istringstream printed(out.str());
     for (std::string line; std::getline(printed, line);) r.out.push_back(line);
@@ -74,7 +74,7 @@ Run run_scrape(const std::string& markdown, std::string_view since) {
 
 // The lines printed under the section whose title starts with `title`, each
 // with its two-space indent taken off; "(none)" is no line.
-std::vector<std::string> printed_section(const Run& r, std::string_view title) {
+std::vector<std::string> printed_section(const ScrapeRun& r, std::string_view title) {
     std::vector<std::string> lines;
     bool in = false;
     for (const std::string& l : r.out) {
@@ -104,7 +104,7 @@ TEST_CASE("handoff_scrape: the date is the one the file name starts with") {
 }
 
 TEST_CASE("handoff_scrape: three sections, then a summary line that counts them") {
-    const Run r = run_scrape(preview_handoff(), "2026-09-25");
+    const ScrapeRun r = run_scrape(preview_handoff(), "2026-09-25");
     REQUIRE(r.out.size() >= 4);
     std::vector<std::string> titles;
     for (const std::string& l : r.out)
@@ -125,7 +125,7 @@ TEST_CASE("handoff_scrape: three sections, then a summary line that counts them"
 
 TEST_CASE("handoff_scrape: a path is found only as spelled, and prose in backticks is no claim") {
     const std::string text = preview_handoff();
-    const Run r = run_scrape(text, "2026-09-25");
+    const ScrapeRun r = run_scrape(text, "2026-09-25");
     // The replay header the handoff names is still the replay's home.
     CHECK(lists(printed_section(r, "EXISTS"), "src/core/replay.h"));
     // Backticked prose with no shape is not looked up at all.
@@ -134,14 +134,14 @@ TEST_CASE("handoff_scrape: a path is found only as spelled, and prose in backtic
         CHECK_FALSE(lists(printed_section(r, "MISSING"), prose));
     }
 
-    const Run wrong_case = run_scrape(replaced(text, "`src/core/replay.h`", "`src/core/Replay.h`"), "2026-09-25");
+    const ScrapeRun wrong_case = run_scrape(replaced(text, "`src/core/replay.h`", "`src/core/Replay.h`"), "2026-09-25");
     CHECK(lists(printed_section(wrong_case, "MISSING"), "src/core/Replay.h"));
     CHECK(wrong_case.exit_code == 1);
 }
 
 TEST_CASE("handoff_scrape: a file changed since the date is listed, and a later date lists no more") {
     const std::string text = preview_handoff();
-    const Run since_written = run_scrape(text, "2026-09-25");
+    const ScrapeRun since_written = run_scrape(text, "2026-09-25");
     const std::vector<std::string> changed = printed_section(since_written, "CHANGED SINCE");
     // Every changed file is one that exists.
     for (const std::string& l : changed) {
@@ -167,11 +167,11 @@ TEST_CASE("handoff_scrape: a bare hex word is a commit, unless an id label comes
     // A commit of this repo, written bare into the handoff's first line.
     const std::string text = preview_handoff();
     const std::string bare = "Written in " + std::string(kRepoCommit) + ".\n" + text;
-    const Run r = run_scrape(bare, "2026-09-25");
+    const ScrapeRun r = run_scrape(bare, "2026-09-25");
     CHECK(lists(printed_section(r, "EXISTS"), kRepoCommit));
 
     const std::string labelled = "Agent: " + std::string(kRepoCommit) + "\n" + text;
-    const Run as_id = run_scrape(labelled, "2026-09-25");
+    const ScrapeRun as_id = run_scrape(labelled, "2026-09-25");
     CHECK_FALSE(lists(printed_section(as_id, "EXISTS"), kRepoCommit));
     CHECK_FALSE(lists(printed_section(as_id, "MISSING"), kRepoCommit));
 }

@@ -25,14 +25,14 @@ using hydra::test::HeadlessImGui;
 
 enum class Face { Mono, Default };
 
-struct Row {
+struct RoleRow {
     TextRole role;
     Face face;
     float size;  // 0 keeps the current size
 };
 
 // One row per role: the font it draws in and the size it pushes.
-const Row kRows[] = {
+const RoleRow kRoleRows[] = {
     {TextRole::Notation, Face::Mono, 0.0f},
     {TextRole::Figure, Face::Mono, 0.0f},
     {TextRole::Label, Face::Default, 0.0f},
@@ -54,9 +54,9 @@ const Row kRows[] = {
 
 TEST_CASE("text_role: every role draws in its font at its size") {
     CHECK(hydra::ui::kTextRoleCount == 15);
-    REQUIRE(std::size(kRows) == hydra::ui::kTextRoleCount);
-    for (std::size_t i = 0; i < std::size(kRows); ++i) {
-        CHECK(static_cast<std::size_t>(kRows[i].role) == i);  // one row per role, in order
+    REQUIRE(std::size(kRoleRows) == hydra::ui::kTextRoleCount);
+    for (std::size_t i = 0; i < std::size(kRoleRows); ++i) {
+        CHECK(static_cast<std::size_t>(kRoleRows[i].role) == i);  // one row per role, in order
     }
 
     HeadlessImGui imgui;
@@ -69,7 +69,7 @@ TEST_CASE("text_role: every role draws in its font at its size") {
     ImGui::NewFrame();
     // Inside a mono scope, so a default-font role must switch back.
     ImGui::PushFont(mono, 0.0f);
-    for (const Row& row : kRows) {
+    for (const RoleRow& row : kRoleRows) {
         CAPTURE(static_cast<int>(row.role));
         ImFont* const want = row.face == Face::Mono ? mono : deflt;
         const FontPick pick = font_for(row.role);
@@ -233,7 +233,7 @@ TEST_CASE("text_role: with no mono font, mono roles take the current font") {
     // role that returned the default font would fail here.
     ImGui::PushFont(loaded_mono, 0.0f);
     ImFont* const current = ImGui::GetFont();
-    for (const Row& row : kRows) {
+    for (const RoleRow& row : kRoleRows) {
         CAPTURE(static_cast<int>(row.role));
         const FontPick pick = font_for(row.role);
         CHECK(pick.font != nullptr);

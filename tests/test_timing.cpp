@@ -25,6 +25,7 @@
 #include "record_fixtures.h"
 #include "search/engine.h"
 #include "search/graph.h"
+#include "speed_percents.h"
 
 TEST_CASE("timing: corpus conversions are monotone and consistent") {
     // A walk over no charts would pass every check below, so it fails at once.
@@ -489,8 +490,8 @@ std::vector<int64_t> probe_ticks(const hydra::Song& song) {
     return ticks;
 }
 
-constexpr int kHalfSpeed = 50;
-constexpr int kDoubleSpeed = 200;
+using testspeed::kDoubleSpeed;
+using testspeed::kHalfSpeed;
 
 }  // namespace
 
