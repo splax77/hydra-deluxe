@@ -276,6 +276,9 @@ set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/ogg EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/opus EXCLUDE_FROM_ALL)
+# Always file by file: opus defines macros such as CELT_C in one file before
+# its shared headers, which a unity batch breaks, and vendored code is not edited.
+set_target_properties(opus PROPERTIES UNITY_BUILD OFF)
 
 # SoundTouch (LGPL v2.1) plays the Preview's audio at another song speed with
 # the pitch kept (src/audio/stretch_mix.h). Its source list is the one in
