@@ -42,16 +42,16 @@ namespace {
 using app::report::GeneratedReport;
 using app::report::ReportRow;
 using app::report_view::TableView;
-namespace view_rules = app::path_report_view;
+namespace path_view_rules = app::path_report_view;
 
 // The heading's words after "Hydra", which also name the exported sheet.
-constexpr const char* kHeading = "Path Index";
+constexpr const char* kPathHeading = "Path Index";
 
 // The controls' choices, handed to the view.
 void apply_filters(PathWindow& w) {
     w.view->set_search(w.memory.search);
-    w.view->set_keep(view_rules::path_keep(w.choices[static_cast<size_t>(w.timing)].tier,
-                                           w.best_only));
+    w.view->set_keep(path_view_rules::path_keep(
+        w.choices[static_cast<size_t>(w.timing)].tier, w.best_only));
     w.tiles_dirty = true;
 }
 
@@ -83,10 +83,11 @@ void rebuild(PathWindow& w, const std::shared_ptr<const GeneratedReport>& result
     if (!result || result->paths.empty()) return;
     std::vector<std::string> texts;
     texts.reserve(result->paths.size());
-    for (const ReportRow& r : result->paths) texts.push_back(view_rules::path_search_text(r));
+    for (const ReportRow& r : result->paths)
+        texts.push_back(path_view_rules::path_search_text(r));
     w.view = std::make_unique<TableView<ReportRow>>(
         app::report_view::shared_rows(result, &GeneratedReport::paths), std::move(texts),
-        view_rules::path_columns());
+        path_view_rules::path_columns());
     w.widths = report_frame::measure(*w.view);
     // A kept sort naming a column these rows lack falls back to the first.
     const auto has_column = [&w](const app::report_view::SortSpec& s) {
@@ -94,14 +95,14 @@ void rebuild(PathWindow& w, const std::shared_ptr<const GeneratedReport>& result
         return std::any_of(cols.begin(), cols.end(), [&s](const auto& c) { return c.id == s.column; });
     };
     if (w.sort.empty() || !std::all_of(w.sort.begin(), w.sort.end(), has_column))
-        w.sort = {view_rules::path_first_sort()};
+        w.sort = {path_view_rules::path_first_sort()};
     w.view->set_sort(w.sort);
     // The timing kept is an index into the choices. Choices whose labels
     // differ from the kept ones would make it mean another tier, so it
     // starts over.
-    w.choices = view_rules::timing_choices();
+    w.choices = path_view_rules::timing_choices();
     std::vector<std::string> labels;
-    for (const view_rules::TimingChoice& c : w.choices) labels.push_back(c.label);
+    for (const path_view_rules::TimingChoice& c : w.choices) labels.push_back(c.label);
     if (labels != w.labels) w.timing = app::report_view::kEveryRowChoice;
     w.labels = std::move(labels);
     apply_filters(w);
@@ -163,7 +164,7 @@ void draw_body(PathWindow& w, const report_frame::Frame& frame, const PathReport
     if (report_frame::dropdown("##timing", w.labels, w.timing)) apply_filters(w);
     ImGui::SameLine();
     if (ImGui::Checkbox("Optimal paths only", &w.best_only)) apply_filters(w);
-    report_frame::count_line(w.memory, view.count_line(view_rules::kNoun));
+    report_frame::count_line(w.memory, view.count_line(path_view_rules::kNoun));
 
     if (view.visible().empty()) {
         // Clear filters leaves Optimal paths only as it is.
@@ -200,9 +201,9 @@ void draw_path_report_window(bool* open, const PathReportInput& input, PathWindo
 
     report_frame::Frame frame = report_frame::frame_from(input);
     frame.window_name = "Path report \xE2\x80\x94 Hydra###pathreport";  // U+2014
-    frame.heading = kHeading;
+    frame.heading = kPathHeading;
     frame.export_excel =
-        report_frame::export_action(w.view.get(), path_row_look(), kHeading, input.callbacks);
+        report_frame::export_action(w.view.get(), path_row_look(), kPathHeading, input.callbacks);
     frame.building_subtitle = app::kPathReportBuilding;
     if (input.batch) {
         // The batch the build waits on: the strip's words while it prepares,

@@ -24,10 +24,6 @@ namespace hydra {
 
 namespace {
 
-// The model's Path, aliased before the engine's own local `Path` (the search
-// path state) shadows the name below.
-using MPath = ::hydra::Path;
-
 // "No value" for optional doubles a path carries; every comparison with NaN is
 // false, so a missing timing fails loudly rather than quietly.
 const double NO_DOUBLE = std::numeric_limits<double>::quiet_NaN();
@@ -38,9 +34,9 @@ const int32_t DEACT_NONE = 0;
 const int32_t DEACT_NORMAL = 1;
 const int32_t DEACT_SQINOUT = 2;
 
-// Names for the search path's score slots (Path::sc below). The core Path's
-// six score fields are the one list of categories; these only name the slot
-// that holds each one.
+// Names for the search path's score slots (SearchPath::sc below). The core
+// Path's six score fields are the one list of categories; these only name the
+// slot that holds each one.
 enum ScoreSlot : int {
     kSlotNotes,
     kSlotCombo,
@@ -287,7 +283,9 @@ struct Variant {
     int32_t skip_tail;
     double skipped_e_offset;
 };
-struct Path {
+// One path's state while the search walks the graph. The core Path
+// (core/model.h) is what the search hands back; rebuild below makes those.
+struct SearchPath {
     int32_t node;
     int32_t sp_bars;
     int32_t currentskips;
@@ -684,7 +682,7 @@ private:
     // sqout_at), while that SP end is ahead of `tick`; NO_TIME otherwise.
     // The one future fact the squeeze rule reads that the SP end alone does
     // not say, so the group key holds it (reduce_iteration_paths, D36).
-    int64_t pending_sqout_at(const Path& p, int64_t tick) const {
+    int64_t pending_sqout_at(const SearchPath& p, int64_t tick) const {
         if (p.end_tail < 0) return NO_TIME;
         const int64_t at = ends_[(size_t)p.end_tail].sqout_at;
         return at != NO_TIME && at > tick ? at : NO_TIME;
@@ -738,7 +736,7 @@ private:
     // Whether the running window already squeezed the phrase on `tick` in:
     // it holds an SqIn step there. Steps run in tick order, so the walk stops
     // at the first one before `tick`.
-    bool squeezed_in(const Path& p, int64_t tick) const {
+    bool squeezed_in(const SearchPath& p, int64_t tick) const {
         for (int32_t t = p.end_tail; t >= 0; t = ends_[(size_t)t].prev) {
             const EndNode& s = ends_[(size_t)t];
             if (s.tick < tick) return false;
@@ -746,13 +744,13 @@ private:
         }
         return false;
     }
-    int32_t act_count(const Path& p) const {
+    int32_t act_count(const SearchPath& p) const {
         return p.act_tail < 0 ? 0 : acts_[(size_t)p.act_tail].depth;
     }
     // The deactivation node the running window is pinned to end on
     // (EngineOptions::target_deact_ticks), looked up by its activation's
     // tick; nullopt when it is not pinned or no target was given.
-    std::optional<int64_t> pinned_end(const Path& p) const {
+    std::optional<int64_t> pinned_end(const SearchPath& p) const {
         if (!target_deact_ticks_ || target_deact_ticks_->empty() || p.act_tail < 0)
             return std::nullopt;
         const std::optional<size_t> i = pin_index(act_fill_tick(p.act_tail));
@@ -785,21 +783,21 @@ private:
         return n;
     }
 
-    void advance(Path& p);
-    bool branch_activate(Path& p, Path* child);
-    bool branch_deactivate(Path& p, Path* child, bool* has_child);
+    void advance(SearchPath& p);
+    bool branch_activate(SearchPath& p, SearchPath* child);
+    bool branch_deactivate(SearchPath& p, SearchPath* child, bool* has_child);
     // `sq` is the squeeze choice a SqOut child squeezes out; nullptr for a
     // plain end.
-    void create_deactivated_path(const Path& p, Path* child, const ChoiceView* sq);
+    void create_deactivated_path(const SearchPath& p, SearchPath* child, const ChoiceView* sq);
     // `*offered` is set to the choice the path is offered, when the answer
     // is DEACT_SQINOUT.
-    int32_t deactivation_type(const EdgeView& e, const Path& p,
+    int32_t deactivation_type(const EdgeView& e, const SearchPath& p,
                               const ChoiceView** offered) const;
 
     // Is every timing of this activation inside this run's limit? True for
     // no activation, and for every activation when the run has no limit.
     bool act_within_limit(int32_t act) const;
-    bool passes_ms_filter(const Path& p) const;
+    bool passes_ms_filter(const SearchPath& p) const;
 
     // Under EngineOptions::safe_paths: whether activation `act`, built into
     // its record the copy-out's way (build_activation), holds a row that
@@ -810,12 +808,12 @@ private:
     // Marks `p` unsafe when its newest activation is (act_is_unsafe). Called
     // in the sweep step a timing joins the path; does nothing with the
     // option off.
-    void judge_safe(Path& p, int32_t live_end_tail);
+    void judge_safe(SearchPath& p, int32_t live_end_tail);
 
     // The fills on the base track in chart order, for ready_class.
     void index_fills();
-    uint64_t ready_class(const Path& p, uint64_t* passable = nullptr) const;
-    void close_last_activation(Path& p) const;
+    uint64_t ready_class(const SearchPath& p, uint64_t* passable = nullptr) const;
+    void close_last_activation(SearchPath& p) const;
 
     void reduce_iteration_paths();
     void reduce_group(const int32_t* members, int32_t n);
@@ -823,7 +821,7 @@ private:
     bool can_outscore(int32_t idx) const;
     std::optional<int64_t> best_eligible_score(const int32_t* members, int32_t n) const;
 
-    void emit_path(const Path& p);
+    void emit_path(const SearchPath& p);
     // A parent's trailing lists in out_ticks_: its banked bars and its
     // passed-over fills after its last window.
     struct Trail {
@@ -1038,8 +1036,8 @@ private:
     std::vector<FillNode> fills_;
     std::vector<Variant> variants_;
 
-    std::vector<Path> cur_;
-    std::vector<Path> next_;
+    std::vector<SearchPath>cur_;
+    std::vector<SearchPath>next_;
 
     std::vector<uint8_t> filtered_;
     std::vector<uint8_t> removed_;
@@ -1132,7 +1130,7 @@ void Engine::index_fills() {
 // argument holds (a later ready time makes is_e0 true at every fill an
 // earlier one does); once it has passed one there are none. Only the
 // all-0 pass asks for it (no_skips_ in the group key).
-uint64_t Engine::ready_class(const Path& p, uint64_t* passable) const {
+uint64_t Engine::ready_class(const SearchPath& p, uint64_t* passable) const {
     if (passable) *passable = 0;
     if (p.sp_bars < kSpActivationBars || !has_value(p.sp_ready_ms)) return 0;
     uint64_t refused = 0, over = 0, can_pass = 0;
@@ -1163,13 +1161,13 @@ uint64_t Engine::ready_class(const Path& p, uint64_t* passable) const {
 // squeeze's rows) join its running total. The SP category and the score move
 // together here, which emit_path's running-total check relies on. advance's
 // per-edge add of all six categories goes through score_total instead.
-static void add_sp_points(Path& p, int32_t points) {
+static void add_sp_points(SearchPath& p, int32_t points) {
     p.sc[kSlotSp] += points;
     p.score += points;
 }
 
 // --- advance -------------------------------------------------------------
-void Engine::advance(Path& p) {
+void Engine::advance(SearchPath& p) {
     if (p.node < 0) return;
 
     const NodeView n = node(p.node);
@@ -1279,7 +1277,7 @@ void Engine::advance(Path& p) {
 }
 
 // --- branch_activate -----------------------------------------------------
-bool Engine::branch_activate(Path& p, Path* child) {
+bool Engine::branch_activate(SearchPath& p, SearchPath* child) {
     const NodeView n = node(p.node);
     if (n.branch_edge < 0) return false;
     if (p.sp_bars < kSpActivationBars) return false;
@@ -1310,7 +1308,7 @@ bool Engine::branch_activate(Path& p, Path* child) {
         return false;
     }
 
-    Path c = p;
+    SearchPath c = p;
     c.node = e.dest;
     c.currentskips = 0;
     c.sp_bars = 0;
@@ -1343,14 +1341,14 @@ bool Engine::branch_activate(Path& p, Path* child) {
     return true;
 }
 
-int32_t Engine::deactivation_type(const EdgeView& e, const Path& p,
+int32_t Engine::deactivation_type(const EdgeView& e, const SearchPath& p,
                                   const ChoiceView** offered) const {
     // The edge lists the phrase chords in this SP end's window. The path is
     // offered at most one (core::offered_phrase, D36): its newest phrase,
     // when that phrase's step moved its end from this node (EndNode::
     // sqout_at) and it has not squeezed that phrase in, or, when its end is
     // this node, the first phrase after it that it has not squeezed in
-    // (D34). A late SqIn's phrase still ahead of the path (Path::spent)
+    // (D34). A late SqIn's phrase still ahead of the path (SearchPath::spent)
     // holds its SqIn step already, so it is skipped (D32: squeezing that
     // phrase in a second time at the next end breaks the search).
     // The newest-step rule also tells apart two ends that move to one tick:
@@ -1383,12 +1381,13 @@ int32_t Engine::deactivation_type(const EdgeView& e, const Path& p,
 }
 
 // --- create_deactivated_path ---------------------------------------------
-void Engine::create_deactivated_path(const Path& p, Path* child, const ChoiceView* sq) {
+void Engine::create_deactivated_path(const SearchPath& p, SearchPath* child,
+                                     const ChoiceView* sq) {
     const int32_t deact_edge = node(p.node).branch_edge;
     const EdgeView e = edge(deact_edge);
     const ScoreGraphEdge* eo = eobj(deact_edge);
 
-    Path c = p;
+    SearchPath c = p;
     c.node = e.dest;
     c.sp_bars = sq ? 1 : 0;
     c.sp_end_time = NO_TIME;
@@ -1463,7 +1462,7 @@ void Engine::create_deactivated_path(const Path& p, Path* child, const ChoiceVie
 }
 
 // --- branch_deactivate ---------------------------------------------------
-bool Engine::branch_deactivate(Path& p, Path* child, bool* has_child) {
+bool Engine::branch_deactivate(SearchPath& p, SearchPath* child, bool* has_child) {
     *has_child = false;
 
     const NodeView n = node(p.node);
@@ -1533,11 +1532,11 @@ bool Engine::act_within_limit(int32_t act) const {
     return fill_within_limit(a.e_offset, a.skips, ms_filter_, early_fill_window_ms_);
 }
 
-void Engine::close_last_activation(Path& p) const {
+void Engine::close_last_activation(SearchPath& p) const {
     if (!act_within_limit(p.act_tail)) p.over_prefix = true;
 }
 
-bool Engine::passes_ms_filter(const Path& p) const {
+bool Engine::passes_ms_filter(const SearchPath& p) const {
     return !p.over_prefix && act_within_limit(p.act_tail);
 }
 
@@ -1564,7 +1563,7 @@ bool Engine::act_is_unsafe(int32_t act, int32_t live_end_tail) {
     return has_short_row(record, chords_, graph_.timing(), graph_.rules().sqout_rule);
 }
 
-void Engine::judge_safe(Path& p, int32_t live_end_tail) {
+void Engine::judge_safe(SearchPath& p, int32_t live_end_tail) {
     if (!safe_paths_ || p.unsafe) return;
     if (act_is_unsafe(p.act_tail, live_end_tail)) p.unsafe = true;
 }
@@ -1639,8 +1638,8 @@ void Engine::reduce_group(const int32_t* members, int32_t n) {
             continue;
         }
 
-        Path& leader = cur_[(size_t)leader_idx];
-        const Path& p = cur_[(size_t)idx];
+        SearchPath& leader = cur_[(size_t)leader_idx];
+        const SearchPath& p = cur_[(size_t)idx];
         // D55 item 5: a complete over-limit path tied with an inside leader
         // rides as its variant only at the top score. Below it the path is
         // dropped, as it would be if it led its own score. An over-limit
@@ -1761,7 +1760,7 @@ void Engine::reduce_iteration_paths() {
     int32_t n_groups = 0;
 
     for (int32_t i = 0; i < n; ++i) {
-        const Path& p = cur_[(size_t)i];
+        const SearchPath& p = cur_[(size_t)i];
         const bool is_complete = p.node < 0;
 
         // Hard mode kills an over-limit path here instead of handing it to
@@ -2143,7 +2142,7 @@ void Engine::emit_variant(int32_t v, int32_t depth, const std::vector<int32_t>& 
     }
 }
 
-void Engine::emit_path(const Path& p) {
+void Engine::emit_path(const SearchPath& p) {
     // The search ranks by its running p.score; the record stores the six
     // categories. Every stored total passes through here (a variant copies its
     // leader's, ADR 0017), so this is where the two must agree (audit 165).
@@ -2176,7 +2175,7 @@ void Engine::emit_path(const Path& p) {
 
 // --- BFS driver ----------------------------------------------------------
 bool Engine::run() {
-    Path root;
+    SearchPath root;
     std::memset(&root, 0, sizeof(root));
     root.node = en_.start;
     root.act_tail = -1;
@@ -2223,7 +2222,7 @@ bool Engine::run() {
         next_.reserve(cur_.size() * 2);
 
         for (size_t i = 0; i < cur_.size(); ++i) {
-            Path p = cur_[i];
+            SearchPath p = cur_[i];
             advance(p);
             if (p.node == NODE_BROKEN) return false;
 
@@ -2232,7 +2231,7 @@ bool Engine::run() {
                 continue;
             }
 
-            Path child;
+            SearchPath child;
             bool has_child = false;
             if (node(p.node).is_sp) {
                 // Read the end this node offers before branching, as the
@@ -2322,11 +2321,11 @@ bool Engine::run() {
 // One rebuilt path plus its variant children, referenced by index so the pool
 // can reallocate freely.
 struct BuildNode {
-    MPath path;
+    Path path;
     std::vector<int> children;
 };
 
-std::vector<MPath> rebuild(const ScoreGraph& graph, const Enum& en,
+std::vector<Path> rebuild(const ScoreGraph& graph, const Enum& en,
                            const std::vector<OutPath>& out_paths,
                            const std::vector<OutAct>& out_acts,
                            const std::vector<OutSq>& out_sqs,
@@ -2343,7 +2342,7 @@ std::vector<MPath> rebuild(const ScoreGraph& graph, const Enum& en,
     std::vector<int> by_depth;
 
     for (const OutPath& op : out_paths) {
-        MPath path;
+        Path path;
         path.notes_points = op.notes_points;
         path.score_combo = op.score_combo;
         path.score_sp = op.score_sp;
@@ -2383,17 +2382,17 @@ std::vector<MPath> rebuild(const ScoreGraph& graph, const Enum& en,
             by_depth[(size_t)depth] = idx;
     }
 
-    std::function<MPath(int)> assemble = [&](int i) -> MPath {
-        MPath p = std::move(pool[(size_t)i].path);
+    std::function<Path(int)> assemble = [&](int i) -> Path {
+        Path p = std::move(pool[(size_t)i].path);
         for (int c : pool[(size_t)i].children)
             p.variants.push_back(assemble(c));
         return p;
     };
 
-    std::vector<MPath> result;
+    std::vector<Path> result;
     result.reserve(top_level.size());
     for (size_t k = 0; k < top_level.size(); ++k) {
-        MPath p = assemble(top_level[k]);
+        Path p = assemble(top_level[k]);
         // Finding 179: the recount of the finished tree is the count stored
         // and shown; the engine's running sum only enforced the tie limit.
         // They must be the same number, or the limit the engine enforced is
@@ -2411,7 +2410,7 @@ std::vector<MPath> rebuild(const ScoreGraph& graph, const Enum& en,
 
 }  // namespace
 
-std::vector<MPath> run_search(const ScoreGraph& graph, const EngineOptions& options,
+std::vector<Path> run_search(const ScoreGraph& graph, const EngineOptions& options,
                               const std::function<void(float)>& on_progress) {
     Enum en = enumerate(graph);
 

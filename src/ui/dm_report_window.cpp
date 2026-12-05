@@ -32,15 +32,15 @@ namespace {
 using app::dm_report::DmReportRow;
 using app::dm_report::GeneratedDmReport;
 using app::report_view::TableView;
-namespace view_rules = app::dm_report_view;
+namespace dm_view_rules = app::dm_report_view;
 
 // The heading's words after "Hydra", which also name the exported sheet.
-constexpr const char* kHeading = "vs dmleaderboards";
+constexpr const char* kDmHeading = "vs dmleaderboards";
 
 // The controls' choices, handed to the view.
 void apply_filters(DmWindow& w) {
     w.view->set_search(w.memory.search);
-    w.view->set_keep(view_rules::dm_keep(w.choices[static_cast<size_t>(w.status)].status));
+    w.view->set_keep(dm_view_rules::dm_keep(w.choices[static_cast<size_t>(w.status)].status));
     w.tiles_dirty = true;
 }
 
@@ -61,15 +61,15 @@ void rebuild(DmWindow& w, const std::shared_ptr<const GeneratedDmReport>& result
     if (!result || result->rows.empty()) return;
     std::vector<std::string> texts;
     texts.reserve(result->rows.size());
-    for (const DmReportRow& r : result->rows) texts.push_back(view_rules::dm_search_text(r));
+    for (const DmReportRow& r : result->rows) texts.push_back(dm_view_rules::dm_search_text(r));
     w.view = std::make_unique<TableView<DmReportRow>>(
         app::report_view::shared_rows(result, &GeneratedDmReport::rows), std::move(texts),
-        view_rules::dm_columns());
+        dm_view_rules::dm_columns());
     w.widths = report_frame::measure(*w.view);
-    w.view->set_sort({view_rules::dm_first_sort()});
-    w.choices = view_rules::status_choices();
+    w.view->set_sort({dm_view_rules::dm_first_sort()});
+    w.choices = dm_view_rules::status_choices();
     w.labels.clear();
-    for (const view_rules::StatusChoice& c : w.choices) w.labels.push_back(c.label);
+    for (const dm_view_rules::StatusChoice& c : w.choices) w.labels.push_back(c.label);
     apply_filters(w);
 }
 
@@ -85,7 +85,7 @@ void draw_body(DmWindow& w, const report_frame::Frame& frame, const DmReportInpu
     if (report_frame::search_box(w.memory, app::html::charts_search_hint().c_str()))
         apply_filters(w);
     if (report_frame::dropdown("##status", w.labels, w.status)) apply_filters(w);
-    report_frame::count_line(w.memory, view.count_line(view_rules::kNoun));
+    report_frame::count_line(w.memory, view.count_line(dm_view_rules::kNoun));
 
     if (view.visible().empty()) {
         if (report_frame::nothing_matches()) {
@@ -137,9 +137,9 @@ void draw_dm_report_window(bool* open, const DmReportInput& input, DmWindow& w) 
 
     report_frame::Frame frame = report_frame::frame_from(input);
     frame.window_name = "dmleaderboards: " + player + " \xE2\x80\x94 Hydra###dmreport";  // U+2014
-    frame.heading = kHeading;
+    frame.heading = kDmHeading;
     frame.export_excel =
-        report_frame::export_action(w.view.get(), dm_row_look(), kHeading, input.callbacks);
+        report_frame::export_action(w.view.get(), dm_row_look(), kDmHeading, input.callbacks);
     // The picker box's two sentences; the server gives no count.
     frame.building_lines = {app::kComparisonBuilding, app::kLeaderboardWaking};
     frame.failure_sentence = app::kComparisonFailed;
