@@ -741,6 +741,9 @@ void test_view_settings(ImGuiTestContext* ctx) {
 }
 
 ImGuiTable* library_table();  // below, beside the column tests
+// Below, beside the click tests.
+bool title_is_unique(Harness& h, size_t k);
+std::optional<ImRect> drawn_row_rect(ImGuiTestContext* ctx, size_t k);
 
 // The notes paths of the rows on screen, sorted.
 std::vector<std::string> shown_paths_sorted(Harness& h) {
@@ -797,11 +800,91 @@ void test_library_search(ImGuiTestContext* ctx) {
     for (size_t i = 0; i < shown(); ++i)
         IM_CHECK(text.find(h.app->library_row_at(i).title) != std::string::npos);
 
+    // Every row shows its folder on the title's second line while a song is
+    // open, so the check reads the first row that is wholly on screen and has
+    // a row after it. It is not the open song's row: emptying the search
+    // widens the list without scrolling it, so that row may be off screen.
+    // The frame's text holds every row, on screen or not (FrameText,
+    // ui/imgui_setup.h), so the row's title is found by text; a title held
+    // inside another row's title could be found there instead, so such a row
+    // is passed over.
+    // The check needs the row on screen: a folder too wide for the Title cell
+    // is drawn cut straight to the screen, leaving no text behind
+    // (draw_cut_text, ui/widgets.h), and its full text shows only in the
+    // tooltip the cut line carries. So the mouse rests on the row's second
+    // line in the Title column while the frame's text is read, and is put
+    // back after. Either way the folder lands in the frame's text where the
+    // row's Title cell is drawn: after the row's title and before the next
+    // row's. The library is drawn before the song panel, so the panel's own
+    // title and folder come after every row.
+    const auto folder_under_title = [&] {
+        ImGuiTable* table = library_table();
+        if (table == nullptr) {
+            ctx->LogWarning("folder_under_title: no library table");
+            return false;
+        }
+        // Whether row k's title sits inside another shown row's title.
+        const auto title_inside_another = [&](size_t k) {
+            const std::string title = h.app->library_row_at(k).title;
+            for (size_t i = 0; i < shown(); ++i)
+                if (i != k && h.app->library_row_at(i).title.find(title) != std::string::npos)
+                    return true;
+            return false;
+        };
+        std::optional<size_t> pick;
+        std::optional<ImRect> rect;
+        for (size_t k = 0; k + 1 < shown() && !pick; ++k) {
+            if (h.app->library_row_at(k).title.empty() ||
+                hydra::ui::library_cell_text(h.app->library_row_at(k), hydra::ui::kColumnFolder)
+                    .empty() ||
+                title_inside_another(k))
+                continue;
+            const std::optional<ImRect> r = drawn_row_rect(ctx, k);
+            if (!r) continue;
+            pick = k;
+            rect = r;
+        }
+        if (!pick) {
+            ctx->LogWarning("folder_under_title: no wholly drawn row with a row after it");
+            return false;
+        }
+        const size_t k = *pick;
+        const std::string title = h.app->library_row_at(k).title;
+        const std::string next_title = h.app->library_row_at(k + 1).title;
+        const std::string folder =
+            hydra::ui::library_cell_text(h.app->library_row_at(k), hydra::ui::kColumnFolder);
+        ctx->LogInfo("folder_under_title: row %d (%s), folder '%s'", (int)k, title.c_str(),
+                     folder.c_str());
+        // Three quarters down the row is inside its second line (render_table's
+        // row_h, ui/library_table.cpp: two lines and the gap between them).
+        const ImGuiTableColumn& title_column = table->Columns[hydra::ui::kColumnTitle];
+        // Where the mouse rests now, as ImGui last saw it (the engine's own
+        // input record is opaque outside imgui_te_internal.h).
+        const ImVec2 back = ImGui::GetIO().MousePos;
+        ctx->MouseMoveToPos(ImVec2((title_column.WorkMinX + title_column.WorkMaxX) * 0.5f,
+                                   rect->Min.y + rect->GetHeight() * 0.75f));
+        const bool drawn = wait_until(ctx, [&] {
+            const std::string all = visible_text(h);
+            const size_t title_at = all.find(title);
+            if (title_at == std::string::npos) return false;
+            const size_t folder_at = all.find(folder, title_at + title.size());
+            const size_t next_at = all.find(next_title, title_at + title.size());
+            return folder_at != std::string::npos && next_at != std::string::npos &&
+                   folder_at < next_at;
+        }, 5);
+        if (ImGui::IsMousePosValid(&back)) ctx->MouseMoveToPos(back);
+        if (!drawn)
+            ctx->LogWarning("folder_under_title: '%s' not drawn between '%s' and '%s'",
+                            folder.c_str(), title.c_str(), next_title.c_str());
+        return drawn;
+    };
+
     // With a song open, Folder makes way, so each row shows its folder on
     // the title's second line. No note under the table says where it matched.
     h.app->select(h.app->library_row_at(0).entry, hydra::ui::SelectionSource::Click);
     IM_CHECK(wait_until(ctx, [&] { return !ctx->ItemExists("**/Folder"); }, 5));
     ctx->Yield(2);
+    IM_CHECK(folder_under_title());
     IM_CHECK(!on_screen(h, "Matched on"));
     h.app->close_details();
     IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists("**/Folder"); }, 5));
@@ -827,12 +910,14 @@ void test_library_search(ImGuiTestContext* ctx) {
     IM_CHECK(wait_until(ctx, [&] { return !ctx->ItemExists("**/Album"); }, 5));
     IM_CHECK(wait_until(ctx, [&] { return on_screen(h, album); }, 5));
     // The user's case: the song stays open and the search box is emptied.
-    // Every row still shows its album under the artist.
+    // Every row still shows its album under the artist, and its folder under
+    // the title: the folder line follows the open song, not the search.
     ctx->ItemInputValue("**/##search", "");
     IM_CHECK(wait_until(ctx, [&] { return h.app->search.empty() && shown() == total; }, 5));
     ctx->Yield(2);
     IM_CHECK(!ctx->ItemExists("**/Album"));
     IM_CHECK(on_screen(h, album));
+    IM_CHECK(folder_under_title());
     const float open_no_search_h =
         ctx->ItemInfo(("**/" + escape_ref(h.app->library_row_at(0).title)).c_str())
             .RectFull.GetHeight();
@@ -840,8 +925,9 @@ void test_library_search(ImGuiTestContext* ctx) {
     IM_CHECK(wait_until(ctx, [&] { return ctx->ItemExists("**/Album"); }, 5));
 
     // Only Album hidden, from the header menu: the rows grow a second line
-    // that carries the album under Artist. Folder is still a column, so the
-    // title's second line stays empty and the folder is drawn once.
+    // that carries the album under Artist. No song is open and Folder is
+    // still a column, so the title has no second line and the folder is
+    // drawn once.
     ImGuiTable* table = library_table();
     IM_CHECK_RETV(table != nullptr, );
     const std::string doctor_ref = "**/" + escape_ref(doctor_title);

@@ -227,7 +227,7 @@ You can mix them: `charter:hoph2o stars:7`. A song at exactly N ms matches `sque
 
 While the `Album` column is hidden, every row is two lines tall and shows the song's album under the artist, whether you search or not. So with the song panel open you still see each song's album. A song with no album leaves that line empty. If you also hide `Artist`, the album has nowhere to go and is not shown.
 
-The line under the title appears only while you search for words and the `Folder` or `Charter` column is hidden. It shows the song's folder. When the search matched the charter instead, and the `Charter` column is hidden, it reads `charted by` and the charter's name. Text your search matched is highlighted in gold on both lines.
+While the song panel is open and the `Folder` column is hidden, every row shows the song's folder under the title, whether you search or not. Text your search matched is highlighted in gold, on the title and on the line under it.
 
 ## The song panel
 
