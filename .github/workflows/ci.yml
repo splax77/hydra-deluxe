@@ -191,7 +191,7 @@ jobs:
       COVERAGE_SESSION: hydra_ci
       COVERAGE_OUT: ${{ github.workspace }}\coverage-out
       SCCACHE_GHA_ENABLED: "true"
-      SCCACHE_GHA_VERSION: coverage-1
+      SCCACHE_GHA_VERSION: coverage-2
     steps:
       # The full history, for the precheck self-test's two real commit ranges;
       # the comment on build-and-test's checkout says why.

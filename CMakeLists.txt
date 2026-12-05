@@ -95,8 +95,20 @@ add_link_options($<$<CONFIG:Release>:/DEBUG>
 # docs/development.md own the rest.
 option(HYDRA_COVERAGE "Code coverage test build (the coverage preset turns it on; never ships)" OFF)
 if(HYDRA_COVERAGE)
-    message(STATUS "Code coverage: on (every exe links with /PROFILE)")
+    message(STATUS "Code coverage: on (every exe links with /PROFILE, Release compiles without optimisation)")
     add_link_options(/PROFILE)
+    # Release compiles without optimisation here: it compiles faster, and the
+    # report maps every statement instead of what the optimiser kept. The
+    # flags are swapped in place, not added after, so cl never warns that one
+    # overrides the other (D9025); /DNDEBUG and the rest stay as they are.
+    foreach(lang C CXX)
+        string(REPLACE "/O2" "/Od" CMAKE_${lang}_FLAGS_RELEASE "${CMAKE_${lang}_FLAGS_RELEASE}")
+        string(REPLACE "/Ob2" "/Ob0" CMAKE_${lang}_FLAGS_RELEASE "${CMAKE_${lang}_FLAGS_RELEASE}")
+        if(NOT CMAKE_${lang}_FLAGS_RELEASE MATCHES "/Od" OR CMAKE_${lang}_FLAGS_RELEASE MATCHES "/O2")
+            message(FATAL_ERROR "The coverage build could not swap /O2 for /Od in "
+                                "CMAKE_${lang}_FLAGS_RELEASE: \"${CMAKE_${lang}_FLAGS_RELEASE}\"")
+        endif()
+    endforeach()
 endif()
 
 # The AddressSanitizer build: a test-only build that catches memory bugs (an
@@ -162,6 +174,12 @@ add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-d1trimfile:${HYDRA_SOURCE_PREFI
 add_library(hydra_warnings INTERFACE)
 target_compile_options(hydra_warnings INTERFACE
     /W4 /WX /EHsc $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+# One set of Windows headers for all our code. A unity batch compiles several
+# files as one, so a windows.h one file includes reaches the files after it;
+# these keep its min/max macros and the old Winsock header out of every file
+# alike, batched or not. NOMINMAX is defined empty, as the sources' own
+# guarded #define lines define it, so the two never disagree.
+target_compile_definitions(hydra_warnings INTERFACE NOMINMAX= WIN32_LEAN_AND_MEAN)
 
 # ---- third_party: Dear ImGui (core + Win32/DX11 backends) ----------------
 add_library(imgui STATIC
@@ -283,6 +301,9 @@ add_library(soundtouch STATIC EXCLUDE_FROM_ALL
 target_include_directories(soundtouch PUBLIC third_party/soundtouch/include)
 target_compile_definitions(soundtouch PUBLIC SOUNDTOUCH_FLOAT_SAMPLES)
 target_compile_options(soundtouch PRIVATE /W1 /EHsc)
+# Always file by file: in a unity batch one SoundTouch file's own macros reach
+# the next file and break it, and vendored code is not edited.
+set_target_properties(soundtouch PROPERTIES UNITY_BUILD OFF)
 
 # ---- third_party: mimalloc (the memory allocator every exe runs on) --------
 # D88 ships Microsoft's mimalloc as its override DLL: mimalloc.dll replaces
@@ -845,6 +866,13 @@ hydra_doctest_options(hydra_tests)
 # stb_image.h above.
 add_subdirectory(third_party/rapidcheck EXCLUDE_FROM_ALL SYSTEM)
 target_link_libraries(hydra_tests PRIVATE rapidcheck)
+# RapidCheck's own CMakeLists.txt adds /O2 to src/Random.cpp. The coverage
+# build compiles without optimisation (HYDRA_COVERAGE above), and that /O2
+# would override its /Od with a D9025 warning, so the coverage build drops it.
+if(HYDRA_COVERAGE)
+    set_source_files_properties(third_party/rapidcheck/src/Random.cpp
+        DIRECTORY third_party/rapidcheck PROPERTIES COMPILE_FLAGS "")
+endif()
 
 # Where the chart corpus and fixtures live, so tests find them regardless of
 # the working directory.
@@ -854,6 +882,15 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets/preview"
     HYDRA_SOURCE_DIR="${CMAKE_SOURCE_DIR}"  # tests/single_owner scans src/, tools/ and tests/
 )
+# NOGDI: the test files say `using namespace hydra`, and in a unity batch a
+# windows.h from an earlier file would bring GDI's Chord function into every
+# later file, beside hydra::Chord. No test draws with GDI.
+target_compile_definitions(hydra_tests PRIVATE NOGDI)
+# /bigobj: a batch of test files can hold more sections than a plain object
+# file allows (C1128). Only on batches, so a file-by-file build's compile
+# commands stay as they were.
+target_compile_options(hydra_tests PRIVATE
+    $<$<BOOL:$<TARGET_PROPERTY:hydra_tests,UNITY_BUILD>>:/bigobj>)
 # The coverage tool rewrites the exe it instruments, .pdb name included, so
 # tests/test_build_flags.cpp has no linker output to check in that build.
 if(HYDRA_COVERAGE)

@@ -212,6 +212,11 @@ The settings live in `CMakeLists.txt` and `build_cpp.ps1`; this says why.
 (`--parallel`, uncapped, decision D86 item 5). Each project also compiles its
 own files in parallel, as before.
 
+Everyday builds compile in unity batches of 8: CMake glues 8 source files into
+one and compiles them together, so shared headers are read once per batch. The
+installer's build, the `ship` preset, compiles file by file.
+`CMakePresets.json` owns the switch.
+
 Link-time optimization is on only in the installer's build, the `ship`
 preset in `build-ship\`. (Link-time optimization means the linker sees the whole
 program at once, so it can inline across source files.) It makes the program a
