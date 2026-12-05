@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "core/winstr.h"
+#include "pointers/slashes.h"
 #include "precheck/git_text.h"
 
 namespace pointers {
@@ -45,12 +46,6 @@ size_t dated_name_at(const std::string& s, size_t at) {
         if (want == '0' ? !is_digit(s[at + i]) : s[at + i] != want) return 0;
     }
     return n;
-}
-
-std::string slashes(std::string s) {
-    for (char& c : s)
-        if (c == '\\') c = '/';
-    return s;
 }
 
 }  // namespace

@@ -30,9 +30,7 @@ constexpr size_t kMaxHexDigits = 16;
 // than any heading, so only a bold line or a heading ends it.
 constexpr size_t kBoldLevel = 99;
 
-bool digit(char c) { return c >= '0' && c <= '9'; }
 bool hex_digit(char c) { return digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
-char at(const std::string& s, size_t i) { return i < s.size() ? s[i] : '\0'; }
 size_t skip_digits(const std::string& s, size_t i) {
     while (i < s.size() && digit(s[i])) ++i;
     return i;

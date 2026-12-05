@@ -21,18 +21,17 @@ const char* kind_word(NameKind kind) {
 
 namespace {
 
-bool space_char(char c) { return hydra::is_ascii_space(c); }
-
+using hydra::is_ascii_space;
 using hydra::trim;
 
 // A head or declaration's tokens: words, numbers, the two-character
 // operators a declaration can hold, and any other one character.
-std::vector<std::string> tokens_of(const std::string& t) {
+std::vector<std::string> head_tokens(const std::string& t) {
     static const char* const kPairs[] = {"::", "->", "&&", "==", "!=", "<=", ">="};
     std::vector<std::string> out;
     size_t i = 0;
     while (i < t.size()) {
-        if (space_char(t[i])) {
+        if (is_ascii_space(t[i])) {
             ++i;
             continue;
         }
@@ -215,7 +214,7 @@ Head classify(const std::string& raw, bool head) {
         h.kind = HeadKind::Namespace;
         return h;
     }
-    const std::vector<std::string> toks = tokens_of(t);
+    const std::vector<std::string> toks = head_tokens(t);
     if (read_type(toks, h) || read_constant(toks, head, h) || read_function(toks, h)) return h;
     return Head{};
 }
@@ -272,7 +271,7 @@ private:
         const size_t b = view_.line_starts[n - 1];
         const size_t e = n < view_.line_count() ? view_.line_starts[n] - 1 : code_.size();
         for (size_t i = b; i < e; ++i)
-            if (!space_char(code_[i])) return i;
+            if (!is_ascii_space(code_[i])) return i;
         return std::string::npos;
     }
 
@@ -323,7 +322,7 @@ private:
     void add_enumerators(const std::string& text, const std::string& enum_name, bool comment) {
         int depth = 0;
         bool at_start = true;
-        for (const std::string& t : tokens_of(text)) {
+        for (const std::string& t : head_tokens(text)) {
             if (t == "(" || t == "{" || t == "<") ++depth;
             if (t == ")" || t == "}" || t == ">") --depth;
             if (depth == 0 && t == ",") {
