@@ -117,8 +117,9 @@ TEST_CASE("a request's User-Agent is Hydra/ and the running version") {
     CHECK(body == "{}");
     const std::string agent =
         testnet::LoopbackServer::header_value(server.last_request(), "User-Agent");
-    // The running version equals the build's text: the case above checks it.
-    CHECK(agent == "Hydra/" + hydra::core::version_text(hydra::core::running_version()));
+    // The build's own version text, not running_version(), so the check does
+    // not repeat the code under test.
+    CHECK(agent == std::string("Hydra/") + HYDRA_VERSION);
 }
 
 TEST_CASE("the v2.10.2 reply reads into the six fields") {
