@@ -382,7 +382,8 @@ step inside the tool's `collect` command (the unit-test slices one at a time).
 the command ends, so no collector outlives its step. It merges the two results,
 converts them to Cobertura (a common XML coverage format), and turns that into
 an HTML report with ReportGenerator. The HTML is the run's
-`coverage-report` artifact, and the line-coverage summary is on the run's
+`coverage-report` artifact, and the Cobertura file is its own
+`coverage-cobertura` artifact. The line-coverage summary is on the run's
 summary page.
 `tools\coverage.settings.xml` leaves `third_party\` and `tests\` out of it. It
 also turns off the tool's dynamic instrumentation: left on, it injects itself
