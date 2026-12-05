@@ -32,13 +32,13 @@
         {
           "file": "src/ui/list_scroll.cpp",
           "line_text": "ImGui::SetScrollY(ImGui::GetScrollY() + top_now - *last.top);",
-          "why": "keep_last_row_in_place: the one ImGui call that puts the selected row back where it sat when every row changes height"
+          "why": "keep_last_row_in_place: the one ImGui call that puts the selected row back where it sat when every row changes height or the search changes"
         }
       ],
       "scope": [
         "src"
       ],
-      "note": "A click leaves the list where it is, because moving it would put another song under the next click at the same spot. selection_scroll decides from why the selection changed (SelectionSource) and scroll_last_row applies it; row_keeps_place decides when every row changes height and keep_last_row_in_place applies that. A list that scrolls itself any other way is a second answer. The scope is src because a GUI test sets the scroll position by hand to set up its case."
+      "note": "A click leaves the list where it is, because moving it would put another song under the next click at the same spot. selection_scroll decides from why the selection changed (SelectionSource) and scroll_last_row applies it; row_keeps_place decides when every row changes height or the search changes which rows a list shows, and move_kept_row applies that through keep_last_row_in_place or scroll_last_row. A list that scrolls itself any other way is a second answer. The scope is src because a GUI test sets the scroll position by hand to set up its case."
     }
   ]
 }

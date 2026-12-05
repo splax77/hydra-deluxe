@@ -802,8 +802,7 @@ void test_library_search(ImGuiTestContext* ctx) {
 
     // Every row shows its folder on the title's second line while a song is
     // open, so the check reads the first row that is wholly on screen and has
-    // a row after it. It is not the open song's row: emptying the search
-    // widens the list without scrolling it, so that row may be off screen.
+    // a row after it, which need not be the open song's row.
     // The frame's text holds every row, on screen or not (FrameText,
     // ui/imgui_setup.h), so the row's title is found by text; a title held
     // inside another row's title could be found there instead, so such a row
@@ -915,6 +914,21 @@ void test_library_search(ImGuiTestContext* ctx) {
     ctx->ItemInputValue("**/##search", "");
     IM_CHECK(wait_until(ctx, [&] { return h.app->search.empty() && shown() == total; }, 5));
     ctx->Yield(2);
+    // The open song was on screen in the narrow list, so the list moves to
+    // keep it there once every row is back (ui/list_scroll.h decides).
+    const std::optional<size_t> open_row = [&]() -> std::optional<size_t> {
+        for (size_t i = 0; i < shown(); ++i)
+            if (h.app->is_selected_row(h.app->library_row_at(i).entry)) return i;
+        return std::nullopt;
+    }();
+    IM_CHECK_RETV(open_row.has_value(), );
+    IM_CHECK_RETV(title_is_unique(h, *open_row), );
+    const bool open_row_drawn =
+        wait_until(ctx, [&] { return drawn_row_rect(ctx, *open_row).has_value(); }, 5);
+    if (!open_row_drawn)
+        ctx->LogWarning("open song: row %d (%s) is not one wholly drawn row", (int)*open_row,
+                        h.app->library_row_at(*open_row).title.c_str());
+    IM_CHECK(open_row_drawn);
     IM_CHECK(!ctx->ItemExists("**/Album"));
     IM_CHECK(on_screen(h, album));
     IM_CHECK(folder_under_title());

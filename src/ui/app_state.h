@@ -139,7 +139,8 @@ struct LibraryViewState {
     // is ui/list_scroll.h's call.
     std::string scrolled_to;
     // Where the selected row sat on screen last frame, keyed by row_key, so
-    // a change of row height can put it back (ui/list_scroll.h decides).
+    // a change of row height or of the search can keep it there or bring it
+    // into view (ui/list_scroll.h decides).
     RowPlace row_place;
     // The dmleaderboards picker's name filter.
     char dm_filter[128] = "";
