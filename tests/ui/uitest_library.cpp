@@ -741,6 +741,9 @@ void test_view_settings(ImGuiTestContext* ctx) {
 }
 
 ImGuiTable* library_table();  // below, beside the column tests
+// Below, beside the click tests.
+bool title_is_unique(Harness& h, size_t k);
+std::optional<ImRect> drawn_row_rect(ImGuiTestContext* ctx, size_t k);
 
 // The notes paths of the rows on screen, sorted.
 std::vector<std::string> shown_paths_sorted(Harness& h) {
@@ -797,20 +800,55 @@ void test_library_search(ImGuiTestContext* ctx) {
     for (size_t i = 0; i < shown(); ++i)
         IM_CHECK(text.find(h.app->library_row_at(i).title) != std::string::npos);
 
-    // Row 0's folder, as the table draws it, sits on the title's second line:
-    // the frame's text runs title, folder, then the Artist cell. The library
-    // is drawn before the song panel, so the panel's own title and folder
-    // come after the row's.
+    // The open song's row shows its folder on the title's second line. That
+    // row is the one sure to be on screen (the list scrolls to it), and the
+    // check needs it there: a folder too wide for the Title cell is drawn cut
+    // straight to the screen, leaving no text behind (draw_cut_text,
+    // ui/widgets.h), and its full text shows only in the tooltip the cut
+    // line carries. So the mouse rests on the row's second line in the Title
+    // column while the frame's text is read, and is put back after. Either
+    // way the folder lands in the frame's text where the row's Title cell is
+    // drawn: after the row's title and before the next row's. The library is
+    // drawn before the song panel, so the panel's own title and folder come
+    // after every row.
     const auto folder_under_title = [&] {
-        const hydra::ui::LibraryRow& row = h.app->library_row_at(0);
-        const std::string folder = hydra::ui::library_cell_text(row, hydra::ui::kColumnFolder);
-        const std::string all = visible_text(h);
-        const size_t title_at = all.find(row.title);
-        if (folder.empty() || row.artist.empty() || title_at == std::string::npos) return false;
-        const size_t folder_at = all.find(folder, title_at + row.title.size());
-        const size_t artist_at = all.find(row.artist, title_at + row.title.size());
-        return folder_at != std::string::npos && artist_at != std::string::npos &&
-               folder_at < artist_at;
+        size_t k = 0;
+        while (k < shown() && !h.app->is_selected_row(h.app->library_row_at(k).entry)) ++k;
+        if (k + 1 >= shown()) {
+            ctx->LogWarning("folder_under_title: no open row with a row after it");
+            return false;
+        }
+        const std::string title = h.app->library_row_at(k).title;
+        const std::string next_title = h.app->library_row_at(k + 1).title;
+        const std::string folder =
+            hydra::ui::library_cell_text(h.app->library_row_at(k), hydra::ui::kColumnFolder);
+        ImGuiTable* table = library_table();
+        const std::optional<ImRect> rect = drawn_row_rect(ctx, k);
+        if (folder.empty() || table == nullptr || !title_is_unique(h, k) || !rect) {
+            ctx->LogWarning("folder_under_title: row %d (%s) is not one wholly drawn row", (int)k,
+                            title.c_str());
+            return false;
+        }
+        // Three quarters down the row is inside its second line (render_table's
+        // row_h, ui/library_table.cpp: two lines and the gap between them).
+        const ImGuiTableColumn& title_column = table->Columns[hydra::ui::kColumnTitle];
+        const ImVec2 back = ctx->Inputs->MousePosValue;
+        ctx->MouseMoveToPos(ImVec2((title_column.WorkMinX + title_column.WorkMaxX) * 0.5f,
+                                   rect->Min.y + rect->GetHeight() * 0.75f));
+        const bool drawn = wait_until(ctx, [&] {
+            const std::string all = visible_text(h);
+            const size_t title_at = all.find(title);
+            if (title_at == std::string::npos) return false;
+            const size_t folder_at = all.find(folder, title_at + title.size());
+            const size_t next_at = all.find(next_title, title_at + title.size());
+            return folder_at != std::string::npos && next_at != std::string::npos &&
+                   folder_at < next_at;
+        }, 5);
+        ctx->MouseMoveToPos(back);
+        if (!drawn)
+            ctx->LogWarning("folder_under_title: '%s' not drawn between '%s' and '%s'",
+                            folder.c_str(), title.c_str(), next_title.c_str());
+        return drawn;
     };
 
     // With a song open, Folder makes way, so each row shows its folder on
