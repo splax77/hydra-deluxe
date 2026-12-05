@@ -35,11 +35,11 @@ using namespace hydra;
 
 namespace {
 
-struct Row {
+struct NoteRow {
     int64_t tick;
     const char* code;
 };
-using Rows = std::vector<Row>;
+using NoteRows = std::vector<NoteRow>;
 
 // A chord from its Chord::code() spelling. The test checks each one spells
 // back the same, so this reads the format and owns none of it.
@@ -58,9 +58,9 @@ Chord chord_of(std::string_view code) {
     return c;
 }
 
-std::vector<SongTimestamp> sequence_of(const Rows& rows) {
+std::vector<SongTimestamp> sequence_of(const NoteRows& rows) {
     std::vector<SongTimestamp> seq;
-    for (const Row& r : rows) {
+    for (const NoteRow& r : rows) {
         SongTimestamp ts;
         ts.timecode = Timecode::raw(r.tick);
         ts.chord = chord_of(r.code);
@@ -70,7 +70,7 @@ std::vector<SongTimestamp> sequence_of(const Rows& rows) {
     return seq;
 }
 
-void check_rows(const std::vector<SongTimestamp>& seq, const Rows& want) {
+void check_rows(const std::vector<SongTimestamp>& seq, const NoteRows& want) {
     REQUIRE(seq.size() == want.size());
     for (size_t i = 0; i < want.size(); ++i) {
         INFO("chord " << i << " at tick " << want[i].tick);

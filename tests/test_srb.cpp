@@ -49,7 +49,7 @@ std::vector<uint8_t> read_bytes(const std::string& path) {
 using testtemp::write_bytes;
 
 // This process's scratch folder for the fixtures (testtemp::temp_dir).
-std::string fixture_dir() { return testtemp::temp_dir("srb"); }
+std::string srb_fixture_dir() { return testtemp::temp_dir("srb"); }
 
 using testsrb::make_full_metadata;
 using testsrb::make_metadata;
@@ -83,7 +83,7 @@ TEST_CASE("srb: a wrapped chart parses identically to the loose file") {
 
         std::vector<uint8_t> srb = make_srb(
             make_metadata(c.notes_filename, "Name", "Artist", "Charter"), notes);
-        std::string path = fixture_dir() + "\\wrapped" + c.ext + ".srb";
+        std::string path = srb_fixture_dir() + "\\wrapped" + c.ext + ".srb";
         write_bytes(path, srb);
 
         Song direct = load_songpath(src, ChartReading{});
@@ -97,7 +97,7 @@ TEST_CASE("srb: an unexpected notes filename falls back to payload sniffing") {
     std::vector<uint8_t> notes = read_bytes(src);
     std::vector<uint8_t> srb =
         make_srb(make_metadata("weird.bin", "N", "A", "C"), notes);
-    std::string path = fixture_dir() + "\\sniffed.srb";
+    std::string path = srb_fixture_dir() + "\\sniffed.srb";
     write_bytes(path, srb);
 
     Song direct = load_songpath(src, ChartReading{});
@@ -106,12 +106,12 @@ TEST_CASE("srb: an unexpected notes filename falls back to payload sniffing") {
 }
 
 TEST_CASE("srb: malformed containers throw instead of crashing") {
-    std::string tiny = fixture_dir() + "\\tiny.srb";
+    std::string tiny = srb_fixture_dir() + "\\tiny.srb";
     write_bytes(tiny, {1, 2, 3});
     CHECK_THROWS_WITH_AS(load_songpath_srb(tiny, ChartReading{}), "Truncated SRB file.",
                          std::runtime_error);
 
-    std::string garbage = fixture_dir() + "\\garbage.srb";
+    std::string garbage = srb_fixture_dir() + "\\garbage.srb";
     std::vector<uint8_t> junk(64);
     for (size_t i = 0; i < junk.size(); ++i)
         junk[i] = static_cast<uint8_t>(i * 37 + 11);
@@ -124,7 +124,7 @@ TEST_CASE("srb: malformed containers throw instead of crashing") {
     std::vector<uint8_t> whole =
         make_srb(make_metadata("notes.mid", "N", "A", "C"), notes, {});
     whole.resize(whole.size() / 2);
-    std::string truncated = fixture_dir() + "\\truncated.srb";
+    std::string truncated = srb_fixture_dir() + "\\truncated.srb";
     write_bytes(truncated, whole);
     CHECK_THROWS_WITH_AS(load_songpath_srb(truncated, ChartReading{}), "SRB stream is truncated.",
                          std::runtime_error);
@@ -220,7 +220,7 @@ TEST_CASE("srb: the note loader reads the metadata and notes streams, not the re
     const std::vector<uint8_t> notes = read_bytes(corpus_chart_path(".mid"));
     const std::vector<uint8_t> srb =
         make_srb(make_metadata("notes.mid", "N", "A", "C"), notes, {noise(16 << 20, 1)});
-    const std::string path = fixture_dir() + "\\big_tail.srb";
+    const std::string path = srb_fixture_dir() + "\\big_tail.srb";
     write_bytes(path, srb);
 
     uint64_t bytes_read = 0;
@@ -386,7 +386,7 @@ TEST_CASE("srb: metadata parser reads the checksum after song_length_ms") {
 
 TEST_CASE("srb: discovery surfaces the embedded metadata") {
     // A dedicated folder so the corpus snapshot tests are unaffected.
-    std::string dir = fixture_dir() + "\\scan";
+    std::string dir = srb_fixture_dir() + "\\scan";
     CreateDirectoryW(utf8_to_wide(dir).c_str(), nullptr);
 
     std::vector<uint8_t> notes = read_bytes(corpus_chart_path(".chart"));
@@ -419,7 +419,7 @@ TEST_CASE("srb: discovery surfaces the embedded metadata") {
 // checked), so the id is read, never recomputed: not the notes' MD5 and not
 // the whole container's.
 TEST_CASE("srb: a chart's id is the checksum its metadata stores") {
-    std::string dir = fixture_dir() + "\\scan_id";
+    std::string dir = srb_fixture_dir() + "\\scan_id";
     CreateDirectoryW(utf8_to_wide(dir).c_str(), nullptr);
 
     const std::string loose = corpus_chart_path(".chart");
@@ -441,7 +441,7 @@ TEST_CASE("srb: a chart's id is the checksum its metadata stores") {
 // A block that ends before its checksum holds no id: the scan lists the file
 // as an error instead of a chart, and a lookup by path finds nothing.
 TEST_CASE("srb: a metadata block without its checksum is a scan error") {
-    std::string dir = fixture_dir() + "\\scan_no_id";
+    std::string dir = srb_fixture_dir() + "\\scan_no_id";
     CreateDirectoryW(utf8_to_wide(dir).c_str(), nullptr);
 
     const std::string path = dir + "\\bundle.srb";
@@ -457,7 +457,7 @@ TEST_CASE("srb: a metadata block without its checksum is a scan error") {
 }
 
 TEST_CASE("srb: an empty embedded name reads (unknown)") {
-    std::string dir = fixture_dir() + "\\scan_blank";
+    std::string dir = srb_fixture_dir() + "\\scan_blank";
     CreateDirectoryW(utf8_to_wide(dir).c_str(), nullptr);
 
     std::vector<uint8_t> notes = read_bytes(corpus_chart_path(".chart"));

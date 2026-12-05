@@ -318,10 +318,10 @@ TEST_CASE("make_camera: Onyx's tilted view and right-handed projection") {
     // The highway's centre line on the floor, at the strike line and at the
     // far end, seen from the camera.
     const XMFLOAT3 p = transform(cam.view, 0.0f, T.y, T.z_now);
-    const XMFLOAT3 far = transform(cam.view, 0.0f, T.y, T.z_future);
+    const XMFLOAT3 far_end = transform(cam.view, 0.0f, T.y, T.z_future);
     // The far end of the highway sits above the near end on screen.
-    CHECK(far.y > p.y);
-    CHECK(far.z < p.z);  // farther in front of the camera (RH: -Z)
+    CHECK(far_end.y > p.y);
+    CHECK(far_end.z < p.z);  // farther in front of the camera (RH: -Z)
     // Both project inside the clip volume with positive w.
     XMMATRIX vp = XMLoadFloat4x4(&cam.view) * XMLoadFloat4x4(&cam.proj);
     XMVECTOR clip = XMVector4Transform(XMVectorSet(0.0f, T.y, T.z_future, 1.0f), vp);

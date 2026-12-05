@@ -97,7 +97,7 @@ std::vector<hydra::ui::LibraryRow> stale_rows() {
 // in the list, so two folders share a hash only when a test says so. A folder
 // with a `copy_of` holds a copy of that corpus chart file instead, beside its
 // corpus song.ini with the folder's own lines in place of its names.
-struct SongFolder {
+struct ModelSongFolder {
     std::string name;
     std::string ini;
     int chart = -1;
@@ -149,7 +149,7 @@ std::string own_drum_chart(int k) {
 // app's library scan on that root (discover_charts). Fails on any scan error,
 // or when the scan finds a different number of charts than were written.
 std::vector<hydra::app::ScanItem> scan_song_folders(const std::string& tag,
-                                                    const std::vector<SongFolder>& folders) {
+                                                    const std::vector<ModelSongFolder>& folders) {
     testtemp::remove_dir(testtemp::temp_dir(tag));
     const std::string root = testtemp::temp_dir(tag);
     for (size_t k = 0; k < folders.size(); ++k) {
@@ -180,7 +180,7 @@ std::vector<hydra::app::ScanItem> scan_song_folders(const std::string& tag,
 // The library's charts as the app loads them: the scan saved as the library
 // (save_scan_as_library) and listed back from the store.
 std::vector<ChartLibraryEntry> scanned_entries(const std::string& tag,
-                                               const std::vector<SongFolder>& folders) {
+                                               const std::vector<ModelSongFolder>& folders) {
     hydra::store::RecordStore store(":memory:");
     const std::optional<std::string> error =
         hydra::app::save_scan_as_library(store, scan_song_folders(tag, folders));
@@ -189,7 +189,7 @@ std::vector<ChartLibraryEntry> scanned_entries(const std::string& tag,
 }
 
 // The library as the app loads it, from scanned_entries.
-LibraryModel scanned_library(const std::string& tag, const std::vector<SongFolder>& folders) {
+LibraryModel scanned_library(const std::string& tag, const std::vector<ModelSongFolder>& folders) {
     LibraryModel m;
     m.set_charts(scanned_entries(tag, folders));
     REQUIRE(m.rows().size() == folders.size());
@@ -257,7 +257,7 @@ ScannedSample build_scanned_sample() {
                   return a.result.record.paths.front().totalscore() <
                          b.result.record.paths.front().totalscore();
               });
-    const std::vector<SongFolder> folders{
+    const std::vector<ModelSongFolder> folders{
         {"Tier 4\\burnout", "name = Burnout\nartist = Green Day\ncharter = Hoph2o\nalbum = Dookie\n",
          -1, charts[0].chart},
         {"Tier 4\\yyz", "name = YYZ\nartist = Rush\ncharter = Harmonix, Onyxite\n", -1,
@@ -344,7 +344,7 @@ struct CopiedChart {
 CopiedChart build_copied_chart() {
     const hydra::app::BatchRun run = hydra::app::Settings{}.batch_run();
     const corpus::ChartWithPaths c = corpus::first_chart_with_paths(run.settings);
-    const std::vector<SongFolder> folders{
+    const std::vector<ModelSongFolder> folders{
         {"Pack 1\\same_a", "name = Song\nartist = A\ncharter = C\n", -1, c.chart},
         {"Pack 2\\same_b", "name = Song\nartist = A\ncharter = C\n", -1, c.chart},
         {"Pack 1\\first", "name = First\nartist = B\ncharter = C\n"},
@@ -1408,7 +1408,7 @@ std::vector<ChartLibraryEntry> pinned_charts() {
 // lines with tags, accents and full-width letters (the ideographic space is
 // U+3000), folders with accents and full-width letters, and one song.ini that
 // names nothing. Each holds a chart of its own.
-std::vector<SongFolder> pinned_song_folders() {
+std::vector<ModelSongFolder> pinned_song_folders() {
     return {{"pack\\empty", ""},
             {"common\\Tagged\\tags",
              "name = <color=#ff0000>Red</color> Song\nartist = <b>The</b> Band\n"
@@ -1515,9 +1515,9 @@ TEST_CASE("library model: rows built on threads match the one-thread rows, in th
     static_assert(kCopies * kPinned > kThreads);
     static_assert((kCopies * kPinned) % kThreads != 0);
     REQUIRE(pinned_song_folders().size() == static_cast<size_t>(kPinned));
-    std::vector<SongFolder> folders;
+    std::vector<ModelSongFolder> folders;
     for (int copy = 0; copy < kCopies; ++copy)
-        for (SongFolder f : pinned_song_folders()) {
+        for (ModelSongFolder f : pinned_song_folders()) {
             f.name = "copy " + std::to_string(copy) + "\\" + f.name;
             folders.push_back(std::move(f));
         }

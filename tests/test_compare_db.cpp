@@ -41,7 +41,7 @@ namespace {
 // One file's rows of one query: the result columns' names, then each row as
 // column name to value. A value carries its storage type, so an integer 1 and
 // a text "1" never read as the same value.
-struct Rows {
+struct TableRows {
     std::vector<std::string> names;
     std::vector<std::map<std::string, std::string>> rows;
 };
@@ -71,7 +71,7 @@ std::string value_text(sqlite3_stmt* s, int column) {
 
 // Runs `sql` on the file at `path`, opened read-only so the test's own reads
 // never write beside a checked-in file.
-Rows read_rows(const std::string& path, const std::string& sql) {
+TableRows read_rows(const std::string& path, const std::string& sql) {
     CAPTURE(path);
     CAPTURE(sql);
     sqlite3* db = nullptr;
@@ -83,7 +83,7 @@ Rows read_rows(const std::string& path, const std::string& sql) {
     INFO(error);
     if (prepared != SQLITE_OK) sqlite3_close(db);
     REQUIRE(prepared == SQLITE_OK);
-    Rows out;
+    TableRows out;
     for (int c = 0; c < sqlite3_column_count(s); ++c) out.names.push_back(sqlite3_column_name(s, c));
     int rc = SQLITE_ROW;
     while ((rc = sqlite3_step(s)) == SQLITE_ROW) {
@@ -99,7 +99,7 @@ Rows read_rows(const std::string& path, const std::string& sql) {
 
 // The one integer `sql` yields on the file at `path`.
 int64_t integer_on(const std::string& path, const std::string& sql) {
-    const Rows r = read_rows(path, sql);
+    const TableRows r = read_rows(path, sql);
     REQUIRE(r.rows.size() == 1);
     REQUIRE(r.names.size() == 1);
     // value_text writes the storage type, a colon, then the value.
@@ -126,7 +126,7 @@ struct Expected {
     int64_t differ = 0;
 };
 
-std::map<std::string, std::string> values_by_key(const Rows& rows, const std::vector<std::string>& key,
+std::map<std::string, std::string> values_by_key(const TableRows& rows, const std::vector<std::string>& key,
                                           const std::set<std::string>& left_out) {
     std::map<std::string, std::string> out;
     for (const auto& row : rows.rows) {
@@ -140,7 +140,7 @@ std::map<std::string, std::string> values_by_key(const Rows& rows, const std::ve
     return out;
 }
 
-Expected expected_counts(const Rows& a, const Rows& b, const std::vector<std::string>& key,
+Expected expected_counts(const TableRows& a, const TableRows& b, const std::vector<std::string>& key,
                          const std::set<std::string>& left_out = {}) {
     const auto ka = values_by_key(a, key, left_out);
     const auto kb = values_by_key(b, key, left_out);
@@ -168,7 +168,7 @@ std::vector<std::string> columns_of(const std::string& path, const std::string& 
 // profile columns come from the file, so every setting a profile holds is in
 // the key.
 struct RecordRead {
-    Rows rows;
+    TableRows rows;
     std::vector<std::string> key;
 };
 

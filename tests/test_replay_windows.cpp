@@ -162,7 +162,7 @@ void check_rows_priced(const Song& song, const std::vector<ReplayWindow>& wl,
 
 // One corpus chart under the app's default settings: its song and the record
 // the engine stores for it.
-struct CorpusChart {
+struct WindowsChart {
     std::string path;
     const Song* song = nullptr;
     const HydraRecord* record = nullptr;
@@ -170,14 +170,14 @@ struct CorpusChart {
 
 // Every corpus chart under `cfg`. A chart that loads with no notes fails the
 // calling test, by name; it is never passed over.
-std::vector<CorpusChart> analyzed_corpus_charts(const app::AnalysisSettings& cfg) {
-    std::vector<CorpusChart> out;
+std::vector<WindowsChart> analyzed_corpus_charts(const app::AnalysisSettings& cfg) {
+    std::vector<WindowsChart> out;
     for (const std::string& path : corpus::chart_paths()) {
         const Song& song = corpus::song(path, cfg.reading());
         const std::string empty_msg = path + " loads with no notes";
         CHECK_MESSAGE(!song.is_empty(), empty_msg);
         if (song.is_empty()) continue;
-        out.push_back(CorpusChart{path, &song, &corpus::analyzed(path, cfg)});
+        out.push_back(WindowsChart{path, &song, &corpus::analyzed(path, cfg)});
     }
     return out;
 }
@@ -198,7 +198,7 @@ TEST_CASE("replay: each window alone pays each chord the engine's price, on ever
     int unpaid_past_leeway = 0;
     int unpaid_after_sqout = 0;
     int paid_in_leeway = 0;
-    for (const CorpusChart& c : analyzed_corpus_charts(cfg)) {
+    for (const WindowsChart& c : analyzed_corpus_charts(cfg)) {
         INFO(c.path);
         const Song& song = *c.song;
         const TablesByRule tables(song, variants);
@@ -258,7 +258,7 @@ TEST_CASE("replay: a one-note chord squeezed out on D keeps none of its doubling
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     const std::vector<core::Rules> variants = sqout_rule_variants(cfg.rules);
     int one_note = 0;
-    for (const CorpusChart& c : analyzed_corpus_charts(cfg)) {
+    for (const WindowsChart& c : analyzed_corpus_charts(cfg)) {
         INFO(c.path);
         const Song& song = *c.song;
         const TablesByRule tables(song, variants);
@@ -307,9 +307,9 @@ struct WindowPool {
     std::vector<ReplayWindow> windows;
 };
 
-std::vector<WindowPool> window_pools(const std::vector<CorpusChart>& charts) {
+std::vector<WindowPool> window_pools(const std::vector<WindowsChart>& charts) {
     std::vector<WindowPool> out;
-    for (const CorpusChart& c : charts) {
+    for (const WindowsChart& c : charts) {
         WindowPool pool;
         pool.path = c.path;
         pool.song = c.song;
@@ -407,7 +407,7 @@ TEST_CASE("replay: on every corpus path the disc follows SP's payment and window
     const std::vector<core::Rules> variants = sqout_rule_variants(cfg.rules);
     int charts = 0;
     int runs = 0;
-    for (const CorpusChart& c : analyzed_corpus_charts(cfg)) {
+    for (const WindowsChart& c : analyzed_corpus_charts(cfg)) {
         ++charts;
         const Song& song = *c.song;
         const TablesByRule tables(song, variants);

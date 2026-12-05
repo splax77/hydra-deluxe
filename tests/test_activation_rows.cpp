@@ -731,20 +731,20 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
     // Round and Round (Ratt), second activation: an R+Y chord squeezed out
     // 479.999 ms past the SP end. The engine never counts it, so the table
     // must not claim it banks 260 and loses 200, and must not highlight it.
-    Activation far;
-    test::set_skips(far, 0);
-    far.e_offset = 300.0;  // not e-critical
+    Activation past_leeway;
+    test::set_skips(past_leeway, 0);
+    past_leeway.e_offset = 300.0;  // not e-critical
     BackendSqueeze far_row;
     far_row.timecode = Timecode::raw(3256);
     far_row.sp_points = 460;
     far_row.sqout_sp_points = 260;
     far_row.offset_ms = 479.999;
-    far.backends.push_back(far_row);
-    far.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, 479.999});
-    far.sqout_tick = 3256;
+    past_leeway.backends.push_back(far_row);
+    past_leeway.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, 479.999});
+    past_leeway.sqout_tick = 3256;
 
     Path p;
-    p.activations.push_back(far);
+    p.activations.push_back(past_leeway);
     ActivationsView v = build_activations(p, rec, nullptr, no_chords());
     REQUIRE(v.acts.size() == 1);
     REQUIRE(v.acts[0].backends.size() == 1);
@@ -752,22 +752,22 @@ TEST_CASE("build_activations: a squeezed-out row past the leeway is worth 0") {
     CHECK(v.acts[0].backends[0].rating ==
           "Beyond (uncounted) <-- squeezed out");
     CHECK_FALSE(v.acts[0].backends[0].warn);
-    check_word_agrees_with_badge(far);
+    check_word_agrees_with_badge(past_leeway);
 
     // The same chord squeezed out 5 ms inside SP really costs 200, and
     // that row keeps its warning colour.
-    Activation near = far;
-    near.backends[0].offset_ms = -5.0;
-    near.sqinouts[0].offset_ms = -5.0;
+    Activation inside_sp = past_leeway;
+    inside_sp.backends[0].offset_ms = -5.0;
+    inside_sp.sqinouts[0].offset_ms = -5.0;
     Path q;
-    q.activations.push_back(near);
+    q.activations.push_back(inside_sp);
     v = build_activations(q, rec, nullptr, no_chords());
     REQUIRE(v.acts[0].backends.size() == 1);
     CHECK(v.acts[0].backends[0].points == "260");
     CHECK(v.acts[0].backends[0].rating ==
           "Hard <-- squeezed out (-200)");
     CHECK(v.acts[0].backends[0].warn);
-    check_word_agrees_with_badge(near);
+    check_word_agrees_with_badge(inside_sp);
 }
 
 // User decision 19: every row the engine does not count reads 0 and is not
@@ -1358,7 +1358,7 @@ TEST_CASE("squeeze sentences: SqIn and SqOut are one sentence each") {
 // The chord, points and 480 ms are the Round and Round row (not in the
 // corpus).
 TEST_CASE("squeeze sentences: a squeezed-out row far past the end names its chord") {
-    Activation far = no_timing();
+    Activation past_end = no_timing();
     BackendSqueeze row;
     row.timecode = Timecode::raw(3256);
     row.chord.add_note(NoteColor::Red);
@@ -1366,21 +1366,21 @@ TEST_CASE("squeeze sentences: a squeezed-out row far past the end names its chor
     row.sp_points = 460;
     row.sqout_sp_points = 260;
     row.offset_ms = 479.999;
-    far.backends.push_back(row);
-    far.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, row.offset()});
-    far.sqout_tick = 3256;
+    past_end.backends.push_back(row);
+    past_end.sqinouts.push_back(SPSqueeze{SqueezeKind::SqOut, row.offset()});
+    past_end.sqout_tick = 3256;
     Path p;
-    p.activations.push_back(far);
+    p.activations.push_back(past_end);
     HydraRecord rec;
     const ActivationsView v = build_activations(p, rec, nullptr, no_chords());
     REQUIRE(v.acts.size() == 1);
     REQUIRE(v.acts[0].squeeze_sentences.size() == 1);
-    const ActivationRating rate = rate_activation(far);
+    const ActivationRating rate = rate_activation(past_end);
     const BackendRating* squeezed_out = nullptr;
     for (const BackendRating& br : rate.backends)
         if (br.squeezed_out) squeezed_out = &br;
     REQUIRE(squeezed_out != nullptr);
-    check_sentence(v.acts[0].squeeze_sentences[0], far.sqinouts[0], squeezed_out, std::nullopt);
+    check_sentence(v.acts[0].squeeze_sentences[0], past_end.sqinouts[0], squeezed_out, std::nullopt);
     const std::string& text = v.acts[0].squeeze_sentences[0].text;
     CHECK(text.find("point") == std::string::npos);
 }

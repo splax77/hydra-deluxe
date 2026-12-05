@@ -152,10 +152,10 @@ std::vector<std::string> lines_of(const std::vector<RowItem>& items) {
 }
 
 // The rules file the fixture writes, in the scan's own rules folder.
-const std::string kPlantedRules = std::string(single_owner::kRulesDir) + "/planted.json";
+const std::string kPlantedRulesPath = std::string(single_owner::kRulesDir) + "/planted.json";
 
 std::string why_for(const std::string& owner) {
-    return "the scan row in " + kPlantedRules + " gives this question to " + owner;
+    return "the scan row in " + kPlantedRulesPath + " gives this question to " + owner;
 }
 
 const std::string kWhyA = why_for("src/core/ticks.h");
@@ -201,7 +201,7 @@ TEST_CASE("precheck rows: the kinds and the notes on a range") {
     // The one new row; the three rows from main are not new.
     REQUIRE(r.added.size() == 1);
     CHECK(r.added[0].rule.question == kQC);
-    CHECK(r.added[0].file == kPlantedRules);
+    CHECK(r.added[0].file == kPlantedRulesPath);
     // The new row is the fourth in the file the fixture wrote.
     const int row_line = row_open_line(fx.feature_rules, 3);
     REQUIRE(row_line > 0);

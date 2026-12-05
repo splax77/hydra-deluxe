@@ -52,14 +52,14 @@ template <class Check>
 void each_far_activation(double reach_ms, Check check) {
     for (const FarChart& c : far_charts()) {
         for (const Path* p : c.analysis.record.all_paths()) {
-            const std::vector<FarActivation> far = far_squeezes(c.analysis.song, *p, reach_ms);
+            const std::vector<FarActivation> far_acts = far_squeezes(c.analysis.song, *p, reach_ms);
             size_t i = 0;
             for (const Activation& act : p->walk_activations()) {
-                REQUIRE(i < far.size());
-                check(c, act, far[i]);
+                REQUIRE(i < far_acts.size());
+                check(c, act, far_acts[i]);
                 ++i;
             }
-            CHECK(i == far.size());
+            CHECK(i == far_acts.size());
         }
     }
 }

@@ -46,7 +46,7 @@
 #include "ui/library_jobs.h"  // ViewJob
 #include "ui/preview_controller.h"
 #include "ui/preview_load_job.h"
-#include "wait_util.h"
+#include "wait_util.h"  // wait_finished
 #include "warp_util.h"
 
 using hydra::Difficulty;
@@ -56,16 +56,11 @@ using hydra::store::ChartLibraryEntry;
 using hydra::ui::ViewJob;
 using hydra::ui::PreviewController;
 using hydra::ui::PreviewLoadJob;
+using testwait::wait_finished;
 using testwait::wait_until;
 using testwait::wait_until_or_gone;
 
 namespace {
-
-// Waits for a job's worker to finish.
-template <class Job>
-void wait_finished(const Job& job) {
-    wait_until([&] { return job.finished(); }, "the load job to finish");
-}
 
 // Polls until the first load has landed (loading()).
 void wait_loaded(PreviewController& pc) {
