@@ -3,7 +3,10 @@
 // The text holds prose and Claims rows taken word for word from older
 // handoffs, only the ones the tests check. A case that needs a wrong row
 // takes a row of that text and spoils one thing in it, so every name the
-// checker looks up is one a handoff wrote.
+// checker looks up is one a handoff wrote. The commit-row case is the one
+// exception to "this repo": a commit row's answer hangs on which branches the
+// checkout holds, so that case judges its row in a throwaway repo it makes,
+// with the throwaway commit's hash put in place of the row's own.
 
 #include "doctest.h"
 
@@ -18,6 +21,8 @@
 #include "handoff/handoff_table.h"
 #include "handoff_test_util.h"
 #include "pointers/doc_names.h"
+#include "precheck/git_text.h"
+#include "precheck_fixture.h"
 #include "source_tree.h"
 
 namespace {
@@ -68,8 +73,9 @@ struct TableRun {
     std::string err;
 };
 
-TableRun run_table(const std::string& markdown) {
-    const doctext::GitRepo repo(sourcetree::root().u8string());
+// The table mode on `markdown`, judged against the git repo at `folder`.
+TableRun run_table(const std::string& markdown, const std::string& folder = sourcetree::root().u8string()) {
+    const doctext::GitRepo repo(folder);
     std::ostringstream out, err;
     TableRun r;
     r.exit_code = doctext::check_table(markdown, repo, out, err);
@@ -85,6 +91,19 @@ std::string line_for(const TableRun& r, std::string_view kind, std::string_view 
     for (const std::string& l : r.out)
         if (l.find(middle) != std::string::npos) return l;
     return {};
+}
+
+// `text` cut to everything above its first table row, plus the one row whose
+// Value is `value`, so a run's exit code answers for that row alone.
+std::string handoff_with_one_row(const std::string& text, const std::string& value) {
+    const std::string rule = "|---|---|---|---|\n";
+    const std::size_t head_end = text.find(rule);
+    REQUIRE(head_end != std::string::npos);
+    const std::size_t cell = text.find("| `" + value + "` |");
+    REQUIRE(cell != std::string::npos);
+    const std::size_t row_begin = text.rfind('\n', cell) + 1;
+    const std::size_t row_end = text.find('\n', cell) + 1;
+    return text.substr(0, head_end + rule.size()) + text.substr(row_begin, row_end - row_begin);
 }
 
 }  // namespace
@@ -128,18 +147,42 @@ TEST_CASE("handoff_table: a path row passes only when the path exists as spelled
 }
 
 TEST_CASE("handoff_table: a merged commit is found, and a cut hash is missing") {
-    const std::string text = unknowns_handoff();
-    const std::string hash = "c9b45492d16588f4162ddd148e310f97f586df03";
-    const TableRun r = run_table(text);
-    const std::string full = line_for(r, "commit", hash);
-    REQUIRE(!full.empty());
-    // On main now, so the row is ok or, where origin/main lags, not-pushed.
-    CHECK((starts_with(full, "ok | ") || starts_with(full, "not-pushed | ")));
+    // The row a handoff wrote, with its hash (named in two cells) swapped for
+    // a commit of the throwaway repo below.
+    const std::string written = "c9b45492d16588f4162ddd148e310f97f586df03";
+    const std::string row = handoff_with_one_row(unknowns_handoff(), written);
+    const auto row_naming = [&](const std::string& hash) {
+        return replaced(replaced(row, written, hash), written, hash);
+    };
+
+    // Its main holds one commit, and origin/main points at that same commit.
+    const precheck_fixture::FixtureRepo fixture("handoff_table_commit", {{"README.md", "# Throwaway\n"}});
+    const std::vector<std::string> head = precheck::run_git(fixture.dir, {"rev-parse", "HEAD"});
+    REQUIRE(head.size() == 1);
+    const std::string hash = head.front();
+    precheck_fixture::fixture_git(fixture.dir, {"update-ref", "refs/remotes/origin/main", hash});
+    const std::string text = row_naming(hash);
+
+    const TableRun r = run_table(text, fixture.dir);
+    CHECK(starts_with(line_for(r, "commit", hash), "ok | "));
+    CHECK(r.exit_code == 0);
 
     const std::string cut = hash.substr(0, 12);
-    const TableRun spoiled = run_table(replaced(text, "`" + hash + "`", "`" + cut + "`"));
+    const TableRun spoiled = run_table(replaced(text, "`" + hash + "`", "`" + cut + "`"), fixture.dir);
     CHECK(starts_with(line_for(spoiled, "commit", cut), "missing | "));
     CHECK(spoiled.exit_code == 1);
+
+    // With origin/main gone, the same commit is on main but not pushed.
+    precheck_fixture::fixture_git(fixture.dir, {"update-ref", "-d", "refs/remotes/origin/main"});
+    CHECK(starts_with(line_for(run_table(text, fixture.dir), "commit", hash), "not-pushed | "));
+
+    // A commit only a side branch holds is not on main.
+    precheck_fixture::fixture_git(fixture.dir, {"checkout", "-q", "-b", "side"});
+    fixture.commit_tip({{"side.md", "side\n"}});
+    const std::vector<std::string> side = precheck::run_git(fixture.dir, {"rev-parse", "HEAD"});
+    REQUIRE(side.size() == 1);
+    CHECK(starts_with(line_for(run_table(row_naming(side.front()), fixture.dir), "commit", side.front()),
+                      "not-on-main | "));
 }
 
 TEST_CASE("handoff_table: the exit code is 0 exactly when every judged row is ok") {
