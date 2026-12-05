@@ -282,8 +282,10 @@ jobs:
       # The tool's own options go before "--"; everything after it is the
       # command. (A collector started with --server-mode --background can
       # hang the run until it is cancelled.)
-      # The unit-test slices run one at a time here. The GUI runner keeps its
-      # own job count (tests/ui/uitest_main.cpp), as in the other jobs.
+      # The unit-test slices run two at a time here, one per core of the
+      # hosted runner (it has two cores and two hyperthreads, which add little
+      # for compiled code). The GUI runner keeps its own job count
+      # (tests/ui/uitest_main.cpp), as in the other jobs.
       # The cap is about twice the step's slowest passing time under coverage,
       # so an ordinary slow runner does not fail it.
       - name: Run hydra_tests
@@ -291,7 +293,7 @@ jobs:
         run: >
           & $env:CC collect --session-id $env:COVERAGE_SESSION --settings tools\coverage.settings.xml
           --output "$env:COVERAGE_OUT\hydra_tests.coverage" --nologo --
-          ctest --test-dir build-coverage-ninja -C Release -j 1 ${{ env.HOSTED_CTEST_FILTER }} --output-on-failure
+          ctest --test-dir build-coverage-ninja -C Release -j 2 ${{ env.HOSTED_CTEST_FILTER }} --output-on-failure
 
       - name: Run hydra_uitest
         timeout-minutes: 8

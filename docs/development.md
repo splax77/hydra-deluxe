@@ -382,7 +382,7 @@ debug info, and the linker still writes the exe's `.pdb`.
 
 The `coverage` job in `.github/workflows/ci.yml` holds the whole recipe and
 runs nightly and on a manual run. It instruments the exes, then runs each test
-step inside the tool's `collect` command (the unit-test slices one at a time).
+step inside the tool's `collect` command (the unit-test slices two at a time).
 `collect` records every instrumented process the command starts and ends when
 the command ends, so no collector outlives its step. It merges the two results,
 converts them to Cobertura (a common XML coverage format), and turns that into
