@@ -800,35 +800,61 @@ void test_library_search(ImGuiTestContext* ctx) {
     for (size_t i = 0; i < shown(); ++i)
         IM_CHECK(text.find(h.app->library_row_at(i).title) != std::string::npos);
 
-    // The open song's row shows its folder on the title's second line. That
-    // row is the one sure to be on screen (the list scrolls to it), and the
-    // check needs it there: a folder too wide for the Title cell is drawn cut
-    // straight to the screen, leaving no text behind (draw_cut_text,
-    // ui/widgets.h), and its full text shows only in the tooltip the cut
-    // line carries. So the mouse rests on the row's second line in the Title
-    // column while the frame's text is read, and is put back after. Either
-    // way the folder lands in the frame's text where the row's Title cell is
-    // drawn: after the row's title and before the next row's. The library is
-    // drawn before the song panel, so the panel's own title and folder come
-    // after every row.
+    // Every row shows its folder on the title's second line while a song is
+    // open, so the check reads the first row that is wholly on screen and has
+    // a row after it. It is not the open song's row: emptying the search
+    // widens the list without scrolling it, so that row may be off screen.
+    // The frame's text holds every row, on screen or not (FrameText,
+    // ui/imgui_setup.h), so the row's title is found by text; a title held
+    // inside another row's title could be found there instead, so such a row
+    // is passed over.
+    // The check needs the row on screen: a folder too wide for the Title cell
+    // is drawn cut straight to the screen, leaving no text behind
+    // (draw_cut_text, ui/widgets.h), and its full text shows only in the
+    // tooltip the cut line carries. So the mouse rests on the row's second
+    // line in the Title column while the frame's text is read, and is put
+    // back after. Either way the folder lands in the frame's text where the
+    // row's Title cell is drawn: after the row's title and before the next
+    // row's. The library is drawn before the song panel, so the panel's own
+    // title and folder come after every row.
     const auto folder_under_title = [&] {
-        size_t k = 0;
-        while (k < shown() && !h.app->is_selected_row(h.app->library_row_at(k).entry)) ++k;
-        if (k + 1 >= shown()) {
-            ctx->LogWarning("folder_under_title: no open row with a row after it");
+        ImGuiTable* table = library_table();
+        if (table == nullptr) {
+            ctx->LogWarning("folder_under_title: no library table");
             return false;
         }
+        // Whether row k's title sits inside another shown row's title.
+        const auto title_inside_another = [&](size_t k) {
+            const std::string title = h.app->library_row_at(k).title;
+            for (size_t i = 0; i < shown(); ++i)
+                if (i != k && h.app->library_row_at(i).title.find(title) != std::string::npos)
+                    return true;
+            return false;
+        };
+        std::optional<size_t> pick;
+        std::optional<ImRect> rect;
+        for (size_t k = 0; k + 1 < shown() && !pick; ++k) {
+            if (h.app->library_row_at(k).title.empty() ||
+                hydra::ui::library_cell_text(h.app->library_row_at(k), hydra::ui::kColumnFolder)
+                    .empty() ||
+                title_inside_another(k))
+                continue;
+            const std::optional<ImRect> r = drawn_row_rect(ctx, k);
+            if (!r) continue;
+            pick = k;
+            rect = r;
+        }
+        if (!pick) {
+            ctx->LogWarning("folder_under_title: no wholly drawn row with a row after it");
+            return false;
+        }
+        const size_t k = *pick;
         const std::string title = h.app->library_row_at(k).title;
         const std::string next_title = h.app->library_row_at(k + 1).title;
         const std::string folder =
             hydra::ui::library_cell_text(h.app->library_row_at(k), hydra::ui::kColumnFolder);
-        ImGuiTable* table = library_table();
-        const std::optional<ImRect> rect = drawn_row_rect(ctx, k);
-        if (folder.empty() || table == nullptr || !title_is_unique(h, k) || !rect) {
-            ctx->LogWarning("folder_under_title: row %d (%s) is not one wholly drawn row", (int)k,
-                            title.c_str());
-            return false;
-        }
+        ctx->LogInfo("folder_under_title: row %d (%s), folder '%s'", (int)k, title.c_str(),
+                     folder.c_str());
         // Three quarters down the row is inside its second line (render_table's
         // row_h, ui/library_table.cpp: two lines and the gap between them).
         const ImGuiTableColumn& title_column = table->Columns[hydra::ui::kColumnTitle];
