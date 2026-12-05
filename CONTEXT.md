@@ -67,18 +67,10 @@ set of charts) and which copy names it (`ChartIndex::naming`, the first row)
 so its Charts shown tile asks that rule over the copies each row kept (D282).
 
 **Selection scroll**:
-Whether a list moves when its selected row changes, and how far. The owner is
-`selection_scroll` in src/ui/list_scroll.h, which reads why the selection
-changed (`SelectionSource`, recorded by `AppState::select`); `scroll_last_row`
-is the one place that asks ImGui to scroll. A click on a row never scrolls;
-a step or a pick from another window brings the row in at the nearest edge,
-and moves nothing if it is already on screen. The same page owns the other
-case that moves a list: when every row changes height under a selected row
-(the Library's song panel hides Album, which makes rows two lines tall),
-`row_keeps_place` says the selected row goes back to the same height on
-screen, and `keep_last_row_in_place` is the one place that asks ImGui to do
-it. A row that was off screen stays off screen. It leaves out where a column
-sits and how a table is sized.
+Whether a list moves to show or keep its selected row, and how far. The owner
+is src/ui/list_scroll.h; the cases it answers live there and in
+tests/test_list_scroll.cpp. A click on a row never scrolls (D242). It leaves
+out where a column sits and how a table is sized.
 
 **Rescan cache**:
 The last saved scan, handed to the next one so a chart whose fingerprint has
