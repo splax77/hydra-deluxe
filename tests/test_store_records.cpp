@@ -37,6 +37,7 @@
 #include "parse/song.h"
 #include "source_tree.h"  // sourcetree::root
 #include "store/chart_index.h"  // ChartIndex::song_ids
+#include "record_lookup_same.h"  // same_answer
 #include "store/record_store.h"
 #include "store/stored_versions.h"  // kResultsStamp
 #include "store_file_fixtures.h"  // StoreFile, HeldSaveGroup
@@ -59,15 +60,9 @@ using hydra::test::old_library_analysis;
 using hydra::test::store_fixture_settings;
 using hydra::test::scalar_on_file;
 
-namespace {
+using lookuptest::same_answer;
 
-// Whether two lookups gave the same answer, field by field: RecordLookup has
-// no operator==.
-bool same_answer(const RecordLookup& a, const RecordLookup& b) {
-    return a.status == b.status && a.stale_build == b.stale_build &&
-           a.stale_rules == b.stale_rules && a.record == b.record &&
-           a.failure_kind == b.failure_kind && a.failure_text == b.failure_text;
-}
+namespace {
 
 // The fixture's chart analyzed under other_rules(), the rules a user's
 // hydra_rules.ini might set: the record a store running the defaults reads

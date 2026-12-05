@@ -23,11 +23,9 @@ namespace {
 
 using hydra::is_ascii_space;
 
-bool digit(char c) { return c >= '0' && c <= '9'; }
 bool hex_or_quote(char c) {
     return digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '\'';
 }
-char at(const std::string& s, size_t i) { return i < s.size() ? s[i] : '\0'; }
 bool has(const char* set, char c) { return c != '\0' && std::string_view(set).find(c) != std::string_view::npos; }
 
 std::string trim_end(const std::string& s) {
@@ -488,13 +486,13 @@ void run_check_3(Context& ctx) {
                     if (!(compared || is_loop_limit || is_field || is_duration || is_sample)) continue;
                 }
                 // Cited decision on this line or the three above (D49)?
-                std::string near;
+                std::string nearby;
                 const int first = std::max(1, ln - 3);
-                for (int k = first; k <= ln; ++k) near += (k > first ? "\n" : "") + v.line(v.raw, k);
+                for (int k = first; k <= ln; ++k) nearby += (k > first ? "\n" : "") + v.line(v.raw, k);
                 std::vector<std::string> cites;
-                for (std::sregex_iterator it(near.begin(), near.end(), cite_d()), end; it != end; ++it)
+                for (std::sregex_iterator it(nearby.begin(), nearby.end(), cite_d()), end; it != end; ++it)
                     cites.push_back(record_name(false, (*it)[1].str()));
-                for (std::sregex_iterator it(near.begin(), near.end(), cite_adr()), end; it != end; ++it)
+                for (std::sregex_iterator it(nearby.begin(), nearby.end(), cite_adr()), end; it != end; ++it)
                     cites.push_back(record_name(true, (*it)[1].str()));
                 const std::string shown = m.text + " in: " + hydra::trim(v.line(v.no_comments, ln));
                 if (!cites.empty()) {
@@ -516,7 +514,7 @@ void run_check_3(Context& ctx) {
                 // The words that say what the number is: the line's own
                 // names, or, when it has none, the three lines above it.
                 OrderedWords words = context_words(code);
-                if (words.list.empty()) words = context_words(near);
+                if (words.list.empty()) words = context_words(nearby);
                 bool found = false;
                 for (const DecisionPara& p : paras) {
                     if (!p.numbers.count(canon)) continue;

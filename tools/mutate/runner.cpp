@@ -25,6 +25,7 @@
 #include "json.hpp"
 #include "rewrite.h"
 #include "score.h"
+#include "shared.h"
 
 namespace mutate {
 
@@ -41,9 +42,6 @@ constexpr size_t kMaxCommandLine = UNICODE_STRING_MAX_CHARS;
 
 // How long the runner waits between two tries at a locked file.
 constexpr DWORD kLockedFileRetryMs = 250;
-
-fs::path as_path(const std::string& utf8) { return fs::u8path(utf8); }
-std::string utf8_of(const fs::path& p) { return p.u8string(); }
 
 // A path made absolute against the runner's own folder, so it still names the
 // same file once the children's folder is set.
@@ -122,7 +120,7 @@ ojson parse_json(const std::string& path, const std::string& text) {
     }
 }
 
-const ojson& field(const ojson& j, const char* key, const std::string& path) {
+const ojson& field_or_run_error(const ojson& j, const char* key, const std::string& path) {
     if (!j.is_object() || !j.contains(key)) throw RunError(std::string("runner: ") + path + " has no " + key);
     return j.at(key);
 }
@@ -133,7 +131,7 @@ std::string required_file(const std::string& path, const std::string& missing) {
     return std::move(*text);
 }
 
-std::string files_text(const TestFiles& files) {
+std::string files_list_text(const TestFiles& files) {
     if (!files) return "every test file";
     std::string out;
     for (const std::string& f : *files) out += (out.empty() ? "" : ", ") + f;
@@ -274,26 +272,26 @@ ListingCounts read_listing(const std::string& mutants_json_utf8) {
     const std::optional<std::string> text = read_run_file(mutants_json_utf8);
     if (!text) throw RunError("runner: no " + mutants_json_utf8 + "; write the copies and build first");
     const ojson j = parse_json(mutants_json_utf8, *text);
-    const ojson& format = field(j, "format", mutants_json_utf8);
+    const ojson& format = field_or_run_error(j, "format", mutants_json_utf8);
     if (!format.is_number_integer() || format.get<int>() != kMutantsFormat)
         throw RunError("runner: " + mutants_json_utf8 + " is format " + format.dump() + ", not " +
                        std::to_string(kMutantsFormat));
-    const ojson& complete = field(j, "complete", mutants_json_utf8);
+    const ojson& complete = field_or_run_error(j, "complete", mutants_json_utf8);
     if (!complete.is_boolean() || !complete.get<bool>())
         throw RunError("runner: " + mutants_json_utf8 + " is not complete; the rewrite that wrote it stopped part way");
     ListingCounts listing;
     std::set<int> seen;
-    const ojson& mutants = field(j, "mutants", mutants_json_utf8);
+    const ojson& mutants = field_or_run_error(j, "mutants", mutants_json_utf8);
     if (!mutants.is_array()) throw RunError("runner: " + mutants_json_utf8 + " mutants is not a list");
     for (const ojson& m : mutants) {
-        const ojson& number = field(m, "number", mutants_json_utf8 + " mutants");
+        const ojson& number = field_or_run_error(m, "number", mutants_json_utf8 + " mutants");
         if (!number.is_number_integer())
             throw RunError("runner: " + mutants_json_utf8 + " lists a switch number that is not whole");
         const int n = number.get<int>();
         if (!seen.insert(n).second) throw RunError("runner: " + mutants_json_utf8 + " lists a switch number twice");
         listing.numbers.push_back(n);
     }
-    const ojson& skipped = field(j, "skipped", mutants_json_utf8);
+    const ojson& skipped = field_or_run_error(j, "skipped", mutants_json_utf8);
     if (!skipped.is_array()) throw RunError("runner: " + mutants_json_utf8 + " skipped is not a list");
     listing.skipped = skipped.size();
     return listing;
@@ -565,8 +563,8 @@ std::vector<BugResult> resume(const ResumeOptions& options) {
     for (const auto& [id, t] : stored_map_tests(run_text, read_run_file))
         if (t.seconds) durations[id] = *t.seconds;
     add_test_seconds(mapped.m, durations);
-    mapped.map_seconds = field(stored, "seconds", map_json).get<double>();
-    mapped.map_exit = field(stored, "exit_code", map_json).get<int64_t>();
+    mapped.map_seconds = field_or_run_error(stored, "seconds", map_json).get<double>();
+    mapped.map_exit = field_or_run_error(stored, "exit_code", map_json).get<int64_t>();
 
     const fs::path bugs_dir = run_dir / "bugs";
     std::error_code ec;
@@ -583,26 +581,26 @@ std::vector<BugResult> resume(const ResumeOptions& options) {
         } catch (const nlohmann::json::exception& ex) {
             throw RunError("runner: " + path + " is not readable JSON (" + ex.what() + "); delete it to run that bug again");
         }
-        const ojson& number = field(old, "number", path);
+        const ojson& number = field_or_run_error(old, "number", path);
         if (!number.is_number_integer()) throw RunError("runner: " + path + " has a number that is not whole");
         const int n = number.get<int>();
         if (utf8_of(as_path(e.name).stem()) != std::to_string(n))
             throw RunError("runner: " + path + " holds bug " + std::to_string(n));
-        const ojson& stored_files = field(old, "files", path);
+        const ojson& stored_files = field_or_run_error(old, "files", path);
         TestFiles files;
         if (!stored_files.is_null()) files = stored_files.get<std::vector<std::string>>();
         const TestFiles now = files_for(n, mapped.m, mapped.test_files);
         if (files != now)
-            throw RunError("runner: bug " + std::to_string(n) + " was run on " + files_text(files) +
-                           ", but the map now gives " + files_text(now) + "; the run cannot be finished");
+            throw RunError("runner: bug " + std::to_string(n) + " was run on " + files_list_text(files) +
+                           ", but the map now gives " + files_list_text(now) + "; the run cannot be finished");
         // The kept verdict counts only when bug_result gives it again from the
         // files that run left, so the summary and the bug json agree.
-        const ojson& code = field(old, "exit_code", path);
+        const ojson& code = field_or_run_error(old, "exit_code", path);
         BugResult r = result_from_files(
             n, mapped.m, files, utf8_of(bugs_dir / (std::to_string(n) + ".out")),
             utf8_of(bugs_dir / (std::to_string(n) + ".log")),
             code.is_null() ? std::nullopt : std::optional<int64_t>(code.get<int64_t>()),
-            field(old, "seconds", path).get<double>(), field(old, "timed_out", path).get<bool>(), read_run_file);
+            field_or_run_error(old, "seconds", path).get<double>(), field_or_run_error(old, "timed_out", path).get<bool>(), read_run_file);
         if (old.contains("clean_seconds")) r.clean_seconds = old.at("clean_seconds").get<double>();
         if (old.contains("time_limit_seconds")) r.time_limit_seconds = old.at("time_limit_seconds").get<double>();
         if (nlohmann::json::parse(to_json(r).dump()) != nlohmann::json::parse(old.dump()))

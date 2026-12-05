@@ -66,9 +66,9 @@ std::string factorial(const std::string& fn, const std::string& n, const std::st
 std::string comment_past_look_back() { return "// " + std::string(kNamespaceLookBack, 'x') + "\n"; }
 
 // main holds sum_values and a short helper; feature adds the copies.
-struct Fixture {
+struct Check1Fixture {
     std::string dir = testtemp::temp_dir("precheck_check1");
-    Fixture() {
+    Check1Fixture() {
         testtemp::remove_dir(dir);
         fs::create_directories(hydra::os_path(dir));
         fixture_git(dir, {"init", "-q", "-b", "main"});
@@ -104,7 +104,7 @@ struct Fixture {
         write_fixture_file(dir, "tests/midi_util.h", "inline void put_varlen(int d) {\n    out.push_back(0x80 | (d >> 7));\n}\n");
         commit_all(dir, "feature");
     }
-    ~Fixture() { testtemp::remove_dir(dir); }
+    ~Check1Fixture() { testtemp::remove_dir(dir); }
 };
 
 
@@ -234,7 +234,7 @@ TEST_CASE("precheck definitions: a namespace head is found only within the look-
 }
 
 TEST_CASE("precheck check 1: a helper copied under new names prints C, the near misses do not") {
-    Fixture fx;
+    Check1Fixture fx;
     const std::vector<std::string> lines = exe_item_lines(fx.dir, "2,3,4,5");
     INFO([&] {
         std::string all;

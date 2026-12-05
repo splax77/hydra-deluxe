@@ -3,7 +3,10 @@
 // The text holds prose and Claims rows taken word for word from older
 // handoffs, only the ones the tests check. A case that needs a wrong row
 // takes a row of that text and spoils one thing in it, so every name the
-// checker looks up is one a handoff wrote.
+// checker looks up is one a handoff wrote. The commit-row case is the one
+// exception to "this repo": a commit row's answer hangs on which branches the
+// checkout holds, so that case judges its row in a throwaway repo it makes,
+// with the throwaway commit's hash put in place of the row's own.
 
 #include "doctest.h"
 
@@ -18,6 +21,8 @@
 #include "handoff/handoff_table.h"
 #include "handoff_test_util.h"
 #include "pointers/doc_names.h"
+#include "precheck/git_text.h"
+#include "precheck_fixture.h"
 #include "source_tree.h"
 
 namespace {
@@ -62,16 +67,17 @@ std::string docs_gaps_handoff() { return kDocsGapsHandoff; }
 
 std::string unknowns_handoff() { return kUnknownsHandoff; }
 
-struct Run {
+struct TableRun {
     int exit_code = 0;
     std::vector<std::string> out;
     std::string err;
 };
 
-Run run_table(const std::string& markdown) {
-    const doctext::GitRepo repo(sourcetree::root().u8string());
+// The table mode on `markdown`, judged against the git repo at `folder`.
+TableRun run_table(const std::string& markdown, const std::string& folder = sourcetree::root().u8string()) {
+    const doctext::GitRepo repo(folder);
     std::ostringstream out, err;
-    Run r;
+    TableRun r;
     r.exit_code = doctext::check_table(markdown, repo, out, err);
     std::istringstream printed(out.str());
     for (std::string line; std::getline(printed, line);) r.out.push_back(line);
@@ -80,11 +86,24 @@ Run run_table(const std::string& markdown) {
 }
 
 // The printed line of the row whose Value is `value`.
-std::string line_for(const Run& r, std::string_view kind, std::string_view value) {
+std::string line_for(const TableRun& r, std::string_view kind, std::string_view value) {
     const std::string middle = " | " + std::string(kind) + " | " + std::string(value) + " | ";
     for (const std::string& l : r.out)
         if (l.find(middle) != std::string::npos) return l;
     return {};
+}
+
+// `text` cut to everything above its first table row, plus the one row whose
+// Value is `value`, so a run's exit code answers for that row alone.
+std::string handoff_with_one_row(const std::string& text, const std::string& value) {
+    const std::string rule = "|---|---|---|---|\n";
+    const std::size_t head_end = text.find(rule);
+    REQUIRE(head_end != std::string::npos);
+    const std::size_t cell = text.find("| `" + value + "` |");
+    REQUIRE(cell != std::string::npos);
+    const std::size_t row_begin = text.rfind('\n', cell) + 1;
+    const std::size_t row_end = text.find('\n', cell) + 1;
+    return text.substr(0, head_end + rule.size()) + text.substr(row_begin, row_end - row_begin);
 }
 
 }  // namespace
@@ -93,7 +112,7 @@ TEST_CASE("handoff_table: one line per Claims row, then one summary line") {
     const std::string text = docs_gaps_handoff();
     const std::vector<docnames::ClaimsRow> rows = docnames::claims_rows(text);
     REQUIRE(!rows.empty());
-    const Run r = run_table(text);
+    const TableRun r = run_table(text);
     REQUIRE(r.out.size() == rows.size() + 1);
     CHECK(starts_with(r.out.back(), "checked " + std::to_string(rows.size()) + " rows: "));
     CHECK(r.err.empty());
@@ -102,7 +121,7 @@ TEST_CASE("handoff_table: one line per Claims row, then one summary line") {
 TEST_CASE("handoff_table: state and ruling rows are left to the session") {
     const std::string text = docs_gaps_handoff();
     const std::vector<docnames::ClaimsRow> rows = docnames::claims_rows(text);
-    const Run r = run_table(text);
+    const TableRun r = run_table(text);
     REQUIRE(r.out.size() == rows.size() + 1);
     int manual_rows = 0;
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -116,35 +135,59 @@ TEST_CASE("handoff_table: state and ruling rows are left to the session") {
 
 TEST_CASE("handoff_table: a path row passes only when the path exists as spelled") {
     const std::string text = docs_gaps_handoff();
-    const Run r = run_table(text);
+    const TableRun r = run_table(text);
     // CLAUDE.md sends every Clone Hero question to this page, so it stays.
     CHECK(starts_with(line_for(r, "path", "docs/clone-hero/README.md"), "ok | "));
 
     // The prose names the page too, so the replacement is anchored on the row.
-    const Run wrong_case =
+    const TableRun wrong_case =
         run_table(replaced(text, "| path | `docs/clone-hero/README.md` |", "| path | `docs/clone-hero/readme.md` |"));
     CHECK(starts_with(line_for(wrong_case, "path", "docs/clone-hero/readme.md"), "missing | "));
     CHECK(wrong_case.exit_code == 1);
 }
 
 TEST_CASE("handoff_table: a merged commit is found, and a cut hash is missing") {
-    const std::string text = unknowns_handoff();
-    const std::string hash = "c9b45492d16588f4162ddd148e310f97f586df03";
-    const Run r = run_table(text);
-    const std::string full = line_for(r, "commit", hash);
-    REQUIRE(!full.empty());
-    // On main now, so the row is ok or, where origin/main lags, not-pushed.
-    CHECK((starts_with(full, "ok | ") || starts_with(full, "not-pushed | ")));
+    // The row a handoff wrote, with its hash (named in two cells) swapped for
+    // a commit of the throwaway repo below.
+    const std::string written = "c9b45492d16588f4162ddd148e310f97f586df03";
+    const std::string row = handoff_with_one_row(unknowns_handoff(), written);
+    const auto row_naming = [&](const std::string& hash) {
+        return replaced(replaced(row, written, hash), written, hash);
+    };
+
+    // Its main holds one commit, and origin/main points at that same commit.
+    const precheck_fixture::FixtureRepo fixture("handoff_table_commit", {{"README.md", "# Throwaway\n"}});
+    const std::vector<std::string> head = precheck::run_git(fixture.dir, {"rev-parse", "HEAD"});
+    REQUIRE(head.size() == 1);
+    const std::string hash = head.front();
+    precheck_fixture::fixture_git(fixture.dir, {"update-ref", "refs/remotes/origin/main", hash});
+    const std::string text = row_naming(hash);
+
+    const TableRun r = run_table(text, fixture.dir);
+    CHECK(starts_with(line_for(r, "commit", hash), "ok | "));
+    CHECK(r.exit_code == 0);
 
     const std::string cut = hash.substr(0, 12);
-    const Run spoiled = run_table(replaced(text, "`" + hash + "`", "`" + cut + "`"));
+    const TableRun spoiled = run_table(replaced(text, "`" + hash + "`", "`" + cut + "`"), fixture.dir);
     CHECK(starts_with(line_for(spoiled, "commit", cut), "missing | "));
     CHECK(spoiled.exit_code == 1);
+
+    // With origin/main gone, the same commit is on main but not pushed.
+    precheck_fixture::fixture_git(fixture.dir, {"update-ref", "-d", "refs/remotes/origin/main"});
+    CHECK(starts_with(line_for(run_table(text, fixture.dir), "commit", hash), "not-pushed | "));
+
+    // A commit only a side branch holds is not on main.
+    precheck_fixture::fixture_git(fixture.dir, {"checkout", "-q", "-b", "side"});
+    fixture.commit_tip({{"side.md", "side\n"}});
+    const std::vector<std::string> side = precheck::run_git(fixture.dir, {"rev-parse", "HEAD"});
+    REQUIRE(side.size() == 1);
+    CHECK(starts_with(line_for(run_table(row_naming(side.front()), fixture.dir), "commit", side.front()),
+                      "not-on-main | "));
 }
 
 TEST_CASE("handoff_table: the exit code is 0 exactly when every judged row is ok") {
     for (const std::string& text : {docs_gaps_handoff(), unknowns_handoff()}) {
-        const Run r = run_table(text);
+        const TableRun r = run_table(text);
         REQUIRE(r.out.size() >= 2);
         bool all_pass = true;
         for (std::size_t i = 0; i + 1 < r.out.size(); ++i)
@@ -157,7 +200,7 @@ TEST_CASE("handoff_table: a Claims heading with no rows fails") {
     const std::string text = docs_gaps_handoff();
     const std::size_t heading = text.find("\n## Claims\n");
     REQUIRE(heading != std::string::npos);
-    const Run r = run_table(text.substr(0, heading) + "\n## Claims\n");
+    const TableRun r = run_table(text.substr(0, heading) + "\n## Claims\n");
     CHECK(r.exit_code == 1);
     CHECK(!r.err.empty());
     REQUIRE(r.out.size() == 1);

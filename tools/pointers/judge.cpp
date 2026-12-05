@@ -15,6 +15,7 @@
 #include "core/strutil.h"
 #include "core/winstr.h"
 #include "pointers/doc_names.h"
+#include "pointers/slashes.h"
 #include "precheck/git_text.h"
 
 namespace pointers {
@@ -54,12 +55,6 @@ const char kProgramExtension[] = ".exe";
 // opening of a line in it that defines one.
 const char kCMakeFile[] = "CMakeLists.txt";
 const char kAddExecutable[] = "add_executable(";
-
-std::string slashes(std::string s) {
-    for (char& c : s)
-        if (c == '\\') c = '/';
-    return s;
-}
 
 // The program a name gives as a build output, or empty when the name is not
 // one. A leading "./" is allowed; "\" and "/" count the same.

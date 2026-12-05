@@ -23,7 +23,7 @@ namespace {
 // One spelling: a line matches when `rx` finds a match whose character
 // before is not one of `not_after` (std::regex has no lookbehind), and, with
 // a context pattern, when that pattern is found within two lines either side.
-struct Spelling {
+struct TestShapeSpelling {
     std::regex rx;
     std::string not_after;  // "w" stands for any word character
     const std::regex* context;
@@ -31,7 +31,7 @@ struct Spelling {
     const char* why;
 };
 
-bool spelling_matches(const Spelling& s, const std::string& code) {
+bool spelling_matches(const TestShapeSpelling& s, const std::string& code) {
     for (auto it = std::sregex_iterator(code.begin(), code.end(), s.rx); it != std::sregex_iterator(); ++it) {
         const size_t at = static_cast<size_t>(it->position(0));
         if (at == 0 || s.not_after.empty()) return true;
@@ -128,9 +128,9 @@ const char* const kStandInWhy =
     "a fake stand-in says nothing about how the app behaves; unless it is input the real code reads, feed the "
     "real code real input (docs/agents/test-rubric.md, question 9)";
 
-const std::vector<Spelling>& cpp_spellings() {
-    static const std::vector<Spelling> list = [] {
-        std::vector<Spelling> v;
+const std::vector<TestShapeSpelling>& cpp_spellings() {
+    static const std::vector<TestShapeSpelling> list = [] {
+        std::vector<TestShapeSpelling> v;
         // A row owns part of this question, not this spelling. The row "What
         // is the two-hit budget at the identity scale?" gives the budget to
         // nominal_budget_ms and catches its product shapes in src/ and tools/.
@@ -175,9 +175,9 @@ const std::vector<Spelling>& cpp_spellings() {
 }
 
 // No row: these too are shapes of test with no single owner.
-const std::vector<Spelling>& py_spellings() {
-    static const std::vector<Spelling> list = [] {
-        std::vector<Spelling> v;
+const std::vector<TestShapeSpelling>& py_spellings() {
+    static const std::vector<TestShapeSpelling> list = [] {
+        std::vector<TestShapeSpelling> v;
         v.push_back({std::regex("[<>]=?\\s*[A-Za-z_]\\w*\\.[A-Z][A-Z0-9_]{2,}\\b"), "", nullptr,
                      "a fixture decides with the module's own constant",
                      "the fixture makes the comparison production makes; feed the real code the inputs and check "
@@ -219,8 +219,8 @@ void run_check_2(Context& ctx) {
         if (!cpp_test && !py_test) continue;
         const View v = make_view(ctx.repo.files().text(ctx.range.tip, f), view_lang(f));
         const int count = v.line_count();
-        const std::vector<Spelling>& rules = py_test ? py_spellings() : cpp_spellings();
-        std::set<std::pair<const Spelling*, int>> reported;  // spelling and line already shown
+        const std::vector<TestShapeSpelling>& rules = py_test ? py_spellings() : cpp_spellings();
+        std::set<std::pair<const TestShapeSpelling*, int>> reported;  // spelling and line already shown
         for (const int ln : ctx.added.lines(f, count)) {
             std::string code = v.line(v.code, ln);
             std::string shown = hydra::trim(v.line(v.no_comments, ln));
@@ -235,7 +235,7 @@ void run_check_2(Context& ctx) {
                     if (ends_statement(v.line(v.code, k))) break;
                 }
             }
-            for (const Spelling& r : rules) {
+            for (const TestShapeSpelling& r : rules) {
                 if (reported.count({&r, ln})) continue;
                 if (!spelling_matches(r, code)) continue;
                 if (r.context) {
@@ -244,9 +244,9 @@ void run_check_2(Context& ctx) {
                     // the 2.0 hit-window rule kept the same reach.
                     const int from = std::max(1, ln - 2);
                     const int to = std::min(count, last + 2);
-                    std::string near;
-                    for (int k = from; k <= to; ++k) near += (k > from ? "\n" : "") + v.line(v.raw, k);
-                    if (!std::regex_search(near, *r.context)) continue;
+                    std::string nearby;
+                    for (int k = from; k <= to; ++k) nearby += (k > from ? "\n" : "") + v.line(v.raw, k);
+                    if (!std::regex_search(nearby, *r.context)) continue;
                 }
                 for (int k = ln; k <= last; ++k) reported.insert({&r, k});
                 ctx.items.add("B", f, ln, std::string(r.what) + ": " + shown, r.why);

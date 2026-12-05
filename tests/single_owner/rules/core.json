@@ -2685,6 +2685,37 @@
       "note": "Versions are compared as three numbers, never as text (2.9.1 is older than 2.10.2). Code that compares versions reads both through parse_version (the running one through running_version) and compares AppVersion values."
     },
     {
+      "question": "Which file reads the build's version text?",
+      "owner": "running_version in src/core/app_version.cpp",
+      "owner_file": "src/core/app_version.cpp",
+      "owner_symbol": "running_version",
+      "date": "2026-12-05",
+      "decision": "the user's \"Yes, plan them\" and \"okay proceed with both\" (session 39308264-66d7-4553-814f-5da13ef074d5): the version leaves the compile commands; docs/development.md, \"The version rule\"",
+      "added_by": "cov-t1-version",
+      "pattern": "\\bHYDRA_VERSION\\b",
+      "anchor": "HYDRA_VERSION",
+      "must_match": [
+        "session_.h = WinHttpOpen(L\"Hydra/\" HYDRA_WIDEN(HYDRA_VERSION), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,",
+        "std::cout << \"Hydra \" << HYDRA_VERSION << \"\\n\";",
+        "#ifndef HYDRA_VERSION"
+      ],
+      "must_not_match": [
+        "const std::wstring agent = hydra::utf8_to_wide(\"Hydra/\" + core::version_text(core::running_version()));",
+        "#define HYDRA_VERSION_W HYDRA_WIDEN(HYDRA_APP_NAME)",
+        "inline constexpr const wchar_t* kWindowTitleW = HYDRA_WIDEN(HYDRA_APP_NAME);"
+      ],
+      "owner_files": [
+        "src/core/app_version.cpp",
+        "tests/test_update_release.cpp"
+      ],
+      "scope": [
+        "src",
+        "tools",
+        "tests"
+      ],
+      "note": "CMakeLists.txt gives HYDRA_VERSION to these two files only, so a version bump recompiles two files, not the whole build. Any other file reads the running version through running_version(), so the definition stays off every other compile command. HYDRA_VERSION_W and other longer names are not this macro."
+    },
+    {
       "question": "What is the version text the user reads?",
       "owner": "named_version in src/core/app_version.h",
       "owner_file": "src/core/app_version.h",

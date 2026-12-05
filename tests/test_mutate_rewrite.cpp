@@ -15,16 +15,13 @@
 #include "core/winstr.h"
 #include "json.hpp"
 #include "mutate/rewrite.h"
+#include "mutate_source_file.h"
 #include "source_tree.h"
 #include "temp_util.h"
 
-namespace {
+using mutatetest::SourceFile;
 
-struct SourceFile {
-    std::string rel;
-    std::string path;
-    std::string text;
-};
+namespace {
 
 struct Planned {
     SourceFile source;

@@ -5,6 +5,8 @@
 #include <system_error>
 #include <utility>
 
+#include "shared.h"
+
 namespace mutate {
 
 namespace {
@@ -21,10 +23,6 @@ const std::map<std::string, size_t>& record_fields() {
 // The two <when> values of an outside record (listener.cpp's header).
 bool known_when(const std::string& when) {
     return when == "before any test" || when == "outside any test";
-}
-
-bool all_digits(const std::string& text) {
-    return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
 // A whole number of zero or more, or MapError naming `what`.

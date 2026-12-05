@@ -626,9 +626,9 @@ void check_converted_file(const std::string& path) {
 
 // Every report an open made, in order.
 struct ProgressLog {
-    std::vector<OpenProgress> reports;
+    std::vector<hydra::store::OpenProgress> reports;
     OpenProgressFn fn() {
-        return [this](const OpenProgress& p) {
+        return [this](const hydra::store::OpenProgress& p) {
             reports.push_back(p);
             return true;
         };
@@ -636,7 +636,7 @@ struct ProgressLog {
     // The steps in the order they began, each once.
     std::vector<OpenStep> steps() const {
         std::vector<OpenStep> out;
-        for (const OpenProgress& p : reports)
+        for (const hydra::store::OpenProgress& p : reports)
             if (out.empty() || out.back() != p.step) out.push_back(p.step);
         return out;
     }
@@ -671,7 +671,7 @@ TEST_CASE("the first open of a 2.2.0 to 2.7.0 file turns its results into record
     // its total.
     CHECK(log.steps() == std::vector<OpenStep>{OpenStep::Opening, OpenStep::ConvertingRecords});
     int64_t last_converted = -1;
-    for (const OpenProgress& p : log.reports) {
+    for (const hydra::store::OpenProgress& p : log.reports) {
         if (p.step == OpenStep::Opening) continue;
         CHECK(p.rows_total == seed.kept);
         CHECK(p.rows_done >= last_converted);
@@ -693,7 +693,7 @@ TEST_CASE("the first open of a 2.2.0 to 2.7.0 file turns its results into record
 TEST_CASE("a stop asked mid-conversion leaves the results table whole and throws Cancelled") {
     const std::string path = testtemp::temp_path("convert_cancelled", ".db");
     const V220Seed seed = seed_v220_layout(path);
-    const OpenProgressFn stop_at_two = [](const OpenProgress& p) {
+    const OpenProgressFn stop_at_two = [](const hydra::store::OpenProgress& p) {
         return !(p.step == OpenStep::ConvertingRecords && p.rows_done == 2);
     };
     try {

@@ -69,9 +69,9 @@ bool is_digit(char c) { return c >= '0' && c <= '9'; }
 // The fixture: main decides 45 for an offset limit, 65,535 for a mask, 2^46
 // for a shift and D49's depth of 30; feature adds src/offsets.cpp and
 // tests/test_offsets.cpp; then main records a window of 64 after the fork.
-struct Fixture {
+struct Check3Fixture {
     std::string dir = testtemp::temp_dir("precheck_check3");
-    Fixture() {
+    Check3Fixture() {
         testtemp::remove_dir(dir);
         fs::create_directories(hydra::os_path(dir));
         run_git(dir, {"init", "-q", "-b", "main"});
@@ -115,7 +115,7 @@ struct Fixture {
         run_git(dir, {"checkout", "-q", "main"});
         commit_texts(dir, {{"docs/adr/0015-window.md", "The window is 64 wide.\n"}}, "main2");
     }
-    ~Fixture() { testtemp::remove_dir(dir); }
+    ~Check3Fixture() { testtemp::remove_dir(dir); }
 };
 
 }  // namespace
@@ -189,7 +189,7 @@ TEST_CASE("precheck check 3: a plan's decisions are its User decisions block and
 }
 
 TEST_CASE("precheck check 3: new numbers with no decision print D, decided ones do not") {
-    Fixture fx;
+    Check3Fixture fx;
     const Check3Run run = run_check3(fx.dir, "main...feature", false);
     CHECK(run.printed.empty());
     // Only the fixture's undecided lines are flagged; every other line is
@@ -208,7 +208,7 @@ TEST_CASE("precheck check 3: new numbers with no decision print D, decided ones 
 }
 
 TEST_CASE("precheck check 3: a whole-tree run has no new numbers") {
-    Fixture fx;
+    Check3Fixture fx;
     const Check3Run run = run_check3(fx.dir, "feature", true);
     // One line says check 3 was skipped, and it finds nothing.
     CHECK(run.printed.rfind("check 3 skipped", 0) == 0);

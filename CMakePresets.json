@@ -7,14 +7,22 @@
       "displayName": "MSVC x64 (Visual Studio 18 2026)",
       "generator": "Visual Studio 18 2026",
       "architecture": "x64",
-      "binaryDir": "${sourceDir}/build-cpp"
+      "binaryDir": "${sourceDir}/build-cpp",
+      "cacheVariables": {
+        "CMAKE_UNITY_BUILD": { "type": "BOOL", "value": "ON" },
+        "CMAKE_UNITY_BUILD_BATCH_SIZE": { "type": "STRING", "value": "8" }
+      }
     },
     {
       "name": "vs2022",
       "displayName": "MSVC x64 (Visual Studio 17 2022)",
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
-      "binaryDir": "${sourceDir}/build-cpp-vs2022"
+      "binaryDir": "${sourceDir}/build-cpp-vs2022",
+      "cacheVariables": {
+        "CMAKE_UNITY_BUILD": { "type": "BOOL", "value": "ON" },
+        "CMAKE_UNITY_BUILD_BATCH_SIZE": { "type": "STRING", "value": "8" }
+      }
     },
     {
       "name": "ship",
@@ -22,6 +30,7 @@
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-ship",
       "cacheVariables": {
+        "CMAKE_UNITY_BUILD": { "type": "BOOL", "value": "OFF" },
         "HYDRA_UITEST_ATTACHED": { "type": "BOOL", "value": "OFF" },
         "HYDRA_LTCG": { "type": "BOOL", "value": "ON" }
       }

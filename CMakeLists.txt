@@ -16,8 +16,9 @@
 #   cmake --build --preset default
 
 cmake_minimum_required(VERSION 3.21)
-# The single source of the version: the installer and the HTTP User-Agent
-# (via src/core/version.h) both take it from here.
+# The single source of the version: the installer and the running app (its
+# HTTP User-Agent included, through running_version() in
+# src/core/app_version.cpp) both take it from here.
 project(Hydra VERSION 3.5.0 LANGUAGES C CXX RC)
 # The single source of the name the app shows (the window title, the Start
 # Menu shortcut, the installer) and of its taskbar identity (AppUserModelID).
@@ -161,6 +162,12 @@ add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-d1trimfile:${HYDRA_SOURCE_PREFI
 add_library(hydra_warnings INTERFACE)
 target_compile_options(hydra_warnings INTERFACE
     /W4 /WX /EHsc $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+# One set of Windows headers for all our code. A unity batch compiles several
+# files as one, so a windows.h one file includes reaches the files after it;
+# these keep its min/max macros and the old Winsock header out of every file
+# alike, batched or not. NOMINMAX is defined empty, as the sources' own
+# guarded #define lines define it, so the two never disagree.
+target_compile_definitions(hydra_warnings INTERFACE NOMINMAX= WIN32_LEAN_AND_MEAN)
 
 # ---- third_party: Dear ImGui (core + Win32/DX11 backends) ----------------
 add_library(imgui STATIC
@@ -177,6 +184,10 @@ target_include_directories(imgui PUBLIC
     third_party  # imconfig.h includes "imgui_test_engine/imgui_te_imconfig.h"
 )
 target_compile_options(imgui PRIVATE /W1 /EHsc)
+# Always file by file: its sources #define file-scope macros (STB_*_IMPLEMENTATION,
+# STBTT_*, vsnprintf, va_copy) they never #undef, which a unity batch would carry
+# into the next source, and vendored code is not edited.
+set_target_properties(imgui PROPERTIES UNITY_BUILD OFF)
 
 # ---- third_party: Dear ImGui Test Engine ---------------------------------
 # Drives the real GUI by widget label for the hydra_uitest runner and the
@@ -195,6 +206,9 @@ add_library(imgui_test_engine STATIC
 target_include_directories(imgui_test_engine PUBLIC third_party/imgui_test_engine)
 target_link_libraries(imgui_test_engine PUBLIC imgui)
 target_compile_options(imgui_test_engine PRIVATE /W1 /EHsc)
+# Always file by file, as imgui: its sources #define ImTrunc, STB_IMAGE_WRITE_IMPLEMENTATION
+# and STR_IMPLEMENTATION at file scope without an #undef.
+set_target_properties(imgui_test_engine PROPERTIES UNITY_BUILD OFF)
 
 # ---- third_party: SQLite3 amalgamation -----------------------------------
 add_library(sqlite3 STATIC third_party/sqlite/sqlite3.c)
@@ -257,6 +271,9 @@ set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/ogg EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/opus EXCLUDE_FROM_ALL)
+# Always file by file: opus defines macros such as CELT_C in one file before
+# its shared headers, which a unity batch breaks, and vendored code is not edited.
+set_target_properties(opus PROPERTIES UNITY_BUILD OFF)
 
 # SoundTouch (LGPL v2.1) plays the Preview's audio at another song speed with
 # the pitch kept (src/audio/stretch_mix.h). Its source list is the one in
@@ -282,6 +299,9 @@ add_library(soundtouch STATIC EXCLUDE_FROM_ALL
 target_include_directories(soundtouch PUBLIC third_party/soundtouch/include)
 target_compile_definitions(soundtouch PUBLIC SOUNDTOUCH_FLOAT_SAMPLES)
 target_compile_options(soundtouch PRIVATE /W1 /EHsc)
+# Always file by file: in a unity batch one SoundTouch file's own macros reach
+# the next file and break it, and vendored code is not edited.
+set_target_properties(soundtouch PROPERTIES UNITY_BUILD OFF)
 
 # ---- third_party: mimalloc (the memory allocator every exe runs on) --------
 # D88 ships Microsoft's mimalloc as its override DLL: mimalloc.dll replaces
@@ -304,6 +324,9 @@ if(HYDRA_MIMALLOC)
     set(CMAKE_DISABLE_FIND_PACKAGE_Git TRUE)
     add_subdirectory(third_party/mimalloc EXCLUDE_FROM_ALL)
     unset(CMAKE_DISABLE_FIND_PACKAGE_Git)
+    # Always file by file: its sources #define file-scope macros (EINVAL in
+    # alloc-posix.c, MI_NEXTC and MI_MAX_OUT_DIGITS in libc.c) they never #undef.
+    set_target_properties(mimalloc PROPERTIES UNITY_BUILD OFF)
     # mimalloc takes HYDRA_LTCG like every target, so the installer's DLL is
     # link-time optimized, which the trial did not measure (user decision D99).
 endif()
@@ -362,6 +385,7 @@ add_library(hydra_core STATIC
     src/core/stars.cpp
     src/core/replay.cpp
     src/core/audio_sniff.cpp
+    src/core/app_version.cpp
     src/core/app_version.h
     src/core/backend_value.h
     src/core/bounds.h
@@ -371,9 +395,15 @@ add_library(hydra_core STATIC
 )
 target_include_directories(hydra_core PUBLIC src)
 # PUBLIC so every library and program above sees them.
-target_compile_definitions(hydra_core PUBLIC HYDRA_VERSION="${PROJECT_VERSION}"
-                           HYDRA_APP_NAME="${HYDRA_APP_NAME}"
+target_compile_definitions(hydra_core PUBLIC HYDRA_APP_NAME="${HYDRA_APP_NAME}"
                            HYDRA_APP_USER_MODEL_ID="${HYDRA_APP_USER_MODEL_ID}")
+# The release version goes to two files only, so a version bump recompiles
+# those two and leaves every other compile command, and its cache entry, as it
+# was. app_version.cpp owns running_version(); the test checks it against the
+# same text. The single-owner rule "Which file reads the build's version text?"
+# (tests/single_owner/rules/core.json) fails on a third reader.
+set_property(SOURCE src/core/app_version.cpp APPEND PROPERTY COMPILE_DEFINITIONS HYDRA_VERSION="${PROJECT_VERSION}")
+set_property(SOURCE tests/test_update_release.cpp APPEND PROPERTY COMPILE_DEFINITIONS HYDRA_VERSION="${PROJECT_VERSION}")
 target_link_libraries(hydra_core PUBLIC hydra_platform)
 target_link_libraries(hydra_core PRIVATE hydra_warnings)
 
@@ -846,6 +876,15 @@ target_compile_definitions(hydra_tests PRIVATE
     HYDRA_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets/preview"
     HYDRA_SOURCE_DIR="${CMAKE_SOURCE_DIR}"  # tests/single_owner scans src/, tools/ and tests/
 )
+# NOGDI: the test files say `using namespace hydra`, and in a unity batch a
+# windows.h from an earlier file would bring GDI's Chord function into every
+# later file, beside hydra::Chord. No test draws with GDI.
+target_compile_definitions(hydra_tests PRIVATE NOGDI)
+# /bigobj: a batch of test files can hold more sections than a plain object
+# file allows (C1128). Only on batches, so a file-by-file build's compile
+# commands stay as they were.
+target_compile_options(hydra_tests PRIVATE
+    $<$<BOOL:$<TARGET_PROPERTY:hydra_tests,UNITY_BUILD>>:/bigobj>)
 # The coverage tool rewrites the exe it instruments, .pdb name included, so
 # tests/test_build_flags.cpp has no linker output to check in that build.
 if(HYDRA_COVERAGE)

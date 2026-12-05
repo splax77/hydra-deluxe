@@ -82,9 +82,9 @@ const std::string kKindsPy = "tests/test_kinds.py";
 
 // main holds one file with one line; the feature adds the lines under test,
 // to that file and to new ones.
-struct Fixture {
+struct Check24Fixture {
     std::string dir = testtemp::temp_dir("precheck_check24");
-    Fixture() {
+    Check24Fixture() {
         testtemp::remove_dir(dir);
         fs::create_directories(hydra::os_path(dir));
         run_git(dir, {"init", "-q", "-b", "main"});
@@ -110,7 +110,7 @@ struct Fixture {
                        "std::ifstream in(root / \"x.cpp\");\n"}},
                      "f1");
     }
-    ~Fixture() { testtemp::remove_dir(dir); }
+    ~Check24Fixture() { testtemp::remove_dir(dir); }
 };
 
 // A rules file's repo-relative path, from the name select_rule_files gives
@@ -151,14 +151,14 @@ struct RulesFixture {
 };
 
 // One check's items on the fixture's feature range.
-struct Run {
+struct CheckRun {
     Repo repo;
     Range range;
     AddedLines added;
     std::vector<std::string> files;
     Items items;
     std::ostringstream out;
-    explicit Run(const std::string& dir)
+    explicit CheckRun(const std::string& dir)
         : repo(dir),
           range(resolve_range(repo, "main...feature", false, "")),
           added(AddedLines::from_diff(repo, range.base, range.tip)),
@@ -207,8 +207,8 @@ LinedFile file_of(const std::vector<std::string>& lines) {
 }  // namespace
 
 TEST_CASE("precheck check 2: each recompute spelling prints once, naming its line") {
-    Fixture fx;
-    Run run(fx.dir);
+    Check24Fixture fx;
+    CheckRun run(fx.dir);
     Context ctx = run.context();
     run_check_2(ctx);
     const std::vector<Item> got = run.items.sorted();
@@ -241,7 +241,7 @@ TEST_CASE("precheck check 2: a constant pin, an echo and a named stand-in each p
     const LinedFile py = file_of(py_lines);
     RulesFixture fx("precheck_check2_kinds", {}, {{kKindsCpp, cpp.text}, {kKindsPy, py.text}});
 
-    Run run(fx.dir);
+    CheckRun run(fx.dir);
     Context ctx = run.context();
     run_check_2(ctx);
     const std::vector<Item> got = run.items.sorted();
@@ -294,7 +294,7 @@ TEST_CASE("precheck check 2: each spelling's advice points at a page that exists
     const LinedFile py = file_of(py_flagged);
     RulesFixture fx("precheck_check2_advice", {}, {{kKindsCpp, cpp.text}, {kKindsPy, py.text}});
 
-    Run run(fx.dir);
+    CheckRun run(fx.dir);
     Context ctx = run.context();
     run_check_2(ctx);
     const std::vector<Item> got = run.items.sorted();
@@ -322,8 +322,8 @@ TEST_CASE("precheck check 2: each spelling's advice points at a page that exists
 }
 
 TEST_CASE("precheck check 4: source-tree reads outside src/, and a row's line prints once") {
-    Fixture fx;
-    Run run(fx.dir);
+    Check24Fixture fx;
+    CheckRun run(fx.dir);
     Context ctx = run.context();
     run_check_4_spellings(ctx, Check4Rows{});
     std::vector<Item> got = run.items.sorted();
@@ -340,7 +340,7 @@ TEST_CASE("precheck check 4: source-tree reads outside src/, and a row's line pr
     CHECK(got.size() == 2);  // src/prod.cpp opens a source file too, but src/ is not read
 
     // A line a row already printed is not printed again.
-    Run again(fx.dir);
+    CheckRun again(fx.dir);
     Context ctx2 = again.context();
     Check4Rows rows;
     rows.e_hit_lines.insert({kSpellCpp, 12});
@@ -364,14 +364,14 @@ TEST_CASE("precheck check 4: a line a real source-tree row answers prints once, 
     RulesFixture fx("precheck_check4_row", rules, {{kTreeTest, text}});
 
     // The lines check 4's own spellings print when no row answers them.
-    Run spellings(fx.dir);
+    CheckRun spellings(fx.dir);
     Context sctx = spellings.context();
     run_check_4_spellings(sctx, Check4Rows{});
     std::set<int> spelled;
     for (const Item& i : spellings.items.sorted())
         if (i.file == kTreeTest) spelled.insert(i.line);
 
-    Run run(fx.dir);
+    CheckRun run(fx.dir);
     Context ctx = run.context();
     run_check_4(ctx);
     const std::vector<RowItem> row = row_items(ctx, "E");
@@ -419,7 +419,7 @@ TEST_CASE("precheck check 4: a new rule row with no examples or a variable exemp
     main_rows.erase(main_rows.begin(), main_rows.begin() + 3);
     RulesFixture fx("precheck_check4_added", main_rules, {{tests_rules, tip_tests.dump(2) + "\n"}});
 
-    Run run(fx.dir);
+    CheckRun run(fx.dir);
     Context ctx = run.context();
     run_check_4(ctx);
     const std::vector<AddedRow> added = added_rows(ctx);

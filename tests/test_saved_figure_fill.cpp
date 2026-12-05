@@ -49,13 +49,13 @@ const Settings& fill_settings() {
 }
 
 // A corpus chart's file, and the library row a scan writes for it.
-struct CorpusChart {
+struct FigureChart {
     std::string file;
     ChartLibraryEntry entry;
 };
 
 // The corpus chart whose path holds `name`.
-CorpusChart named_chart(const std::string& name) {
+FigureChart named_chart(const std::string& name) {
     const std::string chart = corpus::chart_named(name);
     REQUIRE_FALSE(chart.empty());
     return {chart, corpus::scanned_entry(chart, name)};
@@ -63,7 +63,7 @@ CorpusChart named_chart(const std::string& name) {
 
 // Saves `chart` as an older build left it (hydra::test::save_as_old_build)
 // under the running settings.
-void save_old(RecordStore& store, const CorpusChart& chart, const std::vector<int>& emptied,
+void save_old(RecordStore& store, const FigureChart& chart, const std::vector<int>& emptied,
               const std::function<void(PreparedRecord&)>& edit = {}) {
     hydra::test::save_as_old_build(store, chart.file, chart.entry, fill_settings(), emptied,
                                    edit);
@@ -90,7 +90,7 @@ void empty_every_figure(PreparedRecord& prepared) {
 
 // The record a fresh save of `chart`'s analysis under the running settings
 // writes.
-PreparedRecord fresh_record(const CorpusChart& chart) {
+PreparedRecord fresh_record(const FigureChart& chart) {
     return hydra::store::prepare_record(
         chart.entry.md5, fill_settings().profile(),
         corpus::analyzed(chart.file, fill_settings().to_analysis_settings()));
@@ -99,7 +99,7 @@ PreparedRecord fresh_record(const CorpusChart& chart) {
 // The figure of every rank, in rank order, that a fresh save of `chart`'s
 // analysis holds: the store's own row (engine_hardest_ms, set where the store
 // builds the row), and so the figure the fill must write back.
-std::vector<std::optional<double>> fresh_figures(const CorpusChart& chart) {
+std::vector<std::optional<double>> fresh_figures(const FigureChart& chart) {
     RecordStore fresh(":memory:");
     save_old(fresh, chart, {});
     return figures_of(fresh, chart.entry.md5);
@@ -107,7 +107,7 @@ std::vector<std::optional<double>> fresh_figures(const CorpusChart& chart) {
 
 // The ranks of `chart`, in rank order, that the fill reads once every figure
 // is emptied: the store's own answer (RecordStore::rows_missing_hardest).
-std::vector<int> fill_ranks(const CorpusChart& chart) {
+std::vector<int> fill_ranks(const FigureChart& chart) {
     RecordStore probe(":memory:");
     save_old(probe, chart, {}, empty_every_figure);
     std::vector<int> out;
@@ -150,7 +150,7 @@ struct Counter {
 // holds, and every other row keeps the figure it was saved with.
 TEST_CASE("a saved path with a squeeze-in gets back the figure a fresh save holds") {
     RecordStore store(":memory:");
-    const CorpusChart chart = named_chart(kSmashMouth);
+    const FigureChart chart = named_chart(kSmashMouth);
     const ChartLibraryEntry& entry = chart.entry;
     const std::vector<int> emptied = fill_ranks(chart);
     REQUIRE_FALSE(emptied.empty());
@@ -180,7 +180,7 @@ TEST_CASE("a saved path with a squeeze-in gets back the figure a fresh save hold
 
 TEST_CASE("a saved path whose chart is gone keeps its empty figure") {
     RecordStore store(":memory:");
-    CorpusChart chart = named_chart(kSmashMouth);
+    FigureChart chart = named_chart(kSmashMouth);
     ChartLibraryEntry& entry = chart.entry;
     entry.notespath = entry.rootfolder + "\\no such folder\\notes.chart";
     save_old(store, chart, {1});
@@ -192,7 +192,7 @@ TEST_CASE("a saved path whose chart is gone keeps its empty figure") {
 
 TEST_CASE("a row that disagrees with its replay keeps its empty figure") {
     RecordStore store(":memory:");
-    const CorpusChart chart = named_chart(kSmashMouth);
+    const FigureChart chart = named_chart(kSmashMouth);
     const ChartLibraryEntry& entry = chart.entry;
     // The first two rows the fill reads: the first one's score is changed, so
     // it no longer matches its replay; the second still does.
@@ -215,7 +215,7 @@ TEST_CASE("a row that disagrees with its replay keeps its empty figure") {
 
 TEST_CASE("a stop leaves the marker unset") {
     RecordStore store(":memory:");
-    const CorpusChart chart = named_chart(kSmashMouth);
+    const FigureChart chart = named_chart(kSmashMouth);
     const ChartLibraryEntry& entry = chart.entry;
     const std::vector<int> read = fill_ranks(chart);
     REQUIRE_FALSE(read.empty());
@@ -244,14 +244,14 @@ TEST_CASE("a chart whose replay throws keeps its rows empty, and the fill goes o
     // chart is saved with an empty figure.
     RecordStore store(":memory:");
     const hydra::store::Profile profile = fill_settings().profile();
-    const CorpusChart throws = named_chart(kEverlong);
-    const CorpusChart kept = named_chart(kSmashMouth);
+    const FigureChart throws = named_chart(kEverlong);
+    const FigureChart kept = named_chart(kSmashMouth);
     const std::vector<int> throws_ranks = fill_ranks(throws);
     const std::vector<int> kept_ranks = fill_ranks(kept);
     REQUIRE_FALSE(throws_ranks.empty());
     REQUIRE_FALSE(kept_ranks.empty());
     store.rebuild_chart_library({throws.entry, kept.entry});
-    const auto save = [&](const CorpusChart& chart, const std::vector<int>& emptied) {
+    const auto save = [&](const FigureChart& chart, const std::vector<int>& emptied) {
         PreparedRecord prepared = fresh_record(chart);
         empty_ranks(prepared, emptied);
         store.save(prepared);
@@ -312,7 +312,7 @@ TEST_CASE("the fill on several workers writes the same figures as on one") {
             passed_over.push_back(file + ": no path");
             continue;
         }
-        const CorpusChart chart{file, corpus::scanned_entry(file, file)};
+        const FigureChart chart{file, corpus::scanned_entry(file, file)};
         if (!ids.insert(chart.entry.md5).second) {
             passed_over.push_back(file + ": the same chart as one before it");
             continue;
@@ -380,12 +380,12 @@ TEST_CASE("the fill on several workers writes the same figures as on one") {
 // for it. The case is the first corpus chart whose fresh save holds such a
 // figure on a row the fill reads.
 TEST_CASE("an inside-Star-Power squeeze-in fills a negative figure that shows as none") {
-    std::optional<CorpusChart> found;
+    std::optional<FigureChart> found;
     int found_rank = 0;
     for (const std::string& file : corpus::chart_paths()) {
         const hydra::HydraRecord* record = analyzed_or_refused(file);
         if (!record || record->paths.empty()) continue;
-        CorpusChart candidate{file, corpus::scanned_entry(file, file)};
+        FigureChart candidate{file, corpus::scanned_entry(file, file)};
         const std::vector<std::optional<double>> fresh = fresh_figures(candidate);
         for (int rank : fill_ranks(candidate)) {
             const std::optional<double>& f = fresh.at(rank_index(rank));
@@ -402,7 +402,7 @@ TEST_CASE("an inside-Star-Power squeeze-in fills a negative figure that shows as
     REQUIRE_MESSAGE(found.has_value(),
                     "no corpus chart's fresh save holds a figure that needs no hitting on a row "
                     "the fill reads");
-    const CorpusChart& chart = *found;
+    const FigureChart& chart = *found;
     CAPTURE(chart.file);
     CAPTURE(found_rank);
     const std::vector<std::optional<double>> fresh = fresh_figures(chart);
@@ -425,7 +425,7 @@ TEST_CASE("an inside-Star-Power squeeze-in fills a negative figure that shows as
 // rows at least to compare.
 TEST_CASE("the fill hands every row of one chart a graph at one address") {
     RecordStore store(":memory:");
-    const CorpusChart chart = named_chart(kSmashMouth);
+    const FigureChart chart = named_chart(kSmashMouth);
     const std::vector<int> emptied = fill_ranks(chart);
     REQUIRE(emptied.size() >= 2);
     save_old(store, chart, emptied);
@@ -459,12 +459,12 @@ TEST_CASE("the fill hands every row of one chart a graph at one address") {
 // store's own question for the fill (rows_missing_hardest) finds none.
 TEST_CASE("a result this build saves holds a saved figure on every path with a squeeze-in") {
     RecordStore store(":memory:");
-    const CorpusChart smash = named_chart(kSmashMouth);
-    const CorpusChart everlong = named_chart(kEverlong);
+    const FigureChart smash = named_chart(kSmashMouth);
+    const FigureChart everlong = named_chart(kEverlong);
     store.rebuild_chart_library({smash.entry, everlong.entry});
     const hydra::store::Profile profile = fill_settings().profile();
     int squeezed = 0;
-    for (const CorpusChart* chart : {&smash, &everlong}) {
+    for (const FigureChart* chart : {&smash, &everlong}) {
         store.save(fresh_record(*chart));
         const hydra::store::RecordLookup found = store.lookup_one(chart->entry.md5, profile);
         REQUIRE(found.status == hydra::store::RecordStatus::Ready);
@@ -487,7 +487,7 @@ TEST_CASE("a result this build saves holds a saved figure on every path with a s
 // Mouth under the current stamp; here they sit under an older one.
 TEST_CASE("a row under an older stamp is left alone by the fill") {
     const testtemp::ScopedFile db("older_stamp_fill", ".db");
-    const CorpusChart chart = named_chart(kSmashMouth);
+    const FigureChart chart = named_chart(kSmashMouth);
     const std::vector<int> emptied = fill_ranks(chart);
     REQUIRE_FALSE(emptied.empty());
     // Only the emptied ranks are counted: a path the engine gives no figure

@@ -32,12 +32,13 @@
 #include "store/record_store.h"
 #include "temp_util.h"
 #include "ui/preview_load_job.h"
-#include "wait_util.h"
+#include "wait_util.h"  // wait_finished
 
 using hydra::ui::ByteRateClock;
 using hydra::ui::PreviewLoadJob;
 using P = PreviewLoadJob::Progress;
 using S = PreviewLoadJob::Step;
+using testwait::wait_finished;
 using testwait::wait_until;
 
 namespace {
@@ -58,17 +59,13 @@ using testtemp::write_bytes;
 
 void remove_file(const std::string& path) { DeleteFileW(hydra::utf8_to_wide(path).c_str()); }
 
-hydra::store::ChartLibraryEntry entry_for(const std::string& notespath) {
+// A library entry for `notespath` with a made-up md5 and title.
+hydra::store::ChartLibraryEntry progress_entry_for(const std::string& notespath) {
     hydra::store::ChartLibraryEntry e;
     e.md5 = "loadprog";
     e.title = "Preview load progress test";
     e.notespath = notespath;
     return e;
-}
-
-template <class Job>
-void wait_finished(const Job& job) {
-    wait_until([&] { return job.finished(); }, "the load job to finish");
 }
 
 // The length of the stem at `path` mixed alone with no front pad.
@@ -288,7 +285,7 @@ TEST_CASE("a Preview load cancelled while opening a 300 MB Opus stem stops promp
     REQUIRE(hydra::file_size_bytes(song) >= 300000000ull);
 
     {
-        PreviewLoadJob job(entry_for(notes), {hydra::Difficulty::Expert, true, true},
+        PreviewLoadJob job(progress_entry_for(notes), {hydra::Difficulty::Expert, true, true},
                            hydra::kTestFillRule, std::nullopt, 4);
         job.start();
         // Cancel only once the stem's open has reported bytes. A cancel that
@@ -342,7 +339,7 @@ TEST_CASE("a Preview load turns a negative chart offset into front silence") {
     write_bytes(ini, std::vector<uint8_t>(ini_text.begin(), ini_text.end()));
 
     {
-        PreviewLoadJob job(entry_for(notes), {hydra::Difficulty::Expert, true, true},
+        PreviewLoadJob job(progress_entry_for(notes), {hydra::Difficulty::Expert, true, true},
                            hydra::kTestFillRule, std::nullopt, 4);
         job.start();
         wait_finished(job);
@@ -379,7 +376,7 @@ TEST_CASE("a Preview load plays the good stem when another stem will not open") 
         const std::string notes = audiochart::short_chart_with_long_audio("loadjunk_drums");
         audiochart::write_text_file(hydra::parent_folder(notes) + "\\drums.ogg", junk);
 
-        PreviewLoadJob job(entry_for(notes), {hydra::Difficulty::Expert, true, true},
+        PreviewLoadJob job(progress_entry_for(notes), {hydra::Difficulty::Expert, true, true},
                            hydra::kTestFillRule, std::nullopt, 4);
         job.start();
         wait_finished(job);
@@ -396,7 +393,7 @@ TEST_CASE("a Preview load plays the good stem when another stem will not open") 
         const std::string notes = audiochart::short_chart_with_long_audio("loadjunk_only");
         audiochart::write_text_file(hydra::parent_folder(notes) + "\\song.ogg", junk);
 
-        PreviewLoadJob job(entry_for(notes), {hydra::Difficulty::Expert, true, true},
+        PreviewLoadJob job(progress_entry_for(notes), {hydra::Difficulty::Expert, true, true},
                            hydra::kTestFillRule, std::nullopt, 4);
         job.start();
         wait_finished(job);

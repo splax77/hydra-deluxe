@@ -15,6 +15,7 @@
 
 #include "core/strutil.h"
 #include "core/winstr.h"
+#include "shared.h"
 
 namespace mutate {
 
@@ -91,10 +92,6 @@ std::string slash(std::string f) {
     }
     std::replace(single.begin(), single.end(), '\\', '/');
     return single;
-}
-
-bool all_digits(const std::string& s) {
-    return !s.empty() && s.find_first_not_of("0123456789") == std::string::npos;
 }
 
 bool says_not_placed(const std::string& raw) {

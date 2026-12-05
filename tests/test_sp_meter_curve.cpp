@@ -1207,7 +1207,7 @@ TEST_CASE("Preview lights each chord the record says is before the end") {
             if (!any) continue;
             const PreviewScene scene = build_preview_scene(song, p, cfg.sp_cap, cfg.rules);
             REQUIRE(scene.activations.size() == acts.size());
-            const PathReplay replay = replay_stored_path(song, *p, cfg.rules, opts);
+            const hydra::PathReplay replay = replay_stored_path(song, *p, cfg.rules, opts);
             for (size_t i = 0; i < acts.size(); ++i) {
                 const Activation& a = acts[i];
                 if (!early_sqout(a)) continue;

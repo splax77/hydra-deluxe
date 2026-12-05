@@ -212,6 +212,11 @@ The settings live in `CMakeLists.txt` and `build_cpp.ps1`; this says why.
 (`--parallel`, uncapped, decision D86 item 5). Each project also compiles its
 own files in parallel, as before.
 
+Everyday builds compile in unity batches of 8: CMake glues 8 source files into
+one and compiles them together, so shared headers are read once per batch. The
+installer's build, the `ship` preset, compiles file by file.
+`CMakePresets.json` owns the switch.
+
 Link-time optimization is on only in the installer's build, the `ship`
 preset in `build-ship\`. (Link-time optimization means the linker sees the whole
 program at once, so it can inline across source files.) It makes the program a
@@ -377,12 +382,13 @@ debug info, and the linker still writes the exe's `.pdb`.
 
 The `coverage` job in `.github/workflows/ci.yml` holds the whole recipe and
 runs nightly and on a manual run. It instruments the exes, then runs each test
-step inside the tool's `collect` command (the unit-test slices one at a time).
+step inside the tool's `collect` command (the unit-test slices two at a time).
 `collect` records every instrumented process the command starts and ends when
 the command ends, so no collector outlives its step. It merges the two results,
 converts them to Cobertura (a common XML coverage format), and turns that into
 an HTML report with ReportGenerator. The HTML is the run's
-`coverage-report` artifact, and the line-coverage summary is on the run's
+`coverage-report` artifact, and the Cobertura file is its own
+`coverage-cobertura` artifact. The line-coverage summary is on the run's
 summary page.
 `tools\coverage.settings.xml` leaves `third_party\` and `tests\` out of it. It
 also turns off the tool's dynamic instrumentation: left on, it injects itself
@@ -1123,10 +1129,21 @@ and D260; "Update check" in CONTEXT.md names the owner of each question.
 
 Which version is newer. A version is three whole numbers, with a leading `v`
 allowed; anything else is no version. `parse_version` in
-`src/core/app_version.h` reads both the release's tag and `HYDRA_VERSION`, so
-the two are read the same way. "Newer" means strictly greater, so an equal or
-older release is never offered, which rules out a rollback. That header is the
-only place two versions are compared.
+`src/core/app_version.h` reads both the release's tag and the running app's
+version, so the two are read the same way. "Newer" means strictly greater, so
+an equal or older release is never offered, which rules out a rollback. That
+header is the only place two versions are compared.
+
+Where the running version comes from. `running_version()` in
+`src/core/app_version.cpp` is the one reader of the build's version text,
+`HYDRA_VERSION`. `CMakeLists.txt` hands that definition to two files only, as
+a source-file property: `app_version.cpp` and `tests/test_update_release.cpp`,
+whose check compares the two. Every other file, the HTTP User-Agent in
+`src/net/http.cpp` included, asks `running_version()`. So a version bump
+changes the compile command of those two files, and every other file keeps
+the compile command it had. The single-owner rule "Which file reads the
+build's version text?" in `tests/single_owner/rules/core.json` fails if a
+third file names the macro.
 
 When an update is refused. Hydra never runs a downloaded installer unless a
 signature made with the project's private key checks out against the public

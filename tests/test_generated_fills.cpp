@@ -20,6 +20,7 @@
 #include "corpus_util.h"
 #include "parse/song.h"
 #include "search/graph.h"
+#include "speed_percents.h"
 
 using namespace hydra;
 
@@ -390,10 +391,10 @@ TEST_CASE("1.0 measure lines: the walk ends one beat past the chart's last note 
 // fill_generator.cs line 638). These cases load one corpus chart at 100%, 50%
 // and 200% through ChartReading::speed_percent and compare the answers.
 
-namespace {
+using testspeed::kDoubleSpeed;
+using testspeed::kHalfSpeed;
 
-constexpr int kHalfSpeed = 50;
-constexpr int kDoubleSpeed = 200;
+namespace {
 
 Song ch10_at_speed(const std::string& path, int percent) {
     ChartReading reading;
