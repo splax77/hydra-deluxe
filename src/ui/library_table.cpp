@@ -320,26 +320,11 @@ struct SecondLine {
     std::vector<app::MatchSpan> spans;
 };
 
-// The line under a title: where the row matched when that place isn't a
-// visible column. The folder by default.
-SecondLine second_line(const app::LibraryQuery& q, const LibraryRow& row, bool folder_shown,
-                       bool charter_shown) {
+// The line under a title: the row's folder, with the query's folder matches.
+SecondLine second_line(const app::LibraryQuery& q, const LibraryRow& row) {
     SecondLine line;
     line.text = library_cell_text(row, kColumnFolder);
-    if (!folder_shown) line.spans = app::match_spans(q, app::QueryField::Folder, line.text);
-    if (line.spans.empty() && !charter_shown) {
-        const std::string charter = library_cell_text(row, kColumnCharter);
-        std::vector<app::MatchSpan> spans = app::match_spans(q, app::QueryField::Charter, charter);
-        if (!spans.empty()) {
-            const std::string prefix = "charted by ";
-            line.text = prefix + charter;
-            for (app::MatchSpan& s : spans) {
-                s.begin += prefix.size();
-                s.end += prefix.size();
-            }
-            line.spans = std::move(spans);
-        }
-    }
+    line.spans = app::match_spans(q, app::QueryField::Folder, line.text);
     return line;
 }
 
@@ -456,17 +441,16 @@ void render_table(AppState& app, ImVec2 size) {
     const app::LibraryQuery& q = app.library.query();
     const bool folder_shown =
         (ImGui::TableGetColumnFlags(kColumnFolder) & ImGuiTableColumnFlags_IsEnabled) != 0;
-    const bool charter_shown =
-        (ImGui::TableGetColumnFlags(kColumnCharter) & ImGuiTableColumnFlags_IsEnabled) != 0;
     const bool album_shown =
         (ImGui::TableGetColumnFlags(kColumnAlbum) & ImGuiTableColumnFlags_IsEnabled) != 0;
     const bool artist_shown =
         (ImGui::TableGetColumnFlags(kColumnArtist) & ImGuiTableColumnFlags_IsEnabled) != 0;
     const bool searching_words = !q.terms.empty();
-    // Which second lines this frame draws. The title's (second_line) is for a
-    // word search only; the artist's (album_line) is for any frame where the
-    // album has no column of its own but Artist is there to carry it.
-    const bool title_line = searching_words && (!folder_shown || !charter_shown);
+    // Which second lines this frame draws. The title's (second_line) is for
+    // any frame with a song open and the folder hidden, search or not; the
+    // artist's (album_line) is for any frame where the album has no column of
+    // its own but Artist is there to carry it.
+    const bool title_line = panel_open && !folder_shown;
     const bool artist_line = !album_shown && artist_shown;
     // Every row gets the same height (the clipper needs that): two lines
     // while either second line is drawn.
@@ -553,7 +537,7 @@ void render_table(AppState& app, ImVec2 size) {
                                 app::match_spans(q, app::QueryField::Title, title),
                                 title_pos.x + title_text_w);
             if (title_line) {
-                const SecondLine line = second_line(q, row, folder_shown, charter_shown);
+                const SecondLine line = second_line(q, row);
                 draw_second_line(ImVec2(title_pos.x, title_pos.y + line_h + line_gap), line,
                                  title_pos.x + title_w);
             }
