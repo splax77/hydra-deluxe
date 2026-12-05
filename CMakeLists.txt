@@ -16,8 +16,9 @@
 #   cmake --build --preset default
 
 cmake_minimum_required(VERSION 3.21)
-# The single source of the version: the installer and the HTTP User-Agent
-# (via src/core/version.h) both take it from here.
+# The single source of the version: the installer and the running app (its
+# HTTP User-Agent included, through running_version() in
+# src/core/app_version.cpp) both take it from here.
 project(Hydra VERSION 3.5.0 LANGUAGES C CXX RC)
 # The single source of the name the app shows (the window title, the Start
 # Menu shortcut, the installer) and of its taskbar identity (AppUserModelID).
@@ -362,6 +363,7 @@ add_library(hydra_core STATIC
     src/core/stars.cpp
     src/core/replay.cpp
     src/core/audio_sniff.cpp
+    src/core/app_version.cpp
     src/core/app_version.h
     src/core/backend_value.h
     src/core/bounds.h
@@ -371,9 +373,15 @@ add_library(hydra_core STATIC
 )
 target_include_directories(hydra_core PUBLIC src)
 # PUBLIC so every library and program above sees them.
-target_compile_definitions(hydra_core PUBLIC HYDRA_VERSION="${PROJECT_VERSION}"
-                           HYDRA_APP_NAME="${HYDRA_APP_NAME}"
+target_compile_definitions(hydra_core PUBLIC HYDRA_APP_NAME="${HYDRA_APP_NAME}"
                            HYDRA_APP_USER_MODEL_ID="${HYDRA_APP_USER_MODEL_ID}")
+# The release version goes to two files only, so a version bump recompiles
+# those two and leaves every other compile command, and its cache entry, as it
+# was. app_version.cpp owns running_version(); the test checks it against the
+# same text. The single-owner rule "Which file reads the build's version text?"
+# (tests/single_owner/rules/core.json) fails on a third reader.
+set_property(SOURCE src/core/app_version.cpp APPEND PROPERTY COMPILE_DEFINITIONS HYDRA_VERSION="${PROJECT_VERSION}")
+set_property(SOURCE tests/test_update_release.cpp APPEND PROPERTY COMPILE_DEFINITIONS HYDRA_VERSION="${PROJECT_VERSION}")
 target_link_libraries(hydra_core PUBLIC hydra_platform)
 target_link_libraries(hydra_core PRIVATE hydra_warnings)
 
