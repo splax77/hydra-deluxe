@@ -47,10 +47,32 @@ void scroll_block_into_view(ScrollTo how, float left, float top, float right, fl
     }
 }
 
-bool row_keeps_place(const RowPlace& last, float row_h, const std::string& row) {
+KeepRow row_keeps_place(const RowPlace& last, float row_h, std::uint64_t search,
+                        const std::string& row) {
+    if (row.empty()) return KeepRow::None;
+    const bool was_on_screen = row == last.row && last.top.has_value();
+    // A new search fills the list with other rows at the same scroll offset,
+    // so the open song would land wherever that offset falls in the new list.
+    // A list with no frame drawn yet has no place to keep.
+    if (last.search && *last.search != search)
+        return was_on_screen ? KeepRow::InPlace : KeepRow::IntoView;
     // A click never moves the song under the pointer (selection_scroll), and
     // a change of row height alone would.
-    return row_h != last.row_h && !row.empty() && row == last.row && last.top.has_value();
+    if (row_h != last.row_h && was_on_screen) return KeepRow::InPlace;
+    return KeepRow::None;
+}
+
+void move_kept_row(KeepRow how, const RowPlace& last) {
+    switch (how) {
+        case KeepRow::None:
+            return;
+        case KeepRow::InPlace:
+            keep_last_row_in_place(last);
+            return;
+        case KeepRow::IntoView:
+            scroll_last_row(ScrollTo::NearestEdge);
+            return;
+    }
 }
 
 // The row's top is measured from the list window's top, the same way in
@@ -62,8 +84,8 @@ void keep_last_row_in_place(const RowPlace& last) {
     ImGui::SetScrollY(ImGui::GetScrollY() + top_now - *last.top);
 }
 
-RowPlace place_of_last_row(float row_h, const std::string& row) {
-    RowPlace place{row_h, row, std::nullopt};
+RowPlace place_of_last_row(float row_h, std::uint64_t search, const std::string& row) {
+    RowPlace place{row_h, row, std::nullopt, search};
     if (ImGui::IsItemVisible()) place.top = ImGui::GetItemRectMin().y - ImGui::GetWindowPos().y;
     return place;
 }
