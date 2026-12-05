@@ -196,6 +196,10 @@ target_include_directories(imgui PUBLIC
     third_party  # imconfig.h includes "imgui_test_engine/imgui_te_imconfig.h"
 )
 target_compile_options(imgui PRIVATE /W1 /EHsc)
+# Always file by file: its sources #define file-scope macros (STB_*_IMPLEMENTATION,
+# STBTT_*, vsnprintf, va_copy) they never #undef, which a unity batch would carry
+# into the next source, and vendored code is not edited.
+set_target_properties(imgui PROPERTIES UNITY_BUILD OFF)
 
 # ---- third_party: Dear ImGui Test Engine ---------------------------------
 # Drives the real GUI by widget label for the hydra_uitest runner and the
@@ -214,6 +218,9 @@ add_library(imgui_test_engine STATIC
 target_include_directories(imgui_test_engine PUBLIC third_party/imgui_test_engine)
 target_link_libraries(imgui_test_engine PUBLIC imgui)
 target_compile_options(imgui_test_engine PRIVATE /W1 /EHsc)
+# Always file by file, as imgui: its sources #define ImTrunc, STB_IMAGE_WRITE_IMPLEMENTATION
+# and STR_IMPLEMENTATION at file scope without an #undef.
+set_target_properties(imgui_test_engine PROPERTIES UNITY_BUILD OFF)
 
 # ---- third_party: SQLite3 amalgamation -----------------------------------
 add_library(sqlite3 STATIC third_party/sqlite/sqlite3.c)
@@ -329,6 +336,9 @@ if(HYDRA_MIMALLOC)
     set(CMAKE_DISABLE_FIND_PACKAGE_Git TRUE)
     add_subdirectory(third_party/mimalloc EXCLUDE_FROM_ALL)
     unset(CMAKE_DISABLE_FIND_PACKAGE_Git)
+    # Always file by file: its sources #define file-scope macros (EINVAL in
+    # alloc-posix.c, MI_NEXTC and MI_MAX_OUT_DIGITS in libc.c) they never #undef.
+    set_target_properties(mimalloc PROPERTIES UNITY_BUILD OFF)
     # mimalloc takes HYDRA_LTCG like every target, so the installer's DLL is
     # link-time optimized, which the trial did not measure (user decision D99).
 endif()
