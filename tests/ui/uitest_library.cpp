@@ -832,7 +832,9 @@ void test_library_search(ImGuiTestContext* ctx) {
         // Three quarters down the row is inside its second line (render_table's
         // row_h, ui/library_table.cpp: two lines and the gap between them).
         const ImGuiTableColumn& title_column = table->Columns[hydra::ui::kColumnTitle];
-        const ImVec2 back = ctx->Inputs->MousePosValue;
+        // Where the mouse rests now, as ImGui last saw it (the engine's own
+        // input record is opaque outside imgui_te_internal.h).
+        const ImVec2 back = ImGui::GetIO().MousePos;
         ctx->MouseMoveToPos(ImVec2((title_column.WorkMinX + title_column.WorkMaxX) * 0.5f,
                                    rect->Min.y + rect->GetHeight() * 0.75f));
         const bool drawn = wait_until(ctx, [&] {
@@ -844,7 +846,7 @@ void test_library_search(ImGuiTestContext* ctx) {
             return folder_at != std::string::npos && next_at != std::string::npos &&
                    folder_at < next_at;
         }, 5);
-        ctx->MouseMoveToPos(back);
+        if (ImGui::IsMousePosValid(&back)) ctx->MouseMoveToPos(back);
         if (!drawn)
             ctx->LogWarning("folder_under_title: '%s' not drawn between '%s' and '%s'",
                             folder.c_str(), title.c_str(), next_title.c_str());
