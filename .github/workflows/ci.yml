@@ -317,16 +317,21 @@ jobs:
           if ($LASTEXITCODE) { throw "reportgenerator failed" }
           Get-Content "$env:COVERAGE_OUT\html\SummaryGithub.md" >> $env:GITHUB_STEP_SUMMARY
 
-      # The Cobertura file goes with the HTML, so its line numbers can be read
-      # without rerunning the job.
-      - name: Upload the HTML report and the Cobertura file
+      - name: Upload the HTML report
         timeout-minutes: 3
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: |
-            coverage-out/html
-            coverage-out/cobertura.xml
+          path: coverage-out/html
+
+      # The Cobertura file is its own artifact, so the HTML artifact keeps its
+      # layout. Its line numbers can then be read without rerunning the job.
+      - name: Upload the Cobertura file
+        timeout-minutes: 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-cobertura
+          path: coverage-out/cobertura.xml
 
   # Every input the weekly fuzz run has kept, run once through the parsers with
   # no mutation, so a change that makes a saved input crash, hang or blow up
