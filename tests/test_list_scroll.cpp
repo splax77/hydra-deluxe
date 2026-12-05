@@ -330,7 +330,7 @@ std::vector<std::size_t> rows_without(std::size_t count, std::size_t left_out) {
 
 // The list with `selected` still selected, two frames on: the first asks for
 // whatever scroll the change before it calls for, the second shows it applied.
-ListFrame settle(RealList& list, const std::string& selected) {
+ListFrame two_frames_on(RealList& list, const std::string& selected) {
     list.draw(RowHeight::OneLine, selected, std::nullopt);
     return list.draw(RowHeight::OneLine, selected, std::nullopt);
 }
@@ -350,7 +350,7 @@ TEST_CASE("a new search keeps the open song where it sat when it was on screen")
     // A search that drops the first three rows: at the same scroll offset the
     // open song would rise three rows.
     list.search(rows_between(3, count));
-    const ListFrame after = settle(list, song);
+    const ListFrame after = two_frames_on(list, song);
     REQUIRE(after.place.top.has_value());
     // ImGui keeps scroll offsets in whole pixels.
     CHECK(std::fabs(*after.place.top - *down.after.place.top) < 1.0f);
@@ -372,14 +372,14 @@ TEST_CASE("narrowing the search and then emptying it keeps the open song where t
 
     // A search that starts the list at the open song shows it at the top.
     list.search(rows_between(row, count));
-    const ListFrame narrow = settle(list, song);
+    const ListFrame narrow = two_frames_on(list, song);
     REQUIRE(fully_in_view(narrow, row));
     REQUIRE(narrow.place.top.has_value());
 
     // The search box emptied: every row is back, and the open song stays
     // where the narrow list showed it.
     list.search(rows_between(0, count));
-    const ListFrame emptied = settle(list, song);
+    const ListFrame emptied = two_frames_on(list, song);
     CHECK(fully_in_view(emptied, row));
     REQUIRE(emptied.place.top.has_value());
     CHECK(std::fabs(*emptied.place.top - *narrow.place.top) < 1.0f);
@@ -399,7 +399,7 @@ TEST_CASE("a new search brings in an open song that was not on screen, moving th
 
     SUBCASE("scrolled away: it comes in at the bottom edge") {
         list.search(rows_without(count, 0));
-        const ListFrame after = settle(list, song);
+        const ListFrame after = two_frames_on(list, song);
         CHECK(fully_in_view(after, row));
         CHECK_FALSE(fully_in_view(after, row + 1));
         CHECK(after.parent_scroll == clicked.parent_scroll);
@@ -407,10 +407,10 @@ TEST_CASE("a new search brings in an open song that was not on screen, moving th
 
     SUBCASE("hidden by the old search: no move while it is hidden, then it comes in") {
         list.search(rows_without(count, row));
-        const ListFrame hidden = settle(list, song);
+        const ListFrame hidden = two_frames_on(list, song);
         CHECK(hidden.list_scroll == clicked.list_scroll);
         list.search(rows_between(0, count));
-        const ListFrame back = settle(list, song);
+        const ListFrame back = two_frames_on(list, song);
         CHECK(fully_in_view(back, row));
         CHECK_FALSE(fully_in_view(back, row + 1));
     }
@@ -425,19 +425,19 @@ TEST_CASE("only a new search moves the open song: other filters and clicks leave
 
     SUBCASE("rows dropped for another reason, such as a status chip") {
         list.filter(rows_between(3, count));
-        const ListFrame after = settle(list, song);
+        const ListFrame after = two_frames_on(list, song);
         CHECK(after.list_scroll == down.after.list_scroll);
     }
 
     SUBCASE("a click after a new search") {
         list.search(rows_between(3, count));
-        const ListFrame searched = settle(list, song);
+        const ListFrame searched = two_frames_on(list, song);
         // A row well below the view, clicked: the list stays put.
         const std::size_t below = down.row + (down.row - 3);
         REQUIRE(below + 1 < count);
         REQUIRE_FALSE(fully_in_view(searched, below));
         list.draw(RowHeight::OneLine, list.key(below), SelectionSource::Click);
-        const ListFrame clicked = settle(list, list.key(below));
+        const ListFrame clicked = two_frames_on(list, list.key(below));
         CHECK(clicked.list_scroll == searched.list_scroll);
         CHECK_FALSE(fully_in_view(clicked, below));
     }
