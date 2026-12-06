@@ -1,0 +1,7 @@
+Hydra Deluxe 3.5.1 changes two things in the library. While the song panel is open, every row shows the song's folder under its title, and a new search keeps the open song in view. Your saved results stay as they are, so there is nothing to analyze again.
+
+**Update from the app.** If you run 2.12.0 or later, the bar at the top of the window offers this release the next time Hydra Deluxe starts; click `Update`. If you run 2.11.0 or 2.11.1 with its update check on, a line under the toolbar offers it once its daily check runs. From 2.10.2 or earlier, download the `-setup.exe` file below and run it.
+
+**The folder line follows the song panel.** Opening a song hides the `Folder` column to make room for the panel. Now, while the panel is open and `Folder` is hidden, every row shows the song's folder under its title, whether you search or not. Before, that line appeared only while you searched for words. Text your search matched in the folder is still highlighted in gold. The line no longer switches to `charted by` and the charter's name when your search matched the charter.
+
+**A new search keeps the open song in view.** Before, changing the search text kept the list at the same scroll position, so the open song could land anywhere in the new list or off screen. Now an open song that was on screen stays at the same height. One that was off screen comes into view at the nearer edge. If the new list doesn't hold the open song, the list doesn't move.
