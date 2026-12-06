@@ -19,7 +19,7 @@ cmake_minimum_required(VERSION 3.21)
 # The single source of the version: the installer and the running app (its
 # HTTP User-Agent included, through running_version() in
 # src/core/app_version.cpp) both take it from here.
-project(Hydra VERSION 3.5.0 LANGUAGES C CXX RC)
+project(Hydra VERSION 3.5.1 LANGUAGES C CXX RC)
 # The single source of the name the app shows (the window title, the Start
 # Menu shortcut, the installer) and of its taskbar identity (AppUserModelID).
 # The identity keeps its old value so existing taskbar pins still group with
