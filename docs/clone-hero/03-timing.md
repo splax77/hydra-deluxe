@@ -476,9 +476,9 @@ Found: 2026-12-08, session 6ffe6366.
 
 ### TM-76 In precision mode guitar uses the neighbour gaps, with its own clamps and a straight-line formula, for 21 to 50 ms a side
 
-Rule: With the precision bit set, the guitar constructor sets `+0x41` to 1, the back at `+0x30` to 0.0525 s and the front at `+0x38` to 0. Each half-gap is then held between 0 and 52.5 ms (TM-19), so the sum x runs from 0 to 105 ms. Guitar's slot 19 gives a whole window of (x × 0.552381 + 42) ms, with no clamp, and the note gets half. So a side runs from 21 ms (both neighbours very close) to 50 ms (both neighbours 105 ms or more away, or missing). Drums in precision mode use another formula (TM-31).
+Rule: With the precision bit set, the guitar constructor sets `+0x41` to 1, the back at `+0x30` to 0.0525 s and the front at `+0x38` to 0. Each half-gap is then held between 0 and 52.5 ms (TM-19), so the sum x runs from 0 to 105 ms. Guitar's slot 19 gives a whole window of (x × 0.55238 + 42) ms, with no clamp, and the note gets half. So a side runs from 21 ms (both neighbours very close) to 49.99995 ms (both neighbours 105 ms or more away, or missing). Drums in precision mode use another formula (TM-31).
 Label: Proven in the game's code
-Evidence: `code/6142/guitar_ctor_precision_FC40D0.asm` lines 7 to 9 (`+0x41 = 1`, `+0x30` = 0x3faae147ae147ae1, the double 0.0525) and line 17 (`+0x38 = 0`); `code/6142/guitar_window_formula_FAD440.asm` lines 1 to 6, with its constants decoded in the listing's note. Arithmetic: x = 105 gives 105 × 0.552381 + 42 = 100.0 ms whole, x = 0 gives 42 ms. No run has measured a guitar window.
+Evidence: `code/6142/guitar_ctor_precision_FC40D0.asm` lines 7 to 9 (`+0x41 = 1`, `+0x30` = 0x3faae147ae147ae1, the double 0.0525) and line 17 (`+0x38 = 0`); `code/6142/guitar_window_formula_FAD440.asm` lines 1 to 6, with its constants decoded in the listing's note. Arithmetic: x = 105 gives 105 × 0.55238 + 42 = 99.9999 ms whole, x = 0 gives 42 ms. The constant's bytes, 0x3fe1ad18d25edd05, read as a double are exactly 0.55238 (decoded 2026-12-08 with .NET's BitConverter). No run has measured a guitar window.
 Game code (6142): RVAs `0xFC3B20` and `0xFAD440`, the two listings above; the clamp, RVA `0x20F7210`.
 Hydra: no owner (TM-74).
 Ruling: none needed: no Hydra rule depends on it
