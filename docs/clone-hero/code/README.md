@@ -325,6 +325,9 @@ The table was generated from the files, not typed. One more file, `code/6142/dru
 | 0x214EFD0 | header decode | [code/6142/header_decode_214EFD0.asm](6142/header_decode_214EFD0.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x214F0A0 | header encode | [code/6142/header_encode_214F0A0.asm](6142/header_encode_214F0A0.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x20DDDA0 | hit window formula | [code/6142/hit_window_formula_20DDDA0.asm](6142/hit_window_formula_20DDDA0.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
+| 0xFC40D0 | guitar ctor precision | [code/6142/guitar_ctor_precision_FC40D0.asm](6142/guitar_ctor_precision_FC40D0.asm) | 6142 | mingw objdump, 2026-12-08 |
+| 0xFAD440 | guitar window formula | [code/6142/guitar_window_formula_FAD440.asm](6142/guitar_window_formula_FAD440.asm) | 6142 | mingw objdump, 2026-12-08 |
+| 0xFBA900 | guitar strum window | [code/6142/guitar_strum_window_FBA900.asm](6142/guitar_strum_window_FBA900.asm) | 6142 | mingw objdump, 2026-12-08 |
 | 0x21647A0 | ini int getter | [code/6142/ini_int_getter_21647A0.asm](6142/ini_int_getter_21647A0.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x1EFC60 | ini song reader | [code/6142/ini_song_reader_1EFC60.asm](6142/ini_song_reader_1EFC60.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |
 | 0x1D4480 | ini bool getter | [code/6142/ini_bool_getter_1D4480.asm](6142/ini_bool_getter_1D4480.asm) | 6142 | `tools/ch_mcp/chdis.py` (removed; `git show b205e16ed:tools/ch_mcp/chdis.py`) |

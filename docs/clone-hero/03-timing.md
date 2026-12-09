@@ -2,7 +2,7 @@
 
 This page covers chart Offset and song.ini delay, the song clock, the hit window, calibration and playback speed.
 It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-11-27.
+Last write-back: 2026-12-08.
 
 ## Offset and delay
 
@@ -236,7 +236,7 @@ Rule: The drums engine constructor sets the byte at `#8255+0x41` to 1 in both no
 Label: Proven in the game's code
 Evidence: `code/6142/engine_ctor_20DF680.asm` line 78 (`mov byte ptr [rbx + 0x41], 1`) and `code/6142/note_window_20F3A90.asm` lines 4 and 9.
 Game code (6142): the drums engine constructor, RVA `0x20DF680`; the per-note window routine of class #8288 (scrambled name), RVA `0x20F3A90`.
-Hydra: the per-note window is src/core/note_window.h (`window_side_ms`, `chord_sides_ms`), read by the Paths tab's Dynamic Hit Window row, which is display only. Hydra's own judging holds one fixed number, `kTimingStepMs` in src/core/model.h line 116.
+Hydra: the per-note window is src/core/note_window.h (`window_side_ms`, `chord_sides_ms`). Its readers are the Paths tab's Dynamic Hit Window row, the Safe paths search option (`EngineOptions::safe_paths` in src/search/engine.h), the same-pad order (src/core/pad_order.h, TM-50) and the hydra_replay schedule tool. Hydra's fixed 85 ms, `kTimingStepMs` in src/core/model.h line 116, is not a hit window and judges no note: it is the step of the timing tiers, the unit of the squeeze budget and the cap of the Early fill window (TM-29).
 Ruling: open split: see questions page Q-32
 Found: 2026-10-30, session b02ab3e6 (the reference build).
 
@@ -266,7 +266,7 @@ Rule: The per-note window routine finds a note's two neighbours by its tick: the
 Label: Proven in the game's code
 Evidence: `code/6142/note_window_20F3A90.asm` lines 21 to 37 call both lookups on the note list at `this+0x1e0` with the note's tick (`note+0x40`) and its index (`note+0x20`), and line 31 (`xor r9d, r9d`) passes false for the backward lookup's same-tick flag. `code/6142/note_after_lookup_5DD8D0.asm` lines 60 to 65 read each note's tick and keep walking while it is at or before the target (`cmp rax, rsi; jle`), so lines 66 to 72 return the first note strictly later. `code/6142/note_before_lookup_5DDED0.asm` lines 63 to 68 return a note strictly earlier (`jl`), and lines 69 to 77 accept one at the same tick only when the flag byte is set (`cmovle edx, ebp`, with `ebp` the flag from line 9). `dump.cs` lines 552885 and 552894 give the two signatures, the second with its flag defaulting to false. What is inferred, not read: that the first lookup walks up the list and the second walks down it (so each returns the nearest note, not just some note on its side). That rests on the signatures' default start indexes, 0 and 2147483647 (the end of the list), and on the stop tests; the walker builders at RVAs `0x5FBC10` and `0x5FB640` and the walkers' step functions were not listed. The same-tick result does not depend on it: both stop tests exclude a note at the target's own tick whichever way the walk runs. That `note+0x40` is the tick is from `code/6142/sp_phrase_assign_20D2440.md` line 3 and the tick read 0x182C44210 from `code/6142/nearest_chord_5DE030.md` line 16. The 1062 example's times are the `ms` of chords 1061 to 1063 in `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-07\ls-l0\Eric Moore - Get Ur Freak On [Missy Elliot]-score.json` (the same `chart_ms` as rows 1061 to 1063 of `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-07\ls-f1-run1\press-2.csv`), put through TM-19 to TM-21.
 Game code (6142): the two list helpers of class #8670 (scrambled names), RVAs `0x5DD8D0` and `0x5DDED0`, `code/6142/note_after_lookup_5DD8D0.asm` lines 47 to 79 and `code/6142/note_before_lookup_5DDED0.asm` lines 50 to 93; their caller, RVA `0x20F3A90`, lines 21 to 37.
-Hydra: `chord_sides_ms` in src/core/note_window.h takes the chords either side, the same rule, over the chord list `chord_times` builds (`ChordTimes`). The Paths tab's Dynamic Hit Window row reads it. Hydra's own judging uses no neighbours (see TM-17).
+Hydra: `chord_sides_ms` in src/core/note_window.h takes the chords either side, the same rule, over the chord list `chord_times` builds (`ChordTimes`). TM-17 lists the code that reads it.
 Ruling: none needed: same rule
 Found: 2026-11-08, session 6341c618.
 
@@ -290,13 +290,13 @@ Hydra: `whole_window_ms` in src/core/note_window.h, with the constants `kFormula
 Ruling: open split: see questions page Q-32
 Found: 2026-09-25, session 28e6f29d; listed 2026-10-30, session b02ab3e6 (the reference build).
 
-### TM-22 A note's window runs from 48.15 to 85.72 ms a side; Hydra uses a fixed 85
+### TM-22 A note's window runs from 48.15 to 85.72 ms a side
 
-Rule: In normal mode the formula's input is held between 75 and 170 ms, so the whole window runs from 96.2932 to 171.4313 ms, and each side gets half: from 48.15 ms when both neighbours are close to 85.72 ms when both are far. A note whose neighbours are both 80 ms away gets 102.26 ms, 51.13 ms a side. Hydra judges every note at a fixed 85 ms a side, which is the game's back clamp for one half-gap, not its per-side window.
+Rule: In normal mode the formula's input is held between 75 and 170 ms, so the whole window runs from 96.2932 to 171.4313 ms, and each side gets half: from 48.15 ms when both neighbours are close to 85.72 ms when both are far. A note whose neighbours are both 80 ms away gets 102.26 ms, 51.13 ms a side. The 85 ms back value clamps one half-gap; it is not a side.
 Label: Proven in the game's code
-Evidence: TM-19 to TM-21 by arithmetic. Hydra's side: `kTimingStepMs` (src/core/model.h line 116) is read by the squeeze badges, Ratings and timing tiers (TM-29).
+Evidence: TM-19 to TM-21 by arithmetic.
 Game code (6142): RVAs `0x20F3A90`, `0x20F7210` and `0x20DDDA0`, the three listings above.
-Hydra: `kTimingStepMs` in src/core/model.h line 116 for judging; the game's per-side window is `window_side_ms` in src/core/note_window.h, shown only on the Paths tab's Dynamic Hit Window row.
+Hydra: `window_side_ms` in src/core/note_window.h works out the same side; TM-17 lists its readers. Hydra's fixed 85 ms, `kTimingStepMs` in src/core/model.h line 116, is a separate number that judges no note: it sets the timing tiers, the squeeze budget and the Early fill window's cap (TM-29).
 Ruling: open split: see questions page Q-32. D270 item 8 ("yes it should use one nuimbers eerywhere", and "Fixed 85, no setting (Recommended)") rules on Hydra's own two numbers, and D28 records the game's cap and floor with "Steps 4-6 are shelved". On 2026-11-12 (session 375e58cd) the user ruled "just show it alongside. try again with a maximum of 8 words for the new info.", so the Paths tab shows the game's window beside the 85 and nothing else moves, and "ok well i am ruling it now: hydra searching for squeezes up to 500 ms is an intentional deviation from the game, not a bug." Neither says whether the ratings, tiers or early fill reach should ever follow the game's window, so Q-32 stays open.
 Found: 2026-10-03, session cebf3006; re-read 2026-10-30 in session b02ab3e6 (the reference build).
 
@@ -306,7 +306,7 @@ Rule: These numbers are the formula's output for the inputs below, not a measure
 Label: Proven in the game's code
 Evidence: the label covers the rule that makes the numbers, not the numbers: they are arithmetic on the constants, and no live run checked them. The clamps are TM-18's (`code/6142/engine_ctor_20DF680.asm` lines 78 to 91) applied as in TM-19 (`code/6142/half_gap_clamp_20F7210.asm` lines 13 to 77). The formula and its constants are TM-21's (`code/6142/hit_window_formula_20DDDA0.asm` lines 12 to 30, the constants decoded in the listing's comments), halved as in TM-20 (`code/6142/note_window_20F3A90.asm` lines 38 to 65). Recomputed 2026-11-26 from those constants: x = 170 gives 171.4313 ms whole, x = 150 gives 162.3155, x = 125 gives 145.8937, x = 107.14 gives 130.7441, x = 93.75 gives 117.5116, x = 83.33 gives 106.1115, x = 122.5 gives 143.9443 and x = 75 gives 96.2932; each side is half of these.
 Game code (6142): RVAs `0x20F3A90`, `0x20F7210` and `0x20DDDA0`, the listings above.
-Hydra: `window_side_ms` in src/core/note_window.h works out the same side from the same constants. Hydra's own judging gives every note `kTimingStepMs` (src/core/model.h line 116), 85 ms a side, whatever its neighbours (TM-22).
+Hydra: `window_side_ms` in src/core/note_window.h works out the same side from the same constants. Hydra's fixed 85 ms, `kTimingStepMs` (src/core/model.h line 116), is not a window side and plays no part in these numbers (TM-29).
 Ruling: open split: see questions page Q-32
 Found: 2026-11-26, session 052a4239.
 
@@ -356,7 +356,7 @@ Rule: Measured at the song clock the player read just before it sent a press, th
 Label: Proven in a live run
 Evidence: LS-E run 1, 2026-11-07, `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-07\ls-e-run1\press-1.csv`, the rows of chords 10, 20, 30, 40, 50, 60, 70 and 80 (the ones with a `probe` value): `chart_ms` minus `clock_ms_at_press` gives each press's lead, and `hit` gives the verdict. The asked leads are in `probes.json` there, and `replies.txt` there lists the eight results. The code part is the committed listing `docs/audit/drum-lanes/play/f20f5810_base_update.asm`: line 59 loads the clock at `+0x100`, lines 69 and 72 take the note time at `+0x28` minus the clock, lines 74 to 85 store the two sides, and lines 98 to 102 admit the note only when that difference is not above `+0x10` and not below `+0x18`.
 Game code (6142): the base engine update, RVA `0x20F5810`, `docs/audit/drum-lanes/play/f20f5810_base_update.asm` lines 59 to 102.
-Hydra: one number for both sides, `kTimingStepMs` in src/core/model.h line 116.
+Hydra: the same side on both sides of a chord, `first_judge_ms` and `last_judge_ms` in src/core/note_window.h, from `chord_sides_ms`. `kTimingStepMs` (src/core/model.h line 116) is not a window (TM-29).
 Ruling: none found
 Found: 2026-10-30, session b02ab3e6 (the reference build); the live result 2026-11-07, session d0a3868c; the listing 2026-11-08, session 77057df2 (docs-gaps search).
 
@@ -376,7 +376,7 @@ Rule: Measured at the song clock the player read just before it sent a press, th
 Label: Proven in a live run
 Evidence: LS-E run 1, 2026-11-07, `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-07\ls-e-run1\press-1.csv`: chord 60 (chart 63,000 ms, sent at clock 62,911.57, hit 1) and chord 70 (chart 73,000 ms, sent at clock 73,084.92, hit 0, score unchanged at 6,550). The chart is `C:\Clone Hero\songs\Hydra Probe\Edge Walk Pair\notes.chart`, every note a kick 1,000 ms from the next except the last pair. In the code, the per-frame update admits a note to its window list only while (note time - clock) lies inside the stored sides (TM-26): `docs/audit/drum-lanes/play/f20f5810_base_update.asm` lines 98 to 102 test the sides, lines 127 and 131 append the note to the list at `+0x58` and count it at `+0x8C`. That the press handler takes notes only from that list was not read.
 Game code (6142): the base engine update, RVA `0x20F5810`, `docs/audit/drum-lanes/play/f20f5810_base_update.asm` lines 98 to 131; the press-side compare not found: looked at `0x100DAE0` and `0x20DE770`.
-Hydra: `kTimingStepMs` in src/core/model.h line 116: every note at a fixed 85 ms a side.
+Hydra: `first_judge_ms` and `last_judge_ms` in src/core/note_window.h give the chord time minus and plus the formula's side, with no frame lag term. `kTimingStepMs` (src/core/model.h line 116) is not a window (TM-29).
 Ruling: open split: see questions page Q-32
 Found: 2026-09-25, session 28e6f29d; the live result 2026-11-07, session d0a3868c; the listing 2026-11-08, session 77057df2 (docs-gaps search).
 
@@ -451,6 +451,48 @@ Game code (6142): the drums engine constructor, RVA `0x20DF680`; the per-note wi
 Hydra: `kTimingStepMs` in src/core/model.h line 116.
 Ruling: open split: see questions page Q-32
 Found: 2026-10-30, session b02ab3e6 (the reference build); 2026-11-26, session 246b2b4c (the open-blocks code read).
+
+## The guitar hit window
+
+### TM-74 The guitar engine is its own class over the drums' base, with its own window settings and formula
+
+Rule: The five-fret guitar engine is class #8655, a sealed class over the abstract class #8544, which sits on the same generic #8253 and abstract base #8288 as the drum engine #8255. The GHL engine #8289 sits on #8544 too. So guitar uses the same per-note window routine and base update as drums (TM-19, TM-20, TM-25), but #8544's constructor sets its own window fields and #8544 fills slot 19, the window formula, with its own code. Whether bass plays on #8655 was not traced.
+Label: Proven in the game's code
+Evidence: `dump.cs` lines 551732 (#8655 over #8544), 544504 (#8544 over #8253), 527281 (#8253) and 530334 (#8289 over #8544); line 544798 gives #8544's slot 19 as RVA `0xFAD440`. Bass: only `GuitarPlayer` and `GHLPlayer` derive from `BaseGuitarPlayer` (`dump.cs` lines 58855 and 61993, read by the scout of session 6ffe6366 and not re-read), and which player class bass uses was not read.
+Game code (6142): the #8544 constructor, RVA `0xFC3B20`; slot 19, RVA `0xFAD440`, `code/6142/guitar_window_formula_FAD440.asm`.
+Hydra: no owner: a grep of src/ for "guitar" finds only track and section names in src/parse and one line in src/audio/mixer.h.
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-12-08, session 6ffe6366.
+
+### TM-75 In normal mode a guitar note gets a fixed 70 ms a side, whatever its neighbours
+
+Rule: With the precision bit clear, nothing sets the neighbour-gap byte `+0x41`, so the per-note window routine returns half the whole window at `+0x20`. The base constructor stores a back of 0.07 s at `+0x30`, and the guitar constructor sets `+0x20` to twice that, 0.14 s. So every guitar note gets 70 ms early and 70 ms late. Drums, by contrast, always take the neighbour-gap branch and get 48.15 to 85.72 ms a side (TM-22).
+Label: Proven in the game's code
+Evidence: `code/6142/guitar_ctor_precision_FC40D0.asm` lines 5 and 6 skip the `+0x41` write when the bit is clear, and lines 19 to 21 set `+0x20 = 2 * +0x30`; `code/6142/engine_ctor_20F79E0.asm` lines 29 to 33 store 0.07 at `+0x30` (the double 0x3fb1eb851eb851ec); `code/6142/note_window_20F3A90.asm` lines 4 and 9 jump to lines 64 and 65 when `+0x41` is 0, which return `+0x20` times 0.5. The guitar constructor and the base constructor were searched for another write of `+0x41` by the scout of session 6ffe6366; the whole DLL was not.
+Game code (6142): the #8544 constructor, RVA `0xFC3B20`, `code/6142/guitar_ctor_precision_FC40D0.asm` lines 5 to 21; the base constructor, RVA `0x20F79E0`; the per-note window routine, RVA `0x20F3A90`.
+Hydra: no owner (TM-74).
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-12-08, session 6ffe6366.
+
+### TM-76 In precision mode guitar uses the neighbour gaps, with its own clamps and a straight-line formula, for 21 to 50 ms a side
+
+Rule: With the precision bit set, the guitar constructor sets `+0x41` to 1, the back at `+0x30` to 0.0525 s and the front at `+0x38` to 0. Each half-gap is then held between 0 and 52.5 ms (TM-19), so the sum x runs from 0 to 105 ms. Guitar's slot 19 gives a whole window of (x × 0.552381 + 42) ms, with no clamp, and the note gets half. So a side runs from 21 ms (both neighbours very close) to 50 ms (both neighbours 105 ms or more away, or missing). Drums in precision mode use another formula (TM-31).
+Label: Proven in the game's code
+Evidence: `code/6142/guitar_ctor_precision_FC40D0.asm` lines 7 to 9 (`+0x41 = 1`, `+0x30` = 0x3faae147ae147ae1, the double 0.0525) and line 17 (`+0x38 = 0`); `code/6142/guitar_window_formula_FAD440.asm` lines 1 to 6, with its constants decoded in the listing's note. Arithmetic: x = 105 gives 105 × 0.552381 + 42 = 100.0 ms whole, x = 0 gives 42 ms. No run has measured a guitar window.
+Game code (6142): RVAs `0xFC3B20` and `0xFAD440`, the two listings above; the clamp, RVA `0x20F7210`.
+Hydra: no owner (TM-74).
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-12-08, session 6ffe6366.
+
+### TM-77 A guitar strum is checked against the same half-window, both edges included; no separate HOPO or tap window was found
+
+Rule: The guitar's strum or press check takes the note's time minus an engine time, asks the shared per-note window routine for the half-window, and goes on to the fret test only when the difference is no more than the half-window and no less than its negative. So the strum window is the same window TM-75 and TM-76 give. Whether HOPOs or taps get any other window is Unknown: the methods that handle them were not read.
+Label: Proven in the game's code
+Evidence: `code/6142/guitar_strum_window_FBA900.asm` lines 44 to 57. Not read: guitar slots 4, 9, 10, 12, 14, 15, 22 and 23 and the hit-processing code near `0xFC0630`; the scout of session 6ffe6366 also saw a 7 ms field at `+0x3a0` and a strum hold-off at `+0x3e8` whose use it did not prove.
+Game code (6142): RVA `0xFBA900`, `code/6142/guitar_strum_window_FBA900.asm` lines 44 to 57; the per-note window routine, RVA `0x20F3A90`.
+Hydra: no owner (TM-74).
+Ruling: none needed: no Hydra rule depends on it
+Found: 2026-12-08, session 6ffe6366.
 
 ## Calibration
 
