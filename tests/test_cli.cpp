@@ -1070,7 +1070,9 @@ TEST_CASE("hydra_replay score writes act_ms and deact_ms for each window") {
 
     const std::string out = (box.dir / "score.json").u8string();
     const std::string acts = std::to_string(act_tick) + ":" + std::to_string(deact_tick);
-    const RunResult r = run_exe(replay, {"score", "--chart", chart, "--acts", acts, "--out", out});
+    // No path activates here, so 1.1 would refuse it (score_windows); 1.0 prices it as typed.
+    const RunResult r = run_exe(
+        replay, {"score", "--chart", chart, "--acts", acts, "--legacy-fills", "--out", out});
     INFO("hydra_replay score --acts " << acts << " printed: " << r.output);
     REQUIRE(r.exit_code == 0);
 

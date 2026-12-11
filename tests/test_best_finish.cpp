@@ -72,8 +72,9 @@ TEST_CASE("best finish: with nothing pinned it is Hydra's best path on every cor
 // A best finish may still activate again after the last window, which is not
 // this identity, so the case compares the returned path (root or tied
 // variant) that activates at the pinned windows and nowhere else. Its total
-// is search_target's for the same windows, and replaying its own windows
-// gives the same total.
+// is search_target's for the same windows, and replaying it through its own
+// windows and passed-over fills, under the settings' fill rule
+// (replay_stored_path), gives the same total.
 TEST_CASE("best finish: every window of a corpus best path pinned in full, with no free fill "
           "left, equals search_target and the replay") {
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
@@ -94,8 +95,8 @@ TEST_CASE("best finish: every window of a corpus best path pinned in full, with 
             }
         REQUIRE(own != nullptr);
         CHECK(own->totalscore() == target.paths.front().totalscore());
-        CHECK(replay_path(song, windows_for_path(*own), cfg.rules).final.total() ==
-              own->totalscore());
+        CHECK(replay_stored_path(song, *own, cfg.rules, {}, fill_rule_for(cfg.legacy_fills))
+                  .result.final.total() == own->totalscore());
     });
 }
 
