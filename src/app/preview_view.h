@@ -25,6 +25,7 @@
 
 #include "core/model.h"
 #include "core/rules.h"
+#include "core/song.h"  // FillDeadlineRule
 #include "core/stars.h"
 #include "core/timing.h"
 #include "app/path_view.h"
@@ -570,11 +571,16 @@ double sp_meter_bars_at(const SpMeterCurve& curve, double ms);
 // `ghost_path` (may be null) is a second path drawn faintly beside the first:
 // it fills ghost_fills and ghost_windows and nothing else. Without one, both
 // stay empty.
+//
+// `fill_rule` is the game version the path was analysed under (the 1.0 fills
+// setting, through fill_rule_for in search/graph.h). The running score's
+// replay reads it (replay_stored_path); nothing else in the scene does.
 PreviewScene build_preview_scene(const Song& song, const Path* path,
                                  int sp_cap = kCloneHeroSpCap,
                                  const core::Rules& rules = core::default_rules(),
                                  std::optional<double> song_length_ms = std::nullopt,
-                                 const Path* ghost_path = nullptr);
+                                 const Path* ghost_path = nullptr,
+                                 FillDeadlineRule fill_rule = FillDeadlineRule::Ch11);
 
 // The same scene in two halves, so a path change rebuilds only what the path
 // changes. build_preview_scene(song, path, cap, rules) is exactly
@@ -603,7 +609,8 @@ PreviewScene build_preview_base(const Song& song,
 PreviewScene apply_preview_overlay(PreviewScene base, const Song& song, const Path* path,
                                    int sp_cap = kCloneHeroSpCap,
                                    const core::Rules& rules = core::default_rules(),
-                                   const Path* ghost_path = nullptr);
+                                   const Path* ghost_path = nullptr,
+                                   FillDeadlineRule fill_rule = FillDeadlineRule::Ch11);
 
 // Identity of the path an overlay was built from: path_identity, the same
 // rule the Paths tab's all-0 dedupe reads. Callers that must notice a changed

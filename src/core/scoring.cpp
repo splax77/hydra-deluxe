@@ -46,8 +46,8 @@ LineShares line_shares(int at_1x, int paid, bool accent, bool ghost) {
     return out;
 }
 
-// The place of `chord`'s activation note (Chord::activation_note) in its
-// Chord::note_list(true), the order category_scores lists per-note scores in.
+}  // namespace
+
 // A chord holds one note per pad, so the pad names the note.
 size_t activation_place(const Chord& chord) {
     const ChordNote& flagged = chord.activation_note();
@@ -56,8 +56,6 @@ size_t activation_place(const Chord& chord) {
         if (same_pad(ordering[i], flagged)) return i;
     throw std::logic_error("activation_place: the activation note is not in its chord's list");
 }
-
-}  // namespace
 
 // The squeeze-out rule's one body: which notes the game pays outside Star
 // Power when a chord is squeezed out. FirstNote takes note 0 only; WholeChord

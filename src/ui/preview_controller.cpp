@@ -222,7 +222,7 @@ void PreviewController::start_scene_job() {
     retire(scene_job_, retired_scene_jobs_);
     scene_job_ = std::make_unique<PreviewSceneJob>(
         song_, scene_base_, path_to_draw(path_), sp_cap_, rules_, path_key_, track_opts(),
-        transport_.song_length_ms(), path_to_draw(ghost_));
+        transport_.song_length_ms(), path_to_draw(ghost_), open_key_.fills);
     scene_job_->start();
 }
 

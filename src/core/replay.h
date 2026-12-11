@@ -112,11 +112,16 @@ struct ReplayScore {
     int64_t solo = 0;
     int64_t accent = 0;
     int64_t ghost = 0;
+    // Path::base_unpaid: what passed-over fills took off notes, accent and
+    // ghost (LineShares::in_base of each one's ChordScoreRow::fill_note_loss
+    // that was charged). Not part of total(), which lost those points.
+    int64_t base_unpaid = 0;
 
     int64_t total() const { return score_total(notes, combo, sp, solo, accent, ghost); }
     // The chart's base score from these categories, by the sum
-    // Path::chart_base_score uses (base_score_total, core/model.h).
-    int64_t chart_base_score() const { return base_score_total(notes, ghost, accent); }
+    // Path::chart_base_score uses (base_score_total, core/model.h), plus
+    // base_unpaid, as Path::chart_base_score adds it.
+    int64_t chart_base_score() const { return base_score_total(notes, ghost, accent) + base_unpaid; }
     void add(const ReplayScore& o) {
         notes += o.notes;
         combo += o.combo;
@@ -124,10 +129,12 @@ struct ReplayScore {
         solo += o.solo;
         accent += o.accent;
         ghost += o.ghost;
+        base_unpaid += o.base_unpaid;
     }
     bool operator==(const ReplayScore& o) const {
         return notes == o.notes && combo == o.combo && sp == o.sp &&
-               solo == o.solo && accent == o.accent && ghost == o.ghost;
+               solo == o.solo && accent == o.accent && ghost == o.ghost &&
+               base_unpaid == o.base_unpaid;
     }
 };
 
@@ -157,8 +164,10 @@ struct ReplayNote {
     // to_multiplier (core/timing.h).
     int multiplier = 1;
     // What this note's ghost or accent earned, multiplier included
-    // (CategoryScores::dynamics_bonus); 0 for a plain note. A mis-hit dynamic
-    // note pays sp_points minus this.
+    // (CategoryScores::dynamics_bonus); 0 for a plain note, and 0 for the
+    // activation note of a fill the path passed over when that note paid
+    // plain (replay_path's passed_fill_ticks). A mis-hit dynamic note pays
+    // sp_points minus this.
     int dynamics_bonus = 0;
     // Ghost, accent or neither, copied from ChordNote::dynamictype.
     NoteDynamicType dynamic = NoteDynamicType::Normal;
@@ -277,9 +286,23 @@ struct ReplayOptions {
 // One pass over the chords. Only the windows that can still pay the current
 // chord are checked (replay.cpp explains why a window that leaves can never
 // pay again), so many activations cost little more than a few.
+//
+// `passed_fill_ticks` are the fills the path passed over (passed_fill_ticks
+// below, for a stored path), and `fill_rule` is the game version the path is
+// priced under. When passed_fill_note_pays_plain (core/scoring.h) says so for
+// `fill_rule`, each listed fill's chord loses its row's fill_note_loss, and
+// its activation note reports a dynamics_bonus of 0. Throws
+// std::invalid_argument for a listed tick that is not a fill chord's.
 ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
                          const core::Rules& rules = core::default_rules(),
-                         const ReplayOptions& options = {});
+                         const ReplayOptions& options = {},
+                         const std::vector<int64_t>& passed_fill_ticks = {},
+                         FillDeadlineRule fill_rule = FillDeadlineRule::Ch11);
+
+// Every fill `path` passed over: each activation's skipped_fill_ticks in
+// walk order, then its trailing_skipped_fill_ticks. The one list replay_path
+// is handed for a stored path.
+std::vector<int64_t> passed_fill_ticks(const Path& path);
 
 // The six score categories off a stored Path, in ReplayScore's shape, so a
 // caller can compare it against a ReplayResult::final with operator==
@@ -318,11 +341,14 @@ struct PathReplay {
     bool faithful() const { return all_windows() && totals_match(); }
 };
 
-// Replay `path` through its own windows. Replays even when some activation
-// yields no window, so a caller can report what did not match.
+// Replay `path` through its own windows and its own passed-over fills
+// (passed_fill_ticks), under `fill_rule`: the game version the path was
+// analysed under. Replays even when some activation yields no window, so a
+// caller can report what did not match.
 PathReplay replay_stored_path(const Song& song, const Path& path,
                               const core::Rules& rules = core::default_rules(),
-                              const ReplayOptions& options = {});
+                              const ReplayOptions& options = {},
+                              FillDeadlineRule fill_rule = FillDeadlineRule::Ch11);
 
 // The windows a hand-typed window list may have priced too high, one
 // plain-English line each.
@@ -341,8 +367,8 @@ PathReplay replay_stored_path(const Song& song, const Path& path,
 // the same windows replayed with this one squeezed out on that chord, under
 // `rules`. That is the chord's own sqout_reduction under `rules.sqout_rule`
 // plus the full doubling of every later chord the window paid, since Star
-// Power ends before the squeezed-out chord. `rules` must be the rules
-// `result` was replayed under.
+// Power ends before the squeezed-out chord. `rules`, `passed_fill_ticks` and
+// `fill_rule` must be what `result` was replayed under.
 //
 // It warns only when the window paid that chord (`result` must be the replay
 // of these same windows): a chord past the leeway after D was never doubled,
@@ -350,7 +376,9 @@ PathReplay replay_stored_path(const Song& song, const Path& path,
 // squeeze-out offset or chord is settled and is never reported.
 std::vector<std::string> ambiguous_window_warnings(
     const Song& song, const ReplayResult& result,
-    const std::vector<ReplayWindow>& windows, const core::Rules& rules);
+    const std::vector<ReplayWindow>& windows, const core::Rules& rules,
+    const std::vector<int64_t>& passed_fill_ticks = {},
+    FillDeadlineRule fill_rule = FillDeadlineRule::Ch11);
 
 // Not offered: a simulated SP meter and skip count. A straightforward
 // simulation (one bar per phrase completed outside Star Power, capped at 4,

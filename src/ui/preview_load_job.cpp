@@ -53,10 +53,11 @@ struct SceneAndHighway {
 SceneAndHighway build_scene_and_highway(const Song& song, const Path* path, int sp_cap,
                                         const core::Rules& rules,
                                         std::optional<double> song_length_ms, bool pro,
-                                        const Path* ghost,
+                                        const Path* ghost, FillDeadlineRule fills,
                                         const std::function<void()>& after_scene) {
     SceneAndHighway built;
-    built.scene = app::build_preview_scene(song, path, sp_cap, rules, song_length_ms, ghost);
+    built.scene =
+        app::build_preview_scene(song, path, sp_cap, rules, song_length_ms, ghost, fills);
     after_scene();
     built.track_opts = track_options(pro);
     built.track_state = render::build_track_state(built.scene, built.track_opts);
@@ -201,7 +202,7 @@ void PreviewLoadJob::run() {
         // unanalyzed one is (drawn_path).
         SceneAndHighway built = build_scene_and_highway(
             ps.song, drawn_path(in_.path, chart_changed), in_.sp_cap, in_.rules, song_length_ms,
-            in_.reading.prodrums, drawn_path(in_.ghost, chart_changed), [this] {
+            in_.reading.prodrums, drawn_path(in_.ghost, chart_changed), in_.fills, [this] {
                 scene_done_.store(true);
                 throw_if_cancelled();
             });
@@ -299,7 +300,7 @@ void PreviewNotesJob::run() {
         SceneAndHighway built = build_scene_and_highway(
             notes.ps.song, in_.path ? &*in_.path : nullptr, in_.sp_cap, in_.rules,
             notes.song_length_ms, in_.reading.prodrums, in_.ghost ? &*in_.ghost : nullptr,
-            [this] { throw_if_cancelled(); });
+            in_.fills, [this] { throw_if_cancelled(); });
         result_ = Result{std::move(built.scene), notes.song_length_ms, std::move(notes.ps.song),
                          std::move(built.track_state), built.track_opts};
         return true;
@@ -341,7 +342,7 @@ PreviewSceneJob::PreviewSceneJob(std::shared_ptr<const Song> song,
                                  std::optional<Path> path, int sp_cap, core::Rules rules,
                                  std::string key, render::TrackStateOptions track_opts,
                                  std::optional<double> song_length_ms,
-                                 std::optional<Path> ghost)
+                                 std::optional<Path> ghost, FillDeadlineRule fills)
     : song_(std::move(song)),
       base_(std::move(base)),
       path_(std::move(path)),
@@ -350,7 +351,8 @@ PreviewSceneJob::PreviewSceneJob(std::shared_ptr<const Song> song,
       key_(std::move(key)),
       track_opts_(track_opts),
       song_length_ms_(song_length_ms),
-      ghost_(std::move(ghost)) {}
+      ghost_(std::move(ghost)),
+      fill_rule_(fills) {}
 
 void PreviewSceneJob::start() { spawn([this] { run(); }); }
 
@@ -369,7 +371,7 @@ void PreviewSceneJob::run() {
         // thread is only a move.
         app::PreviewScene scene =
             app::apply_preview_overlay(base->scene, *song_, path_ ? &*path_ : nullptr, sp_cap_,
-                                       rules_, ghost_ ? &*ghost_ : nullptr);
+                                       rules_, ghost_ ? &*ghost_ : nullptr, fill_rule_);
         throw_if_cancelled();
         render::TrackState track_state = base->track_state;
         render::rebuild_overlay_fields(track_state, scene);
