@@ -2,7 +2,7 @@
 
 This page covers note values, the multiplier and combo, accents and ghosts, the solo bonus, star cutoffs and the score breakdown.
 It describes build 1.1 (v1.1.0.6142).
-Last write-back: 2026-11-26.
+Last write-back: 2026-12-11.
 
 The run files named below are of three kinds. The three bot runs of 2026-10-28 are in C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-10-28\l1\bot\ (outside the repo): Window Map, and Trippin SP Spike on Drums and on ProDrums. "Run 1" is the key-press auto-player run on Trippin SP Spike, `run1_cal0_scorestats.json` under tools/ch_probe/experiments/results/overlay-spike/. The virtual kit runs of 2026-11-06 to 2026-11-08 each have a folder under C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\<date>\, named by its run (such as ls-o3-run1), holding the run's scorestats file. With the bot files that makes 16 scorestats files under that folder. Engine fields belong to the base engine class #8288; the drum engine is #8255. `ghidra_decompile_all.txt` is Ghidra's full decompile of build 6142, which `code/README.md` describes; it is not in the repo.
 
@@ -211,6 +211,16 @@ Game code (6142): RVA `0x20DE770` lines 107 to 117; callee RVA `0x20F5FF0`
 Hydra: no owner
 Ruling: none needed: no score effect
 Found: 2026-10-30, session b02ab3e6 (the reference build)
+
+### SC-43 A passed-over fill's accent or ghost never pays double in 1.1, and can in 1.0
+
+Rule: A fill passed over while Star Power can activate sends its last note through the drums hit handler without the activation, both when a press on another pad takes it (page 5, SP-20) and when it is missed (page 4, FL-31). In 1.1 that handler reads the note's own pad's velocity from the current input read, which is -1 for a pad not pressed, so an accent or ghost there is never marked and pays its plain value. In 1.0 the handler reads the velocity stored at the last press of that pad (SC-13), so the note is marked, and pays double, when that last press was at accent or ghost strength.
+Label: Proven in the game's code
+Evidence: 1.1: SP-20's press handler `docs/audit/drum-lanes/play/f20deaa0.asm` lines 163 to 200 and FL-31's miss handler grant both reach slot 11, the hit handler `0x20DE770`, whose lines 29 to 61 pick the byte by the note's own pad (`code/6142/note_hit_dynamics_20DE770.asm`); `code/6142/lane_velocity_337E10.md` gives -1 to a pad not pressed in that read. Live: the 2026-11-29 Hail The Sun run in SC-13's evidence lost one passed-over fill's accent, 260 points. 1.0: `code/4045/skip_dynamics.cs` lines 3 to 9 (the miss branch), 66 to 76 (the other-pad hit) and 83 to 94 (the score doubles on the mark), explained in `code/4045/skip_dynamics.md`; the stored velocity is `code/4045/lane_velocity.cs`. That the 1.0 bool gating both paths means "Star Power can activate" is read from its use beside the activation call, not from its setter.
+Game code (6142): the press handler, RVA `0x20DEAA0`; the miss handler, RVA `0x20DCAD0`; the hit handler, RVA `0x20DE770`; listings as above.
+Hydra: `category_scores` in src/core/scoring.cpp pays every accent and ghost as performed under both fill rules (`FillDeadlineRule` in src/core/song.h), so it pays this note double in 1.1 too.
+Ruling: none filed. On 2026-12-11 (session 0a6e5b4f) the user asked that "the scoring should reflect that depending on whetehr the 1,0 setting is on"; the change is being planned.
+Found: 2026-11-29, session e389ad0a (1.1, and 1.0's stored velocity); 2026-12-11, session 0a6e5b4f (1.0's skip paths and score method).
 
 ### SC-18 A ghost kick pays double
 
