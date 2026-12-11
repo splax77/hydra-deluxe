@@ -7,7 +7,6 @@
 
 #include "core/backend_value.h"
 #include "core/note_window.h"  // chord_times, the same-pad pay's chord list
-#include "core/pad_order.h"    // same_pad
 #include "core/scoring.h"
 #include "core/sqout_chord.h"
 #include "core/squeeze_rating.h"
@@ -180,6 +179,7 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
                 throw std::logic_error("replay: the chord at tick " + std::to_string(row.tick) +
                                        " has a different note count in the chord-score table");
             row.notes.reserve(ordering.size());
+            const size_t plain_place = unpaid_fill ? activation_place(ts.chord) : 0;
             for (size_t k = 0; k < ordering.size(); ++k) {
                 const CategoryScores& own = table.notes[sg.note_begin + k];
                 ReplayNote note;
@@ -188,10 +188,8 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
                 note.sp_points = own.sp;
                 note.multiplier = own.multiplier;
                 // The activation note of a fill priced plain earned no bonus,
-                // so it agrees with the row's points. A chord holds one note
-                // per pad, so the pad names the note.
-                const bool paid_plain =
-                    unpaid_fill && same_pad(ordering[k], ts.chord.activation_note());
+                // so it agrees with the row's points (activation_place names it).
+                const bool paid_plain = unpaid_fill && k == plain_place;
                 note.dynamics_bonus = paid_plain ? 0 : own.dynamics_bonus;
                 note.dynamic = ordering[k].dynamictype;
                 row.notes.push_back(note);

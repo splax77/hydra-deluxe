@@ -12,6 +12,7 @@
 
 #include "doctest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -137,8 +138,8 @@ TEST_CASE("replay reproduces the engine's score for every corpus path") {
                     for (const int64_t t : passed_fill_ticks(p))
                         for (const ReplayChord& row : pr.result.chords)
                             if (row.tick == t && row.in_sp)
-                            return ": passed-over fill at tick " + std::to_string(t) +
-                                   " is paid by Star Power";
+                                return ": passed-over fill at tick " + std::to_string(t) +
+                                       " is paid by Star Power";
                 // Pr6c: the replay's base score is the path's.
                 if (pr.result.final.chart_base_score() != p.chart_base_score())
                     return ": replay base score " +
@@ -2156,16 +2157,11 @@ const ReplayChord* fill_a_row(const ReplayResult& r) {
     return nullptr;
 }
 
-// The place of fill A's activation note (Chord::activation_note) in its
-// chord's base-sorted note list, the order replay rows list notes in.
+// The place of fill A's activation note in its chord's base-sorted note list,
+// the order replay rows list notes in (activation_place, core/scoring.h).
 size_t fill_a_note_place(const Song& song) {
-    for (const SongTimestamp& ts : song.sequence) {
-        if (ts.timecode.ticks() != pf::kFillA) continue;
-        const NoteColor flagged = ts.chord.activation_note().colortype;
-        const Chord::NoteList ordering = ts.chord.note_list(true);
-        for (size_t k = 0; k < ordering.size(); ++k)
-            if (ordering[k].colortype == flagged) return k;
-    }
+    for (const SongTimestamp& ts : song.sequence)
+        if (ts.timecode.ticks() == pf::kFillA) return activation_place(ts.chord);
     FAIL("fill A's activation note is not in the chart");
     return 0;
 }

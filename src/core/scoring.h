@@ -181,6 +181,12 @@ ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
 // strength, as it does for every ghost and accent.
 bool passed_fill_note_pays_plain(FillDeadlineRule rule);
 
+// The place of `chord`'s activation note (Chord::activation_note) in its
+// Chord::note_list(true), the order category_scores lists per-note scores in.
+// The one answer to which note of a chord is its activation note; throws
+// std::logic_error if the note is not in the list.
+size_t activation_place(const Chord& chord);
+
 // The Star Power points of the notes at `places` in a chord's per-note list
 // (category_scores' per_note): the sum of their CategoryScores::sp. Throws
 // std::out_of_range for a place past the list.

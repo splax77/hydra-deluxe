@@ -105,9 +105,9 @@ void usage() {
         "  hydra_replay score --chart <file> [--acts \"actTick:deactTick[:sqoutMs],...\"]\n"
         "                     [--path <dump-or-target.json>] [--index N]\n"
         "                     [--out <json>] [--pretty] [--prodrums 0|1] [--bass2x 0|1]\n"
-        "                     [--difficulty expert|hard|medium|easy]\n"
+        "                     [--difficulty expert|hard|medium|easy] [--legacy-fills]\n"
         "                     [--speed N] [--safe-paths]\n"
-        "  hydra_replay dump  --chart <file> [--cap N] [--efill N]\n"
+        "  hydra_replay dump --chart <file> [--cap N] [--efill N]\n"
         "                     [--ms N|off] [--depth-mode scores|points] [--depth N]\n"
         "                     [--out <json>] [--pretty] [--legacy-fills]\n"
         "                     [--speed N] [--safe-paths]\n"
@@ -118,7 +118,7 @@ void usage() {
         "                     [--out <json>] [--pretty] [--prodrums 0|1] [--bass2x 0|1]\n"
         "                     [--difficulty expert|hard|medium|easy] [--legacy-fills]\n"
         "                     [--speed N] [--safe-paths]\n"
-        "  hydra_replay selfcheck [--chart <file>] [--verbose]\n"
+        "  hydra_replay selfcheck [--chart <file>] [--legacy-fills] [--verbose]\n"
         "%s\n"
         "%s\n"
         "Omitting both --acts and --path scores the chart with no Star Power\n"
@@ -696,11 +696,13 @@ struct Tally {
 
 bool g_verbose = false;
 
-void check_chart(const std::string& path, const core::Rules& rules, Tally* tally) {
+void check_chart(const std::string& path, const core::Rules& rules, bool legacy_fills,
+                 Tally* tally) {
     // The GUI's defaults, straight from app::Settings, under the rules this
-    // run loaded.
+    // run loaded and the fill rule --legacy-fills names.
     app::Settings defaults;
     defaults.rules = rules;
+    defaults.legacy_fills = legacy_fills;
     const app::AnalysisSettings cfg = defaults.to_analysis_settings();
 
     std::optional<Song> song_opt;
@@ -824,9 +826,10 @@ void check_chart(const std::string& path, const core::Rules& rules, Tally* tally
 int cmd_selfcheck(const Args& a) {
     Tally tally;
     if (!a.chart.empty()) {
-        check_chart(a.chart, a.rules, &tally);
+        check_chart(a.chart, a.rules, a.legacy_fills, &tally);
     } else {
-        for (const std::string& p : corpus::chart_paths()) check_chart(p, a.rules, &tally);
+        for (const std::string& p : corpus::chart_paths())
+            check_chart(p, a.rules, a.legacy_fills, &tally);
     }
     std::printf(
         "\nselfcheck: %d chart(s), %d path(s) — PASS %d, FAIL %d (%d chart(s) "
