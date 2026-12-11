@@ -538,8 +538,9 @@ void walk_folders(const std::vector<std::string>& rootfolders, const ScanCallbac
 
     // The serial walk, over the listings. Its own visited set decides which
     // parent walks a folder, and so which root the folder belongs to (the
-    // root its charts' rootfolder is relative to), so even roots that reach one folder twice replay
-    // exactly. Which thread listed the folder first plays no part.
+    // root its charts' rootfolder is relative to), so even roots that reach
+    // one folder twice replay exactly. Which thread listed the folder first
+    // plays no part.
     std::unordered_set<std::string> walked(rootfolders.begin(), rootfolders.end());
     std::vector<std::pair<size_t, std::string>> stack;  // a node and the root it was reached from
     for (const size_t idx : roots) stack.emplace_back(idx, nodes[idx].dir);

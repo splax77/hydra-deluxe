@@ -75,8 +75,7 @@ struct ScanCallbacks {
 
 // Recursively searches rootfolders for chart-bearing folders: a notes file
 // (pick_notes_file says which) alongside a song.ini (find_song_ini), plus
-// every .sng and .srb file. A chart's rootfolder is its folder's parent
-// (parent_folder), relative to the root the walk reached it from.
+// every .sng and .srb file. walk_folders sets each chart's rootfolder.
 // Re-encountered folders are skipped.
 //
 // The walk lists folders on a batch_worker_count() thread pool, then hands
