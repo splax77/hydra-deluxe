@@ -674,6 +674,7 @@
 - 2026-12-06 2ceb2847 Release 3.5.1 (2026-12-06) | release, installer, review, memory | Hydra Deluxe 3.5.1 was published as the latest GitHub release, with its tag on main's tip.
 - 2026-12-09 6ffe6366 Clone Hero guitar vs drum hit window (2026-12-09) | clone-hero, timing-step, squeeze, docs | The session ended after the exact-math answer, with the guitar findings and the page 03 corrections committed on main and not pushed.
 - 2026-12-09 3154dc23 Dynamic drum hit window graphs (2026-12-09) | clone-hero, timing-step | The session ended after both graphs were drawn in chat, with no files edited and nothing committed.
+- 2026-12-11 0a8e0b16 Chaotropic entry in songs folder (2026-12-11) | library, scan, library-row, chart | The session ended with the fix merged into main as 82b4bd75f, after the whole test suite passed.
 
 ## Proposed tags
 
