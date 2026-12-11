@@ -20,9 +20,11 @@ namespace hydra {
 
 struct ChordTimes;  // core/note_window.h
 
-// Some points split over the four score lines a note is paid in: Notes,
-// Combo Bonus, Accent Notes and Ghost Notes. Star Power and the solo bonus
-// are not among them.
+// One note's points split over the four score lines category_scores books a
+// note's own pay in: Notes, Combo Bonus, Accent Notes and Ghost Notes. They
+// are four of the six lines a path totals (ReplayScore, core/replay.h, and
+// Path); Star Power and the solo bonus are booked apart. A struct of its own
+// because ReplayScore's header reads this one, so it cannot be reused here.
 struct LineShares {
     int notes = 0;
     int combo = 0;

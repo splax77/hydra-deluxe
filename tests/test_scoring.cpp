@@ -33,7 +33,7 @@ int first_x2_combo() { return first_combo_at(2); }
 
 // Adds a note in lane `color` to `chord`, with the mark `dyn`, on the cymbal
 // when `cymbal`.
-void put(hydra::Chord& chord, NoteColor color, NoteDynamicType dyn, bool cymbal = false) {
+void add_marked_note(hydra::Chord& chord, NoteColor color, NoteDynamicType dyn, bool cymbal = false) {
     ChordNote& n = chord.add_note(color);
     n.dynamictype = dyn;
     if (cymbal) n.cymbaltype = NoteCymbalType::Cymbal;
@@ -50,7 +50,7 @@ std::vector<WrittenChord> plain_lead_in(int lead_in) {
     std::vector<WrittenChord> out;
     for (int i = 0; i < lead_in; ++i) {
         WrittenChord w;
-        put(w.chord, NoteColor::Red, NoteDynamicType::Normal);
+        add_marked_note(w.chord, NoteColor::Red, NoteDynamicType::Normal);
         out.push_back(w);
     }
     return out;
@@ -149,8 +149,8 @@ TEST_CASE("scoring: a fill chord's row loss is its activation note's accent bonu
     auto fill_chart = [](NoteDynamicType blue_mark) {
         std::vector<WrittenChord> chords = plain_lead_in(first_combo_at(4));
         WrittenChord fill;
-        put(fill.chord, NoteColor::Red, NoteDynamicType::Ghost);
-        put(fill.chord, NoteColor::Blue, blue_mark, true);
+        add_marked_note(fill.chord, NoteColor::Red, NoteDynamicType::Ghost);
+        add_marked_note(fill.chord, NoteColor::Blue, blue_mark, true);
         fill.ends_fill = true;
         chords.push_back(fill);
         return write_chart(chords);
@@ -201,12 +201,12 @@ TEST_CASE("scoring: no row loss for a chord that ends no fill, or for a fill who
     // chord whose highest pad is a plain blue cymbal over a ghost red tom.
     std::vector<WrittenChord> chords = plain_lead_in(first_combo_at(2));
     WrittenChord no_fill;
-    put(no_fill.chord, NoteColor::Red, NoteDynamicType::Ghost);
-    put(no_fill.chord, NoteColor::Yellow, NoteDynamicType::Accent, true);
+    add_marked_note(no_fill.chord, NoteColor::Red, NoteDynamicType::Ghost);
+    add_marked_note(no_fill.chord, NoteColor::Yellow, NoteDynamicType::Accent, true);
     chords.push_back(no_fill);
     WrittenChord plain_top;
-    put(plain_top.chord, NoteColor::Red, NoteDynamicType::Ghost);
-    put(plain_top.chord, NoteColor::Blue, NoteDynamicType::Normal, true);
+    add_marked_note(plain_top.chord, NoteColor::Red, NoteDynamicType::Ghost);
+    add_marked_note(plain_top.chord, NoteColor::Blue, NoteDynamicType::Normal, true);
     plain_top.ends_fill = true;
     chords.push_back(plain_top);
     const Song song = write_chart(chords);
@@ -232,8 +232,8 @@ TEST_CASE("scoring: a fill whose activation note is a ghost books its loss as Gh
     // accented red tom.
     std::vector<WrittenChord> chords = plain_lead_in(first_combo_at(2));
     WrittenChord fill;
-    put(fill.chord, NoteColor::Red, NoteDynamicType::Accent);
-    put(fill.chord, NoteColor::Green, NoteDynamicType::Ghost, true);
+    add_marked_note(fill.chord, NoteColor::Red, NoteDynamicType::Accent);
+    add_marked_note(fill.chord, NoteColor::Green, NoteDynamicType::Ghost, true);
     fill.ends_fill = true;
     chords.push_back(fill);
     const Song song = write_chart(chords);
@@ -256,8 +256,8 @@ TEST_CASE("scoring: the fill-note loss is the same with and without per-note det
     // one, and a plain one over a ghost, between chords that end no fill.
     auto fill_of = [](NoteColor top, NoteDynamicType top_mark, NoteDynamicType low_mark) {
         WrittenChord w;
-        put(w.chord, NoteColor::Red, low_mark);
-        put(w.chord, top, top_mark, true);
+        add_marked_note(w.chord, NoteColor::Red, low_mark);
+        add_marked_note(w.chord, top, top_mark, true);
         w.ends_fill = true;
         return w;
     };
