@@ -442,12 +442,27 @@ int cmd_score(const Args& a, const app::Settings& s) {
     }
 
     const std::vector<ReplayWindow> windows = windows_from_args(a, song);
-    const ReplayResult r = replay_path(song, windows, s.rules);
+    // The passed-over fills come from the engine's own path through these
+    // windows, as `target` finds it (score_windows). With --legacy-fills, s
+    // prices under Clone Hero 1.0.
+    const SearchSettings cfg = s.to_analysis_settings();
+    const WindowScore scored = score_windows(song, cfg, windows);
+    if (!scored.result) {
+        // No total from a list the engine could not give.
+        std::fprintf(stderr,
+                     "no path realizes these windows: window %zu (activation tick %lld) "
+                     "fails at its %s, so the fills it passes over are unknown. Not priced.\n",
+                     scored.found.realized_prefix + 1,
+                     (long long)scored.found.failed_tick.value_or(-1),
+                     scored.found.failed_reason.c_str());
+        return 1;
+    }
+    const ReplayResult& r = *scored.result;
 
     // Say so when a window could be hiding a squeeze-out. The score is left
     // exactly as it is: only the player knows whether they squeezed.
-    const std::vector<std::string> warnings =
-        ambiguous_window_warnings(song, r, windows, s.rules);
+    const std::vector<std::string> warnings = ambiguous_window_warnings(
+        song, r, windows, s.rules, scored.passed_fills, fill_rule_for(cfg.legacy_fills));
     for (const std::string& w : warnings)
         std::fprintf(stderr, "warning: %s\n", w.c_str());
 
@@ -732,7 +747,11 @@ void check_chart(const std::string& path, const core::Rules& rules, Tally* tally
                             p->pathstring().c_str(), pin_diff.c_str());
         }
 
-        const PathReplay pr = replay_stored_path(song, *p, rules);
+        // Priced under the fill rule the path was analysed under, so its
+        // passed-over fills cost what the search charged.
+        ReplayOptions full;
+        const PathReplay pr =
+            replay_stored_path(song, *p, rules, full, fill_rule_for(cfg.legacy_fills));
         const std::vector<ReplayWindow>& windows = pr.windows;
         const ReplayResult& r = pr.result;
         const ReplayScore& want = pr.stored;
@@ -747,6 +766,11 @@ void check_chart(const std::string& path, const core::Rules& rules, Tally* tally
                 diffs += std::string(f.name) + " " + std::to_string(got) + " vs " +
                          std::to_string(wanted) + " (" + std::to_string(got - wanted) + ")";
             }
+            // Not one of the six lines, but totals_match compares it too.
+            if (r.final.base_unpaid != want.base_unpaid)
+                diffs += (diffs.empty() ? "" : ", ") + std::string("base_unpaid ") +
+                         std::to_string(r.final.base_unpaid) + " vs " +
+                         std::to_string(want.base_unpaid);
         }
         if (!pr.all_windows())
             diffs += (diffs.empty() ? "" : ", ") + std::string("only ") +
