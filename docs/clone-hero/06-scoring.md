@@ -34,7 +34,7 @@ Rule: A hit raises the score by its points times the current multiplier, and add
 Label: Proven in the game's code
 Evidence: Lines 13 and 14 compare the player kind at +0x190 with 1 and skip the whole adder. Lines 36 to 41 add points to +0xC0 and points times +0x48 to the score at +0x94. ghidra_decompile_all.txt lines 53749 to 53751 read the same. A speed term applied to the points before the adder is not ruled out; a half-speed video matched Hydra's curve point for point (card e05522d2).
 Game code (6142): RVA `0x20F6EB0`, `code/6142/add_note_score_20F6EB0.asm` lines 13 and 14 and 36 to 41; `#8288+0x94`, `#8288+0x190`
-Hydra: `category_scores` in src/core/scoring.cpp line 42, which reads no speed, so points are the same at every song speed (page 3, TM-42 and TM-44); `is_base_speed` in src/net/dmbot_client.h line 37 sets apart off-speed leaderboard scores
+Hydra: `category_scores` in src/core/scoring.cpp line 75, which reads no speed, so points are the same at every song speed (page 3, TM-42 and TM-44); `is_base_speed` in src/net/dmbot_client.h line 37 sets apart off-speed leaderboard scores
 Ruling: none needed: same rule
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
@@ -76,7 +76,7 @@ Rule: On a run with no Star Power, the game's combo_score equals Hydra's Combo c
 Label: Proven in a live run
 Evidence: Trippin SP Spike ProDrums bot: combo_score 217,455, Hydra 217,455. Window Map bot: 18,450 and 18,450. Plain Drums bot: 185,700, which is Hydra's 192,150 less the 6,450 that Hydra's plain-Drums run prices for dynamics (SC-15). Hydra's figures are the `hydra_replay score` outputs beside the bot files.
 Game code (6142): `#8288+0xC8` (the Combo share, SC-08); the writer of combo_score is not traced
-Hydra: `category_scores` in src/core/scoring.cpp line 26
+Hydra: `category_scores` in src/core/scoring.cpp line 75
 Ruling: none needed: same rule
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
@@ -86,7 +86,7 @@ Rule: Outside Star Power a hit's combo share is (multiplier minus 1) times its p
 Label: Proven in the game's code
 Evidence: Lines 45 to 50 (outside) and 62 to 73 (inside) of the adder, writing +0xC8 (combo) and +0xCC (Star Power). Hydra's split gives the same numbers for a combo multiplier c: (c minus 1) times points and c times points. So at a 4x combo inside Star Power a plain gem's Star Power share is 4 x 50 = 200 points and a cymbal's is 4 x 65 = 260 (SC-01, SC-02); the August 2026 video score work used the same two values. Run 1's whole-run sp_score 83,260 is not compared with Hydra here.
 Game code (6142): RVA `0x20F6EB0`, `code/6142/add_note_score_20F6EB0.asm` lines 45 to 50 and 62 to 73
-Hydra: `category_scores` in src/core/scoring.cpp line 26
+Hydra: `category_scores` in src/core/scoring.cpp line 75
 Ruling: none needed: same rule
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
@@ -106,7 +106,7 @@ Rule: The game scores each gem of a chord on its own. For each gem it first adds
 Label: Proven in the game's code
 Evidence: The drum hit handler is called once per gem, with that gem's note. It calls the base hit routine `0x20F63F0` at lines 122 to 125 of its listing, and only after that jumps to the scoring slot with the note and 50 points at lines 126 to 135 (`code/6142/note_hit_dynamics_20DE770.md` lines 13 and 14). The base hit routine adds one to the hit count `+0x9C` and the streak `+0x88`, then calls slot 10, the multiplier method (ghidra_decompile_all.txt lines 53399 to 53402; slot 10 is `0x20F52E0`, SC-05 and SC-06). The scoring slot, `0x20DEEC0`, tail-calls the adder (SC-02), and the adder pays the points times the multiplier at `+0x48` (`code/6142/add_note_score_20F6EB0.asm` lines 36 to 41). That the routine runs once per gem, not once per chord, is SC-06's live count: notes_hit and max_streak are 1,257 on Trippin SP Spike, its gem count, not its 857 chords. The 15-point "hit-order loss" in the report on the video The Violation FC 2x60 (YouTube id 2MqPDMH4-MY) was declared by hand to explain a residual, not detected; the report file was not kept.
 Game code (6142): the drum hit handler, RVA `0x20DE770`, `code/6142/note_hit_dynamics_20DE770.asm` lines 122 to 135; the base hit routine, RVA `0x20F63F0`, decompile lines 53399 to 53402; the multiplier method, RVA `0x20F52E0`, `code/6142/multiplier_from_streak_20F52E0.asm` lines 1 to 16; the adder, RVA `0x20F6EB0`, `code/6142/add_note_score_20F6EB0.asm` lines 36 to 41
-Hydra: `multsqueeze_gain` in src/core/scoring.cpp line 240 prices each position at the multiplier `category_scores` gives it, the same per-gem rule, and takes the cheapest-first order as the player's choice
+Hydra: `multsqueeze_gain` in src/core/scoring.cpp line 292 prices each position at the multiplier `category_scores` gives it, the same per-gem rule, and takes the cheapest-first order as the player's choice
 Ruling: card 56ac5b71: "in both cases you have to hit the kick first and cymbals are interchangeable so t doesnt matter which is hit first" (01:54 UTC; the advice wording only)
 Found: 2026-10-30, session b02ab3e6 (the reference build); the per-gem order in code, 2026-11-26, session 246b2b4c (the open-blocks code read)
 
@@ -116,7 +116,7 @@ Rule: When every gem of a chord is pressed in the same frame, the game scores th
 Label: Proven in a live run
 Evidence: LS-R1b run 1 on Mouths Like Sidewinder Missiles, 2026-11-07, `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-07\ls-r1-run1\press-1.csv` against `refine-prep\mouths-top-score.json` (record in `replies.txt` there). Chord 4 (kick, green cymbal, multiplier 1 to 2) stepped 165, green at x1 plus kick at x2, where Hydra prices 180. Chords 340, 704 and 1208 (kick, yellow cymbal, green cymbal, each an activation) stepped 1,180, yellow single plus green and kick doubled, where Hydra prices 1,440. Chord 927 (kick, green cymbal, an activation) stepped 920, both doubled, as Hydra prices. Together 795 points, the run's whole shortfall (551,975 against 552,770). The rerun, LS-R1 run 2 on the same chart (2026-11-07, `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-11-07\ls-r1-run2\scorestats-The_Fall_of_Troy_-_Mouths_Like_Sidewinder_Missiles_highfine-20261107-205346.json`), scored 552,770, equal to Hydra, closing the 795-point gap.
 Game code (6142): not looked for
-Hydra: `multsqueeze_gain` in src/core/scoring.cpp line 134 prices the order; the score file's per-gem `multiplier` and `sp_points` carry it
+Hydra: `multsqueeze_gain` in src/core/scoring.cpp line 292 prices the order; the score file's per-gem `multiplier` and `sp_points` carry it
 Ruling: none needed: card 56ac5b71 rules the player picks the order ("you have to hit the kick first"); the open point is the auto-player's press order
 Found: 2026-11-07, session f3d8ce9f; the rerun, 2026-11-08, session 77057df2 (docs-gaps search)
 
@@ -136,7 +136,7 @@ Rule: When the player presses the gems of a chord in separate frames, the game m
 Label: Unknown
 Evidence: The drum hit handler and the base hit routine score the one note they are handed (SC-10). Which note the game hands them for a given press, and when, was not read: that is the press handler, RVA `0x20DEAA0` (TM-46, `docs/audit/drum-lanes/play/f20deaa0.asm`), which was not read for this question. A read of how the press handler picks the gem for a press, or a key-press run with a chosen order (the live check on the live-checks page), would settle it.
 Game code (6142): not found: looked in the drum hit handler `0x20DE770` and the base hit routine `0x20F63F0`
-Hydra: `multsqueeze_gain` in src/core/scoring.cpp line 240 (the cheapest-first order)
+Hydra: `multsqueeze_gain` in src/core/scoring.cpp line 292 (the cheapest-first order)
 Ruling: none yet: the game's rule is not settled
 Found: 2026-11-26, session 246b2b4c (the open-blocks code read)
 
@@ -146,7 +146,7 @@ Rule: In album or setlist play the combo may carry from one song to the next, so
 Label: Unknown
 Evidence: not checked in the game: only card 2059d526 says "the album run starts with a combo over 12,000"; its video report was not opened. Public sources were searched on 2026-11-11 and say nothing either way: two web searches (one on a setlist combo or streak carrying to the next song, one on the combo resetting between setlist songs); the official wiki's "How to Play" page (wiki.clonehero.net), which covers the combo only within a song and says of setlists only that the song menu can "view setlist options"; its "Dictionary" page, which defines a full combo as every note "in a song"; and the v1.1.0.6135 release page and changelog (clonehero.net), which say nothing about setlists or the combo. Reddit was not searched, and no Reddit thread came up in the web results. The search is in `docs/audit/2026-11-08-clone-hero-unknowns/W10b.md`, "SC-11". No setlist was played. The game's dump was read on 2026-11-26, and it shows no place that holds a combo between songs, though that does not prove the combo resets. The streak lives in the engine at `+0x88` (SC-06), and the engine class #8288 has no static field or method (`dump.cs` lines 529952 to 530333). `GlobalVariables` (`dump.cs` lines 55800 to 55834) holds the setlist's `GlobalVariables.setlistIndex` and `GlobalVariables.isPlayingSetlist` but no combo, streak or score field. The player slot class #1435 (`dump.cs` lines 73337 to 73345) holds a profile, a `Player`, a profile menu, one int at `+0x28` whose name is obfuscated, and two bools. Not read: where the engine for the next song is built and whether anything copies a streak into it, and the code that reads `GlobalVariables.isPlayingSetlist`. A two-song setlist that reads the streak at the start of song 2 would settle it.
 Game code (6142): not found: looked in the fields of #8288, `GlobalVariables` and #1435 in `dump.cs`
-Hydra: `chord_score_table` in src/core/scoring.cpp line 138 (one combo counter per chart)
+Hydra: `chord_score_table` in src/core/scoring.cpp line 163 (one combo counter per chart)
 Ruling: none yet: the game's rule is not settled
 Found: 2026-10-30, session b02ab3e6 (the reference build); the public-source search 2026-11-11, session 428cf079; the dump read 2026-11-26, session 246b2b4c (the open-blocks code read)
 
@@ -250,7 +250,7 @@ Rule: Each solo is scored on its own, and the file's solo_bonus_total is the sum
 Label: Proven in a live run
 Evidence: four virtual kit runs, their scorestats files in the run folders named here. The Ladies Talk chart (`C:\Clone Hero\songs\Hydra Probe\Ladies Talk fill check\notes.mid`, MD5 9569049A5F3100D1EB759359E6EAAEF5, equal to the `checksum` in all three of its runs' files, resolution 480) has two solo markers on note 103 of PART DRUMS: ticks 5,760 to 13,440 holding 83 gems, and ticks 140,400 to 186,480 holding 497 gems, each counted from the start tick up to but not including the end tick (read with a short Python MIDI reader on 2026-11-08). LS-O3 run 1 (2026-11-07, ls-o3-run1) hit every note: 8,300 plus 49,700 is its 58,000. LS-D2d run 1 (2026-11-06, ls-d2d-run1) missed 11 notes, all in the Intro section (section_stats Intro 76 of 87, every other section full): 76 of 83 gives 6,320, and 6,320 plus 49,700 is its 56,020; h = 75 would give 6,050 and h = 77 would give 6,590, so 76 is the only fit. LS-O1 run 1 (2026-11-06, ls-o1-run1) hit 16 of the Intro's 87, so at most 16 of the first solo's 83, under half: 0 plus 49,700 is its 49,700. LS-M2 run 1 on Won't Get Fooled Again (2026-11-08, ls-m2-run1; chart `C:\Clone Hero\songs\synchotic\Sync Charts\BirdmanExe Drive\Onyxite\The Who\The Who - Won't Get Fooled Again (O)\notes.mid`, MD5 AF44D5C8D941BB33444D18E7871CDC77, equal to its file's `checksum`) has one solo of 121 gems, ticks 491,520 to 505,920, and its Drum solo section reads 121 of 121: 12,100. No press CSV was kept for LS-D2d or LS-O1, so their misses were not checked note by note. The formula was first read 2026-10-16 at the game's solo-end method, sessions 1aaf0ac4 and 5b35957b; that listing is lost and no address was recorded. The reference build looked in `SoloCounter` (TypeDefIndex 123; its methods hold only "Solo Move" and "frets"), its fields and every string literal containing "solo", and did not find the function. Public `3b49012c:hydra/hypath.py` line 65 pays 100 * timestamp.chord.count().
 Game code (6142): not found: looked in `SoloCounter` methods `0x293A30`, `0x294070`, `0x294880`, `0x2946F0`, `0x295190` and `0x2956C0`
-Hydra: `solo_bonus` in src/core/scoring.cpp line 95 with `kSoloBonusPerNote` in src/core/model.h line 147 (full solos only, since Hydra's paths hit every note)
+Hydra: `solo_bonus` in src/core/scoring.cpp line 142 with `kSoloBonusPerNote` in src/core/model.h line 179 (full solos only, since Hydra's paths hit every note)
 Ruling: D251: "Like the game"
 Found: 2026-10-16, session 5b35957b; the four runs, 2026-11-08, session 77057df2 (docs-gaps search)
 
@@ -260,7 +260,7 @@ Rule: The game counts every gem of a chord in a solo's note total, the same as H
 Label: Proven in a live run
 Evidence: the runs of SC-20, all with the DoubleKick modifier. On Ladies Talk the two solos hold 83 and 497 gems but 74 and 389 chords, and 458 of the second solo's gems are left once the 2x kick pitch (95) is dropped. LS-O3 run 1 hit every note and its solo_bonus_total is 58,000, which is 100 times the 580 gems; the chord count would give 46,300, and leaving out the 2x kick would give 54,100. On Won't Get Fooled Again the solo holds 121 gems in 78 chords, and LS-M2 run 1's solo_bonus_total is 12,100. Session 1aaf0ac4 (2026-10-16) had first written that every gem counts; a later agent in that session reported that the game merges same-tick gems (card docs/sessions/2026-10-16-1aaf0ac4.md, open threads, not confirmed). These runs settle it against the merge.
 Game code (6142): none
-Hydra: `solo_note_count` in src/core/scoring.cpp line 91
+Hydra: `solo_note_count` in src/core/scoring.cpp line 138
 Ruling: none needed: same rule
 Found: 2026-10-30, session b02ab3e6 (the reference build); the runs, 2026-11-08, session 77057df2 (docs-gaps search)
 
@@ -270,7 +270,7 @@ Rule: The game pays the solo bonus in one lump when the solo ends, so a score cu
 Label: Proven in a live run
 Evidence: the video Swim to the Moon Pro Drums FC (YouTube id OoE7PMv-ekk), 2026-08-17; its card (docs/sessions/2026-08-17-e61236dc.md) is the record. The result file was not kept.
 Game code (6142): none
-Hydra: `chord_score_table` in src/core/scoring.cpp line 99 books it per chord (the totals agree)
+Hydra: `chord_score_table` in src/core/scoring.cpp line 163 books it per chord (the totals agree)
 Ruling: none needed: a display difference only
 Found: 2026-10-30, session b02ab3e6 (the reference build)
 
@@ -384,7 +384,7 @@ Rule: The file's note_score, and the results screen's Notes line, is the plain-p
 Label: Proven in a live run
 Evidence: in every one of the 16 scorestats files under the run folder that hit every note, base_score less note_score is exactly 50 per accent or ghost hit (nine files, checked with a short Python script on 2026-11-08). For example LS-M0 run 1 (2026-11-08): 132,295 less 115,645 is 16,650, which is 50 times its 333 accent and ghost hits; LS-O3 run 1 (2026-11-07): 222,935 less 168,235 is 54,700, 50 times 1,094. The screen's side: listing lost; read 2026-10-11 at RVA `0x20F3DC0` (instructions 0x20F425C to 0x20F426F) and at 0x126FD6 and 0x127029, session 1bae448b. The session's card (docs/sessions/2026-10-12-1bae448b.md) records the finding, the Notes line as the 1x total less 50 per ghost or accent hit; the addresses come from the session's own record, which is not kept, and its listings were swept with a scratch folder. Both of those addresses lie inside the `PlayerStatsBox` method that starts at 0x126280 and ends before 0x1270D0 (its bounds from the 6142 dump's script.json, checked 2026-10-31); the dump names its class `PlayerStatsBox`. The same session read the base value 50 passed by the drum hit handler at 0x20DE96C, inside 0x20DE770 (the same record, not kept). Live: the ProDrums bot's note_score 71,370 = base_score 73,520 less 50 x 43, and equals Hydra's Notes. Run 1 (no dynamic performed) has note_score 71,235, 2,285 below base_score; that would be 43 x 50 plus 9 x 15 if 9 of the dynamic gems are cymbals, which was not checked.
 Game code (6142): RVA `0x20F3DC0` (listing lost)
-Hydra: `category_scores` in src/core/scoring.cpp line 26
+Hydra: `category_scores` in src/core/scoring.cpp line 75
 Ruling: D208: "we don't need to change anything, matching the game is correct."
 Found: 2026-10-11, session 1bae448b; the 16 files, 2026-11-08, session 77057df2 (docs-gaps search)
 
