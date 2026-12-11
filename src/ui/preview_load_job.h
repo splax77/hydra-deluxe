@@ -339,7 +339,7 @@ private:
     render::TrackStateOptions track_opts_;
     std::optional<double> song_length_ms_;
     std::optional<Path> ghost_;
-    FillDeadlineRule fills_;
+    FillDeadlineRule fill_rule_;
     std::optional<Output> output_;
 };
 

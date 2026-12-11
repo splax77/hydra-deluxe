@@ -352,7 +352,7 @@ PreviewSceneJob::PreviewSceneJob(std::shared_ptr<const Song> song,
       track_opts_(track_opts),
       song_length_ms_(song_length_ms),
       ghost_(std::move(ghost)),
-      fills_(fills) {}
+      fill_rule_(fills) {}
 
 void PreviewSceneJob::start() { spawn([this] { run(); }); }
 
@@ -371,7 +371,7 @@ void PreviewSceneJob::run() {
         // thread is only a move.
         app::PreviewScene scene =
             app::apply_preview_overlay(base->scene, *song_, path_ ? &*path_ : nullptr, sp_cap_,
-                                       rules_, ghost_ ? &*ghost_ : nullptr, fills_);
+                                       rules_, ghost_ ? &*ghost_ : nullptr, fill_rule_);
         throw_if_cancelled();
         render::TrackState track_state = base->track_state;
         render::rebuild_overlay_fields(track_state, scene);
