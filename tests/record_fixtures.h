@@ -511,10 +511,9 @@ inline void set_transfer(Activation& a, TransferScale scale) {
 //                   then shares the root's 9600 window (var_point 1).
 //   second root "0": activates at 1920 only, fewer SP points.
 // Every activation spends one bar and collects nothing, so SP ends two
-// measures (3840 ticks) after it starts. prepare_variants copies the root's
-// scores onto the variant, as loading a stored record does, so the tie is the
-// engine's rule and not typed twice. The scores are made up; only their order
-// matters.
+// measures (3840 ticks) after it starts. The variant is given the root's score
+// lines, so the two tie; prepare_variants gives it the root's shared
+// activations. The scores are made up; only their order matters.
 inline HydraRecord tied_variant_record() {
     const Song song = beat_song({}, {}, 13440);
     auto one_bar_act = [&song](int64_t tick, int skips) {
@@ -535,6 +534,8 @@ inline HydraRecord tied_variant_record() {
     Path variant;
     variant.var_point = 1;
     variant.activations = {one_bar_act(3840, 1)};
+    variant.notes_points = root.notes_points;
+    variant.score_sp = root.score_sp;
     root.variants.push_back(variant);
     root.prepare_variants();
     root.recount_tied_paths();

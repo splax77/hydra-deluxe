@@ -2,7 +2,9 @@
 // upcoming fill still spawns for, and the skipped fills each activation
 // stores under the 1.0 and 1.1 deadline rules, the e_offset it keeps for each
 // of them, and the fills a path passed over after its last activation. The deadline math itself is pinned in
-// test_fill_deadline.cpp.
+// test_fill_deadline.cpp. Last, what a path pays for passing a fill over
+// whose activation note is accented or ghosted (ScoreGraphEdge::
+// fill_note_loss), on the charts in passed_fill_charts.h.
 
 #include "doctest.h"
 
@@ -21,8 +23,10 @@
 #include "core/timing.h"
 #include "core/replay.h"
 #include "core/scoring.h"
+#include "core/stars.h"
 #include "corpus_util.h"
 #include "parse/song.h"
+#include "passed_fill_charts.h"
 #include "record_fixtures.h"
 #include "search/engine.h"
 #include "search/graph.h"
@@ -658,4 +662,136 @@ TEST_CASE("trailing fills: the path with no activation lists every fill its save
     // Both sides of the rule ran, or the test fails.
     CHECK_MESSAGE(listed > 0, "no empty corpus path lists a fill");
     CHECK_MESSAGE(unlisted > 0, "every fill of every empty corpus path is listed");
+}
+
+// ---- a passed-over fill's accent or ghost ----------------------------------
+// Charts X, Y and W (passed_fill_charts.h) differ only in the mark on fill
+// A's activation note. Each path is forced by its activations
+// (search_target), so no case depends on which path the search prefers.
+
+namespace {
+
+namespace pf = hydra::test::passed_fill;
+
+// The best path search_target finds on `song` that activates at exactly
+// `ticks`, under the 1.0 fills rule when `legacy_fills` and the 1.1 rule
+// otherwise. The search finishing at all means emit_path's check that the
+// running score equals the six lines held.
+Path pinned_path(const Song& song, std::vector<int64_t> ticks, bool legacy_fills) {
+    SearchSettings settings;
+    settings.legacy_fills = legacy_fills;
+    const TargetResult t = search_target(song, settings, activation_pins(std::move(ticks)));
+    REQUIRE(!t.paths.empty());
+    return t.paths.front();
+}
+
+// Every fill the path lists as passed over: each activation's, then the
+// trailing ones.
+std::vector<int64_t> passed_over(const Path& p) {
+    std::vector<int64_t> out;
+    for (const Activation& a : p.walk_activations())
+        out.insert(out.end(), a.skipped_fill_ticks.begin(), a.skipped_fill_ticks.end());
+    out.insert(out.end(), p.trailing_skipped_fill_ticks.begin(), p.trailing_skipped_fill_ticks.end());
+    return out;
+}
+
+bool passed_fill_a(const Path& p) {
+    const std::vector<int64_t> list = passed_over(p);
+    return std::find(list.begin(), list.end(), pf::kFillA) != list.end();
+}
+
+// What fill A's activation note's ghost or accent earns on `song`, as the
+// chord table the search reads prices it (CategoryScores::dynamics_bonus).
+int fill_a_note_bonus(const Song& song) {
+    const ChordScoreTable table =
+        chord_score_table(song, SearchSettings{}.rules.sqout_rule, ChordScoreDetail::WithNotes);
+    for (size_t i = 0; i < song.sequence.size(); ++i) {
+        const SongTimestamp& ts = song.sequence[i];
+        if (ts.timecode.ticks() != pf::kFillA) continue;
+        const NoteColor flagged = ts.chord.activation_note().colortype;
+        const Chord::NoteList ordering = ts.chord.note_list(true);
+        for (size_t k = 0; k < ordering.size(); ++k)
+            if (ordering[k].colortype == flagged)
+                return table.notes.at(table.rows[i].note_begin + k).dynamics_bonus;
+    }
+    FAIL("fill A's activation note is not in the chart");
+    return 0;
+}
+
+}  // namespace
+
+// Pr1: under 1.1 the accent on A's activation note pays plain when the path
+// passes A over, so chart X's lines match chart Y's. Chart Y's activation
+// note is plain, so nothing is charged there and its lower ghost keeps its
+// doubling: its 1.1 total equals its 1.0 total.
+TEST_CASE("passed-over fill: under 1.1, passing over an accented fill note scores as if it were plain") {
+    const Song x = pf::chart_x();
+    const Song y = pf::chart_y();
+    REQUIRE(fill_a_note_bonus(x) > 0);
+    const Path on_x = pinned_path(x, {pf::kFillB}, false);
+    const Path on_y = pinned_path(y, {pf::kFillB}, false);
+    REQUIRE(passed_fill_a(on_x));
+    REQUIRE(passed_fill_a(on_y));
+    CHECK(on_x.notes_points == on_y.notes_points);
+    CHECK(on_x.score_combo == on_y.score_combo);
+    CHECK(on_x.score_sp == on_y.score_sp);
+    CHECK(on_x.score_solo == on_y.score_solo);
+    CHECK(on_x.score_accents == on_y.score_accents);
+    CHECK(on_x.score_ghosts == on_y.score_ghosts);
+    CHECK(on_y.totalscore() == pinned_path(y, {pf::kFillB}, true).totalscore());
+}
+
+// Pr2a: under 1.0 the same note keeps its doubling.
+TEST_CASE("passed-over fill: under 1.0, passing over an accented fill note still pays its accent") {
+    const Song x = pf::chart_x();
+    const Song y = pf::chart_y();
+    const Path on_x = pinned_path(x, {pf::kFillB}, true);
+    const Path on_y = pinned_path(y, {pf::kFillB}, true);
+    REQUIRE(passed_fill_a(on_x));
+    CHECK(on_x.totalscore() - on_y.totalscore() == fill_a_note_bonus(x));
+}
+
+// Pr5a: a path that activates on A did not pass it over, so its accent pays.
+TEST_CASE("passed-over fill: under 1.1, a path that activates on the fill keeps the accent") {
+    const Path on_x = pinned_path(pf::chart_x(), {pf::kFillA}, false);
+    const Path on_y = pinned_path(pf::chart_y(), {pf::kFillA}, false);
+    REQUIRE_FALSE(passed_fill_a(on_x));
+    CHECK(on_x.score_accents - on_y.score_accents == kNoteBasePoints);
+}
+
+// Pr5b: a path that activated at fill 0 reaches A with too little Star Power
+// for A to be offered, so A was never passed over and its accent pays.
+TEST_CASE("passed-over fill: under 1.1, a fill never offered keeps the accent") {
+    const Song x = pf::chart_x();
+    const Song y = pf::chart_y();
+    const Path on_x = pinned_path(x, {pf::kFill0, pf::kFillB}, false);
+    const Path on_y = pinned_path(y, {pf::kFill0, pf::kFillB}, false);
+    REQUIRE_FALSE(passed_fill_a(on_x));
+    CHECK(on_x.totalscore() - on_y.totalscore() == fill_a_note_bonus(x));
+}
+
+// Pr6a: the base score is the chart's, whichever fills the path passed over,
+// so the star cutoffs that multiply it are too.
+TEST_CASE("passed-over fill: passing over an accented fill note leaves the base score and star cutoffs alone") {
+    const Song x = pf::chart_x();
+    for (const bool legacy_fills : {false, true}) {
+        CAPTURE(legacy_fills);
+        const Path passes = pinned_path(x, {pf::kFillB}, legacy_fills);
+        const Path takes = pinned_path(x, {pf::kFillA}, legacy_fills);
+        REQUIRE(passed_fill_a(passes));
+        REQUIRE_FALSE(passed_fill_a(takes));
+        CHECK(passes.chart_base_score() == takes.chart_base_score());
+        CHECK(star_cutoffs(passes).cutoffs == star_cutoffs(takes).cutoffs);
+    }
+}
+
+// Pr1d: a ghost on A's activation note is booked off Ghost Notes, not off
+// Accent Notes.
+TEST_CASE("passed-over fill: under 1.1, passing over a ghosted fill note takes the ghost's share") {
+    const Song w = pf::chart_w();
+    const Path passes = pinned_path(w, {pf::kFillB}, false);
+    const Path takes = pinned_path(w, {pf::kFillA}, false);
+    REQUIRE(passed_fill_a(passes));
+    CHECK(takes.score_ghosts - passes.score_ghosts == kNoteBasePoints);
+    CHECK(takes.score_accents == passes.score_accents);
 }

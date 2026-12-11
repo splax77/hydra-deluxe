@@ -20,6 +20,26 @@ namespace hydra {
 
 struct ChordTimes;  // core/note_window.h
 
+// One note's points split over the four score lines category_scores books a
+// note's own pay in: Notes, Combo Bonus, Accent Notes and Ghost Notes. They
+// are four of the six lines a path totals (ReplayScore, core/replay.h, and
+// Path); Star Power and the solo bonus are booked apart. A struct of its own
+// because ReplayScore's header reads this one, so it cannot be reused here.
+struct LineShares {
+    int notes = 0;
+    int combo = 0;
+    int accent = 0;
+    int ghost = 0;
+    int total() const { return notes + combo + accent + ghost; }
+    // The part that sits in the lines the chart base score sums
+    // (base_score_total, core/model.h).
+    int64_t in_base() const { return base_score_total(notes, ghost, accent); }
+    bool operator==(const LineShares& o) const {
+        return notes == o.notes && combo == o.combo && accent == o.accent && ghost == o.ghost;
+    }
+    bool operator!=(const LineShares& o) const { return !(*this == o); }
+};
+
 struct CategoryScores {
     int notes = 0;
     int combo = 0;
@@ -48,6 +68,10 @@ struct CategoryScores {
     // this, twice over inside Star Power. `accent` and `ghost` above hold
     // only the pad's 50, before the multiplier.
     int dynamics_bonus = 0;
+    // Per note only: dynamics_bonus split over the score lines, this note's
+    // own shares less a plain note's on the same pad at the same multiplier.
+    // All zeros for a plain note.
+    LineShares dynamics_shares;
 };
 
 // Notes are read base-sorted (Chord::notes(true)); the tie order is
@@ -103,8 +127,11 @@ struct SoloFigures {
 std::vector<SoloFigures> solo_figures(const Song& song);
 
 // One chord's points, the same on every path: category_scores at the chart's
-// running combo, plus solo_bonus. Only the doubling depends on the path, and
-// core::backend_row_value prices that from `sp` and `sqout_sp`.
+// running combo, plus solo_bonus. Two things depend on the path, and the row
+// holds the price of each. The Star Power doubling: core::backend_row_value
+// prices it from `sp` and `sqout_sp`. And whether the path passed over the
+// fill this chord ends: `fill_note_loss` is what that costs when
+// passed_fill_note_pays_plain says it costs anything.
 struct ChordScoreRow {
     int notes = 0;
     int combo = 0;
@@ -117,6 +144,11 @@ struct ChordScoreRow {
     int multiplier_after = 1;  // CategoryScores::multiplier_after
     int combo_before = 0;
     int combo_after = 0;       // CategoryScores::combo_after
+    // On a chord that ends a fill (SongTimestamp::has_activation), the
+    // dynamics_shares of its activation note (Chord::activation_note): what
+    // that note's ghost or accent earns, by score line. All zeros on every
+    // other chord, and when that note is plain. Kept at both detail levels.
+    LineShares fill_note_loss;
     // This chord's notes are ChordScoreTable::notes[note_begin, note_end);
     // an empty range when the table was built without them.
     uint32_t note_begin = 0;
@@ -139,6 +171,15 @@ struct ChordScoreTable {
 // it, so the two never walk the chart apart.
 ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
                                   ChordScoreDetail detail = ChordScoreDetail::ChordsOnly);
+
+// Whether the activation note of a fill the path passes over while Star Power
+// can activate pays its plain value under `rule`, so the path loses that
+// chord's ChordScoreRow::fill_note_loss. The one reading of that question.
+// Clone Hero 1.1 hits that note without its ghost or accent mark (SC-43 on
+// docs/clone-hero/06-scoring.md). Clone Hero 1.0 judges it by the pad's last
+// press strength, which Hydra cannot know, so there Hydra assumes the right
+// strength, as it does for every ghost and accent.
+bool passed_fill_note_pays_plain(FillDeadlineRule rule);
 
 // The Star Power points of the notes at `places` in a chord's per-note list
 // (category_scores' per_note): the sum of their CategoryScores::sp. Throws

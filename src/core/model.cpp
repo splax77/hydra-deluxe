@@ -81,10 +81,13 @@ std::string ChordNote::str(bool pro) const {
     return note_label(*this, pro) + (word.empty() ? "" : " (" + word + ")");
 }
 
+int ChordNote::plain_basescore() const {
+    return kNoteBasePoints + (is_cymbal() ? kCymbalBonusPoints : 0);
+}
+
 int ChordNote::basescore() const {
-    int points = kNoteBasePoints + (is_cymbal() ? kCymbalBonusPoints : 0);
-    if (is_dynamic()) points *= 2;
-    return points;
+    const int points = plain_basescore();
+    return is_dynamic() ? points * 2 : points;
 }
 
 // ---- Chord: code --------------------------------------------------------
@@ -671,15 +674,10 @@ void Path::prepare_variants() {
         const size_t vp = static_cast<size_t>(v.var_point.value_or(0));
         v.variant_tail.clear();
         for (size_t i = vp; i < mine.size(); ++i) v.variant_tail.push_back(mine[i]);
-        v.notes_points = notes_points;
-        v.score_combo = score_combo;
-        v.score_sp = score_sp;
-        v.score_solo = score_solo;
-        v.score_accents = score_accents;
-        v.score_ghosts = score_ghosts;
         v.notecount = notecount;
-        // trailing_bank_ticks is the variant's own: the engine stores it and
-        // the record keeps it per variant (D3, finding 89). So is
+        // The six score lines and base_unpaid are the variant's own: two tied
+        // paths can have passed over different fills (Engine::emit_variant
+        // sets them). So are trailing_bank_ticks (D3, finding 89) and
         // trailing_skipped_fill_ticks, which the engine emits beside it.
         v.prepare_variants();
     }
@@ -886,7 +884,7 @@ bool Path::is_allzero() const {
 }
 
 int64_t Path::chart_base_score() const {
-    return base_score_total(notes_points, score_ghosts, score_accents);
+    return base_score_total(notes_points, score_ghosts, score_accents) + base_unpaid;
 }
 
 double Path::avg_mult() const {

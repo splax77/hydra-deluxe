@@ -28,6 +28,11 @@ score totals and note count are not stored: `Path::prepare_variants` copies
 them from the parent on every load. Its banked bars are its own and are
 stored with it (amended 2026-10, ADR 0022).
 
+> **Note, 2026-12-11.** A tied variant's six score lines and its
+> `base_unpaid` are now the engine's own, kept per variant
+> (`Engine::emit_variant`), because two tied paths can have passed over
+> different fills. `Path::prepare_variants` no longer copies them.
+
 The two skipped-note counts are gone. Nothing ever set them to anything but
 zero, so the two warnings that read them could never show.
 
