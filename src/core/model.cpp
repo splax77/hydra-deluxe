@@ -680,6 +680,9 @@ void Path::prepare_variants() {
         v.score_solo = score_solo;
         v.score_accents = score_accents;
         v.score_ghosts = score_ghosts;
+        // Kept with the lines it belongs to, so the variant's chart base
+        // score reads the same as its leader's.
+        v.base_unpaid = base_unpaid;
         v.notecount = notecount;
         // trailing_bank_ticks is the variant's own: the engine stores it and
         // the record keeps it per variant (D3, finding 89). So is
@@ -889,7 +892,7 @@ bool Path::is_allzero() const {
 }
 
 int64_t Path::chart_base_score() const {
-    return base_score_total(notes_points, score_ghosts, score_accents);
+    return base_score_total(notes_points, score_ghosts, score_accents) + base_unpaid;
 }
 
 double Path::avg_mult() const {

@@ -306,6 +306,9 @@ struct SearchPath {
     int32_t tied_count;
     int32_t sc[kSlotCount];
     int64_t score;
+    // What the fills it passed over took off the lines the chart base score
+    // sums (charge_passed_fill). Not part of score.
+    int32_t base_unpaid;
     int64_t sp_end_time;
     // The running activation's SP-end steps so far (an index into ends_),
     // or -1. Handed to the Act at deactivation.
@@ -336,6 +339,8 @@ struct SearchPath {
 struct OutPath {
     int32_t notes_points, score_combo, score_sp, score_solo, score_accents,
         score_ghosts;
+    // Path::base_unpaid. A variant's is its leader's, as its six lines are.
+    int32_t base_unpaid;
     int32_t var_point, depth, act_begin, act_end;
     // The bars banked after the last window: out_ticks_[bank_begin, bank_end).
     int32_t bank_begin, bank_end;
@@ -1166,6 +1171,21 @@ static void add_sp_points(SearchPath& p, int32_t points) {
     p.score += points;
 }
 
+// --- a passed-over fill's note -------------------------------------------
+// The one place a path pays for a fill it passed over: the activation edge's
+// loss (ScoreGraphEdge::fill_note_loss) leaves the four lines it sits in and
+// the running score together, as emit_path's check needs. Its part in the
+// base score's lines goes to base_unpaid, which Path::chart_base_score adds
+// back.
+static void charge_passed_fill(SearchPath& p, const LineShares& loss) {
+    p.sc[kSlotNotes] -= loss.notes;
+    p.sc[kSlotCombo] -= loss.combo;
+    p.sc[kSlotAccents] -= loss.accent;
+    p.sc[kSlotGhosts] -= loss.ghost;
+    p.score -= loss.total();
+    p.base_unpaid += static_cast<int32_t>(loss.in_base());
+}
+
 // --- advance -------------------------------------------------------------
 void Engine::advance(SearchPath& p) {
     if (p.node < 0) return;
@@ -1334,6 +1354,7 @@ bool Engine::branch_activate(SearchPath& p, SearchPath* child) {
     // The fill just passed over, for the record: the Preview lights it. Its
     // e_offset is kept beside it (Activation::skipped_fill_e_offsets).
     p.skip_tail = push_fill(p.skip_tail, n.tick, e_offset);
+    charge_passed_fill(p, eo->fill_note_loss);
 
     if (!has_value(p.skipped_e_offset)) p.skipped_e_offset = e_offset;
 
@@ -2160,6 +2181,7 @@ void Engine::emit_path(const SearchPath& p) {
     op.score_solo = p.sc[kSlotSolo];
     op.score_accents = p.sc[kSlotAccents];
     op.score_ghosts = p.sc[kSlotGhosts];
+    op.base_unpaid = p.base_unpaid;
     op.var_point = -1;
     op.depth = 0;
     op.tied_count = p.tied_count;
@@ -2349,6 +2371,7 @@ std::vector<Path> rebuild(const ScoreGraph& graph, const Enum& en,
         path.score_solo = op.score_solo;
         path.score_accents = op.score_accents;
         path.score_ghosts = op.score_ghosts;
+        path.base_unpaid = op.base_unpaid;
         // Every path covers the whole chart, so its note total is the
         // chart's (ScoreGraph::note_count).
         path.notecount = note_count;

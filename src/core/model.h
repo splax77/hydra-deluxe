@@ -947,6 +947,11 @@ struct Path {
     int64_t score_solo = 0;
     int64_t score_accents = 0;
     int64_t score_ghosts = 0;
+    // What the fills the path passed over took off notes_points,
+    // score_accents and score_ghosts: the base-score part of each one's
+    // ChordScoreRow::fill_note_loss that the search charged. Not part of
+    // totalscore, which lost those points; chart_base_score adds it back.
+    int64_t base_unpaid = 0;
 
     std::vector<Path> variants;
     int tied_count = 1;
@@ -989,7 +994,8 @@ struct Path {
     // The chart's base score: every note at 1x with no Star Power (each
     // note's value is ChordNote::basescore). Clone Hero divides by
     // this for the average multiplier and multiplies it for star cutoffs.
-    // Every path hits every note, so it is the same on every path.
+    // Every path hits every note, so it is the same on every path: the lines
+    // base_score_total sums, plus base_unpaid.
     int64_t chart_base_score() const;
 
     // Average multiplier: the score without solo bonuses divided by the base
