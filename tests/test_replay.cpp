@@ -42,6 +42,8 @@
 #include "core/model.h"  // within_squeeze_window, the horizon the warning uses
 #include "search/pather.h"
 #include "song_digest.h"  // loading_chart_count, the load the digest counts with
+#include "app/preview_view.h"  // build_preview_scene, the Preview's score box
+#include "passed_fill_charts.h"
 #include "store/record_store.h"
 
 using namespace hydra;
@@ -120,10 +122,28 @@ TEST_CASE("replay reproduces the engine's score for every corpus path") {
     for (const Case& c : cases) {
         CAPTURE(c.name);
         const app::AnalysisSettings cfg = c.settings.to_analysis_settings();
+        const FillDeadlineRule rule = fill_rule_for(cfg.legacy_fills);
         const CorpusPathRun run = check_every_corpus_path(
-            cfg, [](const Song& song, const Path& p) -> std::string {
-                const PathReplay pr = replay_stored_path(song, p);
+            cfg, [rule](const Song& song, const Path& p) -> std::string {
+                // Priced under the rule the path was analysed under, with
+                // its own passed-over fills; every tied variant is walked too.
+                ReplayOptions full;
+                const PathReplay pr = replay_stored_path(song, p, core::default_rules(), full, rule);
                 REQUIRE(pr.all_windows());
+                // P22: a passed-over fill's chord is never paid by a Star
+                // Power window, so the loss it pays plain is never a doubled
+                // one. A hit names the chart (in first_diff) and the tick.
+                if (passed_fill_note_pays_plain(rule))
+                    for (const int64_t t : passed_fill_ticks(p))
+                        for (const ReplayChord& row : pr.result.chords)
+                            if (row.tick == t && row.in_sp)
+                            return ": passed-over fill at tick " + std::to_string(t) +
+                                   " is paid by Star Power";
+                // Pr6c: the replay's base score is the path's.
+                if (pr.result.final.chart_base_score() != p.chart_base_score())
+                    return ": replay base score " +
+                           std::to_string(pr.result.final.chart_base_score()) + " vs stored " +
+                           std::to_string(p.chart_base_score());
                 if (pr.totals_match()) return "";
                 return ": replay " + std::to_string(pr.result.final.total()) + " vs stored " +
                        std::to_string(p.totalscore());
@@ -2101,4 +2121,157 @@ TEST_CASE("replay: scores_only leaves chord_code and notes empty and every score
           digest::loading_chart_count(corpus::chart_paths(), cfg));
     INFO("first difference: " << run.first_diff);
     CHECK(run.mismatches == 0);
+}
+
+// ---- a passed-over fill's accent or ghost ----------------------------------
+// Charts X and Y (passed_fill_charts.h) differ only in the accent on fill A's
+// activation note. Paths are forced by their activations (search_target):
+// activating at fill B passes A over, activating at A takes it.
+
+namespace {
+
+namespace pf = hydra::test::passed_fill;
+
+SearchSettings pf_settings(bool legacy_fills) {
+    SearchSettings settings;
+    settings.legacy_fills = legacy_fills;
+    return settings;
+}
+
+Path pf_pinned(const Song& song, std::vector<int64_t> ticks, bool legacy_fills) {
+    const TargetResult t =
+        search_target(song, pf_settings(legacy_fills), activation_pins(std::move(ticks)));
+    REQUIRE(!t.paths.empty());
+    return t.paths.front();
+}
+
+bool lists_fill_a(const std::vector<int64_t>& list) {
+    return std::find(list.begin(), list.end(), pf::kFillA) != list.end();
+}
+
+// Fill A's chord row in a replay, or nullptr.
+const ReplayChord* fill_a_row(const ReplayResult& r) {
+    for (const ReplayChord& c : r.chords)
+        if (c.tick == pf::kFillA) return &c;
+    return nullptr;
+}
+
+// The place of fill A's activation note (Chord::activation_note) in its
+// chord's base-sorted note list, the order replay rows list notes in.
+size_t fill_a_note_place(const Song& song) {
+    for (const SongTimestamp& ts : song.sequence) {
+        if (ts.timecode.ticks() != pf::kFillA) continue;
+        const NoteColor flagged = ts.chord.activation_note().colortype;
+        const Chord::NoteList ordering = ts.chord.note_list(true);
+        for (size_t k = 0; k < ordering.size(); ++k)
+            if (ordering[k].colortype == flagged) return k;
+    }
+    FAIL("fill A's activation note is not in the chart");
+    return 0;
+}
+
+}  // namespace
+
+// Pr3c and Pr6c: the replay of each path through its own passed-over fills,
+// under the rule it was found under, gives the search's six lines and base
+// score, on both charts and under both rules.
+TEST_CASE("passed-over fill: a stored path replays faithfully under the rule it was found under") {
+    for (const bool accented : {true, false}) {
+        const Song song = accented ? pf::chart_x() : pf::chart_y();
+        for (const bool legacy_fills : {false, true}) {
+            for (const int64_t act : {pf::kFillB, pf::kFillA}) {
+                CAPTURE(accented);
+                CAPTURE(legacy_fills);
+                CAPTURE(act);
+                const Path p = pf_pinned(song, {act}, legacy_fills);
+                REQUIRE(lists_fill_a(passed_fill_ticks(p)) == (act == pf::kFillB));
+                const PathReplay pr = replay_stored_path(song, p, pf_settings(legacy_fills).rules,
+                                                         {}, fill_rule_for(legacy_fills));
+                CHECK(pr.faithful());
+                CHECK(pr.result.final.chart_base_score() == p.chart_base_score());
+            }
+        }
+    }
+}
+
+// Pr1b: under 1.1 fill A's row on chart X pays what chart Y's does when the
+// path passed A over, and the activation note claims no bonus. Under 1.0 the
+// note keeps the table's bonus.
+TEST_CASE("passed-over fill: the replay row of a passed-over accented fill pays it plain under 1.1 only") {
+    const Song x = pf::chart_x();
+    const Song y = pf::chart_y();
+    const size_t place = fill_a_note_place(x);
+
+    const ReplayResult on_x =
+        replay_stored_path(x, pf_pinned(x, {pf::kFillB}, false), pf_settings(false).rules, {},
+                           FillDeadlineRule::Ch11).result;
+    const ReplayResult on_y =
+        replay_stored_path(y, pf_pinned(y, {pf::kFillB}, false), pf_settings(false).rules, {},
+                           FillDeadlineRule::Ch11).result;
+    const ReplayChord* row_x = fill_a_row(on_x);
+    const ReplayChord* row_y = fill_a_row(on_y);
+    REQUIRE(row_x != nullptr);
+    REQUIRE(row_y != nullptr);
+    for (const ReplayScoreField& f : kReplayScoreFields) {
+        CAPTURE(f.name);
+        CHECK(row_x->points.*(f.member) == row_y->points.*(f.member));
+    }
+    REQUIRE(place < row_x->notes.size());
+    CHECK(row_x->notes[place].dynamics_bonus == 0);
+
+    const ChordScoreTable table =
+        chord_score_table(x, pf_settings(true).rules.sqout_rule, ChordScoreDetail::WithNotes);
+    const ReplayResult legacy =
+        replay_stored_path(x, pf_pinned(x, {pf::kFillB}, true), pf_settings(true).rules, {},
+                           FillDeadlineRule::Ch10).result;
+    const ReplayChord* row_legacy = fill_a_row(legacy);
+    REQUIRE(row_legacy != nullptr);
+    const int bonus = table.notes.at(table.rows.at(static_cast<size_t>(row_legacy->index))
+                                         .note_begin + place).dynamics_bonus;
+    CHECK(bonus > 0);
+    REQUIRE(place < row_legacy->notes.size());
+    CHECK(row_legacy->notes[place].dynamics_bonus == bonus);
+}
+
+// O16: hydra_replay score prices a typed or dumped window list through
+// score_windows. Under 1.1 it takes the passed-over list from the engine's
+// own path through the same windows, so the total is that path's. Under 1.0
+// no list is needed, and the windows price as a plain replay of them does.
+TEST_CASE("passed-over fill: hydra_replay score takes a window list's passed-over fills from the engine") {
+    const Song x = pf::chart_x();
+
+    const Path passes = pf_pinned(x, {pf::kFillB}, false);
+    const std::vector<ReplayWindow> windows = windows_for_path(passes);
+    const WindowScore scored = score_windows(x, pf_settings(false), windows);
+    REQUIRE(scored.result.has_value());
+    CHECK(lists_fill_a(scored.passed_fills));
+    CHECK(scored.result->final.total() == passes.totalscore());
+
+    const Path legacy = pf_pinned(x, {pf::kFillB}, true);
+    const std::vector<ReplayWindow> legacy_windows = windows_for_path(legacy);
+    const WindowScore legacy_scored = score_windows(x, pf_settings(true), legacy_windows);
+    REQUIRE(legacy_scored.result.has_value());
+    CHECK(legacy_scored.passed_fills.empty());
+    CHECK(legacy_scored.result->final ==
+          replay_path(x, legacy_windows, pf_settings(true).rules).final);
+    CHECK(legacy_scored.result->final.total() == legacy.totalscore());
+}
+
+// The Preview's score box prices a 1.0 result under 1.0. Priced under the
+// 1.1 default instead, the path's passed-over accent would cost points the
+// search never charged, the totals would differ and the box would read
+// Unavailable, which is what the second check shows.
+TEST_CASE("passed-over fill: the Preview's score box prices a 1.0 result under 1.0") {
+    const Song x = pf::chart_x();
+    const Path legacy = pf_pinned(x, {pf::kFillB}, true);
+    REQUIRE(lists_fill_a(passed_fill_ticks(legacy)));
+    const core::Rules& rules = pf_settings(true).rules;
+
+    CHECK(replay_stored_path(x, legacy, rules, {}, FillDeadlineRule::Ch10).faithful());
+    const app::PreviewScene scene = app::build_preview_scene(
+        x, &legacy, kCloneHeroSpCap, rules, std::nullopt, nullptr, FillDeadlineRule::Ch10);
+    CHECK(scene.score.state == app::PreviewScore::State::Ready);
+    const app::PreviewScene wrong = app::build_preview_scene(
+        x, &legacy, kCloneHeroSpCap, rules, std::nullopt, nullptr, FillDeadlineRule::Ch11);
+    CHECK(wrong.score.state == app::PreviewScore::State::Unavailable);
 }
