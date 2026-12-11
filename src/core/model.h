@@ -206,7 +206,13 @@ struct ChordNote {
     // The note's name (note_label, in the words of the Pro Drums setting
     // `pro`), then a ghost or accent in parentheses.
     std::string str(bool pro = true) const;
+    // What the note is worth at 1x: plain_basescore, doubled for a ghost or
+    // accent.
     int basescore() const;
+    // What the note is worth at 1x with no ghost or accent mark on it: the
+    // price basescore doubles, and the one category_scores prices an unmarked
+    // copy of the note at.
+    int plain_basescore() const;
     bool is_dynamic() const { return dynamictype != NoteDynamicType::Normal; }
     bool is_accent() const { return dynamictype == NoteDynamicType::Accent; }
     bool is_ghost() const { return dynamictype == NoteDynamicType::Ghost; }

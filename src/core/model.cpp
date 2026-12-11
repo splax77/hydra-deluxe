@@ -81,10 +81,13 @@ std::string ChordNote::str(bool pro) const {
     return note_label(*this, pro) + (word.empty() ? "" : " (" + word + ")");
 }
 
+int ChordNote::plain_basescore() const {
+    return kNoteBasePoints + (is_cymbal() ? kCymbalBonusPoints : 0);
+}
+
 int ChordNote::basescore() const {
-    int points = kNoteBasePoints + (is_cymbal() ? kCymbalBonusPoints : 0);
-    if (is_dynamic()) points *= 2;
-    return points;
+    const int points = plain_basescore();
+    return is_dynamic() ? points * 2 : points;
 }
 
 // ---- Chord: code --------------------------------------------------------
