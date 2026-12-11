@@ -951,6 +951,8 @@ struct Path {
     // score_accents and score_ghosts: the base-score part of each one's
     // ChordScoreRow::fill_note_loss that the search charged. Not part of
     // totalscore, which lost those points; chart_base_score adds it back.
+    // A tied variant's six lines and base_unpaid are its own, set by the
+    // search (Engine::emit_variant); prepare_variants leaves them alone.
     int64_t base_unpaid = 0;
 
     std::vector<Path> variants;

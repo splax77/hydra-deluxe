@@ -254,6 +254,19 @@ struct EndNode {
     // SpEndStep does not carry it.
     int64_t sqout_at;
 };
+// A path's six score lines in slot order (ScoreSlot) and its base_unpaid:
+// what the engine hands rebuild for one path, and, on a Variant, how far its
+// own lines sat from its leader's.
+struct ScoreLines {
+    int32_t sc[kSlotCount];
+    int32_t base_unpaid;
+};
+// The sum of the six lines (score_total), for the check that a variant ties
+// its parent.
+inline int64_t lines_total(const ScoreLines& l) {
+    return score_total(l.sc[kSlotNotes], l.sc[kSlotCombo], l.sc[kSlotSp], l.sc[kSlotSolo],
+                       l.sc[kSlotAccents], l.sc[kSlotGhosts]);
+}
 struct Variant {
     int32_t prev;
     int32_t var_point;
@@ -282,6 +295,12 @@ struct Variant {
     double sp_ready_ms;
     int32_t skip_tail;
     double skipped_e_offset;
+    // Its six lines and base_unpaid less its leader's at the fold. The two
+    // tie there, so the six differences add up to zero; they differ when the
+    // two passed over different fills before the fold (charge_passed_fill).
+    // From the fold on both take the same edges and the same charges, so
+    // emit_variant adds this to the leader's final lines.
+    ScoreLines gap;
 };
 // One path's state while the search walks the graph. The core Path
 // (core/model.h) is what the search hands back; rebuild below makes those.
@@ -337,10 +356,9 @@ struct SearchPath {
 
 // The decision-log output, rebuilt into core Paths (core/model.h) locally.
 struct OutPath {
-    int32_t notes_points, score_combo, score_sp, score_solo, score_accents,
-        score_ghosts;
-    // Path::base_unpaid. A variant's is its leader's, as its six lines are.
-    int32_t base_unpaid;
+    // The path's own six lines and Path::base_unpaid, a variant's included
+    // (emit_variant).
+    ScoreLines lines;
     int32_t var_point, depth, act_begin, act_end;
     // The bars banked after the last window: out_ticks_[bank_begin, bank_end).
     int32_t bank_begin, bank_end;
@@ -832,8 +850,10 @@ private:
     struct Trail {
         int32_t bank_begin, bank_end, skip_begin, skip_end;
     };
+    // parent_lines is the parent's final lines, by value: out_paths_ grows
+    // while the variants are written.
     void emit_variant(int32_t v, int32_t depth, const std::vector<int32_t>& parent_walk,
-                      Trail parent_trail);
+                      Trail parent_trail, ScoreLines parent_lines);
     void close_folded_act(int32_t own, int32_t lead, const Variant& var);
     void own_early_fill(const Variant& var, OutAct* next);
     // The deadline of the base-track fill on `tick` (index_fills' list).
@@ -1694,6 +1714,8 @@ void Engine::reduce_group(const int32_t* members, int32_t n) {
             v.sp_ready_ms = p.sp_ready_ms;
             v.skip_tail = p.skip_tail;
             v.skipped_e_offset = p.skipped_e_offset;
+            for (int s = 0; s < kSlotCount; ++s) v.gap.sc[s] = p.sc[s] - leader.sc[s];
+            v.gap.base_unpaid = p.base_unpaid - leader.base_unpaid;
             variants_.push_back(v);
             leader.var_head = (int32_t)variants_.size() - 1;
             leader.tied_count += p.tied_count;
@@ -2078,18 +2100,26 @@ void Engine::own_early_fill(const Variant& var, OutAct* next) {
 }
 
 void Engine::emit_variant(int32_t v, int32_t depth, const std::vector<int32_t>& parent_walk,
-                          Trail parent_trail) {
+                          Trail parent_trail, ScoreLines parent_lines) {
     std::vector<int32_t> order;
     for (int32_t i = v; i >= 0; i = variants_[(size_t)i].prev)
         order.push_back(i);
 
     for (size_t k = order.size(); k-- > 0;) {
         const Variant& var = variants_[(size_t)order[k]];
-        // A variant ties its parent's score, and prepare_variants copies the
-        // parent's score totals and note count onto it, so the engine hands
-        // none of those (docs/adr/0017). Its banked bars are its own (D3,
-        // finding 89), set below.
+        // A variant ties its parent's score, but its lines are its own: the
+        // parent's final lines plus the gap taken at the fold (Variant::gap).
+        // prepare_variants copies only the note count and the shared
+        // activations. Its banked bars are its own too (D3, finding 89), set
+        // below.
         OutPath op{};
+        for (int s = 0; s < kSlotCount; ++s)
+            op.lines.sc[s] = parent_lines.sc[s] + var.gap.sc[s];
+        op.lines.base_unpaid = parent_lines.base_unpaid + var.gap.base_unpaid;
+        if (lines_total(op.lines) != lines_total(parent_lines))
+            throw std::logic_error("a variant's six lines total " +
+                                   std::to_string(lines_total(op.lines)) + ", not its parent's " +
+                                   std::to_string(lines_total(parent_lines)));
         op.var_point = var.var_point;
         op.depth = depth;
         emit_acts(var.act_tail, var.sp_end, var.end_tail, &op.act_begin, &op.act_end);
@@ -2159,14 +2189,15 @@ void Engine::emit_variant(int32_t v, int32_t depth, const std::vector<int32_t>& 
         for (size_t j = (size_t)op.var_point; j < parent_walk.size(); ++j)
             walk.push_back(parent_walk[j]);
         emit_variant(var.var_head, depth + 1, walk,
-                     Trail{op.bank_begin, op.bank_end, op.skip_begin, op.skip_end});
+                     Trail{op.bank_begin, op.bank_end, op.skip_begin, op.skip_end}, op.lines);
     }
 }
 
 void Engine::emit_path(const SearchPath& p) {
     // The search ranks by its running p.score; the record stores the six
-    // categories. Every stored total passes through here (a variant copies its
-    // leader's, ADR 0017), so this is where the two must agree (audit 165).
+    // categories. Every stored total passes through here (a variant's lines are
+    // its root's plus its gaps, emit_variant), so this is where the two must
+    // agree (audit 165).
     const int64_t six = score_total(p.sc[kSlotNotes], p.sc[kSlotCombo], p.sc[kSlotSp],
                                     p.sc[kSlotSolo], p.sc[kSlotAccents], p.sc[kSlotGhosts]);
     if (p.score != six)
@@ -2175,13 +2206,8 @@ void Engine::emit_path(const SearchPath& p) {
                                " differs from its six categories' total " +
                                std::to_string(six));
     OutPath op;
-    op.notes_points = p.sc[kSlotNotes];
-    op.score_combo = p.sc[kSlotCombo];
-    op.score_sp = p.sc[kSlotSp];
-    op.score_solo = p.sc[kSlotSolo];
-    op.score_accents = p.sc[kSlotAccents];
-    op.score_ghosts = p.sc[kSlotGhosts];
-    op.base_unpaid = p.base_unpaid;
+    for (int s = 0; s < kSlotCount; ++s) op.lines.sc[s] = p.sc[s];
+    op.lines.base_unpaid = p.base_unpaid;
     op.var_point = -1;
     op.depth = 0;
     op.tied_count = p.tied_count;
@@ -2192,7 +2218,8 @@ void Engine::emit_path(const SearchPath& p) {
 
     std::vector<int32_t> walk;
     for (int32_t j = op.act_begin; j < op.act_end; ++j) walk.push_back(j);
-    emit_variant(p.var_head, 1, walk, Trail{op.bank_begin, op.bank_end, op.skip_begin, op.skip_end});
+    emit_variant(p.var_head, 1, walk, Trail{op.bank_begin, op.bank_end, op.skip_begin, op.skip_end},
+                 op.lines);
 }
 
 // --- BFS driver ----------------------------------------------------------
@@ -2365,13 +2392,14 @@ std::vector<Path> rebuild(const ScoreGraph& graph, const Enum& en,
 
     for (const OutPath& op : out_paths) {
         Path path;
-        path.notes_points = op.notes_points;
-        path.score_combo = op.score_combo;
-        path.score_sp = op.score_sp;
-        path.score_solo = op.score_solo;
-        path.score_accents = op.score_accents;
-        path.score_ghosts = op.score_ghosts;
-        path.base_unpaid = op.base_unpaid;
+        // A variant's lines are its own as well as a root's (emit_variant).
+        path.notes_points = op.lines.sc[kSlotNotes];
+        path.score_combo = op.lines.sc[kSlotCombo];
+        path.score_sp = op.lines.sc[kSlotSp];
+        path.score_solo = op.lines.sc[kSlotSolo];
+        path.score_accents = op.lines.sc[kSlotAccents];
+        path.score_ghosts = op.lines.sc[kSlotGhosts];
+        path.base_unpaid = op.lines.base_unpaid;
         // Every path covers the whole chart, so its note total is the
         // chart's (ScoreGraph::note_count).
         path.notecount = note_count;

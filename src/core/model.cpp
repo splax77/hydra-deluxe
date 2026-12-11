@@ -674,18 +674,10 @@ void Path::prepare_variants() {
         const size_t vp = static_cast<size_t>(v.var_point.value_or(0));
         v.variant_tail.clear();
         for (size_t i = vp; i < mine.size(); ++i) v.variant_tail.push_back(mine[i]);
-        v.notes_points = notes_points;
-        v.score_combo = score_combo;
-        v.score_sp = score_sp;
-        v.score_solo = score_solo;
-        v.score_accents = score_accents;
-        v.score_ghosts = score_ghosts;
-        // Kept with the lines it belongs to, so the variant's chart base
-        // score reads the same as its leader's.
-        v.base_unpaid = base_unpaid;
         v.notecount = notecount;
-        // trailing_bank_ticks is the variant's own: the engine stores it and
-        // the record keeps it per variant (D3, finding 89). So is
+        // The six score lines and base_unpaid are the variant's own: two tied
+        // paths can have passed over different fills (Engine::emit_variant
+        // sets them). So are trailing_bank_ticks (D3, finding 89) and
         // trailing_skipped_fill_ticks, which the engine emits beside it.
         v.prepare_variants();
     }
