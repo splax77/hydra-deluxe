@@ -537,9 +537,10 @@ void walk_folders(const std::vector<std::string>& rootfolders, const ScanCallbac
     if (callbacks.on_folders && total > reported) callbacks.on_folders(total);
 
     // The serial walk, over the listings. Its own visited set decides which
-    // parent walks a folder, and so which root the folder belongs to (its
-    // charts' rootfolder), so even roots that reach one folder twice replay
-    // exactly. Which thread listed the folder first plays no part.
+    // parent walks a folder, and so which root the folder belongs to (the
+    // root its charts' rootfolder is relative to), so even roots that reach
+    // one folder twice replay exactly. Which thread listed the folder first
+    // plays no part.
     std::unordered_set<std::string> walked(rootfolders.begin(), rootfolders.end());
     std::vector<std::pair<size_t, std::string>> stack;  // a node and the root it was reached from
     for (const size_t idx : roots) stack.emplace_back(idx, nodes[idx].dir);
@@ -548,9 +549,13 @@ void walk_folders(const std::vector<std::string>& rootfolders, const ScanCallbac
         stack.pop_back();
         WalkNode& node = nodes[idx];
         if (!node.error.empty()) errors.push_back(std::move(node.error));
-        const std::string rootfolder = relpath(parent_folder(node.dir), origin);
+        // A chart's rootfolder is the folder that holds the song, relative to
+        // its root. A folder chart's song is node.dir itself, so that is its
+        // parent; an archive is the song, so that is node.dir.
+        const std::string folder_chart_root = relpath(parent_folder(node.dir), origin);
+        const std::string archive_root = relpath(node.dir, origin);
         for (PendingChart& pc : node.charts) {
-            pc.rootfolder = rootfolder;
+            pc.rootfolder = pc.kind == ChartKind::Folder ? folder_chart_root : archive_root;
             pending.push_back(std::move(pc));
         }
         for (const std::string& sub : node.subpaths) {

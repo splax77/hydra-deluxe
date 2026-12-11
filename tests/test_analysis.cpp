@@ -1612,6 +1612,38 @@ TEST_CASE("a folder two roots reach takes its rootfolder from the root the walk 
     CHECK(via_sub[0].rootfolder == ".");
 }
 
+// A chart's Folder is the folder that holds the song. A .sng is the song, so a
+// .sng and a song folder side by side in one folder both show that folder, and
+// a .sng directly in the root shows the root itself, as a song folder there does.
+TEST_CASE("a .sng's rootfolder is the folder holding it, as a song folder's is") {
+    namespace fs = std::filesystem;
+    const std::string chart = corpus::first_chart_with_suffix(".chart");
+    REQUIRE(!chart.empty());
+    const std::vector<uint8_t> notes = hydra::read_file_bytes(chart);
+    const std::string root = scan_fixture_dir("sng_rootfolder");
+    fs::remove_all(hydra::os_path(root));
+    const std::string held = root + "\\songs\\Misc Downloads";
+    fs::create_directories(hydra::os_path(held + "\\Folder Song"));
+    write_bytes(held + "\\Archive Song.sng",
+                testsng::make_sng({{"name", "Archive Song"}}, {{"notes.chart", notes}}));
+    write_bytes(held + "\\Folder Song\\notes.chart", notes);
+    const std::string ini = "[song]\r\nname = Folder Song\r\n";
+    write_bytes(held + "\\Folder Song\\song.ini", std::vector<uint8_t>(ini.begin(), ini.end()));
+    write_bytes(root + "\\Top Song.sng",
+                testsng::make_sng({{"name", "Top Song"}}, {{"notes.chart", notes}}));
+
+    auto [items, errors] = discover_charts({root});
+    fs::remove_all(hydra::os_path(root));
+
+    CHECK(errors.empty());
+    std::map<std::string, std::string> folder_by_title;
+    for (const ScanItem& it : items) folder_by_title[it.title] = it.rootfolder;
+    CHECK(folder_by_title == std::map<std::string, std::string>{
+                                 {"Archive Song", "songs\\Misc Downloads"},
+                                 {"Folder Song", "songs\\Misc Downloads"},
+                                 {"Top Song", "."}});
+}
+
 // AOA-W3 V3-SN5: one folder given twice as a root, the second time in other
 // letter case, with backslashes and a trailing one, is walked once. Every
 // chart comes out once, as the first spelling finds it.
