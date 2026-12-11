@@ -658,12 +658,13 @@ Song make_song() {
     return song;
 }
 
-// The chord table row of the chord at `tick`.
+// The chord table row of the chord at `tick`. No owner answers this: it is a
+// lookup in the chart's own list, not a comparison of two songs.
 size_t chord_at(const Song& song, int64_t tick) {
-    for (size_t i = 0; i < song.sequence.size(); ++i)
-        if (song.sequence[i].timecode.ticks() == tick) return i;
-    FAIL("no chord at tick " << tick);
-    return 0;
+    const auto at_tick = [tick](const SongTimestamp& ts) { return ts.timecode.ticks() == tick; };
+    const auto it = std::find_if(song.sequence.begin(), song.sequence.end(), at_tick);
+    if (it == song.sequence.end()) FAIL("no chord at tick " << tick);
+    return static_cast<size_t>(it - song.sequence.begin());
 }
 
 }  // namespace tie_chart
