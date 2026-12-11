@@ -261,12 +261,14 @@ struct ScoreLines {
     int32_t sc[kSlotCount];
     int32_t base_unpaid;
 };
-// The sum of the six lines (score_total), for the check that a variant ties
-// its parent.
-inline int64_t lines_total(const ScoreLines& l) {
-    return score_total(l.sc[kSlotNotes], l.sc[kSlotCombo], l.sc[kSlotSp], l.sc[kSlotSolo],
-                       l.sc[kSlotAccents], l.sc[kSlotGhosts]);
+// The sum of six lines held in slot order (score_total): the one place the
+// slots map onto it. emit_path and the check that a variant ties its parent
+// both read it.
+inline int64_t slots_total(const int32_t (&sc)[kSlotCount]) {
+    return score_total(sc[kSlotNotes], sc[kSlotCombo], sc[kSlotSp], sc[kSlotSolo],
+                       sc[kSlotAccents], sc[kSlotGhosts]);
 }
+inline int64_t lines_total(const ScoreLines& l) { return slots_total(l.sc); }
 struct Variant {
     int32_t prev;
     int32_t var_point;
@@ -2198,8 +2200,7 @@ void Engine::emit_path(const SearchPath& p) {
     // categories. Every stored total passes through here (a variant's lines are
     // its root's plus its gaps, emit_variant), so this is where the two must
     // agree (audit 165).
-    const int64_t six = score_total(p.sc[kSlotNotes], p.sc[kSlotCombo], p.sc[kSlotSp],
-                                    p.sc[kSlotSolo], p.sc[kSlotAccents], p.sc[kSlotGhosts]);
+    const int64_t six = slots_total(p.sc);
     if (p.score != six)
         throw std::logic_error("copy-out: the search's running score " +
                                std::to_string(p.score) +
