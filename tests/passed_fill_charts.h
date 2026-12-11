@@ -42,7 +42,7 @@ inline const std::vector<int64_t> kPhraseEnds{480, 960, 21120, 22080};
 // The mark on fill A's activation note.
 enum class FillAMark { Accent, Plain, Ghost };
 
-inline Song chart(FillAMark mark) {
+inline Song passed_fill_chart(FillAMark mark) {
     Song song(kResolution);
     song.bpm_changes[0] = kBpm;
     song.build_timing();
@@ -67,9 +67,9 @@ inline Song chart(FillAMark mark) {
     return song;
 }
 
-inline Song chart_x() { return chart(FillAMark::Accent); }
-inline Song chart_y() { return chart(FillAMark::Plain); }
-inline Song chart_w() { return chart(FillAMark::Ghost); }
+inline Song chart_x() { return passed_fill_chart(FillAMark::Accent); }
+inline Song chart_y() { return passed_fill_chart(FillAMark::Plain); }
+inline Song chart_w() { return passed_fill_chart(FillAMark::Ghost); }
 
 }  // namespace hydra::test::passed_fill
 
