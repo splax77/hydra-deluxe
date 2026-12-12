@@ -82,20 +82,21 @@ int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun
                    hydra::store::RecordStore& store, const hydra::app::ItemAnalyzer& analyze);
 
 // The run's database and settings, in the app's names and words for each
-// setting (D114 items 9 and 23). A game with no early fill
-// (has_early_fill, core/model.h) has no fill rule either, so its run names
-// neither.
+// setting (D114 items 9 and 23). The cap's name is the game's (app::cap_name).
+// A game with no early fill (has_early_fill, core/model.h) has no fill rule
+// either, so its run names neither.
 void print_run_header(const std::string& db, const hydra::app::BatchRun& run,
-                      hydra::FillDeadlineRule run_rule, const hydra::GameRules& game) {
+                      hydra::FillDeadlineRule run_rule, hydra::app::GameMode game) {
     std::printf("Database   : %s\n", db.c_str());
     std::printf("Chart mode : %s\n", run.profile.chartmode.c_str());
     const hydra::app::SettingsText described = hydra::app::describe_settings(run.settings);
     std::printf("Score range: %s\n", described.depth.c_str());
-    std::printf("SP cap     : %s\n", described.cap.c_str());
+    // Padded to the other names' width; a longer name runs past it.
+    std::printf("%-11s: %s\n", hydra::app::cap_name(game).c_str(), described.cap.c_str());
     std::printf("Path limit : %s\n", described.timing.c_str());
     std::printf("Safe paths : %s\n", described.safe_paths.c_str());
     std::printf("Squeeze win: %d ms\n", static_cast<int>(hydra::kSqueezeWindowMs));
-    if (hydra::has_early_fill(game)) {
+    if (hydra::has_early_fill(hydra::app::game_rules(game))) {
         std::printf("Fills      : %s\n",
                     hydra::fill_rule_name(run_rule, hydra::FillRuleNameStyle::Long));
         std::printf("Early fill : %s\n", described.early_fill.c_str());
@@ -132,8 +133,7 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScop
     }
     hydra::store::RecordStore& store = *store_ptr;
 
-    print_run_header(db, run, hydra::fill_rule_for(legacy_fills),
-                     hydra::app::game_rules(hydra::app::GameMode::StageTour));
+    print_run_header(db, run, hydra::fill_rule_for(legacy_fills), hydra::app::GameMode::StageTour);
     std::printf("Install    : %s\n", install.folder.c_str());
 
     std::vector<hydra::app::ScanItem> items;
@@ -256,7 +256,7 @@ int batch_main() {
         return 1;
     }
 
-    print_run_header(db, run, run_rule, hydra::app::game_rules(game));
+    print_run_header(db, run, run_rule, game);
     std::printf("Folders    : %zu\n", folders.size());
     for (const std::string& f : folders) std::printf("    %s\n", f.c_str());
 

@@ -94,13 +94,21 @@ std::string scan_reused_text(int64_t charts_cached);
 // first line: the strip and the GUI tests.
 std::string batch_strip_progress(bool stopping, bool paused, int64_t completed, int64_t total);
 
+// The Game folder window's "In the library" value, from `hidden`, the list
+// AppState keeps for the install (AppState::stage_tour_hidden_songs), with
+// `listed` songs in the library: app::library_listed_line, or the read's
+// error sentence when it failed. None while no list is kept: the window then
+// leaves the row out.
+std::optional<std::string> library_row_value(const StageTourHiddenSongs* hidden, size_t listed);
+
 // The settings lines the batch confirm lists, in the confirm's order. A game
 // with no early fill (has_early_fill, core/model.h, asked of the open mode
 // app::game_mode()) has no Fills or Early fill window line: `fill_lines` is
 // false and those two strings stay empty.
 struct BatchSettingsSummary {
     std::string difficulty;   // "Expert · Pro Drums · 2x Bass"
-    std::string sp_cap;       // "4 bars (Clone Hero's rule)"
+    std::string sp_cap_name;  // the row's name: app::cap_name, "SP cap"
+    std::string sp_cap;       // app::cap_value_text, "4 bars (Clone Hero's rule)"
     bool fill_lines = true;
     std::string fills;        // "Clone Hero 1.1" or "Clone Hero 1.0"
     std::string early_fill;   // "60 ms"

@@ -15,6 +15,7 @@
 #include <variant>
 
 #include "app/ini_errors.h"
+#include "app/path_view.h"     // power_short
 #include "app/report_files.h"  // write_file_replacing
 #include "app/user_messages.h"  // ini_file_tool_text
 
@@ -539,6 +540,17 @@ store::Profile Settings::profile_with_fills(FillDeadlineRule rule) const {
 BatchRun Settings::batch_run() const { return BatchRun{profile(), to_analysis_settings()}; }
 
 std::string bars_text(int bars) { return counted(bars, "bar", "bars"); }
+
+const char* game_name(GameMode game) {
+    return game == GameMode::StageTour ? "Stage Tour" : "Clone Hero";
+}
+
+std::string cap_name(GameMode game) { return power_short(game) + " cap"; }
+
+std::string cap_value_text(int sp_cap, GameMode game) {
+    return bars_text(sp_cap) +
+           (is_clone_hero_cap(sp_cap) ? " (" + std::string(game_name(game)) + "'s rule)" : " (a what-if)");
+}
 
 std::string score_range_text(DepthMode depth_mode, int depth_value) {
     return depth_mode == DepthMode::Points ? counted(depth_value, "point", "points")
