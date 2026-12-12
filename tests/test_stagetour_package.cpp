@@ -96,13 +96,12 @@ TEST_CASE("stagetour package: another version is refused with a message naming b
     CHECK(message.find(std::to_string(st::kPackageVersion)) != std::string::npos);
 }
 
-TEST_CASE("stagetour package: another magic is refused with a message naming both versions") {
+TEST_CASE("stagetour package: another magic alone is refused, with the version Hydra reads named") {
+    // The version is the game's, so only the magic can be what refuses it.
     stbytes::Package p = two_song_package();
     p.magic = st::kPackageMagic + 1;
-    p.version = st::kPackageVersion - 1;
     const std::string message = package_refusal(stbytes::package_bytes(p));
     REQUIRE_FALSE(message.empty());
-    CHECK(message.find(std::to_string(p.version)) != std::string::npos);
     CHECK(message.find(std::to_string(st::kPackageVersion)) != std::string::npos);
 }
 
