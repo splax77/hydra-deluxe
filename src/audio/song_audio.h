@@ -30,7 +30,9 @@ inline constexpr int kOutChannels = 2;
 // would not open: the Preview names it to the player.
 struct SkippedStem {
     std::string label;  // the stem's own label (app::PreviewAudioStem::label)
-    std::string error;  // the mapper's or the reader's own message
+    // The mapper's or the reader's error as its one plain line
+    // (app::plain_error_line), the form the device line's hover shows.
+    std::string error;
 };
 
 // One stem on its way to a reader: its label, and the bytes its reader will
@@ -38,7 +40,7 @@ struct SkippedStem {
 struct MappedStem {
     std::string label;
     std::optional<StemBytes> bytes;  // empty when the loose file would not map
-    std::string error;               // why `bytes` is empty: the mapper's message
+    std::string error;  // why `bytes` is empty, in SkippedStem::error's form
 };
 
 // The bytes each stem's reader will walk, in the stems' order, each with its

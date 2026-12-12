@@ -5,6 +5,7 @@
 #include <exception>
 #include <utility>
 
+#include "app/user_messages.h"  // plain_error_line
 #include "audio/frames.h"
 #include "audio/mapped_file.h"
 #include "audio/stretch_mix.h"
@@ -23,7 +24,7 @@ std::vector<MappedStem> map_labelled_stems(std::vector<app::PreviewAudioStem> st
                 m.bytes->mapped = MappedFile::open(s.path);
             } catch (const std::exception& e) {
                 m.bytes.reset();
-                m.error = e.what();
+                m.error = app::plain_error_line(e);
             }
         } else {
             m.bytes.emplace();
@@ -81,7 +82,7 @@ OpenedStems open_labelled_stems(std::vector<MappedStem> stems, const OpenProgres
             throw;
         } catch (const std::exception& e) {
             // A stem that won't open is skipped (see the header).
-            out.skipped.push_back({std::move(m.label), e.what()});
+            out.skipped.push_back({std::move(m.label), app::plain_error_line(e)});
         }
         if (reader) {
             out.readers.push_back(std::move(reader));

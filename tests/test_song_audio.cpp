@@ -21,6 +21,7 @@
 #include "audio/stretch_mix.h"
 #include "audio/stream_mix.h"
 #include "audio_util.h"  // fixture_path, read_fixture
+#include "app/user_messages.h"  // plain_error_line
 #include "audio/mapped_file.h"
 #include "temp_util.h"   // ScopedFile, write_bytes
 
@@ -193,22 +194,6 @@ TEST_CASE("mix_song_stems plays the plain mix at 100% and the stretched mix at a
     }
 }
 
-namespace {
-
-// The message `open` throws, or empty when it throws nothing: the expected
-// reason a skipped stem carries, from the same call the song's opener makes.
-template <class Open>
-std::string thrown_message(Open open) {
-    try {
-        open();
-    } catch (const std::exception& e) {
-        return e.what();
-    }
-    return {};
-}
-
-}  // namespace
-
 TEST_CASE("open_labelled_stems names a stem of junk bytes as skipped, with the reader's message") {
     // A file of junk bytes, written here for the real mapper and opener to read.
     const testtemp::ScopedFile junk("song_audio_junk_stem", ".ogg");
@@ -224,9 +209,13 @@ TEST_CASE("open_labelled_stems names a stem of junk bytes as skipped, with the r
     CHECK(opened.readers[0]->length_frames() == sine_reader()->length_frames());
 
     // The junk stem is the one skipped record, carrying its label and the
-    // message the reader throws for those bytes.
-    const std::string reader_says =
-        thrown_message([] { open_stem_reader(StemBytes{junk_bytes(), nullptr}); });
+    // plain line of the error the reader throws for those bytes.
+    std::string reader_says;
+    try {
+        open_stem_reader(StemBytes{junk_bytes(), nullptr});
+    } catch (const std::exception& e) {
+        reader_says = hydra::app::plain_error_line(e);
+    }
     REQUIRE_FALSE(reader_says.empty());
     REQUIRE(opened.skipped.size() == 1);
     CHECK(opened.skipped[0].label == "drums");
@@ -242,7 +231,13 @@ TEST_CASE("open_labelled_stems names a stem whose file will not map as skipped, 
     REQUIRE(opened.labels.size() == 1);
     CHECK(opened.labels[0] == "song");
 
-    const std::string mapper_says = thrown_message([&missing] { MappedFile::open(missing); });
+    // The skipped record carries the plain line of the error the mapper throws.
+    std::string mapper_says;
+    try {
+        MappedFile::open(missing);
+    } catch (const std::exception& e) {
+        mapper_says = hydra::app::plain_error_line(e);
+    }
     REQUIRE_FALSE(mapper_says.empty());
     REQUIRE(opened.skipped.size() == 1);
     CHECK(opened.skipped[0].label == "guitar");
