@@ -54,6 +54,16 @@ struct StampRule {
 // stamp is only compared as a whole string, never parsed.
 inline constexpr StampRule<std::string_view, 1> kResultsStamp{"3.5.2+passedfill", {"3.5.2+passedfill"}};
 
+// The Stage Tour analysis version: kResultsStamp's twin for Stage Tour's own
+// database (app::database_file_name), which holds only Stage Tour results.
+// BUMP IT by the same rule as kResultsStamp, whenever a Stage Tour analysis
+// would compute differently, and only then: a change that alters only Clone
+// Hero's results bumps kResultsStamp alone, and the reverse. Changes that
+// ship in the same release share one bump. The stamp is only compared as a
+// whole string, never parsed.
+inline constexpr StampRule<std::string_view, 1> kStageTourResultsStamp{"3.5.2+stagetour",
+                                                                       {"3.5.2+stagetour"}};
+
 // ---- Scanned chart facts (the charts table) --------------------------------
 
 // How a scan reads a chart's identity and names. BUMP IT (add 1) whenever any
@@ -69,6 +79,7 @@ inline constexpr StampRule<int, 1> kChartMetaStamp{6, {6}};
 
 // A build always reads back what it writes.
 static_assert(kResultsStamp.is_current(kResultsStamp.written));
+static_assert(kStageTourResultsStamp.is_current(kStageTourResultsStamp.written));
 static_assert(kChartMetaStamp.is_current(kChartMetaStamp.written));
 
 }  // namespace hydra::store

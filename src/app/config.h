@@ -17,6 +17,7 @@
 
 #include "app/analysis.h"
 #include "core/error_kind.h"
+#include "core/game_rules.h"
 #include "core/rules.h"
 #include "search/graph.h"  // FillDeadlineRule
 #include "store/record_store.h"
@@ -48,13 +49,36 @@ void set_installed_for_test(std::optional<bool> installed);
 // copies resource/ there; see CMakeLists.txt).
 std::string resource_dir();
 
-// The settings file's name, beside the exe.
+// Which game the app paths. Each mode has its own database and its own
+// settings file, so a result or a setting saved in one never reaches the
+// other.
+enum class GameMode { CloneHero, StageTour };
+
+// The game's rules a mode analyzes under (core/game_rules.h).
+const GameRules& game_rules(GameMode mode);
+
+// The open mode: Clone Hero until set_game_mode says otherwise. Nothing here
+// saves it; the app keeps which mode it opens in. Every function in this
+// file that takes no mode and reads a mode's file or limits reads this one,
+// and so do the database sentences (app/user_messages.cpp). Safe to read from
+// any thread.
+void set_game_mode(GameMode mode);
+GameMode game_mode();
+
+// Clone Hero's settings file's name, beside the exe.
 inline constexpr std::string_view kSettingsFileName = "hydra_settings.ini";
 
-// The user's database and settings file, next to the exe ("hydra.db" /
-// kSettingsFileName).
+// Each mode's database and settings file names, beside the exe.
+std::string_view database_file_name(GameMode mode);
+std::string_view settings_file_name(GameMode mode);
+
+// The user's database and settings file, next to the exe
+// (database_file_name / settings_file_name), or the mode's PathOverrides
+// path when one is set. The forms with no mode are the open mode's.
 std::string db_path();
 std::string ini_path();
+std::string db_path(GameMode mode);
+std::string ini_path(GameMode mode);
 
 // A line of hydra_settings.ini that can't be read. Its text comes from
 // app/ini_errors.h, the wording hydra_rules.ini's errors share; its kind is
@@ -108,11 +132,16 @@ std::string asset_dir();
 // Set once at startup by harnesses that must run the real app code on scratch
 // files (the GUI test runner, docs/agents/ui-testing.md); the app never sets
 // them.
+// db_path and ini_path are Clone Hero's; Stage Tour's are their own, so a
+// harness that sets only Clone Hero's and opens Stage Tour reaches the
+// Stage Tour files beside the exe.
 struct PathOverrides {
     std::string db_path;
     std::string ini_path;
     std::string asset_dir;
     std::string rules_path;  // hydra_rules.ini (app/rules_file.h)
+    std::string stagetour_db_path;
+    std::string stagetour_ini_path;
 };
 void set_path_overrides(PathOverrides overrides);
 const PathOverrides& path_overrides();
@@ -209,9 +238,9 @@ struct Settings {
     // early_fill_window_ms=60.
     int early_fill_window_ms = static_cast<int>(kDefaultEarlyFillWindowMs);
 
-    // The song speed in whole percent, as Clone Hero's speed setting holds it
-    // (kNormalSpeedPercent and its limits in core/model.h; the key table in
-    // config.cpp holds it to them). It rides the chart reading (reading()) into
+    // The song speed in whole percent, as the game's speed setting holds it
+    // (kNormalSpeedPercent in core/model.h; the key table in config.cpp holds
+    // it to the game's limits, GameRules). It rides the chart reading (reading()) into
     // the parsers, and is part of a result's key through lens(). INI line:
     // speed_percent=100.
     int speed_percent = kNormalSpeedPercent;
@@ -260,16 +289,22 @@ struct Settings {
     // without touching the real INI. load/save delegate here. A missing file
     // loads the defaults. A line the file can't hold throws
     // SettingsFileError naming the file, the key and the value (D270 call 4);
-    // a retired key (kRetiredSettingsKeys) is skipped.
+    // a retired key (kRetiredSettingsKeys) is skipped. `mode` is the game
+    // whose limits the numbers are held to (clamp); with no mode, the open
+    // mode's.
     static Settings load_file(const std::string& path);
+    static Settings load_file(const std::string& path, GameMode mode);
     bool save_file(const std::string& path) const;
 
     // A number setting pulled into its allowed range: the one the key table
     // in config.cpp keeps, which its box reads too. A value outside the range
     // lands on the nearest edge (D51 Q14, D270 calls 1 and 2). Name the
     // setting by its field: clamp(&Settings::mslimit_value, 900) is 500.
-    // load_file runs every whole-number setting through here.
+    // A range that is a game's own (the song speed) is `mode`'s, read from
+    // game_rules; with no mode, the open mode's. load_file runs every
+    // whole-number setting through here.
     static int clamp(int Settings::* field, int value);
+    static int clamp(int Settings::* field, int value, GameMode mode);
 
     // depth_mode as the search's enum: 1 is points, anything else scores.
     // Every reader of the mode as a search setting asks here.
