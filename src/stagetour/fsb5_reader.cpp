@@ -20,14 +20,21 @@
 // start inside the data section, and the data section starts after the base
 // header, the stream headers and the name table. A stream ends where the next
 // stream starts, and the last one ends with the data section. vgmstream refuses
-// a stream whose next start is not above its own.
+// a stream whose next start is not above its own, and a stream that starts past
+// the end of the file. Hydra also refuses a stream whose end lies past the data
+// section, since the sizes above already make that section the rest of the bank
+// and a packet outside it would be read from the wrong place; vgmstream does
+// not check that end.
 //
 // What the Vorbis chunks hold, as parse_header and read_vorbis_seek read them.
 // Chunk 0x0B starts with the stream's setup header id (32 bits), then the size
 // of its seek table in bytes (32 bits, which may be 0), then the table: 8-byte
 // entries of a sample position and an offset into the data section that points
 // at a packet's 16-bit size. Chunk 0x0E holds a layer count, and parse_header
-// multiplies the channel count by it.
+// multiplies the channel count by it. vgmstream drops seek entries whose sample
+// or offset lies outside the stream; this reader hands back every entry the
+// table holds, and refuses a table whose size says more entries than its chunk
+// holds (vgmstream would read the bytes after the chunk as entries).
 
 namespace hydra::stagetour {
 
