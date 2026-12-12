@@ -27,11 +27,16 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/rules.h"
 #include "parse/chart_reading.h"
 #include "parse/song.h"
+
+namespace hydra::stagetour {
+class SongSource;
+}  // namespace hydra::stagetour
 
 namespace hydra::app {
 
@@ -95,6 +100,10 @@ SharedBytes read_preview_container(const FileBytesReader& read_bytes,
 struct PreviewSong {
     Song song;
     double audio_offset_ms = 0.0;  // as PreviewSource::audio_offset_ms
+    // The indexes in song.sequence of the chords the chart marks as flams,
+    // as the Stage Tour reader gives them (stagetour::StageTourChart::
+    // flam_chords). Empty for a Clone Hero chart: its reader folds flams.
+    std::vector<size_t> flam_chords;
 };
 // `container` is read_preview_container's result for the same notespath.
 // `reading` is which notes to read the chart as (ChartReading, in
@@ -146,6 +155,37 @@ using KeepGoing = std::function<bool()>;
 std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath,
                                                     const SharedBytes& container,
                                                     const KeepGoing& keep_going = nullptr);
+
+// ---- a Stage Tour song ---------------------------------------------------
+//
+// A Stage Tour song has no file of its own. It is opened by its text id (the
+// library entry's md5, app/stagetour_library.h) through stagetour::SongSource,
+// which decrypts through one decryptor. Whether that decryptor may be used by
+// two threads at once is not known, so a load reads the song file first and
+// only then hands the source to the audio half.
+
+// Where chart time 0 sits in a Stage Tour song's audio. The game plays every
+// stem from the song's start with no per-song delay beyond the player's own
+// calibration (docs/stage-tour/README.md, "The audio"; the plan's P63).
+inline constexpr double kStageTourAudioOffsetMs = 0.0;
+
+// The notes half for a Stage Tour song: `song_file` is the decrypted song
+// file (stagetour::SongSource::song_file), read with
+// stagetour::read_stagetour_chart under `reading`, `rules` and `fills`. The
+// flam chords come along; the audio offset is kStageTourAudioOffsetMs.
+PreviewSong resolve_stagetour_preview_song(const std::vector<uint8_t>& song_file, const ChartReading& reading,
+                                           const core::Rules& rules, FillDeadlineRule fills);
+
+// The audio half for a Stage Tour song: every stem stagetour::decode_song_stems
+// decodes from `source` for the song `song_id`, each as a container stem
+// labelled with the sound bank's stem name and carrying its WAV bytes.
+// `install_folder_utf8` is the folder `source` was opened on. When the audio
+// cannot be decoded, no stems come back, so the song previews without audio,
+// as a chart with no audio does. `source` must not be in use on another
+// thread during the call.
+std::vector<PreviewAudioStem> resolve_stagetour_preview_stems(stagetour::SongSource& source,
+                                                              const std::string& install_folder_utf8,
+                                                              std::string_view song_id);
 
 // ---- pieces, exposed for testing and reuse -------------------------------
 

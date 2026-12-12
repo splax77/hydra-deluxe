@@ -37,6 +37,11 @@ std::optional<double> stated_length_ms_of_text(std::string_view text);
 // it last, through the song speed (CR-46 on docs/clone-hero/01-reading-a-chart.md).
 inline constexpr double kSongEndPadMs = 1000.0;
 
+// The time Stage Tour adds after its audio's length before it ends a run:
+// GameplayManager's END_DELAY, Microseconds.FromSeconds of the double 2.0 at
+// RVA 0x6105E80 (docs/stage-tour/README.md, "What ends the song").
+inline constexpr double kStageTourEndDelayMs = 2000.0;
+
 // Does `song`'s end event count toward its length? Only when the parser
 // stored one and it sits at least one beat past Song::last_note_end_tick,
 // compared in ticks, as Clone Hero compares it (D255, the user's answer 4).
@@ -60,6 +65,16 @@ bool end_event_counts(const Song& song);
 // the game's clock divides it (CR-46). Empty when no candidate gives a
 // length has_song_length accepts (app/preview_view.h): the Preview's clock
 // then runs free.
+//
+// A song read under Stage Tour's rules (Song::game_rules is kStageTourRules)
+// ends by the game's own rule instead: the audio's length plus
+// kStageTourEndDelayMs. The game takes the audio's length from the manifest's
+// SongLength, not from the audio (BankSongAudio.Load hands it to the SongAudio
+// constructor), and the library scan stores that number as `meta.length_ms`
+// (app/stagetour_library.h). The end event and the last note play no part,
+// so notes past the end are not played, as in the game. That end, in the
+// audio's time, is moved into chart time by the sync rule (chart_ms_of_audio_ms
+// with kStageTourAudioOffsetMs). Empty when the manifest states no length.
 //
 // `song` may be parsed at any difficulty and with any drum options: none of
 // the facts read here depends on them. The song speed does: the length is in

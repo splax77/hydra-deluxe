@@ -14,6 +14,8 @@
 #include <cstring>
 #include <map>
 #include <optional>
+#include <stdexcept>
+#include <utility>
 
 #include "app/analysis.h"
 #include "core/audio_sniff.h"
@@ -24,6 +26,9 @@
 #include "parse/chart_files.h"
 #include "parse/srb.h"
 #include "parse/sng.h"
+#include "parse/stagetour_chart.h"
+#include "stagetour/song_audio.h"  // decode_song_stems, DecodedStem
+#include "stagetour/song_file.h"   // SongSource, install_files
 
 namespace hydra::app {
 
@@ -367,6 +372,33 @@ double chart_audio_offset_ms(const std::string& notespath, const SharedBytes& co
     // A .srb's metadata has no delay field (parse/srb.h), so only the chart's
     // Offset counts.
     return preview_audio_offset_ms(delay, chart_offset_s);
+}
+
+PreviewSong resolve_stagetour_preview_song(const std::vector<uint8_t>& song_file, const ChartReading& reading,
+                                           const core::Rules& rules, FillDeadlineRule fills) {
+    stagetour::StageTourChart chart = stagetour::read_stagetour_chart(song_file, reading, rules, fills);
+    PreviewSong out{std::move(chart.song), kStageTourAudioOffsetMs, std::move(chart.flam_chords)};
+    return out;
+}
+
+std::vector<PreviewAudioStem> resolve_stagetour_preview_stems(stagetour::SongSource& source,
+                                                              const std::string& install_folder_utf8,
+                                                              std::string_view song_id) {
+    std::vector<stagetour::DecodedStem> decoded;
+    try {
+        decoded = stagetour::decode_song_stems(source, stagetour::install_files(install_folder_utf8), song_id);
+    } catch (const std::runtime_error&) {
+        return {};  // the song previews without audio
+    }
+    std::vector<PreviewAudioStem> stems;
+    stems.reserve(decoded.size());
+    for (stagetour::DecodedStem& d : decoded) {
+        PreviewAudioStem s;
+        s.label = std::move(d.name);
+        s.bytes = std::move(d.wav);
+        stems.push_back(std::move(s));
+    }
+    return stems;
 }
 
 std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath,
