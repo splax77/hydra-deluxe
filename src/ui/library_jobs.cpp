@@ -259,7 +259,7 @@ void set_scan_hold_for_test(std::function<void()> hold) { g_scan_hold = std::mov
 ScanJob::ScanJob(std::vector<std::string> rootfolders, store::RecordStore& store)
     : rootfolders_(std::move(rootfolders)), store_(store), hold_(g_scan_hold) {}
 
-ScanJob::ScanJob(StageTourSongs songs, store::RecordStore& store)
+ScanJob::ScanJob(StageTourPlace songs, store::RecordStore& store)
     : stage_tour_(std::move(songs)), store_(store), hold_(g_scan_hold) {}
 
 void ScanJob::start() { spawn([this] { run(); }); }
@@ -317,9 +317,9 @@ void ScanJob::scan() {
 }
 
 std::vector<app::ScanItem> ScanJob::scan_stage_tour() {
-    stagetour::SongSource source(stage_tour_->install.folder, stage_tour_->decrypt);
+    stagetour::SongSource source(stage_tour_->folder, stage_tour_->decrypt);
     app::StageTourScan found = app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(),
-                                                            stage_tour_->install.build_id);
+                                                            stage_tour_->build_id);
     // The manifest is read whole, so every song it lists is read once it is.
     const int n = static_cast<int>(found.entries.size());
     std::lock_guard<std::mutex> lock(mu_);
@@ -632,7 +632,7 @@ void BatchJob::run() {
     std::mutex source_lock;
     if (stage_tour_) {
         try {
-            source = std::make_unique<stagetour::SongSource>(stage_tour_->install.folder, stage_tour_->decrypt);
+            source = std::make_unique<stagetour::SongSource>(stage_tour_->folder, stage_tour_->decrypt);
         } catch (const std::exception& e) {
             finish_failed(e, app::plain_error_detail(e));
             return;
@@ -765,7 +765,7 @@ void ViewJob::run() {
                         progress_.store(f, std::memory_order_relaxed);
                     };
                     if (stage_tour_) {
-                        stagetour::SongSource source(stage_tour_->install.folder, stage_tour_->decrypt);
+                        stagetour::SongSource source(stage_tour_->folder, stage_tour_->decrypt);
                         std::mutex source_lock;
                         out_.analysis = app::stage_tour_item_analyzer(source, source_lock)(song_, settings_,
                                                                                          on_progress);

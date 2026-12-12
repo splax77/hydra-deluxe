@@ -26,15 +26,6 @@
 
 namespace hydra::pathbuilder {
 
-// A Stage Tour install a song is read from: its folder, its Steam build id
-// (stagetour::InstallSearch's, which the library scan needs) and how its songs
-// are decrypted (stagetour::SongSource::Decrypt).
-struct StageTourInstall {
-    std::string folder;
-    std::string build_id;
-    stagetour::SongSource::Decrypt decrypt = stagetour::SongSource::Decrypt::Dll;
-};
-
 // One chart, opened: everything the builder reads while it shows the chart.
 struct OpenChart {
     explicit OpenChart(Song song_in) : song(std::move(song_in)) {}
@@ -63,7 +54,7 @@ struct OpenChart {
     std::optional<Path> empty_path;
     // The install a Stage Tour song was opened from (load_stage_tour_song);
     // empty for a chart file.
-    std::optional<StageTourInstall> stage_tour_install;
+    std::optional<ui::StageTourPlace> stage_tour_install;
 
     // Whether the chart has a Star Power phrase. Without one there is no
     // path to build (the record then has no activation to offer).
@@ -88,7 +79,7 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
 // its entry is the library scan's (app::scan_stage_tour_package), so its title
 // and artist are the manifest's. A song the game does not list is refused by
 // its id, as hydra_batch refuses one. Throws what those throw.
-std::unique_ptr<OpenChart> load_stage_tour_song(const StageTourInstall& install,
+std::unique_ptr<OpenChart> load_stage_tour_song(const ui::StageTourPlace& install,
                                                 const std::string& song_id,
                                                 const app::Settings& settings,
                                                 const std::atomic<bool>* cancel = nullptr);
@@ -174,7 +165,7 @@ public:
     // is found on the worker, so a missing one is the open's error.
     void open_stage_tour(const std::string& song_id);
     // open_stage_tour() from `install` with the settings given, for tests.
-    void open_stage_tour_with(const StageTourInstall& install, const std::string& song_id,
+    void open_stage_tour_with(const ui::StageTourPlace& install, const std::string& song_id,
                               const app::Settings& settings);
     // Takes in a finished open, and drops replaced opens that have stopped.
     // Call once per frame.

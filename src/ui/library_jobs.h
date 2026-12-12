@@ -34,20 +34,11 @@
 #include "app/report.h"
 #include "app/time_left.h"
 #include "core/model.h"
-#include "stagetour/install.h"    // InstallSearch
-#include "stagetour/song_file.h"  // SongSource::Decrypt
 #include "store/record_store.h"
 #include "ui/library_model.h"
+#include "ui/preview_load_job.h"  // StageTourPlace
 
 namespace hydra::ui {
-
-// The Stage Tour install a job reads its songs from: what the app's install
-// search found (AppState::stage_tour_install), and how its songs are
-// decrypted (stagetour::SongSource's second argument).
-struct StageTourSongs {
-    stagetour::InstallSearch install;
-    stagetour::SongSource::Decrypt decrypt = stagetour::SongSource::Decrypt::Dll;
-};
 
 // ---- StoreOpenJob ---------------------------------------------------------
 
@@ -246,7 +237,7 @@ public:
     ScanJob(std::vector<std::string> rootfolders, store::RecordStore& store);
     // A Stage Tour scan: the songs the game lists in the package of `songs`'
     // install (app::scan_stage_tour_package), which reads no chart.
-    ScanJob(StageTourSongs songs, store::RecordStore& store);
+    ScanJob(StageTourPlace songs, store::RecordStore& store);
     ~ScanJob() { shutdown(); }
 
     void start();
@@ -262,7 +253,7 @@ private:
     void save(const std::vector<app::ScanItem>& items);
 
     std::vector<std::string> rootfolders_;
-    std::optional<StageTourSongs> stage_tour_;  // set for a Stage Tour scan
+    std::optional<StageTourPlace> stage_tour_;  // set for a Stage Tour scan
     store::RecordStore& store_;
     std::function<void()> hold_;  // set_scan_hold_for_test's hook, taken at construction
 
@@ -321,7 +312,7 @@ public:
     // --game stagetour analyzes it. The install is opened on the run's
     // thread; an install that will not open fails the run as a whole. Call
     // before start().
-    void read_stage_tour(StageTourSongs songs) { stage_tour_ = std::move(songs); }
+    void read_stage_tour(StageTourPlace songs) { stage_tour_ = std::move(songs); }
 
     void start();
 
@@ -425,7 +416,7 @@ private:
     void note_started(const app::ScanItem& item);
 
     app::BatchPlan plan_;
-    std::optional<StageTourSongs> stage_tour_;  // read_stage_tour
+    std::optional<StageTourPlace> stage_tour_;  // read_stage_tour
     // notespath -> index into plan_.todo. Built before run_batch starts and
     // only read after that, so workers read it without a lock.
     std::unordered_map<std::string, size_t> by_path_;
@@ -527,7 +518,7 @@ public:
     // the chart-changed check (the results stamp covers a game update) and
     // counts no Dynamics: Stage Tour pays none (core/game_rules.h). Call
     // before start().
-    void read_stage_tour(StageTourSongs songs) { stage_tour_ = std::move(songs); }
+    void read_stage_tour(StageTourPlace songs) { stage_tour_ = std::move(songs); }
 
     void start();
 
@@ -558,7 +549,7 @@ private:
     bool analysis_off_;
     int generation_;
     store::RecordStore& store_;
-    std::optional<StageTourSongs> stage_tour_;  // read_stage_tour
+    std::optional<StageTourPlace> stage_tour_;  // read_stage_tour
     std::atomic<float> progress_{-1.0f};
     ViewOutcome out_;
     app::ChartAnalyzer analyze_;  // the test seam's, copied at construction

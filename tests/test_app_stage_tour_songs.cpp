@@ -209,7 +209,7 @@ TEST_CASE("app stage tour: the Path Builder hands its Preview the install it ope
     stinstall::write_install(folder, stinstall::snare_song_file(), package_with_manifest);
     hydra::pathbuilder::PbState s;
     CHECK_FALSE(s.stage_tour_finder());  // nothing open
-    s.open_stage_tour_with(hydra::pathbuilder::StageTourInstall{folder, "1", st::SongSource::Decrypt::PassThrough},
+    s.open_stage_tour_with(hydra::ui::StageTourPlace{folder, st::SongSource::Decrypt::PassThrough, "1"},
                            "song_a", scratch_settings());
     testwait::poll_until_idle(s, "the Path Builder's Stage Tour open to finish");
     REQUIRE(s.error().empty());

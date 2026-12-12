@@ -219,11 +219,13 @@ PreviewController* AppState::preview_controller() {
 
 StageTourFinder AppState::stage_tour_finder() const {
     if (!stage_tour_install_.found()) return {};
-    const StageTourPlace place{stage_tour_install_.folder, g_stage_tour_decrypt};
+    const StageTourPlace place = stage_tour_place();
     return [place] { return place; };
 }
 
-StageTourSongs AppState::stage_tour_songs() const { return StageTourSongs{stage_tour_install_, g_stage_tour_decrypt}; }
+StageTourPlace AppState::stage_tour_place() const {
+    return StageTourPlace{stage_tour_install_.folder, g_stage_tour_decrypt, stage_tour_install_.build_id};
+}
 
 void AppState::set_stage_tour_install(stagetour::InstallSearch search) {
     stage_tour_install_ = std::move(search);
@@ -498,7 +500,7 @@ void AppState::launch_view_job() {
     view_job = std::make_unique<ViewJob>(*selected, settings.profile(),
                                          settings.to_analysis_settings(), analysis_blocked(),
                                          view_generation.n, *store);
-    if (stage_tour_mode()) view_job->read_stage_tour(stage_tour_songs());
+    if (stage_tour_mode()) view_job->read_stage_tour(stage_tour_place());
     view_job->start();
 }
 
@@ -878,7 +880,7 @@ void AppState::start_scan() {
         return;
     }
     if (stage_tour_mode())
-        scan_job = std::make_unique<ScanJob>(stage_tour_songs(), *store);
+        scan_job = std::make_unique<ScanJob>(stage_tour_place(), *store);
     else
         scan_job = std::make_unique<ScanJob>(settings.chartfolders, *store);
     scan_reloaded_ = false;
@@ -949,7 +951,7 @@ void AppState::start_batch(bool redo) {
     batch_end_sort_due_ = true;
     batch_finish_seen_ = false;
     apply_app_batch_analyzer_for_test(*batch_job);
-    if (stage_tour_mode()) batch_job->read_stage_tour(stage_tour_songs());
+    if (stage_tour_mode()) batch_job->read_stage_tour(stage_tour_place());
     batch_job->start();
 }
 

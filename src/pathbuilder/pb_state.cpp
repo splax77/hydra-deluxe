@@ -68,14 +68,14 @@ namespace {
 
 // The user's install under `settings` (app::require_stage_tour_install),
 // decrypted through its own DLL.
-StageTourInstall stage_tour_install_for(const app::Settings& settings) {
+ui::StageTourPlace stage_tour_install_for(const app::Settings& settings) {
     const stagetour::InstallSearch found = app::require_stage_tour_install(settings);
-    return StageTourInstall{found.folder, found.build_id, stagetour::SongSource::Decrypt::Dll};
+    return ui::StageTourPlace{found.folder, stagetour::SongSource::Decrypt::Dll, found.build_id};
 }
 
 }  // namespace
 
-std::unique_ptr<OpenChart> load_stage_tour_song(const StageTourInstall& install,
+std::unique_ptr<OpenChart> load_stage_tour_song(const ui::StageTourPlace& install,
                                                 const std::string& song_id,
                                                 const app::Settings& settings,
                                                 const std::atomic<bool>* cancel) {
@@ -179,7 +179,7 @@ void PbState::open_stage_tour(const std::string& song_id) {
     });
 }
 
-void PbState::open_stage_tour_with(const StageTourInstall& install, const std::string& song_id,
+void PbState::open_stage_tour_with(const ui::StageTourPlace& install, const std::string& song_id,
                                    const app::Settings& settings) {
     start_open(song_id, settings, [install, song_id, settings](const std::atomic<bool>* cancel) {
         return load_stage_tour_song(install, song_id, settings, cancel);
@@ -188,7 +188,7 @@ void PbState::open_stage_tour_with(const StageTourInstall& install, const std::s
 
 ui::StageTourFinder PbState::stage_tour_finder() const {
     if (!chart_ || !chart_->stage_tour_install) return {};
-    const ui::StageTourPlace place{chart_->stage_tour_install->folder, chart_->stage_tour_install->decrypt};
+    const ui::StageTourPlace place = *chart_->stage_tour_install;
     return [place] { return place; };
 }
 

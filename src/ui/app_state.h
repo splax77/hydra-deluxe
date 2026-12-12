@@ -986,7 +986,7 @@ private:
     // The install the scan, the batch and a click read Stage Tour songs
     // from: stage_tour_install_, decrypted as set_stage_tour_decrypt_for_test
     // says.
-    StageTourSongs stage_tour_songs() const;
+    StageTourPlace stage_tour_place() const;
     // Whether the open mode is Stage Tour, whose songs live in the game's
     // package and not in chart files.
     bool stage_tour_mode() const { return game_mode_ == app::GameMode::StageTour; }
