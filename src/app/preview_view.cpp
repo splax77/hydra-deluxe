@@ -66,19 +66,57 @@ PreviewSpan span_from_ticks(const Song& song, int64_t start, int64_t end) {
 // (SongTimestamp::activation_length) is left as the generator set it.
 constexpr double kGeneratedFillDrawnMeasures = 0.5;
 
-// Where the Preview starts drawing the fill that ends on `ts`. An authored
-// fill, and a Clone Hero 1.0 generated fill, draw from fill_start_tick: the
-// start the chart or place_fills_ch10 gave it. A Clone Hero 1.1 generated
-// fill starts on its measure line, often at its own chord, so it draws
-// kGeneratedFillDrawnMeasures of the grid measure in force at the chord
-// (MeasureIndex) before the chord instead.
-int64_t drawn_fill_start_tick(const Song& song, const SongTimestamp& ts) {
+// Where the Preview starts drawing the fill that ends on `ts`.
+// `meter_ready_tick` is where the path's meter last reached the activation
+// level before this fill (sp_ready_tick over the path's stored bar
+// arrivals); unset with no path, or for a fill the path never saw.
+//
+// A game with a fill deadline (GameRules::fill_deadline ByFillRule, Clone
+// Hero) decides once whether a fill shows, so the meter does not move its
+// start. An authored fill, and a Clone Hero 1.0 generated fill, draw from
+// fill_start_tick: the start the chart or place_fills_ch10 gave it. A Clone
+// Hero 1.1 generated fill starts on its measure line, often at its own chord,
+// so it draws kGeneratedFillDrawnMeasures of the grid measure in force at the
+// chord (MeasureIndex) before the chord instead.
+//
+// A game with no fill deadline (Stage Tour) tests only the meter and whether
+// Star Power is on, every frame, and draws the fill while that test passes
+// (docs/stage-tour/README.md, section 3, "What the player sees"). So the fill
+// draws from its chart start or from where the meter got ready, whichever is
+// later.
+int64_t drawn_fill_start_tick(const Song& song, const SongTimestamp& ts,
+                              std::optional<int64_t> meter_ready_tick) {
     const int64_t chord = ts.timecode.ticks();
+    if (song.game_rules->fill_deadline == FillDeadline::None) {
+        const int64_t chart_start = fill_start_tick(chord, *ts.activation_length);
+        return meter_ready_tick ? std::max(chart_start, *meter_ready_tick) : chart_start;
+    }
     if (song.generated_fills != FillDeadlineRule::Ch11)
         return fill_start_tick(chord, *ts.activation_length);
     const MeasureIndex& grid = song.timing().measure_index();
     const int64_t measure = grid.length_at(grid.span_at(chord));
     return chord - static_cast<int64_t>(static_cast<double>(measure) * kGeneratedFillDrawnMeasures);
+}
+
+// The chords a fill rides on, in chart order: each one that carries a fill
+// length (SongTimestamp::activation_length). PreviewScene::fills holds one
+// entry per chord here, in this order.
+std::vector<const SongTimestamp*> fill_chords(const Song& song) {
+    std::vector<const SongTimestamp*> out;
+    for (const SongTimestamp& ts : song.sequence)
+        if (ts.activation_length.has_value()) out.push_back(&ts);
+    return out;
+}
+
+// The window drawn for the fill that ends on `ts`: between the chord and
+// where drawn_fill_start_tick says the drawing starts, whichever comes first.
+// An authored fill whose chord lands just before its measure line has a start
+// after the chord.
+PreviewSpan fill_span(const Song& song, const SongTimestamp& ts,
+                      std::optional<int64_t> meter_ready_tick) {
+    const int64_t chord = ts.timecode.ticks();
+    const int64_t start = drawn_fill_start_tick(song, ts, meter_ready_tick);
+    return span_from_ticks(song, std::min(start, chord), std::max(start, chord));
 }
 
 void push_segment(SpMeterCurve& curve, double start_ms, double end_ms,
@@ -304,31 +342,36 @@ PreviewScene build_preview_scene(const Song& song, const Path* path, int sp_cap,
                                  rules, ghost_path, fill_rule);
 }
 
-PreviewScene build_preview_base(const Song& song, std::optional<double> song_length_ms) {
+PreviewScene build_preview_base(const Song& song, std::optional<double> song_length_ms,
+                                const std::vector<size_t>& flam_chords) {
     PreviewScene scene;
     if (song.is_empty()) return scene;
 
-    for (const SongTimestamp& ts : song.sequence) {
-        for (const ChordNote& n : ts.chord.note_list())
-            scene.notes.push_back(note_from(ts, n));
+    // Which chords the chart marks as flams, by index into the sequence.
+    std::vector<bool> is_flam(song.sequence.size(), false);
+    for (size_t i : flam_chords) is_flam.at(i) = true;
+
+    for (size_t i = 0; i < song.sequence.size(); ++i) {
+        const SongTimestamp& ts = song.sequence[i];
+        for (const ChordNote& n : ts.chord.note_list()) {
+            PreviewNote pn = note_from(ts, n);
+            // The flam is on the chord's pad or cymbal; its kick is a plain
+            // kick (stagetour::StageTourChart::flam_chords).
+            pn.flam = is_flam[i] && n.colortype != NoteColor::Kick;
+            scene.notes.push_back(pn);
+        }
 
         // SP phrase: the end note carries the start tick the parser kept.
         if (ts.flag_sp && ts.sp_phrase_start.has_value())
             scene.sp_phrases.push_back(
                 span_from_ticks(song, *ts.sp_phrase_start, ts.timecode.ticks()));
-
-        // Activation fill: the window runs between this note and where
-        // drawn_fill_start_tick says the drawing starts, whichever comes
-        // first. An authored fill whose chord lands just before its measure
-        // line has a start after the chord.
-        if (ts.activation_length.has_value()) {
-            const int64_t chord = ts.timecode.ticks();
-            const int64_t start = drawn_fill_start_tick(song, ts);
-            PreviewFill f;
-            f.span = span_from_ticks(song, std::min(start, chord), std::max(start, chord));
-            f.chord_tick = chord;
-            scene.fills.push_back(f);  // state is filled in from the path below
-        }
+    }
+    // Activation fills, drawn from the chart alone: no path, no meter.
+    for (const SongTimestamp* ts : fill_chords(song)) {
+        PreviewFill f;
+        f.span = fill_span(song, *ts, std::nullopt);
+        f.chord_tick = ts->timecode.ticks();
+        scene.fills.push_back(f);  // the overlay fills in the state
     }
     // Solo spans: one per section the song names (Song::solo_sections), from
     // its first chord to its last. Beside each, the engine's figures for that
@@ -460,6 +503,12 @@ PreviewScene apply_preview_overlay(PreviewScene scene, const Song& song, const P
         scene.trailing_skipped_fill_ticks = path->trailing_skipped_fill_ticks;
     }
 
+    // Where the meter got ready before each fill the path saw: sp_ready_tick
+    // over the stored arrivals of the bars the activation after that fill
+    // spends, or the trailing bars for a fill after the last activation.
+    // Unset for a fill the path never saw, and for every fill without a path.
+    std::vector<std::optional<int64_t>> meter_ready(scene.fills.size());
+
     // Which fills the game would have shown. Without a path we cannot know, so
     // every candidate is drawn as offered.
     if (path == nullptr) {
@@ -478,19 +527,34 @@ PreviewScene apply_preview_overlay(PreviewScene scene, const Song& song, const P
         // that fill or an earlier activation did; the highway reads it.
         std::vector<PreviewFill>& fills = scene.fills;
         size_t next_fill = 0;
-        // Marks the fill fill_on_chord names for `tick` and returns its
-        // index, or nothing when no fill rides on that chord.
-        auto mark = [&](int64_t tick, PreviewFillState state) -> std::optional<size_t> {
+        // Marks the fill fill_on_chord names for `tick`, with where the
+        // meter got ready before it, and returns its index, or nothing when
+        // no fill rides on that chord.
+        auto mark = [&](int64_t tick, PreviewFillState state,
+                        std::optional<int64_t> ready) -> std::optional<size_t> {
             const std::optional<size_t> i = fill_on_chord(fills, tick, next_fill);
-            if (i && fills[*i].state != PreviewFillState::Taken) fills[*i].state = state;
+            if (i && fills[*i].state != PreviewFillState::Taken) {
+                fills[*i].state = state;
+                meter_ready[*i] = ready;
+            }
             return i;
         };
         for (PreviewActivation& a : scene.activations) {
-            for (int64_t t : a.skipped_fill_ticks) mark(t, PreviewFillState::Offered);
-            a.taken_fill = mark(a.tick, PreviewFillState::Taken);
+            const std::optional<int64_t> ready = hydra::sp_ready_tick(a.bank_rise_ticks);
+            for (int64_t t : a.skipped_fill_ticks) mark(t, PreviewFillState::Offered, ready);
+            a.taken_fill = mark(a.tick, PreviewFillState::Taken, ready);
         }
-        for (int64_t t : scene.trailing_skipped_fill_ticks) mark(t, PreviewFillState::Offered);
+        const std::optional<int64_t> trailing_ready = hydra::sp_ready_tick(scene.trailing_bank_ticks);
+        for (int64_t t : scene.trailing_skipped_fill_ticks)
+            mark(t, PreviewFillState::Offered, trailing_ready);
     }
+
+    // Each fill's window drawn again with the meter above, so a scene built
+    // for another path loses that path's windows. Only a game with no fill
+    // deadline moves a start by the meter (drawn_fill_start_tick).
+    const std::vector<const SongTimestamp*> chords = fill_chords(song);
+    for (size_t i = 0; i < scene.fills.size(); ++i)
+        scene.fills[i].span = fill_span(song, *chords.at(i), meter_ready[i]);
 
     // The ghost path's fills: for each of its activations, the fill it stands
     // on, named by fill_on_chord as the drawn path's Taken fill is. It sets

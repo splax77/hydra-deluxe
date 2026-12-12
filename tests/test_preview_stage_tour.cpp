@@ -1,0 +1,219 @@
+// The Preview's scene for a Stage Tour chart: where a fill starts drawing,
+// which follows the stored path's meter (drawn_fill_start_tick in
+// app/preview_view.cpp), and the flam flag on a flam note's gem. Clone Hero's
+// fill windows are checked to stay as the chart places them, path or no path.
+//
+// Every chart here goes through the real reader (parse/stagetour_chart.h) or
+// the shared early-fill fixture, and every path is the real search's.
+
+#include "doctest.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <stdexcept>
+#include <vector>
+
+#include "app/preview_view.h"
+#include "core/game_rules.h"
+#include "core/model.h"
+#include "core/rules.h"
+#include "load_util.h"  // kTestFillRule
+#include "parse/chart_reading.h"
+#include "parse/stagetour_chart.h"
+#include "record_fixtures.h"  // early_fill_song, kEfFillA
+#include "search/graph.h"
+#include "search/pather.h"
+#include "stagetour_chart_bytes.h"
+
+using namespace hydra;
+
+namespace {
+
+constexpr size_t kExpert = 3;  // the Expert notes in stchart::Chart::notes
+constexpr int64_t kBeatUs = 480'000;
+constexpr int64_t kChartEndUs = 28'800'000;
+constexpr int64_t kFirstPhraseUs = 480'000;
+constexpr int64_t kFillStartUs = 9'120'000;
+constexpr int64_t kFillEndUs = 9'600'000;
+// A phrase covers start <= t < end, so a span this far either side of a
+// note holds that note and no other.
+constexpr int64_t kPhraseHalfUs = 10'000;
+
+// A Stage Tour chart read by the real reader, Expert with Pro Drums: a snare
+// on every beat up to kChartEndUs, one fill from kFillStartUs to kFillEndUs,
+// a Stage Power phrase on the note at kFirstPhraseUs and a second on a note at
+// `second_phrase_us`. Two phrases are what the meter needs to activate.
+stagetour::StageTourChart fill_chart(int64_t second_phrase_us) {
+    stchart::Chart c;
+    std::vector<stchart::Note>& notes = c.notes[kExpert];
+    for (int64_t us = 0; us <= kChartEndUs; us += kBeatUs) notes.push_back({us, stchart::kSnare});
+    if (second_phrase_us % kBeatUs != 0) notes.push_back({second_phrase_us, stchart::kSnare});
+    std::sort(notes.begin(), notes.end(),
+              [](const stchart::Note& a, const stchart::Note& b) { return a.us < b.us; });
+    for (int64_t us : {kFirstPhraseUs, second_phrase_us})
+        c.sp.push_back({us - kPhraseHalfUs, us + kPhraseHalfUs});
+    c.fills = {{kFillStartUs, kFillEndUs}};
+
+    ChartReading reading;
+    reading.difficulty = Difficulty::Expert;
+    reading.prodrums = true;
+    return stagetour::read_stagetour_chart(stchart::song_file(c), reading, core::default_rules(),
+                                           kTestFillRule);
+}
+
+// The song's one fill chord.
+const SongTimestamp& only_fill_chord(const Song& song) {
+    const SongTimestamp* found = nullptr;
+    for (const SongTimestamp& ts : song.sequence)
+        if (ts.activation_length.has_value()) {
+            REQUIRE(found == nullptr);
+            found = &ts;
+        }
+    REQUIRE(found != nullptr);
+    return *found;
+}
+
+// The index in path's walk of the activation on `tick`.
+size_t activation_on(const Path& path, int64_t tick) {
+    const ActivationWalk acts = path.walk_activations();
+    for (size_t i = 0; i < acts.size(); ++i)
+        if (acts[i].timecode.ticks() == tick) return i;
+    FAIL("the path does not activate on tick " << tick);
+    return 0;
+}
+
+// What the analysed chart gives: the song, the fill's chord tick and chart
+// start, the best path, and where that path's meter got ready for the fill
+// (the stored arrivals, read through sp_ready_tick).
+struct Analysed {
+    Song song;
+    int64_t chord = 0;
+    int64_t chart_start = 0;
+    Path path;
+    int64_t meter_ready = 0;
+};
+
+Analysed analyse(int64_t second_phrase_us) {
+    stagetour::StageTourChart chart = fill_chart(second_phrase_us);
+    REQUIRE(chart.song.game_rules == &kStageTourRules);
+    Analysed out{chart.song};
+    const SongTimestamp& fill = only_fill_chord(out.song);
+    out.chord = fill.timecode.ticks();
+    out.chart_start = fill_start_tick(out.chord, *fill.activation_length);
+    const HydraRecord record = analyze_chart(out.song, SearchSettings{});
+    REQUIRE_FALSE(record.paths.empty());
+    out.path = record.best_path();
+    CAPTURE(out.path.pathstring());
+    const size_t k = activation_on(out.path, out.chord);
+    const std::optional<int64_t> ready = hydra::sp_ready_tick(out.path.bank_arrivals(k));
+    REQUIRE(ready.has_value());
+    out.meter_ready = *ready;
+    return out;
+}
+
+const app::PreviewFill& fill_at(const app::PreviewScene& scene, int64_t chord) {
+    const std::optional<size_t> i = app::fill_index_on_chord(scene, chord);
+    REQUIRE(i.has_value());
+    return scene.fills[*i];
+}
+
+}  // namespace
+
+TEST_CASE("Stage Tour Preview: a fill whose meter gets ready partway through draws from that moment") {
+    // The second phrase sits inside the fill, so the meter reaches the
+    // activation level after the fill has started.
+    const Analysed a = analyse(9'360'000);
+    REQUIRE(a.meter_ready > a.chart_start);
+    REQUIRE(a.meter_ready < a.chord);
+
+    const app::PreviewScene scene = app::build_preview_scene(a.song, &a.path);
+    const app::PreviewFill& fill = fill_at(scene, a.chord);
+    CHECK(fill.state == app::PreviewFillState::Taken);
+    CHECK(fill.span.start_tick == a.meter_ready);
+    CHECK(fill.span.end_tick == a.chord);
+    CHECK(fill.span.start_ms == a.song.timecode(a.meter_ready).ms());
+}
+
+TEST_CASE("Stage Tour Preview: a fill whose meter was ready before it draws from the chart's start") {
+    const Analysed a = analyse(4'800'000);
+    REQUIRE(a.meter_ready < a.chart_start);
+
+    const app::PreviewScene scene = app::build_preview_scene(a.song, &a.path);
+    const app::PreviewFill& fill = fill_at(scene, a.chord);
+    CHECK(fill.state == app::PreviewFillState::Taken);
+    CHECK(fill.span.start_tick == a.chart_start);
+    CHECK(fill.span.end_tick == a.chord);
+}
+
+TEST_CASE("Stage Tour Preview: with no path a fill draws from the chart's start, even on a scene built for a path") {
+    const Analysed a = analyse(9'360'000);
+    REQUIRE(a.meter_ready > a.chart_start);
+
+    // The base alone has no meter to read.
+    const app::PreviewScene base = app::build_preview_base(a.song);
+    CHECK(fill_at(base, a.chord).span.start_tick == a.chart_start);
+
+    // A scene that carries the path's window, overlaid again with no path,
+    // loses it.
+    const app::PreviewScene with_path = app::build_preview_scene(a.song, &a.path);
+    REQUIRE(fill_at(with_path, a.chord).span.start_tick == a.meter_ready);
+    const app::PreviewScene without = app::apply_preview_overlay(with_path, a.song, nullptr);
+    CHECK(fill_at(without, a.chord).span.start_tick == a.chart_start);
+}
+
+TEST_CASE("Clone Hero Preview: the path never moves a fill's drawn window") {
+    // Star Power comes ready well before fill A, then inside it, each time on
+    // a note of its own between two beats (early_fill_song adds that note).
+    // Clone Hero decides once whether a fill shows, so either way every fill
+    // draws the window the chart alone gives.
+    const int64_t half_beat = test::kEfResolution / 2;
+    for (int64_t ready : {test::kEfFillA / 2 + half_beat, test::kEfFillA - half_beat}) {
+        CAPTURE(ready);
+        const Song song = test::early_fill_song(ready);
+        REQUIRE(song.game_rules == &kCloneHeroRules);
+        const HydraRecord record = analyze_chart(song, SearchSettings{});
+        REQUIRE_FALSE(record.paths.empty());
+
+        const app::PreviewScene base = app::build_preview_base(song);
+        const app::PreviewScene scene = app::build_preview_scene(song, &record.best_path());
+        REQUIRE(scene.fills.size() == base.fills.size());
+        REQUIRE_FALSE(scene.fills.empty());
+        for (size_t i = 0; i < scene.fills.size(); ++i) {
+            CHECK(scene.fills[i].span.start_tick == base.fills[i].span.start_tick);
+            CHECK(scene.fills[i].span.end_tick == base.fills[i].span.end_tick);
+        }
+    }
+}
+
+TEST_CASE("Stage Tour Preview: a flam note's gem carries the flam flag, its kick and other notes do not") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kSnare}, {500'000, stchart::kKick | stchart::kSnare}};
+    c.expert_flags = {{500'000, stchart::kFlam}};
+    ChartReading reading;
+    reading.difficulty = Difficulty::Expert;
+    reading.prodrums = true;
+    const stagetour::StageTourChart chart = stagetour::read_stagetour_chart(
+        stchart::song_file(c), reading, core::default_rules(), kTestFillRule);
+    REQUIRE(chart.song.sequence.size() == 2);
+    REQUIRE(chart.flam_chords == std::vector<size_t>{1});
+    const int64_t flam_tick = chart.song.sequence[1].timecode.ticks();
+
+    const app::PreviewScene scene = app::build_preview_base(chart.song, std::nullopt, chart.flam_chords);
+    int flam_gems = 0;
+    for (const app::PreviewNote& n : scene.notes) {
+        CAPTURE(n.tick);
+        CAPTURE(static_cast<int>(n.lane));
+        const bool is_flam_snare = n.tick == flam_tick && n.lane == app::PreviewLane::Red;
+        CHECK(n.flam == is_flam_snare);
+        if (n.flam) ++flam_gems;
+    }
+    CHECK(flam_gems == 1);
+
+    // Handed no flam list, as every Clone Hero chart is, no gem carries it.
+    for (const app::PreviewNote& n : app::build_preview_base(chart.song).notes) CHECK_FALSE(n.flam);
+
+    // A flam index past the chart's chords is refused, not dropped.
+    CHECK_THROWS_AS(app::build_preview_base(chart.song, std::nullopt, {chart.song.sequence.size()}),
+                    std::out_of_range);
+}

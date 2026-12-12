@@ -54,6 +54,12 @@ struct PreviewNote {
     bool ghost = false;        // dynamics: quiet
     bool accent = false;       // dynamics: loud
     bool double_kick = false;  // the 2x-kick note
+    // A Stage Tour flam: the chart marks this note's chord as a flam
+    // (stagetour::StageTourChart::flam_chords), and this is the chord's pad or
+    // cymbal, never its kick. build_preview_base sets it from the list it is
+    // handed. The game draws a flam gem with its own model; the Preview's
+    // look for it is not chosen yet, so nothing draws the mark.
+    bool flam = false;
 };
 
 // A shaded time span on the highway: SP phrase, solo, or activation fill. Both
@@ -75,8 +81,10 @@ enum class PreviewFillState { Hidden, Offered, Taken };
 
 // One candidate activation fill and what the path did with it. `chord_tick`
 // is the chord the fill rides on: the tick an activation and a stored
-// passed-over fill name it by. `span` is the window build_preview_base
-// draws, which need not end on that chord.
+// passed-over fill name it by. `span` is the window the highway draws, which
+// need not end on that chord. Where it starts is drawn_fill_start_tick's
+// answer (preview_view.cpp): build_preview_base draws it from the chart, and
+// apply_preview_overlay draws it again with the path's meter.
 struct PreviewFill {
     PreviewSpan span;
     int64_t chord_tick = 0;
@@ -587,13 +595,20 @@ PreviewScene build_preview_scene(const Song& song, const Path* path,
 // apply_preview_overlay(build_preview_base(song), song, path, cap, rules).
 //
 // The base reads the song alone. It owns these fields: notes, sp_phrases,
-// solos, solo_notes, drum_lanes, the fill windows (each fills[i].span), beats, tempos,
-// sections, measure_spans, timing, song_length_ms and has_notes.
-// Every fill in a base reads Hidden, the field's default.
+// solos, solo_notes, drum_lanes, beats, tempos, sections, measure_spans,
+// timing, song_length_ms and has_notes. It also places the fills, each
+// fills[i].span drawn from the chart alone. Every fill in a base reads
+// Hidden, the field's default.
 //
-// The overlay owns the rest: activations, every fill's state, ghost_fills,
-// ghost_windows, score and sp_meter. Those read the path, the ghost path, the SP cap or the
-// rules. The SP meter is
+// `flam_chords` names the chords the chart marks as flams, as indexes into
+// song.sequence (stagetour::StageTourChart::flam_chords); each one's pad or
+// cymbal note gets PreviewNote::flam. Empty for a chart with none, which is
+// every Clone Hero chart. An index past the sequence throws std::out_of_range.
+//
+// The overlay owns the rest: activations, every fill's state and its span
+// drawn again with the path's meter (drawn_fill_start_tick in
+// preview_view.cpp), ghost_fills, ghost_windows, score and sp_meter. Those
+// read the path, the ghost path, the SP cap or the rules. The SP meter is
 // overlay even without a path: its ceiling is the record's cap and its drain
 // is the path's activations.
 //
@@ -605,7 +620,8 @@ PreviewScene build_preview_scene(const Song& song, const Path* path,
 // last one sits at or before `song_length_ms`. With no length has_song_length
 // accepts, they run two measures past the last note.
 PreviewScene build_preview_base(const Song& song,
-                                std::optional<double> song_length_ms = std::nullopt);
+                                std::optional<double> song_length_ms = std::nullopt,
+                                const std::vector<size_t>& flam_chords = {});
 PreviewScene apply_preview_overlay(PreviewScene base, const Song& song, const Path* path,
                                    int sp_cap = kCloneHeroSpCap,
                                    const core::Rules& rules = core::default_rules(),
