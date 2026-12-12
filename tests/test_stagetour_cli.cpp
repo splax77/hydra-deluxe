@@ -205,9 +205,13 @@ TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints th
                  "--pass-through", "--path", paths_file, "--index", "0", "--out", out_file});
     INFO("score printed: " << run.output);
     REQUIRE(run.exit_code == 0);
-    std::ifstream in(hydra::os_path(out_file), std::ios::binary);
-    REQUIRE(in);
-    const nlohmann::json printed = nlohmann::json::parse(in);
+    // The stream closes as soon as the file is parsed: an open stream shares
+    // no delete access, so the folder's removal at the end would be refused.
+    const nlohmann::json printed = [&] {
+        std::ifstream in(hydra::os_path(out_file), std::ios::binary);
+        REQUIRE(in);
+        return nlohmann::json::parse(in);
+    }();
 
     CHECK(printed["game"].get<std::string>() == app::kStageTourGameWord);
     CHECK(printed["final"]["total"].get<int64_t>() == best.totalscore());
