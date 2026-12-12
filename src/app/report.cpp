@@ -286,7 +286,7 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     const store::Profile& profile = options.run->profile;
     const FillDeadlineRule rule = fill_rule_for(profile.lens.legacy_fills);
     const bool stage_tour = options.game == GameMode::StageTour;
-    out.rows =static_cast<int64_t>(rows.size());
+    out.rows = static_cast<int64_t>(rows.size());
     // The page's coverage: every library chart is shown, can't be analyzed,
     // or has no result (the user's answer 5, 2026-10-15).
     out.library_charts = charts_counted(library, library.song_ids());

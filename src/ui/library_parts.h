@@ -125,7 +125,6 @@ inline constexpr const char* kScanModalId = "Scanning charts";
 // The Search tips popup's rows for `game`: app::search_tips(), less the
 // folder key in Stage Tour, whose list has no folder column (its songs live
 // in one package, so the field is empty).
-inline constexpr std::string_view kFolderSearchKey = "folder:";
 std::vector<app::SearchTip> shown_search_tips(app::GameMode game);
 inline constexpr const char* kFoldersModalId = "Song folders";
 // The line the settings panel shows while a batch holds the settings.
