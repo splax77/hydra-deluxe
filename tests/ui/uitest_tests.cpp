@@ -25,7 +25,7 @@ void register_tests(Harness& h) {
         }
     };
     for (const std::vector<TestEntry>* area :
-         {&library_tests(), &details_tests(), &preview_tests(), &batch_report_tests()})
+         {&library_tests(), &details_tests(), &preview_tests(), &batch_report_tests(), &stagetour_tests()})
         register_entries(*area);
     register_paths_tests(h);
     register_report_window_tests(h);
