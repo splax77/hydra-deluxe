@@ -51,9 +51,9 @@ const int32_t NODE_BROKEN = -2;
 
 // Clone Hero's early-fill rule lives in core/model.h (fill_e_offset,
 // fill_refuses, is_e0). branch_activate applies it; the search's group key
-// (ready_class) counts the upcoming fills it refuses. Both ask the refusal
-// through Engine::deadline_refuses, which reads whether the song's game has a
-// fill deadline at all (GameRules::fill_deadline).
+// (ready_class) counts the upcoming fills it refuses. Both read the offset
+// from Engine::e_offset_at, which gives a game with no fill deadline an offset
+// nothing treats as an early fill or a refusal (core/note_window.h).
 
 // Which fill an activation's early-fill offset is measured at: the first fill
 // the path passed over, or the activation's own fill when it passed none.
@@ -647,7 +647,7 @@ public:
           free_after_(options.free_after),
           graph_(graph),
           safe_paths_(options.safe_paths),
-          has_fill_deadline_(graph.song().game_rules->fill_deadline == FillDeadline::ByFillRule) {
+          game_(graph.song().game_rules) {
         index_fills();
         // The chord list the safe test reads, built once per search and only
         // when the option is on.
@@ -812,13 +812,13 @@ private:
     }
 
     void advance(SearchPath& p);
-    // The fill deadline's refusal (fill_refuses under the run's
-    // FillDeadlineRule), asked only when the song's game has a deadline
-    // (GameRules::fill_deadline). Without one the meter test in
-    // branch_activate is the whole rule. branch_activate and ready_class
-    // both ask it, so the group key agrees with the branch.
-    bool deadline_refuses(double e_offset) const {
-        return has_fill_deadline_ && fill_refuses(e_offset, early_fill_window_ms_);
+    // The e_offset at a fill, for this song's game (early_fill_offset,
+    // core/note_window.h): fill_e_offset, or for a game with no fill deadline
+    // the offset no reader treats as an early fill or a refusal. Every
+    // e_offset the search works out comes from here, so branch_activate and
+    // the group key (ready_class) agree.
+    double e_offset_at(double deadline_ms, double ready_ms) const {
+        return early_fill_offset(*game_, deadline_ms, ready_ms, early_fill_window_ms_);
     }
     bool branch_activate(SearchPath& p, SearchPath* child);
     bool branch_deactivate(SearchPath& p, SearchPath* child, bool* has_child);
@@ -1012,7 +1012,7 @@ private:
     // variant's own SP-ready time (D38), or NO_DOUBLE when it was not ready
     // at the fold.
     double variant_e_offset(const Variant& var, double deadline) const {
-        return has_value(var.sp_ready_ms) ? fill_e_offset(deadline, var.sp_ready_ms) : NO_DOUBLE;
+        return has_value(var.sp_ready_ms) ? e_offset_at(deadline, var.sp_ready_ms) : NO_DOUBLE;
     }
     void emit_ends(int32_t tail, int32_t* begin, int32_t* end) {
         end_scratch_.clear();
@@ -1063,9 +1063,9 @@ private:
     // when it is on).
     bool safe_paths_ = false;
     ChordTimes chords_;
-    // Whether the song's game has a fill deadline (GameRules::fill_deadline,
-    // core/game_rules.h). Without one, deadline_refuses never refuses.
-    bool has_fill_deadline_ = true;
+    // The song's game (Song::game_rules): whether it has an early fill
+    // (has_early_fill) decides what e_offset_at gives.
+    const GameRules* game_;
 
     std::vector<Act> acts_;
     std::vector<SqNode> sqs_;
@@ -1179,10 +1179,10 @@ uint64_t Engine::ready_class(const SearchPath& p, uint64_t* passable) const {
         // Every deadline from here on is at least this one. When even this
         // one leaves too much time to spare for an E0, none is an E0, and none
         // refuses (is_e0 holds for every fill that refuses).
-        if (!is_e0(fill_e_offset(fill_min_deadline_[k], p.sp_ready_ms), 0, early_fill_window_ms_))
+        if (!is_e0(e_offset_at(fill_min_deadline_[k], p.sp_ready_ms), 0, early_fill_window_ms_))
             break;
-        const double e_offset = fill_e_offset(fill_deadline_[k], p.sp_ready_ms);
-        if (deadline_refuses(e_offset)) ++refused;
+        const double e_offset = e_offset_at(fill_deadline_[k], p.sp_ready_ms);
+        if (fill_refuses(e_offset, early_fill_window_ms_)) ++refused;
         if (allzero_activation(recorded_e_offset(p.skipped_e_offset, e_offset),
                                p.currentskips + 1, early_fill_window_ms_))
             ++can_pass;
@@ -1341,8 +1341,8 @@ bool Engine::branch_activate(SearchPath& p, SearchPath* child) {
     const EdgeView e = edge(n.branch_edge);
     const ScoreGraphEdge* eo = eobj(n.branch_edge);
 
-    const double e_offset = fill_e_offset(e.activation_fill_deadline_ms, p.sp_ready_ms);
-    if (deadline_refuses(e_offset)) return false;
+    const double e_offset = e_offset_at(e.activation_fill_deadline_ms, p.sp_ready_ms);
+    if (fill_refuses(e_offset, early_fill_window_ms_)) return false;
 
     // activation_initial_end_times, keyed by SP meter. The flat form was a list
     // with NO_TIME gaps in range [0, top]; here the map has meters
