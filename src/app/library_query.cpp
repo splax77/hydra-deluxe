@@ -508,15 +508,15 @@ std::vector<MatchSpan> match_spans(const LibraryQuery& q, QueryField field,
 
 namespace {
 
-// One game's search tips. The two squeeze meanings name what the squeeze
-// filters read: the hardest squeeze, and the hardest required early fill in
-// a game that has early fills (has_early_fill, core/model.h). The meanings
-// are built in place and the object never moves, so the views stay valid.
+// One kind of game's search tips. The two squeeze meanings name what the
+// squeeze filters read: the hardest squeeze, and the hardest required early
+// fill when `early_fills` (a game that has early fills, has_early_fill,
+// core/model.h). The meanings are built in place and the object never moves,
+// so the views stay valid.
 class GameSearchTips {
 public:
-    explicit GameSearchTips(GameMode game)
-        : timing_(has_early_fill(game_rules(game)) ? "hardest squeeze or required early fill"
-                                                    : "hardest squeeze"),
+    explicit GameSearchTips(bool early_fills)
+        : timing_(early_fills ? "hardest squeeze or required early fill" : "hardest squeeze"),
           at_most_("Songs whose best path's " + timing_ +
                    " is 20 ms or less. A path that needs no timing counts too. squeeze<20 leaves "
                    "out exactly 20 ms."),
@@ -549,17 +549,21 @@ private:
     std::vector<SearchTip> tips_;
 };
 
+// The tips for a game under `rules`. Games whose tables agree on early fills
+// share one list.
+const std::vector<SearchTip>& tips_for(const GameRules& rules) {
+    static const GameSearchTips with_early_fills(true);
+    static const GameSearchTips without_early_fills(false);
+    return has_early_fill(rules) ? with_early_fills.tips() : without_early_fills.tips();
+}
+
 }  // namespace
 
 // The tests parse every example.
 // The meanings say what query_matches does with each key.
-const std::vector<SearchTip>& search_tips(GameMode game) {
-    static const GameSearchTips clone_hero(GameMode::CloneHero);
-    static const GameSearchTips stage_tour(GameMode::StageTour);
-    return game == GameMode::StageTour ? stage_tour.tips() : clone_hero.tips();
-}
+const std::vector<SearchTip>& search_tips(GameMode game) { return tips_for(game_rules(game)); }
 
-const std::vector<SearchTip>& search_tips() { return search_tips(GameMode::CloneHero); }
+const std::vector<SearchTip>& search_tips() { return tips_for(kCloneHeroRules); }
 
 std::string_view search_tips_note() {
     return "stars: and squeeze filters only match songs with a current result. A song that isn't "

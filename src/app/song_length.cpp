@@ -43,7 +43,8 @@ std::optional<double> stage_tour_song_length_ms(const store::ChartTimingMeta& me
 }  // namespace
 
 std::optional<double> song_length_ms(const store::ChartTimingMeta& meta, const Song& song) {
-    if (song.game_rules == &kStageTourRules) return stage_tour_song_length_ms(meta, song);
+    if (song.game_rules->song_length == SongLengthRule::StatedAudioPlusEndDelay)
+        return stage_tour_song_length_ms(meta, song);
     const auto chart_ms = [&](int64_t tick) { return song.timecode(tick).ms(); };
     const std::optional<double> last_note =
         song.last_note_end_tick ? std::optional<double>(chart_ms(*song.last_note_end_tick))
