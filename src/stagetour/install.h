@@ -21,9 +21,12 @@ struct InstallSearch {
     // Why it was not found, in words a person can act on, naming the file or
     // folder that was missing or wrong. Empty when it was found.
     std::string reason;
-    // The app manifest's buildid: Steam's number for the installed build,
-    // which a game update changes. Never empty for an install that was found:
-    // a manifest with no build id is reported as not found.
+    // The installed build's identity, which a game update changes. From
+    // find_install it is the app manifest's buildid, Steam's number for the
+    // build, and a manifest with no build id is reported as not found. From
+    // find_user_install on a chosen folder outside a Steam library it is a
+    // fingerprint of GameAssembly.dll (stagetour/song_file.h). Never empty for
+    // an install that was found.
     std::string build_id;
 
     bool found() const { return !folder.empty(); }
