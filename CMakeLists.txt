@@ -882,9 +882,11 @@ target_link_libraries(hydra_tests PRIVATE hydra_stagetour)
 # test_stem_reader keeps copies of the old whole-file decoders as its reference
 # and re-pages Opus fixtures with libogg, so it needs the codec headers too.
 target_link_libraries(hydra_tests PRIVATE miniaudio stb_vorbis opus ogg)
+# third_party/vgmstream: test_fsb5_setup_header checks the setup header's bytes.
 target_include_directories(hydra_tests PRIVATE
     third_party/doctest
     third_party/json
+    third_party/vgmstream
 )
 # The compile options every target that includes doctest.h needs. It is the
 # one home of them, so each doctest target calls it rather than copying a line.
