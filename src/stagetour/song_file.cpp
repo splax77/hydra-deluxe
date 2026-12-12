@@ -22,7 +22,9 @@ InstallFiles install_files(const std::string& install_folder_utf8) {
     InstallFiles out;
     out.package = join_folder(join_folder(data, "StreamingAssets"), "songs.pac");
     out.data_folder = data;
-    out.decryptor_dll = join_folder(join_folder(join_folder(data, "Plugins"), "x86_64"), "AssetLoading.dll");
+    const std::string plugins = join_folder(join_folder(data, "Plugins"), "x86_64");
+    out.decryptor_dll = join_folder(plugins, "AssetLoading.dll");
+    out.fmod_dll = join_folder(plugins, "fmodstudio.dll");
     return out;
 }
 

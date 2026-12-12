@@ -22,13 +22,15 @@
 
 namespace hydra::stagetour {
 
-// The three files Hydra reads from an install folder: the song package, the
-// folder that holds the two key-asset files, and the game's own decryptor
-// DLL. docs/stage-tour/README.md, "How Hydra will get the songs", names them.
+// The files Hydra reads from an install folder: the song package, the folder
+// that holds the two key-asset files, the game's own decryptor DLL, and the
+// game's own FMOD DLL, which decodes the audio. docs/stage-tour/README.md,
+// "How Hydra will get the songs" and "The audio", names them.
 struct InstallFiles {
     std::string package;        // songs.pac
     std::string data_folder;    // holds globalgamemanagers and resources.assets
     std::string decryptor_dll;  // AssetLoading.dll
+    std::string fmod_dll;       // fmodstudio.dll
 };
 
 // The user's own install: find_install (stagetour/install.h) on the Steam
@@ -36,7 +38,7 @@ struct InstallFiles {
 // folder, the answer is not found, with steam_folder's reason.
 InstallSearch find_user_install();
 
-// The three files' paths under the install folder `install_folder_utf8`
+// The files' paths under the install folder `install_folder_utf8`
 // (InstallSearch::folder). Nothing is read.
 InstallFiles install_files(const std::string& install_folder_utf8);
 
