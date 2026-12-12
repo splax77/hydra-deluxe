@@ -393,9 +393,10 @@ target_link_libraries(hydra_stagetour PRIVATE ogg hydra_warnings)
 # through the game's DLL, on a machine with the game installed. Its usage and
 # what it checks are in tools/stcheck.cpp's header. hydra_app: its --flams
 # count splits songs by the list Hydra's Stage Tour library reads from the
-# manifest (app/stagetour_library.h).
+# manifest (app/stagetour_library.h). hydra_audio: --decode reads each rebuilt
+# track with the Preview's own reader (audio/stem_reader.h).
 add_executable(hydra_stcheck tools/stcheck.cpp)
-target_link_libraries(hydra_stcheck PRIVATE hydra_app hydra_stagetour hydra_parse hydra_warnings)
+target_link_libraries(hydra_stcheck PRIVATE hydra_app hydra_audio hydra_stagetour hydra_parse hydra_warnings)
 
 # ---- hydra_core: the chart model, Song, scoring and replay ----------------
 add_library(hydra_core STATIC
