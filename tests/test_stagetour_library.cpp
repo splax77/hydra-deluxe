@@ -53,7 +53,7 @@ const char* kManifest = R"({
   }
 })";
 
-stbytes::Package test_package(const std::string& manifest) {
+stbytes::Package library_package(const std::string& manifest) {
     stbytes::Package p;
     p.magic = st::kPackageMagic;
     p.version = st::kPackageVersion;
@@ -102,18 +102,16 @@ private:
     st::PassThroughDecryptor pass_;
 };
 
-const std::string kPackagePath = "C:/Games/StageTour/StageTour_Data/StreamingAssets/songs.pac";
-
 }  // namespace
 
 TEST_CASE("stagetour library: a scan files one entry per listed song, in index order, with the manifest's fields") {
-    const stbytes::Package p = test_package(kManifest);
+    const stbytes::Package p = library_package(kManifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
 
     const app::StageTourScan scan =
-        app::scan_stage_tour_package(src, kPackagePath, manifest_key(p), decryptor, "27266962");
+        app::scan_stage_tour_package(src, manifest_key(p), decryptor, "27266962");
 
     // The tutorial is hidden and "unlisted" is not in the manifest, so two
     // entries are left, in the index's order (song_a before song_b).
@@ -126,7 +124,6 @@ TEST_CASE("stagetour library: a scan files one entry per listed song, in index o
     CHECK(a.artist == "Band A");
     CHECK(a.album == "Album A");
     CHECK(a.charter == "Charter A");
-    CHECK(a.notespath == kPackagePath);
     REQUIRE(a.timing.has_value());
     CHECK(a.timing->length_ms == app::stated_length_ms(245153.0));
     CHECK_FALSE(a.timing->delay_ms.has_value());
@@ -139,15 +136,15 @@ TEST_CASE("stagetour library: a scan files one entry per listed song, in index o
 }
 
 TEST_CASE("stagetour library: a scan decrypts the manifest once and reads no chart, on every scan") {
-    const stbytes::Package p = test_package(kManifest);
+    const stbytes::Package p = library_package(kManifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
 
     const app::StageTourScan first =
-        app::scan_stage_tour_package(src, kPackagePath, manifest_key(p), decryptor, "27266962");
+        app::scan_stage_tour_package(src, manifest_key(p), decryptor, "27266962");
     const app::StageTourScan second =
-        app::scan_stage_tour_package(src, kPackagePath, manifest_key(p), decryptor, "27266962");
+        app::scan_stage_tour_package(src, manifest_key(p), decryptor, "27266962");
 
     CHECK(decryptor.manifests == 2);
     CHECK(decryptor.charts == 0);
@@ -157,15 +154,15 @@ TEST_CASE("stagetour library: a scan decrypts the manifest once and reads no cha
 }
 
 TEST_CASE("stagetour library: the results stamp holds the package version, the chart version and the build id") {
-    const stbytes::Package p = test_package(kManifest);
+    const stbytes::Package p = library_package(kManifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
 
     const app::StageTourScan before =
-        app::scan_stage_tour_package(src, kPackagePath, manifest_key(p), decryptor, "27266962");
+        app::scan_stage_tour_package(src, manifest_key(p), decryptor, "27266962");
     const app::StageTourScan after =
-        app::scan_stage_tour_package(src, kPackagePath, manifest_key(p), decryptor, "27300001");
+        app::scan_stage_tour_package(src, manifest_key(p), decryptor, "27300001");
 
     // A game update changes Steam's build id, so its rows no longer match.
     CHECK(before.results_stamp != after.results_stamp);
@@ -179,22 +176,22 @@ TEST_CASE("stagetour library: the results stamp holds the package version, the c
 }
 
 TEST_CASE("stagetour library: a scan with no build id is refused") {
-    const stbytes::Package p = test_package(kManifest);
+    const stbytes::Package p = library_package(kManifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
-    CHECK_THROWS_AS(app::scan_stage_tour_package(src, kPackagePath, manifest_key(p), decryptor, ""),
+    CHECK_THROWS_AS(app::scan_stage_tour_package(src, manifest_key(p), decryptor, ""),
                     std::runtime_error);
 }
 
 TEST_CASE("stagetour library: a manifest song the package index lacks is refused by name") {
     const std::string manifest = R"({"Songs": {"song_a": {"Song": {"Name": "A"}}, "ghost": {"Song": {"Name": "G"}}}})";
-    const stbytes::Package p = test_package(manifest);
+    const stbytes::Package p = library_package(manifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
     try {
-        app::scan_stage_tour_package(src, kPackagePath, manifest_key(p), decryptor, "27266962");
+        app::scan_stage_tour_package(src, manifest_key(p), decryptor, "27266962");
         FAIL("the scan took a song the index lacks");
     } catch (const std::runtime_error& e) {
         CHECK(std::string(e.what()).find("ghost") != std::string::npos);
@@ -202,21 +199,21 @@ TEST_CASE("stagetour library: a manifest song the package index lacks is refused
 }
 
 TEST_CASE("stagetour library: text that is not JSON is refused") {
-    const stbytes::Package p = test_package("\x01\x02 not json");
+    const stbytes::Package p = library_package("\x01\x02 not json");
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
-    CHECK_THROWS_AS(app::scan_stage_tour_package(src, kPackagePath, manifest_key(p), decryptor, "27266962"),
+    CHECK_THROWS_AS(app::scan_stage_tour_package(src, manifest_key(p), decryptor, "27266962"),
                     std::runtime_error);
 }
 
 TEST_CASE("stagetour library: the Stage Tour database files the entries under their text ids") {
-    const stbytes::Package p = test_package(kManifest);
+    const stbytes::Package p = library_package(kManifest);
     const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
     const hydra::ByteSource src = hydra::memory_byte_source(bytes);
     CountingDecryptor decryptor(src);
     const app::StageTourScan scan =
-        app::scan_stage_tour_package(src, kPackagePath, manifest_key(p), decryptor, "27266962");
+        app::scan_stage_tour_package(src, manifest_key(p), decryptor, "27266962");
 
     const std::string dir = testtemp::temp_dir("stagetour_library");
     {

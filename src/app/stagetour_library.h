@@ -31,16 +31,16 @@ namespace hydra::app {
 // id (ChartLibraryEntry::md5) is the song's text id; its title, artist and
 // album are the Song section's Name, Artist and Album; its charter is the
 // Chart section's Author; its stated length is the Song section's SongLength
-// in ms, through stated_length_ms (app/song_length.h). `package_path` is the
-// entry's notespath, the file the song's chart sits in. A field the manifest
-// leaves out reads as empty.
+// in ms, through stated_length_ms (app/song_length.h). A field the manifest
+// leaves out reads as empty. The entry's path and root folder stay empty:
+// discover_charts (app/analysis.h) is their owner, and it answers for Clone
+// Hero's song folders only.
 //
 // Throws std::runtime_error with a plain message when the text is not JSON,
 // has no Songs object, holds a field of the wrong kind, or lists a song the
 // package index lacks: that song's chart could not be read.
 std::vector<store::ChartLibraryEntry> stage_tour_library_entries(const std::vector<uint8_t>& manifest_json,
-                                                                 const stagetour::PackageIndex& index,
-                                                                 const std::string& package_path);
+                                                                 const stagetour::PackageIndex& index);
 
 // What one scan of a package found: its entries, and the results stamp its
 // install's rows are written with (store::stage_tour_install_stamp).
@@ -49,15 +49,13 @@ struct StageTourScan {
     std::string results_stamp;
 };
 
-// Scans the package `package`, the file at `package_path`: reads its index,
-// finds the manifest's key asset in `keys`, decrypts the manifest through
+// Scans the package `package`: reads its index, finds the manifest's key asset in `keys`, decrypts the manifest through
 // `decryptor` and makes the entries with stage_tour_library_entries. Reads
 // no chart. `steam_build_id` is the install's build id
 // (stagetour::InstallSearch::build_id). Throws std::runtime_error when the
 // build id is empty, when no key asset has the manifest's MD5, or when any
 // step above throws.
-StageTourScan scan_stage_tour_package(const ByteSource& package, const std::string& package_path,
-                                      const stagetour::KeyAssets& keys, stagetour::Decryptor& decryptor,
+StageTourScan scan_stage_tour_package(const ByteSource& package, const stagetour::KeyAssets& keys, stagetour::Decryptor& decryptor,
                                       std::string_view steam_build_id);
 
 }  // namespace hydra::app

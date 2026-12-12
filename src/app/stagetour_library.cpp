@@ -65,13 +65,12 @@ bool hidden(const Json* chart, const std::string& id) {
 }  // namespace
 
 std::vector<store::ChartLibraryEntry> stage_tour_library_entries(const std::vector<uint8_t>& manifest_json,
-                                                                 const stagetour::PackageIndex& index,
-                                                                 const std::string& package_path) {
+                                                                 const stagetour::PackageIndex& index) {
     Json manifest;
     try {
         manifest = Json::parse(manifest_json.begin(), manifest_json.end());
-    } catch (const Json::exception& e) {
-        throw std::runtime_error(std::string("The Stage Tour manifest is not JSON Hydra can read: ") + e.what());
+    } catch (const Json::exception&) {
+        throw std::runtime_error("The Stage Tour manifest is not JSON Hydra can read.");
     }
     const auto songs = manifest.is_object() ? manifest.find("Songs") : manifest.end();
     if (songs == manifest.end() || !songs->is_object())
@@ -101,7 +100,6 @@ std::vector<store::ChartLibraryEntry> stage_tour_library_entries(const std::vect
         e.artist = text_field(song, "Artist", s.id);
         e.album = text_field(song, "Album", s.id);
         e.charter = text_field(chart, "Author", s.id);
-        e.notespath = package_path;
         store::ChartTimingMeta timing;
         timing.length_ms = stated_length_ms(number_field(song, "SongLength", s.id));
         e.timing = timing;
@@ -110,8 +108,7 @@ std::vector<store::ChartLibraryEntry> stage_tour_library_entries(const std::vect
     return out;
 }
 
-StageTourScan scan_stage_tour_package(const ByteSource& package, const std::string& package_path,
-                                      const stagetour::KeyAssets& keys, stagetour::Decryptor& decryptor,
+StageTourScan scan_stage_tour_package(const ByteSource& package, const stagetour::KeyAssets& keys, stagetour::Decryptor& decryptor,
                                       std::string_view steam_build_id) {
     if (steam_build_id.empty())
         throw std::runtime_error("Steam's app manifest for Stage Tour names no build id, so Hydra cannot tell "
@@ -121,7 +118,7 @@ StageTourScan scan_stage_tour_package(const ByteSource& package, const std::stri
     if (key == nullptr)
         throw std::runtime_error("None of the game's key assets decrypts the song package's manifest.");
     StageTourScan out;
-    out.entries = stage_tour_library_entries(decryptor.manifest(index, *key), index, package_path);
+    out.entries = stage_tour_library_entries(decryptor.manifest(index, *key), index);
     out.results_stamp =
         store::stage_tour_install_stamp(stagetour::kPackageVersion, stagetour::kChartVersion, steam_build_id);
     return out;
