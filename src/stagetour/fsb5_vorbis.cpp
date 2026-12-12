@@ -82,6 +82,12 @@ constexpr uint32_t kBlocksize0 = 256;
 constexpr uint32_t kBlocksize1 = 2048;
 constexpr uint8_t kBlocksizeByte = 0xB8;  // high nibble 11 (2048), low nibble 8 (256)
 
+// The channel count Hydra's one setup header is written for. Its mappings carry
+// a coupling step whose channel numbers are ilog(channels - 1) bits wide, so the
+// header reads to its framing bit, at its last bit, with 2 channels only; with
+// 1, 4 or 6 the same bytes stop reading as Vorbis.
+constexpr uint32_t kSetupChannels = 2;
+
 // Two packet sizes that end a track instead of naming a packet.
 constexpr uint16_t kEndOfTrack = 0;
 constexpr uint16_t kEndPadding = 0xFFFF;
@@ -351,8 +357,9 @@ std::vector<uint8_t> fsb5_stream_ogg_vorbis(const std::vector<uint8_t>& bank, co
         refuse("its Vorbis setup header id is " + hex32(*stream.setup_id) + ", and Hydra carries only " +
                hex32(vcb_69ef6302_id));
     if (stream.layers == 0) refuse("its layer count is 0");
-    if (stream.channels == 0 || stream.channels > 255)
-        refuse("it has " + std::to_string(stream.channels) + " channels, and an Ogg Vorbis file holds 1 to 255");
+    if (stream.channels != kSetupChannels)
+        refuse("it has " + std::to_string(stream.channels) + " channels, and Hydra's Vorbis setup header is for " +
+               std::to_string(kSetupChannels));
 
     const std::vector<bool> blockflags = setup_mode_blockflags(vcb_69ef6302, sizeof(vcb_69ef6302), stream.channels);
     const uint32_t mode_bits = ilog(static_cast<uint32_t>(blockflags.size()) - 1);

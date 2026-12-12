@@ -17,7 +17,8 @@ namespace hydra::stagetour {
 // The track `stream` of the sound bank `bank` (as read_fsb5_streams gave it)
 // as the bytes of a whole Ogg Vorbis file. Throws std::runtime_error with a
 // plain reason when the track cannot be rebuilt: its setup header is not the
-// one Hydra carries, its packets run past the track, a packet or the setup
+// one Hydra carries, its channel count is not the 2 that header is written for,
+// its packets run past the track, a packet or the setup
 // header does not read as Vorbis, or its sample positions disagree with the
 // bank's own length or seek table. The .cpp's opening comment says how each
 // page gets its sample position.

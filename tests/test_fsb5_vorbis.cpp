@@ -182,7 +182,7 @@ TEST_CASE("fsb5 vorbis: a packet that runs past its track is refused") {
     data.push_back(0);
     testbytes::put_u16(data, 200);  // a 200-byte packet in a 32-byte data section
     data.resize(32, 0);
-    const std::vector<uint8_t> bank = vb_bank({200, 0, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id)}}}, data);
+    const std::vector<uint8_t> bank = vb_bank({200, 1, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id)}}}, data);
     CHECK(vb_refusal(bank).find("runs past the end of the track") != std::string::npos);
 }
 
@@ -191,6 +191,16 @@ TEST_CASE("fsb5 vorbis: a layer count of 0 is refused") {
         {200, 0, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id)}, {kVbChunkVorbisLayers, vb_u32(0)}}},
         vb_packets(2));
     CHECK(vb_refusal(bank).find("layer count is 0") != std::string::npos);
+}
+
+TEST_CASE("fsb5 vorbis: a track of another channel count than the setup header's is refused, naming it") {
+    // One channel and no layer chunk: the setup header Hydra carries reads as
+    // Vorbis with 2 channels only.
+    const std::vector<uint8_t> bank =
+        vb_bank({200, 0, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id)}}}, vb_packets(2));
+    const std::string why = vb_refusal(bank);
+    CHECK(why.find("it has 1 channels") != std::string::npos);
+    CHECK(why.find("header is for 2") != std::string::npos);
 }
 
 TEST_CASE("fsb5 vorbis: the rebuilt file holds the three headers, then the track's packets with its length") {
@@ -264,7 +274,7 @@ TEST_CASE("fsb5 vorbis: the rebuilt file holds the three headers, then the track
 TEST_CASE("fsb5 vorbis: a bank length above what the packets finish is refused with both numbers") {
     const uint64_t frames = 1u << 29;
     const std::vector<uint8_t> bank =
-        vb_bank({frames, 0, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id)}}}, vb_packets(2));
+        vb_bank({frames, 1, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id)}}}, vb_packets(2));
     const std::string why = vb_refusal(bank);
     CHECK(why.find(std::to_string(frames) + " samples long") != std::string::npos);
     CHECK(why.find("its packets finish") != std::string::npos);
@@ -274,7 +284,7 @@ TEST_CASE("fsb5 vorbis: a seek entry must name the samples the packets before it
     // Spec 1.3.2: the first audio packet returns no samples, so nothing is
     // finished before it, and an entry at the first packet names sample 0.
     const auto bank_with_seek = [](uint32_t sample, uint32_t offset) {
-        return vb_bank({100, 0, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id, {{sample, offset}})}}},
+        return vb_bank({100, 1, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id, {{sample, offset}})}}},
                        vb_packets(2));
     };
     CHECK(vb_refusal(bank_with_seek(0, 0)).empty());
