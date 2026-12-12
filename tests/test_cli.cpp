@@ -384,6 +384,26 @@ TEST_CASE("hydra_batch refuses a run with no folder and no --whole-library, and 
     CHECK_FALSE(fs::exists(fs::u8path(db)));
 }
 
+// Stage Tour has no fill rule, so a Stage Tour run given --legacy-fills is
+// refused before it looks for the install or opens a database. Clone Hero
+// takes the flag; the 1.0 run tests above cover that side.
+TEST_CASE("hydra_batch refuses --legacy-fills for Stage Tour, which has no fill rule") {
+    using hydra::app::GameMode;
+    const std::string line = hydra::app::legacy_fills_flag_error(GameMode::StageTour);
+    CHECK(line == "--legacy-fills applies to Clone Hero only: Stage Tour has no fill rule.");
+    CHECK(hydra::app::legacy_fills_flag_error(GameMode::CloneHero).empty());
+
+    CliSandbox box("stage_tour_legacy_fills");
+    const std::string db = box.db("untouched.db");
+    RunResult r = run_exe(box.batch, {std::string(hydra::app::kGameFlag), std::string(hydra::app::kStageTourGameWord),
+                                      std::string(hydra::app::kLegacyFillsFlag), std::string(hydra::app::kSongFlag),
+                                      "any_song", "--db", db});
+    INFO(r.output);
+    CHECK(r.exit_code == 2);
+    CHECK(contains(r.output, console_text(line + "\n")));
+    CHECK_FALSE(fs::exists(fs::u8path(db)));
+}
+
 // D268 ("Refuse, like the app"): a whole-library run saves its scan as the
 // library, so a chart folder it cannot read stops it before it scans, saves or
 // analyzes anything. The library and the results stay as the first run left

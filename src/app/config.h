@@ -106,6 +106,11 @@ struct SettingsFileError : KindedError {
 // Every tool that takes it compares against this one spelling.
 inline constexpr std::string_view kLegacyFillsFlag = "--legacy-fills";
 
+// The one line a tool prints when given kLegacyFillsFlag for `game`, a game
+// with no fill rule (has_early_fill, core/model.h), and so refuses the run
+// before it opens anything. Empty for a game that takes the flag.
+std::string legacy_fills_flag_error(GameMode game);
+
 // A key a released Hydra stopped reading. A file that still sets one keeps
 // loading, its value is ignored, and the next save leaves it out (D270 call
 // 7). Each file reader keeps its own list:

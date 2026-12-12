@@ -548,6 +548,12 @@ const char* game_name(GameMode game) { return game_rules(game).game_name; }
 
 std::string cap_name(GameMode game) { return power_short(game) + " cap"; }
 
+std::string legacy_fills_flag_error(GameMode game) {
+    if (has_early_fill(game_rules(game))) return {};
+    return std::string(kLegacyFillsFlag) + " applies to " + game_name(GameMode::CloneHero) + " only: " +
+           game_name(game) + " has no fill rule.";
+}
+
 std::string cap_value_text(int sp_cap, GameMode game) {
     return bars_text(sp_cap) +
            (is_clone_hero_cap(sp_cap) ? " (" + std::string(game_name(game)) + "'s rule)" : " (a what-if)");
