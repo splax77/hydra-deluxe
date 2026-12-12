@@ -34,6 +34,7 @@
 #include "ui/library_jobs.h"
 #include "ui/library_model.h"
 #include "ui/list_scroll.h"  // SelectionSource
+#include "ui/preview_load_job.h"  // StageTourFinder
 #include "ui/report_state.h"  // ReportBuild, ReportOutOfDate
 #include "ui/update_job.h"
 
@@ -294,6 +295,12 @@ void remember_game_mode(app::GameMode mode);
 // itself. An empty folder puts the user's own back. Only tests set it.
 void set_steam_folder_for_test(std::string folder);
 
+// Test seam: how AppState's jobs and Preview decrypt the Stage Tour install's
+// songs. A test that wrote its own install sets PassThrough, because its
+// files hold plain bytes; Dll, the install's own AssetLoading.dll, puts the
+// user's back. Only tests set it.
+void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt);
+
 class AppState {
 public:
     // Opens in the mode used last (saved_game_mode), Stage Tour included when
@@ -409,6 +416,11 @@ public:
     // settings' stage_tour_folder. Its `reason` says why none was found, for
     // the Game folder window. Empty before any search.
     const stagetour::InstallSearch& stage_tour_install() const { return stage_tour_install_; }
+    // What the Preview reads a Stage Tour song from: the install
+    // stage_tour_install() found. Empty when none was found. AppState hands
+    // it to its Preview when it makes one and each time the install changes
+    // (PreviewController::set_stage_tour_finder).
+    StageTourFinder stage_tour_finder() const;
     // The Game folder window's "Choose another folder...", in Stage Tour.
     // Saves `folder_utf8` as the settings' stage_tour_folder (commit_settings),
     // searches it, and opens Stage Tour's store again for what it found, as a
@@ -968,6 +980,16 @@ private:
     // for `search`, unless it is the install already open, which keeps its
     // store.
     void use_stage_tour_install(stagetour::InstallSearch search);
+    // Every change of stage_tour_install_ goes through here, so the Preview,
+    // when there is one, reads songs from the install the app holds.
+    void set_stage_tour_install(stagetour::InstallSearch search);
+    // The install the scan, the batch and a click read Stage Tour songs
+    // from: stage_tour_install_, decrypted as set_stage_tour_decrypt_for_test
+    // says.
+    StageTourSongs stage_tour_songs() const;
+    // Whether the open mode is Stage Tour, whose songs live in the game's
+    // package and not in chart files.
+    bool stage_tour_mode() const { return game_mode_ == app::GameMode::StageTour; }
     // Whether the Game folder window's calls may run now: in Stage Tour, and
     // when can_switch_mode says yes (kBatchRunningStatus during a batch).
     bool may_reopen_stage_tour();
