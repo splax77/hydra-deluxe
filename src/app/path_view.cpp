@@ -95,9 +95,20 @@ std::string longest_activation_badge() {
     return std::string(kBadgeWords[longest].word) + " " + format_ms(-kSqueezeWindowMs);
 }
 
+std::string power_name(GameMode game) {
+    return game == GameMode::StageTour ? "Stage Power" : "Star Power";
+}
+
+std::string power_short(GameMode game) {
+    return game == GameMode::StageTour ? power_name(game) : "SP";
+}
+
 std::vector<TextLine> squeeze_sentences(const Activation& act,
                                         const BackendRating* squeezed_out,
-                                        const std::vector<std::optional<double>>& note_effective_ms) {
+                                        const std::vector<std::optional<double>>& note_effective_ms,
+                                        GameMode game) {
+    const std::string name = power_name(game);
+    const std::string phrase_note = "the " + power_short(game) + " phrase's last note";
     std::vector<TextLine> out;
     for (size_t i = 0; i < act.sqinouts.size(); ++i) {
         const SPSqueeze& sq = act.sqinouts[i];
@@ -116,19 +127,19 @@ std::vector<TextLine> squeeze_sentences(const Activation& act,
         if (sq.kind == SqueezeKind::SqOut) {
             const std::string note =
                 squeezed_out ? "the " + squeezed_out->row.chord.notationstr() + " note"
-                             : std::string("the SP phrase's last note");
-            text = "Hit " + note + " " + when + " so it lands after Star Power ends.";
+                             : phrase_note;
+            text = "Hit " + note + " " + when + " so it lands after " + name + " ends.";
         } else {
             // A SqIn has no backend row to carry its eff. figure (a SqOut's
             // sits on its squeezed-out row), so the sentence carries it,
             // after the timing, and records where it put it.
-            text = "Hit the SP phrase's last note " + when;
+            text = "Hit " + phrase_note + " " + when;
             if (i < note_effective_ms.size() && note_effective_ms[i]) {
                 const std::string suffix = eff_suffix(*note_effective_ms[i]);
                 eff = TextSpan{text.size(), suffix.size()};
                 text += suffix;
             }
-            text += " so it lands before Star Power ends.";
+            text += " so it lands before " + name + " ends.";
         }
         out.push_back({std::move(text), sq.is_difficult(), eff});
     }
@@ -227,6 +238,27 @@ const char* const kOverfillHint =
     "the activation. The ms figures are still measured at the SP end. Only the note whose "
     "timing moves them changes.";
 
+// Stage Tour's meter is counted in measures too (docs/stage-tour/README.md,
+// section 1), so its hints say what Clone Hero's say, in its own name.
+std::string transfer_scale_hint(GameMode game) {
+    if (game != GameMode::StageTour) return kTransferScaleHint;
+    const std::string end = "the " + power_short(game) + " end";
+    return power_name(game) + " length is counted in measures, not milliseconds. Where measures at " +
+           end + " last a different time than at the activation, only part of your activation "
+           "timing carries to " + end + ". Hitting the activation 50 ms late might move " + end +
+           " only 25 ms. Early and late hits can scale differently when the activation or " + end +
+           " sits right on a tempo or time signature change.";
+}
+
+std::string overfill_hint(GameMode game) {
+    if (game != GameMode::StageTour) return kOverfillHint;
+    const std::string end = "the " + power_short(game) + " end";
+    return "A phrase collected during " + power_name(game) + " would have pushed the meter past "
+           "the " + power_short(game) + " cap, so the cap cut " + end + " short. The note that "
+           "filled the meter now moves " + end + ", instead of the activation. The ms figures are "
+           "still measured at " + end + ". Only the note whose timing moves them changes.";
+}
+
 namespace {
 
 // One Dynamic Hit Window row's text from the owner's ends, in the owner's
@@ -294,6 +326,9 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
                                   bool pro_drums, GameMode game) {
     ActivationsView view;
     const bool stage_tour = game == GameMode::StageTour;
+    // Where Clone Hero's rows write "SP", in the mode's words.
+    const std::string sp = power_short(game);
+    const std::string sp_end = sp + " end";
 
     const ActivationWalk acts = path.walk_activations();
     for (const Activation& act : acts) {
@@ -368,18 +403,18 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
                 sqins_alike = sqins_alike && sqin_parts.back() == sqin_parts.front();
             }
             if (!post_part.empty())
-                av.scale_warning = "Frontend timing scales " + post_part + " at the SP end.";
+                av.scale_warning = "Frontend timing scales " + post_part + " at the " + sp_end + ".";
             std::string clauses;
             for (size_t i = 0; i < sqin_parts.size(); ++i) {
                 const std::string& part = sqin_parts[i];
                 if (part.empty() || part == post_part) continue;
                 if (!clauses.empty()) clauses += "; ";
                 if (sqins_alike) {
-                    clauses += part + (sqin_parts.size() > 1 ? " at each SqIn's SP end"
-                                                             : " at the SqIn's SP end");
+                    clauses += part + (sqin_parts.size() > 1 ? " at each SqIn's " : " at the SqIn's ") +
+                               sp_end;
                     break;
                 }
-                clauses += part + " at SqIn " + std::to_string(i + 1) + "'s SP end";
+                clauses += part + " at SqIn " + std::to_string(i + 1) + "'s " + sp_end;
             }
             if (!clauses.empty()) av.sqin_scale_warning = "Frontend timing scales " + clauses + ".";
         }
@@ -391,16 +426,18 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
             const std::optional<int64_t> clamp = act.clamp_tick();
             if (timing && clamp) {
                 av.overfill_warning =
-                    "SP overfilled at " + format_measure(*timing, *clamp);
+                    sp + " overfilled at " + format_measure(*timing, *clamp);
             } else {
-                av.overfill_warning = "SP overfilled";
+                av.overfill_warning = sp + " overfilled";
             }
         }
+        av.scale_hint = transfer_scale_hint(game);
+        av.overfill_hint = overfill_hint(game);
 
         const BackendRating* squeezed_out = nullptr;
         for (const BackendRating& br : rate.backends)
             if (br.squeezed_out) squeezed_out = &br;
-        av.squeeze_sentences = squeeze_sentences(act, squeezed_out, rate.note_effective_ms);
+        av.squeeze_sentences = squeeze_sentences(act, squeezed_out, rate.note_effective_ms, game);
         av.squeeze_windows.resize(act.sqinouts.size());
         if (!stage_tour) {
             for (size_t k = 0; k < act.sqinouts.size(); ++k)
@@ -504,7 +541,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         const int64_t shown = static_cast<int64_t>(av.backends.size());
         const int64_t hidden = hidden_before + hidden_after;
         const int64_t total = shown + hidden;
-        av.backends_label = counted(total, "note", "notes") + " near the SP end";
+        av.backends_label = counted(total, "note", "notes") + " near the " + sp_end;
         if (hidden > 0) {
             const std::string n_hidden = std::to_string(hidden) + " hidden: ";
             av.backends_label += kFactSeparator + n_hidden + std::to_string(hidden_before) +
@@ -512,7 +549,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
             // "All 1 hidden" reads badly, so a single row never says "All".
             const std::string all = shown == 0 && total > 1 ? "All " : "";
             av.backends_hidden_line = all + n_hidden + std::to_string(hidden_before) +
-                                      " before the SP end and " +
+                                      " before the " + sp_end + " and " +
                                       std::to_string(hidden_after) + " after, beyond " +
                                       format_ms_whole(*backend_limit_ms) + ".";
         }

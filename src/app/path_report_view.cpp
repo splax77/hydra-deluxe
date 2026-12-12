@@ -2,6 +2,7 @@
 
 #include "app/display_format.h"  // format_avg_mult, py_round3, kAverageMultiplierLabel
 #include "app/library_query.h"   // search_field
+#include "app/path_view.h"       // power_name, power_short
 #include "core/model.h"          // group_thousands
 #include "core/squeeze_rating.h" // timing_tiers, beyond_tier, none_tier
 
@@ -63,7 +64,13 @@ std::vector<TimingChoice> timing_choices() {
     return out;
 }
 
-std::vector<Column<ReportRow>> path_columns() {
+std::vector<Column<ReportRow>> path_columns() { return path_columns(game_mode()); }
+
+std::vector<Column<ReportRow>> path_columns(GameMode game) {
+    // Clone Hero's help texts write "Star Power" and "SP" as power_name and
+    // power_short spell them for Clone Hero, so its words are unchanged.
+    const bool stage_tour = game == GameMode::StageTour;
+    const std::string sp = power_short(game);
     CellLook trunc;
     trunc.truncate = true;
     CellLook dim_trunc = trunc;
@@ -82,7 +89,8 @@ std::vector<Column<ReportRow>> path_columns() {
     cols.push_back(count_column("score", "Score", "The total score the path reaches.",
                                 &ReportRow::score, true));
     cols.push_back(count_column("acts", "Acts",
-                                "Activations: how many times the path uses Star Power.",
+                                "Activations: how many times the path uses " + power_name(game) +
+                                    ".",
                                 &ReportRow::acts, false));
     cols.push_back(count_column("skip", "Max skip",
                                 "The most fills any one activation passes over before "
@@ -94,10 +102,15 @@ std::vector<Column<ReportRow>> path_columns() {
         c.title = "Hardest ms";
         c.numeric = true;
         c.look.kind = CellKind::Figure;
+        // Stage Tour has no early fill and no fill deadline, so its text
+        // names the squeeze alone.
         c.definition =
-            "The hardest squeeze or required early fill the path needs, in ms: the gap at the "
-            "SP end, or at the fill deadline. It leaves out the frontend timing scale. A dash "
-            "means it needs none.";
+            stage_tour ? "The hardest squeeze the path needs, in ms: the gap at the " + sp +
+                             " end. It leaves out the frontend timing scale. A dash means it "
+                             "needs none."
+                       : "The hardest squeeze or required early fill the path needs, in ms: the "
+                         "gap at the " + sp + " end, or at the fill deadline. It leaves out the "
+                         "frontend timing scale. A dash means it needs none.";
         c.sort_key = [](const ReportRow& r) { return optional_key(r.ms); };
         c.cell = [](const ReportRow& r) { return ms_cell(r.ms); };
         c.number = [](const ReportRow& r) { return ms_number(r.ms); };
@@ -123,7 +136,7 @@ std::vector<Column<ReportRow>> path_columns() {
         c.look.chip = true;
         cols.push_back(std::move(c));
     }
-    {
+    if (!stage_tour) {
         Column<ReportRow> c;
         c.id = "efill";
         c.title = "Early fill (ms)";
@@ -154,12 +167,12 @@ std::vector<Column<ReportRow>> path_columns() {
         cols.push_back(std::move(c));
     }
     cols.push_back(count_column("sqin", "SqIn",
-                                "SP phrase notes squeezed into an active SP window (+ in the "
-                                "path).",
+                                sp + " phrase notes squeezed into an active " + sp +
+                                    " window (+ in the path).",
                                 &ReportRow::sqin, false));
     cols.push_back(count_column("sqout", "SqOut",
-                                "SP phrase notes squeezed out of an active SP window (- in the "
-                                "path).",
+                                sp + " phrase notes squeezed out of an active " + sp +
+                                    " window (- in the path).",
                                 &ReportRow::sqout, false));
     cols.push_back(count_column("notes", "Note count", "Notes in the chart.", &ReportRow::notes, true));
     return cols;

@@ -709,7 +709,7 @@ void render_activation_body(size_t i, const app::ActivationRowView& a, app::Path
     // which lines the switch leaves and in which ink (scale_lines).
     for (const app::InkRun& line : app::scale_lines(a, eff)) {
         draw_runs({line}, TextRole::Prose);
-        overflow_tooltip(app::kTransferScaleHint);
+        overflow_tooltip(a.scale_hint.c_str());
     }
     if (!a.overfill_warning.empty()) {
         {
@@ -718,7 +718,7 @@ void render_activation_body(size_t i, const app::ActivationRowView& a, app::Path
             ImGui::TextUnformatted(a.overfill_warning.c_str());
             ImGui::PopTextWrapPos();
         }
-        overflow_tooltip(app::kOverfillHint);
+        overflow_tooltip(a.overfill_hint.c_str());
     }
 
     char label[48];

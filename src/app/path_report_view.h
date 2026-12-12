@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "app/config.h"  // GameMode
 #include "app/report.h"
 #include "app/report_view.h"
 
@@ -23,7 +24,12 @@ using report_view::SortSpec;
 inline constexpr report_view::CountNoun kNoun{"path", "paths"};
 
 // The columns, in display order. The Timing chip names the Beyond edge
-// (report::beyond_edge_text).
+// (report::beyond_edge_text). The window and the Excel export both read
+// these titles. `game` picks the words: Stage Tour has no early fill
+// (GameRules::fill_deadline), so its page has no Early fill column, and its
+// help texts name the meter by power_name and power_short (app/path_view.h).
+// The form with no mode is the open mode's (app::game_mode).
+std::vector<Column<ReportRow>> path_columns(GameMode game);
 std::vector<Column<ReportRow>> path_columns();
 
 // The sort the report opens with.

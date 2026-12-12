@@ -218,6 +218,10 @@ struct ActivationRowView {
     // line. Set by the branch that writes the guard.
     bool scale_unknown = false;
     std::string overfill_warning;  // cap-clamped anchor prose; empty when not clamped
+    // The hover hints beside the scale lines and the overfill line, in the
+    // record's mode's words (transfer_scale_hint, overfill_hint).
+    std::string scale_hint;
+    std::string overfill_hint;
     // "3 notes near the SP end": every stored row, with the hidden part after
     // it when the backend limit hides some. Written by build_activations.
     std::string backends_label;
@@ -283,9 +287,19 @@ std::string longest_activation_badge();
 // "(eff. N ms)" after the timing; a SqOut's figure is on its backend row.
 // Each sentence's TextLine::eff is where its "(eff. N ms)" sits; empty on a
 // SqOut and on a SqIn the rating gave no figure.
+// `game` picks the meter's name in each sentence (power_name, power_short).
 std::vector<TextLine> squeeze_sentences(const Activation& act,
                                         const BackendRating* squeezed_out,
-                                        const std::vector<std::optional<double>>& note_effective_ms);
+                                        const std::vector<std::optional<double>>& note_effective_ms,
+                                        GameMode game = GameMode::CloneHero);
+
+// The meter's name in a mode's words, the one place both are spelled:
+// "Star Power" in Clone Hero, "Stage Power" in Stage Tour (the game's own
+// name, docs/stage-tour/README.md). power_short is the form an opened row,
+// the path report and its export write where Clone Hero writes "SP"; Stage
+// Tour spells its name out.
+std::string power_name(GameMode game);
+std::string power_short(GameMode game);
 
 // The pieces of a squeeze sentence, for the Effective figures switch
 // (PathsTabUi::effective_figures). The pieces around the figure are Plain
@@ -300,11 +314,19 @@ std::vector<InkRun> sentence_runs(const TextLine& sentence, bool effective_figur
 // none.
 std::vector<InkRun> scale_lines(const ActivationRowView& row, bool effective_figures);
 
-// The hover hint shown next to a scale warning.
+// The hover hint shown next to a scale warning, in Clone Hero's words.
 extern const char* const kTransferScaleHint;
 
-// The hover hint shown next to an overfill (cap-clamped) warning.
+// The hover hint shown next to an overfill (cap-clamped) warning, in Clone
+// Hero's words.
 extern const char* const kOverfillHint;
+
+// The two hover hints in `game`'s words: Clone Hero's are the constants
+// above, Stage Tour's name the meter by power_name and power_short.
+// build_activations copies them onto each row (ActivationRowView::scale_hint,
+// overfill_hint).
+std::string transfer_scale_hint(GameMode game);
+std::string overfill_hint(GameMode game);
 
 // ---- score breakdown -------------------------------------------------------
 
