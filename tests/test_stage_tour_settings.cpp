@@ -1,18 +1,25 @@
 // Stage Tour's settings file: the difficulties it takes and the install
-// folder only it holds (plan 2026-12-12-stage-tour, task U3). Clone Hero's
-// file keeps taking and writing exactly what it did.
+// folder only it holds. Clone Hero's file keeps taking and writing exactly
+// what it did. Also: Clone Hero's two fill settings leave a Stage Tour
+// analysis alone.
 #include "doctest.h"
 
 #include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/config.h"
-#include "core/winstr.h"  // read_file_text
-#include "parse/song.h"   // difficulty_name, kAllDifficulties
+#include "app/stagetour_song.h"  // read_stage_tour_song
+#include "core/model.h"          // kDefaultEarlyFillWindowMs, kMaxEarlyFillWindowMs
+#include "core/winstr.h"         // read_file_text
+#include "parse/song.h"          // difficulty_name, kAllDifficulties
 #include "scoped_game_mode.h"
+#include "search/pather.h"         // analyze_chart
+#include "song_digest.h"           // record_hash, song_digest
+#include "stagetour_chart_bytes.h"  // stchart, the Stage Tour song file builder
 #include "temp_util.h"
 
 using hydra::Difficulty;
@@ -160,4 +167,81 @@ TEST_CASE("stage tour settings: the install folder is not an analysis setting") 
     CHECK(s.profile() == d.profile());
     CHECK(s.analysis_changes().empty());
     CHECK(s.with_analysis_defaults().stage_tour_folder == s.stage_tour_folder);
+}
+
+namespace {
+
+// An Expert drum chart of 64 quarter notes with accented and ghosted notes,
+// six Star Power phrases, and five fills. Each fill holds one or two chords,
+// and the last of them, which carries the activation, is an accented cymbal
+// or a ghosted pad: the note a passed fill's rule decides the price of in
+// Clone Hero (passed_fill_note_pays_plain, core/scoring.h).
+stchart::Chart fill_settings_chart() {
+    constexpr int64_t q = stchart::kUsPerQuarter;
+    stchart::Chart c;
+    for (int beat = 0; beat < 64; ++beat) {
+        stchart::Note n{beat * q, 0, 0};
+        switch (beat % 4) {
+            case 0: n.lanes = stchart::kSnare | stchart::kKick; break;
+            case 1: n.lanes = stchart::kYellowCymbal; n.dynamics = stchart::kYellowAccent; break;
+            case 2: n.lanes = stchart::kBluePad; n.dynamics = stchart::kBlueGhost; break;
+            default: n.lanes = stchart::kGreenPad | stchart::kKick; break;
+        }
+        c.notes[3].push_back(n);
+    }
+    c.sp = {{2 * q, 4 * q}, {6 * q, 8 * q}, {16 * q, 18 * q},
+            {26 * q, 28 * q}, {38 * q, 40 * q}, {50 * q, 52 * q}};
+    c.fills = {{12 * q + q / 4, 13 * q}, {20 * q + q / 4, 22 * q}, {33 * q + q / 4, 34 * q},
+               {44 * q + q / 4, 45 * q}, {57 * q + q / 4, 58 * q}};
+    return c;
+}
+
+}  // namespace
+
+// Stage Tour has no fill deadline (GameRules::fill_deadline), so Clone Hero's
+// two fill settings, the 1.0 fills switch and the early fill window, must not
+// change a Stage Tour analysis. The song is read and searched the way the
+// batch and a click both do it (app::stage_tour_item_analyzer: the reader,
+// then analyze_chart), under each switch and at both ends of the window's
+// range. Only the two settings the record keeps as its own may differ.
+TEST_CASE("stage tour settings: the fill switch and early fill window leave a Stage Tour analysis alone") {
+    const ScopedGameMode st(GameMode::StageTour);
+    const std::vector<uint8_t> file = stchart::song_file(fill_settings_chart());
+
+    const auto analyzed = [&](bool legacy_fills, int window_ms) {
+        Settings s;
+        s.legacy_fills = legacy_fills;
+        s.early_fill_window_ms = window_ms;
+        const hydra::app::AnalysisSettings a = s.to_analysis_settings();
+        hydra::Song song = hydra::app::read_stage_tour_song(file, a);
+        hydra::HydraRecord record = hydra::analyze_chart(song, a);
+        return std::make_pair(std::move(song), std::move(record));
+    };
+
+    const Settings defaults;
+    const auto [base_song, base] = analyzed(defaults.legacy_fills, defaults.early_fill_window_ms);
+    // The premise of every check below: the song is Stage Tour's, it holds
+    // fills, and the best path activates, so the fill rule has fills to judge.
+    REQUIRE(base_song.game_rules == &hydra::kStageTourRules);
+    REQUIRE(base_song.fill_count() >= 2);
+    REQUIRE_FALSE(base.paths.empty());
+    REQUIRE_FALSE(base.best_path().all_activations().empty());
+
+    for (const bool legacy_fills : {false, true}) {
+        for (const int window_ms : {0, hydra::kMaxEarlyFillWindowMs}) {
+            CAPTURE(legacy_fills);
+            CAPTURE(window_ms);
+            auto [song, record] = analyzed(legacy_fills, window_ms);
+            // The reader lands the same fills and the same notes.
+            CHECK(hydra::digest::song_digest(song) == hydra::digest::song_digest(base_song));
+            // The record keeps the run's two settings as its own.
+            CHECK(record.legacy_fills == legacy_fills);
+            CHECK(record.early_fill_window_ms == static_cast<double>(window_ms));
+            // Everything else is the same answer: with those two set back,
+            // the whole engine result hashes the same (digest::record_hash).
+            record.legacy_fills = base.legacy_fills;
+            record.early_fill_window_ms = base.early_fill_window_ms;
+            CHECK(hydra::digest::record_hash(record) == hydra::digest::record_hash(base));
+        }
+    }
 }
