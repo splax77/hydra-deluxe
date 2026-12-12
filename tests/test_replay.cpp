@@ -202,7 +202,7 @@ TEST_CASE("replay reproduces the engine's score for every path of the Stage Tour
         // (Chord::add_note), so it cannot be priced that way at all.
         std::optional<Song> clone_hero;
         try {
-            clone_hero.emplace(st::song_of(kCloneHeroRules, named.plan));
+            clone_hero.emplace(st::song_from_plan(kCloneHeroRules, named.plan));
         } catch (const ChartFileError&) {
             MESSAGE(named.name << ": Clone Hero's rules refuse these notes");
             continue;

@@ -173,7 +173,7 @@ struct SongPlan {
 // Clone Hero) throws ChartFileError here as it does in a reader. The fills
 // land through place_authored_fills, the readers' one owner of landing,
 // under `game`'s landing rule.
-inline Song song_of(const GameRules& game, const SongPlan& plan) {
+inline Song song_from_plan(const GameRules& game, const SongPlan& plan) {
     Song song(plan.resolution);
     song.game_rules = &game;
     song.bpm_changes[0] = plan.bpm;
@@ -197,7 +197,7 @@ inline Song song_of(const GameRules& game, const SongPlan& plan) {
 }
 
 // `plan` built under Stage Tour's rules, the song and its chords alike.
-inline Song stage_tour_song(const SongPlan& plan) { return song_of(kStageTourRules, plan); }
+inline Song stage_tour_song(const SongPlan& plan) { return song_from_plan(kStageTourRules, plan); }
 
 namespace detail {
 
