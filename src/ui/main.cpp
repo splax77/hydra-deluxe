@@ -306,8 +306,10 @@ int main()
     }
 #endif
     if (!frame_text) {
-        // Starts opening hydra.db on its own thread; the loop below shows
-        // why when it fails. Reading the settings can still throw here.
+        // Opens in the mode used last, which setup_imgui read from
+        // hydra_ui.ini above (AppState::AppState), and starts opening that
+        // mode's database on its own thread; the loop below shows why when
+        // it fails. Reading the settings can still throw here.
         try {
             own_app = std::make_unique<hydra::ui::AppState>();
         } catch (const std::exception& e) {

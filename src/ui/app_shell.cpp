@@ -57,6 +57,14 @@ void mark_ini_dirty() {
 // library button set since.
 Layout g_layout;
 
+// The mode Hydra opens in (saved_game_mode): what hydra_ui.ini said, then
+// what remember_game_mode set since.
+app::GameMode g_saved_mode = app::GameMode::CloneHero;
+// Its line in the [Hydra][Layout] section. Only Stage Tour writes one, so a
+// file with no such line, as every file written before the two modes, opens
+// in Clone Hero.
+constexpr std::string_view kStageTourModeLine = "GameMode=StageTour";
+
 // Reads "<a>,<b>" into two ints; false unless the text is exactly that.
 bool read_int_pair(std::string_view text, int& a, int& b) {
     const size_t comma = text.find(',');
@@ -84,9 +92,12 @@ void* placement_read_open(ImGuiContext*, ImGuiSettingsHandler*, const char* name
 }
 
 void placement_read_line(ImGuiContext*, ImGuiSettingsHandler*, void* entry, const char* line) {
-    if (entry == &g_layout)
-        parse_layout_line(line, g_layout);
-    else
+    if (entry == &g_layout) {
+        if (std::string_view(line) == kStageTourModeLine)
+            g_saved_mode = app::GameMode::StageTour;
+        else
+            parse_layout_line(line, g_layout);
+    } else
         parse_window_placement_line(line, *static_cast<WindowPlacement*>(entry));
 }
 
@@ -106,6 +117,10 @@ void placement_write_all(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiText
     }
     out->appendf("[%s][Layout]\n", handler->TypeName);
     out->append(format_layout(g_layout).c_str());
+    if (g_saved_mode == app::GameMode::StageTour) {
+        out->append(kStageTourModeLine.data(), kStageTourModeLine.data() + kStageTourModeLine.size());
+        out->append("\n");
+    }
     out->append("\n");
 }
 
@@ -326,6 +341,14 @@ void remember_library_hidden(bool hidden) {
     mark_ini_dirty();
 }
 
+app::GameMode saved_game_mode() { return g_saved_mode; }
+
+void remember_game_mode(app::GameMode mode) {
+    if (mode == g_saved_mode) return;
+    g_saved_mode = mode;
+    mark_ini_dirty();
+}
+
 void install_placement_handler() {
     // The main window's placement lives in hydra_ui.ini, as a [Hydra][Window]
     // section. setup_imgui reads the file right after this, before the
@@ -335,6 +358,7 @@ void install_placement_handler() {
     g_maximize_pending.clear();
     g_maximize_due.clear();
     g_layout = Layout{};
+    g_saved_mode = app::GameMode::CloneHero;
     ImGuiSettingsHandler placement_handler;
     placement_handler.TypeName = "Hydra";
     placement_handler.TypeHash = ImHashStr("Hydra");
@@ -463,8 +487,9 @@ void run_frame(AppState& app, FrameText* capture) {
     // work, done here once a frame rather than inside a view.
     app.update_background_jobs();
     // The main window is the only thing that reaches the store, so until the
-    // startup open has brought it, the startup screen draws instead.
-    if (app.store_ready())
+    // startup open has brought it, the startup screen draws instead. A mode
+    // that holds no store draws the main window at once (main_window_ready).
+    if (app.main_window_ready())
         render_main_window(app);
     else
         render_startup_screen(app);
