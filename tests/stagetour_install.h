@@ -81,7 +81,9 @@ inline void write_in_new_folder(const std::string& path, const std::vector<uint8
 }
 
 // A snare every quarter note for 16 measures, at Expert, with two Star Power
-// phrases of four notes each so the engine has activations to place.
+// phrases of four notes each. It has no fill, and Stage Tour takes fills only
+// from the chart (GameRules::fill_source), so the best path never activates;
+// a test that needs an activation writes its own fill.
 inline std::vector<uint8_t> snare_song_file() {
     stchart::Chart c;
     const int64_t quarter = stchart::kUsPerQuarter;
