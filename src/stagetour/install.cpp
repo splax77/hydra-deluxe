@@ -29,10 +29,11 @@ struct Token {
     std::string text;
 };
 
-// Splits a Steam text file into its quoted texts and braces. Steam writes a
-// backslash inside a quoted text as \\ and a quote as \"; any other backslash
-// is kept as it is. A "//" comment runs to the end of its line. A text without
-// quotes runs to the next space, brace or quote.
+// Splits a Steam text file into its quoted texts and braces. Inside a quoted
+// text, a backslash before a backslash or a quote stands for that one
+// character, as Steam's library list doubles each backslash of a path; any
+// other backslash is kept as it is. A "//" comment runs to the end of its
+// line. A text without quotes runs to the next space, brace or quote.
 class Tokenizer {
 public:
     explicit Tokenizer(std::string_view text) : text_(text) {}
@@ -194,13 +195,14 @@ InstallSearch find_install(const std::string& steam_folder) {
     if (!read_steam_file(list, entries, error)) return not_found(error);
 
     std::vector<std::string> libraries;
-    if (const KvEntry* root = find_entry(entries, "libraryfolders"); root != nullptr && root->block)
+    if (const KvEntry* root = find_entry(entries, "libraryfolders"); root != nullptr && root->block) {
         for (const KvEntry& library : root->children) {
             if (!library.block) continue;  // a plain value, not a library's block
             const KvEntry* path = find_entry(library.children, "path");
             if (path != nullptr && !path->block && !path->value.empty())
                 libraries.push_back(path->value);
         }
+    }
     if (libraries.empty()) return not_found(list + " lists no Steam library folder.");
 
     const std::string manifest_name = "appmanifest_" + std::string(kStageTourAppId) + ".acf";
