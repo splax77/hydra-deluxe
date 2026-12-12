@@ -125,7 +125,8 @@ TEST_CASE("Preview drain box: Stage Tour's header says Stage Power, Clone Hero's
         // Stage Tour's header names the meter in full, where Clone Hero's
         // uses its initials, and says the same thing after it.
         const std::string& header = st.given.header;
-        CHECK(header.rfind(power_name(GameMode::StageTour), 0) == 0);
+        const std::string name = power_name(GameMode::StageTour);
+        CHECK(header.substr(0, name.size()) == name);
         CHECK(header.size() >= std::string(c.tail).size());
         CHECK(header.compare(header.size() - std::string(c.tail).size(), std::string::npos, c.tail) == 0);
         CHECK_FALSE(has_clone_hero_name(st.given.header));
