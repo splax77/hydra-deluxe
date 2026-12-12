@@ -235,7 +235,10 @@ SpMeterCurve build_sp_meter_curve(const PreviewScene& scene, const Path& path,
 // only ms, cum_onscreen_total, cum, multiplier_shown, multiplier_after and
 // combo_after off each row, plus result.final through faithful(); nothing
 // else in this file reads a replay row.
-PreviewScore build_score(const Song& song, const Path* path, const core::Rules& rules) {
+// `fill_rule` is the game version the path was analysed under, so the replay
+// prices its passed-over fills as the search did.
+PreviewScore build_score(const Song& song, const Path* path, const core::Rules& rules,
+                         FillDeadlineRule fill_rule) {
     PreviewScore score;
     if (path == nullptr) return score;  // None
     score.state = PreviewScore::State::Unavailable;
@@ -243,7 +246,7 @@ PreviewScore build_score(const Song& song, const Path* path, const core::Rules& 
     try {
         ReplayOptions options;
         options.scores_only = true;
-        const PathReplay pr = replay_stored_path(song, *path, rules, options);
+        const PathReplay pr = replay_stored_path(song, *path, rules, options, fill_rule);
         if (!pr.faithful()) return score;
         score.steps.reserve(pr.result.chords.size());
         for (const ReplayChord& c : pr.result.chords)
@@ -296,9 +299,9 @@ double last_note_ms(const PreviewScene& scene) {
 
 PreviewScene build_preview_scene(const Song& song, const Path* path, int sp_cap,
                                  const core::Rules& rules, std::optional<double> song_length_ms,
-                                 const Path* ghost_path) {
+                                 const Path* ghost_path, FillDeadlineRule fill_rule) {
     return apply_preview_overlay(build_preview_base(song, song_length_ms), song, path, sp_cap,
-                                 rules, ghost_path);
+                                 rules, ghost_path, fill_rule);
 }
 
 PreviewScene build_preview_base(const Song& song, std::optional<double> song_length_ms) {
@@ -405,7 +408,7 @@ PreviewScene build_preview_base(const Song& song, std::optional<double> song_len
 
 PreviewScene apply_preview_overlay(PreviewScene scene, const Song& song, const Path* path,
                                    int sp_cap, const core::Rules& rules,
-                                   const Path* ghost_path) {
+                                   const Path* ghost_path, FillDeadlineRule fill_rule) {
     // Drop any overlay the base already carries; the fields go back to what a
     // fresh base holds.
     scene.activations.clear();
@@ -508,7 +511,7 @@ PreviewScene apply_preview_overlay(PreviewScene scene, const Song& song, const P
 
     // The SP meter, built last. With a path it reads the record's facts
     // gathered above; without one, the chart's phrases.
-    scene.score = build_score(song, path, rules);
+    scene.score = build_score(song, path, rules, fill_rule);
     scene.sp_meter = path != nullptr ? build_sp_meter_curve(scene, *path, timing, sp_cap)
                                      : build_unanalyzed_sp_meter_curve(scene, sp_cap);
     return scene;

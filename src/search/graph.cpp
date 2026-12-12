@@ -127,6 +127,9 @@ void ScoreGraph::build() {
     // Every chord's points come off the chart's one chord-score table
     // (core/scoring.h), the same table replay_path prices chords from.
     const ChordScoreTable table = chord_score_table(song_, rules_.sqout_rule);
+    // Asked once: whether a passed-over fill's note loses its row's
+    // fill_note_loss under the game version this graph was built for.
+    const bool passed_fill_pays_plain = passed_fill_note_pays_plain(rule_);
 
     for (size_t i = 0; i < song_.sequence.size(); ++i) {
         const SongTimestamp& timestamp = song_.sequence[i];
@@ -219,6 +222,7 @@ void ScoreGraph::build() {
         if (timestamp.has_activation()) {
             advance_tracks(timestamp.timecode, timestamp.chord);
             ScoreGraphEdge* act_edge = add_act_edge(sg.sp, *timestamp.activation_length);
+            if (passed_fill_pays_plain) act_edge->fill_note_loss = sg.fill_note_loss;
 
             for (const auto& kv : act_edge->activation_initial_end_times) {
                 const Timecode& end_time = kv.second;

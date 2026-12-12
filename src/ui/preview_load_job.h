@@ -298,6 +298,8 @@ private:
 // options the controller draws with (its pro-drums setting); `song_length_ms`
 // is the load's Result field, for a base the job has to build. `ghost` is
 // PreviewLoadJob's; the timeline's overlay rebuild reads it from the scene.
+// `fills` is PreviewLoadJob's too: the fill rule the song was read under,
+// which the scene's running score is priced under.
 class PreviewSceneJob : public ResultJobBase {
 public:
     PreviewSceneJob(std::shared_ptr<const Song> song,
@@ -305,7 +307,8 @@ public:
                     int sp_cap, core::Rules rules, std::string key,
                     render::TrackStateOptions track_opts,
                     std::optional<double> song_length_ms = std::nullopt,
-                    std::optional<Path> ghost = std::nullopt);
+                    std::optional<Path> ghost = std::nullopt,
+                    FillDeadlineRule fills = FillDeadlineRule::Ch11);
     ~PreviewSceneJob() { shutdown(); }
 
     void start();
@@ -336,6 +339,7 @@ private:
     render::TrackStateOptions track_opts_;
     std::optional<double> song_length_ms_;
     std::optional<Path> ghost_;
+    FillDeadlineRule fill_rule_;
     std::optional<Output> output_;
 };
 

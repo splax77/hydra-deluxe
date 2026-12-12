@@ -5,6 +5,7 @@
 
 #include "doctest.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -602,4 +603,121 @@ TEST_CASE("tied variants: a variant folded between windows keeps its own early f
     // facts: the pair that activates at 10752 after the fold at 9984 is one
     // path with an E0 there and one without.
     CHECK(differing > 0);
+}
+
+namespace {
+
+// A chart where two paths tie in total but passed over different fills. 240
+// BPM at 480 ticks a beat, a plain red note on every beat. Two phrases near
+// the start make a path ready for one activation, and no phrase comes later,
+// so a path activates on fill A or on fill B, never both. Both fills end on a
+// lone accented blue cymbal, so their own chords pay the same. B's window
+// holds one note A's lacks: a plain blue cymbal off the beat, whose Star
+// Power doubling equals what A's accent earns (the test checks both on the
+// chord table). Under 1.1, "pass A over, activate on B" loses A's accent
+// (Engine::charge_passed_fill) and wins the same back in B's window, so it
+// ties "activate on A", and the search folds one under the other.
+namespace tie_chart {
+constexpr int kResolution = 480;
+constexpr double kBpm = 240.0;
+constexpr int64_t kChartEnd = 48000;
+constexpr int64_t kFillLength = 960;
+constexpr int64_t kFillA = 19200;
+constexpr int64_t kFillB = 28800;
+// Inside B's window, early enough that the shortest window holds it.
+constexpr int64_t kExtraCymbal = kFillB + 1200;
+const std::vector<int64_t> kPhraseEnds{480, 960};
+
+void add_cymbal(SongTimestamp& ts, NoteDynamicType mark) {
+    ChordNote& n = ts.chord.add_note(NoteColor::Blue);
+    n.cymbaltype = NoteCymbalType::Cymbal;
+    n.dynamictype = mark;
+}
+
+Song make_song() {
+    Song song(kResolution);
+    song.bpm_changes[0] = kBpm;
+    song.build_timing();
+    const auto push = [&song](int64_t t, auto&& fill_chord) {
+        SongTimestamp ts;
+        ts.timecode = song.timecode(t);
+        fill_chord(ts);
+        if (std::find(kPhraseEnds.begin(), kPhraseEnds.end(), t) != kPhraseEnds.end())
+            test::mark_phrase_end(ts, t, kResolution);
+        if (t == kFillA || t == kFillB) ts.activation_length = kFillLength;
+        song.sequence.push_back(std::move(ts));
+    };
+    for (int64_t t = 0; t <= kChartEnd; t += kResolution) {
+        if (t == kFillA || t == kFillB)
+            push(t, [](SongTimestamp& ts) { add_cymbal(ts, NoteDynamicType::Accent); });
+        else
+            push(t, [](SongTimestamp& ts) { ts.chord.add_note(NoteColor::Red); });
+        if (t + kResolution > kExtraCymbal && t < kExtraCymbal)
+            push(kExtraCymbal, [](SongTimestamp& ts) { add_cymbal(ts, NoteDynamicType::Normal); });
+    }
+    return song;
+}
+
+// The chord table row of the chord at `tick`. No owner answers this: it is a
+// lookup in the chart's own list, not a comparison of two songs.
+size_t chord_at(const Song& song, int64_t tick) {
+    const auto at_tick = [tick](const SongTimestamp& ts) { return ts.timecode.ticks() == tick; };
+    const auto it = std::find_if(song.sequence.begin(), song.sequence.end(), at_tick);
+    if (it == song.sequence.end()) FAIL("no chord at tick " << tick);
+    return static_cast<size_t>(it - song.sequence.begin());
+}
+
+}  // namespace tie_chart
+
+}  // namespace
+
+// Pr3a, Pr3b and Pr6b: a tied variant keeps its own six lines and its own
+// base_unpaid, not its leader's.
+TEST_CASE("tied variants: two tied paths that passed over different fills keep their own lines") {
+    namespace tc = tie_chart;
+    const Song song = tc::make_song();
+    const SearchSettings settings{};  // the 1.1 fill rule
+    REQUIRE_FALSE(settings.legacy_fills);
+
+    // The chart's premise, on the chord table the search prices from: the
+    // two fill chords pay the same Star Power, and the extra cymbal's Star
+    // Power doubling is what A's accent earns.
+    const ChordScoreTable table =
+        chord_score_table(song, settings.rules.sqout_rule, ChordScoreDetail::WithNotes);
+    const ChordScoreRow& row_a = table.rows.at(tc::chord_at(song, tc::kFillA));
+    const ChordScoreRow& row_b = table.rows.at(tc::chord_at(song, tc::kFillB));
+    const ChordScoreRow& row_extra = table.rows.at(tc::chord_at(song, tc::kExtraCymbal));
+    REQUIRE(row_a.sp == row_b.sp);
+    const int accent_bonus = table.notes.at(row_a.note_begin).dynamics_bonus;
+    REQUIRE(accent_bonus > 0);
+    REQUIRE(row_extra.sp == accent_bonus);
+
+    HydraRecord rec;
+    REQUIRE_NOTHROW(rec = analyze_chart(song, settings));
+    const Path& best = rec.best_path();
+    std::vector<const Path*> tied_paths{&best};
+    test::collect_tied(best, tied_paths);
+    const Path* takes_a = nullptr;
+    const Path* passes_a = nullptr;
+    for (const Path* p : tied_paths) {
+        const std::vector<int64_t> acts = test::act_ticks(*p);
+        if (acts == std::vector<int64_t>{tc::kFillA}) takes_a = p;
+        if (acts == std::vector<int64_t>{tc::kFillB}) passes_a = p;
+    }
+    // Both lie in the best path's tree, so one leads and the other is its
+    // tied variant.
+    REQUIRE(takes_a != nullptr);
+    REQUIRE(passes_a != nullptr);
+    REQUIRE(passes_a->walk_activations().front().skipped_fill_ticks ==
+            std::vector<int64_t>{tc::kFillA});
+
+    // Pr3a: the same total, but the path that passed A over lost A's accent
+    // share from its Accent Notes line.
+    CHECK(passes_a->totalscore() == takes_a->totalscore());
+    CHECK(takes_a->score_accents - passes_a->score_accents == kNoteBasePoints);
+    // Pr6b: the base score stays the chart's on both.
+    CHECK(passes_a->chart_base_score() == takes_a->chart_base_score());
+    // Pr3b: each prices the same pinned to its own windows alone.
+    CHECK(full_pin_mismatch(song, settings, *takes_a) == "");
+    CHECK(full_pin_mismatch(song, settings, *passes_a) == "");
 }

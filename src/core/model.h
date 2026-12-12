@@ -206,7 +206,13 @@ struct ChordNote {
     // The note's name (note_label, in the words of the Pro Drums setting
     // `pro`), then a ghost or accent in parentheses.
     std::string str(bool pro = true) const;
+    // What the note is worth at 1x: plain_basescore, doubled for a ghost or
+    // accent.
     int basescore() const;
+    // What the note is worth at 1x with no ghost or accent mark on it: the
+    // price basescore doubles, and the one category_scores prices an unmarked
+    // copy of the note at.
+    int plain_basescore() const;
     bool is_dynamic() const { return dynamictype != NoteDynamicType::Normal; }
     bool is_accent() const { return dynamictype == NoteDynamicType::Accent; }
     bool is_ghost() const { return dynamictype == NoteDynamicType::Ghost; }
@@ -941,6 +947,13 @@ struct Path {
     int64_t score_solo = 0;
     int64_t score_accents = 0;
     int64_t score_ghosts = 0;
+    // What the fills the path passed over took off notes_points,
+    // score_accents and score_ghosts: the base-score part of each one's
+    // ChordScoreRow::fill_note_loss that the search charged. Not part of
+    // totalscore, which lost those points; chart_base_score adds it back.
+    // A tied variant's six lines and base_unpaid are its own, set by the
+    // search (Engine::emit_variant); prepare_variants leaves them alone.
+    int64_t base_unpaid = 0;
 
     std::vector<Path> variants;
     int tied_count = 1;
@@ -983,7 +996,8 @@ struct Path {
     // The chart's base score: every note at 1x with no Star Power (each
     // note's value is ChordNote::basescore). Clone Hero divides by
     // this for the average multiplier and multiplies it for star cutoffs.
-    // Every path hits every note, so it is the same on every path.
+    // Every path hits every note, so it is the same on every path: the lines
+    // base_score_total sums, plus base_unpaid.
     int64_t chart_base_score() const;
 
     // Average multiplier: the score without solo bonuses divided by the base

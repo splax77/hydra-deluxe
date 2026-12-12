@@ -8,12 +8,14 @@
 #ifndef HYDRA_TOOLS_REPLAY_JSON_H
 #define HYDRA_TOOLS_REPLAY_JSON_H
 
+#include <optional>
 #include <vector>
 
 #include "json.hpp"
 
 #include "core/replay.h"
 #include "parse/song.h"
+#include "search/pather.h"  // search_target, the passed-over list of a typed path
 #include "store/record_store.h"  // ChartTimingMeta
 
 namespace hydra {
@@ -37,6 +39,22 @@ namespace hydra {
 // which is how a dump writes "this record has no deactivation node" and means
 // the path cannot be replayed faithfully.
 std::vector<ReplayWindow> windows_from_json(const nlohmann::json& path);
+
+// A typed or dumped window list priced as `hydra_replay score` prices it.
+// Neither form says which fills the path passed over, so when
+// passed_fill_note_pays_plain says the rule `settings` names charges them,
+// the list is the engine's own: passed_fill_ticks of the best path
+// search_target finds for the same windows (pinned_windows). `result` is then
+// empty when no path realizes the windows, and `found` says which window
+// broke. Under a rule that charges nothing, no search runs and `result`
+// replays the windows with no list.
+struct WindowScore {
+    TargetResult found;
+    std::vector<int64_t> passed_fills;
+    std::optional<ReplayResult> result;
+};
+WindowScore score_windows(const Song& song, const SearchSettings& settings,
+                          const std::vector<ReplayWindow>& windows);
 
 // One score split as JSON, one key per kReplayScoreFields entry. The dump's
 // per-path "score" object and the `score` command's totals both use it.

@@ -105,9 +105,9 @@ void usage() {
         "  hydra_replay score --chart <file> [--acts \"actTick:deactTick[:sqoutMs],...\"]\n"
         "                     [--path <dump-or-target.json>] [--index N]\n"
         "                     [--out <json>] [--pretty] [--prodrums 0|1] [--bass2x 0|1]\n"
-        "                     [--difficulty expert|hard|medium|easy]\n"
+        "                     [--difficulty expert|hard|medium|easy] [--legacy-fills]\n"
         "                     [--speed N] [--safe-paths]\n"
-        "  hydra_replay dump  --chart <file> [--cap N] [--efill N]\n"
+        "  hydra_replay dump --chart <file> [--cap N] [--efill N]\n"
         "                     [--ms N|off] [--depth-mode scores|points] [--depth N]\n"
         "                     [--out <json>] [--pretty] [--legacy-fills]\n"
         "                     [--speed N] [--safe-paths]\n"
@@ -118,7 +118,7 @@ void usage() {
         "                     [--out <json>] [--pretty] [--prodrums 0|1] [--bass2x 0|1]\n"
         "                     [--difficulty expert|hard|medium|easy] [--legacy-fills]\n"
         "                     [--speed N] [--safe-paths]\n"
-        "  hydra_replay selfcheck [--chart <file>] [--verbose]\n"
+        "  hydra_replay selfcheck [--chart <file>] [--legacy-fills] [--verbose]\n"
         "%s\n"
         "%s\n"
         "Omitting both --acts and --path scores the chart with no Star Power\n"
@@ -442,12 +442,27 @@ int cmd_score(const Args& a, const app::Settings& s) {
     }
 
     const std::vector<ReplayWindow> windows = windows_from_args(a, song);
-    const ReplayResult r = replay_path(song, windows, s.rules);
+    // The passed-over fills come from the engine's own path through these
+    // windows, as `target` finds it (score_windows). With --legacy-fills, s
+    // prices under Clone Hero 1.0.
+    const SearchSettings cfg = s.to_analysis_settings();
+    const WindowScore scored = score_windows(song, cfg, windows);
+    if (!scored.result) {
+        // No total from a list the engine could not give.
+        std::fprintf(stderr,
+                     "no path realizes these windows: window %zu (activation tick %lld) "
+                     "fails at its %s, so the fills it passes over are unknown. Not priced.\n",
+                     scored.found.realized_prefix + 1,
+                     (long long)scored.found.failed_tick.value_or(-1),
+                     scored.found.failed_reason.c_str());
+        return 1;
+    }
+    const ReplayResult& r = *scored.result;
 
     // Say so when a window could be hiding a squeeze-out. The score is left
     // exactly as it is: only the player knows whether they squeezed.
-    const std::vector<std::string> warnings =
-        ambiguous_window_warnings(song, r, windows, s.rules);
+    const std::vector<std::string> warnings = ambiguous_window_warnings(
+        song, r, windows, s.rules, scored.passed_fills, fill_rule_for(cfg.legacy_fills));
     for (const std::string& w : warnings)
         std::fprintf(stderr, "warning: %s\n", w.c_str());
 
@@ -681,11 +696,13 @@ struct Tally {
 
 bool g_verbose = false;
 
-void check_chart(const std::string& path, const core::Rules& rules, Tally* tally) {
+void check_chart(const std::string& path, const core::Rules& rules, bool legacy_fills,
+                 Tally* tally) {
     // The GUI's defaults, straight from app::Settings, under the rules this
-    // run loaded.
+    // run loaded and the fill rule --legacy-fills names.
     app::Settings defaults;
     defaults.rules = rules;
+    defaults.legacy_fills = legacy_fills;
     const app::AnalysisSettings cfg = defaults.to_analysis_settings();
 
     std::optional<Song> song_opt;
@@ -732,7 +749,11 @@ void check_chart(const std::string& path, const core::Rules& rules, Tally* tally
                             p->pathstring().c_str(), pin_diff.c_str());
         }
 
-        const PathReplay pr = replay_stored_path(song, *p, rules);
+        // Priced under the fill rule the path was analysed under, so its
+        // passed-over fills cost what the search charged.
+        ReplayOptions full;
+        const PathReplay pr =
+            replay_stored_path(song, *p, rules, full, fill_rule_for(cfg.legacy_fills));
         const std::vector<ReplayWindow>& windows = pr.windows;
         const ReplayResult& r = pr.result;
         const ReplayScore& want = pr.stored;
@@ -747,6 +768,11 @@ void check_chart(const std::string& path, const core::Rules& rules, Tally* tally
                 diffs += std::string(f.name) + " " + std::to_string(got) + " vs " +
                          std::to_string(wanted) + " (" + std::to_string(got - wanted) + ")";
             }
+            // Not one of the six lines, but totals_match compares it too.
+            if (r.final.base_unpaid != want.base_unpaid)
+                diffs += (diffs.empty() ? "" : ", ") + std::string("base_unpaid ") +
+                         std::to_string(r.final.base_unpaid) + " vs " +
+                         std::to_string(want.base_unpaid);
         }
         if (!pr.all_windows())
             diffs += (diffs.empty() ? "" : ", ") + std::string("only ") +
@@ -800,9 +826,10 @@ void check_chart(const std::string& path, const core::Rules& rules, Tally* tally
 int cmd_selfcheck(const Args& a) {
     Tally tally;
     if (!a.chart.empty()) {
-        check_chart(a.chart, a.rules, &tally);
+        check_chart(a.chart, a.rules, a.legacy_fills, &tally);
     } else {
-        for (const std::string& p : corpus::chart_paths()) check_chart(p, a.rules, &tally);
+        for (const std::string& p : corpus::chart_paths())
+            check_chart(p, a.rules, a.legacy_fills, &tally);
     }
     std::printf(
         "\nselfcheck: %d chart(s), %d path(s) — PASS %d, FAIL %d (%d chart(s) "

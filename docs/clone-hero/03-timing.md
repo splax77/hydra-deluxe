@@ -584,7 +584,7 @@ Rule: The score adder adds the points times the multiplier and nothing else, so 
 Label: Proven in the game's code
 Evidence: decompile `ghidra_decompile_all.txt` lines 53121 to 53138 (`+0x94 += param_2 * +0x48`, no other factor). The adder that pays each note, `0x20F6EB0`, does the same in `code/6142/add_note_score_20F6EB0.asm` lines 36 to 41 (the imul by `+0x48` at line 40 and the add into `+0x94` at line 41). The third adder, `0x20F6A50`, was not re-read for a speed term.
 Game code (6142): RVA `0x20F5F70`, decompiled lines as above; the listing is `code/6142/add_points_20F5F70.asm`.
-Hydra: `category_scores` in src/core/scoring.cpp line 42 reads no speed, so a note's points are the same at every song speed (TM-44).
+Hydra: `category_scores` in src/core/scoring.cpp line 75 reads no speed, so a note's points are the same at every song speed (TM-44).
 Ruling: none needed: same rule
 Found: 2026-10-30, session b02ab3e6 (the reference build).
 

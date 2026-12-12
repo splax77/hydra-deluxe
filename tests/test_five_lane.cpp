@@ -132,8 +132,11 @@ std::vector<uint8_t> expert_drums_chart(const std::string& drum_lines) {
     return testchart::chart_bytes(testchart::section("ExpertDrums", drum_lines), 480);
 }
 
-// The score with no Star Power anywhere, as `hydra_replay score` gives it
-// with no path.
+// The score with no Star Power anywhere and no fill passed over: replay_path
+// with an empty window list and an empty passed-over list. The callers' charts
+// hold no fill, so no passed-over fill could change it. `hydra_replay score`
+// with no path agrees only on a chart like that, since under Clone Hero 1.1 it
+// charges the fills its no-pin search skips (score_windows).
 int64_t no_sp_total(const Song& song) { return replay_path(song, {}).final.total(); }
 
 // How many notes in the song are cymbals.

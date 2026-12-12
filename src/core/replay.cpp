@@ -43,8 +43,17 @@ std::vector<const SongTimestamp*> sqout_candidates(const Song& song,
 }  // namespace
 
 ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
-                         const core::Rules& rules, const ReplayOptions& options) {
+                         const core::Rules& rules, const ReplayOptions& options,
+                         const std::vector<int64_t>& passed_fill_ticks, FillDeadlineRule fill_rule) {
     const SongTiming& timing = song.timing();
+
+    // The passed-over fills whose activation note pays plain under
+    // `fill_rule`: none when the one reading says it keeps its mark.
+    std::vector<int64_t> unpaid_fills;
+    if (passed_fill_note_pays_plain(fill_rule)) unpaid_fills = passed_fill_ticks;
+    std::sort(unpaid_fills.begin(), unpaid_fills.end());
+    unpaid_fills.erase(std::unique(unpaid_fills.begin(), unpaid_fills.end()), unpaid_fills.end());
+    size_t unpaid_matched = 0;
 
     std::vector<Window> wins;
     wins.reserve(windows.size());
@@ -155,6 +164,13 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
         row.sp_value = sg.sp;
         row.sqout_sp_value = sg.sqout_sp;
 
+        // A fill the path passed over, priced plain: the chord loses its
+        // row's fill_note_loss.
+        const bool unpaid_fill =
+            row.is_fill && std::binary_search(unpaid_fills.begin(), unpaid_fills.end(), row.tick);
+        if (unpaid_fill) ++unpaid_matched;
+        const LineShares loss = unpaid_fill ? sg.fill_note_loss : LineShares{};
+
         if (!options.scores_only) {
             // The table priced these same notes in this same order, so the
             // counts always agree; a mismatch is a bug, said out loud.
@@ -163,6 +179,7 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
                 throw std::logic_error("replay: the chord at tick " + std::to_string(row.tick) +
                                        " has a different note count in the chord-score table");
             row.notes.reserve(ordering.size());
+            const size_t plain_place = unpaid_fill ? activation_place(ts.chord) : 0;
             for (size_t k = 0; k < ordering.size(); ++k) {
                 const CategoryScores& own = table.notes[sg.note_begin + k];
                 ReplayNote note;
@@ -170,7 +187,10 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
                 note.cymbal = ordering[k].is_cymbal();
                 note.sp_points = own.sp;
                 note.multiplier = own.multiplier;
-                note.dynamics_bonus = own.dynamics_bonus;
+                // The activation note of a fill priced plain earned no bonus,
+                // so it agrees with the row's points (activation_place names it).
+                const bool paid_plain = unpaid_fill && k == plain_place;
+                note.dynamics_bonus = paid_plain ? 0 : own.dynamics_bonus;
                 note.dynamic = ordering[k].dynamictype;
                 row.notes.push_back(note);
             }
@@ -220,12 +240,13 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
         row.in_sp = sp_paid > 0;
         row.multiplier_shown = shown_multiplier(row.multiplier_after, row.in_sp);
 
-        row.points.notes = sg.notes;
-        row.points.combo = sg.combo;
+        row.points.notes = sg.notes - loss.notes;
+        row.points.combo = sg.combo - loss.combo;
         row.points.sp = sp_points;
         row.points.solo = sg.solo;
-        row.points.accent = sg.accent;
-        row.points.ghost = sg.ghost;
+        row.points.accent = sg.accent - loss.accent;
+        row.points.ghost = sg.ghost - loss.ghost;
+        row.points.base_unpaid = loss.in_base();
 
         row.combo_after = sg.combo_after;
 
@@ -251,6 +272,12 @@ ReplayResult replay_path(const Song& song, std::vector<ReplayWindow> windows,
         out.chords.push_back(std::move(row));
     }
 
+    // A listed tick that named no fill chord would price the path as if it
+    // had paid that fill's note: refuse rather than report a wrong total.
+    if (unpaid_matched != unpaid_fills.size())
+        throw std::invalid_argument(
+            "replay: a passed-over fill tick names no fill chord in this chart");
+
     out.final = cum;
     // What each window priced its chords with, carried out as it was used.
     out.windows.reserve(wins.size());
@@ -269,7 +296,17 @@ ReplayScore score_of(const Path& path) {
     s.solo = path.score_solo;
     s.accent = path.score_accents;
     s.ghost = path.score_ghosts;
+    s.base_unpaid = path.base_unpaid;
     return s;
+}
+
+std::vector<int64_t> passed_fill_ticks(const Path& path) {
+    std::vector<int64_t> out;
+    for (const Activation& act : path.walk_activations())
+        out.insert(out.end(), act.skipped_fill_ticks.begin(), act.skipped_fill_ticks.end());
+    out.insert(out.end(), path.trailing_skipped_fill_ticks.begin(),
+               path.trailing_skipped_fill_ticks.end());
+    return out;
 }
 
 std::vector<int64_t> sqin_phrase_ticks(const Activation& act) {
@@ -303,10 +340,11 @@ std::vector<ReplayWindow> windows_for_path(const Path& path) {
 
 PathReplay replay_stored_path(const Song& song, const Path& path,
                               const core::Rules& rules,
-                              const ReplayOptions& options) {
+                              const ReplayOptions& options, FillDeadlineRule fill_rule) {
     PathReplay out;
     out.windows = windows_for_path(path);
-    out.result = replay_path(song, out.windows, rules, options);
+    out.result =
+        replay_path(song, out.windows, rules, options, passed_fill_ticks(path), fill_rule);
     out.stored = score_of(path);
     out.activations = path.walk_activations().size();
     return out;
@@ -428,7 +466,8 @@ std::optional<SqOutNote> resolve_window_sqout(const Song& song, ReplayWindow& w)
 
 std::vector<std::string> ambiguous_window_warnings(
     const Song& song, const ReplayResult& result,
-    const std::vector<ReplayWindow>& windows, const core::Rules& rules) {
+    const std::vector<ReplayWindow>& windows, const core::Rules& rules,
+    const std::vector<int64_t>& passed_fill_ticks, FillDeadlineRule fill_rule) {
     const SongTiming& timing = song.timing();
     std::vector<std::string> out;
 
@@ -477,8 +516,10 @@ std::vector<std::string> ambiguous_window_warnings(
         squeezed[static_cast<size_t>(&w - windows.data())].sqout_tick = tick;
         ReplayOptions scores_only;
         scores_only.scores_only = true;
-        const int64_t cost = result.final.total() -
-                             replay_path(song, squeezed, rules, scores_only).final.total();
+        const int64_t cost =
+            result.final.total() -
+            replay_path(song, squeezed, rules, scores_only, passed_fill_ticks, fill_rule)
+                .final.total();
         out.push_back("window " + std::to_string(w.act_tick) + ":" +
                       std::to_string(w.deact_tick) + " ends " + where +
                       " with no squeeze-out offset; if the player squeezed it "

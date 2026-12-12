@@ -177,6 +177,11 @@ struct ScoreGraphEdge {
 
     // The frontend chord's SP points: set only on activation edges, 0 elsewhere.
     int frontend_sp_points = 0;
+    // Activation edges only: what a path that passes this fill over loses,
+    // by score line. The fill chord's ChordScoreRow::fill_note_loss when
+    // passed_fill_note_pays_plain says this graph's game version takes it,
+    // all zeros otherwise. Engine::branch_activate charges it.
+    LineShares fill_note_loss;
     // Deactivation edges only: this SP end's backend rows are the graph's
     // all_backends()[backend_begin, backend_end), each measured against this
     // edge's dest. ScoreGraph::edge_backends lists them with their offsets.

@@ -9,7 +9,7 @@
 
 #include "core/backend_value.h"  // after_sp_end
 #include "core/note_window.h"    // ChordTimes
-#include "core/pad_order.h"      // hit_before, PadOrderNote
+#include "core/pad_order.h"      // hit_before, PadOrderNote, same_pad
 #include "core/timing.h"  // to_multiplier, multiplier_step, kStarPowerMultiplier
 
 namespace hydra {
@@ -17,19 +17,45 @@ namespace hydra {
 namespace {
 
 // One note's price: what it is worth at 1x (ChordNote::basescore, the one
-// rule for that) and what it pays at a combo multiplier. Every share
-// category_scores reports, and multsqueeze_gain's two orders, read this.
+// rule for that) and what it pays at a combo multiplier, and the same two
+// for the note with no ghost or accent mark (ChordNote::plain_basescore).
+// Every share category_scores reports, and multsqueeze_gain's two orders,
+// read this.
 struct NoteValue {
     int at_1x;
     int paid;
+    int plain_at_1x;
+    int plain_paid;
 };
 
 NoteValue note_value(const ChordNote& note, int multiplier) {
     const int at_1x = note.basescore();
-    return {at_1x, at_1x * multiplier};
+    const int plain_at_1x = note.plain_basescore();
+    return {at_1x, at_1x * multiplier, plain_at_1x, plain_at_1x * multiplier};
+}
+
+// How a note's points are booked over the score lines: a ghost or accent's
+// own line holds the pad's 50 at 1x, the Notes line holds the rest of the 1x
+// value, and the Combo Bonus line everything the multiplier adds on top.
+LineShares line_shares(int at_1x, int paid, bool accent, bool ghost) {
+    LineShares out;
+    out.accent = accent ? kNoteBasePoints : 0;
+    out.ghost = ghost ? kNoteBasePoints : 0;
+    out.notes = at_1x - out.accent - out.ghost;
+    out.combo = paid - at_1x;
+    return out;
 }
 
 }  // namespace
+
+// A chord holds one note per pad, so the pad names the note.
+size_t activation_place(const Chord& chord) {
+    const ChordNote& flagged = chord.activation_note();
+    const Chord::NoteList ordering = chord.note_list(true);
+    for (size_t i = 0; i < ordering.size(); ++i)
+        if (same_pad(ordering[i], flagged)) return i;
+    throw std::logic_error("activation_place: the activation note is not in its chord's list");
+}
 
 // The squeeze-out rule's one body: which notes the game pays outside Star
 // Power when a chord is squeezed out. FirstNote takes note 0 only; WholeChord
@@ -65,13 +91,8 @@ CategoryScores category_scores(const Chord& chord, int combo,
         const int combo_multiplier = to_multiplier(combo);
 
         const NoteValue value = note_value(note, combo_multiplier);
-        // A ghost or accent's own category holds the pad's 50 at 1x; the
-        // Notes category holds the rest of the 1x value, and the combo
-        // category everything the multiplier adds on top.
-        const int accent = note.is_accent() ? kNoteBasePoints : 0;
-        const int ghost = note.is_ghost() ? kNoteBasePoints : 0;
-        const int notes_share = value.at_1x - accent - ghost;
-        const int combo_share = value.paid - value.at_1x;
+        const LineShares own =
+            line_shares(value.at_1x, value.paid, note.is_accent(), note.is_ghost());
         // Star Power multiplies the whole paid value by kStarPowerMultiplier,
         // so its own share is that many copies less the one already paid.
         const int sp = (kStarPowerMultiplier - 1) * value.paid;
@@ -80,29 +101,33 @@ CategoryScores category_scores(const Chord& chord, int combo,
         const bool loses_sp = sqout_pays_outside(i, sqout_rule);
         const int note_sqout = loses_sp ? value.paid : 0;
 
-        out.notes += notes_share;
-        out.combo += combo_share;
+        out.notes += own.notes;
+        out.combo += own.combo;
         out.sp += sp;
-        out.accent += accent;
-        out.ghost += ghost;
+        out.accent += own.accent;
+        out.ghost += own.ghost;
         out.sqout_reduction += note_sqout;
 
         if (per_note) {
             CategoryScores note_scores;
-            note_scores.notes = notes_share;
-            note_scores.combo = combo_share;
+            note_scores.notes = own.notes;
+            note_scores.combo = own.combo;
             note_scores.sp = sp;
-            note_scores.accent = accent;
-            note_scores.ghost = ghost;
+            note_scores.accent = own.accent;
+            note_scores.ghost = own.ghost;
             note_scores.sqout_reduction = note_sqout;
             note_scores.multiplier = combo_multiplier;
             note_scores.multiplier_after = combo_multiplier;
             note_scores.combo_after = combo;
             // What the ghost or accent earns: this note's paid value less a
-            // plain note's on the same pad at the same multiplier.
-            ChordNote plain = note;
-            plain.dynamictype = NoteDynamicType::Normal;
-            note_scores.dynamics_bonus = value.paid - note_value(plain, combo_multiplier).paid;
+            // plain note's on the same pad at the same multiplier, in all and
+            // by score line.
+            note_scores.dynamics_bonus = value.paid - value.plain_paid;
+            const LineShares plain = line_shares(value.plain_at_1x, value.plain_paid, false, false);
+            note_scores.dynamics_shares.notes = own.notes - plain.notes;
+            note_scores.dynamics_shares.combo = own.combo - plain.combo;
+            note_scores.dynamics_shares.accent = own.accent - plain.accent;
+            note_scores.dynamics_shares.ghost = own.ghost - plain.ghost;
             per_note->push_back(note_scores);
         }
     }
@@ -147,8 +172,11 @@ ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
     std::vector<CategoryScores> per_note;
     int combo = 0;
     for (const SongTimestamp& ts : song.sequence) {
-        const CategoryScores sg =
-            category_scores(ts.chord, combo, with_notes ? &per_note : nullptr, sqout_rule);
+        // A fill chord's notes are always listed, so its activation note's
+        // shares come off the same per-note list at both detail levels.
+        const bool ends_fill = ts.has_activation();
+        const CategoryScores sg = category_scores(
+            ts.chord, combo, with_notes || ends_fill ? &per_note : nullptr, sqout_rule);
         ChordScoreRow row;
         row.notes = sg.notes;
         row.combo = sg.combo;
@@ -161,6 +189,7 @@ ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
         row.multiplier_after = sg.multiplier_after;
         row.combo_before = combo;
         row.combo_after = sg.combo_after;
+        if (ends_fill) row.fill_note_loss = per_note.at(activation_place(ts.chord)).dynamics_shares;
         row.note_begin = static_cast<uint32_t>(out.notes.size());
         if (with_notes) out.notes.insert(out.notes.end(), per_note.begin(), per_note.end());
         row.note_end = static_cast<uint32_t>(out.notes.size());
@@ -168,6 +197,14 @@ ChordScoreTable chord_score_table(const Song& song, core::SqOutRule sqout_rule,
         combo = sg.combo_after;
     }
     return out;
+}
+
+bool passed_fill_note_pays_plain(FillDeadlineRule rule) {
+    switch (rule) {
+        case FillDeadlineRule::Ch11: return true;
+        case FillDeadlineRule::Ch10: return false;
+    }
+    throw std::logic_error("passed_fill_note_pays_plain: a fill rule with no reading");
 }
 
 int notes_sp_points(const std::vector<CategoryScores>& per_note,

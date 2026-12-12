@@ -263,6 +263,29 @@ TEST_CASE("charts_with_result counts a Ready record and not a Stale or sibling-p
     CHECK(charts_with_result(store, run, /*redo=*/true).empty());
 }
 
+TEST_CASE("a result saved without the passed-over fill price reads Stale under both fill rules") {
+    // "3.5.0+samepad" is the stamp on every result saved by a build that paid
+    // a passed-over fill's accent or ghost double under 1.1 (SC-43). The user
+    // chose that such results read Stale until re-analysed, 1.0 ones too.
+    const std::string before_fill_price = "3.5.0+samepad";
+    for (const bool legacy_fills : {false, true}) {
+        CAPTURE(legacy_fills);
+        Settings settings;
+        settings.legacy_fills = legacy_fills;
+        const BatchRun run = settings.batch_run();
+        hydra::store::RecordStore store(":memory:");
+        store.save_under_build_for_test(
+            hydra::store::prepare_record(
+                "saved", settings.profile(),
+                analyze_chart_file(corpus::first_chart_with_notes(),
+                                   settings.to_analysis_settings())
+                    .record),
+            before_fill_price);
+        CHECK(store.lookup_one("saved", run.profile).status ==
+              hydra::store::RecordStatus::Stale);
+    }
+}
+
 TEST_CASE("run_work_pool hands every item to the consumer once") {
     std::vector<int> seen(100, 0);
     run_work_pool<size_t>(
