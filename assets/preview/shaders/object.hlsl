@@ -4,6 +4,8 @@
 // kept on purpose: output alpha = result.a * alpha (so lit texels exceed 1 and
 // the ONE/ONE alpha blend saturates), and colorOverlay premultiplies c1 without
 // un-premultiplying. Matrices are row-major (DirectXMath row vectors).
+// Hydra's one addition is the Stage Tour flam look (flamLook), painted only
+// when gFlam is set; every other draw runs Onyx's code unchanged.
 
 cbuffer PerFrame : register(b0) {
     row_major float4x4 gView;
@@ -26,7 +28,8 @@ cbuffer PerObject : register(b1) {
     float4 gSpecularColor;  // Onyx hard-codes (0.5, 0.5, 0.5, 1) (type 1)
     float gShininess;       // Onyx: 32
     float gAlpha;
-    float2 _pad3;
+    uint gFlam;          // 1 = paint the flam look (DrawCommand::flam_top)
+    float _pad3;
 };
 
 Texture2D gImage : register(t0);
@@ -44,6 +47,8 @@ struct PSIn {
     float3 fragPos : TEXCOORD0;
     float3 normal : TEXCOORD1;
     float2 uv : TEXCOORD2;
+    float3 objPos : TEXCOORD3;     // the model's own position, before gModel
+    float3 objNormal : TEXCOORD4;  // the model's own normal, before gNormalMat
 };
 
 PSIn VSMain(VSIn i) {
@@ -53,7 +58,50 @@ PSIn VSMain(VSIn i) {
     o.fragPos = wp.xyz;
     o.normal = mul(float4(i.normal, 0.0), gNormalMat).xyz;
     o.uv = i.uv;
+    o.objPos = i.pos;
+    o.objNormal = i.normal;
     return o;
+}
+
+// The flam look the user chose (design "F", mode 'darkrect' in
+// docs/mockups/flam/flam-look.html on the stage-tour-plan branch, whose
+// shader block this follows): on the tom's coloured top, the lane colour a
+// shade darker, a thin white edge round that top and a white rectangle
+// outline in its middle. Every number below is that chosen look's, measured
+// in drum-tom.obj's own coordinates.
+//
+// The top: the coloured band runs to |x| 0.354538 (drum-tom.obj line 50);
+// its edge vertices reach 0.355078 (line 65), so the mockup lets the top
+// reach 0.001 past the band. Along z it stops at 0.19, just past the vertex
+// ring at |z| 0.188176 (line 65) where the hump's gentle part meets its
+// steep front and back edges. A normal with y above 0.15 keeps the sides out.
+static const float kFlamBandEdgeX = 0.354538;
+static const float kFlamBandX = kFlamBandEdgeX + 0.001;
+static const float kFlamEdgeZ = 0.19;
+static const float kFlamTopNormalY = 0.15;
+// Inside the top, the lane colour times 0.45: the mockup's darker shade.
+static const float kFlamDarken = 0.45;
+// The white of the edge and the outline (0.92 grey in the mockup), and the
+// width of each line, 0.035, both the mockup's.
+static const float kFlamWhite = 0.92;
+static const float kFlamLine = 0.035;
+// The rectangle outline's outer half-extents in x and z, the mockup's.
+static const float kFlamRectX = 0.20;
+static const float kFlamRectZ = 0.105;
+
+float4 flamLook(float4 diffuse, float3 p, float3 n) {
+    float ax = abs(p.x), az = abs(p.z);
+    bool top = ax < kFlamBandX && az < kFlamEdgeZ && n.y > kFlamTopNormalY;
+    if (!top) return diffuse;
+    float3 c = diffuse.rgb * kFlamDarken;
+    // The mockup measures the white edge from the band's own edge.
+    float ex = kFlamBandEdgeX - ax;
+    float ez = kFlamEdgeZ - az;
+    if (min(ex, ez) < kFlamLine) c = float3(kFlamWhite, kFlamWhite, kFlamWhite);
+    bool inOut = ax < kFlamRectX && az < kFlamRectZ;
+    bool inIn = ax < kFlamRectX - kFlamLine && az < kFlamRectZ - kFlamLine;
+    if (inOut && !inIn) c = float3(kFlamWhite, kFlamWhite, kFlamWhite);
+    return float4(c, diffuse.a);
 }
 
 float4 colorOverlay(float4 c1, float4 c2) {
@@ -76,6 +124,7 @@ float4 getDiffuse(float2 uv) {
 
 float4 PSMain(PSIn i) : SV_Target {
     float4 diffuseSource = getDiffuse(i.uv);
+    if (gFlam == 1) diffuseSource = flamLook(diffuseSource, i.objPos, i.objNormal);
     float4 specularSource = gSpecularColor;
 
     // ambient

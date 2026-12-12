@@ -5,7 +5,12 @@
 // chart and every song's whole audio stream in memory, and prints one line per
 // song.
 //
-// usage: hydra_stcheck --scratch <empty folder> [--decode]
+// usage: hydra_stcheck --scratch <empty folder> [--decode] [--flams]
+//
+// With --flams, the tool also counts, over every song and difficulty read
+// with Pro Drums on, the notes in the chords the chart reader marks as flams
+// (stagetour::StageTourChart::flam_chords), and prints one line per lane,
+// named as the screen names a note (note_label in core/model.h).
 //
 // With --decode, each song's audio is also decoded through the game's own
 // fmodstudio.dll (stagetour/fmod_decoder.h), and the tool prints, for each
@@ -31,8 +36,10 @@
 #include <exception>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "core/model.h"
 #include "core/rules.h"
 #include "core/winstr.h"
 #include "parse/chart_reading.h"
@@ -65,12 +72,55 @@ double seconds_since(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
 
+// Notes counted per lane, in the order the lanes were first seen.
+using LaneCounts = std::vector<std::pair<std::string, size_t>>;
+
+void add_one(LaneCounts& counts, const std::string& lane) {
+    for (auto& [name, n] : counts)
+        if (name == lane) {
+            ++n;
+            return;
+        }
+    counts.push_back({lane, 1});
+}
+
+// Every lane a Pro Drums chart can hold, each at zero, so a lane with no
+// flam still prints its line: each colour's pad, and its cymbal where the
+// colour can carry one (allows_cymbals).
+LaneCounts every_lane() {
+    LaneCounts counts;
+    for (int v = static_cast<int>(hydra::NoteColor::Kick); v <= static_cast<int>(hydra::NoteColor::Green); ++v) {
+        hydra::ChordNote note{};
+        note.colortype = static_cast<hydra::NoteColor>(v);
+        counts.push_back({hydra::note_label(note, true), 0});
+        if (hydra::allows_cymbals(note.colortype)) {
+            note.cymbaltype = hydra::NoteCymbalType::Cymbal;
+            counts.push_back({hydra::note_label(note, true), 0});
+        }
+    }
+    return counts;
+}
+
+// Each note of each chord `chart` marks as a flam, by its lane's name.
+void count_flam_notes(const st::StageTourChart& chart, LaneCounts& counts) {
+    for (const size_t i : chart.flam_chords)
+        for (const hydra::ChordNote& note : chart.song.sequence.at(i).chord.note_list())
+            add_one(counts, hydra::note_label(note, true));
+}
+
 int run(const std::vector<std::string>& args) {
-    const bool decode = args.size() == 4 && args[3] == "--decode";
-    if ((args.size() != 3 && !decode) || args[1] != "--scratch") {
-        say("usage: hydra_stcheck --scratch <empty folder> [--decode]");
+    bool decode = false, flams = false, options_ok = args.size() >= 3 && args[1] == "--scratch";
+    for (size_t k = 3; options_ok && k < args.size(); ++k) {
+        if (args[k] == "--decode") decode = true;
+        else if (args[k] == "--flams") flams = true;
+        else options_ok = false;
+    }
+    if (!options_ok) {
+        say("usage: hydra_stcheck --scratch <empty folder> [--decode] [--flams]");
         return 2;
     }
+    LaneCounts flam_counts = every_lane();
+    size_t flam_songs = 0;
     const std::string scratch = args[2];
     if (!hydra::is_directory_utf8(scratch)) {
         say("The scratch folder " + scratch + " does not exist.");
@@ -127,18 +177,26 @@ int run(const std::vector<std::string>& args) {
                 // What the bytes hold is the chart reader's to check: every
                 // difficulty, with Pro Drums on and off.
                 std::string parsed = "parsed, no bytes left over";
+                bool has_flam = false;
                 for (const hydra::Difficulty d : kStageTourDifficulties)
                     for (const bool pro : {true, false}) {
                         hydra::ChartReading reading;
                         reading.difficulty = d;
                         reading.prodrums = pro;
                         try {
-                            (void)st::read_stagetour_chart(chart, reading, hydra::core::default_rules(),
-                                                           hydra::kNotesOnlyFills);
+                            const st::StageTourChart read = st::read_stagetour_chart(chart, reading,
+                                                                                     hydra::core::default_rules(),
+                                                                                     hydra::kNotesOnlyFills);
+                            // Pro Drums on keeps each cymbal apart from its pad.
+                            if (flams && pro) {
+                                count_flam_notes(read, flam_counts);
+                                has_flam = has_flam || !read.flam_chords.empty();
+                            }
                         } catch (const std::exception& e) {
                             if (parsed.rfind("parsed", 0) == 0) parsed = std::string("not parsed: ") + e.what();
                         }
                     }
+                if (has_flam) ++flam_songs;
                 line += "; " + parsed;
                 if (parsed.rfind("parsed", 0) == 0) ++charts_parsed;
             } catch (const std::exception& e) {
@@ -199,6 +257,11 @@ int run(const std::vector<std::string>& args) {
             std::to_string(streams_total) + ", in " + std::to_string(decode_seconds) + " s");
         say("songs with every stream decoded and matching: " + std::to_string(songs_decoded) + " of " +
             std::to_string(n));
+    }
+    if (flams) {
+        say("songs with a flam on some difficulty: " + std::to_string(flam_songs) + " of " + std::to_string(n));
+        say("notes in flam chords, every difficulty, Pro Drums on, per lane:");
+        for (const auto& [lane, count] : flam_counts) say(lane + ": " + std::to_string(count));
     }
     say("files left in the scratch folder: " + std::to_string(left.size()));
     const bool decoded_ok = !decode || songs_decoded == n;
