@@ -4,7 +4,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <bcrypt.h>
 
 #include <algorithm>
 #include <condition_variable>
@@ -27,6 +26,7 @@
 #include "app/user_messages.h"  // plain_error
 #include "app/work_pool.h"
 #include "core/error_kind.h"
+#include "core/md5.h"
 #include "core/strutil.h"
 #include "core/winstr.h"
 #include "parse/srb.h"
@@ -57,63 +57,19 @@ std::string relpath(const std::string& target, const std::string& base) {
     return t;
 }
 
-// ---- MD5 (Windows CNG) -----------------------------------------------------
+// ---- A chart file's MD5 ----------------------------------------------------
 //
-// The MD5 machinery song_id_read (below) uses; which bytes make a chart's id
-// is song_id_read's rule, not this section's. A file is streamed in chunks
-// instead of read into one buffer, with the algorithm provider opened once
-// per scan worker instead of once per file.
+// The MD5 itself is core/md5's; which bytes make a chart's id is
+// song_id_read's rule (below). A file is streamed in chunks instead of read
+// into one buffer, with the algorithm provider opened once per scan worker
+// instead of once per file.
 
-class Md5Provider {
-public:
-    Md5Provider() {
-        if (!BCRYPT_SUCCESS(
-                BCryptOpenAlgorithmProvider(&alg_, BCRYPT_MD5_ALGORITHM, nullptr, 0)))
-            throw KindedError(ErrorKind::HashFailed, "BCryptOpenAlgorithmProvider(MD5) failed");
-    }
-    ~Md5Provider() {
-        if (alg_) BCryptCloseAlgorithmProvider(alg_, 0);
-    }
-    Md5Provider(const Md5Provider&) = delete;
-    Md5Provider& operator=(const Md5Provider&) = delete;
-
-    BCRYPT_ALG_HANDLE handle() const { return alg_; }
-
-private:
-    BCRYPT_ALG_HANDLE alg_ = nullptr;
-};
-
-// One MD5 in progress. `feed` hashes bytes; `hex` finishes it.
-class Md5Hash {
-public:
-    explicit Md5Hash(BCRYPT_ALG_HANDLE alg) {
-        if (!BCRYPT_SUCCESS(BCryptCreateHash(alg, &hash_, nullptr, 0, nullptr, 0, 0)))
-            throw KindedError(ErrorKind::HashFailed, "MD5 hashing failed");
-    }
-    ~Md5Hash() { BCryptDestroyHash(hash_); }
-    Md5Hash(const Md5Hash&) = delete;
-    Md5Hash& operator=(const Md5Hash&) = delete;
-
-    void feed(const uint8_t* data, size_t n) {
-        BCryptHashData(hash_, const_cast<PUCHAR>(data), static_cast<ULONG>(n), 0);
-    }
-    std::string hex() {
-        uint8_t digest[16];
-        if (!BCRYPT_SUCCESS(BCryptFinishHash(hash_, digest, sizeof(digest), 0)))
-            throw KindedError(ErrorKind::HashFailed, "MD5 hashing failed");
-        return hex_lower(digest, sizeof(digest));
-    }
-
-private:
-    BCRYPT_HASH_HANDLE hash_ = nullptr;
-};
-
-std::string stream_md5(BCRYPT_ALG_HANDLE alg, const std::string& path) {
+std::string stream_md5(const Md5Provider& md5, const std::string& path) {
     FILE* f = fopen_utf8(path, L"rb");
     if (f == nullptr) throw KindedError(ErrorKind::SongFileMissing, cannot_open_file_text(path));
     std::unique_ptr<FILE, int (*)(FILE*)> closer(f, &std::fclose);
 
-    Md5Hash hash(alg);
+    Md5Hash hash(md5);
     // One read buffer per thread, reused for every file that thread hashes:
     // a fresh zero-filled megabyte per file cost the library scan real time.
     thread_local std::vector<uint8_t> buf(1 << 20);
@@ -271,17 +227,17 @@ struct SongIdRead {
 // The one reader of a chart file's id, for the scan and hash_chart_file.
 // Throws when the file cannot be read or holds no id (a .sng with no notes
 // file, a .srb whose metadata ends before its checksum).
-SongIdRead song_id_read(BCRYPT_ALG_HANDLE alg, ChartKind kind, const std::string& path) {
+SongIdRead song_id_read(const Md5Provider& md5, ChartKind kind, const std::string& path) {
     SongIdRead out;
     switch (kind) {
         case ChartKind::Folder:
-            out.md5 = stream_md5(alg, path);
+            out.md5 = stream_md5(md5, path);
             break;
         case ChartKind::Sng: {
             const ByteSource src = file_byte_source(path);
             const std::vector<uint8_t> head = sng_read_head(src);
             const SngNotes notes = sng_read_notes(src, head);
-            Md5Hash hash(alg);
+            Md5Hash hash(md5);
             hash.feed(notes.bytes.data(), notes.bytes.size());
             out.md5 = hash.hex();
             out.meta = parse_sng_metadata(head);
@@ -328,7 +284,7 @@ std::optional<PendingChart> pending_chart_of(const std::string& dir, const DirEn
 std::string hash_chart_file(const std::string& path) {
     try {
         Md5Provider md5;
-        return song_id_read(md5.handle(), chart_kind_of(path), path).md5;
+        return song_id_read(md5, chart_kind_of(path), path).md5;
     } catch (const std::exception&) {
         return {};
     }
@@ -622,7 +578,7 @@ std::pair<std::vector<ScanItem>, std::vector<std::string>> discover_charts(
                     if (!results[i]) {
                         if (!md5) md5.emplace();
                         ScanItem item;
-                        SongIdRead read = song_id_read(md5->handle(), pc.kind, pc.notes_path);
+                        SongIdRead read = song_id_read(*md5, pc.kind, pc.notes_path);
                         item.md5 = std::move(read.md5);
                         ChartMeta meta = pc.kind == ChartKind::Folder
                                              ? read_metadata_ini(pc.ini_path)
