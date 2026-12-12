@@ -1182,6 +1182,12 @@ struct HydraRecord {
     // carries it (store::Lens::speed_percent), and prepare_record refuses a
     // profile that names another speed.
     int speed_percent = kNormalSpeedPercent;
+    // The game of the Song the search ran on (Song::game_rules): one of the
+    // two tables in core/game_rules.h, never a copy. analyze_chart sets it.
+    // Whatever a record works out under its game's rules, such as the stored
+    // star count (store::record_of), asks this. A record built in memory is
+    // Clone Hero's, as a Song no reader has set is.
+    const GameRules* game_rules = &kCloneHeroRules;
     std::vector<Path> paths;
 
     // The chart's multiplier squeezes, in chart order. They depend on the
