@@ -19,6 +19,7 @@
 #include "imgui_internal.h"        // ImGuiItemStatusFlags_Checked
 
 #include "app/config.h"             // GameMode, game_rules, database_file_name
+#include "app/display_format.h"     // kAverageMultiplierLabel
 #include "app/launch.h"             // the sibling seams, path_builder_args, kPathBuilderExe
 #include "app/path_view.h"          // chart_counts_text, PathButtonView, kBestAllZeroLabel
 #include "app/preview_view.h"       // PreviewScore, PreviewScoreBox
@@ -434,9 +435,10 @@ void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
         if (!b.fold.empty()) IM_CHECK(on_screen(h, b.fold));
         if (b.group == Group::AllZero) has_allzero = true;
     }
-    // The song is built so the list holds an all-0 path of its own, and the
-    // chords on each Stage Power end give its paths a timing; without them
-    // this case would check nothing.
+    // The song is built so the list holds an all-0 path of its own, and so
+    // each path's Stage Power (two phrases, 16 beats) ends dead on a snare, a
+    // squeeze of 0 ms that still needs hitting (timing_needs_hitting) and so
+    // gives the path a timing; without them this case would check nothing.
     IM_CHECK(has_allzero);
     IM_CHECK(has_timing);
     IM_CHECK(on_screen(h, hydra::app::kBestAllZeroLabel));
