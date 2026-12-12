@@ -2604,19 +2604,21 @@
       "date": "2026-10-06",
       "decision": "D86, the speedups plan's task G1",
       "added_by": "G1",
-      "pattern": "[<>]\\s*[\\w.\\[\\]\\s\\-]*\\.basescore\\(\\)",
-      "anchor": ".basescore()",
+      "pattern": "[<>]\\s*[\\w.\\[\\]\\s\\-]*\\.basescore\\(",
+      "anchor": ".basescore(",
       "must_match": [
-        "while (j > 0 && bx < out.n[j - 1].basescore()) {",
+        "while (j > 0 && bx < out.n[j - 1].basescore(*game_rules_)) {",
+        "return a.basescore(game) < b.basescore(game);",
         "return a.basescore() < b.basescore();"
       ],
       "must_not_match": [
-        "const int at_1x = note.basescore();"
+        "const int at_1x = note.basescore(game);",
+        "if (note.basescore(game) < cheapest_past) must_stay.push_back(note);"
       ],
       "owner_lines": [
         {
           "file": "src/core/model.cpp",
-          "line_text": "while (j > 0 && bx < out.notes_[j - 1].basescore()) {",
+          "line_text": "while (j > 0 && bx < out.notes_[j - 1].basescore(*game_rules_)) {",
           "why": "Chord::note_list, the owner"
         }
       ],
