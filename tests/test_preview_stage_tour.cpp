@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "app/preview_view.h"
+#include "render/track_state.h"
 #include "core/game_rules.h"
 #include "core/model.h"
 #include "core/rules.h"
@@ -186,6 +187,120 @@ TEST_CASE("Clone Hero Preview: the path never moves a fill's drawn window") {
             CHECK(scene.fills[i].span.end_tick == base.fills[i].span.end_tick);
         }
     }
+}
+
+// A ghost path's fill draws the window that path's own meter gives it. Here no
+// path is drawn, so the scene's own fill has no meter and draws from the
+// chart's start, while the ghost's fill draws from where the ghost's meter got
+// ready, and the highway lights the ghost's strip over that window only.
+TEST_CASE("Stage Tour Preview: a ghost path's fill draws from where the ghost's own meter got ready") {
+    const Analysed a = analyse(9'360'000);
+    REQUIRE(a.meter_ready > a.chart_start);
+    REQUIRE(a.meter_ready < a.chord);
+
+    const app::PreviewScene scene = app::build_preview_scene(
+        a.song, nullptr, kCloneHeroSpCap, core::default_rules(), std::nullopt, &a.path);
+    const std::optional<size_t> i = app::fill_index_on_chord(scene, a.chord);
+    REQUIRE(i.has_value());
+    CHECK(scene.fills[*i].span.start_tick == a.chart_start);
+    REQUIRE(scene.ghost_fills == std::vector<size_t>{*i});
+    REQUIRE(scene.ghost_fill_spans.size() == 1);
+    const app::PreviewSpan& ghost = scene.ghost_fill_spans[0];
+    CHECK(ghost.start_tick == a.meter_ready);
+    CHECK(ghost.end_tick == a.chord);
+    CHECK(ghost.start_ms == a.song.timecode(a.meter_ready).ms());
+
+    // The same fill drawn with the ghost as the drawn path has that window.
+    const app::PreviewScene drawn = app::build_preview_scene(a.song, &a.path);
+    CHECK(scene_fill_on(drawn, a.chord).span.start_tick == ghost.start_tick);
+
+    const render::TrackState st = render::build_track_state(scene, render::TrackStateOptions{});
+    const double chart_start_s = a.song.timecode(a.chart_start).ms() / 1000.0;
+    const double ready_s = a.song.timecode(a.meter_ready).ms() / 1000.0;
+    const double chord_s = a.song.timecode(a.chord).ms() / 1000.0;
+    CHECK(st.synthesize((chart_start_s + ready_s) / 2.0).fill_ghost == render::Toggle::Empty);
+    CHECK(st.synthesize((ready_s + chord_s) / 2.0).fill_ghost == render::Toggle::On);
+}
+
+// Star Power comes ready well before fill A (early_fill_song), so the path
+// activates on it.
+TEST_CASE("Clone Hero Preview: a ghost path's fill draws the window the scene's own fill draws") {
+    {
+        const Song song = test::early_fill_song(test::kEfFillA / 2 + test::kEfResolution / 2);
+        REQUIRE(song.game_rules == &kCloneHeroRules);
+        const HydraRecord record = analyze_chart(song, SearchSettings{});
+        REQUIRE_FALSE(record.paths.empty());
+        const Path& best = record.best_path();
+
+        for (const Path* drawn : {static_cast<const Path*>(nullptr), &best}) {
+            const app::PreviewScene scene = app::build_preview_scene(
+                song, drawn, kCloneHeroSpCap, core::default_rules(), std::nullopt, &best);
+            REQUIRE_FALSE(scene.ghost_fills.empty());
+            REQUIRE(scene.ghost_fill_spans.size() == scene.ghost_fills.size());
+            for (size_t k = 0; k < scene.ghost_fills.size(); ++k) {
+                CAPTURE(k);
+                const app::PreviewSpan& own = scene.fills.at(scene.ghost_fills[k]).span;
+                CHECK(scene.ghost_fill_spans[k].start_tick == own.start_tick);
+                CHECK(scene.ghost_fill_spans[k].end_tick == own.end_tick);
+                CHECK(scene.ghost_fill_spans[k].start_ms == own.start_ms);
+                CHECK(scene.ghost_fill_spans[k].end_ms == own.end_ms);
+            }
+        }
+    }
+}
+
+// Stage Power never shows a fill while it runs (docs/stage-tour/README.md,
+// section 3, "What the player sees"). The chart has fill A, as fill_chart
+// places it, and fill B three beats after A's chord; two notes between them,
+// off the beat, are what a window opened on A covers and one opened on B does
+// not. For every stored path, a fill whose chord falls while one of its
+// windows runs is Hidden, and no fill it draws overlaps a running window.
+TEST_CASE("Stage Tour Preview: a fill while Stage Power runs is hidden") {
+    constexpr int64_t kFillBStartUs = 10'560'000;
+    constexpr int64_t kFillBEndUs = 11'040'000;
+    stchart::Chart c;
+    std::vector<stchart::Note>& notes = c.notes[kExpert];
+    for (int64_t us = 0; us <= kChartEndUs; us += kBeatUs) notes.push_back({us, stchart::kSnare});
+    for (int64_t us : {kFillEndUs + kBeatUs / 2, kFillEndUs + kBeatUs + kBeatUs / 2})
+        notes.push_back({us, stchart::kSnare});
+    std::sort(notes.begin(), notes.end(),
+              [](const stchart::Note& x, const stchart::Note& y) { return x.us < y.us; });
+    for (int64_t us : {kFirstPhraseUs, int64_t{4'800'000}})
+        c.sp.push_back({us - kPhraseHalfUs, us + kPhraseHalfUs});
+    c.fills = {{kFillStartUs, kFillEndUs}, {kFillBStartUs, kFillBEndUs}};
+    ChartReading reading;
+    reading.difficulty = Difficulty::Expert;
+    reading.prodrums = true;
+    const stagetour::StageTourChart chart = stagetour::read_stagetour_chart(
+        stchart::song_file(c), reading, core::default_rules(), kTestFillRule);
+    REQUIRE(chart.song.game_rules == &kStageTourRules);
+    const HydraRecord record = analyze_chart(chart.song, SearchSettings{});
+    REQUIRE_FALSE(record.paths.empty());
+
+    int inside = 0;
+    for (const Path* p : record.all_paths()) {
+        CAPTURE(p->pathstring());
+        const app::PreviewScene scene = app::build_preview_scene(chart.song, p);
+        REQUIRE(scene.fills.size() == 2);
+        for (const app::PreviewActivation& act : scene.activations) {
+            const std::optional<std::pair<double, double>> w = act.sp_window();
+            if (!w) continue;
+            for (size_t i = 0; i < scene.fills.size(); ++i) {
+                const app::PreviewFill& f = scene.fills[i];
+                CAPTURE(f.chord_tick);
+                // The fill the window opens on is the one shown before it runs.
+                if (act.taken_fill == i) continue;
+                if (app::sp_running_in(*w, chart.song.timecode(f.chord_tick).ms())) {
+                    ++inside;
+                    CHECK(f.state == app::PreviewFillState::Hidden);
+                }
+                if (f.state != app::PreviewFillState::Hidden)
+                    CHECK_FALSE((f.span.start_ms < w->second && w->first < f.span.end_ms));
+            }
+        }
+    }
+    // Fill B's chord falls inside a window opened on fill A on some path.
+    CHECK(inside > 0);
 }
 
 TEST_CASE("Stage Tour Preview: a flam note's gem carries the flam flag, its kick and other notes do not") {

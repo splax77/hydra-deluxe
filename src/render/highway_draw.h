@@ -125,12 +125,25 @@ DirectX::XMMATRIX stretch_matrix(const DrawCommand& cmd);
 // which the object shader turns into the material colour unchanged.
 LightConfig light_for(const PreviewConfig& cfg, const DrawCommand& cmd);
 
+// The flam hook: what a flam gem (TrackGem::flam) adds to the frame beside
+// the gem itself. build_highway_draws calls it once for each flam gem it
+// draws, struck or not, right after that gem's own command `gem`, and for no
+// other gem; whatever it appends to `out` follows the gem.
+using FlamMarkHook = void (*)(const TrackGem& g, const DrawCommand& gem,
+                              std::vector<DrawCommand>& out);
+
+// The Preview's flam mark. The look of a flam is not chosen yet, so it
+// appends nothing and a flam gem draws as any other gem does.
+void draw_flam_mark(const TrackGem& g, const DrawCommand& gem, std::vector<DrawCommand>& out);
+
 // One frame's draw list in Onyx's order: floor spans, railings (cut where
 // active SP starts and stops), beat lines, lane strips, strike-line targets
-// and their glows, then gems (far first).
+// and their glows, then gems (far first), each flam gem followed by what
+// `flam_mark` adds for it.
 std::vector<DrawCommand> build_highway_draws(const TrackState& state,
                                              const PreviewConfig& cfg,
-                                             double now_s, double speed);
+                                             double now_s, double speed,
+                                             FlamMarkHook flam_mark = draw_flam_mark);
 
 }  // namespace hydra::render
 
