@@ -243,6 +243,18 @@ public:
     // building.
     int sp_phrase_count() const;
 
+    // The index in `sequence` of the first chord whose game (Chord::game_rules)
+    // is not the song's own (game_rules), or nullopt when every chord carries
+    // it. A note is priced by its chord's game, and the window, the fills and
+    // the search's early fill follow the song's, so a song where the two
+    // differ is read under one game and searched under the other.
+    std::optional<size_t> first_chord_off_game() const;
+
+    // Throws std::logic_error naming the first chord first_chord_off_game
+    // finds, because such a song is the caller's bug. The search refuses one
+    // where it takes a song in (ScoreGraph's constructor).
+    void require_chords_carry_game() const;
+
     // How many notes the chart has, at the difficulty and drum options it was
     // loaded with: every chord's Chord::count(), added up. The one answer to
     // the chart's note total. The engine stores it on every path (the Notes

@@ -121,7 +121,9 @@ inline Song song_under(const GameRules& game, const std::vector<TestChord>& chor
 // A chart at 120 BPM, 192 ticks a beat, with one Red chord on each tick of
 // `ticks`, timed at song speed `speed_percent` (test::build_fixture_song) and
 // read under `game`. Its chords are build_fixture_song's, which carry Clone
-// Hero's rules whatever `game` is; only the song names `game`.
+// Hero's rules whatever `game` is; only the song names `game`. The search
+// refuses such a song (Song::require_chords_carry_game), so it serves only
+// tests that never search it.
 inline Song red_chords_at(const std::vector<int64_t>& ticks, int speed_percent, const GameRules& game) {
     std::vector<test::FixtureNote> notes;
     for (int64_t tick : ticks) notes.push_back({tick});
@@ -132,15 +134,10 @@ inline Song red_chords_at(const std::vector<int64_t>& ticks, int speed_percent, 
 
 // ---- whole songs under one game ---------------------------------------------
 
-// Whether every chord of `song` carries the song's own game. The pricing
-// reads the chord's game (Chord::game_rules) and the window, the fills and
-// the speed read the song's (Song::game_rules), so a song where the two
-// differ is priced under one game and timed under the other.
-inline bool chords_carry_song_game(const Song& song) {
-    for (const SongTimestamp& ts : song.sequence)
-        if (&ts.chord.game_rules() != song.game_rules) return false;
-    return true;
-}
+// Whether every chord of `song` carries the song's own game, asked of the
+// owner (Song::first_chord_off_game). The search refuses a song where they
+// differ (Song::require_chords_carry_game).
+inline bool chords_carry_song_game(const Song& song) { return !song.first_chord_off_game().has_value(); }
 
 // One note of a planned chord: its colour, whether it is the colour's
 // cymbal, and its ghost or accent mark.

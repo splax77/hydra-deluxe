@@ -87,6 +87,21 @@ int Song::sp_phrase_count() const {
     return n;
 }
 
+std::optional<size_t> Song::first_chord_off_game() const {
+    for (size_t i = 0; i < sequence.size(); ++i)
+        if (&sequence[i].chord.game_rules() != game_rules) return i;
+    return std::nullopt;
+}
+
+void Song::require_chords_carry_game() const {
+    const std::optional<size_t> i = first_chord_off_game();
+    if (!i) return;
+    throw std::logic_error("a song was searched whose chord " + std::to_string(*i) + " (tick " +
+                           std::to_string(sequence[*i].timecode.ticks()) +
+                           ") carries another game's rules than the song; build every chord "
+                           "under the song's game (Song::game_rules)");
+}
+
 // ---- Song::note_count -----------------------------------------------------
 
 int Song::note_count() const {

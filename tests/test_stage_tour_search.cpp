@@ -2,8 +2,9 @@
 // on charts the tests write: the fill deadline Stage Tour does not have, the
 // all-0 pass its caller turns off, and Safe paths judged by the game's own
 // hit window. Each chart is read as Clone
-// Hero's and then handed Stage Tour's table (Song::game_rules), so the one
-// thing that differs between the two runs is the game.
+// Hero's and then handed Stage Tour's table, on the song and every chord
+// (under_stage_tour), so the one thing that differs between the two runs is
+// the game.
 
 #include "doctest.h"
 
@@ -26,6 +27,7 @@
 #include "search/engine.h"
 #include "search/graph.h"
 #include "search/pather.h"
+#include "stage_tour_songs.h"  // chords_carry_song_game, red_chords_at
 
 using namespace hydra;
 
@@ -38,6 +40,25 @@ using test::ef_tick_at;
 using test::fill_a_deadline_ms;
 using test::kEfFillA;
 using test::path_identities;
+
+namespace {
+
+// `song` read under Stage Tour: the song's game and every chord's
+// (Chord::game_rules) are Stage Tour's, as a reader names them, so the search
+// takes it (Song::require_chords_carry_game). Each chord keeps its notes, one
+// to a lane, as the Clone Hero reading wrote them.
+Song under_stage_tour(Song song) {
+    song.game_rules = &kStageTourRules;
+    for (SongTimestamp& ts : song.sequence) {
+        Chord chord(kStageTourRules);
+        for (const ChordNote& note : ts.chord.note_list()) chord.insert_note(note);
+        ts.chord = chord;
+    }
+    REQUIRE(test::stage_tour::chords_carry_song_game(song));
+    return song;
+}
+
+}  // namespace
 
 // Clone Hero refuses a fill whose Star Power came ready more than the
 // early-fill window past its deadline (fill_refuses). Stage Tour has no fill
@@ -54,8 +75,7 @@ TEST_CASE("Stage Tour: a fill Clone Hero's deadline refuses still activates") {
     const HydraRecord ch = analyze_chart(clone_hero, settings);
     CHECK_FALSE(activates_at(ch, kEfFillA));
 
-    Song stage_tour = early_fill_song(ready);
-    stage_tour.game_rules = &kStageTourRules;
+    const Song stage_tour = under_stage_tour(early_fill_song(ready));
     const HydraRecord st = analyze_chart(stage_tour, settings);
     REQUIRE_FALSE(st.paths.empty());
     CAPTURE(st.best_path().pathstring());
@@ -94,22 +114,17 @@ TEST_CASE("all-0 pass off: analyze_chart returns no all-0 path and the same main
     CHECK(main_on == main_off);
 }
 
-namespace {
-
-// `song` read under Stage Tour: the song's game and every chord's
-// (Chord::game_rules) are Stage Tour's, as a reader names them. Each chord
-// keeps its notes, one to a lane, as early_fill_song wrote them.
-Song under_stage_tour(Song song) {
-    song.game_rules = &kStageTourRules;
-    for (SongTimestamp& ts : song.sequence) {
-        Chord chord(kStageTourRules);
-        for (const ChordNote& note : ts.chord.note_list()) chord.insert_note(note);
-        ts.chord = chord;
-    }
-    return song;
+// The search reads the early fill from the song's game and an activation's
+// readers from its chord's, so it refuses a song whose chords carry another
+// game. red_chords_at builds one, a Stage Tour song whose chords carry Clone
+// Hero's rules; the same chords under a Clone Hero song are searched.
+TEST_CASE("Stage Tour: the search refuses a song whose chords carry another game") {
+    const Song mixed = test::stage_tour::red_chords_at({0, 192, 384}, kNormalSpeedPercent, kStageTourRules);
+    REQUIRE(mixed.first_chord_off_game() == std::optional<size_t>{0});
+    CHECK_THROWS_AS(search_graph(mixed, SearchSettings{}), std::logic_error);
+    const Song matched = test::stage_tour::red_chords_at({0, 192, 384}, kNormalSpeedPercent, kCloneHeroRules);
+    CHECK_NOTHROW(search_graph(matched, SearchSettings{}));
 }
-
-}  // namespace
 
 // Stage Tour has no early fill. Star Power comes ready half the early-fill
 // window past fill A's deadline: Clone Hero spawns the fill and asks the
@@ -152,7 +167,10 @@ TEST_CASE("Stage Tour: an activation carries no early fill, and no Path limit dr
     // Stage Tour's.
     const EngineOptions limited = allzero_options();
     const auto activates = [&](const Song& song) {
-        for (const Path* p : test::roots_and_tied(run_search(search_graph(song, settings), limited)))
+        // Held by name: a range-for keeps only its range alive, so the roots
+        // roots_and_tied points into must outlive the loop.
+        const std::vector<Path> roots = run_search(search_graph(song, settings), limited);
+        for (const Path* p : test::roots_and_tied(roots))
             if (test::act_ticks(*p) == std::vector<int64_t>{kEfFillA}) return true;
         return false;
     };
@@ -170,8 +188,7 @@ TEST_CASE("Stage Tour: corpus charts search to the end and record no early-fill 
     const app::AnalysisSettings cfg = test::scores_settings(4);
     for (const corpus::ChartWithPaths& c : corpus::charts_with_paths(cfg, 6)) {
         CAPTURE(c.chart);
-        Song stage_tour = c.result.song;
-        stage_tour.game_rules = &kStageTourRules;
+        const Song stage_tour = under_stage_tour(c.result.song);
         HydraRecord st;
         REQUIRE_NOTHROW(st = analyze_chart(stage_tour, cfg));
         for (const Path* p : st.all_paths())
@@ -345,8 +362,7 @@ RowCount count_rows(const Path& path, const ChordTimes& chords, const Song& song
 // cover is dropped, and the path that stops after the near squeeze-in, whose
 // row reads safe, is kept.
 TEST_CASE("Stage Tour safe paths: a squeeze the game's window cannot cover is dropped, one it covers is kept") {
-    Song song = safe_window_song();
-    song.game_rules = &kStageTourRules;
+    const Song song = under_stage_tour(safe_window_song());
     const ChordTimes chords = chord_times(song);
     const ScoreGraph graph = search_graph(song, SearchSettings{});
     const core::SqOutRule sqout_rule = graph.rules().sqout_rule;
