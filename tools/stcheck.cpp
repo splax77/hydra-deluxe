@@ -184,8 +184,9 @@ int run(const std::vector<std::string>& args) {
                         reading.difficulty = d;
                         reading.prodrums = pro;
                         try {
-                            const st::StageTourChart read = st::read_stagetour_chart(
-                                chart, reading, hydra::core::default_rules(), hydra::kNotesOnlyFills);
+                            const st::StageTourChart read = st::read_stagetour_chart(chart, reading,
+                                                                                     hydra::core::default_rules(),
+                                                                                     hydra::kNotesOnlyFills);
                             // Pro Drums on keeps each cymbal apart from its pad.
                             if (flams && pro) {
                                 count_flam_notes(read, flam_counts);
