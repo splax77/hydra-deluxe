@@ -24,6 +24,21 @@ std::string database_write_sentence() {
            "then try again.";
 }
 
+}  // namespace
+
+std::string database_open_sentence() {
+    return "Hydra couldn't open its database (" + open_database_name() +
+           "). Check that no other copy of Hydra is running and that the Hydra folder isn't "
+           "read-only.";
+}
+
+std::string database_read_sentence() {
+    return "Hydra couldn't read its database (" + open_database_name() +
+           "). Check that no other copy of Hydra is running, then try again.";
+}
+
+namespace {
+
 std::string database_upgrade_sentence() {
     return "Hydra couldn't update its library file (" + open_database_name() +
            ") for this version. Your charts and results were not changed. Check that no "
@@ -174,13 +189,13 @@ KindSentence quoting(std::string sentence) { return KindSentence{std::move(sente
 std::optional<KindSentence> kind_sentence(const KindedError& e) {
     switch (e.kind()) {
         case ErrorKind::Cancelled: return KindSentence{kStopped};
-        case ErrorKind::DatabaseOpen: return KindSentence{kDatabaseOpenSentence};
+        case ErrorKind::DatabaseOpen: return KindSentence{database_open_sentence()};
         case ErrorKind::DatabaseUpgrade: return KindSentence{database_upgrade_sentence()};
         case ErrorKind::OldLibraryRefused: return quoting(old_library_refused_sentence(e.what()));
         case ErrorKind::OldLibrarySetAsideFailed:
             return quoting(set_aside_failed_sentence(e.what()));
         case ErrorKind::DatabaseWrite: return KindSentence{database_write_sentence()};
-        case ErrorKind::DatabaseRead: return KindSentence{kDatabaseReadSentence};
+        case ErrorKind::DatabaseRead: return KindSentence{database_read_sentence()};
         case ErrorKind::SongFileMissing: return KindSentence{song_file_missing_sentence()};
         case ErrorKind::HashFailed: return KindSentence{kHashFailed};
         case ErrorKind::ChartUnreadable: return KindSentence{kChartUnreadable};

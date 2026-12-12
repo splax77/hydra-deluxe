@@ -1500,7 +1500,7 @@ TEST_CASE("a database file that isn't a database fails to open as DatabaseOpen")
         const std::string what = e.what();
         INFO(what);
         CHECK(what.find(sqlite3_errstr(SQLITE_NOTADB)) != std::string::npos);
-        CHECK(app::plain_error(e) == app::kDatabaseOpenSentence);
+        CHECK(app::plain_error(e) == app::database_open_sentence());
     }
     CHECK(std::remove(path.c_str()) == 0);
 }
@@ -1554,7 +1554,7 @@ void check_read_fails(const std::function<void()>& read) {
     } catch (const hydra::KindedError& e) {
         INFO(e.what());
         CHECK(e.kind() == hydra::ErrorKind::DatabaseRead);
-        CHECK(hydra::app::plain_error(e) == hydra::app::kDatabaseReadSentence);
+        CHECK(hydra::app::plain_error(e) == hydra::app::database_read_sentence());
     }
 }
 

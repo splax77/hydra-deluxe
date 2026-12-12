@@ -22,7 +22,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
-#include "app/user_messages.h"  // kDatabaseReadSentence, old_library_set_aside_notice, library_scan_blocked_notice
+#include "app/user_messages.h"  // database_read_sentence, old_library_set_aside_notice, library_scan_blocked_notice
 #include "app_state_fixtures.h"
 #include "core/error_kind.h"
 #include "core/stars.h"  // kMaxStars
@@ -40,7 +40,7 @@
 #include "ui/generation.h"
 #include "wait_util.h"
 
-using hydra::app::kDatabaseReadSentence;
+using hydra::app::database_read_sentence;
 using hydra::app::Settings;
 using hydra::store::ChartLibraryEntry;
 using hydra::store::RecordStatus;
@@ -1216,7 +1216,7 @@ TEST_CASE("a library read that fails after the startup open is the status line's
     REQUIRE(app.store_ready());
     CHECK(app.library.rows().empty());
     CHECK(app.status_is_problem);
-    CHECK(app.status_message == kDatabaseReadSentence);
+    CHECK(app.status_message == database_read_sentence());
 }
 
 // D115 A1-6b (user decision 2026-10-14): a library file older than 2.2.0 is
@@ -1522,7 +1522,7 @@ TEST_CASE("Analyze library on a database that fails shows the sentence and opens
     hydra::test::exec_on_file(paths.db, "DROP TABLE records");
 
     app->open_batch_confirm();
-    CHECK(app->status_message == kDatabaseReadSentence);
+    CHECK(app->status_message == database_read_sentence());
     CHECK(app->status_is_problem);
     CHECK_FALSE(app->batch_confirm_pending);
 
@@ -1547,7 +1547,7 @@ TEST_CASE("a library reload whose reads fail keeps the library and says so") {
     app->reload_library();
 
     CHECK(app->status_is_problem);
-    CHECK(app->status_message == kDatabaseReadSentence);
+    CHECK(app->status_message == database_read_sentence());
     CHECK(shown_notespaths(*app) == before);
     CHECK(row_of(*app, analyzed_md5).status == RecordStatus::Ready);
 }

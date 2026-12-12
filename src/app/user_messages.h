@@ -34,16 +34,14 @@ inline constexpr const char* kSomethingWentWrong =
     "Something went wrong. Try again, and if it keeps happening, report it with the "
     "details below.";
 
-// What a database that won't open reads as (ErrorKind::DatabaseOpen). Tests
-// that see it reach the user compare against this name, not a copy of the words.
-inline constexpr const char* kDatabaseOpenSentence =
-    "Hydra couldn't open its database (hydra.db). Check that no other copy of Hydra is "
-    "running and that the Hydra folder isn't read-only.";
+// What a database that won't open reads as (ErrorKind::DatabaseOpen), naming
+// the open mode's database file (app::database_file_name). Tests that see it
+// reach the user compare against this function, not a copy of the words.
+std::string database_open_sentence();
 
-// What a failed database read reads as (ErrorKind::DatabaseRead, D73 item 1).
-inline constexpr const char* kDatabaseReadSentence =
-    "Hydra couldn't read its database (hydra.db). Check that no other copy of Hydra is "
-    "running, then try again.";
+// What a failed database read reads as (ErrorKind::DatabaseRead, D73 item 1),
+// naming the open mode's database file the same way.
+std::string database_read_sentence();
 
 // What a bad hydra_rules.ini reads as in the app (ErrorKind::RulesFile, D114
 // items 11 and 13): analysis stays off while it is bad (AppState::rules_error).
