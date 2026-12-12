@@ -122,11 +122,10 @@ TEST_CASE("Stage Tour: an activation carries no early fill, and no Path limit dr
     // under Stage Tour's chords, shows no early fill row.
     CHECK_FALSE(early_fill_row(ch_act, chord_times(stage_tour)).has_value());
 
-    // A Path limit of 0 ms, applied outright, drops Clone Hero's activation
-    // for its early fill and leaves Stage Tour's.
-    EngineOptions limited = test::wide_search();
-    limited.ms_filter = 0.0;
-    limited.hard_ms_filter = true;
+    // The all-0 pass's options (allzero_options) hold a 0 ms limit applied
+    // outright: it drops Clone Hero's activation for its early fill and leaves
+    // Stage Tour's.
+    const EngineOptions limited = allzero_options();
     const auto activates = [&](const Song& song) {
         for (const Path* p : test::roots_and_tied(run_search(search_graph(song, settings), limited)))
             if (test::act_ticks(*p) == std::vector<int64_t>{kEfFillA}) return true;
