@@ -178,6 +178,22 @@ inline constexpr const char* kNoteShuffleFreezeDetail =
 // Anything that reads SongTimestamp::activation_length passes the real rule.
 inline constexpr FillDeadlineRule kNotesOnlyFills = FillDeadlineRule::Ch11;
 
+// One authored activation fill, as the chart wrote it, in ticks.
+struct AuthoredFill {
+    int64_t start = 0;
+    int64_t end = 0;
+};
+
+// Lands each of a chart's own fills on a chord of `song`, once every chord is
+// read: the one owner of authored-fill placement, which both parsers call.
+// Which chord a fill lands on follows the song's game (Song::game_rules,
+// GameRules::fill_landing). `slop_beats` is Rules::fill_land_slop_beats,
+// `coda_tick` the chart's first coda event, and `fills_rule` the fill rule
+// the song is scored under. The definition in song.cpp says what each does.
+void place_authored_fills(Song& song, const std::vector<AuthoredFill>& fills,
+                          double slop_beats, std::optional<int64_t> coda_tick,
+                          FillDeadlineRule fills_rule);
+
 // The [song] section of a song.ini as lower-cased key -> value, with the
 // value's leading blanks trimmed. A key seen twice keeps its last value.
 // Section and key names match in any case, and `;` and `#` start comments.
