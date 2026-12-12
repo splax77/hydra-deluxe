@@ -269,6 +269,25 @@ TEST_CASE("single-owner: the never-set checks fail on made-up sources") {
     files.push_back({"src/app/stagetour_song.cpp", "void st(Switches* s) { s->never_set = false; }\n"});
     CHECK(unset_fields("Switches", fields, files).empty());
 
+    // A switch whose default is a call is a field like any other, as
+    // SearchSettings::rules is, so one that only a test assigns fails by name.
+    // A method's default argument is not a switch.
+    const std::string called =
+        "struct Called {\n"
+        "    bool kept = true;\n"
+        "    core::Rules rules = core::default_rules();\n"
+        "    void reset(int to = 0);\n"
+        "};\n";
+    const std::vector<Field> called_fields = struct_fields(called, "Called");
+    REQUIRE(called_fields.size() == 2);
+    const std::vector<SourceText> called_files = {
+        {"src/search/called.h", called},
+        {"src/app/config.cpp", "void fill(Called& c) {\n    c.kept = false;\n    c.reset(1);\n}\n"},
+        {"src/search/run.cpp", "bool run(const Called& c) { return c.rules.on; }\n"},
+        {"tests/test_called.cpp", "void t(Called& c) { c.rules = {}; }\n"},
+    };
+    CHECK(one_problem_naming(unset_fields("Called", called_fields, called_files), "Called::rules "));
+
     const std::string table =
         "struct Table {\n"
         "    // Rests on: a.\n"
