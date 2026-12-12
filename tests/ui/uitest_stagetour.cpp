@@ -7,6 +7,7 @@
 // builds the label, never a typed copy of what the screen says.
 
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <utility>
@@ -19,7 +20,7 @@
 
 #include "app/config.h"             // GameMode, game_rules, database_file_name
 #include "app/launch.h"             // the sibling seams, path_builder_args, kPathBuilderExe
-#include "app/path_view.h"          // stage_tour_base_score_line
+#include "app/path_view.h"          // chart_counts_text, PathButtonView, kBestAllZeroLabel
 #include "app/preview_view.h"       // PreviewScore, PreviewScoreBox
 #include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test
 #include "core/model.h"             // group_thousands, counted
@@ -30,7 +31,8 @@
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"    // install_files, SongSource
 #include "store/record_store.h"     // record_of
-#include "ui/details_parts.h"       // kOpenInPathBuilderLabel
+#include "ui/details_parts.h"       // kOpenInPathBuilderLabel, star_factor_text
+#include "ui/theme.h"               // kBestPathColor
 #include "ui/library_parts.h"       // kSafePathsName
 #include "ui/preview_controller.h"
 
@@ -61,11 +63,12 @@ constexpr MadeUpSong kSongs[] = {{"song_a", "Snare Song"}, {"song_b", "Second Sn
 using testtemp::bytes_of;
 
 // The package for stinstall::write_install: the shared builder, with a
-// manifest (stinstall::manifest_listing) that lists every song of kSongs.
-std::vector<uint8_t> package_listing_made_up_songs(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
+// manifest (stinstall::manifest_listing) that lists every song of `songs`.
+std::vector<uint8_t> package_listing(const std::vector<MadeUpSong>& songs, const std::vector<uint8_t>& song_file,
+                                     const stbytes::Bytes16& key_md5) {
     std::vector<stinstall::ListedSong> listed;
     std::vector<std::string> ids;
-    for (const MadeUpSong& song : kSongs) {
+    for (const MadeUpSong& song : songs) {
         listed.push_back({song.id, song.title, "Test Band"});
         ids.push_back(song.id);
     }
@@ -92,8 +95,9 @@ std::vector<uint8_t> song_with_fill() {
 // The install holds every file stagetour::install_files names: the package
 // and key files from stinstall::write_install, and the two DLLs as
 // placeholders, because only the pass-through decryptor reads songs here.
-// Returns the Steam folder.
-std::string write_steam_with_install(const std::string& root) {
+// Every song of `songs` holds `song_file`. Returns the Steam folder.
+std::string write_steam_with_install(const std::string& root, const std::vector<uint8_t>& song_file,
+                                     const std::vector<MadeUpSong>& songs) {
     const std::string steam = hydra::join_folder(root, "Steam");
     const std::string apps = hydra::join_folder(steam, "steamapps");
     const std::string install_dir = "STAGE TOUR";
@@ -106,7 +110,10 @@ std::string write_steam_with_install(const std::string& root) {
                                    bytes_of("\"AppState\"\n{\n\t\"appid\"\t\t\"" + app_id + "\"\n\t\"installdir\"\t\t\"" +
                                             install_dir + "\"\n\t\"buildid\"\t\t\"1\"\n}\n"));
     const std::string install = hydra::join_folder(hydra::join_folder(apps, "common"), install_dir);
-    stinstall::write_install(install, song_with_fill(), package_listing_made_up_songs);
+    stinstall::write_install(install, song_file,
+                             [&songs](const std::vector<uint8_t>& song, const stbytes::Bytes16& key_md5) {
+                                 return package_listing(songs, song, key_md5);
+                             });
     const st::InstallFiles files = st::install_files(install);
     for (const std::string& dll : {files.decryptor_dll, files.fmod_dll})
         stinstall::write_in_new_folder(dll, bytes_of("placeholder"));
@@ -143,7 +150,8 @@ bool ticked(ImGuiTestContext* ctx, const char* ref) {
 void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
-    const std::string steam = write_steam_with_install(h.stagetour_dir);
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(),
+                                                       std::vector<MadeUpSong>(std::begin(kSongs), std::end(kSongs)));
     ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
     ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
     const bool clone_hero_safe_paths = h.app->settings.safe_paths;
@@ -270,9 +278,9 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     // ---- Stars: the cutoffs under Stage Tour's rules ----
     ctx->ItemClick("##DetailsTabs/Stars");
     ctx->Yield(3);
-    IM_CHECK(on_screen(h, hydra::app::stage_tour_base_score_line(best, *h.app->viewed.reading)));
     {
         const hydra::StarCutoffs sc = hydra::star_cutoffs(best, hydra::app::game_rules(GameMode::StageTour));
+        IM_CHECK(on_screen(h, hydra::group_thousands(sc.chart_base_score)));
         // Each star's cutoff, in star order.
         const std::string text = visible_text(h);
         size_t at = 0;
@@ -330,11 +338,147 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     close_settings_panel(ctx);
 }
 
+// ---- The Paths and Stars tabs, drawn as Clone Hero draws them ----
+
+// A song whose best all-0 path is far down the list. A snare on every beat,
+// two Stage Power phrases at the start, then seven fills eight measures apart.
+// After the first fill's activation note come only snares; after each later
+// fill, more five-lane chords (kick and the four pads) than after the one
+// before. Stage Tour pays every lane the same (GameRules::cymbal_bonus_points,
+// dynamics_pay), so the more lanes Stage Power doubles, the higher the score,
+// and the two phrases pay for one activation. Activating at the first fill,
+// the all-0 path, scores lowest, below six paths that each pass fills over,
+// so the default score range (kDefaultDepthValue) leaves it out of the list
+// and the "Best all-0 path" section draws it (build_path_list).
+std::vector<uint8_t> song_with_late_rich_fills() {
+    const int64_t beat = stchart::kUsPerQuarter;
+    constexpr int64_t kFills = 7;
+    constexpr int64_t kFirstFillEnd = 32;  // in beats
+    constexpr int64_t kFillGap = 32;       // eight measures of 4/4
+    constexpr int64_t kChordsPerFill = 2;  // the fill numbered i is followed by i * this many chords
+    const uint8_t chord = stchart::kKick | stchart::kSnare | stchart::kYellowPad | stchart::kBluePad |
+                          stchart::kGreenPad;
+    const int64_t beats = kFirstFillEnd + (kFills - 1) * kFillGap + 16;
+    std::vector<uint8_t> lanes(static_cast<size_t>(beats), stchart::kSnare);
+    stchart::Chart chart;
+    chart.sp = {{4 * beat, 8 * beat}, {12 * beat, 16 * beat}};
+    for (int64_t i = 0; i < kFills; ++i) {
+        const int64_t end = kFirstFillEnd + i * kFillGap;
+        chart.fills.push_back({(end - 4) * beat, end * beat});
+        for (int64_t k = 1; k <= i * kChordsPerFill; ++k) lanes[static_cast<size_t>(end + k)] = chord;
+    }
+    for (int64_t n = 0; n < beats; ++n) chart.notes[3].push_back({n * beat, lanes[static_cast<size_t>(n)]});
+    return stchart::song_file(chart);
+}
+
+// Whether any gold is drawn in the Paths tab's details column above its first
+// activation row: the timeline strip's marks (render_timeline in
+// paths_tab.cpp), the only gold there.
+bool timeline_drawn(ImGuiTestContext* ctx) {
+    ImGuiWindow* details = window_named("##pathdetails");
+    if (!details || !ctx->ItemExists("**/##act1")) return false;
+    const float row_top = ctx->ItemInfo("**/##act1").RectFull.Min.y;
+    const ImU32 gold = ImGui::GetColorU32(hydra::ui::kBestPathColor);
+    for (const ImDrawVert& v : details->DrawList->VtxBuffer)
+        if (v.col == gold && v.pos.y < row_top) return true;
+    return false;
+}
+
+// Stage Tour's Paths tab draws everything Clone Hero's draws, for the user's
+// choice "Show them, as Clone Hero does": the best all-0 path, each path's
+// timing, the Effective figures switch, Expand all, the timeline strip, Copy
+// path and "Hide backend rows beyond". It draws no Multiplier squeeze line,
+// because no Stage Tour chord can have one (can_have_multiplier_squeeze). Its
+// Stars tab draws Clone Hero's layout with Stage Tour's own factors
+// (GameRules::star_multipliers) and cutoffs (star_cutoffs). Every expected
+// text is the view the tab drew, the engine's record or the owner that words
+// it; "1.75" is Stage Tour's third factor, which must not be cut to one
+// decimal.
+void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
+    using Group = hydra::app::PathButtonView::Group;
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const MadeUpSong song{"paths_song", "Paths Tab Song"};
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_late_rich_fills(), {song});
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+    if (ctx->IsError()) return;
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    open_titled(ctx, song.title, song.title);
+    if (ctx->IsError()) return;
+    wait_song_analyzed(ctx);  // lands on Paths
+    if (ctx->IsError()) return;
+    IM_CHECK(h.app->viewed.record.has_value() && !h.app->viewed.record->paths.empty());
+    if (ctx->IsError()) return;
+    ctx->Yield(2);
+
+    // ---- The path list, as the tab drew it ----
+    const hydra::app::PathButtonsView& list = h.app->details_ui.paths_tab.buttons(
+        *h.app->viewed.record, h.app->record_generation.n, h.app->settings.depth_mode, h.app->settings.depth_value);
+    bool has_allzero = false;
+    bool has_timing = false;
+    for (const hydra::app::PathButtonView& b : list.buttons) {
+        IM_CHECK(on_screen(h, b.title));
+        if (!b.timing.empty()) {
+            has_timing = true;
+            IM_CHECK(on_screen(h, b.timing));
+        }
+        if (!b.fold.empty()) IM_CHECK(on_screen(h, b.fold));
+        if (b.group == Group::AllZero) has_allzero = true;
+    }
+    // The song is built so the list holds an all-0 path of its own, and the
+    // chords on each Stage Power end give its paths a timing; without them
+    // this case would check nothing.
+    IM_CHECK(has_allzero);
+    IM_CHECK(has_timing);
+    IM_CHECK(on_screen(h, hydra::app::kBestAllZeroLabel));
+
+    // ---- The activations' controls, the folds and the footer ----
+    IM_CHECK(ctx->ItemExists("**/Effective figures"));
+    IM_CHECK(ctx->ItemExists("**/Expand all"));
+    IM_CHECK(ctx->ItemExists("**/Copy path"));
+    IM_CHECK(ctx->ItemExists("**/Hide backend rows beyond##backendlimit"));
+    IM_CHECK(on_screen(h, "Hide backend rows beyond"));
+    IM_CHECK(timeline_drawn(ctx));
+    // No Multiplier squeeze line: neither the fold nor the grey heading an
+    // empty one draws.
+    IM_CHECK(!ctx->ItemExists("**/Multiplier squeeze##mult"));
+    IM_CHECK(!on_screen(h, "Multiplier squeeze"));
+
+    // ---- Stars: Clone Hero's layout, Stage Tour's factors ----
+    ctx->ItemClick("##DetailsTabs/Stars");
+    ctx->Yield(3);
+    const hydra::GameRules& game = hydra::app::game_rules(GameMode::StageTour);
+    const hydra::StarCutoffs sc = hydra::star_cutoffs(h.app->viewed.record->best_path(), game);
+    IM_CHECK_EQ(sc.star_count, game.star_count);
+    const std::string text = visible_text(h);
+    IM_CHECK(text.find(hydra::group_thousands(sc.chart_base_score)) != std::string::npos);
+    const size_t table_at = text.find(hydra::app::kAverageMultiplierLabel);
+    IM_CHECK(table_at != std::string::npos);
+    IM_CHECK(text.find("Cutoff", table_at) != std::string::npos);
+    IM_CHECK(text.find("1.75", table_at) != std::string::npos);
+    if (ctx->IsError()) return;
+    // Each of the game's stars, in order: its number, its factor and its
+    // cutoff, and no row past the game's last star.
+    size_t at = table_at;
+    for (int stars = 1; stars <= sc.star_count; ++stars) {
+        at = text.find(hydra::ui::detail::star_factor_text(game.star_multipliers[stars - 1]), at);
+        IM_CHECK(at != std::string::npos);
+        if (ctx->IsError()) return;
+        at = text.find(hydra::group_thousands(sc.cutoffs[stars - 1]), at);
+        IM_CHECK(at != std::string::npos);
+        if (ctx->IsError()) return;
+    }
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& stagetour_tests() {
     static const std::vector<TestEntry> tests = {
         {"stage-tour-main-task", test_stage_tour_main_task},
+        {"stage-tour-paths-and-stars", test_stage_tour_paths_and_stars},
     };
     return tests;
 }
