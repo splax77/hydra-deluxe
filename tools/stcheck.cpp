@@ -33,10 +33,9 @@
 #include "parse/song.h"
 #include "parse/stagetour_chart.h"
 #include "stagetour/decryptor.h"
-#include "stagetour/install.h"
 #include "stagetour/key_assets.h"
 #include "stagetour/package.h"
-#include "stagetour/steam_folder.h"
+#include "stagetour/song_file.h"
 
 namespace {
 
@@ -80,22 +79,15 @@ int run(const std::vector<std::string>& args) {
         return 2;
     }
 
-    const st::SteamFolderSearch steam = st::steam_folder();
-    if (!steam.found()) {
-        say(steam.reason);
-        return 2;
-    }
-    const st::InstallSearch install = st::find_install(steam.folder);
+    const st::InstallSearch install = st::find_user_install();
     if (!install.found()) {
         say(install.reason);
         return 2;
     }
-    // The three files Hydra reads, where docs/stage-tour/README.md, "How
-    // Hydra will get the songs", puts them.
-    const std::string data = hydra::join_folder(install.folder, "StageTour_Data");
-    const std::string package = hydra::join_folder(hydra::join_folder(data, "StreamingAssets"), "songs.pac");
-    const std::string dll =
-        hydra::join_folder(hydra::join_folder(hydra::join_folder(data, "Plugins"), "x86_64"), "AssetLoading.dll");
+    const st::InstallFiles files = st::install_files(install.folder);
+    const std::string& data = files.data_folder;
+    const std::string& package = files.package;
+    const std::string& dll = files.decryptor_dll;
     say("install: " + install.folder);
 
     const st::PackageIndex index = st::read_package_index_file(package);
