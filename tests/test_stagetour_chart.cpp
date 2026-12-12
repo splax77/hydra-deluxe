@@ -6,6 +6,7 @@
 #include "doctest.h"
 
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,8 +14,10 @@
 #include "core/game_rules.h"
 #include "core/model.h"
 #include "core/rules.h"
+#include "core/scoring.h"  // solo_figures
 #include "load_util.h"
 #include "parse/chart_reading.h"
+#include "parse/song.h"  // difficulty_name
 #include "parse/stagetour_chart.h"
 #include "search/pather.h"
 #include "stage_tour_songs.h"  // chords_carry_song_game
@@ -231,4 +234,114 @@ TEST_CASE("Stage Tour chart: the fill lands on its last padded note, and the rea
     CHECK(activations == std::vector<int64_t>{9 * stchart::kResolution});
 
     CHECK_NOTHROW((void)analyze_chart(song, SearchSettings{}));
+}
+
+namespace {
+
+// A snare every quarter note for 16 measures, at Expert.
+stchart::Chart quarter_snares() {
+    stchart::Chart c;
+    for (int beat = 0; beat < 64; ++beat)
+        c.notes[kExpert].push_back({beat * int64_t{stchart::kUsPerQuarter}, stchart::kSnare});
+    return c;
+}
+
+std::vector<int64_t> activation_ticks(const Song& song) {
+    std::vector<int64_t> out;
+    for (const SongTimestamp& ts : song.sequence)
+        if (ts.has_activation()) out.push_back(ts.timecode.ticks());
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("Stage Tour chart: a solo span becomes a solo section, and the search pays its bonus") {
+    stchart::Chart c = quarter_snares();
+    // The solo holds beats 4 and 5 (start <= t < end): beat 6 sits on its end.
+    c.solos = {{4 * int64_t{stchart::kUsPerQuarter}, 6 * int64_t{stchart::kUsPerQuarter}}};
+
+    const Song song = read(c, Difficulty::Expert).song;
+    REQUIRE(song.solo_sections.size() == 1);
+    CHECK(song.solo_sections[0].first == 4);
+    CHECK(song.solo_sections[0].last == 5);
+
+    const std::vector<SoloFigures> figures = solo_figures(song);
+    REQUIRE(figures.size() == 1);
+    CHECK(figures[0].bonus > 0);
+    const HydraRecord record = analyze_chart(song, SearchSettings{});
+    REQUIRE_FALSE(record.paths.empty());
+    CHECK(record.paths[0].score_solo == figures[0].bonus);
+}
+
+TEST_CASE("Stage Tour chart: each note takes its colour's accent or ghost mark from the dynamics byte") {
+    stchart::Chart c;
+    c.notes[kExpert] = {
+        {0, stchart::kKick | stchart::kSnare | stchart::kBluePad,
+         stchart::kSnareAccent | stchart::kGreenGhost},
+        {500'000, stchart::kYellowPad | stchart::kYellowCymbal | stchart::kGreenPad,
+         stchart::kYellowGhost | stchart::kGreenGhost | stchart::kGreenAccent},
+    };
+
+    const Song song = read(c, Difficulty::Expert, /*pro=*/true).song;
+    REQUIRE(song.sequence.size() == 2);
+    const Chord& first = song.sequence[0].chord;
+    CHECK(first.at(NoteColor::Red)->is_accent());
+    CHECK_FALSE(first.at(NoteColor::Blue)->is_accent());
+    CHECK_FALSE(first.at(NoteColor::Blue)->is_ghost());
+    CHECK_FALSE(first.at(NoteColor::Kick)->is_accent());
+    CHECK_FALSE(first.at(NoteColor::Kick)->is_ghost());
+    // A pad and its cymbal share their colour's mark; an accent bit wins over
+    // a ghost bit on one colour.
+    int yellow_ghosts = 0;
+    for (const ChordNote& n : song.sequence[1].chord.note_list())
+        if (n.colortype == NoteColor::Yellow && n.is_ghost()) ++yellow_ghosts;
+    CHECK(yellow_ghosts == 2);
+    CHECK(song.sequence[1].chord.at(NoteColor::Green)->is_accent());
+}
+
+TEST_CASE("Stage Tour chart: a note the disco flip moves keeps its own mark") {
+    stchart::Chart c;
+    c.flips = {{0, 1'000'000}};
+    c.notes[kExpert] = {{0, stchart::kSnare, stchart::kSnareAccent},
+                        {500'000, stchart::kYellowCymbal, stchart::kYellowGhost}};
+
+    const Song four = read(c, Difficulty::Expert, /*pro=*/false).song;
+    CHECK(four.sequence[0].chord.at(NoteColor::Yellow)->is_accent());
+    CHECK(four.sequence[1].chord.at(NoteColor::Red)->is_ghost());
+}
+
+TEST_CASE("Stage Tour chart: a note less than half a tick past a fill's end is outside it") {
+    stchart::Chart c = quarter_snares();
+    // One tick is 1,000 microseconds. Beat 10's note is moved 400 microseconds
+    // late, so it rounds to the fill end's own tick but its time is past it.
+    c.notes[kExpert][10].us += 400;
+    c.fills = {{8 * int64_t{stchart::kUsPerQuarter}, 10 * int64_t{stchart::kUsPerQuarter}}};
+
+    const Song song = read(c, Difficulty::Expert).song;
+    REQUIRE(song.sequence[10].timecode.ticks() == 10 * stchart::kResolution);
+    CHECK(activation_ticks(song) == std::vector<int64_t>{9 * stchart::kResolution});
+}
+
+TEST_CASE("Stage Tour chart: a note less than half a tick before a phrase's end is inside it") {
+    stchart::Chart c = quarter_snares();
+    // Beat 2's note is moved 400 microseconds early: it rounds to the
+    // phrase end's own tick, but its time is inside the phrase.
+    c.notes[kExpert][2].us -= 400;
+    c.sp = {{0, 2 * int64_t{stchart::kUsPerQuarter}}};
+
+    const Song song = read(c, Difficulty::Expert).song;
+    REQUIRE(song.sequence[2].timecode.ticks() == 2 * stchart::kResolution);
+    CHECK(song.sequence[2].flag_sp);
+    CHECK_FALSE(song.sequence[1].flag_sp);
+    CHECK(song.sequence[2].sp_phrase_start == 0);
+}
+
+TEST_CASE("Stage Tour chart: every difficulty a Stage Tour chart is read at has a name of its own") {
+    const Difficulty all[] = {Difficulty::Beginner, Difficulty::Easy,   Difficulty::Medium,
+                              Difficulty::Hard,     Difficulty::Expert, Difficulty::ExpertPlus};
+    for (size_t i = 0; i < std::size(all); ++i)
+        for (size_t j = i + 1; j < std::size(all); ++j) {
+            CAPTURE(difficulty_name(all[i]));
+            CHECK(std::string(difficulty_name(all[i])) != difficulty_name(all[j]));
+        }
 }

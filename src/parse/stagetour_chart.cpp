@@ -115,13 +115,24 @@ std::vector<Phrase> read_phrases(Reader& r) {
 // The game's CommonTrackOps.IsInPhrase (0x17857D0): start <= t < end.
 bool in_phrase(const Phrase& p, int64_t us) { return p.start_us <= us && us < p.end_us; }
 
-// One drum note as the chart stores it: its time, its lanes byte, and the
-// flags the Expert flag list sets on it.
+// One drum note as the chart stores it: its time, its lanes byte, its
+// dynamics byte, and the flags the Expert flag list sets on it.
 struct RawNote {
     int64_t us = 0;
     uint8_t lanes = 0;
+    uint8_t dynamics = 0;
     uint8_t flags = 0;
 };
+
+// The dynamics byte, the game's DrumDynamicsMask: an accent bit per colour in
+// the low four bits (snare 1, yellow 2, blue 4, green 8) and a ghost bit per
+// colour in the high four (snare 16 to green 128). A cymbal reads its pad's
+// colour, and the kick has none (the DrumDynamicsMask enum in the game's
+// metadata; DrumNoteGroup.GetDynamics, which checks the accent bit first).
+constexpr uint8_t kSnareDynamics = 0x11;
+constexpr uint8_t kYellowDynamics = 0x22;
+constexpr uint8_t kBlueDynamics = 0x44;
+constexpr uint8_t kGreenDynamics = 0x88;
 
 // The lanes byte (README section 2, "Drums").
 constexpr uint8_t kKick = 1;
@@ -267,7 +278,10 @@ DrumTrack read_drums(Reader r) {
             RawNote note;
             note.us = us;
             note.lanes = r.u8();
-            r.u8();  // dynamics: Stage Tour pays a marked note as a plain one (GameRules::dynamics_pay)
+            // Stage Tour pays a marked note as a plain one
+            // (GameRules::dynamics_pay); the marks are read for the chords
+            // and the Preview.
+            note.dynamics = r.u8();
             notes.push_back(note);
         }
     }
@@ -289,18 +303,35 @@ DrumTrack read_drums(Reader r) {
     return d;
 }
 
+// The accent half and the ghost half of the dynamics byte.
+constexpr uint8_t kAccentBits = 0x0F;
+constexpr uint8_t kGhostBits = 0xF0;
+
+// Moves the colour `from`'s marks to the colour `to`, for a note the flip
+// moves to a colour no other note of its chord holds.
+uint8_t move_dynamics(uint8_t dynamics, uint8_t from, uint8_t to) {
+    const bool accent = (dynamics & from & kAccentBits) != 0;
+    const bool ghost = (dynamics & from & kGhostBits) != 0;
+    return static_cast<uint8_t>((dynamics & ~(from | to)) | (accent ? to & kAccentBits : 0) |
+                                (ghost ? to & kGhostBits : 0));
+}
+
 // The disco flip as DrumTrack.Create writes it: a snare with no yellow
 // becomes a yellow cymbal, a yellow with no snare a snare, and a note with
-// both turns its yellow pad into a yellow cymbal.
-uint8_t disco_flip(uint8_t lanes) {
+// both turns its yellow pad into a yellow cymbal. A moved note keeps its own
+// accent or ghost mark: the mark moves to its new colour's bits.
+void disco_flip(uint8_t& lanes, uint8_t& dynamics) {
     if ((lanes & (kYellowPad | kYellowCymbal)) == 0) {
-        if (lanes & kSnare) lanes = static_cast<uint8_t>((lanes & ~kSnare) | kYellowCymbal);
+        if (lanes & kSnare) {
+            lanes = static_cast<uint8_t>((lanes & ~kSnare) | kYellowCymbal);
+            dynamics = move_dynamics(dynamics, kSnareDynamics, kYellowDynamics);
+        }
     } else if ((lanes & kSnare) == 0) {
         lanes = static_cast<uint8_t>((lanes & ~(kYellowPad | kYellowCymbal)) | kSnare);
+        dynamics = move_dynamics(dynamics, kYellowDynamics, kSnareDynamics);
     } else {
         lanes = static_cast<uint8_t>((lanes & ~kYellowPad) | kYellowCymbal);
     }
-    return lanes;
 }
 
 // The four-lane fold: each cymbal onto its pad.
@@ -308,17 +339,57 @@ uint8_t fold_cymbals(uint8_t lanes) {
     return static_cast<uint8_t>((lanes & 0x1F) | ((lanes >> 3) & 0xFC));
 }
 
-Chord chord_of(uint8_t lanes) {
+// A colour's mark in the dynamics byte; the accent bit is read first, as the
+// game's GetDynamics reads it.
+NoteDynamicType dynamic_of(uint8_t dynamics, uint8_t colour_bits) {
+    if (dynamics & colour_bits & kAccentBits) return NoteDynamicType::Accent;
+    if (dynamics & colour_bits & kGhostBits) return NoteDynamicType::Ghost;
+    return NoteDynamicType::Normal;
+}
+
+Chord chord_of(uint8_t lanes, uint8_t dynamics) {
     Chord chord(kStageTourRules);
+    const auto add = [&](uint8_t lane, NoteColor color, NoteCymbalType cymbal, uint8_t colour_bits) {
+        if (lanes & lane) chord.add_note(color, cymbal).dynamictype = dynamic_of(dynamics, colour_bits);
+    };
     if (lanes & kKick) chord.add_kick(false, NoteDynamicType::Normal);
-    if (lanes & kSnare) chord.add_note(NoteColor::Red);
-    if (lanes & kYellowPad) chord.add_note(NoteColor::Yellow);
-    if (lanes & kYellowCymbal) chord.add_note(NoteColor::Yellow, NoteCymbalType::Cymbal);
-    if (lanes & kBluePad) chord.add_note(NoteColor::Blue);
-    if (lanes & kBlueCymbal) chord.add_note(NoteColor::Blue, NoteCymbalType::Cymbal);
-    if (lanes & kGreenPad) chord.add_note(NoteColor::Green);
-    if (lanes & kGreenCymbal) chord.add_note(NoteColor::Green, NoteCymbalType::Cymbal);
+    add(kSnare, NoteColor::Red, NoteCymbalType::Normal, kSnareDynamics);
+    add(kYellowPad, NoteColor::Yellow, NoteCymbalType::Normal, kYellowDynamics);
+    add(kYellowCymbal, NoteColor::Yellow, NoteCymbalType::Cymbal, kYellowDynamics);
+    add(kBluePad, NoteColor::Blue, NoteCymbalType::Normal, kBlueDynamics);
+    add(kBlueCymbal, NoteColor::Blue, NoteCymbalType::Cymbal, kBlueDynamics);
+    add(kGreenPad, NoteColor::Green, NoteCymbalType::Normal, kGreenDynamics);
+    add(kGreenCymbal, NoteColor::Green, NoteCymbalType::Cymbal, kGreenDynamics);
     return chord;
+}
+
+// The chords a span of microseconds holds, as tick bounds a tick-based owner
+// can test: every chord whose time lies in the span has a tick in
+// [first_tick, end_tick], and every other chord a tick outside it. The game
+// decides membership on microseconds, before any rounding to ticks, so two
+// times within half a tick of each other can round to one tick; the bounds
+// are taken from the chords next to the span so that rounding never moves a
+// chord across a bound. `us` and `ticks` are the chords' times, both strictly
+// rising. `end_included` says whether a chord at end_us is inside.
+struct TickSpan {
+    int64_t first_tick = 0;
+    int64_t last_tick = 0;  // the last tick inside (end included)
+    size_t first = 0;       // the chords inside are [first, last)
+    size_t last = 0;
+};
+
+TickSpan tick_span(const std::vector<int64_t>& us, const std::vector<int64_t>& ticks,
+                   const ChartTiming& timing, int64_t start_us, int64_t end_us, bool end_included) {
+    TickSpan s;
+    s.first = static_cast<size_t>(std::lower_bound(us.begin(), us.end(), start_us) - us.begin());
+    s.last = static_cast<size_t>(
+        (end_included ? std::upper_bound(us.begin(), us.end(), end_us) : std::lower_bound(us.begin(), us.end(), end_us)) -
+        us.begin());
+    s.first_tick = timing.tick_of(start_us);
+    if (s.first > 0) s.first_tick = std::max(s.first_tick, ticks[s.first - 1] + 1);
+    s.last_tick = timing.tick_of(end_us);
+    if (s.last < ticks.size()) s.last_tick = std::min(s.last_tick, ticks[s.last] - 1);
+    return s;
 }
 
 }  // namespace
@@ -384,42 +455,59 @@ StageTourChart read_stagetour_chart(const std::vector<uint8_t>& song_file, const
     // DrumTrack.Create (0x4C9F020), in its order: kicks, flips, the fold.
     const bool pro = reading.prodrums;
     const uint8_t drop_kick_flag = reading.difficulty == Difficulty::ExpertPlus ? kNonPlusKickOnly : kPlusKickOnly;
-    std::vector<int64_t> kept_us;
+    std::vector<SongTimestamp> chords;
+    std::vector<int64_t> kept_us, kept_ticks;
     for (const RawNote& note : drums->notes[stored_difficulty(reading.difficulty)]) {
         uint8_t lanes = note.lanes;
+        uint8_t dynamics = note.dynamics;
         if ((lanes & kKick) && (note.flags & drop_kick_flag) == drop_kick_flag) lanes &= static_cast<uint8_t>(~kKick);
         if (lanes == 0) continue;
         if (!pro && std::any_of(drums->flips.begin(), drums->flips.end(),
                                 [&](const Phrase& p) { return in_phrase(p, note.us); }))
-            lanes = disco_flip(lanes);
+            disco_flip(lanes, dynamics);
         if (!pro) lanes = fold_cymbals(lanes);
 
         const int64_t tick = timing.tick_of(note.us);
-        if (!song.sequence.empty() && tick <= song.sequence.back().timecode.ticks())
+        if (!kept_ticks.empty() && tick <= kept_ticks.back())
             throw damaged("two drum notes fall on tick " + std::to_string(tick));
-        if ((note.flags & kFlam) && lanes > kKick) out.flam_chords.push_back(song.sequence.size());
-        SongTimestamp ts{song.timecode(tick), chord_of(lanes)};
+        if ((note.flags & kFlam) && lanes > kKick) out.flam_chords.push_back(chords.size());
+        SongTimestamp ts{song.timecode(tick), chord_of(lanes, dynamics)};
         ts.flag_solo = std::any_of(drums->solos.begin(), drums->solos.end(),
                                    [&](const Phrase& p) { return in_phrase(p, note.us); });
-        song.sequence.push_back(ts);
+        chords.push_back(ts);
         kept_us.push_back(note.us);
+        kept_ticks.push_back(tick);
     }
 
-    // A Stage Power phrase is paid on its last note (start <= t < end).
-    for (const Phrase& p : drums->sp) {
-        for (size_t i = kept_us.size(); i-- > 0;) {
-            if (kept_us[i] < p.start_us) break;
-            if (in_phrase(p, kept_us[i])) {
-                song.sequence[i].flag_sp = true;
-                song.sequence[i].sp_phrase_start = timing.tick_of(p.start_us);
-                break;
-            }
-        }
+    // Stage Power phrases (start <= t < end, the game's IsInPhrase) go to
+    // their chord through close_sp_phrase, called as its definition asks:
+    // before the first chord at or past the phrase's end is added, and once
+    // more after the last chord.
+    std::vector<TickSpan> phrases;
+    phrases.reserve(drums->sp.size());
+    for (const Phrase& p : drums->sp)
+        phrases.push_back(tick_span(kept_us, kept_ticks, timing, p.start_us, p.end_us, /*end_included=*/false));
+    size_t next_phrase = 0;
+    const auto close_phrases_before = [&](size_t chord) {
+        for (; next_phrase < phrases.size() && phrases[next_phrase].last <= chord; ++next_phrase)
+            close_sp_phrase(song, phrases[next_phrase].first_tick, phrases[next_phrase].last_tick + 1);
+    };
+    for (size_t i = 0; i < chords.size(); ++i) {
+        close_phrases_before(i);
+        song.sequence.push_back(std::move(chords[i]));
     }
+    close_phrases_before(chords.size());
+    song.solo_sections = find_solo_sections(song.sequence);
 
+    // A fill holds start <= t <= end (DrumTrack.IsInActivation). A fill with
+    // no chord inside has no activation note in the game, so it is not
+    // placed.
     std::vector<AuthoredFill> authored;
     authored.reserve(drums->fills.size());
-    for (const Phrase& f : drums->fills) authored.push_back({timing.tick_of(f.start_us), timing.tick_of(f.end_us)});
+    for (const Phrase& f : drums->fills) {
+        const TickSpan s = tick_span(kept_us, kept_ticks, timing, f.start_us, f.end_us, /*end_included=*/true);
+        if (s.last > s.first) authored.push_back({s.first_tick, s.last_tick});
+    }
     place_authored_fills(song, authored, rules.fill_land_slop_beats, std::nullopt, fills);
     song.check_activations(rules, fills);
     return out;

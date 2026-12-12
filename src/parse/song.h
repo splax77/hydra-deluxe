@@ -32,9 +32,11 @@ namespace hydra {
 // Difficulty and ChartReading live in parse/chart_reading.h. The Song class,
 // its record types and FillDeadlineRule live in core/song.h.
 
-// "Expert" / "Hard" / "Medium" / "Easy" — the name used in the chartmode key
-// and the user-facing error strings. It reads the difficulty's row in the one
-// table (difficulty_chart_codes), so it shares that table's fallback.
+// A difficulty's name, used in the chartmode key and the user-facing error
+// strings. Clone Hero's four read their row in the one table
+// (difficulty_chart_codes), so a value outside the enum shares that table's
+// fallback. Stage Tour's two (Beginner, ExpertPlus) have their own names, so
+// neither can read as Expert.
 const char* difficulty_name(Difficulty difficulty);
 
 // Every difficulty, in enum order. UI lists and name lookups walk this
@@ -193,6 +195,17 @@ struct AuthoredFill {
 void place_authored_fills(Song& song, const std::vector<AuthoredFill>& fills,
                           double slop_beats, std::optional<int64_t> coda_tick,
                           FillDeadlineRule fills_rule);
+
+// The solo sections of a finished sequence: the one owner, which every reader
+// calls once its sequence is complete. The definition in song.cpp says what
+// makes a section.
+std::vector<SoloSection> find_solo_sections(const std::vector<SongTimestamp>& sequence);
+
+// Gives the SP phrase [start_tick, end_tick) to song.sequence's last chord
+// when that chord lies inside it: the one owner of which chord awards a
+// phrase, for every reader. The definition in song.cpp says when a reader
+// calls it.
+void close_sp_phrase(Song& song, int64_t start_tick, int64_t end_tick);
 
 // The [song] section of a song.ini as lower-cased key -> value, with the
 // value's leading blanks trimmed. A key seen twice keeps its last value.

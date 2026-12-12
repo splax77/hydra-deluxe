@@ -20,6 +20,7 @@ namespace stchart {
 struct Note {
     int64_t us = 0;
     uint8_t lanes = 0;
+    uint8_t dynamics = 0;  // the dynamics byte: kAccent / kGhost per colour below
 };
 
 // A flag on the Expert note at or after `us`.
@@ -48,6 +49,9 @@ struct TimeSig {
 constexpr uint8_t kKick = 1, kSnare = 2, kYellowPad = 4, kBluePad = 8, kGreenPad = 16;
 constexpr uint8_t kYellowCymbal = 32, kBlueCymbal = 64, kGreenCymbal = 128;
 constexpr uint8_t kPlusKickOnly = 1, kNonPlusKickOnly = 2, kFlam = 4;
+// The dynamics byte's bits: an accent per colour, then a ghost per colour.
+constexpr uint8_t kSnareAccent = 1, kYellowAccent = 2, kBlueAccent = 4, kGreenAccent = 8;
+constexpr uint8_t kSnareGhost = 16, kYellowGhost = 32, kBlueGhost = 64, kGreenGhost = 128;
 
 // The default resolution and tempo: one tick is 1,000 microseconds.
 constexpr int32_t kResolution = 480;
@@ -131,7 +135,7 @@ inline std::vector<uint8_t> drum_track(const Chart& c) {
             put_v7(out, static_cast<uint64_t>(n.us - us));
             us = n.us;
             out.push_back(n.lanes);
-            out.push_back(0);  // dynamics
+            out.push_back(n.dynamics);
         }
     }
     testbytes::put_u32(out, c.expert_flags.size());

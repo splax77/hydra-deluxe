@@ -68,9 +68,11 @@ void sort_practice_sections(std::vector<SongSection>& sections) {
                      [](const SongSection& a, const SongSection& b) { return a.tick < b.tick; });
 }
 
+}  // namespace
+
 // The one place solo sections are found: each unbroken run of solo-flagged
-// timestamps in the finished sequence is one section. Both parsers call it
-// once their sequence is complete. Two solos with no plain chord between them
+// timestamps in the finished sequence is one section. Every reader calls it
+// once its sequence is complete. Two solos with no plain chord between them
 // read as one run, the same as the replay and the Preview have always read
 // them.
 std::vector<SoloSection> find_solo_sections(const std::vector<SongTimestamp>& sequence) {
@@ -84,6 +86,8 @@ std::vector<SoloSection> find_solo_sections(const std::vector<SongTimestamp>& se
     }
     return sections;
 }
+
+namespace {
 
 // Whether a note can light a drum lane's column. Kicks never do: a lane runs
 // down a pad column, and the kick has none.
@@ -429,9 +433,7 @@ void place_authored_fills(Song& song, const std::vector<AuthoredFill>& fills,
     }
 }
 
-namespace {
-
-// The one owner of "which chord awards this SP phrase", for both formats. A
+// The one owner of "which chord awards this SP phrase", for every reader. A
 // phrase covers the ticks start <= t < end, as Clone Hero 1.1 assigns notes
 // to phrases (0x20D2440), and the last chord inside it gets the phrase. So a
 // zero-length phrase, or one with no chord inside, awards nothing, and a
@@ -449,6 +451,8 @@ void close_sp_phrase(Song& song, int64_t start_tick, int64_t end_tick) {
         last.sp_phrase_start = start_tick;
     }
 }
+
+namespace {
 
 // One tick's drum notes as the chart wrote them, before the five-lane
 // conversion (convert_drum_pads). A chart can write five pads: red, yellow,
@@ -562,7 +566,19 @@ void emit_chord_timestamp(Song& song, const TickPads& raw, const DrumChartFlags&
 
 }  // namespace
 
+// Clone Hero's four names live in the chart codes table, with the rest of how a
+// chart file spells them. Stage Tour's two have no chart codes, so their names
+// live here; the game calls them Beginner and Expert+
+// (docs/stage-tour/README.md, section 2).
 const char* difficulty_name(Difficulty difficulty) {
+    switch (difficulty) {
+        case Difficulty::Beginner: return "Beginner";
+        case Difficulty::ExpertPlus: return "Expert+";
+        case Difficulty::Expert:
+        case Difficulty::Hard:
+        case Difficulty::Medium:
+        case Difficulty::Easy: break;
+    }
     return difficulty_chart_codes(difficulty).name;
 }
 
