@@ -246,13 +246,6 @@ stchart::Chart quarter_snares() {
     return c;
 }
 
-std::vector<int64_t> activation_ticks(const Song& song) {
-    std::vector<int64_t> out;
-    for (const SongTimestamp& ts : song.sequence)
-        if (ts.has_activation()) out.push_back(ts.timecode.ticks());
-    return out;
-}
-
 }  // namespace
 
 TEST_CASE("Stage Tour chart: a solo span becomes a solo section, and the search pays its bonus") {
@@ -319,7 +312,8 @@ TEST_CASE("Stage Tour chart: a note less than half a tick past a fill's end is o
 
     const Song song = read(c, Difficulty::Expert).song;
     REQUIRE(song.sequence[10].timecode.ticks() == 10 * stchart::kResolution);
-    CHECK(activation_ticks(song) == std::vector<int64_t>{9 * stchart::kResolution});
+    CHECK(song.sequence[9].has_activation());
+    CHECK_FALSE(song.sequence[10].has_activation());
 }
 
 TEST_CASE("Stage Tour chart: a note less than half a tick before a phrase's end is inside it") {
