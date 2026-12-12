@@ -63,7 +63,7 @@
 #include "replay_far.h"
 #include "replay_find.h"
 #include "corpus_util.h"
-#include "cli/batch_scope.h"  // the --game and --song flags
+#include "app/game_flag.h"  // the --game and --song flags hydra_batch shares
 #include "parse/song.h"
 #include "parse/stagetour_chart.h"
 #include "search/pather.h"
@@ -101,8 +101,8 @@ struct Args {
     bool legacy_fills = false;
     std::optional<std::string> rules_path;  // --rules; unset = app::default_rules_path()
     core::Rules rules;       // loaded once in main, before any command runs
-    // The game the run reads (cli::kGameFlag). A Stage Tour run names its
-    // song by its text id (cli::kSongFlag), read from the install --install
+    // The game the run reads (app::kGameFlag). A Stage Tour run names its
+    // song by its text id (app::kSongFlag), read from the install --install
     // names or, without it, the one Steam lists (stagetour::find_user_install).
     // --pass-through reads each blob as the package holds it: for an install
     // a test wrote, whose package holds plain bytes.
@@ -602,7 +602,7 @@ int cmd_score(const Args& a, const app::Settings& s) {
     // scored run gets against them.
     if (is_stage_tour(a)) {
         out["chart"] = a.song;
-        out["game"] = std::string(cli::kStageTourGameWord);
+        out["game"] = std::string(app::kStageTourGameWord);
         const HydraRecord rec = analyze_chart(song, cfg);
         if (rec.paths.empty())  // best_path is paths.at(0)
             throw std::runtime_error("the engine found no path for " + a.song + ", so it has no star cutoffs");
@@ -946,13 +946,13 @@ int main() {
         };
         try {
             if (k == "--chart") a.chart = next();
-            else if (k == cli::kGameFlag) {
+            else if (k == app::kGameFlag) {
                 const std::string word = next();
-                const std::optional<app::GameMode> game = cli::game_from_word(word);
-                if (!game) throw std::runtime_error(cli::unknown_game_error(word));
+                const std::optional<app::GameMode> game = app::game_from_word(word);
+                if (!game) throw std::runtime_error(app::unknown_game_error(word));
                 a.game = *game;
             }
-            else if (k == cli::kSongFlag) a.song = next();
+            else if (k == app::kSongFlag) a.song = next();
             else if (k == "--install") a.install = next();
             else if (k == "--pass-through") a.pass_through = true;
             else if (k == "--rules") a.rules_path = next();
@@ -989,12 +989,12 @@ int main() {
     {
         std::string mixed;
         if (is_stage_tour(a) && a.command != "score")
-            mixed = "--game " + std::string(cli::kStageTourGameWord) + " works with score only.";
+            mixed = "--game " + std::string(app::kStageTourGameWord) + " works with score only.";
         else if (is_stage_tour(a) && !a.chart.empty())
-            mixed = "A Stage Tour run names its song with " + std::string(cli::kSongFlag) + " <id>, not --chart.";
+            mixed = "A Stage Tour run names its song with " + std::string(app::kSongFlag) + " <id>, not --chart.";
         else if (!is_stage_tour(a) && (!a.song.empty() || !a.install.empty() || a.pass_through))
-            mixed = std::string(cli::kSongFlag) + ", --install and --pass-through read Stage Tour. Add " +
-                    std::string(cli::kGameFlag) + " " + std::string(cli::kStageTourGameWord) + ".";
+            mixed = std::string(app::kSongFlag) + ", --install and --pass-through read Stage Tour. Add " +
+                    std::string(app::kGameFlag) + " " + std::string(app::kStageTourGameWord) + ".";
         if (!mixed.empty()) {
             std::fprintf(stderr, "%s\n", mixed.c_str());
             return 2;

@@ -499,6 +499,7 @@ add_library(hydra_app STATIC
     src/app/user_messages.cpp
     src/app/xlsx.cpp
     src/app/update_verify.cpp
+    src/app/game_flag.h
     src/app/ini_errors.h
     src/app/job_base.h
     src/app/preview_clock.h

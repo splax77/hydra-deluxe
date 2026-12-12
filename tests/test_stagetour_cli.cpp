@@ -1,5 +1,6 @@
-// The Stage Tour way in for the command-line tools: which game a run reads and
-// which database it opens (cli/batch_scope.h), and the opener both tools read
+// The Stage Tour way in for the command-line tools: which game a run reads
+// (app/game_flag.h), which database it opens (cli/batch_scope.h), and the
+// opener both tools read
 // a song through (stagetour/song_file.h), on a package and an install folder
 // the tests write (stagetour_bytes.h, stagetour_chart_bytes.h).
 
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "app/config.h"
+#include "app/game_flag.h"
 #include "json.hpp"
 #include "cli/batch_scope.h"
 #include "cli_process_util.h"
@@ -124,9 +126,9 @@ TEST_CASE("stagetour cli: a Stage Tour run opens Stage Tour's database, never Cl
 }
 
 TEST_CASE("stagetour cli: the game flag's words name the two games, and nothing else") {
-    CHECK(cli::game_from_word(cli::kStageTourGameWord) == app::GameMode::StageTour);
-    CHECK(cli::game_from_word(cli::kCloneHeroGameWord) == app::GameMode::CloneHero);
-    CHECK_FALSE(cli::game_from_word("guitarhero").has_value());
+    CHECK(app::game_from_word(app::kStageTourGameWord) == app::GameMode::StageTour);
+    CHECK(app::game_from_word(app::kCloneHeroGameWord) == app::GameMode::CloneHero);
+    CHECK_FALSE(app::game_from_word("guitarhero").has_value());
 }
 
 TEST_CASE("stagetour cli: a song is opened by its id, and an id the package lacks is refused by name") {
@@ -199,7 +201,7 @@ TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints th
     const std::string out_file = (dir / "score.json").u8string();
 
     const cliproc::RunResult run = cliproc::run_exe(
-        replay, {"score", "--game", std::string(cli::kStageTourGameWord), "--song", "song_a", "--install", folder,
+        replay, {"score", "--game", std::string(app::kStageTourGameWord), "--song", "song_a", "--install", folder,
                  "--pass-through", "--path", paths_file, "--index", "0", "--out", out_file});
     INFO("score printed: " << run.output);
     REQUIRE(run.exit_code == 0);
@@ -207,7 +209,7 @@ TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints th
     REQUIRE(in);
     const nlohmann::json printed = nlohmann::json::parse(in);
 
-    CHECK(printed["game"].get<std::string>() == cli::kStageTourGameWord);
+    CHECK(printed["game"].get<std::string>() == app::kStageTourGameWord);
     CHECK(printed["final"]["total"].get<int64_t>() == best.totalscore());
     const hydra::StarCutoffs cutoffs = hydra::star_cutoffs(best, hydra::kStageTourRules);
     CHECK(printed["stars"]["chart_base_score"].get<int64_t>() == best.chart_base_score());
@@ -221,7 +223,7 @@ TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints th
 
     // A song id the package lacks is refused by name, and nothing is scored.
     const cliproc::RunResult missing = cliproc::run_exe(
-        replay, {"score", "--game", std::string(cli::kStageTourGameWord), "--song", "no_such_song", "--install",
+        replay, {"score", "--game", std::string(app::kStageTourGameWord), "--song", "no_such_song", "--install",
                  folder, "--pass-through"});
     CHECK(missing.exit_code != 0);
     CHECK(missing.output.find("no_such_song") != std::string::npos);

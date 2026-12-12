@@ -1,8 +1,9 @@
 // Which game and which charts a hydra_batch run reads. A run over the whole
 // library must be asked for by name, so a bare `hydra_batch` never starts one.
 // A run reads one game: Clone Hero's chart folders and database, or Stage
-// Tour's songs (named by their text ids) and database, never a mix.
-// hydra_replay reads its game flag here too.
+// Tour's songs (named by their text ids) and database, never a mix. The flags
+// that pick the game and name a song are app/game_flag.h's, which
+// hydra_replay shares.
 #pragma once
 
 #include <optional>
@@ -10,31 +11,10 @@
 #include <string_view>
 
 #include "app/config.h"     // GameMode, database_file_name
+#include "app/game_flag.h"  // kGameFlag, kSongFlag
 #include "core/strutil.h"   // equals_ci
 
 namespace hydra::cli {
-
-// The flag that picks a run's game, and the word for each game after it.
-// Without the flag a run is Clone Hero's, as every run was before Stage Tour.
-inline constexpr std::string_view kGameFlag = "--game";
-inline constexpr std::string_view kCloneHeroGameWord = "clonehero";
-inline constexpr std::string_view kStageTourGameWord = "stagetour";
-// The flag that names one Stage Tour song by its text id (the package index's
-// id, which the library files as the song's id).
-inline constexpr std::string_view kSongFlag = "--song";
-
-// The game `word` names, or nothing for a word that names no game.
-inline std::optional<app::GameMode> game_from_word(std::string_view word) {
-    if (word == kCloneHeroGameWord) return app::GameMode::CloneHero;
-    if (word == kStageTourGameWord) return app::GameMode::StageTour;
-    return std::nullopt;
-}
-
-// The line a --game value that names no game prints.
-inline std::string unknown_game_error(std::string_view word) {
-    return std::string(kGameFlag) + " takes " + std::string(kCloneHeroGameWord) + " or " +
-           std::string(kStageTourGameWord) + ", not \"" + std::string(word) + "\".";
-}
 
 // Whether a run mixes the two games: Stage Tour with chart folders, Clone Hero
 // with Stage Tour song ids, or a database file named as the other game's
@@ -44,11 +24,11 @@ inline std::string mixed_game_error(app::GameMode game, bool has_folders, bool h
                                     const std::optional<std::string>& db_arg) {
     const bool stage_tour = game == app::GameMode::StageTour;
     if (stage_tour && has_folders)
-        return "A Stage Tour run reads the game's own songs, named by " + std::string(kSongFlag) +
+        return "A Stage Tour run reads the game's own songs, named by " + std::string(app::kSongFlag) +
                " <id>, so it takes no chart folders.";
     if (!stage_tour && has_song_ids)
-        return std::string(kSongFlag) + " names a Stage Tour song. Add " + std::string(kGameFlag) + " " +
-               std::string(kStageTourGameWord) + " to read Stage Tour's songs.";
+        return std::string(app::kSongFlag) + " names a Stage Tour song. Add " + std::string(app::kGameFlag) + " " +
+               std::string(app::kStageTourGameWord) + " to read Stage Tour's songs.";
     if (db_arg) {
         const app::GameMode other = stage_tour ? app::GameMode::CloneHero : app::GameMode::StageTour;
         const size_t cut = db_arg->find_last_of("\\/");
@@ -107,9 +87,10 @@ inline std::string batch_scope_error(BatchScope scope, app::GameMode game) {
     switch (scope) {
         case BatchScope::Refused:
             return "A run over the whole Stage Tour library needs " + flag + ". Name songs with " +
-                   std::string(kSongFlag) + " <id> to analyze just those.";
+                   std::string(app::kSongFlag) + " <id> to analyze just those.";
         case BatchScope::Ambiguous:
-            return flag + " analyzes every song the game lists, so it takes no " + std::string(kSongFlag) + ".";
+            return flag + " analyzes every song the game lists, so it takes no " + std::string(app::kSongFlag) +
+                   ".";
         case BatchScope::Library:
         case BatchScope::Folders:
             break;

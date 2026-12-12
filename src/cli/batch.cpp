@@ -47,6 +47,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
+#include "app/game_flag.h"  // the --game and --song flags hydra_replay shares
 #include "app/rules_file.h"
 #include "app/stagetour_library.h"
 #include "app/user_messages.h"
@@ -185,14 +186,14 @@ int batch_main() {
 
     for (int i = 1; i < argc; ++i) {
         const std::string& arg = args[i];
-        if (arg == hydra::cli::kGameFlag && i + 1 < argc) {
-            const std::optional<hydra::app::GameMode> named = hydra::cli::game_from_word(args[++i]);
+        if (arg == hydra::app::kGameFlag && i + 1 < argc) {
+            const std::optional<hydra::app::GameMode> named = hydra::app::game_from_word(args[++i]);
             if (!named) {
-                std::fprintf(stderr, "%s\n", hydra::cli::unknown_game_error(args[i]).c_str());
+                std::fprintf(stderr, "%s\n", hydra::app::unknown_game_error(args[i]).c_str());
                 return 2;
             }
             game = *named;
-        } else if (arg == hydra::cli::kSongFlag && i + 1 < argc) song_args.push_back(args[++i]);
+        } else if (arg == hydra::app::kSongFlag && i + 1 < argc) song_args.push_back(args[++i]);
         else if (arg == "--redo") redo = true;
         else if (arg == hydra::app::kLegacyFillsFlag) legacy_fills = true;
         else if (arg == kWholeLibraryFlag) whole_library = true;
