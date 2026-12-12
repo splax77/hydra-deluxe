@@ -98,7 +98,7 @@ bool activates_at(const HydraRecord& record, int64_t tick) {
 // Power comes ready one millisecond past the reach of the default window, so
 // Clone Hero never spawns fill A, and Stage Tour activates on it.
 TEST_CASE("Stage Tour: a fill Clone Hero's deadline refuses still activates") {
-    const SearchSettings settings;
+    const SearchSettings settings{};
     const int64_t ready = tick_at(fill_a_deadline_ms() + settings.early_fill_window_ms + 1.0);
 
     const Song clone_hero = deadline_song(ready);
