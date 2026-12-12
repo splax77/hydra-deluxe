@@ -245,7 +245,7 @@ int batch_main() {
         }
     }
     hydra::app::BatchRun run = settings.batch_run();
-    std::string db = dbpath ? *dbpath : hydra::app::db_path();
+    std::string db = hydra::cli::run_database(game, dbpath);
 
     // A database that won't open is a run that can't start (D72 item 5).
     std::unique_ptr<hydra::store::RecordStore> store_ptr;
