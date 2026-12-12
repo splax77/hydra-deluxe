@@ -271,14 +271,12 @@ using DmReportSlot = ReportSlot<app::dm_report::GeneratedDmReport>;
 // bad. A bad hydra_settings.ini leaves `settings` default-constructed.
 // They are the settings of `mode`; `install` is the Stage Tour install the
 // store opens for when `mode` is Stage Tour (stagetour::InstallSearch).
-// `mode_problem` is why the saved mode could not be opened, or "".
 struct StartupSettings {
     app::Settings settings;
     std::string rules_error;
     std::string settings_error;
     app::GameMode mode = app::GameMode::CloneHero;
     stagetour::InstallSearch install;
-    std::string mode_problem;
 };
 
 // ---- the mode Hydra opens in -----------------------------------------------
@@ -297,11 +295,10 @@ void set_steam_folder_for_test(std::string folder);
 
 class AppState {
 public:
-    // Opens in the mode used last (saved_game_mode; Clone Hero when Stage
-    // Tour's install is not found, with the search's reason as the status
-    // line's problem). Reads that mode's settings and the rules file, then
-    // starts opening its database on store_open_job: the window draws while
-    // it opens.
+    // Opens in the mode used last (saved_game_mode), Stage Tour included when
+    // its install is not found (stage_tour_without_install). Reads that
+    // mode's settings and the rules file, then starts opening its database on
+    // store_open_job: the window draws while it opens.
     AppState();
     // Injecting form, for tests and harnesses: same startup work as the
     // default constructor, but on a caller-supplied settings struct and store
@@ -321,6 +318,10 @@ public:
     // Whether the store is open and the library read: the one gate run_frame
     // asks before drawing the main window.
     bool store_ready() const { return store != nullptr; }
+    // Whether run_frame draws the main window: the store is open, or the mode
+    // holds none (stage_tour_without_install), and the window then shows its
+    // empty library and the reason.
+    bool main_window_ready() const { return store_ready() || stage_tour_without_install(); }
     // Whether the startup open failed. The window then has nothing to show:
     // main.cpp shows the startup message box with store_open_error() and
     // Hydra closes (D72 item 1).
@@ -378,21 +379,28 @@ public:
     // once nothing still works on the old mode's store.
     bool mode_switch_pending() const { return pending_mode_.has_value(); }
     // Whether the mode may change now: the same lock as the analysis
-    // settings (settings_lock), plus a store that is open.
+    // settings (settings_lock), plus a store that is open or a mode that
+    // holds none (stage_tour_without_install).
     bool can_switch_mode() const;
     // The one entry point of the mode switch, the toolbar's. It closes the
     // open song, stops every job that reads this mode's store, and once they
     // have stopped (tick) opens `mode`'s store, settings and library on
     // store_open_job, as at startup, and remembers `mode` (remember_game_mode).
-    // Stage Tour opens only on an install found (stage_tour_install), for
-    // its build id; when none is found, the switch is refused and the status
-    // line's problem gives the search's reason. Refused while
+    // Stage Tour's store opens for the install found (stage_tour_install),
+    // for its build id. With no install the switch still goes through and the
+    // mode holds no store (stage_tour_without_install). Refused while
     // can_switch_mode says no, with kBatchRunningStatus during a batch.
     // True when the switch started, or `mode` is already the app's.
     bool set_game_mode(app::GameMode mode);
     // The Stage Tour install as the app last searched for it: at startup in
-    // Stage Tour, and at each switch to it. Empty before any search.
+    // Stage Tour, and at each switch to it. Its `reason` says why none was
+    // found, for the Game folder window. Empty before any search.
     const stagetour::InstallSearch& stage_tour_install() const { return stage_tour_install_; }
+    // Stage Tour is the open mode and no install was found, so there is no
+    // Stage Tour store: `store` is null, the library is empty, and a scan or
+    // an analysis is refused with stage_tour_install().reason. False while a
+    // store opens or is open, and in Clone Hero.
+    bool stage_tour_without_install() const;
 
     // Library browsing: every scanned chart in memory, with its stored
     // summary, filtered by the search and the status chip and sorted by the
@@ -599,8 +607,9 @@ public:
     // start_scan enforces it; the toolbar button reads it.
     bool can_scan() const;
     // Whether a batch may start now, whatever it would cover: analysis is not
-    // blocked (analysis_blocked), no batch is running and no mode switch
-    // waits to finish (mode_switch_pending). start_batch
+    // blocked (analysis_blocked), no batch is running, no mode switch
+    // waits to finish (mode_switch_pending) and the mode holds a store
+    // (stage_tour_without_install). start_batch
     // enforces it; the toolbar's Analyze button and the confirm's Start read
     // it. Each screen asks its own
     // "is there anything to analyze?" on top, because they count different
@@ -913,8 +922,9 @@ private:
     // the failure. tick() and wait_store_open() both collect through it.
     void collect_store_open();
     // Starts store_open_job on the open mode's database, under `settings`
-    // and the rules, for stage_tour_install_'s build id in Stage Tour. Both
-    // the startup open and a finished mode switch start it here.
+    // and the rules, for stage_tour_install_'s build id in Stage Tour; in
+    // Stage Tour with no install it starts none. Both the startup open and a
+    // finished mode switch start it here.
     void start_store_open();
     // The mode switch's second half: once no job still holds the old store
     // (store_in_use), lets go of the old mode's store and jobs, loads the
@@ -924,6 +934,10 @@ private:
     // batch, the click's job, the path report and the comparison, parked
     // ones included. Finished ones that wait to be collected count as done.
     bool store_in_use() const;
+    // True, after saying why in the status line, when the open mode has no
+    // store (stage_tour_without_install): the scan and the analysis start
+    // through it.
+    bool refuse_for_missing_install();
     app::GameMode game_mode_ = app::GameMode::CloneHero;
     std::optional<app::GameMode> pending_mode_;
     stagetour::InstallSearch stage_tour_install_;

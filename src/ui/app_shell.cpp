@@ -487,8 +487,9 @@ void run_frame(AppState& app, FrameText* capture) {
     // work, done here once a frame rather than inside a view.
     app.update_background_jobs();
     // The main window is the only thing that reaches the store, so until the
-    // startup open has brought it, the startup screen draws instead.
-    if (app.store_ready())
+    // startup open has brought it, the startup screen draws instead. A mode
+    // that holds no store draws the main window at once (main_window_ready).
+    if (app.main_window_ready())
         render_main_window(app);
     else
         render_startup_screen(app);

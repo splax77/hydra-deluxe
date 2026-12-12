@@ -58,24 +58,15 @@ StartupSettings load_startup_settings(app::GameMode mode) {
     return start;
 }
 
-// The startup's settings, in the mode used last (saved_game_mode). Stage
-// Tour's store opens only for an install found (app::store_results), so when
-// the search finds none Hydra opens in Clone Hero, and the search's reason is
-// the startup's mode_problem.
+// The startup's settings, in the mode used last (saved_game_mode). Stage Tour
+// opens even when the search finds no install: the mode then holds no store,
+// and the search's reason stays in `install` (AppState::stage_tour_install).
 StartupSettings load_startup_settings() {
-    app::GameMode mode = saved_game_mode();
+    const app::GameMode mode = saved_game_mode();
     stagetour::InstallSearch install;
-    std::string problem;
-    if (mode == app::GameMode::StageTour) {
-        install = search_stage_tour_install();
-        if (!install.found()) {
-            problem = install.reason;
-            mode = app::GameMode::CloneHero;
-        }
-    }
+    if (mode == app::GameMode::StageTour) install = search_stage_tour_install();
     StartupSettings start = load_startup_settings(mode);
     start.install = std::move(install);
-    start.mode_problem = std::move(problem);
     return start;
 }
 
@@ -90,7 +81,6 @@ AppState::AppState(StartupSettings start)
     rules_error = std::move(start.rules_error);
     game_mode_ = start.mode;
     stage_tour_install_ = std::move(start.install);
-    if (!start.mode_problem.empty()) set_problem(std::move(start.mode_problem));
     start_store_open();
 }
 
@@ -99,6 +89,9 @@ AppState::AppState(StartupSettings start)
 // reads Ready under the defaults the settings still hold.
 void AppState::start_store_open() {
     const bool stage_tour = game_mode_ == app::GameMode::StageTour;
+    // Stage Tour's store needs the install's build id (app::store_results), so
+    // with no install the mode holds no store (stage_tour_without_install).
+    if (stage_tour && !stage_tour_install_.found()) return;
     store_open_job = std::make_unique<StoreOpenJob>(
         app::db_path(),
         rules_error.empty() ? core::RulesStamp::of(settings.rules) : core::RulesStamp::none(),
@@ -214,6 +207,7 @@ bool AppState::read_store(const std::function<void()>& read) {
 }
 
 void AppState::reload_library() {
+    if (!store) return;
     const std::string problem = read_library(*store, settings, library);
     library.set_query(search);
     if (!problem.empty()) set_problem(problem);
@@ -242,6 +236,7 @@ const LibraryChart* AppState::library_row_for(const std::string& key) const {
 
 std::optional<store::ChartLibraryEntry> AppState::read_entry(const std::string& key,
                                                              const std::string& md5) {
+    if (!store) return std::nullopt;
     std::vector<store::ChartLibraryEntry> copies;
     if (!read_store([&] { copies = store->reader().list_chart_library_copies(md5); }))
         return std::nullopt;
@@ -251,6 +246,7 @@ std::optional<store::ChartLibraryEntry> AppState::read_entry(const std::string& 
 }
 
 void AppState::read_summaries_in_place() {
+    if (!store) return;
     read_store([&] { read_library_summaries(store->reader(), settings, library); });
 }
 
@@ -260,6 +256,7 @@ void AppState::refresh_library_summaries() {
 }
 
 bool AppState::refresh_library_row(const std::string& md5) {
+    if (!store) return false;
     bool changed = false;
     read_store([&] {
         changed =
@@ -274,6 +271,7 @@ void AppState::set_search(std::string text) {
 }
 
 std::vector<store::ChartLibraryEntry> AppState::library_matches() const {
+    if (!store) return {};
     const std::vector<size_t>& matched = library.order();
     // Each matched row's place in the answer, by row_key.
     std::unordered_map<std::string_view, size_t> place;
@@ -444,7 +442,7 @@ void AppState::start_view() {
     }
     if (view_job) view_job->cancel();
     view_pending = false;
-    if (!selected) {
+    if (!selected || !store) {
         view_reanalysis_ = false;
         return;
     }
@@ -609,11 +607,23 @@ bool AppState::can_scan() const {
     // saves nothing, scans nothing either (D276 item 1). A mode switch that
     // waits to finish starts nothing more on the store it lets go of.
     return settings_error.empty() && !settings.chartfolders.empty() && !scan_job &&
-           !batch_running() && !pending_mode_;
+           !batch_running() && !pending_mode_ && !stage_tour_without_install();
 }
 
 bool AppState::can_switch_mode() const {
-    return store_ready() && settings_lock() == SettingsLock::None && !pending_mode_;
+    return (store_ready() || stage_tour_without_install()) &&
+           settings_lock() == SettingsLock::None && !pending_mode_;
+}
+
+bool AppState::stage_tour_without_install() const {
+    return game_mode_ == app::GameMode::StageTour && !store && !store_open_job &&
+           !stage_tour_install_.found();
+}
+
+bool AppState::refuse_for_missing_install() {
+    if (!stage_tour_without_install()) return false;
+    set_problem(stage_tour_install_.reason);
+    return true;
 }
 
 bool AppState::set_game_mode(app::GameMode mode) {
@@ -622,14 +632,10 @@ bool AppState::set_game_mode(app::GameMode mode) {
         if (batch_running()) set_status(kBatchRunningStatus);
         return false;
     }
+    // A switch to Stage Tour goes through with no install found: the mode
+    // then holds no store (stage_tour_without_install).
     stagetour::InstallSearch install;
-    if (mode == app::GameMode::StageTour) {
-        install = search_stage_tour_install();
-        if (!install.found()) {
-            set_problem(install.reason);
-            return false;
-        }
-    }
+    if (mode == app::GameMode::StageTour) install = search_stage_tour_install();
     // An edit not saved yet lands in the old mode's own file.
     flush_settings();
     // The open song closes, and nothing more is asked of the old store: the
@@ -712,7 +718,8 @@ std::vector<AnalysisOffLine> AppState::analysis_off_lines() const {
 }
 
 bool AppState::can_analyze() const {
-    return !analysis_blocked() && !batch_running() && !pending_mode_;
+    return !analysis_blocked() && !batch_running() && !pending_mode_ &&
+           !stage_tour_without_install();
 }
 
 bool AppState::any_job_running() const {
@@ -741,6 +748,7 @@ void AppState::tick(double /*now*/) {
 }
 
 void AppState::select_chart(const std::string& hyhash) {
+    if (!store) return;
     reload_after_scan();  // the copies the store holds now
     // Ids are lowercase hex everywhere (the scan writes them, the store
     // lowercases old ones), so a copy is an exact match.
@@ -769,6 +777,7 @@ void AppState::select_chart(const std::string& hyhash) {
 }
 
 void AppState::start_scan() {
+    if (refuse_for_missing_install()) return;
     if (!can_scan()) {
         // The toolbar's button is off during a batch, but "Scan now" and the
         // panel's "Rescan library" ask from here: say why nothing happened.
@@ -794,6 +803,7 @@ void AppState::start_scan() {
 }
 
 void AppState::open_batch_confirm() {
+    if (refuse_for_missing_install()) return;
     // Exactly the rows on screen (library_matches). The plans made here are
     // the ones the batch runs (D79), so the confirm, the strip and the
     // finished counts come from one plan. Rows older than the store would
@@ -839,6 +849,7 @@ std::string AppState::batch_question(bool redo) const {
 }
 
 void AppState::start_batch(bool redo) {
+    if (refuse_for_missing_install()) return;
     if (!can_analyze()) return;
     // A direct call (a test) has no confirm open: plan here. When the store
     // can't answer, the confirm stays closed and nothing starts.

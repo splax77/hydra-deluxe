@@ -1,13 +1,14 @@
 // AppState's two modes (ui/app_state.h, "the two modes"): Hydra opens in the
 // mode used last, which hydra_ui.ini keeps, a first start opens in Clone
-// Hero, a switch to Stage Tour needs the install Steam lists, and Stage Tour
-// starts no dmleaderboards comparison. Each test writes its own made-up Steam
+// Hero, Stage Tour opens with no store when no install is found, and Stage
+// Tour starts no dmleaderboards comparison. Each test writes its own made-up Steam
 // folder for the install search to read; no file here holds Stage Tour data.
 
 #include "doctest.h"
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #include "app/config.h"
@@ -174,12 +175,60 @@ TEST_CASE("app mode: a first start opens in Clone Hero, and a restart opens in t
     }
 }
 
-TEST_CASE("app mode: with no Stage Tour install the switch is refused and says why") {
+namespace {
+
+// A Steam folder with no library list, so the install search finds nothing.
+std::string write_steam_without_stage_tour(const std::string& root) {
+    const std::string steam = hydra::join_folder(root, "Steam");
+    std::filesystem::create_directories(hydra::os_path(steam));
+    return steam;
+}
+
+// What Stage Tour mode with no install must look like, however it was
+// reached: no store, an empty library, the search's own reason, and scans and
+// analyses refused with that reason.
+void check_stage_tour_without_install(AppState& app, const hydra::stagetour::InstallSearch& search,
+                                      const std::string& stage_tour_db) {
+    CHECK(app.game_mode() == GameMode::StageTour);
+    CHECK(hydra::app::game_mode() == GameMode::StageTour);
+    CHECK_FALSE(app.mode_switch_pending());
+    CHECK(app.stage_tour_without_install());
+    CHECK(app.main_window_ready());
+    CHECK_FALSE(app.store_ready());
+    CHECK(app.store_open_job == nullptr);
+    CHECK_FALSE(app.store_open_failed());
+    CHECK(app.library.rows().empty());
+    CHECK_FALSE(app.stage_tour_install().found());
+    CHECK(app.stage_tour_install().reason == search.reason);
+    // No store file was made: a store opens only for an install's build id.
+    CHECK_FALSE(std::filesystem::exists(hydra::os_path(stage_tour_db)));
+
+    CHECK_FALSE(app.can_scan());
+    CHECK_FALSE(app.can_analyze());
+    app.dismiss_status();
+    app.start_scan();
+    CHECK(app.scan_job == nullptr);
+    CHECK(app.status_is_problem);
+    CHECK(app.status_message == search.reason);
+    app.dismiss_status();
+    app.start_batch(false);
+    CHECK(app.batch_job == nullptr);
+    CHECK_FALSE(app.batch_confirm_pending);
+    CHECK(app.status_is_problem);
+    CHECK(app.status_message == search.reason);
+    // Reads of the absent store answer nothing.
+    app.reload_library();
+    app.refresh_library_summaries();
+    CHECK(app.library_matches().empty());
+    CHECK(app.library.rows().empty());
+}
+
+}  // namespace
+
+TEST_CASE("app mode: with no Stage Tour install the switch goes through and the mode holds no store") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_no_install");
-    // A Steam folder with no library list, so the search finds no install.
-    const std::string steam = hydra::join_folder(paths.folder.path, "Steam");
-    std::filesystem::create_directories(hydra::os_path(steam));
+    const std::string steam = write_steam_without_stage_tour(paths.folder.path);
     const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
     const hydra::stagetour::InstallSearch search = hydra::stagetour::find_install(steam);
     REQUIRE_FALSE(search.found());
@@ -187,13 +236,55 @@ TEST_CASE("app mode: with no Stage Tour install the switch is refused and says w
     AppState app;
     app.wait_store_open();
     REQUIRE(app.store_ready());
-    CHECK_FALSE(app.set_game_mode(GameMode::StageTour));
-    CHECK_FALSE(app.mode_switch_pending());
+    REQUIRE(app.set_game_mode(GameMode::StageTour));
+    app.tick(0.0);
+    check_stage_tour_without_install(app, search,
+                                     hydra::join_folder(paths.folder.path, "hydra_stagetour.db"));
+
+    // The mode can be left again: back to Clone Hero, whose store opens.
+    CHECK(app.can_switch_mode());
+    REQUIRE(app.set_game_mode(GameMode::CloneHero));
+    app.tick(0.0);
+    app.wait_store_open();
     CHECK(app.game_mode() == GameMode::CloneHero);
-    CHECK(hydra::app::game_mode() == GameMode::CloneHero);
     CHECK(app.store_ready());
-    CHECK(app.status_is_problem);
-    CHECK(app.status_message == search.reason);
+    CHECK_FALSE(app.stage_tour_without_install());
+}
+
+TEST_CASE("app mode: a start whose saved mode is Stage Tour opens in it with no install found") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_start_no_install");
+    const std::string steam = write_steam_without_stage_tour(paths.folder.path);
+    const ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    const hydra::stagetour::InstallSearch search = hydra::stagetour::find_install(steam);
+    REQUIRE_FALSE(search.found());
+    const std::string ui_ini = hydra::join_folder(paths.folder.path, "hydra_ui.ini");
+    {
+        std::ofstream f(hydra::os_path(ui_ini));
+        f << "[Hydra][Layout]\n" << hydra::ui::format_layout(hydra::ui::Layout{})
+          << "GameMode=StageTour\n\n";
+    }
+
+    const ImGuiOnUiIni imgui(ui_ini);
+    AppState app;
+    check_stage_tour_without_install(app, search,
+                                     hydra::join_folder(paths.folder.path, "hydra_stagetour.db"));
+}
+
+TEST_CASE("app mode: a Clone Hero session leaves no mode line in hydra_ui.ini") {
+    const CloneHeroAfter reset;
+    ModePaths paths("app_mode_ini_clone_hero");
+    const std::string ui_ini = write_clone_hero_ui_ini(paths.folder.path);
+    {
+        const ImGuiOnUiIni imgui(ui_ini);
+        AppState app;
+        app.wait_store_open();
+        REQUIRE(app.store_ready());
+    }
+    std::ifstream in(hydra::os_path(ui_ini));
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK_FALSE(text.empty());
+    CHECK(text.find("GameMode") == std::string::npos);
 }
 
 TEST_CASE("app mode: Stage Tour starts no dmleaderboards comparison") {
