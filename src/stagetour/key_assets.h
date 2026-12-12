@@ -15,12 +15,17 @@
 #include <string>
 #include <vector>
 
+#include "stagetour/package.h"  // Md5, PackageIndex
+
 namespace hydra::stagetour {
 
-// One key asset: its name as globalgamemanagers lists it, and its bytes.
+// One key asset: its name as globalgamemanagers lists it, its bytes, and the
+// MD5 of those bytes. The MD5 is what a package names the asset by: the game
+// hashes each asset's data and matches the package's 16 bytes against it.
 struct KeyAsset {
     std::string name;
     std::vector<uint8_t> data;
+    Md5 md5{};
 };
 
 // What a read of the key assets found. Every listed name ends up in exactly
@@ -35,13 +40,25 @@ struct KeyAssets {
 // each once.
 std::vector<std::string> key_asset_names(const std::vector<uint8_t>& globalgamemanagers);
 
-// Each listed asset's data, found in resources.assets by its name.
+// Each listed asset's data, found in resources.assets by its name, with its
+// MD5 (core/md5). Throws KindedError(HashFailed) when CNG cannot hash.
 KeyAssets read_key_assets(const std::vector<uint8_t>& globalgamemanagers,
                           const std::vector<uint8_t>& resources_assets);
 
 // read_key_assets on the two files inside the game's StageTour_Data folder.
 // Throws std::runtime_error when either file cannot be read.
 KeyAssets read_key_assets_files(const std::string& data_folder_utf8);
+
+// The key asset whose MD5 is `md5`, or null when no asset read has it. The
+// pointer is into `assets` and lives as long as it does.
+const KeyAsset* find_key_asset(const KeyAssets& assets, const Md5& md5);
+
+// Each song's key asset, in the index's song order, found by the MD5 the
+// song names. The game refuses the whole package when any song's MD5 matches
+// no key asset (SongManager.LoadRoutine's LoadBuiltInPackageStream lambda),
+// so this throws std::runtime_error then, with a plain message naming the
+// first such song's id. The pointers are into `assets`.
+std::vector<const KeyAsset*> song_key_assets(const PackageIndex& index, const KeyAssets& assets);
 
 }  // namespace hydra::stagetour
 
