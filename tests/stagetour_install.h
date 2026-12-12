@@ -7,11 +7,10 @@
 #ifndef HYDRA_TESTS_STAGETOUR_INSTALL_H
 #define HYDRA_TESTS_STAGETOUR_INSTALL_H
 
-#include "doctest.h"
-
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -68,14 +67,18 @@ inline std::vector<uint8_t> snare_song_file() {
 // Writes an install folder's three song files under `folder`: the package
 // `make_package` builds around `song_file`, and the two key-asset files. The key
 // asset's MD5 is the key reader's own answer, handed to `make_package` for the
-// package to name.
+// package to name. It throws when the key reader finds other than one key
+// asset, so the GUI test runners, which have no doctest, can use it too.
 inline void write_install(const std::string& folder, const std::vector<uint8_t>& song_file,
                           const std::function<std::vector<uint8_t>(const std::vector<uint8_t>&,
                                                                    const stbytes::Bytes16&)>& make_package) {
     const std::vector<uint8_t> ggm = stbytes::globalgamemanagers_bytes({"songkey"}, {});
     const std::vector<uint8_t> res = stbytes::resources_assets_bytes({{"songkey", {9, 8, 7, 6}}}, 8);
     const hydra::stagetour::KeyAssets keys = hydra::stagetour::read_key_assets(ggm, res);
-    REQUIRE(keys.assets.size() == 1);
+    if (keys.assets.size() != 1) {
+        throw std::runtime_error("the made-up install's key files gave " + std::to_string(keys.assets.size()) +
+                                 " key assets, not 1");
+    }
     const hydra::stagetour::InstallFiles files = hydra::stagetour::install_files(folder);
     write_in_new_folder(files.package, make_package(song_file, keys.assets[0].md5));
     write_in_new_folder(hydra::join_folder(files.data_folder, "globalgamemanagers"), ggm);
