@@ -112,7 +112,9 @@ Analysed analyse(int64_t second_phrase_us) {
     return out;
 }
 
-const app::PreviewFill& fill_at(const app::PreviewScene& scene, int64_t chord) {
+// The scene's fill riding on the chord at `chord`, named by the Preview's own
+// lookup (fill_index_on_chord).
+const app::PreviewFill& scene_fill_on(const app::PreviewScene& scene, int64_t chord) {
     const std::optional<size_t> i = app::fill_index_on_chord(scene, chord);
     REQUIRE(i.has_value());
     return scene.fills[*i];
@@ -128,7 +130,7 @@ TEST_CASE("Stage Tour Preview: a fill whose meter gets ready partway through dra
     REQUIRE(a.meter_ready < a.chord);
 
     const app::PreviewScene scene = app::build_preview_scene(a.song, &a.path);
-    const app::PreviewFill& fill = fill_at(scene, a.chord);
+    const app::PreviewFill& fill = scene_fill_on(scene, a.chord);
     CHECK(fill.state == app::PreviewFillState::Taken);
     CHECK(fill.span.start_tick == a.meter_ready);
     CHECK(fill.span.end_tick == a.chord);
@@ -140,7 +142,7 @@ TEST_CASE("Stage Tour Preview: a fill whose meter was ready before it draws from
     REQUIRE(a.meter_ready < a.chart_start);
 
     const app::PreviewScene scene = app::build_preview_scene(a.song, &a.path);
-    const app::PreviewFill& fill = fill_at(scene, a.chord);
+    const app::PreviewFill& fill = scene_fill_on(scene, a.chord);
     CHECK(fill.state == app::PreviewFillState::Taken);
     CHECK(fill.span.start_tick == a.chart_start);
     CHECK(fill.span.end_tick == a.chord);
@@ -152,14 +154,14 @@ TEST_CASE("Stage Tour Preview: with no path a fill draws from the chart's start,
 
     // The base alone has no meter to read.
     const app::PreviewScene base = app::build_preview_base(a.song);
-    CHECK(fill_at(base, a.chord).span.start_tick == a.chart_start);
+    CHECK(scene_fill_on(base, a.chord).span.start_tick == a.chart_start);
 
     // A scene that carries the path's window, overlaid again with no path,
     // loses it.
     const app::PreviewScene with_path = app::build_preview_scene(a.song, &a.path);
-    REQUIRE(fill_at(with_path, a.chord).span.start_tick == a.meter_ready);
+    REQUIRE(scene_fill_on(with_path, a.chord).span.start_tick == a.meter_ready);
     const app::PreviewScene without = app::apply_preview_overlay(with_path, a.song, nullptr);
-    CHECK(fill_at(without, a.chord).span.start_tick == a.chart_start);
+    CHECK(scene_fill_on(without, a.chord).span.start_tick == a.chart_start);
 }
 
 TEST_CASE("Clone Hero Preview: the path never moves a fill's drawn window") {
