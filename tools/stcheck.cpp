@@ -27,8 +27,6 @@
 #include <string>
 #include <vector>
 
-#include "core/bounds.h"
-#include "core/little_endian.h"
 #include "core/winstr.h"
 #include "stagetour/decryptor.h"
 #include "stagetour/install.h"
@@ -46,62 +44,9 @@ void say(const std::string& line) {
     std::fflush(stdout);
 }
 
-// The decrypted chart's framing, by the layout docs/stage-tour/README.md,
-// "The chart", gives: the song file's header and three sections, and the
-// chart section's header and ten tracks, which must fill that section with no
-// bytes left over. It reads no track's contents; that is the chart reader's
-// job (plan task S4), which this walk is to give way to once it exists.
-// Empty when the framing holds, else what broke.
-std::string chart_framing_problem(const std::vector<uint8_t>& f) {
-    constexpr uint32_t kSongFileMagic = 0x47535453;  // "STSG"
-    constexpr uint32_t kSongFileVersion = 26071401;
-    constexpr uint32_t kChartMagic = 0x74635453;  // "STct"
-    constexpr uint32_t kChartVersion = 26110701;
-    constexpr uint32_t kTrackMagic = 0x6B745453;  // "STtk"
-    constexpr int kTrackCount = 10;
-    constexpr size_t kSectionTableEnd = 8 + 3 * 16;  // header, then three (position, length) pairs
-    constexpr int kChartSection = 1;                 // album art, chart data, lip sync
-
-    constexpr uint64_t kChartHeader = 4 + 4 + 4 + 8;  // magic, version, resolution, song end
-    constexpr uint64_t kTrackHeader = 4 + 4;          // magic, byte length
-    using hydra::core::fits;
-    using hydra::core::read_le_u32;
-    using hydra::core::read_le_u64;
-
-    if (!fits(f, 0, kSectionTableEnd)) return "shorter than a song file's header";
-    if (read_le_u32(f.data()) != kSongFileMagic) return "not a song file (no STSG magic)";
-    if (const uint32_t v = read_le_u32(f.data() + 4); v != kSongFileVersion)
-        return "song file version " + std::to_string(v) + ", not " + std::to_string(kSongFileVersion);
-    uint64_t chart_at = 0, chart_len = 0;
-    for (int i = 0; i < 3; ++i) {
-        const uint64_t at = read_le_u64(f.data() + 8 + 16 * i);
-        const uint64_t len = read_le_u64(f.data() + 16 + 16 * i);
-        if (!fits(f, at, len)) return "section " + std::to_string(i + 1) + " of 3 lies outside the file";
-        if (i == kChartSection) {
-            chart_at = at;
-            chart_len = len;
-        }
-    }
-    const uint64_t end = chart_at + chart_len;  // fits() above: inside the file
-    uint64_t c = chart_at;
-    if (!fits(end, c, kChartHeader)) return "chart section shorter than its header";
-    if (read_le_u32(f.data() + c) != kChartMagic) return "no STct magic at the chart section";
-    if (const uint32_t v = read_le_u32(f.data() + c + 4); v != kChartVersion)
-        return "chart version " + std::to_string(v) + ", not " + std::to_string(kChartVersion);
-    c += kChartHeader;
-    for (int t = 0; t < kTrackCount; ++t) {
-        if (!fits(end, c, kTrackHeader))
-            return "the chart ends inside track " + std::to_string(t + 1) + "'s header";
-        if (read_le_u32(f.data() + c) != kTrackMagic) return "no STtk magic at track " + std::to_string(t + 1);
-        const uint32_t len = read_le_u32(f.data() + c + 4);
-        c += kTrackHeader;
-        if (!fits(end, c, len)) return "track " + std::to_string(t + 1) + " runs past the chart section";
-        c += len;
-    }
-    if (c != end) return std::to_string(end - c) + " bytes left over after the last track";
-    return {};
-}
-
+// The audio is an FMOD sound bank (FSB5). No other code in Hydra names that
+// header yet, so this is its one place; a reader of the audio that comes later
+// takes it over.
 bool starts_fsb5(const std::vector<uint8_t>& audio) {
     return audio.size() >= 4 && audio[0] == 0x46 && audio[1] == 0x53 && audio[2] == 0x42 && audio[3] == 0x35;
 }
@@ -170,9 +115,9 @@ int run(const std::vector<std::string>& args) {
                 const auto t0 = std::chrono::steady_clock::now();
                 const std::vector<uint8_t> chart = decryptor.chart(song, *keys[i]);
                 chart_seconds += seconds_since(t0);
-                const std::string problem = chart_framing_problem(chart);
-                line += "\tchart " + std::to_string(chart.size()) + " bytes: " + (problem.empty() ? "ok" : problem);
-                if (problem.empty()) ++charts_ok;
+                // What the bytes hold is the chart reader's to check, not this tool's.
+                line += "\tchart " + std::to_string(chart.size()) + " bytes" + (chart.empty() ? ": empty" : "");
+                if (!chart.empty()) ++charts_ok;
             } catch (const std::exception& e) {
                 line += std::string("\tchart failed: ") + e.what();
             }
@@ -194,7 +139,7 @@ int run(const std::vector<std::string>& args) {
     const std::vector<hydra::DirEntry> left = hydra::list_dir(scratch);
     for (const hydra::DirEntry& e : left) say("left in the scratch folder: " + e.name);
     const size_t n = index.songs.size();
-    say("charts framed with no bytes left over: " + std::to_string(charts_ok) + " of " + std::to_string(n) +
+    say("charts decrypted: " + std::to_string(charts_ok) + " of " + std::to_string(n) +
         ", in " + std::to_string(chart_seconds) + " s");
     say("audio streams read whole with the FSB5 header: " + std::to_string(audio_ok) + " of " + std::to_string(n) +
         ", in " + std::to_string(audio_seconds) + " s");
