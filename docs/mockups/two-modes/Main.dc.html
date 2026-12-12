@@ -17,32 +17,37 @@ body{margin:0}
 .gbtn{background:#3a3a3a;color:#e6e6e6;border:0;border-radius:2px;font:500 13px Inter,sans-serif;padding:5px 9px;cursor:pointer;white-space:nowrap}
 .mono{font-family:'JetBrains Mono',monospace}
 .dim{color:#9a9a9a}
+.cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .chip{border:1px solid #4a4a4a;border-radius:12px;padding:2px 8px;font-size:12px;color:#ddd;white-space:nowrap}
 .chipon{border-color:#12a19c;background:#0e5d5a}
-.row{display:grid;grid-template-columns:1.4fr 1fr 1.1fr;gap:8px;padding:3px 8px;border-bottom:1px solid #2c2c2c}
+.row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.1fr);gap:8px;padding:3px 8px;border-bottom:1px solid #2c2c2c}
+.act{display:grid;grid-template-columns:44px 56px 84px 76px auto;column-gap:8px;align-items:center}
 .lbl{display:flex;gap:4px;align-items:center;font-size:13px;color:#e6e6e6}
 .num{width:52px;background:#333;color:#eee;border:0;padding:4px 6px;font:13px Inter,sans-serif}
 .step{width:22px;height:22px;background:#12807d;color:#fff;border:0;font-size:13px;cursor:pointer}
 .sep{display:flex;align-items:center;gap:8px;color:#9a9a9a;font-size:13px;margin:6px 0 4px}
 .sep:after{content:"";flex:1;height:1px;background:#4a4a4a}
 .tab{border:0;border-radius:2px 2px 0 0;padding:4px 8px;font:500 13px Inter,sans-serif;color:#e6e6e6;cursor:pointer}
+.popup{position:absolute;left:0;top:100%;margin-top:2px;z-index:5;width:330px;background:#262626;border:1px solid #4a4a4a;padding:8px 10px 10px;box-shadow:0 4px 14px rgba(0,0,0,.5)}
+.grid2{display:grid;grid-template-columns:140px 1fr;row-gap:6px;align-items:center}
+.pair{display:flex;gap:3px;align-items:center}
 </style>
 </helmet>
 <div style="width: 1440px; height: 900px; box-sizing: border-box; position: relative; overflow: hidden; background: #262626; color: #e6e6e6; font: 13px/1.45 Inter, sans-serif; display: flex; flex-direction: column;">
 
 <div style="display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: #1d1d1d; border-bottom: 1px solid #3a3a3a;">
 <span style="font-size: 14px; font-weight: 500;">Hydra Deluxe 3.4.0</span>
-<span style="width: 8px; height: 8px; border-radius: 4px; background: #3fb950;"></span>
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #50be78;"></span>
 <span>Up to date</span>
 </div>
 
 <div style="display: flex; align-items: center; gap: 6px; padding: 8px 12px 6px;">
 <div role="group" aria-label="Game" style="display: flex; border: 1px solid #5a5a5a; border-radius: 3px; overflow: hidden; margin-right: 6px;">
-<button style="{{hSeg}}" onClick="{{toHydra}}">Hydra</button>
-<button style="{{sSeg}}" onClick="{{toST}}">Stage Tour</button>
+<button style="{{chSeg}}" onClick="{{toCH}}">Clone Hero</button>
+<button style="{{stSeg}}" onClick="{{toST}}">Stage Tour</button>
 </div>
 <span style="width: 1px; height: 22px; background: #4a4a4a; margin: 0 4px;"></span>
-<sc-if value="{{isHydra}}" hint-placeholder-val="{{ true }}">
+<sc-if value="{{isCH}}" hint-placeholder-val="{{ true }}">
 <div style="display: flex; gap: 6px; align-items: center;">
 <button class="btn">Manage folders... (1)</button>
 <button class="btn">Scan library</button>
@@ -58,7 +63,57 @@ body{margin:0}
 </div>
 </sc-if>
 <span style="width: 1px; height: 22px; background: #4a4a4a; margin: 0 4px;"></span>
+<div style="position: relative;">
 <button class="gbtn" style="background: #2e2e2e; border: 1px solid #4a4a4a;" onClick="{{toggleSettings}}">Analysis settings: defaults ▾</button>
+
+<sc-if value="{{showCHSettings}}" hint-placeholder-val="{{ false }}">
+<div class="popup">
+<div class="sep">Chart</div>
+<div class="grid2">
+<span class="lbl">Difficulty <span class="dim">(?)</span></span><span><span style="background: #333; padding: 3px 8px;">Expert ▾</span></span>
+<span class="lbl">Pro Drums <span class="dim">(?)</span></span><input type="checkbox" checked aria-label="Pro Drums" style="width: 16px; height: 16px;">
+<span class="lbl">2x Bass <span class="dim">(?)</span></span><input type="checkbox" checked aria-label="2x Bass" style="width: 16px; height: 16px;">
+<span class="lbl">Note Shuffle <span class="dim">(?)</span></span><input type="checkbox" aria-label="Note Shuffle" style="width: 16px; height: 16px;">
+</div>
+<div class="sep">Clone Hero rules</div>
+<div class="grid2">
+<span class="lbl">SP cap <span class="dim">(?)</span></span><span class="pair"><input class="num" value="4" aria-label="SP cap"><button class="step">-</button><button class="step">+</button><span style="margin-left: 4px;">bars</span></span>
+<span class="lbl">1.0 fills <span class="dim">(?)</span></span><input type="checkbox" aria-label="1.0 fills" style="width: 16px; height: 16px;">
+<span class="lbl">Early fill window <span class="dim">(?)</span></span><span class="pair"><input class="num" value="60" aria-label="Early fill window"><button class="step">-</button><button class="step">+</button><span style="margin-left: 4px;">ms</span></span>
+<span class="lbl">Song speed <span class="dim">(?)</span></span><span class="pair"><input class="num" value="100" aria-label="Song speed"><button class="step">-</button><button class="step">+</button><span style="margin-left: 4px;">%</span></span>
+</div>
+<div class="sep">Paths kept</div>
+<div class="grid2">
+<span class="lbl">Score range <span class="dim">(?)</span></span><span class="pair"><input class="num" value="4" aria-label="Score range"><button class="step">-</button><button class="step">+</button><span style="background: #333; padding: 2px 6px; margin-left: 4px;">scores ▾</span></span>
+<span class="lbl">Path limit <span class="dim">(?)</span></span><span class="pair"><input type="checkbox" checked aria-label="Path limit on" style="width: 16px; height: 16px;"><input class="num" value="10" aria-label="Path limit"><button class="step">-</button><button class="step">+</button><span style="margin-left: 4px;">ms</span></span>
+<span class="lbl">Safe paths <span class="dim">(?)</span></span><input type="checkbox" aria-label="Safe paths" style="width: 16px; height: 16px;">
+</div>
+<div style="border-top: 1px solid #4a4a4a; margin-top: 8px; padding-top: 8px;"><button class="gbtn">Reset to defaults</button></div>
+</div>
+</sc-if>
+
+<sc-if value="{{showSTSettings}}" hint-placeholder-val="{{ false }}">
+<div class="popup">
+<div class="sep">Chart</div>
+<div class="grid2">
+<span class="lbl">Difficulty <span class="dim">(?)</span></span><span><span style="background: #333; padding: 3px 8px;">Expert ▾</span></span>
+<span class="lbl">Pro Drums <span class="dim">(?)</span></span><input type="checkbox" checked aria-label="Pro Drums" style="width: 16px; height: 16px;">
+</div>
+<div class="dim" style="font-size: 12px; margin: 4px 0 0;">Difficulty offers Beginner to Expert+. Beginner plays the Easy notes. Expert+ plays the Expert notes and keeps a different set of kicks.</div>
+<div class="sep">Stage Tour rules</div>
+<div class="grid2">
+<span class="lbl">Song speed <span class="dim">(?)</span></span><span class="pair"><input class="num" value="100" aria-label="Song speed"><button class="step">-</button><button class="step">+</button><span style="margin-left: 4px;">%</span></span>
+</div>
+<div class="dim" style="font-size: 12px; margin: 4px 0 0;">75% to 125%, as the game's menu allows.</div>
+<div class="sep">Paths kept</div>
+<div class="grid2">
+<span class="lbl">Score range <span class="dim">(?)</span></span><span class="pair"><input class="num" value="4" aria-label="Score range"><button class="step">-</button><button class="step">+</button><span style="background: #333; padding: 2px 6px; margin-left: 4px;">scores ▾</span></span>
+<span class="lbl">Path limit <span class="dim">(?)</span></span><span class="pair"><input type="checkbox" checked aria-label="Path limit on" style="width: 16px; height: 16px;"><input class="num" value="10" aria-label="Path limit"><button class="step">-</button><button class="step">+</button><span style="margin-left: 4px;">ms</span></span>
+</div>
+<div style="border-top: 1px solid #4a4a4a; margin-top: 8px; padding-top: 8px;"><button class="gbtn">Reset to defaults</button></div>
+</div>
+</sc-if>
+</div>
 <span style="flex: 1;"></span>
 <button class="btn">Open path report</button>
 </div>
@@ -66,7 +121,7 @@ body{margin:0}
 <div style="flex: 1; display: flex; min-height: 0; border-top: 1px solid #333;">
 
 <div style="width: 560px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid #3a3a3a; padding: 6px 0 0;">
-<sc-if value="{{isHydra}}" hint-placeholder-val="{{ true }}">
+<sc-if value="{{isCH}}" hint-placeholder-val="{{ true }}">
 <div style="padding: 0 8px;">
 <div><span style="font-weight: 500;">Library</span> <span class="dim">4 of 19,811 charts</span></div>
 <div style="display: flex; gap: 4px; margin: 5px 0;"><div style="flex: 1; background: #333; padding: 4px 6px;">Burnout</div><button class="btn" aria-label="Clear search">X</button></div>
@@ -75,25 +130,25 @@ body{margin:0}
 </div>
 <div class="row" style="font-weight: 500; border-bottom: 1px solid #444;"><span>Title</span><span>Artist</span><span>Best path</span></div>
 <sc-for list="{{chRows}}" as="r" hint-placeholder-count="4">
-<div class="row" style="{{r.bg}}"><div><div style="color: #f2c200;">{{r.title}}</div><div class="dim" style="font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{r.folder}}</div></div><div><div>{{r.artist}}</div><div class="dim" style="font-size: 12px;">{{r.album}}</div></div><div class="mono" style="color: #f2c200; font-size: 12.5px;">{{r.best}}</div></div>
+<div class="row" style="{{r.bg}}"><div class="cut"><div class="cut" style="color: #f2c200;">{{r.title}}</div><div class="cut dim" style="font-size: 12px;">{{r.folder}}</div></div><div class="cut"><div class="cut">{{r.artist}}</div><div class="cut dim" style="font-size: 12px;">{{r.album}}</div></div><div class="mono cut" style="color: #f2c200; font-size: 12.5px; white-space: pre;">{{r.best}}</div></div>
 </sc-for>
 </sc-if>
 <sc-if value="{{isST}}" hint-placeholder-val="{{ false }}">
 <div style="padding: 0 8px;">
 <div><span style="font-weight: 500;">Library</span> <span class="dim">95 songs from Stage Tour</span></div>
-<div style="display: flex; gap: 4px; margin: 5px 0;"><div class="dim" style="flex: 1; background: #333; padding: 4px 6px;">Search song, artist, album or charter</div><button class="btn" aria-label="Clear search">X</button></div>
+<div style="display: flex; gap: 4px; margin: 5px 0;"><div class="dim" style="flex: 1; background: #333; padding: 4px 6px;">Search song, artist, album, or charter</div><button class="btn" aria-label="Clear search">X</button></div>
 <div class="dim" style="font-size: 12px;">Type any words, or narrow it down. <span style="color: #4ea1ff; text-decoration: underline;">Search tips</span></div>
 <div style="display: flex; gap: 5px; margin: 6px 0; flex-wrap: wrap;"><span class="chip chipon">All (95)</span><span class="chip">Not analyzed (94)</span><span class="chip">Stale (0)</span><span class="chip">Analyzed (1)</span><span class="chip">Can't analyze (0)</span></div>
 </div>
 <div class="row" style="font-weight: 500; border-bottom: 1px solid #444;"><span>Title</span><span>Artist</span><span>Best path</span></div>
 <sc-for list="{{stRows}}" as="r" hint-placeholder-count="12">
-<div class="row" style="{{r.bg}}"><div><div style="{{r.tstyle}}">{{r.title}}</div><div class="dim" style="font-size: 12px;">{{r.len}}</div></div><div><div>{{r.artist}}</div><div class="dim" style="font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{r.album}}</div></div><div class="mono" style="{{r.bstyle}}">{{r.best}}</div></div>
+<div class="row" style="{{r.bg}}"><div class="cut"><div class="cut" style="{{r.tstyle}}">{{r.title}}</div><div class="cut dim" style="font-size: 12px;">{{r.len}}</div></div><div class="cut"><div class="cut">{{r.artist}}</div><div class="cut dim" style="font-size: 12px;">{{r.album}}</div></div><div class="mono cut" style="{{r.bstyle}}">{{r.best}}</div></div>
 </sc-for>
 </sc-if>
 </div>
 
 <div style="flex: 1; min-width: 0; padding: 8px 12px; display: flex; flex-direction: column;">
-<sc-if value="{{isHydra}}" hint-placeholder-val="{{ true }}">
+<sc-if value="{{isCH}}" hint-placeholder-val="{{ true }}">
 <div style="display: flex; justify-content: space-between;"><div><div style="font-size: 18px; font-weight: 500;">Burnout</div><div class="dim">Green Day · charted by Hoph2o</div></div><div style="display: flex; gap: 6px; align-items: flex-start;"><button class="btn">Open in Path Builder</button><button class="btn">Hide library</button><button class="gbtn">&lt;</button><button class="btn">&gt;</button><button class="btn">X</button></div></div>
 <div style="margin-top: 8px;"><span style="font-size: 28px; color: #f2c200;">378,315</span> <span class="mono" style="font-size: 17px; color: #f2c200; margin-left: 10px;">3- 1 2</span></div>
 <div class="dim">Optimal path · 7 stars</div>
@@ -104,19 +159,29 @@ body{margin:0}
 <div style="color: #f2c200;">▾ 378,315 <span class="dim" style="font-family: Inter;">1 path</span></div>
 <div style="background: #0d4a46; color: #f2c200; padding-left: 14px;">3- 1 2 <span style="color: #e8731a;">163.0 ms</span></div>
 <div class="dim" style="font-family: Inter;">Within 4 scores</div>
-<div>▾ 378,175 · 0 4 1</div><div>▾ 378,075 · 2 1 2</div><div>▾ 377,895 · 3+ 1 1</div><div>▾ 377,695 · 2 1 0</div>
+<div>▾ 378,175 <span class="dim" style="font-family: Inter;">1 path</span></div><div style="padding-left: 14px;">0 4 1</div>
+<div>▾ 378,075 <span class="dim" style="font-family: Inter;">1 path</span></div><div style="padding-left: 14px;">2 1 2</div>
+<div>▾ 377,895 <span class="dim" style="font-family: Inter;">1 path</span></div><div style="padding-left: 14px;">3+ 1 1</div>
+<div>▾ 377,695 <span class="dim" style="font-family: Inter;">1 path</span></div><div style="padding-left: 14px;">2 1 0</div>
 <div class="dim" style="font-family: Inter;">Best all-0 path</div>
 <div>375,955 · 0 0 0 0</div>
+<div class="dim" style="font-family: Inter;">2,360 below optimal</div>
 </div>
 <div style="flex: 1; min-width: 0;">
-<div><span style="font-weight: 500;">Activations</span> <span class="dim">3 · no SP left over</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center;"><div><span style="font-weight: 500;">Activations</span> <span class="dim">3 · no SP left over</span></div><div style="display: flex; gap: 6px; align-items: center;"><input type="checkbox" aria-label="Effective figures" style="width: 16px; height: 16px;"><span>Effective figures</span><button class="btn">Expand all</button></div></div>
+<div style="position: relative; height: 4px; background: #3a3a3a; margin: 14px 0 4px;"><span style="position: absolute; left: 25%; top: -4px; width: 5px; height: 12px; background: #f2c200;"></span><span style="position: absolute; left: 52%; top: -4px; width: 5px; height: 12px; background: #f2c200;"></span><span style="position: absolute; left: 89%; top: -4px; width: 5px; height: 12px; background: #f2c200;"></span></div>
+<div class="mono dim" style="font-size: 12.5px; display: flex; gap: 8px;"><span>m1</span><span>m99</span></div>
 <div class="mono" style="font-size: 12.5px; line-height: 2.1; margin-top: 6px;">
-<div>▸ 1 <span style="color: #f2c200;">3-</span>   m32.1.0   3 bars <span style="border: 1px solid #e8731a; color: #e8731a; border-radius: 10px; padding: 1px 8px; margin-left: 30px;">squeeze out 163.0 ms</span></div>
-<div>▸ 2 <span style="color: #f2c200;">1</span>    m58.1.0   3 bars</div>
-<div>▸ 3 <span style="color: #f2c200;">2</span>    m88.1.0   3 bars</div>
+<div class="act"><span>▸ 1</span><span style="color: #f2c200;">3-</span><span>m32.1.0</span><span class="dim">3 bars</span><span><span style="border: 1px solid #e8731a; color: #e8731a; border-radius: 10px; padding: 1px 8px;">squeeze out 163.0 ms</span></span></div>
+<div class="act"><span>▸ 2</span><span style="color: #f2c200;">1</span><span>m58.1.0</span><span class="dim">3 bars</span><span></span></div>
+<div class="act"><span>▸ 3</span><span style="color: #f2c200;">2</span><span>m88.1.0</span><span class="dim">3 bars</span><span></span></div>
 </div>
+<div style="margin-top: 8px;">▾ Multiplier squeeze <span class="dim">· +15</span></div>
+<div class="mono" style="font-size: 12.5px; margin: 2px 0 0 14px; line-height: 1.6;"><div>2x (+15 pts): [Red snare - Yellow cymbal]</div><div style="font-family: Inter;">Hit [Red snare] first.</div></div>
 <div style="margin-top: 8px;">▾ Score breakdown</div>
-<div class="mono" style="font-size: 12.5px; line-height: 1.75; display: grid; grid-template-columns: 200px 120px; margin: 4px 0 0 14px;"><span>Notes:</span><span>74,750</span><span>Combo Bonus:</span><span>225,585</span><span>Star Power:</span><span>64,680</span><span>Solo Bonus:</span><span>11,800</span><span>Accent Notes:</span><span>200</span><span>Ghost Notes:</span><span>1,300</span><span>Total Score:</span><span>378,315</span></div>
+<div class="mono" style="font-size: 12.5px; line-height: 1.75; display: grid; grid-template-columns: 200px 120px; margin: 4px 0 0 14px;"><span>Average Multiplier:</span><span>4.807x</span><span>Notes:</span><span>74,750</span><span>Combo Bonus:</span><span>225,585</span><span>Star Power:</span><span>64,680</span><span>Solo Bonus:</span><span>11,800</span><span>Accent Notes:</span><span>200</span><span>Ghost Notes:</span><span>1,300</span><span>Total Score:</span><span>378,315</span></div>
+<div style="margin-top: 10px;"><button class="btn">Copy path</button></div>
+<div style="display: flex; gap: 6px; align-items: center; margin-top: 8px;"><input type="checkbox" aria-label="Hide backend rows beyond" style="width: 16px; height: 16px;"><span>Hide backend rows beyond</span><input class="num" style="width: 52px;" value="100" aria-label="Backend limit"><button class="step">-</button><button class="step">+</button><span>ms</span></div>
 </div>
 </div>
 </sc-if>
@@ -138,8 +203,8 @@ body{margin:0}
 <div style="flex: 1; min-width: 0;">
 <div><span style="font-weight: 500;">Activations</span> <span class="dim">[n] · 11 fills, 13 Stage Power phrases in the chart</span></div>
 <div class="mono" style="font-size: 12.5px; line-height: 2.1; margin-top: 6px;">
-<div>▸ 1 <span style="color: #f2c200;">[skip]</span>  m[bar]   [length] <span style="border: 1px solid #e8731a; color: #e8731a; border-radius: 10px; padding: 1px 8px; margin-left: 30px;">[squeeze]</span></div>
-<div>▸ 2 <span style="color: #f2c200;">[skip]</span>  m[bar]   [length]</div>
+<div class="act"><span>▸ 1</span><span style="color: #f2c200;">[skip]</span><span>m[bar]</span><span class="dim">[length]</span><span><span style="border: 1px solid #e8731a; color: #e8731a; border-radius: 10px; padding: 1px 8px;">[squeeze]</span></span></div>
+<div class="act"><span>▸ 2</span><span style="color: #f2c200;">[skip]</span><span>m[bar]</span><span class="dim">[length]</span><span></span></div>
 </div>
 <div style="margin-top: 8px;">▾ Score breakdown</div>
 <div class="mono" style="font-size: 12.5px; line-height: 1.75; display: grid; grid-template-columns: 200px 120px; margin: 4px 0 0 14px;"><span>Notes:</span><span>[ ]</span><span>Streak Bonus:</span><span>[ ]</span><span>Stage Power:</span><span>[ ]</span><span>Solo Bonus:</span><span>[ ]</span><span>Total Score:</span><span>[score]</span></div>
@@ -157,59 +222,11 @@ body{margin:0}
 </div>
 </div>
 
-<sc-if value="{{showHSettings}}" hint-placeholder-val="{{ false }}">
-<div style="position: absolute; left: 785px; top: 84px; width: 330px; background: #262626; border: 1px solid #4a4a4a; padding: 8px 10px 10px; box-shadow: 0 4px 14px rgba(0,0,0,.5);">
-<div class="sep">Chart</div>
-<div style="display: grid; grid-template-columns: 140px 1fr; row-gap: 6px; align-items: center;">
-<span class="lbl">Difficulty <span class="dim">(?)</span></span><span><span style="background: #333; padding: 3px 8px;">Expert ▾</span></span>
-<span class="lbl">Pro Drums <span class="dim">(?)</span></span><input type="checkbox" checked aria-label="Pro Drums" style="width: 16px; height: 16px;">
-<span class="lbl">2x Bass <span class="dim">(?)</span></span><input type="checkbox" checked aria-label="2x Bass" style="width: 16px; height: 16px;">
-<span class="lbl">Note Shuffle <span class="dim">(?)</span></span><input type="checkbox" aria-label="Note Shuffle" style="width: 16px; height: 16px;">
-</div>
-<div class="sep">Clone Hero rules</div>
-<div style="display: grid; grid-template-columns: 140px 1fr; row-gap: 6px; align-items: center;">
-<span class="lbl">SP cap <span class="dim">(?)</span></span><span style="display: flex; gap: 3px; align-items: center;"><input class="num" value="4" aria-label="SP cap"><button class="step">-</button><button class="step">+</button> bars</span>
-<span class="lbl">1.0 fills <span class="dim">(?)</span></span><input type="checkbox" aria-label="1.0 fills" style="width: 16px; height: 16px;">
-<span class="lbl">Early fill window <span class="dim">(?)</span></span><span style="display: flex; gap: 3px; align-items: center;"><input class="num" value="60" aria-label="Early fill window"><button class="step">-</button><button class="step">+</button> ms</span>
-<span class="lbl">Song speed <span class="dim">(?)</span></span><span style="display: flex; gap: 3px; align-items: center;"><input class="num" value="100" aria-label="Song speed"><button class="step">-</button><button class="step">+</button> %</span>
-</div>
-<div class="sep">Paths kept</div>
-<div style="display: grid; grid-template-columns: 140px 1fr; row-gap: 6px; align-items: center;">
-<span class="lbl">Score range <span class="dim">(?)</span></span><span style="display: flex; gap: 3px; align-items: center;"><input class="num" value="4" aria-label="Score range"><button class="step">-</button><button class="step">+</button> <span style="background: #333; padding: 2px 6px;">scores ▾</span></span>
-<span class="lbl">Path limit <span class="dim">(?)</span></span><span style="display: flex; gap: 3px; align-items: center;"><input type="checkbox" checked aria-label="Path limit on" style="width: 16px; height: 16px;"><input class="num" value="10" aria-label="Path limit"><button class="step">-</button><button class="step">+</button> ms</span>
-<span class="lbl">Safe paths <span class="dim">(?)</span></span><input type="checkbox" aria-label="Safe paths" style="width: 16px; height: 16px;">
-</div>
-<div style="border-top: 1px solid #4a4a4a; margin-top: 8px; padding-top: 8px;"><button class="gbtn">Reset to defaults</button></div>
-</div>
-</sc-if>
-
-<sc-if value="{{showSSettings}}" hint-placeholder-val="{{ false }}">
-<div style="position: absolute; left: 529px; top: 84px; width: 330px; background: #262626; border: 1px solid #4a4a4a; padding: 8px 10px 10px; box-shadow: 0 4px 14px rgba(0,0,0,.5);">
-<div class="sep">Chart</div>
-<div style="display: grid; grid-template-columns: 140px 1fr; row-gap: 6px; align-items: center;">
-<span class="lbl">Difficulty <span class="dim">(?)</span></span><span><span style="background: #333; padding: 3px 8px;">Expert ▾</span></span>
-<span class="lbl">Pro Drums <span class="dim">(?)</span></span><input type="checkbox" checked aria-label="Pro Drums" style="width: 16px; height: 16px;">
-</div>
-<div class="dim" style="font-size: 12px; margin: 4px 0 0;">Difficulty offers Beginner to Expert+. Expert+ adds the double kicks.</div>
-<div class="sep">Stage Tour rules</div>
-<div style="display: grid; grid-template-columns: 140px 1fr; row-gap: 6px; align-items: center;">
-<span class="lbl">Song speed <span class="dim">(?)</span></span><span style="display: flex; gap: 3px; align-items: center;"><input class="num" value="100" aria-label="Song speed"><button class="step">-</button><button class="step">+</button> %</span>
-</div>
-<div class="dim" style="font-size: 12px; margin: 4px 0 0;">75% to 125%, as the game's menu allows.</div>
-<div class="sep">Paths kept</div>
-<div style="display: grid; grid-template-columns: 140px 1fr; row-gap: 6px; align-items: center;">
-<span class="lbl">Score range <span class="dim">(?)</span></span><span style="display: flex; gap: 3px; align-items: center;"><input class="num" value="4" aria-label="Score range"><button class="step">-</button><button class="step">+</button> <span style="background: #333; padding: 2px 6px;">scores ▾</span></span>
-<span class="lbl">Path limit <span class="dim">(?)</span></span><span style="display: flex; gap: 3px; align-items: center;"><input type="checkbox" checked aria-label="Path limit on" style="width: 16px; height: 16px;"><input class="num" value="10" aria-label="Path limit"><button class="step">-</button><button class="step">+</button> ms</span>
-</div>
-<div style="border-top: 1px solid #4a4a4a; margin-top: 8px; padding-top: 8px;"><button class="gbtn">Reset to defaults</button></div>
-</div>
-</sc-if>
-
 <sc-if value="{{showFolder}}" hint-placeholder-val="{{ false }}">
-<div style="position: absolute; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center;">
+<div style="position: absolute; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 10;">
 <div style="width: 600px; background: #262626; border: 1px solid #555; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;">
 <div style="font-size: 15px; font-weight: 500;">Stage Tour game folder</div>
-<div>Hydra reads the songs straight from your Stage Tour install. It copies nothing out of the game.</div>
+<div>Hydra ships no Stage Tour data. It finds your own Stage Tour install and reads the songs from it.</div>
 <div style="background: #1d1d1d; padding: 8px 10px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px;">C:\Program Files (x86)\Steam\steamapps\common\STAGE TOUR</div>
 <div style="display: grid; grid-template-columns: 150px 1fr; row-gap: 4px;"><span class="dim">Found by</span><span>Steam's library list (app 4452700)</span><span class="dim">Song package</span><span>version 26101901, 128 songs</span><span class="dim">In the library</span><span>95 songs; the 32 tutorials and the calibration track are left out</span><span class="dim">Results kept in</span><span>hydra_stagetour.db, apart from Clone Hero's hydra.db</span></div>
 <div style="display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px;"><button class="gbtn">Choose another folder...</button><button class="btn" onClick="{{toggleFolder}}">Close</button></div>
@@ -251,17 +268,17 @@ class Component extends DCLogic {
     const stRows = songs.map(([title, artist, album, len]) => {
       const g = title === 'Golden Child';
       return { title, artist, album, len, bg: g ? sel : '', tstyle: g ? 'color: #f2c200;' : '',
-        best: g ? '[score]  [path]' : 'Not analyzed', bstyle: g ? 'color: #f2c200; font-size: 12.5px;' : 'color: #8a8a8a; font-size: 12.5px;' };
+        best: g ? '[score]  [path]' : 'Not analyzed', bstyle: (g ? 'color: #f2c200;' : 'color: #8a8a8a;') + ' font-size: 12.5px; white-space: pre;' };
     });
-    const isH = s.mode === 'hydra';
+    const isC = s.mode === 'ch';
     return {
-      isHydra: isH, isST: !isH,
-      hSeg: isH ? on : off, sSeg: isH ? off : on,
-      toHydra: () => this.setState({ mode: 'hydra', settings: false, folder: false }),
+      isCH: isC, isST: !isC,
+      chSeg: isC ? on : off, stSeg: isC ? off : on,
+      toCH: () => this.setState({ mode: 'ch', settings: false, folder: false }),
       toST: () => this.setState({ mode: 'st', settings: false, folder: false }),
       toggleSettings: () => this.setState({ settings: !s.settings, folder: false }),
       toggleFolder: () => this.setState({ folder: !s.folder, settings: false }),
-      showHSettings: s.settings && isH, showSSettings: s.settings && !isH, showFolder: s.folder && !isH,
+      showCHSettings: s.settings && isC, showSTSettings: s.settings && !isC, showFolder: s.folder && !isC,
       stPaths: s.tab === 'paths', stStars: s.tab === 'stars',
       tabP: s.tab === 'paths' ? 'background: #2f6fb0;' : 'background: #24466b;',
       tabS: s.tab === 'stars' ? 'background: #2f6fb0;' : 'background: #24466b;',
