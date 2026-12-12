@@ -14,6 +14,8 @@ Nine scouts read the code on 2026-12-11. Five each answered one question, and a 
 
 A second pass on 2026-12-11 sent three more scouts, each followed by a fresh checker. They covered exactly when Stage Power starts and ends on drums (the squeeze timing), drum rolls, and what Hydra's numbers can be checked against. The main session re-read the engine loop, the drain and release, the activation order and the high-score store itself. Their reports are in `findings\pass2.txt` in the work folder.
 
+A fourth pass on 2026-12-11 looked for anything else that changes a drum score. Four scouts each took one angle: every writer of the score, what chart loading does to the notes, player options and game modes, and note matching. A fifth pass then read the solo bonus and Judgements mode in full. A fresh checker tried to disprove every finding against the code, and the main session re-read the meter cap, the kick rule, the disco-flip test, the Judgements formula and the drum Stage Power factory itself.
+
 Each claim below names its method and its RVA (the method's address inside `GameAssembly.dll`), so it can be found in the dump. A claim marked **inferred** follows from code that was read but was not itself read line by line. A claim marked **unknown** was not settled.
 
 The game calls star power "Stage Power". Its code also calls the meter "Octane".
@@ -56,6 +58,8 @@ By default, pressing the button while Stage Power is on does nothing. Only a run
 
 **Draining.** While Stage Power is on, the meter loses one measure tick per measure tick played, so a full bar lasts 8 measures and half a bar lasts 4 (`StarPowerProvider.UpdateStarPower`, 0x4CAEE30). Completing a phrase while deployed still pays its 2 measures and pushes the end later (`UpdateStarPowerEnds`, 0x4CAE950). Stage Power ends when the meter drops below one tick. The meter is capped at its maximum, 100 units plus bonus units.
 
+**The cap throws the excess away, during Stage Power too.** `StarPowerProvider.AddTicks` (0x4CAC5E0) adds the ticks, then cuts the meter back to full bar + full bar ÷ 100 × bonus units. With no modifiers that is 15,360 measure ticks (8 measures). The divisor is the double 100.0, read from the game's binary. The cut comes before `UpdateStarPowerEnds`, so during Stage Power the end moves later only by what fits: no more than 8 measures of Stage Power are ever left. A phrase finished with more than 6 measures left wastes part of its 2 measures, and outside Stage Power a 5th banked phrase adds nothing. Waste needs 4 or more phrases between two fills taken. No chart has more than 4 phrases between two fills, so only a path that skips fills can waste meter.
+
 **What it does.** While deployed, the score multiplier is 2 × (streak multiplier + bonus tenths ÷ 10) + Stage Power bonus tenths ÷ 10 (`BaseHitLogic.UpdateMultiplier`, 0x3F5B050). With no run modifiers, the 1x to 4x streak multiplier becomes 2x to 8x. Notes hit during Stage Power also give three times as much crowd energy (health) (`HealthBar.GetHealthOnNoteHit`, 0x4C5E8F0).
 
 ### Exactly when Stage Power starts and ends on drums
@@ -93,7 +97,7 @@ The checker recomputed these numbers with the game's rounding.
 
 **Meter gained during Stage Power.** A phrase completes on the press that hits its last lane, at that press's time. Its 2 measures (3,840 ticks) are added at once and the end moves later at once (`StarPowerProvider.CompletePhraseHit` 0x4CAC9D0, `UpdateStarPowerEnds` 0x4CAE950). This happens after that press is scored. So a note never gets the Stage Power its own phrase just paid for. Drums get nothing else: they have no whammy and no sustains (`DrumFactory.CreateStarPowerProvider`, 0x4C9EA10).
 
-**Flams.** A press that matches only a note's flam lane is a flam hit. It neither scores nor activates (`DrumsHitLogic.HitNote`, the flam branch).
+**Flams.** A flam is a single-pad note (a kick may sit beside it) with the Expert flam flag. The first press on its pad is an ordinary hit. A second press on the same pad is a flam hit: it scores nothing, changes no streak, phrase or solo count, does not activate and is not an overhit (`DrumsHitLogic.HitNote`, the flam branch). Leaving out the second press costs nothing: when the window passes with only the flam left, `MissNote` clears it with no miss and no streak break. One catch: until the flam is pressed or its window closes, the next press on that pad goes to the flam. 64 flam notes in 4 charts have another note on the same pad less than 140 ms later, where an early press for that note can be taken by the flam.
 
 **Tempo changes.** The end is fixed in measure ticks. A tempo change during Stage Power moves the end's time, not its tick (**inferred**). Time signatures other than 4/4 can shift the end by a tick or two when it is rounded through quarter ticks (`UpdateStarPowerEnds`). No worked example was done.
 
@@ -184,6 +188,16 @@ So HOPOs and taps are written in the chart, not worked out from note spacing as 
 
 Three animation lists follow, then four difficulties. Each note is a time difference, a lanes byte and a dynamics byte. The lanes byte holds kick 1, snare 2, the yellow, blue and green pads 4, 8 and 16, and the yellow, blue and green cymbals 32, 64 and 128. The dynamics byte holds an accent bit and a ghost bit per colour. A last list sets flags on Expert notes: kick only on Expert+, kick only off Expert+, and flam.
 
+**What loading does to the drum notes** (`DrumTrack.Create`, 0x4C9F020), in this order:
+1. **Kicks.** Expert and Expert+ read the same Expert notes. A kick flagged "Expert+ only" is removed on Expert. A kick flagged "not on Expert+" would be removed on Expert+, but no chart uses that flag. A note left with no lanes is dropped. Easy to Hard have no flags and keep every kick. 35 of the 128 charts have Expert+ kicks: Expert loses 3,413 kicks in them, and 2,770 notes disappear because the kick was their only lane. The most is 776, in `shadowstrike_thefieryseasandicywinds`. So Expert and Expert+ have different base scores, star thresholds and phrase hit totals.
+2. **Disco flips** (section 3).
+3. **Four-lane folding.** In four-lane drums each cymbal is folded onto its pad: lanes = (lanes & 0x1F) | ((lanes >> 3) & 0xFC). A pad and the same colour's cymbal at the same time become one lane, worth one press less. Phrase and solo hit totals are counted before the fold, so a phrase holding such a chord could never pay out in four-lane drums. In the whole library this happens once: `zztop_sharpdressedman`, Hard, at 225,926,685 µs, outside any phrase or solo. Expert and Expert+ have none.
+4. **Flams and the activation lane** are then worked out from the final lanes.
+
+The flags list reaches only the Expert notes, so flams exist only on Expert and Expert+: 1,186 flam notes in 77 charts. Beginner is exactly the Easy notes, with no other filter (`InstrumentTrack.get_Item`, 0x24B8940). No chart has two drum notes at the same time, a note with no lanes, or a note before time 0, so loading never merges or drops notes for those reasons.
+
+**What ends the song.** The game ends a run when the song player's time reaches the audio's length plus a fixed offset (`GameplayManager` 0x4BB4A60 sets the end time; `GameplayManager.Update` 0x4BC1A10 calls `FinishSong`). It does not use the chart header's end time. That matters for one chart: `sylosis_thenewflesh` has 261 Expert notes after its header end of 175,480,857 µs. They are all playable, because its manifest song length is 246,153 ms and its last note is at 242,500,021 µs.
+
 **Gamepad** tracks (`GamePadTrack.LoadFromDat`, 0x4C5C400) hold two phrase lists, then four difficulties of time difference, lanes byte and sustain length.
 
 The **vocals**, **venue** and **lip sync** layouts were not decoded (unknown).
@@ -220,7 +234,13 @@ Each difficulty finds its own activation note, so a lower difficulty can land a 
 
 **What the player sees.** The highway draws a fill's lane bar and the special activation gem only while Stage Power is off and the meter holds half a bar (`StarPowerProvider.get_CanActivate` 0x4CB04C0, read by `ActivationEngineVisualController.HighwayUpdate` 0x4A9B630 and `FourLaneDrumsEngineNoteController.UpdateRenderedNotes` 0x4A9EDE0). The HUD's drum controller calls the same test (`HudEngineStatsController<DrumNoteGroup>`) for its "ready" message. So a fill appears the moment the meter gets there, even partway through the fill.
 
-**Skipping a fill.** If the activation note passes unhit while Stage Power could deploy, the engine hits the activation lane for the player without deploying (`DrumsHitLogic.MissNote`, 0x4CA2310). This applies in normal play, not in practice. The free hit happens at the moment the note counts as missed (70 ms + 1 µs after its time), and only while Stage Power is off. The first pass found that free hit is graded Okay, but it scores, adds to the streak and counts toward any phrase exactly like a real hit. When the meter is not ready, the activation note is an ordinary note.
+**Skipping a fill.** If the activation note passes unhit while Stage Power could deploy, the engine hits the activation lane for the player without deploying (`DrumsHitLogic.MissNote`, 0x4CA2310). The free hit happens at the moment the note counts as missed (70 ms + 1 µs after its time), and only while Stage Power is off. When the meter is not ready, the activation note is an ordinary note.
+
+How the free hit works, read this pass: `MissNote` copies the note's activation lane, clears the note's activation mark, then calls `DrumsHitLogic.HitNote` (vtable slot 27, through the thunk at 0x5690) with that one lane, at the engine's current time. So it is an ordinary one-lane press: the streak rises by 1, it scores 50 × the multiplier, and it counts toward the phrase and the solo. It is graded Okay, or Perfect inside a drum roll. It cannot deploy, because the mark was cleared first. It covers only the activation lane: if other lanes of the activation chord are still unhit, the same `MissNote` call then misses them and breaks the streak. On Expert, 342 of the 1,330 activation notes are chords with two or more non-kick lanes, so a player skipping one of those still hits the other lanes.
+
+It happens only in the normal game mode (`EngineConfig.GameMode` 0) and outside Practice. In Judgements mode and in Practice, drums have no Stage Power at all (`DrumFactory.CreateStarPowerProvider` 0x4C9EA10 returns null when the game type is Practice or the mode is Judgements), so there is no fill and no free hit.
+
+**Disco flips.** A disco flip is a span of the chart where snare and yellow swap. Loading rewrites every note inside one (start ≤ time < end): a snare with no yellow becomes a yellow cymbal; a yellow with no snare becomes a snare; a note with both turns its yellow pad into a yellow cymbal and keeps the snare. The flip runs only when the track's `Legacy` flag equals "the instrument is Pro Drums". No code writes `Legacy`, so it is always false and flips apply only in four-lane drums (**inferred**: no writer was found in the decompile, and data was not checked). The flip runs before the activation lane is chosen. It never changes a lane count in any chart, but in four-lane drums it moves the activation lane of the same note on 16 Expert fills in 4 charts (`blackeyedpeas_pumpit` 8, `duranduran_rio` 6, `culturewars_bittersweet` 1, `kardi_notbutdisco` 1). 16 of the 128 charts have flips.
 
 **Other instruments** have no chart fills. Guitar, bass and gamepad deploy by button or tilt, and vocals use their power windows (section 1).
 
@@ -241,6 +261,8 @@ Each difficulty finds its own activation note, so a lower difficulty can land a 
 
 HOPO, tap, cymbal, accent and ghost notes are worth no extra. The timing grade (Perfect to Okay) does not change the points either.
 
+**Nothing else adds to the score.** A player's score is `EngineStats.CommittedScore` (+0x10) plus `PendingScore` (+0x14), both int32 (`EngineStats.get_Score`, 0x4C69130). On drums only two methods add to it: the per-press hit through `BaseHitLogic<DrumNoteGroup>.AddPremultipliedScore` (0x3F51000), and the solo payout `FinishSolo` (0x3F51CA0). The others that write it only restore a saved copy or reset Practice. There is no end-of-song, full-combo, accuracy or star bonus, and nothing scales the score by song speed or difficulty. In a band, the band score is the plain sum of the players' scores (`Band.Update`), with no unison bonus, band multiplier or shared Stage Power.
+
 **Streak and multiplier.** The multiplier is 1 + streak ÷ 10 (integer division), capped at 4 (`BaseHitLogic.UpdateMultiplier`, 0x3F5B050). So it is 1x for streaks 0–9, 2x for 10–19, 3x for 20–29 and 4x from 30. The streak rises before the note is scored, so the 10th note already pays 2x. On guitar, bass and gamepad each note or chord adds 1 to the streak. On drums each pad press adds 1, so a two-lane chord adds 2 (`BaseHitLogic.IncreaseStreak`, 0x3F53F60). Bass uses the same numbers as guitar; there is no 6x bass multiplier.
 
 The streak breaks on a miss, a guitar overstrum or a drum overhit. Overstrums and overhits before the first note or after the last are ignored. So is a drum press on a lane of an active drum roll (section 5). In a tour the streak carries over from one song to the next (`TourStats.FinalStreak`).
@@ -254,7 +276,16 @@ Three timing rules apply to sustains (`UpdateSustains` 0x3FDC520, `IsPastBurstPo
 
 Whammy does not change sustain points.
 
-**Solos.** Each hit in a solo adds 100 points, paid when the solo ends, with no multiplier (`SoloPhrase.AddHit` 0x4C99510, `BaseHitLogic.FinishSolo` 0x3F82E30). On drums that is 100 per pad press. Solo points are left out of the star count.
+**Solos.** Each hit in a solo adds 100 points, paid once at the end, with no multiplier (`SoloPhrase.AddHit` 0x4C99510; `BaseHitLogic.FinishSolo`, 0x3F51CA0 for drums and 0x3F82E30 for guitar). Solo points are left out of the star count. On drums, read in full this pass:
+- **Which notes.** The solo spans come from the chart (the drum track's second phrase list). A note is in a solo when start ≤ note time < end (`CommonTrackOps.IsInPhrase<SoloPhrase>`, 0x17858E0).
+- **What pays.** Every lane press that hits a note in the solo adds 100, kicks included, so a chord pays once per lane. A flam's second press adds nothing. The free hit on a skipped fill would count as a press, but no fill overlaps a solo in any chart.
+- **What does not cost.** A miss only adds to the solo's miss count (`SoloPhrase.AddMiss`, 0x4C99590), so a missed lane just doesn't earn its 100. Overhits never touch the solo: `SoloPhrase.AddOverhit` and `GetPercentage` have no caller in the game. There is no percentage threshold or rating. The timing grade and Stage Power don't matter either.
+- **When it pays.** At the moment the solo's last note is hit or missed, not at the solo's end time (`TryFinishSolo`, 0x3F5A550, pays when the next note is not in the same solo or the note is the chart's last). The bonus is added straight to the score and to `SoloBonuses`. A solo left open when the song stops early, by quitting or failing, is never paid; song end does not flush it.
+- **Where it shows.** The results score includes it. "Score while Stage Power was off" leaves it out, because only the per-hit path adds to that figure. No on-screen text was found that names the bonus.
+
+Drum solos are rare. Only 2 of the 128 charts have one, each a single solo: `andosan_identify` holds 169 Expert lane presses, so at most 16,900 points, and `knower_overtimelive` holds 25, so at most 2,500. Expert+ gives the same numbers. In `andosan_identify` two Stage Power phrases sit inside the solo; their notes earn the doubled note points, but the 100 per press stays flat.
+
+Worked example (`knower_overtimelive`, Expert): the solo has 25 single-lane notes. A player hits 23, misses 2 and overhits twice inside it. The solo pays 23 × 100 = 2,300, added when the 25th note is resolved, whatever the multiplier was. The misses and overhits take nothing off it. Stars ignore the 2,300.
 
 **Stars.** The star count is a number from 0 to 6 with fractions (`BaseHitLogic.PostHitLogic`, 0x3F8E7D0). It compares the score minus solo points against six thresholds. Each threshold is the chart's base score × 0.5, 1, 1.75, 2.5, 3.4 or 4.2, rounded up (`SetStarThresholds`, 0x3F99BE0). The base score is worked out the same way for each instrument (`TrackExtensions.CalculateBaseScore`, guitar 0x1265480, drums 0x4C4C930):
 - **Guitar and bass:** 50 per gem, plus each sustain's length in quarter notes × 25, rounded up.
@@ -263,7 +294,7 @@ Whammy does not change sustain points.
 
 **Vocals** score sung time instead of notes: 400 points per second sung, times the multiplier at that moment. Each phrase hit adds 1 to the streak, so the vocal multiplier steps up every phrase (`TrackExtensions.CalculatePendingScore` 0x4C4CA40, `VocalsFactory.CreateEngineConfig`).
 
-**Judgement score.** A separate score out of 1,000,000 weights each hit by its grade. It does not change the main score (`BaseHitLogic.GetJudgementsScore`, 0x3F52C80).
+**Judgement score.** A separate score out of 1,000,000 weights each hit by its grade. In the normal game mode it does not change the main score (`BaseHitLogic.GetJudgementsScore`, 0x3F52C80). In Judgements mode it replaces it (section 6).
 
 **A worked example** (defaults, guitar, no modifiers). Nine single notes at 1x score 450. The 10th note reaches streak 10 and pays 50 × 2 = 100, for 550 in all. A two-note chord at 2x scores 200. If both its lanes are held for one quarter note, the sustain adds 2 lanes × 25 × 2 = 100. Deploy Stage Power at 2x and the multiplier becomes 4, so the next single note pays 200.
 
@@ -337,6 +368,54 @@ Rolls are rare. 9 of the 128 songs have one: 8 real songs and a tutorial, with 1
 
 **Calibration.** A hit is judged at the time stamped on the input. The player's input offset only delays when inputs are processed and when notes count as missed (`Engine.Update`, drums 0x1C49730). The stamp itself is not shifted by the calibration. It is the input system's time, measured from the song's input clock and scaled by song speed (`PlayerController.TranslateTimestamp`, 0x4BF1340). Which clock that input clock is set from was not traced (unknown).
 
+## 6. Player options and game modes
+
+Everything above is the normal game mode with no options changed. These are the choices a player can make outside a tour, and what each does to a drum score. The enums are `GameplayType` (Quickplay 0, Practice 1, Campaign 2, Karaoke 3, at `EngineConfig` +0x4B) and `GameplayMode` (Standard 0, Judgements 1, at +0x4C).
+
+### Judgements mode
+
+The main menu's Judgements entry starts Quickplay with the mode set to Judgements (`MainMenu.SetGameplayTypeToJudgements`, 0x4B69540, writes type 0 and mode 1). The button's English text is in the game's asset bundles, which were not unpacked; the code holds only the key `Enum.Mode.Judgements`.
+
+**The score.** Each drum lane is graded by how far the press was from the note: Perfect within 30 ms, Great within 45 ms, Good within 60 ms, Okay for the rest of the 70 ms window. A hit lane earns 5 for Perfect, 4 for Great, 3 for Good and 2 for Okay. A missed lane earns 0. The score is
+
+score = (int)(1,000,000 × earned ÷ (5 × lanes in the chart))
+
+worked in 32-bit floats (`BaseHitLogic<DrumNoteGroup>.GetJudgementsScore` 0x3F52C80, `HitNote` 0x3F53170 adds (grade + 1) × lanes, `DrumsHitLogic.GetNoteCounts` 0x4CA1650 counts the lanes). The lane count is the chart after the kick rule for the chosen difficulty and the four-lane fold, kicks included. So a perfect run is exactly 1,000,000, and the score climbs from 0 as the song plays. Streak, multiplier, solos and sustains play no part.
+
+**What changes the grade.** A press on a drum roll lane is graded Perfect. An overhit takes no points, but the next hit is forced to Okay whatever its timing, which costs up to 3 of that lane's 5. A flam's second press is not counted at all.
+
+**No Stage Power.** Drums get no Stage Power provider in this mode (`DrumFactory.CreateStarPowerProvider` 0x4C9EA10 returns null), so there are no phrases to earn, no fills and no free hit. The engine still adds up the normal 50-per-press score in the background, but the results screen, the highway HUD (`HighwayHudData.get_ActiveScore`) and the best-score store use the judgement score. The game keeps separate Judgements bests and leaderboards.
+
+**Accuracy and letter.** Accuracy is the score ÷ the best score possible on the lanes played so far, so at the end of a full song it is score ÷ 1,000,000. The letter grade (`LetterGradeHelper.FromJudgementsAccuracy`) is D below 0.75, then C 0.75, B 0.82, B+ 0.86, A 0.90, A+ 0.94, S 0.97, S+ 0.99 and Perfect at 1.0. Which accuracy value the results screen passes in was not confirmed.
+
+**Health** is graded too: each hit gains by its grade and each miss loses a fixed amount, from a table per difficulty. Beginner and Easy lose 10 per miss and gain 11, 14, 17 and 20 for Okay to Perfect. The other three rows are 12/6/9/12/15, 14/4/6/8/10 and 15/2/3/4/5 (miss loss, then Okay to Perfect gains), but which row is Medium, Hard or Expert was not readable from the decompile.
+
+Worked example: a chart with 10 lanes has a maximum of 50. A run with 7 Perfect, 1 Great, 1 Okay and 1 miss earns 35 + 4 + 2 + 0 = 41, so the score is 1,000,000 × 41 ÷ 50 = 820,000 and the letter is B.
+
+### Practice
+
+Drums get no Stage Power and no health bar in Practice (`CreateStarPowerProvider` 0x4C9EA10, `CreateHealthBar` 0x4C9E8A0), so a Practice run can't fail and has no fills.
+
+### No Kicks
+
+The only quickplay modifier offered to drums is No Kicks (`NoteModifierSets.GetModifiers` maps both drum instruments to one list holding only `NoKicks`, 16384). The modifier button shows only when the setting "Enable modifiers" is on; otherwise the game clears the profile's modifiers. With No Kicks on, loading drops kick-only notes and strips the kick from chords, so the score and the base score both fall.
+
+### Song speed
+
+Song speed changes no points. It only widens the window above 100% (section 5). A run at any speed other than 100% goes to a separate Modified leaderboard, and the local best-score file ignores speed (see "What Hydra's numbers can be checked against").
+
+### Failing and No Fail
+
+In the normal mode the health bar holds 300 and starts at 150 (`HealthBar..ctor` 0x4C5FE70). On Expert and Expert+ a hit gains 5, or 15 during Stage Power. A miss loses 12, and an overhit loses 10 (`GetHealthOnNoteHit` 0x4C5E8F0, `GetHealthOnNoteMiss` 0x4C5EA00, `GetHealthOnOverhit` 0x4C5EAE0). Easier difficulties gain more and lose less. When every player in the party reaches 0, the band fails (`GameplayManager.CheckBandFailed`, 0x4BB6990). The game stops tracking the run for the server, then shows the fail page, which ends the song early. A failed run is skipped when best scores are written. With the No Fail setting on, the song plays on after the fail, but the run is still not sent to the server. A path that hits every note never fails, so this changes no path.
+
+### Display-only options
+
+Lefty Flip and Colour Shuffle change only how the highway is drawn. No engine code reads them.
+
+### Calibration
+
+The engine's input offset (section 5, "Calibration") is the player's input calibration, stored per input device in whole milliseconds (`PlayerExtensions.GetInputCalibrationMilliseconds`, 0x4B0CAE0). The separate audio and video calibration settings move the audio start and the picture. Neither enters the time stamp a press is judged at (`SongPlayer.TranslateInputTimestamp`, 0x48FCB20).
+
 ## How Hydra will get the songs
 
 The user decided on 2026-12-11, in session 279f1780: "the way we would implement this is to detect the user's install and use their files". Hydra ships no Stage Tour data, no key assets and no copy of `AssetLoading.dll`. It finds the user's own install and reads from it.
@@ -349,9 +428,9 @@ From that folder Hydra reads three files: `StageTour_Data/StreamingAssets/songs.
 
 Hydra checks its Clone Hero numbers against real runs. For Stage Tour, these are the sources, best first:
 
-1. **The results screen after a real run.** The game's result record holds the score, and also the score earned while Stage Power was off, stars, accuracy, full combo, activations, overhits, time in Stage Power and per-colour note counts (`PlayerResultStats`). Whether the screen shows the "score while Stage Power was off" figure was not checked.
-2. **The local high-score file.** After every run the results screen updates `leveling/progression.bin` in the save folder, `AppData/LocalLow/RedOctane Games/Stage Tour/release/save` (`ProgressionTracker.UpdateSongStats`, 0x4B12D80). For each song, instrument, difficulty and modifier set it keeps the best score, its accuracy, the best accuracy, stars and full combo (`BestQuickplayStats`). It keeps only the best run. Its byte layout was not parsed.
-3. **Leaderboards.** Each row holds the score, accuracy, Perfect/Great/Good/Okay/Missed counts, stars and modifiers.
+1. **The results screen after a real run.** The game's result record holds the score, and also the score earned while Stage Power was off, stars, accuracy, full combo, activations, overhits, time in Stage Power and per-colour note counts (`PlayerResultStats`). Whether the screen shows the "score while Stage Power was off" figure was not checked. For the player at this PC the score is the engine's own: `PlayerResultStats..ctor` (0x4C6EC50) copies it from the engine, and the server's final stats are applied only to other players in an online band (`Results.<ApplyFinalResultStats>d__25.MoveNext` 0x4B3CD40 checks for a `NetworkPlayer` first). The server's end-of-run reply is only logged (`GameplayManager.<EndPerformanceServer>d__254.MoveNext`, 0x4BD7870).
+2. **The local high-score file.** After every run the results screen updates `leveling/progression.bin` in the save folder, `AppData/LocalLow/RedOctane Games/Stage Tour/release/save` (`ProgressionTracker.UpdateSongStats`, 0x4B12D80). For each song, instrument, difficulty and modifier set it keeps the best score, its accuracy, the best accuracy, stars and full combo (`BestQuickplayStats`). It keeps only the best run. Song speed is not part of that key, so a faster or slower run can replace a 100% best (`BestSongStats.Update`, 0x4B00100). Its byte layout was not parsed.
+3. **Leaderboards.** Each row holds the score, accuracy, Perfect/Great/Good/Okay/Missed counts, stars and modifiers. The game asks for one of four boards: Score, ModifiedScore, Judgement and ModifiedJudgement (`RebirthApiManager.ELeaderboardMode`). A run at any speed other than 100% goes to a Modified board (`MusicLibrary.Leaderboard.GetLeaderboardMode`, 0x4B46E30). Whether run modifiers also count as Modified, and whether the server re-scores the inputs it was sent, is not in the game's code.
 
 **A run without Stage Power is easy on drums.** Let each fill's activation note pass. The engine then hits it for you without deploying (section 3).
 
@@ -373,14 +452,22 @@ Hydra checks its Clone Hero numbers against real runs. For Stage Tour, these are
 - **Overstrums and overhits.** They also kill a live Stage Power phrase, except a drum press on a roll lane.
 - **Squeezes.** Stage Power ends on a whole measure tick, half a tick before the end's exact time. Each lane of a drum chord is its own press, so a chord can be part inside and part outside Stage Power, depending on which pad is hit first.
 - **Run modifiers.** In tour mode they change many of these numbers. A pathing tool should start with no modifiers.
+- **Expert and Expert+.** They are different charts in 35 songs, because Expert drops the Expert+ kicks.
+- **Four-lane and Pro Drums.** Disco flips apply only in four-lane drums, so the activation pad can differ between the two.
+- **Meter cap.** Meter past 8 measures is thrown away, during Stage Power too.
+- **Song end.** The song ends on the audio's length, not the chart's end time.
+- **Solos.** Drum solos pay 100 per lane press at the solo's last note, never multiplied, and only 2 charts have one.
 
 ## Still open
 
 - **Gamepad phrases and chords.** How phrase completion counts on gamepad, and how a gamepad chord is matched.
 - **Vocal windows.** Which window size goes with which vocal difficulty.
 - **Input clock.** Which clock the song's input clock is set from (`SongPlayer.SetRelativeInputTime`, 0x48FC610).
-- **The free hit.** The call that grades and scores a skipped activation note was not identified in the second pass, so "graded Okay, scores like a real hit" rests on the first pass alone.
-- **Server score.** Whether the results screen shows the game's own score or the score the server sends back.
+- **The free hit's lane.** The call is now identified (section 3), but which register carries the lane into it was read only by the first pass.
+- **Server leaderboards.** Whether the server re-scores the inputs it is sent, and whether run modifiers also count as "Modified".
+- **Failed runs.** Whether a failed run is written to the local best-score file.
+- **Disco flips in Pro Drums.** That flips never apply in Pro Drums rests on no code writing the track's `Legacy` flag; the chart data was not checked for it.
+- **Judgements details.** The menu and HUD wording, which accuracy the results screen grades, and which health row goes with Medium, Hard and Expert.
 - **High-score file layout.** The byte layout of `progression.bin`.
 - **AutoStagePower.** What the AutoStagePower modifier does on drums.
 - **Unread layouts.** The vocals, venue and lip sync track layouts.
