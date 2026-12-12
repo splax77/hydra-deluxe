@@ -383,6 +383,12 @@ target_include_directories(hydra_stagetour PUBLIC src)
 target_link_libraries(hydra_stagetour PUBLIC hydra_platform)
 target_link_libraries(hydra_stagetour PRIVATE hydra_warnings)
 
+# ---- hydra_stcheck: reads every song of the user's own Stage Tour install ---
+# through the game's DLL, on a machine with the game installed. Its usage and
+# what it checks are in tools/stcheck.cpp's header.
+add_executable(hydra_stcheck tools/stcheck.cpp)
+target_link_libraries(hydra_stcheck PRIVATE hydra_stagetour hydra_warnings)
+
 # ---- hydra_core: the chart model, Song, scoring and replay ----------------
 add_library(hydra_core STATIC
     src/core/timing.cpp
