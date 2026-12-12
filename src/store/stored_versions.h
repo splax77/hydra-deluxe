@@ -85,7 +85,7 @@ public:
     StoreResults() = default;
 
     // Stage Tour's results for one install: the game's package version, its
-    // compiled chart version and Steam's build id for the install. A game
+    // compiled chart version and the install's build id. A game
     // update changes the build id, and may change the other two. The caller
     // passes each number from its owner (stagetour::kPackageVersion,
     // parse/stagetour_chart.h kChartVersion, stagetour::InstallSearch::build_id).

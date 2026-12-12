@@ -31,10 +31,12 @@ namespace {
 // set_steam_folder_for_test's folder; empty = the user's own Steam folder.
 std::string g_steam_folder_for_test;
 
-// The Stage Tour install, searched for now.
-stagetour::InstallSearch search_stage_tour_install() {
-    if (!g_steam_folder_for_test.empty()) return stagetour::find_install(g_steam_folder_for_test);
-    return stagetour::find_user_install();
+// The Stage Tour install, searched for now in `chosen_folder`, the settings'
+// stage_tour_folder (empty = Steam's own install).
+stagetour::InstallSearch search_stage_tour_install(const std::string& chosen_folder) {
+    if (chosen_folder.empty() && !g_steam_folder_for_test.empty())
+        return stagetour::find_install(g_steam_folder_for_test);
+    return stagetour::find_user_install(chosen_folder);
 }
 
 // `mode` becomes the open mode (app::set_game_mode), then its settings plus
@@ -63,10 +65,9 @@ StartupSettings load_startup_settings(app::GameMode mode) {
 // and the search's reason stays in `install` (AppState::stage_tour_install).
 StartupSettings load_startup_settings() {
     const app::GameMode mode = saved_game_mode();
-    stagetour::InstallSearch install;
-    if (mode == app::GameMode::StageTour) install = search_stage_tour_install();
     StartupSettings start = load_startup_settings(mode);
-    start.install = std::move(install);
+    if (mode == app::GameMode::StageTour)
+        start.install = search_stage_tour_install(start.settings.stage_tour_folder);
     return start;
 }
 
@@ -133,15 +134,26 @@ bool AppState::store_open_shown() const {
 }
 
 void AppState::wait_store_open() {
-    if (!store_open_job) return;
-    store_open_job->wait();
-    collect_store_open();
+    // A failed Stage Tour open starts Clone Hero's (collect_store_open), so
+    // the loop waits for that one too.
+    while (store_open_job) {
+        store_open_job->wait();
+        collect_store_open();
+    }
 }
 
 void AppState::collect_store_open() {
     if (!store_open_job || !store_open_job->finished()) return;
     const std::unique_ptr<StoreOpenJob> job = std::move(store_open_job);
     if (!job->ok()) {
+        // The mode is saved before its store opens, so a Stage Tour store
+        // that closed Hydra would close it on every start. It goes back to
+        // Clone Hero instead, which the switch remembers.
+        if (game_mode_ == app::GameMode::StageTour) {
+            stage_tour_open_error_ = job->failure();
+            begin_mode_switch(app::GameMode::CloneHero, std::nullopt);
+            return;
+        }
         store_open_error_ = job->failure();
         return;
     }
@@ -633,9 +645,49 @@ bool AppState::set_game_mode(app::GameMode mode) {
         return false;
     }
     // A switch to Stage Tour goes through with no install found: the mode
-    // then holds no store (stage_tour_without_install).
-    stagetour::InstallSearch install;
-    if (mode == app::GameMode::StageTour) install = search_stage_tour_install();
+    // then holds no store (stage_tour_without_install). Its install is
+    // searched once its own settings are read (finish_mode_switch).
+    begin_mode_switch(mode, std::nullopt);
+    return true;
+}
+
+bool AppState::may_reopen_stage_tour() {
+    if (game_mode_ != app::GameMode::StageTour) return false;
+    if (!can_switch_mode()) {
+        if (batch_running()) set_status(kBatchRunningStatus);
+        return false;
+    }
+    return true;
+}
+
+bool AppState::choose_stage_tour_folder(const std::string& folder_utf8) {
+    if (!may_reopen_stage_tour()) return false;
+    settings.stage_tour_folder = folder_utf8;
+    commit_settings();
+    stagetour::InstallSearch search = search_stage_tour_install(settings.stage_tour_folder);
+    const bool found = search.found();
+    use_stage_tour_install(std::move(search));
+    return found;
+}
+
+void AppState::search_stage_tour_install_again() {
+    if (!may_reopen_stage_tour()) return;
+    use_stage_tour_install(search_stage_tour_install(settings.stage_tour_folder));
+}
+
+void AppState::use_stage_tour_install(stagetour::InstallSearch search) {
+    const bool already_open = search.found() && store != nullptr &&
+                              same_folder(search.folder, stage_tour_install_.folder) &&
+                              search.build_id == stage_tour_install_.build_id;
+    if (already_open) {
+        stage_tour_install_ = std::move(search);
+        return;
+    }
+    begin_mode_switch(app::GameMode::StageTour, std::move(search));
+}
+
+void AppState::begin_mode_switch(app::GameMode mode,
+                                 std::optional<stagetour::InstallSearch> install) {
     // An edit not saved yet lands in the old mode's own file.
     flush_settings();
     // The open song closes, and nothing more is asked of the old store: the
@@ -659,7 +711,6 @@ bool AppState::set_game_mode(app::GameMode mode) {
     pending_mode_ = mode;
     pending_install_ = std::move(install);
     finish_mode_switch();
-    return true;
 }
 
 bool AppState::store_in_use() const {
@@ -698,8 +749,6 @@ void AppState::finish_mode_switch() {
     library_ui.sort_synced = false;
 
     game_mode_ = mode;
-    if (mode == app::GameMode::StageTour) stage_tour_install_ = std::move(pending_install_);
-    pending_install_ = {};
     remember_game_mode(mode);
     StartupSettings start = load_startup_settings(mode);
     settings = std::move(start.settings);
@@ -707,6 +756,10 @@ void AppState::finish_mode_switch() {
     settings_unsaved_ = false;
     settings_error = std::move(start.settings_error);
     rules_error = std::move(start.rules_error);
+    if (mode == app::GameMode::StageTour)
+        stage_tour_install_ = pending_install_ ? std::move(*pending_install_)
+                                               : search_stage_tour_install(settings.stage_tour_folder);
+    pending_install_.reset();
     start_store_open();
 }
 
