@@ -14,6 +14,7 @@
 #ifndef HYDRA_RENDER_HIGHWAY_DRAW_H
 #define HYDRA_RENDER_HIGHWAY_DRAW_H
 
+#include <cstdint>
 #include <vector>
 
 #include <DirectXMath.h>
@@ -58,6 +59,13 @@ enum class LightKind { Global, GemOffset, Unlit };
 
 enum class DepthMode { Less, Always };
 
+// Which flam look a draw paints on its gem's top: none, the tom's or the
+// cymbal's. Each look is measured on its own model, so a look only fits the
+// mesh it names. The values are the object shader's gFlam
+// (assets/preview/shaders/object.hlsl), which branches on them; the renderer
+// passes them through unchanged.
+enum class FlamLook : uint32_t { None = 0, Tom = 1, Cymbal = 2 };
+
 // Onyx's ObjectStretch: the unit mesh scaled and moved to fill the box lo..hi
 // (a Flat keeps Y scale 1 since its box is flat).
 struct DrawCommand {
@@ -68,10 +76,10 @@ struct DrawCommand {
     float alpha = 1.0f;
     LightKind light = LightKind::Global;
     DepthMode depth = DepthMode::Less;
-    // Draw the flam look on the tom model's coloured top. The object shader
+    // The flam look painted on the gem's top. The object shader
     // (assets/preview/shaders/object.hlsl, gFlam) paints it; draw_flam_mark
-    // decides which gems carry it.
-    bool flam_top = false;
+    // decides which gems carry which look.
+    FlamLook flam = FlamLook::None;
 };
 
 struct HighwayCamera {
@@ -136,9 +144,9 @@ LightConfig light_for(const PreviewConfig& cfg, const DrawCommand& cmd);
 // `gem` before that command goes into the frame, and adds nothing else.
 using FlamMarkHook = void (*)(const TrackGem& g, bool struck, DrawCommand& gem);
 
-// The Preview's flam mark: an unstruck flam tom gets DrawCommand::flam_top.
-// The look's region is cut to the tom model, so a flam cymbal draws as a
-// plain cymbal, and a struck flam shows the flat hit colour alone.
+// The Preview's flam mark: an unstruck flam gem gets the flam look of the
+// model it is drawn with (DrawCommand::flam), and a struck flam shows the flat
+// hit colour alone.
 void draw_flam_mark(const TrackGem& g, bool struck, DrawCommand& gem);
 
 // One frame's draw list in Onyx's order: floor spans, railings (cut where

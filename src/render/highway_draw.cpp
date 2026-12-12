@@ -233,9 +233,15 @@ Color blend(const Color& a, const Color& b) {
 }  // namespace
 
 void draw_flam_mark(const TrackGem&, bool struck, DrawCommand& gem) {
-    // The shader's flam region is measured on drum-tom.obj, so only the tom
-    // model can carry it; a cymbal flam has no look of its own yet.
-    gem.flam_top = !struck && gem.mesh == MeshId::Tom;
+    // Each look's region is measured on its own model (drum-tom.obj,
+    // drum-cymbal.obj), so the look follows the mesh the gem is drawn with.
+    if (struck) {
+        gem.flam = FlamLook::None;
+        return;
+    }
+    gem.flam = gem.mesh == MeshId::Tom      ? FlamLook::Tom
+               : gem.mesh == MeshId::Cymbal ? FlamLook::Cymbal
+                                            : FlamLook::None;
 }
 
 std::vector<DrawCommand> build_highway_draws(const TrackState& state, const PreviewConfig& cfg,

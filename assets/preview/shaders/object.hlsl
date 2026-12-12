@@ -4,8 +4,9 @@
 // kept on purpose: output alpha = result.a * alpha (so lit texels exceed 1 and
 // the ONE/ONE alpha blend saturates), and colorOverlay premultiplies c1 without
 // un-premultiplying. Matrices are row-major (DirectXMath row vectors).
-// Hydra's one addition is the Stage Tour flam look (flamLook), painted only
-// when gFlam is set; every other draw runs Onyx's code unchanged.
+// Hydra's one addition is the Stage Tour flam look (flamLook on a tom,
+// cymbalFlamLook on a cymbal), painted only when gFlam names one; every other
+// draw runs Onyx's code unchanged.
 
 cbuffer PerFrame : register(b0) {
     row_major float4x4 gView;
@@ -28,7 +29,7 @@ cbuffer PerObject : register(b1) {
     float4 gSpecularColor;  // Onyx hard-codes (0.5, 0.5, 0.5, 1) (type 1)
     float gShininess;       // Onyx: 32
     float gAlpha;
-    uint gFlam;          // 1 = paint the flam look (DrawCommand::flam_top)
+    uint gFlam;          // DrawCommand::flam's FlamLook (src/render/highway_draw.h)
     float _pad3;
 };
 
@@ -104,6 +105,43 @@ float4 flamLook(float4 diffuse, float3 p, float3 n) {
     return float4(c, diffuse.a);
 }
 
+// The cymbal flam look the user approved: the 'cflam' shader body in
+// docs/mockups/flam/flam-look-cymbal.html on the stage-tour-plan branch,
+// drawn on drum-cymbal.obj and cymbal-yellow.png. Every number below is that
+// approved look's, in drum-cymbal.obj's own coordinates. The region runs past
+// the texture's coloured disc into its white ring; the approved picture shows
+// it so.
+//
+// r is the distance from the cymbal's centre with each axis divided by the
+// model's own half-extent, so r = 1 is the model's outer rim: 0.505644 in x
+// (drum-cymbal.obj line 16) and 0.308412 in z (line 8). The approved look's.
+static const float kCymbalHalfX = 0.505644;
+static const float kCymbalHalfZ = 0.308412;
+// The top: r below 0.70, with a normal whose y is above 0.15 keeping the
+// sides and underside out. The approved look's.
+static const float kCymbalFlamR = 0.70;
+static const float kCymbalTopNormalY = 0.15;
+// Inside the top, the lane colour times 0.45. The approved look's.
+static const float kCymbalFlamDarken = 0.45;
+// The white of the outer ring and the inner ring, 0.92 grey. The approved
+// look's.
+static const float kCymbalFlamWhite = 0.92;
+// Each ring's width in r, 0.05: the outer ring is r above 0.70 - 0.05, the
+// inner ring r between 0.39 - 0.05 and 0.39. The approved look's.
+static const float kCymbalFlamLine = 0.05;
+static const float kCymbalFlamInnerR = 0.39;
+
+float4 cymbalFlamLook(float4 diffuse, float3 p, float3 n) {
+    float r = length(float2(p.x / kCymbalHalfX, p.z / kCymbalHalfZ));
+    bool top = n.y > kCymbalTopNormalY && r < kCymbalFlamR;
+    if (!top) return diffuse;
+    float3 c = diffuse.rgb * kCymbalFlamDarken;
+    if (r > kCymbalFlamR - kCymbalFlamLine) c = float3(kCymbalFlamWhite, kCymbalFlamWhite, kCymbalFlamWhite);
+    if (r < kCymbalFlamInnerR && r > kCymbalFlamInnerR - kCymbalFlamLine)
+        c = float3(kCymbalFlamWhite, kCymbalFlamWhite, kCymbalFlamWhite);
+    return float4(c, diffuse.a);
+}
+
 float4 colorOverlay(float4 c1, float4 c2) {
     return float4(c1.rgb * c1.a * (1.0 - c2.a) + c2.rgb * c2.a,
                   c1.a * (1.0 - c2.a) + c2.a);
@@ -124,7 +162,9 @@ float4 getDiffuse(float2 uv) {
 
 float4 PSMain(PSIn i) : SV_Target {
     float4 diffuseSource = getDiffuse(i.uv);
+    // gFlam is a FlamLook (src/render/highway_draw.h): 1 the tom's, 2 the cymbal's.
     if (gFlam == 1) diffuseSource = flamLook(diffuseSource, i.objPos, i.objNormal);
+    else if (gFlam == 2) diffuseSource = cymbalFlamLook(diffuseSource, i.objPos, i.objNormal);
     float4 specularSource = gSpecularColor;
 
     // ambient

@@ -6,7 +6,7 @@
     {"target": "hydra_precheck_lib", "why": "the derive-once precheck's code and the single-owner scan's engine, linked to hydra_core"},
     {"target": "hydra_precheck", "why": "the precheck exe, over hydra_precheck_lib"},
     {"target": "hydra_compare_db", "why": "it reads Hydra's own store"},
-    {"target": "hydra_stcheck", "why": "the Stage Tour install check: it finds the user's install and decrypts every song through hydra_stagetour, the code Hydra itself reads the install with"},
+    {"target": "hydra_stcheck", "why": "the Stage Tour install check: it finds the user's install and decrypts every song through hydra_stagetour, the code Hydra itself reads the install with, and splits its flam counts by the songs the game lists through hydra_app's stage_tour_library_entries, the one owner of the Hidden flag"},
     {"target": "hydra_tests", "why": "the test runner: it tests Hydra's code, and compiles tools/hydra_mcp/win_process.cpp to read the live pipe"}
   ]
 }
