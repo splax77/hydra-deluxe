@@ -486,7 +486,7 @@ void render_batch_strip(AppState& app) {
     ImGui::BeginChild("##striptext", ImVec2(text_w, 0.0f), ImGuiChildFlags_AutoResizeY);
     ImGui::PopStyleColor();
     if (s.preparing) {
-        ImGui::TextUnformatted(app::kBatchPreparingText);
+        ImGui::TextUnformatted(app::batch_preparing_text(app::game_rules(app.game_mode())).c_str());
     } else {
         std::string line = batch_strip_progress(stopping, s.paused, s.completed, s.total);
         if (!s.current_title.empty() && !s.paused) {
