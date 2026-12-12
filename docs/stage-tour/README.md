@@ -33,7 +33,7 @@ Because the meter counts measures, odd time signatures change how many beats a b
 | 6/8 | 3 | 24 | 6 |
 | 7/8 | 3.5 | 28 | 7 |
 
-The conversion is `TimeSig.GetQuarterTicksPerMeasure` (0x4C4C5F0): (4.0 / 2^denominatorExponent) × numerator × resolution. A time-signature change that lands mid-measure is rounded up to the next whole measure in this counting (`Chart.LoadSyncTrack_Compiled`, 0x4C39530). 19 of the 128 songs change time signature.
+The conversion is `TimeSig.GetQuarterTicksPerMeasure` (0x4C4C5F0): (4.0 / 2^denominatorExponent) × numerator × resolution. A time-signature change that lands mid-measure is rounded up to the next whole measure in this counting (`Chart.LoadSyncTrack_Compiled`, 0x4C39530). No chart has one: 21 of the 128 songs change time signature, 117 times in all, and every change lands on a measure boundary (a scan of the chart data on 2026-12-12). So in practice the meter counts the same measures as Clone Hero's.
 
 **Earning meter.** A phrase is a chart span from a start time to an end time. A note belongs to it when start ≤ note time < end (`CommonTrackOps.IsInPhrase`, 0x17857D0). A phrase pays out only when every one of its notes is hit. One miss switches the phrase off for good (`PowerPhrase.AddHit` 0x4C83910, `Disable` 0x4C83990). A completed phrase adds 2 measures (25 units) to the meter, plus any bonus units from run modifiers (`StarPowerProvider.CompletePhraseHit`, 0x4CAC9D0).
 
@@ -164,7 +164,7 @@ The chart data is a compiled chart, magic `STct`, version 26110701 (`Chart.LoadC
 9. Four-lane gamepad.
 10. Five-lane gamepad.
 
-All times in the file are microseconds, stored as differences from the previous event in unsigned LEB128, the common 7-bits-per-byte variable-length integer (`CompiledReader.Read7BitEncodedInt`, 0x4C575E0). Ticks are worked out at load time from the tempo map. Tick to time truncates toward zero (`Tempo.QuarterTickOffsetToMicroseconds`, 0x4C4C190). Time to tick rounds half to even (`Tempo.MicrosecondsToQuarterTickOffset`, 0x4C4C090). This is the reverse of Clone Hero, whose charts store ticks.
+Note and phrase times are microseconds, stored as differences from the previous event in unsigned LEB128, the common 7-bits-per-byte variable-length integer (`CompiledReader.Read7BitEncodedInt`, 0x4C575E0). The sync track is the exception: its tempo and time-signature positions are ticks at the chart's resolution, and each tempo's value is microseconds per quarter note. "Gaslighter" has tempo entries at ticks 0, 1,920, 5,760 and 7,680, and signature changes at 92,160 (48 measures of 4/4) and 93,120 (one 2/4 measure later). This was read from the chart data on 2026-12-12; the loader's code was not reread for it. Note ticks are worked out at load time from the tempo map. Tick to time truncates toward zero (`Tempo.QuarterTickOffsetToMicroseconds`, 0x4C4C190). Time to tick rounds half to even (`Tempo.MicrosecondsToQuarterTickOffset`, 0x4C4C090). This is the reverse of Clone Hero, whose charts store ticks.
 
 Every instrument track stores four difficulties in the order Easy, Medium, Hard, Expert. Beginner plays the Easy notes and Expert+ plays the Expert notes; Expert+ differs only in which kicks are kept (`InstrumentTrack.get_Item`, 0x24B8940).
 
@@ -228,7 +228,7 @@ Two tools in the work folder, `C:\Users\Patrick\Downloads\StageTour-decomp\tools
 
 Each difficulty finds its own activation note, so a lower difficulty can land a fill on a different note. If no usable note falls inside a fill, that difficulty has no activation for it.
 
-**What it takes to activate.** Hitting the activation lane deploys Stage Power when the meter holds at least half a bar and Stage Power is not already on. There is no rule about time since the meter filled or since the last activation. The window is the normal drum window, and no run modifier can veto it (`DrumsHitLogic.HitNote`, 0x4CA1CB0). The meter check runs before that same note's own phrase credit. So if the activation note also completes a phrase, that phrase's 25 units do not count toward this activation. A phrase completed one note earlier does count.
+**What it takes to activate.** Hitting the activation lane deploys Stage Power when the meter holds at least half a bar and Stage Power is not already on. There is no rule about time since the meter filled or since the last activation. The window is the normal drum window, and no run modifier can veto it (`DrumsHitLogic.HitNote`, 0x4CA1CB0). The meter check runs before that same note's own phrase credit. So if the activation note also completes a phrase, that phrase's 25 units do not count toward this activation. A phrase completed one note earlier does count. No chart reaches this case: on every difficulty no activation note is the last note of a Stage Power phrase (a scan of the chart data on 2026-12-12; on Expert only 8 of the 1,330 activation notes sit inside a phrase at all).
 
 **No fill deadline.** Stage Tour has nothing like Clone Hero's fill spawn deadline. No code compares a fill with the time the meter reached half a bar, the fill's start or the last activation. The only test is the live one above, made at the press. A third pass on 2026-12-11 searched every reader and writer of the note's activation mark: the load step, `DrumsHitLogic.HitNote`, `DrumsHitLogic.MissNote` and two highway drawing functions.
 
