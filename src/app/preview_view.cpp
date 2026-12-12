@@ -456,6 +456,7 @@ PreviewScene apply_preview_overlay(PreviewScene scene, const Song& song, const P
     // fresh base holds.
     scene.activations.clear();
     scene.ghost_fills.clear();
+    scene.ghost_fill_spans.clear();
     scene.ghost_windows.clear();
     scene.trailing_bank_ticks.clear();
     scene.trailing_skipped_fill_ticks.clear();
@@ -558,17 +559,22 @@ PreviewScene apply_preview_overlay(PreviewScene scene, const Song& song, const P
 
     // The ghost path's fills: for each of its activations, the fill it stands
     // on, named by fill_on_chord as the drawn path's Taken fill is. It sets
-    // no fill state, so the drawn path's strips are untouched. Its windows
-    // are the sp_window() of the same activation build the drawn path gets.
+    // no fill state, so the drawn path's strips are untouched. Each one's
+    // window is drawn with the ghost's own meter, read as the drawn path's
+    // Taken fill reads its own: sp_ready_tick over the arrivals that
+    // activation spends. Its windows are the sp_window() of the same
+    // activation build the drawn path gets.
     if (ghost_path != nullptr) {
         size_t next_fill = 0;
         const ActivationWalk ghost_acts = ghost_path->walk_activations();
         for (size_t k = 0; k < ghost_acts.size(); ++k) {
-            if (const std::optional<size_t> i =
-                    fill_on_chord(scene.fills, ghost_acts[k].timecode.ticks(), next_fill))
+            const PreviewActivation ga = preview_activation(*ghost_path, k);
+            if (const std::optional<size_t> i = fill_on_chord(scene.fills, ga.tick, next_fill)) {
                 scene.ghost_fills.push_back(*i);
-            if (const std::optional<std::pair<double, double>> w =
-                    preview_activation(*ghost_path, k).sp_window())
+                scene.ghost_fill_spans.push_back(
+                    fill_span(song, *chords.at(*i), hydra::sp_ready_tick(ga.bank_rise_ticks)));
+            }
+            if (const std::optional<std::pair<double, double>> w = ga.sp_window())
                 scene.ghost_windows.push_back(*w);
         }
     }

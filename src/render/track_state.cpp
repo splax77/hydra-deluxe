@@ -46,6 +46,7 @@ TrackGem gem_of(const PreviewNote& n, bool pro) {
         g.kick = true;  // 2x kicks are plain kicks (Onyx has no 2x visual)
     }
     g.velocity = n.ghost ? Velocity::Ghost : n.accent ? Velocity::Accent : Velocity::Normal;
+    g.flam = n.flam;
     return g;
 }
 
@@ -239,9 +240,9 @@ void TrackState::set_overlay_intervals(const PreviewScene& scene) {
         }
     }
     // The ghost path's fills are its own: the drawn path's states do not
-    // hide them.
-    for (size_t i : scene.ghost_fills)
-        fill_ghost_.push_back(span_interval(scene, scene.fills[i].span));
+    // hide them, and each draws the window the ghost's own meter gives it
+    // (PreviewScene::ghost_fill_spans).
+    for (const PreviewSpan& s : scene.ghost_fill_spans) fill_ghost_.push_back(span_interval(scene, s));
     for (const PreviewActivation& a : scene.activations) {
         // The tinted floor and the lit railings: the activation's sp_window,
         // which SpRunSweep asks app::sp_running_in about.

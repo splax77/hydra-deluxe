@@ -59,6 +59,9 @@ struct TrackGem {
     Pad pad = Pad::Red;    // meaningless when kick
     bool cymbal = false;   // pro-drums cymbal (never for Red or kick)
     Velocity velocity = Velocity::Normal;
+    // A Stage Tour flam gem (app::PreviewNote::flam). build_highway_draws
+    // hands each one to its flam hook (FlamMarkHook in highway_draw.h).
+    bool flam = false;
 };
 
 struct TrackInstant {
@@ -299,8 +302,9 @@ private:
 // no timing throws std::invalid_argument. Active SP
 // windows end exactly at the window's end (Activation::window_end_tick). Offered fills drive `fill` and taken
 // ones `fill_taken`; hidden fills produce no intervals at all, since the game
-// would never have shown them. The scene's ghost_fills drive `fill_ghost`,
-// whatever their state. The activated fill's lane comes from the activation
+// would never have shown them. The ghost path's fills drive `fill_ghost` over
+// the windows the scene gives them (ghost_fill_spans), whatever their state.
+// The activated fill's lane comes from the activation
 // at the fill's end note.
 TrackState build_track_state(const app::PreviewScene& scene, const TrackStateOptions& opts);
 

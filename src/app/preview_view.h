@@ -292,6 +292,12 @@ struct PreviewScene {
     // `fills` in chart order. apply_preview_overlay names them by the rule
     // that names the drawn path's Taken fill. Empty with no ghost path.
     std::vector<size_t> ghost_fills;
+    // Overlay: the window each of `ghost_fills` draws for the ghost path, one
+    // per entry and in the same order. It is the window that fill draws when
+    // the ghost is the drawn path: drawn_fill_start_tick (preview_view.cpp)
+    // read with the ghost's own meter. The highway draws the ghost's fills
+    // from here. Empty with no ghost path.
+    std::vector<PreviewSpan> ghost_fill_spans;
     // Overlay: the ghost path's Star Power windows, {start ms, end ms}, in
     // order. Each is the sp_window() of the PreviewActivation the overlay
     // builds for one of the ghost's activations, the same build the drawn
@@ -577,8 +583,8 @@ double sp_meter_bars_at(const SpMeterCurve& curve, double ms);
 // the beat lines without a length.
 //
 // `ghost_path` (may be null) is a second path drawn faintly beside the first:
-// it fills ghost_fills and ghost_windows and nothing else. Without one, both
-// stay empty.
+// it fills ghost_fills, ghost_fill_spans and ghost_windows and nothing else.
+// Without one, all three stay empty.
 //
 // `fill_rule` is the game version the path was analysed under (the 1.0 fills
 // setting, through fill_rule_for in search/graph.h). The running score's
@@ -607,7 +613,8 @@ PreviewScene build_preview_scene(const Song& song, const Path* path,
 //
 // The overlay owns the rest: activations, every fill's state and its span
 // drawn again with the path's meter (drawn_fill_start_tick in
-// preview_view.cpp), ghost_fills, ghost_windows, score and sp_meter. Those
+// preview_view.cpp), ghost_fills, ghost_fill_spans, ghost_windows, score and
+// sp_meter. Those
 // read the path, the ghost path, the SP cap or the rules. The SP meter is
 // overlay even without a path: its ceiling is the record's cap and its drain
 // is the path's activations.

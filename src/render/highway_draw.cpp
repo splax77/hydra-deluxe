@@ -232,8 +232,10 @@ Color blend(const Color& a, const Color& b) {
 
 }  // namespace
 
+void draw_flam_mark(const TrackGem&, const DrawCommand&, std::vector<DrawCommand>&) {}
+
 std::vector<DrawCommand> build_highway_draws(const TrackState& state, const PreviewConfig& cfg,
-                                             double now_s, double speed) {
+                                             double now_s, double speed, FlamMarkHook flam_mark) {
     std::vector<DrawCommand> out;
     const PreviewConfig::Track& T = cfg.track;
     const double far_t = far_time(cfg, now_s, speed);
@@ -462,6 +464,7 @@ std::vector<DrawCommand> build_highway_draws(const TrackState& state, const Prev
             c.light = LightKind::GemOffset;
             c.depth = DepthMode::Less;
             out.push_back(c);
+            if (g.flam) flam_mark(g, c, out);
         }
     }
     return out;
