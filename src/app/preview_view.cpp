@@ -717,6 +717,11 @@ PreviewScoreBox build_score_box(const PreviewScene& scene, double now_ms, double
 }
 
 PreviewDrainBox build_drain_box(const PreviewScene& scene, double now_ms, double length_ms) {
+    return build_drain_box(scene, now_ms, length_ms, game_mode());
+}
+
+PreviewDrainBox build_drain_box(const PreviewScene& scene, double now_ms, double length_ms,
+                                GameMode game) {
     PreviewDrainBox box;
     if (!scene.has_sp_gauge()) return box;
     box.shown = true;
@@ -737,15 +742,16 @@ PreviewDrainBox build_drain_box(const PreviewScene& scene, double now_ms, double
     // (PreviewActivation::sp_window). A record with no SP end cannot say, so
     // it reads idle. The score box asks the same helper.
     const PreviewActivation* running = running_activation(scene, now);
+    const std::string drain = power_short(game) + " drain";
 
     if (running != nullptr) {
         box.active = true;
-        box.header = "SP drain";
+        box.header = drain;
         // sp_running_at is true only inside sp_window(), so it is set here.
         std::snprintf(buf, sizeof buf, "empties in %.1f s",
                       (running->sp_window()->second - now) / 1000.0);
     } else {
-        box.header = "SP drain (if activated)";
+        box.header = drain + " (if activated)";
         // The cap at the bar time in force here, so it jumps exactly when the
         // rate line does rather than blending in the sections ahead.
         std::snprintf(buf, sizeof buf, "full meter %.1f s",
