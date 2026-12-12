@@ -22,6 +22,7 @@
 #include "doctest.h"
 
 #include "bytes_util.h"
+#include "flac_cut_short.h"  // flac_cut_short, shared with the GUI tests
 
 #include "audio/decode.h"
 #include "audio/mixer.h"

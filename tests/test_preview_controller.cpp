@@ -1551,28 +1551,6 @@ std::string chart_with_extra_stem(const std::string& tag, const std::string& fil
     return notes;
 }
 
-// testdata's sine220.flac cut short, as tests/test_stream_mix.cpp cuts it:
-// its "fLaC" mark and metadata blocks whole, so its STREAMINFO still gives
-// the whole file's length, and then only the first half of its audio frames.
-// Each metadata block starts with a 4-byte header: a last-block bit and a
-// 7-bit type, then a 24-bit big-endian length (RFC 9639, section 8.1).
-std::vector<uint8_t> flac_cut_short() {
-    std::vector<uint8_t> b = testaudio::read_fixture("sine220.flac");
-    REQUIRE(b.size() > 4);
-    REQUIRE(std::string(b.begin(), b.begin() + 4) == "fLaC");
-    std::size_t at = 4;  // the first metadata block's header
-    for (bool last = false; !last;) {
-        REQUIRE(at + 4 <= b.size());
-        last = (b[at] & 0x80) != 0;
-        const std::size_t len = (std::size_t{b[at + 1]} << 16) | (std::size_t{b[at + 2]} << 8) |
-                                std::size_t{b[at + 3]};
-        at += 4 + len;
-    }
-    REQUIRE(at < b.size());  // audio frames follow the metadata
-    b.resize(at + (b.size() - at) / 2);
-    return b;
-}
-
 }  // namespace
 
 // A stem that will not open is skipped, and the Preview keeps its record: the
@@ -1617,7 +1595,7 @@ TEST_CASE("a stem that stops early is named once the song plays past its damage"
     PreviewController pc(nullptr, nullptr);
     DeviceSpy spy;
     pc.set_audio_device_factory(headless_device_factory(spy));
-    pc.open(entry_for(chart_with_extra_stem("prevctl_stopped_stem", "drums.flac", flac_cut_short())),
+    pc.open(entry_for(chart_with_extra_stem("prevctl_stopped_stem", "drums.flac", testaudio::flac_cut_short())),
             {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
     settle(pc);
     REQUIRE_FALSE(pc.has_error());

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -14,6 +15,7 @@
 #include "uitest_harness.h"
 
 #include "../chart_text.h"
+#include "../flac_cut_short.h"  // flac_cut_short
 #include "../testdata_dirs.h"  // root, testdata_root
 
 #include "app/display_format.h"  // clock_str
@@ -1739,36 +1741,20 @@ void test_preview_skipped_track(ImGuiTestContext* ctx) {
     check_key_bar_fits(ctx);
 }
 
-// testdata's sine220.flac cut short, as tests/test_stream_mix.cpp cuts it:
-// its "fLaC" mark and metadata blocks whole, so it still claims the whole
-// file's length, then only the first half of its audio frames. Each metadata
-// block starts with a 4-byte header: a last-block bit and a 7-bit type, then
-// a 24-bit big-endian length (RFC 9639, section 8.1). Empty when the fixture
-// is not laid out that way (the check already failed).
-std::vector<uint8_t> flac_cut_short(ImGuiTestContext* ctx) {
-    std::vector<uint8_t> b = hydra::read_file_bytes(corpus::testdata_root() + "\\audio\\sine220.flac");
-    IM_CHECK(b.size() > 4 && std::string(b.begin(), b.begin() + 4) == "fLaC");
-    if (ctx->IsError()) return {};
-    std::size_t at = 4;  // the first metadata block's header
-    for (bool last = false; !last;) {
-        IM_CHECK(at + 4 <= b.size());
-        if (ctx->IsError()) return {};
-        last = (b[at] & 0x80) != 0;
-        at += 4 + ((std::size_t{b[at + 1]} << 16) | (std::size_t{b[at + 2]} << 8) | std::size_t{b[at + 3]});
-    }
-    IM_CHECK(at < b.size());  // audio frames follow the metadata
-    if (ctx->IsError()) return {};
-    b.resize(at + (b.size() - at) / 2);
-    return b;
-}
-
 // A stem damaged part-way plays up to the damage and then goes silent. The
 // panel shows nothing about it until the song has played past the damage,
 // then names it under the highway, while the device line stays away.
 void test_preview_stopped_track(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
-    const std::vector<uint8_t> cut = flac_cut_short(ctx);
-    if (cut.empty()) return;
+    // The shared cut-short FLAC (tests/flac_cut_short.h); it throws when the
+    // fixture is not laid out as it expects, which fails this test.
+    std::vector<uint8_t> cut;
+    try {
+        cut = testaudio::flac_cut_short();
+    } catch (const std::exception& e) {
+        IM_ERRORF("%s", e.what());
+        return;
+    }
     auto log = std::make_shared<SourceLog>();
     hydra::ui::PreviewController* pc = open_preview_with_stem(ctx, "stopped_track", "drums.flac", cut, log);
     if (pc == nullptr) return;
