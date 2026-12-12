@@ -86,14 +86,18 @@ TEST_CASE("preview stagetour: a Stage Tour song ends at the manifest's length pl
     stchart::Chart c = snare_chart(40);
     c.end_us = 40 * kQuarter;
     const app::PreviewSong ps = read_song(c);
-    REQUIRE(ps.song.last_note_end_tick.has_value());
+    // The last note the Preview draws (app::last_note_ms); the Stage Tour
+    // reader leaves Song::last_note_end_tick unset.
+    const app::PreviewScene scene = app::build_preview_base(ps.song);
+    REQUIRE(app::last_drawn_note(scene) != nullptr);
+    const double last_note_ms = app::last_note_ms(scene);
 
     hydra::store::ChartTimingMeta meta;
     meta.length_ms = 8000.0;
     const std::optional<double> length = app::song_length_ms(meta, ps.song);
     REQUIRE(length.has_value());
     CHECK(*length == doctest::Approx(8000.0 + app::kStageTourEndDelayMs));
-    CHECK(*length < ps.song.timecode(*ps.song.last_note_end_tick).ms());
+    CHECK(*length < last_note_ms);
 
     // A manifest length past the last note is used the same way.
     meta.length_ms = 30000.0;

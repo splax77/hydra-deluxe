@@ -189,5 +189,8 @@ TEST_CASE("pb stagetour: a song the game does not list is refused by its id, and
     s.open_stage_tour_with(test_install(folder), "song_b", scratch_settings());
     testwait::poll_until_idle(s, "the Path Builder's Stage Tour open to finish");
     CHECK(s.chart() == nullptr);
-    CHECK(s.error().find("song_b") != std::string::npos);
+    // The window shows the sentence and its details line together
+    // (pb_window.cpp's warning_line); the id is in one of them.
+    REQUIRE_FALSE(s.error().empty());
+    CHECK((s.error() + s.error_detail()).find("song_b") != std::string::npos);
 }
