@@ -71,7 +71,7 @@ constexpr double kGeneratedFillDrawnMeasures = 0.5;
 // level before this fill (sp_ready_tick over the path's stored bar
 // arrivals); unset with no path, or for a fill the path never saw.
 //
-// A game with a fill deadline (GameRules::fill_deadline ByFillRule, Clone
+// A game with a fill deadline (has_early_fill in core/model.h, Clone
 // Hero) decides once whether a fill shows, so the meter does not move its
 // start. An authored fill, and a Clone Hero 1.0 generated fill, draw from
 // fill_start_tick: the start the chart or place_fills_ch10 gave it. A Clone
@@ -87,7 +87,7 @@ constexpr double kGeneratedFillDrawnMeasures = 0.5;
 int64_t drawn_fill_start_tick(const Song& song, const SongTimestamp& ts,
                               std::optional<int64_t> meter_ready_tick) {
     const int64_t chord = ts.timecode.ticks();
-    if (song.game_rules->fill_deadline == FillDeadline::None) {
+    if (!has_early_fill(*song.game_rules)) {
         const int64_t chart_start = fill_start_tick(chord, *ts.activation_length);
         return meter_ready_tick ? std::max(chart_start, *meter_ready_tick) : chart_start;
     }
