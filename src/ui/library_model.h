@@ -78,16 +78,27 @@ struct LibraryChart {
 };
 
 // What tells one library row from another, for a LibraryChart or a store
-// entry alike. Never the md5: the same chart can sit in two folders, and each
-// copy is its own row (audit finding 143). Which row is selected, a click's
-// copy and a batch's entries all compare this.
-inline const std::string& row_key(const LibraryChart& row) { return row.notespath; }
-inline const std::string& row_key(const store::ChartLibraryEntry& row) { return row.notespath; }
+// entry alike: its chart file. Never the md5 while there is a file: the same
+// chart can sit in two folders, and each copy is its own row (audit finding
+// 143). A Stage Tour song has no file of its own (app/stagetour_library.h
+// leaves the path empty), and the game lists each song once, so its key is
+// its song id. Which row is selected, a click's copy and a batch's entries all
+// compare this.
+inline const std::string& row_key(const std::string& notespath, const std::string& md5) {
+    return notespath.empty() ? md5 : notespath;
+}
+inline const std::string& row_key(const LibraryChart& row) { return row_key(row.notespath, row.md5); }
+inline const std::string& row_key(const store::ChartLibraryEntry& row) {
+    return row_key(row.notespath, row.md5);
+}
 
 // One scanned chart as the table shows it.
 struct LibraryRow {
     LibraryChart entry;
     std::string title, artist, album, charter;  // colour tags removed: what the table draws
+    // The length the scan read with the names (store::ChartTimingMeta), or
+    // none. Stage Tour's list shows it under the title (length_line).
+    std::optional<double> stated_length_ms;
     app::SearchableRow searchable;        // folded stored text, for matching
     // What each column before Best path sorts on, by column index: the
     // column's shown text (library_cell_text), folded. The Library sorts on
@@ -132,6 +143,22 @@ std::string best_path_label(store::RecordStatus status, const std::string& bestp
 // The text the table shows in column `column` (kColumnTitle...) of `row`:
 // what each cell draws, and what the column's width is measured from.
 std::string library_cell_text(const LibraryRow& row, int column);
+
+// The line under a Stage Tour row's title: the length the scan read, as
+// minutes and seconds (app::format_duration), such as "3:17". Empty when the
+// scan read none.
+std::string length_line(const LibraryRow& row);
+
+// The words after "Library" in the pane's heading. Clone Hero counts charts:
+// "97 charts", or "5 of 97 charts" while the search or a chip narrows the
+// table. Stage Tour counts the game's songs: "95 songs from Stage Tour", or
+// "5 of 95 songs from Stage Tour". `shown` is the rows on screen, `total`
+// every row.
+std::string library_heading_count(size_t shown, size_t total, bool stage_tour);
+
+// The search box's hint: what make_searchable folds for each row, less the
+// folder for Stage Tour, whose songs have none.
+const std::string& library_search_hint(bool stage_tour);
 
 // Rows the current query matches, by status. The chips show these; the
 // selected chip never changes them. Every row counts under exactly one status

@@ -36,6 +36,13 @@ HWND main_hwnd() {
 
 namespace detail {
 
+std::optional<std::string> pick_folder(AppState& app) {
+    bool dialog_failed = false;
+    std::optional<std::string> folder = browse_for_folder(main_hwnd(), &dialog_failed);
+    if (!folder && dialog_failed) app.set_problem("The folder picker could not be opened.");
+    return folder;
+}
+
 namespace {
 
 // The strips' colours. The done and problem backgrounds are the theme's
@@ -212,8 +219,7 @@ void render_folder_manager(AppState& app) {
     ImGui::PopStyleColor();
 
     if (ImGui::Button("Add folder...")) {
-        bool dialog_failed = false;
-        if (auto folder = browse_for_folder(main_hwnd(), &dialog_failed)) {
+        if (auto folder = pick_folder(app)) {
             bool already = false;
             for (const std::string& f : app.settings.chartfolders)
                 if (f == *folder) already = true;
@@ -225,8 +231,6 @@ void render_folder_manager(AppState& app) {
                 app.commit_settings();
                 app.library_ui.folders_changed = true;
             }
-        } else if (dialog_failed) {
-            app.set_problem("The folder picker could not be opened.");
         }
     }
     ImGui::SameLine();

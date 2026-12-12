@@ -56,10 +56,7 @@ ImVec4 best_path_color(store::RecordStatus status) {
     return kNewSongColor;
 }
 
-// "1 chart", "97 charts", "12,345 charts".
-std::string charts_text(size_t n) {
-    return counted(static_cast<int64_t>(n), "chart", "charts");
-}
+bool stage_tour_mode(const AppState& app) { return app.game_mode() == app::GameMode::StageTour; }
 
 void clear_search(AppState& app) {
     app.library_ui.search_buf[0] = '\0';
@@ -68,15 +65,12 @@ void clear_search(AppState& app) {
     app.set_search("");
 }
 
-// "Library   5 of 97 charts".
+// "Library", then library_heading_count's words.
 void render_heading(AppState& app) {
     ImGui::TextUnformatted("Library");
     ImGui::SameLine();
-    const size_t shown = app.library_shown_count();
-    const size_t total = app.library.rows().size();
     const std::string count =
-        shown == total ? charts_text(total)
-                       : group_thousands(static_cast<int64_t>(shown)) + " of " + charts_text(total);
+        library_heading_count(app.library_shown_count(), app.library.rows().size(), stage_tour_mode(app));
     ImGui::TextColored(kNewSongColor, "%s", count.c_str());
 }
 
@@ -198,9 +192,7 @@ void render_search_box(AppState& app) {
         ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F))
         ImGui::SetKeyboardFocusHere();
 
-    // What make_searchable folds for each chart (app/library_query.h).
-    static const std::string search_hint =
-        app::html::search_hint({"song", "artist", "album", "charter", "folder"});
+    const std::string& search_hint = library_search_hint(stage_tour_mode(app));
     // EscapeClearsAll: the first Escape empties the box, the next leaves it.
     bool edited = false;
     {
@@ -321,8 +313,14 @@ struct SecondLine {
 };
 
 // The line under a title: the row's folder, with the query's folder matches.
-SecondLine second_line(const app::LibraryQuery& q, const LibraryRow& row) {
+// A Stage Tour song has no folder, and its line is the song's length
+// (length_line), which no search matches.
+SecondLine second_line(const app::LibraryQuery& q, const LibraryRow& row, bool stage_tour) {
     SecondLine line;
+    if (stage_tour) {
+        line.text = length_line(row);
+        return line;
+    }
     line.text = library_cell_text(row, kColumnFolder);
     line.spans = app::match_spans(q, app::QueryField::Folder, line.text);
     return line;
@@ -384,26 +382,33 @@ void render_table(AppState& app, ImVec2 size) {
     update_column_widths(app);
     LibraryViewState::ColumnWidths& widths = app.library_ui.column_widths;
     const std::vector<ColumnSpec>& columns = widths.specs;
+    // Stage Tour's list is the mockup's three columns: Title with the length
+    // under it, Artist with the album under it, and Best path. Its table has
+    // its own id, so the column state hydra_ui.ini keeps for Clone Hero's
+    // table is never touched by it.
+    const bool stage_tour = stage_tour_mode(app);
+    const char* table_id = stage_tour ? "##stagetourtable" : "##librarytable";
     // A dragged column holds until the rows reload or the search changes.
     // Both counters only ever go up, so their sum moves whenever either does.
     const std::uint64_t reset_key = app.library.rows_version() + app.library.query_version();
-    widths.room = table_room("##librarytable", size.x, columns.size(), reset_key);
+    widths.room = table_room(table_id, size.x, columns.size(), reset_key);
     const ColumnLayout layout = place_columns(widths.measured, columns, widths.room);
-    if (!ImGui::BeginTable("##librarytable", kLibraryColumnCount, table_flags(), size,
-                           layout.inner_width))
+    if (!ImGui::BeginTable(table_id, kLibraryColumnCount, table_flags(), size, layout.inner_width))
         return;
 
     ImGui::TableSetupScrollFreeze(0, 1);  // the header row stays on screen
     // Each column's user ID is its LibrarySort value (sort_of), which the
     // sort spec hands back below.
     const auto user_id = [](int column) { return static_cast<ImGuiID>(sort_of(column)); };
+    // The columns Stage Tour leaves out: off, and out of the header's menu.
+    const ImGuiTableColumnFlags left_out = stage_tour ? ImGuiTableColumnFlags_Disabled : 0;
     setup_column(columns[kColumnTitle], layout, kColumnTitle,
                  ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_NoHide,
                  user_id(kColumnTitle));
     setup_column(columns[kColumnArtist], layout, kColumnArtist, 0, user_id(kColumnArtist));
-    setup_column(columns[kColumnAlbum], layout, kColumnAlbum, 0, user_id(kColumnAlbum));
-    setup_column(columns[kColumnCharter], layout, kColumnCharter, 0, user_id(kColumnCharter));
-    setup_column(columns[kColumnFolder], layout, kColumnFolder, 0, user_id(kColumnFolder));
+    setup_column(columns[kColumnAlbum], layout, kColumnAlbum, left_out, user_id(kColumnAlbum));
+    setup_column(columns[kColumnCharter], layout, kColumnCharter, left_out, user_id(kColumnCharter));
+    setup_column(columns[kColumnFolder], layout, kColumnFolder, left_out, user_id(kColumnFolder));
     // Highest score first on the first click.
     setup_column(columns[kColumnBestPath], layout, kColumnBestPath,
                  ImGuiTableColumnFlags_PreferSortDescending, user_id(kColumnBestPath));
@@ -418,8 +423,10 @@ void render_table(AppState& app, ImVec2 size) {
     // after this point, so a column saved hidden would win over the panel.
     // The panel's choice goes in once that frame is over, as the report
     // tables wait to push their sort (report_frame::table).
+    // Stage Tour's table has none of the three, so only Clone Hero's table
+    // takes the panel's choice and columns_for_panel stays that table's.
     const bool panel_open = app.details_open();
-    if (table_settled() && app.library_ui.columns_for_panel != panel_open) {
+    if (!stage_tour && table_settled() && app.library_ui.columns_for_panel != panel_open) {
         ImGui::TableSetColumnEnabled(kColumnAlbum, !panel_open);
         ImGui::TableSetColumnEnabled(kColumnCharter, !panel_open);
         ImGui::TableSetColumnEnabled(kColumnFolder, !panel_open);
@@ -447,10 +454,11 @@ void render_table(AppState& app, ImVec2 size) {
         (ImGui::TableGetColumnFlags(kColumnArtist) & ImGuiTableColumnFlags_IsEnabled) != 0;
     const bool searching_words = !q.terms.empty();
     // Which second lines this frame draws. The title's (second_line) is for
-    // any frame with a song open and the folder hidden, search or not; the
+    // any frame with a song open and the folder hidden, search or not, and
+    // for every Stage Tour frame, whose rows always carry their length; the
     // artist's (album_line) is for any frame where the album has no column of
     // its own but Artist is there to carry it.
-    const bool title_line = panel_open && !folder_shown;
+    const bool title_line = stage_tour || (panel_open && !folder_shown);
     const bool artist_line = !album_shown && artist_shown;
     // Every row gets the same height (the clipper needs that): two lines
     // while either second line is drawn.
@@ -461,7 +469,7 @@ void render_table(AppState& app, ImVec2 size) {
 
     const std::vector<size_t>& order = app.library_view_order();
     const std::vector<LibraryRow>& rows = app.library.rows();
-    const std::string selected_path = app.selected ? app.selected->notespath : std::string();
+    const std::string selected_path = app.selected ? row_key(*app.selected) : std::string();
 
     // A new selection asks the scroll owner (ui/list_scroll.h), once, how to
     // move the list to its row. Only a change of the selected song counts: a
@@ -539,7 +547,7 @@ void render_table(AppState& app, ImVec2 size) {
                                 app::match_spans(q, app::QueryField::Title, title),
                                 title_pos.x + title_text_w);
             if (title_line) {
-                const SecondLine line = second_line(q, row);
+                const SecondLine line = second_line(q, row, stage_tour);
                 draw_second_line(ImVec2(title_pos.x, title_pos.y + line_h + line_gap), line,
                                  title_pos.x + title_w);
             }
