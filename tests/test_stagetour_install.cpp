@@ -111,6 +111,22 @@ TEST_CASE("find_install returns the install folder in the library that holds the
     CHECK(result.reason.empty());
 }
 
+TEST_CASE("find_install reads the build id the app manifest gives") {
+    SteamTree tree("stagetour_install_build_id");
+    tree.write_library_list();
+    // A manifest laid out as Steam writes one: the build id sits among the
+    // app's other fields, after the install folder.
+    const std::string build_id = "27266962";
+    tree.write_manifest(tree.second_library, "\t\"installdir\"\t\t\"" + kInstallDirName + "\"\n"
+                                             "\t\"buildid\"\t\t\"" + build_id + "\"\n");
+    make_dir(join_folder(join_folder(steamapps(tree.second_library), "common"), kInstallDirName));
+
+    const InstallSearch result = find_install(tree.steam);
+    CAPTURE(result.reason);
+    REQUIRE(result.found());
+    CHECK(result.build_id == build_id);
+}
+
 TEST_CASE("find_install reports not found, naming the app manifest, when no library holds it") {
     SteamTree tree("stagetour_install_no_manifest");
     tree.write_library_list();
