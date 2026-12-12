@@ -63,10 +63,9 @@ TEST_CASE("stage tour window: the side is the game's fixed side whatever the gap
     // The gaps matter under Clone Hero: close and far neighbours give two
     // different sides there.
     REQUIRE(window_side_ms(kCloseGapMs, kCloseGapMs) != window_side_ms(kFarGapMs, kFarGapMs));
-    for (const auto& [before, after] : kGaps) {
-        CAPTURE(before.value_or(-1.0));
-        CAPTURE(after.value_or(-1.0));
-        CHECK(window_side_ms(before, after, kStageTourRules, own_speed) == fixed);
+    for (size_t g = 0; g < kGaps.size(); ++g) {
+        CAPTURE(g);
+        CHECK(window_side_ms(kGaps[g].first, kGaps[g].second, kStageTourRules, own_speed) == fixed);
     }
 }
 
@@ -77,14 +76,20 @@ TEST_CASE("stage tour window: song speed widens the side above the chart's own s
     SUBCASE("the game's fastest speed: the side times the speed ratio") {
         const double fastest = speed_ratio_at(kStageTourRules.max_speed_percent);
         REQUIRE(fastest > speed_ratio_at(kNormalSpeedPercent));
-        for (const auto& [before, after] : kGaps)
-            CHECK(window_side_ms(before, after, kStageTourRules, fastest) == doctest::Approx(fixed * fastest));
+        for (size_t g = 0; g < kGaps.size(); ++g) {
+            CAPTURE(g);
+            CHECK(window_side_ms(kGaps[g].first, kGaps[g].second, kStageTourRules, fastest) ==
+                  doctest::Approx(fixed * fastest));
+        }
     }
 
     SUBCASE("the game's slowest speed: the side is unchanged") {
         const double slowest = speed_ratio_at(kStageTourRules.min_speed_percent);
         REQUIRE(slowest < speed_ratio_at(kNormalSpeedPercent));
-        for (const auto& [before, after] : kGaps) CHECK(window_side_ms(before, after, kStageTourRules, slowest) == fixed);
+        for (size_t g = 0; g < kGaps.size(); ++g) {
+            CAPTURE(g);
+            CHECK(window_side_ms(kGaps[g].first, kGaps[g].second, kStageTourRules, slowest) == fixed);
+        }
     }
 }
 
@@ -113,9 +118,10 @@ TEST_CASE("stage tour window: Clone Hero's window has no speed term") {
         CAPTURE(percent);
         const double speed = speed_ratio_at(percent);
         REQUIRE(speed != speed_ratio_at(kNormalSpeedPercent));
-        for (const auto& [before, after] : kGaps) {
-            CAPTURE(before.value_or(-1.0));
-            CAPTURE(after.value_or(-1.0));
+        for (size_t g = 0; g < kGaps.size(); ++g) {
+            CAPTURE(g);
+            const std::optional<double> before = kGaps[g].first;
+            const std::optional<double> after = kGaps[g].second;
             CHECK(window_side_ms(before, after, kCloneHeroRules, speed) == window_side_ms(before, after));
         }
     }
