@@ -10,6 +10,7 @@
 #include "app/analysis.h"
 #include "app/config.h"    // Settings::profile
 #include "app/display_format.h"
+#include "app/path_view.h"      // power_name, power_short
 #include "app/user_messages.h"  // plain_error
 #include "core/error_kind.h"
 #include "core/model.h"
@@ -262,8 +263,8 @@ std::vector<Tile> path_tiles(const std::vector<ReportRow>& rows,
 }
 
 std::string nothing_under_settings(const std::string& chartmode, int cap,
-                                   const std::string& fills) {
-    return std::string(kNothingUnderSettings) + " (" + chartmode + ", SP cap " +
+                                   const std::string& fills, GameMode game) {
+    return std::string(kNothingUnderSettings) + " (" + chartmode + ", " + power_short(game) + " cap " +
            group_thousands(cap) + (fills.empty() ? "" : ", " + fills) +
            "). Analyze with these settings, or change them.";
 }
@@ -284,6 +285,7 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     // collect_rows refused a report with no run, so it is set here.
     const store::Profile& profile = options.run->profile;
     const FillDeadlineRule rule = fill_rule_for(profile.lens.legacy_fills);
+    const bool stage_tour = options.game == GameMode::StageTour;
     out.rows = static_cast<int64_t>(rows.size());
     // The page's coverage: every library chart is shown, can't be analyzed,
     // or has no result (the user's answer 5, 2026-10-15).
@@ -310,9 +312,12 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
             out.why_empty = kNoChartLibrary;
         } else {
             out.empty_reason = EmptyReason::NothingUnderSettings;
+            // Stage Tour has no fill rule to name (GameRules::fill_deadline).
             out.why_empty = nothing_under_settings(
                 profile.chartmode, profile.cap.exact,
-                std::string(fill_rule_name(rule, FillRuleNameStyle::Long)) + " fills");
+                stage_tour ? std::string()
+                           : std::string(fill_rule_name(rule, FillRuleNameStyle::Long)) + " fills",
+                options.game);
         }
         return out;
     }
@@ -326,9 +331,10 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
                             ? "every path"
                             : "top " + hydra::counted(options.max_paths, "path", "paths") +
                                   " per chart";
-    std::string cap_label = "SP cap " + bars_text(profile.cap.exact);
+    std::string cap_label = power_short(options.game) + " cap " + bars_text(profile.cap.exact);
     // The normal rule goes unsaid, so a 1.1 page reads as it always has.
-    if (rule != FillDeadlineRule::Ch11)
+    // Stage Tour has no fill rule (GameRules::fill_deadline), so names none.
+    if (!stage_tour && rule != FillDeadlineRule::Ch11)
         cap_label += std::string(" — ") + fill_rule_name(rule, FillRuleNameStyle::Long) + " fills";
     std::string subtitle =
         hydra::counted(out.songs, "chart", "charts") + " — " + shown + " — " + cap_label;
@@ -339,8 +345,9 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     std::string footer = "Generated from " + dbname +
                          ". Timing tiers measure how big each squeeze is, in steps "
                          "of " + timing_step_text() + " ms. The Paths "
-                         "tab's row labels measure how far a hit lands from the Star "
-                         "Power end, so the two can differ. 'Beyond' means past the " +
+                         "tab's row labels measure how far a hit lands from the " +
+                         power_name(options.game) +
+                         " end, so the two can differ. 'Beyond' means past the " +
                          beyond_edge_text() + " ms window.";
     out.subtitle = std::move(subtitle);
     out.footer = std::move(footer);

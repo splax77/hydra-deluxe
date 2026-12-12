@@ -1244,6 +1244,9 @@ std::string counted(int64_t n, const std::string& one, const std::string& many);
 // The verb a sentence puts after such a count: "has" at exactly 1, else "have".
 const char* has_have(int64_t n);
 
+// The other verb a sentence puts after a count: "is" at exactly 1, else "are".
+const char* is_are(int64_t n);
+
 // Every timing a window needs, wherever a screen or the copied path shows
 // it: one decimal, a space, the unit ("163.5 ms", D57 item 1; D265). The
 // caller decides the sign; the early fill passes

@@ -260,9 +260,12 @@ std::string path_limit_help_text(const AppState& app) {
 // The help beside "Safe paths". Stage Tour has no early fills and no Dynamic
 // Hit Window row, so its text leaves out the clauses that name them.
 std::string safe_paths_help_text(const AppState& app) {
+    // Stage Tour's hit window is one fixed size (GameRules::fixed_window_side_ms),
+    // and the safe test (has_short_row, search/engine.cpp) drops a squeeze
+    // whose row reads short against it. It has no early fill to drop.
     if (app.game_mode() == app::GameMode::StageTour)
-        return "Drop every path that holds a squeeze, even the best path. Separate from the "
-               "Path limit.";
+        return "Drop every path that holds a squeeze the game's fixed hit window can't fit, "
+               "even the best path. Separate from the Path limit.";
     return "Drop every path that holds a squeeze or early fill whose Dynamic Hit Window row "
            "reads short, even the best path. Separate from the Path limit.";
 }

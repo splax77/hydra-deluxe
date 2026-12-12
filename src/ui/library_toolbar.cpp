@@ -2,6 +2,7 @@
 
 #include "app/config.h"     // GameMode, database_file_name
 #include "app/dm_report.h"  // why_not_comparable, compare_tooltip
+#include "app/stagetour_library.h"  // scan_stage_tour_package, library_listed_line
 #include "app/user_messages.h"
 #include "core/model.h"
 #include "imgui.h"
@@ -18,6 +19,7 @@
 #include <cstdio>
 #include <exception>
 #include <string>
+#include <vector>
 
 namespace hydra::ui::detail {
 
@@ -111,6 +113,11 @@ void render_game_folder_window(AppState& app) {
         // song is decrypted. A package that cannot be read says why.
         static std::string counted_folder;
         static std::string package_songs;
+        // The songs the game hides, read from its manifest through the
+        // library scan's own reader, once per install folder. A manifest
+        // that cannot be read says why in the "In the library" row.
+        static std::vector<app::HiddenSong> hidden_songs;
+        static std::string hidden_error;
         if (counted_folder != install.folder) {
             counted_folder = install.folder;
             try {
@@ -120,12 +127,26 @@ void render_game_folder_window(AppState& app) {
             } catch (const std::exception& e) {
                 package_songs = app::plain_error_line(e);
             }
+            hidden_songs.clear();
+            hidden_error.clear();
+            try {
+                stagetour::SongSource source(install.folder, install.decrypt);
+                hidden_songs = app::scan_stage_tour_package(source.package(), source.keys(),
+                                                            source.decryptor(), install.build_id)
+                                   .hidden;
+            } catch (const std::exception& e) {
+                hidden_error = app::plain_error_line(e);
+            }
         }
-        const std::string found_by = "Steam's library list (app " + std::string(stagetour::kStageTourAppId) + ")";
+        const std::string found_by =
+            install.found_by == stagetour::InstallSource::ChosenFolder
+                ? std::string("The folder you chose")
+                : "Steam's library list (app " + std::string(stagetour::kStageTourAppId) + ")";
         const std::string package =
             "version " + std::to_string(stagetour::kPackageVersion) + ", " + package_songs;
         const std::string listed =
-            counted(static_cast<int64_t>(app.library.rows().size()), "song", "songs");
+            hidden_error.empty() ? app::library_listed_line(app.library.rows().size(), hidden_songs)
+                                 : hidden_error;
         const std::string kept_in = std::string(app::database_file_name(app::GameMode::StageTour)) +
                                     ", apart from Clone Hero's " +
                                     std::string(app::database_file_name(app::GameMode::CloneHero));

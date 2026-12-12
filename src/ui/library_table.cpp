@@ -108,6 +108,24 @@ std::vector<float> search_tip_meaning_heights(const std::vector<app::SearchTip>&
     return heights;
 }
 
+}  // namespace
+
+std::vector<app::SearchTip> shown_search_tips(app::GameMode game) {
+    std::vector<app::SearchTip> out;
+    for (const app::SearchTip& tip : app::search_tips()) {
+        // The query parser, not a spelling of the key, says which tip is the
+        // folder one.
+        bool folder_tip = false;
+        for (const app::QueryTerm& term : app::parse_library_query(tip.example).terms)
+            folder_tip = folder_tip || term.field == app::QueryField::Folder;
+        if (game == app::GameMode::StageTour && folder_tip) continue;
+        out.push_back(tip);
+    }
+    return out;
+}
+
+namespace {
+
 // The "Search tips" link after the line under the search box, and the popup
 // it opens: each of app::search_tips() on its own row, then
 // search_tips_note(). The popup starts at `line_left` under the link and is
@@ -135,7 +153,7 @@ void render_search_tips(float line_left, float pane_w) {
     ImGui::SetNextWindowPos(ImVec2(line_left, ImGui::GetItemRectMax().y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(pane_w, 0.0f), ImGuiCond_Always);
     if (ImGui::BeginPopup(kPopup)) {
-        const std::vector<app::SearchTip>& tips = app::search_tips();
+        const std::vector<app::SearchTip> tips = shown_search_tips(app::game_mode());
         if (begin_small_table(
                 "##searchtipstable", ImGuiTableFlags_None, search_tips_column_specs(), tips.size(),
                 [&](size_t r, size_t c) { return search_tip_cell(tips[r], c); },
