@@ -383,6 +383,7 @@ add_library(hydra_core STATIC
     src/core/rules.cpp
     src/core/squeeze_rating.cpp
     src/core/stars.cpp
+    src/core/game_rules.cpp
     src/core/replay.cpp
     src/core/audio_sniff.cpp
     src/core/app_version.cpp

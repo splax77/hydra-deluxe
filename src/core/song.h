@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/game_rules.h"
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/timing.h"
@@ -129,6 +130,11 @@ public:
     explicit Song(int64_t resolution);
 
     int64_t tick_resolution() const { return tick_resolution_; }
+
+    // The game this song was read under: one of the two tables in
+    // core/game_rules.h, never a copy. The reader sets it; a song no reader
+    // has set is Clone Hero's.
+    const GameRules* game_rules = &kCloneHeroRules;
 
     // Tick-keyed meter (ticks per measure) and tempo (BPM) maps, filled during
     // parsing. std::map keeps them sorted, which the timing indexes rely on.
