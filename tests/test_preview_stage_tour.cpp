@@ -18,6 +18,7 @@
 #include "core/game_rules.h"
 #include "core/model.h"
 #include "core/rules.h"
+#include "core/stars.h"
 #include "load_util.h"  // kTestFillRule
 #include "parse/chart_reading.h"
 #include "parse/stagetour_chart.h"
@@ -218,4 +219,41 @@ TEST_CASE("Stage Tour Preview: a flam note's gem carries the flam flag, its kick
     // A flam index past the chart's chords is refused, not dropped.
     CHECK_THROWS_AS(app::build_preview_base(chart.song, std::nullopt, {chart.song.sequence.size()}),
                     std::out_of_range);
+}
+
+namespace {
+
+// Whether two StarCutoffs hold the same star count and the same numbers for
+// every star the game has.
+void check_same_cutoffs(const StarCutoffs& got, const StarCutoffs& want) {
+    CHECK(got.star_count == want.star_count);
+    CHECK(got.chart_base_score == want.chart_base_score);
+    CHECK(got.solo_bonus == want.solo_bonus);
+    for (int i = 0; i < want.star_count; ++i) {
+        CAPTURE(i);
+        CHECK(got.cutoffs[i] == want.cutoffs[i]);
+        CHECK(got.with_solo[i] == want.with_solo[i]);
+    }
+}
+
+}  // namespace
+
+TEST_CASE("Stage Tour Preview: the score's star cutoffs are the song's game's, not Clone Hero's") {
+    const Analysed a = analyse(9'360'000);
+    const app::PreviewScene scene = app::build_preview_scene(a.song, &a.path);
+
+    // The chart is one where the two games' cutoffs differ.
+    REQUIRE(star_cutoffs(a.path, kStageTourRules).cutoffs[0] !=
+            star_cutoffs(a.path, kCloneHeroRules).cutoffs[0]);
+
+    check_same_cutoffs(scene.score.cutoffs, star_cutoffs(a.path, kStageTourRules));
+}
+
+TEST_CASE("Clone Hero Preview: the score's star cutoffs are Clone Hero's") {
+    const Song song = test::early_fill_song(test::kEfFillA / 2);
+    REQUIRE(song.game_rules == &kCloneHeroRules);
+    const HydraRecord record = analyze_chart(song, SearchSettings{});
+    REQUIRE_FALSE(record.paths.empty());
+    const app::PreviewScene scene = app::build_preview_scene(song, &record.best_path());
+    check_same_cutoffs(scene.score.cutoffs, star_cutoffs(record.best_path(), kCloneHeroRules));
 }

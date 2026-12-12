@@ -256,8 +256,9 @@ struct PreviewScore {
     enum class State { None, Unavailable, Ready };
     State state = State::None;
     std::vector<PreviewScoreStep> steps;
-    // The path's star cutoffs (core/stars.h's star_cutoffs), which the score
-    // box's star counter reads. Filled whenever there is a path.
+    // The path's star cutoffs under the song's game (core/stars.h's
+    // star_cutoffs), which the score box's star counter reads. Filled
+    // whenever there is a path.
     StarCutoffs cutoffs;
 };
 

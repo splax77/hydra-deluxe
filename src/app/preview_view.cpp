@@ -280,7 +280,7 @@ PreviewScore build_score(const Song& song, const Path* path, const core::Rules& 
     PreviewScore score;
     if (path == nullptr) return score;  // None
     score.state = PreviewScore::State::Unavailable;
-    score.cutoffs = star_cutoffs(*path);
+    score.cutoffs = star_cutoffs(*path, *song.game_rules);
     try {
         ReplayOptions options;
         options.scores_only = true;
