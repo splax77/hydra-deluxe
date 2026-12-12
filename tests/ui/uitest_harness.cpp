@@ -27,6 +27,8 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
+#include "app/launch.h"         // set_sibling_launch_for_test
+#include "app/stagetour_song.h" // set_stage_tour_decrypt_for_test
 #include "app/user_messages.h"  // plain_error_block
 #include "audio/device.h"
 #include "core/winstr.h"
@@ -34,6 +36,7 @@
 #include "ui/app_state.h"
 #include "ui/library_jobs.h"
 #include "ui/library_model.h"
+#include "ui/library_parts.h"  // detail::scan_modal_id
 #include "ui/preview_controller.h"
 
 namespace fs = std::filesystem;
@@ -61,6 +64,7 @@ void init_scratch(Harness& h) {
     po.rules_path = h.rules_path;
     po.stagetour_db_path = h.stagetour_db_path;
     po.stagetour_ini_path = h.stagetour_ini_path;
+    h.stagetour_dir = hydra::join_folder(h.temp_dir, "stagetour");
     po.asset_dir = HYDRA_ASSET_DIR;
     hydra::app::set_path_overrides(po);
 }
@@ -279,6 +283,12 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     // (saved_game_mode), so a test that switched to Stage Tour would start the
     // next test there.
     hydra::ui::remember_game_mode(hydra::app::GameMode::CloneHero);
+    hydra::app::set_game_mode(hydra::app::GameMode::CloneHero);
+    // Stage Tour's two test seams and the install the test wrote, so the next
+    // test reads the real decryptor, launches for real and finds no install.
+    hydra::app::set_stage_tour_decrypt_for_test(hydra::stagetour::SongSource::Decrypt::Dll);
+    hydra::app::set_sibling_launch_for_test({});
+    fs::remove_all(fs::u8path(h.stagetour_dir), ec);
 
     h.app = std::make_unique<hydra::ui::AppState>();
     h.app->set_render_device(h.device.Get(), h.context.Get());
@@ -527,7 +537,8 @@ void scan_library(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     ctx->ItemClick("Scan library");
     IM_CHECK(wait_until(ctx, [&] { return h.app->scan_job && h.app->scan_job->snapshot().finished; }, 60));
-    ctx->SetRef("//Scanning charts");
+    // The scan window's title is the open mode's (detail::scan_modal_id).
+    ctx->SetRef((std::string("//") + hydra::ui::detail::scan_modal_id(h.app->game_mode())).c_str());
     // State, not the modal's wording.
     IM_CHECK(h.app->scan_job->snapshot().charts_found > 0);
     // The scan's own problem list, read while its job is still there, so a

@@ -21,8 +21,8 @@
 #include "app/launch.h"             // the sibling seams, path_builder_args, kPathBuilderExe
 #include "app/path_view.h"          // stage_tour_base_score_line
 #include "app/preview_view.h"       // PreviewScore, PreviewScoreBox
-#include "app/stagetour_library.h"  // scan_stage_tour_package, library_listed_line
-#include "core/model.h"             // group_thousands
+#include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test
+#include "core/model.h"             // group_thousands, counted
 #include "core/stars.h"             // star_cutoffs, path_stars
 #include "core/strutil.h"           // replace_all
 #include "core/winstr.h"            // join_folder, file_exists_utf8, read_file_bytes
@@ -55,33 +55,24 @@ struct MadeUpSong {
 };
 constexpr MadeUpSong kSongs[] = {{"song_a", "Snare Song"}, {"song_b", "Second Snare Song"}};
 
+// Text as the bytes a file holds. The shared fixtures' text writer
+// (audiochart::write_text_file) asserts through doctest, which the GUI test
+// runner does not link, so this stays.
 std::vector<uint8_t> bytes_of(const std::string& text) { return {text.begin(), text.end()}; }
 
-// A package holding kSongs, each with `song_file` as its chart and audio
-// blobs, stored plain for the pass-through decryptor, and a manifest that
-// lists them all.
+// The package for stinstall::write_install: the shared builder, with a
+// manifest that lists every song of kSongs.
 std::vector<uint8_t> package_with_songs(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
-    stbytes::Package p;
-    p.magic = st::kPackageMagic;
-    p.version = st::kPackageVersion;
-    p.manifest_key_asset_md5 = key_md5;
-    p.manifest_salt = stbytes::bytes16(0x20);
     std::string manifest = R"({"Songs": {)";
-    const int32_t length = static_cast<int32_t>(song_file.size());
+    std::vector<std::string> ids;
     for (const MadeUpSong& song : kSongs) {
-        if (manifest.back() != '{') manifest += ", ";
+        if (!ids.empty()) manifest += ", ";
         manifest += std::string("\"") + song.id + R"(": {"Song": {"Name": ")" + song.title +
                     R"(", "Artist": "Test Band", "SongLength": 30}})";
-        p.songs.push_back({song.id, key_md5, {stbytes::bytes16(0x40), 0, length}, {stbytes::bytes16(0x50), 0, length}});
+        ids.push_back(song.id);
     }
     manifest += "}}";
-    p.manifest = bytes_of(manifest);
-    // Every blob is the same bytes, right after the index.
-    const int64_t at = static_cast<int64_t>(stbytes::package_bytes(p).size());
-    for (stbytes::Song& s : p.songs) s.chart.position = s.audio.position = at;
-    std::vector<uint8_t> out = stbytes::package_bytes(p);
-    out.insert(out.end(), song_file.begin(), song_file.end());
-    return out;
+    return stinstall::package_with_manifest(manifest, ids, song_file, key_md5);
 }
 
 // A made-up Steam folder under `root`, laid out as Steam lays one out: its
@@ -141,9 +132,9 @@ bool ticked(ImGuiTestContext* ctx, const char* ref) {
 void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     reset_app(h);
-    const std::string steam = write_steam_with_install(hydra::join_folder(h.temp_dir, "stagetour"));
+    const std::string steam = write_steam_with_install(h.stagetour_dir);
     ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
-    ScopedHook decrypt_seam(hydra::ui::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
     const bool clone_hero_safe_paths = h.app->settings.safe_paths;
 
     // ---- Stage Tour, found through Steam ----
@@ -151,22 +142,35 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     const st::InstallSearch install = h.app->stage_tour_install();
     IM_CHECK(install.found());
+    // Stage Tour's settings file was absent (reset_app), and opened with the
+    // defaults and no error.
+    IM_CHECK(h.app->settings_error.empty());
+    IM_CHECK(h.app->rules_error.empty());
     if (ctx->IsError()) return;
     // GC2: Clone Hero's store is closed now. Its files stay as they are until
     // the app goes back to Clone Hero.
     const auto clone_hero_db = database_files(h);
 
     // ---- The Game folder window ----
+    // The store's open reads the install's hidden songs and AppState keeps
+    // them; the window leaves its "In the library" row out until they arrive.
+    IM_CHECK(wait_until(ctx, [&] { return h.app->stage_tour_hidden_songs() != nullptr; }, 30));
+    if (ctx->IsError()) return;
     ctx->ItemClick("Game folder...");
     {
-        // "In the library": the library's count beside the songs the game
-        // hides, as the scan's own reader finds them in this install.
-        st::SongSource source(install.folder, st::SongSource::Decrypt::PassThrough);
-        const std::vector<hydra::app::HiddenSong> hidden =
-            hydra::app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), install.build_id)
-                .hidden;
-        const std::string listed = hydra::app::library_listed_line(h.app->library.rows().size(), hidden);
-        IM_CHECK(wait_until(ctx, [&] { return on_screen(h, listed); }, 5));
+        // "Song package": the song count of the package's own index.
+        const st::PackageIndex index = st::read_package_index_file(st::install_files(install.folder).package);
+        IM_CHECK(wait_until(ctx, [&] {
+            return on_screen(h, hydra::counted(static_cast<int64_t>(index.songs.size()), "song", "songs"));
+        }, 5));
+        // "In the library": the window's own owner of the row, on the list
+        // AppState keeps, with the library's count.
+        const auto listed = [&] {
+            return hydra::ui::detail::library_row_value(h.app->stage_tour_hidden_songs(), h.app->library.rows().size());
+        };
+        IM_CHECK(listed().has_value());
+        if (ctx->IsError()) return;
+        IM_CHECK(wait_until(ctx, [&] { return on_screen(h, *listed()); }, 5));
         // "Results kept in": both modes' database files, Stage Tour's apart
         // from Clone Hero's.
         IM_CHECK(on_screen(h, std::string(hydra::app::database_file_name(GameMode::StageTour))));
@@ -223,6 +227,11 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     const std::string optimal = hydra::group_thousands(*record.optimal_score());
     IM_CHECK(wait_until(ctx, [&] { return on_screen(h, optimal); }, 5));
     IM_CHECK(on_screen(h, best.pathstring()));
+    // The Activations line names the chart's fills and Stage Power phrases in
+    // Stage Tour's words (app::chart_counts_text, over app::power_name).
+    IM_CHECK(h.app->viewed.chart_counts.has_value());
+    if (ctx->IsError()) return;
+    IM_CHECK(on_screen(h, hydra::app::chart_counts_text(*h.app->viewed.chart_counts, GameMode::StageTour)));
 
     // ---- Preview: GC8 ----
     ctx->ItemClick("##DetailsTabs/Preview");
@@ -268,7 +277,7 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
         // A file named after the builder in a scratch folder, so the button
         // is on; the launch seam records what would start in place of
         // starting it.
-        const std::string builder_dir = hydra::join_folder(h.temp_dir, "builder");
+        const std::string builder_dir = hydra::join_folder(h.stagetour_dir, "builder");
         stinstall::write_in_new_folder(hydra::join_folder(builder_dir, hydra::app::kPathBuilderExe), {});
         std::vector<std::pair<std::string, std::vector<std::string>>> launches;
         ScopedHook dir_seam(hydra::app::set_sibling_dir_for_test, std::optional<std::string>(builder_dir));

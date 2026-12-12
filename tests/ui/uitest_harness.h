@@ -43,6 +43,9 @@ struct Harness : Engine {
     // (app::database_file_name, app::settings_file_name).
     std::string stagetour_db_path;
     std::string stagetour_ini_path;
+    // The folder a Stage Tour test writes its made-up Steam tree and builder
+    // folder into. reset_app removes it, with the Stage Tour seams.
+    std::string stagetour_dir;
     // --db: each test starts from a copy of this database instead of an
     // empty one. The file itself is only read, never opened by the app.
     std::string seed_db;
