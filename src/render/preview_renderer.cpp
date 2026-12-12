@@ -75,7 +75,7 @@ struct PerObject {
     XMFLOAT4 specular_color;
     float shininess;
     float alpha;
-    uint32_t flam;  // DrawCommand::flam_top: 1 paints the flam look, 0 draws as usual
+    uint32_t flam;  // DrawCommand::flam, its FlamLook value as the shader reads it
     float pad3;
 };
 static_assert(sizeof(PerObject) % 16 == 0, "PerObject must be 16-byte aligned");
@@ -273,7 +273,7 @@ struct PreviewRenderer::Impl {
         po.specular_color = XMFLOAT4(0.5f, 0.5f, 0.5f, 1.0f);  // Onyx's hard-coded specular
         po.shininess = 32.0f;
         po.alpha = cmd.alpha;
-        po.flam = cmd.flam_top ? 1u : 0u;
+        po.flam = static_cast<uint32_t>(cmd.flam);
         update_cb(cb_object.Get(), po);
 
         ID3D11ShaderResourceView* srvs[2] = {nullptr, nullptr};

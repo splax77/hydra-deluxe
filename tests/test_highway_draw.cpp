@@ -939,7 +939,7 @@ bool same_draw(const DrawCommand& a, const DrawCommand& b) {
            a.material.color.r == b.material.color.r && a.material.color.g == b.material.color.g &&
            a.material.color.b == b.material.color.b && a.material.color.a == b.material.color.a &&
            a.material.texture == b.material.texture && a.material.overlay == b.material.overlay &&
-           a.alpha == b.alpha && a.light == b.light && a.depth == b.depth && a.flam_top == b.flam_top;
+           a.alpha == b.alpha && a.light == b.light && a.depth == b.depth && a.flam == b.flam;
 }
 
 // One call of the flam hook: the gem, whether it was drawn struck, and the
@@ -992,25 +992,27 @@ double speed_to_show(const PreviewConfig& cfg, double now, double last_s) {
 }
 
 // The frame `flams` draws with the shipped hook is the frame `plain` draws,
-// command for command, except that the commands flagged flam_top are exactly
-// `marked`, each with the flag set. Returns how many commands carry the flag.
+// command for command, except that the commands carrying a flam look are
+// exactly `marked`, each with the look `look`. Returns how many commands carry
+// a flam look.
 size_t check_only_marked_differ(const std::vector<DrawCommand>& shipped, const std::vector<DrawCommand>& want,
-                                const std::vector<DrawCommand>& marked) {
+                                const std::vector<DrawCommand>& marked, FlamLook look) {
     REQUIRE(shipped.size() == want.size());
     size_t flagged = 0;
     for (size_t i = 0; i < want.size(); ++i) {
         CAPTURE(i);
-        CHECK_FALSE(want[i].flam_top);
-        if (!shipped[i].flam_top) {
+        CHECK(want[i].flam == FlamLook::None);
+        if (shipped[i].flam == FlamLook::None) {
             CHECK(same_draw(shipped[i], want[i]));
             continue;
         }
         ++flagged;
+        CHECK(shipped[i].flam == look);
         DrawCommand unflagged = shipped[i];
-        unflagged.flam_top = false;
+        unflagged.flam = FlamLook::None;
         CHECK(same_draw(unflagged, want[i]));
         CHECK(std::any_of(marked.begin(), marked.end(), [&](DrawCommand m) {
-            m.flam_top = true;
+            m.flam = look;
             return same_draw(shipped[i], m);
         }));
     }
@@ -1022,8 +1024,8 @@ size_t check_only_marked_differ(const std::vector<DrawCommand>& shipped, const s
 // A snare, then a kick with a flam snare. Drawn with both in view before
 // either is struck, the flam hook is handed the flam snare alone, unstruck,
 // with its own gem command; the snare and the kick never reach it. With the
-// shipped hook, that tom's command carries flam_top and the rest of the frame
-// is the one the same chart draws with no flam marked.
+// shipped hook, that tom's command carries the tom's flam look and the rest of
+// the frame is the one the same chart draws with no flam marked.
 TEST_CASE("build_highway_draws: an unstruck flam tom carries the flam look and nothing else changes") {
     const FlamFrames f = flam_frames(static_cast<uint8_t>(stchart::kKick | stchart::kSnare));
     const PreviewConfig cfg = shipped_preview_config();
@@ -1048,7 +1050,7 @@ TEST_CASE("build_highway_draws: an unstruck flam tom carries the flam look and n
 
     const std::vector<DrawCommand> shipped = build_highway_draws(f.flams, cfg, now, speed);
     const std::vector<DrawCommand> want = build_highway_draws(f.plain, cfg, now, speed);
-    CHECK(check_only_marked_differ(shipped, want, {call.cmd}) == 1);
+    CHECK(check_only_marked_differ(shipped, want, {call.cmd}, FlamLook::Tom) == 1);
 }
 
 // The same kick and flam snare with the playhead just past them: the flam
@@ -1071,28 +1073,32 @@ TEST_CASE("build_highway_draws: a struck flam gem shows no flam look") {
 
     const std::vector<DrawCommand> shipped = build_highway_draws(f.flams, cfg, now, speed);
     const std::vector<DrawCommand> want = build_highway_draws(f.plain, cfg, now, speed);
-    CHECK(check_only_marked_differ(shipped, want, {}) == 0);
+    CHECK(check_only_marked_differ(shipped, want, {}, FlamLook::None) == 0);
 }
 
 // A flam on a lone yellow cymbal, which the reader allows. The hook is
-// handed the cymbal, unstruck; the shipped hook gives it no flam look, so it
-// draws as a plain cymbal and the frame is the one with no flam marked.
-TEST_CASE("build_highway_draws: a flam cymbal draws as a plain cymbal") {
+// handed the cymbal, unstruck, with its own gem command. With the shipped
+// hook, that cymbal's command carries the cymbal's flam look and the rest of
+// the frame is the one the same chart draws with no flam marked.
+TEST_CASE("build_highway_draws: an unstruck flam cymbal carries the cymbal flam look and nothing else changes") {
     const FlamFrames f = flam_frames(stchart::kYellowCymbal);
     const PreviewConfig cfg = shipped_preview_config();
     const double now = -0.1;  // free input: before the first note
     const double speed = speed_to_show(cfg, now, f.flam_s);
 
     g_flam_hook_calls.clear();
-    (void)build_highway_draws(f.flams, cfg, now, speed, record_flam_hook);
+    const std::vector<DrawCommand> got = build_highway_draws(f.flams, cfg, now, speed, record_flam_hook);
     REQUIRE(g_flam_hook_calls.size() == 1);
-    CHECK(g_flam_hook_calls[0].gem.cymbal);
-    CHECK_FALSE(g_flam_hook_calls[0].struck);
-    CHECK(g_flam_hook_calls[0].cmd.mesh == MeshId::Cymbal);
+    const FlamHookCall& call = g_flam_hook_calls[0];
+    CHECK(call.gem.cymbal);
+    CHECK_FALSE(call.struck);
+    CHECK(call.cmd.mesh == MeshId::Cymbal);
+    // The command the hook was handed is the flam gem's own, drawn in the frame.
+    CHECK(std::any_of(got.begin(), got.end(), [&](const DrawCommand& d) { return same_draw(d, call.cmd); }));
 
     const std::vector<DrawCommand> shipped = build_highway_draws(f.flams, cfg, now, speed);
     const std::vector<DrawCommand> want = build_highway_draws(f.plain, cfg, now, speed);
-    CHECK(check_only_marked_differ(shipped, want, {}) == 0);
+    CHECK(check_only_marked_differ(shipped, want, {call.cmd}, FlamLook::Cymbal) == 1);
 }
 
 // Snakeskin Boots' drum lane, with the playhead on its start. Each pad the
