@@ -338,6 +338,19 @@ int main()
                 return startup.fail(e);
             }
         }
+        // A Stage Tour store that won't open does not close Hydra: the same
+        // message box says why, outside any ImGui frame, and the app has gone
+        // back to Clone Hero (AppState::stage_tour_open_error).
+        if (own_app && own_app->stage_tour_open_error())
+        {
+            const std::exception_ptr failure = own_app->stage_tour_open_error();
+            own_app->stage_tour_open_error_shown();
+            try {
+                std::rethrow_exception(failure);
+            } catch (const std::exception& e) {
+                show_startup_error(hwnd, e);
+            }
+        }
         // A library file set aside at startup is said once, outside any
         // ImGui frame; closing the box starts the scan.
         if (own_app && !own_app->startup_notice().empty())

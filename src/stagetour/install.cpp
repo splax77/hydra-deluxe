@@ -220,4 +220,35 @@ InstallSearch find_install(const std::string& steam_folder) {
                      ": none of them (" + searched + ") holds " + manifest_name + ".");
 }
 
+namespace {
+
+// `path` split at its last folder separator, trailing separators dropped
+// first: the folder above it and its own name. The folder is empty when
+// `path` has no separator.
+std::pair<std::string, std::string> split_last(std::string path) {
+    while (!path.empty() && (path.back() == '\\' || path.back() == '/')) path.pop_back();
+    const size_t cut = path.find_last_of("\\/");
+    if (cut == std::string::npos) return {std::string(), path};
+    return {path.substr(0, cut), path.substr(cut + 1)};
+}
+
+}  // namespace
+
+std::string steam_build_id_for_folder(const std::string& install_folder) {
+    const auto [common, name] = split_last(install_folder);
+    const auto [steamapps, common_name] = split_last(common);
+    const auto [library, steamapps_name] = split_last(steamapps);
+    if (name.empty() || library.empty() || !equals_ci(common_name, "common") ||
+        !equals_ci(steamapps_name, "steamapps"))
+        return {};
+    const std::string manifest =
+        join_folder(steamapps, "appmanifest_" + std::string(kStageTourAppId) + ".acf");
+    if (!file_exists_utf8(manifest)) return {};
+    const InstallSearch found = install_from_manifest(library, manifest);
+    if (!found.found()) return {};
+    // The manifest is for this folder only when it names it.
+    if (!equals_ci(split_last(found.folder).second, name)) return {};
+    return found.build_id;
+}
+
 }  // namespace hydra::stagetour

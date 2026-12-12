@@ -35,6 +35,15 @@ struct InstallSearch {
 // It reads files only and never writes.
 InstallSearch find_install(const std::string& steam_folder);
 
+// The build id Steam's app manifest records for the install folder
+// `install_folder` (UTF-8), read as find_install reads it. Only a folder that
+// sits in a Steam library has one: the folder must be
+// <library>\steamapps\common\<name>, that library's steamapps folder must hold
+// Stage Tour's app manifest, and the manifest's install folder must be <name>
+// (compared ignoring ASCII case). Empty in every other case, and when that
+// manifest cannot be read or names no build id. It reads files only.
+std::string steam_build_id_for_folder(const std::string& install_folder);
+
 }  // namespace hydra::stagetour
 
 #endif  // HYDRA_STAGETOUR_INSTALL_H
