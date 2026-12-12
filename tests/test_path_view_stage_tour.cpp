@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "app/config.h"  // GameMode, bars_text
+#include "app/display_format.h"  // kFactSeparator
 #include "app/path_view.h"
 #include "core/model.h"
 #include "core/note_window.h"  // ChordTimes
@@ -113,6 +114,42 @@ TEST_CASE("Stage Tour activation rows: the length counts phrases, and the summar
         }
         CHECK(st.summary == std::to_string(acts.size()));
         CHECK(ch.summary != st.summary);
+    });
+}
+
+TEST_CASE("Stage Tour activation rows hold no early fill, no Dynamic Hit Window row and no badge tag") {
+    const ChordTimes no_chords;
+    for_each_stage_tour_record([&](const HydraRecord& rec) {
+        for (const Path* p : rec.all_paths()) {
+            CAPTURE(p->pathstring());
+            const ActivationsView st =
+                build_activations(*p, rec, nullptr, no_chords, std::nullopt, core::default_rules(),
+                                  std::nullopt, true, GameMode::StageTour);
+            for (const ActivationRowView& a : st.acts) {
+                CHECK(a.early_fill.empty());
+                CHECK_FALSE(a.early_fill_window.has_value());
+                for (const std::optional<WindowRowView>& w : a.squeeze_windows)
+                    CHECK_FALSE(w.has_value());
+                for (const ActivationBadge& b : a.badges) CHECK_FALSE(b.tag.has_value());
+            }
+            PathsTabCache cache;
+            CHECK(cache.details(*p, rec, 1, nullptr, no_chords, std::nullopt, core::default_rules(),
+                                std::nullopt, true, GameMode::StageTour)
+                      .squeezes.empty());
+        }
+    });
+}
+
+TEST_CASE("Path buttons: a path in a fold carries its score and notation as one line") {
+    for_each_stage_tour_record([&](const HydraRecord& rec) {
+        const PathButtonsView list = build_path_buttons(rec, /*depth_mode=*/0, 2);
+        for (const PathButtonView& b : list.buttons) {
+            CAPTURE(b.notation);
+            if (b.fold.empty())
+                CHECK(b.score_line.empty());
+            else
+                CHECK(b.score_line == b.fold + kFactSeparator + b.notation);
+        }
     });
 }
 

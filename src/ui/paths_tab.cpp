@@ -240,6 +240,12 @@ bool path_button(size_t i, const app::PathButtonView& b, bool selected, bool sho
     return clicked;
 }
 
+// Whether Stage Tour's mockup draws `b` as one "score · path" line with no
+// fold: every Within path, in the mode that is not Clone Hero.
+bool is_one_line_path(const app::PathButtonView& b, bool clone_hero) {
+    return !clone_hero && b.group == app::PathButtonView::Group::Within;
+}
+
 // One score's fold: the score (gold on the optimal one) and, beside it, how
 // many paths share it. Open by default. The id is the score, so a closed fold
 // stays closed when its song is opened again, and another song's folds start
@@ -265,14 +271,20 @@ bool score_fold(const app::PathButtonView& b) {
 // The buttons under their headings: Optimal, the "Within N" group, and the
 // all-0 group (app::kBestAllZeroLabel). A heading is drawn where the group changes, and inside
 // Optimal and Within each score gets its own fold, so tied paths sit together
-// and a lower score always starts a new fold. `show_timing` is path_button's.
+// and a lower score always starts a new fold. `clone_hero` false draws Stage
+// Tour's approved mockup: no timing beside a path, each Within path on one
+// "score · path" line with no fold, and no all-0 group. `show_timing` is
+// path_button's.
 void render_path_list(const app::PathButtonsView& list, const Path*& selected_path,
-                      bool show_timing) {
+                      bool clone_hero) {
     using Group = app::PathButtonView::Group;
+    const bool show_timing = clone_hero;
     bool fold_open = false;  // a TreeNode is pushed and needs its TreePop
     bool hidden = false;     // inside a closed fold
     for (size_t i = 0; i < list.buttons.size(); ++i) {
         const app::PathButtonView& b = list.buttons[i];
+        if (!clone_hero && b.group == Group::AllZero) continue;
+        const bool one_line = is_one_line_path(b, clone_hero);
         const bool new_group = i == 0 || b.group != list.buttons[i - 1].group;
         const bool new_fold = new_group || b.fold != list.buttons[i - 1].fold;
         if (new_fold && fold_open) {
@@ -292,13 +304,19 @@ void render_path_list(const app::PathButtonsView& list, const Path*& selected_pa
         }
         if (new_fold) {
             hidden = false;
-            if (!b.fold.empty()) {
+            if (!b.fold.empty() && !one_line) {
                 fold_open = score_fold(b);
                 hidden = !fold_open;
             }
         }
         if (hidden) continue;
-        if (path_button(i, b, b.path == selected_path, show_timing)) selected_path = b.path;
+        if (one_line) {
+            app::PathButtonView line = b;
+            line.title = b.score_line;
+            if (path_button(i, line, b.path == selected_path, show_timing)) selected_path = b.path;
+        } else if (path_button(i, b, b.path == selected_path, show_timing)) {
+            selected_path = b.path;
+        }
     }
     if (fold_open) ImGui::TreePop();
 }
@@ -899,8 +917,12 @@ void render_path_panel(AppState& app, const Path*& selected_path) {
     float widest = 0.0f;
     const float indent = ImGui::GetStyle().IndentSpacing;
     for (const app::PathButtonView& b : list.buttons) {
-        const float in = b.fold.empty() ? 0.0f : indent;
-        widest = std::max(widest, in + width_in(TextRole::Notation, b.title) +
+        using Group = app::PathButtonView::Group;
+        if (!clone_hero && b.group == Group::AllZero) continue;  // not drawn
+        const bool one_line = is_one_line_path(b, clone_hero);
+        const float in = b.fold.empty() || one_line ? 0.0f : indent;
+        widest = std::max(widest, in + width_in(TextRole::Notation,
+                                                one_line ? b.score_line : b.title) +
                                       (!clone_hero || b.timing.empty()
                                            ? 0.0f
                                            : px(kTimingGap) + width_in(TextRole::Figure, b.timing)));

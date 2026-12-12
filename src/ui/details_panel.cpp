@@ -157,8 +157,11 @@ void render_headline(AppState& app) {
         const store::PathSummary& summary = app.viewed.summary;
         std::string facts = "Optimal path";
         if (summary.stars) facts += app::kFactSeparator + counted(*summary.stars, "star", "stars");
-        const std::string kick2x =
-            app.viewed.dynamics ? app::dynamics_kick2x_fact(*app.viewed.dynamics) : std::string();
+        // Stage Tour's headline is the mockup's "Optimal path · [n] stars"
+        // alone: the 2x kick fact is Clone Hero's.
+        const std::string kick2x = app.game_mode() == app::GameMode::CloneHero && app.viewed.dynamics
+                                       ? app::dynamics_kick2x_fact(*app.viewed.dynamics)
+                                       : std::string();
         // The facts in the subtle grey, then the 2x kick fact in the score's
         // gold, drawn as parts one space apart (app::TwoPartLine). Each part
         // is cut to the room left; a part that had to be cut ends the line.

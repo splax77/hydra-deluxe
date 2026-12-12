@@ -356,6 +356,9 @@ struct PathButtonView {
     // The text on the button: the notation inside a fold (the fold shows the
     // score), "375,955 · 0 0 0 0" on the all-0 path.
     std::string title;
+    // The score and the notation on one line, "378,175 · 0 4 1": how Stage
+    // Tour's Within group draws a path, with no fold. Empty on the all-0 path.
+    std::string score_line;
     // Beside the title: this path's own hardest squeeze or fill, "163.0 ms",
     // empty when the path needs no timing.
     std::string timing;

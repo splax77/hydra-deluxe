@@ -316,7 +316,11 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
             av.song_fraction =
                 song_fraction(timing->timecode(act.timecode.ticks()).ms(), *song_length_ms);
 
-        if (act.is_e_critical()) {
+        // Stage Tour has no early fills (GameRules::fill_deadline), so its row
+        // holds no early fill line, and none of the Dynamic Hit Window rows
+        // that price one (GameRules::fixed_window_side_ms: its window is one
+        // fixed size).
+        if (!stage_tour && act.is_e_critical()) {
             // Positive = hit early, the same sign as the report:
             // e_difficulty(true) is -e_offset for every E-critical activation.
             for (const ActivationTiming& t : act.badge_timings())
@@ -398,14 +402,17 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
             if (br.squeezed_out) squeezed_out = &br;
         av.squeeze_sentences = squeeze_sentences(act, squeezed_out, rate.note_effective_ms);
         av.squeeze_windows.resize(act.sqinouts.size());
-        for (size_t k = 0; k < act.sqinouts.size(); ++k)
-            av.squeeze_windows[k] = squeeze_window_view(act, k, chords, timing, rules.sqout_rule);
-        av.early_fill_window = early_fill_window_view(act, chords);
+        if (!stage_tour) {
+            for (size_t k = 0; k < act.sqinouts.size(); ++k)
+                av.squeeze_windows[k] =
+                    squeeze_window_view(act, k, chords, timing, rules.sqout_rule);
+            av.early_fill_window = early_fill_window_view(act, chords);
+        }
         // Each badge carries its own timing's row tag. The badges are one per
         // Activation::badge_timings entry, in its order, and that list says
         // which part each entry is and keeps the squeezes in sqinouts order,
-        // the order squeeze_windows is in.
-        {
+        // the order squeeze_windows is in. Stage Tour has no row, so no tag.
+        if (!stage_tour) {
             const std::vector<ActivationTiming> timings = act.badge_timings();
             size_t squeeze = 0;
             for (size_t b = 0; b < timings.size(); ++b) {
@@ -645,6 +652,7 @@ PathButtonsView build_path_buttons(const HydraRecord& record, int depth_mode, in
             b.fold_count =
                 counted(static_cast<int64_t>(fold->paths.size()), "path", "paths");
             b.title = b.notation;
+            b.score_line = fold->score_label + kFactSeparator + b.notation;
         } else {
             b.title = group_thousands(p->totalscore()) + kFactSeparator + b.notation;
         }
@@ -708,7 +716,10 @@ const PathsTabCache::Details& PathsTabCache::details(
     if (new_path || backend_limit_ms != details_backend_limit_ms_ ||
         song_length_ms != details_song_length_ms_ || pro_drums != details_pro_drums_ ||
         game != details_game_ || &chords != details_chords_) {
-        details_.squeezes = multsqueeze_views(record, pro_drums);
+        // Stage Tour's panel has no Multiplier squeeze fold (its approved
+        // mockup draws none), so there is nothing to fill.
+        details_.squeezes = game == GameMode::StageTour ? std::vector<MultSqueezeView>()
+                                                        : multsqueeze_views(record, pro_drums);
         details_.activations = build_activations(path, record, timing, chords, backend_limit_ms,
                                                  rules, song_length_ms, pro_drums, game);
         details_.breakdown = build_score_breakdown(path, game);
