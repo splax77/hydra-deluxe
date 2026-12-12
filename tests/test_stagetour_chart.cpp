@@ -39,7 +39,7 @@ std::vector<int64_t> ticks(const Song& song) {
     return out;
 }
 
-std::string refusal(const stchart::Chart& c) {
+std::string read_refusal(const stchart::Chart& c) {
     try {
         read(c, Difficulty::Expert);
     } catch (const ChartFileError& e) {
@@ -188,14 +188,14 @@ TEST_CASE("Stage Tour chart: a note after the header's song end is kept") {
 TEST_CASE("Stage Tour chart: another STSG or STct version is refused, naming both versions") {
     stchart::Chart song_version;
     song_version.song_version = stagetour::kSongFileVersion + 1;
-    const std::string a = refusal(song_version);
+    const std::string a = read_refusal(song_version);
     CHECK(a.find("STSG") != std::string::npos);
     CHECK(a.find(std::to_string(stagetour::kSongFileVersion)) != std::string::npos);
     CHECK(a.find(std::to_string(stagetour::kSongFileVersion + 1)) != std::string::npos);
 
     stchart::Chart chart_version;
     chart_version.chart_version = stagetour::kChartVersion + 1;
-    const std::string b = refusal(chart_version);
+    const std::string b = read_refusal(chart_version);
     CHECK(b.find("STct") != std::string::npos);
     CHECK(b.find(std::to_string(stagetour::kChartVersion)) != std::string::npos);
     CHECK(b.find(std::to_string(stagetour::kChartVersion + 1)) != std::string::npos);
@@ -204,9 +204,9 @@ TEST_CASE("Stage Tour chart: another STSG or STct version is refused, naming bot
 TEST_CASE("Stage Tour chart: a drum track with bytes left over is refused") {
     stchart::Chart c;
     c.notes[kExpert] = {{0, stchart::kSnare}};
-    CHECK(refusal(c).empty());
+    CHECK(read_refusal(c).empty());
     c.drum_trailer = {0};
-    CHECK(refusal(c).find("left over") != std::string::npos);
+    CHECK(read_refusal(c).find("left over") != std::string::npos);
 }
 
 TEST_CASE("Stage Tour chart: the fill lands on its last padded note, and the read song is searched as Stage Tour's") {

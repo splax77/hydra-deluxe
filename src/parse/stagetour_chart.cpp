@@ -210,9 +210,9 @@ void read_sync(Reader r, Song& song, ChartTiming& timing) {
     int64_t tick = 0;
     for (int32_t i = 0; i < nt; ++i) {
         tick += r.v7();
+        // A tempo of 0 or less is refused by check_timing_maps, which
+        // Song::build_timing calls before any note is timed.
         const int32_t us_per_quarter = r.i32();
-        if (us_per_quarter <= 0)
-            throw damaged("the tempo at tick " + std::to_string(tick) + " is not above 0 microseconds per beat");
         timing.add_tempo(tick, us_per_quarter);
         song.bpm_changes[tick] = 60'000'000.0 / static_cast<double>(us_per_quarter);
     }
@@ -222,7 +222,8 @@ void read_sync(Reader r, Song& song, ChartTiming& timing) {
         tick += r.v7();
         const int numerator = r.u8();
         const int power = r.u8();
-        if (power > 30) throw damaged("the time signature at tick " + std::to_string(tick) + " has no bottom number");
+        // A power this large is no bottom number an int can hold.
+        if (power > 30) throw damaged("a time signature's bottom number is too large");
         apply_timesig(song, tick, numerator, 1 << power);
     }
     r.require_done();
