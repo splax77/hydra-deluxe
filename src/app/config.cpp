@@ -234,7 +234,7 @@ Key only_in_file_of(GameMode mode, Key k) {
 // A key only a fill rule reads. kRetiredSettingsKeys names it for the same
 // games, so their files drop a line an earlier save wrote.
 Key only_with_early_fill(Key k) {
-    k.left_out_of = &lacks_early_fill;
+    k.left_out_of = &without_early_fill;
     return k;
 }
 
@@ -260,8 +260,8 @@ const std::vector<Key>& keys() {
         // The smallest cap is 1 bar: it can never activate SP, but it stays
         // allowed as a what-if (D51 Q16).
         number("sp_cap", &Settings::sp_cap, 1, kNoCeiling),
-        only_with_early_fill(on_off("legacy_fills", &Settings::legacy_fills)),
-        only_with_early_fill(number("early_fill_window_ms", &Settings::early_fill_window_ms, 0,
+        only_with_early_fill(on_off(kLegacyFillsKey, &Settings::legacy_fills)),
+        only_with_early_fill(number(kEarlyFillWindowKey, &Settings::early_fill_window_ms, 0,
                                     kMaxEarlyFillWindowMs)),
         // The game's own speed limits (TM-34).
         game_number("speed_percent", &Settings::speed_percent, &GameRules::min_speed_percent,
@@ -559,10 +559,10 @@ const char* game_name(GameMode game) { return game_rules(game).game_name; }
 
 std::string cap_name(GameMode game) { return power_short(game) + " cap"; }
 
-bool lacks_early_fill(GameMode mode) { return !has_early_fill(game_rules(mode)); }
+bool without_early_fill(GameMode mode) { return !has_early_fill(game_rules(mode)); }
 
 std::string legacy_fills_flag_error(GameMode game) {
-    if (!lacks_early_fill(game)) return {};
+    if (!without_early_fill(game)) return {};
     return std::string(kLegacyFillsFlag) + " does nothing in " + game_name(game) + ": it has no fill rule.";
 }
 

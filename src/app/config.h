@@ -114,7 +114,13 @@ std::string legacy_fills_flag_error(GameMode game);
 // Whether `mode`'s game has no early fill (has_early_fill, core/model.h). Its
 // settings file neither takes nor writes the two fill settings, which only a
 // fill rule reads.
-bool lacks_early_fill(GameMode mode);
+bool without_early_fill(GameMode mode);
+
+// The two fill settings' keys in hydra_settings.ini: Settings::legacy_fills
+// and Settings::early_fill_window_ms. The key table in config.cpp and
+// kRetiredSettingsKeys both name them.
+inline constexpr char kLegacyFillsKey[] = "legacy_fills";
+inline constexpr char kEarlyFillWindowKey[] = "early_fill_window_ms";
 
 // A key a released Hydra stopped reading. A file that still sets one keeps
 // loading, its value is ignored, and the next save leaves it out (D270 call
@@ -149,8 +155,8 @@ inline constexpr RetiredKey kRetiredSettingsKeys[] = {
     {"hit_window_ms", "2.14.0"},      // one fixed timing step, kTimingStepMs (D270 call 8)
     // Live in a game with an early fill (the key table in config.cpp), so a
     // game with none drops the lines its earlier saves wrote.
-    {"legacy_fills", "3.5.2", &lacks_early_fill},
-    {"early_fill_window_ms", "3.5.2", &lacks_early_fill},
+    {kLegacyFillsKey, "3.5.2", &without_early_fill},
+    {kEarlyFillWindowKey, "3.5.2", &without_early_fill},
 };
 
 // Opens the store at `db`. `rules` gates Ready: a row analyzed

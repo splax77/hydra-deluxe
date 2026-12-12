@@ -25,6 +25,8 @@
 using hydra::Difficulty;
 using hydra::difficulty_name;
 using hydra::app::GameMode;
+using hydra::app::kEarlyFillWindowKey;
+using hydra::app::kLegacyFillsKey;
 using hydra::app::Settings;
 using hydra::app::SettingsFileError;
 
@@ -166,7 +168,8 @@ std::string fill_lines() {
     const Settings d;
     REQUIRE_FALSE(d.legacy_fills);
     REQUIRE(hydra::kMaxEarlyFillWindowMs != d.early_fill_window_ms);
-    return "legacy_fills=1\nearly_fill_window_ms=" + std::to_string(hydra::kMaxEarlyFillWindowMs) + "\n";
+    return std::string(hydra::app::kLegacyFillsKey) + "=1\n" + hydra::app::kEarlyFillWindowKey + "=" +
+           std::to_string(hydra::kMaxEarlyFillWindowMs) + "\n";
 }
 
 bool holds_key(const std::string& file_text, const char* key) {
@@ -191,8 +194,8 @@ TEST_CASE("stage tour settings: Stage Tour's file reads the fill settings' lines
     // The premise: the save wrote the file, so a missing line is left out,
     // not lost.
     REQUIRE_FALSE(saved.empty());
-    CHECK_FALSE(holds_key(saved, "legacy_fills"));
-    CHECK_FALSE(holds_key(saved, "early_fill_window_ms"));
+    CHECK_FALSE(holds_key(saved, kLegacyFillsKey));
+    CHECK_FALSE(holds_key(saved, kEarlyFillWindowKey));
 
     // Whatever the two fields hold, a Stage Tour save leaves them out.
     Settings changed;
@@ -212,8 +215,8 @@ TEST_CASE("stage tour settings: Clone Hero's file keeps the fill settings' lines
 
     REQUIRE(s.save_file(ini.path, GameMode::CloneHero));
     const std::string saved = hydra::read_file_text(ini.path);
-    CHECK(holds_key(saved, "legacy_fills"));
-    CHECK(holds_key(saved, "early_fill_window_ms"));
+    CHECK(holds_key(saved, kLegacyFillsKey));
+    CHECK(holds_key(saved, kEarlyFillWindowKey));
     const Settings again = Settings::load_file(ini.path, GameMode::CloneHero);
     CHECK(again.legacy_fills);
     CHECK(again.early_fill_window_ms == hydra::kMaxEarlyFillWindowMs);
