@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 
+#include "core/little_endian.h"
+
 // FMOD publishes no description of the FSB5 header. The layout read here is
 // the one vgmstream reads, in parse_header of its src/meta/fsb5.c
 // (https://github.com/vgmstream/vgmstream/blob/master/src/meta/fsb5.c): the
@@ -36,12 +38,12 @@ constexpr uint32_t kFsb5ChunkVorbisLayers = 0x0E;
 
 uint32_t fsb5_u32(const std::vector<uint8_t>& b, size_t at) {
     if (at + 4 > b.size()) fsb5_refuse("its header ends early");
-    return static_cast<uint32_t>(b[at]) | (static_cast<uint32_t>(b[at + 1]) << 8) |
-           (static_cast<uint32_t>(b[at + 2]) << 16) | (static_cast<uint32_t>(b[at + 3]) << 24);
+    return core::read_le_u32(b.data() + at);
 }
 
 uint64_t fsb5_u64(const std::vector<uint8_t>& b, size_t at) {
-    return static_cast<uint64_t>(fsb5_u32(b, at)) | (static_cast<uint64_t>(fsb5_u32(b, at + 4)) << 32);
+    if (at + 8 > b.size()) fsb5_refuse("its header ends early");
+    return core::read_le_u64(b.data() + at);
 }
 
 }  // namespace

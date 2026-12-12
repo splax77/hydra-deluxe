@@ -54,9 +54,9 @@ TEST_CASE("stagetour song audio: a float stream's WAV opens with its rate, chann
     REQUIRE(r);
     CHECK(r->sample_rate() == 48000);
     CHECK(r->channels() == 2);
-    CHECK(r->length_frames() == 1000);
-    std::vector<float> out(2 * 4);
-    REQUIRE(r->read(out.data(), 4) == 4);
+    CHECK(r->length_frames() == static_cast<int64_t>(s.frames));
+    std::vector<float> out(static_cast<size_t>(r->length_frames()) * 2);
+    CHECK(r->read(out.data(), r->length_frames()) == r->length_frames());
     for (size_t i = 0; i < out.size(); ++i) CHECK(out[i] == values[i % values.size()]);
 }
 
@@ -71,8 +71,8 @@ TEST_CASE("stagetour song audio: a 16-bit stream's WAV opens with its rate, chan
     REQUIRE(r);
     CHECK(r->sample_rate() == 48000);
     CHECK(r->channels() == 2);
-    CHECK(r->length_frames() == 777);
-    std::vector<float> out(2 * 4);
-    REQUIRE(r->read(out.data(), 4) == 4);
+    CHECK(r->length_frames() == static_cast<int64_t>(s.frames));
+    std::vector<float> out(static_cast<size_t>(r->length_frames()) * 2);
+    CHECK(r->read(out.data(), r->length_frames()) == r->length_frames());
     for (size_t i = 0; i < out.size(); ++i) CHECK(out[i] == doctest::Approx(values[i % values.size()]));
 }

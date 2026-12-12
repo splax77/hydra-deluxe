@@ -9,6 +9,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "core/little_endian.h"     // append_le_u16, append_le_u32
 #include "stagetour/key_assets.h"  // find_key_asset
 
 namespace hydra::stagetour {
@@ -19,15 +20,8 @@ void wav_put_tag(std::vector<uint8_t>& out, const char (&tag)[5]) {
     out.insert(out.end(), tag, tag + 4);
 }
 
-void wav_put_u16(std::vector<uint8_t>& out, uint32_t v) {
-    out.push_back(static_cast<uint8_t>(v & 0xFF));
-    out.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
-}
-
-void wav_put_u32(std::vector<uint8_t>& out, uint32_t v) {
-    wav_put_u16(out, v & 0xFFFF);
-    wav_put_u16(out, v >> 16);
-}
+void wav_put_u16(std::vector<uint8_t>& out, uint64_t v) { core::append_le_u16(out, v); }
+void wav_put_u32(std::vector<uint8_t>& out, uint64_t v) { core::append_le_u32(out, v); }
 
 }  // namespace
 

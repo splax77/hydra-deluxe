@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "bytes_util.h"
 #include "stagetour/fsb5_reader.h"
 
 namespace st = hydra::stagetour;
@@ -28,14 +29,8 @@ struct Fsb5BankStream {
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> chunks;
 };
 
-void fsb5_put_u32(std::vector<uint8_t>& out, uint32_t v) {
-    for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
-}
-
-void fsb5_put_u64(std::vector<uint8_t>& out, uint64_t v) {
-    fsb5_put_u32(out, static_cast<uint32_t>(v));
-    fsb5_put_u32(out, static_cast<uint32_t>(v >> 32));
-}
+void fsb5_put_u32(std::vector<uint8_t>& out, uint32_t v) { testbytes::put_u32(out, v); }
+void fsb5_put_u64(std::vector<uint8_t>& out, uint64_t v) { testbytes::put_u64(out, v); }
 
 std::vector<uint8_t> fsb5_u32_bytes(uint32_t v) {
     std::vector<uint8_t> out;
