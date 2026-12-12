@@ -221,18 +221,12 @@ std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, c
 std::optional<WindowEnds> early_fill_window_end(const Activation& act, const ChordTimes& chords) {
     const std::optional<int64_t> tick = act.sp_ready_tick();
     const std::optional<double> ready = side_at(chords, tick);
-    if (!ready) return std::nullopt;
+    const std::optional<double> difficulty = act.e_difficulty(/*verbose=*/true);
+    if (!ready || !difficulty) return std::nullopt;
     WindowEnds out;
     out.ends.push_back(WindowEnd{EndRole::SpReady, *tick, *ready});
-    out.safe_ms = early_fill_safe_ms(*ready, *act.e_difficulty(/*verbose=*/true));
+    out.safe_ms = early_fill_safe_ms(*ready, *difficulty);
     return out;
-}
-
-bool has_early_fill(const GameRules& game) { return game.fill_deadline == FillDeadline::ByFillRule; }
-
-double early_fill_offset(const GameRules& game, double deadline_ms, double ready_ms,
-                         double window_ms) {
-    return has_early_fill(game) ? fill_e_offset(deadline_ms, ready_ms) : window_ms;
 }
 
 std::optional<WindowEnds> early_fill_row(const Activation& act, const ChordTimes& chords) {

@@ -8,6 +8,7 @@
 #include "doctest.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -91,19 +92,35 @@ TEST_CASE("all-0 pass off: analyze_chart returns no all-0 path and the same main
     CHECK(main_on == main_off);
 }
 
+namespace {
+
+// `song` read under Stage Tour: the song's game and every chord's
+// (Chord::game_rules) are Stage Tour's, as a reader names them. Each chord
+// keeps its notes, one to a lane, as early_fill_song wrote them.
+Song under_stage_tour(Song song) {
+    song.game_rules = &kStageTourRules;
+    for (SongTimestamp& ts : song.sequence) {
+        Chord chord(kStageTourRules);
+        for (const ChordNote& note : ts.chord.note_list()) chord.insert_note(note);
+        ts.chord = chord;
+    }
+    return song;
+}
+
+}  // namespace
+
 // Stage Tour has no early fill. Star Power comes ready half the early-fill
 // window past fill A's deadline: Clone Hero spawns the fill and asks the
 // player an early hit that long (an E0, fill_within_limit). Under Stage Tour
 // the same chart's activation carries no early fill at all: no E mark, no
-// early-fill timing, no early fill row to judge short, and a Path limit of 0
-// ms does not drop it for an early fill. The Clone Hero run is the control
-// that each of those is there to be lost.
+// early-fill timing, no early fill row to judge short, no recorded offset, and
+// a Path limit of 0 ms does not drop it for an early fill. The Clone Hero run
+// is the control that each of those is there to be lost.
 TEST_CASE("Stage Tour: an activation carries no early fill, and no Path limit drops it for one") {
     const SearchSettings settings{};
     const int64_t ready = ef_tick_at(fill_a_deadline_ms() + settings.early_fill_window_ms / 2.0);
     const Song clone_hero = early_fill_song(ready);
-    Song stage_tour = early_fill_song(ready);
-    stage_tour.game_rules = &kStageTourRules;
+    const Song stage_tour = under_stage_tour(early_fill_song(ready));
 
     const Activation ch_act = analyze_chart(clone_hero, settings).best_path().all_activations().front();
     REQUIRE(ch_act.timecode.ticks() == kEfFillA);
@@ -112,6 +129,11 @@ TEST_CASE("Stage Tour: an activation carries no early fill, and no Path limit dr
 
     const Activation st_act = analyze_chart(stage_tour, settings).best_path().all_activations().front();
     REQUIRE(st_act.timecode.ticks() == kEfFillA);
+    REQUIRE(&st_act.chord.game_rules() == &kStageTourRules);
+    // Stage Tour has no fill deadline to measure an offset from, so the
+    // search records none (Activation::e_offset).
+    CHECK(std::isnan(st_act.e_offset));
+    CHECK_FALSE(std::isnan(ch_act.e_offset));
     CHECK_FALSE(st_act.is_e_critical());
     CHECK_FALSE(st_act.is_E0());
     CHECK_FALSE(st_act.e_difficulty().has_value());
@@ -133,6 +155,81 @@ TEST_CASE("Stage Tour: an activation carries no early fill, and no Path limit dr
     };
     CHECK_FALSE(activates(clone_hero));
     CHECK(activates(stage_tour));
+}
+
+// Every early-fill reader takes its answer from the activation's game
+// (has_early_fill), never from the offset it holds. Two activations are
+// built by hand with the same offset: Star Power came ready 10 ms after the
+// fill's deadline, which under Clone Hero is an E0 that needs a 10 ms early
+// hit. Only the chord's game differs. The Clone Hero one is the control: each
+// reader answers "early fill" for it, so each "no early fill" under Stage
+// Tour is the game's answer. A second pair passed one fill over first, the
+// E1 the all-0 rule lets through (allzero_activation, D102).
+TEST_CASE("Stage Tour: every early-fill reader asks the game, whatever e_offset holds") {
+    const double window = kDefaultEarlyFillWindowMs;
+    const double late_ms = -10.0;  // SP ready 10 ms after the deadline
+    const auto built = [&](const GameRules& game, bool passed_one) {
+        Activation act;
+        act.chord = Chord(game);
+        act.e_offset = late_ms;
+        act.e_window_ms = window;
+        if (passed_one) {
+            act.skipped_fill_ticks = {kEfFillA};
+            act.skipped_fill_e_offsets = {late_ms};
+        }
+        return act;
+    };
+    const auto is_allzero = [](const Activation& act) {
+        Path p;
+        p.activations.push_back(act);
+        return p.is_allzero();
+    };
+    const auto lists_early_fill = [](const Activation& act) {
+        for (const ActivationTiming& t : act.badge_timings())
+            if (t.part == TimingPart::EarlyFill) return true;
+        return false;
+    };
+
+    // The rules themselves, asked with each game.
+    CHECK(is_e0(kCloneHeroRules, late_ms, 0, window));
+    CHECK_FALSE(is_e0(kStageTourRules, late_ms, 0, window));
+    CHECK(fill_refuses(kCloneHeroRules, -window - 1.0, window));
+    CHECK_FALSE(fill_refuses(kStageTourRules, -window - 1.0, window));
+    CHECK_FALSE(fill_within_limit(kCloneHeroRules, late_ms, 0, 0.0, window));
+    CHECK(fill_within_limit(kStageTourRules, late_ms, 0, 0.0, window));
+    CHECK(allzero_activation(kCloneHeroRules, late_ms, 1, window));
+    CHECK_FALSE(allzero_activation(kStageTourRules, late_ms, 1, window));
+
+    const Activation ch = built(kCloneHeroRules, false);
+    const Activation st = built(kStageTourRules, false);
+    CHECK(ch.is_e_critical());
+    CHECK_FALSE(st.is_e_critical());
+    CHECK(ch.is_E0());
+    CHECK_FALSE(st.is_E0());
+    CHECK(ch.e_difficulty().has_value());
+    CHECK_FALSE(st.e_difficulty().has_value());
+    CHECK(ch.e_difficulty(/*verbose=*/true).has_value());
+    CHECK_FALSE(st.e_difficulty(/*verbose=*/true).has_value());
+    CHECK(lists_early_fill(ch));
+    CHECK_FALSE(lists_early_fill(st));
+    CHECK(ch.hardest().has_value());
+    CHECK_FALSE(st.hardest().has_value());
+    CHECK(ch.difficulty().has_value());
+    CHECK_FALSE(st.difficulty().has_value());
+    CHECK_FALSE(ch.within_ms_limit(0.0));
+    CHECK(st.within_ms_limit(0.0));
+    CHECK(ch.notationstr().rfind('E', 0) == 0);
+    CHECK(st.notationstr().find('E') == std::string::npos);
+    CHECK(st.notationstr_verbose() == st.notationstr());
+
+    const Activation ch_e1 = built(kCloneHeroRules, true);
+    const Activation st_e1 = built(kStageTourRules, true);
+    CHECK(ch_e1.is_e_critical());
+    CHECK_FALSE(st_e1.is_e_critical());
+    CHECK(lists_early_fill(ch_e1));
+    CHECK_FALSE(lists_early_fill(st_e1));
+    CHECK(is_allzero(ch_e1));
+    CHECK_FALSE(is_allzero(st_e1));
 }
 
 namespace {
