@@ -28,7 +28,7 @@ enum class ReportOutOfDate { None, Library, Settings };
 // builds them; the toolbar, the song panel and the path report window draw
 // them through analysis_off_notice (ui/widgets.h).
 struct AnalysisOffLine {
-    const char* sentence;
+    std::string sentence;
     std::string error;
 };
 

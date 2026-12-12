@@ -58,14 +58,13 @@ inline constexpr const char* kRulesRefusedSentence =
 // What a bad hydra_settings.ini reads as in the app (ErrorKind::SettingsFile,
 // D270 call 4, D276 item 1): Hydra runs on its defaults and saves nothing
 // while it is bad.
-inline constexpr const char* kSettingsOffSentence =
-    "hydra_settings.ini has an error, so Hydra is running on its default settings and "
-    "saving nothing until the file is fixed and Hydra is restarted.";
+// It names the open mode's settings file (settings_file_name(game_mode())).
+std::string settings_off_sentence();
 
 // What a bad hydra_settings.ini reads as in the Path Builder (D304 item 8): it
 // has no defaults to run on, so PbApp::open refuses the song instead.
-inline constexpr const char* kSettingsRefusedSentence =
-    "hydra_settings.ini has an error, so the song can't open until the file is fixed.";
+// It names the open mode's settings file the same way.
+std::string settings_refused_sentence();
 
 // What a refused update reads as (ErrorKind::UpdateUnverified, D259 call 9).
 // The version bar shows

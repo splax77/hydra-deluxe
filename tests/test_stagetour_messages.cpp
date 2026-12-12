@@ -54,3 +54,28 @@ TEST_CASE("stage tour: the couldn't-open and couldn't-read sentences name the op
         }
     }
 }
+
+TEST_CASE("stage tour: the settings-file sentences name the open mode's settings file") {
+    const std::string st_name(hydra::app::settings_file_name(GameMode::StageTour));
+    const std::string ch_name(hydra::app::settings_file_name(GameMode::CloneHero));
+    REQUIRE(st_name.find(ch_name) == std::string::npos);
+    {
+        const ScopedGameMode ch(GameMode::CloneHero);
+        // Clone Hero mode reads exactly what it always has.
+        CHECK(hydra::app::settings_off_sentence() ==
+              "hydra_settings.ini has an error, so Hydra is running on its default settings and "
+              "saving nothing until the file is fixed and Hydra is restarted.");
+        CHECK(hydra::app::settings_refused_sentence() ==
+              "hydra_settings.ini has an error, so the song can't open until the file is fixed.");
+        CHECK(shown_for(hydra::ErrorKind::SettingsFile) == hydra::app::settings_off_sentence());
+    }
+    {
+        const ScopedGameMode st(GameMode::StageTour);
+        for (const std::string& shown :
+             {hydra::app::settings_off_sentence(), hydra::app::settings_refused_sentence(),
+              shown_for(hydra::ErrorKind::SettingsFile)}) {
+            CHECK(shown.rfind(st_name, 0) == 0u);
+            CHECK(shown.find(ch_name) == std::string::npos);
+        }
+    }
+}

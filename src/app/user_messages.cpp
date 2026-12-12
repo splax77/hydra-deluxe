@@ -6,7 +6,7 @@
 #include <new>
 #include <optional>
 
-#include "app/config.h"  // game_mode, database_file_name
+#include "app/config.h"  // game_mode, database_file_name, settings_file_name
 #include "core/error_kind.h"
 #include "store/library_file.h"
 #include "store/upgrade_files.h"
@@ -25,6 +25,17 @@ std::string database_write_sentence() {
 }
 
 }  // namespace
+
+std::string settings_off_sentence() {
+    return std::string(settings_file_name(game_mode())) +
+           " has an error, so Hydra is running on its default settings and saving nothing "
+           "until the file is fixed and Hydra is restarted.";
+}
+
+std::string settings_refused_sentence() {
+    return std::string(settings_file_name(game_mode())) +
+           " has an error, so the song can't open until the file is fixed.";
+}
 
 std::string database_open_sentence() {
     return "Hydra couldn't open its database (" + open_database_name() +
@@ -64,8 +75,9 @@ std::string song_file_missing_sentence() {
 
 // The settings file's sentence: Hydra runs on its defaults, and the Path
 // Builder refuses the song (D304 item 8).
-const char* settings_file_sentence() {
-    return g_program.load() == Program::Hydra ? kSettingsOffSentence : kSettingsRefusedSentence;
+std::string settings_file_sentence() {
+    return g_program.load() == Program::Hydra ? settings_off_sentence()
+                                              : settings_refused_sentence();
 }
 
 // The rules file's sentence: Hydra turns analysis off, and the Path Builder

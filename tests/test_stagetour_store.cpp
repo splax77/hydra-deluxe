@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 
+#include "app/config.h"  // open_store, results_game, GameMode
 #include "core/rules.h"  // default_stamp
 #include "db_file_util.h"  // scalar_on_file
 #include "store/record_store.h"
@@ -105,4 +106,25 @@ TEST_CASE("stage tour: a store opened with no game named holds Clone Hero's resu
     store.save_under_build_for_test(prepare_record("ch", at4(), fixture().record),
                                     std::string(kResultsStamp.written));
     CHECK(store.lookup_one("ch", at4()).status == RecordStatus::Ready);
+}
+
+TEST_CASE("stage tour: the app's store opener takes the game from the open mode") {
+    struct Restore {
+        app::GameMode previous = app::game_mode();
+        ~Restore() { app::set_game_mode(previous); }
+    } restore;
+    for (app::GameMode mode : {app::GameMode::CloneHero, app::GameMode::StageTour}) {
+        app::set_game_mode(mode);
+        const ResultsGame game = app::results_game();
+        CHECK(game == (mode == app::GameMode::StageTour ? ResultsGame::StageTour
+                                                        : ResultsGame::CloneHero));
+        const auto store = app::open_store(":memory:");
+        store->save_under_build_for_test(prepare_record("own", at4(), fixture().record),
+                                         std::string(written_results_stamp(game)));
+        CHECK(store->lookup_one("own", at4()).status == RecordStatus::Ready);
+        store->save_under_build_for_test(
+            prepare_record("other", at4(), fixture().record),
+            std::string(written_results_stamp(other_game(game))));
+        CHECK(store->lookup_one("other", at4()).status == RecordStatus::Stale);
+    }
 }

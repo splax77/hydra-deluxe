@@ -31,7 +31,7 @@
 #include "app/dm_report.h"  // GeneratedDmReport
 #include "app/dynamics_breakdown.h"
 #include "app/report.h"  // GeneratedReport
-#include "app/user_messages.h"  // kSettingsOffSentence
+#include "app/user_messages.h"  // settings_off_sentence
 #include "app_state_fixtures.h"
 #include "audio_chart_fixtures.h"
 #include "core/error_kind.h"
@@ -947,13 +947,13 @@ TEST_CASE("a bad hydra_settings.ini keeps analysis off and saves nothing") {
         // The screens' lines: the settings file's sentence over its error.
         const std::vector<hydra::ui::AnalysisOffLine> off = app.analysis_off_lines();
         REQUIRE(off.size() == 1);
-        CHECK(std::string(off[0].sentence) == hydra::app::kSettingsOffSentence);
+        CHECK(std::string(off[0].sentence) == hydra::app::settings_off_sentence());
         CHECK(off[0].error == app.settings_error);
         // With only the settings file bad, the path report window still gets
         // a reason, the same line.
         const hydra::ui::PathReportInput window = hydra::ui::path_report_input(app);
         REQUIRE(window.analysis_off.size() == 1);
-        CHECK(std::string(window.analysis_off[0].sentence) == hydra::app::kSettingsOffSentence);
+        CHECK(std::string(window.analysis_off[0].sentence) == hydra::app::settings_off_sentence());
         CHECK(window.analysis_off[0].error == app.settings_error);
         // The defaults, not the file's lines before the bad one.
         CHECK(app.settings.chartfolders.empty());
