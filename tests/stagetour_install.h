@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "app/preview_source.h"  // audio_ms_of_chart_ms, kStageTourAudioOffsetMs
+#include "app/preview_view.h"    // build_preview_base, last_drawn_note, last_note_ms
 #include "core/rules.h"          // default_rules
 #include "core/winstr.h"
 #include "load_util.h"            // kTestFillRule
@@ -54,12 +55,12 @@ inline std::vector<uint8_t> package_with_song(const std::vector<uint8_t>& song_f
     return out;
 }
 
-// The audio length, in ms, that reaches `song_file`'s last note: the latest
-// chord the game's chart reader (stagetour::read_stagetour_chart) finds at any
-// difficulty, moved from chart time into the audio's time by the Preview's
-// sync rule (app::audio_ms_of_chart_ms with kStageTourAudioOffsetMs), and
-// rounded up to whole ms, as a manifest writes it, so it never ends before
-// that note. 0 when the chart holds no note. Throws what the reader throws.
+// The audio length, in ms, that reaches `song_file`'s last note: the latest,
+// over every difficulty the game's chart reader (stagetour::read_stagetour_chart)
+// reads, of the Preview's last note (app::last_note_ms), moved from chart time
+// into the audio's time by the Preview's sync rule (app::audio_ms_of_chart_ms
+// with kStageTourAudioOffsetMs), and rounded up to whole ms, so it never
+// ends before that note. 0 when the chart holds no note. Throws what the reader throws.
 inline int64_t audio_ms_to_last_note(const std::vector<uint8_t>& song_file) {
     using hydra::Difficulty;
     double last = 0.0;
@@ -71,10 +72,12 @@ inline int64_t audio_ms_to_last_note(const std::vector<uint8_t>& song_file) {
             hydra::stagetour::read_stagetour_chart(song_file, reading, hydra::core::default_rules(),
                                                    hydra::kTestFillRule)
                 .song;
-        if (song.sequence.empty()) continue;
-        last = std::max(last, hydra::app::audio_ms_of_chart_ms(song.sequence.back().timecode.ms(),
-                                                               hydra::app::kStageTourAudioOffsetMs,
-                                                               song.timing().speed_ratio()));
+        const hydra::app::PreviewScene scene = hydra::app::build_preview_base(song);
+        if (hydra::app::last_drawn_note(scene) == nullptr) continue;
+        // In parentheses: the GUI runners include Windows' headers first, whose max macro would take it.
+        last = (std::max)(last, hydra::app::audio_ms_of_chart_ms(hydra::app::last_note_ms(scene),
+                                                                 hydra::app::kStageTourAudioOffsetMs,
+                                                                 song.timing().speed_ratio()));
     }
     return static_cast<int64_t>(std::ceil(last));
 }
