@@ -44,7 +44,7 @@ namespace {
 
 using app::GameMode;
 
-bool has(const std::string& text, const std::string& part) {
+bool mentions(const std::string& text, const std::string& part) {
     return text.find(part) != std::string::npos;
 }
 
@@ -61,7 +61,7 @@ TEST_CASE("stage tour library: the scan dialog has its own id in Stage Tour, and
     CHECK(stage_tour == detail::kStageTourScanModalId);
     CHECK(stage_tour != detail::kScanModalId);
     // Its title names songs: Stage Tour has no chart folders.
-    CHECK_FALSE(has(stage_tour, "chart"));
+    CHECK_FALSE(mentions(stage_tour, "chart"));
 }
 
 TEST_CASE("stage tour library: the search tips name early fills only in a game that has them") {
@@ -75,11 +75,11 @@ TEST_CASE("stage tour library: the search tips name early fills only in a game t
         for (size_t i = 0; i < tips.size(); ++i) {
             INFO(tips[i].example << ": " << tips[i].meaning);
             CHECK(tips[i].example == clone_hero[i].example);
-            const bool names_it = has(std::string(tips[i].meaning), kEarlyFillWords);
+            const bool names_it = mentions(std::string(tips[i].meaning), kEarlyFillWords);
             names_early_fill = names_early_fill || names_it;
             // A meaning differs from Clone Hero's only where Clone Hero's names
             // an early fill the game does not have.
-            if (!has(std::string(clone_hero[i].meaning), kEarlyFillWords) || early_fills)
+            if (!mentions(std::string(clone_hero[i].meaning), kEarlyFillWords) || early_fills)
                 CHECK(tips[i].meaning == clone_hero[i].meaning);
             else
                 CHECK_FALSE(names_it);
@@ -94,7 +94,7 @@ TEST_CASE("stage tour library: the search tips name early fills only in a game t
 TEST_CASE("stage tour library: the Search tips popup shows Stage Tour's own meanings") {
     for (const app::SearchTip& tip : detail::shown_search_tips(GameMode::StageTour)) {
         INFO(tip.example << ": " << tip.meaning);
-        CHECK_FALSE(has(std::string(tip.meaning), kEarlyFillWords));
+        CHECK_FALSE(mentions(std::string(tip.meaning), kEarlyFillWords));
     }
 }
 
@@ -126,10 +126,10 @@ TEST_CASE("stage tour library: the settings summary names a changed fill setting
         const bool early_fills = hydra::has_early_fill(app::game_rules(game));
         const std::string summary = detail::settings_changes_summary(s);
         INFO(summary);
-        CHECK(has(summary, "fills") == early_fills);
-        CHECK(has(summary, detail::kEarlyFillWindowName) == early_fills);
+        CHECK(mentions(summary, "fills") == early_fills);
+        CHECK(mentions(summary, detail::kEarlyFillWindowName) == early_fills);
         // A setting every game has is still named.
-        CHECK(has(summary, detail::kNoteShuffleName));
+        CHECK(mentions(summary, detail::kNoteShuffleName));
     }
 }
 
@@ -144,23 +144,23 @@ TEST_CASE("stage tour library: the cap row, the settings summary and the cap's n
         // The cap is named by the game's meter, as the path report names it.
         const std::string name = app::cap_name(game);
         CHECK(name.rfind(app::power_short(game), 0) == 0);
-        CHECK(has(name, "cap"));
+        CHECK(mentions(name, "cap"));
         // The confirm's row at the game's own cap: its bars and the game's rule.
         const detail::BatchSettingsSummary d = detail::batch_settings_summary(app::Settings{});
         INFO(d.sp_cap_name << ": " << d.sp_cap);
         CHECK(d.sp_cap_name == name);
         CHECK(d.sp_cap.rfind(std::to_string(game_cap) + " bars", 0) == 0);
-        CHECK(has(d.sp_cap, rule));
-        CHECK_FALSE(has(d.sp_cap, other_game));
+        CHECK(mentions(d.sp_cap, rule));
+        CHECK_FALSE(mentions(d.sp_cap, other_game));
         // Any other cap is a what-if in either game, and names no game's rule.
         app::Settings what_if;
         what_if.sp_cap = game_cap + 1;
         const detail::BatchSettingsSummary w = detail::batch_settings_summary(what_if);
         CHECK(w.sp_cap.rfind(std::to_string(what_if.sp_cap) + " bars", 0) == 0);
-        CHECK(has(w.sp_cap, "what-if"));
-        CHECK_FALSE(has(w.sp_cap, "rule"));
+        CHECK(mentions(w.sp_cap, "what-if"));
+        CHECK_FALSE(mentions(w.sp_cap, "rule"));
         // The settings summary names a changed cap by the same name.
-        CHECK(has(detail::settings_changes_summary(what_if), name + " " + app::bars_text(what_if.sp_cap)));
+        CHECK(mentions(detail::settings_changes_summary(what_if), name + " " + app::bars_text(what_if.sp_cap)));
     }
     // The two games' names differ, so Stage Tour's row never reads Clone Hero's.
     CHECK(app::cap_name(GameMode::StageTour) != app::cap_name(GameMode::CloneHero));
@@ -192,7 +192,7 @@ std::string manifest_text(bool hide_b) {
 
 // A package holding `manifest` and the songs "song_a" and "song_b", each with
 // `song_file` as its blobs, stored plain for the pass-through decryptor.
-std::vector<uint8_t> package_with_manifest(const std::string& manifest, const std::vector<uint8_t>& song_file,
+std::vector<uint8_t> package_with_two_songs(const std::string& manifest, const std::vector<uint8_t>& song_file,
                                            const stbytes::Bytes16& key_md5) {
     stbytes::Package p;
     p.magic = st::kPackageMagic;
@@ -214,7 +214,7 @@ void write_test_install(const std::string& folder, bool hide_b) {
     const std::string manifest = manifest_text(hide_b);
     stinstall::write_install(folder, stinstall::snare_song_file(),
                              [&](const std::vector<uint8_t>& song, const stbytes::Bytes16& key) {
-                                 return package_with_manifest(manifest, song, key);
+                                 return package_with_two_songs(manifest, song, key);
                              });
 }
 
