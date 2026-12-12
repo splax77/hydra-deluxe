@@ -167,10 +167,9 @@ std::string length_line(const LibraryRow& row) {
     return app::format_duration(*row.stated_length_ms / 1000.0);
 }
 
-std::string library_heading_count(size_t shown, size_t total, bool songs_from_install) {
-    const int64_t all = static_cast<int64_t>(total);
-    const std::string whole = songs_from_install ? counted(all, "song", "songs") + " from Stage Tour"
-                                                 : counted(all, "chart", "charts");
+std::string library_heading_count(size_t shown, size_t total, const GameRules& game) {
+    std::string whole = counted(static_cast<int64_t>(total), game.song_word, game.songs_word);
+    if (game.song_source == LibraryKind::GameInstall) whole += std::string(" from ") + game.game_name;
     if (shown == total) return whole;
     return group_thousands(static_cast<int64_t>(shown)) + " of " + whole;
 }
