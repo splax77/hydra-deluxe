@@ -42,10 +42,36 @@ namespace hydra::app {
 std::vector<store::ChartLibraryEntry> stage_tour_library_entries(const std::vector<uint8_t>& manifest_json,
                                                                  const stagetour::PackageIndex& index);
 
-// What one scan of a package found: its entries, and the results stamp its
-// install's rows are written with (store::stage_tour_install_stamp).
+// A song the game keeps off its list (its Chart section's Hidden flag is
+// true), by its Song section's Name and Artist as the manifest states them.
+struct HiddenSong {
+    std::string title;
+    std::string artist;
+};
+
+// The songs stage_tour_library_entries leaves out as hidden, in the package
+// index's song order. Throws as stage_tour_library_entries does.
+std::vector<HiddenSong> stage_tour_hidden_songs(const std::vector<uint8_t>& manifest_json,
+                                                const stagetour::PackageIndex& index);
+
+// The Artist the manifest gives every tutorial (the albums are "Stage Tour
+// Tutorials - <instrument>"). The Game folder window counts the tutorials by
+// it.
+inline constexpr std::string_view kTutorialArtist = "Tutorial";
+
+// The Game folder window's "In the library" line: `listed` songs, then what
+// the library leaves out, read from `hidden`. The tutorials (kTutorialArtist)
+// are counted; every other hidden song is named by its title, lower-cased,
+// so the calibration track reads "the calibration track". With nothing
+// hidden the line is the count alone.
+std::string library_listed_line(size_t listed, const std::vector<HiddenSong>& hidden);
+
+// What one scan of a package found: its entries, the songs it left out as
+// hidden, and the results stamp its install's rows are written with
+// (store::stage_tour_install_stamp).
 struct StageTourScan {
     std::vector<store::ChartLibraryEntry> entries;
+    std::vector<HiddenSong> hidden;
     std::string results_stamp;
 };
 

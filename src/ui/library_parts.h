@@ -18,8 +18,11 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "app/config.h"
+#include "app/library_query.h"  // SearchTip
 #include "ui/app_state.h"
 
 namespace hydra::ui::detail {
@@ -118,6 +121,12 @@ bool settings_at_defaults(const app::Settings& s);
 // opener's OpenPopup and the owner's BeginPopupModal must name the same id,
 // or the modal never opens. The uitests drive them by these labels.
 inline constexpr const char* kScanModalId = "Scanning charts";
+
+// The Search tips popup's rows for `game`: app::search_tips(), less the
+// folder key in Stage Tour, whose list has no folder column (its songs live
+// in one package, so the field is empty).
+inline constexpr std::string_view kFolderSearchKey = "folder:";
+std::vector<app::SearchTip> shown_search_tips(app::GameMode game);
 inline constexpr const char* kFoldersModalId = "Song folders";
 // The line the settings panel shows while a batch holds the settings.
 inline constexpr const char* kSettingsLockedText = "Stop the batch to change these.";

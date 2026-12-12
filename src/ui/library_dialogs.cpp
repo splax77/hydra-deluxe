@@ -173,6 +173,11 @@ std::string batch_strip_progress(bool stopping, bool paused, int64_t completed, 
 }
 
 const char* empty_library_message(const app::Settings& s) {
+    // Stage Tour has no song folders: its songs come from the install the
+    // Game folder window names, and "Scan library" reads them.
+    if (app::game_mode() == app::GameMode::StageTour)
+        return "No songs yet. Click \"Scan library\" to read the songs from your Stage Tour "
+               "install.";
     return s.chartfolders.empty()
                ? "No song folders yet. Click \"Manage folders...\" to add the folder your "
                  "charts are in, then \"Scan library\"."
