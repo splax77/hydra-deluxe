@@ -1,0 +1,82 @@
+#include "core/game_rules.h"
+
+#include <array>
+
+#include "core/model.h"
+#include "core/stars.h"
+
+namespace hydra {
+
+namespace {
+
+// Stage Tour's star multipliers, from 1 star to 6: the six floats of
+// ScoringConstants (its static constructor makes a float array of 6), which
+// BaseHitLogic.SetStarThresholds (0x3F99BE0) multiplies the base score by.
+// docs/stage-tour/README.md, section 4, "Stars".
+constexpr std::array<float, 6> kStageTourStarMultipliers{0.5f, 1.0f, 1.75f,
+                                                         2.5f, 3.4f, 4.2f};
+
+}  // namespace
+
+// Today's rules, each moved from its owner's named constant or, for an enum,
+// the owner's branch.
+const GameRules kCloneHeroRules{
+    kCymbalBonusPoints,               // cymbal_bonus_points (core/model.h)
+    DynamicsPay::Doubled,             // dynamics_pay: ChordNote::basescore
+    SameColourNotes::Refused,         // same_colour_notes: Chord::add_note
+    kStarMultipliers.data(),          // star_multipliers (core/stars.h)
+    kMaxStars,                        // star_count (core/stars.h)
+    kMinSpeedPercent,                 // min_speed_percent (core/model.h)
+    kMaxSpeedPercent,                 // max_speed_percent (core/model.h)
+    FillDeadline::ByFillRule,         // fill_deadline: fill_refuses
+    FillSource::ChartOrGenerated,     // fill_source: Song::check_activations
+    FillLanding::NearestChord,        // fill_landing: place_authored_fills
+    std::nullopt,                     // fixed_window_side_ms: window_side_ms
+    WindowSpeedScale::None,           // window_speed_scale: window_side_ms
+};
+
+// Stage Tour's rules, each read from the game's code. The method each comes
+// from is named beside it; docs/stage-tour/README.md gives the reading.
+const GameRules kStageTourRules{
+    // cymbal_bonus_points: DrumsHitLogic.GetScoreForNote (0x4CA1780) pays
+    // every pad press the same; a cymbal adds nothing (section 4, "Notes").
+    0,
+    // dynamics_pay: the same method; accent and ghost add nothing.
+    DynamicsPay::Plain,
+    // same_colour_notes: in Pro Drums DrumTrack.Create (0x4C9F020) skips the
+    // four-lane cymbal fold, and DrumsHitLogic.CanNoteBeHit matches a press
+    // to any note that still holds its lane, so a pad and the same colour's
+    // cymbal are two presses (section 2, "Four-lane folding"). In four-lane
+    // drums the reader folds them before the chord is built.
+    SameColourNotes::PadAndCymbalApart,
+    // star_multipliers and star_count: ScoringConstants and
+    // BaseHitLogic.SetStarThresholds, above.
+    kStageTourStarMultipliers.data(),
+    static_cast<int>(kStageTourStarMultipliers.size()),
+    // min_speed_percent and max_speed_percent: SongPlayer.MIN_SONG_SPEED and
+    // SongPlayer.MAX_SONG_SPEED (section 6, "Song speed").
+    75,
+    125,
+    // fill_deadline: StarPowerProvider.get_CanActivate (0x4CB04C0), which
+    // DrumsHitLogic.HitNote (0x4CA1CB0) asks at the press, tests only the
+    // meter and whether Stage Power is on (section 3, "No fill deadline").
+    FillDeadline::None,
+    // fill_source: fills are read from the chart's list in
+    // FourLaneDrumTrack.LoadFromDat (0x4C5AE10), and DrumTrack.Create is the
+    // only writer of a note's activation mark (section 3, "Fills come only
+    // from the chart").
+    FillSource::ChartOnly,
+    // fill_landing: DrumTrack.Create walks the notes inside each fill by
+    // DrumTrack.IsInActivation (0x4CA0C20), end included, and the last one
+    // with a non-kick lane carries the activation (section 3, "The
+    // activation note").
+    FillLanding::LastPaddedChordInside,
+    // fixed_window_side_ms: DrumFactory..cctor (0x4C9EBA0) sets both drum
+    // window edges from one double, 0.07 seconds (section 5).
+    70.0,
+    // window_speed_scale: Band.SetBandSpeed (0x4C541B0) multiplies both
+    // edges by max(1, speed / 100%) (section 5, "Song speed").
+    WindowSpeedScale::WidenAboveNormal,
+};
+
+}  // namespace hydra
