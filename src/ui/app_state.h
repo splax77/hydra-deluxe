@@ -445,6 +445,13 @@ public:
     // an analysis is refused with stage_tour_install().reason. False while a
     // store opens or is open, and in Clone Hero.
     bool stage_tour_without_install() const;
+    // The songs the Stage Tour install the app holds (stage_tour_install)
+    // keeps off the game's list, for the Game folder window's "In the
+    // library" row. The store's open for that install reads them
+    // (StoreOpenJob::stage_tour_hidden), and each Stage Tour scan reads them
+    // again (ScanJob::stage_tour_hidden); the app keeps the last read. Null
+    // while no read for that install has finished, and with no install.
+    const StageTourHiddenSongs* stage_tour_hidden_songs() const;
 
     // Library browsing: every scanned chart in memory, with its stored
     // summary, filtered by the search and the status chip and sorted by the
@@ -1013,6 +1020,9 @@ private:
     // (begin_mode_switch); none when finish_mode_switch searches.
     std::optional<stagetour::InstallSearch> pending_install_;
     std::exception_ptr stage_tour_open_error_;  // what stage_tour_open_error returns
+    // The last hidden-song read, with its install; stage_tour_hidden_songs
+    // hands it out only for the install the app holds.
+    std::optional<StageTourHiddenSongs> stage_tour_hidden_;
     // The scan the app starts on its own at open: for a library whose scan is
     // out of date (StoreOpenJob::rescan_needed), and for the fresh library
     // after the set-aside box (startup_notice_closed). Asks for a scan

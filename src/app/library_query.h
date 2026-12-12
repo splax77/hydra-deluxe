@@ -147,8 +147,14 @@ struct SearchTip {
     std::string_view meaning;
 };
 
+enum class GameMode;  // app/config.h
+
 // Every key of the query language parse_library_query reads, in the order the
-// popup lists them. The popup draws these and writes no key of its own.
+// popup lists them, in `game`'s words. The popup draws these and writes no key
+// of its own. Every game has the same keys and examples; a meaning that names
+// something the game does not have, such as an early fill, leaves it out.
+const std::vector<SearchTip>& search_tips(GameMode game);
+// Clone Hero's list.
 const std::vector<SearchTip>& search_tips();
 
 // The one line the popup shows under the tips: which rows the number filters

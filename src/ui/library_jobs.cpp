@@ -129,12 +129,28 @@ void read_library_summaries(store::StoreReads& store, const app::Settings& setti
     library.set_summaries(answers);
 }
 
+namespace {
+
+// Scans the package of `place`'s install (app::scan_stage_tour_package): the
+// one read both the scan and the store's open make.
+app::StageTourScan scan_stage_tour_place(const StageTourPlace& place) {
+    stagetour::SongSource source(place.folder, place.decrypt);
+    return app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), place.build_id);
+}
+
+// `hidden` as read from `place`'s install.
+StageTourHiddenSongs hidden_songs_of(const StageTourPlace& place, std::vector<app::HiddenSong> hidden) {
+    return StageTourHiddenSongs{place.folder, place.build_id, std::move(hidden), {}};
+}
+
+}  // namespace
+
 StoreOpenJob::StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings,
-                           std::string steam_build_id)
+                           std::optional<StageTourPlace> stage_tour)
     : db_path_(std::move(db_path)),
       rules_(std::move(rules)),
       settings_(std::move(settings)),
-      steam_build_id_(std::move(steam_build_id)),
+      stage_tour_(std::move(stage_tour)),
       gate_(g_store_open_gate) {}
 
 StoreOpenJob::~StoreOpenJob() { shutdown(); }
@@ -201,9 +217,9 @@ void StoreOpenJob::run() {
                 return report(screen_step(p.step), row_count(p.rows_done),
                               row_count(p.rows_total));
             };
-            store_ = std::make_unique<store::RecordStore>(db_path_, store::OldFilePolicy::SetAside,
-                                                          rules_, on_step,
-                                                          app::store_results(app::game_mode(), steam_build_id_));
+            store_ = std::make_unique<store::RecordStore>(
+                db_path_, store::OldFilePolicy::SetAside, rules_, on_step,
+                app::store_results(app::game_mode(), stage_tour_ ? stage_tour_->build_id : std::string()));
             if (store_->set_aside_path())
                 startup_notice_ = app::old_library_set_aside_notice(db_path_);
             // Old rows' hardest figure, before the library reads it. A fill
@@ -237,6 +253,16 @@ void StoreOpenJob::run() {
                 }
             }
             if (library_problem_.empty()) library_problem_ = fill_problem;
+            // The install's hidden songs, for the Game folder window. A read
+            // that fails keeps its sentence there; the store still opens.
+            if (stage_tour_) {
+                hidden_ = hidden_songs_of(*stage_tour_, {});
+                try {
+                    hidden_->songs = scan_stage_tour_place(*stage_tour_).hidden;
+                } catch (const std::exception& e) {
+                    hidden_->error = app::plain_error_line(e);
+                }
+            }
             return true;
         } catch (...) {
             // Kept for main's startup box; a cancel is the app closing, so
@@ -267,6 +293,11 @@ void ScanJob::start() { spawn([this] { run(); }); }
 ScanProgress ScanJob::snapshot() const {
     std::lock_guard<std::mutex> lock(mu_);
     return progress_;
+}
+
+std::optional<StageTourHiddenSongs> ScanJob::stage_tour_hidden() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return hidden_;
 }
 
 void ScanJob::run() {
@@ -317,12 +348,11 @@ void ScanJob::scan() {
 }
 
 std::vector<app::ScanItem> ScanJob::scan_stage_tour() {
-    stagetour::SongSource source(stage_tour_->folder, stage_tour_->decrypt);
-    app::StageTourScan found = app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(),
-                                                            stage_tour_->build_id);
+    app::StageTourScan found = scan_stage_tour_place(*stage_tour_);
     // The manifest is read whole, so every song it lists is read once it is.
     const int n = static_cast<int>(found.entries.size());
     std::lock_guard<std::mutex> lock(mu_);
+    hidden_ = hidden_songs_of(*stage_tour_, std::move(found.hidden));
     progress_.phase = ScanProgress::Phase::Reading;
     progress_.charts_total = n;
     progress_.charts_done = n;
