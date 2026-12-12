@@ -209,6 +209,13 @@ int batch_main() {
         std::fprintf(stderr, "%s\n", mixed.c_str());
         return 2;
     }
+    // A game with no fill rule takes no fill-rule flag, so its run never
+    // stores a non-default one.
+    if (const std::string no_fill_rule = hydra::app::legacy_fills_flag_error(game);
+        legacy_fills && !no_fill_rule.empty()) {
+        std::fprintf(stderr, "%s\n", no_fill_rule.c_str());
+        return 2;
+    }
     const BatchScope scope =
         hydra::cli::batch_scope(whole_library, stage_tour ? !song_args.empty() : !folder_args.empty());
     if (scope == BatchScope::Refused || scope == BatchScope::Ambiguous) {

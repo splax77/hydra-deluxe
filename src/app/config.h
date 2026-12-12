@@ -58,9 +58,9 @@ enum class GameMode { CloneHero, StageTour };
 const GameRules& game_rules(GameMode mode);
 
 // The difficulties a mode's settings offer, in the order the Analysis
-// settings panel lists them: kAllDifficulties for Clone Hero,
-// kStageTourDifficulties for Stage Tour (parse/song.h). The mode's settings
-// file takes only these names.
+// settings panel lists them. The mode's game names its list
+// (GameRules::difficulty_list); the lists themselves are in parse/song.h.
+// The mode's settings file takes only these names.
 const std::vector<Difficulty>& offered_difficulties(GameMode mode);
 
 // The open mode: Clone Hero until set_game_mode says otherwise. Nothing here
@@ -106,6 +106,22 @@ struct SettingsFileError : KindedError {
 // Every tool that takes it compares against this one spelling.
 inline constexpr std::string_view kLegacyFillsFlag = "--legacy-fills";
 
+// The one line a tool prints when given kLegacyFillsFlag for `game`, a game
+// with no fill rule (has_early_fill, core/model.h), and so refuses the run
+// before it opens anything. Empty for a game that takes the flag.
+std::string legacy_fills_flag_error(GameMode game);
+
+// Whether `mode`'s game has no early fill (has_early_fill, core/model.h). Its
+// settings file neither takes nor writes the two fill settings, which only a
+// fill rule reads.
+bool without_early_fill(GameMode mode);
+
+// The two fill settings' keys in hydra_settings.ini: Settings::legacy_fills
+// and Settings::early_fill_window_ms. The key table in config.cpp and
+// kRetiredSettingsKeys both name them.
+inline constexpr char kLegacyFillsKey[] = "legacy_fills";
+inline constexpr char kEarlyFillWindowKey[] = "early_fill_window_ms";
+
 // A key a released Hydra stopped reading. A file that still sets one keeps
 // loading, its value is ignored, and the next save leaves it out (D270 call
 // 7). Each file reader keeps its own list:
@@ -114,13 +130,18 @@ inline constexpr std::string_view kLegacyFillsFlag = "--legacy-fills";
 struct RetiredKey {
     std::string_view name;
     std::string_view retired_in;  // the first release that no longer read it
+    // The games whose file no longer takes it; null for every game.
+    bool (*retired_for)(GameMode) = nullptr;
 };
 
-// Whether `key` is on a reader's retired list.
+// Whether `key` is on a reader's retired list for `game`'s file. A reader
+// whose file belongs to no game names none, and then only a key retired in
+// every game counts.
 template <size_t N>
-constexpr bool is_retired_key(const RetiredKey (&list)[N], std::string_view key) {
+constexpr bool is_retired_key(const RetiredKey (&list)[N], std::string_view key,
+                              std::optional<GameMode> game = std::nullopt) {
     for (const RetiredKey& r : list)
-        if (r.name == key) return true;
+        if (r.name == key && (!r.retired_for || (game && r.retired_for(*game)))) return true;
     return false;
 }
 
@@ -132,6 +153,10 @@ inline constexpr RetiredKey kRetiredSettingsKeys[] = {
     {"check_updates", "2.12.0"},      // every installed start checks (D260)
     {"last_update_check", "2.12.0"},  // every installed start checks (D260)
     {"hit_window_ms", "2.14.0"},      // one fixed timing step, kTimingStepMs (D270 call 8)
+    // Live in a game with an early fill (the key table in config.cpp), so a
+    // game with none drops the lines its earlier saves wrote.
+    {kLegacyFillsKey, "3.5.2", &without_early_fill},
+    {kEarlyFillWindowKey, "3.5.2", &without_early_fill},
 };
 
 // Opens the store at `db`. `rules` gates Ready: a row analyzed
@@ -473,7 +498,7 @@ inline const std::array<AnalysisField, 13> kAnalysisFields{{
 // the meter both read it.
 std::string bars_text(int bars);
 
-// A mode's game by its own name: "Clone Hero" or "Stage Tour".
+// A mode's game by its own name (GameRules::game_name).
 const char* game_name(GameMode game);
 
 // The SP cap's name in a mode's words: the meter's short name (power_short,

@@ -972,24 +972,35 @@ TEST_CASE("profile_with_fills differs from profile only in the fill rule") {
     CHECK(s.profile_with_fills(hydra::FillDeadlineRule::Ch10) == s.profile());
 }
 
+// Each key is loaded in every game whose file it is retired in
+// (RetiredKey::retired_for); a key retired in no game at all fails.
 TEST_CASE("each retired settings key loads silently and is never written back") {
+    using hydra::app::GameMode;
     for (const hydra::app::RetiredKey& r : hydra::app::kRetiredSettingsKeys) {
         CAPTURE(r.name);
         CHECK_FALSE(r.retired_in.empty());
-        const std::string path = testtemp::temp_path("retired_key", ".ini");
-        {
-            std::ofstream f(path, std::ios::trunc);
-            f << r.name << "=8\n";
+        int games = 0;
+        for (const GameMode mode : {GameMode::CloneHero, GameMode::StageTour}) {
+            if (!hydra::app::is_retired_key(hydra::app::kRetiredSettingsKeys, r.name, mode)) continue;
+            ++games;
+            CAPTURE(hydra::app::game_name(mode));
+            const std::string path = testtemp::temp_path("retired_key", ".ini");
+            {
+                std::ofstream f(path, std::ios::trunc);
+                f << r.name << "=8\n";
+            }
+            // A refused line throws here, and the case fails.
+            const Settings s = Settings::load_file(path, mode);
+            CHECK(s.analysis_changes().empty());
+            // save_file writes every live key, so a retired one must not appear.
+            REQUIRE(s.save_file(path, mode));
+            std::ifstream in(path);
+            const std::string saved{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+            in.close();
+            CHECK(saved.find(std::string(r.name) + "=") == std::string::npos);
+            std::remove(path.c_str());
         }
-        const Settings s = Settings::load_file(path);
-        CHECK(s.analysis_changes().empty());
-        // save_file writes every live key, so a retired one must not appear.
-        REQUIRE(s.save_file(path));
-        std::ifstream in(path);
-        const std::string saved{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-        in.close();
-        CHECK(saved.find(std::string(r.name) + "=") == std::string::npos);
-        std::remove(path.c_str());
+        CHECK(games > 0);
     }
 }
 
