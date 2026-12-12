@@ -1051,16 +1051,16 @@ TEST_CASE("build_highway_draws: an unstruck flam tom carries the flam look and n
     CHECK(check_only_marked_differ(shipped, want, {call.cmd}) == 1);
 }
 
-// The same kick and flam snare with the playhead 10 ms past them: the flam
+// The same kick and flam snare with the playhead just past them: the flam
 // snare is struck, drawn in the flat hit colour at the strike line. The hook
 // is told so, and the shipped hook leaves the frame exactly as the chart
 // draws it with no flam marked.
 TEST_CASE("build_highway_draws: a struck flam gem shows no flam look") {
     const FlamFrames f = flam_frames(static_cast<uint8_t>(stchart::kKick | stchart::kSnare));
     const PreviewConfig cfg = shipped_preview_config();
-    // Free input: 10 ms past the flam, inside the struck gem's fade.
-    const double now = f.flam_s + 0.01;
-    REQUIRE(0.01 < cfg.gems.secs_fade);
+    // Free input: halfway through the struck flam's fade, so it is drawn.
+    REQUIRE(cfg.gems.secs_fade > 0);
+    const double now = f.flam_s + cfg.gems.secs_fade / 2;
     const double speed = speed_to_show(cfg, now, f.flam_s);
 
     g_flam_hook_calls.clear();
