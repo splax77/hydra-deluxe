@@ -7,8 +7,6 @@
 // builds the label, never a typed copy of what the screen says.
 
 #include <cstdint>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <utility>
@@ -27,7 +25,7 @@
 #include "core/model.h"             // group_thousands
 #include "core/stars.h"             // star_cutoffs, path_stars
 #include "core/strutil.h"           // replace_all
-#include "core/winstr.h"            // join_folder, os_path
+#include "core/winstr.h"            // join_folder, file_exists_utf8, read_file_bytes
 #include "stagetour/install.h"      // kStageTourAppId
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"    // install_files, SongSource
@@ -113,17 +111,14 @@ std::string write_steam_with_install(const std::string& root) {
     return steam;
 }
 
-// A file's bytes, or nullopt when there is no such file.
-std::optional<std::vector<uint8_t>> file_bytes(const std::string& path) {
-    std::ifstream f(hydra::os_path(path), std::ios::binary);
-    if (!f) return std::nullopt;
-    return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-}
-
-// Clone Hero's database as files: hydra.db with its -wal and -shm.
+// Clone Hero's database as files: hydra.db with its -wal and -shm, each its
+// bytes or nullopt when the file is not there.
 std::vector<std::optional<std::vector<uint8_t>>> database_files(const Harness& h) {
     std::vector<std::optional<std::vector<uint8_t>>> out;
-    for (const char* suffix : {"", "-wal", "-shm"}) out.push_back(file_bytes(h.db_path + suffix));
+    for (const char* suffix : {"", "-wal", "-shm"}) {
+        const std::string path = h.db_path + suffix;
+        out.push_back(hydra::file_exists_utf8(path) ? std::optional(hydra::read_file_bytes(path)) : std::nullopt);
+    }
     return out;
 }
 
