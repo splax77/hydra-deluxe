@@ -523,8 +523,9 @@ Snapshot snapshot_library(const std::optional<std::string>& library_dir, const f
 constexpr WORD kCaptureChannels = 2;
 constexpr DWORD kCaptureRate = 44'100;
 constexpr WORD kCaptureBits = 16;
-// The largest magnitude a 16-bit sample holds, so the loudest sample reads 1.
-constexpr double kCaptureFullScale = 32'768.0;
+// The largest magnitude a signed sample of kCaptureBits holds, so the loudest
+// sample reads 1.
+constexpr double kCaptureFullScale = static_cast<double>(1u << (kCaptureBits - 1));
 
 // The completion handler ActivateAudioInterfaceAsync calls. It only signals
 // its event; the waiting thread reads the result itself. Its reference count
