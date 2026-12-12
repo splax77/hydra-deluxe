@@ -36,7 +36,7 @@ inline std::string mixed_game_error(app::GameMode game, bool has_folders, bool h
         // Windows file names match in any case.
         if (equals_ci(name, app::database_file_name(other)))
             return "--db names " + std::string(app::database_file_name(other)) + ", the other game's database. A " +
-                   (stage_tour ? "Stage Tour" : "Clone Hero") + " run writes only to " +
+                   std::string(app::game_name(game)) + " run writes only to " +
                    std::string(app::database_file_name(game)) + ".";
     }
     return {};

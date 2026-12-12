@@ -10,7 +10,7 @@
 #include "app/analysis.h"
 #include "app/config.h"    // Settings::profile
 #include "app/display_format.h"
-#include "app/path_view.h"      // power_name, power_short
+#include "app/path_view.h"      // power_name
 #include "app/user_messages.h"  // plain_error
 #include "core/error_kind.h"
 #include "core/model.h"
@@ -264,7 +264,7 @@ std::vector<Tile> path_tiles(const std::vector<ReportRow>& rows,
 
 std::string nothing_under_settings(const std::string& chartmode, int cap,
                                    const std::string& fills, GameMode game) {
-    return std::string(kNothingUnderSettings) + " (" + chartmode + ", " + power_short(game) + " cap " +
+    return std::string(kNothingUnderSettings) + " (" + chartmode + ", " + cap_name(game) + " " +
            group_thousands(cap) + (fills.empty() ? "" : ", " + fills) +
            "). Analyze with these settings, or change them.";
 }
@@ -331,7 +331,7 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
                             ? "every path"
                             : "top " + hydra::counted(options.max_paths, "path", "paths") +
                                   " per chart";
-    std::string cap_label = power_short(options.game) + " cap " + bars_text(profile.cap.exact);
+    std::string cap_label = cap_name(options.game) + " " + bars_text(profile.cap.exact);
     // The normal rule goes unsaid, so a 1.1 page reads as it always has.
     // Stage Tour has no fill rule (GameRules::fill_deadline), so names none.
     if (!stage_tour && rule != FillDeadlineRule::Ch11)

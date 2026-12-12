@@ -89,11 +89,6 @@ bool setting_checkbox(const char* id, bool* value, bool locked) {
     return changed;
 }
 
-// The game the open mode paths, as the panel names it.
-const char* game_name(const AppState& app) {
-    return app.game_mode() == app::GameMode::StageTour ? "Stage Tour" : "Clone Hero";
-}
-
 // A dimmed note under a group, wrapped to the panel's width.
 void note_line(const std::string& text) {
     ImGui::PushStyleColor(ImGuiCol_Text, kSubtleTextColor);
@@ -123,7 +118,7 @@ void render_difficulty_rows(AppState& app, bool locked) {
     end_disabled_input(locked);
 
     begin_row("Pro Drums", (std::string("Analyze with cymbals and toms as separate notes, the way ") +
-                            game_name(app) + " scores Pro Drums.")
+                            app::game_name(app.game_mode()) + " scores Pro Drums.")
                                .c_str());
     if (setting_checkbox("##prodrums", &app.settings.view_prodrums, locked)) app.commit_settings();
 }
@@ -170,7 +165,7 @@ void render_chart_group(AppState& app, bool locked) {
 // the key table clamps to.
 std::string song_speed_help_text(const AppState& app) {
     const GameRules& rules = app::game_rules(app.game_mode());
-    return std::string("Analyze the chart as ") + game_name(app) +
+    return std::string("Analyze the chart as ") + app::game_name(app.game_mode()) +
            " plays it at this song speed. " + std::to_string(kNormalSpeedPercent) +
            "% is the chart's own speed. The box takes " + std::to_string(rules.min_speed_percent) +
            "% to " + std::to_string(rules.max_speed_percent) + "%.";

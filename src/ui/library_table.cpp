@@ -112,7 +112,7 @@ std::vector<float> search_tip_meaning_heights(const std::vector<app::SearchTip>&
 
 std::vector<app::SearchTip> shown_search_tips(app::GameMode game) {
     std::vector<app::SearchTip> out;
-    for (const app::SearchTip& tip : app::search_tips()) {
+    for (const app::SearchTip& tip : app::search_tips(game)) {
         // The query parser, not a spelling of the key, says which tip is the
         // folder one.
         bool folder_tip = false;
@@ -127,7 +127,7 @@ std::vector<app::SearchTip> shown_search_tips(app::GameMode game) {
 namespace {
 
 // The "Search tips" link after the line under the search box, and the popup
-// it opens: each of app::search_tips() on its own row, then
+// it opens: each of shown_search_tips() on its own row, then
 // search_tips_note(). The popup starts at `line_left` under the link and is
 // `pane_w` wide, the library pane's width, so its meanings wrap inside the
 // pane. Escape or a click outside closes it; neither touches the search text.

@@ -53,6 +53,12 @@ std::string analyze_shown_label(int64_t count) {
     return "Analyze shown (" + group_thousands(count) + ")...";
 }
 
+std::optional<std::string> library_row_value(const StageTourHiddenSongs* hidden, size_t listed) {
+    if (!hidden) return std::nullopt;
+    if (!hidden->error.empty()) return hidden->error;
+    return app::library_listed_line(listed, hidden->songs);
+}
+
 namespace {
 
 // The Game folder window's id, which its button's OpenPopup and its own
@@ -113,11 +119,6 @@ void render_game_folder_window(AppState& app) {
         // song is decrypted. A package that cannot be read says why.
         static std::string counted_folder;
         static std::string package_songs;
-        // The songs the game hides, read from its manifest through the
-        // library scan's own reader, once per install folder. A manifest
-        // that cannot be read says why in the "In the library" row.
-        static std::vector<app::HiddenSong> hidden_songs;
-        static std::string hidden_error;
         if (counted_folder != install.folder) {
             counted_folder = install.folder;
             try {
@@ -127,16 +128,6 @@ void render_game_folder_window(AppState& app) {
             } catch (const std::exception& e) {
                 package_songs = app::plain_error_line(e);
             }
-            hidden_songs.clear();
-            hidden_error.clear();
-            try {
-                stagetour::SongSource source(install.folder, install.decrypt);
-                hidden_songs = app::scan_stage_tour_package(source.package(), source.keys(),
-                                                            source.decryptor(), install.build_id)
-                                   .hidden;
-            } catch (const std::exception& e) {
-                hidden_error = app::plain_error_line(e);
-            }
         }
         const std::string found_by =
             install.found_by == stagetour::InstallSource::ChosenFolder
@@ -144,9 +135,9 @@ void render_game_folder_window(AppState& app) {
                 : "Steam's library list (app " + std::string(stagetour::kStageTourAppId) + ")";
         const std::string package =
             "version " + std::to_string(stagetour::kPackageVersion) + ", " + package_songs;
-        const std::string listed =
-            hidden_error.empty() ? app::library_listed_line(app.library.rows().size(), hidden_songs)
-                                 : hidden_error;
+        // The hidden songs AppState keeps; none until they are read.
+        const std::optional<std::string> listed =
+            library_row_value(app.stage_tour_hidden_songs(), app.library.rows().size());
         const std::string kept_in = std::string(app::database_file_name(app::GameMode::StageTour)) +
                                     ", apart from Clone Hero's " +
                                     std::string(app::database_file_name(app::GameMode::CloneHero));
@@ -160,7 +151,7 @@ void render_game_folder_window(AppState& app) {
             };
             fact("Found by", found_by);
             fact("Song package", package);
-            fact("In the library", listed);
+            if (listed) fact("In the library", *listed);
             fact("Results kept in", kept_in);
             ImGui::EndTable();
         }
@@ -221,7 +212,7 @@ void render_actions_row(AppState& app) {
     begin_disabled_button(scan_off);
     if (ImGui::Button("Scan library")) {
         app.start_scan();
-        if (app.scan_job) ImGui::OpenPopup(kScanModalId);
+        if (app.scan_job) ImGui::OpenPopup(scan_modal_id(app.game_mode()));
     }
     end_disabled_button(scan_off);
     busy_tooltip();

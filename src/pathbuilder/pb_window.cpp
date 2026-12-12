@@ -431,7 +431,7 @@ void PbApp::draw_body(const OpenChart& chart) {
     const Path* shown = shown_path();
     if (!chart.has_star_power()) {
         draw_head(chart);
-        ImGui::TextWrapped("%s", kNothingToBuildText);
+        ImGui::TextWrapped("%s", nothing_to_build_text(app::game_mode()).c_str());
         open_preview(chart, shown);
         draw_preview(chart);
         return;
