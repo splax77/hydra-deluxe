@@ -1,12 +1,14 @@
 // The Path Builder on a Stage Tour song: the launch's command line
 // (app/launch.h) and the builder's open of a song from an install folder
-// (pathbuilder/pb_state.h), on an install the test writes (stagetour_bytes.h,
+// (pathbuilder/pb_state.h), checked against the batch's analysis of the same
+// song (app/stagetour_song.h), on an install the test writes (stagetour_bytes.h,
 // stagetour_chart_bytes.h). Nothing here comes from the game.
 
 #include "doctest.h"
 
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -16,10 +18,14 @@
 #include "stagetour_install.h"
 #include "temp_util.h"
 
+#include "app/analysis.h"   // run_batch, plan_batch, save_scan_as_library
 #include "app/config.h"     // GameMode
 #include "app/game_flag.h"  // kGameFlag, kSongFlag, the games' words
 #include "app/launch.h"
+#include "app/stagetour_library.h"  // scan_stage_tour_package
+#include "app/stagetour_song.h"
 #include "core/game_rules.h"  // kStageTourRules
+#include "core/rules.h"       // RulesStamp
 #include "core/winstr.h"
 #include "parse/stagetour_chart.h"
 #include "pathbuilder/pb_state.h"
@@ -27,6 +33,8 @@
 #include "stagetour/key_assets.h"
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"
+#include "store/record_store.h"
+#include "store/stored_versions.h"  // StoreResults
 
 namespace st = hydra::stagetour;
 namespace app = hydra::app;
@@ -140,6 +148,55 @@ TEST_CASE("pb stagetour: a song from an install opens under Stage Tour's rules, 
     REQUIRE_FALSE(c->record.paths.empty());
     REQUIRE_FALSE(batch.paths.empty());
     CHECK(c->record.best_path().totalscore() == batch.best_path().totalscore());
+}
+
+TEST_CASE("pb stagetour: a batch run over the install stores the record the Path Builder opens the song with") {
+    const std::string folder = testtemp::temp_dir("pb_stagetour_batch");
+    stinstall::write_install(folder, snare_song_file(), package_with_songs);
+    const app::Settings settings = scratch_settings();
+    const app::BatchRun run = settings.batch_run();
+    const StageTourInstall install = test_install(folder);
+
+    // The batch's route: the install's scan, a plan over the listed song, and
+    // run_batch with app::stage_tour_item_analyzer, as hydra_batch runs it.
+    // The source and the store close before the Path Builder opens the song.
+    hydra::store::RecordLookup stored;
+    std::string failure;  // the batch's sentence for a failed song, shown if the check fails
+    {
+        st::SongSource source(install.folder, install.decrypt);
+        const app::StageTourScan scan =
+            app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), install.build_id);
+        const app::ScanItem* listed = app::find_listed_song(scan.entries, "song_a");
+        REQUIRE(listed != nullptr);
+        // "song_b" is in the package, but the manifest does not list it.
+        CHECK(app::find_listed_song(scan.entries, "song_b") == nullptr);
+
+        hydra::store::RecordStore db(
+            folder + "/hydra_stagetour.db", hydra::core::RulesStamp::of(settings.rules), {},
+            hydra::store::StoreResults::stage_tour_install(st::kPackageVersion, st::kChartVersion, install.build_id));
+        REQUIRE_FALSE(app::save_scan_as_library(db, scan.entries).has_value());
+        std::mutex source_lock;
+        app::BatchCallbacks callbacks;
+        callbacks.on_error = [&](const std::string&, const std::string& sentence, const std::string&) {
+            failure = sentence;
+        };
+        callbacks.analyze_item = app::stage_tour_item_analyzer(source, source_lock);
+        app::run_batch(app::plan_batch({*listed}, {}), run, db, 1, callbacks);
+        stored = db.lookup_one("song_a", run.profile);
+    }
+    INFO(failure);
+    REQUIRE(stored.status == hydra::store::RecordStatus::Ready);
+
+    // The Path Builder's open of the same song, under the same settings.
+    PbState s;
+    s.open_stage_tour_with(install, "song_a", settings);
+    testwait::poll_until_idle(s, "the Path Builder's Stage Tour open to finish");
+    REQUIRE(s.error().empty());
+    const OpenChart* c = s.chart();
+    REQUIRE(c != nullptr);
+
+    // The open's record, filed as a store files it, is the row the batch stored.
+    CHECK(hydra::store::prepare_record("song_a", run.profile, c->record).record == stored.record);
 }
 
 TEST_CASE("pb stagetour: a song the game does not list is refused by its id, and the open chart stays") {
