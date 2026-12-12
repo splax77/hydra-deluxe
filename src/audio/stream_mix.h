@@ -9,10 +9,13 @@
 //
 // StreamMix is not thread-safe. The audio device thread drives a source through
 // the Playhead, under the Preview Transport's lock (ui/preview_transport.h).
+// The one exception is its StemsStopped record, which any thread may read.
 
 #ifndef HYDRA_AUDIO_STREAM_MIX_H
 #define HYDRA_AUDIO_STREAM_MIX_H
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -36,6 +39,34 @@ public:
     virtual void seek(int64_t frame) = 0;
 };
 
+// Which of a StreamMix's stems have stopped early, so the Preview can name
+// them: one flag per stem, in the order the StreamMix was given them. The
+// audio thread sets a flag where the mix decides a stem stopped early
+// (StreamMix's read and seek, stream_mix.cpp); any thread may read one. A
+// flag is never cleared, so a seek that plays the stem again from before its
+// damage leaves it set.
+class StemsStopped {
+public:
+    explicit StemsStopped(std::size_t count);
+    std::size_t size() const { return count_; }
+    // False for a stem number at or past size().
+    bool stopped(std::size_t stem) const;
+    // Does nothing for a stem number at or past size(). Never allocates.
+    void set(std::size_t stem);
+
+private:
+    std::size_t count_;
+    std::unique_ptr<std::atomic<bool>[]> flags_;
+};
+
+// Whether StreamMix can play a reader: it exists and reports at least one
+// channel and a positive sample rate. The one test for it, used by StreamMix's
+// constructor and by open_labelled_stems, which names a reader that fails it
+// as skipped.
+inline bool stem_reader_playable(const StemReader* reader) {
+    return reader != nullptr && reader->channels() > 0 && reader->sample_rate() > 0;
+}
+
 // Mixes N stems while reading them.
 //
 // The result matches the whole-stem mix (testaudio::mix_stems in
@@ -45,7 +76,7 @@ public:
 //
 // Length = front pad + the longest stem after conversion. A shorter stem reads
 // as silence past its end. A stem whose reader stops early (a decode error)
-// goes silent; the others keep playing.
+// goes silent; the others keep playing, and stopped_early() records it.
 //
 // read() never touches the heap: every scratch buffer is sized here, for a
 // 4096-frame block, and a bigger request is served in 4096-frame pieces.
@@ -54,7 +85,9 @@ class StreamMix : public MixSource {
 public:
     // `front_pad_frames` of silence come before every stem (a negative chart
     // offset). Each stem converts to out_rate / out_channels as it is read.
-    // A null reader, or one with no channels or no rate, is dropped.
+    // A reader that fails stem_reader_playable is dropped from the mix, and
+    // its flag in stopped_early() is set at once, so a stem that never plays
+    // is never silent without a record.
     // Throws a KindedError of kind AudioDecode if the output format is not
     // playable or a converter cannot be set up.
     StreamMix(std::vector<std::unique_ptr<StemReader>> stems, int out_rate,
@@ -69,6 +102,11 @@ public:
     int64_t read(float* out, int64_t frames) override;
     void seek(int64_t frame) override;
 
+    // Which stems have stopped early: flag i is the i-th stem given to the
+    // constructor, a dropped one included (its flag is set from the start). Never null;
+    // it outlives the mix for whoever holds it.
+    std::shared_ptr<const StemsStopped> stopped_early() const { return stopped_; }
+
     static constexpr int64_t kBlockFrames = 4096;
 
 private:
@@ -79,6 +117,7 @@ private:
     int64_t pad_;
     int64_t length_ = 0;
     int64_t pos_ = 0;
+    std::shared_ptr<StemsStopped> stopped_;
     std::vector<std::unique_ptr<Stem>> stems_;
     std::vector<float> block_;  // one converted block of one stem
 };

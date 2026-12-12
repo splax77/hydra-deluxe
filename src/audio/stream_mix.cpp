@@ -14,6 +14,20 @@
 
 namespace hydra::audio {
 
+// ---- StemsStopped ---------------------------------------------------------
+
+// make_unique<T[]> value-initializes each flag, so every one starts false.
+StemsStopped::StemsStopped(std::size_t count)
+    : count_(count), flags_(std::make_unique<std::atomic<bool>[]>(count)) {}
+
+bool StemsStopped::stopped(std::size_t stem) const {
+    return stem < count_ && flags_[stem].load(std::memory_order_acquire);
+}
+
+void StemsStopped::set(std::size_t stem) {
+    if (stem < count_) flags_[stem].store(true, std::memory_order_release);
+}
+
 // ---- StreamMix ------------------------------------------------------------
 
 // One stem: its reader, and the converter that turns the reader's frames into
@@ -52,6 +66,11 @@ struct StreamMix::Stem {
     int64_t out_pos = 0;           // output frames produced since the stem start
     bool ended = false;            // silent until the next seek
 
+    // Where this stem's stopped-early flag lives: the mix's record, and this
+    // stem's place among the stems the mix was given.
+    StemsStopped* stopped = nullptr;
+    std::size_t index = 0;
+
     Stem() = default;
     Stem(const Stem&) = delete;
     Stem& operator=(const Stem&) = delete;
@@ -69,6 +88,13 @@ struct StreamMix::Stem {
         conv_heap.resize(heap_bytes / sizeof(std::max_align_t) + 1);
         if (!restart_converter())
             throw KindedError(ErrorKind::AudioDecode, "StreamMix: data converter init failed");
+    }
+
+    // Ends this stem early, as read() and seek_to() decide: silent from here,
+    // and flagged in the mix's record.
+    void stop_early() {
+        ended = true;
+        stopped->set(index);
     }
 
     // A fresh converter in the same heap block: no state from before.
@@ -155,7 +181,7 @@ struct StreamMix::Stem {
             const int64_t got = produce(scratch, want);
             out_pos += got;
             if (got < want) {
-                ended = true;
+                stop_early();
                 break;
             }
         }
@@ -166,13 +192,20 @@ StreamMix::StreamMix(std::vector<std::unique_ptr<StemReader>> stems, int out_rat
                      int out_channels, int64_t front_pad_frames)
     : out_rate_(out_rate),
       out_channels_(out_channels),
-      pad_(std::max<int64_t>(front_pad_frames, 0)) {
+      pad_(std::max<int64_t>(front_pad_frames, 0)),
+      stopped_(std::make_shared<StemsStopped>(stems.size())) {
     if (out_rate <= 0 || out_channels <= 0)
         throw KindedError(ErrorKind::AudioDecode, "StreamMix: invalid output format");
     int64_t longest = 0;
-    for (std::unique_ptr<StemReader>& r : stems) {
-        if (!r || r->channels() <= 0 || r->sample_rate() <= 0) continue;
+    for (std::size_t i = 0; i < stems.size(); ++i) {
+        std::unique_ptr<StemReader>& r = stems[i];
+        if (!stem_reader_playable(r.get())) {
+            stopped_->set(i);  // it never plays: recorded, not silently dropped
+            continue;
+        }
         auto s = std::make_unique<Stem>();
+        s->stopped = stopped_.get();
+        s->index = i;
         s->in_channels = r->channels();
         s->out_channels = out_channels;
         const int in_rate = r->sample_rate();
@@ -225,7 +258,7 @@ int64_t StreamMix::read(float* out, int64_t frames) {
                 const std::size_t count = static_cast<std::size_t>(got) * oc;
                 for (std::size_t i = 0; i < count; ++i) mix[i] += block_[i];
                 s->out_pos += got;
-                if (got < want) s->ended = true;  // decode error: silent from here
+                if (got < want) s->stop_early();  // decode error: silent from here
             }
         }
         pos_ += n;
