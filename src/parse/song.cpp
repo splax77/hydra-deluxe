@@ -342,12 +342,6 @@ bool is_disco_off_marker(std::string_view s, char mix_digit) {
 
 namespace {
 
-// One authored activation fill, as the chart wrote it.
-struct AuthoredFill {
-    int64_t start = 0;
-    int64_t end = 0;
-};
-
 // A placed fill: the chord at `index` becomes an activation chord whose fill
 // began at `starttick`. A chord before the fill start takes nothing, so a
 // .chart fill with a negative length never gets a negative one.
@@ -357,9 +351,34 @@ void apply_fill_end(Song& song, size_t index, int64_t starttick) {
         ts.activation_length = ts.timecode.ticks() - starttick;
 }
 
+// Stage Tour's landing (FillLanding::LastPaddedChordInside): the chord the
+// game makes the activation note (`DrumTrack.Create` 0x4C9F020, with
+// `DrumTrack.IsInActivation` 0x4CA0C20 deciding what is inside the fill;
+// docs/stage-tour/README.md, section 3). nullopt when no chord qualifies, so
+// the fill has no activation. `around_end` is chords_around's answer for the
+// fill's end with the fill's start as its earliest tick: its `before` is the
+// last chord inside the fill, and the walk goes back from there.
+std::optional<size_t> last_padded_chord_inside(const Song& song, const ChordsAround& around_end,
+                                               int64_t fill_start) {
+    if (!around_end.before.has_value()) return std::nullopt;
+    for (size_t i = *around_end.before + 1; i-- > 0;) {
+        const SongTimestamp& ts = song.sequence[i];
+        if (ts.timecode.ticks() < fill_start) break;
+        if (ts.chord.hands_count() > 0) return i;
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
 // The one owner of authored-fill placement, for both parsers, run once every
-// chord is read: each fill is placed on its own, as Clone Hero 1.1 does
-// (0x20CFF60 calling 0x5DE030; finding 315, D30). The candidates are the last
+// chord is read. Which chord a fill lands on is the song's game's
+// (GameRules::fill_landing). Under Stage Tour's rules it is
+// last_padded_chord_inside's pick above, and the landing window below plays
+// no part.
+//
+// Under Clone Hero's rules each fill is placed on its own, as Clone Hero 1.1
+// does (0x20CFF60 calling 0x5DE030; finding 315, D30). The candidates are the last
 // chord at or before the fill end, which must not be before the fill start,
 // and the first chord after the end, which must be inside the landing window.
 // When both qualify, the pick is chords_around's (core/song.h). A fill
@@ -402,9 +421,15 @@ void place_authored_fills(Song& song, const std::vector<AuthoredFill>& fills,
         }
         const ChordsAround around =
             chords_around(song.sequence, f.end, f.start, f.end + window_ticks);
-        if (around.pick.has_value()) apply_fill_end(song, *around.pick, f.start);
+        const std::optional<size_t> landing =
+            song.game_rules->fill_landing == FillLanding::LastPaddedChordInside
+                ? last_padded_chord_inside(song, around, f.start)
+                : around.pick;
+        if (landing.has_value()) apply_fill_end(song, *landing, f.start);
     }
 }
+
+namespace {
 
 // The one owner of "which chord awards this SP phrase", for both formats. A
 // phrase covers the ticks start <= t < end, as Clone Hero 1.1 assigns notes
