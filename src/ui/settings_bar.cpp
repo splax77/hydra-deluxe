@@ -3,9 +3,11 @@
 // runs, because a result is filed under the settings it ran with -- changing
 // SP cap mid-run would hide the result it had just made.
 
-#include "app/config.h"  // Settings::clamp, the one range each box asks
-#include "app/report.h"  // timing_step_text
-#include "core/model.h"
+#include "app/config.h"     // Settings::clamp, the one range each box asks
+#include "app/path_view.h"  // power_name
+#include "app/report.h"     // timing_step_text
+#include "core/game_rules.h"
+#include "core/model.h"     // has_early_fill
 #include "imgui.h"
 #include "imgui_internal.h"  // IsPopupOpen by id, SetKeyOwner
 #include "parse/song.h"    // display_title
@@ -123,25 +125,9 @@ void render_difficulty_rows(AppState& app, bool locked) {
     if (setting_checkbox("##prodrums", &app.settings.view_prodrums, locked)) app.commit_settings();
 }
 
-// Stage Tour's Chart group: Difficulty and Pro Drums, then the note on the
-// two difficulties Clone Hero lacks.
-void render_stage_tour_chart_group(AppState& app, bool locked) {
-    if (!begin_group("Chart")) return;
-    render_difficulty_rows(app, locked);
-    ImGui::EndTable();
-    const std::vector<Difficulty>& offered = app::offered_difficulties(app.game_mode());
-    const std::string beginner = difficulty_name(Difficulty::Beginner);
-    const std::string expert_plus = difficulty_name(Difficulty::ExpertPlus);
-    note_line("Difficulty offers " + std::string(difficulty_name(offered.back())) + " to " +
-              difficulty_name(offered.front()) + ". " + beginner + " plays the " +
-              difficulty_name(Difficulty::Easy) + " notes. " + expert_plus + " plays the " +
-              difficulty_name(Difficulty::Expert) + " notes and keeps a different set of kicks.");
-}
-
-void render_chart_group(AppState& app, bool locked) {
-    if (!begin_group("Chart")) return;
-    render_difficulty_rows(app, locked);
-
+// The 2x Bass and Note Shuffle rows, drawn where the open game's table says
+// it has them (GameRules::chart_modifier_rows).
+void render_chart_modifier_rows(AppState& app, bool locked) {
     // 2x Bass works at every difficulty, like Clone Hero's Double Kick (D20):
     // each difficulty has its own 2x kicks.
     begin_row("2x Bass", "Include the chart's 2x kicks, like Clone Hero's Double Kick.");
@@ -157,7 +143,29 @@ void render_chart_group(AppState& app, bool locked) {
               "rearrangement is the same every time for a given chart and drum setting.");
     if (setting_checkbox("##noteshuffle", &app.settings.view_noteshuffle, locked))
         app.commit_settings();
+}
+
+// The note under the Chart group on the two difficulties the six-difficulty
+// list adds (GameRules::difficulty_list).
+void render_difficulty_note(const AppState& app) {
+    const std::vector<Difficulty>& offered = app::offered_difficulties(app.game_mode());
+    const std::string beginner = difficulty_name(Difficulty::Beginner);
+    const std::string expert_plus = difficulty_name(Difficulty::ExpertPlus);
+    note_line("Difficulty offers " + std::string(difficulty_name(offered.back())) + " to " +
+              difficulty_name(offered.front()) + ". " + beginner + " plays the " +
+              difficulty_name(Difficulty::Easy) + " notes. " + expert_plus + " plays the " +
+              difficulty_name(Difficulty::Expert) + " notes and keeps a different set of kicks.");
+}
+
+// The Chart group: Difficulty and Pro Drums, then the rows and note the open
+// game's table asks for.
+void render_chart_group(AppState& app, bool locked) {
+    if (!begin_group("Chart")) return;
+    const GameRules& rules = app::game_rules(app.game_mode());
+    render_difficulty_rows(app, locked);
+    if (rules.chart_modifier_rows) render_chart_modifier_rows(app, locked);
     ImGui::EndTable();
+    if (rules.difficulty_list == DifficultyList::Six) render_difficulty_note(app);
 }
 
 // The help text beside the "Song speed" box. The normal speed is
@@ -186,24 +194,9 @@ void render_song_speed_row(AppState& app, bool locked) {
     end_disabled_input(locked);
 }
 
-// Stage Tour's rules: only the song speed, then the notes on its range and on
-// why there is no fill rule or early fill window to set.
-void render_stage_tour_rules_group(AppState& app, bool locked) {
-    if (!begin_group("Stage Tour rules")) return;
-    render_song_speed_row(app, locked);
-    ImGui::EndTable();
-    const GameRules& rules = app::game_rules(app.game_mode());
-    note_line(std::to_string(rules.min_speed_percent) + "% to " +
-              std::to_string(rules.max_speed_percent) + "%, as the game's menu allows.");
-    note_line("Fills have no deadline here. Hitting a fill's activation note starts Stage Power "
-              "if the meter holds at least half a bar and Stage Power is not already on, so there "
-              "is no fill rule or early fill window to set.");
-}
-
-// The Clone Hero rules a result is keyed by: the SP cap, when fills spawn,
-// the early-fill window and the song speed.
-void render_rules_group(AppState& app, bool locked) {
-    if (!begin_group("Clone Hero rules")) return;
+// The SP cap row, drawn where the open game's table offers the cap as a
+// setting (GameRules::sp_cap_row).
+void render_sp_cap_row(AppState& app, bool locked) {
     begin_row("SP cap", (std::to_string(kCloneHeroSpCap) +
                          " bars is Clone Hero's rule. Any other cap is a what-if: its scores "
                          "can't be reached in the game.")
@@ -220,7 +213,11 @@ void render_rules_group(AppState& app, bool locked) {
     ImGui::SameLine();
     ImGui::TextUnformatted("bars");
     end_disabled_input(locked);
+}
 
+// The 1.0 fills and early fill window rows, drawn for a game with early
+// fills (has_early_fill).
+void render_fill_rows(AppState& app, bool locked) {
     begin_row("1.0 fills", legacy_fills_help_text().c_str());
     if (setting_checkbox("##legacyfills", &app.settings.legacy_fills, locked))
         app.commit_settings();
@@ -237,32 +234,50 @@ void render_rules_group(AppState& app, bool locked) {
     ImGui::SameLine();
     ImGui::TextUnformatted("ms");
     end_disabled_input(locked);
-
-    render_song_speed_row(app, locked);
-    ImGui::EndTable();
 }
 
-// The help beside "Path limit". Stage Tour has no early fills, so its text
+// The rules a result is keyed by, under the open game's name: the rows its
+// table asks for, then the song speed, then the notes its table asks for.
+void render_rules_group(AppState& app, bool locked) {
+    const GameRules& rules = app::game_rules(app.game_mode());
+    if (!begin_group((std::string(app::game_name(app.game_mode())) + " rules").c_str())) return;
+    if (rules.sp_cap_row) render_sp_cap_row(app, locked);
+    if (has_early_fill(rules)) render_fill_rows(app, locked);
+    render_song_speed_row(app, locked);
+    ImGui::EndTable();
+    if (rules.speed_range_note)
+        note_line(std::to_string(rules.min_speed_percent) + "% to " +
+                  std::to_string(rules.max_speed_percent) + "%, as the game's menu allows.");
+    if (!has_early_fill(rules)) {
+        const std::string power = app::power_name(app.game_mode());
+        note_line("Fills have no deadline here. Hitting a fill's activation note starts " + power +
+                  " if the meter holds at least half a bar and " + power +
+                  " is not already on, so there is no fill rule or early fill window to set.");
+    }
+}
+
+// The help beside "Path limit". A game with no early fills (has_early_fill)
 // leaves out the clause that names them.
 std::string path_limit_help_text(const AppState& app) {
-    const bool stage_tour = app.game_mode() == app::GameMode::StageTour;
+    const bool early_fills = has_early_fill(app::game_rules(app.game_mode()));
     return std::string("Keep extra paths only when every squeeze ") +
-           (stage_tour ? "" : "and required early fill ") +
+           (early_fills ? "and required early fill " : "") +
            "on them is within this many ms. A path that ties the best score is kept whatever "
            "its timing. Lower or negative values demand more slack.";
 }
 
-// The help beside "Safe paths". Stage Tour has no early fills and no Dynamic
-// Hit Window row, so its text leaves out the clauses that name them.
+// The help beside "Safe paths". A game with no early fills (has_early_fill)
+// leaves out the clause that names them, and a game with one fixed hit window
+// (has_per_note_window) names that window instead of the Dynamic Hit Window
+// row. The safe test (has_short_row, search/engine.cpp) drops a squeeze whose
+// row reads short against either.
 std::string safe_paths_help_text(const AppState& app) {
-    // Stage Tour's hit window is one fixed size (GameRules::fixed_window_side_ms),
-    // and the safe test (has_short_row, search/engine.cpp) drops a squeeze
-    // whose row reads short against it. It has no early fill to drop.
-    if (app.game_mode() == app::GameMode::StageTour)
-        return "Drop every path that holds a squeeze the game's fixed hit window can't fit, "
-               "even the best path. Separate from the Path limit.";
-    return "Drop every path that holds a squeeze or early fill whose Dynamic Hit Window row "
-           "reads short, even the best path. Separate from the Path limit.";
+    const GameRules& rules = app::game_rules(app.game_mode());
+    return std::string("Drop every path that holds a squeeze ") +
+           (has_early_fill(rules) ? "or early fill " : "") +
+           (has_per_note_window(rules) ? "whose Dynamic Hit Window row reads short"
+                                       : "the game's fixed hit window can't fit") +
+           ", even the best path. Separate from the Path limit.";
 }
 
 void render_paths_group(AppState& app, bool locked) {
@@ -329,17 +344,12 @@ void render_reset_button(AppState& app, bool locked) {
     overflow_tooltip(reset_settings_tooltip(app.settings, locked).c_str());
 }
 
-// The panel's body: the open mode's three groups, the reset button under a
-// line, then the lock line while a batch holds the settings (only a batch
-// locks them, D90 item 2).
+// The panel's body: the three groups, the reset button under a line, then
+// the lock line while a batch holds the settings (only a batch locks them,
+// D90 item 2).
 void render_panel(AppState& app, bool locked) {
-    if (app.game_mode() == app::GameMode::StageTour) {
-        render_stage_tour_chart_group(app, locked);
-        render_stage_tour_rules_group(app, locked);
-    } else {
-        render_chart_group(app, locked);
-        render_rules_group(app, locked);
-    }
+    render_chart_group(app, locked);
+    render_rules_group(app, locked);
     render_paths_group(app, locked);
     ImGui::Separator();
     render_reset_button(app, locked);
