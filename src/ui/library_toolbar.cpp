@@ -190,9 +190,10 @@ void render_actions_row(AppState& app) {
     ImGui::SameLine(0.0f, 0.0f);
     mode_segment(app, "Stage Tour", app::GameMode::StageTour);
     ImGui::SameLine();
-    const bool stage_tour = app.game_mode() == app::GameMode::StageTour;
+    const bool songs_from_install =
+        app::game_rules(app.game_mode()).song_source == LibraryKind::GameInstall;
 
-    if (stage_tour) {
+    if (songs_from_install) {
         if (ImGui::Button("Game folder...")) ImGui::OpenPopup(kGameFolderModalId);
     } else {
         // Buttons with live counts take the width of their widest label, so the
