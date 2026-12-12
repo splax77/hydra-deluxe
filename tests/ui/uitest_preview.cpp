@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -1460,8 +1461,9 @@ struct DeviceLog {
 // device will not start, the panel's muted line shows over a highway that
 // still draws, and once a device starts again the sound comes back and the
 // line goes. The stop is forced with stop_for_test, so no real sleep or
-// sound card is needed: the harness is headless (set_headless in reset_app)
-// and the factory below builds headless devices only.
+// sound card is needed: reset_app decides when the harness mutes the device,
+// and hydra_uitest runs with no real window, so the factory below builds
+// headless devices there.
 void test_preview_audio_loss(ImGuiTestContext* ctx) {
     namespace fs = std::filesystem;
     Harness& h = harness(ctx);
@@ -1567,6 +1569,96 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
     IM_CHECK(!pc.playing());
 }
 
+// The devices the headless-mute test's factory built, and how many times any
+// of them pulled the song's audio. Only a real device's audio thread pulls
+// (PreviewController::open_audio_device hands the source to the device alone).
+struct PullLog {
+    int built = 0;
+    hydra::audio::PreviewAudioDevice* newest = nullptr;
+    std::atomic<int64_t> pulls{0};
+};
+
+// The GUI tests never play sound, while the real window keeps its sound
+// device: reset_app decides which, from whether a real window is attached. A
+// Preview played here holds a device that reports running, yet no sound card
+// is opened and nothing pulls the song's audio. The window's own sound is
+// measured live (the hydra helper's window mode), since no headless run can
+// hear it.
+void test_preview_headless_mute(ImGuiTestContext* ctx) {
+    namespace fs = std::filesystem;
+    Harness& h = harness(ctx);
+    reset_app(h);
+
+    // The device's switch after reset_app: on headless, off in the real
+    // window. set_headless returns the value it replaces, and putting that
+    // value straight back leaves the switch as reset_app set it. This check
+    // fails on every headless run in which reset_app leaves a real device
+    // free to open.
+    const bool muted = hydra::audio::set_headless(true);
+    hydra::audio::set_headless(muted);
+    IM_CHECK_EQ(muted, !h.attached);
+    // The rest needs a muted run: in the real window a device really plays.
+    if (h.attached) return;
+
+    // A scratch copy of one corpus chart folder gets the test sine as its
+    // song.ogg, as test_preview_audio_loss does, so the Preview has audio.
+    const fs::path chart = scan_scratch_overrated(ctx, "headless_mute");
+    if (ctx->IsError()) return;
+    fs::copy_file(fs::u8path(corpus::testdata_root()) / "audio" / "sine220.ogg",
+                  chart / "song.ogg");
+    IM_CHECK_EQ(h.app->library_shown_count(), (size_t)1);
+    open_details(ctx, 0);
+    if (ctx->IsError()) return;
+
+    hydra::ui::PreviewController* made = h.app->preview_controller();
+    IM_CHECK(made != nullptr);
+    if (made == nullptr) return;
+    hydra::ui::PreviewController& pc = *made;
+    // The factory builds through PreviewAudioDevice's own constructor, the one
+    // the Preview's default path calls, so whether a real device opens is the
+    // device's own decision. It only counts the builds and the pulls.
+    auto seen = std::make_shared<PullLog>();
+    pc.set_audio_device_factory(
+        [seen](int channels, int sample_rate, hydra::ui::PreviewController::AudioSource source) {
+            hydra::ui::PreviewController::AudioSource counted =
+                [seen, source = std::move(source)](float* out, int64_t frames) {
+                    seen->pulls.fetch_add(1);
+                    return source(out, frames);
+                };
+            auto device = std::make_unique<hydra::audio::PreviewAudioDevice>(
+                channels, sample_rate, std::move(counted));
+            ++seen->built;
+            seen->newest = device.get();
+            return device;
+        });
+
+    ctx->ItemClick("##DetailsTabs/Preview");
+    IM_CHECK(wait_until(ctx, [&] { return pc.active() && !pc.busy(); }, 120));
+    IM_CHECK_STR_EQ(pc.error().c_str(), "");
+    IM_CHECK(pc.has_audio());
+    IM_CHECK_EQ(seen->built, 1);
+    IM_CHECK(pc.has_audio_device());
+    IM_CHECK(!pc.has_audio_warning());
+
+    ctx->ItemClick("**/Play");
+    IM_CHECK(pc.playing());
+    IM_CHECK(seen->newest->running());
+    // The next frame's poll drops a held device that stopped and opens
+    // another; the frame after shows the result. The one device is still
+    // held, still running, and no warning shows.
+    ctx->Yield(2);
+    IM_CHECK_EQ(seen->built, 1);
+    IM_CHECK(pc.has_audio_device());
+    if (!pc.has_audio_device()) return;
+    IM_CHECK(seen->newest->running());
+    IM_CHECK(!pc.has_audio_warning());
+    IM_CHECK(pc.playing());
+    ctx->ItemClick("**/Pause");
+    IM_CHECK(!pc.playing());
+    // No audio thread ever pulled the song, so no sound card played it.
+    IM_CHECK_EQ(seen->pulls.load(), (int64_t)0);
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& preview_tests() {
@@ -1591,6 +1683,7 @@ const std::vector<TestEntry>& preview_tests() {
         {"preview-song-speed", test_preview_song_speed},
         {"preview-speed-keeps-place", test_preview_speed_keeps_place},
         {"preview-audio-loss", test_preview_audio_loss},
+        {"preview-headless-mute", test_preview_headless_mute},
     };
     return entries;
 }
