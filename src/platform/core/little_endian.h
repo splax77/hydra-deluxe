@@ -1,6 +1,8 @@
 // The one reader and writer of a little-endian number. Every reader and writer
 // calls it; the scan rows in tests/single_owner/rules/core.json keep it so.
-// It lives in core/ because parse/ cannot include store/.
+// It lives in hydra_platform, the library under every other, so the chart
+// parsers, the store and the Stage Tour reader (which links hydra_platform
+// alone) all reach it.
 //
 // Neither function checks bounds. Each caller asks core/bounds.h first and
 // decides for itself what short input means, because each one handles it its

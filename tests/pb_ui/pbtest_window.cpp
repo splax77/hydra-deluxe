@@ -28,7 +28,7 @@
 #include "app/display_format.h"  // kFactSeparator
 #include "app/path_costs.h"      // CandidateCost
 #include "app/preview_view.h"
-#include "app/user_messages.h"  // kSettingsRefusedSentence, kRulesRefusedSentence, plain_error
+#include "app/user_messages.h"  // settings_refused_sentence, kRulesRefusedSentence, plain_error
 #include "core/error_kind.h"    // KindedError, cannot_open_file_text
 #include "core/model.h"         // group_thousands
 #include "core/rules.h"         // default_rules
@@ -621,7 +621,7 @@ void test_file_open_error(ImGuiTestContext* ctx) {
 // `file` and tries another song: the open is refused with `sentence` and
 // `detail`, and Burnout and the path stay.
 void check_open_song_stays(ImGuiTestContext* ctx, Harness& h, const std::string& file,
-                           const std::string& bad_text, const char* sentence,
+                           const std::string& bad_text, const std::string& sentence,
                            const std::string& detail) {
     // The player's one window goes on the earliest fill the scene draws
     // Offered, the engine's own pick for this chart.
@@ -674,7 +674,7 @@ void test_bad_settings_refused(ImGuiTestContext* ctx) {
     IM_CHECK(h.app->state.chart() == nullptr);
     IM_CHECK(!h.app->state.opening());
     IM_CHECK(!h.app->state.preview_volume().has_value());
-    IM_CHECK(on_screen(h, hydra::app::kSettingsRefusedSentence));
+    IM_CHECK(on_screen(h, hydra::app::settings_refused_sentence()));
     IM_CHECK(on_screen(h, detail));
 
     IM_CHECK_RETV(write_file(h.ini_path, good_settings), );
@@ -682,12 +682,12 @@ void test_bad_settings_refused(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     IM_CHECK_RETV(h.app->state.chart() != nullptr, );
-    IM_CHECK(!on_screen(h, hydra::app::kSettingsRefusedSentence));
+    IM_CHECK(!on_screen(h, hydra::app::settings_refused_sentence()));
     IM_CHECK(!on_screen(h, detail));
     IM_CHECK(h.app->refusal().empty());
 
     check_open_song_stays(ctx, h, h.ini_path, bad_settings,
-                          hydra::app::kSettingsRefusedSentence, detail);
+                          hydra::app::settings_refused_sentence(), detail);
 }
 
 // A bad rules file refuses the song the way a bad settings file does (D304 item
@@ -734,7 +734,7 @@ void test_bad_rules_refused(ImGuiTestContext* ctx) {
     h.app->open(long_song_notes());
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, hydra::app::kSettingsRefusedSentence));
+    IM_CHECK(on_screen(h, hydra::app::settings_refused_sentence()));
     IM_CHECK(!on_screen(h, hydra::app::kRulesRefusedSentence));
     IM_CHECK(!on_screen(h, detail));
 }

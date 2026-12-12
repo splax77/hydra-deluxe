@@ -1,11 +1,7 @@
 #include "app/config.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -22,7 +18,9 @@
 #include "app/report_files.h"  // write_file_replacing
 #include "app/user_messages.h"  // ini_file_tool_text
 
+#include "core/game_rules.h"
 #include "core/model.h"
+#include "core/registry.h"
 #include "core/strutil.h"
 #include "core/winstr.h"
 
@@ -49,25 +47,9 @@ std::wstring registered_install_location() {
     const std::wstring path =
         std::wstring(L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{") +
         kInstallerAppId + L"}_is1";
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY,
-                      &key) != ERROR_SUCCESS)
-        return {};
-    const wchar_t* const name = L"InstallLocation";
-    DWORD bytes = 0;
-    std::wstring value;
-    if (RegGetValueW(key, nullptr, name, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) ==
-            ERROR_SUCCESS &&
-        bytes >= sizeof(wchar_t)) {
-        value.resize(bytes / sizeof(wchar_t));
-        if (RegGetValueW(key, nullptr, name, RRF_RT_REG_SZ, nullptr, value.data(), &bytes) ==
-            ERROR_SUCCESS)
-            value.resize(wcsnlen(value.c_str(), value.size()));
-        else
-            value.clear();
-    }
-    RegCloseKey(key);
-    return value;
+    return read_registry_text(RegistryRoot::LocalMachine, path, L"InstallLocation",
+                              RegistryView::Wide64)
+        .value_or(std::wstring());
 }
 
 }  // namespace
@@ -92,25 +74,55 @@ std::string resource_dir() { return join_folder(exe_dir(), "resource"); }
 
 namespace {
 PathOverrides g_overrides;
+std::atomic<GameMode> g_game_mode{GameMode::CloneHero};
+
+bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }
+}  // namespace
+
+const GameRules& game_rules(GameMode mode) {
+    return is_stage_tour(mode) ? kStageTourRules : kCloneHeroRules;
+}
+
+void set_game_mode(GameMode mode) { g_game_mode.store(mode); }
+GameMode game_mode() { return g_game_mode.load(); }
+
+store::ResultsGame results_game(GameMode mode) {
+    return is_stage_tour(mode) ? store::ResultsGame::StageTour : store::ResultsGame::CloneHero;
+}
+store::ResultsGame results_game() { return results_game(game_mode()); }
+
+std::string_view database_file_name(GameMode mode) {
+    return is_stage_tour(mode) ? "hydra_stagetour.db" : "hydra.db";
+}
+
+std::string_view settings_file_name(GameMode mode) {
+    return is_stage_tour(mode) ? "hydra_stagetour_settings.ini" : kSettingsFileName;
 }
 
 void set_path_overrides(PathOverrides overrides) { g_overrides = std::move(overrides); }
 const PathOverrides& path_overrides() { return g_overrides; }
 
-std::string db_path() {
-    if (!g_overrides.db_path.empty()) return g_overrides.db_path;
-    return join_folder(exe_dir(), "hydra.db");
+std::string db_path(GameMode mode) {
+    const std::string& over = is_stage_tour(mode) ? g_overrides.stagetour_db_path : g_overrides.db_path;
+    if (!over.empty()) return over;
+    return join_folder(exe_dir(), std::string(database_file_name(mode)));
 }
 
-std::string ini_path() {
-    if (!g_overrides.ini_path.empty()) return g_overrides.ini_path;
-    return join_folder(exe_dir(), std::string(kSettingsFileName));
+std::string ini_path(GameMode mode) {
+    const std::string& over =
+        is_stage_tour(mode) ? g_overrides.stagetour_ini_path : g_overrides.ini_path;
+    if (!over.empty()) return over;
+    return join_folder(exe_dir(), std::string(settings_file_name(mode)));
 }
+
+std::string db_path() { return db_path(game_mode()); }
+std::string ini_path() { return ini_path(game_mode()); }
 
 std::unique_ptr<store::RecordStore> open_store(const std::string& db,
                                                core::RulesStamp rules) {
     // The command-line tools never rename a library file; the app does.
-    return std::make_unique<store::RecordStore>(db, store::OldFilePolicy::Refuse, rules);
+    return std::make_unique<store::RecordStore>(db, store::OldFilePolicy::Refuse, rules,
+                                                store::OpenProgressFn{}, results_game());
 }
 
 std::string asset_dir() {
@@ -118,7 +130,7 @@ std::string asset_dir() {
     return join_folder(join_folder(exe_dir(), "assets"), "preview");
 }
 
-Settings Settings::load() { return load_file(ini_path()); }
+Settings Settings::load() { return load_file(ini_path(), game_mode()); }
 
 Settings Settings::load_for_command_line(bool legacy_fills_flag) {
     Settings s = load();
@@ -131,7 +143,7 @@ int load_tool_settings(Settings& out, std::optional<bool> legacy_fills_flag) {
         out = legacy_fills_flag ? Settings::load_for_command_line(*legacy_fills_flag)
                                 : Settings::load();
     } catch (const SettingsFileError& e) {
-        std::fprintf(stderr, "%s\n", ini_file_tool_text(kSettingsFileName, e).c_str());
+        std::fprintf(stderr, "%s\n", ini_file_tool_text(settings_file_name(game_mode()), e).c_str());
         return 2;
     }
     return 0;
@@ -150,6 +162,11 @@ struct Key {
     // lands on the nearest edge (D51 Q14, D270 calls 1 and 2).
     int lo = 0;
     int hi = 0;
+    // Number keys whose range is the game's own: the two GameRules fields
+    // that hold its edges, read for the mode the value is for. lo and hi are
+    // then unused.
+    int GameRules::* game_lo = nullptr;
+    int GameRules::* game_hi = nullptr;
     // Text keys: whether a # is part of the value (a folder path, a user id)
     // rather than the start of a comment (D51 Q15).
     bool free_text = false;
@@ -163,6 +180,12 @@ constexpr int kWindowMs = static_cast<int>(kSqueezeWindowMs);
 
 Key on_off(const char* name, bool Settings::* m) { return Key{name, m}; }
 Key number(const char* name, int Settings::* m, int lo, int hi) { return Key{name, m, lo, hi}; }
+Key game_number(const char* name, int Settings::* m, int GameRules::* lo, int GameRules::* hi) {
+    Key k{name, m};
+    k.game_lo = lo;
+    k.game_hi = hi;
+    return k;
+}
 Key word(const char* name, std::string Settings::* m) { return Key{name, m}; }
 Key difficulty_word(const char* name, std::string Settings::* m) {
     Key k{name, m};
@@ -204,8 +227,9 @@ const std::vector<Key>& keys() {
         number("sp_cap", &Settings::sp_cap, 1, kNoCeiling),
         on_off("legacy_fills", &Settings::legacy_fills),
         number("early_fill_window_ms", &Settings::early_fill_window_ms, 0, kMaxEarlyFillWindowMs),
-        // Clone Hero's own speed limits (TM-34).
-        number("speed_percent", &Settings::speed_percent, kMinSpeedPercent, kMaxSpeedPercent),
+        // The game's own speed limits (TM-34).
+        game_number("speed_percent", &Settings::speed_percent, &GameRules::min_speed_percent,
+                    &GameRules::max_speed_percent),
         on_off("auto_open_report", &Settings::auto_open_report),
         free_text("dm_last_user", &Settings::dm_last_user),
         free_text("export_folder", &Settings::export_folder),
@@ -216,8 +240,14 @@ const std::vector<Key>& keys() {
     return k;
 }
 
-// `value` on k's range, at its nearest edge when outside it.
-int pull_into_range(const Key& k, int value) { return std::clamp(value, k.lo, k.hi); }
+// `value` on k's range for `mode`, at its nearest edge when outside it.
+int pull_into_range(const Key& k, int value, GameMode mode) {
+    if (k.game_lo) {
+        const GameRules& rules = game_rules(mode);
+        return std::clamp(value, rules.*k.game_lo, rules.*k.game_hi);
+    }
+    return std::clamp(value, k.lo, k.hi);
+}
 
 // The four difficulty names, as a refused view_difficulty line lists them:
 // "Expert, Hard, Medium or Easy".
@@ -231,9 +261,10 @@ std::string difficulty_names() {
     return out;
 }
 
-// Sets k's field of `s` from one line of the file at `path`, or throws
+// Sets k's field of `s` from one line of `mode`'s file at `path`, or throws
 // SettingsFileError naming the line.
-void read_value(const std::string& path, const Key& k, const IniPair& line, Settings& s) {
+void read_value(const std::string& path, const Key& k, const IniPair& line, GameMode mode,
+                Settings& s) {
     auto refuse = [&](std::string_view want) {
         throw SettingsFileError(ini_bad_value_text(path, line.key, line.value, want));
     };
@@ -244,7 +275,7 @@ void read_value(const std::string& path, const Key& k, const IniPair& line, Sett
     } else if (auto n = std::get_if<int Settings::*>(&k.member)) {
         const std::optional<int> whole = parse_whole_number(line.value);
         if (!whole) refuse(kWantWholeNumber);
-        s.**n = pull_into_range(k, *whole);
+        s.**n = pull_into_range(k, *whole, mode);
     } else if (auto t = std::get_if<std::string Settings::*>(&k.member)) {
         if (k.difficulty) {
             // What the app carries is one of the real names, whatever the
@@ -263,7 +294,9 @@ void read_value(const std::string& path, const Key& k, const IniPair& line, Sett
 
 }  // namespace
 
-Settings Settings::load_file(const std::string& path) {
+Settings Settings::load_file(const std::string& path) { return load_file(path, game_mode()); }
+
+Settings Settings::load_file(const std::string& path, GameMode mode) {
     Settings s;
     std::ifstream f(os_path(path));
     if (!f) return s;  // defaults
@@ -283,7 +316,7 @@ Settings Settings::load_file(const std::string& path) {
         // A live key wins, so a name brought back is never skipped.
         if (!key && is_retired_key(kRetiredSettingsKeys, kv->key)) continue;
         if (!key) throw SettingsFileError(ini_unknown_key_text(path, kv->key));
-        read_value(path, *key, *kv, s);
+        read_value(path, *key, *kv, mode, s);
     }
     return s;
 }
@@ -311,10 +344,12 @@ bool Settings::save_file(const std::string& path) const {
     return write_file_replacing(std::filesystem::u8path(path), f.str(), LineEnds::Crlf);
 }
 
-int Settings::clamp(int Settings::* field, int value) {
+int Settings::clamp(int Settings::* field, int value) { return clamp(field, value, game_mode()); }
+
+int Settings::clamp(int Settings::* field, int value, GameMode mode) {
     for (const Key& k : keys()) {
         auto n = std::get_if<int Settings::*>(&k.member);
-        if (n && *n == field) return pull_into_range(k, value);
+        if (n && *n == field) return pull_into_range(k, value, mode);
     }
     return value;  // not a number setting: every int field is in the table
 }

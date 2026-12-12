@@ -24,14 +24,24 @@ double whole_window_ms(double x) {
     return (x * kFormulaLinear - x * x * kFormulaSquare) * kFormulaScale - kFormulaOffsetMs;
 }
 
-// TM-20: the note gets half the formula's output on each side.
-double window_side_ms(std::optional<double> gap_before_ms, std::optional<double> gap_after_ms) {
-    return whole_window_ms(half_gap_ms(gap_before_ms) + half_gap_ms(gap_after_ms)) / 2.0;
+// TM-20: with no fixed side, the note gets half the formula's output on each
+// side.
+double window_side_ms(std::optional<double> gap_before_ms, std::optional<double> gap_after_ms,
+                      const GameRules& game, double speed_ratio) {
+    const double side = game.fixed_window_side_ms
+                            ? *game.fixed_window_side_ms
+                            : whole_window_ms(half_gap_ms(gap_before_ms) + half_gap_ms(gap_after_ms)) / 2.0;
+    switch (game.window_speed_scale) {
+        case WindowSpeedScale::None: return side;
+        case WindowSpeedScale::WidenAboveNormal: return side * std::max(1.0, speed_ratio);
+    }
+    return side;
 }
 
 // TM-51: the neighbours are the nearest notes at another tick, so the
 // chords either side.
-std::vector<double> chord_sides_ms(const std::vector<double>& chord_ms) {
+std::vector<double> chord_sides_ms(const std::vector<double>& chord_ms, const GameRules& game,
+                                   double speed_ratio) {
     std::vector<double> sides;
     sides.reserve(chord_ms.size());
     for (size_t i = 0; i < chord_ms.size(); ++i) {
@@ -40,7 +50,7 @@ std::vector<double> chord_sides_ms(const std::vector<double>& chord_ms) {
         const std::optional<double> after = i + 1 < chord_ms.size()
                                                 ? std::optional<double>(chord_ms[i + 1] - chord_ms[i])
                                                 : std::nullopt;
-        sides.push_back(window_side_ms(before, after));
+        sides.push_back(window_side_ms(before, after, game, speed_ratio));
     }
     return sides;
 }
@@ -57,8 +67,14 @@ std::optional<int> ChordTimes::at(int64_t tick) const {
     return static_cast<int>(it - ticks.begin());
 }
 
+double ChordTimes::widest_side_ms() const { return window_side_ms(std::nullopt, std::nullopt, *game, speed_ratio); }
+
 ChordTimes chord_times(const Song& song) {
     ChordTimes out;
+    out.game = song.game_rules;
+    // The song's timing is asked for its speed only when the game's window
+    // has a speed term; any other game's window never reads it.
+    if (out.game->window_speed_scale != WindowSpeedScale::None) out.speed_ratio = song.timing().speed_ratio();
     out.ticks.reserve(song.sequence.size());
     out.ms.reserve(song.sequence.size());
     out.chords.reserve(song.sequence.size());
@@ -67,7 +83,7 @@ ChordTimes chord_times(const Song& song) {
         out.ms.push_back(ts.timecode.ms());
         out.chords.push_back(ts.chord);
     }
-    out.sides_ms = chord_sides_ms(out.ms);
+    out.sides_ms = chord_sides_ms(out.ms, *out.game, out.speed_ratio);
     return out;
 }
 
@@ -124,10 +140,10 @@ std::optional<double> side_at(const ChordTimes& chords, std::optional<int64_t> t
 // `place` has a window that reaches into that chord's own window. A hit judged
 // anywhere inside its own window can meet only such a chord in
 // same_pad_walk, so with none on either hit's chord the walk would pass. The
-// scan stops at the widest window side (window_side_ms with no neighbours),
-// the bound same_pad_walk stops at.
+// scan stops at the widest window side the list's chords can have
+// (ChordTimes::widest_side_ms).
 bool same_pad_chord_in_reach(const ChordTimes& chords, size_t place) {
-    const double widest_side = window_side_ms(std::nullopt, std::nullopt);
+    const double widest_side = chords.widest_side_ms();
     const double own_ms = chords.ms[place];
     const double reach = chords.sides_ms[place];
     auto touches = [&](size_t p) {
@@ -205,10 +221,11 @@ std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, c
 std::optional<WindowEnds> early_fill_window_end(const Activation& act, const ChordTimes& chords) {
     const std::optional<int64_t> tick = act.sp_ready_tick();
     const std::optional<double> ready = side_at(chords, tick);
-    if (!ready) return std::nullopt;
+    const std::optional<double> difficulty = act.e_difficulty(/*verbose=*/true);
+    if (!ready || !difficulty) return std::nullopt;
     WindowEnds out;
     out.ends.push_back(WindowEnd{EndRole::SpReady, *tick, *ready});
-    out.safe_ms = early_fill_safe_ms(*ready, *act.e_difficulty(/*verbose=*/true));
+    out.safe_ms = early_fill_safe_ms(*ready, *difficulty);
     return out;
 }
 

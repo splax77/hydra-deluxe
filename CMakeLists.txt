@@ -350,7 +350,8 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 # ---- hydra_platform: Windows and file plumbing, and nothing of the game ---
 # Long paths, file sizes and UTF-8 (core/winstr), the error kinds its throws
 # carry (core/error_kind.h), the string helpers (core/strutil), the
-# unknown-option line (core/unknown_option.h), starting a program
+# unknown-option line (core/unknown_option.h), the byte helpers a binary
+# reader calls (core/bounds.h, core/little_endian.h), starting a program
 # (app/launch_program) and a database's side files (store/side_files). The files live under src/platform,
 # in subfolders named for the library that calls them most, so an include
 # line names them as "core/winstr.h" and the like, beside the engine's own
@@ -365,11 +366,31 @@ add_library(hydra_platform STATIC
     src/platform/core/unknown_option.h
     src/platform/app/launch_program.cpp
     src/platform/store/side_files.cpp
+    src/platform/core/registry.cpp
+    src/platform/core/md5.cpp
+    src/platform/core/bounds.h
+    src/platform/core/little_endian.h
 )
 target_include_directories(hydra_platform PUBLIC src/platform)
 # shell32: winstr.cpp splits every entry point's Unicode command line with
-# CommandLineToArgvW.
-target_link_libraries(hydra_platform PRIVATE shell32 hydra_warnings)
+# CommandLineToArgvW. advapi32: registry.cpp reads the registry. bcrypt:
+# md5.cpp hashes through CNG.
+target_link_libraries(hydra_platform PRIVATE shell32 advapi32 bcrypt hydra_warnings)
+
+# ---- hydra_stagetour: finding and reading the user's own Stage Tour install
+# It sits on hydra_platform alone. The glob finds its sources, so a new file
+# under src/stagetour needs no edit here; it is hydra_tests' form (below).
+file(GLOB hydra_stagetour_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/stagetour/*.cpp)
+add_library(hydra_stagetour STATIC ${hydra_stagetour_sources})
+target_include_directories(hydra_stagetour PUBLIC src)
+target_link_libraries(hydra_stagetour PUBLIC hydra_platform)
+target_link_libraries(hydra_stagetour PRIVATE hydra_warnings)
+
+# ---- hydra_stcheck: reads every song of the user's own Stage Tour install ---
+# through the game's DLL, on a machine with the game installed. Its usage and
+# what it checks are in tools/stcheck.cpp's header.
+add_executable(hydra_stcheck tools/stcheck.cpp)
+target_link_libraries(hydra_stcheck PRIVATE hydra_stagetour hydra_warnings)
 
 # ---- hydra_core: the chart model, Song, scoring and replay ----------------
 add_library(hydra_core STATIC
@@ -383,13 +404,12 @@ add_library(hydra_core STATIC
     src/core/rules.cpp
     src/core/squeeze_rating.cpp
     src/core/stars.cpp
+    src/core/game_rules.cpp
     src/core/replay.cpp
     src/core/audio_sniff.cpp
     src/core/app_version.cpp
     src/core/app_version.h
     src/core/backend_value.h
-    src/core/bounds.h
-    src/core/little_endian.h
     src/core/sqout_chord.h
     src/core/version.h
 )
@@ -486,8 +506,8 @@ add_library(hydra_app STATIC
     src/app/work_pool.h
 )
 target_link_libraries(hydra_app PUBLIC hydra_parse hydra_search hydra_store)
-# bcrypt: analysis.cpp and preview_source.cpp hash chart files through CNG,
-# and update_verify.cpp checks an update's signature. shell32:
+# bcrypt: preview_source.cpp decrypts .srb audio through CNG, and update_verify.cpp checks
+# an update's hash and signature. shell32:
 # report_files.cpp hands a finished page to the browser with ShellExecuteW.
 # shlwapi: open_in_browser looks up the .html program (AssocQueryStringW) to
 # hand it a long page's short name directly.
@@ -845,6 +865,8 @@ target_link_libraries(hydra_tests PRIVATE
     hydra_warnings)
 # hydra_pathbuilder: test_pb_state opens corpus charts through the builder's state.
 target_link_libraries(hydra_tests PRIVATE hydra_pathbuilder)
+# hydra_stagetour: the Stage Tour install tests.
+target_link_libraries(hydra_tests PRIVATE hydra_stagetour)
 # test_stem_reader keeps copies of the old whole-file decoders as its reference
 # and re-pages Opus fixtures with libogg, so it needs the codec headers too.
 target_link_libraries(hydra_tests PRIVATE miniaudio stb_vorbis opus ogg)

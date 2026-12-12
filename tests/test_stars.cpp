@@ -19,9 +19,11 @@
 #include "core/stars.h"
 #include "core/timing.h"
 #include "corpus_util.h"
+#include "multiplier_combos.h"
 #include "scratch_settings.h"
 
 using namespace hydra;
+using hydra::test::combos_through_top_multiplier;
 
 namespace {
 
@@ -37,20 +39,6 @@ Chord chord_of(std::initializer_list<ChordNote> notes) {
     Chord c;
     for (const ChordNote& n : notes) c.at(n.colortype) = n;
     return c;
-}
-
-// Every combo from 0 up to the first one at the top multiplier, so a walk over
-// it meets every band of to_multiplier. The top is the multiplier at the
-// largest combo an int holds, so the walk ends there at the latest.
-std::vector<int> combos_through_top_multiplier() {
-    const int last = (std::numeric_limits<int>::max)();
-    const int top = to_multiplier(last);
-    std::vector<int> out;
-    for (int combo = 0;; ++combo) {
-        out.push_back(combo);
-        if (to_multiplier(combo) == top || combo == last) break;
-    }
-    return out;
 }
 
 // The first combo above `combo` whose multiplier is higher than combo's own:

@@ -596,7 +596,7 @@ void test_rules_error(ImGuiTestContext* ctx) {
     const std::vector<hydra::ui::AnalysisOffLine> lines = h.app->analysis_off_lines();
     IM_CHECK_EQ(lines.size(), size_t{1});
     if (lines.size() != 1) return;
-    IM_CHECK_STR_EQ(lines[0].sentence, hydra::app::kAnalysisOffSentence);
+    IM_CHECK_STR_EQ(lines[0].sentence.c_str(), hydra::app::kAnalysisOffSentence);
     IM_CHECK(lines[0].error == h.app->rules_error);
     scan_library(ctx);
     if (ctx->IsError()) return;
@@ -636,7 +636,7 @@ void test_settings_error(ImGuiTestContext* ctx) {
     IM_CHECK(h.app->settings_error.find(word) != std::string::npos);
 
     IM_CHECK(wait_until(ctx, [&] {
-        return visible_text(h).find(hydra::app::kSettingsOffSentence) != std::string::npos;
+        return visible_text(h).find(hydra::app::settings_off_sentence()) != std::string::npos;
     }, 5));
     IM_CHECK(visible_text(h).find(h.app->settings_error) != std::string::npos);
     IM_CHECK(!h.app->can_analyze());

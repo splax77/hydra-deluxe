@@ -6,6 +6,7 @@
 #include <new>
 #include <optional>
 
+#include "app/config.h"  // game_mode, database_file_name, settings_file_name
 #include "core/error_kind.h"
 #include "store/library_file.h"
 #include "store/upgrade_files.h"
@@ -14,13 +15,47 @@ namespace hydra::app {
 
 namespace {
 
-constexpr const char* kDatabaseWrite =
-    "Hydra couldn't save to its database (hydra.db). Check that the disk isn't full and "
-    "that no other copy of Hydra is running, then try again.";
-constexpr const char* kDatabaseUpgrade =
-    "Hydra couldn't update its library file (hydra.db) for this version. Your charts and "
-    "results were not changed. Check that no other copy of Hydra or hydra_batch is running "
-    "and that the disk isn't full, then start Hydra again.";
+// The open mode's database file name, as the sentences below name it.
+std::string open_database_name() { return std::string(database_file_name(game_mode())); }
+
+std::string database_write_sentence() {
+    return "Hydra couldn't save to its database (" + open_database_name() +
+           "). Check that the disk isn't full and that no other copy of Hydra is running, "
+           "then try again.";
+}
+
+}  // namespace
+
+std::string settings_off_sentence() {
+    return std::string(settings_file_name(game_mode())) +
+           " has an error, so Hydra is running on its default settings and saving nothing "
+           "until the file is fixed and Hydra is restarted.";
+}
+
+std::string settings_refused_sentence() {
+    return std::string(settings_file_name(game_mode())) +
+           " has an error, so the song can't open until the file is fixed.";
+}
+
+std::string database_open_sentence() {
+    return "Hydra couldn't open its database (" + open_database_name() +
+           "). Check that no other copy of Hydra is running and that the Hydra folder isn't "
+           "read-only.";
+}
+
+std::string database_read_sentence() {
+    return "Hydra couldn't read its database (" + open_database_name() +
+           "). Check that no other copy of Hydra is running, then try again.";
+}
+
+namespace {
+
+std::string database_upgrade_sentence() {
+    return "Hydra couldn't update its library file (" + open_database_name() +
+           ") for this version. Your charts and results were not changed. Check that no "
+           "other copy of Hydra or hydra_batch is running and that the disk isn't full, then "
+           "start Hydra again.";
+}
 constexpr const char* kChartUnreadable =
     "Hydra couldn't read this chart file. It may be damaged or in a format Hydra doesn't "
     "support; try downloading the song again.";
@@ -40,8 +75,9 @@ std::string song_file_missing_sentence() {
 
 // The settings file's sentence: Hydra runs on its defaults, and the Path
 // Builder refuses the song (D304 item 8).
-const char* settings_file_sentence() {
-    return g_program.load() == Program::Hydra ? kSettingsOffSentence : kSettingsRefusedSentence;
+std::string settings_file_sentence() {
+    return g_program.load() == Program::Hydra ? settings_off_sentence()
+                                              : settings_refused_sentence();
 }
 
 // The rules file's sentence: Hydra turns analysis off, and the Path Builder
@@ -140,7 +176,7 @@ std::string set_aside_failed_sentence(std::string reason) {
         reason.pop_back();
     return "This library file is " + older_than_cutoff() +
            ", and Hydra could not set it aside: " + reason +
-           ". Close any program using hydra.db and start Hydra again.";
+           ". Close any program using " + open_database_name() + " and start Hydra again.";
 }
 
 std::string old_library_refused_sentence(std::string_view path) {
@@ -165,13 +201,13 @@ KindSentence quoting(std::string sentence) { return KindSentence{std::move(sente
 std::optional<KindSentence> kind_sentence(const KindedError& e) {
     switch (e.kind()) {
         case ErrorKind::Cancelled: return KindSentence{kStopped};
-        case ErrorKind::DatabaseOpen: return KindSentence{kDatabaseOpenSentence};
-        case ErrorKind::DatabaseUpgrade: return KindSentence{kDatabaseUpgrade};
+        case ErrorKind::DatabaseOpen: return KindSentence{database_open_sentence()};
+        case ErrorKind::DatabaseUpgrade: return KindSentence{database_upgrade_sentence()};
         case ErrorKind::OldLibraryRefused: return quoting(old_library_refused_sentence(e.what()));
         case ErrorKind::OldLibrarySetAsideFailed:
             return quoting(set_aside_failed_sentence(e.what()));
-        case ErrorKind::DatabaseWrite: return KindSentence{kDatabaseWrite};
-        case ErrorKind::DatabaseRead: return KindSentence{kDatabaseReadSentence};
+        case ErrorKind::DatabaseWrite: return KindSentence{database_write_sentence()};
+        case ErrorKind::DatabaseRead: return KindSentence{database_read_sentence()};
         case ErrorKind::SongFileMissing: return KindSentence{song_file_missing_sentence()};
         case ErrorKind::HashFailed: return KindSentence{kHashFailed};
         case ErrorKind::ChartUnreadable: return KindSentence{kChartUnreadable};

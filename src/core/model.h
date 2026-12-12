@@ -26,6 +26,7 @@
 
 #include "core/backend_value.h"
 #include "core/error_kind.h"
+#include "core/game_rules.h"
 #include "core/rules.h"
 #include "core/timing.h"
 
@@ -53,11 +54,16 @@ public:
 
 // ---- enums --------------------------------------------------------------
 
-enum class NoteColor { Kick = 1, Red = 2, Yellow = 3, Blue = 4, Green = 5 };
-enum class NoteDynamicType { Normal = 1, Ghost = 2, Accent = 3 };
-enum class NoteCymbalType { Normal = 1, Cymbal = 2 };
+// One byte each, so a ChordNote is four bytes and a Chord, which holds up to
+// eight of them (Chord::kMostNotes), stays small: Chord and NoteList sit in
+// the search's hot path.
+enum class NoteColor : uint8_t { Kick = 1, Red = 2, Yellow = 3, Blue = 4, Green = 5 };
+enum class NoteDynamicType : uint8_t { Normal = 1, Ghost = 2, Accent = 3 };
+enum class NoteCymbalType : uint8_t { Normal = 1, Cymbal = 2 };
 
-bool allows_cymbals(NoteColor c);
+constexpr bool allows_cymbals(NoteColor c) {
+    return c == NoteColor::Yellow || c == NoteColor::Blue || c == NoteColor::Green;
+}
 struct ChordNote;
 // A lane's one flag, the upper-case letter of Chord::code: 2x on the kick, a
 // cymbal on a cymbal pad (allows_cymbals). lane_allows_flag says whether the
@@ -206,44 +212,82 @@ struct ChordNote {
     // The note's name (note_label, in the words of the Pro Drums setting
     // `pro`), then a ghost or accent in parentheses.
     std::string str(bool pro = true) const;
-    // What the note is worth at 1x: plain_basescore, doubled for a ghost or
-    // accent.
-    int basescore() const;
-    // What the note is worth at 1x with no ghost or accent mark on it: the
-    // price basescore doubles, and the one category_scores prices an unmarked
+    // What the note is worth at 1x under `game`'s rules: plain_basescore,
+    // and for a ghost or accent what GameRules::dynamics_pay says. A chord
+    // prices its notes by its own game (Chord::game_rules); a note priced
+    // with no game named is priced by Clone Hero's, as a Song or Chord with
+    // no game named is Clone Hero's.
+    int basescore(const GameRules& game = kCloneHeroRules) const;
+    // What the note is worth at 1x with no ghost or accent mark on it: a
+    // plain note plus GameRules::cymbal_bonus_points for a cymbal. The price
+    // basescore marks up, and the one category_scores prices an unmarked
     // copy of the note at.
-    int plain_basescore() const;
+    int plain_basescore(const GameRules& game = kCloneHeroRules) const;
     bool is_dynamic() const { return dynamictype != NoteDynamicType::Normal; }
     bool is_accent() const { return dynamictype == NoteDynamicType::Accent; }
     bool is_ghost() const { return dynamictype == NoteDynamicType::Ghost; }
     bool is_cymbal() const { return cymbaltype == NoteCymbalType::Cymbal; }
 };
 
+static_assert(sizeof(ChordNote) == 4, "a ChordNote is four one-byte fields");
+
 // ---- Chord --------------------------------------------------------------
+
+// How many colours with a value below `value` can carry a cymbal
+// (allows_cymbals), counting up from the kick. Chord sizes and indexes its
+// second-note slots by it.
+constexpr size_t cymbal_lanes_below(int value) {
+    size_t n = 0;
+    for (int v = static_cast<int>(NoteColor::Kick); v < value; ++v)
+        if (allows_cymbals(static_cast<NoteColor>(v))) ++n;
+    return n;
+}
 
 class Chord {
 public:
+    // A chord read under Clone Hero's rules.
     Chord() = default;
+    // A chord read under `game`'s rules, one of the two tables in
+    // core/game_rules.h. The reader names the game its Song carries.
+    explicit Chord(const GameRules& game) : game_rules_(&game) {}
+
+    // The game this chord was read under. Every price of its notes
+    // (ChordNote::basescore, through note_list's order, category_scores and
+    // MultSqueeze) reads this table.
+    const GameRules& game_rules() const { return *game_rules_; }
 
     // The chord spelled one character per lane, in KRYBG order: "." for an
     // empty lane, otherwise n/g/a for a normal/ghost/accent note, upper case
     // for a cymbal or a 2x kick. Red + yellow cymbal + green cymbal is
     // ".nN.N". Every chord a chart can express has one; nothing is looked up.
+    // A chord holding a pad and its cymbal as two notes (add_note) adds a
+    // "+" and its second notes spelled the same way, so a yellow pad with a
+    // yellow cymbal is "..n..+..N..".
     std::string code() const;
 
     bool operator==(const Chord& o) const;
     bool operator!=(const Chord& o) const { return !(*this == o); }
 
-    // How many lanes a chord has, so how many notes it can hold: one per
-    // NoteColor. Every array and loop over a chord's lanes is sized by it.
+    // How many lanes a chord has: one per NoteColor. Every array and loop
+    // over a chord's lanes is sized by it.
     static constexpr size_t kLanes = 5;
+    // How many lanes can carry a cymbal (allows_cymbals). Under a game whose
+    // GameRules::same_colour_notes keeps a pad and its cymbal apart, each of
+    // these lanes can hold a second note, its cymbal beside its pad.
+    static constexpr size_t kCymbalLanes =
+        cymbal_lanes_below(static_cast<int>(NoteColor::Kick) + static_cast<int>(kLanes));
+    // The most notes a chord can hold: one per lane, and a second on each
+    // lane that can carry a cymbal.
+    static constexpr size_t kMostNotes = kLanes + kCymbalLanes;
 
-    // notemap access (KRYBG order), mirroring __getitem__/__setitem__.
+    // notemap access (KRYBG order), mirroring __getitem__/__setitem__. When
+    // the lane holds a pad and its cymbal as two notes (add_note), this is
+    // the pad.
     std::optional<ChordNote>& at(NoteColor c);
     const std::optional<ChordNote>& at(NoteColor c) const;
 
-    // A chord's notes held in place, at most one per lane, so listing them
-    // never allocates. note_list fills it.
+    // A chord's notes held in place, so listing them never allocates.
+    // note_list fills it.
     class NoteList {
     public:
         size_t size() const { return count_; }
@@ -253,17 +297,19 @@ public:
 
     private:
         friend class Chord;
-        std::array<ChordNote, kLanes> notes_{};
+        std::array<ChordNote, kMostNotes> notes_{};
         size_t count_ = 0;
     };
 
-    // Non-empty notes, in lane order (KRYBG). basesorted uses a *stable* sort
-    // on basescore, which the scoring tie-break depends on. The one owner of
-    // a chord's note order.
+    // Non-empty notes, in lane order (KRYBG), a lane's cymbal straight after
+    // its pad when the lane holds both. basesorted uses a *stable* sort on
+    // basescore, which the scoring tie-break depends on. The one owner of a
+    // chord's note order.
     NoteList note_list(bool basesorted = false) const;
     // note_list copied into a vector.
     std::vector<ChordNote> notes(bool basesorted = false) const;
 
+    // How many notes note_list holds.
     int count() const;
     int hands_count() const;
 
@@ -272,13 +318,22 @@ public:
     std::string rowstr(bool pro = true) const;
     std::string notationstr() const;
 
+    // Throws std::logic_error on a chord holding a pad and its cymbal as two
+    // notes: Clone Hero's flip has no reading for that chord.
     void apply_disco_flip();
     void apply_flam_conversion();
 
-    // Adds a fresh normal note of this color; raises ChartFileError if the
-    // color is already present. Returns a reference so the caller can set its
-    // dynamics/cymbal/2x, as MidiParser.op_note does.
-    ChordNote& add_note(NoteColor color);
+    // Adds a fresh normal note of this color, a cymbal when `cymbal` says so
+    // (set_lane_flag; std::logic_error on a lane that cannot carry one).
+    // Returns a reference so the caller can set its dynamics/cymbal/2x, as
+    // MidiParser.op_note does. A second note of a colour already present is
+    // the owner of GameRules::same_colour_notes: Refused raises
+    // ChartFileError, and PadAndCymbalApart takes it as a second note only
+    // when one of the two is the lane's pad and the other its cymbal, and
+    // raises ChartFileError otherwise.
+    ChordNote& add_note(NoteColor color, NoteCymbalType cymbal = NoteCymbalType::Normal);
+    // Puts `note` in its colour's lane, replacing what is there. Throws
+    // std::logic_error when the lane holds a pad and its cymbal as two notes.
     void insert_note(const ChordNote& note);
     // Adds a kick, a 2x kick when `is2x`, with the dynamic `dyn`. A 2x kick
     // and a normal kick on one tick become one 2x kick, as Clone Hero merges
@@ -293,7 +348,9 @@ public:
     bool apply_2x_bass(bool bass2x);
     // Each raises ChartFileError when the colour has no note (a stray marker).
     // A ghost or accent mark on a note that already has one combines by
-    // add_dynamic_mark in model.cpp.
+    // add_dynamic_mark in model.cpp. Each throws std::logic_error when the
+    // colour holds a pad and its cymbal as two notes, since a marker names a
+    // colour and not which of the two it marks.
     void apply_cymbal(NoteColor color);
     void apply_ghost(NoteColor color);
     void apply_accent(NoteColor color);
@@ -303,8 +360,24 @@ public:
     const ChordNote& activation_note() const;
 
 private:
+    // The second-note slot of a lane that can carry a cymbal: the lane's
+    // cymbal, held beside the pad in notemap_ (add_note).
+    std::optional<ChordNote>& second_note(NoteColor c);
+    const std::optional<ChordNote>& second_note(NoteColor c) const;
+    // Throws std::logic_error when the colour holds two notes. Every
+    // writer that names a colour and not a note asks it.
+    void refuse_if_two_notes(NoteColor c, const char* what) const;
+
     // Index = color value - 1 (Kick..Green), preserving KRYBG iteration order.
     std::array<std::optional<ChordNote>, kLanes> notemap_{};
+    // One slot per lane that can carry a cymbal, in KRYBG order
+    // (second_note). Empty under Clone Hero's rules.
+    std::array<std::optional<ChordNote>, kCymbalLanes> second_notes_{};
+    // How many second_notes_ slots are full. A chord with none, every Clone
+    // Hero chord, reads only notemap_.
+    uint8_t second_count_ = 0;
+    // Never null: one of the two tables, never a copy.
+    const GameRules* game_rules_ = &kCloneHeroRules;
 };
 
 // ---- squeezes -----------------------------------------------------------
@@ -371,14 +444,40 @@ inline int64_t fill_start_tick(int64_t chord_tick, int64_t activation_length) {
 // it). The search's branch_activate and its group key (ready_class) ask
 // these; so do Activation's E tests. Every caller passes the window its
 // search ran under, so both sides read the same number.
+//
+// Each rule below takes the game it is asked under. A game with no early fill
+// (has_early_fill) gets "no early fill" and "no refusal" from every one of
+// them, whatever offset it is handed. The search asks with the song's game,
+// an Activation with its chord's (Chord::game_rules). A rule asked with no
+// game named is asked under Clone Hero's, as a Chord with no game named is
+// Clone Hero's.
+
+// Does `game` have an early fill? A fill's early fill is how long SP was
+// ready before the fill's deadline, so a game with no fill deadline
+// (GameRules::fill_deadline) has none. This is the one place that asks.
+inline bool has_early_fill(const GameRules& game) {
+    return game.fill_deadline == FillDeadline::ByFillRule;
+}
+
 inline double fill_e_offset(double deadline_ms, double ready_ms) { return deadline_ms - ready_ms; }
 // The fill refuses to spawn: SP became ready later than the window allows.
+// The game-free form is Clone Hero's rule; a game with no early fill has no
+// deadline for a fill to refuse by.
 inline bool fill_refuses(double e_offset, double window_ms) { return e_offset < -window_ms; }
+inline bool fill_refuses(const GameRules& game, const std::optional<double>& e_offset,
+                         double window_ms) {
+    return has_early_fill(game) && fill_refuses(e_offset.value(), window_ms);
+}
 
 // E0: SP came ready less than the window before the deadline, and nothing
-// was skipped. is_e0(e_offset, 0, window_ms) alone is "E-critical".
+// was skipped. is_e0(game, e_offset, 0, window_ms) alone is "E-critical".
+// The game-free form is Clone Hero's rule; a game with no early fill has no E0.
 inline bool is_e0(double e_offset, int skips, double window_ms) {
     return e_offset < window_ms && skips == 0;
+}
+inline bool is_e0(const GameRules& game, const std::optional<double>& e_offset, int skips,
+                  double window_ms) {
+    return has_early_fill(game) && is_e0(e_offset.value(), skips, window_ms);
 }
 
 // How hard an E0 activation's early fill is, in ms.
@@ -411,9 +510,13 @@ inline bool early_fill_needs_timing(double e_offset) {
 // Is an activation's early fill inside a ms limit? An optional fill is never
 // a limit's business, as in Activation::difficulty. The engine's limit checks
 // and Activation::within_ms_limit ask it.
+inline bool fill_within_limit(const GameRules& game, const std::optional<double>& e_offset,
+                              int skips, double limit_ms, double window_ms) {
+    return !is_e0(game, e_offset, skips, window_ms) ||
+           timing_within_limit(early_fill_difficulty(e_offset.value()), limit_ms);
+}
 inline bool fill_within_limit(double e_offset, int skips, double limit_ms, double window_ms) {
-    return !is_e0(e_offset, skips, window_ms) ||
-           timing_within_limit(early_fill_difficulty(e_offset), limit_ms);
+    return fill_within_limit(kCloneHeroRules, e_offset, skips, limit_ms, window_ms);
 }
 
 // Does an activation fit the all-0 rule (D102)? It passed over no fill, or
@@ -423,8 +526,12 @@ inline bool fill_within_limit(double e_offset, int skips, double limit_ms, doubl
 // activation's own (Activation::e_offset): with one fill passed over, it
 // was measured at that fill. Path::is_allzero and the all-0 pass's engine
 // rule both ask it.
+inline bool allzero_activation(const GameRules& game, const std::optional<double>& e_offset,
+                               int skips, double window_ms) {
+    return skips == 0 || (skips == 1 && is_e0(game, e_offset, 0, window_ms));
+}
 inline bool allzero_activation(double e_offset, int skips, double window_ms) {
-    return skips == 0 || (skips == 1 && is_e0(e_offset, 0, window_ms));
+    return allzero_activation(kCloneHeroRules, e_offset, skips, window_ms);
 }
 
 // How frontend (activation-hit) timing error transfers to the SP end. SP
@@ -658,7 +765,12 @@ struct Activation {
     int frontend_sp_points = 0;
     std::vector<BackendSqueeze> backends;
     std::vector<SPSqueeze> sqinouts;
-    double e_offset = 0.0;
+    // How long before its early fill's deadline SP came ready (fill_e_offset),
+    // as the search measured it. A game with no early fill (has_early_fill,
+    // asked of chord's game) has no deadline to measure from, so the search
+    // records no offset there: it stays empty, and every reader asks the game
+    // before it reads this.
+    std::optional<double> e_offset = 0.0;
     // The early-fill window, in ms, the search that made this activation ran
     // under (ScoreGraph::early_fill_window_ms). The E tests below read it, so
     // a drawn activation keeps its own search's answer.
@@ -714,7 +826,8 @@ struct Activation {
     // Beside skipped_fill_ticks, one per fill and in the same order: the
     // fill's e_offset (fill_e_offset) as the search worked it out when it
     // passed that fill over (search/engine.cpp, branch_activate). The first
-    // is e_offset. Empty on a hand-built activation.
+    // is e_offset. Empty on a hand-built activation, and under a game with no
+    // early fill (has_early_fill), where no fill has an offset.
     std::vector<double> skipped_fill_e_offsets;
 
     // Fills passed over before this activation: one per stored fill.
@@ -776,8 +889,14 @@ struct Activation {
 
     std::string notationstr() const;
     std::string notationstr_verbose() const;
-    bool is_e_critical() const;  // is_e0(e_offset, 0, e_window_ms), skips aside
+    // The early-fill tests, each asked under chord's game: an activation
+    // whose game has no early fill (has_early_fill) is never E-critical or an
+    // E0, has no early-fill difficulty, lists no early-fill badge and is never
+    // over a limit for one, whatever e_offset holds.
+    bool is_e_critical() const;  // is_e0 with no skips, at e_window_ms
     bool is_E0() const;
+    // The early fill's difficulty (early_fill_difficulty) when this is an E0,
+    // or with `verbose` whenever the game has an early fill; unset otherwise.
     std::optional<double> e_difficulty(bool verbose = false) const;
 
     // The hardest part of this activation and its raw ms: the largest of

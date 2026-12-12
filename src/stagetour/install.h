@@ -1,0 +1,36 @@
+// Finding the user's own Stage Tour install from their Steam folder. Hydra
+// ships no Stage Tour data; it reads the game's files where Steam put them
+// (docs/stage-tour/README.md, "How Hydra will get the songs").
+
+#ifndef HYDRA_STAGETOUR_INSTALL_H
+#define HYDRA_STAGETOUR_INSTALL_H
+
+#include <string>
+#include <string_view>
+
+namespace hydra::stagetour {
+
+// Stage Tour's Steam app id. Steam names the game's app manifest after it.
+inline constexpr std::string_view kStageTourAppId = "4452700";
+
+// What find_install found: the game's install folder, or why there is none.
+struct InstallSearch {
+    // The game's install folder, UTF-8. Empty when it was not found.
+    std::string folder;
+    // Why it was not found, in words a person can act on, naming the file or
+    // folder that was missing or wrong. Empty when it was found.
+    std::string reason;
+
+    bool found() const { return !folder.empty(); }
+};
+
+// Finds Stage Tour in the Steam install at `steam_folder` (UTF-8). It reads
+// Steam's library list, finds the listed library whose steamapps folder holds
+// the game's app manifest, and returns that library's folder for the install
+// folder the manifest names. The first such library in the list's order wins.
+// It reads files only and never writes.
+InstallSearch find_install(const std::string& steam_folder);
+
+}  // namespace hydra::stagetour
+
+#endif  // HYDRA_STAGETOUR_INSTALL_H

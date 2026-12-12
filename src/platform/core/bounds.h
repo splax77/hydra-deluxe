@@ -1,6 +1,7 @@
 // The one "do n bytes fit here" test for the binary readers (the .sng and
-// .srb parsers and the Preview's .srb audio walk). It sits beside
-// core/little_endian.h, whose readers check no bounds themselves.
+// .srb parsers, the Preview's .srb audio walk and the Stage Tour package
+// reader). It sits beside core/little_endian.h, whose readers check no bounds
+// themselves.
 //
 // It answers yes or no only. What a "no" means stays with each caller, because
 // each one handles short input its own way: some stop and keep what they have

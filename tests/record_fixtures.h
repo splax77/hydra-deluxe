@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -329,7 +330,9 @@ inline std::string windows_text(const Path& p) {
               << (b.offset_ms ? *b.offset_ms : -1.0);
         o << " | bank";
         for (const int64_t t : a.bank_rise_ticks) o << ' ' << t;
-        o << " | e " << a.e_offset << " | passed";
+        o << " | e ";
+        if (a.e_offset) o << *a.e_offset;
+        o << " | passed";
         for (const int64_t t : a.skipped_fill_ticks) o << ' ' << t;
         o << "] ";
     }
@@ -626,6 +629,70 @@ inline void check_lines(const std::vector<std::string>& got, const std::vector<s
 // A tick's time in ms on a hand-built song, read off the song's own tempo map.
 inline double tick_ms(const Song& song, int64_t tick) {
     return song.timing().ms_index().at(tick);
+}
+
+// ---- the early-fill fixture -----------------------------------------------
+// 125 BPM at 480 ticks a beat makes a tick one millisecond. A note on every
+// beat up to kEfChartEnd. The first phrase (kEfFirstPhrase) banks a bar; a
+// second phrase at `ready` banks the other. Fill A ends at kEfFillA and is
+// kEfFillLength long. With `second_fill`, fill C ends at kEfFillC and three
+// more notes follow it inside that fill's Star Power, so a path that passes A
+// over and activates at C scores more than one that activates at A.
+inline constexpr int kEfResolution = 480;
+inline constexpr double kEfBpm = 125.0;
+inline constexpr int64_t kEfFirstPhrase = 480;
+inline constexpr int64_t kEfFillA = 9600;
+inline constexpr int64_t kEfFillC = 19200;
+inline constexpr int64_t kEfFillLength = 480;
+inline constexpr int64_t kEfChartEnd = 28800;
+
+inline Song early_fill_song(int64_t ready, bool second_fill = false) {
+    std::vector<FixtureNote> notes;
+    for (int64_t t = 0; t <= kEfChartEnd; t += kEfResolution) {
+        FixtureNote n{t};
+        n.phrase = t == kEfFirstPhrase;
+        if (t == kEfFillA || (second_fill && t == kEfFillC)) n.fill_length = kEfFillLength;
+        notes.push_back(n);
+    }
+    if (second_fill)
+        for (const int64_t t : {kEfFillC + 240, kEfFillC + 720, kEfFillC + 1200}) notes.push_back({t});
+    notes.push_back({ready, true, 0});
+    std::sort(notes.begin(), notes.end(),
+              [](const FixtureNote& a, const FixtureNote& b) { return a.tick < b.tick; });
+    Song song = build_fixture_song(kEfResolution, kEfBpm, notes);
+    REQUIRE(song.timecode(ready).ms() == static_cast<double>(ready));
+    return song;
+}
+
+// Fill A's 1.1 deadline, from the rule's owner (test_fill_deadline.cpp pins
+// its math). It reads only the tempo map, which every early_fill_song shares.
+inline double fill_a_deadline_ms() {
+    const Song timing_only = build_fixture_song(kEfResolution, kEfBpm, {});
+    return activation_fill_deadline_ms(timing_only.timing(), kEfFillA, kEfFillLength,
+                                       FillDeadlineRule::Ch11);
+}
+
+// The fixture's tick at `ms`: a tick is one millisecond, and the ms must land
+// on a tick.
+inline int64_t ef_tick_at(double ms) {
+    const int64_t tick = static_cast<int64_t>(ms);
+    REQUIRE(static_cast<double>(tick) == ms);
+    return tick;
+}
+
+// Does any path of the record, tied variants included, activate at `tick`?
+inline bool activates_at(const HydraRecord& record, int64_t tick) {
+    for (const Path* p : record.all_paths())
+        for (const Activation& a : p->walk_activations())
+            if (a.timecode.ticks() == tick) return true;
+    return false;
+}
+
+// Every path in `roots`, its tied variants included, by path_identity.
+inline std::set<std::string> path_identities(const std::vector<Path>& roots) {
+    std::set<std::string> out;
+    for (const Path* p : flatten_paths(roots)) out.insert(path_identity(*p));
+    return out;
 }
 
 }  // namespace hydra::test

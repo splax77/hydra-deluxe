@@ -49,9 +49,10 @@ enum ScoreSlot : int {
 
 const int32_t NODE_BROKEN = -2;
 
-// Clone Hero's early-fill rule lives in core/model.h (fill_e_offset,
+// The early-fill rule lives in core/model.h (has_early_fill, fill_e_offset,
 // fill_refuses, is_e0). branch_activate applies it; the search's group key
-// (ready_class) counts the upcoming fills it refuses.
+// (ready_class) counts the upcoming fills it refuses. Both ask it with the
+// song's game (Engine::game_) and read the offset from Engine::e_offset_at.
 
 // Which fill an activation's early-fill offset is measured at: the first fill
 // the path passed over, or the activation's own fill when it passed none.
@@ -439,10 +440,16 @@ Activation build_activation(const ScoreGraph& graph, const Enum& en, const OutAc
                                out_ticks.begin() + oa.bank_end);
     act.skipped_fill_ticks.assign(out_ticks.begin() + oa.skip_begin,
                                   out_ticks.begin() + oa.skip_end);
-    act.skipped_fill_e_offsets.assign(out_tick_e_offsets.begin() + oa.skip_begin,
-                                      out_tick_e_offsets.begin() + oa.skip_end);
     act.frontend_sp_points = node->branch_edge->frontend_sp_points;
-    act.e_offset = oa.e_offset;
+    // A game with no early fill has no offsets to record: the activation's
+    // stays empty, and so does the list beside its skipped fills.
+    if (has_early_fill(*graph.song().game_rules)) {
+        act.skipped_fill_e_offsets.assign(out_tick_e_offsets.begin() + oa.skip_begin,
+                                          out_tick_e_offsets.begin() + oa.skip_end);
+        act.e_offset = oa.e_offset;
+    } else {
+        act.e_offset.reset();
+    }
     // The window the engine judged this activation's fill by, the
     // graph's, so the activation's own E tests give the search's answer.
     act.e_window_ms = graph.early_fill_window_ms();
@@ -644,7 +651,8 @@ public:
                                                        : nullptr),
           free_after_(options.free_after),
           graph_(graph),
-          safe_paths_(options.safe_paths) {
+          safe_paths_(options.safe_paths),
+          game_(graph.song().game_rules) {
         index_fills();
         // The chord list the safe test reads, built once per search and only
         // when the option is on.
@@ -809,6 +817,14 @@ private:
     }
 
     void advance(SearchPath& p);
+    // The e_offset at a fill, for a game with an early fill (has_early_fill):
+    // callers ask it only then. A game without one has no deadline to measure
+    // from and no offset (Activation::e_offset stays empty). Every e_offset the
+    // search works out comes from here, so branch_activate and the group key
+    // (ready_class) agree.
+    double e_offset_at(double deadline_ms, double ready_ms) const {
+        return fill_e_offset(deadline_ms, ready_ms);
+    }
     bool branch_activate(SearchPath& p, SearchPath* child);
     bool branch_deactivate(SearchPath& p, SearchPath* child, bool* has_child);
     // `sq` is the squeeze choice a SqOut child squeezes out; nullptr for a
@@ -1001,7 +1017,9 @@ private:
     // variant's own SP-ready time (D38), or NO_DOUBLE when it was not ready
     // at the fold.
     double variant_e_offset(const Variant& var, double deadline) const {
-        return has_value(var.sp_ready_ms) ? fill_e_offset(deadline, var.sp_ready_ms) : NO_DOUBLE;
+        return has_early_fill(*game_) && has_value(var.sp_ready_ms)
+                   ? e_offset_at(deadline, var.sp_ready_ms)
+                   : NO_DOUBLE;
     }
     void emit_ends(int32_t tail, int32_t* begin, int32_t* end) {
         end_scratch_.clear();
@@ -1052,6 +1070,9 @@ private:
     // when it is on).
     bool safe_paths_ = false;
     ChordTimes chords_;
+    // The song's game (Song::game_rules). Every early-fill rule the search
+    // asks (core/model.h) is asked under it, and e_offset_at reads it.
+    const GameRules* game_;
 
     std::vector<Act> acts_;
     std::vector<SqNode> sqs_;
@@ -1160,22 +1181,25 @@ void Engine::index_fills() {
 uint64_t Engine::ready_class(const SearchPath& p, uint64_t* passable) const {
     if (passable) *passable = 0;
     if (p.sp_bars < kSpActivationBars || !has_value(p.sp_ready_ms)) return 0;
+    // No early fill: no fill refuses, can be passed for free or is over a limit.
+    if (!has_early_fill(*game_)) return 0;
     uint64_t refused = 0, over = 0, can_pass = 0;
     for (size_t k = (size_t)next_fill_[(size_t)p.node]; k < fill_deadline_.size(); ++k) {
         // Every deadline from here on is at least this one. When even this
         // one leaves too much time to spare for an E0, none is an E0, and none
         // refuses (is_e0 holds for every fill that refuses).
-        if (!is_e0(fill_e_offset(fill_min_deadline_[k], p.sp_ready_ms), 0, early_fill_window_ms_))
+        if (!is_e0(*game_, e_offset_at(fill_min_deadline_[k], p.sp_ready_ms), 0,
+                   early_fill_window_ms_))
             break;
-        const double e_offset = fill_e_offset(fill_deadline_[k], p.sp_ready_ms);
-        if (fill_refuses(e_offset, early_fill_window_ms_)) ++refused;
-        if (allzero_activation(recorded_e_offset(p.skipped_e_offset, e_offset),
+        const double e_offset = e_offset_at(fill_deadline_[k], p.sp_ready_ms);
+        if (fill_refuses(*game_, e_offset, early_fill_window_ms_)) ++refused;
+        if (allzero_activation(*game_, recorded_e_offset(p.skipped_e_offset, e_offset),
                                p.currentskips + 1, early_fill_window_ms_))
             ++can_pass;
         // A pinned fill is never over the limit (act_within_limit), so the
         // count skips it and the key agrees with the filter.
         if (has_ms_filter_ && !is_pinned_fill(fill_tick_[k]) &&
-            !fill_within_limit(e_offset, p.currentskips, ms_filter_, early_fill_window_ms_))
+            !fill_within_limit(*game_, e_offset, p.currentskips, ms_filter_, early_fill_window_ms_))
             ++over;
     }
     if (refused > 0xFFFF || over > 0xFFFF) throw std::logic_error("search group key out of range");
@@ -1327,8 +1351,12 @@ bool Engine::branch_activate(SearchPath& p, SearchPath* child) {
     const EdgeView e = edge(n.branch_edge);
     const ScoreGraphEdge* eo = eobj(n.branch_edge);
 
-    const double e_offset = fill_e_offset(e.activation_fill_deadline_ms, p.sp_ready_ms);
-    if (fill_refuses(e_offset, early_fill_window_ms_)) return false;
+    // No early fill, no offset: the pools hold their no-figure slot (NO_DOUBLE)
+    // and every rule asked with the game passes over it.
+    const double e_offset = has_early_fill(*game_)
+                                ? e_offset_at(e.activation_fill_deadline_ms, p.sp_ready_ms)
+                                : NO_DOUBLE;
+    if (fill_refuses(*game_, e_offset, early_fill_window_ms_)) return false;
 
     // activation_initial_end_times, keyed by SP meter. The flat form was a list
     // with NO_TIME gaps in range [0, top]; here the map has meters
@@ -1572,7 +1600,7 @@ bool Engine::act_within_limit(int32_t act) const {
         const SPSqueeze sq{sqs_[(size_t)s].kind, sqs_[(size_t)s].offset};
         if (!sq.within_limit(ms_filter_)) return false;
     }
-    return fill_within_limit(a.e_offset, a.skips, ms_filter_, early_fill_window_ms_);
+    return fill_within_limit(*game_, a.e_offset, a.skips, ms_filter_, early_fill_window_ms_);
 }
 
 void Engine::close_last_activation(SearchPath& p) const {
@@ -2091,7 +2119,10 @@ void Engine::own_early_fill(const Variant& var, OutAct* next) {
     const double own = at_ready(edge(node(next->act_node).branch_edge).activation_fill_deadline_ms);
     if (has_value(first_passed) || has_value(own)) {
         next->e_offset = recorded_e_offset(first_passed, own);
-    } else if (var.skip_tail >= 0 || (int32_t)shared.size() != next->skip_end - next->skip_begin) {
+    } else if (has_early_fill(*game_) &&
+               (var.skip_tail >= 0 || (int32_t)shared.size() != next->skip_end - next->skip_begin)) {
+        // A game with no early fill measures no figure at all, so a missing
+        // one says nothing about the variant.
         // Under kSpActivationBars at the fold, as its leader was (same meter): neither
         // could have passed a fill yet, and both became ready later, at the
         // same phrase. The leader's offset is the variant's.
@@ -2329,7 +2360,7 @@ bool Engine::run() {
                         has_child = false;
                     }
                 } else if (!(no_skips_ && has_child &&
-                             !allzero_activation(p.skipped_e_offset, p.currentskips,
+                             !allzero_activation(*game_, p.skipped_e_offset, p.currentskips,
                                                  early_fill_window_ms_))) {
                     // The parent is the path that declined this opportunity, and
                     // branch_activate has just charged it a skip. Under no_skips_

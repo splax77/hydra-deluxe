@@ -107,6 +107,10 @@ ScoreGraph::ScoreGraph(const Song& song, std::optional<int> sp_meter_cap,
       rule_(rule),
       rules_(rules),
       early_fill_window_ms_(early_fill_window_ms) {
+    // The engine asks the song's game whether an activation has an early fill
+    // (Engine::game_), and an Activation's readers ask its chord's, so the two
+    // must be one game.
+    song_.require_chords_carry_game();
     start_ = new_node(song_.start_time(), false);
     base_track_head_ = start_;
     sp_track_head_ = new_node(song_.start_time(), true);

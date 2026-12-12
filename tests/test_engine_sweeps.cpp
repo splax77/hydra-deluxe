@@ -695,7 +695,7 @@ TEST_CASE("settings_key: equal settings share a key, and every field moves it") 
     // gets its own binding name and its own moved() line below.
     [[maybe_unused]] const auto& [field_depth_mode, field_depth_value, field_ms_filter,
                                   field_safe_paths, field_sp_cap, field_legacy_fills,
-                                  field_early_fill_window_ms, field_rules] = plain;
+                                  field_early_fill_window_ms, field_rules, field_allzero_pass] = plain;
 
     // One field moved off the default must move the key.
     const auto moved = [&](const char* field, SearchSettings s) {
@@ -726,6 +726,9 @@ TEST_CASE("settings_key: equal settings share a key, and every field moves it") 
     s = plain;
     s.rules.max_tied_paths += 1;
     moved("rules", s);
+    s = plain;
+    s.allzero_pass = !plain.allzero_pass;
+    moved("allzero_pass", s);
 }
 
 // analyze_chart builds the graph for Clone Hero's 4 bars only as tall as the
@@ -823,14 +826,7 @@ int short_rows(const Path& path, const ChordTimes& chords, const SongTiming& tim
     return n;
 }
 
-// Every path in `roots`, its tied variants included, by path_identity.
-std::set<std::string> identities(const std::vector<Path>& roots) {
-    std::set<std::string> out;
-    for (const Path* p : flatten_paths(roots)) out.insert(path_identity(*p));
-    return out;
-}
-
-// The same, keeping only the paths with no short row.
+// Test::path_identities, keeping only the paths with no short row.
 std::set<std::string> safe_identities(const std::vector<Path>& roots, const ChordTimes& chords,
                                       const SongTiming& timing) {
     std::set<std::string> out;
@@ -976,7 +972,7 @@ TEST_CASE("safe paths: nothing safe is lost at the keep-everything band") {
             CHECK_MESSAGE(kept.empty(), "the safe search emptied with safe paths left: " << e.what());
             continue;
         }
-        CHECK(identities(safe) == safe_identities(plain, chords, song.timing()));
+        CHECK(test::path_identities(safe) == safe_identities(plain, chords, song.timing()));
         CHECK(strings_and_scores(flatten_paths(safe)) == strings_and_scores(kept));
 
         REQUIRE_FALSE(kept.empty());
@@ -1008,7 +1004,7 @@ TEST_CASE("safe paths: off changes nothing") {
         REQUIRE(plain.size() == off.size());
         for (size_t i = 0; i < plain.size(); ++i)
             CHECK(path_identity(plain[i]) == path_identity(off[i]));
-        CHECK(identities(plain) == identities(off));
+        CHECK(test::path_identities(plain) == test::path_identities(off));
     }
     CHECK(charts == corpus_chart_count());
 }
@@ -1051,7 +1047,7 @@ TEST_CASE("safe paths: separate from the Path limit") {
         }
         const HydraRecord today = analyze_chart(song, limit_only);
         const HydraRecord off = analyze_chart(song, limit_on_safe_off);
-        CHECK(identities(off.paths) == identities(today.paths));
+        CHECK(test::path_identities(off.paths) == test::path_identities(today.paths));
         CHECK(path_identity(off.best_path()) == path_identity(today.best_path()));
         CHECK(off.ms_limit == today.ms_limit);
         break;
@@ -1082,7 +1078,7 @@ TEST_CASE("safe paths: the all-0 section does not change") {
         // already one (attach_allzero), and the option can move the best path.
         if (best_path_is_allzero(off) || best_path_is_allzero(on)) continue;
         ++compared;
-        CHECK(identities(off.allzero_paths) == identities(on.allzero_paths));
+        CHECK(test::path_identities(off.allzero_paths) == test::path_identities(on.allzero_paths));
     }
     CHECK(compared > 0);
 }
@@ -1106,11 +1102,11 @@ TEST_CASE("safe paths: the Path Builder does not change") {
         first.resize(1);
         const TargetResult finish_off = best_finish(song, safe_settings(false), first);
         const TargetResult finish_on = best_finish(song, safe_settings(true), first);
-        CHECK(identities(finish_off.paths) == identities(finish_on.paths));
+        CHECK(test::path_identities(finish_off.paths) == test::path_identities(finish_on.paths));
         const std::vector<PinnedWindow> all = pinned_windows(rec.best_path());
         const TargetResult target_off = search_target(song, safe_settings(false), all);
         const TargetResult target_on = search_target(song, safe_settings(true), all);
-        CHECK(identities(target_off.paths) == identities(target_on.paths));
+        CHECK(test::path_identities(target_off.paths) == test::path_identities(target_on.paths));
         CHECK(target_off.failed_reason == target_on.failed_reason);
     }
     CHECK(compared > 0);
@@ -1189,7 +1185,7 @@ TEST_CASE("safe paths: at top speed a squeeze whose same-pad note cannot be hit 
     // The chart is written to hold such a squeeze; without one the case
     // checks nothing.
     REQUIRE(found.has_value());
-    CHECK(identities(plain).count(found_identity) == 1);
+    CHECK(test::path_identities(plain).count(found_identity) == 1);
 
     const std::vector<Path> safe = run_search(graph, on);
     for (const Path* p : flatten_paths(safe)) {

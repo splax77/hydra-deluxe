@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/game_rules.h"
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/timing.h"
@@ -130,6 +131,11 @@ public:
 
     int64_t tick_resolution() const { return tick_resolution_; }
 
+    // The game this song was read under: one of the two tables in
+    // core/game_rules.h, never a copy. The reader sets it; a song no reader
+    // has set is Clone Hero's.
+    const GameRules* game_rules = &kCloneHeroRules;
+
     // Tick-keyed meter (ticks per measure) and tempo (BPM) maps, filled during
     // parsing. std::map keeps them sorted, which the timing indexes rely on.
     std::map<int64_t, int64_t> tpm_changes;
@@ -236,6 +242,18 @@ public:
     // this, so it's the natural clamp on how tall a search graph is worth
     // building.
     int sp_phrase_count() const;
+
+    // The index in `sequence` of the first chord whose game (Chord::game_rules)
+    // is not the song's own (game_rules), or nullopt when every chord carries
+    // it. A note is priced by its chord's game, and the window, the fills and
+    // the search's early fill follow the song's, so a song where the two
+    // differ is read under one game and searched under the other.
+    std::optional<size_t> first_chord_off_game() const;
+
+    // Throws std::logic_error naming the first chord first_chord_off_game
+    // finds, because such a song is the caller's bug. The search refuses one
+    // where it takes a song in (ScoreGraph's constructor).
+    void require_chords_carry_game() const;
 
     // How many notes the chart has, at the difficulty and drum options it was
     // loaded with: every chord's Chord::count(), added up. The one answer to

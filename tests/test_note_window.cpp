@@ -520,7 +520,7 @@ TEST_CASE("note window: the early fill end reads the SP-ready note") {
     const ChordTimes chords = chord_times(t.song);
 
     t.act.e_offset = -10.0;  // ready 10 ms after the deadline
-    REQUIRE(early_fill_difficulty(t.act.e_offset) == 10.0);
+    REQUIRE(early_fill_difficulty(t.act.e_offset.value()) == 10.0);
     std::optional<WindowEnds> row = early_fill_window_end(t.act, chords);
     REQUIRE(row.has_value());
     REQUIRE(row->ends.size() == 1);
@@ -530,7 +530,7 @@ TEST_CASE("note window: the early fill end reads the SP-ready note") {
     CHECK(row->safe_ms == pinned(kCapSideMs - 10.0));
 
     t.act.e_offset = 10.0;  // time to spare
-    REQUIRE(early_fill_difficulty(t.act.e_offset) == -10.0);
+    REQUIRE(early_fill_difficulty(t.act.e_offset.value()) == -10.0);
     row = early_fill_window_end(t.act, chords);
     REQUIRE(row.has_value());
     REQUIRE(row->ends.size() == 1);
