@@ -39,8 +39,9 @@ namespace {
 // status line.
 void open_in_path_builder(AppState& app) {
     const app::GameMode game = app.game_mode();
-    const std::string& chart =
-        game == app::GameMode::StageTour ? app.selected->md5 : app.selected->notespath;
+    // The row's key is its chart file, or its song id for a Stage Tour song, which has no
+    // file (row_key).
+    const std::string& chart = row_key(*app.selected);
     try {
         app::launch_path_builder({game, chart});
     } catch (const std::exception& e) {

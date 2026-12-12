@@ -407,11 +407,10 @@ GeneratedFillReport generate_fill_report(store::RecordStore& store,
     if (rows.empty()) {
         // Same sentence whether the database is empty or holds results under
         // other settings (finding 105, D50 item 3). No fill rule in it: the
-        // page compares both. The page is Clone Hero's alone: it compares two
-        // fill deadline rules, and only Clone Hero has one (FillDeadline in
-        // core/game_rules.h).
+        // page compares both. The sentence is in the words of the game the
+        // run reads, the open mode, as the path report's is (ReportOptions).
         out.reason = report::nothing_under_settings(chartmode, profile.cap.exact, std::string(),
-                                                    GameMode::CloneHero);
+                                                    game_mode());
         return out;
     }
 

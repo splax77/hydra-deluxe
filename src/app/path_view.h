@@ -289,11 +289,11 @@ struct ActivationsView {
 // `game`'s table says so (GameRules::activations_chart_counts).
 ActivationsView build_activations(const Path& path, const HydraRecord& record,
                                   const SongTiming* timing, const ChordTimes& chords,
+                                  GameMode game,
                                   std::optional<double> backend_limit_ms = std::nullopt,
                                   const core::Rules& rules = core::default_rules(),
                                   std::optional<double> song_length_ms = std::nullopt,
                                   bool pro_drums = true,
-                                  GameMode game = GameMode::CloneHero,
                                   std::optional<ChartCounts> chart = std::nullopt);
 
 // The badges on an activation row: one per Activation::badge_timings() entry,
@@ -320,7 +320,7 @@ std::string longest_activation_badge();
 std::vector<TextLine> squeeze_sentences(const Activation& act,
                                         const BackendRating* squeezed_out,
                                         const std::vector<std::optional<double>>& note_effective_ms,
-                                        GameMode game = GameMode::CloneHero);
+                                        GameMode game);
 
 // The meter's name in a mode's words, read from its table
 // (GameRules::power_name, GameRules::power_short): "Star Power" in Clone
@@ -360,8 +360,7 @@ std::string overfill_hint(GameMode game);
 // meter's points in its name (power_name), the solo bonus, and the accent and
 // ghost rows where marks change a note's pay (dynamics_change_pay); then the
 // total.
-std::vector<std::string> build_score_breakdown(const Path& path,
-                                               GameMode game = GameMode::CloneHero);
+std::vector<std::string> build_score_breakdown(const Path& path, GameMode game);
 
 // ---- path list -------------------------------------------------------------
 
@@ -495,10 +494,10 @@ public:
     // `game`'s words. `chart` is build_activations'. A new path or record
     // also resets ui() for it; a display setting does not.
     const Details& details(const Path& path, const HydraRecord& record, int record_generation,
-                           const SongTiming* timing, const ChordTimes& chords,
+                           const SongTiming* timing, const ChordTimes& chords, GameMode game,
                            std::optional<double> backend_limit_ms, const core::Rules& rules,
                            std::optional<double> song_length_ms = std::nullopt,
-                           bool pro_drums = true, GameMode game = GameMode::CloneHero,
+                           bool pro_drums = true,
                            std::optional<ChartCounts> chart = std::nullopt);
     // The path list as buttons, rebuilt when the record or the score range moves.
     const PathButtonsView& buttons(const HydraRecord& record, int record_generation,
@@ -520,7 +519,7 @@ private:
     std::optional<double> details_backend_limit_ms_;
     std::optional<double> details_song_length_ms_;
     bool details_pro_drums_ = true;
-    GameMode details_game_ = GameMode::CloneHero;
+    std::optional<GameMode> details_game_;  // empty before the first build
     const ChordTimes* details_chords_ = nullptr;
     std::optional<ChartCounts> details_chart_;
     Details details_;

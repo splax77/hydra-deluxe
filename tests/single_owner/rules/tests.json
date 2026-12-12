@@ -866,7 +866,7 @@
         ": \"**/Re-analyze\";"
       ],
       "must_not_match": [
-        "IM_CHECK(visible_text(h).find(\"Also re-analyze\") != std::string::npos);",
+        "std::string(\"Also re-analyze \") + game.songs_word + \" that already have a result###redo\";",
         "\"from different rules in hydra_rules.ini. Re-analyze to refresh it.\");",
         "\"Click the song or run a batch to refresh it.\""
       ],

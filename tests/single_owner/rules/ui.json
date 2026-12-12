@@ -1980,37 +1980,39 @@
       "note": "The batch confirm and the path report's opening both make their pair of plans through plan_batches, each from its own list of rows. A third place that plans by hand could pick its skip list another way, and the run would then differ from the confirm it showed."
     },
     {
-      "question": "What does a batch say while it prepares its chart list?",
-      "owner": "kBatchPreparingText in src/app/analysis.h",
+      "question": "What does a batch say while it prepares its list of charts or songs?",
+      "owner": "batch_preparing_text in src/app/analysis.h",
       "owner_file": "src/app/analysis.h",
-      "owner_symbol": "kBatchPreparingText",
+      "owner_symbol": "batch_preparing_text",
       "date": "2026-10-15",
-      "decision": "D249 (the report window shows the batch it waits on); derive-once review of REPORT-ALL",
+      "decision": "D249 (the report window shows the batch it waits on); derive-once review of REPORT-ALL; the game's word for a song is GameRules::song_word, the user's choice \"Stage Tour words\" (session 14c20574)",
       "added_by": "REPORT-ALL-review",
-      "pattern": "\"Preparing the chart list",
+      "pattern": "\"Preparing the ",
+      "anchor": "Preparing the ",
       "must_match": [
         "ImGui::TextUnformatted(\"Preparing the chart list...\");",
-        "frame.building_lines = {b.preparing ? std::string(\"Preparing the chart list...\")"
+        "frame.building_lines = {b.preparing ? std::string(\"Preparing the song list...\")",
+        "return std::string(\"Preparing the \") + rules.song_word + \" list...\";"
       ],
       "must_not_match": [
-        "ImGui::TextUnformatted(app::kBatchPreparingText);",
-        "frame.building_lines = {std::string(app::kBatchPreparingText)};"
+        "ImGui::TextUnformatted(app::batch_preparing_text(app::game_rules(app.game_mode())).c_str());",
+        "frame.building_lines = {b.preparing ? app::batch_preparing_text(game)"
       ],
       "owner_lines": [
         {
           "file": "src/app/analysis.h",
-          "line_text": "inline constexpr const char* kBatchPreparingText = \"Preparing the chart list...\";",
-          "why": "the text itself"
+          "line_text": "return std::string(\"Preparing the \") + game.song_word + \" list...\";",
+          "why": "batch_preparing_text, the owner"
         }
       ],
       "scope": [
         "src"
       ],
-      "note": "The batch strip and the path report window both show the batch's preparing state with this text. A second spelling would drift from the strip the user sees under the toolbar."
+      "note": "The batch strip and the path report window both show the batch's preparing state with this text, in the open game's word for a song. A second spelling would drift from the strip the user sees under the toolbar."
     },
     {
       "question": "What is the open game called on screen, \"Clone Hero\" or \"Stage Tour\"?",
-      "owner": "game_name in src/app/config.cpp",
+      "owner": "game_name in src/app/config.cpp, which reads GameRules::game_name",
       "owner_file": "src/app/config.cpp",
       "owner_symbol": "game_name",
       "date": "2026-12-12",
@@ -2021,19 +2023,294 @@
         "    return app.game_mode() == app::GameMode::StageTour ? \"Stage Tour\" : \"Clone Hero\";"
       ],
       "must_not_match": [
-        "    return app::game_name(app.game_mode());"
+        "    return app::game_name(app.game_mode());",
+        "const char* game_name(GameMode game) { return game_rules(game).game_name; }"
+      ],
+      "scope": [
+        "src"
+      ],
+      "note": "The settings panel, the batch confirm and the batch header name the game from this one function. Each game's name is a value in its rules table (src/core/game_rules.cpp), so the owner holds no line this pattern flags and the row lists none."
+    },
+    {
+      "question": "Which game is open, asked by code that shows something?",
+      "owner": "game_rules in src/app/config.cpp, the one bridge from the open mode to its rules table; a screen reads the table's field",
+      "owner_file": "src/app/config.cpp",
+      "owner_symbol": "game_rules",
+      "date": "2026-12-12",
+      "decision": "the user's \"yes make all of those fixes\" (session 14c20574), its second fix: a precheck rule refuses a new game-mode check in screen code",
+      "added_by": "ST-FX-T10",
+      "pattern": "GameMode::(StageTour|CloneHero)\\b|\\bis_stage_tour\\(|\\bbool\\s+(stage_tour|clone_hero)\\b",
+      "calls_owner": "\\bgame_rules\\(",
+      "must_match": [
+        "const bool clone_hero = app.game_mode() == app::GameMode::CloneHero;",
+        "if (app.game_mode() == app::GameMode::StageTour) {"
+      ],
+      "must_not_match": [
+        "const GameRules& rules = app::game_rules(app.game_mode());"
       ],
       "owner_lines": [
         {
           "file": "src/app/config.cpp",
-          "line_text": "return game == GameMode::StageTour ? \"Stage Tour\" : \"Clone Hero\";",
-          "why": "game_name, the owner"
+          "line_text": "return is_stage_tour(mode) ? kStageTourRules : kCloneHeroRules;",
+          "why": "game_rules, the owner"
+        },
+        {
+          "file": "src/app/config.cpp",
+          "line_text": "bool is_stage_tour(GameMode mode) { return mode == GameMode::StageTour; }",
+          "why": "P3: the file-local test that game_rules and the database and settings file pickers ask"
+        },
+        {
+          "file": "src/app/config.cpp",
+          "line_text": "std::atomic<GameMode> g_game_mode{GameMode::CloneHero};",
+          "why": "P1: the open mode, which set_game_mode switches"
+        },
+        {
+          "file": "src/app/config.cpp",
+          "line_text": "if (!is_stage_tour(mode)) return store::StoreResults();",
+          "why": "P3: store_results, which results a mode's database keeps"
+        },
+        {
+          "file": "src/app/config.cpp",
+          "line_text": "return is_stage_tour(mode) ? \"hydra_stagetour.db\" : \"hydra.db\";",
+          "why": "P3: database_file_name"
+        },
+        {
+          "file": "src/app/config.cpp",
+          "line_text": "return is_stage_tour(mode) ? \"hydra_stagetour_settings.ini\" : kSettingsFileName;",
+          "why": "P3: settings_file_name"
+        },
+        {
+          "file": "src/app/config.cpp",
+          "line_text": "const std::string& over = is_stage_tour(mode) ? g_overrides.stagetour_db_path : g_overrides.db_path;",
+          "why": "P3: db_path"
+        },
+        {
+          "file": "src/app/config.cpp",
+          "line_text": "is_stage_tour(mode) ? g_overrides.stagetour_ini_path : g_overrides.ini_path;",
+          "why": "P3: ini_path"
+        },
+        {
+          "file": "src/app/config.cpp",
+          "line_text": "only_in_file_of(GameMode::StageTour,",
+          "why": "P6: stage_tour_folder belongs to Stage Tour's settings file only"
+        },
+        {
+          "file": "src/app/game_flag.h",
+          "line_text": "if (word == kCloneHeroGameWord) return GameMode::CloneHero;",
+          "why": "P2: game_from_word reads the --game flag"
+        },
+        {
+          "file": "src/app/game_flag.h",
+          "line_text": "if (word == kStageTourGameWord) return GameMode::StageTour;",
+          "why": "P2: game_from_word reads the --game flag"
+        },
+        {
+          "file": "src/app/launch.cpp",
+          "line_text": "if (song.game != GameMode::StageTour) return {song.chart};",
+          "why": "P2: path_builder_args writes the --game and --song flags"
+        },
+        {
+          "file": "src/app/launch.cpp",
+          "line_text": "out.song = PathBuilderSong{GameMode::CloneHero, args[0]};",
+          "why": "P2: read_path_builder_args reads a line without the --game flag"
+        },
+        {
+          "file": "src/app/launch.cpp",
+          "line_text": "if (*game == GameMode::CloneHero) {",
+          "why": "P2: read_path_builder_args reads the --game flag"
+        },
+        {
+          "file": "src/app/launch.cpp",
+          "line_text": "if (args.size() >= 3) out.song = PathBuilderSong{GameMode::CloneHero, args[2]};",
+          "why": "P2: read_path_builder_args reads the --game flag"
+        },
+        {
+          "file": "src/app/launch.cpp",
+          "line_text": "out.song = PathBuilderSong{GameMode::StageTour, args[3]};",
+          "why": "P2: read_path_builder_args reads the --song flag"
+        },
+        {
+          "file": "src/app/launch.cpp",
+          "line_text": "if (song.game != GameMode::StageTour) {",
+          "why": "P2: launch_path_builder passes a chart file or the --game and --song flags"
+        },
+        {
+          "file": "src/app/launch.h",
+          "line_text": "GameMode game = GameMode::CloneHero;",
+          "why": "P2: PathBuilderSong, a launch line without the --game flag is a Clone Hero chart file"
+        },
+        {
+          "file": "src/cli/batch.cpp",
+          "line_text": "hydra::app::GameMode game = hydra::app::GameMode::CloneHero;",
+          "why": "P2: the batch tool's game before it reads the --game flag"
+        },
+        {
+          "file": "src/cli/batch_scope.h",
+          "line_text": "const bool stage_tour = game == app::GameMode::StageTour;",
+          "why": "P2: mixed_game_error refuses a run that mixes the two games' flags"
+        },
+        {
+          "file": "src/cli/batch_scope.h",
+          "line_text": "const app::GameMode other = stage_tour ? app::GameMode::CloneHero : app::GameMode::StageTour;",
+          "why": "P2 and P3: mixed_game_error names the other game's database file"
+        },
+        {
+          "file": "src/cli/batch_scope.h",
+          "line_text": "if (game != app::GameMode::StageTour) return batch_scope_error(scope);",
+          "why": "P2: batch_scope_error, a Stage Tour run names songs by --song, not chart folders"
+        },
+        {
+          "file": "src/pathbuilder/pb_state.cpp",
+          "line_text": "open_with(notespath, load_game_settings(app::GameMode::CloneHero));",
+          "why": "P4: the Path Builder reads a chart file with Clone Hero's settings file"
+        },
+        {
+          "file": "src/pathbuilder/pb_state.cpp",
+          "line_text": "const app::Settings settings = load_game_settings(app::GameMode::StageTour);",
+          "why": "P4: the Path Builder reads a Stage Tour song from the install with Stage Tour's settings file"
+        },
+        {
+          "file": "src/pathbuilder/pb_window.cpp",
+          "line_text": "if (args.song->game == app::GameMode::StageTour) {",
+          "why": "P2: the Path Builder opens the song its --game and --song flags name"
+        },
+        {
+          "file": "src/ui/app_shell.cpp",
+          "line_text": "app::GameMode g_saved_mode = app::GameMode::CloneHero;",
+          "why": "P1: the saved mode Hydra opens in"
+        },
+        {
+          "file": "src/ui/app_shell.cpp",
+          "line_text": "g_saved_mode = app::GameMode::StageTour;",
+          "why": "P1: reads the saved GameMode=StageTour line"
+        },
+        {
+          "file": "src/ui/app_shell.cpp",
+          "line_text": "if (g_saved_mode == app::GameMode::StageTour) {",
+          "why": "P1: writes the saved GameMode=StageTour line"
+        },
+        {
+          "file": "src/ui/app_shell.cpp",
+          "line_text": "g_saved_mode = app::GameMode::CloneHero;",
+          "why": "P1: the saved mode goes back to its start value"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "if (mode == app::GameMode::StageTour)",
+          "why": "P4: load_startup_settings searches for the install when Hydra opens in Stage Tour"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "const bool stage_tour = game_mode_ == app::GameMode::StageTour;",
+          "why": "P4: start_store_open, Stage Tour's store needs the install"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "if (game_mode_ == app::GameMode::StageTour) {",
+          "why": "P1: a Stage Tour store that failed to open switches back to Clone Hero"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "begin_mode_switch(app::GameMode::CloneHero, std::nullopt);",
+          "why": "P1: a Stage Tour store that failed to open switches back to Clone Hero"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "return game_mode_ == app::GameMode::StageTour && !store && !store_open_job &&",
+          "why": "P4: stage_tour_without_install"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "if (game_mode_ != app::GameMode::StageTour) return false;",
+          "why": "P4: may_reopen_stage_tour"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "begin_mode_switch(app::GameMode::StageTour, std::move(install));",
+          "why": "P4: the install search switches to Stage Tour with the install it found"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "if (mode == app::GameMode::StageTour)",
+          "why": "P4: the finished mode switch keeps the Stage Tour install it found"
+        },
+        {
+          "file": "src/ui/app_state.cpp",
+          "line_text": "return game_mode_ == app::GameMode::CloneHero && !pending_mode_;",
+          "why": "P5: dm_comparison_offered, the dmleaderboards comparison is Clone Hero's"
+        },
+        {
+          "file": "src/ui/app_state.h",
+          "line_text": "app::GameMode mode = app::GameMode::CloneHero;",
+          "why": "P1: StartupSettings, the mode Hydra starts in"
+        },
+        {
+          "file": "src/ui/app_state.h",
+          "line_text": "bool stage_tour_mode() const { return game_mode_ == app::GameMode::StageTour; }",
+          "why": "P4 and P5: asked only by AppState's install, song source and menu checks"
+        },
+        {
+          "file": "src/ui/app_state.h",
+          "line_text": "app::GameMode game_mode_ = app::GameMode::CloneHero;",
+          "why": "P1: AppState's open mode"
+        },
+        {
+          "file": "src/ui/library_toolbar.cpp",
+          "line_text": "const std::string kept_in = std::string(app::database_file_name(app::GameMode::StageTour)) +",
+          "why": "P3: names each game's database file"
+        },
+        {
+          "file": "src/ui/library_toolbar.cpp",
+          "line_text": "std::string(app::database_file_name(app::GameMode::CloneHero));",
+          "why": "P3: names each game's database file"
+        },
+        {
+          "file": "src/ui/library_toolbar.cpp",
+          "line_text": "mode_segment(app, \"Clone Hero\", app::GameMode::CloneHero);",
+          "why": "P1: the mode buttons"
+        },
+        {
+          "file": "src/ui/library_toolbar.cpp",
+          "line_text": "mode_segment(app, \"Stage Tour\", app::GameMode::StageTour);",
+          "why": "P1: the mode buttons"
+        },
+        {
+          "file": "src/ui/preview_controller.cpp",
+          "line_text": "if (key.game != app::GameMode::StageTour) return nullptr;",
+          "why": "P4: finder_for, a Stage Tour song is read from the install"
+        },
+        {
+          "file": "src/ui/preview_controller.h",
+          "line_text": "app::GameMode game = app::GameMode::CloneHero;    // only an empty key's",
+          "why": "P4: the Preview song key's game, which finder_for reads"
         }
       ],
       "scope": [
         "src"
       ],
-      "note": "The settings panel, the batch confirm and the batch header name the game from this one function."
+      "note": "A screen, or an app builder that makes what a screen shows, reads the open game's rules table through game_rules and asks the field, so a difference has one owner. The pattern flags the line that makes a mode flag: a named mode, is_stage_tour, or a stage_tour or clone_hero bool. It cannot see later uses of a flag already made, such as AppState::stage_tour_mode(). The owner lines are the mode plumbing, each with its kind: P1 switching modes and where the open mode is saved, P2 the --game and --song flags, P3 which database and settings file a mode uses, P4 the install search and where a mode's songs come from, P5 menus that do not apply in a mode, P6 settings keys that belong to one game's file. A line of any other kind reads its field instead."
+    },
+    {
+      "question": "Which game's rules table is this, asked by comparing addresses?",
+      "owner": "the GameRules field that answers the question, read through the song's or the mode's table (src/core/game_rules.h)",
+      "owner_file": "src/core/game_rules.h",
+      "owner_symbol": "GameRules",
+      "date": "2026-12-12",
+      "decision": "the user's \"yes make all of those fixes\" (session 14c20574), its second fix: a precheck rule refuses a new game-mode check in screen code",
+      "added_by": "ST-FX-T10",
+      "pattern": "[!=]=\\s*&\\s*k(StageTour|CloneHero)Rules\\b|&\\s*k(StageTour|CloneHero)Rules\\s*[!=]=",
+      "anchor": "Rules",
+      "must_match": [
+        "if (song.game_rules == &kStageTourRules) return stage_tour_song_length_ms(meta, song);"
+      ],
+      "must_not_match": [
+        "if (song.game_rules->song_length == SongLengthRule::StatedAudioPlusEndDelay)",
+        "song.game_rules = &kStageTourRules;"
+      ],
+      "scope": [
+        "src"
+      ],
+      "note": "Comparing a table's address with one game's table asks which game it is, the same question as a mode check, by another route. Setting a song's table (song.game_rules = &kStageTourRules) is not a comparison and passes."
     }
   ]
 }

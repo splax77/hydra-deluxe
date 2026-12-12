@@ -99,7 +99,7 @@ TEST_CASE("Stage Tour score breakdown: the average multiplier first, no accent o
             // ghost rows; Stage Tour's holds neither, and keeps every other
             // row in Clone Hero's groups: a row Clone Hero opens with a blank
             // line opens with one here too.
-            const std::vector<std::string> ch_lines = build_score_breakdown(*p);
+            const std::vector<std::string> ch_lines = build_score_breakdown(*p, GameMode::CloneHero);
             const std::vector<std::string> clone_hero = labels_of(ch_lines);
             REQUIRE(any_holds(clone_hero, "Accent"));
             REQUIRE(any_holds(clone_hero, "Ghost"));
@@ -185,9 +185,8 @@ TEST_CASE("Stage Tour activation rows: the length in bars, and with no chart cou
         REQUIRE_FALSE(acts.empty());
 
         const ActivationsView st =
-            build_activations(best, rec, nullptr, no_chords, std::nullopt, core::default_rules(),
-                              std::nullopt, true, GameMode::StageTour);
-        const ActivationsView ch = build_activations(best, rec, nullptr, no_chords);
+            build_activations(best, rec, nullptr, no_chords, GameMode::StageTour);
+        const ActivationsView ch = build_activations(best, rec, nullptr, no_chords, GameMode::CloneHero);
         REQUIRE(st.acts.size() == acts.size());
         REQUIRE(ch.acts.size() == acts.size());
         for (size_t i = 0; i < acts.size(); ++i) {
@@ -210,8 +209,7 @@ TEST_CASE("Stage Tour activation rows hold no early fill, no Dynamic Hit Window 
         for (const Path* p : rec.all_paths()) {
             CAPTURE(p->pathstring());
             const ActivationsView st =
-                build_activations(*p, rec, nullptr, no_chords, std::nullopt, core::default_rules(),
-                                  std::nullopt, true, GameMode::StageTour);
+                build_activations(*p, rec, nullptr, no_chords, GameMode::StageTour);
             for (const ActivationRowView& a : st.acts) {
                 CHECK(a.early_fill.empty());
                 CHECK_FALSE(a.early_fill_window.has_value());
@@ -220,8 +218,8 @@ TEST_CASE("Stage Tour activation rows hold no early fill, no Dynamic Hit Window 
                 for (const ActivationBadge& b : a.badges) CHECK_FALSE(b.tag.has_value());
             }
             PathsTabCache cache;
-            CHECK(cache.details(*p, rec, 1, nullptr, no_chords, std::nullopt, core::default_rules(),
-                                std::nullopt, true, GameMode::StageTour)
+            CHECK(cache.details(*p, rec, 1, nullptr, no_chords, GameMode::StageTour, std::nullopt,
+                                core::default_rules())
                       .squeezes.empty());
         }
     });
@@ -245,12 +243,13 @@ TEST_CASE("PathsTabCache: a new mode rebuilds the details in its words") {
     for_each_stage_tour_record([&](const HydraRecord& rec) {
         PathsTabCache cache;
         const Path& best = rec.best_path();
-        const PathsTabCache::Details& ch = cache.details(best, rec, 1, nullptr, no_chords,
-                                                          std::nullopt, core::default_rules());
-        CHECK(ch.breakdown == build_score_breakdown(best));
+        const PathsTabCache::Details& ch =
+            cache.details(best, rec, 1, nullptr, no_chords, GameMode::CloneHero, std::nullopt,
+                          core::default_rules());
+        CHECK(ch.breakdown == build_score_breakdown(best, GameMode::CloneHero));
         const PathsTabCache::Details& st =
-            cache.details(best, rec, 1, nullptr, no_chords, std::nullopt, core::default_rules(),
-                          std::nullopt, true, GameMode::StageTour);
+            cache.details(best, rec, 1, nullptr, no_chords, GameMode::StageTour, std::nullopt,
+                          core::default_rules());
         CHECK(cache.details_builds() == 2);
         CHECK(st.breakdown == build_score_breakdown(best, GameMode::StageTour));
     });
