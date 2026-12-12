@@ -31,11 +31,16 @@ namespace hydra::ui {
 
 namespace {
 
-// Starts the Path Builder on the open song's chart file. A builder that
-// won't start leaves its reason on the status line.
+// Starts the Path Builder on the open song, in the app's mode: a Clone Hero
+// song by its chart file, a Stage Tour song by its text id
+// (app::PathBuilderSong). A builder that won't start leaves its reason on the
+// status line.
 void open_in_path_builder(AppState& app) {
+    const app::GameMode game = app.game_mode();
+    const std::string& chart =
+        game == app::GameMode::StageTour ? app.selected->md5 : app.selected->notespath;
     try {
-        app::launch_sibling(app::kPathBuilderExe, {app.selected->notespath});
+        app::launch_path_builder({game, chart});
     } catch (const std::exception& e) {
         app.set_problem(detail::path_builder_failed_text(e));
     }
@@ -306,8 +311,10 @@ void render_song_panel(AppState& app) {
         app.show_details = false;
 
     // Ctrl+C copies the selected path -- unless a text input has focus. Same
-    // call as the Copy path button, so it flashes "Copied!" too.
-    if (selected_path && !ImGui::GetIO().WantTextInput &&
+    // call as the Copy path button, so it flashes "Copied!" too. Only where
+    // that button is: Stage Tour's Paths tab has none.
+    const bool clone_hero = app.game_mode() == app::GameMode::CloneHero;
+    if (clone_hero && selected_path && !ImGui::GetIO().WantTextInput &&
         ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C))
         detail::copy_selected_path(app);
 
@@ -319,8 +326,10 @@ void render_song_panel(AppState& app) {
     render_panel_notices(app);
     ImGui::Spacing();
 
-    // The tabs. The Preview only renders while its tab is the active one;
-    // leaving it pauses playback.
+    // The tabs: Paths, Preview, Dynamics and Stars in Clone Hero; Paths,
+    // Preview and Stars in Stage Tour, as its approved mockup draws them. The
+    // Preview only renders while its tab is the active one; leaving it pauses
+    // playback.
     if (ImGui::BeginTabBar("##DetailsTabs")) {
         if (ImGui::BeginTabItem("Paths")) {
             if (detail::render_record_state(app))
@@ -340,7 +349,7 @@ void render_song_panel(AppState& app) {
         }
         if (!preview_shown && app.preview) app.preview->pause();
 
-        if (ImGui::BeginTabItem("Dynamics")) {
+        if (clone_hero && ImGui::BeginTabItem("Dynamics")) {
             detail::render_dynamics_panel(app);
             ImGui::EndTabItem();
         }

@@ -1,5 +1,6 @@
 #include "ui/details_parts.h"
 
+#include "app/config.h"          // GameMode, game_rules
 #include "app/display_format.h"  // kAverageMultiplierLabel
 #include "core/model.h"          // group_thousands
 #include "core/stars.h"
@@ -21,12 +22,63 @@ ColumnSpec figure_column_spec(std::string header);
 
 // ---- Stars tab -------------------------------------------------------------
 
-// Clone Hero's star cutoffs for this chart. Every number is star_cutoffs()'s,
-// read from the record's best path (the base score and solo bonus are the
-// same on every path); this only draws them. The states before the table are
-// render_record_state's, shared with the Paths tab.
+namespace {
+
+// Stage Tour's star cutoffs for this chart, in its approved mockup's words
+// and columns. Every number is star_cutoffs()'s under Stage Tour's rules, and
+// each factor is the game's own (GameRules::star_multipliers), written as
+// short as it reads: "0.5", "1", "1.75".
+void render_stage_tour_stars(AppState& app) {
+    const GameRules& game = app::game_rules(app::GameMode::StageTour);
+    const StarCutoffs sc = star_cutoffs(app.viewed.record->best_path(), game);
+
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(
+        "Stars come from the score without solo points. Each star needs the chart's base "
+        "score times a fixed number, rounded up.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::TextDisabled("Base score: %s", group_thousands(sc.chart_base_score).c_str());
+    ImGui::Spacing();
+
+    const std::vector<ColumnSpec> specs = {figure_column_spec("Stars"),
+                                           figure_column_spec("Times base"),
+                                           figure_column_spec("Score needed")};
+    std::vector<std::vector<std::string>> rows;
+    for (int stars = 1; stars <= sc.star_count; ++stars) {
+        char factor[16];
+        std::snprintf(factor, sizeof(factor), "%g",
+                      static_cast<double>(game.star_multipliers[stars - 1]));
+        rows.push_back({std::to_string(stars), factor, group_thousands(sc.cutoffs[stars - 1])});
+    }
+    if (begin_small_table("##startable", ImGuiTableFlags_RowBg, specs, rows.size(),
+                          [&](size_t r, size_t c) { return rows[r][c]; })) {
+        draw_table_headers(specs);
+        for (const std::vector<std::string>& row : rows) {
+            ImGui::TableNextRow();
+            for (const std::string& cell : row) {
+                ImGui::TableNextColumn();
+                ScopedFont font(TextRole::Figure);
+                ImGui::TextUnformatted(cell.c_str());
+            }
+        }
+        ImGui::EndTable();
+    }
+}
+
+}  // namespace
+
+// The star cutoffs for this chart under the app's game. Every number is
+// star_cutoffs()'s, read from the record's best path (the base score and solo
+// bonus are the same on every path); this only draws them. The states before
+// the table are render_record_state's, shared with the Paths tab. Clone
+// Hero's table follows.
 void render_stars_panel(AppState& app) {
     if (!render_record_state(app)) return;
+    if (app.game_mode() == app::GameMode::StageTour) {
+        render_stage_tour_stars(app);
+        return;
+    }
 
     const StarCutoffs sc = star_cutoffs(app.viewed.record->best_path());
     const bool has_solo = sc.solo_bonus > 0;

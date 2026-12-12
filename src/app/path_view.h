@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "app/config.h"  // GameMode
 #include "core/model.h"
 #include "core/note_window.h"  // ChordTimes
 #include "core/rules.h"
@@ -182,7 +183,9 @@ struct ActivationRowView {
     std::string notation;        // Activation::notationstr(), e.g. "3-"
     std::string measure;         // format_measure of the activation, e.g. "m32.1.0"
     int sp_bars = 0;             // bars banked when you activate
-    std::string bars;            // "3 bars" / "1 bar"
+    // Activation::sp_meter in the game's word: "3 bars" / "1 bar" in Clone
+    // Hero, "3 phrases" / "1 phrase" in Stage Tour.
+    std::string bars;
     // activation_badges(), each with its window row's tag; empty = no badge.
     std::vector<ActivationBadge> badges;
     bool difficult = false;      // Activation::is_difficult(): the timeline mark warn-coloured
@@ -227,8 +230,9 @@ struct ActivationRowView {
 
 struct ActivationsView {
     std::vector<ActivationRowView> acts;
-    // Beside the "Activations" heading: "3 · no SP left over".
-    // Empty when the path has no activations.
+    // Beside the "Activations" heading: "3 · no SP left over" in Clone Hero,
+    // the count alone, "3", in Stage Tour. Empty when the path has no
+    // activations.
     std::string summary;
     // The timeline's two labels, measure_label of the song's first tick and
     // of the tick its length falls on ("m1" and "m96"). Both empty when there
@@ -249,12 +253,15 @@ struct ActivationsView {
 // `chords` is the analysed song's chord_times; each Dynamic Hit Window row
 // reads its notes from them (core::squeeze_window_ends,
 // core::early_fill_window_end).
+// `game` is the mode the record was analyzed in; it picks the row's length
+// word (ActivationRowView::bars) and the summary (ActivationsView::summary).
 ActivationsView build_activations(const Path& path, const HydraRecord& record,
                                   const SongTiming* timing, const ChordTimes& chords,
                                   std::optional<double> backend_limit_ms = std::nullopt,
                                   const core::Rules& rules = core::default_rules(),
                                   std::optional<double> song_length_ms = std::nullopt,
-                                  bool pro_drums = true);
+                                  bool pro_drums = true,
+                                  GameMode game = GameMode::CloneHero);
 
 // The badges on an activation row: one per Activation::badge_timings() entry,
 // in its order, each worded with its ms as format_ms writes it (D265):
@@ -301,9 +308,12 @@ extern const char* const kOverfillHint;
 
 // ---- score breakdown -------------------------------------------------------
 
-// The eight lines, leading '\n's included: they are the only separators
-// between the groups of lines.
-std::vector<std::string> build_score_breakdown(const Path& path);
+// One line per row of `game`'s breakdown, leading '\n's included: they are
+// the only separators between the groups of lines. Clone Hero has eight rows
+// in three groups. Stage Tour has the approved mockup's five rows (Notes,
+// Streak Bonus, Stage Power, Solo Bonus, Total Score) in one group.
+std::vector<std::string> build_score_breakdown(const Path& path,
+                                               GameMode game = GameMode::CloneHero);
 
 // ---- path list -------------------------------------------------------------
 
@@ -430,13 +440,14 @@ public:
         std::vector<std::string> breakdown;
     };
 
-    // The selected path's squeezes, activations and score breakdown. A new
-    // path or record also resets ui() for it; a display setting does not.
+    // The selected path's squeezes, activations and score breakdown, in
+    // `game`'s words. A new path or record also resets ui() for it; a display
+    // setting does not.
     const Details& details(const Path& path, const HydraRecord& record, int record_generation,
                            const SongTiming* timing, const ChordTimes& chords,
                            std::optional<double> backend_limit_ms, const core::Rules& rules,
                            std::optional<double> song_length_ms = std::nullopt,
-                           bool pro_drums = true);
+                           bool pro_drums = true, GameMode game = GameMode::CloneHero);
     // The path list as buttons, rebuilt when the record or the score range moves.
     const PathButtonsView& buttons(const HydraRecord& record, int record_generation,
                                    int depth_mode, int depth_value);
@@ -457,6 +468,7 @@ private:
     std::optional<double> details_backend_limit_ms_;
     std::optional<double> details_song_length_ms_;
     bool details_pro_drums_ = true;
+    GameMode details_game_ = GameMode::CloneHero;
     const ChordTimes* details_chords_ = nullptr;
     Details details_;
     int details_builds_ = 0;

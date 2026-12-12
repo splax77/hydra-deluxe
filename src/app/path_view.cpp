@@ -291,8 +291,9 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
                                   std::optional<double> backend_limit_ms,
                                   const core::Rules& rules,
                                   std::optional<double> song_length_ms,
-                                  bool pro_drums) {
+                                  bool pro_drums, GameMode game) {
     ActivationsView view;
+    const bool stage_tour = game == GameMode::StageTour;
 
     const ActivationWalk acts = path.walk_activations();
     for (const Activation& act : acts) {
@@ -305,7 +306,10 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         av.notation = ntn;
         av.measure = meas;
         av.sp_bars = act.sp_meter();
-        av.bars = bars_text(act.sp_meter());
+        // Stage Tour's meter fills by phrases, one per stored arrival, so the
+        // same count reads in the approved mockup's word.
+        av.bars = stage_tour ? counted(act.sp_meter(), "phrase", "phrases")
+                             : bars_text(act.sp_meter());
         av.badges = activation_badges(act);
         av.chord = act.chord.rowstr(pro_drums);
         if (timing && song_length_ms)
@@ -509,8 +513,11 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         view.acts.push_back(std::move(av));
     }
 
-    // The line beside the heading: how many, and what is left.
-    if (!view.acts.empty()) {
+    // The line beside the heading: how many, and what is left. Stage Tour's
+    // shows the count alone: the approved mockup has no leftover line there.
+    if (!view.acts.empty() && stage_tour) {
+        view.summary = std::to_string(view.acts.size());
+    } else if (!view.acts.empty()) {
         const std::string left = path.leftover_sp() == 0
                                      ? std::string("no SP left over")
                                      : bars_text(path.leftover_sp()) + " of SP left over";
@@ -525,7 +532,7 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
     return view;
 }
 
-std::vector<std::string> build_score_breakdown(const Path& path) {
+std::vector<std::string> build_score_breakdown(const Path& path, GameMode game) {
     // The labels are written once, here. Every number starts in one column,
     // two spaces after the longest label, and is not padded (the layout the
     // user approved in D247),
@@ -535,17 +542,28 @@ std::vector<std::string> build_score_breakdown(const Path& path) {
         std::string value;
         bool blank_above;  // a leading '\n'; there is no other separator
     };
-    const Row rows[] = {
-        // Rounded, not truncated, so it matches the report's mult column.
-        {std::string(kAverageMultiplierLabel) + ":", format_avg_mult(path.avg_mult()) + "x", false},
-        {"Notes:", group_thousands(path.notes_points), true},
-        {"Combo Bonus:", group_thousands(path.score_combo), false},
-        {"Star Power:", group_thousands(path.score_sp), false},
-        {"Solo Bonus:", group_thousands(path.score_solo), false},
-        {"Accent Notes:", group_thousands(path.score_accents), false},
-        {"Ghost Notes:", group_thousands(path.score_ghosts), false},
-        {"Total Score:", group_thousands(path.totalscore()), true},
-    };
+    const std::vector<Row> rows =
+        game == GameMode::StageTour
+            // The approved mockup's Stage Tour rows, in its words and order.
+            ? std::vector<Row>{
+                  {"Notes:", group_thousands(path.notes_points), false},
+                  {"Streak Bonus:", group_thousands(path.score_combo), false},
+                  {"Stage Power:", group_thousands(path.score_sp), false},
+                  {"Solo Bonus:", group_thousands(path.score_solo), false},
+                  {"Total Score:", group_thousands(path.totalscore()), false},
+              }
+            : std::vector<Row>{
+                  // Rounded, not truncated, so it matches the report's mult column.
+                  {std::string(kAverageMultiplierLabel) + ":",
+                   format_avg_mult(path.avg_mult()) + "x", false},
+                  {"Notes:", group_thousands(path.notes_points), true},
+                  {"Combo Bonus:", group_thousands(path.score_combo), false},
+                  {"Star Power:", group_thousands(path.score_sp), false},
+                  {"Solo Bonus:", group_thousands(path.score_solo), false},
+                  {"Accent Notes:", group_thousands(path.score_accents), false},
+                  {"Ghost Notes:", group_thousands(path.score_ghosts), false},
+                  {"Total Score:", group_thousands(path.totalscore()), true},
+              };
     size_t longest = 0;
     for (const Row& r : rows) longest = std::max(longest, r.label.size());
 
@@ -685,20 +703,21 @@ const PathsTabCache::Details& PathsTabCache::details(
     const Path& path, const HydraRecord& record, int record_generation,
     const SongTiming* timing, const ChordTimes& chords,
     std::optional<double> backend_limit_ms, const core::Rules& rules,
-    std::optional<double> song_length_ms, bool pro_drums) {
+    std::optional<double> song_length_ms, bool pro_drums, GameMode game) {
     const bool new_path = record_generation != details_generation_ || &path != details_path_;
     if (new_path || backend_limit_ms != details_backend_limit_ms_ ||
         song_length_ms != details_song_length_ms_ || pro_drums != details_pro_drums_ ||
-        &chords != details_chords_) {
+        game != details_game_ || &chords != details_chords_) {
         details_.squeezes = multsqueeze_views(record, pro_drums);
         details_.activations = build_activations(path, record, timing, chords, backend_limit_ms,
-                                                 rules, song_length_ms, pro_drums);
-        details_.breakdown = build_score_breakdown(path);
+                                                 rules, song_length_ms, pro_drums, game);
+        details_.breakdown = build_score_breakdown(path, game);
         details_generation_ = record_generation;
         details_path_ = &path;
         details_backend_limit_ms_ = backend_limit_ms;
         details_song_length_ms_ = song_length_ms;
         details_pro_drums_ = pro_drums;
+        details_game_ = game;
         details_chords_ = &chords;
         // What is unfolded belongs to the path; a display setting keeps it.
         if (new_path) ui_.reset(details_.activations.acts.size());
