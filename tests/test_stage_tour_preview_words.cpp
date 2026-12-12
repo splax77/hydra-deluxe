@@ -1,7 +1,8 @@
-// The meter's name in the Preview's drain box, the Path Builder's timeline
-// labels, the Open in Path Builder hint and the Path Builder's own messages:
-// Stage Tour's say Stage Power (app::power_name, app::power_short), and Clone
-// Hero's read as they always have, word for word.
+// The Preview's drain box, which reads the same in both games, and the
+// meter's name in the Path Builder's timeline labels, the Open in Path Builder
+// hint and the Path Builder's own messages: Stage Tour's say Stage Power
+// (app::power_name, app::power_short), and Clone Hero's read as they always
+// have, word for word.
 
 #include "doctest.h"
 
@@ -15,6 +16,7 @@
 #include "app/analysis.h"
 #include "app/config.h"  // GameMode, Settings
 #include "app/path_view.h"
+#include "core/game_rules.h"  // kStageTourRules
 #include "app/preview_view.h"
 #include "corpus_default_cfg.h"  // default_cfg, song_named
 #include "corpus_util.h"
@@ -25,6 +27,7 @@
 #include "record_fixtures.h"
 #include "scoped_game_mode.h"
 #include "search/pather.h"  // search_target
+#include "stage_tour_songs.h"  // stage_tour_song, marked_notes_plan
 #include "ui/details_parts.h"     // path_builder_hint
 #include "ui/preview_timeline.h"  // timeline_saved_label, timeline_phrases_label
 
@@ -46,20 +49,12 @@ bool has_clone_hero_name(const std::string& text) {
     return false;
 }
 
-// A drain box in both modes at one playhead: the box with `game`, and the
-// form with no mode while `game` is the open mode.
-struct BothForms {
-    PreviewDrainBox given;
-    PreviewDrainBox open;
-};
-BothForms drain_in(const PreviewScene& scene, double now_ms, GameMode game) {
+// The drain box at one playhead while `game` is the open mode.
+PreviewDrainBox drain_in(const PreviewScene& scene, double now_ms, GameMode game) {
     // No end to playback, so shown_ms leaves the playhead where it is.
     const double no_end = std::numeric_limits<double>::infinity();
-    BothForms out;
-    out.given = build_drain_box(scene, now_ms, no_end, game);
     const ScopedGameMode mode(game);
-    out.open = build_drain_box(scene, now_ms, no_end);
-    return out;
+    return build_drain_box(scene, now_ms, no_end);
 }
 
 // `clone_hero` with every "Star Power" in it read as "Stage Power".
@@ -84,7 +79,7 @@ void check_meter_named_by_game(const std::string& clone_hero, const std::string&
 
 }  // namespace
 
-TEST_CASE("Preview drain box: Stage Tour's header says Stage Power, Clone Hero's reads as before") {
+TEST_CASE("Preview drain box: one header in both games, whichever game is open or wrote the scene") {
     // Idle: a song with notes and no path, so the box shows its idle form.
     const Song idle_song = make_sp_song({}, /*last_tick=*/3840);
     const PreviewScene idle_scene = build_preview_scene(idle_song, nullptr);
@@ -102,46 +97,45 @@ TEST_CASE("Preview drain box: Stage Tour's header says Stage Power, Clone Hero's
     REQUIRE(running_scene.activations.front().sp_window().has_value());
     const double running_ms = running_scene.activations.front().sp_window()->first;
 
+    // Idle again, on a Stage Tour song (stage_tour_songs.h) with no path:
+    // the same meter state as the Clone Hero idle scene, in the other game.
+    const Song st_song = test::stage_tour::stage_tour_song(test::stage_tour::marked_notes_plan());
+    REQUIRE(st_song.game_rules == &kStageTourRules);
+    const PreviewScene stage_tour_idle = build_preview_scene(st_song, nullptr);
+
     struct Case {
         const char* name;
         const PreviewScene* scene;
         double now_ms;
         bool active;
-        const char* clone_hero;  // the header Clone Hero's box has always shown
-        const char* tail;        // what follows the meter's short name
     };
     const std::vector<Case> cases = {
-        {"idle", &idle_scene, 1000.0, false, "SP drain (if activated)", " drain (if activated)"},
-        {"running", &running_scene, running_ms, true, "SP drain", " drain"},
+        {"idle", &idle_scene, 1000.0, false},
+        {"running", &running_scene, running_ms, true},
+        {"Stage Tour idle", &stage_tour_idle, 1000.0, false},
     };
     for (const Case& c : cases) {
         CAPTURE(c.name);
-        const BothForms ch = drain_in(*c.scene, c.now_ms, GameMode::CloneHero);
-        const BothForms st = drain_in(*c.scene, c.now_ms, GameMode::StageTour);
-        REQUIRE(ch.given.shown);
-        REQUIRE(ch.given.active == c.active);
-
-        CHECK(ch.given.header == c.clone_hero);
-        // Stage Tour's header names the meter in full, where Clone Hero's
-        // uses its initials, and says the same thing after it.
-        const std::string& header = st.given.header;
-        const std::string name = power_name(GameMode::StageTour);
-        CHECK(header.substr(0, name.size()) == name);
-        CHECK(header.size() >= std::string(c.tail).size());
-        CHECK(header.compare(header.size() - std::string(c.tail).size(), std::string::npos, c.tail) == 0);
-        CHECK_FALSE(has_clone_hero_name(st.given.header));
-
-        // The form with no mode reads the open one.
-        CHECK(ch.open.header == ch.given.header);
-        CHECK(st.open.header == st.given.header);
-
-        // Only the header's words change: the state and the figures are the
-        // same in both modes.
-        CHECK(st.given.shown == ch.given.shown);
-        CHECK(st.given.active == ch.given.active);
-        CHECK(st.given.rate == ch.given.rate);
-        CHECK(st.given.detail == ch.given.detail);
+        const PreviewDrainBox ch = drain_in(*c.scene, c.now_ms, GameMode::CloneHero);
+        const PreviewDrainBox st = drain_in(*c.scene, c.now_ms, GameMode::StageTour);
+        REQUIRE(ch.shown);
+        REQUIRE(ch.active == c.active);
+        // The box reads no game: the open mode changes nothing on it.
+        CHECK(st.header == ch.header);
+        CHECK(st.shown == ch.shown);
+        CHECK(st.active == ch.active);
+        CHECK(st.rate == ch.rate);
+        CHECK(st.detail == ch.detail);
     }
+
+    // The scene's own game changes nothing either: a Stage Tour scene and a
+    // Clone Hero scene in the same meter state have the same header, and a
+    // running box's header differs from an idle one's.
+    const PreviewDrainBox ch_idle = drain_in(idle_scene, 1000.0, GameMode::CloneHero);
+    const PreviewDrainBox st_idle = drain_in(stage_tour_idle, 1000.0, GameMode::StageTour);
+    const PreviewDrainBox running = drain_in(running_scene, running_ms, GameMode::CloneHero);
+    CHECK(st_idle.header == ch_idle.header);
+    CHECK(running.header != ch_idle.header);
 }
 
 TEST_CASE("Path Builder timeline labels: Stage Tour's say Stage Power, Clone Hero's read as before") {
@@ -236,6 +230,6 @@ TEST_CASE("the Clone Hero name test catches both spellings and nothing inside a 
     CHECK(has_clone_hero_name("the SP end"));
     CHECK(has_clone_hero_name("SP"));
     CHECK(has_clone_hero_name("Star Power saved"));
-    CHECK_FALSE(has_clone_hero_name("Stage Power drain"));
+    CHECK_FALSE(has_clone_hero_name("Stage Power saved"));
     CHECK_FALSE(has_clone_hero_name("SPEED and CLASP"));
 }
