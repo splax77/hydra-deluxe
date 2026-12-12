@@ -2004,6 +2004,33 @@
         "src"
       ],
       "note": "The batch strip and the path report window both show the batch's preparing state with this text. A second spelling would drift from the strip the user sees under the toolbar."
+    },
+    {
+      "question": "What is the open game called on screen, \"Clone Hero\" or \"Stage Tour\"?",
+      "owner": "game_name in src/app/config.cpp",
+      "owner_file": "src/app/config.cpp",
+      "owner_symbol": "game_name",
+      "date": "2026-12-12",
+      "decision": "derive-once review of task W2a, which found a second copy in the settings panel",
+      "added_by": "W2ac-review",
+      "pattern": "\\?\\s*\"Stage Tour\"\\s*:\\s*\"Clone Hero\"",
+      "must_match": [
+        "    return app.game_mode() == app::GameMode::StageTour ? \"Stage Tour\" : \"Clone Hero\";"
+      ],
+      "must_not_match": [
+        "    return app::game_name(app.game_mode());"
+      ],
+      "owner_lines": [
+        {
+          "file": "src/app/config.cpp",
+          "line_text": "return game == GameMode::StageTour ? \"Stage Tour\" : \"Clone Hero\";",
+          "why": "game_name, the owner"
+        }
+      ],
+      "scope": [
+        "src"
+      ],
+      "note": "The settings panel, the batch confirm and the batch header name the game from this one function."
     }
   ]
 }
