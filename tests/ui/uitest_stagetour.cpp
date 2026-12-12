@@ -61,18 +61,16 @@ constexpr MadeUpSong kSongs[] = {{"song_a", "Snare Song"}, {"song_b", "Second Sn
 using testtemp::bytes_of;
 
 // The package for stinstall::write_install: the shared builder, with a
-// manifest that lists every song of kSongs.
+// manifest (stinstall::manifest_listing) that lists every song of kSongs.
 std::vector<uint8_t> package_listing_made_up_songs(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
-    std::string manifest = R"({"Songs": {)";
+    std::vector<stinstall::ListedSong> listed;
     std::vector<std::string> ids;
     for (const MadeUpSong& song : kSongs) {
-        if (!ids.empty()) manifest += ", ";
-        manifest += std::string("\"") + song.id + R"(": {"Song": {"Name": ")" + song.title +
-                    R"(", "Artist": "Test Band", "SongLength": 30}})";
+        listed.push_back({song.id, song.title, "Test Band"});
         ids.push_back(song.id);
     }
-    manifest += "}}";
-    return stinstall::package_with_manifest(manifest, ids, song_file, key_md5);
+    return stinstall::package_with_manifest(stinstall::manifest_listing(listed, song_file), ids, song_file,
+                                            key_md5);
 }
 
 // The song both made-up songs share: a snare every quarter note for 16

@@ -7,6 +7,8 @@
 #ifndef HYDRA_TESTS_STAGETOUR_INSTALL_H
 #define HYDRA_TESTS_STAGETOUR_INSTALL_H
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -14,7 +16,12 @@
 #include <string>
 #include <vector>
 
+#include "app/preview_source.h"  // audio_ms_of_chart_ms, kStageTourAudioOffsetMs
+#include "core/rules.h"          // default_rules
 #include "core/winstr.h"
+#include "load_util.h"            // kTestFillRule
+#include "parse/chart_reading.h"
+#include "parse/stagetour_chart.h"  // read_stagetour_chart
 #include "stagetour/key_assets.h"
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"
@@ -45,6 +52,54 @@ inline std::vector<uint8_t> package_with_song(const std::vector<uint8_t>& song_f
     std::vector<uint8_t> out = stbytes::package_bytes(p);
     out.insert(out.end(), song_file.begin(), song_file.end());
     return out;
+}
+
+// The audio length, in ms, that reaches `song_file`'s last note: the latest
+// chord the game's chart reader (stagetour::read_stagetour_chart) finds at any
+// difficulty, moved from chart time into the audio's time by the Preview's
+// sync rule (app::audio_ms_of_chart_ms with kStageTourAudioOffsetMs), and
+// rounded up to whole ms, as a manifest writes it, so it never ends before
+// that note. 0 when the chart holds no note. Throws what the reader throws.
+inline int64_t audio_ms_to_last_note(const std::vector<uint8_t>& song_file) {
+    using hydra::Difficulty;
+    double last = 0.0;
+    for (Difficulty d : {Difficulty::Beginner, Difficulty::Easy, Difficulty::Medium, Difficulty::Hard,
+                         Difficulty::Expert, Difficulty::ExpertPlus}) {
+        hydra::ChartReading reading;
+        reading.difficulty = d;
+        const hydra::Song song =
+            hydra::stagetour::read_stagetour_chart(song_file, reading, hydra::core::default_rules(),
+                                                   hydra::kTestFillRule)
+                .song;
+        if (song.sequence.empty()) continue;
+        last = std::max(last, hydra::app::audio_ms_of_chart_ms(song.sequence.back().timecode.ms(),
+                                                               hydra::app::kStageTourAudioOffsetMs,
+                                                               song.timing().speed_ratio()));
+    }
+    return static_cast<int64_t>(std::ceil(last));
+}
+
+// One song a made-up manifest lists, by its id and the Song section's Name
+// and Artist.
+struct ListedSong {
+    std::string id;
+    std::string name;
+    std::string artist;
+};
+
+// A manifest listing `songs`, each holding `song_file`. Each song's
+// SongLength is the game's audio length, which the library scan reads
+// (app/stagetour_library.cpp) and the Preview ends at; a real song's audio
+// runs to its last note at least, so it is audio_ms_to_last_note.
+inline std::string manifest_listing(const std::vector<ListedSong>& songs, const std::vector<uint8_t>& song_file) {
+    const std::string length = std::to_string(audio_ms_to_last_note(song_file));
+    std::string manifest = R"({"Songs": {)";
+    for (size_t i = 0; i < songs.size(); ++i) {
+        if (i > 0) manifest += ", ";
+        manifest += "\"" + songs[i].id + R"(": {"Song": {"Name": ")" + songs[i].name + R"(", "Artist": ")" +
+                    songs[i].artist + R"(", "SongLength": )" + length + "}}";
+    }
+    return manifest + "}}";
 }
 
 // A package whose manifest text is `manifest` and which holds the songs

@@ -54,13 +54,11 @@ struct CloneHeroAfter {
     }
 };
 
-// The manifest lists "song_a" only.
-const char* const kManifest =
-    R"({"Songs": {"song_a": {"Song": {"Name": "Snare Song", "Artist": "Test Band", "SongLength": 30}}}})";
-
-// A package holding the manifest and the song "song_a".
+// A package holding the song "song_a" and a manifest that lists it only.
 std::vector<uint8_t> package_listing_song_a(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
-    return stinstall::package_with_manifest(kManifest, {"song_a"}, song_file, key_md5);
+    return stinstall::package_with_manifest(
+        stinstall::manifest_listing({{"song_a", "Snare Song", "Test Band"}}, song_file), {"song_a"}, song_file,
+        key_md5);
 }
 
 // An app in Stage Tour mode whose chosen folder is an install the test wrote,
