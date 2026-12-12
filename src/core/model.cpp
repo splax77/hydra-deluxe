@@ -15,11 +15,6 @@ namespace hydra {
 
 // ---- enums --------------------------------------------------------------
 
-bool allows_cymbals(NoteColor c) {
-    return c == NoteColor::Yellow || c == NoteColor::Blue ||
-           c == NoteColor::Green;
-}
-
 std::string color_str(NoteColor c) {
     switch (c) {
         case NoteColor::Kick: return "Kick";
@@ -124,33 +119,41 @@ uint32_t lane_bit(const ChordNote& note) {
     throw std::logic_error("lane_bit: a note with no lane");
 }
 
+// One note's character in Chord::code.
+static char code_char(const ChordNote& note) {
+    // A flag this lane cannot carry (a red cymbal, a 2x pad, a kick
+    // cymbal) never comes out of the parsers; spelling it anyway would
+    // read back as a different chord. The note must be its plain self or
+    // its lane's flagged self (set_lane_flag), nothing else.
+    ChordNote plain = note;
+    plain.is2x = false;
+    plain.cymbaltype = NoteCymbalType::Normal;
+    bool stray_flag = note != plain;
+    if (stray_flag && lane_allows_flag(note.colortype)) {
+        ChordNote flagged = plain;
+        set_lane_flag(flagged);
+        stray_flag = note != flagged;
+    }
+    if (stray_flag)
+        throw std::logic_error("chord note has a flag its lane cannot carry");
+    char ch = note.dynamictype == NoteDynamicType::Ghost    ? 'g'
+              : note.dynamictype == NoteDynamicType::Accent ? 'a'
+                                                            : 'n';
+    if (lane_flag(note)) ch = static_cast<char>(ch - 'a' + 'A');
+    return ch;
+}
+
 std::string Chord::code() const {
     std::string out(kLanes, '.');
+    for (size_t i = 0; i < kLanes; ++i)
+        if (notemap_[i].has_value()) out[i] = code_char(*notemap_[i]);
+    if (second_count_ == 0) return out;
+    std::string seconds(kLanes, '.');
     for (size_t i = 0; i < kLanes; ++i) {
-        if (!notemap_[i].has_value()) continue;
-        const ChordNote& note = *notemap_[i];
-        // A flag this lane cannot carry (a red cymbal, a 2x pad, a kick
-        // cymbal) never comes out of the parsers; spelling it anyway would
-        // read back as a different chord. The note must be its plain self or
-        // its lane's flagged self (set_lane_flag), nothing else.
-        ChordNote plain = note;
-        plain.is2x = false;
-        plain.cymbaltype = NoteCymbalType::Normal;
-        bool stray_flag = note != plain;
-        if (stray_flag && lane_allows_flag(note.colortype)) {
-            ChordNote flagged = plain;
-            set_lane_flag(flagged);
-            stray_flag = note != flagged;
-        }
-        if (stray_flag)
-            throw std::logic_error("chord note has a flag its lane cannot carry");
-        char ch = note.dynamictype == NoteDynamicType::Ghost    ? 'g'
-                  : note.dynamictype == NoteDynamicType::Accent ? 'a'
-                                                                : 'n';
-        if (lane_flag(note)) ch = static_cast<char>(ch - 'a' + 'A');
-        out[i] = ch;
+        const NoteColor c = static_cast<NoteColor>(i + 1);
+        if (allows_cymbals(c) && second_note(c).has_value()) seconds[i] = code_char(*second_note(c));
     }
-    return out;
+    return out + "+" + seconds;
 }
 
 // ---- Chord: rest --------------------------------------------------------
@@ -163,7 +166,8 @@ bool Chord::operator==(const Chord& o) const {
         if (notemap_[i].has_value() && !(*notemap_[i] == *o.notemap_[i]))
             return false;
     }
-    return true;
+    if (second_count_ != o.second_count_) return false;
+    return second_count_ == 0 || second_notes_ == o.second_notes_;
 }
 
 std::optional<ChordNote>& Chord::at(NoteColor c) {
@@ -174,10 +178,37 @@ const std::optional<ChordNote>& Chord::at(NoteColor c) const {
     return notemap_[static_cast<int>(c) - 1];
 }
 
+std::optional<ChordNote>& Chord::second_note(NoteColor c) {
+    if (!allows_cymbals(c))
+        throw std::logic_error("second_note: " + color_str(c) + " cannot carry a cymbal");
+    return second_notes_[cymbal_lanes_below(static_cast<int>(c))];
+}
+
+const std::optional<ChordNote>& Chord::second_note(NoteColor c) const {
+    if (!allows_cymbals(c))
+        throw std::logic_error("second_note: " + color_str(c) + " cannot carry a cymbal");
+    return second_notes_[cymbal_lanes_below(static_cast<int>(c))];
+}
+
+void Chord::refuse_if_two_notes(NoteColor c, const char* what) const {
+    if (second_count_ != 0 && allows_cymbals(c) && second_note(c).has_value())
+        throw std::logic_error(std::string(what) + ": " + color_str(c) +
+                               " holds its pad and its cymbal as two notes");
+}
+
 Chord::NoteList Chord::note_list(bool basesorted) const {
     NoteList out;
-    for (const auto& slot : notemap_)
-        if (slot.has_value()) out.notes_[out.count_++] = *slot;
+    if (second_count_ == 0) {
+        for (const auto& slot : notemap_)
+            if (slot.has_value()) out.notes_[out.count_++] = *slot;
+    } else {
+        for (size_t i = 0; i < kLanes; ++i) {
+            if (notemap_[i].has_value()) out.notes_[out.count_++] = *notemap_[i];
+            const NoteColor c = static_cast<NoteColor>(i + 1);
+            if (allows_cymbals(c) && second_note(c).has_value())
+                out.notes_[out.count_++] = *second_note(c);
+        }
+    }
     if (!basesorted) return out;
     // An insertion sort moves a note only past higher scores, so ties keep
     // lane order: the stable sort the header promises, with no heap.
@@ -203,7 +234,7 @@ int Chord::count() const {
     int n = 0;
     for (const auto& slot : notemap_)
         if (slot.has_value()) ++n;
-    return n;
+    return n + second_count_;
 }
 
 int Chord::hands_count() const {
@@ -231,6 +262,7 @@ std::string Chord::notationstr() const {
 }
 
 void Chord::apply_disco_flip() {
+    refuse_if_two_notes(NoteColor::Yellow, "apply_disco_flip");
     std::optional<ChordNote> red = at(NoteColor::Red);
     std::optional<ChordNote> yellow = at(NoteColor::Yellow);
 
@@ -260,14 +292,51 @@ void Chord::apply_flam_conversion() {
     insert_note(flam);
 }
 
-ChordNote& Chord::add_note(NoteColor color) {
+// Whether `game` keeps `fresh` as a second note beside `held`, a note of the
+// same colour already in the chord. add_note asks it, so it is the reading of
+// GameRules::same_colour_notes.
+static bool keeps_second_note(const GameRules& game, const ChordNote& held, const ChordNote& fresh) {
+    switch (game.same_colour_notes) {
+        case SameColourNotes::Refused: return false;
+        case SameColourNotes::PadAndCymbalApart:
+            return allows_cymbals(fresh.colortype) && held.is_cymbal() != fresh.is_cymbal();
+    }
+    throw std::logic_error("add_note: a same-colour rule with no reading");
+}
+
+ChordNote& Chord::add_note(NoteColor color, NoteCymbalType cymbal) {
+    ChordNote fresh{color};
+    if (cymbal == NoteCymbalType::Cymbal) {
+        if (!allows_cymbals(color))
+            throw std::logic_error("add_note: " + color_str(color) + " cannot carry a cymbal");
+        set_lane_flag(fresh);
+    }
     std::optional<ChordNote>& slot = at(color);
-    if (slot.has_value()) throw ChartFileError("Duplicate note.");
-    slot = ChordNote{color};
+    if (!slot.has_value()) {
+        slot = fresh;
+        return *slot;
+    }
+    // keeps_second_note is false for a lane with no cymbal, so second_note
+    // is asked only of a lane that has the slot.
+    if (!keeps_second_note(*game_rules_, *slot, fresh) || second_note(color).has_value())
+        throw ChartFileError("Duplicate note.");
+    // The pad stays in its lane and the cymbal takes the second slot, so
+    // at() and note_list's order do not depend on which came first.
+    std::optional<ChordNote>& second = second_note(color);
+    ++second_count_;
+    if (fresh.is_cymbal()) {
+        second = fresh;
+        return *second;
+    }
+    second = *slot;
+    slot = fresh;
     return *slot;
 }
 
-void Chord::insert_note(const ChordNote& note) { at(note.colortype) = note; }
+void Chord::insert_note(const ChordNote& note) {
+    refuse_if_two_notes(note.colortype, "insert_note");
+    at(note.colortype) = note;
+}
 
 // The one owner of what a note plays as when a second ghost or accent mark
 // lands on it: the merged kick below and the .chart markers both call it.
@@ -314,16 +383,19 @@ bool Chord::apply_2x_bass(bool bass2x) {
 // 48). That field is taken to be the colour; the listing does not name it.
 void Chord::apply_cymbal(NoteColor color) {
     if (!at(color)) throw ChartFileError("cymbal marker with no note under it");
+    refuse_if_two_notes(color, "apply_cymbal");
     at(color)->cymbaltype = NoteCymbalType::Cymbal;
 }
 
 void Chord::apply_ghost(NoteColor color) {
     if (!at(color)) throw ChartFileError("ghost marker with no note under it");
+    refuse_if_two_notes(color, "apply_ghost");
     add_dynamic_mark(*at(color), NoteDynamicType::Ghost);
 }
 
 void Chord::apply_accent(NoteColor color) {
     if (!at(color)) throw ChartFileError("accent marker with no note under it");
+    refuse_if_two_notes(color, "apply_accent");
     add_dynamic_mark(*at(color), NoteDynamicType::Accent);
 }
 
@@ -342,6 +414,11 @@ const ChordNote& Chord::activation_note() const {
         if (slot->colortype == NoteColor::Kick) kick = &*slot;
         else if (!best_pad || lane_bit(*slot) > lane_bit(*best_pad)) best_pad = &*slot;
     }
+    // A second note is always a cymbal, never the kick.
+    if (second_count_ != 0)
+        for (const std::optional<ChordNote>& slot : second_notes_)
+            if (slot.has_value() && (!best_pad || lane_bit(*slot) > lane_bit(*best_pad)))
+                best_pad = &*slot;
     if (best_pad) return *best_pad;
     if (kick) return *kick;
     throw std::runtime_error("activation_note on empty chord");

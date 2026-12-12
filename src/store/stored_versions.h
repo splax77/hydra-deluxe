@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 namespace hydra::store {
 
@@ -63,6 +64,32 @@ inline constexpr StampRule<std::string_view, 1> kResultsStamp{"3.5.2+passedfill"
 // whole string, never parsed.
 inline constexpr StampRule<std::string_view, 1> kStageTourResultsStamp{"3.5.2+stagetour",
                                                                        {"3.5.2+stagetour"}};
+
+// Which game's results a database holds, and so which of the two results
+// stamps above its rows are written with and read against. A store is told
+// when it opens (RecordStore's constructors); Clone Hero's is the default.
+enum class ResultsGame { CloneHero, StageTour };
+
+// The stamp a store for `game` writes on a row.
+constexpr std::string_view written_results_stamp(ResultsGame game) {
+    return game == ResultsGame::StageTour ? kStageTourResultsStamp.written : kResultsStamp.written;
+}
+
+// Whether a row stamped `stored` is current in a store for `game`: that
+// game's StampRule::is_current.
+constexpr bool results_stamp_is_current(ResultsGame game, std::string_view stored) {
+    return game == ResultsGame::StageTour ? kStageTourResultsStamp.is_current(stored)
+                                          : kResultsStamp.is_current(stored);
+}
+
+// Every stamp a store for `game` reads as current: that game's `accepted`
+// list, for the store's SQL twin of results_stamp_is_current.
+inline std::vector<std::string_view> accepted_results_stamps(ResultsGame game) {
+    const auto list = [](const auto& rule) {
+        return std::vector<std::string_view>(rule.accepted.begin(), rule.accepted.end());
+    };
+    return game == ResultsGame::StageTour ? list(kStageTourResultsStamp) : list(kResultsStamp);
+}
 
 // ---- Scanned chart facts (the charts table) --------------------------------
 

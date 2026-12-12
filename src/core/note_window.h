@@ -1,10 +1,12 @@
-// The game's own per-note hit window, at 100% speed in normal mode, and the
-// Dynamic Hit Window row each timing badge shows.
+// The game's own per-note hit window, and the Dynamic Hit Window row each
+// timing badge shows.
 //
-// Clone Hero sizes each note's window from the gaps to its two neighbours.
-// The rule is TM-17 to TM-22 and TM-51 on docs/clone-hero/03-timing.md, and it
-// is worked out here only. The hydra_replay schedule tool and the Paths tab's
-// row both call it.
+// Clone Hero sizes each note's window from the gaps to its two neighbours, in
+// normal mode. The rule is TM-17 to TM-22 and TM-51 on
+// docs/clone-hero/03-timing.md, and it is worked out here only. A game whose
+// window is one fixed size, and what song speed does to it, are read from the
+// game's GameRules (core/game_rules.h). The hydra_replay schedule tool and the
+// Paths tab's row both call it.
 //
 // Three readers ask the row: the Paths tab, the hydra_replay schedule tool
 // and the safe-paths search (EngineOptions::safe_paths, search/engine.h).
@@ -19,6 +21,7 @@
 #include <optional>
 #include <vector>
 
+#include "core/game_rules.h"  // GameRules, kCloneHeroRules
 #include "core/model.h"
 #include "core/rules.h"  // SqOutRule
 #include "core/song.h"
@@ -49,14 +52,20 @@ double half_gap_ms(std::optional<double> gap_ms);
 // The whole window the formula gives for a summed gap of `summed_gap_ms`.
 double whole_window_ms(double summed_gap_ms);
 
-// How far the window reaches on each side of a note, given the gaps to the
-// notes before and after it (unset where there is none).
-double window_side_ms(std::optional<double> gap_before_ms, std::optional<double> gap_after_ms);
+// How far the window reaches on each side of a note under `game`'s rules, at
+// song speed `speed_ratio` (SongTiming::speed_ratio; 1 is the chart's own
+// speed). A game with a fixed side (GameRules::fixed_window_side_ms) uses it
+// whatever the gaps; any other works the side out from the gaps to the notes
+// before and after (unset where there is none). GameRules::window_speed_scale
+// says what the speed does to the side.
+double window_side_ms(std::optional<double> gap_before_ms, std::optional<double> gap_after_ms,
+                      const GameRules& game = kCloneHeroRules, double speed_ratio = 1.0);
 
-// Each chord's side, from the chords' times in chart order. A chord's
-// neighbours are the chords either side of it; its own gems are never each
-// other's neighbours.
-std::vector<double> chord_sides_ms(const std::vector<double>& chord_ms);
+// Each chord's side, from the chords' times in chart order, under `game`'s
+// rules at `speed_ratio` (window_side_ms). A chord's neighbours are the
+// chords either side of it; its own gems are never each other's neighbours.
+std::vector<double> chord_sides_ms(const std::vector<double>& chord_ms, const GameRules& game = kCloneHeroRules,
+                                   double speed_ratio = 1.0);
 
 // The earliest and latest song time a press of the chord at `chord_ms` with
 // side `side_ms` may be judged at and still hit it (TM-27: equal is inside).
@@ -72,11 +81,19 @@ double last_judge_ms(double chord_ms, double side_ms);
 struct ChordTimes {
     std::vector<int64_t> ticks;
     std::vector<double> ms;
-    std::vector<double> sides_ms;  // chord_sides_ms over `ms`
+    std::vector<double> sides_ms;  // chord_sides_ms over `ms`, `game`, `speed_ratio`
     std::vector<Chord> chords;     // SongTimestamp::chord at each place
+    // The game and song speed the sides were worked out under: the song's
+    // Song::game_rules, and its SongTiming::speed_ratio when that game's
+    // window has a speed term (chord_times).
+    const GameRules* game = &kCloneHeroRules;
+    double speed_ratio = 1.0;
     // The chord on `tick`, by its place in the lists, or unset when no chord
     // sits there.
     std::optional<int> at(int64_t tick) const;
+    // The widest side any chord here can have: window_side_ms with no
+    // neighbours, under this list's game and speed.
+    double widest_side_ms() const;
 };
 ChordTimes chord_times(const Song& song);
 
@@ -210,8 +227,24 @@ std::optional<WindowEnds> early_fill_window_end(const Activation& act, const Cho
 // shows the early fill badge and the "Early fill" line
 // (Activation::is_e_critical, the test badge_timings uses), required,
 // optional or with time to spare alike; unset on any other. The Paths tab and
-// the safe-paths search both ask it.
+// the safe-paths search both ask it. Unset for a game with no fill deadline
+// (has_early_fill), whatever the activation's e_offset holds.
 std::optional<WindowEnds> early_fill_row(const Activation& act, const ChordTimes& chords);
+
+// ---- whether a game has an early fill ---------------------------------------
+// A fill's early fill is how long SP was ready before the fill's deadline, so
+// a game with no fill deadline (GameRules::fill_deadline) has none. This is the
+// one place that asks.
+bool has_early_fill(const GameRules& game);
+
+// An activation's early-fill offset at a fill: fill_e_offset (core/model.h)
+// when `game` has an early fill. Without one it is `window_ms` itself, the
+// least offset is_e0 and fill_refuses both pass over, so every reader of
+// Activation::e_offset (the E mark, the early-fill timing, the Path limit, the
+// early fill row) finds no early fill and no refusal. The search stamps every
+// e_offset it records through this.
+double early_fill_offset(const GameRules& game, double deadline_ms, double ready_ms,
+                         double window_ms);
 
 }  // namespace hydra
 

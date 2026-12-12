@@ -34,16 +34,14 @@ inline constexpr const char* kSomethingWentWrong =
     "Something went wrong. Try again, and if it keeps happening, report it with the "
     "details below.";
 
-// What a database that won't open reads as (ErrorKind::DatabaseOpen). Tests
-// that see it reach the user compare against this name, not a copy of the words.
-inline constexpr const char* kDatabaseOpenSentence =
-    "Hydra couldn't open its database (hydra.db). Check that no other copy of Hydra is "
-    "running and that the Hydra folder isn't read-only.";
+// What a database that won't open reads as (ErrorKind::DatabaseOpen), naming
+// the open mode's database file (app::database_file_name). Tests that see it
+// reach the user compare against this function, not a copy of the words.
+std::string database_open_sentence();
 
-// What a failed database read reads as (ErrorKind::DatabaseRead, D73 item 1).
-inline constexpr const char* kDatabaseReadSentence =
-    "Hydra couldn't read its database (hydra.db). Check that no other copy of Hydra is "
-    "running, then try again.";
+// What a failed database read reads as (ErrorKind::DatabaseRead, D73 item 1),
+// naming the open mode's database file the same way.
+std::string database_read_sentence();
 
 // What a bad hydra_rules.ini reads as in the app (ErrorKind::RulesFile, D114
 // items 11 and 13): analysis stays off while it is bad (AppState::rules_error).
@@ -60,14 +58,13 @@ inline constexpr const char* kRulesRefusedSentence =
 // What a bad hydra_settings.ini reads as in the app (ErrorKind::SettingsFile,
 // D270 call 4, D276 item 1): Hydra runs on its defaults and saves nothing
 // while it is bad.
-inline constexpr const char* kSettingsOffSentence =
-    "hydra_settings.ini has an error, so Hydra is running on its default settings and "
-    "saving nothing until the file is fixed and Hydra is restarted.";
+// It names the open mode's settings file (settings_file_name(game_mode())).
+std::string settings_off_sentence();
 
 // What a bad hydra_settings.ini reads as in the Path Builder (D304 item 8): it
 // has no defaults to run on, so PbApp::open refuses the song instead.
-inline constexpr const char* kSettingsRefusedSentence =
-    "hydra_settings.ini has an error, so the song can't open until the file is fixed.";
+// It names the open mode's settings file the same way.
+std::string settings_refused_sentence();
 
 // What a refused update reads as (ErrorKind::UpdateUnverified, D259 call 9).
 // The version bar shows

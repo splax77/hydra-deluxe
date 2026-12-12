@@ -564,7 +564,7 @@ bool AppState::can_scan() const {
 
 std::vector<AnalysisOffLine> AppState::analysis_off_lines() const {
     std::vector<AnalysisOffLine> lines;
-    if (!settings_error.empty()) lines.push_back({app::kSettingsOffSentence, settings_error});
+    if (!settings_error.empty()) lines.push_back({app::settings_off_sentence(), settings_error});
     if (!rules_error.empty()) lines.push_back({app::kAnalysisOffSentence, rules_error});
     return lines;
 }

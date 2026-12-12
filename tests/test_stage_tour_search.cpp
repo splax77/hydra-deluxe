@@ -1,0 +1,258 @@
+// The search under Stage Tour's rules (kStageTourRules, core/game_rules.h),
+// on charts the tests write: the fill deadline Stage Tour does not have, the
+// all-0 pass its caller turns off, and Safe paths judged by the game's own
+// hit window. Each chart is read as Clone
+// Hero's and then handed Stage Tour's table (Song::game_rules), so the one
+// thing that differs between the two runs is the game.
+
+#include "doctest.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "chart_text.h"
+#include "core/game_rules.h"
+#include "core/model.h"
+#include "core/note_window.h"
+#include "load_util.h"
+#include "record_fixtures.h"
+#include "search/engine.h"
+#include "search/graph.h"
+#include "search/pather.h"
+
+using namespace hydra;
+
+// The fill-deadline chart and its helpers are test::early_fill_song's
+// (record_fixtures.h): a tick is one millisecond, a note sits on every beat,
+// fill A ends at kEfFillA and, with `second_fill`, fill C at kEfFillC.
+using test::activates_at;
+using test::early_fill_song;
+using test::ef_tick_at;
+using test::fill_a_deadline_ms;
+using test::kEfFillA;
+using test::path_identities;
+
+// Clone Hero refuses a fill whose Star Power came ready more than the
+// early-fill window past its deadline (fill_refuses). Stage Tour has no fill
+// deadline: Stage Power starts on the activation note whenever the meter is
+// ready (docs/stage-tour/README.md, section 3, "No fill deadline"). Here Star
+// Power comes ready one millisecond past the reach of the default window, so
+// Clone Hero never spawns fill A, and Stage Tour activates on it.
+TEST_CASE("Stage Tour: a fill Clone Hero's deadline refuses still activates") {
+    const SearchSettings settings{};
+    const int64_t ready = ef_tick_at(fill_a_deadline_ms() + settings.early_fill_window_ms + 1.0);
+
+    const Song clone_hero = early_fill_song(ready);
+    REQUIRE(clone_hero.game_rules == &kCloneHeroRules);
+    const HydraRecord ch = analyze_chart(clone_hero, settings);
+    CHECK_FALSE(activates_at(ch, kEfFillA));
+
+    Song stage_tour = early_fill_song(ready);
+    stage_tour.game_rules = &kStageTourRules;
+    const HydraRecord st = analyze_chart(stage_tour, settings);
+    REQUIRE_FALSE(st.paths.empty());
+    CAPTURE(st.best_path().pathstring());
+    // Fill A is the chart's only fill, and activating on it doubles the notes
+    // under its Star Power, so the best path is the one that activates there.
+    CHECK(test::act_ticks(st.best_path()) == std::vector<int64_t>{kEfFillA});
+}
+
+// The all-0 pass is analyze_chart's to run (SearchSettings::allzero_pass),
+// and Stage Tour's caller turns it off. Star Power comes ready twice the
+// early-fill window before fill A's deadline, so A is a plain fill, and
+// passing it over for the richer fill C is a skip: the best path is not
+// all-0, and with the pass on the record holds a separate all-0 answer.
+// With the pass off the record holds none, and the main list is unchanged.
+TEST_CASE("all-0 pass off: analyze_chart returns no all-0 path and the same main list") {
+    SearchSettings on;
+    REQUIRE(on.allzero_pass);
+    const int64_t ready = ef_tick_at(fill_a_deadline_ms() - 2.0 * on.early_fill_window_ms);
+    const Song song = early_fill_song(ready, /*second_fill=*/true);
+
+    const HydraRecord with_pass = analyze_chart(song, on);
+    REQUIRE_FALSE(with_pass.paths.empty());
+    CAPTURE(with_pass.best_path().pathstring());
+    // Without an all-0 answer from the pass, the case checks nothing.
+    REQUIRE_FALSE(with_pass.allzero_paths.empty());
+
+    SearchSettings off = on;
+    off.allzero_pass = false;
+    const HydraRecord without = analyze_chart(song, off);
+    CHECK(without.allzero_paths.empty());
+    CHECK(best_allzero_paths(without).empty());
+
+    std::vector<std::string> main_on, main_off;
+    for (const Path* p : with_pass.all_paths()) main_on.push_back(path_identity(*p));
+    for (const Path* p : without.all_paths()) main_off.push_back(path_identity(*p));
+    CHECK(main_on == main_off);
+}
+
+// Stage Tour has no early fill. Star Power comes ready half the early-fill
+// window past fill A's deadline: Clone Hero spawns the fill and asks the
+// player an early hit that long (an E0, fill_within_limit). Under Stage Tour
+// the same chart's activation carries no early fill at all: no E mark, no
+// early-fill timing, no early fill row to judge short, and a Path limit of 0
+// ms does not drop it for an early fill. The Clone Hero run is the control
+// that each of those is there to be lost.
+TEST_CASE("Stage Tour: an activation carries no early fill, and no Path limit drops it for one") {
+    const SearchSettings settings{};
+    const int64_t ready = ef_tick_at(fill_a_deadline_ms() + settings.early_fill_window_ms / 2.0);
+    const Song clone_hero = early_fill_song(ready);
+    Song stage_tour = early_fill_song(ready);
+    stage_tour.game_rules = &kStageTourRules;
+
+    const Activation ch_act = analyze_chart(clone_hero, settings).best_path().all_activations().front();
+    REQUIRE(ch_act.timecode.ticks() == kEfFillA);
+    REQUIRE(ch_act.is_e_critical());
+    REQUIRE(early_fill_row(ch_act, chord_times(clone_hero)).has_value());
+
+    const Activation st_act = analyze_chart(stage_tour, settings).best_path().all_activations().front();
+    REQUIRE(st_act.timecode.ticks() == kEfFillA);
+    CHECK_FALSE(st_act.is_e_critical());
+    CHECK_FALSE(st_act.is_E0());
+    CHECK_FALSE(st_act.e_difficulty().has_value());
+    CHECK(st_act.within_ms_limit(0.0));
+    for (const ActivationTiming& t : st_act.badge_timings()) CHECK(t.part != TimingPart::EarlyFill);
+
+    // The row is asked of the game too: Clone Hero's own activation, read
+    // under Stage Tour's chords, shows no early fill row.
+    CHECK_FALSE(early_fill_row(ch_act, chord_times(stage_tour)).has_value());
+
+    // The all-0 pass's options (allzero_options) hold a 0 ms limit applied
+    // outright: it drops Clone Hero's activation for its early fill and leaves
+    // Stage Tour's.
+    const EngineOptions limited = allzero_options();
+    const auto activates = [&](const Song& song) {
+        for (const Path* p : test::roots_and_tied(run_search(search_graph(song, settings), limited)))
+            if (test::act_ticks(*p) == std::vector<int64_t>{kEfFillA}) return true;
+        return false;
+    };
+    CHECK_FALSE(activates(clone_hero));
+    CHECK(activates(stage_tour));
+}
+
+namespace {
+
+// ---- the Safe paths chart -------------------------------------------------
+// 120 BPM at 192 ticks a beat (testchart's default header). A kick on every
+// beat up to the activation chord, two phrases that bank the two bars an
+// activation needs, and a fill whose last note is the activation chord, a
+// kick and a Red. Star Power would end two bars (kTwoBarsTicks) after it. A
+// lone Red phrase a few ticks past that end (kNearLateTicks) is a squeeze-in
+// that needs only a small early hit. Its bar moves the end one bar
+// (kOneBarTicks) on, and a lone Red phrase kFarLateTicks past that end is a
+// squeeze-in that needs an early hit a little wider than one drum window
+// either side at Stage Tour's fixed size, and a little narrower than Clone
+// Hero's widest. Neither number is a rule: the test sorts every squeeze by
+// the window owner's own row (squeeze_window_ends), and requires only that
+// both kinds occur.
+constexpr int64_t kBeatTicks = 192;
+constexpr int64_t kOneBarTicks = 8 * kBeatTicks;   // two 4/4 measures
+constexpr int64_t kTwoBarsTicks = 2 * kOneBarTicks;
+constexpr int64_t kActivationTick = 101 * kBeatTicks;
+constexpr int64_t kFirstEndTick = kActivationTick + kTwoBarsTicks;
+constexpr int64_t kNearLateTicks = 8;   // about 21 ms at 120 BPM
+constexpr int64_t kFarLateTicks = 60;   // about 156 ms at 120 BPM
+constexpr int64_t kNearSqinTick = kFirstEndTick + kNearLateTicks;
+constexpr int64_t kFarSqinTick = kFirstEndTick + kOneBarTicks + kFarLateTicks;
+
+Song safe_window_song() {
+    std::string lines;
+    for (int64_t t = 0; t <= kActivationTick; t += kBeatTicks) lines += testchart::line(t, "N 0 0");
+    lines += testchart::line(kActivationTick, "N 1 0");
+    lines += testchart::line(0, "S 2 384");
+    lines += testchart::line(768, "S 2 384");
+    lines += testchart::line(kActivationTick - kBeatTicks, "S 64 192");
+    lines += testchart::line(kNearSqinTick, "N 1 0");
+    lines += testchart::line(kNearSqinTick, "S 2 1");
+    lines += testchart::line(kFarSqinTick, "N 1 0");
+    lines += testchart::line(kFarSqinTick, "S 2 1");
+    return load_songtext_chart(testchart::chart_text(testchart::section("ExpertDrums", lines)));
+}
+
+// How many of `path`'s squeeze rows read short, by the owner
+// (squeeze_window_ends over `chords`), and how many timed squeezes read safe.
+struct RowCount {
+    int short_rows = 0;
+    int safe_timed = 0;
+};
+
+RowCount count_rows(const Path& path, const ChordTimes& chords, const Song& song,
+                    core::SqOutRule sqout_rule) {
+    RowCount n;
+    for (const Activation& act : path.walk_activations()) {
+        for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+            const std::optional<WindowEnds> row =
+                squeeze_window_ends(act, k, chords, &song.timing(), sqout_rule);
+            if (!row) continue;
+            if (row->is_short())
+                ++n.short_rows;
+            else if (!act.sqinouts[k].needs_no_timing())
+                ++n.safe_timed;
+        }
+    }
+    return n;
+}
+
+}  // namespace
+
+// Stage Tour keeps Safe paths, judged by the game's own window. The rows come
+// from the window's owner (chord_times reads each chord's side through
+// window_side_ms; squeeze_window_ends sums them), so the test types no window
+// size. At the keep-everything band, the safe search returns exactly the
+// paths with no short row: the path whose far squeeze-in the window cannot
+// cover is dropped, and the path that stops after the near squeeze-in, whose
+// row reads safe, is kept.
+TEST_CASE("Stage Tour safe paths: a squeeze the game's window cannot cover is dropped, one it covers is kept") {
+    Song song = safe_window_song();
+    song.game_rules = &kStageTourRules;
+    const ChordTimes chords = chord_times(song);
+    const ScoreGraph graph = search_graph(song, SearchSettings{});
+    const core::SqOutRule sqout_rule = graph.rules().sqout_rule;
+    EngineOptions off = test::wide_search();
+    EngineOptions on = off;
+    on.safe_paths = true;
+
+    const std::vector<Path> plain = run_search(graph, off);
+    std::set<std::string> want;
+    int dropped = 0, kept_with_safe_squeeze = 0;
+    for (const Path* p : flatten_paths(plain)) {
+        const RowCount n = count_rows(*p, chords, song, sqout_rule);
+        if (n.short_rows > 0) {
+            ++dropped;
+            continue;
+        }
+        want.insert(path_identity(*p));
+        if (n.safe_timed > 0) ++kept_with_safe_squeeze;
+    }
+    // The chart is written to hold both kinds; without them the case checks
+    // nothing.
+    REQUIRE(dropped > 0);
+    REQUIRE(kept_with_safe_squeeze > 0);
+
+    // The margin the chart is written for, read from the same owner: under
+    // Clone Hero's per-note window, which is wider here than the fixed
+    // Stage Tour side, every one of these paths' squeeze sums reads safe
+    // (not short). So the drop above comes from the game's window, not from
+    // the chart.
+    const Song clone_hero = safe_window_song();
+    const ChordTimes clone_hero_chords = chord_times(clone_hero);
+    for (const Path* p : flatten_paths(plain))
+        for (const Activation& act : p->walk_activations())
+            for (size_t k = 0; k < act.sqinouts.size(); ++k) {
+                const std::optional<WindowEnds> row = squeeze_window_ends(
+                    act, k, clone_hero_chords, &clone_hero.timing(), sqout_rule);
+                if (row) CHECK(row->safe_ms >= 0.0);
+            }
+
+    const std::vector<Path> safe = run_search(graph, on);
+    for (const Path* p : flatten_paths(safe)) {
+        CAPTURE(p->pathstring());
+        CHECK(count_rows(*p, chords, song, sqout_rule).short_rows == 0);
+    }
+    CHECK(path_identities(safe) == want);
+}
