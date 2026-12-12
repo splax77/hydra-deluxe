@@ -55,6 +55,7 @@
 #include "core/model.h"
 #include "core/replay.h"
 #include "core/squeeze_rating.h"
+#include "core/stars.h"
 #include "core/strutil.h"
 #include "core/unknown_option.h"
 #include "core/winstr.h"
@@ -62,8 +63,11 @@
 #include "replay_far.h"
 #include "replay_find.h"
 #include "corpus_util.h"
+#include "cli/batch_scope.h"  // the --game and --song flags
 #include "parse/song.h"
+#include "parse/stagetour_chart.h"
 #include "search/pather.h"
+#include "stagetour/song_file.h"
 
 using namespace hydra;
 using json = nlohmann::json;
@@ -97,6 +101,15 @@ struct Args {
     bool legacy_fills = false;
     std::optional<std::string> rules_path;  // --rules; unset = app::default_rules_path()
     core::Rules rules;       // loaded once in main, before any command runs
+    // The game the run reads (cli::kGameFlag). A Stage Tour run names its
+    // song by its text id (cli::kSongFlag), read from the install --install
+    // names or, without it, the one Steam lists (stagetour::find_user_install).
+    // --pass-through reads each blob as the package holds it: for an install
+    // a test wrote, whose package holds plain bytes.
+    app::GameMode game = app::GameMode::CloneHero;
+    std::string song;
+    std::string install;
+    bool pass_through = false;
 };
 
 void usage() {
@@ -119,8 +132,16 @@ void usage() {
         "                     [--difficulty expert|hard|medium|easy] [--legacy-fills]\n"
         "                     [--speed N] [--safe-paths]\n"
         "  hydra_replay selfcheck [--chart <file>] [--legacy-fills] [--verbose]\n"
+        "  hydra_replay score --game stagetour --song <id> [--install <folder>]\n"
+        "                     [score's other options]\n"
         "%s\n"
         "%s\n"
+        "--game stagetour prices a Stage Tour song, named by its text id, from the\n"
+        "install --install names or, without it, the one Steam lists. Only score\n"
+        "reads Stage Tour; its JSON then also carries \"game\" and \"stars\": the\n"
+        "star cutoffs of the song and the stars the scored run earns.\n"
+        "--pass-through reads the package's songs as stored, undecrypted: for an\n"
+        "install a test wrote.\n"
         "Omitting both --acts and --path scores the chart with no Star Power\n"
         "anywhere. --path reads a path straight out of a file dump or target\n"
         "wrote, so nothing is retyped and no field is lost -- in particular the\n"
@@ -427,17 +448,41 @@ std::vector<ReplayWindow> windows_from_args(const Args& a, const Song& song) {
     return windows;
 }
 
+bool is_stage_tour(const Args& a) { return a.game == app::GameMode::StageTour; }
+
+// What the run names: the chart file, or the Stage Tour song's id.
+const std::string& named_chart(const Args& a) { return is_stage_tour(a) ? a.song : a.chart; }
+
+// The song the run names, read as `s` asks: a Clone Hero chart file, or a
+// Stage Tour song opened by its id through stagetour::SongSource and read by
+// read_stagetour_chart.
+Song load_run_song(const Args& a, const app::Settings& s) {
+    if (!is_stage_tour(a))
+        return load_songpath(a.chart, s.reading(), s.rules, fill_rule_for(s.legacy_fills));
+    std::string folder = a.install;
+    if (folder.empty()) {
+        const stagetour::InstallSearch found = stagetour::find_user_install();
+        if (!found.found()) throw std::runtime_error(found.reason);
+        folder = found.folder;
+    }
+    using Decrypt = stagetour::SongSource::Decrypt;
+    stagetour::SongSource source(folder, a.pass_through ? Decrypt::PassThrough : Decrypt::Dll);
+    return stagetour::read_stagetour_chart(source.song_file(a.song), s.reading(), s.rules,
+                                           fill_rule_for(s.legacy_fills))
+        .song;
+}
+
 // `s` is settings_from(a), built once in main.
 int cmd_score(const Args& a, const app::Settings& s) {
-    if (a.chart.empty()) { usage(); return 2; }
+    if (named_chart(a).empty()) { usage(); return 2; }
     if (!a.path.empty() && !a.acts.empty())
         throw std::runtime_error(
             "--path and --acts each name a path to score; give one or the "
             "other, not both");
 
-    Song song = load_songpath(a.chart, s.reading(), s.rules, fill_rule_for(s.legacy_fills));
+    Song song = load_run_song(a, s);
     if (song.is_empty()) {
-        std::fprintf(stderr, "chart has no notes: %s\n", a.chart.c_str());
+        std::fprintf(stderr, "chart has no notes: %s\n", named_chart(a).c_str());
         return 1;
     }
 
@@ -549,6 +594,25 @@ int cmd_score(const Args& a, const app::Settings& s) {
     // path from a hand-typed one without guessing.
     if (!a.path.empty())
         out["path_source"] = json{{"file", a.path}, {"index", a.index}};
+
+    // A Stage Tour run says which game and song it read, and the song's star
+    // cutoffs under that game: star_cutoffs on the engine's best path, the
+    // owner the Stars tab reads. The cutoffs depend only on the chart's base
+    // score, which every path of the chart shares. "earned" is the stars this
+    // scored run gets against them.
+    if (is_stage_tour(a)) {
+        out["chart"] = a.song;
+        out["game"] = std::string(cli::kStageTourGameWord);
+        const HydraRecord rec = analyze_chart(song, cfg);
+        if (rec.paths.empty())  // best_path is paths.at(0)
+            throw std::runtime_error("the engine found no path for " + a.song + ", so it has no star cutoffs");
+        const StarCutoffs cutoffs = star_cutoffs(rec.best_path(), *song.game_rules);
+        json cut = json::array();
+        for (int k = 0; k < cutoffs.star_count; ++k) cut.push_back(cutoffs.cutoffs[static_cast<size_t>(k)]);
+        out["stars"] = json{{"chart_base_score", cutoffs.chart_base_score},
+                            {"cutoffs", cut},
+                            {"earned", stars_for_score(cutoffs, score_without_solo(r.final))}};
+    }
 
     emit(out, a.out, a.pretty);
     return 0;
@@ -882,6 +946,15 @@ int main() {
         };
         try {
             if (k == "--chart") a.chart = next();
+            else if (k == cli::kGameFlag) {
+                const std::string word = next();
+                const std::optional<app::GameMode> game = cli::game_from_word(word);
+                if (!game) throw std::runtime_error(cli::unknown_game_error(word));
+                a.game = *game;
+            }
+            else if (k == cli::kSongFlag) a.song = next();
+            else if (k == "--install") a.install = next();
+            else if (k == "--pass-through") a.pass_through = true;
             else if (k == "--rules") a.rules_path = next();
             else if (k == "--out") a.out = next();
             else if (k == "--cap") a.cap = next();
@@ -910,6 +983,25 @@ int main() {
             return 2;
         }
     }
+
+    // A run reads one game. Stage Tour names a song by id and only score reads
+    // it; Clone Hero names a chart file, as every run did before.
+    {
+        std::string mixed;
+        if (is_stage_tour(a) && a.command != "score")
+            mixed = "--game " + std::string(cli::kStageTourGameWord) + " works with score only.";
+        else if (is_stage_tour(a) && !a.chart.empty())
+            mixed = "A Stage Tour run names its song with " + std::string(cli::kSongFlag) + " <id>, not --chart.";
+        else if (!is_stage_tour(a) && (!a.song.empty() || !a.install.empty() || a.pass_through))
+            mixed = std::string(cli::kSongFlag) + ", --install and --pass-through read Stage Tour. Add " +
+                    std::string(cli::kGameFlag) + " " + std::string(cli::kStageTourGameWord) + ".";
+        if (!mixed.empty()) {
+            std::fprintf(stderr, "%s\n", mixed.c_str());
+            return 2;
+        }
+    }
+    // The settings' limits (the song speed's range) are the run's game's.
+    app::set_game_mode(a.game);
 
     if (const int code = app::load_tool_rules(a.rules_path, a.rules)) return code;
 
