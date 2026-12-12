@@ -227,8 +227,24 @@ std::optional<WindowEnds> early_fill_window_end(const Activation& act, const Cho
 // shows the early fill badge and the "Early fill" line
 // (Activation::is_e_critical, the test badge_timings uses), required,
 // optional or with time to spare alike; unset on any other. The Paths tab and
-// the safe-paths search both ask it.
+// the safe-paths search both ask it. Unset for a game with no fill deadline
+// (has_early_fill), whatever the activation's e_offset holds.
 std::optional<WindowEnds> early_fill_row(const Activation& act, const ChordTimes& chords);
+
+// ---- whether a game has an early fill ---------------------------------------
+// A fill's early fill is how long SP was ready before the fill's deadline, so
+// a game with no fill deadline (GameRules::fill_deadline) has none. This is the
+// one place that asks.
+bool has_early_fill(const GameRules& game);
+
+// An activation's early-fill offset at a fill: fill_e_offset (core/model.h)
+// when `game` has an early fill. Without one it is `window_ms` itself, the
+// least offset is_e0 and fill_refuses both pass over, so every reader of
+// Activation::e_offset (the E mark, the early-fill timing, the Path limit, the
+// early fill row) finds no early fill and no refusal. The search stamps every
+// e_offset it records through this.
+double early_fill_offset(const GameRules& game, double deadline_ms, double ready_ms,
+                         double window_ms);
 
 }  // namespace hydra
 

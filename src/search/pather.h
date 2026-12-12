@@ -48,6 +48,12 @@ struct SearchSettings {
     double early_fill_window_ms = kDefaultEarlyFillWindowMs;
     // The user's rule choices (hydra_rules.ini). Defaults are today's rules.
     core::Rules rules = core::default_rules();
+    // Whether analyze_chart runs the all-0 pass (search_allzero) and hangs
+    // its paths on the record. On by default. Stage Tour's caller turns it
+    // off, because the approved Stage Tour Paths tab has no all-0 section
+    // (docs/mockups/two-modes/Main.dc.html). Off, the record's allzero_paths
+    // stay empty.
+    bool allzero_pass = true;
 };
 
 // A points band wide enough to keep every path: a real chart scores a few
