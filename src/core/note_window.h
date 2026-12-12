@@ -219,32 +219,18 @@ std::optional<WindowEnds> squeeze_window_ends(const Activation& act, size_t k, c
 // The early fill of `act`: the note that made Star Power ready
 // (Activation::sp_ready_tick), as the SpReady end.
 // Unset when the record holds too few bar arrivals to name that note, or no
-// chord sits on its tick (a bar that arrived at the previous SP end). Whether
-// the row shows at all is early_fill_row's question.
+// chord sits on its tick (a bar that arrived at the previous SP end), and
+// unset when the activation's game has no early fill (Activation::e_difficulty).
+// Whether the row shows at all is early_fill_row's question.
 std::optional<WindowEnds> early_fill_window_end(const Activation& act, const ChordTimes& chords);
 
 // The early fill row `act` shows: early_fill_window_end on an activation that
 // shows the early fill badge and the "Early fill" line
 // (Activation::is_e_critical, the test badge_timings uses), required,
 // optional or with time to spare alike; unset on any other. The Paths tab and
-// the safe-paths search both ask it. Unset for a game with no fill deadline
-// (has_early_fill), whatever the activation's e_offset holds.
+// the safe-paths search both ask it. Unset when the chords' game has no early
+// fill (has_early_fill, core/model.h), whatever the activation's e_offset holds.
 std::optional<WindowEnds> early_fill_row(const Activation& act, const ChordTimes& chords);
-
-// ---- whether a game has an early fill ---------------------------------------
-// A fill's early fill is how long SP was ready before the fill's deadline, so
-// a game with no fill deadline (GameRules::fill_deadline) has none. This is the
-// one place that asks.
-bool has_early_fill(const GameRules& game);
-
-// An activation's early-fill offset at a fill: fill_e_offset (core/model.h)
-// when `game` has an early fill. Without one it is `window_ms` itself, the
-// least offset is_e0 and fill_refuses both pass over, so every reader of
-// Activation::e_offset (the E mark, the early-fill timing, the Path limit, the
-// early fill row) finds no early fill and no refusal. The search stamps every
-// e_offset it records through this.
-double early_fill_offset(const GameRules& game, double deadline_ms, double ready_ms,
-                         double window_ms);
 
 }  // namespace hydra
 

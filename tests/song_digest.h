@@ -107,7 +107,7 @@ inline uint64_t activation_hash(uint64_t h, const Activation& a) {
         g = fnv(g, &q.offset_ms, sizeof q.offset_ms);
         return fnv_scale(g, q.transfer);
     });
-    v(a.e_offset);
+    if (a.e_offset) v(*a.e_offset);
     h = fnv_scale(h, a.transfer_post);
     h = fnv_opt(h, a.sqout_tick);
     h = fnv_list(h, a.sp_end_steps, [](uint64_t g, const SpEndStep& s) {

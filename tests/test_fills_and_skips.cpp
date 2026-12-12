@@ -328,7 +328,7 @@ TEST_CASE("Skipped fills: every corpus root passes over real fills in order") {
                 // passed over, is not refused under the window the search ran.
                 if (!act.skipped_fill_ticks.empty()) {
                     CHECK(act.e_window_ms == cfg.early_fill_window_ms);
-                    CHECK_FALSE(fill_refuses(act.e_offset, act.e_window_ms));
+                    CHECK_FALSE(fill_refuses(act.e_offset.value(), act.e_window_ms));
                 }
                 for (size_t k = 0; k < act.skipped_fill_ticks.size(); ++k) {
                     const int64_t t = act.skipped_fill_ticks[k];

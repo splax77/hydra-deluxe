@@ -330,7 +330,9 @@ inline std::string windows_text(const Path& p) {
               << (b.offset_ms ? *b.offset_ms : -1.0);
         o << " | bank";
         for (const int64_t t : a.bank_rise_ticks) o << ' ' << t;
-        o << " | e " << a.e_offset << " | passed";
+        o << " | e ";
+        if (a.e_offset) o << *a.e_offset;
+        o << " | passed";
         for (const int64_t t : a.skipped_fill_ticks) o << ' ' << t;
         o << "] ";
     }

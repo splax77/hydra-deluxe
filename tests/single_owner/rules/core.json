@@ -375,7 +375,7 @@
         },
         {
           "file": "src/core/model.h",
-          "line_text": "return skips == 0 || (skips == 1 && is_e0(e_offset, 0, window_ms));",
+          "line_text": "return skips == 0 || (skips == 1 && is_e0(game, e_offset, 0, window_ms));",
           "why": "allzero_activation, the owner of the all-0 rule (D102), asks is_e0 for the E"
         }
       ]
@@ -401,7 +401,7 @@
       "owner_lines": [
         {
           "file": "src/core/model.h",
-          "line_text": "return skips == 0 || (skips == 1 && is_e0(e_offset, 0, window_ms));",
+          "line_text": "return skips == 0 || (skips == 1 && is_e0(game, e_offset, 0, window_ms));",
           "why": "allzero_activation, the owner"
         }
       ]
