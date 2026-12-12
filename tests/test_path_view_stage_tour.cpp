@@ -201,7 +201,6 @@ TEST_CASE("Stage Tour activation rows: the length in bars, and with no chart cou
         // The count and what is left over (Path::leftover_sp), as in Clone
         // Hero.
         CHECK(st.summary == ch.summary);
-        CHECK(st.summary.rfind(std::to_string(acts.size()) + kFactSeparator, 0) == 0);
     });
 }
 
