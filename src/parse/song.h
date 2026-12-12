@@ -68,7 +68,9 @@ struct DifficultyChartCodes {
 };
 
 // The row for `difficulty`. An out-of-range value reads as Expert, as the
-// parsers' old switches did.
+// parsers' old switches did. Stage Tour's two (Beginner, ExpertPlus) have no
+// row: a Clone Hero chart has no notes for them, so asking throws
+// std::logic_error naming the difficulty instead of reading Expert's notes.
 const DifficultyChartCodes& difficulty_chart_codes(Difficulty difficulty);
 
 // True for a .mid drum-track pitch the parser reads as a marker shared by
@@ -206,6 +208,16 @@ std::vector<SoloSection> find_solo_sections(const std::vector<SongTimestamp>& se
 // phrase, for every reader. The definition in song.cpp says when a reader
 // calls it.
 void close_sp_phrase(Song& song, int64_t start_tick, int64_t end_tick);
+
+// The drum lanes a song shows, each with the pads it lights: the one owner of
+// a lane's pads, which every reader calls once its sequence is finished.
+// `lanes` are the chart's lanes with no pads yet, `noteshuffle` whether the
+// chords were shuffled, and `game` the song's game (Song::game_rules), whose
+// drum_lane_pick picks the rule. A lane that lights no pad is dropped. The
+// definition in song.cpp says what each rule reads.
+std::vector<DrumLane> light_drum_lanes(std::vector<DrumLane> lanes,
+                                       const std::vector<SongTimestamp>& sequence,
+                                       bool noteshuffle, const GameRules& game);
 
 // The [song] section of a song.ini as lower-cased key -> value, with the
 // value's leading blanks trimmed. A key seen twice keeps its last value.

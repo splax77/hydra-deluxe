@@ -242,7 +242,7 @@ void read_sync(Reader r, Song& song, ChartTiming& timing) {
 }
 
 struct DrumTrack {
-    std::vector<Phrase> sp, solos, fills, flips;
+    std::vector<Phrase> sp, solos, single_rolls, double_rolls, fills, flips;
     std::array<std::vector<RawNote>, 4> notes;
 };
 
@@ -251,8 +251,8 @@ DrumTrack read_drums(Reader r) {
     DrumTrack d;
     d.sp = read_phrases(r);
     d.solos = read_phrases(r);
-    read_phrases(r);  // single-lane rolls
-    read_phrases(r);  // double-lane rolls
+    d.single_rolls = read_phrases(r);
+    d.double_rolls = read_phrases(r);
     d.fills = read_phrases(r);
     d.flips = read_phrases(r);
     read_phrases(r);  // face-off, first list
@@ -392,6 +392,32 @@ TickSpan tick_span(const std::vector<int64_t>& us, const std::vector<int64_t>& t
     return s;
 }
 
+// One roll the game keeps, and whether it is a double roll.
+struct Roll {
+    Phrase span;
+    bool double_lane = false;
+};
+
+// The rolls the game keeps, as DrumTrack.InitLanePhrases (0x4CA0890) builds
+// them: the single-lane and double-lane lists merged by start, a double roll
+// first when both start together, and a roll that starts before the end of
+// the last roll kept is dropped. Both lists are in start order, as
+// read_phrases reads them.
+std::vector<Roll> kept_rolls(const std::vector<Phrase>& singles, const std::vector<Phrase>& doubles) {
+    std::vector<Roll> merged;
+    merged.reserve(singles.size() + doubles.size());
+    size_t i = 0, j = 0;
+    while (i < singles.size() || j < doubles.size()) {
+        const bool take_double = j < doubles.size() && (i == singles.size() || doubles[j].start_us <= singles[i].start_us);
+        merged.push_back(take_double ? Roll{doubles[j++], true} : Roll{singles[i++], false});
+    }
+    std::vector<Roll> kept;
+    kept.reserve(merged.size());
+    for (const Roll& roll : merged)
+        if (kept.empty() || roll.span.start_us >= kept.back().span.end_us) kept.push_back(roll);
+    return kept;
+}
+
 }  // namespace
 
 double round_half_to_even(double exact_ticks) {
@@ -498,6 +524,19 @@ StageTourChart read_stagetour_chart(const std::vector<uint8_t>& song_file, const
     }
     close_phrases_before(chords.size());
     song.solo_sections = find_solo_sections(song.sequence);
+
+    // Drum rolls: a note is inside a roll when start <= t < end
+    // (CommonTrackOps.IsInPhrase<LanePhrase>, which DrumTrack.Create asks).
+    // Each roll's tick bounds hold exactly those chords, end tick included,
+    // and light_drum_lanes picks its pads under the song's game. The reader
+    // shuffles no notes, so the lanes read the chords as charted.
+    std::vector<DrumLane> lanes;
+    for (const Roll& roll : kept_rolls(drums->single_rolls, drums->double_rolls)) {
+        const TickSpan s =
+            tick_span(kept_us, kept_ticks, timing, roll.span.start_us, roll.span.end_us, /*end_included=*/false);
+        lanes.push_back({s.first_tick, s.last_tick, roll.double_lane, {}});
+    }
+    song.drum_lanes = light_drum_lanes(std::move(lanes), song.sequence, /*noteshuffle=*/false, *song.game_rules);
 
     // A fill holds start <= t <= end (DrumTrack.IsInActivation). A fill with
     // no chord inside has no activation note in the game, so it is not

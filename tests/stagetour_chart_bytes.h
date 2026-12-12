@@ -66,7 +66,7 @@ struct Chart {
     int64_t end_us = 0;
     std::vector<Tempo> tempos{{0, kUsPerQuarter}};
     std::vector<TimeSig> sigs{{0, 4, 2}};
-    std::vector<Span> sp, solos, fills, flips;
+    std::vector<Span> sp, solos, single_rolls, double_rolls, fills, flips;
     std::array<std::vector<Note>, 4> notes;  // Easy, Medium, Hard, Expert
     std::vector<Flag> expert_flags;
     // Bytes added at the end of the drum track, after everything it holds.
@@ -121,8 +121,8 @@ inline std::vector<uint8_t> drum_track(const Chart& c) {
     std::vector<uint8_t> out;
     put_spans(out, c.sp);
     put_spans(out, c.solos);
-    put_spans(out, {});  // single-lane rolls
-    put_spans(out, {});  // double-lane rolls
+    put_spans(out, c.single_rolls);
+    put_spans(out, c.double_rolls);
     put_spans(out, c.fills);
     put_spans(out, c.flips);
     put_spans(out, {});  // face-off lists

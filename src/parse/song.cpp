@@ -188,10 +188,57 @@ std::vector<NoteColor> every_lane_pad(const LaneSpan& span) {
     return pads;
 }
 
+// Stage Tour's chords for one roll: those from the lane's start tick to its
+// end tick, both included. read_stagetour_chart sets the two ticks so that
+// they hold exactly the chords the game counts inside the roll.
+LaneSpan roll_span(const DrumLane& lane, const std::vector<SongTimestamp>& sequence) {
+    const auto first = std::lower_bound(sequence.begin(), sequence.end(), lane.start_tick,
+                                        [](const SongTimestamp& ts, int64_t tick) {
+                                            return ts.timecode.ticks() < tick;
+                                        });
+    auto last = first;
+    while (last != sequence.end() && last->timecode.ticks() <= lane.end_tick) ++last;
+    return {first, last};
+}
+
+// Stage Tour's pads for one roll (GameRules::drum_lane_pick names the game's
+// method): the chords in the span in time order, each chord's notes from the
+// lowest lane bit up (lane_bit, core/model.h), each bit taken once, until the
+// roll holds one lane, or two for a double roll. A pad and the same colour's
+// cymbal are two lanes, and both light the one colour column, so that colour
+// is listed once.
+std::vector<NoteColor> roll_lane_pads(const DrumLane& lane, const LaneSpan& span) {
+    const int wanted = lane.double_lane ? 2 : 1;
+    int taken = 0;
+    uint32_t taken_bits = 0;
+    std::vector<NoteColor> pads;
+    for (auto it = span.first; it != span.second && taken < wanted; ++it) {
+        std::vector<std::pair<uint32_t, NoteColor>> lanes;
+        for (const ChordNote& note : it->chord.note_list())
+            if (lights_lane_pad(note)) lanes.emplace_back(lane_bit(note), note.colortype);
+        std::sort(lanes.begin(), lanes.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (const auto& [bit, colour] : lanes) {
+            if (taken == wanted) break;
+            if ((taken_bits & bit) != 0) continue;
+            taken_bits |= bit;
+            ++taken;
+            if (std::find(pads.begin(), pads.end(), colour) == pads.end()) pads.push_back(colour);
+        }
+    }
+    return pads;
+}
+
+}  // namespace
+
 // The one place a drum lane's pads are worked out. The loader tail
 // (finish_loaded_song) calls it once, with the lanes the parser recorded at
 // the loaded difficulty, after the Note Shuffle switch, and passes that
-// switch here.
+// switch here. The Stage Tour reader (read_stagetour_chart) calls it too.
+//
+// Which chords a lane reads and which pads it takes from them follow the
+// song's game (GameRules::drum_lane_pick). Clone Hero's branch is the rest of
+// this comment; Stage Tour's is roll_span and roll_lane_pads.
 //
 // With Note Shuffle off, a lane follows Clone Hero's rule (game_lane_pads,
 // chosen by the user in D112). With it on, a lane lights every pad its
@@ -208,15 +255,25 @@ std::vector<NoteColor> every_lane_pad(const LaneSpan& span) {
 // order, each lane's pads in red-to-green order with a repeated colour once.
 std::vector<DrumLane> light_drum_lanes(std::vector<DrumLane> lanes,
                                        const std::vector<SongTimestamp>& sequence,
-                                       bool noteshuffle) {
+                                       bool noteshuffle, const GameRules& game) {
     std::stable_sort(lanes.begin(), lanes.end(), [](const DrumLane& a, const DrumLane& b) {
         return a.start_tick < b.start_tick;
     });
     std::vector<DrumLane> lit;
     lit.reserve(lanes.size());
     for (DrumLane& lane : lanes) {
-        const LaneSpan span = lane_span(lane, sequence);
-        lane.pads = noteshuffle ? every_lane_pad(span) : game_lane_pads(lane, span, sequence);
+        switch (game.drum_lane_pick) {
+            case DrumLanePick::FirstChords: {
+                const LaneSpan span = lane_span(lane, sequence);
+                lane.pads = noteshuffle ? every_lane_pad(span) : game_lane_pads(lane, span, sequence);
+                break;
+            }
+            case DrumLanePick::LowestLanesInside: {
+                const LaneSpan span = roll_span(lane, sequence);
+                lane.pads = noteshuffle ? every_lane_pad(span) : roll_lane_pads(lane, span);
+                break;
+            }
+        }
         if (lane.pads.empty()) continue;
         std::sort(lane.pads.begin(), lane.pads.end(), [](NoteColor a, NoteColor b) {
             return static_cast<int>(a) < static_cast<int>(b);
@@ -225,6 +282,8 @@ std::vector<DrumLane> light_drum_lanes(std::vector<DrumLane> lanes,
     }
     return lit;
 }
+
+namespace {
 
 // The chart readers' one integer fast path, for the common case of a plain
 // number: reads the leading [-]digits of w, as std::strtol and std::strtoll
@@ -811,6 +870,16 @@ static_assert(std::size(kDifficultyChartCodes) == std::size(kAllDifficulties));
 }  // namespace
 
 const DifficultyChartCodes& difficulty_chart_codes(Difficulty difficulty) {
+    switch (difficulty) {
+        case Difficulty::Beginner:
+        case Difficulty::ExpertPlus:
+            throw std::logic_error(std::string("difficulty_chart_codes: ") + difficulty_name(difficulty) +
+                                   " is a Stage Tour difficulty, and no Clone Hero chart spells it");
+        case Difficulty::Expert:
+        case Difficulty::Hard:
+        case Difficulty::Medium:
+        case Difficulty::Easy: break;
+    }
     const auto i = static_cast<size_t>(difficulty);
     return kDifficultyChartCodes[i < std::size(kDifficultyChartCodes) ? i : 0];
 }
@@ -2236,8 +2305,8 @@ void apply_shuffle_switch(Song& song, bool pro, bool noteshuffle) {
 // on the lanes deliberately leave the game's rule (D254).
 void finish_loaded_song(Song& song, const ChartReading& reading) {
     apply_shuffle_switch(song, reading.prodrums, reading.noteshuffle);
-    song.drum_lanes =
-        light_drum_lanes(std::move(song.drum_lanes), song.sequence, reading.noteshuffle);
+    song.drum_lanes = light_drum_lanes(std::move(song.drum_lanes), song.sequence,
+                                       reading.noteshuffle, *song.game_rules);
     trim_parsed_song(song);
 }
 

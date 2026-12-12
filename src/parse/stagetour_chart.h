@@ -6,8 +6,9 @@
 // 2, "The chart"). The drum notes then go through what the game's
 // DrumTrack.Create does, in its order (README section 2, "What loading does
 // to the drum notes"): kicks, disco flips, the four-lane fold, then the
-// activation, which place_authored_fills (parse/song.h) lands. Every chord is
-// built under kStageTourRules, and so is the song.
+// activation, which place_authored_fills (parse/song.h) lands, and the roll
+// lanes, which light_drum_lanes (parse/song.h) picks. Every chord is built
+// under kStageTourRules, and so is the song.
 
 #ifndef HYDRA_PARSE_STAGETOUR_CHART_H
 #define HYDRA_PARSE_STAGETOUR_CHART_H

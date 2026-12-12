@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -328,6 +329,110 @@ TEST_CASE("Stage Tour chart: a note less than half a tick before a phrase's end 
     CHECK(song.sequence[2].flag_sp);
     CHECK_FALSE(song.sequence[1].flag_sp);
     CHECK(song.sequence[2].sp_phrase_start == 0);
+}
+
+// Drum rolls (docs/stage-tour/README.md, section 5, "Drum rolls"; the game's
+// methods are named at GameRules::drum_lane_pick in core/game_rules.cpp).
+// One tick is 1,000 microseconds at the default tempo.
+
+TEST_CASE("Stage Tour chart: a double roll takes both its lanes from one chord when that chord has two") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kSnare | stchart::kBluePad},
+                        {100'000, stchart::kYellowPad},
+                        {200'000, stchart::kGreenPad}};
+    c.double_rolls = {{0, 300'000}};
+
+    const Song song = read(c, Difficulty::Expert).song;
+    REQUIRE(song.drum_lanes.size() == 1);
+    CHECK(song.drum_lanes[0].double_lane);
+    // The first chord's snare and blue fill the roll; the later chords add
+    // nothing.
+    CHECK(song.drum_lanes[0].pads == std::vector<NoteColor>{NoteColor::Red, NoteColor::Blue});
+
+    // The same lane and chords under Clone Hero's rule take the first
+    // chord's lowest pad and the next chord's highest, so the field is what
+    // picks the rule.
+    const std::vector<DrumLane> ch =
+        light_drum_lanes({DrumLane{0, 300, true, {}}}, song.sequence, false, kCloneHeroRules);
+    REQUIRE(ch.size() == 1);
+    CHECK(ch[0].pads == std::vector<NoteColor>{NoteColor::Red, NoteColor::Yellow});
+}
+
+TEST_CASE("Stage Tour chart: in Pro Drums a pad and its cymbal are a double roll's two lanes; four-lane folds them into one") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kYellowPad | stchart::kYellowCymbal}, {100'000, stchart::kBluePad}};
+    c.double_rolls = {{0, 200'000}};
+
+    // Pro Drums: the yellow pad and yellow cymbal fill the roll, and both
+    // light the one yellow column.
+    const Song pro = read(c, Difficulty::Expert, /*pro=*/true).song;
+    REQUIRE(pro.drum_lanes.size() == 1);
+    CHECK(pro.drum_lanes[0].pads == std::vector<NoteColor>{NoteColor::Yellow});
+
+    // Four-lane: the fold leaves one yellow lane, so the blue chord gives the
+    // second.
+    const Song four = read(c, Difficulty::Expert, /*pro=*/false).song;
+    REQUIRE(four.drum_lanes.size() == 1);
+    CHECK(four.drum_lanes[0].pads == std::vector<NoteColor>{NoteColor::Yellow, NoteColor::Blue});
+}
+
+TEST_CASE("Stage Tour chart: a roll reads only the chords from its start to just before its end") {
+    stchart::Chart c;
+    // A green one tick before the roll, a blue on its start, a snare on its
+    // end.
+    c.notes[kExpert] = {{99'000, stchart::kGreenPad}, {100'000, stchart::kBluePad}, {200'000, stchart::kSnare}};
+    c.double_rolls = {{100'000, 200'000}};
+
+    const Song song = read(c, Difficulty::Expert).song;
+    REQUIRE(song.sequence.size() == 3);
+    REQUIRE(song.drum_lanes.size() == 1);
+    CHECK(song.drum_lanes[0].pads == std::vector<NoteColor>{NoteColor::Blue});
+    // The lane's ticks hold the blue chord and neither of the others.
+    CHECK(song.drum_lanes[0].start_tick > song.sequence[0].timecode.ticks());
+    CHECK(song.drum_lanes[0].start_tick <= song.sequence[1].timecode.ticks());
+    CHECK(song.drum_lanes[0].end_tick >= song.sequence[1].timecode.ticks());
+    CHECK(song.drum_lanes[0].end_tick < song.sequence[2].timecode.ticks());
+}
+
+TEST_CASE("Stage Tour chart: a roll that starts before the last kept roll ends is dropped; on a tie the double roll is kept") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kSnare},
+                        {100'000, stchart::kYellowPad},
+                        {200'000, stchart::kBluePad},
+                        {250'000, stchart::kGreenPad}};
+    // The double roll starts inside the first single roll, so it is dropped;
+    // the second single roll starts as the first one ends, so it is kept.
+    c.single_rolls = {{0, 200'000}, {200'000, 300'000}};
+    c.double_rolls = {{100'000, 300'000}};
+
+    const Song song = read(c, Difficulty::Expert).song;
+    REQUIRE(song.drum_lanes.size() == 2);
+    CHECK_FALSE(song.drum_lanes[0].double_lane);
+    CHECK(song.drum_lanes[0].pads == std::vector<NoteColor>{NoteColor::Red});
+    CHECK_FALSE(song.drum_lanes[1].double_lane);
+    CHECK(song.drum_lanes[1].pads == std::vector<NoteColor>{NoteColor::Blue});
+
+    stchart::Chart tie;
+    tie.notes[kExpert] = {{0, stchart::kSnare | stchart::kYellowPad}};
+    tie.single_rolls = {{0, 100'000}};
+    tie.double_rolls = {{0, 100'000}};
+    const Song tied = read(tie, Difficulty::Expert).song;
+    REQUIRE(tied.drum_lanes.size() == 1);
+    CHECK(tied.drum_lanes[0].double_lane);
+    CHECK(tied.drum_lanes[0].pads == std::vector<NoteColor>{NoteColor::Red, NoteColor::Yellow});
+}
+
+TEST_CASE("Stage Tour difficulties have no Clone Hero chart codes, so asking for them refuses by name") {
+    for (const Difficulty d : {Difficulty::Beginner, Difficulty::ExpertPlus}) {
+        CAPTURE(difficulty_name(d));
+        std::string message;
+        try {
+            (void)difficulty_chart_codes(d);
+        } catch (const std::logic_error& e) {
+            message = e.what();
+        }
+        CHECK(message.find(difficulty_name(d)) != std::string::npos);
+    }
 }
 
 TEST_CASE("Stage Tour chart: every difficulty a Stage Tour chart is read at has a name of its own") {
