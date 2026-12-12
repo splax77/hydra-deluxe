@@ -247,6 +247,26 @@ void render_rules_group(AppState& app, bool locked) {
     ImGui::EndTable();
 }
 
+// The help beside "Path limit". Stage Tour has no early fills, so its text
+// leaves out the clause that names them.
+std::string path_limit_help_text(const AppState& app) {
+    const bool stage_tour = app.game_mode() == app::GameMode::StageTour;
+    return std::string("Keep extra paths only when every squeeze ") +
+           (stage_tour ? "" : "and required early fill ") +
+           "on them is within this many ms. A path that ties the best score is kept whatever "
+           "its timing. Lower or negative values demand more slack.";
+}
+
+// The help beside "Safe paths". Stage Tour has no early fills and no Dynamic
+// Hit Window row, so its text leaves out the clauses that name them.
+std::string safe_paths_help_text(const AppState& app) {
+    if (app.game_mode() == app::GameMode::StageTour)
+        return "Drop every path that holds a squeeze, even the best path. Separate from the "
+               "Path limit.";
+    return "Drop every path that holds a squeeze or early fill whose Dynamic Hit Window row "
+           "reads short, even the best path. Separate from the Path limit.";
+}
+
 void render_paths_group(AppState& app, bool locked) {
     if (!begin_group("Paths kept")) return;
     begin_row("Score range",
@@ -275,10 +295,7 @@ void render_paths_group(AppState& app, bool locked) {
     }
     end_disabled_input(locked);
 
-    begin_row("Path limit",
-              "Keep extra paths only when every squeeze and required early fill on them is "
-              "within this many ms. A path that ties the best score is kept whatever its "
-              "timing. Lower or negative values demand more slack.");
+    begin_row("Path limit", path_limit_help_text(app).c_str());
     if (setting_checkbox("##mslimit", &app.settings.mslimit_enabled, locked))
         app.commit_settings();
     ImGui::SameLine();
@@ -295,9 +312,7 @@ void render_paths_group(AppState& app, bool locked) {
     end_disabled_input(off);
 
     // Its own switch: the Path limit above neither reads it nor is read by it.
-    begin_row(kSafePathsName,
-              "Drop every path that holds a squeeze or early fill whose Dynamic Hit Window "
-              "row reads short, even the best path. Separate from the Path limit.");
+    begin_row(kSafePathsName, safe_paths_help_text(app).c_str());
     if (setting_checkbox("##safepaths", &app.settings.safe_paths, locked)) app.commit_settings();
     ImGui::EndTable();
 }
