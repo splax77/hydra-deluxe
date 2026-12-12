@@ -14,6 +14,7 @@
 #include "app/report_export.h"  // write_sheet
 #include "app/xlsx.h"           // Sheet
 #include "app/rules_file.h"
+#include "app/stagetour_song.h"  // stage_tour_decrypt
 #include "app/update_key.h"
 #include "app/user_messages.h"
 #include "core/app_version.h"
@@ -30,9 +31,6 @@ namespace {
 
 // set_steam_folder_for_test's folder; empty = the user's own Steam folder.
 std::string g_steam_folder_for_test;
-
-// set_stage_tour_decrypt_for_test's choice; Dll = the install's own DLL.
-stagetour::SongSource::Decrypt g_stage_tour_decrypt = stagetour::SongSource::Decrypt::Dll;
 
 // The Stage Tour install, searched for now in `chosen_folder`, the settings'
 // stage_tour_folder (empty = Steam's own install).
@@ -84,8 +82,6 @@ StartupSettings load_startup_settings() {
 }  // namespace
 
 void set_steam_folder_for_test(std::string folder) { g_steam_folder_for_test = std::move(folder); }
-
-void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt) { g_stage_tour_decrypt = decrypt; }
 
 AppState::AppState() : AppState(load_startup_settings()) {}
 
@@ -232,7 +228,7 @@ StageTourFinder AppState::stage_tour_finder() const {
 }
 
 StageTourPlace AppState::stage_tour_place() const {
-    return StageTourPlace{stage_tour_install_.folder, g_stage_tour_decrypt, stage_tour_install_.build_id};
+    return StageTourPlace{stage_tour_install_.folder, app::stage_tour_decrypt(), stage_tour_install_.build_id};
 }
 
 void AppState::set_stage_tour_install(stagetour::InstallSearch search) {

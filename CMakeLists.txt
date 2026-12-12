@@ -824,6 +824,7 @@ add_executable(hydra_pathbuilder_uitest
     tests/pb_ui/pbtest_coach.cpp
     tests/pb_ui/pbtest_build.cpp
     tests/pb_ui/pbtest_files.cpp
+    tests/pb_ui/pbtest_stagetour.cpp
 )
 target_link_libraries(hydra_pathbuilder_uitest PRIVATE
     hydra_pathbuilder hydra_uitest_engine d3d11 dxgi d3dcompiler hydra_warnings)

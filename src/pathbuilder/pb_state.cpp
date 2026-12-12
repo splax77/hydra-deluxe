@@ -73,10 +73,10 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
 namespace {
 
 // The user's install under `settings` (app::require_stage_tour_install),
-// decrypted through its own DLL.
-ui::StageTourPlace stage_tour_install_for(const app::Settings& settings) {
+// decrypted as `decrypt` says.
+ui::StageTourPlace stage_tour_install_for(const app::Settings& settings, stagetour::SongSource::Decrypt decrypt) {
     const stagetour::InstallSearch found = app::require_stage_tour_install(settings);
-    return ui::StageTourPlace{found.folder, stagetour::SongSource::Decrypt::Dll, found.build_id};
+    return ui::StageTourPlace{found.folder, decrypt, found.build_id};
 }
 
 }  // namespace
@@ -180,8 +180,10 @@ void PbState::open_with(const std::string& notespath, const app::Settings& setti
 
 void PbState::open_stage_tour(const std::string& song_id) {
     const app::Settings settings = load_game_settings(app::GameMode::StageTour);
-    start_open(song_id, settings, [song_id, settings](const std::atomic<bool>* cancel) {
-        return load_stage_tour_song(stage_tour_install_for(settings), song_id, settings, cancel);
+    // Read here, so the worker never reads the seam while a test sets it.
+    const stagetour::SongSource::Decrypt decrypt = app::stage_tour_decrypt();
+    start_open(song_id, settings, [song_id, settings, decrypt](const std::atomic<bool>* cancel) {
+        return load_stage_tour_song(stage_tour_install_for(settings, decrypt), song_id, settings, cancel);
     });
 }
 

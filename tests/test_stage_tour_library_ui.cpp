@@ -190,31 +190,11 @@ std::string manifest_text(bool hide_b) {
            (hide_b ? "true" : "false") + "}}}}";
 }
 
-// A package holding `manifest` and the songs "song_a" and "song_b", each with
-// `song_file` as its blobs, stored plain for the pass-through decryptor.
-std::vector<uint8_t> package_with_two_songs(const std::string& manifest, const std::vector<uint8_t>& song_file,
-                                           const stbytes::Bytes16& key_md5) {
-    stbytes::Package p;
-    p.magic = st::kPackageMagic;
-    p.version = st::kPackageVersion;
-    p.manifest_key_asset_md5 = key_md5;
-    p.manifest_salt = stbytes::bytes16(0x20);
-    p.manifest.assign(manifest.begin(), manifest.end());
-    const int32_t length = static_cast<int32_t>(song_file.size());
-    for (const char* id : {"song_a", "song_b"})
-        p.songs.push_back({id, key_md5, {stbytes::bytes16(0x40), 0, length}, {stbytes::bytes16(0x50), 0, length}});
-    const int64_t at = static_cast<int64_t>(stbytes::package_bytes(p).size());
-    for (stbytes::Song& s : p.songs) s.chart.position = s.audio.position = at;
-    std::vector<uint8_t> out = stbytes::package_bytes(p);
-    out.insert(out.end(), song_file.begin(), song_file.end());
-    return out;
-}
-
 void write_test_install(const std::string& folder, bool hide_b) {
     const std::string manifest = manifest_text(hide_b);
     stinstall::write_install(folder, stinstall::snare_song_file(),
                              [&](const std::vector<uint8_t>& song, const stbytes::Bytes16& key) {
-                                 return package_with_two_songs(manifest, song, key);
+                                 return stinstall::package_with_manifest(manifest, {"song_a", "song_b"}, song, key);
                              });
 }
 
@@ -250,7 +230,7 @@ TEST_CASE("stage tour library: the store's open and the scan both hand AppState 
     });
     const std::string folder = hydra::join_folder(root, "Stage Tour Copy");
     ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, hydra::join_folder(root, "No Steam"));
-    ScopedHook decrypt_seam(hydra::ui::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
     stfolder::write_placeholder_install(folder);
     write_test_install(folder, true);
 

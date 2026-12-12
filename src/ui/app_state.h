@@ -300,12 +300,6 @@ void remember_game_mode(app::GameMode mode);
 // itself. An empty folder puts the user's own back. Only tests set it.
 void set_steam_folder_for_test(std::string folder);
 
-// Test seam: how AppState's jobs and Preview decrypt the Stage Tour install's
-// songs. A test that wrote its own install sets PassThrough, because its
-// files hold plain bytes; Dll, the install's own AssetLoading.dll, puts the
-// user's back. Only tests set it.
-void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt);
-
 class AppState {
 public:
     // Opens in the mode used last (saved_game_mode), Stage Tour included when
@@ -996,7 +990,7 @@ private:
     // when there is one, reads songs from the install the app holds.
     void set_stage_tour_install(stagetour::InstallSearch search);
     // The install the scan, the batch and a click read Stage Tour songs
-    // from: stage_tour_install_, decrypted as set_stage_tour_decrypt_for_test
+    // from: stage_tour_install_, decrypted as app::stage_tour_decrypt
     // says.
     StageTourPlace stage_tour_place() const;
     // Whether the open mode is Stage Tour, whose songs live in the game's
