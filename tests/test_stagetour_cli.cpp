@@ -33,6 +33,7 @@
 #include "stagetour/song_file.h"
 #include "stagetour_bytes.h"
 #include "stagetour_chart_bytes.h"
+#include "stagetour_install_util.h"
 #include "temp_util.h"
 
 #ifndef HYDRA_REPLAY_EXE
@@ -45,15 +46,7 @@ namespace cli = hydra::cli;
 
 namespace {
 
-// A snare every quarter note for 16 measures, at Expert, with two Star Power
-// phrases of four notes each so the engine has activations to place.
-std::vector<uint8_t> snare_song_file() {
-    stchart::Chart c;
-    const int64_t quarter = stchart::kUsPerQuarter;
-    for (int beat = 0; beat < 64; ++beat) c.notes[3].push_back({beat * quarter, stchart::kSnare});
-    c.sp = {{8 * quarter, 12 * quarter}, {24 * quarter, 28 * quarter}};
-    return stchart::song_file(c);
-}
+using stinstall::snare_song_file;
 
 // A package whose one song, "song_a", has `song_file` as its chart blob,
 // stored plain for the pass-through decryptor, and names `key_md5` as its key.
@@ -76,27 +69,10 @@ std::vector<uint8_t> package_with_song(const std::vector<uint8_t>& song_file, co
     return out;
 }
 
-// testtemp::write_bytes, after making the file's folder: an install's files
-// sit in folders the test has not made yet.
-void write_in_new_folder(const std::string& path, const std::vector<uint8_t>& bytes) {
-    std::filesystem::create_directories(hydra::os_path(path).parent_path());
-    testtemp::write_bytes(path, bytes);
-}
-
-// Writes an install folder's three song files under `folder`: a package whose
-// one song, "song_a", holds `song`, stored plain (read it with the
-// pass-through decryptor), and the two key-asset files the song's key comes
-// from. The key asset's MD5 is the key reader's own answer, which the package
-// then names.
+// An install folder under `folder` whose one song, "song_a", holds `song`,
+// stored plain (read it with the pass-through decryptor).
 void write_install(const std::string& folder, const std::vector<uint8_t>& song) {
-    const std::vector<uint8_t> ggm = stbytes::globalgamemanagers_bytes({"songkey"}, {});
-    const std::vector<uint8_t> res = stbytes::resources_assets_bytes({{"songkey", {9, 8, 7, 6}}}, 8);
-    const st::KeyAssets keys = st::read_key_assets(ggm, res);
-    REQUIRE(keys.assets.size() == 1);
-    const st::InstallFiles files = st::install_files(folder);
-    write_in_new_folder(files.package, package_with_song(song, keys.assets[0].md5));
-    write_in_new_folder(hydra::join_folder(files.data_folder, "globalgamemanagers"), ggm);
-    write_in_new_folder(hydra::join_folder(files.data_folder, "resources.assets"), res);
+    stinstall::write_install(folder, [&](const stbytes::Bytes16& key_md5) { return package_with_song(song, key_md5); });
 }
 
 }  // namespace

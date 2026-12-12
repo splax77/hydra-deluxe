@@ -13,6 +13,7 @@
 #include "pb_open_util.h"  // scratch_settings, testwait
 #include "stagetour_bytes.h"
 #include "stagetour_chart_bytes.h"
+#include "stagetour_install_util.h"
 #include "temp_util.h"
 
 #include "app/config.h"     // GameMode
@@ -35,15 +36,7 @@ using hydra::pathbuilder::StageTourInstall;
 
 namespace {
 
-// A snare every quarter note for 16 measures, at Expert, with two Star Power
-// phrases of four notes each so the engine has activations to place.
-std::vector<uint8_t> snare_song_file() {
-    stchart::Chart c;
-    const int64_t quarter = stchart::kUsPerQuarter;
-    for (int beat = 0; beat < 64; ++beat) c.notes[3].push_back({beat * quarter, stchart::kSnare});
-    c.sp = {{8 * quarter, 12 * quarter}, {24 * quarter, 28 * quarter}};
-    return stchart::song_file(c);
-}
+using stinstall::snare_song_file;
 
 // The manifest lists "song_a" only; the package also holds "song_b", which the
 // game therefore does not list.
@@ -53,7 +46,7 @@ const char* const kManifest =
 // A package holding the manifest and the songs "song_a" and "song_b", both with
 // `song_file` as their chart blob, all stored plain for the pass-through
 // decryptor and all naming `key_md5` as their key.
-std::vector<uint8_t> package_bytes(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
+std::vector<uint8_t> package_with_songs(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
     stbytes::Package p;
     p.magic = st::kPackageMagic;
     p.version = st::kPackageVersion;
@@ -73,22 +66,9 @@ std::vector<uint8_t> package_bytes(const std::vector<uint8_t>& song_file, const 
     return out;
 }
 
-void write_in_new_folder(const std::string& path, const std::vector<uint8_t>& bytes) {
-    std::filesystem::create_directories(hydra::os_path(path).parent_path());
-    testtemp::write_bytes(path, bytes);
-}
-
-// Writes an install's package and its two key-asset files under `folder`. The
-// one key asset's MD5 is the key reader's own answer, which the package names.
+// An install folder under `folder` holding `song` as "song_a" and "song_b".
 void write_install(const std::string& folder, const std::vector<uint8_t>& song) {
-    const std::vector<uint8_t> ggm = stbytes::globalgamemanagers_bytes({"songkey"}, {});
-    const std::vector<uint8_t> res = stbytes::resources_assets_bytes({{"songkey", {9, 8, 7, 6}}}, 8);
-    const st::KeyAssets keys = st::read_key_assets(ggm, res);
-    REQUIRE(keys.assets.size() == 1);
-    const st::InstallFiles files = st::install_files(folder);
-    write_in_new_folder(files.package, package_bytes(song, keys.assets[0].md5));
-    write_in_new_folder(hydra::join_folder(files.data_folder, "globalgamemanagers"), ggm);
-    write_in_new_folder(hydra::join_folder(files.data_folder, "resources.assets"), res);
+    stinstall::write_install(folder, [&](const stbytes::Bytes16& key_md5) { return package_with_songs(song, key_md5); });
 }
 
 // The test's install, read undecrypted. Its build id only names the scan's
