@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-#include "app/config.h"  // open_store, results_game, GameMode
+#include "app/config.h"  // open_store, store_results, GameMode
 #include "core/rules.h"  // default_stamp
 #include "db_file_util.h"  // scalar_on_file
 #include "scoped_game_mode.h"
@@ -49,11 +49,6 @@ int64_t profiles_not_stamped(const std::string& path, std::string_view stamp) {
                                     std::string(stamp) + "'");
 }
 
-// The other game's results.
-ResultsGame other_game(ResultsGame game) {
-    return game == ResultsGame::StageTour ? ResultsGame::CloneHero : ResultsGame::StageTour;
-}
-
 // How many records in the file at `path` are filed under a profile row
 // stamped `stamp`.
 int64_t records_stamped(const std::string& path, std::string_view stamp) {
@@ -70,6 +65,16 @@ constexpr uint32_t kSomeChartVersion = 3;
 const std::string kBuildBefore = "1000";
 const std::string kBuildAfter = "1001";
 
+// A Stage Tour install's results.
+StoreResults some_install() {
+    return StoreResults::stage_tour_install(kSomePackageVersion, kSomeChartVersion, kBuildBefore);
+}
+
+// The other game's results.
+StoreResults other_game(const StoreResults& results) {
+    return results.game() == ResultsGame::StageTour ? StoreResults() : some_install();
+}
+
 }  // namespace
 
 TEST_CASE("stage tour: a store writes its own game's results stamp and reads the other "
@@ -78,7 +83,7 @@ TEST_CASE("stage tour: a store writes its own game's results stamp and reads the
     REQUIRE_FALSE(kStageTourResultsStamp.is_current(kResultsStamp.written));
     REQUIRE_FALSE(kResultsStamp.is_current(kStageTourResultsStamp.written));
 
-    for (ResultsGame game : {ResultsGame::CloneHero, ResultsGame::StageTour}) {
+    for (const StoreResults& game : {StoreResults(), some_install()}) {
         const std::string own(written_results_stamp(game));
         const std::string other(written_results_stamp(other_game(game)));
         INFO("store for ", own);
@@ -193,14 +198,14 @@ TEST_CASE("stage tour: a Clone Hero store's stamps are Clone Hero's results stam
           "by installs") {
     // What a Clone Hero store writes and accepts is kResultsStamp's, the same
     // whether the store names the game or names nothing.
-    for (const StoreResults& results : {StoreResults(), StoreResults(ResultsGame::CloneHero)}) {
-        CHECK(written_results_stamp(results) == std::string(kResultsStamp.written));
-        CHECK(current_record_version(results) == std::string(kResultsStamp.written));
-        const std::vector<std::string> accepted = accepted_results_stamps(results);
-        REQUIRE(accepted.size() == kResultsStamp.accepted.size());
-        for (size_t i = 0; i < accepted.size(); ++i)
-            CHECK(accepted[i] == std::string(kResultsStamp.accepted[i]));
-    }
+    const StoreResults results;
+    CHECK(results.game() == ResultsGame::CloneHero);
+    CHECK(written_results_stamp(results) == std::string(kResultsStamp.written));
+    CHECK(current_record_version(results) == std::string(kResultsStamp.written));
+    const std::vector<std::string> accepted = accepted_results_stamps(results);
+    REQUIRE(accepted.size() == kResultsStamp.accepted.size());
+    for (size_t i = 0; i < accepted.size(); ++i)
+        CHECK(accepted[i] == std::string(kResultsStamp.accepted[i]));
     CHECK(current_record_version() == std::string(kResultsStamp.written));
 
     // A Stage Tour install's row is Stale in a Clone Hero store, and a save
@@ -222,21 +227,29 @@ TEST_CASE("stage tour: a Clone Hero store's stamps are Clone Hero's results stam
     remove_db_files(path);
 }
 
-TEST_CASE("stage tour: the app's store opener takes the game from the open mode") {
+TEST_CASE("stage tour: the app's store opener takes the game from the open mode, and Stage Tour's "
+          "needs its install's build id") {
     // Keeps the mode open now and puts it back after the loop changes it.
     const ScopedGameMode restore(app::game_mode());
     for (app::GameMode mode : {app::GameMode::CloneHero, app::GameMode::StageTour}) {
         app::set_game_mode(mode);
-        const ResultsGame game = app::results_game();
-        CHECK(game == (mode == app::GameMode::StageTour ? ResultsGame::StageTour
-                                                        : ResultsGame::CloneHero));
-        const auto store = app::open_store(":memory:");
+        const bool stage = mode == app::GameMode::StageTour;
+        const StoreResults game = app::store_results(mode, kBuildBefore);
+        CHECK(game.game() == (stage ? ResultsGame::StageTour : ResultsGame::CloneHero));
+        const auto store =
+            app::open_store(":memory:", core::default_stamp(), kBuildBefore);
         store->save_under_build_for_test(prepare_record("own", at4(), fixture().record),
-                                         std::string(written_results_stamp(game)));
+                                         written_results_stamp(game));
         CHECK(store->lookup_one("own", at4()).status == RecordStatus::Ready);
-        store->save_under_build_for_test(
-            prepare_record("other", at4(), fixture().record),
-            std::string(written_results_stamp(other_game(game))));
+        store->save_under_build_for_test(prepare_record("other", at4(), fixture().record),
+                                         written_results_stamp(other_game(game)));
         CHECK(store->lookup_one("other", at4()).status == RecordStatus::Stale);
     }
+    // Clone Hero's store takes no build id; a Stage Tour store with none is
+    // refused, so no Stage Tour store holds the bare Stage Tour stamp.
+    app::set_game_mode(app::GameMode::CloneHero);
+    CHECK_NOTHROW(app::open_store(":memory:"));
+    app::set_game_mode(app::GameMode::StageTour);
+    CHECK_THROWS_AS(app::open_store(":memory:"), std::invalid_argument);
+    CHECK_THROWS_AS(app::store_results(app::GameMode::StageTour), std::invalid_argument);
 }

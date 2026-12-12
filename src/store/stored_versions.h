@@ -71,17 +71,18 @@ inline constexpr StampRule<std::string_view, 1> kStageTourResultsStamp{"3.5.2+st
 // stamps above its rows are written with and read against.
 enum class ResultsGame { CloneHero, StageTour };
 
-// The results a store holds: whose (ResultsGame), and for Stage Tour, the
-// install they were computed from. A store is told when it opens
-// (RecordStore's constructors); Clone Hero's is the default. The install's
-// numbers are added after every stamp of kStageTourResultsStamp, the written
-// one and each accepted one, so a game update makes every row stamped before
-// it read Stale, and a bump of kStageTourResultsStamp still works as it says.
+// The results a store holds: Clone Hero's (the default), or Stage Tour's for
+// one install. A store is told when it opens (RecordStore's constructors). A
+// Stage Tour store is made only by stage_tour_install: its rows must say which
+// install they were computed from, so there is no way to name Stage Tour
+// without one. The install's numbers are added after every stamp of
+// kStageTourResultsStamp, the written one and each accepted one, so a game
+// update makes every row stamped before it read Stale, and a bump of
+// kStageTourResultsStamp still works as it says.
 class StoreResults {
 public:
-    // `game`'s results, with no install named: that game's StampRule as it
-    // stands. Implicit, so every opener that names only a game keeps working.
-    StoreResults(ResultsGame game = ResultsGame::CloneHero) : game_(game) {}
+    // Clone Hero's results: kResultsStamp as it stands.
+    StoreResults() = default;
 
     // Stage Tour's results for one install: the game's package version, its
     // compiled chart version and Steam's build id for the install. A game
@@ -94,7 +95,8 @@ public:
                                            std::string_view steam_build_id) {
         if (steam_build_id.empty())
             throw std::invalid_argument("A Stage Tour store needs the install's Steam build id.");
-        StoreResults out(ResultsGame::StageTour);
+        StoreResults out;
+        out.game_ = ResultsGame::StageTour;
         out.install_ = " package " + std::to_string(package_version) + " chart " +
                        std::to_string(chart_version) + " build " + std::string(steam_build_id);
         return out;
@@ -120,9 +122,8 @@ private:
         return out;
     }
 
-    ResultsGame game_;
-    // The install's part of every stamp; empty for a store with no install
-    // named, and always for Clone Hero, which stage_tour_install never makes.
+    ResultsGame game_ = ResultsGame::CloneHero;
+    // The install's part of every stamp; empty for Clone Hero's.
     std::string install_;
 };
 

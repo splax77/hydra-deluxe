@@ -189,7 +189,7 @@ struct Profile {
 // the app version). For
 // the store and its own tests only -- production callers must not compare
 // version stamps themselves; ask a lookup for its RecordStatus instead.
-std::string current_record_version(const StoreResults& results = ResultsGame::CloneHero);
+std::string current_record_version(const StoreResults& results = {});
 
 // The rules fingerprint a profile row must carry, as its rules_fp column holds
 // it, to be Ready under `stamp`. For the store, its tests, and hydra_bench's
@@ -688,13 +688,13 @@ public:
     // file whole, and DatabaseOpen for any other failed open.
     RecordStore(const std::string& dbpath, OldFilePolicy old_files,
                 core::RulesStamp rules_fingerprint, OpenProgressFn progress = {},
-                StoreResults results = ResultsGame::CloneHero);
+                StoreResults results = {});
     // The tests' open, which never renames a file: Refuse. Shipped code names
     // its policy with the constructor above.
     explicit RecordStore(const std::string& dbpath,
                          core::RulesStamp rules_fingerprint = core::default_stamp(),
                          OpenProgressFn progress = {},
-                         StoreResults results = ResultsGame::CloneHero);
+                         StoreResults results = {});
     ~RecordStore();
 
     RecordStore(const RecordStore&) = delete;

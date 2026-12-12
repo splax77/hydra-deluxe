@@ -218,7 +218,8 @@ TEST_CASE("stagetour library: the Stage Tour database files the entries under th
     const std::string dir = testtemp::temp_dir("stagetour_library");
     {
         store::RecordStore db(dir + "/hydra_stagetour.db", hydra::core::default_stamp(), {},
-                              store::ResultsGame::StageTour);
+                              store::StoreResults::stage_tour_install(st::kPackageVersion, st::kChartVersion,
+                                                                           "27266962"));
         CHECK_FALSE(app::save_scan_as_library(db, scan.entries).has_value());
         const std::vector<store::ChartLibraryEntry> listed = db.list_chart_library(0, -1);  // -1 = no limit
         REQUIRE(listed.size() == scan.entries.size());

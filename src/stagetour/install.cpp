@@ -178,11 +178,13 @@ InstallSearch install_from_manifest(const std::string& library, const std::strin
         (app != nullptr && app->block) ? find_entry(app->children, "installdir") : nullptr;
     if (installdir == nullptr || installdir->block || installdir->value.empty())
         return not_found(manifest + " names no install folder.");
+    const KvEntry* build = find_entry(app->children, "buildid");
+    if (build == nullptr || build->block || build->value.empty())
+        return not_found(manifest + " names no build id.");
     InstallSearch out;
     out.folder =
         join_folder(join_folder(join_folder(library, "steamapps"), "common"), installdir->value);
-    if (const KvEntry* build = find_entry(app->children, "buildid"); build != nullptr && !build->block)
-        out.build_id = build->value;
+    out.build_id = build->value;
     return out;
 }
 
