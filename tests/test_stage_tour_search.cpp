@@ -1,7 +1,7 @@
 // The search under Stage Tour's rules (kStageTourRules, core/game_rules.h),
 // on charts the tests write: the fill deadline Stage Tour does not have, the
-// all-0 pass its caller turns off, and Safe paths judged by the game's own
-// hit window. Each chart is read as Clone
+// all-0 pass, and Safe paths judged by the game's own hit window. Each chart
+// is read as Clone
 // Hero's and then handed Stage Tour's table, on the song and every chord
 // (under_stage_tour), so the one thing that differs between the two runs is
 // the game.
@@ -84,34 +84,43 @@ TEST_CASE("Stage Tour: a fill Clone Hero's deadline refuses still activates") {
     CHECK(test::act_ticks(st.best_path()) == std::vector<int64_t>{kEfFillA});
 }
 
-// The all-0 pass is analyze_chart's to run (SearchSettings::allzero_pass),
-// and Stage Tour's caller turns it off. Star Power comes ready twice the
-// early-fill window before fill A's deadline, so A is a plain fill, and
-// passing it over for the richer fill C is a skip: the best path is not
-// all-0, and with the pass on the record holds a separate all-0 answer.
-// With the pass off the record holds none, and the main list is unchanged.
-TEST_CASE("all-0 pass off: analyze_chart returns no all-0 path and the same main list") {
-    SearchSettings on;
-    REQUIRE(on.allzero_pass);
-    const int64_t ready = ef_tick_at(fill_a_deadline_ms() - 2.0 * on.early_fill_window_ms);
-    const Song song = early_fill_song(ready, /*second_fill=*/true);
+// analyze_chart runs the all-0 pass for Stage Tour as it does for Clone Hero.
+// Star Power comes ready before fill A, and passing A over for the richer
+// fill C is a skip, so the best path is not all-0 and the pass files its own
+// answer on the record. Stage Tour has no early fill, so the all-0 rule
+// (allzero_activation) lets no passed-over fill through: every activation on
+// every all-0 path passed over none, as the engine recorded it
+// (Activation::skips), and the best path, which skipped A, is not among them.
+TEST_CASE("Stage Tour: analyze_chart files all-0 paths, and none of their activations passed a fill over") {
+    const SearchSettings settings{};
+    const int64_t ready = ef_tick_at(fill_a_deadline_ms() - 2.0 * settings.early_fill_window_ms);
+    const Song song = under_stage_tour(early_fill_song(ready, /*second_fill=*/true));
 
-    const HydraRecord with_pass = analyze_chart(song, on);
-    REQUIRE_FALSE(with_pass.paths.empty());
-    CAPTURE(with_pass.best_path().pathstring());
-    // Without an all-0 answer from the pass, the case checks nothing.
-    REQUIRE_FALSE(with_pass.allzero_paths.empty());
+    const HydraRecord record = analyze_chart(song, settings);
+    REQUIRE_FALSE(record.paths.empty());
+    const Path& best = record.best_path();
+    CAPTURE(best.pathstring());
+    // The best path must pass a fill over, or the pass has nothing of its own
+    // to file (best_path_is_allzero) and the case checks nothing.
+    bool best_passed_a_fill = false;
+    for (const Activation& act : best.walk_activations())
+        if (act.skips() > 0) best_passed_a_fill = true;
+    REQUIRE(best_passed_a_fill);
+    CHECK_FALSE(best.is_allzero());
 
-    SearchSettings off = on;
-    off.allzero_pass = false;
-    const HydraRecord without = analyze_chart(song, off);
-    CHECK(without.allzero_paths.empty());
-    CHECK(best_allzero_paths(without).empty());
-
-    std::vector<std::string> main_on, main_off;
-    for (const Path* p : with_pass.all_paths()) main_on.push_back(path_identity(*p));
-    for (const Path* p : without.all_paths()) main_off.push_back(path_identity(*p));
-    CHECK(main_on == main_off);
+    // The pass ran, and its answer is the one the Paths tab reads.
+    CHECK_FALSE(record.allzero_paths.empty());
+    const std::vector<const Path*> allzero = best_allzero_paths(record);
+    REQUIRE_FALSE(allzero.empty());
+    for (const Path* p : allzero) {
+        CAPTURE(p->pathstring());
+        CHECK(p->is_allzero());
+        CHECK(path_identity(*p) != path_identity(best));
+        for (const Activation& act : p->walk_activations()) {
+            REQUIRE(&act.chord.game_rules() == &kStageTourRules);
+            CHECK(act.skips() == 0);
+        }
+    }
 }
 
 // The search reads the early fill from the song's game and an activation's
