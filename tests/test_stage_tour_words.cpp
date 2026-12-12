@@ -194,8 +194,19 @@ TEST_CASE("stage tour words: Search tips lose only the folder row in Stage Tour"
 }
 
 TEST_CASE("stage tour words: the hover hints keep Clone Hero's text and name Stage Tour's meter") {
-    CHECK(app::transfer_scale_hint(GameMode::CloneHero) == app::kTransferScaleHint);
-    CHECK(app::overfill_hint(GameMode::CloneHero) == app::kOverfillHint);
+    // Clone Hero's two hints, typed out word for word, so a Stage Tour change
+    // cannot move them.
+    CHECK(app::transfer_scale_hint(GameMode::CloneHero) ==
+          "Star Power length is counted in measures, not milliseconds. Where measures at the SP end "
+          "last a different time than at the activation, only part of your activation timing carries "
+          "to the SP end. Hitting the activation 50 ms late might move the SP end only 25 ms. Early "
+          "and late hits can scale differently when the activation or the SP end sits right on a "
+          "tempo or time signature change.");
+    CHECK(app::overfill_hint(GameMode::CloneHero) ==
+          "A phrase collected during Star Power would have pushed the meter past the SP cap, so the "
+          "cap cut the SP end short. The note that filled the meter now moves the SP end, instead of "
+          "the activation. The ms figures are still measured at the SP end. Only the note whose "
+          "timing moves them changes.");
     for (const std::string& hint :
          {app::transfer_scale_hint(GameMode::StageTour), app::overfill_hint(GameMode::StageTour)}) {
         INFO(hint);

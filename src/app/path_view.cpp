@@ -222,19 +222,6 @@ std::string multsqueeze_summary(const std::vector<MultSqueezeView>& squeezes) {
     return squeezes.size() == 1 ? sum : std::to_string(squeezes.size()) + kFactSeparator + sum;
 }
 
-const char* const kTransferScaleHint =
-    "Star Power length is counted in measures, not milliseconds. Where measures at the SP end "
-    "last a different time than at the activation, only part of your activation timing carries "
-    "to the SP end. Hitting the activation 50 ms late might move the SP end only 25 ms. Early "
-    "and late hits can scale differently when the activation or the SP end sits right on a "
-    "tempo or time signature change.";
-
-const char* const kOverfillHint =
-    "A phrase collected during Star Power would have pushed the meter past the SP cap, so the "
-    "cap cut the SP end short. The note that filled the meter now moves the SP end, instead of "
-    "the activation. The ms figures are still measured at the SP end. Only the note whose "
-    "timing moves them changes.";
-
 // Both games count the meter in measures (docs/stage-tour/README.md, section
 // 1), so one sentence serves both, in each game's names.
 std::string transfer_scale_hint(GameMode game) {
@@ -563,14 +550,15 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
         view.acts.push_back(std::move(av));
     }
 
-    // The line beside the heading: how many, and what is left. Stage Tour's
-    // then gives the chart's fills and phrases, as its approved mockup does.
+    // The line beside the heading: how many, and what is left. Where the
+    // game's table says so (GameRules::activations_chart_counts), it then
+    // gives the chart's fills and phrases.
     if (!view.acts.empty()) {
         const std::string left = path.leftover_sp() == 0
                                      ? std::string("no SP left over")
                                      : bars_text(path.leftover_sp()) + " of SP left over";
         view.summary = std::to_string(view.acts.size()) + kFactSeparator + left;
-        if (chart && game == GameMode::StageTour)
+        if (chart && rules_of_game.activations_chart_counts)
             view.summary += kFactSeparator + chart_counts_text(*chart, game);
     }
     if (timing && song_length_ms && has_song_length(*song_length_ms)) {
@@ -621,14 +609,6 @@ std::vector<std::string> build_score_breakdown(const Path& path, GameMode game) 
         lines.push_back(std::move(line));
     }
     return lines;
-}
-
-std::string stage_tour_base_score_line(const Path& path, const ChartReading& reading) {
-    // "\xC3\x97" is the multiplication sign, U+00D7, in UTF-8.
-    return "Base score: " + group_thousands(path.chart_base_score()) + " (" +
-           counted(path.notecount, "lane", "lanes") + " \xC3\x97 " +
-           std::to_string(kNoteBasePoints) + ", " + drums_name(reading.prodrums) + " " +
-           difficulty_name(reading.difficulty) + ")";
 }
 
 PathListView build_path_list(const HydraRecord& record) {

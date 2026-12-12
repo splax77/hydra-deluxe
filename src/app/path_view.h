@@ -249,15 +249,17 @@ struct ChartCounts {
 // The one place a song's counts are read into a ChartCounts.
 ChartCounts chart_counts(const Song& song);
 
-// What Stage Tour's Activations line says about the chart, in `game`'s
-// meter name (power_name): "11 fills, 13 Stage Power phrases in the chart",
-// each noun singular for a count of 1 (counted).
+// What the Activations line says about the chart, where the game's table
+// asks for it (GameRules::activations_chart_counts), in `game`'s meter name
+// (power_name): "11 fills, 13 Stage Power phrases in the chart", each noun
+// singular for a count of 1 (counted).
 std::string chart_counts_text(const ChartCounts& counts, GameMode game);
 
 struct ActivationsView {
     std::vector<ActivationRowView> acts;
-    // Beside the "Activations" heading: "3 · no SP left over". In Stage Tour,
-    // then chart_counts_text when the chart's counts are given:
+    // Beside the "Activations" heading: "3 · no SP left over". Where the
+    // game's table says so (GameRules::activations_chart_counts), then
+    // chart_counts_text when the chart's counts are given:
     // "3 · no SP left over · 11 fills, 13 Stage Power phrases in the chart".
     // Empty when the path has no activations.
     std::string summary;
@@ -283,8 +285,8 @@ struct ActivationsView {
 // `game` is the mode the record was analyzed in; its table (game_rules) says
 // whether rows hold an early fill (has_early_fill) and Dynamic Hit Window rows
 // (has_per_note_window), and its names word the rows.
-// `chart` is the analysed chart's counts; Stage Tour's summary prints them,
-// Clone Hero's does not read them.
+// `chart` is the analysed chart's counts; the summary prints them only where
+// `game`'s table says so (GameRules::activations_chart_counts).
 ActivationsView build_activations(const Path& path, const HydraRecord& record,
                                   const SongTiming* timing, const ChordTimes& chords,
                                   std::optional<double> backend_limit_ms = std::nullopt,
@@ -341,16 +343,9 @@ std::vector<InkRun> sentence_runs(const TextLine& sentence, bool effective_figur
 // none.
 std::vector<InkRun> scale_lines(const ActivationRowView& row, bool effective_figures);
 
-// The hover hint shown next to a scale warning, in Clone Hero's words.
-extern const char* const kTransferScaleHint;
-
-// The hover hint shown next to an overfill (cap-clamped) warning, in Clone
-// Hero's words.
-extern const char* const kOverfillHint;
-
 // The two hover hints in `game`'s words, one sentence each for both games,
-// naming the meter by power_name and power_short. Under Clone Hero's names
-// they read as the constants above.
+// naming the meter by power_name and power_short: the one shown next to a
+// scale warning, and the one shown next to an overfill (cap-clamped) warning.
 // build_activations copies them onto each row (ActivationRowView::scale_hint,
 // overfill_hint).
 std::string transfer_scale_hint(GameMode game);
@@ -367,16 +362,6 @@ std::string overfill_hint(GameMode game);
 // total.
 std::vector<std::string> build_score_breakdown(const Path& path,
                                                GameMode game = GameMode::CloneHero);
-
-// ---- Stage Tour's base score line --------------------------------------------
-
-// The Stars tab's base score line in Stage Tour, in its approved mockup's
-// words: "Base score: 63,150 (1,263 lanes × 50, Pro Drums Expert)". The base
-// score is Path::chart_base_score, the lanes Path::notecount, the price
-// kNoteBasePoints (Stage Tour pays every lane that: kStageTourRules in
-// core/game_rules.cpp), the instrument drums_name and the difficulty
-// difficulty_name, both of `reading`, the reading the record was analysed with.
-std::string stage_tour_base_score_line(const Path& path, const ChartReading& reading);
 
 // ---- path list -------------------------------------------------------------
 
