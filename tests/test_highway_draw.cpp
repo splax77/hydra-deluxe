@@ -969,14 +969,13 @@ TEST_CASE("build_highway_draws: the flam hook is reached for a flam gem and for 
         stchart::song_file(c), reading, core::default_rules(), kTestFillRule);
     REQUIRE(chart.flam_chords == std::vector<size_t>{1});
 
-    const TrackState flams =
-        build_track_state(build_preview_base(chart.song, std::nullopt, chart.flam_chords),
-                          TrackStateOptions{true});
+    const PreviewScene flam_scene = build_preview_base(chart.song, std::nullopt, chart.flam_chords);
+    const TrackState flams = build_track_state(flam_scene, TrackStateOptions{true});
     const TrackState plain = build_track_state(build_preview_base(chart.song), TrackStateOptions{true});
     const PreviewConfig cfg = shipped_preview_config();
     // Free inputs: the playhead 100 ms before the first note, and a speed
     // that puts the far end past the last one.
-    const double last_s = chart.song.sequence.back().timecode.ms() / 1000.0;
+    const double last_s = last_note_ms(flam_scene) / 1000.0;
     const double now = -0.1;
     const double speed = std::max(1.0, 2.0 * (last_s - now) / cfg.track.secs_future);
 
