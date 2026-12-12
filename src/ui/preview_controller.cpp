@@ -286,7 +286,16 @@ void PreviewController::close() {
     error_.clear();
     error_detail_.clear();
     audio_warning_.clear();
+    skipped_stems_.clear();
+    stopped_stems_.reset();
+    stem_labels_.clear();
+    song_audio_error_.clear();
     chart_changed_ = false;
+}
+
+std::vector<std::string> PreviewController::stopped_stem_labels() const {
+    if (!stopped_stems_) return {};
+    return audio::stopped_stem_labels(*stopped_stems_, stem_labels_);
 }
 
 void PreviewController::poll() {
@@ -346,6 +355,12 @@ void PreviewController::poll() {
         song_ = std::make_shared<const Song>(std::move(result.song));
         flam_chords_ = std::move(result.flam_chords);
         chart_changed_ = result.chart_changed;
+        // The song's sound failures: a warning shape, never error_, because
+        // the chart still plays (the panel names each under the highway).
+        skipped_stems_ = std::move(result.skipped_stems);
+        stopped_stems_ = std::move(result.stopped_stems);
+        stem_labels_ = std::move(result.stem_labels);
+        song_audio_error_ = std::move(result.song_audio_error);
         show_scene(std::move(result.scene), std::move(result.track_state), result.track_opts,
                    job_path_key_);
         first_load_done_ = true;

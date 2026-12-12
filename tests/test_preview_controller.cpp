@@ -38,7 +38,11 @@
 #include "corpus_util.h"
 #include "parse/song.h"
 #include "render/track_state.h"
+#include "scoped_game_mode.h"
 #include "scratch_paths.h"  // ScopedPathOverrides
+#include "stagetour/song_file.h"  // SongSource
+#include "stagetour_chart_bytes.h"  // stchart::Chart, song_file
+#include "stagetour_install.h"      // stinstall::write_install
 #include "store/record_store.h"
 #include "store_file_fixtures.h"  // StoreFile
 #include "temp_util.h"
@@ -1533,4 +1537,120 @@ TEST_CASE("a first load whose audio device fails sets the warning and holds none
         CHECK(pc.has_audio_warning());
         CHECK_FALSE(pc.has_audio_device());
     }
+}
+
+namespace {
+
+// A chart folder of expert_and_hard_chart_with_audio's (its song.ogg is the
+// 5 s test sine) with `stem` written beside it as `file_name`, the stem's
+// label being the file's name without its extension. Returns the chart file.
+std::string chart_with_extra_stem(const std::string& tag, const std::string& file_name,
+                                  const std::vector<uint8_t>& stem) {
+    const std::string notes = expert_and_hard_chart_with_audio(tag);
+    testtemp::write_bytes(hydra::join_folder(hydra::parent_folder(notes), file_name), stem);
+    return notes;
+}
+
+}  // namespace
+
+// A stem that will not open is skipped, and the Preview keeps its record: the
+// stem's label and the opener's own reason. The rest of the song still plays,
+// and nothing is a fatal error or a device warning. A close forgets it.
+TEST_CASE("a stem that will not open is named as skipped, and the rest of the song still plays") {
+    const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
+    PreviewController pc(nullptr, nullptr);
+    DeviceSpy spy;
+    pc.set_audio_device_factory(headless_device_factory(spy));
+    const std::vector<uint8_t> junk = {'n', 'o', 't', ' ', 'a', 'u', 'd', 'i', 'o'};
+    pc.open(entry_for(chart_with_extra_stem("prevctl_skipped_stem", "drums.ogg", junk)),
+            {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
+    settle(pc);
+    REQUIRE_FALSE(pc.has_error());
+    CHECK(pc.has_audio());
+    CHECK_FALSE(pc.has_audio_warning());
+    REQUIRE(pc.skipped_stems().size() == 1);
+    CHECK(pc.skipped_stems()[0].label == "drums");
+    // The reason is the opener's own refusal of those bytes, as its one plain
+    // line.
+    std::string refusal;
+    try {
+        hydra::audio::open_stem_reader(hydra::audio::StemBytes{junk, nullptr});
+    } catch (const std::exception& e) {
+        refusal = hydra::app::plain_error_line(e);
+    }
+    REQUIRE_FALSE(refusal.empty());
+    CHECK(pc.skipped_stems()[0].error == refusal);
+    CHECK(pc.stopped_stem_labels().empty());
+    CHECK(pc.song_audio_error().empty());
+
+    pc.close();
+    CHECK(pc.skipped_stems().empty());
+}
+
+// A stem that opens but is damaged part-way plays up to the damage, then goes
+// silent while the rest plays on. The Preview names it once the song has
+// played past the damage, not before.
+TEST_CASE("a stem that stops early is named once the song plays past its damage") {
+    const AudioSwitchRestore headless{hydra::audio::set_headless, hydra::audio::set_headless(true)};
+    PreviewController pc(nullptr, nullptr);
+    DeviceSpy spy;
+    pc.set_audio_device_factory(headless_device_factory(spy));
+    pc.open(entry_for(chart_with_extra_stem("prevctl_stopped_stem", "drums.flac", testaudio::flac_cut_short())),
+            {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
+    settle(pc);
+    REQUIRE_FALSE(pc.has_error());
+    REQUIRE(pc.has_audio());
+    REQUIRE(pc.has_audio_device());
+    CHECK(pc.skipped_stems().empty());
+    // Nothing has played yet, so nothing has stopped.
+    CHECK(pc.stopped_stem_labels().empty());
+
+    // Played to its end through the transport, pulled the way the device's
+    // audio thread pulls it.
+    pc.play();
+    REQUIRE(drain(spy) > 0);
+    CHECK(pc.stopped_stem_labels() == std::vector<std::string>{"drums"});
+    CHECK(pc.skipped_stems().empty());
+    CHECK(pc.song_audio_error().empty());
+    CHECK_FALSE(pc.has_error());
+
+    pc.close();
+    CHECK(pc.stopped_stem_labels().empty());
+}
+
+// A Stage Tour song whose audio blob is no sound bank still previews: the
+// chart loads and draws with no audio, the Preview keeps the audio half's
+// reason as the whole song's sound failure, and nothing is a fatal error.
+TEST_CASE("a Stage Tour song whose audio is not a sound bank names the whole song's sound, with no fatal error") {
+    namespace st = hydra::stagetour;
+    const std::string folder = testtemp::temp_dir("prevctl_stagetour_unread");
+    stchart::Chart chart;
+    for (int beat = 0; beat < 16; ++beat)
+        chart.notes[3].push_back({beat * stchart::kUsPerQuarter, stchart::kSnare});
+    // The install's audio blob holds the song file, which is no sound bank.
+    stinstall::write_install(folder, stchart::song_file(chart));
+    // The reason the Preview must show: the audio half's own, on the same
+    // install.
+    std::string reason;
+    {
+        st::SongSource source(folder, st::SongSource::Decrypt::PassThrough);
+        reason = hydra::app::resolve_stagetour_preview_stems(source, "song_a").error;
+    }
+    REQUIRE_FALSE(reason.empty());
+
+    const ScopedGameMode mode(hydra::app::GameMode::StageTour);
+    PreviewController pc(nullptr, nullptr);
+    pc.set_stage_tour_finder(
+        [folder] { return hydra::ui::StageTourPlace{folder, st::SongSource::Decrypt::PassThrough}; });
+    ChartLibraryEntry entry;  // the scan's entry: the song id as its md5
+    entry.md5 = "song_a";
+    pc.open(entry, {Difficulty::Expert, true, false}, kTestFillRule, nullptr, "", 4);
+    settle(pc);
+    REQUIRE_FALSE(pc.has_error());
+    CHECK_FALSE(pc.has_audio());
+    CHECK_FALSE(pc.scene().notes.empty());
+    CHECK(pc.song_audio_error() == reason);
+    CHECK(pc.skipped_stems().empty());
+    CHECK(pc.stopped_stem_labels().empty());
+    CHECK_FALSE(pc.has_audio_warning());
 }

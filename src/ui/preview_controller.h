@@ -26,6 +26,8 @@
 
 #include "app/config.h"  // GameMode
 #include "app/preview_view.h"
+#include "audio/song_audio.h"   // SkippedStem
+#include "audio/stream_mix.h"   // StemsStopped
 #include "core/model.h"  // Path
 #include "parse/chart_reading.h"
 #include "parse/song.h"
@@ -200,6 +202,23 @@ public:
     // A device failure's warning goes when poll()'s retry opens a device.
     bool has_audio_warning() const { return !audio_warning_.empty(); }
     const std::string& audio_warning() const { return audio_warning_; }
+
+    // The song's own sound failures, which the panel names under the
+    // highway. None of them is an error: the chart still loads, draws and
+    // plays, with the rest of its sound. They belong to the song, so a new
+    // load and close() clear them; a notes reload keeps the same audio and
+    // keeps them. A device failure is audio_warning's, not these.
+    //
+    // The stems the song plays without, each with its label and its reason
+    // (audio::SkippedStem, from the load's audio::open_labelled_stems).
+    const std::vector<hydra::audio::SkippedStem>& skipped_stems() const { return skipped_stems_; }
+    // The labels of the stems that have stopped early so far while the song
+    // played (audio::stopped_stem_labels over the mix's own record), read
+    // fresh on each call, since the audio thread sets them as it plays.
+    std::vector<std::string> stopped_stem_labels() const;
+    // Why a Stage Tour song's sound bank gave no tracks at all, as its one
+    // plain line (app::StageTourPreviewAudio::error). Empty otherwise.
+    const std::string& song_audio_error() const { return song_audio_error_; }
 
     // Whether an output device is held. open_audio_device is the one place a
     // device is opened. False after a device failure, until a retry opens one.
@@ -511,6 +530,12 @@ private:
     std::string error_;
     std::string error_detail_;
     std::string audio_warning_;
+    // The first load's sound failures (PreviewLoadJob::Result's fields of
+    // these names); see skipped_stems() and the two after it.
+    std::vector<hydra::audio::SkippedStem> skipped_stems_;
+    std::shared_ptr<const hydra::audio::StemsStopped> stopped_stems_;
+    std::vector<std::string> stem_labels_;
+    std::string song_audio_error_;
     AudioDeviceFactory device_factory_;
 };
 

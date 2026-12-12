@@ -24,7 +24,8 @@ namespace hydra::stagetour {
 
 // The files Hydra reads from an install folder: the song package, the folder
 // that holds the two key-asset files, the game's own decryptor DLL, and the
-// game's own FMOD DLL, which decodes the audio. docs/stage-tour/README.md,
+// game's own FMOD DLL, which only hydra_stcheck's sound check decodes through
+// (tools/stcheck.cpp); the Preview never loads it. docs/stage-tour/README.md,
 // "How Hydra will get the songs" and "The audio", names them.
 struct InstallFiles {
     std::string package;        // songs.pac

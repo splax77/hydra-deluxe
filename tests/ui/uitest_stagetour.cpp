@@ -22,6 +22,7 @@
 #include "app/display_format.h"     // kAverageMultiplierLabel
 #include "app/launch.h"             // the sibling seams, path_builder_args, kPathBuilderExe
 #include "app/path_view.h"          // chart_counts_text, PathButtonView, kBestAllZeroLabel
+#include "app/preview_source.h"     // resolve_stagetour_preview_stems
 #include "app/preview_view.h"       // PreviewScore, PreviewScoreBox
 #include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test
 #include "core/model.h"             // group_thousands, counted
@@ -37,6 +38,7 @@
 #include "ui/library_model.h"       // LibraryRow, library_cell_text, kColumnAlbum
 #include "ui/library_parts.h"       // kSafePathsName
 #include "ui/preview_controller.h"
+#include "ui/preview_panel.h"       // kSongAudioUnreadLine
 
 namespace uitest {
 
@@ -268,6 +270,29 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     hydra::ui::PreviewController& pc = *h.app->preview;
     IM_CHECK(!pc.has_error());
     IM_CHECK(!pc.scene().notes.empty());
+    // The made-up install stores the song file as its audio blob, which is no
+    // sound bank, so the whole song's sound failed and the Preview says so
+    // under the highway, with the chart still drawn and no fatal error. The
+    // line is the panel's constant; the reason (shown on hover, which this
+    // runner does not read) is the audio half's own on the same install. The
+    // test fails if the line is missing, if song_audio_error differs from the
+    // audio half's reason, or if the highway or the notes are gone. A healthy
+    // Stage Tour song needs a real sound bank, which this install lacks, so
+    // that case is the live check's.
+    {
+        std::string reason;
+        {
+            st::SongSource source(install.folder, st::SongSource::Decrypt::PassThrough);
+            reason = hydra::app::resolve_stagetour_preview_stems(source, song_id).error;
+        }
+        IM_CHECK(!reason.empty());
+        IM_CHECK_STR_EQ(pc.song_audio_error().c_str(), reason.c_str());
+        IM_CHECK(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kSongAudioUnreadLine); }, 5));
+        IM_CHECK(ctx->ItemExists("**/##highway_image"));
+        IM_CHECK(!pc.has_error());
+        IM_CHECK(!pc.has_audio());
+        if (ctx->IsError()) return;
+    }
     // Ready only when the Preview's replay of the path reaches the stored
     // total (PreviewScore).
     IM_CHECK(pc.scene().score.state == hydra::app::PreviewScore::State::Ready);

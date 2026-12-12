@@ -30,6 +30,24 @@ inline constexpr int kStepMs = 10;
 inline constexpr const char* kAudioMutedLine =
     "Hydra couldn't use your audio device; the preview is muted.";
 
+// The lines the panel draws under the highway when part or all of the song's
+// sound failed: one for each track the song plays without
+// (PreviewController::skipped_stems), one for each track that stopped early
+// (stopped_stem_labels), and one when a Stage Tour song's sound bank could
+// not be read at all (song_audio_error). The first two name the track:
+// track_line puts its label where "%s" stands. They live here so a test
+// reads the real sentences.
+inline constexpr const char* kTrackSkippedLine =
+    "Hydra couldn't read the \"%s\" audio track. The rest of the song plays without it.";
+inline constexpr const char* kTrackStoppedLine =
+    "The \"%s\" audio track is damaged and stopped early. The rest of the song keeps playing.";
+inline constexpr const char* kSongAudioUnreadLine =
+    "Hydra couldn't read this song's audio, so the preview is silent.";
+
+// `line` (kTrackSkippedLine or kTrackStoppedLine) with the track's `label`
+// in place of its "%s": the text the panel draws.
+std::string track_line(const char* line, const std::string& label);
+
 // The jump buttons' labels, built from kJumpSeconds: "-5s" and "+5s".
 const std::string& jump_back_label();
 const std::string& jump_forward_label();
