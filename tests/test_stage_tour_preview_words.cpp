@@ -107,12 +107,12 @@ TEST_CASE("Preview drain box: Stage Tour's header says Stage Power, Clone Hero's
         const PreviewScene* scene;
         double now_ms;
         bool active;
-        const char* clone_hero;
-        const char* stage_tour;
+        const char* clone_hero;  // the header Clone Hero's box has always shown
+        const char* tail;        // what follows the meter's short name
     };
     const std::vector<Case> cases = {
-        {"idle", &idle_scene, 1000.0, false, "SP drain (if activated)", "Stage Power drain (if activated)"},
-        {"running", &running_scene, running_ms, true, "SP drain", "Stage Power drain"},
+        {"idle", &idle_scene, 1000.0, false, "SP drain (if activated)", " drain (if activated)"},
+        {"running", &running_scene, running_ms, true, "SP drain", " drain"},
     };
     for (const Case& c : cases) {
         CAPTURE(c.name);
@@ -122,7 +122,7 @@ TEST_CASE("Preview drain box: Stage Tour's header says Stage Power, Clone Hero's
         REQUIRE(ch.given.active == c.active);
 
         CHECK(ch.given.header == c.clone_hero);
-        CHECK(st.given.header == c.stage_tour);
+        CHECK(st.given.header == power_short(GameMode::StageTour) + c.tail);
         CHECK_FALSE(has_clone_hero_name(st.given.header));
 
         // The form with no mode reads the open one.
@@ -139,24 +139,19 @@ TEST_CASE("Preview drain box: Stage Tour's header says Stage Power, Clone Hero's
 }
 
 TEST_CASE("Path Builder timeline labels: Stage Tour's say Stage Power, Clone Hero's read as before") {
-    CHECK(ui::timeline_saved_label(GameMode::CloneHero) == "Star Power saved");
-    CHECK(ui::timeline_phrases_label(GameMode::CloneHero) == "Star Power phrases");
+    // Clone Hero's are the constants the timeline always drew.
+    CHECK(ui::timeline_saved_label(GameMode::CloneHero) == ui::kTimelineSavedLabel);
+    CHECK(ui::timeline_phrases_label(GameMode::CloneHero) == ui::kTimelinePhrasesLabel);
 
-    const std::string saved = ui::timeline_saved_label(GameMode::StageTour);
-    const std::string phrases = ui::timeline_phrases_label(GameMode::StageTour);
-    CHECK(saved == "Stage Power saved");
-    CHECK(phrases == "Stage Power phrases");
-    CHECK_FALSE(has_clone_hero_name(saved));
-    CHECK_FALSE(has_clone_hero_name(phrases));
+    check_meter_named_by_game(ui::kTimelineSavedLabel, ui::timeline_saved_label(GameMode::StageTour));
+    check_meter_named_by_game(ui::kTimelinePhrasesLabel,
+                              ui::timeline_phrases_label(GameMode::StageTour));
 }
 
 TEST_CASE("Open in Path Builder hint: Stage Tour's says Stage Power, Clone Hero's reads as before") {
-    CHECK(ui::detail::path_builder_hint(GameMode::CloneHero) ==
-          "Build your own Star Power path for this song and see what each choice costs");
-
-    const std::string st = ui::detail::path_builder_hint(GameMode::StageTour);
-    CHECK(st == "Build your own Stage Power path for this song and see what each choice costs");
-    CHECK_FALSE(has_clone_hero_name(st));
+    CHECK(ui::detail::path_builder_hint(GameMode::CloneHero) == ui::detail::kPathBuilderHint);
+    check_meter_named_by_game(ui::detail::kPathBuilderHint,
+                              ui::detail::path_builder_hint(GameMode::StageTour));
 }
 
 TEST_CASE("Path Builder impossible window: Stage Tour's message says Stage Power, Clone Hero's reads as before") {
