@@ -20,12 +20,14 @@
 #include "ui/preview_load_job.h"  // StageTourPlace
 #include "wait_util.h"  // poll_until_idle
 #include "app/song_length.h"
+#include "app/user_messages.h"  // plain_error_line
 #include "core/game_rules.h"  // kStageTourRules
 #include "core/rules.h"
 #include "core/winstr.h"
 #include "load_util.h"  // kTestFillRule
 #include "parse/chart_reading.h"
 #include "parse/stagetour_chart.h"
+#include "stagetour/fsb5_reader.h"  // read_fsb5_streams
 #include "stagetour/key_assets.h"
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"
@@ -109,12 +111,23 @@ TEST_CASE("preview stagetour: with no manifest length a Stage Tour song has no e
     CHECK_FALSE(app::song_length_ms(hydra::store::ChartTimingMeta{}, ps.song).has_value());
 }
 
-TEST_CASE("preview stagetour: audio that cannot be decoded gives no stems, so the song previews silent") {
+TEST_CASE("preview stagetour: audio that is not a sound bank comes back as a whole-song failure with the sound bank reader's refusal") {
     const std::string folder = testtemp::temp_dir("preview_stagetour_install");
     write_install(folder, stchart::song_file(snare_chart(16)));
     st::SongSource source(folder, st::SongSource::Decrypt::PassThrough);
-    // The song's audio blob holds a song file, which is no sound bank.
-    CHECK(app::resolve_stagetour_preview_stems(source, folder, "song_a").empty());
+    // The song's audio blob holds a song file, which is no sound bank. The
+    // reader's own refusal of those bytes, as its one plain line:
+    std::string refusal;
+    try {
+        st::read_fsb5_streams(source.song_audio("song_a"));
+    } catch (const std::runtime_error& e) {
+        refusal = app::plain_error_line(e);
+    }
+    REQUIRE_FALSE(refusal.empty());
+
+    const app::StageTourPreviewAudio audio = app::resolve_stagetour_preview_stems(source, "song_a");
+    CHECK(audio.tracks.empty());
+    CHECK(audio.error == refusal);
     // The same source still reads the song's notes afterwards.
     CHECK_FALSE(source.song_file("song_a").empty());
 }
@@ -137,7 +150,7 @@ size_t checked_flams(const hydra::ui::PreviewController& pc, const st::StageTour
 
 }  // namespace
 
-TEST_CASE("preview stagetour: the Preview loads a Stage Tour song from its install, silent when its audio will not decode, its flams marked") {
+TEST_CASE("preview stagetour: the Preview loads a Stage Tour song from its install, with no tracks when its audio is not a sound bank, its flams marked") {
     const std::string folder = testtemp::temp_dir("preview_stagetour_load");
     const stchart::Chart c = snare_chart(16);
     write_install(folder, stchart::song_file(c));
@@ -152,7 +165,9 @@ TEST_CASE("preview stagetour: the Preview loads a Stage Tour song from its insta
     pc.open(entry, expert(), hydra::kTestFillRule, nullptr, "", 4);
     testwait::poll_until_idle(pc, "the Stage Tour song's Preview to load");
     REQUIRE_FALSE(pc.has_error());
-    // The song's audio blob is no sound bank, so the song plays silent.
+    // The song's audio blob is no sound bank, so no track opens; the chart
+    // still loads, since that is a whole-song failure, not a fatal one
+    // (resolve_stagetour_preview_stems).
     CHECK_FALSE(pc.has_audio());
     CHECK_FALSE(pc.chart_changed());
     REQUIRE_FALSE(pc.scene().notes.empty());

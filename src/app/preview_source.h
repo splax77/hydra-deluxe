@@ -33,6 +33,7 @@
 #include "core/rules.h"
 #include "parse/chart_reading.h"
 #include "parse/song.h"
+#include "stagetour/song_audio.h"  // SongTrack
 
 namespace hydra::stagetour {
 class SongSource;
@@ -176,16 +177,25 @@ inline constexpr double kStageTourAudioOffsetMs = 0.0;
 PreviewSong resolve_stagetour_preview_song(const std::vector<uint8_t>& song_file, const ChartReading& reading,
                                            const core::Rules& rules, FillDeadlineRule fills);
 
-// The audio half for a Stage Tour song: every stem stagetour::decode_song_stems
-// decodes from `source` for the song `song_id`, each as a container stem
-// labelled with the sound bank's stem name and carrying its WAV bytes.
-// `install_folder_utf8` is the folder `source` was opened on. When the audio
-// cannot be decoded, no stems come back, so the song previews without audio,
-// as a chart with no audio does. `source` must not be in use on another
-// thread during the call.
-std::vector<PreviewAudioStem> resolve_stagetour_preview_stems(stagetour::SongSource& source,
-                                                              const std::string& install_folder_utf8,
-                                                              std::string_view song_id);
+// The audio half for a Stage Tour song, as resolve_stagetour_preview_stems
+// gives it. A song's sound can fail two ways, and each is kept for the Preview
+// to name: one track that will not rebuild, or the whole sound bank.
+struct StageTourPreviewAudio {
+    // Every track of the song's sound bank, in the bank's order, each with
+    // its Ogg Vorbis bytes or why it has none (stagetour::SongTrack). A
+    // track's name is its label.
+    std::vector<stagetour::SongTrack> tracks;
+    // Set when the sound bank itself could not be read, as its one plain
+    // line (plain_error_line); `tracks` is then empty. Empty otherwise.
+    std::string error;
+};
+
+// The audio half for a Stage Tour song: the song `song_id`'s sound bank,
+// decrypted through `source` (SongSource::song_audio), and each of its tracks
+// rebuilt by stagetour::song_tracks. When the bank cannot be decrypted or read,
+// or holds no tracks, the result carries that error and no tracks. `source`
+// must not be in use on another thread during the call.
+StageTourPreviewAudio resolve_stagetour_preview_stems(stagetour::SongSource& source, std::string_view song_id);
 
 // ---- pieces, exposed for testing and reuse -------------------------------
 

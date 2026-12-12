@@ -1,40 +1,35 @@
-// A Stage Tour song's stems, ready for the Preview: the song's audio
-// decrypted through the game's AssetLoading.dll (stagetour/decryptor.h), each
-// stream of its sound bank decoded through the game's fmodstudio.dll
-// (stagetour/fmod_decoder.h), and each one wrapped as a WAV file in memory,
-// which Hydra's stem reader (audio/stem_reader.h) already opens.
+// A Stage Tour song's tracks, ready for the Preview: each track of the song's
+// sound bank (SongSource::song_audio decrypts it) rebuilt as an Ogg Vorbis file
+// in memory (stagetour/fsb5_vorbis.h), which Hydra's stem reader
+// (audio/stem_reader.h) opens the way it opens a Clone Hero stem. Nothing here
+// decodes sound, and nothing here loads the game's FMOD.
 
 #ifndef HYDRA_STAGETOUR_SONG_AUDIO_H
 #define HYDRA_STAGETOUR_SONG_AUDIO_H
 
 #include <cstdint>
 #include <string>
-#include <string_view>
 #include <vector>
-
-#include "stagetour/fmod_decoder.h"  // DecodedPcm
-#include "stagetour/song_file.h"     // SongSource, InstallFiles
 
 namespace hydra::stagetour {
 
-// One stem: its stream's name in the sound bank, and the stream as a complete
-// WAV file.
-struct DecodedStem {
-    std::string name;
-    std::vector<uint8_t> wav;
+// One track of a song's sound bank: its name, and either its rebuilt file or
+// the reason it has none.
+struct SongTrack {
+    std::string name;          // the track's name in the sound bank
+    std::vector<uint8_t> ogg;  // the whole Ogg Vorbis file; empty when `error` is set
+    // Why the track could not be rebuilt: fsb5_stream_ogg_vorbis's refusal
+    // text, unchanged. Empty when `ogg` holds the file.
+    std::string error;
 };
 
-// Every stream of the song `song_id`'s audio, in the sound bank's order. The
-// audio is decrypted through `source`, and decoded through the FMOD DLL at
-// files.fmod_dll. Throws std::runtime_error with a plain message when anything
-// fails; an FMOD failure names the call and its result.
-std::vector<DecodedStem> decode_song_stems(SongSource& source, const InstallFiles& files, std::string_view song_id);
-
-// `stream` as a complete WAV file: a RIFF header with one format chunk and one
-// data chunk holding its samples unchanged. 16-bit samples are written as
-// integer PCM, 32-bit ones as IEEE float. Throws std::runtime_error when the
-// samples are too many for a WAV file's 32-bit sizes.
-std::vector<uint8_t> wav_file(const DecodedPcm& stream);
+// Each track of the sound bank `bank`, in the bank's order, each rebuilt by
+// fsb5_stream_ogg_vorbis. A track that cannot be rebuilt does not stop the
+// others: it comes back with its reason and no bytes. Throws
+// std::runtime_error with a plain message when the bank itself cannot be read
+// (read_fsb5_streams' refusal) or holds no tracks, since a Stage Tour song
+// always ships its sound.
+std::vector<SongTrack> song_tracks(const std::vector<uint8_t>& bank);
 
 }  // namespace hydra::stagetour
 
