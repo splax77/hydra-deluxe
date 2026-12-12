@@ -135,20 +135,21 @@ bool settings_at_defaults(const app::Settings& s);
 // is also its window's title.
 inline constexpr const char* kScanModalId = "Scanning charts";
 inline constexpr const char* kFoldersModalId = "Song folders";
-// Stage Tour's scan modal id: its songs come from one install, not from
-// chart folders.
+// The scan modal's id when the songs come from the game's install
+// (GameRules::song_source), not from chart folders.
 inline constexpr const char* kStageTourScanModalId = "Scanning songs";
 // The scan modal's id in `game`, which the opener and the owner both ask.
 // They agree because the mode cannot change while the modal is open: the
 // modal blocks the mode switch, and nothing else switches the mode while a
 // scan holds the store.
 inline const char* scan_modal_id(app::GameMode game) {
-    return game == app::GameMode::StageTour ? kStageTourScanModalId : kScanModalId;
+    return app::game_rules(game).song_source == LibraryKind::GameInstall ? kStageTourScanModalId
+                                                                          : kScanModalId;
 }
 
 // The Search tips popup's rows for `game`: app::search_tips(game), less the
-// folder key in Stage Tour, whose list has no folder column (its songs live
-// in one package, so the field is empty).
+// folder key where the songs come from the game's install
+// (GameRules::song_source), whose list has no folder column.
 std::vector<app::SearchTip> shown_search_tips(app::GameMode game);
 // The line the settings panel shows while a batch holds the settings.
 inline constexpr const char* kSettingsLockedText = "Stop the batch to change these.";

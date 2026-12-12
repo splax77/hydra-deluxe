@@ -153,12 +153,14 @@ std::string length_line(const LibraryRow& row);
 // "97 charts", or "5 of 97 charts" while the search or a chip narrows the
 // table. Stage Tour counts the game's songs: "95 songs from Stage Tour", or
 // "5 of 95 songs from Stage Tour". `shown` is the rows on screen, `total`
-// every row.
-std::string library_heading_count(size_t shown, size_t total, bool stage_tour);
+// every row. `songs_from_install` is whether the open game's songs come from
+// its install (GameRules::song_source is LibraryKind::GameInstall).
+std::string library_heading_count(size_t shown, size_t total, bool songs_from_install);
 
 // The search box's hint: what make_searchable folds for each row, less the
-// folder for Stage Tour, whose songs have none.
-const std::string& library_search_hint(bool stage_tour);
+// folder when the songs come from the game's install (`songs_from_install`,
+// as above), which gives them none.
+const std::string& library_search_hint(bool songs_from_install);
 
 // Rows the current query matches, by status. The chips show these; the
 // selected chip never changes them. Every row counts under exactly one status

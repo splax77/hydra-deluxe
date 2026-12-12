@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "app/analysis.h"        // kBatchPreparingText
+#include "app/config.h"          // game_rules, game_mode: the count's word for a song
 #include "app/display_format.h"  // kFactSeparator
 #include "app/export_name.h"     // local_date, path_report_export_name
 #include "app/html_page.h"       // path_report_search_hint
@@ -210,10 +211,11 @@ void draw_path_report_window(bool* open, const PathReportInput& input, PathWindo
         // then its own count over a bar it fills (D249
         // item 8). Both numbers are the snapshot's, as the strip shows them.
         const PathReportInput::WaitedBatch& b = *input.batch;
+        const GameRules& game = app::game_rules(app::game_mode());
         frame.building_lines = {b.preparing ? std::string(app::kBatchPreparingText)
                                             : app::kPathReportAnalyzing +
-                                                  group_thousands(b.completed) +
-                                                  " of " + counted(b.total, "chart", "charts")};
+                                                  group_thousands(b.completed) + " of " +
+                                                  counted(b.total, game.song_word, game.songs_word)};
         frame.progress = std::make_pair(b.completed, b.total);
     } else {
         // The build itself only reads the store, so it has no count to show

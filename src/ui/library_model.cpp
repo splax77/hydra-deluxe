@@ -167,19 +167,19 @@ std::string length_line(const LibraryRow& row) {
     return app::format_duration(*row.stated_length_ms / 1000.0);
 }
 
-std::string library_heading_count(size_t shown, size_t total, bool stage_tour) {
+std::string library_heading_count(size_t shown, size_t total, bool songs_from_install) {
     const int64_t all = static_cast<int64_t>(total);
-    const std::string whole =
-        stage_tour ? counted(all, "song", "songs") + " from Stage Tour" : counted(all, "chart", "charts");
+    const std::string whole = songs_from_install ? counted(all, "song", "songs") + " from Stage Tour"
+                                                 : counted(all, "chart", "charts");
     if (shown == total) return whole;
     return group_thousands(static_cast<int64_t>(shown)) + " of " + whole;
 }
 
-const std::string& library_search_hint(bool stage_tour) {
-    static const std::string clone_hero =
+const std::string& library_search_hint(bool songs_from_install) {
+    static const std::string with_folder =
         app::html::search_hint({"song", "artist", "album", "charter", "folder"});
-    static const std::string stage_tour_hint = app::html::search_hint({"song", "artist", "album", "charter"});
-    return stage_tour ? stage_tour_hint : clone_hero;
+    static const std::string without_folder = app::html::search_hint({"song", "artist", "album", "charter"});
+    return songs_from_install ? without_folder : with_folder;
 }
 
 size_t ChipCounts::of(StatusChip chip) const {

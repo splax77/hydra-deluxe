@@ -190,9 +190,9 @@ std::string batch_strip_progress(bool stopping, bool paused, int64_t completed, 
 }
 
 const char* empty_library_message(const app::Settings& s) {
-    // Stage Tour has no song folders: its songs come from the install the
-    // Game folder window names, and "Scan library" reads them.
-    if (app::game_mode() == app::GameMode::StageTour)
+    // Songs from the game's install have no song folders: the Game folder
+    // window names the install, and "Scan library" reads them.
+    if (app::game_rules(app::game_mode()).song_source == LibraryKind::GameInstall)
         return "No songs yet. Click \"Scan library\" to read the songs from your Stage Tour "
                "install.";
     return s.chartfolders.empty()
@@ -315,11 +315,14 @@ void render_scan_modal(AppState& app) {
     }
 
     ScanProgress p = app.scan_job->snapshot();
+    const GameRules& game = app::game_rules(app.game_mode());
     // Longer than the pinned box is wide, so it wraps inside it.
     if (app.scan_started_by_open) ImGui::TextWrapped("%s", app::library_rescan_notice().c_str());
-    ImGui::TextUnformatted(scan_folders_found_text(p.folders_seen).c_str());
+    // Songs from the game's install sit in no folders, so the scan counts none.
+    if (game.song_source == LibraryKind::UserFolders)
+        ImGui::TextUnformatted(scan_folders_found_text(p.folders_seen).c_str());
     if (p.phase != ScanProgress::Phase::Enumerating) {
-        ImGui::TextUnformatted("Reading charts...");
+        ImGui::Text("Reading %s...", game.songs_word);
         progress_bar_counted(p.charts_done, p.charts_total);
         if (p.charts_cached > 0) ImGui::TextUnformatted(scan_reused_text(p.charts_cached).c_str());
     }
@@ -337,7 +340,7 @@ void render_scan_modal(AppState& app) {
                 ImGui::CloseCurrentPopup();
             }
         } else {
-            ImGui::Text("Done: %s found.", counted(p.charts_found, "chart", "charts").c_str());
+            ImGui::Text("Done: %s found.", counted(p.charts_found, game.song_word, game.songs_word).c_str());
             if (!p.errors.empty()) {
                 // "problems", not "skipped items": the list can also carry
                 // a failed library write, which is not a skipped chart.
@@ -416,7 +419,8 @@ void render_batch_confirm(AppState& app) {
     ImGui::Checkbox("Also re-analyze charts that already have a result##redo", &app.batch_redo);
     end_disabled_checkbox(with == 0);
     ImGui::SameLine();
-    ImGui::TextDisabled("(%s)", counted(with, "chart", "charts").c_str());
+    const GameRules& game = app::game_rules(app.game_mode());
+    ImGui::TextDisabled("(%s)", counted(with, game.song_word, game.songs_word).c_str());
     // The rows in scope whose chart is a stored failure: skipped like a
     // result, and tried again by the box (the user's answer 6, 2026-10-15).
     if (const int64_t cant = app.batch_plan.cant_analyze; cant > 0)
@@ -519,8 +523,9 @@ void render_batch_strip(AppState& app) {
     if (button_in_slot("Stop", stop_w)) app.batch_job->stop();
     end_disabled_button(stopping);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        const GameRules& game = app::game_rules(app.game_mode());
         ImGui::SetTooltip("Keeps the %s already finished.",
-                          counted(s.analyzed, "chart", "charts").c_str());
+                          counted(s.analyzed, game.song_word, game.songs_word).c_str());
     }
     ImGui::EndChild();
 }
@@ -601,7 +606,8 @@ void render_batch_done(AppState& app) {
         error_detail_line(s.run_error_detail);
     }
     if (s.failed > 0) {
-        const std::string head = counted(s.failed, "chart", "charts") + " failed##batchfailures";
+        const GameRules& game = app::game_rules(app.game_mode());
+        const std::string head = counted(s.failed, game.song_word, game.songs_word) + " failed##batchfailures";
         if (ImGui::TreeNode(head.c_str())) {
             // Wrapped: a chart's name and its error can both run long.
             for (size_t i = 0; i < s.failures.size(); ++i) {

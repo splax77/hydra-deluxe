@@ -56,7 +56,11 @@ ImVec4 best_path_color(store::RecordStatus status) {
     return kNewSongColor;
 }
 
-bool stage_tour_mode(const AppState& app) { return app.game_mode() == app::GameMode::StageTour; }
+// Whether the open game's songs come from its install rather than the user's
+// chart folders (GameRules::song_source): then no song has a folder.
+bool songs_from_install(const AppState& app) {
+    return app::game_rules(app.game_mode()).song_source == LibraryKind::GameInstall;
+}
 
 void clear_search(AppState& app) {
     app.library_ui.search_buf[0] = '\0';
@@ -70,7 +74,7 @@ void render_heading(AppState& app) {
     ImGui::TextUnformatted("Library");
     ImGui::SameLine();
     const std::string count =
-        library_heading_count(app.library_shown_count(), app.library.rows().size(), stage_tour_mode(app));
+        library_heading_count(app.library_shown_count(), app.library.rows().size(), songs_from_install(app));
     ImGui::TextColored(kNewSongColor, "%s", count.c_str());
 }
 
@@ -118,7 +122,7 @@ std::vector<app::SearchTip> shown_search_tips(app::GameMode game) {
         bool folder_tip = false;
         for (const app::QueryTerm& term : app::parse_library_query(tip.example).terms)
             folder_tip = folder_tip || term.field == app::QueryField::Folder;
-        if (game == app::GameMode::StageTour && folder_tip) continue;
+        if (folder_tip && app::game_rules(game).song_source == LibraryKind::GameInstall) continue;
         out.push_back(tip);
     }
     return out;
@@ -210,7 +214,7 @@ void render_search_box(AppState& app) {
         ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F))
         ImGui::SetKeyboardFocusHere();
 
-    const std::string& search_hint = library_search_hint(stage_tour_mode(app));
+    const std::string& search_hint = library_search_hint(songs_from_install(app));
     // EscapeClearsAll: the first Escape empties the box, the next leaves it.
     bool edited = false;
     {
@@ -331,11 +335,11 @@ struct SecondLine {
 };
 
 // The line under a title: the row's folder, with the query's folder matches.
-// A Stage Tour song has no folder, and its line is the song's length
-// (length_line), which no search matches.
-SecondLine second_line(const app::LibraryQuery& q, const LibraryRow& row, bool stage_tour) {
+// A song from the game's install has no folder (songs_from_install), and its
+// line is the song's length (length_line), which no search matches.
+SecondLine second_line(const app::LibraryQuery& q, const LibraryRow& row, bool from_install) {
     SecondLine line;
-    if (stage_tour) {
+    if (from_install) {
         line.text = length_line(row);
         return line;
     }
@@ -396,16 +400,20 @@ void update_column_widths(AppState& app) {
     }
 }
 
+// The ImGui id of the library table drawn last frame (render_table), so a
+// frame that draws the other mode's table knows it is new.
+ImGuiID last_table_id = 0;
+
 void render_table(AppState& app, ImVec2 size) {
     update_column_widths(app);
     LibraryViewState::ColumnWidths& widths = app.library_ui.column_widths;
     const std::vector<ColumnSpec>& columns = widths.specs;
-    // Stage Tour's list is the mockup's three columns: Title with the length
-    // under it, Artist with the album under it, and Best path. Its table has
-    // its own id, so the column state hydra_ui.ini keeps for Clone Hero's
-    // table is never touched by it.
-    const bool stage_tour = stage_tour_mode(app);
-    const char* table_id = stage_tour ? "##stagetourtable" : "##librarytable";
+    // A library of songs from the game's install has every column but Folder,
+    // with each song's length under its title. Its table has its own id, so
+    // the column state hydra_ui.ini keeps for the chart folders' table is
+    // never touched by it.
+    const bool from_install = songs_from_install(app);
+    const char* table_id = from_install ? "##stagetourtable" : "##librarytable";
     // A dragged column holds until the rows reload or the search changes.
     // Both counters only ever go up, so their sum moves whenever either does.
     const std::uint64_t reset_key = app.library.rows_version() + app.library.query_version();
@@ -418,15 +426,16 @@ void render_table(AppState& app, ImVec2 size) {
     // Each column's user ID is its LibrarySort value (sort_of), which the
     // sort spec hands back below.
     const auto user_id = [](int column) { return static_cast<ImGuiID>(sort_of(column)); };
-    // The columns Stage Tour leaves out: off, and out of the header's menu.
-    const ImGuiTableColumnFlags left_out = stage_tour ? ImGuiTableColumnFlags_Disabled : 0;
+    // A song from the install has no folder, so its table leaves the Folder
+    // column out: off, and out of the header's menu.
+    const ImGuiTableColumnFlags no_folder = from_install ? ImGuiTableColumnFlags_Disabled : 0;
     setup_column(columns[kColumnTitle], layout, kColumnTitle,
                  ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_NoHide,
                  user_id(kColumnTitle));
     setup_column(columns[kColumnArtist], layout, kColumnArtist, 0, user_id(kColumnArtist));
-    setup_column(columns[kColumnAlbum], layout, kColumnAlbum, left_out, user_id(kColumnAlbum));
-    setup_column(columns[kColumnCharter], layout, kColumnCharter, left_out, user_id(kColumnCharter));
-    setup_column(columns[kColumnFolder], layout, kColumnFolder, left_out, user_id(kColumnFolder));
+    setup_column(columns[kColumnAlbum], layout, kColumnAlbum, 0, user_id(kColumnAlbum));
+    setup_column(columns[kColumnCharter], layout, kColumnCharter, 0, user_id(kColumnCharter));
+    setup_column(columns[kColumnFolder], layout, kColumnFolder, no_folder, user_id(kColumnFolder));
     // Highest score first on the first click.
     setup_column(columns[kColumnBestPath], layout, kColumnBestPath,
                  ImGuiTableColumnFlags_PreferSortDescending, user_id(kColumnBestPath));
@@ -441,10 +450,14 @@ void render_table(AppState& app, ImVec2 size) {
     // after this point, so a column saved hidden would win over the panel.
     // The panel's choice goes in once that frame is over, as the report
     // tables wait to push their sort (report_frame::table).
-    // Stage Tour's table has none of the three, so only Clone Hero's table
-    // takes the panel's choice and columns_for_panel stays that table's.
+    // Both tables take the panel's choice. columns_for_panel is the table's
+    // drawn last frame, so a table drawn in place of the other one (a mode
+    // switch) takes the choice afresh. A Disabled column (Folder, in the
+    // install's table) stays off whatever this sets.
+    if (last_table_id != ImGui::GetCurrentTable()->ID) app.library_ui.columns_for_panel.reset();
+    last_table_id = ImGui::GetCurrentTable()->ID;
     const bool panel_open = app.details_open();
-    if (!stage_tour && table_settled() && app.library_ui.columns_for_panel != panel_open) {
+    if (table_settled() && app.library_ui.columns_for_panel != panel_open) {
         ImGui::TableSetColumnEnabled(kColumnAlbum, !panel_open);
         ImGui::TableSetColumnEnabled(kColumnCharter, !panel_open);
         ImGui::TableSetColumnEnabled(kColumnFolder, !panel_open);
@@ -473,10 +486,10 @@ void render_table(AppState& app, ImVec2 size) {
     const bool searching_words = !q.terms.empty();
     // Which second lines this frame draws. The title's (second_line) is for
     // any frame with a song open and the folder hidden, search or not, and
-    // for every Stage Tour frame, whose rows always carry their length; the
-    // artist's (album_line) is for any frame where the album has no column of
-    // its own but Artist is there to carry it.
-    const bool title_line = stage_tour || (panel_open && !folder_shown);
+    // for every frame of the install's table, whose rows always carry their
+    // length; the artist's (album_line) is for any frame where the album has
+    // no column of its own but Artist is there to carry it.
+    const bool title_line = from_install || (panel_open && !folder_shown);
     const bool artist_line = !album_shown && artist_shown;
     // Every row gets the same height (the clipper needs that): two lines
     // while either second line is drawn.
@@ -565,7 +578,7 @@ void render_table(AppState& app, ImVec2 size) {
                                 app::match_spans(q, app::QueryField::Title, title),
                                 title_pos.x + title_text_w);
             if (title_line) {
-                const SecondLine line = second_line(q, row, stage_tour);
+                const SecondLine line = second_line(q, row, from_install);
                 draw_second_line(ImVec2(title_pos.x, title_pos.y + line_h + line_gap), line,
                                  title_pos.x + title_w);
             }
