@@ -34,6 +34,20 @@ const GameRules kCloneHeroRules{
     std::nullopt,                     // fixed_window_side_ms: window_side_ms
     WindowSpeedScale::None,           // window_speed_scale: window_side_ms
     DrumLanePick::FirstChords,        // drum_lane_pick: light_drum_lanes
+    "Clone Hero",                     // game_name: app::game_name
+    "Star Power",                     // power_name: app::power_name
+    "SP",                             // power_short: app::power_short
+    DifficultyList::Four,             // difficulty_list: offered_difficulties
+    "Combo",                          // streak_word: build_score_breakdown
+    true,                             // sp_cap_row: the SP cap box is drawn
+    true,                             // chart_modifier_rows: 2x Bass, Note Shuffle
+    false,                            // speed_range_note: no range note
+    SongSource::UserFolders,          // song_source: the user's chart folders
+    "chart",                          // song_word
+    "charts",                         // songs_word
+    false,                            // average_multiplier_counts_solo:
+                                      // Path::avg_mult's score without solo
+    SongLengthRule::ChartEnd,         // song_length: song_length_ms
 };
 
 // Stage Tour's rules, each read from the game's code. The method each comes
@@ -86,6 +100,38 @@ const GameRules kStageTourRules{
     // gives a single-lane roll a count of 1 and a double-lane roll 2
     // (section 5, "Drum rolls").
     DrumLanePick::LowestLanesInside,
+    // game_name: the game's own name.
+    "Stage Tour",
+    // power_name and power_short: the game's name for star power (section 1,
+    // "Star power (Stage Power)"), in full in both places.
+    "Stage Power",
+    "Stage Power",
+    // difficulty_list: Beginner to Expert+ (section 2, "The chart").
+    DifficultyList::Six,
+    // streak_word: the game's streak multiplier (section 1, "What it does").
+    "Streak",
+    // sp_cap_row: StarPowerProvider.AddTicks (0x4CAC5E0) cuts the meter back
+    // to the game's own cap (section 1, "The cap throws the excess away").
+    false,
+    // chart_modifier_rows: NoteModifierSets.GetModifiers offers drums only No
+    // Kicks (section 6, "No Kicks"), and 2x kicks are Expert+'s own chart
+    // (section 2, "Kicks").
+    false,
+    // speed_range_note: the rules group prints the speed range.
+    true,
+    // song_source: every song lives in one package, songs.pac (section 2,
+    // "Where everything is").
+    SongSource::GameInstall,
+    // song_word and songs_word: the library's heading counts songs.
+    "song",
+    "songs",
+    // average_multiplier_counts_solo: PlayerResultStats..ctor (0x4C6EC50)
+    // divides the whole score, solo payout included, by the base score
+    // (section 4, "Where it shows").
+    true,
+    // song_length: GameplayManager.Awake (0x4BB4A60) ends the run at the
+    // stated audio length plus END_DELAY (section 2, "What ends the song").
+    SongLengthRule::StatedAudioPlusEndDelay,
 };
 
 }  // namespace hydra
