@@ -6,6 +6,7 @@
 
 #include "app/analysis.h"  // normalize_chart_hash
 #include "core/error_kind.h"
+#include "core/strutil.h"  // append_name
 #include "net/http.h"
 
 namespace hydra::net {
@@ -40,8 +41,7 @@ std::string join_charters(const json& entry) {
     std::string out;
     for (const json& c : *it) {
         if (!c.is_string()) continue;
-        if (!out.empty()) out += ", ";
-        out += c.get<std::string>();
+        append_name(out, c.get<std::string>());
     }
     return out;
 }

@@ -5,6 +5,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "core/strutil.h"            // append_name
 #include "app/song_length.h"         // stated_length_ms
 #include "json.hpp"
 #include "parse/stagetour_chart.h"   // kChartVersion
@@ -42,8 +43,8 @@ std::string text_field(const Json* sec, const char* key, const std::string& id) 
 // or the section is missing. The game reads such a field as a list of names,
 // and takes a lone name written as text as a list of one
 // (RebirthCommon.Song.JsonStringArrayConverter.Read). Several names are joined
-// with ", ", the form the leaderboard's charter column already shows several
-// charters in (join_charters in net/dmbot_client.cpp). Throws when the field
+// by append_name (core/strutil.h), the one joiner the leaderboard's Charter
+// column uses too. Throws when the field
 // is neither text nor a list, or the list holds something that is not text,
 // as the game's reader does.
 std::string names_field(const Json* sec, const char* key, const std::string& id) {
@@ -57,8 +58,7 @@ std::string names_field(const Json* sec, const char* key, const std::string& id)
     std::string out;
     for (const Json& name : *it) {
         if (!name.is_string()) throw std::runtime_error(refused);
-        if (!out.empty()) out += ", ";
-        out += name.get<std::string>();
+        append_name(out, name.get<std::string>());
     }
     return out;
 }
