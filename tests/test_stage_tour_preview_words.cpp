@@ -108,11 +108,12 @@ TEST_CASE("Preview drain box: one header in both games, whichever game is open o
         const PreviewScene* scene;
         double now_ms;
         bool active;
+        const char* header;  // the header Clone Hero's box has always shown
     };
     const std::vector<Case> cases = {
-        {"idle", &idle_scene, 1000.0, false},
-        {"running", &running_scene, running_ms, true},
-        {"Stage Tour idle", &stage_tour_idle, 1000.0, false},
+        {"idle", &idle_scene, 1000.0, false, "SP drain (if activated)"},
+        {"running", &running_scene, running_ms, true, "SP drain"},
+        {"Stage Tour idle", &stage_tour_idle, 1000.0, false, "SP drain (if activated)"},
     };
     for (const Case& c : cases) {
         CAPTURE(c.name);
@@ -120,7 +121,9 @@ TEST_CASE("Preview drain box: one header in both games, whichever game is open o
         const PreviewDrainBox st = drain_in(*c.scene, c.now_ms, GameMode::StageTour);
         REQUIRE(ch.shown);
         REQUIRE(ch.active == c.active);
-        // The box reads no game: the open mode changes nothing on it.
+        // Clone Hero's text is unchanged, and the box reads no game: the open
+        // mode changes nothing on it.
+        CHECK(ch.header == c.header);
         CHECK(st.header == ch.header);
         CHECK(st.shown == ch.shown);
         CHECK(st.active == ch.active);
