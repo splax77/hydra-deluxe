@@ -230,7 +230,7 @@ std::optional<WindowEnds> early_fill_window_end(const Activation& act, const Cho
 }
 
 std::optional<WindowEnds> early_fill_row(const Activation& act, const ChordTimes& chords) {
-    if (!has_early_fill(*chords.game) || !act.is_e_critical()) return std::nullopt;
+    if (!act.is_e_critical()) return std::nullopt;
     return early_fill_window_end(act, chords);
 }
 

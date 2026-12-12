@@ -228,8 +228,9 @@ std::optional<WindowEnds> early_fill_window_end(const Activation& act, const Cho
 // shows the early fill badge and the "Early fill" line
 // (Activation::is_e_critical, the test badge_timings uses), required,
 // optional or with time to spare alike; unset on any other. The Paths tab and
-// the safe-paths search both ask it. Unset when the chords' game has no early
-// fill (has_early_fill, core/model.h), whatever the activation's e_offset holds.
+// the safe-paths search both ask it. Unset when the activation's game has no
+// early fill (has_early_fill, core/model.h, which is_e_critical asks),
+// whatever the activation's e_offset holds.
 std::optional<WindowEnds> early_fill_row(const Activation& act, const ChordTimes& chords);
 
 }  // namespace hydra

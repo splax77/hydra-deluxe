@@ -158,9 +158,14 @@ TEST_CASE("Stage Tour: an activation carries no early fill, and no Path limit dr
     CHECK(st_act.within_ms_limit(0.0));
     for (const ActivationTiming& t : st_act.badge_timings()) CHECK(t.part != TimingPart::EarlyFill);
 
-    // The row is asked of the game too: Clone Hero's own activation, read
-    // under Stage Tour's chords, shows no early fill row.
-    CHECK_FALSE(early_fill_row(ch_act, chord_times(stage_tour)).has_value());
+    // The row is asked of the activation's game too: Stage Tour's activation
+    // shows no early fill row even with an offset held on it, where Clone
+    // Hero's own (above) shows one.
+    Activation st_late = st_act;
+    st_late.e_offset = -10.0;  // SP ready 10 ms after the deadline
+    st_late.e_window_ms = settings.early_fill_window_ms;
+    REQUIRE_FALSE(st_late.is_e_critical());
+    CHECK_FALSE(early_fill_row(st_late, chord_times(stage_tour)).has_value());
 
     // The all-0 pass's options (allzero_options) hold a 0 ms limit applied
     // outright: it drops Clone Hero's activation for its early fill and leaves
