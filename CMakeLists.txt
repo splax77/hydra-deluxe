@@ -390,7 +390,7 @@ target_link_libraries(hydra_stagetour PRIVATE hydra_warnings)
 # through the game's DLL, on a machine with the game installed. Its usage and
 # what it checks are in tools/stcheck.cpp's header.
 add_executable(hydra_stcheck tools/stcheck.cpp)
-target_link_libraries(hydra_stcheck PRIVATE hydra_stagetour hydra_warnings)
+target_link_libraries(hydra_stcheck PRIVATE hydra_stagetour hydra_parse hydra_warnings)
 
 # ---- hydra_core: the chart model, Song, scoring and replay ----------------
 add_library(hydra_core STATIC
@@ -436,6 +436,7 @@ add_library(hydra_parse STATIC
     src/parse/note_shuffle.cpp
     src/parse/srb.cpp
     src/parse/chart_files.cpp
+    src/parse/stagetour_chart.cpp
     src/parse/sng.cpp
     src/parse/text_decode.cpp
     src/parse/chart_reading.h

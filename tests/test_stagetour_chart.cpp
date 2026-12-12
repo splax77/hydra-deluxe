@@ -1,0 +1,234 @@
+// The Stage Tour chart reader (parse/stagetour_chart.h), on song files the
+// tests write (stagetour_chart_bytes.h). Each case states what the game's
+// loader does to the notes (docs/stage-tour/README.md, sections 2 and 3) and
+// checks the Song the reader builds.
+
+#include "doctest.h"
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "core/game_rules.h"
+#include "core/model.h"
+#include "core/rules.h"
+#include "load_util.h"
+#include "parse/chart_reading.h"
+#include "parse/stagetour_chart.h"
+#include "search/pather.h"
+#include "stage_tour_songs.h"  // chords_carry_song_game
+#include "stagetour_chart_bytes.h"
+
+using namespace hydra;
+
+namespace {
+
+constexpr size_t kEasy = 0, kMedium = 1, kExpert = 3;
+
+stagetour::StageTourChart read(const stchart::Chart& c, Difficulty d, bool pro = true) {
+    ChartReading reading;
+    reading.difficulty = d;
+    reading.prodrums = pro;
+    return stagetour::read_stagetour_chart(stchart::song_file(c), reading, core::default_rules(), kTestFillRule);
+}
+
+std::vector<int64_t> ticks(const Song& song) {
+    std::vector<int64_t> out;
+    for (const SongTimestamp& ts : song.sequence) out.push_back(ts.timecode.ticks());
+    return out;
+}
+
+std::string refusal(const stchart::Chart& c) {
+    try {
+        read(c, Difficulty::Expert);
+    } catch (const ChartFileError& e) {
+        return e.what();
+    }
+    return "";
+}
+
+}  // namespace
+
+TEST_CASE("Stage Tour chart: Expert drops a kick flagged for Expert+ and a note left with no lanes; Expert+ keeps both") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kKick | stchart::kSnare}, {500'000, stchart::kKick}, {1'000'000, stchart::kSnare}};
+    c.expert_flags = {{0, stchart::kPlusKickOnly}, {500'000, stchart::kPlusKickOnly}};
+
+    const Song expert = read(c, Difficulty::Expert).song;
+    REQUIRE(expert.sequence.size() == 2);
+    CHECK_FALSE(expert.sequence[0].chord.at(NoteColor::Kick).has_value());
+    CHECK(expert.sequence[0].chord.at(NoteColor::Red).has_value());
+
+    const Song plus = read(c, Difficulty::ExpertPlus).song;
+    REQUIRE(plus.sequence.size() == 3);
+    CHECK(plus.sequence[0].chord.at(NoteColor::Kick).has_value());
+    CHECK(plus.sequence[1].chord.at(NoteColor::Kick).has_value());
+}
+
+TEST_CASE("Stage Tour chart: Expert+ drops a kick flagged not for Expert+, and Expert keeps it") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kKick | stchart::kSnare}};
+    c.expert_flags = {{0, stchart::kNonPlusKickOnly}};
+
+    CHECK(read(c, Difficulty::Expert).song.sequence[0].chord.at(NoteColor::Kick).has_value());
+    CHECK_FALSE(read(c, Difficulty::ExpertPlus).song.sequence[0].chord.at(NoteColor::Kick).has_value());
+}
+
+TEST_CASE("Stage Tour chart: four-lane reads a cymbal as its pad; Pro Drums keeps the cymbal") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kYellowCymbal}};
+
+    const Chord four = read(c, Difficulty::Expert, /*pro=*/false).song.sequence[0].chord;
+    REQUIRE(four.count() == 1);
+    CHECK_FALSE(four.at(NoteColor::Yellow)->is_cymbal());
+
+    const Chord pro = read(c, Difficulty::Expert, /*pro=*/true).song.sequence[0].chord;
+    REQUIRE(pro.count() == 1);
+    CHECK(pro.at(NoteColor::Yellow)->is_cymbal());
+}
+
+TEST_CASE("Stage Tour chart: Pro Drums keeps a pad and its cymbal as two notes of one chord; four-lane folds them") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kBluePad | stchart::kBlueCymbal}};
+
+    const Song pro = read(c, Difficulty::Expert, /*pro=*/true).song;
+    REQUIRE(pro.sequence.size() == 1);
+    const Chord& chord = pro.sequence[0].chord;
+    CHECK(chord.count() == 2);
+    int blue_pads = 0, blue_cymbals = 0;
+    for (const ChordNote& n : chord.note_list()) {
+        if (n.colortype != NoteColor::Blue) continue;
+        (n.is_cymbal() ? blue_cymbals : blue_pads) += 1;
+    }
+    CHECK(blue_pads == 1);
+    CHECK(blue_cymbals == 1);
+
+    CHECK(read(c, Difficulty::Expert, /*pro=*/false).song.sequence[0].chord.count() == 1);
+}
+
+TEST_CASE("Stage Tour chart: a disco flip swaps snare and yellow in four-lane drums only") {
+    stchart::Chart c;
+    c.flips = {{0, 1'000'000}};
+    c.notes[kExpert] = {{0, stchart::kSnare}, {500'000, stchart::kYellowCymbal}, {1'000'000, stchart::kSnare}};
+
+    const Song four = read(c, Difficulty::Expert, /*pro=*/false).song;
+    CHECK(four.sequence[0].chord.at(NoteColor::Yellow).has_value());
+    CHECK_FALSE(four.sequence[0].chord.at(NoteColor::Red).has_value());
+    CHECK(four.sequence[1].chord.at(NoteColor::Red).has_value());
+    CHECK_FALSE(four.sequence[1].chord.at(NoteColor::Yellow).has_value());
+    // The flip's end is outside it.
+    CHECK(four.sequence[2].chord.at(NoteColor::Red).has_value());
+
+    const Song pro = read(c, Difficulty::Expert, /*pro=*/true).song;
+    CHECK(pro.sequence[0].chord.at(NoteColor::Red).has_value());
+    CHECK(pro.sequence[1].chord.at(NoteColor::Yellow)->is_cymbal());
+}
+
+TEST_CASE("Stage Tour chart: Beginner reads the Easy notes") {
+    stchart::Chart c;
+    c.notes[kEasy] = {{0, stchart::kSnare}, {960'000, stchart::kSnare}};
+    c.notes[kMedium] = {{0, stchart::kSnare}, {480'000, stchart::kSnare}, {960'000, stchart::kSnare}};
+    c.notes[kExpert] = {{0, stchart::kSnare}, {240'000, stchart::kSnare}};
+
+    const Song easy = read(c, Difficulty::Easy).song;
+    REQUIRE(easy.sequence.size() == 2);
+    CHECK(ticks(read(c, Difficulty::Beginner).song) == ticks(easy));
+}
+
+TEST_CASE("Stage Tour chart: a flam is one note that keeps a flam mark") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kSnare}, {500'000, stchart::kSnare}};
+    c.expert_flags = {{500'000, stchart::kFlam}};
+
+    const stagetour::StageTourChart read_chart = read(c, Difficulty::Expert);
+    REQUIRE(read_chart.song.sequence.size() == 2);
+    CHECK(read_chart.song.sequence[1].chord.count() == 1);
+    CHECK(read_chart.flam_chords == std::vector<size_t>{1});
+}
+
+TEST_CASE("Stage Tour chart: the tempo map is built from the sync track's ticks, and a half tick rounds to even") {
+    stchart::Chart c;
+    // 512 ticks per quarter and 512,000 microseconds per quarter: one tick is
+    // 1,000 microseconds, and every time below divides into whole binary
+    // fractions, so a half tick is exactly a half. The second tempo, twice as
+    // fast, starts at tick 1,024 (two quarters, 1,024,000 microseconds).
+    c.resolution = 512;
+    c.tempos = {{0, 512'000}, {1024, 256'000}};
+    c.sigs = {{0, 4, 2}, {2048, 3, 3}};
+    c.notes[kExpert] = {{2'500, stchart::kSnare},  // 2.5 ticks: the even one is 2
+                        {3'500, stchart::kSnare},  // 3.5 ticks: the even one is 4
+                        {5'750, stchart::kSnare},  // 5.75 ticks: the nearest is 6
+                        {1'024'000 + 128'000, stchart::kSnare}};  // half a quarter into the second tempo
+
+    const Song song = read(c, Difficulty::Expert).song;
+    CHECK(song.bpm_changes.at(0) == doctest::Approx(60'000'000.0 / 512'000));
+    CHECK(song.bpm_changes.at(1024) == doctest::Approx(60'000'000.0 / 256'000));
+    CHECK(song.timesig_changes.at(2048) == std::pair<int, int>{3, 8});
+    CHECK(ticks(song) == std::vector<int64_t>{2, 4, 6, 1024 + 256});
+}
+
+TEST_CASE("Stage Tour chart: the rounding sends an exact half to the even whole number, both signs") {
+    CHECK(stagetour::round_half_to_even(2.5) == 2.0);
+    CHECK(stagetour::round_half_to_even(3.5) == 4.0);
+    CHECK(stagetour::round_half_to_even(-2.5) == -2.0);
+    CHECK(stagetour::round_half_to_even(-3.5) == -4.0);
+    CHECK(stagetour::round_half_to_even(2.4999) == 2.0);
+    CHECK(stagetour::round_half_to_even(2.5001) == 3.0);
+}
+
+TEST_CASE("Stage Tour chart: a note after the header's song end is kept") {
+    stchart::Chart c;
+    c.end_us = 1'000'000;
+    c.notes[kExpert] = {{500'000, stchart::kSnare}, {2'000'000, stchart::kSnare}};
+
+    CHECK(read(c, Difficulty::Expert).song.sequence.size() == 2);
+}
+
+TEST_CASE("Stage Tour chart: another STSG or STct version is refused, naming both versions") {
+    stchart::Chart song_version;
+    song_version.song_version = stagetour::kSongFileVersion + 1;
+    const std::string a = refusal(song_version);
+    CHECK(a.find("STSG") != std::string::npos);
+    CHECK(a.find(std::to_string(stagetour::kSongFileVersion)) != std::string::npos);
+    CHECK(a.find(std::to_string(stagetour::kSongFileVersion + 1)) != std::string::npos);
+
+    stchart::Chart chart_version;
+    chart_version.chart_version = stagetour::kChartVersion + 1;
+    const std::string b = refusal(chart_version);
+    CHECK(b.find("STct") != std::string::npos);
+    CHECK(b.find(std::to_string(stagetour::kChartVersion)) != std::string::npos);
+    CHECK(b.find(std::to_string(stagetour::kChartVersion + 1)) != std::string::npos);
+}
+
+TEST_CASE("Stage Tour chart: a drum track with bytes left over is refused") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kSnare}};
+    CHECK(refusal(c).empty());
+    c.drum_trailer = {0};
+    CHECK(refusal(c).find("left over") != std::string::npos);
+}
+
+TEST_CASE("Stage Tour chart: the fill lands on its last padded note, and the read song is searched as Stage Tour's") {
+    stchart::Chart c;
+    // A snare every quarter note (480 ticks) for 16 measures, a Stage Power
+    // phrase over the first two notes, and a fill from beat 8 to beat 10 whose
+    // last note is a lone kick.
+    for (int beat = 0; beat < 64; ++beat)
+        c.notes[kExpert].push_back({beat * int64_t{stchart::kUsPerQuarter}, stchart::kSnare});
+    c.notes[kExpert][10].lanes = stchart::kKick;
+    c.sp = {{0, 2 * int64_t{stchart::kUsPerQuarter}}};
+    c.fills = {{8 * int64_t{stchart::kUsPerQuarter}, 10 * int64_t{stchart::kUsPerQuarter}}};
+
+    const Song song = read(c, Difficulty::Expert).song;
+    CHECK(song.game_rules == &kStageTourRules);
+    CHECK(test::stage_tour::chords_carry_song_game(song));
+    CHECK(song.sequence[1].flag_sp);
+    CHECK_FALSE(song.sequence[0].flag_sp);
+    std::vector<int64_t> activations;
+    for (const SongTimestamp& ts : song.sequence)
+        if (ts.has_activation()) activations.push_back(ts.timecode.ticks());
+    CHECK(activations == std::vector<int64_t>{9 * stchart::kResolution});
+
+    CHECK_NOTHROW((void)analyze_chart(song, SearchSettings{}));
+}
