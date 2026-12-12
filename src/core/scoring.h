@@ -1,8 +1,8 @@
 // Per-chord score breakdown — the hottest function in chart analysis.
 //
 // Each note is priced once, as ChordNote::basescore (the owner of a note's
-// 1x value) times its combo multiplier, and every share below is read off
-// that one value.
+// 1x value) under its chord's game (Chord::game_rules) times its combo
+// multiplier, and every share below is read off that one value.
 
 #ifndef HYDRA_CORE_SCORING_H
 #define HYDRA_CORE_SCORING_H
@@ -66,7 +66,8 @@ struct CategoryScores {
     // ghost or accent earns, multiplier included -- its paid value less a
     // plain note's on the same pad. A mis-hit dynamic note loses exactly
     // this, twice over inside Star Power. `accent` and `ghost` above hold
-    // only the pad's 50, before the multiplier.
+    // only the pad's 50, before the multiplier, and nothing for a mark the
+    // chord's game does not pay for.
     int dynamics_bonus = 0;
     // Per note only: dynamics_bonus split over the score lines, this note's
     // own shares less a plain note's on the same pad at the same multiplier.

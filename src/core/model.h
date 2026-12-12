@@ -26,6 +26,7 @@
 
 #include "core/backend_value.h"
 #include "core/error_kind.h"
+#include "core/game_rules.h"
 #include "core/rules.h"
 #include "core/timing.h"
 
@@ -206,13 +207,17 @@ struct ChordNote {
     // The note's name (note_label, in the words of the Pro Drums setting
     // `pro`), then a ghost or accent in parentheses.
     std::string str(bool pro = true) const;
-    // What the note is worth at 1x: plain_basescore, doubled for a ghost or
-    // accent.
-    int basescore() const;
-    // What the note is worth at 1x with no ghost or accent mark on it: the
-    // price basescore doubles, and the one category_scores prices an unmarked
+    // What the note is worth at 1x under `game`'s rules: plain_basescore,
+    // and for a ghost or accent what GameRules::dynamics_pay says. A chord
+    // prices its notes by its own game (Chord::game_rules); a note priced
+    // with no game named is priced by Clone Hero's, as a Song or Chord with
+    // no game named is Clone Hero's.
+    int basescore(const GameRules& game = kCloneHeroRules) const;
+    // What the note is worth at 1x with no ghost or accent mark on it: a
+    // plain note plus GameRules::cymbal_bonus_points for a cymbal. The price
+    // basescore marks up, and the one category_scores prices an unmarked
     // copy of the note at.
-    int plain_basescore() const;
+    int plain_basescore(const GameRules& game = kCloneHeroRules) const;
     bool is_dynamic() const { return dynamictype != NoteDynamicType::Normal; }
     bool is_accent() const { return dynamictype == NoteDynamicType::Accent; }
     bool is_ghost() const { return dynamictype == NoteDynamicType::Ghost; }
@@ -223,7 +228,16 @@ struct ChordNote {
 
 class Chord {
 public:
+    // A chord read under Clone Hero's rules.
     Chord() = default;
+    // A chord read under `game`'s rules, one of the two tables in
+    // core/game_rules.h. The reader names the game its Song carries.
+    explicit Chord(const GameRules& game) : game_rules_(&game) {}
+
+    // The game this chord was read under. Every price of its notes
+    // (ChordNote::basescore, through note_list's order, category_scores and
+    // MultSqueeze) reads this table.
+    const GameRules& game_rules() const { return *game_rules_; }
 
     // The chord spelled one character per lane, in KRYBG order: "." for an
     // empty lane, otherwise n/g/a for a normal/ghost/accent note, upper case
@@ -305,6 +319,8 @@ public:
 private:
     // Index = color value - 1 (Kick..Green), preserving KRYBG iteration order.
     std::array<std::optional<ChordNote>, kLanes> notemap_{};
+    // Never null: one of the two tables, never a copy.
+    const GameRules* game_rules_ = &kCloneHeroRules;
 };
 
 // ---- squeezes -----------------------------------------------------------

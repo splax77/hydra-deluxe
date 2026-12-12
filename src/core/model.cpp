@@ -81,13 +81,18 @@ std::string ChordNote::str(bool pro) const {
     return note_label(*this, pro) + (word.empty() ? "" : " (" + word + ")");
 }
 
-int ChordNote::plain_basescore() const {
-    return kNoteBasePoints + (is_cymbal() ? kCymbalBonusPoints : 0);
+int ChordNote::plain_basescore(const GameRules& game) const {
+    return kNoteBasePoints + (is_cymbal() ? game.cymbal_bonus_points : 0);
 }
 
-int ChordNote::basescore() const {
-    const int points = plain_basescore();
-    return is_dynamic() ? points * 2 : points;
+int ChordNote::basescore(const GameRules& game) const {
+    const int points = plain_basescore(game);
+    if (!is_dynamic()) return points;
+    switch (game.dynamics_pay) {
+        case DynamicsPay::Doubled: return points * 2;
+        case DynamicsPay::Plain: return points;
+    }
+    throw std::logic_error("ChordNote::basescore: a dynamics rule with no reading");
 }
 
 // ---- Chord: code --------------------------------------------------------
@@ -151,6 +156,8 @@ std::string Chord::code() const {
 // ---- Chord: rest --------------------------------------------------------
 
 bool Chord::operator==(const Chord& o) const {
+    // Two games price the same notes differently, so their chords differ.
+    if (game_rules_ != o.game_rules_) return false;
     for (size_t i = 0; i < kLanes; ++i) {
         if (notemap_[i].has_value() != o.notemap_[i].has_value()) return false;
         if (notemap_[i].has_value() && !(*notemap_[i] == *o.notemap_[i]))
@@ -176,9 +183,9 @@ Chord::NoteList Chord::note_list(bool basesorted) const {
     // lane order: the stable sort the header promises, with no heap.
     for (size_t i = 1; i < out.count_; ++i) {
         const ChordNote x = out.notes_[i];
-        const int bx = x.basescore();
+        const int bx = x.basescore(*game_rules_);
         size_t j = i;
-        while (j > 0 && bx < out.notes_[j - 1].basescore()) {
+        while (j > 0 && bx < out.notes_[j - 1].basescore(*game_rules_)) {
             out.notes_[j] = out.notes_[j - 1];
             --j;
         }
@@ -393,9 +400,10 @@ bool MultSqueeze::applies(const Chord& chord, int combo) {
     if (!crosses_multiplier_step(combo, chord.count())) return false;
 
     // A chord whose notes are all worth the same has nothing to squeeze.
+    const GameRules& game = chord.game_rules();
     const std::vector<ChordNote> notes = chord.notes();
     for (const ChordNote& n : notes)
-        if (n.basescore() != notes[0].basescore()) return true;
+        if (n.basescore(game) != notes[0].basescore(game)) return true;
     return false;
 }
 
@@ -422,19 +430,20 @@ SqueezeAdvice squeeze_advice(const Chord& chord, int combo) {
     // ones paid at a higher multiplier than the first note.
     std::vector<CategoryScores> per_note;
     category_scores(chord, combo, &per_note);
+    const GameRules& game = chord.game_rules();
     const std::vector<ChordNote> best = chord.notes(true);
     size_t step = 1;
     while (per_note[step].multiplier == per_note[0].multiplier) ++step;
-    const int dearest_before = best[step - 1].basescore();
-    const int cheapest_past = best[step].basescore();
+    const int dearest_before = best[step - 1].basescore(game);
+    const int cheapest_past = best[step].basescore(game);
 
     // A note cheaper than every note past the step has to stay before it, and
     // a note dearer than every note before the step has to cross it. A note
     // worth the value the two sides share can go either way.
     std::vector<ChordNote> must_stay, must_cross;
     for (const ChordNote& note : best) {
-        if (note.basescore() < cheapest_past) must_stay.push_back(note);
-        if (note.basescore() > dearest_before) must_cross.push_back(note);
+        if (note.basescore(game) < cheapest_past) must_stay.push_back(note);
+        if (note.basescore(game) > dearest_before) must_cross.push_back(note);
     }
     SqueezeAdvice advice;
     if (must_cross.empty()) {
@@ -460,7 +469,7 @@ SqueezeAdvice squeeze_advice(const Chord& chord, int combo) {
 std::string joined_notes(const std::vector<ChordNote>& notes, bool pro) {
     std::string joined;
     for (const ChordNote& note : notes) {
-        Chord one;
+        Chord one;  // named only, never priced
         one.insert_note(note);
         if (!joined.empty()) joined += " and ";
         joined += one.rowstr(pro);

@@ -28,15 +28,22 @@ struct NoteValue {
     int plain_paid;
 };
 
-NoteValue note_value(const ChordNote& note, int multiplier) {
-    const int at_1x = note.basescore();
-    const int plain_at_1x = note.plain_basescore();
+// `game` is the rules of the chord the note is in (Chord::game_rules).
+NoteValue note_value(const ChordNote& note, int multiplier, const GameRules& game) {
+    const int at_1x = note.basescore(game);
+    const int plain_at_1x = note.plain_basescore(game);
     return {at_1x, at_1x * multiplier, plain_at_1x, plain_at_1x * multiplier};
 }
 
+// Whether the note's ghost or accent mark earns anything: its price above an
+// unmarked copy's, as ChordNote::basescore sets it.
+bool mark_pays(const NoteValue& value) { return value.at_1x != value.plain_at_1x; }
+
 // How a note's points are booked over the score lines: a ghost or accent's
 // own line holds the pad's 50 at 1x, the Notes line holds the rest of the 1x
-// value, and the Combo Bonus line everything the multiplier adds on top.
+// value, and the Combo Bonus line everything the multiplier adds on top. A
+// mark that earns nothing (mark_pays) gets no line, so `accent` and `ghost`
+// are passed only for a mark that pays.
 LineShares line_shares(int at_1x, int paid, bool accent, bool ghost) {
     LineShares out;
     out.accent = accent ? kNoteBasePoints : 0;
@@ -76,6 +83,7 @@ CategoryScores category_scores(const Chord& chord, int combo,
                                 std::vector<CategoryScores>* per_note,
                                 core::SqOutRule sqout_rule) {
     const Chord::NoteList ordering = chord.note_list(true);
+    const GameRules& game = chord.game_rules();
     CategoryScores out;
     const MultiplierStep step = multiplier_step(combo, static_cast<int>(ordering.size()));
     out.multiplier = step.first;
@@ -90,9 +98,10 @@ CategoryScores category_scores(const Chord& chord, int combo,
         combo += 1;
         const int combo_multiplier = to_multiplier(combo);
 
-        const NoteValue value = note_value(note, combo_multiplier);
-        const LineShares own =
-            line_shares(value.at_1x, value.paid, note.is_accent(), note.is_ghost());
+        const NoteValue value = note_value(note, combo_multiplier, game);
+        const bool marked = mark_pays(value);
+        const LineShares own = line_shares(value.at_1x, value.paid, marked && note.is_accent(),
+                                           marked && note.is_ghost());
         // Star Power multiplies the whole paid value by kStarPowerMultiplier,
         // so its own share is that many copies less the one already paid.
         const int sp = (kStarPowerMultiplier - 1) * value.paid;
@@ -293,12 +302,13 @@ int multsqueeze_gain(const Chord& chord, int combo) {
     // The multiplier each position is paid at, from the payout itself.
     std::vector<CategoryScores> per_note;
     category_scores(chord, combo, &per_note);
+    const GameRules& game = chord.game_rules();
     const std::vector<ChordNote> best = chord.notes(true);
     const size_t n = best.size();
     int best_total = 0, worst_total = 0;
     for (size_t i = 0; i < n; ++i) {
-        best_total += note_value(best[i], per_note[i].multiplier).paid;
-        worst_total += note_value(best[n - 1 - i], per_note[i].multiplier).paid;
+        best_total += note_value(best[i], per_note[i].multiplier, game).paid;
+        worst_total += note_value(best[n - 1 - i], per_note[i].multiplier, game).paid;
     }
     return best_total - worst_total;
 }
