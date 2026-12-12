@@ -32,6 +32,9 @@ struct ScratchKey {
     ~ScratchKey() {
         if (key) RegCloseKey(key);
         RegDeleteTreeW(HKEY_CURRENT_USER, subkey.c_str());
+        // The shared parent key goes too once nothing is under it. RegDeleteKeyW
+        // refuses a key that still has subkeys, so another run's key stays.
+        RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\HydraTests");
     }
     ScratchKey(const ScratchKey&) = delete;
     ScratchKey& operator=(const ScratchKey&) = delete;
