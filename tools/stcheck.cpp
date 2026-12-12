@@ -5,7 +5,13 @@
 // chart and every song's whole audio stream in memory, and prints one line per
 // song.
 //
-// usage: hydra_stcheck --scratch <empty folder>
+// usage: hydra_stcheck --scratch <empty folder> [--decode]
+//
+// With --decode, each song's audio is also decoded through the game's own
+// fmodstudio.dll (stagetour/fmod_decoder.h), and the tool prints, for each
+// stream, the frames FMOD decoded against the frames the sound bank's header
+// gives (stagetour/fsb5_reader.h), then a count of the streams where the two
+// match. A song passes only when every one of its streams matches.
 //
 // The tool itself writes nothing but its report. While the DLL is loaded, the
 // process's current folder and its TEMP and TMP folders are the scratch
@@ -33,6 +39,8 @@
 #include "parse/song.h"
 #include "parse/stagetour_chart.h"
 #include "stagetour/decryptor.h"
+#include "stagetour/fmod_decoder.h"
+#include "stagetour/fsb5_reader.h"
 #include "stagetour/key_assets.h"
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"
@@ -53,20 +61,14 @@ void say(const std::string& line) {
     std::fflush(stdout);
 }
 
-// The audio is an FMOD sound bank (FSB5). No other code in Hydra names that
-// header yet, so this is its one place; a reader of the audio that comes later
-// takes it over.
-bool starts_fsb5(const std::vector<uint8_t>& audio) {
-    return audio.size() >= 4 && audio[0] == 0x46 && audio[1] == 0x53 && audio[2] == 0x42 && audio[3] == 0x35;
-}
-
 double seconds_since(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
 
 int run(const std::vector<std::string>& args) {
-    if (args.size() != 3 || args[1] != "--scratch") {
-        say("usage: hydra_stcheck --scratch <empty folder>");
+    const bool decode = args.size() == 4 && args[3] == "--decode";
+    if ((args.size() != 3 && !decode) || args[1] != "--scratch") {
+        say("usage: hydra_stcheck --scratch <empty folder> [--decode]");
         return 2;
     }
     const std::string scratch = args[2];
@@ -107,9 +109,12 @@ int run(const std::vector<std::string>& args) {
     }
 
     size_t charts_ok = 0, charts_parsed = 0, audio_ok = 0;
-    double chart_seconds = 0, audio_seconds = 0;
+    size_t songs_decoded = 0, streams_total = 0, streams_match = 0;
+    double chart_seconds = 0, audio_seconds = 0, decode_seconds = 0;
     {
         st::DllDecryptor decryptor(dll, package);
+        std::unique_ptr<st::FmodDecoder> fmod;
+        if (decode) fmod = std::make_unique<st::FmodDecoder>(files.fmod_dll);
         for (size_t i = 0; i < index.songs.size(); ++i) {
             const st::PackageSong& song = index.songs[i];
             std::string line = song.id;
@@ -143,10 +148,37 @@ int run(const std::vector<std::string>& args) {
                 const auto t0 = std::chrono::steady_clock::now();
                 const std::vector<uint8_t> audio = decryptor.audio(song, *keys[i]);
                 audio_seconds += seconds_since(t0);
-                const bool fsb5 = starts_fsb5(audio);
+                const bool fsb5 = st::starts_fsb5(audio);
                 line += "\taudio " + std::to_string(audio.size()) + " of " +
                         std::to_string(song.audio.cipher_length) + " bytes: " + (fsb5 ? "FSB5" : "no FSB5 header");
                 if (fsb5) ++audio_ok;
+                if (fmod && fsb5) {
+                    try {
+                        const std::vector<st::Fsb5Stream> header = st::read_fsb5_streams(audio);
+                        const auto d0 = std::chrono::steady_clock::now();
+                        const std::vector<st::DecodedPcm> pcm = fmod->decode(audio);
+                        decode_seconds += seconds_since(d0);
+                        bool all_match = pcm.size() == header.size();
+                        if (!all_match)
+                            line += "\tFMOD gives " + std::to_string(pcm.size()) + " streams, the header " +
+                                    std::to_string(header.size());
+                        for (size_t k = 0; k < pcm.size(); ++k) {
+                            ++streams_total;
+                            const bool same_name = k < header.size() && header[k].name == pcm[k].name;
+                            const uint64_t want = k < header.size() ? header[k].frames : 0;
+                            const bool match = same_name && pcm[k].frames == want;
+                            if (match) ++streams_match;
+                            all_match = all_match && match;
+                            line += "\t" + pcm[k].name + " " + std::to_string(pcm[k].frames) + " of " +
+                                    std::to_string(want) + " frames" + (same_name ? "" : " (header names it \"" +
+                                    (k < header.size() ? header[k].name : std::string()) + "\")") +
+                                    (match ? "" : ": differs");
+                        }
+                        if (all_match) ++songs_decoded;
+                    } catch (const std::exception& e) {
+                        line += std::string("\tdecode failed: ") + e.what();
+                    }
+                }
             } catch (const std::exception& e) {
                 line += std::string("\taudio failed: ") + e.what();
             }
@@ -162,8 +194,15 @@ int run(const std::vector<std::string>& args) {
     say("charts parsed with no bytes left over: " + std::to_string(charts_parsed) + " of " + std::to_string(n));
     say("audio streams read whole with the FSB5 header: " + std::to_string(audio_ok) + " of " + std::to_string(n) +
         ", in " + std::to_string(audio_seconds) + " s");
+    if (decode) {
+        say("streams whose decoded frames match the header: " + std::to_string(streams_match) + " of " +
+            std::to_string(streams_total) + ", in " + std::to_string(decode_seconds) + " s");
+        say("songs with every stream decoded and matching: " + std::to_string(songs_decoded) + " of " +
+            std::to_string(n));
+    }
     say("files left in the scratch folder: " + std::to_string(left.size()));
-    return (charts_ok == n && charts_parsed == n && audio_ok == n && left.empty()) ? 0 : 1;
+    const bool decoded_ok = !decode || songs_decoded == n;
+    return (charts_ok == n && charts_parsed == n && audio_ok == n && decoded_ok && left.empty()) ? 0 : 1;
 }
 
 }  // namespace
