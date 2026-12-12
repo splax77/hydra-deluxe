@@ -58,9 +58,9 @@ enum class GameMode { CloneHero, StageTour };
 const GameRules& game_rules(GameMode mode);
 
 // The difficulties a mode's settings offer, in the order the Analysis
-// settings panel lists them: kAllDifficulties for Clone Hero,
-// kStageTourDifficulties for Stage Tour (parse/song.h). The mode's settings
-// file takes only these names.
+// settings panel lists them. The mode's game names its list
+// (GameRules::difficulty_list); the lists themselves are in parse/song.h.
+// The mode's settings file takes only these names.
 const std::vector<Difficulty>& offered_difficulties(GameMode mode);
 
 // The open mode: Clone Hero until set_game_mode says otherwise. Nothing here
@@ -473,7 +473,7 @@ inline const std::array<AnalysisField, 13> kAnalysisFields{{
 // the meter both read it.
 std::string bars_text(int bars);
 
-// A mode's game by its own name: "Clone Hero" or "Stage Tour".
+// A mode's game by its own name (GameRules::game_name).
 const char* game_name(GameMode game);
 
 // The SP cap's name in a mode's words: the meter's short name (power_short,

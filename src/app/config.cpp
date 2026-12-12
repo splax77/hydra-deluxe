@@ -87,11 +87,14 @@ const GameRules& game_rules(GameMode mode) {
 }
 
 const std::vector<Difficulty>& offered_difficulties(GameMode mode) {
-    static const std::vector<Difficulty> clone_hero(std::begin(kAllDifficulties),
-                                                    std::end(kAllDifficulties));
-    static const std::vector<Difficulty> stage_tour(std::begin(kStageTourDifficulties),
-                                                    std::end(kStageTourDifficulties));
-    return is_stage_tour(mode) ? stage_tour : clone_hero;
+    static const std::vector<Difficulty> four(std::begin(kAllDifficulties), std::end(kAllDifficulties));
+    static const std::vector<Difficulty> six(std::begin(kStageTourDifficulties),
+                                             std::end(kStageTourDifficulties));
+    switch (game_rules(mode).difficulty_list) {
+        case DifficultyList::Four: return four;
+        case DifficultyList::Six: return six;
+    }
+    throw std::logic_error("offered_difficulties: a difficulty list with no reading");
 }
 
 void set_game_mode(GameMode mode) { g_game_mode.store(mode); }
@@ -541,9 +544,7 @@ BatchRun Settings::batch_run() const { return BatchRun{profile(), to_analysis_se
 
 std::string bars_text(int bars) { return counted(bars, "bar", "bars"); }
 
-const char* game_name(GameMode game) {
-    return game == GameMode::StageTour ? "Stage Tour" : "Clone Hero";
-}
+const char* game_name(GameMode game) { return game_rules(game).game_name; }
 
 std::string cap_name(GameMode game) { return power_short(game) + " cap"; }
 
