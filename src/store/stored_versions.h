@@ -17,6 +17,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -64,6 +65,18 @@ inline constexpr StampRule<std::string_view, 1> kResultsStamp{"3.5.2+passedfill"
 // whole string, never parsed.
 inline constexpr StampRule<std::string_view, 1> kStageTourResultsStamp{"3.5.2+stagetour",
                                                                        {"3.5.2+stagetour"}};
+
+// The Stage Tour results stamp for one install: kStageTourResultsStamp's
+// written stamp, then the game's package version, its compiled chart version
+// and Steam's build id for the install. A game update changes the build id,
+// and may change the other two, so every row stamped before it reads Stale.
+// The caller passes each number from its owner (stagetour::kPackageVersion,
+// parse/stagetour_chart.h kChartVersion, stagetour::InstallSearch::build_id).
+inline std::string stage_tour_install_stamp(uint32_t package_version, uint32_t chart_version,
+                                            std::string_view steam_build_id) {
+    return std::string(kStageTourResultsStamp.written) + " package " + std::to_string(package_version) +
+           " chart " + std::to_string(chart_version) + " build " + std::string(steam_build_id);
+}
 
 // Which game's results a database holds, and so which of the two results
 // stamps above its rows are written with and read against. A store is told

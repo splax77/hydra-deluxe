@@ -59,6 +59,28 @@ Md5 song_id_hash(const std::string& song_id) {
     return hash.digest();
 }
 
+Md5 manifest_iv() {
+    const std::string text = "songs.manifest" + std::to_string(kPackageVersion);
+    Md5Provider provider;
+    Md5Hash hash(provider);
+    hash.feed(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    return hash.digest();
+}
+
+namespace {
+
+// The encrypted manifest's bytes as the package holds them. Throws when the
+// package ends before the manifest does.
+std::vector<uint8_t> manifest_bytes(const ByteSource& package, const PackageIndex& index) {
+    if (index.manifest_length < 0) throw std::runtime_error("The package's manifest length is below zero.");
+    std::vector<uint8_t> bytes = package.read(index.manifest_position, static_cast<size_t>(index.manifest_length));
+    if (bytes.size() != static_cast<size_t>(index.manifest_length))
+        throw std::runtime_error("The package ends before its manifest does.");
+    return bytes;
+}
+
+}  // namespace
+
 // ---- the pass-through decryptor ------------------------------------------------
 
 namespace {
@@ -99,6 +121,10 @@ private:
 
 PassThroughDecryptor::PassThroughDecryptor(const ByteSource& package) : package_(package) {}
 
+std::vector<uint8_t> PassThroughDecryptor::manifest(const PackageIndex& index, const KeyAsset&) {
+    return manifest_bytes(package_, index);
+}
+
 std::vector<uint8_t> PassThroughDecryptor::chart(const PackageSong& song, const KeyAsset&) {
     return blob_bytes(package_, song.chart, song.id);
 }
@@ -118,6 +144,9 @@ struct DllDecryptor::Calls {
     void* (*open_package_file)(const char* path) = nullptr;
     void (*close_package_file)(void* file) = nullptr;
     void (*free_asset)(void* ptr, int len) = nullptr;
+    bool (*decrypt)(uint8_t* buffer, int cipher_length, int* file_length, uint8_t* salt, uint8_t* iv,
+                    uint8_t* xor_mask, uint8_t* asset_data, int asset_length, int package_magic,
+                    int package_version, bool* cancellation) = nullptr;
     void* (*decrypt_fresh)(void* file_stream, int64_t position, int cipher_length, int* file_length,
                            uint8_t* salt, uint8_t* iv, uint8_t* xor_mask, uint8_t* asset_data,
                            int asset_length, int package_magic, int package_version,
@@ -184,7 +213,7 @@ private:
 }  // namespace
 
 DllDecryptor::DllDecryptor(const std::string& dll_path_utf8, const std::string& package_path_utf8)
-    : calls_(std::make_unique<Calls>()) {
+    : package_path_(package_path_utf8), calls_(std::make_unique<Calls>()) {
     HMODULE module = LoadLibraryExW(win32_path(dll_path_utf8).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!module)
         throw std::runtime_error("Could not load the game's DLL " + dll_path_utf8 + " (Windows error " +
@@ -194,6 +223,7 @@ DllDecryptor::DllDecryptor(const std::string& dll_path_utf8, const std::string& 
         bind_call(module, "OpenPackageFile", &calls_->open_package_file, dll_path_utf8);
         bind_call(module, "ClosePackageFile", &calls_->close_package_file, dll_path_utf8);
         bind_call(module, "FreeAsset", &calls_->free_asset, dll_path_utf8);
+        bind_call(module, "Decrypt", &calls_->decrypt, dll_path_utf8);
         bind_call(module, "DecryptFresh", &calls_->decrypt_fresh, dll_path_utf8);
         bind_call(module, "InitReencryptionStream", &calls_->init_reencryption_stream, dll_path_utf8);
         bind_call(module, "CloseReencryption", &calls_->close_reencryption, dll_path_utf8);
@@ -212,6 +242,28 @@ DllDecryptor::DllDecryptor(const std::string& dll_path_utf8, const std::string& 
 DllDecryptor::~DllDecryptor() {
     if (package_) calls_->close_package_file(package_);
     if (module_) FreeLibrary(static_cast<HMODULE>(module_));
+}
+
+// The game reads the encrypted manifest into a buffer, has Decrypt turn it
+// into plain text in place, and cuts the buffer to the length Decrypt gives
+// back (SongManager.LoadRoutine's LoadBuiltInPackageStream lambda). No xor
+// mask is passed.
+std::vector<uint8_t> DllDecryptor::manifest(const PackageIndex& index, const KeyAsset& key) {
+    std::vector<uint8_t> bytes = manifest_bytes(file_byte_source(package_path_), index);
+    Md5 iv = manifest_iv();
+    Salt salt = index.manifest_salt;
+    std::vector<uint8_t> asset = key.data;
+    bool cancel = false;
+    int length = 0;
+    const bool ok = calls_->decrypt(bytes.data(), static_cast<int>(bytes.size()), &length, salt.data(), iv.data(),
+                                    nullptr, asset.data(), static_cast<int>(asset.size()),
+                                    static_cast<int>(kPackageMagic), static_cast<int>(kPackageVersion), &cancel);
+    if (!ok) throw std::runtime_error("Decrypt could not decrypt the package's manifest.");
+    if (length < 0 || static_cast<size_t>(length) > bytes.size())
+        throw std::runtime_error("Decrypt gave a manifest length of " + std::to_string(length) + " for " +
+                                 std::to_string(bytes.size()) + " encrypted bytes.");
+    bytes.resize(static_cast<size_t>(length));
+    return bytes;
 }
 
 std::vector<uint8_t> DllDecryptor::chart(const PackageSong& song, const KeyAsset& key) {

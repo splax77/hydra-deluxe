@@ -181,6 +181,8 @@ InstallSearch install_from_manifest(const std::string& library, const std::strin
     InstallSearch out;
     out.folder =
         join_folder(join_folder(join_folder(library, "steamapps"), "common"), installdir->value);
+    if (const KvEntry* build = find_entry(app->children, "buildid"); build != nullptr && !build->block)
+        out.build_id = build->value;
     return out;
 }
 

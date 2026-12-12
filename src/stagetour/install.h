@@ -20,6 +20,9 @@ struct InstallSearch {
     // Why it was not found, in words a person can act on, naming the file or
     // folder that was missing or wrong. Empty when it was found.
     std::string reason;
+    // The app manifest's buildid: Steam's number for the installed build,
+    // which a game update changes. Empty when the manifest names none.
+    std::string build_id;
 
     bool found() const { return !folder.empty(); }
 };
