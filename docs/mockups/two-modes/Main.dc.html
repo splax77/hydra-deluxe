@@ -105,10 +105,12 @@ body{margin:0}
 <span class="lbl">Song speed <span class="dim">(?)</span></span><span class="pair"><input class="num" value="100" aria-label="Song speed"><button class="step">-</button><button class="step">+</button><span style="margin-left: 4px;">%</span></span>
 </div>
 <div class="dim" style="font-size: 12px; margin: 4px 0 0;">75% to 125%, as the game's menu allows.</div>
+<div class="dim" style="font-size: 12px; margin: 4px 0 0;">Fills have no deadline here. A fill starts Stage Power whenever the meter holds half a bar at the moment you hit its activation note, so there is no fill rule or early fill window to set.</div>
 <div class="sep">Paths kept</div>
 <div class="grid2">
 <span class="lbl">Score range <span class="dim">(?)</span></span><span class="pair"><input class="num" value="4" aria-label="Score range"><button class="step">-</button><button class="step">+</button><span style="background: #333; padding: 2px 6px; margin-left: 4px;">scores ▾</span></span>
 <span class="lbl">Path limit <span class="dim">(?)</span></span><span class="pair"><input type="checkbox" checked aria-label="Path limit on" style="width: 16px; height: 16px;"><input class="num" value="10" aria-label="Path limit"><button class="step">-</button><button class="step">+</button><span style="margin-left: 4px;">ms</span></span>
+<span class="lbl">Safe paths <span class="dim">(?)</span></span><input type="checkbox" aria-label="Safe paths" style="width: 16px; height: 16px;">
 </div>
 <div style="border-top: 1px solid #4a4a4a; margin-top: 8px; padding-top: 8px;"><button class="gbtn">Reset to defaults</button></div>
 </div>
@@ -187,7 +189,7 @@ body{margin:0}
 </sc-if>
 
 <sc-if value="{{isST}}" hint-placeholder-val="{{ false }}">
-<div style="display: flex; justify-content: space-between;"><div><div style="font-size: 18px; font-weight: 500;">Golden Child</div><div class="dim">12 Stones · charted by abadaccount, Boo, Chemfinal, Hop</div></div><div style="display: flex; gap: 6px; align-items: flex-start;"><button class="btn">Hide library</button><button class="gbtn">&lt;</button><button class="btn">&gt;</button><button class="btn">X</button></div></div>
+<div style="display: flex; justify-content: space-between;"><div><div style="font-size: 18px; font-weight: 500;">Golden Child</div><div class="dim">12 Stones · charted by abadaccount, Boo, Chemfinal, Hop</div></div><div style="display: flex; gap: 6px; align-items: flex-start;"><button class="btn">Open in Path Builder</button><button class="btn">Hide library</button><button class="gbtn">&lt;</button><button class="btn">&gt;</button><button class="btn">X</button></div></div>
 <div style="margin-top: 8px;"><span style="font-size: 28px; color: #f2c200;">[score]</span> <span class="mono" style="font-size: 17px; color: #f2c200; margin-left: 10px;">[path]</span></div>
 <div class="dim">Optimal path · [n] stars</div>
 <div style="display: flex; gap: 3px; margin-top: 8px; border-bottom: 1px solid #2f6fb0;"><button class="tab" style="{{tabP}}" onClick="{{showPaths}}">Paths</button><button class="tab" style="background: #24466b;">Preview</button><button class="tab" style="{{tabS}}" onClick="{{showStars}}">Stars</button></div>
