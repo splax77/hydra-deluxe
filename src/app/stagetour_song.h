@@ -29,6 +29,16 @@ stagetour::InstallSearch find_stage_tour_install(const Settings& settings);
 // std::runtime_error with the search's reason when it found none.
 stagetour::InstallSearch require_stage_tour_install(const Settings& settings);
 
+// Test seam, the one owner of how the main app and the Path Builder decrypt
+// the Stage Tour install's songs. A test that wrote its own install sets
+// PassThrough, because its files hold plain bytes; Dll, the install's own
+// AssetLoading.dll, puts the user's back. Only tests set it.
+void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt);
+
+// The choice set_stage_tour_decrypt_for_test made. A caller reads it on its
+// own thread, then hands the value to any worker.
+stagetour::SongSource::Decrypt stage_tour_decrypt();
+
 // The sentence that refuses a song id the game does not list.
 std::string unlisted_song_sentence(std::string_view song_id);
 

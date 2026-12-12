@@ -444,15 +444,18 @@ inline bool PreviewActivation::sp_running_at(double now) const {
 // never has SP running, so its box always reads that idle form.
 // Hidden (`shown` false) when the scene has no SP gauge (has_sp_gauge).
 // Nothing here re-derives Star Power: it reads the record and the song's own
-// timing.
+// timing. The header names the meter as `game` does (power_short); the form
+// with no `game` reads the open mode (app::game_mode).
 struct PreviewDrainBox {
     bool shown = false;
     bool active = false;
-    std::string header;  // "SP drain" or "SP drain (if activated)"
+    std::string header;  // "SP drain" or "SP drain (if activated)" in Clone Hero
     std::string rate;    // "1 bar / 4.0 s"
     std::string detail;  // "empties in 7.3 s" or "full meter 16.0 s"
 };
 
+PreviewDrainBox build_drain_box(const PreviewScene& scene, double now_ms, double length_ms,
+                                GameMode game);
 PreviewDrainBox build_drain_box(const PreviewScene& scene, double now_ms, double length_ms);
 
 // How long Clone Hero's solo box shows each result after a solo's last note:

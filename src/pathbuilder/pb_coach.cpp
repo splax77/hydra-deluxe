@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "app/path_view.h"  // power_name
 #include "app/user_messages.h"
 #include "pathbuilder/pb_state.h"
 
@@ -52,14 +53,20 @@ CoachList coach_list(const Path& shown, const app::LadderRun& run,
 }
 
 std::string impossible_window_text(const std::string& failed_reason, bool at_click) {
+    return impossible_window_text(failed_reason, at_click, app::game_mode());
+}
+
+std::string impossible_window_text(const std::string& failed_reason, bool at_click,
+                                   app::GameMode game) {
     if (!at_click)
         return "This window makes one of your later windows impossible, so the path stays as "
                "it was.";
     if (failed_reason == "activation")
-        return "Star Power can't be activated at this fill on your path: the meter isn't "
+        return app::power_name(game) +
+               " can't be activated at this fill on your path: the meter isn't "
                "ready, or the fill doesn't appear.";
     if (failed_reason == "window_end")
-        return "Star Power can't end where this window was pinned to end.";
+        return app::power_name(game) + " can't end where this window was pinned to end.";
     if (failed_reason == "sqout")
         return "This window can't end with the squeeze-out it was pinned to.";
     return app::kSomethingWentWrong;

@@ -473,6 +473,20 @@ inline const std::array<AnalysisField, 13> kAnalysisFields{{
 // the meter both read it.
 std::string bars_text(int bars);
 
+// A mode's game by its own name: "Clone Hero" or "Stage Tour".
+const char* game_name(GameMode game);
+
+// The SP cap's name in a mode's words: the meter's short name (power_short,
+// app/path_view.h) and "cap", as the path report names it.
+std::string cap_name(GameMode game);
+
+// The SP cap's value with whose rule it is, as the batch confirm shows it:
+// the cap in bars (bars_text), then the game's rule (game_name) at the game's
+// own cap, or a what-if at any other. Stage Tour's meter holds the same bars
+// as Clone Hero's (docs/stage-tour/README.md, "Meter cap"), so both games ask
+// is_clone_hero_cap (core/model.h).
+std::string cap_value_text(int sp_cap, GameMode game);
+
 // A score range in words, the number before its unit: "4 scores", "1 point",
 // "2,000 points".
 std::string score_range_text(DepthMode depth_mode, int depth_value);

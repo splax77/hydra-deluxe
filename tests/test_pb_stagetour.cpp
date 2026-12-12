@@ -55,25 +55,8 @@ const char* const kManifest =
 // `song_file` as their chart blob, all stored plain for the pass-through
 // decryptor and all naming `key_md5` as their key.
 std::vector<uint8_t> package_with_songs(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
-    stbytes::Package p;
-    p.magic = st::kPackageMagic;
-    p.version = st::kPackageVersion;
-    p.manifest_key_asset_md5 = key_md5;
-    p.manifest_salt = stbytes::bytes16(0x20);
-    const std::string manifest = kManifest;
-    p.manifest.assign(manifest.begin(), manifest.end());
-    const int32_t length = static_cast<int32_t>(song_file.size());
-    for (const char* id : {"song_a", "song_b"})
-        p.songs.push_back({id, key_md5, {stbytes::bytes16(0x40), 0, length}, {stbytes::bytes16(0x50), 0, length}});
-    // A blob's position does not change the index's size, so the chart goes
-    // right after the index this writes.
-    const int64_t at = static_cast<int64_t>(stbytes::package_bytes(p).size());
-    for (stbytes::Song& s : p.songs) s.chart.position = s.audio.position = at;
-    std::vector<uint8_t> out = stbytes::package_bytes(p);
-    out.insert(out.end(), song_file.begin(), song_file.end());
-    return out;
+    return stinstall::package_with_manifest(kManifest, {"song_a", "song_b"}, song_file, key_md5);
 }
-
 
 // The test's install, read undecrypted. Its build id only names the scan's
 // results stamp, which the builder does not store.

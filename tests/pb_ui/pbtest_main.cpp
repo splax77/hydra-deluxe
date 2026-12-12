@@ -53,6 +53,7 @@ int main() {
     pbtest::register_coach_tests(h);
     pbtest::register_build_tests(h);
     pbtest::register_file_tests(h);
+    pbtest::register_stagetour_tests(h);
 
     if (list) {
         ImVector<ImGuiTest*> tests;

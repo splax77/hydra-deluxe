@@ -71,8 +71,9 @@ void render_panel_header(AppState& app) {
         open_in_path_builder(app);
     end_disabled_button(no_builder);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("%s", no_builder ? detail::path_builder_missing_hint().c_str()
-                                           : detail::kPathBuilderHint);
+        ImGui::SetTooltip("%s", (no_builder ? detail::path_builder_missing_hint()
+                                            : detail::path_builder_hint(app.game_mode()))
+                                    .c_str());
     ImGui::SameLine();
     const bool hidden = library_hidden();
     if (ImGui::Button(hidden ? "Show library" : "Hide library", ImVec2(library_w, button)))
@@ -232,6 +233,12 @@ void render_view_progress(AppState& app) {
 }  // namespace
 
 namespace detail {
+
+std::string path_builder_hint(app::GameMode game) {
+    if (game != app::GameMode::StageTour) return kPathBuilderHint;
+    return "Build your own " + app::power_name(game) +
+           " path for this song and see what each choice costs";
+}
 
 std::string path_builder_missing_hint() {
     return std::string(app::kPathBuilderExe) +

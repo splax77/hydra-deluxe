@@ -300,12 +300,6 @@ void remember_game_mode(app::GameMode mode);
 // itself. An empty folder puts the user's own back. Only tests set it.
 void set_steam_folder_for_test(std::string folder);
 
-// Test seam: how AppState's jobs and Preview decrypt the Stage Tour install's
-// songs. A test that wrote its own install sets PassThrough, because its
-// files hold plain bytes; Dll, the install's own AssetLoading.dll, puts the
-// user's back. Only tests set it.
-void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt);
-
 class AppState {
 public:
     // Opens in the mode used last (saved_game_mode), Stage Tour included when
@@ -445,6 +439,13 @@ public:
     // an analysis is refused with stage_tour_install().reason. False while a
     // store opens or is open, and in Clone Hero.
     bool stage_tour_without_install() const;
+    // The songs the Stage Tour install the app holds (stage_tour_install)
+    // keeps off the game's list, for the Game folder window's "In the
+    // library" row. The store's open for that install reads them
+    // (StoreOpenJob::stage_tour_hidden), and each Stage Tour scan reads them
+    // again (ScanJob::stage_tour_hidden); the app keeps the last read. Null
+    // while no read for that install has finished, and with no install.
+    const StageTourHiddenSongs* stage_tour_hidden_songs() const;
 
     // Library browsing: every scanned chart in memory, with its stored
     // summary, filtered by the search and the status chip and sorted by the
@@ -989,7 +990,7 @@ private:
     // when there is one, reads songs from the install the app holds.
     void set_stage_tour_install(stagetour::InstallSearch search);
     // The install the scan, the batch and a click read Stage Tour songs
-    // from: stage_tour_install_, decrypted as set_stage_tour_decrypt_for_test
+    // from: stage_tour_install_, decrypted as app::stage_tour_decrypt
     // says.
     StageTourPlace stage_tour_place() const;
     // Whether the open mode is Stage Tour, whose songs live in the game's
@@ -1013,6 +1014,9 @@ private:
     // (begin_mode_switch); none when finish_mode_switch searches.
     std::optional<stagetour::InstallSearch> pending_install_;
     std::exception_ptr stage_tour_open_error_;  // what stage_tour_open_error returns
+    // The last hidden-song read, with its install; stage_tour_hidden_songs
+    // hands it out only for the install the app holds.
+    std::optional<StageTourHiddenSongs> stage_tour_hidden_;
     // The scan the app starts on its own at open: for a library whose scan is
     // out of date (StoreOpenJob::rescan_needed), and for the fresh library
     // after the set-aside box (startup_notice_closed). Asks for a scan
