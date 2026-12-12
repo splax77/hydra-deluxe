@@ -976,8 +976,12 @@ int64_t Path::chart_base_score() const {
     return base_score_total(notes_points, score_ghosts, score_accents) + base_unpaid;
 }
 
-double Path::avg_mult() const {
-    const int64_t multscore = score_without_solo(*this);
+int64_t average_multiplier_score(const Path& path, const GameRules& game) {
+    return game.average_multiplier_counts_solo ? path.totalscore() : score_without_solo(path);
+}
+
+double Path::avg_mult(const GameRules& game) const {
+    const int64_t multscore = average_multiplier_score(*this, game);
     int64_t basescore = chart_base_score();
     if (basescore == 0) return 0.0;
     return static_cast<double>(multscore) / static_cast<double>(basescore);

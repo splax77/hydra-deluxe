@@ -256,9 +256,9 @@ std::string chart_counts_text(const ChartCounts& counts, GameMode game);
 
 struct ActivationsView {
     std::vector<ActivationRowView> acts;
-    // Beside the "Activations" heading: "3 · no SP left over" in Clone Hero.
-    // In Stage Tour, the count, then chart_counts_text when the chart's
-    // counts are given: "3 · 11 fills, 13 Stage Power phrases in the chart".
+    // Beside the "Activations" heading: "3 · no SP left over". In Stage Tour,
+    // then chart_counts_text when the chart's counts are given:
+    // "3 · no SP left over · 11 fills, 13 Stage Power phrases in the chart".
     // Empty when the path has no activations.
     std::string summary;
     // The timeline's two labels, measure_label of the song's first tick and
@@ -280,8 +280,9 @@ struct ActivationsView {
 // `chords` is the analysed song's chord_times; each Dynamic Hit Window row
 // reads its notes from them (core::squeeze_window_ends,
 // core::early_fill_window_end).
-// `game` is the mode the record was analyzed in; it picks the row's length
-// word (ActivationRowView::bars) and the summary (ActivationsView::summary).
+// `game` is the mode the record was analyzed in; its table (game_rules) says
+// whether rows hold an early fill (has_early_fill) and Dynamic Hit Window rows
+// (has_per_note_window), and its names word the rows.
 // `chart` is the analysed chart's counts; Stage Tour's summary prints them,
 // Clone Hero's does not read them.
 ActivationsView build_activations(const Path& path, const HydraRecord& record,
@@ -319,9 +320,9 @@ std::vector<TextLine> squeeze_sentences(const Activation& act,
                                         const std::vector<std::optional<double>>& note_effective_ms,
                                         GameMode game = GameMode::CloneHero);
 
-// The meter's name in a mode's words, the one place both are spelled:
-// "Star Power" in Clone Hero, "Stage Power" in Stage Tour (the game's own
-// name, docs/stage-tour/README.md). power_short is the form an opened row,
+// The meter's name in a mode's words, read from its table
+// (GameRules::power_name, GameRules::power_short): "Star Power" in Clone
+// Hero, "Stage Power" in Stage Tour. power_short is the form an opened row,
 // the path report and its export write where Clone Hero writes "SP"; Stage
 // Tour spells its name out.
 std::string power_name(GameMode game);
@@ -347,8 +348,9 @@ extern const char* const kTransferScaleHint;
 // Hero's words.
 extern const char* const kOverfillHint;
 
-// The two hover hints in `game`'s words: Clone Hero's are the constants
-// above, Stage Tour's name the meter by power_name and power_short.
+// The two hover hints in `game`'s words, one sentence each for both games,
+// naming the meter by power_name and power_short. Under Clone Hero's names
+// they read as the constants above.
 // build_activations copies them onto each row (ActivationRowView::scale_hint,
 // overfill_hint).
 std::string transfer_scale_hint(GameMode game);
@@ -357,9 +359,12 @@ std::string overfill_hint(GameMode game);
 // ---- score breakdown -------------------------------------------------------
 
 // One line per row of `game`'s breakdown, leading '\n's included: they are
-// the only separators between the groups of lines. Clone Hero has eight rows
-// in three groups. Stage Tour has the approved mockup's five rows (Notes,
-// Streak Bonus, Stage Power, Solo Bonus, Total Score) in one group.
+// the only separators between the groups of lines. One list for both games,
+// in three groups: the average multiplier (Path::avg_mult under `game`); the
+// notes, the streak bonus in the game's word (GameRules::streak_word), the
+// meter's points in its name (power_name), the solo bonus, and the accent and
+// ghost rows where marks change a note's pay (dynamics_change_pay); then the
+// total.
 std::vector<std::string> build_score_breakdown(const Path& path,
                                                GameMode game = GameMode::CloneHero);
 

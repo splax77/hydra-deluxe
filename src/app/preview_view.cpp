@@ -717,11 +717,6 @@ PreviewScoreBox build_score_box(const PreviewScene& scene, double now_ms, double
 }
 
 PreviewDrainBox build_drain_box(const PreviewScene& scene, double now_ms, double length_ms) {
-    return build_drain_box(scene, now_ms, length_ms, game_mode());
-}
-
-PreviewDrainBox build_drain_box(const PreviewScene& scene, double now_ms, double length_ms,
-                                GameMode game) {
     PreviewDrainBox box;
     if (!scene.has_sp_gauge()) return box;
     box.shown = true;
@@ -742,7 +737,7 @@ PreviewDrainBox build_drain_box(const PreviewScene& scene, double now_ms, double
     // (PreviewActivation::sp_window). A record with no SP end cannot say, so
     // it reads idle. The score box asks the same helper.
     const PreviewActivation* running = running_activation(scene, now);
-    const std::string drain = power_short(game) + " drain";
+    const std::string drain = "SP drain";
 
     if (running != nullptr) {
         box.active = true;
