@@ -158,8 +158,6 @@ const KvEntry* find_entry(const std::vector<KvEntry>& entries, std::string_view 
     return nullptr;
 }
 
-bool is_file(const std::string& path) { return file_exists_utf8(path) && !is_directory_utf8(path); }
-
 InstallSearch not_found(std::string reason) {
     InstallSearch out;
     out.reason = std::move(reason);
@@ -190,7 +188,7 @@ InstallSearch install_from_manifest(const std::string& library, const std::strin
 
 InstallSearch find_install(const std::string& steam_folder) {
     const std::string list = join_folder(join_folder(steam_folder, "steamapps"), "libraryfolders.vdf");
-    if (!is_file(list))
+    if (!file_exists_utf8(list))
         return not_found("Steam's library list was not found at " + list + ".");
     std::vector<KvEntry> entries;
     std::string error;
@@ -209,7 +207,7 @@ InstallSearch find_install(const std::string& steam_folder) {
     const std::string manifest_name = "appmanifest_" + std::string(kStageTourAppId) + ".acf";
     for (const std::string& library : libraries) {
         const std::string manifest = join_folder(join_folder(library, "steamapps"), manifest_name);
-        if (is_file(manifest)) return install_from_manifest(library, manifest);
+        if (file_exists_utf8(manifest)) return install_from_manifest(library, manifest);
     }
     std::string searched;
     for (const std::string& library : libraries) searched += (searched.empty() ? "" : ", ") + library;

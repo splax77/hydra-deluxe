@@ -6,11 +6,10 @@
 
 #include "doctest.h"
 
-#include <cstdint>
 #include <filesystem>
 #include <string>
-#include <vector>
 
+#include "audio_chart_fixtures.h"  // write_text_file
 #include "core/strutil.h"
 #include "core/winstr.h"
 #include "stagetour/install.h"
@@ -25,10 +24,6 @@ namespace {
 // one is used nowhere else, so a found folder carrying it came from the
 // manifest.
 const std::string kInstallDirName = "Folder Named By The Manifest";
-
-void put(const std::string& path, const std::string& text) {
-    testtemp::write_bytes(path, std::vector<uint8_t>(text.begin(), text.end()));
-}
 
 void make_dir(const std::string& path) { std::filesystem::create_directories(os_path(path)); }
 
@@ -60,7 +55,7 @@ struct SteamTree {
     SteamTree& operator=(const SteamTree&) = delete;
 
     void write_library_list() const {
-        put(join_folder(steamapps(steam), "libraryfolders.vdf"),
+        audiochart::write_text_file(join_folder(steamapps(steam), "libraryfolders.vdf"),
             "\"libraryfolders\"\n{\n"
             "\t\"0\"\n\t{\n\t\t\"path\"\t\t\"" + escaped(steam) + "\"\n"
             "\t\t\"label\"\t\t\"\"\n\t\t\"apps\"\n\t\t{\n\t\t}\n\t}\n"
@@ -73,7 +68,7 @@ struct SteamTree {
     // install folder. The install folder itself is made too when
     // `make_install_folder` is set. Returns the install folder's path.
     std::string install_game(const std::string& library, bool make_install_folder) const {
-        put(join_folder(steamapps(library), manifest_name()),
+        audiochart::write_text_file(join_folder(steamapps(library), manifest_name()),
             "\"AppState\"\n{\n"
             "\t\"appid\"\t\t\"" + std::string(kStageTourAppId) + "\"\n"
             "\t\"installdir\"\t\t\"" + kInstallDirName + "\"\n"
