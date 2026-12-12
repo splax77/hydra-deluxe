@@ -15,8 +15,10 @@
 #include <string>
 #include <vector>
 
+#include "app/analysis.h"
 #include "chart_text.h"
 #include "core/game_rules.h"
+#include "corpus_util.h"
 #include "core/model.h"
 #include "core/note_window.h"
 #include "load_util.h"
@@ -155,6 +157,29 @@ TEST_CASE("Stage Tour: an activation carries no early fill, and no Path limit dr
     };
     CHECK_FALSE(activates(clone_hero));
     CHECK(activates(stage_tour));
+}
+
+// The search records no early-fill offset under Stage Tour, on real charts
+// too: a variant folded between windows that passed fills first must not be
+// read as "not ready at the fold" just because its figure is a NaN (that read
+// throws). Handed the corpus's own charts at the tied-variant settings, the
+// run finishes and every activation's offsets are NaN, one per passed-over
+// fill.
+TEST_CASE("Stage Tour: corpus charts search to the end and record no early-fill offset") {
+    const app::AnalysisSettings cfg = test::scores_settings(4);
+    for (const corpus::ChartWithPaths& c : corpus::charts_with_paths(cfg, 6)) {
+        CAPTURE(c.chart);
+        Song stage_tour = c.result.song;
+        stage_tour.game_rules = &kStageTourRules;
+        HydraRecord st;
+        REQUIRE_NOTHROW(st = analyze_chart(stage_tour, cfg));
+        for (const Path* p : st.all_paths())
+            for (const Activation& act : p->walk_activations()) {
+                CHECK(std::isnan(act.e_offset));
+                REQUIRE(act.skipped_fill_e_offsets.size() == act.skipped_fill_ticks.size());
+                for (const double e : act.skipped_fill_e_offsets) CHECK(std::isnan(e));
+            }
+    }
 }
 
 // Every early-fill reader takes its answer from the activation's game

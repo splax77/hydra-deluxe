@@ -2106,7 +2106,11 @@ void Engine::own_early_fill(const Variant& var, OutAct* next) {
     const double own = at_ready(edge(node(next->act_node).branch_edge).activation_fill_deadline_ms);
     if (has_value(first_passed) || has_value(own)) {
         next->e_offset = recorded_e_offset(first_passed, own);
-    } else if (var.skip_tail >= 0 || (int32_t)shared.size() != next->skip_end - next->skip_begin) {
+    } else if (has_early_fill(*game_) &&
+               (var.skip_tail >= 0 || (int32_t)shared.size() != next->skip_end - next->skip_begin)) {
+        // A game with no early fill has no figure to find (e_offset_at gives
+        // NO_DOUBLE), so a missing figure says nothing about the variant: it
+        // keeps its leader's, a NaN as well.
         // Under kSpActivationBars at the fold, as its leader was (same meter): neither
         // could have passed a fill yet, and both became ready later, at the
         // same phrase. The leader's offset is the variant's.
