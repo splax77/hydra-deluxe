@@ -214,7 +214,11 @@ Two tools in the work folder, `C:\Users\Patrick\Downloads\StageTour-decomp\tools
 
 Each difficulty finds its own activation note, so a lower difficulty can land a fill on a different note. If no usable note falls inside a fill, that difficulty has no activation for it.
 
-**What it takes to activate.** Hitting the activation lane deploys Stage Power when the meter holds at least half a bar and Stage Power is not already on. There is no rule about time since the meter filled or since the last activation. The window is the normal drum window, and no run modifier can veto it (`DrumsHitLogic.HitNote`, 0x4CA1CB0). The meter check runs before that same note's own phrase credit. So if the activation note also completes a phrase, that phrase's 25 units do not count toward this activation.
+**What it takes to activate.** Hitting the activation lane deploys Stage Power when the meter holds at least half a bar and Stage Power is not already on. There is no rule about time since the meter filled or since the last activation. The window is the normal drum window, and no run modifier can veto it (`DrumsHitLogic.HitNote`, 0x4CA1CB0). The meter check runs before that same note's own phrase credit. So if the activation note also completes a phrase, that phrase's 25 units do not count toward this activation. A phrase completed one note earlier does count.
+
+**No fill deadline.** Stage Tour has nothing like Clone Hero's fill spawn deadline. No code compares a fill with the time the meter reached half a bar, the fill's start or the last activation. The only test is the live one above, made at the press. A third pass on 2026-12-11 searched every reader and writer of the note's activation mark: the load step, `DrumsHitLogic.HitNote`, `DrumsHitLogic.MissNote` and two highway drawing functions.
+
+**What the player sees.** The highway draws a fill's lane bar and the special activation gem only while Stage Power is off and the meter holds half a bar (`StarPowerProvider.get_CanActivate` 0x4CB04C0, read by `ActivationEngineVisualController.HighwayUpdate` 0x4A9B630 and `FourLaneDrumsEngineNoteController.UpdateRenderedNotes` 0x4A9EDE0). The "Stage Power ready" sound and HUD message use the same test. So a fill appears the moment the meter gets there, even partway through the fill.
 
 **Skipping a fill.** If the activation note passes unhit while Stage Power could deploy, the engine hits the activation lane for the player without deploying (`DrumsHitLogic.MissNote`, 0x4CA2310). This applies in normal play, not in practice. The free hit happens at the moment the note counts as missed (70 ms + 1 µs after its time), and only while Stage Power is off. The first pass found that free hit is graded Okay, but it scores, adds to the streak and counts toward any phrase exactly like a real hit. When the meter is not ready, the activation note is an ordinary note.
 
@@ -329,7 +333,7 @@ The chart does not say which lanes a roll covers. When the song loads, the engin
 
 Rolls are rare. 9 of the 128 songs have one: 8 real songs and a tutorial, with 18 rolls in all. On Expert, 416 of about 110,900 non-kick presses fall inside a roll. No roll overlaps a Stage Power phrase or a solo.
 
-**Song speed.** Both window edges are multiplied by max(1, speed ÷ 100%). So playing faster than 100% widens the window, and slower leaves it unchanged (`Band.SetBandSpeed`, 0x4C541B0). For guitar the two strum leniencies scale the same way (`GuitarHitLogic.SetSpeed`, 0x4C81040).
+**Song speed.** The menu offers 75% to 125% (`MIN_SONG_SPEED` 75, `MAX_SONG_SPEED` 125 in dump.cs). Both window edges are multiplied by max(1, speed ÷ 100%). So playing faster than 100% widens the window, and slower leaves it unchanged (`Band.SetBandSpeed`, 0x4C541B0). For guitar the two strum leniencies scale the same way (`GuitarHitLogic.SetSpeed`, 0x4C81040).
 
 **Calibration.** A hit is judged at the time stamped on the input. The player's input offset only delays when inputs are processed and when notes count as missed (`Engine.Update`, drums 0x1C49730). The stamp itself is not shifted by the calibration. It is the input system's time, measured from the song's input clock and scaled by song speed (`PlayerController.TranslateTimestamp`, 0x4BF1340). Which clock that input clock is set from was not traced (unknown).
 
