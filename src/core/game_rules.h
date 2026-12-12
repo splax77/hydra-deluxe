@@ -224,6 +224,14 @@ struct GameRules {
     // Rests on: today's rule for each game; nothing is taken away. Stage
     // Tour's is the game fact in section 2, "What ends the song".
     SongLengthRule song_length;
+    // Whether the Activations line ends with the chart's fill and phrase
+    // counts (app::chart_counts_text). build_activations (app/path_view.cpp)
+    // is the owner.
+    // Rests on: the user's clicked-through two-mode mockup,
+    // docs/mockups/two-modes/Main.dc.html. Clone Hero's line there ends "no
+    // SP left over", and Stage Tour's ends "11 fills, 13 Stage Power phrases
+    // in the chart".
+    bool activations_chart_counts;
 };
 
 extern const GameRules kCloneHeroRules;

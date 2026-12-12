@@ -161,8 +161,9 @@ struct ReportOptions {
     // The profile the page lists: the BatchRun's profile, as the settings that
     // filed the results gave it. Required: the report throws without one.
     std::optional<BatchRun> run;
-    // The mode whose words the subtitle, the footer and the empty page's
-    // sentence are in: the open mode unless the caller sets one. A game with
+    // The mode whose words the subtitle, the coverage lines, the footer and
+    // the empty page's sentence are in: the open mode unless the caller sets
+    // one. A game with
     // no early fill (has_early_fill, core/model.h) names no fill rule.
     GameMode game = game_mode();
 };
@@ -227,12 +228,12 @@ inline constexpr const char* kNothingUnderSettings = "Nothing is analyzed under 
 // settings (<chartmode>, SP cap <cap>, <fills>). Analyze with these settings,
 // or change them." `chartmode` is the stored chart mode as every page
 // shows it (Profile::chartmode, spelled by app::chartmode_key). The path report
-// passes its fill rule as `fills`; the fill comparison passes no fills (it
+// passes its fill rule as `fills`; the fill comparison passes an empty one (it
 // compares both rules). `game` names the cap's meter (power_short,
 // app/path_view.h): "SP cap" in Clone Hero, "Stage Power cap" in Stage Tour.
+// Every caller passes its own game.
 std::string nothing_under_settings(const std::string& chartmode, int cap,
-                                   const std::string& fills = std::string(),
-                                   GameMode game = GameMode::CloneHero);
+                                   const std::string& fills, GameMode game);
 
 // One group of the coverage line's Show list: the can't-analyze charts that
 // share one reason.

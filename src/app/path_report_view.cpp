@@ -157,9 +157,14 @@ std::vector<Column<ReportRow>> path_columns(GameMode game) {
         c.title = kAverageMultiplierLabel;
         c.numeric = true;
         c.look.kind = CellKind::Figure;
+        // The score the multiplier divides is average_multiplier_score's
+        // (core/model.h), which reads the same field.
         c.definition =
-            "Average multiplier: the score without solo bonuses divided by the base score "
-            "(every note at 1x).";
+            game_rules(game).average_multiplier_counts_solo
+                ? "Average multiplier: the score, solo bonuses included, divided by the base "
+                  "score (every note at 1x)."
+                : "Average multiplier: the score without solo bonuses divided by the base score "
+                  "(every note at 1x).";
         c.sort_key = [](const ReportRow& r) { return SortKey{r.mult}; };
         c.cell = [](const ReportRow& r) { return format_avg_mult(r.mult); };
         c.number = [](const ReportRow& r) { return std::optional<double>{py_round3(r.mult)}; };

@@ -538,8 +538,8 @@ TEST_CASE("build_activations: scales nothing reads give no line") {
 // D17 rules what the hint covers: SP is counted in measures from the
 // activation to the SP end, and early and late hits split at a tempo or time
 // signature change. A reword that keeps those passes.
-TEST_CASE("kTransferScaleHint explains the measure scaling") {
-    const std::string hint = kTransferScaleHint;
+TEST_CASE("transfer_scale_hint explains the measure scaling") {
+    const std::string hint = transfer_scale_hint(GameMode::CloneHero);
     for (const char* term : {"measures", "activation", "SP end", "tempo", "time signature", "Early and late"}) {
         CAPTURE(term);
         CHECK(hint.find(term) != std::string::npos);

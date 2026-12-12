@@ -160,7 +160,8 @@ TEST_CASE("stage tour words: the path report's Stage Tour columns drop Early fil
 }
 
 TEST_CASE("stage tour words: the empty page's sentence names Stage Tour's cap and no fill rule") {
-    const std::string ch = app::report::nothing_under_settings("drums", 4, "CH 1.1 fills");
+    const std::string ch =
+        app::report::nothing_under_settings("drums", 4, "CH 1.1 fills", GameMode::CloneHero);
     const std::string stour =
         app::report::nothing_under_settings("drums", 4, std::string(), GameMode::StageTour);
     CHECK(has(ch, app::power_short(GameMode::CloneHero) + " cap"));
@@ -179,6 +180,26 @@ TEST_CASE("stage tour words: Clone Hero's path report columns still say Star Pow
     }
 }
 
+TEST_CASE("stage tour words: the Average multiplier help follows whether the game counts solo bonuses") {
+    // The text follows GameRules::average_multiplier_counts_solo, the field
+    // average_multiplier_score reads, so each game's table is checked first.
+    REQUIRE_FALSE(hydra::kCloneHeroRules.average_multiplier_counts_solo);
+    REQUIRE(hydra::kStageTourRules.average_multiplier_counts_solo);
+    auto mult_definition = [](GameMode game) -> std::string {
+        for (const auto& c : app::path_report_view::path_columns(game))
+            if (c.id == "mult") return c.definition;
+        FAIL("no mult column");
+        return std::string();
+    };
+    // Clone Hero's words, typed out, are unchanged.
+    CHECK(mult_definition(GameMode::CloneHero) ==
+          "Average multiplier: the score without solo bonuses divided by the base score "
+          "(every note at 1x).");
+    CHECK(mult_definition(GameMode::StageTour) ==
+          "Average multiplier: the score, solo bonuses included, divided by the base score "
+          "(every note at 1x).");
+}
+
 TEST_CASE("stage tour words: Search tips lose only the folder row in Stage Tour") {
     const auto& all = app::search_tips();
     const auto ch = hydra::ui::detail::shown_search_tips(GameMode::CloneHero);
@@ -194,8 +215,19 @@ TEST_CASE("stage tour words: Search tips lose only the folder row in Stage Tour"
 }
 
 TEST_CASE("stage tour words: the hover hints keep Clone Hero's text and name Stage Tour's meter") {
-    CHECK(app::transfer_scale_hint(GameMode::CloneHero) == app::kTransferScaleHint);
-    CHECK(app::overfill_hint(GameMode::CloneHero) == app::kOverfillHint);
+    // Clone Hero's two hints, typed out word for word, so a Stage Tour change
+    // cannot move them.
+    CHECK(app::transfer_scale_hint(GameMode::CloneHero) ==
+          "Star Power length is counted in measures, not milliseconds. Where measures at the SP end "
+          "last a different time than at the activation, only part of your activation timing carries "
+          "to the SP end. Hitting the activation 50 ms late might move the SP end only 25 ms. Early "
+          "and late hits can scale differently when the activation or the SP end sits right on a "
+          "tempo or time signature change.");
+    CHECK(app::overfill_hint(GameMode::CloneHero) ==
+          "A phrase collected during Star Power would have pushed the meter past the SP cap, so the "
+          "cap cut the SP end short. The note that filled the meter now moves the SP end, instead of "
+          "the activation. The ms figures are still measured at the SP end. Only the note whose "
+          "timing moves them changes.");
     for (const std::string& hint :
          {app::transfer_scale_hint(GameMode::StageTour), app::overfill_hint(GameMode::StageTour)}) {
         INFO(hint);

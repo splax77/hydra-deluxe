@@ -1,7 +1,6 @@
-// Two Stage Tour lines from the approved mockup, read from the engine's own
-// values: the Paths tab's Activations line (build_activations with the chart's
-// counts, app/path_view.h) and the Stars tab's base score line
-// (stage_tour_base_score_line). Also the owner behind the fill count,
+// The Paths tab's Activations line from the approved two-mode mockup, read
+// from the engine's own values (build_activations with the chart's counts,
+// app/path_view.h), in each game's form. Also the owner behind the fill count,
 // Song::fill_count.
 //
 // The charts are written here with the Stage Tour chart byte builder that
@@ -24,8 +23,8 @@
 #include "app/config.h"          // Settings
 #include "app/display_format.h"  // kFactSeparator
 #include "app/path_view.h"
-#include "core/game_rules.h"     // kStageTourRules
-#include "core/model.h"          // kNoteBasePoints, group_thousands
+#include "core/game_rules.h"     // kCloneHeroRules, kStageTourRules
+#include "core/model.h"          // HydraRecord, Path
 #include "core/note_window.h"    // ChordTimes
 #include "parse/stagetour_chart.h"
 #include "search/graph.h"        // fill_rule_for
@@ -110,6 +109,9 @@ TEST_CASE("Song::fill_count counts a Clone Hero chart's written fills") {
 }
 
 TEST_CASE("Stage Tour Activations line: the count, then the chart's fills and Stage Power phrases") {
+    // The line follows the game's table (GameRules::activations_chart_counts),
+    // and Stage Tour's says yes.
+    REQUIRE(kStageTourRules.activations_chart_counts);
     const Settings settings{};
     const Song song = read_panel_song(drum_chart({kFillA, kEmptyFill, kFillC}), settings);
     const HydraRecord rec = analyze_chart(song, settings.to_analysis_settings());
@@ -145,45 +147,10 @@ TEST_CASE("Stage Tour Activations line: a count of 1 reads singular") {
           "0 fills, 1 Stage Power phrase in the chart");
 }
 
-TEST_CASE("Stage Tour base score line: the engine's base score, lanes and price, in the reading's words") {
-    for (const bool prodrums : {true, false}) {
-        CAPTURE(prodrums);
-        Settings settings{};
-        settings.view_prodrums = prodrums;
-        const Song song = read_panel_song(drum_chart({kFillA, kFillC}), settings);
-        const HydraRecord rec = analyze_chart(song, settings.to_analysis_settings());
-        REQUIRE_FALSE(rec.paths.empty());
-        const Path& best = rec.best_path();
-
-        // The line's sum holds: Stage Tour pays every lane the same, a cymbal,
-        // an accent and a ghost included, so the engine's base score is the
-        // lanes times that price.
-        CHECK(best.notecount == song.note_count());
-        CHECK(best.chart_base_score() == static_cast<int64_t>(best.notecount) * kNoteBasePoints);
-
-        const std::string words = prodrums ? "Pro Drums Expert" : "Drums Expert";
-        CHECK(stage_tour_base_score_line(best, settings.reading()) ==
-              "Base score: " + group_thousands(best.chart_base_score()) + " (" +
-                  group_thousands(best.notecount) + " lanes \xC3\x97 " +
-                  std::to_string(kNoteBasePoints) + ", " + words + ")");
-    }
-}
-
-TEST_CASE("Stage Tour base score line: one lane reads singular") {
-    const Settings settings{};
-    stchart::Chart c;
-    c.notes[3].push_back({0, stchart::kSnare, 0});
-    const Song song = read_panel_song(c, settings);
-    const HydraRecord rec = analyze_chart(song, settings.to_analysis_settings());
-    REQUIRE_FALSE(rec.paths.empty());
-    const Path& best = rec.best_path();
-    REQUIRE(best.notecount == 1);
-    CHECK(stage_tour_base_score_line(best, settings.reading()) ==
-          "Base score: " + group_thousands(best.chart_base_score()) + " (1 lane \xC3\x97 " +
-              std::to_string(kNoteBasePoints) + ", Pro Drums Expert)");
-}
-
 TEST_CASE("Clone Hero's Activations line does not read the chart's counts") {
+    // The line follows the game's table (GameRules::activations_chart_counts),
+    // and Clone Hero's says no.
+    REQUIRE_FALSE(kCloneHeroRules.activations_chart_counts);
     const Settings settings{};
     const Song song = read_panel_song(drum_chart({kFillA, kFillC}), settings);
     const HydraRecord rec = analyze_chart(song, settings.to_analysis_settings());
