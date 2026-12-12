@@ -138,8 +138,12 @@ using StoreOpenGate =
 class StoreOpenJob : public ResultJobBase {
 public:
     // `settings` is copied: its chart mode, SP cap and lens pick the
-    // summaries the library shows, as reload_library's do.
-    StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings);
+    // summaries the library shows, as reload_library's do. The store holds
+    // the open mode's results (app::store_results); `steam_build_id` is the
+    // Stage Tour install's (stagetour::InstallSearch::build_id), and Clone
+    // Hero's open passes none.
+    StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings,
+                 std::string steam_build_id = {});
     ~StoreOpenJob();
 
     void start();
@@ -182,6 +186,7 @@ private:
     std::string db_path_;
     core::RulesStamp rules_;
     app::Settings settings_;
+    std::string steam_build_id_;
     std::unique_ptr<store::RecordStore> store_;
     LibraryModel library_;
     std::string library_problem_;

@@ -127,10 +127,12 @@ void read_library_summaries(store::StoreReads& store, const app::Settings& setti
     library.set_summaries(answers);
 }
 
-StoreOpenJob::StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings)
+StoreOpenJob::StoreOpenJob(std::string db_path, core::RulesStamp rules, app::Settings settings,
+                           std::string steam_build_id)
     : db_path_(std::move(db_path)),
       rules_(std::move(rules)),
       settings_(std::move(settings)),
+      steam_build_id_(std::move(steam_build_id)),
       gate_(g_store_open_gate) {}
 
 StoreOpenJob::~StoreOpenJob() { shutdown(); }
@@ -199,7 +201,7 @@ void StoreOpenJob::run() {
             };
             store_ = std::make_unique<store::RecordStore>(db_path_, store::OldFilePolicy::SetAside,
                                                           rules_, on_step,
-                                                          app::store_results(app::game_mode()));
+                                                          app::store_results(app::game_mode(), steam_build_id_));
             if (store_->set_aside_path())
                 startup_notice_ = app::old_library_set_aside_notice(db_path_);
             // Old rows' hardest figure, before the library reads it. A fill
