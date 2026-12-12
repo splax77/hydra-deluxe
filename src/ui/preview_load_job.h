@@ -26,9 +26,22 @@
 #include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "render/track_state.h"
+#include "stagetour/song_file.h"  // SongSource::Decrypt
 #include "store/record_store.h"
 
 namespace hydra::ui {
+
+// Where the Preview reads a Stage Tour song from: the install folder and how
+// its songs are decrypted, stagetour::SongSource's two arguments.
+struct StageTourPlace {
+    std::string folder;
+    stagetour::SongSource::Decrypt decrypt = stagetour::SongSource::Decrypt::Dll;
+};
+
+// Finds the install a Stage Tour song is read from. A load calls it on its
+// worker, so the search never holds the UI thread, and whatever it throws is
+// the Preview's error.
+using StageTourFinder = std::function<StageTourPlace()>;
 
 // The path a Preview scene draws over the notes: none when the chart file
 // changed since its record was analyzed, because the record's path belongs to
@@ -67,6 +80,16 @@ PreviewNotes read_preview_notes(const store::ChartLibraryEntry& entry,
                                 const ChartReading& reading, FillDeadlineRule fills,
                                 const core::Rules& rules);
 
+// read_preview_notes for a Stage Tour song, whose library entry's md5 is its
+// song id. `song_file` is that song's decrypted file
+// (stagetour::SongSource::song_file), read by
+// app::resolve_stagetour_preview_song, so the flam chords come along. The
+// length and the no-notes error are read_preview_notes' own.
+PreviewNotes read_stagetour_preview_notes(const store::ChartLibraryEntry& entry,
+                                          const std::vector<uint8_t>& song_file,
+                                          const ChartReading& reading, FillDeadlineRule fills,
+                                          const core::Rules& rules);
+
 // The loading bar's time left, in bytes: app::TimeLeftClock over the last
 // second of the load's own progress.
 class ByteRateClock {
@@ -93,6 +116,9 @@ struct PreviewJobInputs {
     int sp_cap;               // the record's SP cap, used only to scale the SP meter
     core::Rules rules;        // copied: the job outlives the caller's settings
     std::optional<Path> ghost;
+    // Set for a Stage Tour song, whose entry's md5 is its song id: where the
+    // job reads it from. Empty for a Clone Hero chart, read from its file.
+    StageTourFinder stage_tour;
 };
 
 // Prepares a chart for the 3D Preview off the render thread, on the same job
@@ -111,12 +137,20 @@ struct PreviewJobInputs {
 // `ghost` (may be empty) is the second path drawn faintly beside `path`
 // (app::apply_preview_overlay's ghost_path). Every job below takes one the
 // same way, and with none the scene is the one built before ghosts existed.
+//
+// A Stage Tour song (`stage_tour` set, PreviewJobInputs::stage_tour) has no
+// file: the job finds the install, opens a stagetour::SongSource on its
+// worker, reads the song file, then runs the notes and the audio
+// (app::resolve_stagetour_preview_stems) one after the other on that one
+// thread, so its decryptor is never used by two threads. It has no chart file
+// to have changed, so chart_changed stays false.
 class PreviewLoadJob : public ResultJobBase {
 public:
     PreviewLoadJob(store::ChartLibraryEntry entry, const ChartReading& reading,
                    FillDeadlineRule fills, std::optional<Path> path, int sp_cap,
                    core::Rules rules = core::default_rules(),
-                   std::optional<Path> ghost = std::nullopt);
+                   std::optional<Path> ghost = std::nullopt,
+                   StageTourFinder stage_tour = nullptr);
     ~PreviewLoadJob() { shutdown(); }
 
     void start();
@@ -148,6 +182,10 @@ public:
         // entry's sig out of date.
         // The scene was then built with no path, as for an unanalyzed chart.
         bool chart_changed = false;
+        // The song's flam chords (app::PreviewSong::flam_chords), which the
+        // scene's notes were marked from. The controller hands them to every
+        // later base build. Empty for a Clone Hero chart.
+        std::vector<size_t> flam_chords;
     };
 
     // Valid once finished() && ok(); moves the result out (call once).
@@ -182,10 +220,22 @@ public:
 
 private:
     void run();
+    // A Clone Hero chart: the two branches above, side by side.
+    void run_chart_file();
+    // A Stage Tour song: one SongSource, the notes then the audio.
+    void run_stage_tour();
     // Branch (b): find and open every stem. Throws JobCancelled when the job
     // is cancelled or `stop` is set (branch (a) failed).
     std::vector<std::unique_ptr<audio::StemReader>> open_audio(app::SharedBytes container,
                                                                const std::atomic<bool>& stop);
+    // Opens the stems found, counting their bytes for the loading bar. Throws
+    // JobCancelled once `keep_going` says stop.
+    std::vector<std::unique_ptr<audio::StemReader>> open_stems(std::vector<app::PreviewAudioStem> stems,
+                                                               const app::KeepGoing& keep_going);
+    // Both halves done: mix the readers, build the scene and the highway for
+    // `notes`, and keep the result.
+    void land(PreviewNotes notes, std::vector<std::unique_ptr<audio::StemReader>> readers,
+              bool chart_changed);
 
     PreviewJobInputs in_;
     std::optional<Result> result_;
@@ -216,11 +266,14 @@ private:
 // The audio offset stays the first load's too: the speed never scales it
 // (app::audio_ms_of_chart_ms says why). `path` is
 // the path to draw (already drawn_path's answer). `ghost` is PreviewLoadJob's.
+// `stage_tour` is PreviewLoadJob's too: a Stage Tour song is read through a
+// SongSource the job opens on its own worker, with no audio.
 class PreviewNotesJob : public ResultJobBase {
 public:
     PreviewNotesJob(store::ChartLibraryEntry entry, const ChartReading& reading,
                     FillDeadlineRule fills, std::optional<Path> path, int sp_cap,
-                    core::Rules rules, std::optional<Path> ghost = std::nullopt);
+                    core::Rules rules, std::optional<Path> ghost = std::nullopt,
+                    StageTourFinder stage_tour = nullptr);
     ~PreviewNotesJob() { shutdown(); }
 
     void start();
@@ -236,6 +289,8 @@ public:
         // (build_scene_and_highway in the .cpp).
         render::TrackState track_state;
         render::TrackStateOptions track_opts;
+        // The new notes' flam chords, as PreviewLoadJob::Result's.
+        std::vector<size_t> flam_chords;
     };
     // Valid once finished() && ok(); moves the result out (call once).
     Result take_result();
@@ -244,6 +299,8 @@ public:
 
 private:
     void run();
+    // The notes, from the chart file or from the Stage Tour song.
+    PreviewNotes read_notes();
 
     PreviewJobInputs in_;
     std::optional<Result> result_;
@@ -259,19 +316,23 @@ struct PreviewSceneBase {
     render::TrackStateOptions track_opts;
 };
 
-// Builds a song's PreviewSceneBase. `song_length_ms` is the load's Result
-// field of that name (app::build_preview_base reads it). `check_cancel` runs
-// between the steps and may throw to stop the build.
+// Builds a song's PreviewSceneBase. `song_length_ms` and `flam_chords` are
+// the load's Result fields of those names (app::build_preview_base reads
+// them). `check_cancel` runs between the steps and may throw to stop the
+// build.
 std::shared_ptr<const PreviewSceneBase> build_scene_base(
     const Song& song, render::TrackStateOptions track_opts,
-    std::optional<double> song_length_ms, const std::function<void()>& check_cancel);
+    std::optional<double> song_length_ms, const std::vector<size_t>& flam_chords,
+    const std::function<void()>& check_cancel);
 
 // Builds the PreviewSceneBase off the UI thread once a chart has loaded, so
 // that even the first path change only lays an overlay over it.
+// `flam_chords` is the load's Result field of that name.
 class PreviewBaseJob : public ResultJobBase {
 public:
     PreviewBaseJob(std::shared_ptr<const Song> song, render::TrackStateOptions track_opts,
-                   std::optional<double> song_length_ms = std::nullopt);
+                   std::optional<double> song_length_ms = std::nullopt,
+                   std::vector<size_t> flam_chords = {});
     ~PreviewBaseJob() { shutdown(); }
 
     void start();
@@ -284,6 +345,7 @@ private:
     std::shared_ptr<const Song> song_;
     render::TrackStateOptions track_opts_;
     std::optional<double> song_length_ms_;
+    std::vector<size_t> flam_chords_;
     std::shared_ptr<const PreviewSceneBase> base_;
 };
 
@@ -299,7 +361,8 @@ private:
 // is the load's Result field, for a base the job has to build. `ghost` is
 // PreviewLoadJob's; the timeline's overlay rebuild reads it from the scene.
 // `fills` is PreviewLoadJob's too: the fill rule the song was read under,
-// which the scene's running score is priced under.
+// which the scene's running score is priced under. `flam_chords` is the
+// load's Result field, for a base the job has to build.
 class PreviewSceneJob : public ResultJobBase {
 public:
     PreviewSceneJob(std::shared_ptr<const Song> song,
@@ -308,7 +371,8 @@ public:
                     render::TrackStateOptions track_opts,
                     std::optional<double> song_length_ms = std::nullopt,
                     std::optional<Path> ghost = std::nullopt,
-                    FillDeadlineRule fills = FillDeadlineRule::Ch11);
+                    FillDeadlineRule fills = FillDeadlineRule::Ch11,
+                    std::vector<size_t> flam_chords = {});
     ~PreviewSceneJob() { shutdown(); }
 
     void start();
@@ -340,6 +404,7 @@ private:
     std::optional<double> song_length_ms_;
     std::optional<Path> ghost_;
     FillDeadlineRule fill_rule_;
+    std::vector<size_t> flam_chords_;
     std::optional<Output> output_;
 };
 

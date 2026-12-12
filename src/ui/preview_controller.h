@@ -24,12 +24,14 @@
 #include <utility>
 #include <vector>
 
+#include "app/config.h"  // GameMode
 #include "app/preview_view.h"
 #include "core/model.h"  // Path
 #include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "render/preview_renderer.h"
 #include "store/record_store.h"  // ChartLibraryEntry
+#include "ui/preview_load_job.h"  // StageTourFinder
 #include "ui/preview_transport.h"
 
 struct ID3D11Device;
@@ -48,25 +50,32 @@ class PreviewSceneJob;
 class PreviewBaseJob;
 struct PreviewSceneBase;
 
-// What the Preview calls the same song: one chart (its md5) under one
-// ChartReading and one fill rule. Another reading, or another fill rule (the
+// What the Preview calls the same song: one chart (its md5) of one game
+// under one ChartReading and one fill rule. A Stage Tour song's md5 is its
+// song id; the game keeps it apart from a Clone Hero chart's file hash.
+// Another reading, or another fill rule (the
 // "1.0 fills" setting, which picks the game version's fill generator), is
 // another song and loads its own notes (D48, Q22; D104 item 1). On a chart
 // whose first load finished, only the notes reload: the audio and the
 // playhead stay, and a new song speed only plays the same audio at the new
 // speed from the same place (see PreviewController::open).
 struct PreviewSongKey {
-    // Every part is named: a key built without its fill rule does not compile.
+    // Every part is named: a key built without its fill rule or its game
+    // does not compile.
     PreviewSongKey() = default;
-    PreviewSongKey(std::string md5_in, const ChartReading& reading_in, FillDeadlineRule fills_in)
-        : md5(std::move(md5_in)), reading(reading_in), fills(fills_in) {}
+    PreviewSongKey(std::string md5_in, const ChartReading& reading_in, FillDeadlineRule fills_in,
+                   app::GameMode game_in)
+        : md5(std::move(md5_in)), reading(reading_in), fills(fills_in), game(game_in) {}
 
     std::string md5;
     ChartReading reading;
     FillDeadlineRule fills = FillDeadlineRule::Ch11;  // only an empty key's
+    app::GameMode game = app::GameMode::CloneHero;    // only an empty key's
 
+    // The same chart of the same game, in any mode.
+    bool same_chart(const PreviewSongKey& o) const { return md5 == o.md5 && game == o.game; }
     bool operator==(const PreviewSongKey& o) const {
-        return md5 == o.md5 && reading == o.reading && fills == o.fills;
+        return same_chart(o) && reading == o.reading && fills == o.fills;
     }
     bool operator!=(const PreviewSongKey& o) const { return !(*this == o); }
 };
@@ -99,6 +108,9 @@ public:
     // after it failed: a fresh load from the start. `fills` is the fill rule
     // the notes are read under
     // (search/graph.h's fill_rule_for turns the setting into it).
+    // The open game (app::game_mode) says what `entry` is. Under Stage Tour
+    // its md5 is the song id, read from the install set_stage_tour_finder
+    // names; it has no chart file, so the "chart changed" check is skipped.
     void open(const store::ChartLibraryEntry& entry, const ChartReading& reading,
               FillDeadlineRule fills, const Path* path, const std::string& path_key, int sp_cap,
               const core::Rules& rules = core::default_rules());
@@ -209,6 +221,12 @@ public:
     void set_audio_device_factory(AudioDeviceFactory factory) {
         device_factory_ = std::move(factory);
     }
+
+    // Where a Stage Tour song is read from: the install the app already found
+    // (a test names the one it wrote). With none set, a Stage Tour song's
+    // load fails with a plain Preview error. Read by the next load or notes
+    // reload.
+    void set_stage_tour_finder(StageTourFinder finder) { stage_tour_finder_ = std::move(finder); }
 
     // Draw the highway at the current playhead into a width x height offscreen
     // target; returns its shader-resource view for ImGui::Image (null until the
@@ -401,6 +419,13 @@ private:
     // tab (or the ghost, or the cap) changed the selection under it; poll()
     // closes the gap.
     std::shared_ptr<const Song> song_;  // shared read-only with scene jobs
+    // song_'s flam chords (PreviewLoadJob::Result::flam_chords), handed to
+    // every base build so its notes carry the flam mark.
+    std::vector<size_t> flam_chords_;
+    // set_stage_tour_finder's finder, and the one a job for `key` reads:
+    // empty for a Clone Hero chart.
+    StageTourFinder stage_tour_finder_;
+    StageTourFinder finder_for(const PreviewSongKey& key) const;
     // The song's length (the load's Result::song_length_ms, D255) lives on
     // the transport (PreviewTransport::song_length_ms), which owns the
     // playhead's range; every base's SP meter closes at it and its beat

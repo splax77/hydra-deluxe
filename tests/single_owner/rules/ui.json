@@ -1217,10 +1217,11 @@
       "date": "2026-10-09",
       "decision": "derive-once review of preview-keeps-place (finding 2)",
       "added_by": "preview-keeps-place",
-      "pattern": "\\bapp::build_preview_scene\\(",
-      "anchor": "app::build_preview_scene(",
+      "pattern": "\\bapp::build_preview_scene\\(|\\bapp::apply_preview_overlay\\(\\s*app::build_preview_base\\(",
+      "anchor": "app::build_preview_",
       "must_match": [
         "app::build_preview_scene(ps.song, path, sp_cap_, rules_, song_length_ms);",
+        "scene = app::apply_preview_overlay(app::build_preview_base(song, length),",
         "app::PreviewScene scene = app::build_preview_scene("
       ],
       "must_not_match": [
@@ -1230,7 +1231,7 @@
       "owner_lines": [
         {
           "file": "src/ui/preview_load_job.cpp",
-          "line_text": "app::build_preview_scene(song, path, sp_cap, rules, song_length_ms, ghost, fills);",
+          "line_text": "built.scene = app::apply_preview_overlay(app::build_preview_base(song, song_length_ms, flam_chords),",
           "why": "build_scene_and_highway, the owner"
         }
       ],
