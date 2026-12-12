@@ -817,8 +817,9 @@ void ViewJob::run() {
             throw_if_cancelled();
             // When the count may reuse the analysis's song: see
             // app::dynamics_for_settings.
-            // Stage Tour pays no dynamics, so its click counts none.
-            if (!stage_tour_) {
+            // A game whose ghost and accent marks change no pay
+            // (dynamics_change_pay) counts none on a click.
+            if (dynamics_change_pay(app::game_rules(app::game_mode()))) {
                 try {
                     out_.dynamics = app::dynamics_for_settings(
                         path, settings_.reading(), out_.analysis ? &out_.analysis->song : nullptr);

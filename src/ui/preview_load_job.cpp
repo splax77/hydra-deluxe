@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "app/analysis.h"  // chart_changed_since
+#include "app/config.h"    // game_rules, game_mode: the step's word for a song
 #include "app/display_format.h"  // progress_fraction
 #include "app/preview_source.h"
 #include "app/preview_view.h"
@@ -310,7 +311,7 @@ float PreviewLoadJob::Progress::fraction() const {
 
 std::string PreviewLoadJob::Progress::label() const {
     switch (step) {
-        case Step::Reading: return "Reading chart";
+        case Step::Reading: return std::string("Reading ") + app::game_rules(app::game_mode()).song_word;
         case Step::Opening: {
             // Under half a megabyte in all would read "0 of 0 MB"; just the name.
             const long long total = whole_mb(bytes_total);

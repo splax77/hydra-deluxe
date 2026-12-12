@@ -939,11 +939,12 @@ std::string AppState::batch_question(bool redo) const {
     // counts (D76). What runs is the plan `redo` picks (D79).
     const int64_t with = batch_scope_with_result();
     const int64_t to_run = batch_plan_for(redo).todo_rows();
-    if (to_run == 0) return "Every chart here already has a result.";
+    const GameRules& game = app::game_rules(game_mode());
+    if (to_run == 0) return std::string("Every ") + game.song_word + " here already has a result.";
     if (redo && with > 0)
-        return "Analyze " + counted(to_run, "chart", "charts") + ", re-analyzing " +
+        return "Analyze " + counted(to_run, game.song_word, game.songs_word) + ", re-analyzing " +
                group_thousands(with) + " that already " + has_have(with) + " a result?";
-    return "Analyze " + counted(to_run, "chart", "charts") + " that " + has_have(to_run) +
+    return "Analyze " + counted(to_run, game.song_word, game.songs_word) + " that " + has_have(to_run) +
            " no result yet?";
 }
 
