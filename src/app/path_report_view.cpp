@@ -3,7 +3,7 @@
 #include "app/display_format.h"  // format_avg_mult, py_round3, kAverageMultiplierLabel
 #include "app/library_query.h"   // search_field
 #include "app/path_view.h"       // power_name, power_short
-#include "core/model.h"          // group_thousands
+#include "core/model.h"          // group_thousands, has_early_fill
 #include "core/squeeze_rating.h" // timing_tiers, beyond_tier, none_tier
 
 namespace hydra::app::path_report_view {
@@ -69,7 +69,7 @@ std::vector<Column<ReportRow>> path_columns() { return path_columns(game_mode())
 std::vector<Column<ReportRow>> path_columns(GameMode game) {
     // Clone Hero's help texts write "Star Power" and "SP" as power_name and
     // power_short spell them for Clone Hero, so its words are unchanged.
-    const bool stage_tour = game == GameMode::StageTour;
+    const bool early_fills = has_early_fill(game_rules(game));
     const std::string sp = power_short(game);
     CellLook trunc;
     trunc.truncate = true;
@@ -102,15 +102,15 @@ std::vector<Column<ReportRow>> path_columns(GameMode game) {
         c.title = "Hardest ms";
         c.numeric = true;
         c.look.kind = CellKind::Figure;
-        // Stage Tour has no early fill and no fill deadline, so its text
+        // A game with no early fill has no fill deadline either, so its text
         // names the squeeze alone.
         c.definition =
-            stage_tour ? "The hardest squeeze the path needs, in ms: the gap at the " + sp +
-                             " end. It leaves out the frontend timing scale. A dash means it "
-                             "needs none."
-                       : "The hardest squeeze or required early fill the path needs, in ms: the "
-                         "gap at the " + sp + " end, or at the fill deadline. It leaves out the "
-                         "frontend timing scale. A dash means it needs none.";
+            early_fills ? "The hardest squeeze or required early fill the path needs, in ms: the "
+                          "gap at the " + sp + " end, or at the fill deadline. It leaves out the "
+                          "frontend timing scale. A dash means it needs none."
+                        : "The hardest squeeze the path needs, in ms: the gap at the " + sp +
+                              " end. It leaves out the frontend timing scale. A dash means it "
+                              "needs none.";
         c.sort_key = [](const ReportRow& r) { return optional_key(r.ms); };
         c.cell = [](const ReportRow& r) { return ms_cell(r.ms); };
         c.number = [](const ReportRow& r) { return ms_number(r.ms); };
@@ -136,7 +136,7 @@ std::vector<Column<ReportRow>> path_columns(GameMode game) {
         c.look.chip = true;
         cols.push_back(std::move(c));
     }
-    if (!stage_tour) {
+    if (early_fills) {
         Column<ReportRow> c;
         c.id = "efill";
         c.title = "Early fill (ms)";

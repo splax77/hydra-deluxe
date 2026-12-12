@@ -66,7 +66,8 @@ bool end_event_counts(const Song& song);
 // length has_song_length accepts (app/preview_view.h): the Preview's clock
 // then runs free.
 //
-// A song read under Stage Tour's rules (Song::game_rules is kStageTourRules)
+// A song whose game ends it by its stated audio (Song::game_rules, field
+// song_length, is SongLengthRule::StatedAudioPlusEndDelay: Stage Tour's)
 // ends by the game's own rule instead: the audio's length plus
 // kStageTourEndDelayMs. The game takes the audio's length from the manifest's
 // SongLength, not from the audio (BankSongAudio.Load hands it to the SongAudio

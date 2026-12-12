@@ -151,8 +151,10 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScop
             items.push_back(*listed);
         }
     }
+    const hydra::GameRules& rules = hydra::app::game_rules(hydra::app::game_mode());
     std::printf("Found %s.\n\n",
-                hydra::counted(static_cast<int64_t>(items.size()), "song", "songs").c_str());
+                hydra::counted(static_cast<int64_t>(items.size()), rules.song_word, rules.songs_word)
+                    .c_str());
 
     const hydra::app::BatchPlan plan =
         hydra::app::plan_batch(items, hydra::app::charts_with_result(store, run, redo));
@@ -278,9 +280,11 @@ int batch_main() {
                 std::printf("  ! %s\n", problem->c_str());
         }
         for (const std::string& err : folder_errors) std::printf("  ! %s\n", err.c_str());
+        const hydra::GameRules& rules = hydra::app::game_rules(game);
         std::printf(
             "Found %s.\n\n",
-            hydra::counted(static_cast<int64_t>(scanitems.size()), "chart", "charts").c_str());
+            hydra::counted(static_cast<int64_t>(scanitems.size()), rules.song_word, rules.songs_word)
+                .c_str());
 
         // The one plan for this run (D79). A run that fails as a whole (this
         // store read) ends through run_tool.

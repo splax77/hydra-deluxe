@@ -162,8 +162,8 @@ struct ReportOptions {
     // filed the results gave it. Required: the report throws without one.
     std::optional<BatchRun> run;
     // The mode whose words the subtitle, the footer and the empty page's
-    // sentence are in: the open mode unless the caller sets one. Stage Tour
-    // names no fill rule, since it has none (GameRules::fill_deadline).
+    // sentence are in: the open mode unless the caller sets one. A game with
+    // no early fill (has_early_fill, core/model.h) names no fill rule.
     GameMode game = game_mode();
 };
 
