@@ -75,6 +75,19 @@ std::vector<uint8_t> package_listing_made_up_songs(const std::vector<uint8_t>& s
     return stinstall::package_with_manifest(manifest, ids, song_file, key_md5);
 }
 
+// The song both made-up songs share: a snare every quarter note for 16
+// measures, two Stage Power phrases, then one fill after them. Stage Tour
+// takes fills only from the chart (GameRules::fill_source), so the fill is
+// what lets the best path activate and the Activations line show at all.
+std::vector<uint8_t> song_with_fill() {
+    const int64_t beat = stchart::kUsPerQuarter;
+    stchart::Chart chart;
+    for (int64_t n = 0; n < 64; ++n) chart.notes[3].push_back({n * beat, stchart::kSnare});
+    chart.sp = {{8 * beat, 12 * beat}, {24 * beat, 28 * beat}};
+    chart.fills = {{36 * beat, 40 * beat}};
+    return stchart::song_file(chart);
+}
+
 // A made-up Steam folder under `root`, laid out as Steam lays one out: its
 // library list names the Steam folder as the one library, whose steamapps
 // folder holds Stage Tour's app manifest and the install folder it names.
@@ -95,7 +108,7 @@ std::string write_steam_with_install(const std::string& root) {
                                    bytes_of("\"AppState\"\n{\n\t\"appid\"\t\t\"" + app_id + "\"\n\t\"installdir\"\t\t\"" +
                                             install_dir + "\"\n\t\"buildid\"\t\t\"1\"\n}\n"));
     const std::string install = hydra::join_folder(hydra::join_folder(apps, "common"), install_dir);
-    stinstall::write_install(install, stinstall::snare_song_file(), package_listing_made_up_songs);
+    stinstall::write_install(install, song_with_fill(), package_listing_made_up_songs);
     const st::InstallFiles files = st::install_files(install);
     for (const std::string& dll : {files.decryptor_dll, files.fmod_dll})
         stinstall::write_in_new_folder(dll, bytes_of("placeholder"));
