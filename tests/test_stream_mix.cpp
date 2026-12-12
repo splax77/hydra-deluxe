@@ -482,3 +482,100 @@ TEST_CASE("StretchSource: read and seek never touch the heap after construction"
         CHECK(g_allocs.load() == 0);
     }
 }
+
+namespace {
+
+// testdata's sine220.flac cut short: its "fLaC" mark and metadata blocks
+// whole, so its STREAMINFO still gives the whole file's length, and then only
+// the first half of its audio frames. Each metadata block starts with a
+// 4-byte header: a last-block bit and a 7-bit type, then a 24-bit big-endian
+// length (RFC 9639, section 8.1).
+std::vector<uint8_t> flac_cut_short() {
+    std::vector<uint8_t> b = read_fixture("sine220.flac");
+    REQUIRE(b.size() > 4);
+    REQUIRE(std::string(b.begin(), b.begin() + 4) == "fLaC");
+    std::size_t at = 4;  // the first metadata block's header
+    for (bool last = false; !last;) {
+        REQUIRE(at + 4 <= b.size());
+        last = (b[at] & 0x80) != 0;
+        const std::size_t len = (std::size_t{b[at + 1]} << 16) | (std::size_t{b[at + 2]} << 8) |
+                                std::size_t{b[at + 3]};
+        at += 4 + len;
+    }
+    REQUIRE(at < b.size());  // audio frames follow the metadata
+    b.resize(at + (b.size() - at) / 2);
+    return b;
+}
+
+// Every frame `r` gives from where it stands, counted.
+int64_t frames_until_end(StemReader& r) {
+    std::vector<float> buf(static_cast<std::size_t>(4096) * r.channels());
+    int64_t total = 0;
+    for (;;) {
+        const int64_t k = r.read(buf.data(), 4096);
+        if (k <= 0) return total;
+        total += k;
+    }
+}
+
+}  // namespace
+
+TEST_CASE("StreamMix: a stem cut short is flagged as stopped early, a whole stem is not") {
+    const std::vector<uint8_t> whole = read_fixture("sine220.ogg");
+    const std::vector<uint8_t> cut = flac_cut_short();
+
+    // The cut stem still opens and still claims the whole file's length, then
+    // gives out part-way: what a damaged stem does.
+    {
+        const std::unique_ptr<StemReader> full_flac = open_bytes(read_fixture("sine220.flac"));
+        const std::unique_ptr<StemReader> cut_flac = open_bytes(cut);
+        REQUIRE(cut_flac->length_frames() == full_flac->length_frames());
+        const int64_t gives = frames_until_end(*cut_flac);
+        REQUIRE(gives > 0);
+        REQUIRE(gives < cut_flac->length_frames());
+    }
+
+    StreamMix mix = make_mix({whole, cut}, 0);
+    const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
+    REQUIRE(stopped != nullptr);
+    REQUIRE(stopped->size() == 2);
+    CHECK_FALSE(stopped->stopped(0));
+    CHECK_FALSE(stopped->stopped(1));
+
+    // Early on, before the cut, neither stem has stopped.
+    read_frames(mix, 1000);
+    CHECK_FALSE(stopped->stopped(0));
+    CHECK_FALSE(stopped->stopped(1));
+
+    // Read to the end: the cut stem is flagged, the whole one played out.
+    read_frames(mix, mix.length_frames());
+    CHECK_FALSE(stopped->stopped(0));
+    CHECK(stopped->stopped(1));
+
+    // A seek back to the start plays the cut stem again; its flag stays set.
+    mix.seek(0);
+    CHECK(stopped->stopped(1));
+}
+
+TEST_CASE("StreamMix: a seek past a stem's cut flags it as stopped early") {
+    StreamMix mix = make_mix({read_fixture("sine220.ogg"), flac_cut_short()}, 0);
+    const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
+    mix.seek(mix.length_frames() * 3 / 4);
+    read_frames(mix, 4800);
+    CHECK_FALSE(stopped->stopped(0));
+    CHECK(stopped->stopped(1));
+}
+
+TEST_CASE("StreamMix: a dropped stem keeps its place in the stopped-early record") {
+    // A null reader is dropped from the mix; the stem after it still owns
+    // flag 1, so the record lines up with the stems the mix was given.
+    std::vector<std::unique_ptr<StemReader>> readers;
+    readers.push_back(nullptr);
+    readers.push_back(open_bytes(flac_cut_short()));
+    StreamMix mix(std::move(readers), 48000, 2, 0);
+    const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
+    REQUIRE(stopped->size() == 2);
+    read_frames(mix, mix.length_frames());
+    CHECK_FALSE(stopped->stopped(0));
+    CHECK(stopped->stopped(1));
+}

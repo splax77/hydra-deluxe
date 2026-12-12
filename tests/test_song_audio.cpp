@@ -21,6 +21,8 @@
 #include "audio/stretch_mix.h"
 #include "audio/stream_mix.h"
 #include "audio_util.h"  // fixture_path, read_fixture
+#include "audio/mapped_file.h"
+#include "temp_util.h"   // ScopedFile, write_bytes
 
 using namespace hydra::audio;
 using hydra::app::PreviewAudioStem;
@@ -189,4 +191,85 @@ TEST_CASE("mix_song_stems plays the plain mix at 100% and the stretched mix at a
         CHECK(stretched->file_frame_of(stretched->length_frames()) ==
               plain.mix->length_frames());
     }
+}
+
+namespace {
+
+// The message `open` throws, or empty when it throws nothing: the expected
+// reason a skipped stem carries, from the same call the song's opener makes.
+template <class Open>
+std::string thrown_message(Open open) {
+    try {
+        open();
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    return {};
+}
+
+}  // namespace
+
+TEST_CASE("open_labelled_stems names a stem of junk bytes as skipped, with the reader's message") {
+    // A file of junk bytes, written here for the real mapper and opener to read.
+    const testtemp::ScopedFile junk("song_audio_junk_stem", ".ogg");
+    testtemp::write_bytes(junk.path, junk_bytes());
+
+    const OpenedStems opened = open_labelled_stems(map_labelled_stems(
+        {file_stem("song", fixture_path("sine220.ogg")), file_stem("drums", junk.path)}));
+
+    // The good stem opened, under its own label.
+    REQUIRE(opened.readers.size() == 1);
+    REQUIRE(opened.labels.size() == 1);
+    CHECK(opened.labels[0] == "song");
+    CHECK(opened.readers[0]->length_frames() == sine_reader()->length_frames());
+
+    // The junk stem is the one skipped record, carrying its label and the
+    // message the reader throws for those bytes.
+    const std::string reader_says =
+        thrown_message([] { open_stem_reader(StemBytes{junk_bytes(), nullptr}); });
+    REQUIRE_FALSE(reader_says.empty());
+    REQUIRE(opened.skipped.size() == 1);
+    CHECK(opened.skipped[0].label == "drums");
+    CHECK(opened.skipped[0].error == reader_says);
+}
+
+TEST_CASE("open_labelled_stems names a stem whose file will not map as skipped, with the mapper's message") {
+    const std::string missing = fixture_path("no_such_stem.ogg");
+    const OpenedStems opened = open_labelled_stems(map_labelled_stems(
+        {file_stem("guitar", missing), file_stem("song", fixture_path("sine220.ogg"))}));
+
+    REQUIRE(opened.readers.size() == 1);
+    REQUIRE(opened.labels.size() == 1);
+    CHECK(opened.labels[0] == "song");
+
+    const std::string mapper_says = thrown_message([&missing] { MappedFile::open(missing); });
+    REQUIRE_FALSE(mapper_says.empty());
+    REQUIRE(opened.skipped.size() == 1);
+    CHECK(opened.skipped[0].label == "guitar");
+    CHECK(opened.skipped[0].error == mapper_says);
+}
+
+TEST_CASE("mix_labelled_stems keeps each reader's label beside its stopped-early flag") {
+    OpenedStems opened = open_labelled_stems(map_labelled_stems(
+        {file_stem("song", fixture_path("sine220.ogg")), bytes_stem("drums", read_fixture("sine220.mp3"))}));
+    REQUIRE(opened.readers.size() == 2);
+    REQUIRE(opened.skipped.empty());
+
+    SongMix m = mix_labelled_stems(std::move(opened), 0.0, 1.0);
+    REQUIRE(m.mix != nullptr);
+    REQUIRE(m.stopped != nullptr);
+    CHECK(m.stopped->size() == 2);
+    CHECK(m.labels == std::vector<std::string>{"song", "drums"});
+
+    // Two whole stems played to the end: neither stopped early.
+    testaudio::read_frames(*m.mix, m.mix->length_frames());
+    CHECK(stopped_stem_labels(*m.stopped, m.labels).empty());
+}
+
+TEST_CASE("stopped_stem_labels names each flagged stem, in the stems' order") {
+    StemsStopped stopped(3);
+    stopped.set(2);
+    stopped.set(0);
+    CHECK(stopped_stem_labels(stopped, {"song", "guitar", "drums"}) ==
+          std::vector<std::string>{"song", "drums"});
 }
