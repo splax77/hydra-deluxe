@@ -285,7 +285,7 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
     // collect_rows refused a report with no run, so it is set here.
     const store::Profile& profile = options.run->profile;
     const FillDeadlineRule rule = fill_rule_for(profile.lens.legacy_fills);
-    const bool stage_tour = options.game == GameMode::StageTour;
+    const bool early_fills = has_early_fill(game_rules(options.game));
     out.rows = static_cast<int64_t>(rows.size());
     // The page's coverage: every library chart is shown, can't be analyzed,
     // or has no result (the user's answer 5, 2026-10-15).
@@ -312,11 +312,11 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
             out.why_empty = kNoChartLibrary;
         } else {
             out.empty_reason = EmptyReason::NothingUnderSettings;
-            // Stage Tour has no fill rule to name (GameRules::fill_deadline).
+            // A game with no early fill has no fill rule to name.
             out.why_empty = nothing_under_settings(
                 profile.chartmode, profile.cap.exact,
-                stage_tour ? std::string()
-                           : std::string(fill_rule_name(rule, FillRuleNameStyle::Long)) + " fills",
+                early_fills ? std::string(fill_rule_name(rule, FillRuleNameStyle::Long)) + " fills"
+                            : std::string(),
                 options.game);
         }
         return out;
@@ -333,8 +333,8 @@ GeneratedReport generate_report(store::StoreReads& store, const ReportOptions& o
                                   " per chart";
     std::string cap_label = cap_name(options.game) + " " + bars_text(profile.cap.exact);
     // The normal rule goes unsaid, so a 1.1 page reads as it always has.
-    // Stage Tour has no fill rule (GameRules::fill_deadline), so names none.
-    if (!stage_tour && rule != FillDeadlineRule::Ch11)
+    // A game with no early fill has no fill rule, so names none.
+    if (early_fills && rule != FillDeadlineRule::Ch11)
         cap_label += std::string(" — ") + fill_rule_name(rule, FillRuleNameStyle::Long) + " fills";
     std::string subtitle =
         hydra::counted(out.songs, "chart", "charts") + " — " + shown + " — " + cap_label;
