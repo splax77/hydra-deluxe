@@ -563,8 +563,7 @@ bool lacks_early_fill(GameMode mode) { return !has_early_fill(game_rules(mode));
 
 std::string legacy_fills_flag_error(GameMode game) {
     if (!lacks_early_fill(game)) return {};
-    return std::string(kLegacyFillsFlag) + " applies to " + game_name(GameMode::CloneHero) + " only: " +
-           game_name(game) + " has no fill rule.";
+    return std::string(kLegacyFillsFlag) + " does nothing in " + game_name(game) + ": it has no fill rule.";
 }
 
 std::string cap_value_text(int sp_cap, GameMode game) {

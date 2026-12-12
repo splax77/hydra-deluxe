@@ -390,7 +390,7 @@ TEST_CASE("hydra_batch refuses a run with no folder and no --whole-library, and 
 TEST_CASE("hydra_batch refuses --legacy-fills for Stage Tour, which has no fill rule") {
     using hydra::app::GameMode;
     const std::string line = hydra::app::legacy_fills_flag_error(GameMode::StageTour);
-    CHECK(line == "--legacy-fills applies to Clone Hero only: Stage Tour has no fill rule.");
+    CHECK(line == "--legacy-fills does nothing in Stage Tour: it has no fill rule.");
     CHECK(hydra::app::legacy_fills_flag_error(GameMode::CloneHero).empty());
 
     CliSandbox box("stage_tour_legacy_fills");
