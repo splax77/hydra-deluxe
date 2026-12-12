@@ -16,7 +16,6 @@
 namespace hydra::pathbuilder {
 
 std::string nothing_to_build_text(app::GameMode game) {
-    if (game != app::GameMode::StageTour) return kNothingToBuildText;
     return "This chart has no " + app::power_name(game) + " phrases, so there is no path to build.";
 }
 

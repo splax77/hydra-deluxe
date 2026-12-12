@@ -224,12 +224,14 @@ private:
     PathHistory history_;
 };
 
-// What the builder says over a chart with no Star Power phrase, in `game`'s
-// words: kNothingToBuildText in Clone Hero; Stage Tour's names the meter by
-// app::power_name. The window says it in the open mode (app::game_mode).
+// What the builder says over a chart with no Star Power phrase. The meter's
+// name is `game`'s (app::power_name). The window says it in the open mode
+// (app::game_mode).
+std::string nothing_to_build_text(app::GameMode game);
+// nothing_to_build_text's Clone Hero sentence, which the tests read the
+// builder and the window against.
 inline constexpr const char* kNothingToBuildText =
     "This chart has no Star Power phrases, so there is no path to build.";
-std::string nothing_to_build_text(app::GameMode game);
 
 }  // namespace hydra::pathbuilder
 
