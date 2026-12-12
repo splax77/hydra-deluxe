@@ -54,9 +54,12 @@ public:
 
 // ---- enums --------------------------------------------------------------
 
-enum class NoteColor { Kick = 1, Red = 2, Yellow = 3, Blue = 4, Green = 5 };
-enum class NoteDynamicType { Normal = 1, Ghost = 2, Accent = 3 };
-enum class NoteCymbalType { Normal = 1, Cymbal = 2 };
+// One byte each, so a ChordNote is four bytes and a Chord, which holds up to
+// eight of them (Chord::kMostNotes), stays small: Chord and NoteList sit in
+// the search's hot path.
+enum class NoteColor : uint8_t { Kick = 1, Red = 2, Yellow = 3, Blue = 4, Green = 5 };
+enum class NoteDynamicType : uint8_t { Normal = 1, Ghost = 2, Accent = 3 };
+enum class NoteCymbalType : uint8_t { Normal = 1, Cymbal = 2 };
 
 constexpr bool allows_cymbals(NoteColor c) {
     return c == NoteColor::Yellow || c == NoteColor::Blue || c == NoteColor::Green;
@@ -225,6 +228,8 @@ struct ChordNote {
     bool is_ghost() const { return dynamictype == NoteDynamicType::Ghost; }
     bool is_cymbal() const { return cymbaltype == NoteCymbalType::Cymbal; }
 };
+
+static_assert(sizeof(ChordNote) == 4, "a ChordNote is four one-byte fields");
 
 // ---- Chord --------------------------------------------------------------
 
