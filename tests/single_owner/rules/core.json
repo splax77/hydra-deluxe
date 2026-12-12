@@ -932,14 +932,14 @@
     },
     {
       "question": "How is a count written next to its noun?",
-      "owner": "counted (and has_have, for the verb after it) in src/core/model.cpp",
+      "owner": "counted (and has_have and is_are, for the verb after it) in src/core/model.cpp",
       "owner_file": "src/core/model.cpp",
       "owner_symbol": "counted",
       "date": "2026-10-04",
       "decision": "D48, Q12 (audit finding 14; phase 3 task O1; M_D review finding 4)",
       "added_by": "O1",
       "pattern": "==\\s*1\\s*\\?\\s*(\"|one\\b)|%\\w+ bars?\\b|\" bars?\"|group_thousands\\([^;]*\\)\\s*\\+\\s*\" (charts?|records?|songs?|paths?|scores?(?! higher)|rows?|notes?)\\b|%[sd] (charts|records|songs|paths|scores|rows|notes)\\b",
-      "calls_owner": "\\b(counted|has_have)\\(",
+      "calls_owner": "\\b(counted|has_have|is_are)\\(",
       "must_match": [
         "return group_thousands(n) + \" \" + (n == 1 ? one : many);",
         "view.lines.push_back(\"SP cap:  \" + std::to_string(*record.sp_cap) + \" bars\");",
@@ -964,6 +964,11 @@
           "file": "src/core/model.cpp",
           "line_text": "return n == 1 ? \"has\" : \"have\";",
           "why": "has_have, the owner"
+        },
+        {
+          "file": "src/core/model.cpp",
+          "line_text": "return n == 1 ? \"is\" : \"are\";",
+          "why": "is_are, the owner"
         }
       ],
       "note": "---- counts and whole-ms timings ---- A test on exactly 1 that picks a word, or a number with \" bar\" or \" bars\" typed after it. counted owns the rule and has_have the verb a sentence puts after such a count. \"score higher\" is the verb after a count of charts, not a noun."

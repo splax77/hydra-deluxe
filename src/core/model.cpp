@@ -1050,6 +1050,10 @@ const char* has_have(int64_t n) {
     return n == 1 ? "has" : "have";
 }
 
+const char* is_are(int64_t n) {
+    return n == 1 ? "is" : "are";
+}
+
 std::string format_ms(double ms) {
     char buf[64];
     std::snprintf(buf, sizeof(buf), "%.1f ms", ms);
