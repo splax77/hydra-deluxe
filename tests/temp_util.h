@@ -106,6 +106,10 @@ inline void write_bytes(const std::string& path, const std::vector<uint8_t>& dat
     std::fclose(f);
 }
 
+// `text`'s characters as the bytes of a file. It needs no doctest, so the
+// GUI test runners use it where audiochart::write_text_file cannot go.
+inline std::vector<uint8_t> bytes_of(const std::string& text) { return {text.begin(), text.end()}; }
+
 // A scratch file (temp_path) that is deleted when it goes out of scope.
 // It removes the file on construction too, so a leftover from a crashed run
 // does not confuse the test. Callers that need the wide path for Win32

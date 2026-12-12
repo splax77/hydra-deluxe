@@ -14,6 +14,7 @@ namespace hydra::app {
 namespace {
 
 std::optional<std::string> g_sibling_dir_for_test;
+SiblingLaunchSeam g_sibling_launch_for_test;
 
 // The program called `name` in `dir`, or nullopt when no such file is there.
 std::optional<std::string> exe_in(const std::string& dir, const std::string& name) {
@@ -39,12 +40,24 @@ void set_sibling_dir_for_test(std::optional<std::string> dir) {
     g_sibling_dir_for_test = std::move(dir);
 }
 
+void set_sibling_launch_for_test(SiblingLaunchSeam seam) {
+    g_sibling_launch_for_test = std::move(seam);
+}
+
 namespace {
 
-// Starts the sibling program `name` with `wide_args` as they are.
+// Starts the sibling program `name` with `wide_args` as they are, or hands
+// them to the test seam when one is set.
 void launch_sibling_wide(const std::string& name, const std::vector<std::wstring>& wide_args) {
     const std::optional<std::string> exe = sibling_exe_path(name);
     if (!exe) throw std::runtime_error(name + " is not in Hydra's folder.");
+    if (g_sibling_launch_for_test) {
+        std::vector<std::string> args;
+        args.reserve(wide_args.size());
+        for (const std::wstring& arg : wide_args) args.push_back(wide_to_utf8(arg));
+        g_sibling_launch_for_test(name, args);
+        return;
+    }
     launch_program(win32_path(*exe), wide_args);
 }
 

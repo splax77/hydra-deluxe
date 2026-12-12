@@ -37,6 +37,7 @@ using namespace hydra::app;
 
 namespace {
 
+using testtemp::bytes_of;
 using testtemp::write_bytes;
 
 // This process's scratch folder for the fixtures (testtemp::temp_dir).
@@ -46,10 +47,6 @@ std::string make_subdir(const std::string& name) {
     std::string dir = fixture_dir() + "\\" + name;
     CreateDirectoryW(utf8_to_wide(dir).c_str(), nullptr);
     return dir;
-}
-
-std::vector<uint8_t> bytes_of(const std::string& s) {
-    return std::vector<uint8_t>(s.begin(), s.end());
 }
 
 // .sng fixtures come from testsng::make_sng (tests/sng_util.h).
