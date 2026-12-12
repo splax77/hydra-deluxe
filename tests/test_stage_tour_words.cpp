@@ -179,6 +179,26 @@ TEST_CASE("stage tour words: Clone Hero's path report columns still say Star Pow
     }
 }
 
+TEST_CASE("stage tour words: the Average multiplier help follows whether the game counts solo bonuses") {
+    // The text follows GameRules::average_multiplier_counts_solo, the field
+    // average_multiplier_score reads, so each game's table is checked first.
+    REQUIRE_FALSE(hydra::kCloneHeroRules.average_multiplier_counts_solo);
+    REQUIRE(hydra::kStageTourRules.average_multiplier_counts_solo);
+    auto mult_definition = [](GameMode game) -> std::string {
+        for (const auto& c : app::path_report_view::path_columns(game))
+            if (c.id == "mult") return c.definition;
+        FAIL("no mult column");
+        return std::string();
+    };
+    // Clone Hero's words, typed out, are unchanged.
+    CHECK(mult_definition(GameMode::CloneHero) ==
+          "Average multiplier: the score without solo bonuses divided by the base score "
+          "(every note at 1x).");
+    CHECK(mult_definition(GameMode::StageTour) ==
+          "Average multiplier: the score, solo bonuses included, divided by the base score "
+          "(every note at 1x).");
+}
+
 TEST_CASE("stage tour words: Search tips lose only the folder row in Stage Tour") {
     const auto& all = app::search_tips();
     const auto ch = hydra::ui::detail::shown_search_tips(GameMode::CloneHero);
