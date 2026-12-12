@@ -17,11 +17,13 @@
 #define HYDRA_PATHBUILDER_PB_WINDOW_H
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "app/launch.h"  // PathBuilderArgs
 #include "pathbuilder/pb_state.h"
 #include "ui/preview_timeline.h"  // kTimelineActivationsLabel
 #include "ui/timeline_view.h"
@@ -85,6 +87,11 @@ public:
     // Opens `notespath`, as File > Open, a dropped file and the command line do.
     // A settings or rules file PbState::open refuses shows as the refusal below.
     void open(const std::string& notespath);
+    // Opens what the command line names (app::read_path_builder_args): a
+    // Clone Hero chart file through open(), or a Stage Tour song through
+    // PbState::open_stage_tour, refused the same way. A line that names no
+    // song the builder can open shows its error as the refusal below.
+    void open_command_line(const app::PathBuilderArgs& args);
     // An open or the highway's load is still running.
     bool busy() const;
     // Stops the highway's audio and frees its scene (PreviewController::close).
@@ -111,6 +118,10 @@ public:
     void draw();
 
 private:
+    // Runs `start`, a PbState open, and shows a settings or rules file it
+    // refuses as the refusal; after an open that started, the refusal goes.
+    void open_by(const std::function<void()>& start);
+
     std::unique_ptr<ui::PreviewController> preview_;
     // The chart the screen state below was set up for.
     const OpenChart* chart_seen_ = nullptr;
