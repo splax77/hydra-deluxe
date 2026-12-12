@@ -205,6 +205,14 @@ private:
 
 }  // namespace
 
+void* load_dll(const std::string& dll_path_utf8) {
+    HMODULE module = LoadLibraryExW(win32_path(dll_path_utf8).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!module)
+        throw std::runtime_error("Could not load the game's DLL " + dll_path_utf8 + " (Windows error " +
+                                 std::to_string(GetLastError()) + ").");
+    return module;
+}
+
 void* dll_call_address(void* module, const char* name, const std::string& dll_path) {
     FARPROC p = GetProcAddress(static_cast<HMODULE>(module), name);
     if (!p) throw std::runtime_error("The game's DLL " + dll_path + " has no call named " + name + ".");
@@ -213,10 +221,7 @@ void* dll_call_address(void* module, const char* name, const std::string& dll_pa
 
 DllDecryptor::DllDecryptor(const std::string& dll_path_utf8, const std::string& package_path_utf8)
     : package_path_(package_path_utf8), calls_(std::make_unique<Calls>()) {
-    HMODULE module = LoadLibraryExW(win32_path(dll_path_utf8).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-    if (!module)
-        throw std::runtime_error("Could not load the game's DLL " + dll_path_utf8 + " (Windows error " +
-                                 std::to_string(GetLastError()) + ").");
+    HMODULE module = static_cast<HMODULE>(load_dll(dll_path_utf8));
     module_ = module;
     try {
         bind_call(module, "OpenPackageFile", &calls_->open_package_file, dll_path_utf8);

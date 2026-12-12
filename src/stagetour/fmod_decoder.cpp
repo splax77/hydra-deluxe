@@ -14,8 +14,7 @@
 #include <string>
 #include <utility>
 
-#include "core/winstr.h"          // win32_path
-#include "stagetour/decryptor.h"  // bind_call
+#include "stagetour/decryptor.h"  // load_dll, bind_call
 
 // Hydra has no FMOD header. Every call signature, constant and struct layout
 // below is the game's own FMOD wrapper's, read from the game's il2cpp dump
@@ -140,10 +139,7 @@ uint32_t pcm_sample_bytes(PcmFormat format) {
 }
 
 FmodDecoder::FmodDecoder(const std::string& dll_path_utf8) : calls_(std::make_unique<Calls>()) {
-    HMODULE module = LoadLibraryExW(win32_path(dll_path_utf8).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-    if (!module)
-        throw std::runtime_error("Could not load the game's FMOD DLL " + dll_path_utf8 + " (Windows error " +
-                                 std::to_string(GetLastError()) + ").");
+    HMODULE module = static_cast<HMODULE>(load_dll(dll_path_utf8));
     module_ = module;
     try {
         Calls& c = *calls_;
