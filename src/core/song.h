@@ -246,6 +246,14 @@ public:
     // building.
     int sp_phrase_count() const;
 
+    // How many fills the chart offers at the difficulty and drum options it
+    // was loaded with: the chords marked as a fill's activation note
+    // (SongTimestamp::has_activation). A fill that marks no chord, such as a
+    // Stage Tour fill with no usable note inside it, offers no activation and
+    // is not counted. Read it after check_activations, which places generated
+    // fills.
+    int fill_count() const;
+
     // The index in `sequence` of the first chord whose game (Chord::game_rules)
     // is not the song's own (game_rules), or nullopt when every chord carries
     // it. A note is priced by its chord's game, and the window, the fills and

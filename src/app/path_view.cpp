@@ -15,6 +15,7 @@
 
 #include "core/backend_value.h"
 #include "core/timing.h"  // kSpActivationBars
+#include "parse/song.h"  // difficulty_name
 #include "search/pather.h"  // best_allzero_paths
 
 namespace hydra::app {
@@ -317,13 +318,24 @@ std::optional<WindowRowView> early_fill_window_view(const Activation& act,
 
 int activation_number(size_t position) { return static_cast<int>(position) + 1; }
 
+ChartCounts chart_counts(const Song& song) {
+    return ChartCounts{song.fill_count(), song.sp_phrase_count()};
+}
+
+std::string chart_counts_text(const ChartCounts& counts, GameMode game) {
+    const std::string phrase = power_name(game) + " phrase";
+    return counted(counts.fills, "fill", "fills") + ", " +
+           counted(counts.sp_phrases, phrase, phrase + "s") + " in the chart";
+}
+
 // `record` is unused; the parameter stays so the callers keep their shape.
 ActivationsView build_activations(const Path& path, const HydraRecord& /*record*/,
                                   const SongTiming* timing, const ChordTimes& chords,
                                   std::optional<double> backend_limit_ms,
                                   const core::Rules& rules,
                                   std::optional<double> song_length_ms,
-                                  bool pro_drums, GameMode game) {
+                                  bool pro_drums, GameMode game,
+                                  std::optional<ChartCounts> chart) {
     ActivationsView view;
     const bool stage_tour = game == GameMode::StageTour;
     // Where Clone Hero's rows write "SP", in the mode's words.
@@ -558,9 +570,11 @@ ActivationsView build_activations(const Path& path, const HydraRecord& /*record*
     }
 
     // The line beside the heading: how many, and what is left. Stage Tour's
-    // shows the count alone: the approved mockup has no leftover line there.
+    // has no leftover line: its approved mockup gives the chart's fills and
+    // phrases there instead.
     if (!view.acts.empty() && stage_tour) {
         view.summary = std::to_string(view.acts.size());
+        if (chart) view.summary += kFactSeparator + chart_counts_text(*chart, game);
     } else if (!view.acts.empty()) {
         const std::string left = path.leftover_sp() == 0
                                      ? std::string("no SP left over")
@@ -620,6 +634,14 @@ std::vector<std::string> build_score_breakdown(const Path& path, GameMode game) 
         lines.push_back(std::move(line));
     }
     return lines;
+}
+
+std::string stage_tour_base_score_line(const Path& path, const ChartReading& reading) {
+    // "\xC3\x97" is the multiplication sign, U+00D7, in UTF-8.
+    return "Base score: " + group_thousands(path.chart_base_score()) + " (" +
+           counted(path.notecount, "lane", "lanes") + " \xC3\x97 " +
+           std::to_string(kNoteBasePoints) + ", " + drums_name(reading.prodrums) + " " +
+           difficulty_name(reading.difficulty) + ")";
 }
 
 PathListView build_path_list(const HydraRecord& record) {
@@ -748,17 +770,18 @@ const PathsTabCache::Details& PathsTabCache::details(
     const Path& path, const HydraRecord& record, int record_generation,
     const SongTiming* timing, const ChordTimes& chords,
     std::optional<double> backend_limit_ms, const core::Rules& rules,
-    std::optional<double> song_length_ms, bool pro_drums, GameMode game) {
+    std::optional<double> song_length_ms, bool pro_drums, GameMode game,
+    std::optional<ChartCounts> chart) {
     const bool new_path = record_generation != details_generation_ || &path != details_path_;
     if (new_path || backend_limit_ms != details_backend_limit_ms_ ||
         song_length_ms != details_song_length_ms_ || pro_drums != details_pro_drums_ ||
-        game != details_game_ || &chords != details_chords_) {
+        game != details_game_ || &chords != details_chords_ || chart != details_chart_) {
         // Stage Tour's panel has no Multiplier squeeze fold (its approved
         // mockup draws none), so there is nothing to fill.
         details_.squeezes = game == GameMode::StageTour ? std::vector<MultSqueezeView>()
                                                         : multsqueeze_views(record, pro_drums);
         details_.activations = build_activations(path, record, timing, chords, backend_limit_ms,
-                                                 rules, song_length_ms, pro_drums, game);
+                                                 rules, song_length_ms, pro_drums, game, chart);
         details_.breakdown = build_score_breakdown(path, game);
         details_generation_ = record_generation;
         details_path_ = &path;
@@ -767,6 +790,7 @@ const PathsTabCache::Details& PathsTabCache::details(
         details_pro_drums_ = pro_drums;
         details_game_ = game;
         details_chords_ = &chords;
+        details_chart_ = chart;
         // What is unfolded belongs to the path; a display setting keeps it.
         if (new_path) ui_.reset(details_.activations.acts.size());
         ++details_builds_;

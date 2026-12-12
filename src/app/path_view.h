@@ -19,6 +19,7 @@
 #include "core/model.h"
 #include "core/note_window.h"  // ChordTimes
 #include "core/rules.h"
+#include "core/song.h"  // Song, for chart_counts
 #include "core/squeeze_rating.h"
 #include "core/timing.h"
 #include "store/record_store.h"
@@ -232,11 +233,33 @@ struct ActivationRowView {
     std::string backends_hidden_line;
 };
 
+// What the analysed chart offers at the reading it was analysed with:
+// Song::fill_count and Song::sp_phrase_count of that song (chart_counts).
+// The view job carries them out beside the record (ViewedSong::chart_counts).
+struct ChartCounts {
+    int fills = 0;
+    int sp_phrases = 0;
+
+    bool operator==(const ChartCounts& o) const {
+        return fills == o.fills && sp_phrases == o.sp_phrases;
+    }
+    bool operator!=(const ChartCounts& o) const { return !(*this == o); }
+};
+
+// The one place a song's counts are read into a ChartCounts.
+ChartCounts chart_counts(const Song& song);
+
+// What Stage Tour's Activations line says about the chart, in `game`'s
+// meter name (power_name): "11 fills, 13 Stage Power phrases in the chart",
+// each noun singular for a count of 1 (counted).
+std::string chart_counts_text(const ChartCounts& counts, GameMode game);
+
 struct ActivationsView {
     std::vector<ActivationRowView> acts;
-    // Beside the "Activations" heading: "3 · no SP left over" in Clone Hero,
-    // the count alone, "3", in Stage Tour. Empty when the path has no
-    // activations.
+    // Beside the "Activations" heading: "3 · no SP left over" in Clone Hero.
+    // In Stage Tour, the count, then chart_counts_text when the chart's
+    // counts are given: "3 · 11 fills, 13 Stage Power phrases in the chart".
+    // Empty when the path has no activations.
     std::string summary;
     // The timeline's two labels, measure_label of the song's first tick and
     // of the tick its length falls on ("m1" and "m96"). Both empty when there
@@ -259,13 +282,16 @@ struct ActivationsView {
 // core::early_fill_window_end).
 // `game` is the mode the record was analyzed in; it picks the row's length
 // word (ActivationRowView::bars) and the summary (ActivationsView::summary).
+// `chart` is the analysed chart's counts; Stage Tour's summary prints them,
+// Clone Hero's does not read them.
 ActivationsView build_activations(const Path& path, const HydraRecord& record,
                                   const SongTiming* timing, const ChordTimes& chords,
                                   std::optional<double> backend_limit_ms = std::nullopt,
                                   const core::Rules& rules = core::default_rules(),
                                   std::optional<double> song_length_ms = std::nullopt,
                                   bool pro_drums = true,
-                                  GameMode game = GameMode::CloneHero);
+                                  GameMode game = GameMode::CloneHero,
+                                  std::optional<ChartCounts> chart = std::nullopt);
 
 // The badges on an activation row: one per Activation::badge_timings() entry,
 // in its order, each worded with its ms as format_ms writes it (D265):
@@ -336,6 +362,16 @@ std::string overfill_hint(GameMode game);
 // Streak Bonus, Stage Power, Solo Bonus, Total Score) in one group.
 std::vector<std::string> build_score_breakdown(const Path& path,
                                                GameMode game = GameMode::CloneHero);
+
+// ---- Stage Tour's base score line --------------------------------------------
+
+// The Stars tab's base score line in Stage Tour, in its approved mockup's
+// words: "Base score: 63,150 (1,263 lanes × 50, Pro Drums Expert)". The base
+// score is Path::chart_base_score, the lanes Path::notecount, the price
+// kNoteBasePoints (Stage Tour pays every lane that: kStageTourRules in
+// core/game_rules.cpp), the instrument drums_name and the difficulty
+// difficulty_name, both of `reading`, the reading the record was analysed with.
+std::string stage_tour_base_score_line(const Path& path, const ChartReading& reading);
 
 // ---- path list -------------------------------------------------------------
 
@@ -466,13 +502,14 @@ public:
     };
 
     // The selected path's squeezes, activations and score breakdown, in
-    // `game`'s words. A new path or record also resets ui() for it; a display
-    // setting does not.
+    // `game`'s words. `chart` is build_activations'. A new path or record
+    // also resets ui() for it; a display setting does not.
     const Details& details(const Path& path, const HydraRecord& record, int record_generation,
                            const SongTiming* timing, const ChordTimes& chords,
                            std::optional<double> backend_limit_ms, const core::Rules& rules,
                            std::optional<double> song_length_ms = std::nullopt,
-                           bool pro_drums = true, GameMode game = GameMode::CloneHero);
+                           bool pro_drums = true, GameMode game = GameMode::CloneHero,
+                           std::optional<ChartCounts> chart = std::nullopt);
     // The path list as buttons, rebuilt when the record or the score range moves.
     const PathButtonsView& buttons(const HydraRecord& record, int record_generation,
                                    int depth_mode, int depth_value);
@@ -495,6 +532,7 @@ private:
     bool details_pro_drums_ = true;
     GameMode details_game_ = GameMode::CloneHero;
     const ChordTimes* details_chords_ = nullptr;
+    std::optional<ChartCounts> details_chart_;
     Details details_;
     int details_builds_ = 0;
 

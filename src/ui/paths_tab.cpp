@@ -948,7 +948,7 @@ void render_path_panel(AppState& app, const Path*& selected_path) {
             *selected_path, record, generation,
             app.viewed.timing ? &*app.viewed.timing : nullptr, *app.viewed.chords,
             app.settings.backend_limit(), app.settings.rules, app.viewed.song_length_ms,
-            app.settings.view_prodrums, app.game_mode());
+            app.settings.view_prodrums, app.game_mode(), app.viewed.chart_counts);
         app::PathsTabUi& ui = cache.ui();
         render_activations(d.activations, ui, clone_hero);
         render_path_footer(app, d, ui, clone_hero);
