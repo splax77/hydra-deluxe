@@ -14,6 +14,27 @@
 // field offsets, the bits of each stream's 64-bit mode word, the sample-rate
 // and channel codes, and the extra chunks that override them. Each constant
 // below is that function's.
+//
+// Where a stream's packets lie, as parse_header works it out: bits 7 to 33 of
+// the mode word, `((sample_mode >> 7) & 0x07FFFFFF) << 5`, give the stream's
+// start inside the data section, and the data section starts after the base
+// header, the stream headers and the name table. A stream ends where the next
+// stream starts, and the last one ends with the data section. vgmstream refuses
+// a stream whose next start is not above its own, and a stream that starts past
+// the end of the file. Hydra also refuses a stream whose end lies past the data
+// section, since the sizes above already make that section the rest of the bank
+// and a packet outside it would be read from the wrong place; vgmstream does
+// not check that end.
+//
+// What the Vorbis chunks hold, as parse_header and read_vorbis_seek read them.
+// Chunk 0x0B starts with the stream's setup header id (32 bits), then the size
+// of its seek table in bytes (32 bits, which may be 0), then the table: 8-byte
+// entries of a sample position and an offset into the data section that points
+// at a packet's 16-bit size. Chunk 0x0E holds a layer count, and parse_header
+// multiplies the channel count by it. vgmstream drops seek entries whose sample
+// or offset lies outside the stream; this reader hands back every entry the
+// table holds, and refuses a table whose size says more entries than its chunk
+// holds (vgmstream would read the bytes after the chunk as entries).
 
 namespace hydra::stagetour {
 
@@ -30,7 +51,10 @@ constexpr uint32_t kFsb5ChannelsByCode[] = {1, 2, 6, 8};
 // The extra-chunk types that change what the mode word says.
 constexpr uint32_t kFsb5ChunkChannels = 0x01;
 constexpr uint32_t kFsb5ChunkSampleRate = 0x02;
+constexpr uint32_t kFsb5ChunkVorbisSetup = 0x0B;  // setup header id and seek table
 constexpr uint32_t kFsb5ChunkVorbisLayers = 0x0E;
+
+constexpr size_t kFsb5SeekEntrySize = 8;  // a 32-bit sample and a 32-bit offset
 
 [[noreturn]] void fsb5_refuse(const std::string& why) {
     throw std::runtime_error("The song's audio is not a sound bank Hydra reads: " + why + ".");
@@ -79,14 +103,18 @@ std::vector<Fsb5Stream> read_fsb5_streams(const std::vector<uint8_t>& audio) {
     if (count > stream_headers_size / 8)
         fsb5_refuse("it claims " + std::to_string(count) + " streams in a stream header of " +
                     std::to_string(stream_headers_size) + " bytes");
+    const size_t data_start = headers_end + names_size;
     std::vector<Fsb5Stream> out;
     out.reserve(count);
+    std::vector<uint64_t> starts;  // each stream's start inside the data section
+    starts.reserve(count);
     size_t at = kFsb5HeaderSizeV1;
     for (uint32_t i = 0; i < count; ++i) {
         if (at + 8 > headers_end) fsb5_refuse("stream " + std::to_string(i) + "'s entry runs past the header");
         const uint64_t mode = fsb5_u64(audio, at);
         at += 8;
         Fsb5Stream s;
+        starts.push_back(((mode >> 7) & 0x07FFFFFF) << 5);
         s.frames = (mode >> 34) & 0x3FFFFFFF;
         s.channels = kFsb5ChannelsByCode[(mode >> 5) & 0x03];
         const uint64_t rate_code = (mode >> 1) & 0x0F;
@@ -105,7 +133,20 @@ std::vector<Fsb5Stream> read_fsb5_streams(const std::vector<uint8_t>& audio) {
                 fsb5_refuse("stream " + std::to_string(i) + "'s extra data runs past the header");
             if (type == kFsb5ChunkChannels && size >= 1) s.channels = audio[at + 4];
             if (type == kFsb5ChunkSampleRate && size >= 4) s.sample_rate = fsb5_u32(audio, at + 4);
-            if (type == kFsb5ChunkVorbisLayers && size >= 4) s.channels *= fsb5_u32(audio, at + 4);
+            if (type == kFsb5ChunkVorbisLayers && size >= 4) {
+                s.layers = fsb5_u32(audio, at + 4);
+                s.channels *= s.layers;
+            }
+            if (type == kFsb5ChunkVorbisSetup && size >= 4) s.setup_id = fsb5_u32(audio, at + 4);
+            if (type == kFsb5ChunkVorbisSetup && size >= 8) {
+                const uint32_t table_size = fsb5_u32(audio, at + 8);
+                if (8 + static_cast<uint64_t>(table_size) > size)
+                    fsb5_refuse("stream " + std::to_string(i) + "'s seek table runs past its chunk");
+                for (size_t e = 0; e < table_size / kFsb5SeekEntrySize; ++e) {
+                    const size_t entry_at = at + 12 + e * kFsb5SeekEntrySize;
+                    s.seek.push_back({fsb5_u32(audio, entry_at), data_start + fsb5_u32(audio, entry_at + 4)});
+                }
+            }
             at += 4 + size;
         }
         if (names_size > 0) {
@@ -117,6 +158,14 @@ std::vector<Fsb5Stream> read_fsb5_streams(const std::vector<uint8_t>& audio) {
             s.name.assign(reinterpret_cast<const char*>(audio.data() + name_at), end - name_at);
         }
         out.push_back(std::move(s));
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint64_t end = i + 1 < count ? starts[i + 1] : uint64_t{data_size};
+        if (end <= starts[i])
+            fsb5_refuse("stream " + std::to_string(i) + "'s data does not end after it starts");
+        if (end > data_size) fsb5_refuse("stream " + std::to_string(i) + "'s data runs past the bank");
+        out[i].data_offset = data_start + starts[i];
+        out[i].data_size = end - starts[i];
     }
     return out;
 }
