@@ -18,6 +18,7 @@
 #include "core/scoring.h"
 #include "core/stars.h"
 #include "core/timing.h"
+#include "multiplier_combos.h"
 
 using namespace hydra;
 
@@ -53,18 +54,7 @@ ChordNote only_note(const Chord& c) {
     return list[0];
 }
 
-// Every combo from 0 up to the first one at the top multiplier, so a walk
-// over it meets every multiplier step.
-std::vector<int> combos_through_top_multiplier() {
-    const int last = (std::numeric_limits<int>::max)();
-    const int top = to_multiplier(last);
-    std::vector<int> out;
-    for (int combo = 0;; ++combo) {
-        out.push_back(combo);
-        if (to_multiplier(combo) == top || combo == last) break;
-    }
-    return out;
-}
+using test::combos_through_top_multiplier;
 
 // What one lane of a chord holds: nothing, or a note with a ghost or accent
 // mark or none, and with its lane's flag (a cymbal, or a 2x kick) or not.
@@ -84,16 +74,12 @@ std::vector<LaneState> lane_states(NoteColor colour) {
     return out;
 }
 
+// The lane's flag is set by its owner, set_lane_flag.
 void add_lane(Chord& c, NoteColor colour, const LaneState& s) {
     if (!s.present) return;
-    if (colour == NoteColor::Kick) {
-        c.add_kick(s.flagged, s.dyn);
-        return;
-    }
-    c.add_note(colour);
-    if (s.flagged) c.apply_cymbal(colour);
-    if (s.dyn == NoteDynamicType::Ghost) c.apply_ghost(colour);
-    if (s.dyn == NoteDynamicType::Accent) c.apply_accent(colour);
+    ChordNote& note = c.add_note(colour);
+    if (s.flagged) set_lane_flag(note);
+    note.dynamictype = s.dyn;
 }
 
 // Every non-empty chord one tick of a chart can hold under `game`: each lane
@@ -119,12 +105,20 @@ std::vector<Chord> every_chord(const GameRules& game) {
     return non_empty;
 }
 
+// A unit, not a threshold: hundredths of a point. Stage Tour's multipliers
+// are written to two decimals (docs/stage-tour/README.md, section 4), so a
+// product counted in hundredths is exact in integers, and comparing it with
+// the exact decimal product, not the float one, is what "rounded up" means.
+constexpr int64_t kHundredthsPerPoint = 100;
+
 // The exact product of `base` and `multiplier`, in hundredths of a point.
 // Every multiplier this is called with is a whole number of hundredths, which
-// this checks, so the product is exact in integers.
+// this checks.
 int64_t exact_product_in_hundredths(int64_t base, float multiplier) {
-    const long hundredths = std::lround(multiplier * 100.0f);
-    REQUIRE(static_cast<float>(hundredths) / 100.0f == multiplier);
+    const long hundredths =
+        std::lround(multiplier * static_cast<float>(kHundredthsPerPoint));
+    REQUIRE(static_cast<float>(hundredths) / static_cast<float>(kHundredthsPerPoint) ==
+            multiplier);
     return base * hundredths;
 }
 
@@ -217,12 +211,12 @@ TEST_CASE("game rules scoring: Stage Tour's star cutoffs are its multipliers, ro
     for (int stars = 1; stars <= game.star_count; ++stars) {
         CAPTURE(stars);
         const int64_t product = exact_product_in_hundredths(base, game.star_multipliers[stars - 1]);
-        if (product % 100 != 0) some_product_fractional = true;
+        if (product % kHundredthsPerPoint != 0) some_product_fractional = true;
         const int64_t cutoff = star_cutoff(base, stars, game);
         CHECK(sc.cutoffs[static_cast<size_t>(stars - 1)] == cutoff);
         // Rounded up: at or above the product, and less than a point above.
-        CHECK(cutoff * 100 >= product);
-        CHECK((cutoff - 1) * 100 < product);
+        CHECK(cutoff * kHundredthsPerPoint >= product);
+        CHECK((cutoff - 1) * kHundredthsPerPoint < product);
     }
     // The base must give a fractional product, or rounding up is untested.
     CHECK(some_product_fractional);
