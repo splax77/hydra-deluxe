@@ -90,7 +90,7 @@ inline void analysis_off_notice(const std::vector<AnalysisOffLine>& lines, bool 
     if (lines.empty()) return;
     ImGui::PushTextWrapPos(0.0f);
     for (const AnalysisOffLine& off : lines) {
-        ImGui::TextColored(kWarningColor, "%s", off.sentence);
+        ImGui::TextColored(kWarningColor, "%s", off.sentence.c_str());
         if (with_errors) ImGui::TextColored(kWarningColor, "%s", off.error.c_str());
     }
     ImGui::PopTextWrapPos();

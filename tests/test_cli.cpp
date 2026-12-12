@@ -35,7 +35,7 @@
 #include "app/report.h"  // nothing_under_settings
 #include "app/song_length.h"  // song_length_ms
 #include "app/rules_file.h"  // load_rules_file, RulesFileError, kRulesFileName
-#include "app/user_messages.h"  // kDatabaseOpenSentence, ini_file_tool_text
+#include "app/user_messages.h"  // database_open_sentence, ini_file_tool_text
 #include "cli/batch_scope.h"
 #include "core/replay.h"  // replay_path
 #include "core/unknown_option.h"
@@ -357,7 +357,7 @@ TEST_CASE("hydra_batch and hydra_fillcompare say why a database won't open") {
     hydra::test::write_junk_db(junk);
     const std::string refusal = store_open_refusal(junk);
     INFO("the store's own open printed: " << refusal);
-    REQUIRE(contains(refusal, hydra::app::kDatabaseOpenSentence));
+    REQUIRE(contains(refusal, hydra::app::database_open_sentence()));
     const std::string page = (box.dir / "page.html").u8string();
     const std::pair<fs::path, std::vector<std::string>> runs[] = {
         {box.batch, {"--db", junk, box.folder()}},

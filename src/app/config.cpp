@@ -86,6 +86,11 @@ const GameRules& game_rules(GameMode mode) {
 void set_game_mode(GameMode mode) { g_game_mode.store(mode); }
 GameMode game_mode() { return g_game_mode.load(); }
 
+store::ResultsGame results_game(GameMode mode) {
+    return is_stage_tour(mode) ? store::ResultsGame::StageTour : store::ResultsGame::CloneHero;
+}
+store::ResultsGame results_game() { return results_game(game_mode()); }
+
 std::string_view database_file_name(GameMode mode) {
     return is_stage_tour(mode) ? "hydra_stagetour.db" : "hydra.db";
 }
@@ -116,7 +121,8 @@ std::string ini_path() { return ini_path(game_mode()); }
 std::unique_ptr<store::RecordStore> open_store(const std::string& db,
                                                core::RulesStamp rules) {
     // The command-line tools never rename a library file; the app does.
-    return std::make_unique<store::RecordStore>(db, store::OldFilePolicy::Refuse, rules);
+    return std::make_unique<store::RecordStore>(db, store::OldFilePolicy::Refuse, rules,
+                                                store::OpenProgressFn{}, results_game());
 }
 
 std::string asset_dir() {

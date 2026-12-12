@@ -29,7 +29,7 @@
       "pattern": "\\boff\\.(sentence|error)\\b",
       "owner_files": ["src/ui/widgets.h"],
       "must_match": [
-        "        ImGui::TextColored(kWarningColor, \"%s\", off.sentence);",
+        "        ImGui::TextColored(kWarningColor, \"%s\", off.sentence.c_str());",
         "        if (with_errors) ImGui::TextColored(kWarningColor, \"%s\", off.error.c_str());"
       ],
       "must_not_match": [
