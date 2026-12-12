@@ -2255,11 +2255,6 @@
           "why": "P1: AppState's open mode"
         },
         {
-          "file": "src/ui/details_panel.cpp",
-          "line_text": "game == app::GameMode::StageTour ? app.selected->md5 : app.selected->notespath;",
-          "why": "P2: the song the Path Builder's --song flag or chart file names"
-        },
-        {
           "file": "src/ui/library_toolbar.cpp",
           "line_text": "const std::string kept_in = std::string(app::database_file_name(app::GameMode::StageTour)) +",
           "why": "P3: names each game's database file"

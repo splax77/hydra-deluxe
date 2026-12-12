@@ -2087,7 +2087,7 @@
       ],
       "must_not_match": [
         "ImGui::TableSetupColumn(dynamic_label(NoteDynamicType::Ghost).c_str());",
-        "{\"Ghost Notes:\", group_thousands(path.score_ghosts), false},"
+        "rows.push_back({\"Ghost Notes:\", group_thousands(path.score_ghosts), false});"
       ],
       "scope": [
         "src"

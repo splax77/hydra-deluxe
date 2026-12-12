@@ -32,6 +32,7 @@
 #include "parse/song.h"
 #include "search/graph.h"  // fill_rule_name
 #include "store/record_store.h"
+#include "scoped_game_mode.h"
 #include "temp_util.h"  // temp_path, temp_dir, remove_dir
 
 using namespace hydra;
@@ -511,6 +512,8 @@ TEST_CASE("report payload: each row's search field is the Library's search_field
 }
 
 TEST_CASE("generate_fill_report: tally and framing behind one seam") {
+    // The empty-page sentence is in the open mode's words; this test is Clone Hero's.
+    const ScopedGameMode open_mode(app::GameMode::CloneHero);
     store::RecordStore store(":memory:");
     const std::vector<store::ChartLibraryEntry> library = file_copies(store);
     const app::fill_report::GeneratedFillReport result =
