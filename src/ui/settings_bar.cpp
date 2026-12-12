@@ -89,10 +89,10 @@ bool setting_checkbox(const char* id, bool* value, bool locked) {
     return changed;
 }
 
-bool is_stage_tour(const AppState& app) { return app.game_mode() == app::GameMode::StageTour; }
-
 // The game the open mode paths, as the panel names it.
-const char* game_name(const AppState& app) { return is_stage_tour(app) ? "Stage Tour" : "Clone Hero"; }
+const char* game_name(const AppState& app) {
+    return app.game_mode() == app::GameMode::StageTour ? "Stage Tour" : "Clone Hero";
+}
 
 // A dimmed note under a group, wrapped to the panel's width.
 void note_line(const std::string& text) {
@@ -320,7 +320,7 @@ void render_reset_button(AppState& app, bool locked) {
 // line, then the lock line while a batch holds the settings (only a batch
 // locks them, D90 item 2).
 void render_panel(AppState& app, bool locked) {
-    if (is_stage_tour(app)) {
+    if (app.game_mode() == app::GameMode::StageTour) {
         render_stage_tour_chart_group(app, locked);
         render_stage_tour_rules_group(app, locked);
     } else {
