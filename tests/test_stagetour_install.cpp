@@ -64,18 +64,24 @@ struct SteamTree {
             "}\n");
     }
 
-    // Stage Tour's app manifest in `library`, naming kInstallDirName as its
-    // install folder. The install folder itself is made too when
-    // `make_install_folder` is set. Returns the install folder's path.
-    std::string install_game(const std::string& library, bool make_install_folder) const {
-        audiochart::write_text_file(join_folder(steamapps(library), manifest_name()),
-            "\"AppState\"\n{\n"
-            "\t\"appid\"\t\t\"" + std::string(kStageTourAppId) + "\"\n"
-            "\t\"installdir\"\t\t\"" + kInstallDirName + "\"\n"
-            "}\n");
+    // Stage Tour installed in `library`: its app manifest, naming
+    // kInstallDirName as its install folder, and that folder. Returns the
+    // install folder's path.
+    std::string install_game(const std::string& library) const {
+        write_manifest(library, "\t\"installdir\"\t\t\"" + kInstallDirName + "\"\n");
         const std::string folder = join_folder(join_folder(steamapps(library), "common"), kInstallDirName);
-        if (make_install_folder) make_dir(folder);
+        make_dir(folder);
         return folder;
+    }
+
+    // Stage Tour's app manifest in `library`, holding its app id and then
+    // `more_fields`. Returns the manifest's path.
+    std::string write_manifest(const std::string& library, const std::string& more_fields) const {
+        const std::string manifest = join_folder(steamapps(library), manifest_name());
+        audiochart::write_text_file(manifest,
+            "\"AppState\"\n{\n"
+            "\t\"appid\"\t\t\"" + std::string(kStageTourAppId) + "\"\n" + more_fields + "}\n");
+        return manifest;
     }
 
 private:
@@ -95,7 +101,7 @@ TEST_CASE("find_install returns the install folder in the library that holds the
     SUBCASE("the second library holds the game") { holder = tree.second_library; }
     SUBCASE("the Steam folder's own library holds the game") { holder = tree.steam; }
     CAPTURE(holder);
-    const std::string installed = tree.install_game(holder, true);
+    const std::string installed = tree.install_game(holder);
 
     const InstallSearch result = find_install(tree.steam);
     CAPTURE(result.folder);
@@ -116,22 +122,21 @@ TEST_CASE("find_install reports not found, naming the app manifest, when no libr
     CHECK(result.reason.find(manifest_name()) != std::string::npos);
 }
 
-TEST_CASE("find_install reports not found, naming the manifest, when its install folder is missing") {
-    SteamTree tree("stagetour_install_no_folder");
+TEST_CASE("find_install reports not found, naming the manifest, when the manifest names no install folder") {
+    SteamTree tree("stagetour_install_no_installdir");
     tree.write_library_list();
-    tree.install_game(tree.second_library, false);
+    const std::string manifest = tree.write_manifest(tree.second_library, "");
 
     const InstallSearch result = find_install(tree.steam);
     CAPTURE(result.reason);
     CHECK_FALSE(result.found());
     CHECK(result.folder.empty());
-    CHECK(result.reason.find(join_folder(steamapps(tree.second_library), manifest_name())) !=
-          std::string::npos);
+    CHECK(result.reason.find(manifest) != std::string::npos);
 }
 
 TEST_CASE("find_install reports not found, naming the library list, when the folder has none") {
     SteamTree tree("stagetour_install_no_list");
-    tree.install_game(tree.steam, true);
+    tree.install_game(tree.steam);
 
     const InstallSearch result = find_install(tree.steam);
     CAPTURE(result.reason);

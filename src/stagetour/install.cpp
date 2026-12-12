@@ -80,7 +80,7 @@ private:
         while (pos_ < text_.size()) {
             const char c = text_[pos_++];
             if (c == '"') return true;
-            if (c == '\\' && pos_ < text_.size() && (text_[pos_] == '\\' || text_[pos_] == '"')) {
+            if (c == kEscape && pos_ < text_.size() && (text_[pos_] == kEscape || text_[pos_] == '"')) {
                 out += text_[pos_++];
                 continue;
             }
@@ -89,6 +89,9 @@ private:
         error = "a quoted text never ends";
         return false;
     }
+
+    // The character that starts an escape inside a quoted text.
+    static constexpr char kEscape = '\\';
 
     std::string_view text_;
     size_t pos_ = 0;
@@ -174,13 +177,9 @@ InstallSearch install_from_manifest(const std::string& library, const std::strin
         (app != nullptr && app->block) ? find_entry(app->children, "installdir") : nullptr;
     if (installdir == nullptr || installdir->block || installdir->value.empty())
         return not_found(manifest + " names no install folder.");
-    const std::string folder =
-        join_folder(join_folder(join_folder(library, "steamapps"), "common"), installdir->value);
-    if (!is_directory_utf8(folder))
-        return not_found(manifest + " names the install folder " + folder +
-                         ", which is not there.");
     InstallSearch out;
-    out.folder = folder;
+    out.folder =
+        join_folder(join_folder(join_folder(library, "steamapps"), "common"), installdir->value);
     return out;
 }
 
