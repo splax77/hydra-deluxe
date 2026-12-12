@@ -413,6 +413,9 @@ bool PbApp::open_preview(const OpenChart& chart, const Path* shown) {
     }
     const app::AnalysisSettings& s = chart.settings;
     preview_->set_volume(volume_pct_);  // before the audio exists too, as Hydra's tab does
+    // A Stage Tour song has no chart file: the Preview reads it from the install
+    // the builder opened it from (empty for a chart file).
+    preview_->set_stage_tour_finder(state.stage_tour_finder());
     preview_->open(chart.entry, s.reading(), fill_rule_for(s.legacy_fills), shown, overlay_key_,
                    s.sp_cap, s.rules);
     // Hydra's best path as faint outlines, when the player asks for it; the

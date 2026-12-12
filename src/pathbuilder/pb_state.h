@@ -22,6 +22,7 @@
 #include "search/pather.h"  // PinnedWindow
 #include "stagetour/song_file.h"  // SongSource::Decrypt
 #include "store/record_store.h"  // ChartLibraryEntry
+#include "ui/preview_load_job.h"  // StageTourFinder
 
 namespace hydra::pathbuilder {
 
@@ -51,6 +52,9 @@ struct OpenChart {
     // ("The empty path" in docs/superpowers/plans/2026-10-30-path-builder-redesign.md (removed; git show 307d0b5c:docs/superpowers/plans/2026-10-30-path-builder-redesign.md)).
     // Empty only when the search found no path at all.
     std::optional<Path> empty_path;
+    // The install a Stage Tour song was opened from (load_stage_tour_song);
+    // empty for a chart file.
+    std::optional<ui::StageTourPlace> stage_tour_install;
 
     // Whether the chart has a Star Power phrase. Without one there is no
     // path to build (the record then has no activation to offer).
@@ -68,20 +72,6 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
                                            const app::Settings& settings,
                                            const std::atomic<bool>* cancel = nullptr);
 
-// A Stage Tour install a song is read from: its folder, its Steam build id
-// (stagetour::InstallSearch's, which the library scan needs) and how its songs
-// are decrypted (stagetour::SongSource::Decrypt).
-struct StageTourInstall {
-    std::string folder;
-    std::string build_id;
-    stagetour::SongSource::Decrypt decrypt = stagetour::SongSource::Decrypt::Dll;
-};
-
-// The user's own install (stagetour::find_user_install), decrypted through
-// its own DLL. Throws std::runtime_error with the search's reason when none
-// is found.
-StageTourInstall user_stage_tour_install();
-
 // Opens the Stage Tour song `song_id` from `install` under `settings`, on the
 // calling thread, as load_open_chart opens a chart file: the song is read as
 // the Stage Tour batch reads it (stagetour::SongSource, then
@@ -89,7 +79,7 @@ StageTourInstall user_stage_tour_install();
 // its entry is the library scan's (app::scan_stage_tour_package), so its title
 // and artist are the manifest's. A song the game does not list is refused by
 // its id, as hydra_batch refuses one. Throws what those throw.
-std::unique_ptr<OpenChart> load_stage_tour_song(const StageTourInstall& install,
+std::unique_ptr<OpenChart> load_stage_tour_song(const ui::StageTourPlace& install,
                                                 const std::string& song_id,
                                                 const app::Settings& settings,
                                                 const std::atomic<bool>* cancel = nullptr);
@@ -175,7 +165,7 @@ public:
     // is found on the worker, so a missing one is the open's error.
     void open_stage_tour(const std::string& song_id);
     // open_stage_tour() from `install` with the settings given, for tests.
-    void open_stage_tour_with(const StageTourInstall& install, const std::string& song_id,
+    void open_stage_tour_with(const ui::StageTourPlace& install, const std::string& song_id,
                               const app::Settings& settings);
     // Takes in a finished open, and drops replaced opens that have stopped.
     // Call once per frame.
@@ -192,6 +182,10 @@ public:
     std::optional<int> preview_volume() const { return preview_volume_; }
 
     const OpenChart* chart() const { return chart_.get(); }
+    // What the Preview reads the open song from
+    // (PreviewController::set_stage_tour_finder): the install the open Stage
+    // Tour song came from. Empty with no chart open, or a chart file open.
+    ui::StageTourFinder stage_tour_finder() const;
     // The open chart's search graph, for a search on a worker: the pointer
     // also keeps the chart alive, whose song the graph reads, so a search
     // still running when another chart opens never reads a freed song.
