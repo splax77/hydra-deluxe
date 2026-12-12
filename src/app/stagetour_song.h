@@ -15,6 +15,7 @@
 
 #include "app/analysis.h"        // AnalysisSettings, ItemAnalyzer, ScanItem
 #include "app/config.h"          // Settings
+#include "core/error_kind.h"     // KindedError
 #include "parse/song.h"          // Song
 #include "stagetour/install.h"   // InstallSearch
 #include "stagetour/song_file.h" // SongSource
@@ -41,6 +42,13 @@ stagetour::SongSource::Decrypt stage_tour_decrypt();
 
 // The sentence that refuses a song id the game does not list.
 std::string unlisted_song_sentence(std::string_view song_id);
+
+// The error that refuses a song id the game does not list. Its text is
+// unlisted_song_sentence, and its kind (core/error_kind.h) makes
+// app::plain_error show that text as the message (kind_sentence in
+// app/user_messages.cpp says which kinds do and whether a details line goes
+// under it). The Path Builder's open throws it.
+KindedError unlisted_song_error(std::string_view song_id);
 
 // The entry in `entries` (a Stage Tour library scan's,
 // app::scan_stage_tour_package) whose id is `song_id`, or null when the game

@@ -92,7 +92,7 @@ std::unique_ptr<OpenChart> load_stage_tour_song(const ui::StageTourPlace& instal
     const app::StageTourScan scan = app::scan_stage_tour_package(
         source.package(), source.keys(), source.decryptor(), install.build_id);
     const app::ScanItem* listed = app::find_listed_song(scan.entries, song_id);
-    if (!listed) throw std::runtime_error(app::unlisted_song_sentence(song_id));
+    if (!listed) throw app::unlisted_song_error(song_id);
     auto chart = std::make_unique<OpenChart>(app::read_stage_tour_song(source.song_file(song_id), run));
     OpenChart& c = *chart;
     c.chart_path = song_id;
