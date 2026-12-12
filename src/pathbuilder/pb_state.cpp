@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "app/path_view.h"  // power_name
 #include "app/preview_source.h"
 #include "app/rules_file.h"
 #include "app/stagetour_library.h"  // scan_stage_tour_package
@@ -13,6 +14,11 @@
 #include "stagetour/install.h"  // InstallSearch
 
 namespace hydra::pathbuilder {
+
+std::string nothing_to_build_text(app::GameMode game) {
+    if (game != app::GameMode::StageTour) return kNothingToBuildText;
+    return "This chart has no " + app::power_name(game) + " phrases, so there is no path to build.";
+}
 
 namespace {
 

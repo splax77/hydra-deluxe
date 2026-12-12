@@ -6,9 +6,10 @@
 #include <utility>
 #include <vector>
 
+#include "app/config.h"  // game_mode
 #include "app/display_format.h"
 #include "app/path_costs.h"  // costs_nothing
-#include "app/path_view.h"   // activation_badges, activation_number
+#include "app/path_view.h"   // activation_badges, activation_number, power_name
 #include "core/backend_value.h"  // after_sp_end
 
 namespace hydra::pathbuilder {
@@ -68,6 +69,11 @@ int bars_saved_at(const PreviewScene& scene, const PreviewFill& fill) {
 }
 
 std::string fill_reason(const PreviewScene& scene, size_t fill_index, FillRefusal& kind) {
+    return fill_reason(scene, fill_index, kind, app::game_mode());
+}
+
+std::string fill_reason(const PreviewScene& scene, size_t fill_index, FillRefusal& kind,
+                        app::GameMode game) {
     const PreviewFill& fill = scene.fills.at(fill_index);
     kind = FillRefusal::Taken;
     if (fill.state == app::PreviewFillState::Taken) return {};
@@ -81,7 +87,8 @@ std::string fill_reason(const PreviewScene& scene, size_t fill_index, FillRefusa
         // scene copies as sp_end_tick.
         const app::PreviewActivation& a = scene.activations[i];
         if (a.sp_window() && fill.chord_tick > a.tick && !core::after_sp_end(fill.chord_tick, a.sp_end_tick))
-            return "Star Power is already on here. Activation " + std::to_string(app::activation_number(i)) +
+            return app::power_name(game) + " is already on here. Activation " +
+                   std::to_string(app::activation_number(i)) +
                    " runs until " + measure_at(timing, a.sp_end_tick) + ".";
     }
     kind = FillRefusal::BeforeLast;

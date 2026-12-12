@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "app/config.h"  // GameMode
 #include "app/job_base.h"
 #include "app/path_costs.h"
 #include "core/model.h"
@@ -68,7 +69,11 @@ CoachList coach_list(const Path& shown, const app::LadderRun& run,
 
 // What the builder says when a window cannot happen: a target search's
 // failed_reason (TargetResult) in plain words. `at_click` says whether the
-// window that broke is the one just clicked.
+// window that broke is the one just clicked. `game` names the meter
+// (app::power_name); the form with no `game` reads the open mode
+// (app::game_mode).
+std::string impossible_window_text(const std::string& failed_reason, bool at_click,
+                                   app::GameMode game);
 std::string impossible_window_text(const std::string& failed_reason, bool at_click);
 
 // One way a window can end.
