@@ -297,7 +297,7 @@ void PbApp::act_on_menu() {
     // Copy and Save path read the player's own path, never the empty one.
     const std::optional<Path>& mine = h.current().path;
     // Paste and Open path... place windows on the chart's fills, so they need
-    // a chart with Star Power (kNothingToBuildText says why there is none).
+    // a chart with Star Power (nothing_to_build_text says why there is none).
     const bool can_build = chart != nullptr && chart->has_star_power();
     MenuFlags flags;
     flags.can_undo = chart != nullptr && h.can_undo();

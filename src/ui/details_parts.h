@@ -40,11 +40,7 @@ void draw_held_row(AppState& app, HeldRow& row, const std::function<void()>& dra
 // the builder can start, path_builder_missing_hint() when its exe
 // (app::sibling_exe_path) is not there and the button is greyed.
 // path_builder_hint names the meter by app::power_name in every game.
-// kPathBuilderHint is no screen's text: only tests outside the song panel's
-// files still name it, and it goes when they call path_builder_hint instead.
 inline constexpr const char* kOpenInPathBuilderLabel = "Open in Path Builder";
-inline constexpr const char* kPathBuilderHint =
-    "Build your own Star Power path for this song and see what each choice costs";
 std::string path_builder_hint(app::GameMode game);
 std::string path_builder_missing_hint();
 

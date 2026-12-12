@@ -963,8 +963,10 @@ void check_path_builder_button(ImGuiTestContext* ctx, bool present) {
     IM_CHECK_EQ(builder.RectFull.Min.y, hide.RectFull.Min.y);
 
     ctx->MouseMove(label, ImGuiTestOpFlags_NoCheckHoveredId);
-    const std::string hint =
-        present ? std::string(ui::detail::kPathBuilderHint) : ui::detail::path_builder_missing_hint();
+    // The harness runs in Clone Hero, so the hover is Clone Hero's hint.
+    const std::string hint = present
+                                 ? ui::detail::path_builder_hint(hydra::app::GameMode::CloneHero)
+                                 : ui::detail::path_builder_missing_hint();
     IM_CHECK(wait_until(ctx, [&] { return on_screen(h, hint); }, 5));
     if (!present) return;
 

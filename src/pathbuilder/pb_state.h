@@ -228,10 +228,6 @@ private:
 // name is `game`'s (app::power_name). The window says it in the open mode
 // (app::game_mode).
 std::string nothing_to_build_text(app::GameMode game);
-// nothing_to_build_text's Clone Hero sentence, which the tests read the
-// builder and the window against.
-inline constexpr const char* kNothingToBuildText =
-    "This chart has no Star Power phrases, so there is no path to build.";
 
 }  // namespace hydra::pathbuilder
 
