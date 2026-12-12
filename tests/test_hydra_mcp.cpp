@@ -4,7 +4,10 @@
 // stdout, and lets it drive the real hydra_uitest --live on the checked-in
 // corpus. No stand-in Hydra and no canned reply: where a test needs to know
 // what Hydra says, it runs its own hydra_uitest --live and reads the reply
-// line straight off that pipe. The --realapp-record tests start no server:
+// line straight off that pipe. The hydra_audio_level tests start the server
+// and no Hydra: they check what it says before any session. The tool's
+// measured replies need a window and a sound device, so the main session's
+// live step checks those. The --realapp-record tests start no server:
 // they run the helper once on a small git repo and read what it wrote. The
 // exe paths come from CMakeLists.txt, which builds both exes before the tests.
 
@@ -440,4 +443,36 @@ TEST_CASE("hydra_mcp --realapp-record fails with a message and prints no commit 
     const std::string common =
         precheck::run_git(repo.dir, {"rev-parse", "--path-format=absolute", "--git-common-dir"}).at(0);
     CHECK_FALSE(fs::exists(hydra::os_path(hydra::join_folder(common, "realapp.jsonl"))));
+}
+
+TEST_CASE("hydra_audio_level with no session started measures nothing and says to start one") {
+    McpClient mcp;
+    // No hydra_start. The tool measures only a process a session started, so
+    // it must neither start a session of its own (the command tools do) nor
+    // answer with a level: either would change this reply.
+    CHECK(mcp.call("hydra_audio_level", {{"seconds", 1}}) == "no session; call hydra_start");
+}
+
+TEST_CASE("hydra_audio_level refuses a call with no seconds: the time has no default") {
+    McpClient mcp;
+    const json r = mcp.request("tools/call", {{"name", "hydra_audio_level"}, {"arguments", json::object()}});
+    REQUIRE_MESSAGE(r.contains("result"), r.dump());
+    const json& result = r["result"];
+    // A refused call, not an answer: a default time would give a reply here
+    // (the no-session one, with no session started), and so would a level.
+    CHECK_MESSAGE(result.value("isError", false), result.dump());
+    CHECK(result["content"][0]["text"].get<std::string>() == "missing argument: seconds");
+
+    // The schema Claude Code reads says the same: seconds is required and
+    // carries no default.
+    const json listed = mcp.request("tools/list", json::object());
+    REQUIRE_MESSAGE(listed.contains("result"), listed.dump());
+    const json* schema = nullptr;
+    for (const json& tool : listed.at("result").at("tools"))
+        if (tool.at("name") == "hydra_audio_level") schema = &tool.at("inputSchema");
+    REQUIRE_MESSAGE(schema != nullptr, listed.dump());
+    REQUIRE_MESSAGE(schema->contains("required"), schema->dump());
+    const json& required = schema->at("required");
+    CHECK(std::find(required.begin(), required.end(), "seconds") != required.end());
+    CHECK_FALSE(schema->at("properties").at("seconds").contains("default"));
 }

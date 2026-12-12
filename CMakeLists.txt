@@ -1124,8 +1124,11 @@ target_link_libraries(hydra_mcp_protocol PRIVATE hydra_warnings)
 # paths, file sizes, starting a program and a database's side files; so it
 # sees no chart and no engine. sqlite3 (third-party) takes the library
 # snapshot. tests/test_hydra_mcp.cpp runs it against the real hydra_uitest.
+# mmdevapi and ole32 are Windows' own: hydra_audio_level's per-process
+# capture (ActivateAudioInterfaceAsync) and the COM apartment it runs in.
 add_executable(hydra_mcp tools/hydra_mcp/main.cpp tools/hydra_mcp/win_process.cpp)
-target_link_libraries(hydra_mcp PRIVATE hydra_platform hydra_mcp_protocol sqlite3 hydra_warnings)
+target_link_libraries(hydra_mcp PRIVATE hydra_platform hydra_mcp_protocol sqlite3 hydra_warnings
+    mmdevapi ole32)
 add_dependencies(hydra_tests hydra_mcp hydra_uitest)
 # The test reads the raw live pipe with the helper's own pipe and process code.
 target_sources(hydra_tests PRIVATE tools/hydra_mcp/win_process.cpp)
