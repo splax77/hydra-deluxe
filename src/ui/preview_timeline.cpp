@@ -17,12 +17,10 @@
 namespace hydra::ui {
 
 std::string timeline_saved_label(app::GameMode game) {
-    if (game != app::GameMode::StageTour) return kTimelineSavedLabel;
     return app::power_name(game) + " saved";
 }
 
 std::string timeline_phrases_label(app::GameMode game) {
-    if (game != app::GameMode::StageTour) return kTimelinePhrasesLabel;
     return app::power_name(game) + " phrases";
 }
 

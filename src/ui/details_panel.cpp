@@ -6,7 +6,9 @@
 #endif
 #include <windows.h>
 
+#include "app/config.h"  // game_rules
 #include "app/display_format.h"  // kFactSeparator
+#include "core/game_rules.h"  // dynamics_change_pay
 #include "app/dynamics_breakdown.h"  // dynamics_kick2x_fact, fact_separator_dot
 #include "app/launch.h"
 #include "app/path_view.h"
@@ -158,9 +160,10 @@ void render_headline(AppState& app) {
         const store::PathSummary& summary = app.viewed.summary;
         std::string facts = "Optimal path";
         if (summary.stars) facts += app::kFactSeparator + counted(*summary.stars, "star", "stars");
-        // Stage Tour's headline is the mockup's "Optimal path · [n] stars"
-        // alone: the 2x kick fact is Clone Hero's.
-        const std::string kick2x = app.game_mode() == app::GameMode::CloneHero && app.viewed.dynamics
+        // The 2x kick fact is drawn only in a game where dynamics change
+        // what a note pays (dynamics_change_pay).
+        const std::string kick2x = dynamics_change_pay(app::game_rules(app.game_mode())) &&
+                                           app.viewed.dynamics
                                        ? app::dynamics_kick2x_fact(*app.viewed.dynamics)
                                        : std::string();
         // The facts in the subtle grey, then the 2x kick fact in the score's
@@ -235,7 +238,6 @@ void render_view_progress(AppState& app) {
 namespace detail {
 
 std::string path_builder_hint(app::GameMode game) {
-    if (game != app::GameMode::StageTour) return kPathBuilderHint;
     return "Build your own " + app::power_name(game) +
            " path for this song and see what each choice costs";
 }
@@ -321,10 +323,8 @@ void render_song_panel(AppState& app) {
         app.show_details = false;
 
     // Ctrl+C copies the selected path -- unless a text input has focus. Same
-    // call as the Copy path button, so it flashes "Copied!" too. Only where
-    // that button is: Stage Tour's Paths tab has none.
-    const bool clone_hero = app.game_mode() == app::GameMode::CloneHero;
-    if (clone_hero && selected_path && !ImGui::GetIO().WantTextInput &&
+    // call as the Copy path button, so it flashes "Copied!" too.
+    if (selected_path && !ImGui::GetIO().WantTextInput &&
         ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C))
         detail::copy_selected_path(app);
 
@@ -336,8 +336,8 @@ void render_song_panel(AppState& app) {
     render_panel_notices(app);
     ImGui::Spacing();
 
-    // The tabs: Paths, Preview, Dynamics and Stars in Clone Hero; Paths,
-    // Preview and Stars in Stage Tour, as its approved mockup draws them. The
+    // The tabs: Paths, Preview, Dynamics and Stars, with Dynamics only in a
+    // game where dynamics change what a note pays (dynamics_change_pay). The
     // Preview only renders while its tab is the active one; leaving it pauses
     // playback.
     if (ImGui::BeginTabBar("##DetailsTabs")) {
@@ -359,7 +359,8 @@ void render_song_panel(AppState& app) {
         }
         if (!preview_shown && app.preview) app.preview->pause();
 
-        if (clone_hero && ImGui::BeginTabItem("Dynamics")) {
+        if (dynamics_change_pay(app::game_rules(app.game_mode())) &&
+            ImGui::BeginTabItem("Dynamics")) {
             detail::render_dynamics_panel(app);
             ImGui::EndTabItem();
         }
