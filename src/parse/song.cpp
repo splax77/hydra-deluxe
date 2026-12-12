@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -641,12 +642,19 @@ const char* difficulty_name(Difficulty difficulty) {
     return difficulty_chart_codes(difficulty).name;
 }
 
-std::optional<Difficulty> difficulty_from_name(std::string_view name) {
-    for (Difficulty d : kAllDifficulties) {
+std::optional<Difficulty> difficulty_from_name(std::string_view name,
+                                               const std::vector<Difficulty>& among) {
+    for (Difficulty d : among) {
         const std::string_view want = difficulty_name(d);
         if (equals_ci(name, want)) return d;
     }
     return std::nullopt;
+}
+
+std::optional<Difficulty> difficulty_from_name(std::string_view name) {
+    static const std::vector<Difficulty> clone_hero(std::begin(kAllDifficulties),
+                                                    std::end(kAllDifficulties));
+    return difficulty_from_name(name, clone_hero);
 }
 
 namespace {

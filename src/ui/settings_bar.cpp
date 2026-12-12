@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace hydra::ui::detail {
 
@@ -88,16 +89,32 @@ bool setting_checkbox(const char* id, bool* value, bool locked) {
     return changed;
 }
 
-void render_chart_group(AppState& app, bool locked) {
-    if (!begin_group("Chart")) return;
+bool is_stage_tour(const AppState& app) { return app.game_mode() == app::GameMode::StageTour; }
+
+// The game the open mode paths, as the panel names it.
+const char* game_name(const AppState& app) { return is_stage_tour(app) ? "Stage Tour" : "Clone Hero"; }
+
+// A dimmed note under a group, wrapped to the panel's width.
+void note_line(const std::string& text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, kSubtleTextColor);
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+}
+
+// The Difficulty and Pro Drums rows, the two every mode's Chart group starts
+// with. The list is the open mode's offered_difficulties.
+void render_difficulty_rows(AppState& app, bool locked) {
     begin_row("Difficulty", "Analyze and preview the chart at this difficulty.");
     ImGui::SetNextItemWidth(px(90));
-    const char* names[std::size(kAllDifficulties)];
-    for (size_t i = 0; i < std::size(kAllDifficulties); ++i)
-        names[i] = difficulty_name(kAllDifficulties[i]);
-    int idx = static_cast<int>(app.settings.difficulty());
+    const std::vector<Difficulty>& offered = app::offered_difficulties(app.game_mode());
+    std::vector<const char*> names;
+    for (Difficulty d : offered) names.push_back(difficulty_name(d));
+    int idx = static_cast<int>(
+        std::find(offered.begin(), offered.end(), app.settings.difficulty()) - offered.begin());
     begin_disabled_input(locked);
-    if (ImGui::Combo("##difficulty", &idx, names, IM_ARRAYSIZE(names))) {
+    if (ImGui::Combo("##difficulty", &idx, names.data(), static_cast<int>(names.size()))) {
         app.settings.view_difficulty = names[idx];
         // A different difficulty is a different chartmode: commit_settings
         // re-reads the library and rewrites the INI.
@@ -105,10 +122,30 @@ void render_chart_group(AppState& app, bool locked) {
     }
     end_disabled_input(locked);
 
-    begin_row("Pro Drums",
-              "Analyze with cymbals and toms as separate notes, the way Clone Hero scores "
-              "Pro Drums.");
+    begin_row("Pro Drums", (std::string("Analyze with cymbals and toms as separate notes, the way ") +
+                            game_name(app) + " scores Pro Drums.")
+                               .c_str());
     if (setting_checkbox("##prodrums", &app.settings.view_prodrums, locked)) app.commit_settings();
+}
+
+// Stage Tour's Chart group: Difficulty and Pro Drums, then the note on the
+// two difficulties Clone Hero lacks.
+void render_stage_tour_chart_group(AppState& app, bool locked) {
+    if (!begin_group("Chart")) return;
+    render_difficulty_rows(app, locked);
+    ImGui::EndTable();
+    const std::vector<Difficulty>& offered = app::offered_difficulties(app.game_mode());
+    const std::string beginner = difficulty_name(Difficulty::Beginner);
+    const std::string expert_plus = difficulty_name(Difficulty::ExpertPlus);
+    note_line("Difficulty offers " + std::string(difficulty_name(offered.back())) + " to " +
+              difficulty_name(offered.front()) + ". " + beginner + " plays the " +
+              difficulty_name(Difficulty::Easy) + " notes. " + expert_plus + " plays the " +
+              difficulty_name(Difficulty::Expert) + " notes and keeps a different set of kicks.");
+}
+
+void render_chart_group(AppState& app, bool locked) {
+    if (!begin_group("Chart")) return;
+    render_difficulty_rows(app, locked);
 
     // 2x Bass works at every difficulty, like Clone Hero's Double Kick (D20):
     // each difficulty has its own 2x kicks.
@@ -128,12 +165,44 @@ void render_chart_group(AppState& app, bool locked) {
     ImGui::EndTable();
 }
 
-// The help text beside the "Song speed" box. The normal speed and the box's
-// two ends are core/model.h's constants, the ones the key table clamps to.
-std::string song_speed_help_text() {
-    return "Analyze the chart as Clone Hero plays it at this song speed. " +
-           std::to_string(kNormalSpeedPercent) + "% is the chart's own speed. The box takes " +
-           std::to_string(kMinSpeedPercent) + "% to " + std::to_string(kMaxSpeedPercent) + "%.";
+// The help text beside the "Song speed" box. The normal speed is
+// core/model.h's; the box's two ends are the open mode's GameRules, the ones
+// the key table clamps to.
+std::string song_speed_help_text(const AppState& app) {
+    const GameRules& rules = app::game_rules(app.game_mode());
+    return std::string("Analyze the chart as ") + game_name(app) +
+           " plays it at this song speed. " + std::to_string(kNormalSpeedPercent) +
+           "% is the chart's own speed. The box takes " + std::to_string(rules.min_speed_percent) +
+           "% to " + std::to_string(rules.max_speed_percent) + "%.";
+}
+
+// The "Song speed" row, the last row of every mode's rules group.
+void render_song_speed_row(AppState& app, bool locked) {
+    begin_row(kSongSpeedName, song_speed_help_text(app).c_str());
+    ImGui::SetNextItemWidth(px(100));
+    begin_disabled_input(locked);
+    int speed = app.settings.speed_percent;
+    if (ImGui::InputInt("##songspeed", &speed)) {
+        app.settings.speed_percent = app::Settings::clamp(&app::Settings::speed_percent, speed);
+        app.edit_settings();
+    }
+    ImGui::SameLine();
+    ImGui::TextUnformatted("%");
+    end_disabled_input(locked);
+}
+
+// Stage Tour's rules: only the song speed, then the notes on its range and on
+// why there is no fill rule or early fill window to set.
+void render_stage_tour_rules_group(AppState& app, bool locked) {
+    if (!begin_group("Stage Tour rules")) return;
+    render_song_speed_row(app, locked);
+    ImGui::EndTable();
+    const GameRules& rules = app::game_rules(app.game_mode());
+    note_line(std::to_string(rules.min_speed_percent) + "% to " +
+              std::to_string(rules.max_speed_percent) + "%, as the game's menu allows.");
+    note_line("Fills have no deadline here. Hitting a fill's activation note starts Stage Power "
+              "if the meter holds at least half a bar and Stage Power is not already on, so there "
+              "is no fill rule or early fill window to set.");
 }
 
 // The Clone Hero rules a result is keyed by: the SP cap, when fills spawn,
@@ -174,17 +243,7 @@ void render_rules_group(AppState& app, bool locked) {
     ImGui::TextUnformatted("ms");
     end_disabled_input(locked);
 
-    begin_row(kSongSpeedName, song_speed_help_text().c_str());
-    ImGui::SetNextItemWidth(px(100));
-    begin_disabled_input(locked);
-    int speed = app.settings.speed_percent;
-    if (ImGui::InputInt("##songspeed", &speed)) {
-        app.settings.speed_percent = app::Settings::clamp(&app::Settings::speed_percent, speed);
-        app.edit_settings();
-    }
-    ImGui::SameLine();
-    ImGui::TextUnformatted("%");
-    end_disabled_input(locked);
+    render_song_speed_row(app, locked);
     ImGui::EndTable();
 }
 
@@ -257,12 +316,17 @@ void render_reset_button(AppState& app, bool locked) {
     overflow_tooltip(reset_settings_tooltip(app.settings, locked).c_str());
 }
 
-// The panel's body: the three groups, the reset button under a line, then
-// the lock line while a batch holds the settings (only a batch locks them,
-// D90 item 2).
+// The panel's body: the open mode's three groups, the reset button under a
+// line, then the lock line while a batch holds the settings (only a batch
+// locks them, D90 item 2).
 void render_panel(AppState& app, bool locked) {
-    render_chart_group(app, locked);
-    render_rules_group(app, locked);
+    if (is_stage_tour(app)) {
+        render_stage_tour_chart_group(app, locked);
+        render_stage_tour_rules_group(app, locked);
+    } else {
+        render_chart_group(app, locked);
+        render_rules_group(app, locked);
+    }
     render_paths_group(app, locked);
     ImGui::Separator();
     render_reset_button(app, locked);

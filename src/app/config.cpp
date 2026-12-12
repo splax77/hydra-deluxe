@@ -85,6 +85,14 @@ const GameRules& game_rules(GameMode mode) {
     return is_stage_tour(mode) ? kStageTourRules : kCloneHeroRules;
 }
 
+const std::vector<Difficulty>& offered_difficulties(GameMode mode) {
+    static const std::vector<Difficulty> clone_hero(std::begin(kAllDifficulties),
+                                                    std::end(kAllDifficulties));
+    static const std::vector<Difficulty> stage_tour(std::begin(kStageTourDifficulties),
+                                                    std::end(kStageTourDifficulties));
+    return is_stage_tour(mode) ? stage_tour : clone_hero;
+}
+
 void set_game_mode(GameMode mode) { g_game_mode.store(mode); }
 GameMode game_mode() { return g_game_mode.load(); }
 
@@ -176,6 +184,11 @@ struct Key {
     bool free_text = false;
     // Text keys: whether the value is a difficulty name (difficulty_from_name).
     bool difficulty = false;
+    // The one game whose settings file holds this key; unset for a key every
+    // file holds. The other game's file neither writes nor takes it.
+    std::optional<GameMode> only_in;
+
+    bool belongs_to(GameMode mode) const { return !only_in || *only_in == mode; }
 };
 
 constexpr int kNoCeiling = std::numeric_limits<int>::max();
@@ -204,6 +217,10 @@ Key free_text(const char* name, std::string Settings::* m) {
 Key free_text_list(const char* name, std::vector<std::string> Settings::* m) {
     Key k{name, m};
     k.free_text = true;
+    return k;
+}
+Key only_in_file_of(GameMode mode, Key k) {
+    k.only_in = mode;
     return k;
 }
 
@@ -240,6 +257,9 @@ const std::vector<Key>& keys() {
         word("skipped_update_version", &Settings::skipped_update_version),
         word("last_run_version", &Settings::last_run_version),
         free_text_list("chartfolder", &Settings::chartfolders),
+        // A folder path, so a # is part of it, like chartfolder's.
+        only_in_file_of(GameMode::StageTour,
+                        free_text("stage_tour_folder", &Settings::stage_tour_folder)),
     };
     return k;
 }
@@ -253,14 +273,15 @@ int pull_into_range(const Key& k, int value, GameMode mode) {
     return std::clamp(value, k.lo, k.hi);
 }
 
-// The four difficulty names, as a refused view_difficulty line lists them:
-// "Expert, Hard, Medium or Easy".
-std::string difficulty_names() {
+// The names of `mode`'s offered_difficulties, as a refused view_difficulty
+// line lists them: "Expert, Hard, Medium or Easy" for Clone Hero.
+std::string difficulty_names(GameMode mode) {
+    const std::vector<Difficulty>& list = offered_difficulties(mode);
     std::string out;
-    const size_t n = std::size(kAllDifficulties);
+    const size_t n = list.size();
     for (size_t i = 0; i < n; ++i) {
         if (i > 0) out += i + 1 == n ? " or " : ", ";
-        out += difficulty_name(kAllDifficulties[i]);
+        out += difficulty_name(list[i]);
     }
     return out;
 }
@@ -284,8 +305,9 @@ void read_value(const std::string& path, const Key& k, const IniPair& line, Game
         if (k.difficulty) {
             // What the app carries is one of the real names, whatever the
             // file's case.
-            const std::optional<Difficulty> d = difficulty_from_name(line.value);
-            if (!d) refuse(difficulty_names());
+            const std::optional<Difficulty> d =
+                difficulty_from_name(line.value, offered_difficulties(mode));
+            if (!d) refuse(difficulty_names(mode));
             s.**t = difficulty_name(*d);
         } else {
             s.**t = k.free_text ? line.whole_value : line.value;
@@ -316,7 +338,7 @@ Settings Settings::load_file(const std::string& path, GameMode mode) {
         }
         const Key* key = nullptr;
         for (const Key& k : keys())
-            if (kv->key == k.name) key = &k;
+            if (kv->key == k.name && k.belongs_to(mode)) key = &k;
         // A live key wins, so a name brought back is never skipped.
         if (!key && is_retired_key(kRetiredSettingsKeys, kv->key)) continue;
         if (!key) throw SettingsFileError(ini_unknown_key_text(path, kv->key));
@@ -327,12 +349,15 @@ Settings Settings::load_file(const std::string& path, GameMode mode) {
 
 bool Settings::save() const { return save_file(ini_path()); }
 
-bool Settings::save_file(const std::string& path) const {
+bool Settings::save_file(const std::string& path) const { return save_file(path, game_mode()); }
+
+bool Settings::save_file(const std::string& path, GameMode mode) const {
     // Built in memory, then saved through write_file_replacing (D114 item 20),
     // so a stopped write leaves the old file whole. The file keeps Windows
     // CRLF line ends (D114 item 28).
     std::ostringstream f;
     for (const Key& k : keys()) {
+        if (!k.belongs_to(mode)) continue;
         if (auto b = std::get_if<bool Settings::*>(&k.member)) {
             f << k.name << "=" << (this->**b ? 1 : 0) << "\n";
         } else if (auto n = std::get_if<int Settings::*>(&k.member)) {
@@ -367,7 +392,8 @@ float Settings::volume_gain(int percent) {
 }
 
 Difficulty Settings::difficulty() const {
-    return difficulty_from_name(view_difficulty).value_or(Difficulty::Expert);
+    return difficulty_from_name(view_difficulty, offered_difficulties(game_mode()))
+        .value_or(Difficulty::Expert);
 }
 
 // 2x Bass applies at every difficulty, as Clone Hero's Double Kick modifier
