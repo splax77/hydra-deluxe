@@ -983,12 +983,12 @@ private:
     // was handed over, and starts its store_open. tick() calls it.
     void finish_mode_switch();
     // The Game folder window's two calls' shared end: the store opens again
-    // for `search`, unless it is the install already open, which keeps its
+    // for `install`, unless it is the install already open, which keeps its
     // store.
-    void use_stage_tour_install(stagetour::InstallSearch search);
+    void use_stage_tour_install(stagetour::InstallSearch install);
     // Every change of stage_tour_install_ goes through here, so the Preview,
     // when there is one, reads songs from the install the app holds.
-    void set_stage_tour_install(stagetour::InstallSearch search);
+    void set_stage_tour_install(stagetour::InstallSearch install);
     // The install the scan, the batch and a click read Stage Tour songs
     // from: stage_tour_install_, decrypted as app::stage_tour_decrypt
     // says.
