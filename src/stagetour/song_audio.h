@@ -30,11 +30,6 @@ struct DecodedStem {
 // fails; an FMOD failure names the call and its result.
 std::vector<DecodedStem> decode_song_stems(SongSource& source, const InstallFiles& files, std::string_view song_id);
 
-// The song `song_id`'s decrypted audio through `source`: its sound bank, before
-// decoding. Throws std::runtime_error naming the id when the package lacks the
-// song or no key asset has its MD5, and whatever the decryptor throws.
-std::vector<uint8_t> read_song_audio(SongSource& source, std::string_view song_id);
-
 // `stream` as a complete WAV file: a RIFF header with one format chunk and one
 // data chunk holding its samples unchanged. 16-bit samples are written as
 // integer PCM, 32-bit ones as IEEE float. Throws std::runtime_error when the

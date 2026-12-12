@@ -14,7 +14,8 @@
 #include <string>
 #include <utility>
 
-#include "core/winstr.h"  // win32_path
+#include "core/winstr.h"          // win32_path
+#include "stagetour/decryptor.h"  // bind_call
 
 // Hydra has no FMOD header. Every call signature, constant and struct layout
 // below is the game's own FMOD wrapper's, read from the game's il2cpp dump
@@ -46,11 +47,15 @@ constexpr unsigned kFmodTimeUnitPcmBytes = 4;    // TIMEUNIT.PCMBYTES
 constexpr int kFmodFormatPcm16 = 2;              // SOUND_FORMAT.PCM16
 constexpr int kFmodFormatPcmFloat = 5;           // SOUND_FORMAT.PCMFLOAT
 
-// One channel is enough: the system only decodes, and never plays a sound.
+// An implementation choice, in neither the game's wrapper nor FMOD's reference.
+// FMOD5_System_Init takes a channel count. One is the least it takes, and enough
+// because the system only decodes and never plays a sound.
 constexpr int kFmodMaxChannels = 1;
 
-// The buffer FMOD5_Sound_GetName fills. A name that fills it may have been cut
-// short, so it is refused rather than used.
+// An implementation choice, in neither the game's wrapper nor FMOD's reference.
+// FMOD5_Sound_GetName fills a buffer the caller sizes. This one is far longer
+// than a stream's name in a song's sound bank is expected to be, and a name
+// that still fills it may have been cut short, so it is refused rather than used.
 constexpr int kFmodNameBuffer = 1024;
 
 // FMOD.CREATESOUNDEXINFO, field for field, at the offsets the dump gives.
@@ -109,13 +114,6 @@ void fmod_check(const char* call, FmodResult r) {
     if (r != kFmodOk) fmod_failed(call, r);
 }
 
-template <typename Fn>
-void fmod_bind(HMODULE module, const char* name, Fn* slot, const std::string& dll_path) {
-    FARPROC p = GetProcAddress(module, name);
-    if (!p) throw std::runtime_error("The game's FMOD DLL " + dll_path + " has no call named " + name + ".");
-    *slot = reinterpret_cast<Fn>(p);
-}
-
 }  // namespace
 
 struct FmodDecoder::Calls {
@@ -149,20 +147,20 @@ FmodDecoder::FmodDecoder(const std::string& dll_path_utf8) : calls_(std::make_un
     module_ = module;
     try {
         Calls& c = *calls_;
-        fmod_bind(module, "FMOD5_System_Create", &c.system_create, dll_path_utf8);
-        fmod_bind(module, "FMOD5_System_Release", &c.system_release, dll_path_utf8);
-        fmod_bind(module, "FMOD5_System_SetOutput", &c.system_set_output, dll_path_utf8);
-        fmod_bind(module, "FMOD5_System_Init", &c.system_init, dll_path_utf8);
-        fmod_bind(module, "FMOD5_System_CreateSound", &c.system_create_sound, dll_path_utf8);
-        fmod_bind(module, "FMOD5_Sound_Release", &c.sound_release, dll_path_utf8);
-        fmod_bind(module, "FMOD5_Sound_GetNumSubSounds", &c.sound_get_num_sub_sounds, dll_path_utf8);
-        fmod_bind(module, "FMOD5_Sound_GetSubSound", &c.sound_get_sub_sound, dll_path_utf8);
-        fmod_bind(module, "FMOD5_Sound_GetName", &c.sound_get_name, dll_path_utf8);
-        fmod_bind(module, "FMOD5_Sound_GetFormat", &c.sound_get_format, dll_path_utf8);
-        fmod_bind(module, "FMOD5_Sound_GetDefaults", &c.sound_get_defaults, dll_path_utf8);
-        fmod_bind(module, "FMOD5_Sound_GetLength", &c.sound_get_length, dll_path_utf8);
-        fmod_bind(module, "FMOD5_Sound_Lock", &c.sound_lock, dll_path_utf8);
-        fmod_bind(module, "FMOD5_Sound_Unlock", &c.sound_unlock, dll_path_utf8);
+        bind_call(module, "FMOD5_System_Create", &c.system_create, dll_path_utf8);
+        bind_call(module, "FMOD5_System_Release", &c.system_release, dll_path_utf8);
+        bind_call(module, "FMOD5_System_SetOutput", &c.system_set_output, dll_path_utf8);
+        bind_call(module, "FMOD5_System_Init", &c.system_init, dll_path_utf8);
+        bind_call(module, "FMOD5_System_CreateSound", &c.system_create_sound, dll_path_utf8);
+        bind_call(module, "FMOD5_Sound_Release", &c.sound_release, dll_path_utf8);
+        bind_call(module, "FMOD5_Sound_GetNumSubSounds", &c.sound_get_num_sub_sounds, dll_path_utf8);
+        bind_call(module, "FMOD5_Sound_GetSubSound", &c.sound_get_sub_sound, dll_path_utf8);
+        bind_call(module, "FMOD5_Sound_GetName", &c.sound_get_name, dll_path_utf8);
+        bind_call(module, "FMOD5_Sound_GetFormat", &c.sound_get_format, dll_path_utf8);
+        bind_call(module, "FMOD5_Sound_GetDefaults", &c.sound_get_defaults, dll_path_utf8);
+        bind_call(module, "FMOD5_Sound_GetLength", &c.sound_get_length, dll_path_utf8);
+        bind_call(module, "FMOD5_Sound_Lock", &c.sound_lock, dll_path_utf8);
+        bind_call(module, "FMOD5_Sound_Unlock", &c.sound_unlock, dll_path_utf8);
 
         fmod_check("FMOD5_System_Create", c.system_create(&system_, kFmodHeaderVersion));
         fmod_check("FMOD5_System_SetOutput", c.system_set_output(system_, kFmodOutputNoSound));
@@ -254,6 +252,8 @@ std::vector<DecodedPcm> FmodDecoder::decode(const std::vector<uint8_t>& bank) {
         void* p2 = nullptr;
         unsigned l1 = 0, l2 = 0;
         if (bytes > 0) {
+            // Sized before the lock, so an allocation failure never leaves the sound locked.
+            stream.samples.resize(bytes);
             fmod_check("FMOD5_Sound_Lock", c.sound_lock(sub, 0, bytes, &p1, &p2, &l1, &l2));
             if (static_cast<uint64_t>(l1) + l2 != bytes) {
                 c.sound_unlock(sub, p1, p2, l1, l2);
@@ -261,7 +261,6 @@ std::vector<DecodedPcm> FmodDecoder::decode(const std::vector<uint8_t>& bank) {
                                          " bytes of stream \"" + stream.name + "\", not the " +
                                          std::to_string(bytes) + " asked for.");
             }
-            stream.samples.resize(bytes);
             if (l1 > 0) std::memcpy(stream.samples.data(), p1, l1);
             if (l2 > 0) std::memcpy(stream.samples.data() + l1, p2, l2);
             fmod_check("FMOD5_Sound_Unlock", c.sound_unlock(sub, p1, p2, l1, l2));

@@ -54,6 +54,13 @@ const PackageSong& find_package_song(const PackageIndex& index, std::string_view
 std::vector<uint8_t> read_song_file(const PackageIndex& index, const KeyAssets& keys, Decryptor& decryptor,
                                     std::string_view song_id);
 
+// The decrypted audio of the song `song_id`, its sound bank before decoding:
+// found and keyed as read_song_file does, and decrypted whole through
+// `decryptor`. Throws std::runtime_error naming the id when the index lacks the
+// song or no key asset has its MD5, and whatever the decryptor throws.
+std::vector<uint8_t> read_song_audio(const PackageIndex& index, const KeyAssets& keys, Decryptor& decryptor,
+                                     std::string_view song_id);
+
 // An install folder opened for reading songs: its package index, its key
 // assets and a decryptor, each read once.
 class SongSource {
@@ -73,6 +80,9 @@ public:
 
     // read_song_file on this install.
     std::vector<uint8_t> song_file(std::string_view song_id);
+
+    // read_song_audio on this install.
+    std::vector<uint8_t> song_audio(std::string_view song_id);
 
     const ByteSource& package() const { return package_; }
     const PackageIndex& index() const { return index_; }

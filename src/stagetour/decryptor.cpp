@@ -179,13 +179,6 @@ std::string ansi_path(const std::string& utf8_path) {
     return out;
 }
 
-template <typename Fn>
-void bind_call(HMODULE module, const char* name, Fn* slot, const std::string& dll_path) {
-    FARPROC p = GetProcAddress(module, name);
-    if (!p) throw std::runtime_error("The game's DLL " + dll_path + " has no call named " + name + ".");
-    *slot = reinterpret_cast<Fn>(p);
-}
-
 class DllAudioStream : public AudioStream {
 public:
     DllAudioStream(const DllDecryptor::Calls& calls, void* reencryption)
@@ -211,6 +204,12 @@ private:
 };
 
 }  // namespace
+
+void* dll_call_address(void* module, const char* name, const std::string& dll_path) {
+    FARPROC p = GetProcAddress(static_cast<HMODULE>(module), name);
+    if (!p) throw std::runtime_error("The game's DLL " + dll_path + " has no call named " + name + ".");
+    return reinterpret_cast<void*>(p);
+}
 
 DllDecryptor::DllDecryptor(const std::string& dll_path_utf8, const std::string& package_path_utf8)
     : package_path_(package_path_utf8), calls_(std::make_unique<Calls>()) {

@@ -34,13 +34,29 @@ const PackageSong& find_package_song(const PackageIndex& index, std::string_view
     throw std::runtime_error("The game's song package holds no song with the id \"" + std::string(song_id) + "\".");
 }
 
-std::vector<uint8_t> read_song_file(const PackageIndex& index, const KeyAssets& keys, Decryptor& decryptor,
-                                    std::string_view song_id) {
-    const PackageSong& song = find_package_song(index, song_id);
+namespace {
+
+// The key asset that decrypts `song`, found in `keys` by the MD5 the index
+// names. `song_id` is only for the message.
+const KeyAsset& song_key(const KeyAssets& keys, const PackageSong& song, std::string_view song_id) {
     const KeyAsset* key = find_key_asset(keys, song.key_asset_md5);
     if (key == nullptr)
         throw std::runtime_error("None of the game's key assets decrypts the song \"" + std::string(song_id) + "\".");
-    return decryptor.chart(song, *key);
+    return *key;
+}
+
+}  // namespace
+
+std::vector<uint8_t> read_song_file(const PackageIndex& index, const KeyAssets& keys, Decryptor& decryptor,
+                                    std::string_view song_id) {
+    const PackageSong& song = find_package_song(index, song_id);
+    return decryptor.chart(song, song_key(keys, song, song_id));
+}
+
+std::vector<uint8_t> read_song_audio(const PackageIndex& index, const KeyAssets& keys, Decryptor& decryptor,
+                                     std::string_view song_id) {
+    const PackageSong& song = find_package_song(index, song_id);
+    return decryptor.audio(song, song_key(keys, song, song_id));
 }
 
 SongSource::SongSource(const std::string& install_folder_utf8, Decrypt decrypt) {
@@ -58,6 +74,10 @@ SongSource::~SongSource() = default;
 
 std::vector<uint8_t> SongSource::song_file(std::string_view song_id) {
     return read_song_file(index_, keys_, *decryptor_, song_id);
+}
+
+std::vector<uint8_t> SongSource::song_audio(std::string_view song_id) {
+    return read_song_audio(index_, keys_, *decryptor_, song_id);
 }
 
 }  // namespace hydra::stagetour

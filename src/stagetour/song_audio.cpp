@@ -9,8 +9,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "core/little_endian.h"     // append_le_u16, append_le_u32
-#include "stagetour/key_assets.h"  // find_key_asset
+#include "core/little_endian.h"  // append_le_u16, append_le_u32
 
 namespace hydra::stagetour {
 
@@ -55,16 +54,8 @@ std::vector<uint8_t> wav_file(const DecodedPcm& stream) {
     return out;
 }
 
-std::vector<uint8_t> read_song_audio(SongSource& source, std::string_view song_id) {
-    const PackageSong& song = find_package_song(source.index(), song_id);
-    const KeyAsset* key = find_key_asset(source.keys(), song.key_asset_md5);
-    if (key == nullptr)
-        throw std::runtime_error("None of the game's key assets decrypts the song \"" + std::string(song_id) + "\".");
-    return source.decryptor().audio(song, *key);
-}
-
 std::vector<DecodedStem> decode_song_stems(SongSource& source, const InstallFiles& files, std::string_view song_id) {
-    const std::vector<uint8_t> bank = read_song_audio(source, song_id);
+    const std::vector<uint8_t> bank = source.song_audio(song_id);
     FmodDecoder decoder(files.fmod_dll);
     std::vector<DecodedStem> out;
     for (const DecodedPcm& stream : decoder.decode(bank)) out.push_back({stream.name, wav_file(stream)});
