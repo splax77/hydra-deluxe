@@ -58,7 +58,9 @@ enum class NoteColor { Kick = 1, Red = 2, Yellow = 3, Blue = 4, Green = 5 };
 enum class NoteDynamicType { Normal = 1, Ghost = 2, Accent = 3 };
 enum class NoteCymbalType { Normal = 1, Cymbal = 2 };
 
-bool allows_cymbals(NoteColor c);
+constexpr bool allows_cymbals(NoteColor c) {
+    return c == NoteColor::Yellow || c == NoteColor::Blue || c == NoteColor::Green;
+}
 struct ChordNote;
 // A lane's one flag, the upper-case letter of Chord::code: 2x on the kick, a
 // cymbal on a cymbal pad (allows_cymbals). lane_allows_flag says whether the
@@ -226,6 +228,16 @@ struct ChordNote {
 
 // ---- Chord --------------------------------------------------------------
 
+// How many colours with a value below `value` can carry a cymbal
+// (allows_cymbals), counting up from the kick. Chord sizes and indexes its
+// second-note slots by it.
+constexpr size_t cymbal_lanes_below(int value) {
+    size_t n = 0;
+    for (int v = static_cast<int>(NoteColor::Kick); v < value; ++v)
+        if (allows_cymbals(static_cast<NoteColor>(v))) ++n;
+    return n;
+}
+
 class Chord {
 public:
     // A chord read under Clone Hero's rules.
@@ -243,21 +255,34 @@ public:
     // empty lane, otherwise n/g/a for a normal/ghost/accent note, upper case
     // for a cymbal or a 2x kick. Red + yellow cymbal + green cymbal is
     // ".nN.N". Every chord a chart can express has one; nothing is looked up.
+    // A chord holding a pad and its cymbal as two notes (add_note) adds a
+    // "+" and its second notes spelled the same way, so a yellow pad with a
+    // yellow cymbal is "..n..+..N..".
     std::string code() const;
 
     bool operator==(const Chord& o) const;
     bool operator!=(const Chord& o) const { return !(*this == o); }
 
-    // How many lanes a chord has, so how many notes it can hold: one per
-    // NoteColor. Every array and loop over a chord's lanes is sized by it.
+    // How many lanes a chord has: one per NoteColor. Every array and loop
+    // over a chord's lanes is sized by it.
     static constexpr size_t kLanes = 5;
+    // How many lanes can carry a cymbal (allows_cymbals). Under a game whose
+    // GameRules::same_colour_notes keeps a pad and its cymbal apart, each of
+    // these lanes can hold a second note, its cymbal beside its pad.
+    static constexpr size_t kCymbalLanes =
+        cymbal_lanes_below(static_cast<int>(NoteColor::Kick) + static_cast<int>(kLanes));
+    // The most notes a chord can hold: one per lane, and a second on each
+    // lane that can carry a cymbal.
+    static constexpr size_t kMostNotes = kLanes + kCymbalLanes;
 
-    // notemap access (KRYBG order), mirroring __getitem__/__setitem__.
+    // notemap access (KRYBG order), mirroring __getitem__/__setitem__. When
+    // the lane holds a pad and its cymbal as two notes (add_note), this is
+    // the pad.
     std::optional<ChordNote>& at(NoteColor c);
     const std::optional<ChordNote>& at(NoteColor c) const;
 
-    // A chord's notes held in place, at most one per lane, so listing them
-    // never allocates. note_list fills it.
+    // A chord's notes held in place, so listing them never allocates.
+    // note_list fills it.
     class NoteList {
     public:
         size_t size() const { return count_; }
@@ -267,17 +292,19 @@ public:
 
     private:
         friend class Chord;
-        std::array<ChordNote, kLanes> notes_{};
+        std::array<ChordNote, kMostNotes> notes_{};
         size_t count_ = 0;
     };
 
-    // Non-empty notes, in lane order (KRYBG). basesorted uses a *stable* sort
-    // on basescore, which the scoring tie-break depends on. The one owner of
-    // a chord's note order.
+    // Non-empty notes, in lane order (KRYBG), a lane's cymbal straight after
+    // its pad when the lane holds both. basesorted uses a *stable* sort on
+    // basescore, which the scoring tie-break depends on. The one owner of a
+    // chord's note order.
     NoteList note_list(bool basesorted = false) const;
     // note_list copied into a vector.
     std::vector<ChordNote> notes(bool basesorted = false) const;
 
+    // How many notes note_list holds.
     int count() const;
     int hands_count() const;
 
@@ -286,13 +313,22 @@ public:
     std::string rowstr(bool pro = true) const;
     std::string notationstr() const;
 
+    // Throws std::logic_error on a chord holding a pad and its cymbal as two
+    // notes: Clone Hero's flip has no reading for that chord.
     void apply_disco_flip();
     void apply_flam_conversion();
 
-    // Adds a fresh normal note of this color; raises ChartFileError if the
-    // color is already present. Returns a reference so the caller can set its
-    // dynamics/cymbal/2x, as MidiParser.op_note does.
-    ChordNote& add_note(NoteColor color);
+    // Adds a fresh normal note of this color, a cymbal when `cymbal` says so
+    // (set_lane_flag; std::logic_error on a lane that cannot carry one).
+    // Returns a reference so the caller can set its dynamics/cymbal/2x, as
+    // MidiParser.op_note does. A second note of a colour already present is
+    // the owner of GameRules::same_colour_notes: Refused raises
+    // ChartFileError, and PadAndCymbalApart takes it as a second note only
+    // when one of the two is the lane's pad and the other its cymbal, and
+    // raises ChartFileError otherwise.
+    ChordNote& add_note(NoteColor color, NoteCymbalType cymbal = NoteCymbalType::Normal);
+    // Puts `note` in its colour's lane, replacing what is there. Throws
+    // std::logic_error when the lane holds a pad and its cymbal as two notes.
     void insert_note(const ChordNote& note);
     // Adds a kick, a 2x kick when `is2x`, with the dynamic `dyn`. A 2x kick
     // and a normal kick on one tick become one 2x kick, as Clone Hero merges
@@ -307,7 +343,9 @@ public:
     bool apply_2x_bass(bool bass2x);
     // Each raises ChartFileError when the colour has no note (a stray marker).
     // A ghost or accent mark on a note that already has one combines by
-    // add_dynamic_mark in model.cpp.
+    // add_dynamic_mark in model.cpp. Each throws std::logic_error when the
+    // colour holds a pad and its cymbal as two notes, since a marker names a
+    // colour and not which of the two it marks.
     void apply_cymbal(NoteColor color);
     void apply_ghost(NoteColor color);
     void apply_accent(NoteColor color);
@@ -317,8 +355,22 @@ public:
     const ChordNote& activation_note() const;
 
 private:
+    // The second-note slot of a lane that can carry a cymbal: the lane's
+    // cymbal, held beside the pad in notemap_ (add_note).
+    std::optional<ChordNote>& second_note(NoteColor c);
+    const std::optional<ChordNote>& second_note(NoteColor c) const;
+    // Throws std::logic_error when the colour holds two notes. Every
+    // writer that names a colour and not a note asks it.
+    void refuse_if_two_notes(NoteColor c, const char* what) const;
+
     // Index = color value - 1 (Kick..Green), preserving KRYBG iteration order.
     std::array<std::optional<ChordNote>, kLanes> notemap_{};
+    // One slot per lane that can carry a cymbal, in KRYBG order
+    // (second_note). Empty under Clone Hero's rules.
+    std::array<std::optional<ChordNote>, kCymbalLanes> second_notes_{};
+    // How many second_notes_ slots are full. A chord with none, every Clone
+    // Hero chord, reads only notemap_.
+    uint8_t second_count_ = 0;
     // Never null: one of the two tables, never a copy.
     const GameRules* game_rules_ = &kCloneHeroRules;
 };
