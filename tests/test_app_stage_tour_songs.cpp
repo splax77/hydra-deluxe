@@ -59,7 +59,7 @@ const char* const kManifest =
     R"({"Songs": {"song_a": {"Song": {"Name": "Snare Song", "Artist": "Test Band", "SongLength": 30}}}})";
 
 // A package holding the manifest and the song "song_a".
-std::vector<uint8_t> package_with_manifest(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
+std::vector<uint8_t> package_listing_song_a(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
     return stinstall::package_with_manifest(kManifest, {"song_a"}, song_file, key_md5);
 }
 
@@ -86,7 +86,7 @@ struct StageTourApp {
           steam_seam(hydra::ui::set_steam_folder_for_test, hydra::join_folder(root, "No Steam")),
           decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough) {
         stfolder::write_placeholder_install(folder);  // outside any Steam library
-        stinstall::write_install(folder, stinstall::snare_song_file(), package_with_manifest);
+        stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);
         app.wait_store_open();
         REQUIRE(app.set_game_mode(GameMode::StageTour));
         app.tick(0.0);
@@ -192,7 +192,7 @@ TEST_CASE("app stage tour: a click on a Stage Tour row opens its details, and th
 
 TEST_CASE("app stage tour: the Path Builder hands its Preview the install it opened the song from") {
     const std::string folder = testtemp::temp_dir("pb_st_finder");
-    stinstall::write_install(folder, stinstall::snare_song_file(), package_with_manifest);
+    stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);
     hydra::pathbuilder::PbState s;
     CHECK_FALSE(s.stage_tour_finder());  // nothing open
     s.open_stage_tour_with(hydra::ui::StageTourPlace{folder, st::SongSource::Decrypt::PassThrough, "1"},
