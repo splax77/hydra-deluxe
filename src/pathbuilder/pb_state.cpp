@@ -7,9 +7,9 @@
 #include "app/preview_source.h"
 #include "app/rules_file.h"
 #include "app/stagetour_library.h"  // scan_stage_tour_package
+#include "app/stagetour_song.h"
 #include "core/winstr.h"  // read_file_bytes
 #include "parse/song.h"
-#include "parse/stagetour_chart.h"
 #include "stagetour/install.h"  // InstallSearch
 
 namespace hydra::pathbuilder {
@@ -64,11 +64,16 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
     return chart;
 }
 
-StageTourInstall user_stage_tour_install() {
-    const stagetour::InstallSearch found = stagetour::find_user_install();
-    if (!found.found()) throw std::runtime_error(found.reason);
+namespace {
+
+// The user's install under `settings` (app::require_stage_tour_install),
+// decrypted through its own DLL.
+StageTourInstall stage_tour_install_for(const app::Settings& settings) {
+    const stagetour::InstallSearch found = app::require_stage_tour_install(settings);
     return StageTourInstall{found.folder, found.build_id, stagetour::SongSource::Decrypt::Dll};
 }
+
+}  // namespace
 
 std::unique_ptr<OpenChart> load_stage_tour_song(const StageTourInstall& install,
                                                 const std::string& song_id,
@@ -80,14 +85,9 @@ std::unique_ptr<OpenChart> load_stage_tour_song(const StageTourInstall& install,
     // the chart, and lists only the songs the game lists.
     const app::StageTourScan scan = app::scan_stage_tour_package(
         source.package(), source.keys(), source.decryptor(), install.build_id);
-    const auto listed = std::find_if(scan.entries.begin(), scan.entries.end(),
-                                     [&](const store::ChartLibraryEntry& e) { return e.md5 == song_id; });
-    if (listed == scan.entries.end())
-        throw std::runtime_error("The game lists no song with the id \"" + song_id + "\".");
-    auto chart = std::make_unique<OpenChart>(
-        stagetour::read_stagetour_chart(source.song_file(song_id), run.reading(), run.rules,
-                                        fill_rule_for(run.legacy_fills))
-            .song);
+    const app::ScanItem* listed = app::find_listed_song(scan.entries, song_id);
+    if (!listed) throw std::runtime_error(app::unlisted_song_sentence(song_id));
+    auto chart = std::make_unique<OpenChart>(app::read_stage_tour_song(source.song_file(song_id), run));
     OpenChart& c = *chart;
     c.chart_path = song_id;
     c.settings = run;
@@ -174,7 +174,7 @@ void PbState::open_with(const std::string& notespath, const app::Settings& setti
 void PbState::open_stage_tour(const std::string& song_id) {
     const app::Settings settings = load_game_settings(app::GameMode::StageTour);
     start_open(song_id, settings, [song_id, settings](const std::atomic<bool>* cancel) {
-        return load_stage_tour_song(user_stage_tour_install(), song_id, settings, cancel);
+        return load_stage_tour_song(stage_tour_install_for(settings), song_id, settings, cancel);
     });
 }
 

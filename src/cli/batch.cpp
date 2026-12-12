@@ -9,7 +9,7 @@
 //     hydra_batch --game stagetour --whole-library   # every song the Stage Tour install lists
 //     hydra_batch --game stagetour --song <id> [...] # just these Stage Tour songs
 //
-// A Stage Tour run reads the install Steam lists, its own settings file and
+// A Stage Tour run reads the user's install (app::find_stage_tour_install), its own settings file and
 // its own database; which mixes of the two games a run refuses is
 // cli::mixed_game_error's answer (batch_scope.h).
 //
@@ -50,13 +50,13 @@
 #include "app/game_flag.h"  // the --game and --song flags hydra_replay shares
 #include "app/rules_file.h"
 #include "app/stagetour_library.h"
+#include "app/stagetour_song.h"
 #include "app/user_messages.h"
 #include "cli/batch_scope.h"
 #include "core/model.h"
 #include "core/unknown_option.h"
 #include "core/winstr.h"
 #include "parse/song.h"
-#include "parse/stagetour_chart.h"
 #include "search/graph.h"
 #include "search/pather.h"
 #include "stagetour/song_file.h"
@@ -82,9 +82,11 @@ int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun
                    hydra::store::RecordStore& store, const hydra::app::ItemAnalyzer& analyze);
 
 // The run's database and settings, in the app's names and words for each
-// setting (D114 items 9 and 23).
+// setting (D114 items 9 and 23). A game with no early fill
+// (has_early_fill, core/model.h) has no fill rule either, so its run names
+// neither.
 void print_run_header(const std::string& db, const hydra::app::BatchRun& run,
-                      hydra::FillDeadlineRule run_rule) {
+                      hydra::FillDeadlineRule run_rule, const hydra::GameRules& game) {
     std::printf("Database   : %s\n", db.c_str());
     std::printf("Chart mode : %s\n", run.profile.chartmode.c_str());
     const hydra::app::SettingsText described = hydra::app::describe_settings(run.settings);
@@ -93,21 +95,24 @@ void print_run_header(const std::string& db, const hydra::app::BatchRun& run,
     std::printf("Path limit : %s\n", described.timing.c_str());
     std::printf("Safe paths : %s\n", described.safe_paths.c_str());
     std::printf("Squeeze win: %d ms\n", static_cast<int>(hydra::kSqueezeWindowMs));
-    std::printf("Fills      : %s\n",
-                hydra::fill_rule_name(run_rule, hydra::FillRuleNameStyle::Long));
-    std::printf("Early fill : %s\n", described.early_fill.c_str());
+    if (hydra::has_early_fill(game)) {
+        std::printf("Fills      : %s\n",
+                    hydra::fill_rule_name(run_rule, hydra::FillRuleNameStyle::Long));
+        std::printf("Early fill : %s\n", described.early_fill.c_str());
+    }
     std::printf("Song speed : %s\n", described.speed.c_str());
 }
 
-// A Stage Tour run: the songs of the user's install (stagetour::find_user_install),
-// opened through stagetour::SongSource, into Stage Tour's own database
+// A Stage Tour run: the songs of the user's install (app::find_stage_tour_install),
+// opened through stagetour::SongSource and analyzed by
+// app::stage_tour_item_analyzer, into Stage Tour's own database
 // (cli::run_database). A whole-library run saves the scan as Stage Tour's
 // library, as Scan library does; a run over --song ids leaves it alone.
 int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScope scope,
                      const std::vector<std::string>& song_ids, const std::optional<std::string>& dbpath,
                      bool redo, bool legacy_fills) {
     namespace st = hydra::stagetour;
-    const st::InstallSearch install = st::find_user_install();
+    const st::InstallSearch install = hydra::app::find_stage_tour_install(settings);
     if (!install.found()) {
         std::fprintf(stderr, "%s\n", install.reason.c_str());
         return 2;
@@ -127,7 +132,8 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScop
     }
     hydra::store::RecordStore& store = *store_ptr;
 
-    print_run_header(db, run, hydra::fill_rule_for(legacy_fills));
+    print_run_header(db, run, hydra::fill_rule_for(legacy_fills),
+                     hydra::app::game_rules(hydra::app::GameMode::StageTour));
     std::printf("Install    : %s\n", install.folder.c_str());
 
     std::vector<hydra::app::ScanItem> items;
@@ -137,13 +143,12 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScop
             std::printf("  ! %s\n", problem->c_str());
     } else {
         for (const std::string& id : song_ids) {
-            const auto it = std::find_if(scan.entries.begin(), scan.entries.end(),
-                                         [&](const hydra::app::ScanItem& e) { return e.md5 == id; });
-            if (it == scan.entries.end()) {
-                std::fprintf(stderr, "The game lists no song with the id \"%s\".\n", id.c_str());
+            const hydra::app::ScanItem* listed = hydra::app::find_listed_song(scan.entries, id);
+            if (!listed) {
+                std::fprintf(stderr, "%s\n", hydra::app::unlisted_song_sentence(id).c_str());
                 return 2;
             }
-            items.push_back(*it);
+            items.push_back(*listed);
         }
     }
     std::printf("Found %s.\n\n",
@@ -151,23 +156,8 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScop
 
     const hydra::app::BatchPlan plan =
         hydra::app::plan_batch(items, hydra::app::charts_with_result(store, run, redo));
-    // Every worker reads the package through the one decryptor, so one at a time.
     std::mutex source_lock;
-    // A Stage Tour song has no chart file; the entry's md5 is its package id.
-    const hydra::app::ItemAnalyzer analyze = [&](const hydra::app::ScanItem& item,
-                                                 const hydra::app::AnalysisSettings& s,
-                                                 const std::function<void(float)>& on_progress) {
-        std::vector<uint8_t> file;
-        {
-            const std::lock_guard<std::mutex> hold(source_lock);
-            file = source->song_file(item.md5);
-        }
-        hydra::Song song =
-            st::read_stagetour_chart(file, s.reading(), s.rules, hydra::fill_rule_for(s.legacy_fills)).song;
-        hydra::HydraRecord record = hydra::analyze_chart(song, s, on_progress);
-        return hydra::app::AnalysisResult{std::move(record), std::move(song)};
-    };
-    return run_and_report(plan, run, store, analyze);
+    return run_and_report(plan, run, store, hydra::app::stage_tour_item_analyzer(*source, source_lock));
 }
 
 int batch_main() {
@@ -266,7 +256,7 @@ int batch_main() {
         return 1;
     }
 
-    print_run_header(db, run, run_rule);
+    print_run_header(db, run, run_rule, hydra::app::game_rules(game));
     std::printf("Folders    : %zu\n", folders.size());
     for (const std::string& f : folders) std::printf("    %s\n", f.c_str());
 
