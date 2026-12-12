@@ -10,7 +10,6 @@
 
 #include <filesystem>
 #include <fstream>
-#include <initializer_list>
 #include <iterator>
 #include <string>
 
@@ -21,7 +20,8 @@
 #include "scoped_hook.h"
 #include "scratch_paths.h"
 #include "stagetour/install.h"    // find_install, kStageTourAppId
-#include "stagetour/song_file.h"  // find_user_install, install_files
+#include "stagetour/song_file.h"  // find_user_install
+#include "stagetour_install_folder.h"
 #include "temp_util.h"
 #include "testdata_dirs.h"  // resource_root
 #include "ui/app_shell.h"
@@ -313,23 +313,6 @@ TEST_CASE("app mode: Stage Tour starts no dmleaderboards comparison") {
     CHECK(app.dm_report_job == nullptr);
 }
 
-namespace {
-
-// An install folder outside any Steam library, at `folder`: every file
-// stagetour::install_files names, plus GameAssembly.dll, which its build id
-// is read from. The files hold placeholder text.
-void write_install_outside_steam(const std::string& folder) {
-    const hydra::stagetour::InstallFiles files = hydra::stagetour::install_files(folder);
-    std::filesystem::create_directories(hydra::os_path(files.data_folder));
-    for (const std::string& file : {files.package, files.decryptor_dll, files.fmod_dll}) {
-        std::filesystem::create_directories(hydra::os_path(file).parent_path());
-        audiochart::write_text_file(file, "placeholder");
-    }
-    audiochart::write_text_file(hydra::join_folder(folder, "GameAssembly.dll"), "placeholder");
-}
-
-}  // namespace
-
 TEST_CASE("app mode: choosing a Stage Tour folder saves it and opens the store for the install in it") {
     const CloneHeroAfter reset;
     ModePaths paths("app_mode_choose_folder");
@@ -354,7 +337,7 @@ TEST_CASE("app mode: choosing a Stage Tour folder saves it and opens the store f
     // A real install: found, saved in the Stage Tour settings, and its store
     // opens for the install's build id.
     const std::string folder = hydra::join_folder(paths.folder.path, "Stage Tour Copy");
-    write_install_outside_steam(folder);
+    stfolder::write_placeholder_install(folder);  // outside any Steam library
     const hydra::stagetour::InstallSearch search = hydra::stagetour::find_user_install(folder);
     REQUIRE(search.found());
     CHECK(app.choose_stage_tour_folder(folder));

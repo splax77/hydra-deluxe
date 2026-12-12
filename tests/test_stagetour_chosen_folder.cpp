@@ -14,6 +14,7 @@
 #include "core/winstr.h"           // join_folder, os_path
 #include "stagetour/install.h"     // kStageTourAppId
 #include "stagetour/song_file.h"   // find_user_install, install_files
+#include "stagetour_install_folder.h"
 #include "temp_util.h"
 
 using namespace hydra;
@@ -33,24 +34,8 @@ struct Scratch {
     Scratch& operator=(const Scratch&) = delete;
 };
 
-void make_dir(const std::string& path) { std::filesystem::create_directories(os_path(path)); }
-
-// The game's own code file the fingerprint is read from, written with `text`.
-void write_game_assembly(const std::string& folder, const std::string& text) {
-    audiochart::write_text_file(join_folder(folder, "GameAssembly.dll"), text);
-}
-
-// Every file install_files names, at `folder`, plus GameAssembly.dll. The
-// files hold placeholder text: the search only asks whether they are there.
-void write_install(const std::string& folder) {
-    const InstallFiles files = install_files(folder);
-    make_dir(files.data_folder);
-    for (const std::string& file : {files.package, files.decryptor_dll, files.fmod_dll}) {
-        std::filesystem::create_directories(os_path(file).parent_path());
-        audiochart::write_text_file(file, "placeholder");
-    }
-    write_game_assembly(folder, "first build");
-}
+using stfolder::write_game_assembly;
+using stfolder::write_placeholder_install;
 
 // Stage Tour's app manifest in the Steam library `library`, naming
 // `installdir` and `build_id`.
@@ -76,7 +61,7 @@ TEST_CASE("chosen folder: an install inside a Steam library takes the build id o
     const Scratch scratch("st_chosen_in_library");
     const std::string library = join_folder(scratch.path, "SecondLibrary");
     const std::string folder = library_install(library, "STAGE TOUR");
-    write_install(folder);
+    write_placeholder_install(folder);
     write_manifest(library, "STAGE TOUR", "424242");
 
     const InstallSearch found = find_user_install(folder);
@@ -92,7 +77,7 @@ TEST_CASE("chosen folder: a manifest that names another folder is not this folde
     const Scratch scratch("st_chosen_other_manifest");
     const std::string library = join_folder(scratch.path, "SteamLibrary");
     const std::string folder = library_install(library, "Copied Stage Tour");
-    write_install(folder);
+    write_placeholder_install(folder);
     write_manifest(library, "STAGE TOUR", "424242");
 
     const InstallSearch found = find_user_install(folder);
@@ -104,7 +89,7 @@ TEST_CASE("chosen folder: a manifest that names another folder is not this folde
 TEST_CASE("chosen folder: an install outside any Steam library takes its build id from GameAssembly.dll") {
     const Scratch scratch("st_chosen_outside");
     const std::string folder = join_folder(join_folder(scratch.path, "Games"), "Stage Tour");
-    write_install(folder);
+    write_placeholder_install(folder);
 
     const InstallSearch first = find_user_install(folder);
     REQUIRE(first.found());
@@ -134,14 +119,14 @@ TEST_CASE("chosen folder: a folder that is not an install says why") {
     }
     SUBCASE("the folder holds none of the game's files") {
         const std::string folder = join_folder(scratch.path, "Empty");
-        make_dir(folder);
+        std::filesystem::create_directories(os_path(folder));
         const InstallSearch search = find_user_install(folder);
         CHECK_FALSE(search.found());
         CHECK(search.reason.find(install_files(folder).data_folder) != std::string::npos);
     }
     SUBCASE("one of the game's files is missing") {
         const std::string folder = join_folder(scratch.path, "NoPackage");
-        write_install(folder);
+        write_placeholder_install(folder);
         std::filesystem::remove(os_path(install_files(folder).package));
         const InstallSearch search = find_user_install(folder);
         CHECK_FALSE(search.found());
@@ -149,7 +134,7 @@ TEST_CASE("chosen folder: a folder that is not an install says why") {
     }
     SUBCASE("outside a Steam library, GameAssembly.dll is missing") {
         const std::string folder = join_folder(scratch.path, "NoAssembly");
-        write_install(folder);
+        write_placeholder_install(folder);
         std::filesystem::remove(os_path(join_folder(folder, "GameAssembly.dll")));
         const InstallSearch search = find_user_install(folder);
         CHECK_FALSE(search.found());

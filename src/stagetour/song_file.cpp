@@ -13,12 +13,6 @@ namespace hydra::stagetour {
 
 namespace {
 
-InstallSearch not_found(std::string reason) {
-    InstallSearch none;
-    none.reason = std::move(reason);
-    return none;
-}
-
 // The game's own code, in the install folder's top level. A game update
 // replaces it, so its size and last-write time stand in for a build id where
 // Steam records none.
@@ -26,12 +20,15 @@ constexpr std::string_view kGameAssembly = "GameAssembly.dll";
 
 // The chosen folder as an install: install_files' files must all be there.
 InstallSearch find_install_in_folder(const std::string& folder) {
-    if (!is_directory_utf8(folder)) return not_found("The folder " + folder + " was not found.");
+    if (!is_directory_utf8(folder))
+        return InstallSearch::not_found("The folder " + folder + " was not found.");
     const InstallFiles files = install_files(folder);
     const std::string not_install = "The folder " + folder + " is not a Stage Tour install: ";
-    if (!is_directory_utf8(files.data_folder)) return not_found(not_install + files.data_folder + " was not found.");
+    if (!is_directory_utf8(files.data_folder))
+        return InstallSearch::not_found(not_install + files.data_folder + " was not found.");
     for (const std::string* file : {&files.package, &files.decryptor_dll, &files.fmod_dll})
-        if (!file_exists_utf8(*file)) return not_found(not_install + *file + " was not found.");
+        if (!file_exists_utf8(*file))
+            return InstallSearch::not_found(not_install + *file + " was not found.");
 
     InstallSearch out;
     out.folder = folder;
@@ -45,7 +42,8 @@ InstallSearch find_install_in_folder(const std::string& folder) {
             std::string(kGameAssembly) + ":" + std::to_string(entry.size) + ":" + std::to_string(entry.mtime);
         return out;
     }
-    return not_found(not_install + join_folder(folder, std::string(kGameAssembly)) + " was not found.");
+    return InstallSearch::not_found(not_install + join_folder(folder, std::string(kGameAssembly)) +
+                                    " was not found.");
 }
 
 }  // namespace
@@ -53,7 +51,7 @@ InstallSearch find_install_in_folder(const std::string& folder) {
 InstallSearch find_user_install(std::string_view chosen_folder) {
     if (!chosen_folder.empty()) return find_install_in_folder(std::string(chosen_folder));
     const SteamFolderSearch steam = steam_folder();
-    if (!steam.found()) return not_found(steam.reason);
+    if (!steam.found()) return InstallSearch::not_found(steam.reason);
     return find_install(steam.folder);
 }
 

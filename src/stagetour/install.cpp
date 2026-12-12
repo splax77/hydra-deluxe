@@ -1,5 +1,6 @@
 #include "stagetour/install.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <exception>
 #include <string_view>
@@ -162,25 +163,19 @@ const KvEntry* find_entry(const std::vector<KvEntry>& entries, std::string_view 
     return nullptr;
 }
 
-InstallSearch not_found(std::string reason) {
-    InstallSearch out;
-    out.reason = std::move(reason);
-    return out;
-}
-
 // The install folder the app manifest at `manifest` names, inside `library`.
 InstallSearch install_from_manifest(const std::string& library, const std::string& manifest) {
     std::vector<KvEntry> entries;
     std::string error;
-    if (!read_steam_file(manifest, entries, error)) return not_found(error);
+    if (!read_steam_file(manifest, entries, error)) return InstallSearch::not_found(error);
     const KvEntry* app = find_entry(entries, "AppState");
     const KvEntry* installdir =
         (app != nullptr && app->block) ? find_entry(app->children, "installdir") : nullptr;
     if (installdir == nullptr || installdir->block || installdir->value.empty())
-        return not_found(manifest + " names no install folder.");
+        return InstallSearch::not_found(manifest + " names no install folder.");
     const KvEntry* build = find_entry(app->children, "buildid");
     if (build == nullptr || build->block || build->value.empty())
-        return not_found(manifest + " names no build id.");
+        return InstallSearch::not_found(manifest + " names no build id.");
     InstallSearch out;
     out.folder =
         join_folder(join_folder(join_folder(library, "steamapps"), "common"), installdir->value);
@@ -193,10 +188,10 @@ InstallSearch install_from_manifest(const std::string& library, const std::strin
 InstallSearch find_install(const std::string& steam_folder) {
     const std::string list = join_folder(join_folder(steam_folder, "steamapps"), "libraryfolders.vdf");
     if (!file_exists_utf8(list))
-        return not_found("Steam's library list was not found at " + list + ".");
+        return InstallSearch::not_found("Steam's library list was not found at " + list + ".");
     std::vector<KvEntry> entries;
     std::string error;
-    if (!read_steam_file(list, entries, error)) return not_found(error);
+    if (!read_steam_file(list, entries, error)) return InstallSearch::not_found(error);
 
     std::vector<std::string> libraries;
     if (const KvEntry* root = find_entry(entries, "libraryfolders"); root != nullptr && root->block) {
@@ -207,7 +202,7 @@ InstallSearch find_install(const std::string& steam_folder) {
                 libraries.push_back(path->value);
         }
     }
-    if (libraries.empty()) return not_found(list + " lists no Steam library folder.");
+    if (libraries.empty()) return InstallSearch::not_found(list + " lists no Steam library folder.");
 
     const std::string manifest_name = "appmanifest_" + std::string(kStageTourAppId) + ".acf";
     for (const std::string& library : libraries) {
@@ -216,20 +211,20 @@ InstallSearch find_install(const std::string& steam_folder) {
     }
     std::string searched;
     for (const std::string& library : libraries) searched += (searched.empty() ? "" : ", ") + library;
-    return not_found("Stage Tour is not installed in any Steam library listed in " + list +
+    return InstallSearch::not_found("Stage Tour is not installed in any Steam library listed in " + list +
                      ": none of them (" + searched + ") holds " + manifest_name + ".");
 }
 
 namespace {
 
-// `path` split at its last folder separator, trailing separators dropped
-// first: the folder above it and its own name. The folder is empty when
-// `path` has no separator.
-std::pair<std::string, std::string> split_last(std::string path) {
-    while (!path.empty() && (path.back() == '\\' || path.back() == '/')) path.pop_back();
-    const size_t cut = path.find_last_of("\\/");
-    if (cut == std::string::npos) return {std::string(), path};
-    return {path.substr(0, cut), path.substr(cut + 1)};
+// `path`'s parent folder (parent_folder) and its own name, the part after
+// the parent's separator. Both are empty when `path` has no parent.
+std::pair<std::string, std::string> split_last(const std::string& path) {
+    const std::string trimmed = trim_trailing_separators(path);
+    std::string parent = parent_folder(trimmed);
+    if (parent.empty()) return {};
+    std::string name = trimmed.substr(std::min(parent.size() + 1, trimmed.size()));
+    return {std::move(parent), std::move(name)};
 }
 
 }  // namespace

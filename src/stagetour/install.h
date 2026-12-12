@@ -7,6 +7,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace hydra::stagetour {
 
@@ -26,6 +27,13 @@ struct InstallSearch {
     std::string build_id;
 
     bool found() const { return !folder.empty(); }
+
+    // The answer for an install not found, saying `why`.
+    static InstallSearch not_found(std::string why) {
+        InstallSearch none;
+        none.reason = std::move(why);
+        return none;
+    }
 };
 
 // Finds Stage Tour in the Steam install at `steam_folder` (UTF-8). It reads

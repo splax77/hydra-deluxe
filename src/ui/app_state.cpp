@@ -677,7 +677,7 @@ void AppState::search_stage_tour_install_again() {
 
 void AppState::use_stage_tour_install(stagetour::InstallSearch search) {
     const bool already_open = search.found() && store != nullptr &&
-                              search.folder == stage_tour_install_.folder &&
+                              same_folder(search.folder, stage_tour_install_.folder) &&
                               search.build_id == stage_tour_install_.build_id;
     if (already_open) {
         stage_tour_install_ = std::move(search);
