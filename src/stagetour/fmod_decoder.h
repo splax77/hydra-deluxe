@@ -1,9 +1,10 @@
-// Decoding a Stage Tour song's audio through the game's own FMOD. The streams
-// in a song's sound bank are FMOD's Vorbis with the Vorbis setup header
-// stripped, so no plain Vorbis reader decodes them (docs/stage-tour/README.md,
-// "The audio"). Hydra ships no FMOD code: it loads the user's own copy of the
-// game's fmodstudio.dll from their install and makes the FMOD calls itself, as
-// DllDecryptor (stagetour/decryptor.h) does with AssetLoading.dll.
+// Decoding a Stage Tour song's audio through the game's own FMOD, for
+// hydra_stcheck's check against the game. The Preview does not decode here: it
+// rebuilds each track as an Ogg Vorbis file instead (stagetour/fsb5_vorbis.h
+// says what FMOD leaves out of a track and how it is put back). Hydra ships no
+// FMOD code: it loads the user's own copy of the game's fmodstudio.dll from
+// their install and makes the FMOD calls itself, as DllDecryptor
+// (stagetour/decryptor.h) does with AssetLoading.dll.
 
 #ifndef HYDRA_STAGETOUR_FMOD_DECODER_H
 #define HYDRA_STAGETOUR_FMOD_DECODER_H

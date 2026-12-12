@@ -176,16 +176,42 @@ inline constexpr double kStageTourAudioOffsetMs = 0.0;
 PreviewSong resolve_stagetour_preview_song(const std::vector<uint8_t>& song_file, const ChartReading& reading,
                                            const core::Rules& rules, FillDeadlineRule fills);
 
-// The audio half for a Stage Tour song: every stem stagetour::decode_song_stems
-// decodes from `source` for the song `song_id`, each as a container stem
-// labelled with the sound bank's stem name and carrying its WAV bytes.
-// `install_folder_utf8` is the folder `source` was opened on. When the audio
-// cannot be decoded, no stems come back, so the song previews without audio,
-// as a chart with no audio does. `source` must not be in use on another
+// One track of a Stage Tour song's sound bank, on its way to the Preview: its
+// label, and either its rebuilt Ogg Vorbis file or why it has none.
+struct StageTourTrack {
+    std::string label;         // the track's name in the sound bank
+    std::vector<uint8_t> ogg;  // stagetour::fsb5_stream_ogg_vorbis's file; empty when `error` is set
+    // Why the track could not be rebuilt: the rebuild's refusal as its one
+    // plain line (plain_error_line). Empty when `ogg` holds the file.
+    std::string error;
+};
+
+// Each track of the sound bank `bank` (stagetour::SongSource::song_audio's
+// bytes), in the bank's order, each rebuilt by
+// stagetour::fsb5_stream_ogg_vorbis. A track that cannot be rebuilt does not
+// stop the others: it comes back with its reason and no bytes. Throws
+// std::runtime_error with a plain message when the bank itself cannot be read
+// (stagetour::read_fsb5_streams' refusal) or holds no tracks, since a Stage
+// Tour song always ships its sound.
+std::vector<StageTourTrack> stagetour_preview_tracks(const std::vector<uint8_t>& bank);
+
+// The audio half for a Stage Tour song, as resolve_stagetour_preview_stems
+// gives it. A song's sound can fail two ways, and each is kept for the Preview
+// to name: one track that will not rebuild, or the whole sound bank.
+struct StageTourPreviewAudio {
+    std::vector<StageTourTrack> tracks;  // as stagetour_preview_tracks gives them
+    // Set when the sound bank could not be decrypted or read, or holds no
+    // tracks, as its one plain line (plain_error_line); `tracks` is then
+    // empty. Empty otherwise.
+    std::string error;
+};
+
+// The audio half for a Stage Tour song: the song `song_id`'s sound bank,
+// decrypted through `source`, and its tracks (stagetour_preview_tracks). It
+// throws nothing for a failure of the sound itself: that comes back in the
+// result, and the chart still previews. `source` must not be in use on another
 // thread during the call.
-std::vector<PreviewAudioStem> resolve_stagetour_preview_stems(stagetour::SongSource& source,
-                                                              const std::string& install_folder_utf8,
-                                                              std::string_view song_id);
+StageTourPreviewAudio resolve_stagetour_preview_stems(stagetour::SongSource& source, std::string_view song_id);
 
 // ---- pieces, exposed for testing and reuse -------------------------------
 
