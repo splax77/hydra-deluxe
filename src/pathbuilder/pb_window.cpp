@@ -191,6 +191,24 @@ PbApp::PbApp(ID3D11Device* device, ID3D11DeviceContext* context)
 PbApp::~PbApp() { close_preview(); }
 
 void PbApp::open(const std::string& notespath) {
+    open_by([&] { state.open(notespath); });
+}
+
+void PbApp::open_command_line(const app::PathBuilderArgs& args) {
+    if (!args.error.empty()) {
+        set_refusal(args.error, {});
+        return;
+    }
+    if (!args.song) return;
+    if (args.song->game == app::GameMode::StageTour) {
+        const std::string song_id = args.song->chart;
+        open_by([&] { state.open_stage_tour(song_id); });
+        return;
+    }
+    open(args.song->chart);
+}
+
+void PbApp::open_by(const std::function<void()>& start) {
     // The player never sees a path built on settings or rules they didn't
     // choose (D304 items 8 and 13). Nothing has started, and any song open
     // stays.
@@ -198,7 +216,7 @@ void PbApp::open(const std::string& notespath) {
         set_refusal(app::plain_error(e), app::plain_error_detail(e));
     };
     try {
-        state.open(notespath);
+        start();
     } catch (const app::SettingsFileError& e) {
         refuse(e);
         return;

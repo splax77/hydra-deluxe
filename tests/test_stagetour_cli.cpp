@@ -46,18 +46,9 @@ namespace cli = hydra::cli;
 
 namespace {
 
-// A snare every quarter note for 16 measures, at Expert, with two Star Power
-// phrases of four notes each so the engine has activations to place.
-std::vector<uint8_t> snare_song_file() {
-    stchart::Chart c;
-    const int64_t quarter = stchart::kUsPerQuarter;
-    for (int beat = 0; beat < 64; ++beat) c.notes[3].push_back({beat * quarter, stchart::kSnare});
-    c.sp = {{8 * quarter, 12 * quarter}, {24 * quarter, 28 * quarter}};
-    return stchart::song_file(c);
-}
+using stinstall::snare_song_file;
 
 using stinstall::package_with_song;
-using stinstall::write_install;
 
 }  // namespace
 
@@ -113,7 +104,7 @@ TEST_CASE("stagetour cli: a song is opened by its id, and an id the package lack
 TEST_CASE("stagetour cli: an install folder's song reads and analyzes as the same file read directly") {
     const std::string folder = testtemp::temp_dir("stagetour_cli_install");
     const std::vector<uint8_t> song = snare_song_file();
-    write_install(folder, song);
+    stinstall::write_install(folder, song, package_with_song);
 
     st::SongSource source(folder, st::SongSource::Decrypt::PassThrough);
     const std::vector<uint8_t> opened = source.song_file("song_a");
@@ -135,7 +126,7 @@ TEST_CASE("stagetour cli: an install folder's song reads and analyzes as the sam
 TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints the total analyze_chart returns") {
     const std::string folder = testtemp::temp_dir("stagetour_cli_replay_install");
     const std::vector<uint8_t> song_bytes = snare_song_file();
-    write_install(folder, song_bytes);
+    stinstall::write_install(folder, song_bytes, package_with_song);
 
     // The settings the sandboxed exe reads: the app's defaults.
     const app::Settings settings{};

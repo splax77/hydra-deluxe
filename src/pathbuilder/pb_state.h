@@ -7,6 +7,7 @@
 #define HYDRA_PATHBUILDER_PB_STATE_H
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -19,6 +20,7 @@
 #include "pathbuilder/pb_coach.h"
 #include "search/graph.h"
 #include "search/pather.h"  // PinnedWindow
+#include "stagetour/song_file.h"  // SongSource::Decrypt
 #include "store/record_store.h"  // ChartLibraryEntry
 
 namespace hydra::pathbuilder {
@@ -31,9 +33,11 @@ struct OpenChart {
     OpenChart(const OpenChart&) = delete;
     OpenChart& operator=(const OpenChart&) = delete;
 
-    std::string chart_path;  // the file opened
+    // The file opened; for a Stage Tour song, which has no file, its text id.
+    std::string chart_path;
     // The settings the chart was read and searched under: Settings::batch_run()
-    // of the hydra_settings.ini and hydra_rules.ini read at the open.
+    // of the open game's settings file (app::ini_path) and hydra_rules.ini,
+    // read at the open.
     app::AnalysisSettings settings;
     Song song;
     HydraRecord record;
@@ -64,6 +68,32 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
                                            const app::Settings& settings,
                                            const std::atomic<bool>* cancel = nullptr);
 
+// A Stage Tour install a song is read from: its folder, its Steam build id
+// (stagetour::InstallSearch's, which the library scan needs) and how its songs
+// are decrypted (stagetour::SongSource::Decrypt).
+struct StageTourInstall {
+    std::string folder;
+    std::string build_id;
+    stagetour::SongSource::Decrypt decrypt = stagetour::SongSource::Decrypt::Dll;
+};
+
+// The user's own install (stagetour::find_user_install), decrypted through
+// its own DLL. Throws std::runtime_error with the search's reason when none
+// is found.
+StageTourInstall user_stage_tour_install();
+
+// Opens the Stage Tour song `song_id` from `install` under `settings`, on the
+// calling thread, as load_open_chart opens a chart file: the song is read as
+// the Stage Tour batch reads it (stagetour::SongSource, then
+// read_stagetour_chart with the settings' reading, rules and fill rule), and
+// its entry is the library scan's (app::scan_stage_tour_package), so its title
+// and artist are the manifest's. A song the game does not list is refused by
+// its id, as hydra_batch refuses one. Throws what those throw.
+std::unique_ptr<OpenChart> load_stage_tour_song(const StageTourInstall& install,
+                                                const std::string& song_id,
+                                                const app::Settings& settings,
+                                                const std::atomic<bool>* cancel = nullptr);
+
 // The window's title line for an open chart, as the mockup's title line
 // reads (docs/superpowers/specs/2026-10-30-path-builder-mockup/mockup_template.html (removed; git show 6804353f:docs/superpowers/specs/2026-10-30-path-builder-mockup/mockup_template.html)):
 // the song's name, a dash and its artist, each as
@@ -71,20 +101,20 @@ std::unique_ptr<OpenChart> load_open_chart(const std::string& notespath,
 // (display_title's kUnknownTitle) shows its file path instead.
 std::string chart_title_line(const OpenChart& chart);
 
-// load_open_chart on a worker thread. Its message() and error() are the plain
-// sentence and details line of a failed open (app::plain_error and
-// app::plain_error_detail, through ResultJobBase).
+// One open (load_open_chart or load_stage_tour_song) on a worker thread. Its
+// message() and error() are the plain sentence and details line of a failed
+// open (app::plain_error and app::plain_error_detail, through ResultJobBase).
 class OpenJob : public ui::ResultJobBase {
 public:
-    OpenJob(std::string notespath, app::Settings settings);
+    // What the job runs: an open, which stops when the flag it is given is set.
+    using Loader = std::function<std::unique_ptr<OpenChart>(const std::atomic<bool>* cancel)>;
+    explicit OpenJob(Loader load);
     ~OpenJob();
     // The opened chart, once finished() and ok(); taken once.
     std::unique_ptr<OpenChart> take();
-    const std::string& notespath() const { return notespath_; }
 
 private:
-    std::string notespath_;
-    app::Settings settings_;
+    Loader load_;
     std::unique_ptr<OpenChart> chart_;
 };
 
@@ -134,9 +164,19 @@ public:
     // opened. A chart still opening is dropped for the new one. Throws
     // SettingsFileError or RulesFileError before anything here changes, and
     // PbApp::open shows it.
+    // A chart file is a Clone Hero chart: the open makes Clone Hero the open
+    // game (app::set_game_mode) before it reads the settings.
     void open(const std::string& notespath);
     // open() with the settings given, for tests and for open().
     void open_with(const std::string& notespath, const app::Settings& settings);
+    // Starts opening the Stage Tour song `song_id` from the user's install, as
+    // open() opens a file: Stage Tour becomes the open game, so its own
+    // settings file is read (app::ini_path), then hydra_rules.ini. The install
+    // is found on the worker, so a missing one is the open's error.
+    void open_stage_tour(const std::string& song_id);
+    // open_stage_tour() from `install` with the settings given, for tests.
+    void open_stage_tour_with(const StageTourInstall& install, const std::string& song_id,
+                              const app::Settings& settings);
     // Takes in a finished open, and drops replaced opens that have stopped.
     // Call once per frame.
     void poll();
@@ -174,6 +214,9 @@ public:
     const DecisionList& decisions() const { return decisions_; }
 
 private:
+    // Starts the open `load`, named `requested` while it runs, under `settings`.
+    void start_open(std::string requested, const app::Settings& settings, OpenJob::Loader load);
+
     DecisionList decisions_;
     std::string requested_;
     std::optional<int> preview_volume_;
