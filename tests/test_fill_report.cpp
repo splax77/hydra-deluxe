@@ -246,7 +246,8 @@ const HydraRecord& record_under(const ScoredChart& c, FillDeadlineRule rule) {
 // cap, the profile generate_fill_report reads under.
 std::string nothing_reason(const app::Settings& s) {
     const store::Profile p = s.profile_with_fills(FillDeadlineRule::Ch11);
-    return app::report::nothing_under_settings(p.chartmode, p.cap.exact);
+    return app::report::nothing_under_settings(p.chartmode, p.cap.exact, std::string(),
+                                               app::GameMode::CloneHero);
 }
 
 // file_copies' library, the rows collect_fill_rows joins from it, and the

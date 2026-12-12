@@ -160,7 +160,8 @@ TEST_CASE("stage tour words: the path report's Stage Tour columns drop Early fil
 }
 
 TEST_CASE("stage tour words: the empty page's sentence names Stage Tour's cap and no fill rule") {
-    const std::string ch = app::report::nothing_under_settings("drums", 4, "CH 1.1 fills");
+    const std::string ch =
+        app::report::nothing_under_settings("drums", 4, "CH 1.1 fills", GameMode::CloneHero);
     const std::string stour =
         app::report::nothing_under_settings("drums", 4, std::string(), GameMode::StageTour);
     CHECK(has(ch, app::power_short(GameMode::CloneHero) + " cap"));
