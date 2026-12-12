@@ -378,13 +378,16 @@ target_include_directories(hydra_platform PUBLIC src/platform)
 target_link_libraries(hydra_platform PRIVATE shell32 advapi32 bcrypt hydra_warnings)
 
 # ---- hydra_stagetour: finding and reading the user's own Stage Tour install
-# It sits on hydra_platform alone. The glob finds its sources, so a new file
-# under src/stagetour needs no edit here; it is hydra_tests' form (below).
+# It sits on hydra_platform, plus libogg and vgmstream's Vorbis setup header,
+# which fsb5_vorbis.cpp uses to rebuild a track as an Ogg Vorbis file. The glob
+# finds its sources, so a new file under src/stagetour needs no edit here; it
+# is hydra_tests' form (below).
 file(GLOB hydra_stagetour_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/stagetour/*.cpp)
 add_library(hydra_stagetour STATIC ${hydra_stagetour_sources})
 target_include_directories(hydra_stagetour PUBLIC src)
+target_include_directories(hydra_stagetour PRIVATE third_party/vgmstream)
 target_link_libraries(hydra_stagetour PUBLIC hydra_platform)
-target_link_libraries(hydra_stagetour PRIVATE hydra_warnings)
+target_link_libraries(hydra_stagetour PRIVATE ogg hydra_warnings)
 
 # ---- hydra_stcheck: reads every song of the user's own Stage Tour install ---
 # through the game's DLL, on a machine with the game installed. Its usage and
