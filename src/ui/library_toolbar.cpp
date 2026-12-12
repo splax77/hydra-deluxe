@@ -13,7 +13,6 @@
 #include "ui/text_role.h"
 #include "ui/theme.h"
 #include "ui/widgets.h"
-#include "ui/win32_dialogs.h"  // browse_for_folder
 
 #include <algorithm>
 #include <cstdio>
@@ -64,8 +63,6 @@ const ImVec4 kModeOnColor{0xd9 / 255.0f, 0xd9 / 255.0f, 0xd9 / 255.0f, 1.0f};
 const ImVec4 kModeOnTextColor{0x15 / 255.0f, 0x15 / 255.0f, 0x15 / 255.0f, 1.0f};
 const ImVec4 kModeOffColor{0.0f, 0.0f, 0.0f, 0.0f};
 const ImVec4 kModeOffTextColor{0xd0 / 255.0f, 0xd0 / 255.0f, 0xd0 / 255.0f, 1.0f};
-
-HWND toolbar_hwnd() { return static_cast<HWND>(ImGui::GetMainViewport()->PlatformHandleRaw); }
 
 // One segment of the mode switch. A click on the other mode asks
 // AppState::set_game_mode, the switch's one entry point; it is off while
@@ -155,11 +152,7 @@ void render_game_folder_window(AppState& app) {
     }
 
     if (ImGui::Button("Choose another folder...")) {
-        bool dialog_failed = false;
-        if (auto folder = browse_for_folder(toolbar_hwnd(), &dialog_failed))
-            app.choose_stage_tour_folder(*folder);
-        else if (dialog_failed)
-            app.set_problem("The folder picker could not be opened.");
+        if (auto folder = pick_folder(app)) app.choose_stage_tour_folder(*folder);
     }
     ImGui::SameLine();
     if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();

@@ -16,6 +16,7 @@
 #define HYDRA_UI_LIBRARY_PARTS_H
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "app/config.h"
@@ -72,6 +73,12 @@ inline constexpr const char* kSearchLineText = "Type any words, or narrow it dow
 
 // library_dialogs.cpp
 void render_folder_manager(AppState& app);
+// The folder picker over the main window: the folder the user picked, or
+// nothing on a cancel. When the picker could not open it also puts "The folder
+// picker could not be opened." on the problem line. The Song folders window's
+// "Add folder..." and the Game folder window's "Choose another folder..." both
+// call it.
+std::optional<std::string> pick_folder(AppState& app);
 void render_scan_modal(AppState& app);
 void render_dm_picker_modal(AppState& app);
 
