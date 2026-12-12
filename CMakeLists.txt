@@ -365,11 +365,21 @@ add_library(hydra_platform STATIC
     src/platform/core/unknown_option.h
     src/platform/app/launch_program.cpp
     src/platform/store/side_files.cpp
+    src/platform/core/registry.cpp
 )
 target_include_directories(hydra_platform PUBLIC src/platform)
 # shell32: winstr.cpp splits every entry point's Unicode command line with
-# CommandLineToArgvW.
-target_link_libraries(hydra_platform PRIVATE shell32 hydra_warnings)
+# CommandLineToArgvW. advapi32: registry.cpp reads the registry.
+target_link_libraries(hydra_platform PRIVATE shell32 advapi32 hydra_warnings)
+
+# ---- hydra_stagetour: finding and reading the user's own Stage Tour install
+# It sits on hydra_platform alone. The glob finds its sources, so a new file
+# under src/stagetour needs no edit here; it is hydra_tests' form (below).
+file(GLOB hydra_stagetour_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/stagetour/*.cpp)
+add_library(hydra_stagetour STATIC ${hydra_stagetour_sources})
+target_include_directories(hydra_stagetour PUBLIC src)
+target_link_libraries(hydra_stagetour PUBLIC hydra_platform)
+target_link_libraries(hydra_stagetour PRIVATE hydra_warnings)
 
 # ---- hydra_core: the chart model, Song, scoring and replay ----------------
 add_library(hydra_core STATIC
@@ -846,6 +856,8 @@ target_link_libraries(hydra_tests PRIVATE
     hydra_warnings)
 # hydra_pathbuilder: test_pb_state opens corpus charts through the builder's state.
 target_link_libraries(hydra_tests PRIVATE hydra_pathbuilder)
+# hydra_stagetour: the Stage Tour install tests.
+target_link_libraries(hydra_tests PRIVATE hydra_stagetour)
 # test_stem_reader keeps copies of the old whole-file decoders as its reference
 # and re-pages Opus fixtures with libogg, so it needs the codec headers too.
 target_link_libraries(hydra_tests PRIVATE miniaudio stb_vorbis opus ogg)
