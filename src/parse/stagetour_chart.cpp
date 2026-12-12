@@ -48,10 +48,15 @@ public:
         throw damaged(name_ + " holds a 7-bit number longer than five bytes");
     }
 
-    // A count read as an int32, refused when negative.
-    int32_t count(const char* what) {
+    // A count read as an int32, refused when negative or when that many
+    // entries of at least `min_bytes` each could not fit in what is left of
+    // this span. A count is read out of the file, so it never sizes a buffer
+    // before the bytes that back it are known to exist.
+    int32_t count(const char* what, uint64_t min_bytes) {
         const int32_t n = i32();
         if (n < 0) throw damaged(name_ + "'s " + what + " count is negative");
+        if (static_cast<uint64_t>(n) > (end_ - pos_) / min_bytes)
+            throw damaged(name_ + "'s " + what + " count is more than the bytes left can hold");
         return n;
     }
 
@@ -98,7 +103,7 @@ struct Phrase {
 // A phrase list: a count, then each phrase's start measured from the previous
 // phrase's end, and its length (README section 2, "Guitar and bass").
 std::vector<Phrase> read_phrases(Reader& r) {
-    const int32_t n = r.count("phrase");
+    const int32_t n = r.count("phrase", 2);
     std::vector<Phrase> out;
     out.reserve(static_cast<size_t>(n));
     int64_t prev_end = 0;
@@ -112,8 +117,23 @@ std::vector<Phrase> read_phrases(Reader& r) {
     return out;
 }
 
-// The game's CommonTrackOps.IsInPhrase (0x17857D0): start <= t < end.
-bool in_phrase(const Phrase& p, int64_t us) { return p.start_us <= us && us < p.end_us; }
+// The game's CommonTrackOps.IsInPhrase (0x17857D0): a time is inside a phrase
+// when start <= t < end, and the game asks it for times in rising order,
+// moving on past each phrase a time has reached the end of. The walk does the
+// same, so a list is read once however many notes ask it.
+class PhraseWalk {
+public:
+    explicit PhraseWalk(const std::vector<Phrase>& phrases) : phrases_(phrases) {}
+
+    bool contains(int64_t us) {
+        while (at_ < phrases_.size() && us >= phrases_[at_].end_us) ++at_;
+        return at_ < phrases_.size() && phrases_[at_].start_us <= us;
+    }
+
+private:
+    const std::vector<Phrase>& phrases_;
+    size_t at_ = 0;
+};
 
 // One drum note as the chart stores it: its time, its lanes byte, its
 // dynamics byte, and the flags the Expert flag list sets on it.
@@ -217,7 +237,7 @@ private:
 // bottom number as a power of two). Positions are ticks at the chart's
 // resolution (README section 2, "The chart").
 void read_sync(Reader r, Song& song, ChartTiming& timing) {
-    const int32_t nt = r.count("tempo");
+    const int32_t nt = r.count("tempo", 5);
     int64_t tick = 0;
     for (int32_t i = 0; i < nt; ++i) {
         tick += r.v7();
@@ -227,7 +247,7 @@ void read_sync(Reader r, Song& song, ChartTiming& timing) {
         timing.add_tempo(tick, us_per_quarter);
         song.bpm_changes[tick] = 60'000'000.0 / static_cast<double>(us_per_quarter);
     }
-    const int32_t ns = r.count("time signature");
+    const int32_t ns = r.count("time signature", 3);
     tick = 0;
     for (int32_t i = 0; i < ns; ++i) {
         tick += r.v7();
@@ -258,19 +278,19 @@ DrumTrack read_drums(Reader r) {
     read_phrases(r);  // face-off, first list
     read_phrases(r);  // face-off, second list
     // Three animation lists.
-    for (int32_t i = 0, n = r.count("animation"); i < n; ++i) {
+    for (int32_t i = 0, n = r.count("animation", 6); i < n; ++i) {
         r.v7();
         r.u8();
         r.i32();
     }
     for (int list = 0; list < 2; ++list)
-        for (int32_t i = 0, n = r.count("animation"); i < n; ++i) {
+        for (int32_t i = 0, n = r.count("animation", 2); i < n; ++i) {
             r.v7();
             r.u8();
         }
     // Four difficulties, each timed from 0.
     for (std::vector<RawNote>& notes : d.notes) {
-        const int32_t n = r.count("note");
+        const int32_t n = r.count("note", 3);
         notes.reserve(static_cast<size_t>(n));
         int64_t us = 0;
         for (int32_t i = 0; i < n; ++i) {
@@ -290,7 +310,7 @@ DrumTrack read_drums(Reader r) {
     std::vector<RawNote>& expert = d.notes[kExpertIndex];
     size_t at = 0;
     int64_t us = 0;
-    for (int32_t i = 0, n = r.count("flag"); i < n; ++i) {
+    for (int32_t i = 0, n = r.count("flag", 2); i < n; ++i) {
         us += r.v7();
         const uint8_t flag = r.u8();
         while (at < expert.size() && expert[at].us < us) ++at;
@@ -337,6 +357,14 @@ void disco_flip(uint8_t& lanes, uint8_t& dynamics) {
 // The four-lane fold: each cymbal onto its pad.
 uint8_t fold_cymbals(uint8_t lanes) {
     return static_cast<uint8_t>((lanes & 0x1F) | ((lanes >> 3) & 0xFC));
+}
+
+// Whether a note holds exactly one lane besides the kick. DrumTrack.Create
+// (0x4C9F020) gives a flamed note its flam lane only then: with two lanes, a
+// pad and its cymbal in Pro Drums among them, the flag is dropped.
+bool has_one_lane(uint8_t lanes) {
+    const uint8_t pads = static_cast<uint8_t>(lanes & ~kKick);
+    return pads != 0 && (pads & (pads - 1)) == 0;
 }
 
 // A colour's mark in the dynamics byte; the accent bit is read first, as the
@@ -430,6 +458,11 @@ double round_half_to_even(double exact_ticks) {
 
 StageTourChart read_stagetour_chart(const std::vector<uint8_t>& song_file, const ChartReading& reading,
                                     const core::Rules& rules, FillDeadlineRule fills) {
+    // The game has no Note Shuffle, so a reading that asks for it is one this
+    // reader cannot honour; reading the chart as written would show the user a
+    // chart they did not ask for.
+    if (reading.noteshuffle) throw ChartFileError("Stage Tour has no Note Shuffle.");
+
     // SongFile.ReadHeader: magic, version, then (position, length) for the
     // album art, the chart data and the lip sync.
     Reader header(song_file, 0, song_file.size(), "the song file");
@@ -481,25 +514,25 @@ StageTourChart read_stagetour_chart(const std::vector<uint8_t>& song_file, const
     // DrumTrack.Create (0x4C9F020), in its order: kicks, flips, the fold.
     const bool pro = reading.prodrums;
     const uint8_t drop_kick_flag = reading.difficulty == Difficulty::ExpertPlus ? kNonPlusKickOnly : kPlusKickOnly;
+    const std::vector<RawNote>& stored = drums->notes[stored_difficulty(reading.difficulty)];
     std::vector<SongTimestamp> chords;
+    chords.reserve(stored.size());
     std::vector<int64_t> kept_us, kept_ticks;
-    for (const RawNote& note : drums->notes[stored_difficulty(reading.difficulty)]) {
+    PhraseWalk flips(drums->flips), solos(drums->solos);
+    for (const RawNote& note : stored) {
         uint8_t lanes = note.lanes;
         uint8_t dynamics = note.dynamics;
         if ((lanes & kKick) && (note.flags & drop_kick_flag) == drop_kick_flag) lanes &= static_cast<uint8_t>(~kKick);
         if (lanes == 0) continue;
-        if (!pro && std::any_of(drums->flips.begin(), drums->flips.end(),
-                                [&](const Phrase& p) { return in_phrase(p, note.us); }))
-            disco_flip(lanes, dynamics);
+        if (!pro && flips.contains(note.us)) disco_flip(lanes, dynamics);
         if (!pro) lanes = fold_cymbals(lanes);
 
         const int64_t tick = timing.tick_of(note.us);
         if (!kept_ticks.empty() && tick <= kept_ticks.back())
             throw damaged("two drum notes fall on tick " + std::to_string(tick));
-        if ((note.flags & kFlam) && lanes > kKick) out.flam_chords.push_back(chords.size());
+        if ((note.flags & kFlam) && has_one_lane(lanes)) out.flam_chords.push_back(chords.size());
         SongTimestamp ts{song.timecode(tick), chord_of(lanes, dynamics)};
-        ts.flag_solo = std::any_of(drums->solos.begin(), drums->solos.end(),
-                                   [&](const Phrase& p) { return in_phrase(p, note.us); });
+        ts.flag_solo = solos.contains(note.us);
         chords.push_back(ts);
         kept_us.push_back(note.us);
         kept_ticks.push_back(tick);
@@ -513,6 +546,7 @@ StageTourChart read_stagetour_chart(const std::vector<uint8_t>& song_file, const
     phrases.reserve(drums->sp.size());
     for (const Phrase& p : drums->sp)
         phrases.push_back(tick_span(kept_us, kept_ticks, timing, p.start_us, p.end_us, /*end_included=*/false));
+    song.sequence.reserve(chords.size());
     size_t next_phrase = 0;
     const auto close_phrases_before = [&](size_t chord) {
         for (; next_phrase < phrases.size() && phrases[next_phrase].last <= chord; ++next_phrase)

@@ -50,11 +50,15 @@ struct StageTourChart {
 // switch (off is the game's four-lane drums). `rules` and `fills` are what
 // every loader takes (parse/song.h): the fill-landing slop and the fill rule
 // place_authored_fills and Song::check_activations are called with.
+// reading.bass2x is not read: Stage Tour's kicks follow the difficulty
+// (Expert or Expert+), not a 2x Bass choice.
 //
-// Throws ChartFileError when the file is not a song file of the version the
-// game reads, names both versions when a version differs, and refuses a
-// track the reader decodes (the sync track and the drums) that has bytes
-// left over, or bytes after the last track.
+// Throws ChartFileError when `reading` asks for Note Shuffle (the game has
+// none), when the file is not a song file of the version the game reads
+// (naming both versions when a version differs), when a count in the file is
+// more than the bytes left could hold, and when a track the reader decodes
+// (the sync track and the drums) has bytes left over, or there are bytes after
+// the last track.
 StageTourChart read_stagetour_chart(const std::vector<uint8_t>& song_file, const ChartReading& reading,
                                     const core::Rules& rules, FillDeadlineRule fills);
 

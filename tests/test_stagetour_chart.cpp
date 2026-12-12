@@ -438,3 +438,49 @@ TEST_CASE("Stage Tour chart: every difficulty a Stage Tour chart is read at has 
             CHECK(std::string(difficulty_name(all[i])) != difficulty_name(all[j]));
         }
 }
+
+TEST_CASE("Stage Tour chart: a flam is marked only on a note with one lane besides the kick") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kBluePad | stchart::kBlueCymbal},
+                        {500'000, stchart::kKick | stchart::kSnare},
+                        {1'000'000, stchart::kKick}};
+    c.expert_flags = {{0, stchart::kFlam}, {500'000, stchart::kFlam}, {1'000'000, stchart::kFlam}};
+
+    // Pro Drums: the first note's pad and cymbal are two lanes, so the game
+    // sets no flam lane on it; a kick with one other lane is a flam, and a
+    // lone kick has no lane to flam.
+    CHECK(read(c, Difficulty::Expert, /*pro=*/true).flam_chords == std::vector<size_t>{1});
+    // Four-lane: the fold leaves the first note one lane.
+    CHECK(read(c, Difficulty::Expert, /*pro=*/false).flam_chords == std::vector<size_t>{0, 1});
+}
+
+TEST_CASE("Stage Tour chart: a reading that asks for Note Shuffle is refused") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kSnare}};
+    ChartReading reading;
+    reading.noteshuffle = true;
+    CHECK_THROWS_AS((void)stagetour::read_stagetour_chart(stchart::song_file(c), reading, core::default_rules(),
+                                                          kTestFillRule),
+                    ChartFileError);
+}
+
+TEST_CASE("Stage Tour chart: a count the bytes left cannot hold is refused before anything is sized by it") {
+    stchart::Chart c;
+    c.notes[kExpert] = {{0, stchart::kSnare}};
+    std::vector<uint8_t> file = stchart::song_file(c);
+    // The sync track's tempo count: after the song file header (magic,
+    // version, three section pairs), the chart header (magic, version,
+    // resolution, song end) and the first track's magic and length.
+    const size_t tempo_count_at = 8 + 6 * 8 + 20 + 8;
+    for (size_t i = 0; i < 3; ++i) file[tempo_count_at + i] = 0xFF;
+    file[tempo_count_at + 3] = 0x7F;
+
+    ChartReading reading;
+    std::string message;
+    try {
+        (void)stagetour::read_stagetour_chart(file, reading, core::default_rules(), kTestFillRule);
+    } catch (const ChartFileError& e) {
+        message = e.what();
+    }
+    CHECK(message.find("count") != std::string::npos);
+}
