@@ -1,0 +1,89 @@
+// Opening one Stage Tour song by its text id. A Stage Tour song has no file of
+// its own: it is an encrypted blob inside the game's package, named by the id
+// the package index gives it. This is the one place a command-line tool goes
+// from an install folder and an id to the decrypted song file that
+// read_stagetour_chart (parse/stagetour_chart.h) reads. hydra_replay and
+// hydra_batch both open songs through it.
+
+#ifndef HYDRA_STAGETOUR_SONG_FILE_H
+#define HYDRA_STAGETOUR_SONG_FILE_H
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/winstr.h"           // ByteSource
+#include "stagetour/decryptor.h"   // Decryptor
+#include "stagetour/install.h"     // InstallSearch
+#include "stagetour/key_assets.h"  // KeyAssets
+#include "stagetour/package.h"     // PackageIndex, PackageSong
+
+namespace hydra::stagetour {
+
+// The three files Hydra reads from an install folder: the song package, the
+// folder that holds the two key-asset files, and the game's own decryptor
+// DLL. docs/stage-tour/README.md, "How Hydra will get the songs", names them.
+struct InstallFiles {
+    std::string package;        // songs.pac
+    std::string data_folder;    // holds globalgamemanagers and resources.assets
+    std::string decryptor_dll;  // AssetLoading.dll
+};
+
+// The user's own install: find_install (stagetour/install.h) on the Steam
+// folder steam_folder (stagetour/steam_folder.h) reads. When Steam records no
+// folder, the answer is not found, with steam_folder's reason.
+InstallSearch find_user_install();
+
+// The three files' paths under the install folder `install_folder_utf8`
+// (InstallSearch::folder). Nothing is read.
+InstallFiles install_files(const std::string& install_folder_utf8);
+
+// The index's song whose text id is `song_id`. Throws std::runtime_error,
+// naming the id, when the index holds no such song.
+const PackageSong& find_package_song(const PackageIndex& index, std::string_view song_id);
+
+// The decrypted song file of the song `song_id`: the song found in `index`,
+// its key asset found in `keys` by the MD5 the index names, and its chart blob
+// decrypted through `decryptor`. Throws std::runtime_error naming the id when
+// the index lacks the song or no key asset has its MD5, and whatever the
+// decryptor throws.
+std::vector<uint8_t> read_song_file(const PackageIndex& index, const KeyAssets& keys, Decryptor& decryptor,
+                                    std::string_view song_id);
+
+// An install folder opened for reading songs: its package index, its key
+// assets and a decryptor, each read once.
+class SongSource {
+public:
+    // How the source decrypts. Dll is the install's own AssetLoading.dll.
+    // PassThrough hands each blob back as the package holds it
+    // (PassThroughDecryptor): for files a test wrote, which hold plain bytes.
+    enum class Decrypt { Dll, PassThrough };
+
+    // Opens the install at `install_folder_utf8` (install_files). Throws
+    // std::runtime_error when a file cannot be read, the package is not one
+    // the game reads, or the decryptor cannot be loaded.
+    SongSource(const std::string& install_folder_utf8, Decrypt decrypt);
+    ~SongSource();
+    SongSource(const SongSource&) = delete;
+    SongSource& operator=(const SongSource&) = delete;
+
+    // read_song_file on this install.
+    std::vector<uint8_t> song_file(std::string_view song_id);
+
+    const ByteSource& package() const { return package_; }
+    const PackageIndex& index() const { return index_; }
+    const KeyAssets& keys() const { return keys_; }
+    Decryptor& decryptor() { return *decryptor_; }
+
+private:
+    ByteSource package_;  // read by the pass-through decryptor, so declared before it
+    PackageIndex index_;
+    KeyAssets keys_;
+    std::unique_ptr<Decryptor> decryptor_;
+};
+
+}  // namespace hydra::stagetour
+
+#endif  // HYDRA_STAGETOUR_SONG_FILE_H

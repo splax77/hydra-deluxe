@@ -199,7 +199,7 @@ void StoreOpenJob::run() {
             };
             store_ = std::make_unique<store::RecordStore>(db_path_, store::OldFilePolicy::SetAside,
                                                           rules_, on_step,
-                                                          app::results_game());
+                                                          app::store_results(app::game_mode()));
             if (store_->set_aside_path())
                 startup_notice_ = app::old_library_set_aside_notice(db_path_);
             // Old rows' hardest figure, before the library reads it. A fill

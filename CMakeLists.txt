@@ -390,7 +390,7 @@ target_link_libraries(hydra_stagetour PRIVATE hydra_warnings)
 # through the game's DLL, on a machine with the game installed. Its usage and
 # what it checks are in tools/stcheck.cpp's header.
 add_executable(hydra_stcheck tools/stcheck.cpp)
-target_link_libraries(hydra_stcheck PRIVATE hydra_stagetour hydra_warnings)
+target_link_libraries(hydra_stcheck PRIVATE hydra_stagetour hydra_parse hydra_warnings)
 
 # ---- hydra_core: the chart model, Song, scoring and replay ----------------
 add_library(hydra_core STATIC
@@ -436,6 +436,7 @@ add_library(hydra_parse STATIC
     src/parse/note_shuffle.cpp
     src/parse/srb.cpp
     src/parse/chart_files.cpp
+    src/parse/stagetour_chart.cpp
     src/parse/sng.cpp
     src/parse/text_decode.cpp
     src/parse/chart_reading.h
@@ -488,6 +489,7 @@ add_library(hydra_app STATIC
     src/app/preview_view.cpp
     src/app/preview_source.cpp
     src/app/song_length.cpp
+    src/app/stagetour_library.cpp
     src/app/fill_report.cpp
     src/app/report.cpp
     src/app/report_view.cpp
@@ -497,6 +499,7 @@ add_library(hydra_app STATIC
     src/app/user_messages.cpp
     src/app/xlsx.cpp
     src/app/update_verify.cpp
+    src/app/game_flag.h
     src/app/ini_errors.h
     src/app/job_base.h
     src/app/preview_clock.h
@@ -506,6 +509,10 @@ add_library(hydra_app STATIC
     src/app/work_pool.h
 )
 target_link_libraries(hydra_app PUBLIC hydra_parse hydra_search hydra_store)
+# hydra_stagetour: stagetour_library.cpp reads the Stage Tour package and its
+# manifest. third_party/json parses that manifest.
+target_link_libraries(hydra_app PUBLIC hydra_stagetour)
+target_include_directories(hydra_app PRIVATE third_party/json)
 # bcrypt: preview_source.cpp decrypts .srb audio through CNG, and update_verify.cpp checks
 # an update's hash and signature. shell32:
 # report_files.cpp hands a finished page to the browser with ShellExecuteW.

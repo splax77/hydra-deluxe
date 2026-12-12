@@ -40,6 +40,7 @@
 #include "core/replay.h"  // replay_path
 #include "core/unknown_option.h"
 #include "core/winstr.h"
+#include "cli_process_util.h"
 #include "corpus_util.h"
 #include "db_file_util.h"  // write_junk_db
 #include "display_fixtures.h"  // kTagOnlyTitle, name_chart, save_batch_record
@@ -59,66 +60,8 @@
 namespace fs = std::filesystem;
 
 namespace {
-
-struct RunResult {
-    int exit_code = -1;
-    std::string output;  // stdout and stderr, interleaved
-};
-
-// Runs `exe` with `args`, waits for it, and captures everything it prints. A
-// run past testwait::kWaitCap is killed, and the test fails naming it.
-RunResult run_exe(const fs::path& exe, const std::vector<std::string>& args) {
-    std::wstring cmd = L"\"" + exe.wstring() + L"\"";
-    for (const std::string& a : args) cmd += L" \"" + hydra::utf8_to_wide(a) + L"\"";
-
-    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
-    HANDLE read_end = nullptr, write_end = nullptr;
-    REQUIRE(CreatePipe(&read_end, &write_end, &sa, 0));
-    SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0);
-
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdOutput = write_end;
-    si.hStdError = write_end;
-    si.hStdInput = nullptr;
-    PROCESS_INFORMATION pi{};
-    const BOOL started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE,
-                                       CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
-    CloseHandle(write_end);  // the child holds its own copy
-    REQUIRE_MESSAGE(started, "could not start " << exe.u8string());
-
-    // The pipe is drained on its own thread: a read blocks until the child
-    // writes or exits, so reading here would leave nothing to time the run.
-    RunResult r;
-    std::thread reader([&r, read_end] {
-        char buf[4096];
-        DWORD got = 0;
-        while (ReadFile(read_end, buf, sizeof(buf), &got, nullptr) && got > 0)
-            r.output.append(buf, got);
-    });
-    const DWORD cap_ms = static_cast<DWORD>(testwait::kWaitCap.count());
-    const bool timed_out = WaitForSingleObject(pi.hProcess, cap_ms) == WAIT_TIMEOUT;
-    if (timed_out) {
-        TerminateProcess(pi.hProcess, 1);
-        // Once the child is gone, so is the pipe's only write end, and the
-        // reader's ReadFile returns.
-        WaitForSingleObject(pi.hProcess, cap_ms);
-    }
-    reader.join();
-    CloseHandle(read_end);
-    DWORD code = 0;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-    std::string command = exe.filename().u8string();
-    for (const std::string& a : args) command += " " + a;
-    REQUIRE_MESSAGE(!timed_out, command << " ran past " << testwait::cap_text(testwait::kWaitCap)
-                                        << " and was stopped; it printed:\n"
-                                        << r.output);
-    r.exit_code = static_cast<int>(code);
-    return r;
-}
+using cliproc::RunResult;
+using cliproc::run_exe;
 
 bool contains(const std::string& haystack, const std::string& needle) {
     return haystack.find(needle) != std::string::npos;
@@ -268,12 +211,8 @@ struct CliSandbox {
         fs::create_directories(dir);
         batch = copy_tool(HYDRA_BATCH_EXE);
         fillcompare = copy_tool(HYDRA_FILLCOMPARE_EXE);
-        // The tools start only with the DLLs built beside them (see
-        // hydra_use_mimalloc in CMakeLists.txt), so those travel with them.
-        const fs::path built_dir = fs::u8path(HYDRA_BATCH_EXE).make_preferred().parent_path();
-        for (const fs::directory_entry& e : fs::directory_iterator(built_dir))
-            if (e.path().extension() == ".dll")
-                fs::copy_file(e.path(), dir / e.path().filename());
+        // The tools start only with the DLLs built beside them, so those travel with them.
+        cliproc::copy_tool_dlls(dir, HYDRA_BATCH_EXE);
 
         const std::string chart = small_chart();
         REQUIRE(!chart.empty());
@@ -292,12 +231,7 @@ struct CliSandbox {
         std::error_code ec;
         fs::remove_all(dir, ec);
     }
-    fs::path copy_tool(const char* built) {
-        const fs::path from = fs::u8path(built).make_preferred();
-        const fs::path to = dir / from.filename();
-        fs::copy_file(from, to);
-        return to;
-    }
+    fs::path copy_tool(const char* built) { return cliproc::copy_tool(dir, built); }
     std::string db(const char* name) const { return (dir / name).u8string(); }
     std::string folder() const { return songs.u8string(); }
 };

@@ -17,6 +17,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -66,29 +68,90 @@ inline constexpr StampRule<std::string_view, 1> kStageTourResultsStamp{"3.5.2+st
                                                                        {"3.5.2+stagetour"}};
 
 // Which game's results a database holds, and so which of the two results
-// stamps above its rows are written with and read against. A store is told
-// when it opens (RecordStore's constructors); Clone Hero's is the default.
+// stamps above its rows are written with and read against.
 enum class ResultsGame { CloneHero, StageTour };
 
-// The stamp a store for `game` writes on a row.
-constexpr std::string_view written_results_stamp(ResultsGame game) {
-    return game == ResultsGame::StageTour ? kStageTourResultsStamp.written : kResultsStamp.written;
+// The results a store holds: Clone Hero's (the default), or Stage Tour's for
+// one install. A store is told when it opens (RecordStore's constructors). A
+// Stage Tour store is made only by stage_tour_install: its rows must say which
+// install they were computed from, so there is no way to name Stage Tour
+// without one. The install's numbers are added after every stamp of
+// kStageTourResultsStamp, the written one and each accepted one, so a game
+// update makes every row stamped before it read Stale, and a bump of
+// kStageTourResultsStamp still works as it says.
+class StoreResults {
+public:
+    // Clone Hero's results: kResultsStamp as it stands.
+    StoreResults() = default;
+
+    // Stage Tour's results for one install: the game's package version, its
+    // compiled chart version and Steam's build id for the install. A game
+    // update changes the build id, and may change the other two. The caller
+    // passes each number from its owner (stagetour::kPackageVersion,
+    // parse/stagetour_chart.h kChartVersion, stagetour::InstallSearch::build_id).
+    // Throws std::invalid_argument for an empty build id, which could never
+    // tell one install's rows from the next.
+    static StoreResults stage_tour_install(uint32_t package_version, uint32_t chart_version,
+                                           std::string_view steam_build_id) {
+        if (steam_build_id.empty())
+            throw std::invalid_argument("A Stage Tour store needs the install's Steam build id.");
+        StoreResults out;
+        out.game_ = ResultsGame::StageTour;
+        out.install_ = " package " + std::to_string(package_version) + " chart " +
+                       std::to_string(chart_version) + " build " + std::string(steam_build_id);
+        return out;
+    }
+
+    ResultsGame game() const { return game_; }
+
+    // Calls `use` with the StampRule this store's rows are written with and
+    // read against: the game's own, with the install's numbers after each
+    // stamp. The one place that rule is made; the three functions below ask it.
+    template <typename Use>
+    auto with_rule(Use use) const {
+        return game_ == ResultsGame::StageTour ? use(with_install(kStageTourResultsStamp))
+                                               : use(with_install(kResultsStamp));
+    }
+
+private:
+    template <size_t N>
+    StampRule<std::string, N> with_install(const StampRule<std::string_view, N>& rule) const {
+        StampRule<std::string, N> out;
+        out.written = std::string(rule.written) + install_;
+        for (size_t i = 0; i < N; ++i) out.accepted[i] = std::string(rule.accepted[i]) + install_;
+        return out;
+    }
+
+    ResultsGame game_ = ResultsGame::CloneHero;
+    // The install's part of every stamp; empty for Clone Hero's.
+    std::string install_;
+};
+
+// The Stage Tour results stamp for one install: the stamp a store opened with
+// StoreResults::stage_tour_install for the same numbers writes on a row.
+inline std::string stage_tour_install_stamp(uint32_t package_version, uint32_t chart_version,
+                                            std::string_view steam_build_id) {
+    return StoreResults::stage_tour_install(package_version, chart_version, steam_build_id)
+        .with_rule([](const auto& rule) { return rule.written; });
 }
 
-// Whether a row stamped `stored` is current in a store for `game`: that
-// game's StampRule::is_current.
-constexpr bool results_stamp_is_current(ResultsGame game, std::string_view stored) {
-    return game == ResultsGame::StageTour ? kStageTourResultsStamp.is_current(stored)
-                                          : kResultsStamp.is_current(stored);
+// The stamp a store holding `results` writes on a row.
+inline std::string written_results_stamp(const StoreResults& results) {
+    return results.with_rule([](const auto& rule) { return rule.written; });
 }
 
-// Every stamp a store for `game` reads as current: that game's `accepted`
-// list, for the store's SQL twin of results_stamp_is_current.
-inline std::vector<std::string_view> accepted_results_stamps(ResultsGame game) {
-    const auto list = [](const auto& rule) {
-        return std::vector<std::string_view>(rule.accepted.begin(), rule.accepted.end());
-    };
-    return game == ResultsGame::StageTour ? list(kStageTourResultsStamp) : list(kResultsStamp);
+// Whether a row stamped `stored` is current in a store holding `results`:
+// that store's StampRule::is_current.
+inline bool results_stamp_is_current(const StoreResults& results, std::string_view stored) {
+    return results.with_rule([&](const auto& rule) { return rule.is_current(std::string(stored)); });
+}
+
+// Every stamp a store holding `results` reads as current: its rule's
+// `accepted` list, for the store's SQL twin of results_stamp_is_current.
+inline std::vector<std::string> accepted_results_stamps(const StoreResults& results) {
+    return results.with_rule([](const auto& rule) {
+        return std::vector<std::string>(rule.accepted.begin(), rule.accepted.end());
+    });
 }
 
 // ---- Scanned chart facts (the charts table) --------------------------------

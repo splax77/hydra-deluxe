@@ -140,3 +140,16 @@ TEST_CASE("hex_lower writes two lowercase digits per byte") {
     CHECK(hex_lower(bytes, sizeof(bytes)) == "000aff7e");
     CHECK(hex_lower(bytes, 0).empty());
 }
+
+TEST_CASE("strutil: append_name joins names with a comma and a space") {
+    std::string line;
+    append_name(line, "Charter A");
+    CHECK(line == "Charter A");
+    append_name(line, "Charter Z");
+    CHECK(line == "Charter A, Charter Z");
+    // An empty name leaves the line empty, so the next name starts it.
+    std::string blank;
+    append_name(blank, "");
+    append_name(blank, "Charter B");
+    CHECK(blank == "Charter B");
+}

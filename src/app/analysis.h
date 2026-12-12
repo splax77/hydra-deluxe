@@ -206,9 +206,17 @@ struct AnalysisCancelled {};
 std::function<void(float)> stop_on_cancel(const std::atomic<bool>* cancel);
 
 // Analyzes one chart file. analyze_chart_file is the real one; run_batch
-// takes another only from a test.
+// takes another from a test.
 using ChartAnalyzer = std::function<AnalysisResult(
     const std::string& path, const AnalysisSettings& settings,
+    const std::function<void(float)>& on_progress)>;
+
+// Analyzes one library entry, for a chart that is not a file on disk: a Stage
+// Tour song lives inside the game's package, and its entry's md5 is the id the
+// package names it by. Given the whole entry, it reads what it needs, where a
+// ChartAnalyzer gets only notespath.
+using ItemAnalyzer = std::function<AnalysisResult(
+    const ScanItem& item, const AnalysisSettings& settings,
     const std::function<void(float)>& on_progress)>;
 
 // The song's length a click shows (store::SongLength): the owner's answer
@@ -335,8 +343,12 @@ struct BatchCallbacks {
     // stops at its next progress tick. A stopped chart is neither a result nor
     // a failure, and nothing more is written once the cancel is seen.
     const std::atomic<bool>* cancel = nullptr;
-    // What analyzes one chart. Empty means analyze_chart_file.
+    // What analyzes one chart file. Empty means analyze_chart_file. Ignored
+    // when analyze_item is set.
     ChartAnalyzer analyze;
+    // What analyzes one entry of a run whose charts are not files (a Stage Tour
+    // run). Empty means `analyze`, which is given the entry's notespath.
+    ItemAnalyzer analyze_item;
 };
 
 // Runs the analysis + store::prepare_record for every chart in `plan` on a

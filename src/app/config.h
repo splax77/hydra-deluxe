@@ -72,11 +72,13 @@ inline constexpr std::string_view kSettingsFileName = "hydra_settings.ini";
 std::string_view database_file_name(GameMode mode);
 std::string_view settings_file_name(GameMode mode);
 
-// Whose results a store for the mode holds, so which results stamp it writes
-// and reads (store::ResultsGame). Every store the app opens takes it from
-// here; the form with no mode is the open mode's.
-store::ResultsGame results_game(GameMode mode);
-store::ResultsGame results_game();
+// The results a store for the mode holds, so which results stamp it writes
+// and reads (store::StoreResults). Every store the app opens takes it from
+// here. Clone Hero's takes no build id. Stage Tour's is for one install, named
+// by `steam_build_id` (stagetour::InstallSearch::build_id); with none, this
+// throws std::invalid_argument, so no Stage Tour store opens without an
+// install.
+store::StoreResults store_results(GameMode mode, std::string_view steam_build_id = {});
 
 // The user's database and settings file, next to the exe
 // (database_file_name / settings_file_name), or the mode's PathOverrides
@@ -127,9 +129,11 @@ inline constexpr RetiredKey kRetiredSettingsKeys[] = {
 };
 
 // Opens the store at `db`. `rules` gates Ready: a row analyzed
-// under other rules reads Stale.
+// under other rules reads Stale. `steam_build_id` is the Stage Tour install's
+// (store_results); Clone Hero's ignores it.
 std::unique_ptr<store::RecordStore> open_store(
-    const std::string& db, core::RulesStamp rules = core::default_stamp());
+    const std::string& db, core::RulesStamp rules = core::default_stamp(),
+    std::string_view steam_build_id = {});
 
 // The Preview's authored highway art (exe_dir()\assets\preview by default).
 std::string asset_dir();

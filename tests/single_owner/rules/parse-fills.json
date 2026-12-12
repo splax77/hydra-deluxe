@@ -156,6 +156,16 @@
           "why": "dynamics_for_settings: the pad rows read only the chords' dynamics"
         },
         {
+          "file": "src/parse/stagetour_chart.cpp",
+          "line_text": "song.check_activations(rules, fills);",
+          "why": "read_stagetour_chart hands the owner the rule its caller passed, as the .mid and .chart readers do"
+        },
+        {
+          "file": "tools/stcheck.cpp",
+          "line_text": "hydra::kNotesOnlyFills);",
+          "why": "hydra_stcheck parses each chart to see it reads whole; it reads no fill"
+        },
+        {
           "file": "src/core/song.h",
           "line_text": "void place_fills_ch10();",
           "why": "the 1.0 generator's private declaration"

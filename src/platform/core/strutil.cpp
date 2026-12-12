@@ -126,4 +126,9 @@ std::optional<bool> parse_bool(std::string_view text) {
     return std::nullopt;
 }
 
+void append_name(std::string& line, std::string_view name) {
+    if (!line.empty()) line += ", ";
+    line += name;
+}
+
 }  // namespace hydra

@@ -1,11 +1,52 @@
-// Which charts a hydra_batch run reads. A run over the whole library must be
-// asked for by name, so a bare `hydra_batch` never starts one.
+// Which game and which charts a hydra_batch run reads. A run over the whole
+// library must be asked for by name, so a bare `hydra_batch` never starts one.
+// A run reads one game: Clone Hero's chart folders and database, or Stage
+// Tour's songs (named by their text ids) and database, never a mix. The flags
+// that pick the game and name a song are app/game_flag.h's, which
+// hydra_replay shares.
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "app/config.h"     // GameMode, database_file_name
+#include "app/game_flag.h"  // kGameFlag, kSongFlag
+#include "core/strutil.h"   // equals_ci
+
 namespace hydra::cli {
+
+// Whether a run mixes the two games: Stage Tour with chart folders, Clone Hero
+// with Stage Tour song ids, or a database file named as the other game's
+// (app::database_file_name). The one line it prints, or empty for a run that
+// reads one game. `db_arg` is the --db path given, if any.
+inline std::string mixed_game_error(app::GameMode game, bool has_folders, bool has_song_ids,
+                                    const std::optional<std::string>& db_arg) {
+    const bool stage_tour = game == app::GameMode::StageTour;
+    if (stage_tour && has_folders)
+        return "A Stage Tour run reads the game's own songs, named by " + std::string(app::kSongFlag) +
+               " <id>, so it takes no chart folders.";
+    if (!stage_tour && has_song_ids)
+        return std::string(app::kSongFlag) + " names a Stage Tour song. Add " + std::string(app::kGameFlag) + " " +
+               std::string(app::kStageTourGameWord) + " to read Stage Tour's songs.";
+    if (db_arg) {
+        const app::GameMode other = stage_tour ? app::GameMode::CloneHero : app::GameMode::StageTour;
+        const size_t cut = db_arg->find_last_of("\\/");
+        const std::string name = cut == std::string::npos ? *db_arg : db_arg->substr(cut + 1);
+        // Windows file names match in any case.
+        if (equals_ci(name, app::database_file_name(other)))
+            return "--db names " + std::string(app::database_file_name(other)) + ", the other game's database. A " +
+                   (stage_tour ? "Stage Tour" : "Clone Hero") + " run writes only to " +
+                   std::string(app::database_file_name(game)) + ".";
+    }
+    return {};
+}
+
+// The database a run opens: the --db path when one is given (mixed_game_error
+// has refused the other game's), else the game's own (app::db_path).
+inline std::string run_database(app::GameMode game, const std::optional<std::string>& db_arg) {
+    return db_arg ? *db_arg : app::db_path(game);
+}
 
 inline constexpr std::string_view kWholeLibraryFlag = "--whole-library";
 
@@ -31,6 +72,25 @@ inline std::string batch_scope_error(BatchScope scope) {
                    ". Name chart folders to analyze just those.";
         case BatchScope::Ambiguous:
             return flag + " analyzes every folder in the app's settings, so it takes no folder names.";
+        case BatchScope::Library:
+        case BatchScope::Folders:
+            break;
+    }
+    return {};
+}
+
+// batch_scope_error for a run of `game`: a Stage Tour run names songs, not
+// chart folders, so its lines say so. A Clone Hero run's are batch_scope_error's.
+inline std::string batch_scope_error(BatchScope scope, app::GameMode game) {
+    if (game != app::GameMode::StageTour) return batch_scope_error(scope);
+    const std::string flag(kWholeLibraryFlag);
+    switch (scope) {
+        case BatchScope::Refused:
+            return "A run over the whole Stage Tour library needs " + flag + ". Name songs with " +
+                   std::string(app::kSongFlag) + " <id> to analyze just those.";
+        case BatchScope::Ambiguous:
+            return flag + " analyzes every song the game lists, so it takes no " + std::string(app::kSongFlag) +
+                   ".";
         case BatchScope::Library:
         case BatchScope::Folders:
             break;

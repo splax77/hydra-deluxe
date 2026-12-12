@@ -1,4 +1,4 @@
-// Decrypting a Stage Tour song's chart and audio. The cipher sits inside the
+// Decrypting Stage Tour's manifest and a song's chart and audio. The cipher sits inside the
 // game's own AssetLoading.dll, which a code protector keeps unreadable, so
 // Hydra never decrypts by itself: it loads the user's own copy of that DLL
 // from their install and makes the calls the game makes, with the arguments
@@ -48,6 +48,13 @@ class Decryptor {
 public:
     virtual ~Decryptor() = default;
 
+    // The package's manifest, decrypted whole: the JSON text the game hands to
+    // its JSON reader (SongContainer.LoadSongs parses all of it). `index`
+    // says where the encrypted manifest sits and which salt it takes; `key` is
+    // the asset whose MD5 the header names (index.manifest_key_asset_md5).
+    // Throws std::runtime_error when decrypting fails.
+    virtual std::vector<uint8_t> manifest(const PackageIndex& index, const KeyAsset& key) = 0;
+
     // The song's chart blob, decrypted whole: a song file (STSG). `key` is the
     // song's key asset (song_key_assets). Throws std::runtime_error, naming
     // the song, when decrypting fails.
@@ -68,6 +75,7 @@ public:
 class PassThroughDecryptor : public Decryptor {
 public:
     explicit PassThroughDecryptor(const ByteSource& package);
+    std::vector<uint8_t> manifest(const PackageIndex& index, const KeyAsset& key) override;
     std::vector<uint8_t> chart(const PackageSong& song, const KeyAsset& key) override;
     std::unique_ptr<AudioStream> open_audio(const PackageSong& song, const KeyAsset& key) override;
 
@@ -87,12 +95,14 @@ public:
     DllDecryptor(const DllDecryptor&) = delete;
     DllDecryptor& operator=(const DllDecryptor&) = delete;
 
+    std::vector<uint8_t> manifest(const PackageIndex& index, const KeyAsset& key) override;
     std::vector<uint8_t> chart(const PackageSong& song, const KeyAsset& key) override;
     std::unique_ptr<AudioStream> open_audio(const PackageSong& song, const KeyAsset& key) override;
 
     struct Calls;  // the DLL's entry points, defined in decryptor.cpp
 
 private:
+    std::string package_path_;  // UTF-8; the manifest's bytes are read from it
     void* module_ = nullptr;   // the loaded DLL (an HMODULE)
     void* package_ = nullptr;  // OpenPackageFile's handle
     std::unique_ptr<Calls> calls_;
@@ -103,6 +113,14 @@ private:
 // (docs/stage-tour/README.md, "Decryption"). Throws std::runtime_error for an
 // id with a byte outside ASCII: how the game hashes such an id was not read.
 Md5 song_id_hash(const std::string& song_id);
+
+// The 16 bytes the game passes as the manifest's iv: the MD5 of the text
+// "songs.manifest" and the package version, as ASCII. The text is the game's
+// string literal at 0x7BA2F20 (the il2cpp dump's stringliteral.json); the
+// decompiler's symbol for it, Str_songs_manifest, spells its dot as an
+// underscore, and an iv made from that spelling garbles the manifest's first
+// 16 bytes.
+Md5 manifest_iv();
 
 }  // namespace hydra::stagetour
 

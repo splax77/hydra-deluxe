@@ -104,6 +104,12 @@ std::optional<IniPair> split_ini_line(std::string_view line);
 // caller decides what that means.
 std::optional<bool> parse_bool(std::string_view text);
 
+// Adds one name to a list of names written as one line: ", " first when the
+// line already has text, then the name. The one rule for several charters or
+// authors on one line (the leaderboard Charter column, the Stage Tour
+// manifest Author).
+void append_name(std::string& line, std::string_view name);
+
 }  // namespace hydra
 
 #endif  // HYDRA_CORE_STRUTIL_H

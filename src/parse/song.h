@@ -32,9 +32,11 @@ namespace hydra {
 // Difficulty and ChartReading live in parse/chart_reading.h. The Song class,
 // its record types and FillDeadlineRule live in core/song.h.
 
-// "Expert" / "Hard" / "Medium" / "Easy" — the name used in the chartmode key
-// and the user-facing error strings. It reads the difficulty's row in the one
-// table (difficulty_chart_codes), so it shares that table's fallback.
+// A difficulty's name, used in the chartmode key and the user-facing error
+// strings. Clone Hero's four read their row in the one table
+// (difficulty_chart_codes), so a value outside the enum shares that table's
+// fallback. Stage Tour's two (Beginner, ExpertPlus) have their own names, so
+// neither can read as Expert.
 const char* difficulty_name(Difficulty difficulty);
 
 // Every difficulty, in enum order. UI lists and name lookups walk this
@@ -66,7 +68,9 @@ struct DifficultyChartCodes {
 };
 
 // The row for `difficulty`. An out-of-range value reads as Expert, as the
-// parsers' old switches did.
+// parsers' old switches did. Stage Tour's two (Beginner, ExpertPlus) have no
+// row: a Clone Hero chart has no notes for them, so asking throws
+// std::logic_error naming the difficulty instead of reading Expert's notes.
 const DifficultyChartCodes& difficulty_chart_codes(Difficulty difficulty);
 
 // True for a .mid drum-track pitch the parser reads as a marker shared by
@@ -193,6 +197,27 @@ struct AuthoredFill {
 void place_authored_fills(Song& song, const std::vector<AuthoredFill>& fills,
                           double slop_beats, std::optional<int64_t> coda_tick,
                           FillDeadlineRule fills_rule);
+
+// The solo sections of a finished sequence: the one owner, which every reader
+// calls once its sequence is complete. The definition in song.cpp says what
+// makes a section.
+std::vector<SoloSection> find_solo_sections(const std::vector<SongTimestamp>& sequence);
+
+// Gives the SP phrase [start_tick, end_tick) to song.sequence's last chord
+// when that chord lies inside it: the one owner of which chord awards a
+// phrase, for every reader. The definition in song.cpp says when a reader
+// calls it.
+void close_sp_phrase(Song& song, int64_t start_tick, int64_t end_tick);
+
+// The drum lanes a song shows, each with the pads it lights: the one owner of
+// a lane's pads, which every reader calls once its sequence is finished.
+// `lanes` are the chart's lanes with no pads yet, `noteshuffle` whether the
+// chords were shuffled, and `game` the song's game (Song::game_rules), whose
+// drum_lane_pick picks the rule. A lane that lights no pad is dropped. The
+// definition in song.cpp says what each rule reads.
+std::vector<DrumLane> light_drum_lanes(std::vector<DrumLane> lanes,
+                                       const std::vector<SongTimestamp>& sequence,
+                                       bool noteshuffle, const GameRules& game);
 
 // The [song] section of a song.ini as lower-cased key -> value, with the
 // value's leading blanks trimmed. A key seen twice keeps its last value.

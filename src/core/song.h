@@ -81,12 +81,15 @@ struct SoloSection {
     size_t last = 0;
 };
 
-// One Clone Hero drum lane: the coloured strip the game shows down one pad
-// column (a single lane) or two (a double lane) during a roll or trill. It
-// runs from start_tick to end_tick. `pads` holds the colour columns it
+// One drum lane: the coloured strip the game shows down one pad column (a
+// single lane) or two (a double lane) during a roll or trill. It runs from
+// start_tick to end_tick. A Clone Hero lane ends before end_tick; a Stage
+// Tour lane's end_tick is the last tick a chord inside the roll can sit on,
+// so the span includes it (read_stagetour_chart sets it so, and
+// light_drum_lanes reads each game's span). `pads` holds the colour columns it
 // lights, in red-to-green order; which ones is light_drum_lanes's rule in
-// parse/song.cpp. Display only: nothing in the search or the stored record
-// reads it.
+// parse/song.cpp, chosen by the song's game (GameRules::drum_lane_pick).
+// Display only: nothing in the search or the stored record reads it.
 struct DrumLane {
     int64_t start_tick = 0;
     int64_t end_tick = 0;

@@ -33,6 +33,7 @@ const GameRules kCloneHeroRules{
     FillLanding::NearestChord,        // fill_landing: place_authored_fills
     std::nullopt,                     // fixed_window_side_ms: window_side_ms
     WindowSpeedScale::None,           // window_speed_scale: window_side_ms
+    DrumLanePick::FirstChords,        // drum_lane_pick: light_drum_lanes
 };
 
 // Stage Tour's rules, each read from the game's code. The method each comes
@@ -77,6 +78,14 @@ const GameRules kStageTourRules{
     // window_speed_scale: Band.SetBandSpeed (0x4C541B0) multiplies both
     // edges by max(1, speed / 100%) (section 5, "Song speed").
     WindowSpeedScale::WidenAboveNormal,
+    // drum_lane_pick: DrumTrack.Create (0x4C9F020) asks
+    // CommonTrackOps.IsInPhrase<LanePhrase> for each note, and for a note
+    // inside a roll sets the note's lane bits from snare (bit 1) up to green
+    // cymbal (bit 7) into the roll's mask, skipping bits it already holds,
+    // until the roll's count runs out. DrumTrack.InitLanePhrases (0x4CA0890)
+    // gives a single-lane roll a count of 1 and a double-lane roll 2
+    // (section 5, "Drum rolls").
+    DrumLanePick::LowestLanesInside,
 };
 
 }  // namespace hydra

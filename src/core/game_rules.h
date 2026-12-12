@@ -65,6 +65,16 @@ enum class WindowSpeedScale {
                        // kNormalSpeedPercent, unchanged below
 };
 
+// Which chords a drum lane reads, and which pads it lights from them.
+// light_drum_lanes (parse/song.h) is the owner.
+enum class DrumLanePick {
+    FirstChords,        // the owner's Clone Hero branch (game_lane_pads)
+    LowestLanesInside,  // the chords inside the lane in time order, each
+                        // one's lanes lowest lane_bit first, until the lane
+                        // has one (single) or two (double); a pad and the
+                        // same colour's cymbal are two lanes
+};
+
 struct GameRules {
     // A cymbal note's points on top of a plain note's.
     int cymbal_bonus_points;
@@ -88,6 +98,8 @@ struct GameRules {
     // neighbours (core/note_window.h).
     std::optional<double> fixed_window_side_ms;
     WindowSpeedScale window_speed_scale;
+
+    DrumLanePick drum_lane_pick;
 };
 
 extern const GameRules kCloneHeroRules;
