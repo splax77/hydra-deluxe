@@ -134,8 +134,9 @@ TEST_CASE("Stage Tour: an activation carries no early fill, and no Path limit dr
     REQUIRE(&st_act.chord.game_rules() == &kStageTourRules);
     // Stage Tour has no fill deadline to measure an offset from, so the
     // search records none (Activation::e_offset).
-    CHECK(std::isnan(st_act.e_offset));
-    CHECK_FALSE(std::isnan(ch_act.e_offset));
+    CHECK_FALSE(st_act.e_offset.has_value());
+    CHECK(ch_act.e_offset.has_value());
+    CHECK(st_act.skipped_fill_e_offsets.empty());
     CHECK_FALSE(st_act.is_e_critical());
     CHECK_FALSE(st_act.is_E0());
     CHECK_FALSE(st_act.e_difficulty().has_value());
@@ -163,7 +164,7 @@ TEST_CASE("Stage Tour: an activation carries no early fill, and no Path limit dr
 // too: a variant folded between windows that passed fills first must not be
 // read as "not ready at the fold" just because its figure is a NaN (that read
 // throws). Handed the corpus's own charts at the tied-variant settings, the
-// run finishes and every activation's offsets are NaN, one per passed-over
+// run finishes and no activation holds an offset, for itself or any passed-over
 // fill.
 TEST_CASE("Stage Tour: corpus charts search to the end and record no early-fill offset") {
     const app::AnalysisSettings cfg = test::scores_settings(4);
@@ -175,9 +176,8 @@ TEST_CASE("Stage Tour: corpus charts search to the end and record no early-fill 
         REQUIRE_NOTHROW(st = analyze_chart(stage_tour, cfg));
         for (const Path* p : st.all_paths())
             for (const Activation& act : p->walk_activations()) {
-                CHECK(std::isnan(act.e_offset));
-                REQUIRE(act.skipped_fill_e_offsets.size() == act.skipped_fill_ticks.size());
-                for (const double e : act.skipped_fill_e_offsets) CHECK(std::isnan(e));
+                CHECK_FALSE(act.e_offset.has_value());
+                CHECK(act.skipped_fill_e_offsets.empty());
             }
     }
 }
@@ -246,6 +246,21 @@ TEST_CASE("Stage Tour: every early-fill reader asks the game, whatever e_offset 
     CHECK(ch.notationstr().find('E') != std::string::npos);
     CHECK(st.notationstr().find('E') == std::string::npos);
     CHECK(st.notationstr_verbose() == st.notationstr());
+
+    // An activation with no offset at all (what the search records under Stage
+    // Tour) is asked the same way: the game answers before any offset is read.
+    Activation st_none = built(kStageTourRules, true);
+    st_none.e_offset.reset();
+    st_none.skipped_fill_e_offsets.clear();
+    CHECK_FALSE(st_none.is_e_critical());
+    CHECK_FALSE(st_none.is_E0());
+    CHECK_FALSE(st_none.e_difficulty(/*verbose=*/true).has_value());
+    CHECK_FALSE(lists_early_fill(st_none));
+    CHECK_FALSE(st_none.hardest().has_value());
+    CHECK(st_none.within_ms_limit(0.0));
+    CHECK_FALSE(is_allzero(st_none));
+    CHECK_FALSE(is_e0(kStageTourRules, std::nullopt, 0, window));
+    CHECK_FALSE(fill_refuses(kStageTourRules, std::nullopt, window));
 
     const Activation ch_e1 = built(kCloneHeroRules, true);
     const Activation st_e1 = built(kStageTourRules, true);

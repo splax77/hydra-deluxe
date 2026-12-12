@@ -587,7 +587,7 @@ bool Activation::is_E0() const { return is_e0(chord.game_rules(), e_offset, skip
 
 std::optional<double> Activation::e_difficulty(bool verbose) const {
     if (!has_early_fill(chord.game_rules())) return std::nullopt;
-    if (is_E0() || verbose) return early_fill_difficulty(e_offset);
+    if (is_E0() || verbose) return early_fill_difficulty(e_offset.value());
     return std::nullopt;
 }
 
@@ -620,7 +620,7 @@ std::optional<HardestTiming> Activation::hardest() const {
         if (t.part != TimingPart::EarlyFill && t.required && (!best || t.ms > best->ms))
             best = HardestTiming{t.part, t.ms};
     for (const ActivationTiming& t : all) {
-        if (t.part != TimingPart::EarlyFill || !early_fill_needs_timing(e_offset)) continue;
+        if (t.part != TimingPart::EarlyFill || !early_fill_needs_timing(e_offset.value())) continue;
         // A required fill competes; the optional one answers only when
         // nothing else does (D48 Q10).
         if (t.required ? (!best || t.ms > best->ms) : !best) best = HardestTiming{t.part, t.ms};

@@ -381,7 +381,7 @@ TEST_CASE("Path::is_allzero: every corpus path, and every path of the all-0 pass
         CAPTURE(p.pathstring());
         bool each = p.has_activations();
         for (const Activation& a : p.walk_activations())
-            each = each && allzero_activation(a.e_offset, a.skips(), a.e_window_ms);
+            each = each && allzero_activation(a.e_offset.value(), a.skips(), a.e_window_ms);
         CHECK(p.is_allzero() == each);
         (p.is_allzero() ? allzero : other)++;
     }
@@ -423,8 +423,8 @@ TEST_CASE("early-fill window: each corpus activation keeps its search's window")
                 CAPTURE(cp.chart);
                 CAPTURE(a.timecode.ticks());
                 CHECK(a.e_window_ms == window);
-                CHECK(a.is_e_critical() == is_e0(a.e_offset, 0, window));
-                CHECK(a.is_E0() == is_e0(a.e_offset, a.skips(), window));
+                CHECK(a.is_e_critical() == is_e0(a.e_offset.value(), 0, window));
+                CHECK(a.is_E0() == is_e0(a.e_offset.value(), a.skips(), window));
                 (a.is_e_critical() ? critical : not_critical)++;
             }
         }
@@ -671,7 +671,7 @@ TEST_CASE("Activation::hardest: on every corpus activation, the largest timing t
         // The timings that take part: those that need hitting.
         std::vector<ActivationTiming> to_hit;
         for (const ActivationTiming& t : timings)
-            if (t.part == P::EarlyFill ? early_fill_needs_timing(a.e_offset) : t.required)
+            if (t.part == P::EarlyFill ? early_fill_needs_timing(a.e_offset.value()) : t.required)
                 to_hit.push_back(t);
 
         const std::optional<HardestTiming> h = a.hardest();
@@ -788,10 +788,10 @@ TEST_CASE("Activation::badge_timings: every corpus activation's timings in notat
         if (fill) {
             ++with_fill;
             CHECK(t[0].part == P::EarlyFill);
-            CHECK(t[0].ms == early_fill_difficulty(a.e_offset));
+            CHECK(t[0].ms == early_fill_difficulty(a.e_offset.value()));
             CHECK(t[0].required == a.is_E0());
             CHECK(t[0].difficult == (t[0].required && past_difficult_floor(t[0].ms)));
-            if (!early_fill_needs_timing(a.e_offset)) CHECK(t[0].ms < 0.0);
+            if (!early_fill_needs_timing(a.e_offset.value())) CHECK(t[0].ms < 0.0);
         }
         for (size_t k = 0; k < a.sqinouts.size(); ++k) {
             const SPSqueeze& sq = a.sqinouts[k];

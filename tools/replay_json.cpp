@@ -192,7 +192,7 @@ nlohmann::json paths_json(const std::vector<const Path*>& all, const SongTiming&
                 {"skipped_fill_ticks", act.skipped_fill_ticks},
                 // Beside it, each fill's e_offset as the search stored it
                 // (Activation::skipped_fill_e_offsets). A game with no early
-                // fill records a NaN for each, which nlohmann writes as null.
+                // fill records none, so the list is empty.
                 {"skipped_fill_e_offsets", act.skipped_fill_e_offsets},
                 {"chord_code", act.chord.code()},
                 {"sqinouts", sq},
