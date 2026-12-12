@@ -13,7 +13,12 @@ namespace hydra {
 // them in the single drum track at four pitch bases, a .chart keeps
 // them in four named sections. Expert is ChartReading's default, so a default
 // reading reads exactly what Hydra always read.
-enum class Difficulty { Expert, Hard, Medium, Easy };
+//
+// Beginner and ExpertPlus are Stage Tour's two more (docs/stage-tour/README.md,
+// section 2); only the Stage Tour reader (parse/stagetour_chart.h) reads them.
+// They come last, so Clone Hero's four keep their values, and
+// kAllDifficulties (parse/song.h) lists Clone Hero's four only.
+enum class Difficulty { Expert, Hard, Medium, Easy, Beginner, ExpertPlus };
 
 // The four choices that pick which notes a chart is read as (the difficulty,
 // Pro Drums, 2x Bass and Note Shuffle), and the song speed the chart is timed

@@ -96,13 +96,6 @@ std::string five_lane_path(const std::string& name) {
 const ChartReading kPro{};                                   // Expert, Pro Drums on
 const ChartReading kPlainDrums{Difficulty::Expert, false};   // Expert, Pro Drums off
 
-// Each chord's tick, in song order.
-std::vector<int64_t> ticks(const Song& song) {
-    std::vector<int64_t> out;
-    for (const SongTimestamp& ts : song.sequence) out.push_back(ts.timecode.ticks());
-    return out;
-}
-
 // Fixture A's chords once converted, by the five-lane branch (NL-74, NL-75).
 const std::vector<std::string> kAConverted = {".n...", "..N..", "...n.", "....N",
                                                "....n", "...nN", "n...."};
@@ -254,8 +247,8 @@ TEST_CASE("five-lane .mid: blue, orange and green on one tick load with a green 
 }
 
 TEST_CASE("five-lane: the .mid reader and the .chart reader put fixture A's chords on its ticks") {
-    CHECK(ticks(load_songbytes_mid(mid_a(), kPro)) == a_ticks());
-    CHECK(ticks(load_songpath_chart(five_lane_path("five_lane_a.chart"), kPro)) == a_ticks());
+    CHECK(chord_ticks(load_songbytes_mid(mid_a(), kPro)) == a_ticks());
+    CHECK(chord_ticks(load_songpath_chart(five_lane_path("five_lane_a.chart"), kPro)) == a_ticks());
 }
 
 // ---- .chart ------------------------------------------------------------

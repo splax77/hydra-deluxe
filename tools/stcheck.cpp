@@ -27,7 +27,11 @@
 #include <string>
 #include <vector>
 
+#include "core/rules.h"
 #include "core/winstr.h"
+#include "parse/chart_reading.h"
+#include "parse/song.h"
+#include "parse/stagetour_chart.h"
 #include "stagetour/decryptor.h"
 #include "stagetour/install.h"
 #include "stagetour/key_assets.h"
@@ -37,6 +41,12 @@
 namespace {
 
 namespace st = hydra::stagetour;
+
+// The six difficulties the game offers. The settings that offer them (task U3
+// of the Stage Tour plan) are not written yet; this tool reads every one.
+constexpr hydra::Difficulty kStageTourDifficulties[] = {
+    hydra::Difficulty::Beginner, hydra::Difficulty::Easy,   hydra::Difficulty::Medium,
+    hydra::Difficulty::Hard,     hydra::Difficulty::Expert, hydra::Difficulty::ExpertPlus};
 
 void say(const std::string& line) {
     std::fwrite(line.data(), 1, line.size(), stdout);
@@ -104,7 +114,7 @@ int run(const std::vector<std::string>& args) {
         return 2;
     }
 
-    size_t charts_ok = 0, audio_ok = 0;
+    size_t charts_ok = 0, charts_parsed = 0, audio_ok = 0;
     double chart_seconds = 0, audio_seconds = 0;
     {
         st::DllDecryptor decryptor(dll, package);
@@ -115,9 +125,25 @@ int run(const std::vector<std::string>& args) {
                 const auto t0 = std::chrono::steady_clock::now();
                 const std::vector<uint8_t> chart = decryptor.chart(song, *keys[i]);
                 chart_seconds += seconds_since(t0);
-                // What the bytes hold is the chart reader's to check, not this tool's.
                 line += "\tchart " + std::to_string(chart.size()) + " bytes" + (chart.empty() ? ": empty" : "");
                 if (!chart.empty()) ++charts_ok;
+                // What the bytes hold is the chart reader's to check: every
+                // difficulty, with Pro Drums on and off.
+                std::string parsed = "parsed, no bytes left over";
+                for (const hydra::Difficulty d : kStageTourDifficulties)
+                    for (const bool pro : {true, false}) {
+                        hydra::ChartReading reading;
+                        reading.difficulty = d;
+                        reading.prodrums = pro;
+                        try {
+                            (void)st::read_stagetour_chart(chart, reading, hydra::core::default_rules(),
+                                                           hydra::kNotesOnlyFills);
+                        } catch (const std::exception& e) {
+                            if (parsed.rfind("parsed", 0) == 0) parsed = std::string("not parsed: ") + e.what();
+                        }
+                    }
+                line += "; " + parsed;
+                if (parsed.rfind("parsed", 0) == 0) ++charts_parsed;
             } catch (const std::exception& e) {
                 line += std::string("\tchart failed: ") + e.what();
             }
@@ -141,10 +167,11 @@ int run(const std::vector<std::string>& args) {
     const size_t n = index.songs.size();
     say("charts decrypted: " + std::to_string(charts_ok) + " of " + std::to_string(n) +
         ", in " + std::to_string(chart_seconds) + " s");
+    say("charts parsed with no bytes left over: " + std::to_string(charts_parsed) + " of " + std::to_string(n));
     say("audio streams read whole with the FSB5 header: " + std::to_string(audio_ok) + " of " + std::to_string(n) +
         ", in " + std::to_string(audio_seconds) + " s");
     say("files left in the scratch folder: " + std::to_string(left.size()));
-    return (charts_ok == n && audio_ok == n && left.empty()) ? 0 : 1;
+    return (charts_ok == n && charts_parsed == n && audio_ok == n && left.empty()) ? 0 : 1;
 }
 
 }  // namespace
