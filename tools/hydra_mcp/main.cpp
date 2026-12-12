@@ -26,8 +26,15 @@
 // hydra_build_pass has nothing to do with the GUI. It lives here because a
 // hook refuses that one tool to agents by its name. tools/build_slot.ps1 owns
 // every pass rule; the tool only asks that script, and adds this session's id.
+//
+// hydra_audio_level sends Hydra no command. It asks Windows for the sound the
+// process this helper started sends to the speakers, so it can say whether
+// that sound reached Windows; "The audio level" below says how.
 
+#include <atomic>
 #include <charconv>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -49,6 +56,13 @@
 #include "sqlite3.h"
 #include "store/side_files.h"
 #include "win_process.h"
+
+// The Windows audio calls of "The audio level". win_process.h has already
+// brought in windows.h.
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <audioclientactivationparams.h>
+#include <wrl/client.h>
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -457,6 +471,249 @@ Snapshot snapshot_library(const std::optional<std::string>& library_dir, const f
 }
 
 // ---------------------------------------------------------------------------
+// The audio level: the loudest sample Windows receives from one process and
+// its child processes over a given time, from 0 (silence) to 1 (full scale).
+// It is a per-process loopback capture, so no other program's sound is in it,
+// and when Windows will not give one the caller is told so: nothing here ever
+// captures the whole speaker instead.
+//
+// Each call follows Microsoft's page for it, read as the MicrosoftDocs sdk-api
+// source (github.com/MicrosoftDocs/sdk-api, sdk-api-src/content/<page>.md) on
+// 2026-12-12:
+//   ActivateAudioInterfaceAsync (mmdeviceapi/nf-mmdeviceapi-activateaudiointerfaceasync):
+//     VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK is the device path "to activate the
+//     audio interface for process loopback capture", with
+//     AUDIOCLIENT_ACTIVATION_PARAMS as the activation parameters. Windows calls
+//     the completion handler "from a worker thread in the COM Multi-threaded
+//     Apartment (MTA)"; the page asks the handler to implement IAgileObject,
+//     and says it must not be freed before that call, which ActivationDone's
+//     reference count ensures.
+//   AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_TYPE,
+//   AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS and PROCESS_LOOPBACK_MODE
+//   (audioclientactivationparams/ns-audioclientactivationparams-audioclient_activation_params,
+//   ne-audioclientactivationparams-audioclient_activation_type,
+//   ns-audioclientactivationparams-audioclient_process_loopback_params,
+//   ne-audioclientactivationparams-process_loopback_mode):
+//     PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE means "Render streams
+//     from the specified process and its child processes are included". The
+//     pages name Windows 10 Build 20348 as the earliest that has them; an older
+//     Windows refuses, and the refusal is the reply.
+//   IActivateAudioInterfaceAsyncOperation::GetActivateResult
+//   (mmdeviceapi/nf-mmdeviceapi-iactivateaudiointerfaceasyncoperation-getactivateresult):
+//     called after ActivateCompleted; the interface "may be NULL if
+//     activateResult is not a success code".
+//   IAudioClient::Initialize, SetEventHandle, GetService, Start and Stop, and
+//   IAudioCaptureClient::GetNextPacketSize, GetBuffer and ReleaseBuffer
+//   (audioclient/nf-audioclient-iaudioclient-initialize and the pages beside it).
+// The capture format, the stream flags and the PROPVARIANT blob are those of
+// Microsoft's Application Loopback sample, which the pages above link
+// (github.com/microsoft/Windows-classic-samples,
+// Samples/ApplicationLoopback/cpp/LoopbackCapture.cpp, ActivateAudioInterface
+// and ActivateCompleted): 16-bit PCM, 2 channels, 44,100 frames a second,
+// shared mode, LOOPBACK | EVENTCALLBACK | AUTOCONVERTPCM. Windows converts the
+// process's sound to that format.
+//
+// What reads as silence: GetBuffer's flag AUDCLNT_BUFFERFLAGS_SILENT says
+// "Treat all of the data in the packet as silence and ignore the actual data
+// values" (audioclient/ne-audioclient-_audclnt_bufferflags), so such a packet
+// adds nothing and its bytes are never read. A capture with no packet at all
+// (GetNextPacketSize gives 0 until the time is up) adds nothing either. Both
+// read as peak 0.
+
+constexpr WORD kCaptureChannels = 2;
+constexpr DWORD kCaptureRate = 44'100;
+constexpr WORD kCaptureBits = 16;
+// The largest magnitude a 16-bit sample holds, so the loudest sample reads 1.
+constexpr double kCaptureFullScale = 32'768.0;
+
+// The completion handler ActivateAudioInterfaceAsync calls. It only signals
+// its event; the waiting thread reads the result itself. Its reference count
+// keeps it alive for as long as Windows holds it.
+class ActivationDone final : public IActivateAudioInterfaceCompletionHandler, public IAgileObject {
+public:
+    ActivationDone() : event_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
+    ActivationDone(const ActivationDone&) = delete;
+    ActivationDone& operator=(const ActivationDone&) = delete;
+
+    HANDLE event() const { return event_; }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override {
+        if (!out) return E_POINTER;
+        if (riid == __uuidof(IUnknown) || riid == __uuidof(IActivateAudioInterfaceCompletionHandler)) {
+            *out = static_cast<IActivateAudioInterfaceCompletionHandler*>(this);
+        } else if (riid == __uuidof(IAgileObject)) {
+            *out = static_cast<IAgileObject*>(this);
+        } else {
+            *out = nullptr;
+            return E_NOINTERFACE;
+        }
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return refs_.fetch_add(1) + 1; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG left = refs_.fetch_sub(1) - 1;
+        if (left == 0) delete this;
+        return left;
+    }
+    HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation*) override {
+        SetEvent(event_);
+        return S_OK;
+    }
+
+private:
+    ~ActivationDone() {
+        if (event_) CloseHandle(event_);
+    }
+    std::atomic<ULONG> refs_{1};
+    HANDLE event_;
+};
+
+// What one capture came to: the peak, or the HRESULT Windows refused with.
+struct LevelCapture {
+    std::optional<double> peak;
+    HRESULT refused = S_OK;
+};
+
+// The capture itself, on a thread already in the multithreaded apartment. It
+// captures for `ms` once the capture has started. The wait for the
+// activation is capped at `ms` too, the one time the caller gave, so the call
+// never waits without end; an activation that has not finished by then is
+// reported as Windows' timeout error, since no capture came of it.
+LevelCapture capture_process_tree_peak(DWORD pid, DWORD ms) {
+    using Microsoft::WRL::ComPtr;
+    const auto refused = [](HRESULT hr) { return LevelCapture{std::nullopt, hr}; };
+
+    // The event Windows signals when a packet is ready (SetEventHandle). It
+    // is made first so it is closed last, after the audio client that holds
+    // it is released. Auto-reset: one signal wakes one wait.
+    const HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!ready) return refused(HRESULT_FROM_WIN32(GetLastError()));
+    struct CloseOnExit {
+        HANDLE h;
+        ~CloseOnExit() { CloseHandle(h); }
+    } close_ready{ready};
+
+    AUDIOCLIENT_ACTIVATION_PARAMS params{};
+    params.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
+    params.ProcessLoopbackParams.TargetProcessId = pid;
+    params.ProcessLoopbackParams.ProcessLoopbackMode = PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE;
+    PROPVARIANT blob{};
+    blob.vt = VT_BLOB;
+    blob.blob.cbSize = sizeof(params);
+    blob.blob.pBlobData = reinterpret_cast<BYTE*>(&params);
+
+    ComPtr<ActivationDone> done;
+    done.Attach(new ActivationDone());
+    if (!done->event()) return refused(HRESULT_FROM_WIN32(GetLastError()));
+    ComPtr<IActivateAudioInterfaceAsyncOperation> op;
+    HRESULT hr = ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, __uuidof(IAudioClient),
+                                             &blob, done.Get(), &op);
+    if (FAILED(hr)) return refused(hr);
+    if (WaitForSingleObject(done->event(), ms) != WAIT_OBJECT_0)
+        return refused(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+    HRESULT activated = E_UNEXPECTED;
+    ComPtr<IUnknown> unknown;
+    hr = op->GetActivateResult(&activated, &unknown);
+    if (FAILED(hr)) return refused(hr);
+    if (FAILED(activated)) return refused(activated);
+    ComPtr<IAudioClient> client;
+    hr = unknown.As(&client);
+    if (FAILED(hr)) return refused(hr);
+
+    WAVEFORMATEX format{};
+    format.wFormatTag = WAVE_FORMAT_PCM;
+    format.nChannels = kCaptureChannels;
+    format.nSamplesPerSec = kCaptureRate;
+    format.wBitsPerSample = kCaptureBits;
+    format.nBlockAlign = static_cast<WORD>(kCaptureChannels * kCaptureBits / 8);
+    format.nAvgBytesPerSec = kCaptureRate * format.nBlockAlign;
+    hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
+                                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+                            0, 0, &format, nullptr);
+    if (FAILED(hr)) return refused(hr);
+    hr = client->SetEventHandle(ready);
+    if (FAILED(hr)) return refused(hr);
+    ComPtr<IAudioCaptureClient> capture;
+    hr = client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(capture.GetAddressOf()));
+    if (FAILED(hr)) return refused(hr);
+    hr = client->Start();
+    if (FAILED(hr)) return refused(hr);
+    const ULONGLONG deadline = GetTickCount64() + ms;
+    const auto left_ms = [&] {
+        const ULONGLONG now = GetTickCount64();
+        return now >= deadline ? DWORD{0} : static_cast<DWORD>(deadline - now);
+    };
+
+    // Read every packet Windows has, then wait for the next one or the end
+    // of the time; a packet that comes in between is read on the next pass.
+    double peak = 0;
+    while (true) {
+        while (true) {
+            UINT32 frames = 0;
+            hr = capture->GetNextPacketSize(&frames);
+            if (FAILED(hr) || frames == 0) break;
+            BYTE* data = nullptr;
+            DWORD flags = 0;
+            hr = capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
+            if (FAILED(hr)) break;
+            if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT)) {
+                const auto* samples = reinterpret_cast<const std::int16_t*>(data);
+                const std::size_t count = std::size_t{frames} * kCaptureChannels;
+                for (std::size_t i = 0; i < count; ++i) {
+                    const double magnitude = std::fabs(static_cast<double>(samples[i]));
+                    if (magnitude > peak) peak = magnitude;
+                }
+            }
+            hr = capture->ReleaseBuffer(frames);
+            if (FAILED(hr)) break;
+        }
+        if (FAILED(hr)) {
+            client->Stop();
+            return refused(hr);
+        }
+        const DWORD wait = left_ms();
+        if (wait == 0) break;
+        WaitForSingleObject(ready, wait);
+    }
+    client->Stop();
+    return {peak / kCaptureFullScale, S_OK};
+}
+
+// capture_process_tree_peak on a thread of its own in the multithreaded
+// apartment, which the completion handler's calls come from (see above), so
+// the caller's own COM state is never touched.
+LevelCapture process_tree_peak(DWORD pid, DWORD ms) {
+    LevelCapture out;
+    std::thread worker([&] {
+        const HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        if (FAILED(init)) {
+            out = {std::nullopt, init};
+            return;
+        }
+        out = capture_process_tree_peak(pid, ms);
+        CoUninitialize();
+    });
+    worker.join();
+    return out;
+}
+
+std::string hresult_text(HRESULT hr) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "0x%08lX", static_cast<unsigned long>(hr));
+    return buf;
+}
+
+// A number of seconds as the level reply shows it: as given, with ".0" on a
+// whole number.
+std::string seconds_text(double seconds) {
+    std::string s = shortest(seconds);
+    if (s.find_first_of(".e") == std::string::npos) s += ".0";
+    return s;
+}
+
+// ---------------------------------------------------------------------------
 // One live session.
 
 struct Session {
@@ -684,6 +941,31 @@ public:
             }
         }
         return cap_reply(out.empty() ? "no lines to run" : join(out));
+    }
+
+    // hydra_audio_level: the peak of what the session's Hydra process, and
+    // its children, send to Windows over `seconds` ("The audio level" above).
+    // Unlike the command tools it never starts a session itself: it measures
+    // only a process the caller started.
+    std::string audio_level(double seconds) {
+        std::lock_guard lock(mu_);
+        if (!session_) return kNoSession;
+        Session& s = *session_;
+        // A headless run opens no sound device (audio::set_headless in
+        // reset_app, tests/ui/uitest_harness.cpp).
+        if (s.mode == "headless") return "audio level: headless sessions are muted";
+        // A Hydra that has exited sends nothing, so its level would read 0
+        // for the wrong reason: say it exited instead.
+        if (s.proc->poll()) return kill_report(s, std::nullopt);
+        const DWORD pid = s.proc->pid();
+        const LevelCapture level = process_tree_peak(pid, to_ms(seconds));
+        if (s.proc->poll()) return kill_report(s, std::nullopt);
+        if (!level.peak)
+            return "audio level: Windows refused a per-process capture (" + hresult_text(level.refused) + ")";
+        char peak[32];
+        std::snprintf(peak, sizeof(peak), "%.2f", *level.peak);
+        return std::string("audio level: peak ") + peak + " over " + seconds_text(seconds) + " s (Hydra pid " +
+               std::to_string(pid) + ")";
     }
 
 private:
@@ -1000,6 +1282,13 @@ bool opt_bool(const json& args, const char* name) {
     return args[name].get<bool>();
 }
 
+double req_number(const json& args, const char* name) {
+    if (!args.contains(name)) throw BadArgument{std::string("missing argument: ") + name};
+    if (!args[name].is_number() || args[name].is_boolean())
+        throw BadArgument{std::string("argument ") + name + " must be a number"};
+    return args[name].get<double>();
+}
+
 std::optional<double> opt_number(const json& args, const char* name) {
     if (!args.contains(name) || args[name].is_null()) return std::nullopt;
     if (!args[name].is_number() || args[name].is_boolean())
@@ -1244,6 +1533,23 @@ int main() {
         " line in the script.",
         {{"script", "Script", "string", true, false}},
         [&](const json& a) { return helper.run(req_string(a, "script")); });
+    add(server, "hydra_audio_level",
+        "How loud Hydra's own sound is: the largest sample Windows receives from the Hydra process"
+        " this session started, and its child processes, over `seconds` seconds, from 0 (silence)"
+        " to 1 (full scale). Other programs' sound is not in it. `seconds` is required and has no"
+        " default. Window sessions only: a headless session opens no sound device. If Windows"
+        " refuses a per-process capture, the reply says so with Windows' error code; the tool"
+        " never measures the whole speaker instead. It does not start a session.",
+        {{"seconds", "Seconds", "number", true, false}},
+        [&](const json& a) {
+            const double seconds = req_number(a, "seconds");
+            // The capture waits on one Windows wait, whose time is a DWORD of
+            // milliseconds below INFINITE.
+            if (!(seconds > 0) || seconds * 1000.0 >= static_cast<double>(INFINITE))
+                throw BadArgument{"argument seconds must be above 0 and below " +
+                                  shortest(static_cast<double>(INFINITE) / 1000.0)};
+            return helper.audio_level(seconds);
+        });
     add(server, "hydra_build_pass",
         "Get the build pass a build under Claude Code needs. Main sessions only. `preset` is the"
         " build preset to build, such as default or mutation (CMakePresets.json names them). `repo`"
