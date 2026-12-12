@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "app/analysis.h"  // chart_changed_since
-#include "app/config.h"  // Settings: the Stage Tour folder
 #include "app/display_format.h"  // progress_fraction
 #include "app/preview_source.h"
 #include "app/preview_view.h"
@@ -93,13 +92,6 @@ PreviewNotes finish_notes(const store::ChartLibraryEntry& entry, app::PreviewSon
 }
 
 }  // namespace
-
-StageTourPlace user_stage_tour_place() {
-    const app::Settings settings = app::Settings::load();
-    const stagetour::InstallSearch found = stagetour::find_user_install(settings.stage_tour_folder);
-    if (!found.found()) throw std::runtime_error(found.reason);
-    return StageTourPlace{found.folder, stagetour::SongSource::Decrypt::Dll};
-}
 
 PreviewNotes read_preview_notes(const store::ChartLibraryEntry& entry,
                                 const app::SharedBytes& container,

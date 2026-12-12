@@ -222,9 +222,10 @@ public:
         device_factory_ = std::move(factory);
     }
 
-    // Where a Stage Tour song is read from. Empty (the default) is the
-    // user's own install (user_stage_tour_place); a test names the install
-    // it wrote. Read by the next load or notes reload.
+    // Where a Stage Tour song is read from: the install the app already found
+    // (a test names the one it wrote). With none set, a Stage Tour song's
+    // load fails with a plain Preview error. Read by the next load or notes
+    // reload.
     void set_stage_tour_finder(StageTourFinder finder) { stage_tour_finder_ = std::move(finder); }
 
     // Draw the highway at the current playhead into a width x height offscreen

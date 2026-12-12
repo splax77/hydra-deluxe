@@ -43,12 +43,6 @@ struct StageTourPlace {
 // the Preview's error.
 using StageTourFinder = std::function<StageTourPlace()>;
 
-// The user's own install: stagetour::find_user_install on the folder the open
-// game's settings file names (app::Settings::load), read through the game's
-// own decryptor. Throws std::runtime_error with the search's reason when it
-// finds none.
-StageTourPlace user_stage_tour_place();
-
 // The path a Preview scene draws over the notes: none when the chart file
 // changed since its record was analyzed, because the record's path belongs to
 // the old notes (finding 126). The first load and every later overlay ask here.

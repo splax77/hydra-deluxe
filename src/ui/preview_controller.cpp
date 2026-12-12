@@ -115,7 +115,12 @@ void PreviewController::open(const store::ChartLibraryEntry& entry,
 
 StageTourFinder PreviewController::finder_for(const PreviewSongKey& key) const {
     if (key.game != app::GameMode::StageTour) return nullptr;
-    return stage_tour_finder_ ? stage_tour_finder_ : StageTourFinder(user_stage_tour_place);
+    if (stage_tour_finder_) return stage_tour_finder_;
+    // A job reads a Stage Tour song only when it holds a finder, so no finder
+    // set is a finder that says so.
+    return []() -> StageTourPlace {
+        throw std::runtime_error("The Preview has no Stage Tour install to read this song from.");
+    };
 }
 
 void PreviewController::set_ghost_path(const Path* ghost) {

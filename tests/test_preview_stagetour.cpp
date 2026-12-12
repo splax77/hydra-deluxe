@@ -182,3 +182,14 @@ TEST_CASE("preview stagetour: a Stage Tour song whose install cannot be found fa
     REQUIRE(pc.has_error());
     CHECK((pc.error() + pc.error_detail()).find("no install here") != std::string::npos);
 }
+
+TEST_CASE("preview stagetour: a controller with no finder set fails a Stage Tour song with a plain error") {
+    const ScopedGameMode mode(app::GameMode::StageTour);
+    hydra::ui::PreviewController pc(nullptr, nullptr);
+    hydra::store::ChartLibraryEntry entry;
+    entry.md5 = "song_a";
+    pc.open(entry, expert(), hydra::kTestFillRule, nullptr, "", 4);
+    testwait::poll_until_idle(pc, "the Stage Tour song's Preview to fail");
+    REQUIRE(pc.has_error());
+    CHECK((pc.error() + pc.error_detail()).find("no Stage Tour install") != std::string::npos);
+}
