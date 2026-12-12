@@ -383,7 +383,7 @@ Owns `src/parse/stagetour_chart.h`, `stagetour_chart.cpp`, `src/parse/chart_read
 
 ### S5: the manifest and the scan
 
-Owns `src/app/stagetour_library.h`, `stagetour_library.cpp`, its tests. Rows OI1:05, OI1:06, OI1:09. The JSON reader is the one already in `third_party/json` (P30). Acceptance: a scan of a test-written package and manifest files one library entry per song with its title, artist, album, charters and length, and leaves out the 32 tutorials and the calibration track by the `Chart.Hidden` flag (P90), once P90b confirms the game uses it (the manifest holds 128 songs, of which 95 are left, P59; the manifest has no flag field, so the rule is the game's own, found by R0b); the entry's id is the package index's text id, never a hash, so no Stage Tour id reaches Clone Hero's tables or dmleaderboards (P76); the Stage Tour results stamp holds the package version, the chart version and the Steam build id (P77), so a game update marks every Stage Tour result Stale at the cost of reading one small file; a second scan of the unchanged package re-reads no chart. Blockers: S2, S3, S4, C1 merged. Waits for: R0b (P90).
+Owns `src/app/stagetour_library.h`, `stagetour_library.cpp`, its tests. Rows OI1:05, OI1:06, OI1:09. The JSON reader is the one already in `third_party/json` (P30). Acceptance: a scan of a test-written package and manifest files one library entry per song with its title, artist, album, charters and length, and leaves out the 32 tutorials and the calibration track by the `Chart.Hidden` flag (P90), once P90b confirms the game uses it (the manifest holds 128 songs, of which 95 are left, P59; the flag is in the manifest, and R0b reads whether the game's own song list uses it); the entry's id is the package index's text id, never a hash, so no Stage Tour id reaches Clone Hero's tables or dmleaderboards (P76); the Stage Tour results stamp holds the package version, the chart version and the Steam build id (P77), so a game update marks every Stage Tour result Stale at the cost of reading one small file; a second scan of the unchanged package re-reads no chart. Blockers: S2, S3, S4, C1 merged. Waits for: R0b (P90b).
 
 ### S6: the command-line way in
 
@@ -407,7 +407,7 @@ Owns `src/ui/settings_bar.cpp`. Rows OI1:13, OI1:14, OA4, OA38. Blockers: U1 mer
 
 ### U4: the song panel
 
-Owns `src/ui/details_panel.cpp`, `paths_tab.cpp`, `stars_tab.cpp`, `src/app/path_view.h`, `path_view.cpp`. Rows OI1:16 to OI1:19, OA35, OA36, OA37, OA39. Every number it draws is a stored path field or `star_cutoffs()`'s. The Paths tab shows what the approved mockup shows for Stage Tour and no more (GC5); the mockup's Stage Tour tab has no timeline strip, "Effective figures", "Expand all", "Copy path", "Hide backend rows beyond" or "Average Multiplier:" row, and the user approved it as drawn. Waits for: question 3. Blockers: U1 merged.
+Owns `src/ui/details_panel.cpp`, `paths_tab.cpp`, `stars_tab.cpp`, `src/app/path_view.h`, `path_view.cpp`. Rows OI1:16 to OI1:19, OA35, OA36, OA37, OA39. Every number it draws is a stored path field or `star_cutoffs()`'s. The Paths tab shows what the approved mockup shows for Stage Tour and no more (GC5); the mockup's Stage Tour tab has no timeline strip, "Effective figures", "Expand all", "Copy path", "Hide backend rows beyond" or "Average Multiplier:" row, and the user approved it as drawn. Blockers: U1 merged.
 
 ### U5: the Path Builder
 
