@@ -1230,7 +1230,7 @@
       "owner_lines": [
         {
           "file": "src/ui/preview_load_job.cpp",
-          "line_text": "app::build_preview_scene(song, path, sp_cap, rules, song_length_ms, ghost, fills);",
+          "line_text": "built.scene = app::apply_preview_overlay(app::build_preview_base(song, song_length_ms, flam_chords),",
           "why": "build_scene_and_highway, the owner"
         }
       ],

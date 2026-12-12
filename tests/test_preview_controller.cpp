@@ -1245,12 +1245,23 @@ TEST_CASE("the Preview's song key: the 1.0 fills setting makes a different song"
     using hydra::ui::PreviewSongKey;
     hydra::app::Settings s;
     s.legacy_fills = false;
-    const PreviewSongKey off{"prevctl", s.reading(), fill_rule_for(s.legacy_fills)};
+    const PreviewSongKey off{"prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero};
     s.legacy_fills = true;
-    const PreviewSongKey on{"prevctl", s.reading(), fill_rule_for(s.legacy_fills)};
+    const PreviewSongKey on{"prevctl", s.reading(), fill_rule_for(s.legacy_fills), hydra::app::GameMode::CloneHero};
     CHECK(off.reading == on.reading);
     CHECK(off != on);
     CHECK(off.fills != on.fills);  // the keys differ in their fill rule alone
+}
+
+// A Stage Tour song's md5 is its song id, so the game keeps it apart from a
+// Clone Hero chart with the same text there.
+TEST_CASE("the Preview's song key: the game alone makes a different song") {
+    using hydra::ui::PreviewSongKey;
+    const hydra::ChartReading reading{Difficulty::Expert, true, false, false};
+    const PreviewSongKey ch{"song_a", reading, kTestFillRule, hydra::app::GameMode::CloneHero};
+    const PreviewSongKey st{"song_a", reading, kTestFillRule, hydra::app::GameMode::StageTour};
+    CHECK_FALSE(ch.same_chart(st));
+    CHECK(ch != st);
 }
 
 namespace {

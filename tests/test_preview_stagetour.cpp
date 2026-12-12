@@ -7,10 +7,18 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "app/config.h"  // GameMode
 #include "app/preview_source.h"
+#include "app/preview_view.h"  // PreviewNote::flam
+#include "scoped_game_mode.h"
+#include "ui/preview_controller.h"
+#include "ui/preview_load_job.h"  // StageTourPlace
+#include "wait_util.h"  // poll_until_idle
 #include "app/song_length.h"
 #include "core/game_rules.h"  // kStageTourRules
 #include "core/rules.h"
@@ -105,4 +113,72 @@ TEST_CASE("preview stagetour: audio that cannot be decoded gives no stems, so th
     CHECK(app::resolve_stagetour_preview_stems(source, folder, "song_a").empty());
     // The same source still reads the song's notes afterwards.
     CHECK_FALSE(source.song_file("song_a").empty());
+}
+
+namespace {
+
+// How many of the scene's notes carry the flam mark, each checked against the
+// reader's own flam chords: a note is marked exactly when its chord is one and
+// it is not the chord's kick (app::PreviewNote::flam).
+size_t checked_flams(const hydra::ui::PreviewController& pc, const st::StageTourChart& direct) {
+    std::set<int64_t> flam_ticks;
+    for (size_t i : direct.flam_chords) flam_ticks.insert(direct.song.sequence.at(i).timecode.ticks());
+    size_t flams = 0;
+    for (const app::PreviewNote& n : pc.scene().notes) {
+        CHECK(n.flam == (flam_ticks.count(n.tick) > 0 && n.lane != app::PreviewLane::Kick));
+        if (n.flam) ++flams;
+    }
+    return flams;
+}
+
+}  // namespace
+
+TEST_CASE("preview stagetour: the Preview loads a Stage Tour song from its install, silent when its audio will not decode, its flams marked") {
+    const std::string folder = testtemp::temp_dir("preview_stagetour_load");
+    const stchart::Chart c = snare_chart(16);
+    write_install(folder, stchart::song_file(c));
+    const ScopedGameMode mode(app::GameMode::StageTour);
+    hydra::ui::PreviewController pc(nullptr, nullptr);
+    pc.set_stage_tour_finder(
+        [folder] { return hydra::ui::StageTourPlace{folder, st::SongSource::Decrypt::PassThrough}; });
+    // The library scan's entry: the song id as its md5, and no chart file.
+    hydra::store::ChartLibraryEntry entry;
+    entry.md5 = "song_a";
+
+    pc.open(entry, expert(), hydra::kTestFillRule, nullptr, "", 4);
+    testwait::poll_until_idle(pc, "the Stage Tour song's Preview to load");
+    REQUIRE_FALSE(pc.has_error());
+    // The song's audio blob is no sound bank, so the song plays silent.
+    CHECK_FALSE(pc.has_audio());
+    CHECK_FALSE(pc.chart_changed());
+    REQUIRE_FALSE(pc.scene().notes.empty());
+    const st::StageTourChart direct =
+        st::read_stagetour_chart(stchart::song_file(c), expert(), hydra::core::default_rules(), hydra::kTestFillRule);
+    REQUIRE_FALSE(direct.flam_chords.empty());
+    CHECK(checked_flams(pc, direct) > 0);
+
+    // Another mode of the same song reloads only its notes, from the install
+    // again, and keeps the flam marks.
+    hydra::ChartReading other = expert();
+    other.prodrums = !other.prodrums;
+    pc.open(entry, other, hydra::kTestFillRule, nullptr, "", 4);
+    CHECK_FALSE(pc.loading());
+    testwait::poll_until_idle(pc, "the Stage Tour song's notes to reload");
+    REQUIRE_FALSE(pc.has_error());
+    CHECK(pc.full_load_count() == 1);
+    const st::StageTourChart direct_other =
+        st::read_stagetour_chart(stchart::song_file(c), other, hydra::core::default_rules(), hydra::kTestFillRule);
+    CHECK(checked_flams(pc, direct_other) > 0);
+}
+
+TEST_CASE("preview stagetour: a Stage Tour song whose install cannot be found fails with the finder's reason") {
+    const ScopedGameMode mode(app::GameMode::StageTour);
+    hydra::ui::PreviewController pc(nullptr, nullptr);
+    pc.set_stage_tour_finder([]() -> hydra::ui::StageTourPlace { throw std::runtime_error("no install here"); });
+    hydra::store::ChartLibraryEntry entry;
+    entry.md5 = "song_a";
+    pc.open(entry, expert(), hydra::kTestFillRule, nullptr, "", 4);
+    testwait::poll_until_idle(pc, "the Stage Tour song's Preview to fail");
+    REQUIRE(pc.has_error());
+    CHECK((pc.error() + pc.error_detail()).find("no install here") != std::string::npos);
 }

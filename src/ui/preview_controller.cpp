@@ -82,7 +82,7 @@ void PreviewController::open(const store::ChartLibraryEntry& entry,
                              const Path* path, const std::string& path_key, int sp_cap,
                              const core::Rules& rules) {
     rules_ = rules;
-    const PreviewSongKey key{entry.md5, reading, fills};
+    const PreviewSongKey key{entry.md5, reading, fills, app::game_mode()};
     if (active_ && open_key_ == key) {
         // Same chart, same overlay: nothing to do, and nothing built.
         if (sp_cap == sp_cap_ && path_key == requested_path_key_) return;
@@ -93,7 +93,7 @@ void PreviewController::open(const store::ChartLibraryEntry& entry,
     // The same chart in another mode or at another song speed, with its audio
     // already loaded: keep the audio and the playhead, and reload only the
     // notes. take_notes_job times the audio to the new notes' speed.
-    if (active_ && first_load_done_ && !job_ && open_key_.md5 == key.md5) {
+    if (active_ && first_load_done_ && !job_ && open_key_.same_chart(key)) {
         record_request(path, path_key, sp_cap);
         start_notes_job(entry, key);
         return;
@@ -107,9 +107,15 @@ void PreviewController::open(const store::ChartLibraryEntry& entry,
     pro_ = reading.prodrums;
     record_request(path, path_key, sp_cap);
     job_path_key_ = path_key_;
-    job_ = std::make_unique<PreviewLoadJob>(entry, reading, fills, path_, sp_cap_, rules, ghost_);
+    job_ = std::make_unique<PreviewLoadJob>(entry, reading, fills, path_, sp_cap_, rules, ghost_,
+                                            finder_for(key));
     job_->start();
     ++full_load_count_;
+}
+
+StageTourFinder PreviewController::finder_for(const PreviewSongKey& key) const {
+    if (key.game != app::GameMode::StageTour) return nullptr;
+    return stage_tour_finder_ ? stage_tour_finder_ : StageTourFinder(user_stage_tour_place);
 }
 
 void PreviewController::set_ghost_path(const Path* ghost) {
@@ -162,7 +168,7 @@ void PreviewController::start_notes_job(const store::ChartLibraryEntry& entry,
     job_path_key_ = path_key_;
     notes_job_ = std::make_unique<PreviewNotesJob>(entry, key.reading, key.fills,
                                                    path_to_draw(path_), sp_cap_, rules_,
-                                                   path_to_draw(ghost_));
+                                                   path_to_draw(ghost_), finder_for(key));
     notes_job_->start();
 }
 
@@ -170,6 +176,7 @@ void PreviewController::take_notes_job() {
     if (notes_job_->ok()) {
         PreviewNotesJob::Result result = notes_job_->take_result();
         song_ = std::make_shared<const Song>(std::move(result.song));
+        flam_chords_ = std::move(result.flam_chords);
         // At another song speed the same audio is played at the new one from
         // the same place in the song (PreviewTransport::set_timing); at the
         // same speed only the length changes.
@@ -199,6 +206,7 @@ void PreviewController::take_notes_job() {
         // Drop the old notes so no later overlay is built on them. The
         // transport stays loaded: switching back reloads only the notes.
         song_.reset();
+        flam_chords_.clear();
         transport_.set_song_length_ms(std::nullopt);
         show_scene({}, std::nullopt, {}, {});
         scene_base_.reset();
@@ -222,7 +230,7 @@ void PreviewController::start_scene_job() {
     retire(scene_job_, retired_scene_jobs_);
     scene_job_ = std::make_unique<PreviewSceneJob>(
         song_, scene_base_, path_to_draw(path_), sp_cap_, rules_, path_key_, track_opts(),
-        transport_.song_length_ms(), path_to_draw(ghost_), open_key_.fills);
+        transport_.song_length_ms(), path_to_draw(ghost_), open_key_.fills, flam_chords_);
     scene_job_->start();
 }
 
@@ -251,6 +259,7 @@ void PreviewController::close() {
     // empty scene's timeline.
     show_scene({}, std::nullopt, {}, {});
     song_.reset();
+    flam_chords_.clear();
     scene_base_.reset();
     path_.reset();
     ghost_.reset();
@@ -307,8 +316,8 @@ void PreviewController::poll() {
         base_job_.reset();
     }
     if (base_due()) {
-        base_job_ =
-            std::make_unique<PreviewBaseJob>(song_, track_opts(), transport_.song_length_ms());
+        base_job_ = std::make_unique<PreviewBaseJob>(song_, track_opts(), transport_.song_length_ms(),
+                                                     flam_chords_);
         base_job_->start();
         base_started_ = true;
     }
@@ -330,6 +339,7 @@ void PreviewController::poll() {
     if (ok) {
         PreviewLoadJob::Result result = job_->take_result();
         song_ = std::make_shared<const Song>(std::move(result.song));
+        flam_chords_ = std::move(result.flam_chords);
         chart_changed_ = result.chart_changed;
         show_scene(std::move(result.scene), std::move(result.track_state), result.track_opts,
                    job_path_key_);
