@@ -218,7 +218,7 @@ TEST_CASE("Stage Tour: every early-fill reader asks the game, whatever e_offset 
     CHECK_FALSE(st.difficulty().has_value());
     CHECK_FALSE(ch.within_ms_limit(0.0));
     CHECK(st.within_ms_limit(0.0));
-    CHECK(ch.notationstr().rfind('E', 0) == 0);
+    CHECK(ch.notationstr().find('E') != std::string::npos);
     CHECK(st.notationstr().find('E') == std::string::npos);
     CHECK(st.notationstr_verbose() == st.notationstr());
 

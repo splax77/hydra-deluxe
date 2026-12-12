@@ -461,20 +461,21 @@ inline bool has_early_fill(const GameRules& game) {
 
 inline double fill_e_offset(double deadline_ms, double ready_ms) { return deadline_ms - ready_ms; }
 // The fill refuses to spawn: SP became ready later than the window allows.
+// The game-free form is Clone Hero's rule; a game with no early fill has no
+// deadline for a fill to refuse by.
+inline bool fill_refuses(double e_offset, double window_ms) { return e_offset < -window_ms; }
 inline bool fill_refuses(const GameRules& game, double e_offset, double window_ms) {
-    return has_early_fill(game) && e_offset < -window_ms;
-}
-inline bool fill_refuses(double e_offset, double window_ms) {
-    return fill_refuses(kCloneHeroRules, e_offset, window_ms);
+    return has_early_fill(game) && fill_refuses(e_offset, window_ms);
 }
 
 // E0: SP came ready less than the window before the deadline, and nothing
 // was skipped. is_e0(game, e_offset, 0, window_ms) alone is "E-critical".
-inline bool is_e0(const GameRules& game, double e_offset, int skips, double window_ms) {
-    return has_early_fill(game) && e_offset < window_ms && skips == 0;
-}
+// The game-free form is Clone Hero's rule; a game with no early fill has no E0.
 inline bool is_e0(double e_offset, int skips, double window_ms) {
-    return is_e0(kCloneHeroRules, e_offset, skips, window_ms);
+    return e_offset < window_ms && skips == 0;
+}
+inline bool is_e0(const GameRules& game, double e_offset, int skips, double window_ms) {
+    return has_early_fill(game) && is_e0(e_offset, skips, window_ms);
 }
 
 // How hard an E0 activation's early fill is, in ms.
