@@ -33,6 +33,7 @@
 #include "store/record_store.h"     // record_of
 #include "ui/details_parts.h"       // kOpenInPathBuilderLabel, star_factor_text
 #include "ui/theme.h"               // kBestPathColor
+#include "ui/library_model.h"       // LibraryRow, library_cell_text, kColumnAlbum
 #include "ui/library_parts.h"       // kSafePathsName
 #include "ui/preview_controller.h"
 
@@ -95,9 +96,11 @@ std::vector<uint8_t> song_with_fill() {
 // The install holds every file stagetour::install_files names: the package
 // and key files from stinstall::write_install, and the two DLLs as
 // placeholders, because only the pass-through decryptor reads songs here.
-// Every song of `songs` holds `song_file`. Returns the Steam folder.
+// Every song of `songs` holds `song_file`. `manifest`, when given, is the
+// package's manifest text in place of package_listing's. Returns the Steam
+// folder.
 std::string write_steam_with_install(const std::string& root, const std::vector<uint8_t>& song_file,
-                                     const std::vector<MadeUpSong>& songs) {
+                                     const std::vector<MadeUpSong>& songs, const std::string& manifest = "") {
     const std::string steam = hydra::join_folder(root, "Steam");
     const std::string apps = hydra::join_folder(steam, "steamapps");
     const std::string install_dir = "STAGE TOUR";
@@ -111,8 +114,11 @@ std::string write_steam_with_install(const std::string& root, const std::vector<
                                             install_dir + "\"\n\t\"buildid\"\t\t\"1\"\n}\n"));
     const std::string install = hydra::join_folder(hydra::join_folder(apps, "common"), install_dir);
     stinstall::write_install(install, song_file,
-                             [&songs](const std::vector<uint8_t>& song, const stbytes::Bytes16& key_md5) {
-                                 return package_listing(songs, song, key_md5);
+                             [&songs, &manifest](const std::vector<uint8_t>& song, const stbytes::Bytes16& key_md5) {
+                                 if (manifest.empty()) return package_listing(songs, song, key_md5);
+                                 std::vector<std::string> ids;
+                                 for (const MadeUpSong& s : songs) ids.push_back(s.id);
+                                 return stinstall::package_with_manifest(manifest, ids, song, key_md5);
                              });
     const st::InstallFiles files = st::install_files(install);
     for (const std::string& dll : {files.decryptor_dll, files.fmod_dll})
@@ -473,12 +479,55 @@ void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
     }
 }
 
+// ---- The library's Album and Charter columns ----
+
+// Stage Tour's library table draws Album and Charter, filled from the game's
+// song list, for the user's choice "Add Album and Charter", and both make way
+// for the song panel as Clone Hero's do. Each cell's expected text is the
+// library's own (library_cell_text), and the manifest names an album and
+// charters whose words are neither header's.
+void test_stage_tour_album_charter(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const MadeUpSong song{"album_song", "Album Column Song"};
+    const std::string manifest = std::string(R"({"Songs": {")") + song.id + R"(": {"Song": {"Name": ")" + song.title +
+                                 R"(", "Artist": "Test Band", "Album": "Night Tapes"},)" +
+                                 R"( "Chart": {"Author": ["Pat Example", "Lee Example"]}}}})";
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(), {song}, manifest);
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+    if (ctx->IsError()) return;
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ(h.app->library.rows().size(), size_t{1});
+    if (ctx->IsError()) return;
+    const hydra::ui::LibraryRow& row = h.app->library.rows().front();
+    const std::string album = hydra::ui::library_cell_text(row, hydra::ui::kColumnAlbum);
+    const std::string charter = hydra::ui::library_cell_text(row, hydra::ui::kColumnCharter);
+    IM_CHECK(!album.empty() && !charter.empty());
+    if (ctx->IsError()) return;
+
+    // The song panel is closed: both headers and both cells are drawn.
+    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, "Album") && on_screen(h, "Charter"); }, 5));
+    IM_CHECK(on_screen(h, album));
+    IM_CHECK(on_screen(h, charter));
+
+    // The song panel opens: both columns make way, and the album goes under
+    // the artist.
+    open_titled(ctx, song.title, song.title);
+    if (ctx->IsError()) return;
+    IM_CHECK(wait_until(ctx, [&] { return !on_screen(h, "Charter"); }, 5));
+    IM_CHECK(on_screen(h, album));
+}
+
 }  // namespace
 
 const std::vector<TestEntry>& stagetour_tests() {
     static const std::vector<TestEntry> tests = {
         {"stage-tour-main-task", test_stage_tour_main_task},
         {"stage-tour-paths-and-stars", test_stage_tour_paths_and_stars},
+        {"stage-tour-album-charter", test_stage_tour_album_charter},
     };
     return tests;
 }

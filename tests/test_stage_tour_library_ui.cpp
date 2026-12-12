@@ -29,6 +29,8 @@
 #include "scoped_game_mode.h"
 #include "scoped_hook.h"
 #include "scratch_paths.h"
+#include "stagetour/decryptor.h"   // PassThroughDecryptor
+#include "stagetour/key_assets.h"  // KeyAsset, KeyAssets
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"
 #include "stagetour_bytes.h"
@@ -36,6 +38,7 @@
 #include "stagetour_install_folder.h"
 #include "temp_util.h"
 #include "ui/app_state.h"
+#include "ui/library_model.h"  // LibraryModel, library_cell_text, kColumnAlbum
 #include "ui/library_parts.h"
 
 namespace app = hydra::app;
@@ -268,4 +271,64 @@ TEST_CASE("stage tour library: the store's open and the scan both hand AppState 
         check_same(kept->songs, after);
     }
     testtemp::remove_dir(root);
+}
+
+namespace {
+
+// Two listed songs whose album and charters the game's song list names, each
+// one apart from the song's title and artist, so a cell filled from another
+// field reads wrong. song_b's charters are a list, which the scan joins.
+const char* kAlbumCharterManifest = R"({
+  "Songs": {
+    "song_a": { "Song": { "Name": "First Song", "Artist": "Band A", "Album": "Night Tapes" },
+                "Chart": { "Author": "Pat Example" } },
+    "song_b": { "Song": { "Name": "Second Song", "Artist": "Band B", "Album": "Day Tapes" },
+                "Chart": { "Author": ["Sam Example", "Lee Example"] } }
+  }
+})";
+
+// The scan owner's entries for a package whose manifest is
+// kAlbumCharterManifest: the song list as the library reads it.
+std::vector<hydra::store::ChartLibraryEntry> album_charter_entries() {
+    stbytes::Package p;
+    p.magic = st::kPackageMagic;
+    p.version = st::kPackageVersion;
+    p.manifest_key_asset_md5 = stbytes::bytes16(0x10);
+    p.manifest_salt = stbytes::bytes16(0x20);
+    const std::string manifest = kAlbumCharterManifest;
+    p.manifest.assign(manifest.begin(), manifest.end());
+    p.songs.push_back({"song_a", stbytes::bytes16(0x30), {stbytes::bytes16(0x40), 4096, 64}, {stbytes::bytes16(0x50), 8192, 64}});
+    p.songs.push_back({"song_b", stbytes::bytes16(0x30), {stbytes::bytes16(0x41), 12288, 64}, {stbytes::bytes16(0x51), 16384, 64}});
+    const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
+    const hydra::ByteSource src = hydra::memory_byte_source(bytes);
+    st::KeyAsset key;
+    key.name = "manifest key";
+    key.data = {1, 2, 3};
+    key.md5 = p.manifest_key_asset_md5;
+    st::KeyAssets keys;
+    keys.assets.push_back(key);
+    st::PassThroughDecryptor decryptor(src);
+    return app::scan_stage_tour_package(src, keys, decryptor, "27266962").entries;
+}
+
+}  // namespace
+
+TEST_CASE("stage tour library: the Album and Charter cells are what the game's song list names") {
+    const std::vector<hydra::store::ChartLibraryEntry> entries = album_charter_entries();
+    REQUIRE(entries.size() == 2);
+    hydra::ui::LibraryModel model;
+    model.set_charts(entries);
+    REQUIRE(model.rows().size() == entries.size());
+    for (const hydra::ui::LibraryRow& row : model.rows()) {
+        const hydra::store::ChartLibraryEntry* listed = nullptr;
+        for (const hydra::store::ChartLibraryEntry& e : entries)
+            if (e.md5 == row.entry.md5) listed = &e;
+        REQUIRE(listed != nullptr);
+        INFO(listed->md5);
+        // The song list names both, so an empty cell is a miss, not a match.
+        REQUIRE_FALSE(listed->album.empty());
+        REQUIRE_FALSE(listed->charter.empty());
+        CHECK(hydra::ui::library_cell_text(row, hydra::ui::kColumnAlbum) == listed->album);
+        CHECK(hydra::ui::library_cell_text(row, hydra::ui::kColumnCharter) == listed->charter);
+    }
 }
