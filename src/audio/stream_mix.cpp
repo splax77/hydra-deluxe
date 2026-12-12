@@ -199,7 +199,10 @@ StreamMix::StreamMix(std::vector<std::unique_ptr<StemReader>> stems, int out_rat
     int64_t longest = 0;
     for (std::size_t i = 0; i < stems.size(); ++i) {
         std::unique_ptr<StemReader>& r = stems[i];
-        if (!r || r->channels() <= 0 || r->sample_rate() <= 0) continue;
+        if (!stem_reader_playable(r.get())) {
+            stopped_->set(i);  // it never plays: recorded, not silently dropped
+            continue;
+        }
         auto s = std::make_unique<Stem>();
         s->stopped = stopped_.get();
         s->index = i;

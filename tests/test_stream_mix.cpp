@@ -566,9 +566,30 @@ TEST_CASE("StreamMix: a seek past a stem's cut flags it as stopped early") {
     CHECK(stopped->stopped(1));
 }
 
+// A reader that opened but reports no channels and no sample rate.
+class EmptyFormatReader : public StemReader {
+public:
+    int channels() const override { return 0; }
+    int sample_rate() const override { return 0; }
+    int64_t length_frames() const override { return 0; }
+    int64_t read(float*, int64_t) override { return 0; }
+    void seek(int64_t) override {}
+};
+
+TEST_CASE("StreamMix: a reader with no channels or no rate is flagged, never dropped silently") {
+    std::vector<std::unique_ptr<StemReader>> readers;
+    readers.push_back(std::make_unique<EmptyFormatReader>());
+    readers.push_back(open_bytes(flac_cut_short()));
+    StreamMix mix(std::move(readers), 48000, 2, 0);
+    const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
+    REQUIRE(stopped->size() == 2);
+    CHECK(stopped->stopped(0));  // flagged before any read
+    CHECK_FALSE(stem_reader_playable(nullptr));
+}
+
 TEST_CASE("StreamMix: a dropped stem keeps its place in the stopped-early record") {
-    // A null reader is dropped from the mix; the stem after it still owns
-    // flag 1, so the record lines up with the stems the mix was given.
+    // A null reader is dropped from the mix, and flagged; the stem after it
+    // still owns flag 1, so the record lines up with the stems the mix was given.
     std::vector<std::unique_ptr<StemReader>> readers;
     readers.push_back(nullptr);
     readers.push_back(open_bytes(flac_cut_short()));
@@ -576,6 +597,6 @@ TEST_CASE("StreamMix: a dropped stem keeps its place in the stopped-early record
     const std::shared_ptr<const StemsStopped> stopped = mix.stopped_early();
     REQUIRE(stopped->size() == 2);
     read_frames(mix, mix.length_frames());
-    CHECK_FALSE(stopped->stopped(0));
+    CHECK(stopped->stopped(0));
     CHECK(stopped->stopped(1));
 }

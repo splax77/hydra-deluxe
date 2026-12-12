@@ -8,7 +8,9 @@
 #include "app/user_messages.h"  // plain_error_line
 #include "audio/frames.h"
 #include "audio/mapped_file.h"
+#include "audio/stream_mix.h"
 #include "audio/stretch_mix.h"
+#include "core/error_kind.h"
 
 namespace hydra::audio {
 
@@ -83,6 +85,15 @@ OpenedStems open_labelled_stems(std::vector<MappedStem> stems, const OpenProgres
         } catch (const std::exception& e) {
             // A stem that won't open is skipped (see the header).
             out.skipped.push_back({std::move(m.label), app::plain_error_line(e)});
+        }
+        if (reader && !stem_reader_playable(reader.get())) {
+            // It opened but has no channels or no sample rate, so the mix
+            // would drop it: skipped and recorded like a stem that won't open.
+            out.skipped.push_back(
+                {std::move(m.label),
+                 app::plain_error_line(KindedError(
+                     ErrorKind::AudioDecode, "stem opened with no channels or no sample rate"))});
+            reader.reset();
         }
         if (reader) {
             out.readers.push_back(std::move(reader));

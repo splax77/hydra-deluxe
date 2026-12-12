@@ -59,6 +59,14 @@ private:
     std::unique_ptr<std::atomic<bool>[]> flags_;
 };
 
+// Whether StreamMix can play a reader: it exists and reports at least one
+// channel and a positive sample rate. The one test for it, used by StreamMix's
+// constructor and by open_labelled_stems, which names a reader that fails it
+// as skipped.
+inline bool stem_reader_playable(const StemReader* reader) {
+    return reader != nullptr && reader->channels() > 0 && reader->sample_rate() > 0;
+}
+
 // Mixes N stems while reading them.
 //
 // The result matches the whole-stem mix (testaudio::mix_stems in
@@ -77,7 +85,9 @@ class StreamMix : public MixSource {
 public:
     // `front_pad_frames` of silence come before every stem (a negative chart
     // offset). Each stem converts to out_rate / out_channels as it is read.
-    // A null reader, or one with no channels or no rate, is dropped.
+    // A reader that fails stem_reader_playable is dropped from the mix, and
+    // its flag in stopped_early() is set at once, so a stem that never plays
+    // is never silent without a record.
     // Throws a KindedError of kind AudioDecode if the output format is not
     // playable or a converter cannot be set up.
     StreamMix(std::vector<std::unique_ptr<StemReader>> stems, int out_rate,
@@ -93,7 +103,7 @@ public:
     void seek(int64_t frame) override;
 
     // Which stems have stopped early: flag i is the i-th stem given to the
-    // constructor, a dropped one included (its flag stays clear). Never null;
+    // constructor, a dropped one included (its flag is set from the start). Never null;
     // it outlives the mix for whoever holds it.
     std::shared_ptr<const StemsStopped> stopped_early() const { return stopped_; }
 
