@@ -41,11 +41,7 @@ std::vector<uint8_t> read_whole_stream(AudioStream& stream, int32_t limit) {
 
 std::vector<uint8_t> Decryptor::audio(const PackageSong& song, const KeyAsset& key) {
     std::unique_ptr<AudioStream> stream = open_audio(song, key);
-    try {
-        return read_whole_stream(*stream, song.audio.cipher_length);
-    } catch (const std::runtime_error& e) {
-        throw std::runtime_error("Song " + song.id + ": " + e.what());
-    }
+    return read_whole_stream(*stream, song.audio.cipher_length);
 }
 
 // ---- the id hash --------------------------------------------------------------
@@ -140,7 +136,7 @@ namespace {
 // a call declared CharSet.Ansi. Throws when the path holds a letter that code
 // page lacks, rather than letting Windows swap in a look-alike.
 std::string ansi_path(const std::string& utf8_path) {
-    const std::wstring wide = utf8_to_wide(utf8_path);
+    const std::wstring wide = win32_path(utf8_path);
     if (wide.empty()) return {};
     BOOL used_default = FALSE;
     const int n = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, wide.data(), static_cast<int>(wide.size()),
@@ -160,8 +156,6 @@ void bind_call(HMODULE module, const char* name, Fn* slot, const std::string& dl
     if (!p) throw std::runtime_error("The game's DLL " + dll_path + " has no call named " + name + ".");
     *slot = reinterpret_cast<Fn>(p);
 }
-
-int to_int(uint32_t v) { return static_cast<int>(v); }
 
 class DllAudioStream : public AudioStream {
 public:
@@ -228,7 +222,7 @@ std::vector<uint8_t> DllDecryptor::chart(const PackageSong& song, const KeyAsset
     int length = 0;
     void* p = calls_->decrypt_fresh(package_, song.chart.position, song.chart.cipher_length, &length, salt.data(),
                                     id_hash.data(), id_hash.data(), asset.data(), static_cast<int>(asset.size()),
-                                    to_int(kPackageMagic), to_int(kPackageVersion), &cancel);
+                                    static_cast<int>(kPackageMagic), static_cast<int>(kPackageVersion), &cancel);
     if (!p) throw std::runtime_error("Song " + song.id + ": DecryptFresh gave back nothing for the chart.");
     std::vector<uint8_t> out;
     if (length > 0) {
@@ -248,8 +242,8 @@ std::unique_ptr<AudioStream> DllDecryptor::open_audio(const PackageSong& song, c
     bool cancel = false;
     void* re = calls_->init_reencryption_stream(
         package_, song.audio.position, song.audio.cipher_length, salt.data(), id_hash.data(), asset.data(),
-        static_cast<int>(asset.size()), song.id.c_str(), static_cast<int>(song.id.size()), to_int(kPackageMagic),
-        to_int(kPackageVersion), &cancel);
+        static_cast<int>(asset.size()), song.id.c_str(), static_cast<int>(song.id.size()),
+        static_cast<int>(kPackageMagic), static_cast<int>(kPackageVersion), &cancel);
     if (!re) throw std::runtime_error("Song " + song.id + ": InitReencryptionStream gave back nothing for the audio.");
     return std::make_unique<DllAudioStream>(*calls_, re);
 }
