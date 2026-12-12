@@ -88,7 +88,7 @@ TEST_CASE("Stage Tour score breakdown: one group of rows, each read from its own
     });
 }
 
-TEST_CASE("Stage Tour activation rows: the length counts phrases, and the summary is the count alone") {
+TEST_CASE("Stage Tour activation rows: the length counts phrases, and with no chart counts passed the summary is the count alone") {
     const ChordTimes no_chords;
     for_each_stage_tour_record([&](const HydraRecord& rec) {
         const Path& best = rec.best_path();

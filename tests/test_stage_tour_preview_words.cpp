@@ -1,0 +1,241 @@
+// The meter's name in the Preview's drain box, the Path Builder's timeline
+// labels, the Open in Path Builder hint and the Path Builder's own messages:
+// Stage Tour's say Stage Power (app::power_name, app::power_short), and Clone
+// Hero's read as they always have, word for word.
+
+#include "doctest.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "app/analysis.h"
+#include "app/config.h"  // GameMode, Settings
+#include "app/path_view.h"
+#include "app/preview_view.h"
+#include "corpus_default_cfg.h"  // default_cfg, song_named
+#include "corpus_util.h"
+#include "pathbuilder/pb_coach.h"  // impossible_window_text
+#include "pathbuilder/pb_state.h"  // nothing_to_build_text, kNothingToBuildText
+#include "pathbuilder/pb_text.h"   // fill_reason
+#include "preview_song_fixtures.h"
+#include "record_fixtures.h"
+#include "scoped_game_mode.h"
+#include "search/pather.h"  // search_target
+#include "ui/details_parts.h"     // path_builder_hint
+#include "ui/preview_timeline.h"  // timeline_saved_label, timeline_phrases_label
+
+using namespace hydra;
+using namespace hydra::app;
+using namespace hydra::preview_fixtures;
+
+namespace {
+
+// True when `text` names the meter in Clone Hero's words anywhere: "Star
+// Power", or "SP" as a word of its own.
+bool has_clone_hero_name(const std::string& text) {
+    if (text.find("Star Power") != std::string::npos) return true;
+    for (size_t at = text.find("SP"); at != std::string::npos; at = text.find("SP", at + 1)) {
+        const bool starts = at == 0 || text[at - 1] == ' ';
+        const bool ends = at + 2 == text.size() || text[at + 2] == ' ';
+        if (starts && ends) return true;
+    }
+    return false;
+}
+
+// A drain box in both modes at one playhead: the box with `game`, and the
+// form with no mode while `game` is the open mode.
+struct BothForms {
+    PreviewDrainBox given;
+    PreviewDrainBox open;
+};
+BothForms drain_in(const PreviewScene& scene, double now_ms, GameMode game) {
+    // No end to playback, so shown_ms leaves the playhead where it is.
+    const double no_end = std::numeric_limits<double>::infinity();
+    BothForms out;
+    out.given = build_drain_box(scene, now_ms, no_end, game);
+    const ScopedGameMode mode(game);
+    out.open = build_drain_box(scene, now_ms, no_end);
+    return out;
+}
+
+// `clone_hero` with every "Star Power" in it read as "Stage Power".
+std::string with_stage_tour_name(std::string clone_hero) {
+    const std::string star = "Star Power";
+    for (size_t at = clone_hero.find(star); at != std::string::npos; at = clone_hero.find(star, at))
+        clone_hero.replace(at, star.size(), "Stage Power");
+    return clone_hero;
+}
+
+// A Path Builder message in both games: Clone Hero's names Star Power,
+// Stage Tour's names Stage Power and never Clone Hero's name, and the meter's
+// name is the only thing that differs between them.
+void check_meter_named_by_game(const std::string& clone_hero, const std::string& stage_tour) {
+    CAPTURE(clone_hero);
+    CAPTURE(stage_tour);
+    CHECK(clone_hero.find("Star Power") != std::string::npos);
+    CHECK(stage_tour.find("Stage Power") != std::string::npos);
+    CHECK_FALSE(has_clone_hero_name(stage_tour));
+    CHECK(stage_tour == with_stage_tour_name(clone_hero));
+}
+
+}  // namespace
+
+TEST_CASE("Preview drain box: Stage Tour's header says Stage Power, Clone Hero's reads as before") {
+    // Idle: a song with notes and no path, so the box shows its idle form.
+    const Song idle_song = make_sp_song({}, /*last_tick=*/3840);
+    const PreviewScene idle_scene = build_preview_scene(idle_song, nullptr);
+
+    // Running: Pitch Dark's path, with the playhead on an activation's own
+    // moment, where its stored SP window starts.
+    const AnalysisSettings cfg = Settings().to_analysis_settings();
+    const std::string chart = corpus::chart_named("test_pitch_dark_ratio");
+    REQUIRE_FALSE(chart.empty());
+    const Song& song = corpus::song(chart, cfg.reading(), cfg.rules);
+    const Path* path = test::path_named(corpus::analyzed(chart, cfg).all_paths(), "3+ 2+ 1");
+    REQUIRE(path != nullptr);
+    const PreviewScene running_scene = build_preview_scene(song, path, cfg.sp_cap, cfg.rules);
+    REQUIRE_FALSE(running_scene.activations.empty());
+    REQUIRE(running_scene.activations.front().sp_window().has_value());
+    const double running_ms = running_scene.activations.front().sp_window()->first;
+
+    struct Case {
+        const char* name;
+        const PreviewScene* scene;
+        double now_ms;
+        bool active;
+        const char* clone_hero;  // the header Clone Hero's box has always shown
+        const char* tail;        // what follows the meter's short name
+    };
+    const std::vector<Case> cases = {
+        {"idle", &idle_scene, 1000.0, false, "SP drain (if activated)", " drain (if activated)"},
+        {"running", &running_scene, running_ms, true, "SP drain", " drain"},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.name);
+        const BothForms ch = drain_in(*c.scene, c.now_ms, GameMode::CloneHero);
+        const BothForms st = drain_in(*c.scene, c.now_ms, GameMode::StageTour);
+        REQUIRE(ch.given.shown);
+        REQUIRE(ch.given.active == c.active);
+
+        CHECK(ch.given.header == c.clone_hero);
+        // Stage Tour's header names the meter in full, where Clone Hero's
+        // uses its initials, and says the same thing after it.
+        const std::string& header = st.given.header;
+        const std::string name = power_name(GameMode::StageTour);
+        CHECK(header.substr(0, name.size()) == name);
+        CHECK(header.size() >= std::string(c.tail).size());
+        CHECK(header.compare(header.size() - std::string(c.tail).size(), std::string::npos, c.tail) == 0);
+        CHECK_FALSE(has_clone_hero_name(st.given.header));
+
+        // The form with no mode reads the open one.
+        CHECK(ch.open.header == ch.given.header);
+        CHECK(st.open.header == st.given.header);
+
+        // Only the header's words change: the state and the figures are the
+        // same in both modes.
+        CHECK(st.given.shown == ch.given.shown);
+        CHECK(st.given.active == ch.given.active);
+        CHECK(st.given.rate == ch.given.rate);
+        CHECK(st.given.detail == ch.given.detail);
+    }
+}
+
+TEST_CASE("Path Builder timeline labels: Stage Tour's say Stage Power, Clone Hero's read as before") {
+    // Clone Hero's are the constants the timeline always drew.
+    CHECK(ui::timeline_saved_label(GameMode::CloneHero) == ui::kTimelineSavedLabel);
+    CHECK(ui::timeline_phrases_label(GameMode::CloneHero) == ui::kTimelinePhrasesLabel);
+
+    check_meter_named_by_game(ui::kTimelineSavedLabel, ui::timeline_saved_label(GameMode::StageTour));
+    check_meter_named_by_game(ui::kTimelinePhrasesLabel,
+                              ui::timeline_phrases_label(GameMode::StageTour));
+}
+
+TEST_CASE("Open in Path Builder hint: Stage Tour's says Stage Power, Clone Hero's reads as before") {
+    CHECK(ui::detail::path_builder_hint(GameMode::CloneHero) == ui::detail::kPathBuilderHint);
+    check_meter_named_by_game(ui::detail::kPathBuilderHint,
+                              ui::detail::path_builder_hint(GameMode::StageTour));
+}
+
+TEST_CASE("Path Builder impossible window: Stage Tour's message says Stage Power, Clone Hero's reads as before") {
+    using pathbuilder::impossible_window_text;
+    // The reasons search_target gives for a window that cannot happen
+    // (TargetResult::failed_reason, search/pather.h).
+    const std::vector<std::string> reasons = {"activation", "window_end", "sqout"};
+    // The two whose message at the clicked window names the meter.
+    for (const char* reason : {"activation", "window_end"}) {
+        CAPTURE(reason);
+        check_meter_named_by_game(impossible_window_text(reason, true, GameMode::CloneHero),
+                                  impossible_window_text(reason, true, GameMode::StageTour));
+    }
+    for (const std::string& reason : reasons) {
+        CAPTURE(reason);
+        // Every message reads the same in both games apart from the meter's
+        // name, and Stage Tour's never uses Clone Hero's.
+        for (const bool at_click : {true, false}) {
+            CAPTURE(at_click);
+            const std::string st = impossible_window_text(reason, at_click, GameMode::StageTour);
+            CHECK_FALSE(has_clone_hero_name(st));
+            CHECK(st == with_stage_tour_name(impossible_window_text(reason, at_click, GameMode::CloneHero)));
+        }
+        // The form with no mode reads the open one.
+        for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour}) {
+            const std::string given = impossible_window_text(reason, true, game);
+            const ScopedGameMode mode(game);
+            CHECK(impossible_window_text(reason, true) == given);
+        }
+    }
+}
+
+TEST_CASE("Path Builder chart with no phrases: Stage Tour's message says Stage Power, Clone Hero's reads as before") {
+    // Clone Hero's is the builder's constant, the text it has always shown.
+    CHECK(pathbuilder::nothing_to_build_text(GameMode::CloneHero) == pathbuilder::kNothingToBuildText);
+    check_meter_named_by_game(pathbuilder::kNothingToBuildText,
+                              pathbuilder::nothing_to_build_text(GameMode::StageTour));
+}
+
+TEST_CASE("Path Builder fill under a running window: Stage Tour's reason says Stage Power, Clone Hero's reads as before") {
+    // Trivium "Feast of Fire" with one window at tick 180000: a fill sits on
+    // that window's end tick, which is still under the meter
+    // (core::after_sp_end), so the builder refuses it for the running window.
+    const Song& song = corpus::song_named("Trivium - Feast of Fire");
+    const TargetResult found = search_target(song, corpus::default_cfg(), activation_pins({180000}));
+    REQUIRE_FALSE(found.paths.empty());
+    const PreviewScene scene = build_preview_scene(song, &found.paths.front(), corpus::default_cfg().sp_cap,
+                                                   corpus::default_cfg().rules);
+    REQUIRE(scene.activations.size() == 1);
+    const std::optional<size_t> fill = fill_index_on_chord(scene, scene.activations[0].sp_end_tick);
+    REQUIRE(fill.has_value());
+
+    pathbuilder::FillRefusal ch_kind = pathbuilder::FillRefusal::None;
+    pathbuilder::FillRefusal st_kind = pathbuilder::FillRefusal::None;
+    const std::string ch = pathbuilder::fill_reason(scene, *fill, ch_kind, GameMode::CloneHero);
+    const std::string st = pathbuilder::fill_reason(scene, *fill, st_kind, GameMode::StageTour);
+    REQUIRE(ch_kind == pathbuilder::FillRefusal::SpRunning);
+    // Only the words change: the refusal is the same in both games.
+    CHECK(st_kind == ch_kind);
+    check_meter_named_by_game(ch, st);
+
+    // The forms with no mode read the open one.
+    for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour}) {
+        pathbuilder::FillRefusal kind = pathbuilder::FillRefusal::None;
+        const std::string given = pathbuilder::fill_reason(scene, *fill, kind, game);
+        const ScopedGameMode mode(game);
+        CHECK(pathbuilder::fill_reason(scene, *fill) == given);
+        CHECK(pathbuilder::fill_reason(scene, *fill, kind) == given);
+    }
+}
+
+TEST_CASE("the Clone Hero name test catches both spellings and nothing inside a word") {
+    // The check the cases above lean on, tried on each form it must catch
+    // and on words that only hold the letters.
+    CHECK(has_clone_hero_name("SP drain"));
+    CHECK(has_clone_hero_name("the SP end"));
+    CHECK(has_clone_hero_name("SP"));
+    CHECK(has_clone_hero_name("Star Power saved"));
+    CHECK_FALSE(has_clone_hero_name("Stage Power drain"));
+    CHECK_FALSE(has_clone_hero_name("SPEED and CLASP"));
+}
