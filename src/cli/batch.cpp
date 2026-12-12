@@ -109,9 +109,10 @@ void print_run_header(const std::string& db, const hydra::app::BatchRun& run,
 // app::stage_tour_item_analyzer, into Stage Tour's own database
 // (cli::run_database). A whole-library run saves the scan as Stage Tour's
 // library, as Scan library does; a run over --song ids leaves it alone.
-int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScope scope,
-                     const std::vector<std::string>& song_ids, const std::optional<std::string>& dbpath,
-                     bool redo, bool legacy_fills) {
+// `game` is the run's game, whose songs come from its install.
+int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode game,
+                     hydra::cli::BatchScope scope, const std::vector<std::string>& song_ids,
+                     const std::optional<std::string>& dbpath, bool redo, bool legacy_fills) {
     namespace st = hydra::stagetour;
     const st::InstallSearch install = hydra::app::find_stage_tour_install(settings);
     if (!install.found()) {
@@ -119,7 +120,7 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScop
         return 2;
     }
     const hydra::app::BatchRun run = settings.batch_run();
-    const std::string db = hydra::cli::run_database(hydra::app::GameMode::StageTour, dbpath);
+    const std::string db = hydra::cli::run_database(game, dbpath);
     std::unique_ptr<st::SongSource> source;
     hydra::app::StageTourScan scan;
     std::unique_ptr<hydra::store::RecordStore> store_ptr;
@@ -133,7 +134,7 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScop
     }
     hydra::store::RecordStore& store = *store_ptr;
 
-    print_run_header(db, run, hydra::fill_rule_for(legacy_fills), hydra::app::GameMode::StageTour);
+    print_run_header(db, run, hydra::fill_rule_for(legacy_fills), game);
     std::printf("Install    : %s\n", install.folder.c_str());
 
     std::vector<hydra::app::ScanItem> items;
@@ -151,7 +152,7 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScop
             items.push_back(*listed);
         }
     }
-    const hydra::GameRules& rules = hydra::app::game_rules(hydra::app::game_mode());
+    const hydra::GameRules& rules = hydra::app::game_rules(game);
     std::printf("Found %s.\n\n",
                 hydra::counted(static_cast<int64_t>(items.size()), rules.song_word, rules.songs_word)
                     .c_str());
@@ -200,9 +201,11 @@ int batch_main() {
     }
 
     // Settled before the settings or the store are touched, so a refused run
-    // opens nothing. A run reads one game (cli::mixed_game_error); a Stage
-    // Tour run's songs stand where a Clone Hero run's folders do.
-    const bool stage_tour = game == hydra::app::GameMode::StageTour;
+    // opens nothing. A run reads one game (cli::mixed_game_error); where the
+    // game's songs come from its install (GameRules::song_source), its song
+    // ids stand where chart folders do.
+    const bool from_install =
+        hydra::app::game_rules(game).song_source == hydra::LibraryKind::GameInstall;
     if (const std::string mixed =
             hydra::cli::mixed_game_error(game, !folder_args.empty(), !song_args.empty(), dbpath);
         !mixed.empty()) {
@@ -217,7 +220,7 @@ int batch_main() {
         return 2;
     }
     const BatchScope scope =
-        hydra::cli::batch_scope(whole_library, stage_tour ? !song_args.empty() : !folder_args.empty());
+        hydra::cli::batch_scope(whole_library, from_install ? !song_args.empty() : !folder_args.empty());
     if (scope == BatchScope::Refused || scope == BatchScope::Ambiguous) {
         std::fprintf(stderr, "%s\n", hydra::cli::batch_scope_error(scope, game).c_str());
         return 2;
@@ -230,7 +233,8 @@ int batch_main() {
     hydra::app::Settings settings;
     if (const int code = hydra::app::load_tool_settings(settings, legacy_fills)) return code;
     if (const int code = hydra::app::load_tool_rules(rulespath, settings.rules)) return code;
-    if (stage_tour) return stage_tour_batch(settings, scope, song_args, dbpath, redo, legacy_fills);
+    if (from_install)
+        return stage_tour_batch(settings, game, scope, song_args, dbpath, redo, legacy_fills);
     // A whole-library run saves its scan as the library, so a chart folder it
     // cannot read stops it before the store opens, as Scan library stops
     // (D268). A run over folder arguments leaves the library alone and goes on.
