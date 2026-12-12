@@ -130,7 +130,7 @@ body{margin:0}
 </div>
 <div class="row" style="font-weight: 500; border-bottom: 1px solid #444;"><span>Title</span><span>Artist</span><span>Best path</span></div>
 <sc-for list="{{chRows}}" as="r" hint-placeholder-count="4">
-<div class="row" style="{{r.bg}}"><div class="cut"><div class="cut" style="color: #f2c200;">{{r.title}}</div><div class="cut dim" style="font-size: 12px;">{{r.folder}}</div></div><div class="cut"><div class="cut">{{r.artist}}</div><div class="cut dim" style="font-size: 12px;">{{r.album}}</div></div><div class="mono cut" style="color: #f2c200; font-size: 12.5px; white-space: pre;">{{r.best}}</div></div>
+<div class="row" style="{{r.bg}}"><div class="cut"><div class="cut" style="{{r.tstyle}}">{{r.title}}</div><div class="cut dim" style="font-size: 12px;">{{r.folder}}</div></div><div class="cut"><div class="cut">{{r.artist}}</div><div class="cut dim" style="font-size: 12px;">{{r.album}}</div></div><div class="mono cut" style="color: #f2c200; font-size: 12.5px; white-space: pre;">{{r.best}}</div></div>
 </sc-for>
 </sc-if>
 <sc-if value="{{isST}}" hint-placeholder-val="{{ false }}">
@@ -245,10 +245,10 @@ class Component extends DCLogic {
     const off = 'background: transparent; color: #d0d0d0; border: 0; padding: 5px 12px; font: 500 13px Inter, sans-serif; cursor: pointer;';
     const sel = 'background: #0d4a46;';
     const ch = [
-      { title: 'Burnout', folder: 'songs\\synchotic\\Sync Charts\\BirdmanExe Drive\\H...', artist: 'Green Day', album: 'Dookie', best: '378,315  3- 1 2', bg: sel },
-      { title: 'Burnout', folder: "songs\\synchotic\\Sync Charts\\Drummer's Monthly...", artist: 'Green Day', album: 'Dookie', best: '378,315  3- 1 2', bg: '' },
-      { title: 'Burnout', folder: 'songs\\synchotic\\Sync Charts\\Rock Band\\(2010) Gr...', artist: 'Green Day', album: 'Dookie', best: '366,650  0 4 1', bg: '' },
-      { title: 'Multicultural Girlfriend', folder: 'songs\\synchotic\\Sync Charts\\BirdmanExe Drive\\H...', artist: 'Avril Lavigne', album: 'Burnout: Dominator', best: '360,785  (No activations.)', bg: '' }
+      { title: 'Burnout', folder: 'songs\\synchotic\\Sync Charts\\BirdmanExe Drive\\H...', artist: 'Green Day', album: 'Dookie', best: '378,315  3- 1 2', bg: sel, tstyle: 'color: #f2c200;' },
+      { title: 'Burnout', folder: "songs\\synchotic\\Sync Charts\\Drummer's Monthly...", artist: 'Green Day', album: 'Dookie', best: '378,315  3- 1 2', bg: '', tstyle: 'color: #f2c200;' },
+      { title: 'Burnout', folder: 'songs\\synchotic\\Sync Charts\\Rock Band\\(2010) Gr...', artist: 'Green Day', album: 'Dookie', best: '366,650  0 4 1', bg: '', tstyle: 'color: #f2c200;' },
+      { title: 'Multicultural Girlfriend', folder: 'songs\\synchotic\\Sync Charts\\BirdmanExe Drive\\H...', artist: 'Avril Lavigne', album: 'Burnout: Dominator', best: '360,785  (No activations.)', bg: '', tstyle: '' }
     ];
     const songs = [
       ['Every Little Crumb', 'PONY', 'Clearly Cursed', '2:49'],
