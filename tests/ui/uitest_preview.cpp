@@ -1690,13 +1690,15 @@ hydra::ui::PreviewController* open_preview_with_stem(ImGuiTestContext* ctx, cons
     if (!file_name.empty()) {
         std::ofstream out(chart / fs::u8path(file_name), std::ios::binary);
         out.write(reinterpret_cast<const char*>(stem.data()), static_cast<std::streamsize>(stem.size()));
-        IM_CHECK(out.good());
+        IM_CHECK_NO_RET(out.good());
+        if (ctx->IsError()) return nullptr;
     }
-    IM_CHECK_EQ(h.app->library_shown_count(), (size_t)1);
+    IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), (size_t)1);
+    if (ctx->IsError()) return nullptr;
     open_details(ctx, 0);
     if (ctx->IsError()) return nullptr;
     hydra::ui::PreviewController* made = h.app->preview_controller();
-    IM_CHECK(made != nullptr);
+    IM_CHECK_NO_RET(made != nullptr);
     if (made == nullptr) return nullptr;
     made->set_audio_device_factory(
         [log](int channels, int sample_rate, hydra::ui::PreviewController::AudioSource source) {
@@ -1707,8 +1709,9 @@ hydra::ui::PreviewController* open_preview_with_stem(ImGuiTestContext* ctx, cons
                                                                       std::move(source));
         });
     ctx->ItemClick("##DetailsTabs/Preview");
-    IM_CHECK(wait_until(ctx, [&] { return made->active() && !made->busy(); }, 120));
-    IM_CHECK_STR_EQ(made->error().c_str(), "");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return made->active() && !made->busy(); }, 120));
+    if (ctx->IsError()) return nullptr;
+    IM_CHECK_STR_EQ_NO_RET(made->error().c_str(), "");
     if (ctx->IsError()) return nullptr;
     return made;
 }
