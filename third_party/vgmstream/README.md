@@ -4,7 +4,7 @@ This folder holds one Vorbis setup header and vgmstream's licence. A setup heade
 
 ## Where it came from
 
-The array `vcb_69ef6302` in `vorbis_setup_69ef6302.h` is copied from vgmstream's `src/coding/libs/vorbis_codebooks_fsb.h`, on vgmstream's master branch as fetched on 2026-12-12 (https://raw.githubusercontent.com/vgmstream/vgmstream/master/src/coding/libs/vorbis_codebooks_fsb.h, 3,206,541 bytes). No commit hash was taken when it was fetched. In that file the array is at line 199.
+The array `vcb_69ef6302` in `vorbis_setup_69ef6302.h` is copied from vgmstream's `src/coding/libs/vorbis_codebooks_fsb.h`, at vgmstream commit a77a8e25fd5f05a48980bf499db257c86d85eb48 (2025-02-25), the last commit to change that file, fetched from master on 2026-12-12 (https://raw.githubusercontent.com/vgmstream/vgmstream/master/src/coding/libs/vorbis_codebooks_fsb.h, 3,206,541 bytes; its git blob hash 8662d7c70c18ad0cb7b5768c1be9fb3e0f43cba7 is the blob at that commit). In that file the array is at line 199.
 
 The source file's own header says:
 

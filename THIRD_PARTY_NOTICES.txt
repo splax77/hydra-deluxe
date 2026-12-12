@@ -929,7 +929,7 @@ DAMAGES.
 
 ==============================================================================
 vgmstream (Adam Gashlin, Fastelbja, Ronny Elfert, bnnm and others)
-Version: master as fetched 2026-12-12, no commit hash taken (https://github.com/vgmstream/vgmstream, src/coding/libs/vorbis_codebooks_fsb.h); only the one array vcb_69ef6302, a Vorbis setup header, is vendored
+Version: commit a77a8e25fd5f05a48980bf499db257c86d85eb48, the last commit to change that file, as fetched from master 2026-12-12 (https://github.com/vgmstream/vgmstream, src/coding/libs/vorbis_codebooks_fsb.h); only the one array vcb_69ef6302, a Vorbis setup header, is vendored
 Used in: Hydra.exe (Stage Tour audio)
 ==============================================================================
 
