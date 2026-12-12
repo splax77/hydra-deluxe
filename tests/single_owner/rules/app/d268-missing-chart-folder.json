@@ -28,6 +28,10 @@
           "why": "checks that a program beside Hydra's exe is a file, not a folder, before launching it; it reads no chart folder"
         },
         {
+          "file": "src/stagetour/song_file.cpp",
+          "why": "checks that a folder the player chose holds a Stage Tour install and its game data folder; a Stage Tour install is not a chart folder"
+        },
+        {
           "file": "tools/stcheck.cpp",
           "why": "checks that its --scratch argument is a folder before pointing the process's current and temp folders at it; it reads no chart folder"
         },

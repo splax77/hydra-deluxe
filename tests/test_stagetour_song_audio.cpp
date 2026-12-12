@@ -43,20 +43,28 @@ st::DecodedPcm stereo_stream(st::PcmFormat format, uint64_t frames, const std::v
     return s;
 }
 
+// The stream's WAV file, opened in Hydra's stem reader and checked against the
+// stream's rate, channels and length. Returns every sample the reader gives,
+// interleaved as the stream holds them.
+std::vector<float> read_back_wav(const st::DecodedPcm& s) {
+    hydra::audio::StemBytes bytes;
+    bytes.owned = st::wav_file(s);
+    const std::unique_ptr<hydra::audio::StemReader> r = hydra::audio::open_stem_reader(std::move(bytes));
+    REQUIRE(r);
+    CHECK(r->sample_rate() == static_cast<int>(s.sample_rate));
+    CHECK(r->channels() == static_cast<int>(s.channels));
+    CHECK(r->length_frames() == static_cast<int64_t>(s.frames));
+    std::vector<float> out(static_cast<size_t>(r->length_frames()) * static_cast<size_t>(r->channels()));
+    CHECK(r->read(out.data(), r->length_frames()) == r->length_frames());
+    return out;
+}
+
 }  // namespace
 
 TEST_CASE("stagetour song audio: a float stream's WAV opens with its rate, channels, length and samples") {
     const std::vector<float> values = {0.5f, -0.25f, 0.125f, -1.0f};
     const st::DecodedPcm s = stereo_stream(st::PcmFormat::Float32, 1000, values);
-    hydra::audio::StemBytes bytes;
-    bytes.owned = st::wav_file(s);
-    const std::unique_ptr<hydra::audio::StemReader> r = hydra::audio::open_stem_reader(std::move(bytes));
-    REQUIRE(r);
-    CHECK(r->sample_rate() == 48000);
-    CHECK(r->channels() == 2);
-    CHECK(r->length_frames() == static_cast<int64_t>(s.frames));
-    std::vector<float> out(static_cast<size_t>(r->length_frames()) * 2);
-    CHECK(r->read(out.data(), r->length_frames()) == r->length_frames());
+    const std::vector<float> out = read_back_wav(s);
     for (size_t i = 0; i < out.size(); ++i) CHECK(out[i] == values[i % values.size()]);
 }
 
@@ -65,14 +73,6 @@ TEST_CASE("stagetour song audio: a 16-bit stream's WAV opens with its rate, chan
     // read back as the same floats.
     const std::vector<float> values = {0.5f, -0.25f, 0.125f, -1.0f};
     const st::DecodedPcm s = stereo_stream(st::PcmFormat::Int16, 777, values);
-    hydra::audio::StemBytes bytes;
-    bytes.owned = st::wav_file(s);
-    const std::unique_ptr<hydra::audio::StemReader> r = hydra::audio::open_stem_reader(std::move(bytes));
-    REQUIRE(r);
-    CHECK(r->sample_rate() == 48000);
-    CHECK(r->channels() == 2);
-    CHECK(r->length_frames() == static_cast<int64_t>(s.frames));
-    std::vector<float> out(static_cast<size_t>(r->length_frames()) * 2);
-    CHECK(r->read(out.data(), r->length_frames()) == r->length_frames());
+    const std::vector<float> out = read_back_wav(s);
     for (size_t i = 0; i < out.size(); ++i) CHECK(out[i] == doctest::Approx(values[i % values.size()]));
 }

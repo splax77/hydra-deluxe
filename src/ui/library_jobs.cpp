@@ -217,8 +217,7 @@ void StoreOpenJob::run() {
                 return report(screen_step(p.step), row_count(p.rows_done),
                               row_count(p.rows_total));
             };
-            store_ = std::make_unique<store::RecordStore>(
-                db_path_, store::OldFilePolicy::SetAside, rules_, on_step,
+            store_ = std::make_unique<store::RecordStore>(db_path_, store::OldFilePolicy::SetAside, rules_, on_step,
                 app::store_results(app::game_mode(), stage_tour_ ? stage_tour_->build_id : std::string()));
             if (store_->set_aside_path())
                 startup_notice_ = app::old_library_set_aside_notice(db_path_);
