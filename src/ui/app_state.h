@@ -188,6 +188,11 @@ struct ViewedSong {
     std::optional<HydraRecord> record;     // set only when Ready
     std::optional<SongTiming> timing;      // the analyzed song's, when Ready
     std::optional<ChordTimes> chords;      // the analyzed song's chord_times, when Ready
+    // The analyzed song's fills and SP phrases (app::chart_counts), when Ready.
+    std::optional<app::ChartCounts> chart_counts;
+    // The reading the click's job analyzed with (ViewJob::settings), when
+    // Ready: the Stage Tour Stars line names its instrument and difficulty.
+    std::optional<ChartReading> reading;
     // The song's length in chart time (app::analysis_song_length), when
     // Ready; empty when the owner gave none.
     std::optional<double> song_length_ms;

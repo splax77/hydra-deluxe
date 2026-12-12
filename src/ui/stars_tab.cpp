@@ -38,7 +38,10 @@ void render_stage_tour_stars(AppState& app) {
         "score times a fixed number, rounded up.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
-    ImGui::TextDisabled("Base score: %s", group_thousands(sc.chart_base_score).c_str());
+    // The view job sets the reading with the record, so a shown record has it.
+    ImGui::TextDisabled("%s", app::stage_tour_base_score_line(app.viewed.record->best_path(),
+                                                              *app.viewed.reading)
+                                  .c_str());
     ImGui::Spacing();
 
     const std::vector<ColumnSpec> specs = {figure_column_spec("Stars"),

@@ -87,6 +87,15 @@ int Song::sp_phrase_count() const {
     return n;
 }
 
+// ---- Song::fill_count -----------------------------------------------------
+
+int Song::fill_count() const {
+    int n = 0;
+    for (const SongTimestamp& ts : sequence)
+        if (ts.has_activation()) ++n;
+    return n;
+}
+
 std::optional<size_t> Song::first_chord_off_game() const {
     for (size_t i = 0; i < sequence.size(); ++i)
         if (&sequence[i].chord.game_rules() != game_rules) return i;

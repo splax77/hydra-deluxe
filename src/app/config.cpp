@@ -401,8 +401,12 @@ Difficulty Settings::difficulty() const {
 // difficulty has its own 2x kicks; the box decides whether they are read.
 bool Settings::effective_bass2x() const { return view_bass2x; }
 
+// These words are stored with every result (chartmode_key), so a new spelling
+// would no longer find the results already in the store.
+const char* drums_name(bool prodrums) { return prodrums ? "Pro Drums" : "Drums"; }
+
 std::string chartmode_key(const ChartReading& reading) {
-    std::string prodrums = reading.prodrums ? "Pro Drums" : "Drums";
+    const std::string prodrums = drums_name(reading.prodrums);
     // These words are stored with every result, so a new spelling would no
     // longer find the results already in the store.
     std::string bass = reading.bass2x ? "2x Bass" : "1x Bass";

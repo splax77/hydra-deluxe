@@ -172,6 +172,11 @@ const PathOverrides& path_overrides();
 // none.
 std::string chartmode_key(const ChartReading& reading);
 
+// The instrument a reading plays, in the words chartmode_key stores and the
+// Stage Tour Stars tab prints: "Pro Drums" with Pro Drums on, "Drums" with it
+// off. The one place both are spelled.
+const char* drums_name(bool prodrums);
+
 // The settings the Analysis settings panel shows, in the panel's order.
 // kAnalysisFields says which Settings fields make up each one.
 enum class AnalysisSetting {
