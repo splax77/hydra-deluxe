@@ -35,6 +35,10 @@ std::string unlisted_song_sentence(std::string_view song_id) {
     return "The game lists no song with the id \"" + std::string(song_id) + "\".";
 }
 
+KindedError unlisted_song_error(std::string_view song_id) {
+    return KindedError(ErrorKind::AlreadyPlain, unlisted_song_sentence(song_id));
+}
+
 const ScanItem* find_listed_song(const std::vector<ScanItem>& entries, std::string_view song_id) {
     const auto it = std::find_if(entries.begin(), entries.end(),
                                  [&](const ScanItem& e) { return e.md5 == song_id; });

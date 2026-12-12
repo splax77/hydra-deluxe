@@ -185,12 +185,21 @@ TEST_CASE("pb stagetour: a batch run over the install stores the record the Path
 TEST_CASE("pb stagetour: a song the game does not list is refused by its id, and the open chart stays") {
     const std::string folder = testtemp::temp_dir("pb_stagetour_unlisted");
     stinstall::write_install(folder, snare_song_file(), package_with_songs);
+    const StageTourPlace install = test_install(folder);
+    const hydra::app::Settings settings = scratch_settings();
     PbState s;
-    s.open_stage_tour_with(test_install(folder), "song_b", scratch_settings());
-    testwait::poll_until_idle(s, "the Path Builder's Stage Tour open to finish");
-    CHECK(s.chart() == nullptr);
-    // The window shows the sentence and its details line together
-    // (pb_window.cpp's warning_line); the id is in one of them.
-    REQUIRE_FALSE(s.error().empty());
-    CHECK((s.error() + s.error_detail()).find("song_b") != std::string::npos);
+    s.open_stage_tour_with(install, "song_a", settings);
+    testwait::poll_until_idle(s, "the Path Builder's open of the listed song to finish");
+    REQUIRE(s.error().empty());
+    REQUIRE(s.chart() != nullptr);
+
+    s.open_stage_tour_with(install, "song_b", settings);
+    testwait::poll_until_idle(s, "the Path Builder's open of the unlisted song to finish");
+    // The listed song stays open.
+    REQUIRE(s.chart() != nullptr);
+    CHECK(s.chart()->entry.md5 == "song_a");
+    // The window's message (pb_window.cpp's warning_line) is the refusal's own
+    // sentence naming the id, and no details line repeats it.
+    CHECK(s.error() == app::unlisted_song_sentence("song_b"));
+    CHECK(s.error_detail().empty());
 }
