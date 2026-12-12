@@ -18,6 +18,7 @@
 #include "core/model.h"   // kNormalSpeedPercent
 #include "core/winstr.h"  // read_file_text, parent_folder
 #include "parse/song.h"   // kAllDifficulties
+#include "scoped_game_mode.h"
 #include "scratch_paths.h"
 #include "temp_util.h"
 
@@ -29,18 +30,6 @@ using hydra::app::GameMode;
 using hydra::app::Settings;
 
 namespace {
-
-// Opens `mode` for one test and puts the earlier mode back when the scope
-// ends, even when a REQUIRE throws.
-struct ScopedGameMode {
-    GameMode previous;
-    explicit ScopedGameMode(GameMode mode) : previous(hydra::app::game_mode()) {
-        hydra::app::set_game_mode(mode);
-    }
-    ~ScopedGameMode() { hydra::app::set_game_mode(previous); }
-    ScopedGameMode(const ScopedGameMode&) = delete;
-    ScopedGameMode& operator=(const ScopedGameMode&) = delete;
-};
 
 // Clone Hero's scratch files (ScratchPaths) plus Stage Tour's own, deleted
 // before and after.

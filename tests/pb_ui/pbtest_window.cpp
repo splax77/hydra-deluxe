@@ -621,7 +621,7 @@ void test_file_open_error(ImGuiTestContext* ctx) {
 // `file` and tries another song: the open is refused with `sentence` and
 // `detail`, and Burnout and the path stay.
 void check_open_song_stays(ImGuiTestContext* ctx, Harness& h, const std::string& file,
-                           const std::string& bad_text, const char* sentence,
+                           const std::string& bad_text, const std::string& sentence,
                            const std::string& detail) {
     // The player's one window goes on the earliest fill the scene draws
     // Offered, the engine's own pick for this chart.

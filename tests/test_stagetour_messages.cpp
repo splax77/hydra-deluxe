@@ -8,22 +8,11 @@
 #include "app/config.h"         // GameMode, set_game_mode, database_file_name
 #include "app/user_messages.h"  // plain_error
 #include "core/error_kind.h"
+#include "scoped_game_mode.h"
 
 using hydra::app::GameMode;
 
 namespace {
-
-// Opens `mode` for one test and puts the earlier mode back when the scope
-// ends, even when a REQUIRE throws.
-struct ScopedGameMode {
-    GameMode previous;
-    explicit ScopedGameMode(GameMode mode) : previous(hydra::app::game_mode()) {
-        hydra::app::set_game_mode(mode);
-    }
-    ~ScopedGameMode() { hydra::app::set_game_mode(previous); }
-    ScopedGameMode(const ScopedGameMode&) = delete;
-    ScopedGameMode& operator=(const ScopedGameMode&) = delete;
-};
 
 // What the user reads for a database failure of `kind`, in the mode open now.
 std::string shown_for(hydra::ErrorKind kind) {

@@ -12,6 +12,7 @@
 #include "app/config.h"  // open_store, results_game, GameMode
 #include "core/rules.h"  // default_stamp
 #include "db_file_util.h"  // scalar_on_file
+#include "scoped_game_mode.h"
 #include "store/record_store.h"
 #include "store/stored_versions.h"  // kResultsStamp, kStageTourResultsStamp, ResultsGame
 #include "store_fixtures.h"  // fixture, at4
@@ -109,10 +110,8 @@ TEST_CASE("stage tour: a store opened with no game named holds Clone Hero's resu
 }
 
 TEST_CASE("stage tour: the app's store opener takes the game from the open mode") {
-    struct Restore {
-        app::GameMode previous = app::game_mode();
-        ~Restore() { app::set_game_mode(previous); }
-    } restore;
+    // Keeps the mode open now and puts it back after the loop changes it.
+    const ScopedGameMode restore(app::game_mode());
     for (app::GameMode mode : {app::GameMode::CloneHero, app::GameMode::StageTour}) {
         app::set_game_mode(mode);
         const ResultsGame game = app::results_game();

@@ -350,7 +350,8 @@ target_compile_options(hydra_image PRIVATE /W1 /EHsc /utf-8)
 # ---- hydra_platform: Windows and file plumbing, and nothing of the game ---
 # Long paths, file sizes and UTF-8 (core/winstr), the error kinds its throws
 # carry (core/error_kind.h), the string helpers (core/strutil), the
-# unknown-option line (core/unknown_option.h), starting a program
+# unknown-option line (core/unknown_option.h), the byte helpers a binary
+# reader calls (core/bounds.h, core/little_endian.h), starting a program
 # (app/launch_program) and a database's side files (store/side_files). The files live under src/platform,
 # in subfolders named for the library that calls them most, so an include
 # line names them as "core/winstr.h" and the like, beside the engine's own
@@ -367,6 +368,8 @@ add_library(hydra_platform STATIC
     src/platform/store/side_files.cpp
     src/platform/core/registry.cpp
     src/platform/core/md5.cpp
+    src/platform/core/bounds.h
+    src/platform/core/little_endian.h
 )
 target_include_directories(hydra_platform PUBLIC src/platform)
 # shell32: winstr.cpp splits every entry point's Unicode command line with
@@ -407,8 +410,6 @@ add_library(hydra_core STATIC
     src/core/app_version.cpp
     src/core/app_version.h
     src/core/backend_value.h
-    src/core/bounds.h
-    src/core/little_endian.h
     src/core/sqout_chord.h
     src/core/version.h
 )
