@@ -57,6 +57,12 @@ enum class GameMode { CloneHero, StageTour };
 // The game's rules a mode analyzes under (core/game_rules.h).
 const GameRules& game_rules(GameMode mode);
 
+// The difficulties a mode's settings offer, in the order the Analysis
+// settings panel lists them: kAllDifficulties for Clone Hero,
+// kStageTourDifficulties for Stage Tour (parse/song.h). The mode's settings
+// file takes only these names.
+const std::vector<Difficulty>& offered_difficulties(GameMode mode);
+
 // The open mode: Clone Hero until set_game_mode says otherwise. Nothing here
 // saves it; the app keeps which mode it opens in. Every function in this
 // file that takes no mode and reads a mode's file or limits reads this one,
@@ -193,6 +199,12 @@ struct Settings {
     std::vector<std::string> chartfolders;
     bool is_rescan = false;
 
+    // The Stage Tour install folder the user chose. Empty means Steam's own
+    // install. Only Stage Tour's settings file holds it (the key table in
+    // config.cpp says so). It is not an analysis setting: no result is keyed
+    // by it.
+    std::string stage_tour_folder;
+
     std::string view_difficulty = "Expert";
     bool view_prodrums = true;
     bool view_bass2x = true;
@@ -300,11 +312,14 @@ struct Settings {
     // loads the defaults. A line the file can't hold throws
     // SettingsFileError naming the file, the key and the value (D270 call 4);
     // a retired key (kRetiredSettingsKeys) is skipped. `mode` is the game
-    // whose limits the numbers are held to (clamp); with no mode, the open
-    // mode's.
+    // whose file it is: its limits hold the numbers (clamp), its difficulties
+    // (offered_difficulties) are the ones the file takes, and a key that
+    // belongs to the other game's file is refused or left out as unknown.
+    // With no mode, the open mode's.
     static Settings load_file(const std::string& path);
     static Settings load_file(const std::string& path, GameMode mode);
     bool save_file(const std::string& path) const;
+    bool save_file(const std::string& path, GameMode mode) const;
 
     // A number setting pulled into its allowed range: the one the key table
     // in config.cpp keeps, which its box reads too. A value outside the range
@@ -324,9 +339,10 @@ struct Settings {
     // preview_volume key in config.cpp. The one percent-to-gain rule.
     static float volume_gain(int percent);
 
-    // view_difficulty as the parsers' enum. The name matches in any case
-    // ("hard" reads as Hard). An unrecognized string, which only a caller
-    // setting the field can leave (load_file refuses one), reads as Expert.
+    // view_difficulty as the parsers' enum, among the open mode's
+    // offered_difficulties. The name matches in any case ("hard" reads as
+    // Hard). An unrecognized string, which only a caller setting the field
+    // can leave (load_file refuses one), reads as Expert.
     // chartmode_key() names the difficulty through here, so a junk word never
     // reaches a key.
     Difficulty difficulty() const;

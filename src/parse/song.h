@@ -44,6 +44,14 @@ const char* difficulty_name(Difficulty difficulty);
 inline constexpr Difficulty kAllDifficulties[] = {Difficulty::Expert, Difficulty::Hard,
                                                   Difficulty::Medium, Difficulty::Easy};
 
+// Stage Tour's difficulties, hardest first like kAllDifficulties: Clone
+// Hero's four with Expert+ above them and Beginner below
+// (docs/stage-tour/README.md, section 2). app::offered_difficulties says which
+// list a game's settings offer.
+inline constexpr Difficulty kStageTourDifficulties[] = {
+    Difficulty::ExpertPlus, Difficulty::Expert, Difficulty::Hard,
+    Difficulty::Medium,     Difficulty::Easy,   Difficulty::Beginner};
+
 // How a chart file spells one difficulty's drums. One row per difficulty, held
 // in one table in song.cpp; every parser rule that depends on the difficulty
 // reads its row instead of keeping its own copy of Expert's values.
@@ -80,8 +88,11 @@ bool is_midi_marker_pitch(int pitch);
 
 // The difficulty whose name matches `name` in any case ("hard", "HARD" and
 // "Hard" all give Hard). nullopt for anything else. The settings INI and
-// hydra_replay's --difficulty both read names through this.
+// hydra_replay's --difficulty both read names through this. The form with no
+// list looks among kAllDifficulties; the other looks among `among` only.
 std::optional<Difficulty> difficulty_from_name(std::string_view name);
+std::optional<Difficulty> difficulty_from_name(std::string_view name,
+                                               const std::vector<Difficulty>& among);
 
 // "No Hard Pro Drums notes in this chart." The one wording for a chart that
 // lacks the requested difficulty, used by analysis and the Preview loader.
