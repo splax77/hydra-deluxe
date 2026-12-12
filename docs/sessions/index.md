@@ -1,6 +1,6 @@
 # Session index
 
-18 sessions are kept locally and have no line here.
+19 sessions are kept locally and have no line here.
 
 - 2026-08-09 62055a3c Freeze error diagnosis (2026-08-09) | batch-running, library, path, report-table, performance, tests | Ended with the freeze fixed, the library analyzed to 18,022 records, and a sortable path report with a score column. The conversation shows no commit, so the changes sit in the working tree.
 - 2026-08-10 571ec5d5 Hydra uncapped starpower version (2026-08-10) | sp-cap, path, performance, batch-running | Ended at 12:42 UTC with all six big charts finishing uncapped, the slowest in 98.8 seconds.
@@ -674,7 +674,10 @@
 - 2026-12-06 2ceb2847 Release 3.5.1 (2026-12-06) | release, installer, review, memory | Hydra Deluxe 3.5.1 was published as the latest GitHub release, with its tag on main's tip.
 - 2026-12-09 6ffe6366 Clone Hero guitar vs drum hit window (2026-12-09) | clone-hero, timing-step, squeeze, docs | The session ended after the exact-math answer, with the guitar findings and the page 03 corrections committed on main and not pushed.
 - 2026-12-09 3154dc23 Dynamic drum hit window graphs (2026-12-09) | clone-hero, timing-step | The session ended after both graphs were drawn in chat, with no files edited and nothing committed.
-- 2026-12-11 0a8e0b16 Chaotropic entry in songs folder (2026-12-11) | library, scan, library-row, chart | The session ended with the fix merged into main as 82b4bd75f, after the whole test suite passed.
+- 2026-12-11 0a8e0b16 Chaotropic entry in songs folder (2026-12-11) | library, scan, library-row, chart | The session ended with the fix merged into main as 82b4bd75f, after the whole test suite passed. [stale]
+- 2026-12-11 279f1780 STAGE TOUR reverse engineering (2026-12-11) | analysis-settings, authored-fill, sp-phrase, hooks, docs, agents | Ended with the solo bonus and Judgements answers written into docs/stage-tour/README.md and committed on main, not pushed.
+- 2026-12-11 0a6e5b4f Match Clone Hero's drum fills and hit window rules (2026-12-11) | fill-rule, score-categories, planning, review, agents | Ended with the change merged into main (f13c64cf9) and main pushed to GitHub, with the whole unit suite passing on the final build.
+- 2026-12-12 f41912df Stage tour interface and analysis (2026-12-12) | planning, preview, fill-rule, agents | Ended with a handoff for the build, written and committed on branch handoff/stage-tour-build (commit 33bff7e33043233744c4d6ebcefdf2ee7954a446). The build has not started.
 
 ## Proposed tags
 
