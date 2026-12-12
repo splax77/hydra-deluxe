@@ -811,7 +811,8 @@ public:
     void save_report_export(const app::xlsx::Sheet& sheet, const std::string& file,
                             ExportNote& note);
 
-    // The confirm's "Also re-analyze charts that already have a result" box.
+    // The confirm's "Also re-analyze ... that already have a result" box
+    // (render_batch_confirm, ui/library_dialogs.cpp).
     bool batch_redo = false;
 
     // True while the "Analyze library" confirm shows. open_batch_confirm()

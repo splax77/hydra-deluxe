@@ -226,10 +226,16 @@ void test_report_buttons(ImGuiTestContext* ctx) {
     ctx->ItemClick(label.c_str());
     ctx->Yield(2);
     ctx->SetRef("//Analyze library");
-    ctx->ItemCheck("Also re-analyze charts that already have a result##redo");
+    // The box is found by its id after ###, the same in every game. Its words
+    // name songs by the open game's word (GameRules::songs_word); the check
+    // fails if the box draws some other word.
+    ctx->ItemCheck("###redo");
     IM_CHECK(h.app->batch_redo);
     ctx->Yield(2);
-    IM_CHECK(visible_text(h).find("Also re-analyze") != std::string::npos);
+    const std::string redo_words = std::string("Also re-analyze ") +
+                                   hydra::app::game_rules(h.app->game_mode()).songs_word +
+                                   " that already have a result";
+    IM_CHECK(visible_text(h).find(redo_words) != std::string::npos);
     IM_CHECK(visible_text(h).find("re-analyzing 1 that already has a result") != std::string::npos);
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
@@ -356,8 +362,8 @@ void test_batch_confirm(ImGuiTestContext* ctx) {
     }
     ctx->SetRef("//Analyze library");
     // Nothing has a result yet, so there is nothing to re-analyze.
-    IM_CHECK((ctx->ItemInfo("Also re-analyze charts that already have a result##redo").ItemFlags &
-              ImGuiItemFlags_Disabled) != 0);
+    // The re-analyze box, by its id after ###, the same in every game.
+    IM_CHECK((ctx->ItemInfo("###redo").ItemFlags & ImGuiItemFlags_Disabled) != 0);
 
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
