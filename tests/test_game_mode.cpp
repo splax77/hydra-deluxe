@@ -72,8 +72,6 @@ private:
     }
 };
 
-std::string file_bytes(const std::string& path) { return hydra::read_file_text(path); }
-
 std::string file_name(const std::string& path) {
     return std::filesystem::u8path(path).filename().u8string();
 }
@@ -110,7 +108,7 @@ TEST_CASE("game mode: saving Stage Tour's settings leaves Clone Hero's file as i
     Settings ch;
     ch.speed_percent = kCloneHeroRules.max_speed_percent;  // a speed Stage Tour can't hold
     REQUIRE(ch.save());  // the open mode is Clone Hero
-    const std::string ch_before = file_bytes(files.ch.ini);
+    const std::string ch_before = hydra::read_file_text(files.ch.ini);
     REQUIRE(!ch_before.empty());
 
     {
@@ -124,7 +122,7 @@ TEST_CASE("game mode: saving Stage Tour's settings leaves Clone Hero's file as i
         CHECK(Settings::load().speed_percent == kStageTourRules.max_speed_percent);
     }
 
-    CHECK(file_bytes(files.ch.ini) == ch_before);
+    CHECK(hydra::read_file_text(files.ch.ini) == ch_before);
     CHECK(Settings::load().speed_percent == kCloneHeroRules.max_speed_percent);
 }
 
@@ -137,7 +135,7 @@ TEST_CASE("game mode: saving Clone Hero's settings leaves Stage Tour's file as i
         Settings stage;
         stage.speed_percent = kStageTourRules.min_speed_percent;
         REQUIRE(stage.save());
-        st_before = file_bytes(files.st_ini);
+        st_before = hydra::read_file_text(files.st_ini);
         REQUIRE(!st_before.empty());
     }
 
@@ -145,7 +143,7 @@ TEST_CASE("game mode: saving Clone Hero's settings leaves Stage Tour's file as i
     ch.speed_percent = kCloneHeroRules.min_speed_percent;
     REQUIRE(ch.save());
 
-    CHECK(file_bytes(files.st_ini) == st_before);
+    CHECK(hydra::read_file_text(files.st_ini) == st_before);
     const ScopedGameMode st(GameMode::StageTour);
     CHECK(Settings::load().speed_percent == kStageTourRules.min_speed_percent);
 }
