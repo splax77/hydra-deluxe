@@ -121,7 +121,7 @@ void render_game_folder_window(AppState& app) {
                     stagetour::read_package_index_file(stagetour::install_files(install.folder).package);
                 package_songs = counted(static_cast<int64_t>(index.songs.size()), "song", "songs");
             } catch (const std::exception& e) {
-                package_songs = e.what();
+                package_songs = app::plain_error_line(e);
             }
         }
         const std::string found_by = "Steam's library list (app " + std::string(stagetour::kStageTourAppId) + ")";

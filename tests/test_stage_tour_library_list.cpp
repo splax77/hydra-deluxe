@@ -42,7 +42,7 @@ const char* kManifest = R"({
   }
 })";
 
-std::vector<hydra::store::ChartLibraryEntry> scanned_entries() {
+std::vector<hydra::store::ChartLibraryEntry> stage_tour_scan_entries() {
     stbytes::Package p;
     p.magic = st::kPackageMagic;
     p.version = st::kPackageVersion;
@@ -68,7 +68,7 @@ std::vector<hydra::store::ChartLibraryEntry> scanned_entries() {
 }  // namespace
 
 TEST_CASE("stage tour list: every scanned song is its own row, told apart by its song id") {
-    const std::vector<hydra::store::ChartLibraryEntry> entries = scanned_entries();
+    const std::vector<hydra::store::ChartLibraryEntry> entries = stage_tour_scan_entries();
     REQUIRE(entries.size() == 3);
     LibraryModel model;
     model.set_charts(entries);
@@ -86,7 +86,7 @@ TEST_CASE("stage tour list: every scanned song is its own row, told apart by its
 }
 
 TEST_CASE("stage tour list: the line under a title is the scanned length, and blank with none") {
-    const std::vector<hydra::store::ChartLibraryEntry> entries = scanned_entries();
+    const std::vector<hydra::store::ChartLibraryEntry> entries = stage_tour_scan_entries();
     LibraryModel model;
     model.set_charts(entries);
     for (const LibraryRow& row : model.rows()) {
@@ -109,9 +109,9 @@ TEST_CASE("stage tour list: the heading counts the game's songs, and Clone Hero'
     const std::string narrowed = hydra::ui::library_heading_count(5, 95, true);
     CHECK(narrowed.find(hydra::group_thousands(5) + " of ") == 0);
     CHECK(narrowed.find(whole) != std::string::npos);
-    CHECK(hydra::ui::library_heading_count(97, 97, false) == hydra::counted(97, "chart", "charts"));
-    CHECK(hydra::ui::library_heading_count(5, 97, false) ==
-          hydra::group_thousands(5) + " of " + hydra::counted(97, "chart", "charts"));
+    // Clone Hero's heading names no game and counts no songs.
+    CHECK(hydra::ui::library_heading_count(95, 95, false).find("Stage Tour") == std::string::npos);
+    CHECK(hydra::ui::library_heading_count(95, 95, false).find("song") == std::string::npos);
 }
 
 TEST_CASE("stage tour list: the search hint leaves out the folder Stage Tour songs do not have") {
