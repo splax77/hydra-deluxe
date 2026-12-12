@@ -30,7 +30,7 @@
 #include "core/rules.h"
 #include "core/winstr.h"
 #include "parse/chart_reading.h"
-#include "parse/song.h"  // kNotesOnlyFills
+#include "parse/song.h"
 #include "parse/stagetour_chart.h"
 #include "stagetour/decryptor.h"
 #include "stagetour/install.h"

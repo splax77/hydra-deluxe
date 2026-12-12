@@ -89,6 +89,11 @@
           "file": "src/core/timing.cpp",
           "line_text": "double MsIndex::bpm_at(int64_t ticks) const { return bpm_[span_at(ticks)]; }",
           "why": "MsIndex::bpm_at, which SongTiming::tempo_at calls: the tempo span through last_at_or_before"
+        },
+        {
+          "file": "src/parse/stagetour_chart.cpp",
+          "line_text": "auto it = std::upper_bound(tempos_.begin(), tempos_.end(), us,",
+          "why": "ChartTiming::tick_of: the game's own microsecond-to-tick conversion over its load-time tempo list, asked before the song has any timing"
         }
       ],
       "note": "A binary search over tempo marks for the BPM in force. SongTiming::tempo_at answers it with the same span rule as the milliseconds (a tick on a change reads the new tempo)."
