@@ -695,7 +695,7 @@ TEST_CASE("settings_key: equal settings share a key, and every field moves it") 
     // gets its own binding name and its own moved() line below.
     [[maybe_unused]] const auto& [field_depth_mode, field_depth_value, field_ms_filter,
                                   field_safe_paths, field_sp_cap, field_legacy_fills,
-                                  field_early_fill_window_ms, field_rules, field_allzero_pass] = plain;
+                                  field_early_fill_window_ms, field_rules] = plain;
 
     // One field moved off the default must move the key.
     const auto moved = [&](const char* field, SearchSettings s) {
@@ -726,9 +726,6 @@ TEST_CASE("settings_key: equal settings share a key, and every field moves it") 
     s = plain;
     s.rules.max_tied_paths += 1;
     moved("rules", s);
-    s = plain;
-    s.allzero_pass = !plain.allzero_pass;
-    moved("allzero_pass", s);
 }
 
 // analyze_chart builds the graph for Clone Hero's 4 bars only as tall as the
