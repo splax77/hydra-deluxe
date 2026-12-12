@@ -20,13 +20,13 @@
 #include <vector>
 
 #include "chart_text.h"           // testchart, the .chart text writer
+#include "load_util.h"            // load_songbytes_chart with the tests' fill rule
 #include "app/config.h"          // Settings
 #include "app/display_format.h"  // kFactSeparator
 #include "app/path_view.h"
 #include "core/game_rules.h"     // kStageTourRules
 #include "core/model.h"          // kNoteBasePoints, group_thousands
 #include "core/note_window.h"    // ChordTimes
-#include "parse/song.h"          // load_songbytes_chart
 #include "parse/stagetour_chart.h"
 #include "search/graph.h"        // fill_rule_for
 #include "search/pather.h"       // analyze_chart

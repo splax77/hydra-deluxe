@@ -113,6 +113,19 @@ struct StageTourApp {
         CHECK(hydra::ui::read_library(*app.store, app.settings, model).empty());
         return model;
     }
+
+    // The library's one song's whole entry, as the scan wrote it to the store.
+    // A library row keeps only part of it (ui::LibraryChart); a click or a
+    // batch reads the rest from the store (AppState::select, library_matches).
+    hydra::store::ChartLibraryEntry stored_entry() {
+        const hydra::ui::LibraryModel model = library();
+        REQUIRE(model.rows().size() == 1);
+        const std::vector<hydra::store::ChartLibraryEntry> entries =
+            app.store->list_chart_library(0, -1);  // -1 = no limit
+        REQUIRE(entries.size() == 1);
+        CHECK(entries[0].md5 == model.rows()[0].entry.md5);
+        return entries[0];
+    }
 };
 
 }  // namespace
@@ -123,7 +136,7 @@ TEST_CASE("app stage tour: Scan library lists the songs the install's manifest l
     const hydra::ui::LibraryModel model = t.library();
     REQUIRE(model.rows().size() == 1);
     CHECK(model.rows()[0].entry.md5 == "song_a");
-    CHECK(model.rows()[0].entry.title == "Snare Song");
+    CHECK(model.rows()[0].title == "Snare Song");
 }
 
 TEST_CASE("app stage tour: the app's analysis stores the record the batch owner makes for the song") {
@@ -143,7 +156,7 @@ TEST_CASE("app stage tour: the app's analysis stores the record the batch owner 
     st::SongSource source(t.folder, st::SongSource::Decrypt::PassThrough);
     std::mutex lock;
     const hydra::app::BatchRun run = t.app.settings.batch_run();
-    const hydra::app::ScanItem item = t.library().rows()[0].entry;
+    const hydra::app::ScanItem item = t.stored_entry();
     const hydra::app::AnalysisResult expected =
         hydra::app::stage_tour_item_analyzer(source, lock)(item, run.settings, {});
 
@@ -160,7 +173,7 @@ TEST_CASE("app stage tour: a click on a Stage Tour row opens its details, and th
     t.app.preview = std::make_unique<hydra::ui::PreviewController>(nullptr, nullptr);
     t.app.search_stage_tour_install_again();
     t.scan();
-    const hydra::store::ChartLibraryEntry entry = t.library().rows()[0].entry;
+    const hydra::store::ChartLibraryEntry entry = t.stored_entry();
     CHECK(entry.notespath.empty());
 
     t.app.select(entry, hydra::ui::SelectionSource::Elsewhere);

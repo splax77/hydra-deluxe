@@ -23,6 +23,7 @@
 #include "app/library_query.h"  // search_tips, SearchTip
 #include "app/path_view.h"      // power_short
 #include "app/stagetour_library.h"  // scan_stage_tour_package, library_listed_line
+#include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test
 #include "core/model.h"         // has_early_fill, is_clone_hero_cap
 #include "core/winstr.h"        // join_folder, same_folder
 #include "scoped_game_mode.h"
