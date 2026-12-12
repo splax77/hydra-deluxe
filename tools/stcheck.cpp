@@ -10,7 +10,10 @@
 // With --flams, the tool also counts, over every song and difficulty read
 // with Pro Drums on, the notes in the chords the chart reader marks as flams
 // (stagetour::StageTourChart::flam_chords), and prints one line per lane,
-// named as the screen names a note (note_label in core/model.h).
+// named as the screen names a note (note_label in core/model.h). It prints
+// the counts twice: once for the songs the game lists, as Hydra's Stage Tour
+// library reads them from the manifest (app::stage_tour_library_entries), and
+// once for every other song in the package.
 //
 // With --decode, each song's audio is also decoded through the game's own
 // fmodstudio.dll (stagetour/fmod_decoder.h), and the tool prints, for each
@@ -36,9 +39,11 @@
 #include <exception>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "app/stagetour_library.h"
 #include "core/model.h"
 #include "core/rules.h"
 #include "core/winstr.h"
@@ -108,6 +113,22 @@ void count_flam_notes(const st::StageTourChart& chart, LaneCounts& counts) {
             add_one(counts, hydra::note_label(note, true));
 }
 
+// The flam counts for one group of songs: how many songs are in it, how many
+// of those have a flam on some difficulty, and the notes in flam chords per
+// lane.
+struct FlamTally {
+    size_t songs = 0;
+    size_t songs_with_flam = 0;
+    LaneCounts notes = every_lane();
+};
+
+void say_flam_tally(const FlamTally& t, const std::string& group) {
+    say("songs with a flam on some difficulty, " + group + ": " + std::to_string(t.songs_with_flam) + " of " +
+        std::to_string(t.songs));
+    say("notes in flam chords, every difficulty, Pro Drums on, per lane, " + group + ":");
+    for (const auto& [lane, count] : t.notes) say(lane + ": " + std::to_string(count));
+}
+
 int run(const std::vector<std::string>& args) {
     bool decode = false, flams = false, options_ok = args.size() >= 3 && args[1] == "--scratch";
     for (size_t k = 3; options_ok && k < args.size(); ++k) {
@@ -119,8 +140,7 @@ int run(const std::vector<std::string>& args) {
         say("usage: hydra_stcheck --scratch <empty folder> [--decode] [--flams]");
         return 2;
     }
-    LaneCounts flam_counts = every_lane();
-    size_t flam_songs = 0;
+    FlamTally flams_listed, flams_unlisted;
     const std::string scratch = args[2];
     if (!hydra::is_directory_utf8(scratch)) {
         say("The scratch folder " + scratch + " does not exist.");
@@ -165,8 +185,24 @@ int run(const std::vector<std::string>& args) {
         st::DllDecryptor decryptor(dll, package);
         std::unique_ptr<st::FmodDecoder> fmod;
         if (decode) fmod = std::make_unique<st::FmodDecoder>(files.fmod_dll);
+        // The ids of the songs the game lists: each library entry's id is its
+        // song's package id (ChartLibraryEntry::md5).
+        std::unordered_set<std::string> listed_ids;
+        if (flams) {
+            const st::KeyAsset* manifest_key = st::find_key_asset(assets, index.manifest_key_asset_md5);
+            if (manifest_key == nullptr) {
+                say("None of the game's key assets decrypts the song package's manifest, so the flam counts "
+                    "cannot be split into listed songs and the rest.");
+                return 2;
+            }
+            for (const hydra::store::ChartLibraryEntry& e :
+                 hydra::app::stage_tour_library_entries(decryptor.manifest(index, *manifest_key), index))
+                listed_ids.insert(e.md5);
+        }
         for (size_t i = 0; i < index.songs.size(); ++i) {
             const st::PackageSong& song = index.songs[i];
+            FlamTally& tally = listed_ids.count(song.id) ? flams_listed : flams_unlisted;
+            ++tally.songs;
             std::string line = song.id;
             try {
                 const auto t0 = std::chrono::steady_clock::now();
@@ -189,14 +225,14 @@ int run(const std::vector<std::string>& args) {
                                                                                      hydra::kNotesOnlyFills);
                             // Pro Drums on keeps each cymbal apart from its pad.
                             if (flams && pro) {
-                                count_flam_notes(read, flam_counts);
+                                count_flam_notes(read, tally.notes);
                                 has_flam = has_flam || !read.flam_chords.empty();
                             }
                         } catch (const std::exception& e) {
                             if (parsed.rfind("parsed", 0) == 0) parsed = std::string("not parsed: ") + e.what();
                         }
                     }
-                if (has_flam) ++flam_songs;
+                if (has_flam) ++tally.songs_with_flam;
                 line += "; " + parsed;
                 if (parsed.rfind("parsed", 0) == 0) ++charts_parsed;
             } catch (const std::exception& e) {
@@ -259,9 +295,8 @@ int run(const std::vector<std::string>& args) {
             std::to_string(n));
     }
     if (flams) {
-        say("songs with a flam on some difficulty: " + std::to_string(flam_songs) + " of " + std::to_string(n));
-        say("notes in flam chords, every difficulty, Pro Drums on, per lane:");
-        for (const auto& [lane, count] : flam_counts) say(lane + ": " + std::to_string(count));
+        say_flam_tally(flams_listed, "songs the game lists");
+        say_flam_tally(flams_unlisted, "songs the game does not list");
     }
     say("files left in the scratch folder: " + std::to_string(left.size()));
     const bool decoded_ok = !decode || songs_decoded == n;
