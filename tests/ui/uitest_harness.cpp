@@ -205,7 +205,10 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     if (h.app && h.app->preview) h.app->preview->close();
     h.app.reset();
 
-    hydra::audio::set_headless(true);
+    // The real window (Hydra.exe attached) keeps the real sound device, so an
+    // agent driving it hears what the user would. Headless, no sound card is
+    // touched (audio/device.h, set_headless).
+    hydra::audio::set_headless(!h.attached);
     // The real window (Hydra.exe attached) keeps the app's own fetcher, so
     // the dmleaderboards picker talks to the real server and shows its real
     // errors. Headless, the GUI tests have no network: a fake server's reply
