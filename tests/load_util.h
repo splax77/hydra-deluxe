@@ -77,6 +77,13 @@ inline std::vector<std::string> chord_codes(const std::vector<SongTimestamp>& se
 }
 inline std::vector<std::string> chord_codes(const Song& song) { return chord_codes(song.sequence); }
 
+// Each chord's tick, in song order.
+inline std::vector<int64_t> chord_ticks(const Song& song) {
+    std::vector<int64_t> out;
+    for (const SongTimestamp& ts : song.sequence) out.push_back(ts.timecode.ticks());
+    return out;
+}
+
 }  // namespace hydra
 
 #endif  // HYDRA_TESTS_LOAD_UTIL_H

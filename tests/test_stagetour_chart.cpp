@@ -37,12 +37,6 @@ stagetour::StageTourChart read(const stchart::Chart& c, Difficulty d, bool pro =
     return stagetour::read_stagetour_chart(stchart::song_file(c), reading, core::default_rules(), kTestFillRule);
 }
 
-std::vector<int64_t> ticks(const Song& song) {
-    std::vector<int64_t> out;
-    for (const SongTimestamp& ts : song.sequence) out.push_back(ts.timecode.ticks());
-    return out;
-}
-
 std::string read_refusal(const stchart::Chart& c) {
     try {
         read(c, Difficulty::Expert);
@@ -137,7 +131,7 @@ TEST_CASE("Stage Tour chart: Beginner reads the Easy notes") {
 
     const Song easy = read(c, Difficulty::Easy).song;
     REQUIRE(easy.sequence.size() == 2);
-    CHECK(ticks(read(c, Difficulty::Beginner).song) == ticks(easy));
+    CHECK(chord_ticks(read(c, Difficulty::Beginner).song) == chord_ticks(easy));
 }
 
 TEST_CASE("Stage Tour chart: a flam is one note that keeps a flam mark") {
@@ -169,7 +163,7 @@ TEST_CASE("Stage Tour chart: the tempo map is built from the sync track's ticks,
     CHECK(song.bpm_changes.at(0) == doctest::Approx(60'000'000.0 / 512'000));
     CHECK(song.bpm_changes.at(1024) == doctest::Approx(60'000'000.0 / 256'000));
     CHECK(song.timesig_changes.at(2048) == std::pair<int, int>{3, 8});
-    CHECK(ticks(song) == std::vector<int64_t>{2, 4, 6, 1024 + 256});
+    CHECK(chord_ticks(song) == std::vector<int64_t>{2, 4, 6, 1024 + 256});
 }
 
 TEST_CASE("Stage Tour chart: the rounding sends an exact half to the even whole number, both signs") {
