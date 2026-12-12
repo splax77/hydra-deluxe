@@ -93,7 +93,7 @@ enum class DifficultyList {
 // Where the library's songs come from. The library table, its heading and
 // search hint (ui/library_table.cpp, ui/library_model.cpp) and the search
 // tips (app/library_query.cpp) read it.
-enum class SongSource {
+enum class LibraryKind {
     UserFolders,  // chart folders the user points Hydra at, each its own song
     GameInstall,  // the game's own install, with no song folders
 };
@@ -198,14 +198,14 @@ struct GameRules {
     // rules group in ui/settings_bar.cpp is the owner.
     // Rests on: today's screen; nothing is taken away.
     bool speed_range_note;
-    // Where the library's songs come from (SongSource).
+    // Where the library's songs come from (LibraryKind).
     // Rests on: game fact, section 2, "Where everything is": every song lives
     // in one package, with no song folders.
-    SongSource song_source;
+    LibraryKind song_source;
     // The word for one song in the scan and batch texts, which pass it to
     // counted(...) (ui/library_dialogs.cpp, ui/app_state.cpp).
-    // Rests on: the user's words in session 14c20574, which give the words to
-    // the session, and the library's own heading, which already counts Stage
+    // Rests on: the user's choice "Stage Tour words" (session 14c20574), and
+    // the library's own heading, which already counts Stage
     // Tour's songs as songs (ui/library_model.cpp).
     const char* song_word;
     // The word for several songs, read by the same texts as song_word.
