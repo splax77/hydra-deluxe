@@ -45,6 +45,7 @@
 #include "song_digest.h"  // loading_chart_count, the load the digest counts with
 #include "app/preview_view.h"  // build_preview_scene, the Preview's score box
 #include "passed_fill_charts.h"
+#include "stage_tour_songs.h"
 #include "store/record_store.h"
 
 using namespace hydra;
@@ -161,6 +162,74 @@ TEST_CASE("replay reproduces the engine's score for every corpus path") {
         INFO("first mismatch: " << run.first_diff);
         CHECK(run.mismatches == 0);
     }
+}
+
+// The same check over the Stage Tour test songs (tests/stage_tour_songs.h),
+// whose song and chords both carry Stage Tour's rules. What it can catch is
+// only what the replay reads of a game: each note's price, which
+// chord_score_table works out under the chord's own game. That covers the
+// cymbal bonus, what a ghost or accent pays, and a pad and its cymbal priced
+// as two notes. The replay reads no other Stage Tour rule (the hit window,
+// where a fill lands, where fills come from, the fill deadline, the stars),
+// so a change to one of those cannot fail this test.
+TEST_CASE("replay reproduces the engine's score for every path of the Stage Tour test songs") {
+    namespace st = test::stage_tour;
+    const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
+    const FillDeadlineRule rule = fill_rule_for(cfg.legacy_fills);
+    int compared_with_clone_hero = 0;
+    for (const st::NamedPlan& named : st::stage_tour_test_plans()) {
+        CAPTURE(named.name);
+        const Song song = st::stage_tour_song(named.plan);
+        const HydraRecord rec = analyze_chart(song, cfg);
+        const std::vector<const Path*> all = rec.all_paths();
+        REQUIRE_FALSE(all.empty());
+        int activating = 0;
+        for (const Path* p : all) {
+            CAPTURE(p->pathstring());
+            if (!p->all_activations().empty()) ++activating;
+            const PathReplay pr = replay_stored_path(song, *p, cfg.rules, {}, rule);
+            CHECK(pr.faithful());
+            CHECK(pr.result.final.chart_base_score() == p->chart_base_score());
+        }
+        // A song the engine never activated on would leave every window
+        // unchecked.
+        CHECK(activating > 0);
+
+        // The same notes under Clone Hero's rules give another base score, so
+        // a replay that priced them as Clone Hero does would fail the base
+        // check above. A song holding a pad and its cymbal on one colour has
+        // no Clone Hero twin: Clone Hero's table refuses the second note
+        // (Chord::add_note), so it cannot be priced that way at all.
+        std::optional<Song> clone_hero;
+        try {
+            clone_hero.emplace(st::song_of(kCloneHeroRules, named.plan));
+        } catch (const ChartFileError&) {
+            MESSAGE(named.name << ": Clone Hero's rules refuse these notes");
+            continue;
+        }
+        ++compared_with_clone_hero;
+        CHECK(replay_path(*clone_hero, {}, cfg.rules).final.chart_base_score() !=
+              rec.best_path().chart_base_score());
+    }
+    // At least one song was priced both ways, or the guard above checked
+    // nothing.
+    CHECK(compared_with_clone_hero > 0);
+}
+
+// The Stage Tour test songs carry Stage Tour's rules on the song and on every
+// chord. chords_carry_song_game tells such a song from one named Stage Tour
+// whose chords carry Clone Hero's rules, which red_chords_at builds.
+TEST_CASE("Stage Tour test songs: the song and its chords carry Stage Tour's rules") {
+    namespace st = test::stage_tour;
+    for (const st::NamedPlan& named : st::stage_tour_test_plans()) {
+        CAPTURE(named.name);
+        const Song song = st::stage_tour_song(named.plan);
+        CHECK(song.game_rules == &kStageTourRules);
+        CHECK(st::chords_carry_song_game(song));
+    }
+    CHECK_FALSE(st::chords_carry_song_game(
+        st::red_chords_at({0}, kNormalSpeedPercent, kStageTourRules)));
+    CHECK(st::chords_carry_song_game(st::red_chords_at({0}, kNormalSpeedPercent, kCloneHeroRules)));
 }
 
 // The combo the game's counter shows once a chord is hit. The Preview's score

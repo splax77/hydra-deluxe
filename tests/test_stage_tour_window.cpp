@@ -15,22 +15,13 @@
 #include "core/model.h"
 #include "core/note_window.h"
 #include "core/song.h"
-#include "record_fixtures.h"  // test::build_fixture_song
+#include "stage_tour_songs.h"  // red_chords_at
 
 using namespace hydra;
 
 namespace {
 
-// A chart at 120 BPM, 192 ticks a beat, with one Red chord on each tick of
-// `ticks`, timed at song speed `speed_percent` (test::build_fixture_song) and
-// read under `game`.
-Song red_chords_at(const std::vector<int64_t>& ticks, int speed_percent, const GameRules& game) {
-    std::vector<test::FixtureNote> notes;
-    for (int64_t tick : ticks) notes.push_back({tick});
-    Song song = test::build_fixture_song(192, 120.0, notes, speed_percent);
-    song.game_rules = &game;
-    return song;
-}
+using test::stage_tour::red_chords_at;
 
 // The song speed ratio a song timed at `speed_percent` runs at, from the
 // speed's owner (SongTiming::speed_ratio).
