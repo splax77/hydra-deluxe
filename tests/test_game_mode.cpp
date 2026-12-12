@@ -186,8 +186,8 @@ TEST_CASE("game mode: the database sentences name the open mode's file") {
         const hydra::KindedError e(kind, "Access is denied.");
         INFO("kind ", static_cast<int>(kind));
         const std::string in_ch = hydra::app::plain_error(e);
-        CHECK(in_ch.find("using " + ch_name) != std::string::npos ||
-              in_ch.find("(" + ch_name + ")") != std::string::npos);
+        CHECK((in_ch.find("using " + ch_name) != std::string::npos ||
+               in_ch.find("(" + ch_name + ")") != std::string::npos));
         const ScopedGameMode st(GameMode::StageTour);
         const std::string in_st = hydra::app::plain_error(e);
         CHECK(in_st.find(st_name) != std::string::npos);
