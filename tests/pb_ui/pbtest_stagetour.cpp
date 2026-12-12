@@ -3,7 +3,7 @@
 // PbApp::open_command_line as the builder's main() reads it. The song comes
 // from an install the test writes into its scratch folder (stagetour_install.h),
 // found through the Stage Tour settings' chosen folder and read undecrypted
-// (pathbuilder::set_stage_tour_decrypt_for_test). Nothing here comes from the
+// (app::set_stage_tour_decrypt_for_test). Nothing here comes from the
 // game. The expected score is the main app's own analysis of the same song:
 // app::stage_tour_item_analyzer, which its batch and its click both run.
 
@@ -26,11 +26,11 @@
 #include "app/config.h"             // Settings, GameMode
 #include "app/launch.h"             // path_builder_args, read_path_builder_args
 #include "app/stagetour_library.h"  // scan_stage_tour_package
-#include "app/stagetour_song.h"     // require_stage_tour_install, find_listed_song, stage_tour_item_analyzer
+#include "app/stagetour_song.h"     // set_stage_tour_decrypt_for_test, require_stage_tour_install, find_listed_song, stage_tour_item_analyzer
 #include "core/game_rules.h"        // kStageTourRules
 #include "core/model.h"             // group_thousands
 #include "core/winstr.h"            // join_folder
-#include "pathbuilder/pb_state.h"   // OpenChart, set_stage_tour_decrypt_for_test
+#include "pathbuilder/pb_state.h"   // OpenChart
 #include "stagetour/install.h"      // InstallSearch
 #include "stagetour/package.h"      // kPackageMagic, kPackageVersion
 #include "stagetour/song_file.h"    // install_files, SongSource
@@ -45,36 +45,19 @@ namespace st = hydra::stagetour;
 // The one song of the test's install, by its id.
 constexpr const char* kSongId = "snare_song";
 
-// A package whose manifest lists kSongId, and which holds that song with
-// `song_file` as its chart blob and its audio blob. Everything is stored
-// plain for the pass-through decryptor and names `key_md5` as its key.
-std::vector<uint8_t> package_listing_song(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
-    stbytes::Package p;
-    p.magic = st::kPackageMagic;
-    p.version = st::kPackageVersion;
-    p.manifest_key_asset_md5 = key_md5;
-    p.manifest_salt = stbytes::bytes16(0x20);
-    const std::string manifest =
-        std::string(R"({"Songs": {")") + kSongId + R"(": {"Song": {"Name": "Snare Song"}}}})";
-    p.manifest.assign(manifest.begin(), manifest.end());
-    const int32_t length = static_cast<int32_t>(song_file.size());
-    p.songs.push_back({kSongId, key_md5, {stbytes::bytes16(0x40), 0, length}, {stbytes::bytes16(0x50), 0, length}});
-    // A blob's position does not change the index's size, so the blobs go
-    // right after the index this writes.
-    const int64_t at = static_cast<int64_t>(stbytes::package_bytes(p).size());
-    p.songs[0].chart.position = p.songs[0].audio.position = at;
-    std::vector<uint8_t> out = stbytes::package_bytes(p);
-    out.insert(out.end(), song_file.begin(), song_file.end());
-    return out;
-}
-
 // The install at `folder`: the song files stinstall::write_install writes,
+// around a package whose manifest lists kSongId and which holds that song,
 // and empty files for the rest of what the install search asks for
 // (st::install_files' two DLLs and the game's GameAssembly.dll). The search
 // only asks that they are there, and the pass-through decryptor never loads
 // a DLL.
 void write_test_install(const std::string& folder) {
-    stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song);
+    const std::string manifest =
+        std::string(R"({"Songs": {")") + kSongId + R"(": {"Song": {"Name": "Snare Song"}}}})";
+    stinstall::write_install(folder, stinstall::snare_song_file(),
+                             [&](const std::vector<uint8_t>& song, const stbytes::Bytes16& key) {
+                                 return stinstall::package_with_manifest(manifest, {kSongId}, song, key);
+                             });
     const st::InstallFiles files = st::install_files(folder);
     for (const std::string& file : {files.decryptor_dll, files.fmod_dll, hydra::join_folder(folder, "GameAssembly.dll")})
         stinstall::write_in_new_folder(file, {});
@@ -128,7 +111,7 @@ void test_stage_tour_command_line(ImGuiTestContext* ctx) {
     }
     IM_CHECK_RETV(expected.has_value(), );
 
-    hydra::pathbuilder::set_stage_tour_decrypt_for_test(st::SongSource::Decrypt::PassThrough);
+    hydra::app::set_stage_tour_decrypt_for_test(st::SongSource::Decrypt::PassThrough);
     const std::vector<std::string> line = app::path_builder_args({app::GameMode::StageTour, kSongId});
     h.app->open_command_line(app::read_path_builder_args(line));
     IM_CHECK_RETV(wait_idle(ctx), );

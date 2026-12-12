@@ -45,7 +45,8 @@ inline Harness& harness(ImGuiTestContext* ctx) {
 
 // A fresh builder on the GUI tests' settings (tests/scratch_settings.h),
 // opening h.chart_arg when it is set. Stage Tour songs are decrypted through
-// the install's own DLL again (pathbuilder::set_stage_tour_decrypt_for_test).
+// the install's own DLL again (app::set_stage_tour_decrypt_for_test), and the
+// open game is Clone Hero.
 void reset_app(Harness& h);
 
 // Waits until the builder has nothing running (PbApp::busy), at most

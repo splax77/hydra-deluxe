@@ -11,6 +11,16 @@
 
 namespace hydra::app {
 
+namespace {
+
+stagetour::SongSource::Decrypt g_stage_tour_decrypt = stagetour::SongSource::Decrypt::Dll;
+
+}  // namespace
+
+void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt) { g_stage_tour_decrypt = decrypt; }
+
+stagetour::SongSource::Decrypt stage_tour_decrypt() { return g_stage_tour_decrypt; }
+
 stagetour::InstallSearch find_stage_tour_install(const Settings& settings) {
     return stagetour::find_user_install(settings.stage_tour_folder);
 }

@@ -21,7 +21,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
-#include "app/stagetour_song.h"  // stage_tour_item_analyzer
+#include "app/stagetour_song.h"  // stage_tour_item_analyzer, set_stage_tour_decrypt_for_test
 #include "core/winstr.h"         // join_folder, os_path
 #include "pb_open_util.h"        // scratch_settings
 #include "pathbuilder/pb_state.h"
@@ -58,23 +58,9 @@ struct CloneHeroAfter {
 const char* const kManifest =
     R"({"Songs": {"song_a": {"Song": {"Name": "Snare Song", "Artist": "Test Band", "SongLength": 30}}}})";
 
-// A package holding the manifest and the song "song_a", whose chart and
-// audio blobs are `song_file`, stored plain for the pass-through decryptor.
+// A package holding the manifest and the song "song_a".
 std::vector<uint8_t> package_with_manifest(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
-    stbytes::Package p;
-    p.magic = st::kPackageMagic;
-    p.version = st::kPackageVersion;
-    p.manifest_key_asset_md5 = key_md5;
-    p.manifest_salt = stbytes::bytes16(0x20);
-    const std::string manifest = kManifest;
-    p.manifest.assign(manifest.begin(), manifest.end());
-    const int32_t length = static_cast<int32_t>(song_file.size());
-    p.songs.push_back({"song_a", key_md5, {stbytes::bytes16(0x40), 0, length}, {stbytes::bytes16(0x50), 0, length}});
-    const int64_t at = static_cast<int64_t>(stbytes::package_bytes(p).size());
-    for (stbytes::Song& s : p.songs) s.chart.position = s.audio.position = at;
-    std::vector<uint8_t> out = stbytes::package_bytes(p);
-    out.insert(out.end(), song_file.begin(), song_file.end());
-    return out;
+    return stinstall::package_with_manifest(kManifest, {"song_a"}, song_file, key_md5);
 }
 
 // An app in Stage Tour mode whose chosen folder is an install the test wrote,
@@ -98,7 +84,7 @@ struct StageTourApp {
           }),
           folder(hydra::join_folder(root, "Stage Tour Copy")),
           steam_seam(hydra::ui::set_steam_folder_for_test, hydra::join_folder(root, "No Steam")),
-          decrypt_seam(hydra::ui::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough) {
+          decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough) {
         stfolder::write_placeholder_install(folder);  // outside any Steam library
         stinstall::write_install(folder, stinstall::snare_song_file(), package_with_manifest);
         app.wait_store_open();
