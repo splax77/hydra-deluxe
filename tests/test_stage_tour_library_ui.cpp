@@ -149,14 +149,14 @@ TEST_CASE("stage tour library: the cap row, the settings summary and the cap's n
         const detail::BatchSettingsSummary d = detail::batch_settings_summary(app::Settings{});
         INFO(d.sp_cap_name << ": " << d.sp_cap);
         CHECK(d.sp_cap_name == name);
-        CHECK(d.sp_cap.rfind(app::bars_text(game_cap), 0) == 0);
+        CHECK(d.sp_cap.rfind(std::to_string(game_cap) + " bars", 0) == 0);
         CHECK(has(d.sp_cap, rule));
         CHECK_FALSE(has(d.sp_cap, other_game));
         // Any other cap is a what-if in either game, and names no game's rule.
         app::Settings what_if;
         what_if.sp_cap = game_cap + 1;
         const detail::BatchSettingsSummary w = detail::batch_settings_summary(what_if);
-        CHECK(w.sp_cap.rfind(app::bars_text(what_if.sp_cap), 0) == 0);
+        CHECK(w.sp_cap.rfind(std::to_string(what_if.sp_cap) + " bars", 0) == 0);
         CHECK(has(w.sp_cap, "what-if"));
         CHECK_FALSE(has(w.sp_cap, "rule"));
         // The settings summary names a changed cap by the same name.
