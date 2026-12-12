@@ -55,14 +55,14 @@ struct MadeUpSong {
 };
 constexpr MadeUpSong kSongs[] = {{"song_a", "Snare Song"}, {"song_b", "Second Snare Song"}};
 
-// Text as the bytes a file holds. The shared fixtures' text writer
-// (audiochart::write_text_file) asserts through doctest, which the GUI test
-// runner does not link, so this stays.
-std::vector<uint8_t> bytes_of(const std::string& text) { return {text.begin(), text.end()}; }
+// Text as the bytes a file holds; the shared text writer
+// (audiochart::write_text_file) asserts through doctest, which this runner
+// does not link.
+using testtemp::bytes_of;
 
 // The package for stinstall::write_install: the shared builder, with a
 // manifest that lists every song of kSongs.
-std::vector<uint8_t> package_with_songs(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
+std::vector<uint8_t> package_listing_made_up_songs(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
     std::string manifest = R"({"Songs": {)";
     std::vector<std::string> ids;
     for (const MadeUpSong& song : kSongs) {
@@ -95,7 +95,7 @@ std::string write_steam_with_install(const std::string& root) {
                                    bytes_of("\"AppState\"\n{\n\t\"appid\"\t\t\"" + app_id + "\"\n\t\"installdir\"\t\t\"" +
                                             install_dir + "\"\n\t\"buildid\"\t\t\"1\"\n}\n"));
     const std::string install = hydra::join_folder(hydra::join_folder(apps, "common"), install_dir);
-    stinstall::write_install(install, stinstall::snare_song_file(), package_with_songs);
+    stinstall::write_install(install, stinstall::snare_song_file(), package_listing_made_up_songs);
     const st::InstallFiles files = st::install_files(install);
     for (const std::string& dll : {files.decryptor_dll, files.fmod_dll})
         stinstall::write_in_new_folder(dll, bytes_of("placeholder"));
