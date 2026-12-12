@@ -28,6 +28,10 @@ struct Harness : uitest::Engine {
     std::string chart_arg;
     // The scratch hydra_settings.ini the builder reads.
     std::string ini_path;
+    // The scratch Stage Tour settings file the builder reads when it opens a
+    // Stage Tour song (app::ini_path for GameMode::StageTour). reset_app
+    // leaves it alone: a test that opens Stage Tour writes it first.
+    std::string stage_tour_ini_path;
 
     bool init();
     void stop() override;
@@ -40,7 +44,8 @@ inline Harness& harness(ImGuiTestContext* ctx) {
 }
 
 // A fresh builder on the GUI tests' settings (tests/scratch_settings.h),
-// opening h.chart_arg when it is set.
+// opening h.chart_arg when it is set. Stage Tour songs are decrypted through
+// the install's own DLL again (pathbuilder::set_stage_tour_decrypt_for_test).
 void reset_app(Harness& h);
 
 // Waits until the builder has nothing running (PbApp::busy), at most
@@ -105,6 +110,8 @@ void register_coach_tests(Harness& h);
 void register_build_tests(Harness& h);
 // Copy, paste and the path files' tests (pbtest_files.cpp).
 void register_file_tests(Harness& h);
+// A Stage Tour song opened from the command line (pbtest_stagetour.cpp).
+void register_stagetour_tests(Harness& h);
 
 }  // namespace pbtest
 

@@ -84,6 +84,12 @@ std::unique_ptr<OpenChart> load_stage_tour_song(const ui::StageTourPlace& instal
                                                 const app::Settings& settings,
                                                 const std::atomic<bool>* cancel = nullptr);
 
+// Test seam: how PbState::open_stage_tour decrypts the install's songs, read
+// when the open starts. A test that wrote its own install sets PassThrough,
+// because its files hold plain bytes; Dll, the install's own
+// AssetLoading.dll, puts the user's back. Only tests set it.
+void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt);
+
 // The window's title line for an open chart, as the mockup's title line
 // reads (docs/superpowers/specs/2026-10-30-path-builder-mockup/mockup_template.html (removed; git show 6804353f:docs/superpowers/specs/2026-10-30-path-builder-mockup/mockup_template.html)):
 // the song's name, a dash and its artist, each as

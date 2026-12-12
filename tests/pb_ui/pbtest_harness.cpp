@@ -16,6 +16,7 @@
 #include "app/config.h"
 #include "app/preview_view.h"  // build_time_box
 #include "audio/device.h"
+#include "pathbuilder/pb_state.h"  // set_stage_tour_decrypt_for_test
 #include "ui/preview_controller.h"
 #include "ui/preview_timeline.h"  // timeline_fill_id
 
@@ -50,9 +51,14 @@ bool Harness::init() {
     opts.resource_dir = HYDRA_RESOURCE_DIR;
     if (!Engine::init(opts)) return false;
     ini_path = temp_dir + "\\hydra_settings.ini";
+    stage_tour_ini_path =
+        temp_dir + "\\" + std::string(hydra::app::settings_file_name(hydra::app::GameMode::StageTour));
     hydra::app::PathOverrides po;
     po.ini_path = ini_path;
     po.db_path = temp_dir + "\\hydra.db";
+    po.stagetour_ini_path = stage_tour_ini_path;
+    po.stagetour_db_path =
+        temp_dir + "\\" + std::string(hydra::app::database_file_name(hydra::app::GameMode::StageTour));
     po.rules_path = temp_dir + "\\hydra_rules.ini";
     po.asset_dir = HYDRA_ASSET_DIR;
     hydra::app::set_path_overrides(po);
@@ -99,7 +105,9 @@ void reset_app(Harness& h) {
                             ignored);
 
     hydra::audio::set_headless(true);
-    if (!scratch_settings().save_file(h.ini_path)) {
+    hydra::pathbuilder::set_stage_tour_decrypt_for_test(hydra::stagetour::SongSource::Decrypt::Dll);
+    // Clone Hero's file, whichever game an earlier test's open left open.
+    if (!scratch_settings().save_file(h.ini_path, hydra::app::GameMode::CloneHero)) {
         std::fprintf(stderr, "hydra_pathbuilder_uitest: could not write \"%s\"\n",
                      h.ini_path.c_str());
         std::exit(1);
