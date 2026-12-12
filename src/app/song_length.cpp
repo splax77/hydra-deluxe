@@ -28,7 +28,22 @@ bool end_event_counts(const Song& song) {
     return *song.end_event_tick >= last_note_end + beat;
 }
 
+namespace {
+
+// Stage Tour's end (song_length_ms, in the header).
+std::optional<double> stage_tour_song_length_ms(const store::ChartTimingMeta& meta, const Song& song) {
+    const std::optional<double> audio_ms = stated_length_ms(meta.length_ms);
+    if (!audio_ms) return std::nullopt;
+    const double length = chart_ms_of_audio_ms(*audio_ms + kStageTourEndDelayMs, kStageTourAudioOffsetMs,
+                                               song.timing().speed_ratio());
+    if (!has_song_length(length)) return std::nullopt;
+    return length;
+}
+
+}  // namespace
+
 std::optional<double> song_length_ms(const store::ChartTimingMeta& meta, const Song& song) {
+    if (song.game_rules == &kStageTourRules) return stage_tour_song_length_ms(meta, song);
     const auto chart_ms = [&](int64_t tick) { return song.timecode(tick).ms(); };
     const std::optional<double> last_note =
         song.last_note_end_tick ? std::optional<double>(chart_ms(*song.last_note_end_tick))
