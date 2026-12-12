@@ -1,6 +1,7 @@
 #include "stagetour/package.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -100,15 +101,16 @@ private:
 // A package mark as text: its four bytes as letters when each one is a
 // printable ASCII character, otherwise as hex.
 std::string mark_text(uint32_t mark) {
+    std::vector<uint8_t> bytes;
+    core::append_le_u32(bytes, mark);  // the mark's bytes in file order
     std::string letters;
-    for (int i = 0; i < 4; ++i) {
-        const char c = static_cast<char>((mark >> (8 * i)) & 0xFF);
-        if (c < 0x20 || c > 0x7E) {
+    for (const uint8_t b : bytes) {
+        if (!std::isprint(b)) {
             char hex[16];
             std::snprintf(hex, sizeof(hex), "0x%08X", mark);
             return hex;
         }
-        letters += c;
+        letters += static_cast<char>(b);
     }
     return "\"" + letters + "\"";
 }

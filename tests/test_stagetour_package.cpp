@@ -43,7 +43,7 @@ stbytes::Package two_song_package() {
 
 // The message read_package_index throws for `bytes`, or empty when it throws
 // nothing.
-std::string refusal(const std::vector<uint8_t>& bytes) {
+std::string package_refusal(const std::vector<uint8_t>& bytes) {
     try {
         st::read_package_index(hydra::memory_byte_source(bytes));
     } catch (const std::runtime_error& e) {
@@ -91,7 +91,7 @@ TEST_CASE("stagetour package: the index gives back each song's id, key asset, sa
 TEST_CASE("stagetour package: another version is refused with a message naming both versions") {
     stbytes::Package p = two_song_package();
     p.version = st::kPackageVersion + 1;
-    const std::string message = refusal(stbytes::package_bytes(p));
+    const std::string message = package_refusal(stbytes::package_bytes(p));
     CHECK(message.find(std::to_string(p.version)) != std::string::npos);
     CHECK(message.find(std::to_string(st::kPackageVersion)) != std::string::npos);
 }
@@ -100,7 +100,7 @@ TEST_CASE("stagetour package: another magic is refused with a message naming bot
     stbytes::Package p = two_song_package();
     p.magic = st::kPackageMagic + 1;
     p.version = st::kPackageVersion - 1;
-    const std::string message = refusal(stbytes::package_bytes(p));
+    const std::string message = package_refusal(stbytes::package_bytes(p));
     REQUIRE_FALSE(message.empty());
     CHECK(message.find(std::to_string(p.version)) != std::string::npos);
     CHECK(message.find(std::to_string(st::kPackageVersion)) != std::string::npos);
@@ -109,13 +109,13 @@ TEST_CASE("stagetour package: another magic is refused with a message naming bot
 TEST_CASE("stagetour package: the right magic and version alone are not refused") {
     // The two refusals above come from the header, not from the rest of the
     // package: the same package with the game's magic and version reads.
-    CHECK(refusal(stbytes::package_bytes(two_song_package())).empty());
+    CHECK(package_refusal(stbytes::package_bytes(two_song_package())).empty());
 }
 
 TEST_CASE("stagetour package: a package that ends inside its index is refused") {
     std::vector<uint8_t> bytes = stbytes::package_bytes(two_song_package());
     bytes.resize(bytes.size() - 3);  // cuts the last song's audio length short
-    CHECK_FALSE(refusal(bytes).empty());
+    CHECK_FALSE(package_refusal(bytes).empty());
 }
 
 TEST_CASE("stagetour key assets: the names are the folder's entries, sorted, each once") {
