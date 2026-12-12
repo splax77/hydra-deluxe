@@ -64,8 +64,8 @@ inline constexpr StampRule<std::string_view, 1> kResultsStamp{"3.5.2+passedfill"
 // Hero's results bumps kResultsStamp alone, and the reverse. Changes that
 // ship in the same release share one bump. The stamp is only compared as a
 // whole string, never parsed.
-inline constexpr StampRule<std::string_view, 1> kStageTourResultsStamp{"3.5.2+stagetourstars",
-                                                                       {"3.5.2+stagetourstars"}};
+inline constexpr StampRule<std::string_view, 1> kStageTourResultsStamp{"3.5.2+stagetouravgmult",
+                                                                       {"3.5.2+stagetouravgmult"}};
 
 // Which game's results a database holds, and so which of the two results
 // stamps above its rows are written with and read against.

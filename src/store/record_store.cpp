@@ -626,10 +626,11 @@ void RecordStore::in_transaction(F work) {
 
 namespace {
 
-// One path's own facts as a path row, at `rank`. Whether the path is optimal
+// One path's own facts as a path row, at `rank`, under `game`, the song's
+// own game, which the analysis carries. Whether the path is optimal
 // is the analysis's answer, so record_of sets it. The one place a path's
 // facts are read off it.
-PathRow path_row_of(const Path& path, int rank) {
+PathRow path_row_of(const Path& path, int rank, const GameRules& game) {
     PathRow row;
     row.rank = rank;
     row.path = path.pathstring();
@@ -649,7 +650,7 @@ PathRow path_row_of(const Path& path, int rank) {
     // The engine's own figure, sign included; shown_timing turns it into what
     // a screen shows.
     row.hardest_ms = engine_hardest_ms(path);
-    row.avgmult = path.avg_mult();
+    row.avgmult = path.avg_mult(game);
     return row;
 }
 
@@ -671,7 +672,7 @@ RecordRow record_of(std::string song_id, const HydraRecord& analysis) {
     r.notecount = paths.front()->notecount;
     const size_t kept = std::min(paths.size(), static_cast<size_t>(kPathsPerRecord));
     for (size_t i = 0; i < kept; ++i) {
-        PathRow row = path_row_of(*paths[i], static_cast<int>(i + 1));
+        PathRow row = path_row_of(*paths[i], static_cast<int>(i + 1), *analysis.game_rules);
         row.optimal = analysis.is_optimal(*paths[i]);
         r.paths.push_back(std::move(row));
     }

@@ -1119,11 +1119,18 @@ struct Path {
     // base_score_total sums, plus base_unpaid.
     int64_t chart_base_score() const;
 
-    // Average multiplier: the score without solo bonuses divided by the base
-    // score (every note at 1x). 0.0 for a path with no base score, instead
-    // of dividing by zero.
-    double avg_mult() const;
+    // Average multiplier under `game`: average_multiplier_score divided by
+    // the base score (every note at 1x). 0.0 for a path with no base score,
+    // instead of dividing by zero. A caller that knows the song's game passes
+    // it; Clone Hero's table is the default, as for path_stars.
+    double avg_mult(const GameRules& game = kCloneHeroRules) const;
 };
+
+// The score `game`'s average multiplier divides by the base score: the whole
+// score where the game counts solo points in it
+// (GameRules::average_multiplier_counts_solo), the score without them
+// (score_without_solo) where it does not. This is the one place that asks.
+int64_t average_multiplier_score(const Path& path, const GameRules& game);
 
 // The engine's own hardest figure for a path, sign included: the largest of
 // every squeeze's difficulty() and every E0 fill's e_difficulty() over the
