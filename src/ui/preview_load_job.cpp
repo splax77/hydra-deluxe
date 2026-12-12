@@ -13,7 +13,7 @@
 #include "app/preview_source.h"
 #include "app/preview_view.h"
 #include "app/song_length.h"   // song_length_ms
-#include "audio/song_audio.h"  // map_song_stems, open_song_stems, mix_song_stems
+#include "audio/song_audio.h"  // map_labelled_stems, open_labelled_stems, mix_labelled_stems
 #include "core/model.h"
 #include "core/winstr.h"
 #include "render/track_state.h"
@@ -92,6 +92,27 @@ PreviewNotes finish_notes(const store::ChartLibraryEntry& entry, app::PreviewSon
     return notes;
 }
 
+// A Stage Tour song's tracks on their way to the stem opener: a rebuilt track
+// carries its Ogg file as owned bytes, and one that could not be rebuilt
+// carries no bytes and its reason, so audio::open_labelled_stems records it as
+// skipped, as it does a Clone Hero stem that will not map.
+std::vector<audio::MappedStem> mapped_tracks(std::vector<app::StageTourTrack> tracks) {
+    std::vector<audio::MappedStem> out;
+    out.reserve(tracks.size());
+    for (app::StageTourTrack& t : tracks) {
+        audio::MappedStem m;
+        m.label = std::move(t.label);
+        if (t.error.empty()) {
+            m.bytes.emplace();
+            m.bytes->owned = std::move(t.ogg);
+        } else {
+            m.error = std::move(t.error);
+        }
+        out.push_back(std::move(m));
+    }
+    return out;
+}
+
 }  // namespace
 
 PreviewNotes read_preview_notes(const store::ChartLibraryEntry& entry,
@@ -127,8 +148,7 @@ void PreviewLoadJob::start() {
     spawn([this] { run(); });
 }
 
-std::vector<std::unique_ptr<audio::StemReader>> PreviewLoadJob::open_audio(
-    app::SharedBytes container, const std::atomic<bool>& stop) {
+audio::OpenedStems PreviewLoadJob::open_audio(app::SharedBytes container, const std::atomic<bool>& stop) {
     auto keep_going = [this, &stop] { return !is_cancelled() && !stop.load(); };
     // Find the stems. A container's audio entries are copied out of the
     // container bytes here, checking for a cancel between entries.
@@ -136,31 +156,28 @@ std::vector<std::unique_ptr<audio::StemReader>> PreviewLoadJob::open_audio(
         app::resolve_preview_stems(in_.entry.notespath, container, keep_going);
     container.reset();  // this branch's hold on the container
     if (!keep_going()) throw JobCancelled{};
-    return open_stems(std::move(stems), keep_going);
-}
-
-std::vector<std::unique_ptr<audio::StemReader>> PreviewLoadJob::open_stems(
-    std::vector<app::PreviewAudioStem> stems, const app::KeepGoing& keep_going) {
     // Map every loose stem first, so the bar's byte total is the size of the
     // bytes the readers will walk (MappedFile::size), read once; a container
     // stem's size is its extracted bytes.
-    std::vector<std::optional<audio::StemBytes>> stem_bytes =
-        audio::map_song_stems(std::move(stems));
-    bytes_total_.store(audio::stems_total_bytes(stem_bytes));
+    return open_stems(audio::map_labelled_stems(std::move(stems)), keep_going);
+}
+
+audio::OpenedStems PreviewLoadJob::open_stems(std::vector<audio::MappedStem> stems,
+                                              const app::KeepGoing& keep_going) {
+    bytes_total_.store(audio::stems_total_bytes(stems));
 
     // The song's own opener, with the bar's byte counter as its progress.
-    std::vector<std::unique_ptr<audio::StemReader>> readers;
+    audio::OpenedStems opened;
     try {
-        readers = audio::open_song_stems(std::move(stem_bytes),
-                                         [this, &keep_going](uint64_t done, uint64_t) {
-                                             bytes_done_.store(done);
-                                             return keep_going();
-                                         });
+        opened = audio::open_labelled_stems(std::move(stems), [this, &keep_going](uint64_t done, uint64_t) {
+            bytes_done_.store(done);
+            return keep_going();
+        });
     } catch (const audio::OpenCancelled&) {
         throw JobCancelled{};
     }
     audio_done_.store(true);
-    return readers;
+    return opened;
 }
 
 void PreviewLoadJob::run() {
@@ -190,15 +207,16 @@ void PreviewLoadJob::run_stage_tour() {
                                                       in_.fills, in_.rules);
     reading_done_.store(true);
     throw_if_cancelled();
-    std::vector<app::PreviewAudioStem> stems =
-        app::resolve_stagetour_preview_stems(source, place.folder, in_.entry.md5);
+    // A sound bank that cannot be read leaves no tracks and its reason; the
+    // chart still previews, and the Preview names the failure.
+    app::StageTourPreviewAudio sound = app::resolve_stagetour_preview_stems(source, in_.entry.md5);
     const app::KeepGoing keep_going = [this] { return !is_cancelled(); };
     if (!keep_going()) throw JobCancelled{};
-    std::vector<std::unique_ptr<audio::StemReader>> readers = open_stems(std::move(stems), keep_going);
+    audio::OpenedStems opened = open_stems(mapped_tracks(std::move(sound.tracks)), keep_going);
     // A Stage Tour song has no chart file of its own to have changed. A new
     // game version marks its stored results Stale through the store's results
     // stamp instead (app::store_results).
-    land(std::move(notes), std::move(readers), false);
+    land(std::move(notes), std::move(opened), false, std::move(sound.error));
 }
 
 void PreviewLoadJob::run_chart_file() {
@@ -225,11 +243,11 @@ void PreviewLoadJob::run_chart_file() {
     // Branch (b) on its own thread. If this branch throws, `stop` tells it
     // to give up and the guard waits for it, so it never outlives the job.
     std::atomic<bool> stop{false};
-    std::future<std::vector<std::unique_ptr<audio::StemReader>>> audio_branch =
+    std::future<audio::OpenedStems> audio_branch =
         std::async(std::launch::async, [this, container, &stop] { return open_audio(container, stop); });
     struct JoinGuard {
         std::atomic<bool>& stop;
-        std::future<std::vector<std::unique_ptr<audio::StemReader>>>& f;
+        std::future<audio::OpenedStems>& f;
         ~JoinGuard() {
             stop.store(true);
             if (f.valid()) f.wait();
@@ -243,18 +261,21 @@ void PreviewLoadJob::run_chart_file() {
     throw_if_cancelled();
 
     // Both branches done. get() rethrows the audio branch's cancel.
-    std::vector<std::unique_ptr<audio::StemReader>> readers = audio_branch.get();
+    audio::OpenedStems opened = audio_branch.get();
     const bool chart_changed = changed_check.get();
-    land(std::move(notes), std::move(readers), chart_changed);
+    // A Clone Hero chart has no sound bank: a missing stem is a skipped one.
+    land(std::move(notes), std::move(opened), chart_changed, std::string());
 }
 
-void PreviewLoadJob::land(PreviewNotes notes, std::vector<std::unique_ptr<audio::StemReader>> readers,
-                          bool chart_changed) {
+void PreviewLoadJob::land(PreviewNotes notes, audio::OpenedStems opened, bool chart_changed,
+                          std::string song_audio_error) {
     throw_if_cancelled();
     app::PreviewSong& ps = notes.ps;
-    // The song's own mix step: what plays.
+    // The skipped stems leave with the result; the readers go to the mix.
+    std::vector<audio::SkippedStem> skipped = std::move(opened.skipped);
+    // The song's own mix step: what plays, with each stem's stopped-early flag.
     audio::SongMix song_mix =
-        audio::mix_song_stems(std::move(readers), ps.audio_offset_ms, ps.song.timing().speed_ratio());
+        audio::mix_labelled_stems(std::move(opened), ps.audio_offset_ms, ps.song.timing().speed_ratio());
 
     // A changed chart is drawn with no path and no ghost path, as an
     // unanalyzed one is (drawn_path).
@@ -269,6 +290,10 @@ void PreviewLoadJob::land(PreviewNotes notes, std::vector<std::unique_ptr<audio:
     result_ = Result{std::move(built.scene),   std::move(song_mix.mix),       song_mix.audio_offset_ms,
                      notes.song_length_ms,     std::move(ps.song),            std::move(built.track_state),
                      built.track_opts,         chart_changed,                 std::move(ps.flam_chords)};
+    result_->skipped_stems = std::move(skipped);
+    result_->stopped_stems = std::move(song_mix.stopped);
+    result_->stem_labels = std::move(song_mix.labels);
+    result_->song_audio_error = std::move(song_audio_error);
 }
 
 PreviewLoadJob::Result PreviewLoadJob::take_result() { return std::move(*result_); }

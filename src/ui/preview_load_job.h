@@ -20,6 +20,7 @@
 #include "app/preview_source.h"
 #include "app/preview_view.h"
 #include "app/time_left.h"
+#include "audio/song_audio.h"  // OpenedStems, SkippedStem, MappedStem
 #include "audio/stem_reader.h"
 #include "audio/stream_mix.h"
 #include "core/model.h"
@@ -130,14 +131,16 @@ struct PreviewJobInputs {
 // base as ViewJob. Two branches run at once:
 //   (a) parse the chart, build the PreviewScene, and build the highway
 //       timeline (render::TrackState) from it;
-//   (b) find every audio stem and open it (audio::open_song_stems). An
+//   (b) find every audio stem and open it (audio::open_labelled_stems). An
 //       open reads the compressed file's layout, not its audio, so even an
 //       8-hour stem opens in well under a second.
-// Once both are done the readers are mixed by audio::mix_song_stems into a
+// Once both are done the readers are mixed by audio::mix_labelled_stems into a
 // stream that plays them straight from the compressed bytes. The controller
 // pulls the finished
 // scene, timeline and mix, hands the timeline to the renderer and the mix to
-// an audio::Playhead. None of this runs on-frame.
+// an audio::Playhead. None of this runs on-frame. A stem that is skipped, or
+// that stops early while the mix plays, is kept in the result by its label,
+// so the Preview can name it.
 //
 // `ghost` (may be empty) is the second path drawn faintly beside `path`
 // (app::apply_preview_overlay's ghost_path). Every job below takes one the
@@ -147,7 +150,8 @@ struct PreviewJobInputs {
 // file: the job finds the install, opens a stagetour::SongSource on its
 // worker, reads the song file, then runs the notes and the audio
 // (app::resolve_stagetour_preview_stems) one after the other on that one
-// thread, so its decryptor is never used by two threads. It has no chart file
+// thread, so its decryptor is never used by two threads. Its tracks open
+// through the same opener as a Clone Hero chart's stems. It has no chart file
 // to have changed, so chart_changed stays false.
 class PreviewLoadJob : public ResultJobBase {
 public:
@@ -191,6 +195,17 @@ public:
         // scene's notes were marked from. The controller hands them to every
         // later base build. Empty for a Clone Hero chart.
         std::vector<size_t> flam_chords;
+        // The stems the song plays without (audio::OpenedStems::skipped), in
+        // the stems' order. A Stage Tour track that could not be rebuilt is
+        // one of them.
+        std::vector<audio::SkippedStem> skipped_stems;
+        // Which stems have stopped early while `audio` plays, and each flag's
+        // stem label (audio::SongMix::stopped and labels). Read on any thread.
+        std::shared_ptr<const audio::StemsStopped> stopped_stems;
+        std::vector<std::string> stem_labels;
+        // Why a Stage Tour song's sound bank gave no tracks at all
+        // (app::StageTourPreviewAudio::error). Empty otherwise.
+        std::string song_audio_error;
     };
 
     // Valid once finished() && ok(); moves the result out (call once).
@@ -231,16 +246,15 @@ private:
     void run_stage_tour();
     // Branch (b): find and open every stem. Throws JobCancelled when the job
     // is cancelled or `stop` is set (branch (a) failed).
-    std::vector<std::unique_ptr<audio::StemReader>> open_audio(app::SharedBytes container,
-                                                               const std::atomic<bool>& stop);
+    audio::OpenedStems open_audio(app::SharedBytes container, const std::atomic<bool>& stop);
     // Opens the stems found, counting their bytes for the loading bar. Throws
     // JobCancelled once `keep_going` says stop.
-    std::vector<std::unique_ptr<audio::StemReader>> open_stems(std::vector<app::PreviewAudioStem> stems,
-                                                               const app::KeepGoing& keep_going);
+    audio::OpenedStems open_stems(std::vector<audio::MappedStem> stems, const app::KeepGoing& keep_going);
     // Both halves done: mix the readers, build the scene and the highway for
-    // `notes`, and keep the result.
-    void land(PreviewNotes notes, std::vector<std::unique_ptr<audio::StemReader>> readers,
-              bool chart_changed);
+    // `notes`, and keep the result with the skipped stems and
+    // `song_audio_error` (Result's fields).
+    void land(PreviewNotes notes, audio::OpenedStems opened, bool chart_changed,
+              std::string song_audio_error);
 
     PreviewJobInputs in_;
     std::optional<Result> result_;

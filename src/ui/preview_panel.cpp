@@ -40,6 +40,13 @@ const std::string& jump_forward_label() {
     return s;
 }
 
+std::string track_line(const char* line, const std::string& label) {
+    std::string out = line;
+    const std::size_t at = out.find("%s");
+    if (at != std::string::npos) out.replace(at, 2, label);
+    return out;
+}
+
 namespace {
 
 constexpr double kJumpMs = kJumpSeconds * 1000.0;
@@ -442,10 +449,22 @@ void draw_preview_panel(PreviewController& controller, PreviewPanelState& state,
         if (ImGui::IsKeyPressed(ImGuiKey_RightBracket, false)) pc->jump_activation(+1);
     }
 
-    // Highway viewport: the remaining region, less the key bar under it.
+    // The song's sound failures, read once for this frame: the room made for
+    // them below and the lines drawn under the highway come from the same
+    // lists, so a frame never draws a line it did not make room for. The
+    // stopped-early list grows while the song plays (the audio thread sets
+    // it), so it is read here and nowhere else this frame.
+    const std::vector<hydra::audio::SkippedStem>& skipped = pc->skipped_stems();
+    const std::vector<std::string> stopped = pc->stopped_stem_labels();
+    const bool song_audio_failed = !pc->song_audio_error().empty();
+    const std::size_t sound_lines = skipped.size() + stopped.size() + (song_audio_failed ? 1 : 0);
+    const float sound_lines_h = static_cast<float>(sound_lines) * ImGui::GetTextLineHeightWithSpacing();
+
+    // Highway viewport: the remaining region, less the sound lines and the
+    // key bar under it.
     ImVec2 avail = ImGui::GetContentRegionAvail();
     int w = static_cast<int>(avail.x);
-    int h = static_cast<int>(avail.y - key_hints(avail.x, /*draw=*/false));
+    int h = static_cast<int>(avail.y - key_hints(avail.x, /*draw=*/false) - sound_lines_h);
     ID3D11ShaderResourceView* srv = pc->render(w, h);
     if (srv != nullptr && w > 0 && h > 0) {
         ImGui::Image((ImTextureID)(intptr_t)srv,
@@ -716,6 +735,23 @@ void draw_preview_panel(PreviewController& controller, PreviewPanelState& state,
             draw_text_box(dl, font, s_box, ImVec2(origin.x + solo_left, origin.y + tops.solo),
                           sz.inset, corner, ImDrawFlags_None, "##solo_box");
         }
+    }
+
+    // Under the highway, in the warning colour: each skipped track, then each
+    // track that stopped early, then the whole song's sound. The panel
+    // decides nothing here; it shows what the loader and the mixer recorded.
+    // A skipped track and the whole-song line carry their reason on hover, as
+    // the device line does. The mixer records no reason for a track that
+    // stopped early, so its line has none.
+    for (const hydra::audio::SkippedStem& s : skipped) {
+        ImGui::TextColored(kWarningColor, "%s", track_line(kTrackSkippedLine, s.label).c_str());
+        hint(s.error.c_str());
+    }
+    for (const std::string& label : stopped)
+        ImGui::TextColored(kWarningColor, "%s", track_line(kTrackStoppedLine, label).c_str());
+    if (song_audio_failed) {
+        ImGui::TextColored(kWarningColor, "%s", kSongAudioUnreadLine);
+        hint(pc->song_audio_error().c_str());
     }
 
     // The keys, under the highway.
