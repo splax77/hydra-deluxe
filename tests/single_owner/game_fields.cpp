@@ -207,7 +207,7 @@ void fail_each(const std::vector<std::string>& problems) {
     for (const std::string& p : problems) FAIL_CHECK(p);
 }
 
-const std::string& text_of(const std::vector<SourceText>& files, const std::string& rel) {
+const std::string& walked_file_text(const std::vector<SourceText>& files, const std::string& rel) {
     for (const SourceText& f : files)
         if (f.rel == rel) return f.text;
     FAIL("the source walk did not find " + rel);
@@ -216,7 +216,7 @@ const std::string& text_of(const std::vector<SourceText>& files, const std::stri
 }
 
 // Whether exactly one problem was found and it names `name`.
-bool names_only(const std::vector<std::string>& problems, const std::string& name) {
+bool one_problem_naming(const std::vector<std::string>& problems, const std::string& name) {
     return problems.size() == 1 && problems[0].find(name) != std::string::npos;
 }
 
@@ -230,14 +230,14 @@ TEST_CASE("single-owner: every game rules field is read, and every search switch
 
     const std::string rules_h = "src/core/game_rules.h";
     const std::string rules_cpp = "src/core/game_rules.cpp";
-    const std::string& rules_header = text_of(files, rules_h);
+    const std::string& rules_header = walked_file_text(files, rules_h);
     const std::vector<Field> rules = struct_fields(rules_header, "GameRules");
     REQUIRE_MESSAGE(!rules.empty(), "no field of struct GameRules was read from " + rules_h);
-    const std::vector<Field> search = struct_fields(text_of(files, "src/search/pather.h"), "SearchSettings");
+    const std::vector<Field> search = struct_fields(walked_file_text(files, "src/search/pather.h"), "SearchSettings");
     REQUIRE_MESSAGE(!search.empty(), "no field of struct SearchSettings was read from src/search/pather.h");
 
     fail_each(unread_fields("GameRules", rules, files, {rules_h, rules_cpp}));
-    fail_each(short_tables("GameRules", rules.size(), rules_header, text_of(files, rules_cpp)));
+    fail_each(short_tables("GameRules", rules.size(), rules_header, walked_file_text(files, rules_cpp)));
     fail_each(unset_fields("SearchSettings", search, files));
     fail_each(unsourced_fields("GameRules", rules, rules_header));
 }
@@ -258,12 +258,12 @@ TEST_CASE("single-owner: the never-set checks fail on made-up sources") {
         {"src/search/run.cpp", "bool run(const Switches& s) { return s.never_set == s.kept; }\n"},
     };
     const std::vector<Field> fields = struct_fields(switches, "Switches");
-    CHECK(names_only(unset_fields("Switches", fields, files), "never_set"));
+    CHECK(one_problem_naming(unset_fields("Switches", fields, files), "never_set"));
 
     // A switch assigned only in a file under tests/ or tools/ fails the same way.
     files.push_back({"tests/test_run.cpp", "void t(Switches& s) { s.never_set = false; }\n"});
     files.push_back({"tools/probe/probe.cpp", "void p(Switches* s) { s->never_set = false; }\n"});
-    CHECK(names_only(unset_fields("Switches", fields, files), "never_set"));
+    CHECK(one_problem_naming(unset_fields("Switches", fields, files), "never_set"));
 
     // Once a file under src/ assigns it, nothing is left.
     files.push_back({"src/app/stagetour_song.cpp", "void st(Switches* s) { s->never_set = false; }\n"});
@@ -297,7 +297,7 @@ TEST_CASE("single-owner: the never-set checks fail on made-up sources") {
         "    1,\n"
         "    \"z\",\n"
         "};\n";
-    CHECK(names_only(short_tables("Table", table_fields.size(), table, tables), "kTwo"));
+    CHECK(one_problem_naming(short_tables("Table", table_fields.size(), table, tables), "kTwo"));
 
     // A field read only in its own files is read by nothing.
     const std::vector<SourceText> readers = {
@@ -305,7 +305,7 @@ TEST_CASE("single-owner: the never-set checks fail on made-up sources") {
         {"src/ui/panel.cpp", "int show(const Table* t) { return t->a + t->c; }\n"},
         {"tests/test_table.cpp", "int t(const Table& t) { return t.b != nullptr; }\n"},
     };
-    CHECK(names_only(unread_fields("Table", table_fields, readers, {"src/core/table.cpp"}), "Table::b "));
+    CHECK(one_problem_naming(unread_fields("Table", table_fields, readers, {"src/core/table.cpp"}), "Table::b "));
 
     // A field whose comment has no "Rests on:" line, and one with no comment
     // directly above it.
