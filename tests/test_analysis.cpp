@@ -34,6 +34,7 @@
 #include "app/user_messages.h"
 #include "app/work_pool.h"
 #include "core/error_kind.h"
+#include "core/md5.h"
 #include "audio_chart_fixtures.h"
 #include "core/strutil.h"
 #include "core/winstr.h"
@@ -1686,4 +1687,23 @@ TEST_CASE("discover_charts walks a folder given twice in two spellings once") {
     for (const ScanItem& it : once) once_paths.push_back(it.notespath);
     for (const ScanItem& it : twice) twice_paths.push_back(it.notespath);
     CHECK(twice_paths == once_paths);
+}
+
+// The MD5 every chart id rests on (core/md5): RFC 1321's own test vectors, so a
+// hash that read fewer bytes, spelled the digest differently or fed in another
+// order fails.
+TEST_CASE("Md5Hash gives RFC 1321's digests, fed whole or in pieces") {
+    const hydra::Md5Provider provider;
+    const auto hex_of = [&](const std::vector<std::string>& pieces) {
+        hydra::Md5Hash hash(provider);
+        for (const std::string& piece : pieces)
+            hash.feed(reinterpret_cast<const uint8_t*>(piece.data()), piece.size());
+        return hash.hex();
+    };
+    CHECK(hex_of({""}) == "d41d8cd98f00b204e9800998ecf8427e");
+    CHECK(hex_of({"abc"}) == "900150983cd24fb0d6963f7d28e17f72");
+    CHECK(hex_of({"message digest"}) == "f96b697d7cb7938d525a2f31aaf161d0");
+    CHECK(hex_of({"message ", "digest"}) == "f96b697d7cb7938d525a2f31aaf161d0");
+    CHECK(hex_of({"12345678901234567890123456789012345678901234567890123456789012345678901234567890"}) ==
+          "57edf4a22be3c955ac49da2e2107b67a");
 }

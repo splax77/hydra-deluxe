@@ -1,7 +1,9 @@
 // Tests for stagetour/package and stagetour/key_assets: reading Stage Tour's
-// song package index and its key assets. No Stage Tour file ships in the repo
-// (GC4), so every test writes its own input with stagetour_bytes.h and checks
-// the readers give back what it wrote.
+// song package index and its key assets, and finding each song's key asset.
+// No Stage Tour file ships in the repo (GC4), so every test writes its own
+// input with stagetour_bytes.h and checks the readers give back what it
+// wrote. No test hashes anything itself: an asset's expected MD5 is the one
+// the reader reports.
 
 #include "doctest.h"
 
@@ -153,4 +155,98 @@ TEST_CASE("stagetour key assets: each listed asset's data comes back, and a miss
     }
     REQUIRE(read.problems.size() == 1);
     CHECK(read.problems[0].find("\"missing\"") != std::string::npos);
+}
+
+namespace {
+
+// Three key assets. "a-key" and "c-copy" hold the same bytes, so the same MD5.
+// "b-key" starts with a-key's first 300 bytes and goes on past them, so its
+// MD5 is a-key's only if the reader hashed less than the whole asset.
+st::KeyAssets three_key_assets() {
+    std::vector<uint8_t> a(300);
+    for (size_t i = 0; i < a.size(); ++i) a[i] = static_cast<uint8_t>(i * 7);
+    std::vector<uint8_t> b = a;
+    b.push_back(0x01);
+    const std::vector<stbytes::TextAsset> wrote = {{"a-key", a}, {"b-key", b}, {"c-copy", a}};
+    return st::read_key_assets(stbytes::globalgamemanagers_bytes({"a-key", "b-key", "c-copy"}, {}),
+                               stbytes::resources_assets_bytes(wrote, 5));
+}
+
+// A package whose songs name the MD5s in `md5s`, one song per MD5, with ids
+// "song 0", "song 1" and so on, read back through the package reader.
+st::PackageIndex package_naming(const std::vector<st::Md5>& md5s) {
+    stbytes::Package p;
+    p.magic = st::kPackageMagic;
+    p.version = st::kPackageVersion;
+    p.manifest = {1, 2, 3};
+    for (size_t i = 0; i < md5s.size(); ++i)
+        p.songs.push_back({"song " + std::to_string(i), md5s[i],
+                           {stbytes::bytes16(0x40), 4096, 16},
+                           {stbytes::bytes16(0x50), 8192, 16}});
+    return st::read_package_index(hydra::memory_byte_source(stbytes::package_bytes(p)));
+}
+
+// The message song_key_assets throws for `index`, or empty when it throws
+// nothing.
+std::string key_asset_refusal(const st::PackageIndex& index, const st::KeyAssets& assets) {
+    try {
+        st::song_key_assets(index, assets);
+    } catch (const std::runtime_error& e) {
+        return e.what();
+    }
+    return {};
+}
+
+}  // namespace
+
+TEST_CASE("stagetour key assets: each asset's MD5 is of its whole data, the same for the same bytes") {
+    const st::KeyAssets read = three_key_assets();
+    REQUIRE(read.problems.empty());
+    REQUIRE(read.assets.size() == 3);
+    const st::KeyAsset& a = read.assets[0];
+    const st::KeyAsset& b = read.assets[1];
+    const st::KeyAsset& c = read.assets[2];
+    REQUIRE(a.name == "a-key");
+    REQUIRE(b.name == "b-key");
+    REQUIRE(c.name == "c-copy");
+    CHECK(a.md5 == c.md5);  // the same bytes under another name
+    CHECK(a.md5 != b.md5);  // one byte more at the end
+    CHECK(a.md5 != st::Md5{});
+}
+
+TEST_CASE("stagetour key assets: each song gets the asset whose MD5 it names, not the one in its place") {
+    const st::KeyAssets read = three_key_assets();
+    REQUIRE(read.assets.size() == 3);
+    const st::KeyAsset& a = read.assets[0];
+    const st::KeyAsset& b = read.assets[1];
+    // The songs name the assets in the other order, so an answer by position
+    // gives the wrong asset to both.
+    const st::PackageIndex index = package_naming({b.md5, a.md5});
+
+    const std::vector<const st::KeyAsset*> got = st::song_key_assets(index, read);
+
+    REQUIRE(got.size() == 2);
+    REQUIRE(got[0] != nullptr);
+    REQUIRE(got[1] != nullptr);
+    CHECK(got[0]->name == "b-key");
+    CHECK(got[0]->data == b.data);
+    CHECK(got[1]->md5 == a.md5);
+    CHECK(st::find_key_asset(read, b.md5) == got[0]);
+}
+
+TEST_CASE("stagetour key assets: a song naming an MD5 no asset has refuses the package, naming the song") {
+    const st::KeyAssets read = three_key_assets();
+    REQUIRE(read.assets.size() == 3);
+    // An MD5 that is none of the assets': the first asset's with one byte
+    // changed. It is checked against all three, so it cannot be one by chance.
+    st::Md5 unknown = read.assets[0].md5;
+    unknown[0] = static_cast<uint8_t>(unknown[0] ^ 0xFF);
+    for (const st::KeyAsset& asset : read.assets) REQUIRE(asset.md5 != unknown);
+
+    // The first song is fine, so the refusal comes from the second.
+    const st::PackageIndex index = package_naming({read.assets[1].md5, unknown});
+    CHECK(st::find_key_asset(read, unknown) == nullptr);
+    const std::string message = key_asset_refusal(index, read);
+    CHECK(message.find("\"song 1\"") != std::string::npos);
+    CHECK(message.find("\"song 0\"") == std::string::npos);
 }
