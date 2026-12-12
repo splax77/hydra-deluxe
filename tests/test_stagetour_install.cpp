@@ -68,7 +68,8 @@ struct SteamTree {
     // kInstallDirName as its install folder, and that folder. Returns the
     // install folder's path.
     std::string install_game(const std::string& library) const {
-        write_manifest(library, "\t\"installdir\"\t\t\"" + kInstallDirName + "\"\n");
+        write_manifest(library, "\t\"installdir\"\t\t\"" + kInstallDirName + "\"\n"
+                                "\t\"buildid\"\t\t\"27266962\"\n");
         const std::string folder = join_folder(join_folder(steamapps(library), "common"), kInstallDirName);
         make_dir(folder);
         return folder;
@@ -111,6 +112,22 @@ TEST_CASE("find_install returns the install folder in the library that holds the
     CHECK(result.reason.empty());
 }
 
+TEST_CASE("find_install reads the build id the app manifest gives") {
+    SteamTree tree("stagetour_install_build_id");
+    tree.write_library_list();
+    // A manifest laid out as Steam writes one: the build id sits among the
+    // app's other fields, after the install folder.
+    const std::string build_id = "27266962";
+    tree.write_manifest(tree.second_library, "\t\"installdir\"\t\t\"" + kInstallDirName + "\"\n"
+                                             "\t\"buildid\"\t\t\"" + build_id + "\"\n");
+    make_dir(join_folder(join_folder(steamapps(tree.second_library), "common"), kInstallDirName));
+
+    const InstallSearch result = find_install(tree.steam);
+    CAPTURE(result.reason);
+    REQUIRE(result.found());
+    CHECK(result.build_id == build_id);
+}
+
 TEST_CASE("find_install reports not found, naming the app manifest, when no library holds it") {
     SteamTree tree("stagetour_install_no_manifest");
     tree.write_library_list();
@@ -132,6 +149,22 @@ TEST_CASE("find_install reports not found, naming the manifest, when the manifes
     CHECK_FALSE(result.found());
     CHECK(result.folder.empty());
     CHECK(result.reason.find(manifest) != std::string::npos);
+}
+
+TEST_CASE("find_install reports not found, naming the manifest, when the manifest names no build id") {
+    SteamTree tree("stagetour_install_no_buildid");
+    tree.write_library_list();
+    const std::string manifest =
+        tree.write_manifest(tree.second_library, "\t\"installdir\"\t\t\"" + kInstallDirName + "\"\n");
+    make_dir(join_folder(join_folder(steamapps(tree.second_library), "common"), kInstallDirName));
+
+    const InstallSearch result = find_install(tree.steam);
+    CAPTURE(result.reason);
+    CHECK_FALSE(result.found());
+    CHECK(result.folder.empty());
+    CHECK(result.build_id.empty());
+    CHECK(result.reason.find(manifest) != std::string::npos);
+    CHECK(result.reason.find("build id") != std::string::npos);
 }
 
 TEST_CASE("find_install reports not found, naming the library list, when the folder has none") {

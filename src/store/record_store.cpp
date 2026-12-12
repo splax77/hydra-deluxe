@@ -485,14 +485,14 @@ struct Candidate {
 
 // `hyversion` and `rules_fp` are the record's profile row's columns, and
 // `profile_id` its id; `fixed_fp` is rules_fp_bytes of the fingerprint this
-// process runs under, and `game` the results the store holds (its results
+// process runs under, and `results` the results the store holds (its results
 // stamp). `kind_known` is read_record_columns' answer: a failure whose kind
 // this build cannot name came from another build, whatever its stamp says.
 Candidate rank_row(const std::string& hyversion, const std::vector<uint8_t>& rules_fp,
-                   int64_t profile_id, const std::vector<uint8_t>& fixed_fp, ResultsGame game,
-                   bool kind_known) {
+                   int64_t profile_id, const std::vector<uint8_t>& fixed_fp,
+                   const StoreResults& results, bool kind_known) {
     Candidate c;
-    c.current = results_stamp_is_current(game, hyversion) && kind_known;
+    c.current = results_stamp_is_current(results, hyversion) && kind_known;
     c.same_rules = rules_fp == fixed_fp;
     c.profile_id = profile_id;
     c.stale_build = !c.current;
@@ -513,15 +513,15 @@ std::string placeholders(size_t n) {
 // (D51 call 8). Negate with "NOT ", never by spelling the opposite, so the
 // rule has one SQL spelling. hyversion is NOT NULL, so NOT never meets a NULL.
 //
-// Built from the same StampRule list is_current reads, for the results `game`
-// the store holds, so the two spellings cannot drift. bind_readable_params
-// binds it and returns the next free index.
-std::string row_readable_sql(ResultsGame game) {
-    return "(hyversion IN (" + placeholders(accepted_results_stamps(game).size()) + "))";
+// Built from the same StampRule list is_current reads, for the `results` the
+// store holds, so the two spellings cannot drift. bind_readable_params binds
+// it and returns the next free index.
+std::string row_readable_sql(const StoreResults& results) {
+    return "(hyversion IN (" + placeholders(accepted_results_stamps(results).size()) + "))";
 }
 
-int bind_readable_params(sqlite3_stmt* s, int idx, ResultsGame game) {
-    for (std::string_view v : accepted_results_stamps(game)) bind_text(s, idx++, std::string(v));
+int bind_readable_params(sqlite3_stmt* s, int idx, const StoreResults& results) {
+    for (const std::string& v : accepted_results_stamps(results)) bind_text(s, idx++, v);
     return idx;
 }
 
@@ -787,8 +787,8 @@ std::string RecordRow::best_path_text() const {
     return paths.empty() ? std::string() : paths.front().path;
 }
 
-std::string current_record_version(ResultsGame game) {
-    return std::string(written_results_stamp(game));
+std::string current_record_version(const StoreResults& results) {
+    return written_results_stamp(results);
 }
 
 int open_sqlite(const std::string& utf8_path, sqlite3** db, int flags) {
@@ -821,15 +821,15 @@ int64_t count_of(sqlite3* db, const std::string& sql) {
 // ---- RecordStore ------------------------------------------------------
 
 RecordStore::RecordStore(const std::string& dbpath, core::RulesStamp rules_fingerprint,
-                         OpenProgressFn progress, ResultsGame results_game)
+                         OpenProgressFn progress, StoreResults results)
     : RecordStore(dbpath, OldFilePolicy::Refuse, rules_fingerprint, std::move(progress),
-                  results_game) {}
+                  std::move(results)) {}
 
 RecordStore::RecordStore(const std::string& dbpath, OldFilePolicy old_files,
                          core::RulesStamp rules_fingerprint, OpenProgressFn progress,
-                         ResultsGame results_game)
+                         StoreResults results)
     : rules_fingerprint_(rules_fingerprint),
-      results_game_(results_game),
+      results_(std::move(results)),
       progress_(std::move(progress)) {
     // Whatever happens below, the callback is not kept past the constructor.
     struct ForgetProgress {
@@ -1316,7 +1316,7 @@ bool RecordStore::writer_lock_held_by_other_thread_for_test() {
 }
 
 void RecordStore::save(const PreparedRecord& prepared) {
-    save_under(prepared, current_record_version(results_game_));
+    save_under(prepared, current_record_version(results_));
 }
 
 void RecordStore::save_under_build_for_test(const PreparedRecord& prepared,
@@ -1461,10 +1461,10 @@ void RecordStore::file_record(const Profile& profile, const std::string& hyversi
     //     new record is untouched.
     delete_records_where(
         "song_id=? AND profile_id IN (SELECT id FROM profiles WHERE NOT " +
-            row_readable_sql(results_game_) + ")",
+            row_readable_sql(results_) + ")",
         [&](sqlite3_stmt* s) {
             bind_text(s, 1, record.song_id);
-            bind_readable_params(s, 2, results_game_);
+            bind_readable_params(s, 2, results_);
         },
         "unreadable purge");
     after_save_step();
@@ -1513,11 +1513,11 @@ void RecordStore::purge_charts_not_in_library(const char* caller) {
 namespace {
 
 // RecordStore::lookup, answered on `conn` for a store whose rules are
-// `rules` and whose results are `game`'s. Every connection's lookup is this
+// `rules` and whose results are `results`. Every connection's lookup is this
 // one. `between_reads`, when set, is called between its two reads
 // (RecordStore::set_between_lookup_reads_for_test).
 std::vector<RecordLookup> lookup_on(StoreConnection& conn, const core::RulesStamp& rules,
-                                    ResultsGame game,
+                                    const StoreResults& results,
                                     const std::vector<std::string>& song_ids,
                                     const Profile& want,
                                     const std::function<void()>& between_reads) {
@@ -1565,7 +1565,7 @@ std::vector<RecordLookup> lookup_on(StoreConnection& conn, const core::RulesStam
             const bool kind_known = read_record_columns(s, kFirstRecord, record);
             picker.offer(record.song_id, want.chartmode,
                          rank_row(column_text(s, 1), column_blob(s, 3),
-                                  sqlite3_column_int64(s, 2), fixed_fp, game, kind_known));
+                                  sqlite3_column_int64(s, 2), fixed_fp, results, kind_known));
             offered.push_back(std::move(record));
         }
     }
@@ -1641,10 +1641,11 @@ std::vector<std::string> candidate_song_ids(StoreConnection& conn, const Profile
 }
 
 // RecordStore::settled_song_ids, answered on `conn`. Every connection's
-// settled_song_ids is this one. `game` and `between_reads` go to its lookup.
+// settled_song_ids is this one. `results` and `between_reads` go to its
+// lookup.
 std::unordered_map<std::string, RecordStatus> settled_on(
-    StoreConnection& conn, const core::RulesStamp& rules, ResultsGame game, const Profile& want,
-    const std::function<void()>& between_reads) {
+    StoreConnection& conn, const core::RulesStamp& rules, const StoreResults& results,
+    const Profile& want, const std::function<void()>& between_reads) {
     // Every chart with a candidate record under these settings, then
     // lookup's answer for each (D79), so the batch skips exactly the charts
     // the library's chips count as Analyzed or Can't analyze. One lock over
@@ -1652,7 +1653,7 @@ std::unordered_map<std::string, RecordStatus> settled_on(
     std::lock_guard<std::recursive_mutex> lock(conn.mutex);
     const std::vector<std::string> candidates = candidate_song_ids(conn, want);
     const std::vector<RecordLookup> found =
-        lookup_on(conn, rules, game, candidates, want, between_reads);
+        lookup_on(conn, rules, results, candidates, want, between_reads);
     std::unordered_map<std::string, RecordStatus> out;
     for (size_t i = 0; i < candidates.size(); ++i)
         if (found[i].status == RecordStatus::Ready || found[i].status == RecordStatus::CantAnalyze)
@@ -1664,11 +1665,11 @@ std::unordered_map<std::string, RecordStatus> settled_on(
 
 std::vector<RecordLookup> RecordStore::lookup(const std::vector<std::string>& song_ids,
                                               const Profile& want) {
-    return lookup_on(writer_, rules_fingerprint_, results_game_, song_ids, want, {});
+    return lookup_on(writer_, rules_fingerprint_, results_, song_ids, want, {});
 }
 
 std::unordered_map<std::string, RecordStatus> RecordStore::settled_song_ids(const Profile& want) {
-    return settled_on(writer_, rules_fingerprint_, results_game_, want, {});
+    return settled_on(writer_, rules_fingerprint_, results_, want, {});
 }
 
 StoreReads& RecordStore::reader() {
@@ -1725,7 +1726,7 @@ std::vector<int64_t> RecordStore::ready_profile_ids(const Profile& want) {
         // rank_row's last fact is a record's (a failure kind a later build
         // wrote). A profile row holds no failure, and a failure record keeps
         // no path rows (failure_record), so it is true here.
-        if (rank_row(column_text(s, 1), column_blob(s, 2), id, fixed_fp, results_game_,
+        if (rank_row(column_text(s, 1), column_blob(s, 2), id, fixed_fp, results_,
                      /*kind_known=*/true)
                 .ready())
             out.push_back(id);
@@ -2120,7 +2121,7 @@ std::vector<RecordLookup> StoreReader::lookup(const std::vector<std::string>& so
     std::lock_guard<std::recursive_mutex> lock(conn_.mutex);
     open_if_closed();
     const ReadTransaction one_moment(conn_.db);
-    return lookup_on(conn_, store_.rules_fingerprint_, store_.results_game_, song_ids, want,
+    return lookup_on(conn_, store_.rules_fingerprint_, store_.results_, song_ids, want,
                      store_.between_lookup_reads_for_test_);
 }
 
@@ -2128,7 +2129,7 @@ std::unordered_map<std::string, RecordStatus> StoreReader::settled_song_ids(cons
     std::lock_guard<std::recursive_mutex> lock(conn_.mutex);
     open_if_closed();
     const ReadTransaction one_moment(conn_.db);
-    return settled_on(conn_, store_.rules_fingerprint_, store_.results_game_, want,
+    return settled_on(conn_, store_.rules_fingerprint_, store_.results_, want,
                       store_.between_lookup_reads_for_test_);
 }
 

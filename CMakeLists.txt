@@ -489,6 +489,7 @@ add_library(hydra_app STATIC
     src/app/preview_view.cpp
     src/app/preview_source.cpp
     src/app/song_length.cpp
+    src/app/stagetour_library.cpp
     src/app/fill_report.cpp
     src/app/report.cpp
     src/app/report_view.cpp
@@ -507,6 +508,10 @@ add_library(hydra_app STATIC
     src/app/work_pool.h
 )
 target_link_libraries(hydra_app PUBLIC hydra_parse hydra_search hydra_store)
+# hydra_stagetour: stagetour_library.cpp reads the Stage Tour package and its
+# manifest. third_party/json parses that manifest.
+target_link_libraries(hydra_app PUBLIC hydra_stagetour)
+target_include_directories(hydra_app PRIVATE third_party/json)
 # bcrypt: preview_source.cpp decrypts .srb audio through CNG, and update_verify.cpp checks
 # an update's hash and signature. shell32:
 # report_files.cpp hands a finished page to the browser with ShellExecuteW.

@@ -43,7 +43,7 @@
 #include "core/error_kind.h"
 #include "core/model.h"
 #include "store/library_file.h"
-#include "store/stored_versions.h"  // ResultsGame
+#include "store/stored_versions.h"  // ResultsGame, StoreResults
 #include "core/rules.h"
 #include "core/timing.h"
 
@@ -185,11 +185,11 @@ struct Profile {
     bool operator!=(const Profile& other) const { return !(*this == other); }
 };
 
-// The results version this build stamps on a row of `game`'s results (ADR
-// 0018; not the app version). For
+// The results version this build stamps on a row of `results` (ADR 0018; not
+// the app version). For
 // the store and its own tests only -- production callers must not compare
 // version stamps themselves; ask a lookup for its RecordStatus instead.
-std::string current_record_version(ResultsGame game = ResultsGame::CloneHero);
+std::string current_record_version(const StoreResults& results = {});
 
 // The rules fingerprint a profile row must carry, as its rules_fp column holds
 // it, to be Ready under `stamp`. For the store, its tests, and hydra_bench's
@@ -674,10 +674,12 @@ public:
     // rules this process runs under. A row stamped with any other fingerprint
     // reads Stale. core::RulesStamp::none() (a bad hydra_rules.ini) makes every
     // row Stale. progress: told what the open is doing (OpenProgressFn); empty
-    // for a caller with nothing to show. results_game: whose results the file
-    // holds (ResultsGame, store/stored_versions.h), so which results stamp
-    // every save writes and every lookup reads as current; a row with the
-    // other game's stamp reads Stale.
+    // for a caller with nothing to show. results: whose results the file
+    // holds, and for a Stage Tour install which install (StoreResults,
+    // store/stored_versions.h), so which results stamp every save writes,
+    // every lookup reads as current and every save's purge keeps; a row with
+    // any other stamp, such as the other game's or another install's, reads
+    // Stale.
     //
     // Throws KindedError: Cancelled when `progress` asked to stop,
     // OldLibraryRefused for a file too old to convert under Refuse,
@@ -686,13 +688,13 @@ public:
     // file whole, and DatabaseOpen for any other failed open.
     RecordStore(const std::string& dbpath, OldFilePolicy old_files,
                 core::RulesStamp rules_fingerprint, OpenProgressFn progress = {},
-                ResultsGame results_game = ResultsGame::CloneHero);
+                StoreResults results = {});
     // The tests' open, which never renames a file: Refuse. Shipped code names
     // its policy with the constructor above.
     explicit RecordStore(const std::string& dbpath,
                          core::RulesStamp rules_fingerprint = core::default_stamp(),
                          OpenProgressFn progress = {},
-                         ResultsGame results_game = ResultsGame::CloneHero);
+                         StoreResults results = {});
     ~RecordStore();
 
     RecordStore(const RecordStore&) = delete;
@@ -936,7 +938,7 @@ private:
     core::RulesStamp rules_fingerprint_;
     // Whose results this store holds, so which results stamp a save writes
     // and a lookup reads as current. Set once, when the store opens.
-    ResultsGame results_game_;
+    StoreResults results_;
     // What set_aside_path returns.
     std::optional<std::string> set_aside_path_;
     // The constructor's progress callback, held only while the constructor
