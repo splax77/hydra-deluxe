@@ -38,6 +38,31 @@ std::string text_field(const Json* sec, const char* key, const std::string& id) 
     return it->get<std::string>();
 }
 
+// The names field `key` of `sec` as one line of text, or empty when the field
+// or the section is missing. The game reads such a field as a list of names,
+// and takes a lone name written as text as a list of one
+// (RebirthCommon.Song.JsonStringArrayConverter.Read). Several names are joined
+// with ", ", the form the leaderboard's charter column already shows several
+// charters in (join_charters in net/dmbot_client.cpp). Throws when the field
+// is neither text nor a list, or the list holds something that is not text,
+// as the game's reader does.
+std::string names_field(const Json* sec, const char* key, const std::string& id) {
+    if (sec == nullptr) return {};
+    const auto it = sec->find(key);
+    if (it == sec->end() || it->is_null()) return {};
+    if (it->is_string()) return it->get<std::string>();
+    const std::string refused =
+        "The Stage Tour manifest's song " + id + " has a " + key + " that is not text or a list of text.";
+    if (!it->is_array()) throw std::runtime_error(refused);
+    std::string out;
+    for (const Json& name : *it) {
+        if (!name.is_string()) throw std::runtime_error(refused);
+        if (!out.empty()) out += ", ";
+        out += name.get<std::string>();
+    }
+    return out;
+}
+
 // The number field `key` of `sec`, or none when the field or the section is
 // missing. Throws when it is there but is not a number.
 std::optional<double> number_field(const Json* sec, const char* key, const std::string& id) {
@@ -99,7 +124,7 @@ std::vector<store::ChartLibraryEntry> stage_tour_library_entries(const std::vect
         e.title = text_field(song, "Name", s.id);
         e.artist = text_field(song, "Artist", s.id);
         e.album = text_field(song, "Album", s.id);
-        e.charter = text_field(chart, "Author", s.id);
+        e.charter = names_field(chart, "Author", s.id);
         store::ChartTimingMeta timing;
         timing.length_ms = stated_length_ms(number_field(song, "SongLength", s.id));
         e.timing = timing;

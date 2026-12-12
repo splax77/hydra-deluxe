@@ -34,6 +34,9 @@ namespace {
 // Three songs: one listed with every field, one tutorial the manifest hides,
 // and one listed song whose manifest entry leaves out its album and says
 // Hidden false. The index holds a fourth song the manifest does not list.
+// Author comes in both of the game's forms: a list of names, as the real
+// manifest gives its listed songs, and a lone name as text, as it gives its
+// hidden ones.
 const char* kManifest = R"({
   "Source": "Base",
   "Songs": {
@@ -47,7 +50,7 @@ const char* kManifest = R"({
     },
     "song_a": {
       "Song": { "Name": "First Song", "Artist": "Band A", "Album": "Album A", "SongLength": 245153 },
-      "Chart": { "Author": "Charter A" },
+      "Chart": { "Author": ["Charter A", "Charter Z"] },
       "Credits": { "Publisher": "P", "Writer": "W" }
     }
   }
@@ -123,13 +126,13 @@ TEST_CASE("stagetour library: a scan files one entry per listed song, in index o
     CHECK(a.title == "First Song");
     CHECK(a.artist == "Band A");
     CHECK(a.album == "Album A");
-    CHECK(a.charter == "Charter A");
+    CHECK(a.charter == "Charter A, Charter Z");  // a list's names, in the manifest's order
     REQUIRE(a.timing.has_value());
     CHECK(a.timing->length_ms == app::stated_length_ms(245153.0));
     CHECK_FALSE(a.timing->delay_ms.has_value());
     CHECK(b.title == "Second Song");
     CHECK(b.album.empty());  // the manifest names no album for it
-    CHECK(b.charter == "Charter B");
+    CHECK(b.charter == "Charter B");  // a lone name, as text
     REQUIRE(b.timing.has_value());
     CHECK(b.timing->length_ms == app::stated_length_ms(180500.0));
     for (const store::ChartLibraryEntry& e : scan.entries) CHECK(e.md5 != "tut_basics");
@@ -195,6 +198,26 @@ TEST_CASE("stagetour library: a manifest song the package index lacks is refused
         FAIL("the scan took a song the index lacks");
     } catch (const std::runtime_error& e) {
         CHECK(std::string(e.what()).find("ghost") != std::string::npos);
+    }
+}
+
+// The game's own reader refuses an Author list that holds anything but text,
+// and an Author that is neither text nor a list, so the scan does too.
+TEST_CASE("stagetour library: an Author that is not text or a list of text is refused by song") {
+    for (const char* author : {R"(["Charter A", 7])", R"(7)", R"({"Name": "Charter A"})"}) {
+        const std::string manifest =
+            std::string(R"({"Songs": {"song_a": {"Song": {"Name": "A"}, "Chart": {"Author": )") + author + "}}}}";
+        const stbytes::Package p = library_package(manifest);
+        const std::vector<uint8_t> bytes = stbytes::package_bytes(p);
+        const hydra::ByteSource src = hydra::memory_byte_source(bytes);
+        CountingDecryptor decryptor(src);
+        INFO("Author: " << author);
+        try {
+            app::scan_stage_tour_package(src, manifest_key(p), decryptor, "27266962");
+            FAIL("the scan took an Author it cannot show");
+        } catch (const std::runtime_error& e) {
+            CHECK(std::string(e.what()).find("song_a") != std::string::npos);
+        }
     }
 }
 
