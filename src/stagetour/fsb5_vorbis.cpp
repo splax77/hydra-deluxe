@@ -166,7 +166,7 @@ std::vector<bool> setup_mode_blockflags(const uint8_t* data, size_t size, uint32
 
     if (b.read(8) != 5) bad("the wrong packet type");
     for (const char c : {'v', 'o', 'r', 'b', 'i', 's'})
-        if (b.read(8) != static_cast<uint8_t>(c)) bad("no \"vorbis\" mark");
+        if (b.read(8) != static_cast<uint32_t>(static_cast<uint8_t>(c))) bad("no \"vorbis\" mark");
 
     // Codebooks (spec 3.2.1).
     const uint32_t codebooks = b.read(8) + 1;
