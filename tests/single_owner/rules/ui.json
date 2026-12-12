@@ -901,12 +901,12 @@
       "must_not_match": [
         "const bool scan_off = !app.can_scan();",
         "if (app.library_ui.folders_changed && !app.settings.chartfolders.empty()) {",
-        "if (app.scan_job) ImGui::OpenPopup(\"Scanning charts\");"
+        "if (app.scan_job) ImGui::OpenPopup(scan_modal_id(app.game_mode()));"
       ],
       "owner_lines": [
         {
           "file": "src/ui/app_state.cpp",
-          "line_text": "return settings_error.empty() && !settings.chartfolders.empty() && !scan_job &&",
+          "line_text": "return settings_error.empty() && (stage_tour_mode() || !settings.chartfolders.empty()) && !scan_job &&",
           "why": "can_scan, the owner"
         }
       ],

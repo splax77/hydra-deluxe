@@ -179,7 +179,7 @@ void render_main_window(AppState& app) {
     if (app.request_scan) {
         app.request_scan = false;
         app.start_scan();
-        if (app.scan_job) ImGui::OpenPopup(detail::kScanModalId);
+        if (app.scan_job) ImGui::OpenPopup(detail::scan_modal_id(app.game_mode()));
     }
 
     // The version bar is the window's first row, above the toolbar.

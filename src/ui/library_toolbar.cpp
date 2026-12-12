@@ -221,7 +221,7 @@ void render_actions_row(AppState& app) {
     begin_disabled_button(scan_off);
     if (ImGui::Button("Scan library")) {
         app.start_scan();
-        if (app.scan_job) ImGui::OpenPopup(kScanModalId);
+        if (app.scan_job) ImGui::OpenPopup(scan_modal_id(app.game_mode()));
     }
     end_disabled_button(scan_off);
     busy_tooltip();

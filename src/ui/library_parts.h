@@ -94,10 +94,14 @@ std::string scan_reused_text(int64_t charts_cached);
 // first line: the strip and the GUI tests.
 std::string batch_strip_progress(bool stopping, bool paused, int64_t completed, int64_t total);
 
-// The settings lines the batch confirm lists, in the confirm's order.
+// The settings lines the batch confirm lists, in the confirm's order. A game
+// with no early fill (has_early_fill, core/model.h, asked of the open mode
+// app::game_mode()) has no Fills or Early fill window line: `fill_lines` is
+// false and those two strings stay empty.
 struct BatchSettingsSummary {
     std::string difficulty;   // "Expert · Pro Drums · 2x Bass"
     std::string sp_cap;       // "4 bars (Clone Hero's rule)"
+    bool fill_lines = true;
     std::string fills;        // "Clone Hero 1.1" or "Clone Hero 1.0"
     std::string early_fill;   // "60 ms"
     std::string speed;        // "100%"
@@ -119,14 +123,25 @@ std::string settings_button_label(const app::Settings& s, bool locked);
 bool settings_at_defaults(const app::Settings& s);
 // The ids of the two modals opened from outside their owner's function: the
 // opener's OpenPopup and the owner's BeginPopupModal must name the same id,
-// or the modal never opens. The uitests drive them by these labels.
+// or the modal never opens. The uitests drive them by these labels. Each id
+// is also its window's title.
 inline constexpr const char* kScanModalId = "Scanning charts";
+inline constexpr const char* kFoldersModalId = "Song folders";
+// Stage Tour's scan modal id: its songs come from one install, not from
+// chart folders.
+inline constexpr const char* kStageTourScanModalId = "Scanning songs";
+// The scan modal's id in `game`, which the opener and the owner both ask.
+// They agree because the mode cannot change while the modal is open: the
+// modal blocks the mode switch, and nothing else switches the mode while a
+// scan holds the store.
+inline const char* scan_modal_id(app::GameMode game) {
+    return game == app::GameMode::StageTour ? kStageTourScanModalId : kScanModalId;
+}
 
-// The Search tips popup's rows for `game`: app::search_tips(), less the
+// The Search tips popup's rows for `game`: app::search_tips(game), less the
 // folder key in Stage Tour, whose list has no folder column (its songs live
 // in one package, so the field is empty).
 std::vector<app::SearchTip> shown_search_tips(app::GameMode game);
-inline constexpr const char* kFoldersModalId = "Song folders";
 // The line the settings panel shows while a batch holds the settings.
 inline constexpr const char* kSettingsLockedText = "Stop the batch to change these.";
 // "Reset to defaults"'s tooltip: "Resets: " and the summary above, or why

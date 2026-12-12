@@ -72,6 +72,13 @@ app::SettingsText setting_values(const app::Settings& s) {
     return app::describe_settings(s.to_analysis_settings());
 }
 
+// Whether the open mode's game has an early fill, and so a fill rule and an
+// early fill window to name. The summaries take no mode, so they read the
+// open one (app::game_mode), as the batch run's header asks its game.
+bool open_game_has_early_fill() {
+    return has_early_fill(app::game_rules(app::game_mode()));
+}
+
 }  // namespace
 
 BatchSettingsSummary batch_settings_summary(const app::Settings& s) {
@@ -84,8 +91,11 @@ BatchSettingsSummary batch_settings_summary(const app::Settings& s) {
     const app::SettingsText values = setting_values(s);
     out.sp_cap =
         values.cap + (is_clone_hero_cap(s.sp_cap) ? " (Clone Hero's rule)" : " (a what-if)");
-    out.fills = fill_rule_name(fill_rule_for(s.legacy_fills), FillRuleNameStyle::Long);
-    out.early_fill = values.early_fill;
+    out.fill_lines = open_game_has_early_fill();
+    if (out.fill_lines) {
+        out.fills = fill_rule_name(fill_rule_for(s.legacy_fills), FillRuleNameStyle::Long);
+        out.early_fill = values.early_fill;
+    }
     out.speed = values.speed;
     out.score_range = values.depth;
     out.path_limit = values.timing;
@@ -125,11 +135,18 @@ std::string change_phrase(const app::Settings& s, const app::SettingsText& value
 // One phrase per panel setting that differs from its default, in panel order
 // (Settings::analysis_changes, which is what a reset undoes).
 // settings_changes_summary words it; settings_at_defaults asks if it's empty.
+// A game with no early fill names neither the fill rule nor the early fill
+// window, as the batch confirm leaves out their lines.
 std::vector<std::string> settings_change_phrases(const app::Settings& s) {
     const app::SettingsText values = setting_values(s);
+    const bool fill_settings = open_game_has_early_fill();
     std::vector<std::string> out;
-    for (const app::AnalysisSetting setting : s.analysis_changes())
+    for (const app::AnalysisSetting setting : s.analysis_changes()) {
+        const bool fill_setting = setting == app::AnalysisSetting::Fills ||
+                                  setting == app::AnalysisSetting::EarlyFillWindow;
+        if (fill_setting && !fill_settings) continue;
         out.push_back(change_phrase(s, values, setting));
+    }
     return out;
 }
 
@@ -292,7 +309,7 @@ void render_folder_manager(AppState& app) {
 
 void render_scan_modal(AppState& app) {
     pin_next_modal_width(px(kProgressBoxWidth));
-    if (!ImGui::BeginPopupModal(kScanModalId, nullptr,
+    if (!ImGui::BeginPopupModal(scan_modal_id(app.game_mode()), nullptr,
                                 ImGuiWindowFlags_AlwaysAutoResize)) {
         return;
     }
@@ -383,8 +400,10 @@ void render_batch_confirm(AppState& app) {
         };
         row("Difficulty", d.difficulty);
         row("SP cap", d.sp_cap);
-        row("Fills", d.fills);
-        row(kEarlyFillWindowName, d.early_fill);
+        if (d.fill_lines) {
+            row("Fills", d.fills);
+            row(kEarlyFillWindowName, d.early_fill);
+        }
         row(kSongSpeedName, d.speed);
         row("Score range", d.score_range);
         row("Path limit", d.path_limit);
