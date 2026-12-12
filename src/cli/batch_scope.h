@@ -5,13 +5,12 @@
 // hydra_replay reads its game flag here too.
 #pragma once
 
-#include <algorithm>
-#include <cctype>
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "app/config.h"  // GameMode, database_file_name
+#include "app/config.h"     // GameMode, database_file_name
+#include "core/strutil.h"   // equals_ci
 
 namespace hydra::cli {
 
@@ -53,16 +52,9 @@ inline std::string mixed_game_error(app::GameMode game, bool has_folders, bool h
     if (db_arg) {
         const app::GameMode other = stage_tour ? app::GameMode::CloneHero : app::GameMode::StageTour;
         const size_t cut = db_arg->find_last_of("\\/");
-        std::string name = cut == std::string::npos ? *db_arg : db_arg->substr(cut + 1);
-        std::string other_name(app::database_file_name(other));
+        const std::string name = cut == std::string::npos ? *db_arg : db_arg->substr(cut + 1);
         // Windows file names match in any case.
-        auto lower = [](std::string& s) {
-            std::transform(s.begin(), s.end(), s.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        };
-        lower(name);
-        lower(other_name);
-        if (name == other_name)
+        if (equals_ci(name, app::database_file_name(other)))
             return "--db names " + std::string(app::database_file_name(other)) + ", the other game's database. A " +
                    (stage_tour ? "Stage Tour" : "Clone Hero") + " run writes only to " +
                    std::string(app::database_file_name(game)) + ".";

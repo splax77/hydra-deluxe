@@ -61,10 +61,11 @@ std::vector<uint8_t> package_with_song(const std::vector<uint8_t>& song_file, co
     return out;
 }
 
-void write_file(const std::string& path, const std::vector<uint8_t>& bytes) {
+// testtemp::write_bytes, after making the file's folder: an install's files
+// sit in folders the test has not made yet.
+void write_in_new_folder(const std::string& path, const std::vector<uint8_t>& bytes) {
     std::filesystem::create_directories(hydra::os_path(path).parent_path());
-    std::ofstream f(hydra::os_path(path), std::ios::binary | std::ios::trunc);
-    f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    testtemp::write_bytes(path, bytes);
 }
 
 }  // namespace
@@ -129,9 +130,9 @@ TEST_CASE("stagetour cli: an install folder's song reads and analyzes as the sam
     const std::string folder = testtemp::temp_dir("stagetour_cli_install");
     const st::InstallFiles files = st::install_files(folder);
     const std::vector<uint8_t> song = snare_song_file();
-    write_file(files.package, package_with_song(song, keys.assets[0].md5));
-    write_file(hydra::join_folder(files.data_folder, "globalgamemanagers"), ggm);
-    write_file(hydra::join_folder(files.data_folder, "resources.assets"), res);
+    write_in_new_folder(files.package, package_with_song(song, keys.assets[0].md5));
+    write_in_new_folder(hydra::join_folder(files.data_folder, "globalgamemanagers"), ggm);
+    write_in_new_folder(hydra::join_folder(files.data_folder, "resources.assets"), res);
 
     st::SongSource source(folder, st::SongSource::Decrypt::PassThrough);
     const std::vector<uint8_t> opened = source.song_file("song_a");
