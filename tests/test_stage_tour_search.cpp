@@ -1,6 +1,7 @@
 // The search under Stage Tour's rules (kStageTourRules, core/game_rules.h),
-// on charts the tests write: the fill deadline Stage Tour does not have, and
-// Safe paths judged by the game's own hit window. Each chart is read as Clone
+// on charts the tests write: the fill deadline Stage Tour does not have, the
+// all-0 pass its caller turns off, and Safe paths judged by the game's own
+// hit window. Each chart is read as Clone
 // Hero's and then handed Stage Tour's table (Song::game_rules), so the one
 // thing that differs between the two runs is the game.
 
@@ -33,22 +34,28 @@ namespace {
 // first phrase (kFirstPhrase) banks a bar; a second phrase at `ready` banks
 // the other, which is when Star Power comes ready. Fill A ends at kFillA and
 // is kFillLength (one beat) long, with enough beats after it for its Star
-// Power to run inside the chart.
+// Power to run inside the chart. With `second_fill`, fill C ends at kFillC
+// and three more notes follow it inside that fill's Star Power, so a path
+// that passes A over and activates at C scores more than one that activates
+// at A.
 constexpr int kResolution = 480;
 constexpr double kBpm = 125.0;
 constexpr int64_t kFirstPhrase = 480;
 constexpr int64_t kFillA = 9600;
+constexpr int64_t kFillC = 19200;
 constexpr int64_t kFillLength = 480;
 constexpr int64_t kChartEnd = 28800;
 
-Song deadline_song(int64_t ready) {
+Song deadline_song(int64_t ready, bool second_fill = false) {
     std::vector<test::FixtureNote> notes;
     for (int64_t t = 0; t <= kChartEnd; t += kResolution) {
         test::FixtureNote n{t};
         n.phrase = t == kFirstPhrase;
-        if (t == kFillA) n.fill_length = kFillLength;
+        if (t == kFillA || (second_fill && t == kFillC)) n.fill_length = kFillLength;
         notes.push_back(n);
     }
+    if (second_fill)
+        for (const int64_t t : {kFillC + 240, kFillC + 720, kFillC + 1200}) notes.push_back({t});
     notes.push_back({ready, true, 0});
     std::sort(notes.begin(), notes.end(),
               [](const test::FixtureNote& a, const test::FixtureNote& b) { return a.tick < b.tick; });
@@ -107,6 +114,36 @@ TEST_CASE("Stage Tour: a fill Clone Hero's deadline refuses still activates") {
     // Fill A is the chart's only fill, and activating on it doubles the notes
     // under its Star Power, so the best path is the one that activates there.
     CHECK(test::act_ticks(st.best_path()) == std::vector<int64_t>{kFillA});
+}
+
+// The all-0 pass is analyze_chart's to run (SearchSettings::allzero_pass),
+// and Stage Tour's caller turns it off. Star Power comes ready twice the
+// early-fill window before fill A's deadline, so A is a plain fill, and
+// passing it over for the richer fill C is a skip: the best path is not
+// all-0, and with the pass on the record holds a separate all-0 answer.
+// With the pass off the record holds none, and the main list is unchanged.
+TEST_CASE("all-0 pass off: analyze_chart returns no all-0 path and the same main list") {
+    SearchSettings on;
+    REQUIRE(on.allzero_pass);
+    const int64_t ready = tick_at(fill_a_deadline_ms() - 2.0 * on.early_fill_window_ms);
+    const Song song = deadline_song(ready, /*second_fill=*/true);
+
+    const HydraRecord with_pass = analyze_chart(song, on);
+    REQUIRE_FALSE(with_pass.paths.empty());
+    CAPTURE(with_pass.best_path().pathstring());
+    // Without an all-0 answer from the pass, the case checks nothing.
+    REQUIRE_FALSE(with_pass.allzero_paths.empty());
+
+    SearchSettings off = on;
+    off.allzero_pass = false;
+    const HydraRecord without = analyze_chart(song, off);
+    CHECK(without.allzero_paths.empty());
+    CHECK(best_allzero_paths(without).empty());
+
+    std::vector<std::string> main_on, main_off;
+    for (const Path* p : with_pass.all_paths()) main_on.push_back(path_identity(*p));
+    for (const Path* p : without.all_paths()) main_off.push_back(path_identity(*p));
+    CHECK(main_on == main_off);
 }
 
 namespace {

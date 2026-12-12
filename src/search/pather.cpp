@@ -548,8 +548,9 @@ HydraRecord analyze_chart(const Song& song, const SearchSettings& settings,
     // The record reports the cap the user chose, not the height it was built at.
     record.sp_cap = settings.sp_cap;
     // The all-0 pass reuses the same graph instead of paying for a second build.
-    attach_allzero(graph, record,
-                   split ? scaled_progress(on_progress, kMainProgressShare, 1.0f) : on_progress);
+    if (settings.allzero_pass)
+        attach_allzero(graph, record,
+                       split ? scaled_progress(on_progress, kMainProgressShare, 1.0f) : on_progress);
     record.rules_fingerprint = settings.rules.fingerprint();
     record.legacy_fills = settings.legacy_fills;
     record.early_fill_window_ms = settings.early_fill_window_ms;
