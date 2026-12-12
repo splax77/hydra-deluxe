@@ -231,8 +231,8 @@ StageTourPlace AppState::stage_tour_place() const {
     return StageTourPlace{stage_tour_install_.folder, app::stage_tour_decrypt(), stage_tour_install_.build_id};
 }
 
-void AppState::set_stage_tour_install(stagetour::InstallSearch search) {
-    stage_tour_install_ = std::move(search);
+void AppState::set_stage_tour_install(stagetour::InstallSearch install) {
+    stage_tour_install_ = std::move(install);
     if (preview) preview->set_stage_tour_finder(stage_tour_finder());
 }
 
@@ -708,9 +708,9 @@ bool AppState::choose_stage_tour_folder(const std::string& folder_utf8) {
     if (!may_reopen_stage_tour()) return false;
     settings.stage_tour_folder = folder_utf8;
     commit_settings();
-    stagetour::InstallSearch search = search_stage_tour_install(settings.stage_tour_folder);
-    const bool found = search.found();
-    use_stage_tour_install(std::move(search));
+    stagetour::InstallSearch install = search_stage_tour_install(settings.stage_tour_folder);
+    const bool found = install.found();
+    use_stage_tour_install(std::move(install));
     return found;
 }
 
@@ -719,14 +719,14 @@ void AppState::search_stage_tour_install_again() {
     use_stage_tour_install(search_stage_tour_install(settings.stage_tour_folder));
 }
 
-void AppState::use_stage_tour_install(stagetour::InstallSearch search) {
-    const bool already_open = search.found() && store != nullptr &&
-                              same_install(search.folder, search.build_id, stage_tour_install_);
+void AppState::use_stage_tour_install(stagetour::InstallSearch install) {
+    const bool already_open = install.found() && store != nullptr &&
+                              same_install(install.folder, install.build_id, stage_tour_install_);
     if (already_open) {
-        set_stage_tour_install(std::move(search));
+        set_stage_tour_install(std::move(install));
         return;
     }
-    begin_mode_switch(app::GameMode::StageTour, std::move(search));
+    begin_mode_switch(app::GameMode::StageTour, std::move(install));
 }
 
 void AppState::begin_mode_switch(app::GameMode mode,
