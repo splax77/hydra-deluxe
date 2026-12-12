@@ -1746,11 +1746,12 @@ void test_preview_skipped_track(ImGuiTestContext* ctx) {
 // then names it under the highway, while the device line stays away.
 void test_preview_stopped_track(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
-    // The shared cut-short FLAC (tests/flac_cut_short.h); it throws when the
+    // The shared cut-short FLAC (tests/flac_cut_short.h) on the fixture's bytes; it throws when the
     // fixture is not laid out as it expects, which fails this test.
     std::vector<uint8_t> cut;
     try {
-        cut = testaudio::flac_cut_short();
+        cut = testaudio::cut_flac_short(
+            hydra::read_file_bytes((std::filesystem::u8path(corpus::testdata_root()) / "audio" / "sine220.flac").string()));
     } catch (const std::exception& e) {
         IM_ERRORF("%s", e.what());
         return;

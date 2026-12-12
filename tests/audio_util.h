@@ -22,7 +22,7 @@
 #include "doctest.h"
 
 #include "bytes_util.h"
-#include "flac_cut_short.h"  // flac_cut_short, shared with the GUI tests
+#include "flac_cut_short.h"  // cut_flac_short, shared with the GUI tests
 
 #include "audio/decode.h"
 #include "audio/mixer.h"
@@ -41,6 +41,10 @@ inline std::string fixture_path(const std::string& name) {
 inline std::vector<uint8_t> read_fixture(const std::string& name) {
     return hydra::read_file_bytes(fixture_path(name));
 }
+
+// testdata/audio/sine220.flac cut short, for a stem that plays part of its
+// audio and then stops early (cut_flac_short says how).
+inline std::vector<uint8_t> flac_cut_short() { return cut_flac_short(read_fixture("sine220.flac")); }
 
 // A small hand-built ID3v2.3 tag for the sniff and stem-reader tests: the
 // header with `flags` and a syncsafe size of 20, 20 bytes of padding, and a

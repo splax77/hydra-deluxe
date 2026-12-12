@@ -12,19 +12,17 @@
 #include <string>
 #include <vector>
 
-#include "core/winstr.h"  // read_file_bytes
-#include "testdata_dirs.h"  // testdata_root
-
 namespace testaudio {
 
-// testdata/audio/sine220.flac cut short: its "fLaC" mark and metadata blocks
-// whole, so its STREAMINFO still gives the whole file's length, and then only
-// the first half of its audio frames. Each metadata block starts with a
-// 4-byte header: a last-block bit and a 7-bit type, then a 24-bit big-endian
-// length (RFC 9639, section 8.1). Throws std::runtime_error when the fixture
-// is not laid out that way, which fails the test that called it.
-inline std::vector<uint8_t> flac_cut_short() {
-    std::vector<uint8_t> b = hydra::read_file_bytes(corpus::testdata_root() + "/audio/sine220.flac");
+// `b`, the bytes of testdata/audio/sine220.flac, cut short: its "fLaC" mark
+// and metadata blocks whole, so its STREAMINFO still gives the whole file's
+// length, and then only the first half of its audio frames. Each metadata
+// block starts with a 4-byte header: a last-block bit and a 7-bit type, then
+// a 24-bit big-endian length (RFC 9639, section 8.1). Throws
+// std::runtime_error when `b` is not laid out that way, which fails the test
+// that called it. The doctest tests call audio_util.h's flac_cut_short, which
+// reads the fixture; the GUI runner reads it itself.
+inline std::vector<uint8_t> cut_flac_short(std::vector<uint8_t> b) {
     if (b.size() <= 4 || std::string(b.begin(), b.begin() + 4) != "fLaC")
         throw std::runtime_error("sine220.flac is not a FLAC file");
     std::size_t at = 4;  // the first metadata block's header
