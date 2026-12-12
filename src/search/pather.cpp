@@ -557,6 +557,8 @@ HydraRecord analyze_chart(const Song& song, const SearchSettings& settings,
     // The speed the chart's times were read at, from the song itself: the
     // search settings carry no speed, and the song is what was searched.
     record.speed_percent = song.speed_percent();
+    // The game the song was read under, from the song itself, as the speed is.
+    record.game_rules = song.game_rules;
     return record;
 }
 

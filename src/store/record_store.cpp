@@ -666,7 +666,8 @@ RecordRow record_of(std::string song_id, const HydraRecord& analysis) {
     // Every kept path, roots and variants: the count the Paths tab shows.
     r.pathcount = static_cast<int>(paths.size());
     if (paths.empty()) return r;
-    r.stars = path_stars(*paths.front());
+    // Counted under the song's own game, which the analysis carries.
+    r.stars = path_stars(*paths.front(), *analysis.game_rules);
     r.notecount = paths.front()->notecount;
     const size_t kept = std::min(paths.size(), static_cast<size_t>(kPathsPerRecord));
     for (size_t i = 0; i < kept; ++i) {
