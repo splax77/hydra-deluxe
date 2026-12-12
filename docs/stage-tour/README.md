@@ -1,0 +1,386 @@
+# Stage Tour: how the game works
+
+This page is the first step toward Stage Tour pathing in Hydra. It says how Stage Tour handles star power, its song files, drum activations, scoring and the hit window, as read from the game's own code. Nothing here comes from a manual, a forum or a guess.
+
+## Where this comes from
+
+The game build is the Steam install of 2026-12-11: Unity 6000.3.19f1, build guid `3057d8c1ee2945b4babebf224ec54b4d` (from `StageTour_Data/boot.config`), song package version 26101901.
+
+Stage Tour is a Unity game compiled to native code (IL2CPP). Its code index is format version 39, which the released Il2CppDumper (v6.7.46) refuses. A fork with version 39 support (roytu/Il2CppDumper, commit 540425f, the open pull request Perfare/Il2CppDumper#903) recovered every class, field and method address. A Ghidra headless script then named every method and decompiled all 18,884 methods of the game's own namespaces (`RebirthCommon.*`, `RebirthClient.*`) to pseudo-C.
+
+That work lives outside the repo, in `C:\Users\Patrick\Downloads\StageTour-decomp`. The dump is in `il2cppdumper\`, the pseudo-C in `decomp\`, and the Ghidra script in `ghidra\scripts\DecompTargets.java`. The scouts' full reports, with every citation, are in `findings\`.
+
+Nine scouts read the code on 2026-12-11. Five each answered one question, and a fresh checker then tried to disprove each answer against the code. Four more settled the points the checkers disputed. The main session then confirmed the headline numbers and the rounding rule by reading the code and the machine-code bytes itself.
+
+A second pass on 2026-12-11 sent three more scouts, each followed by a fresh checker. They covered exactly when Stage Power starts and ends on drums (the squeeze timing), drum rolls, and what Hydra's numbers can be checked against. The main session re-read the engine loop, the drain and release, the activation order and the high-score store itself. Their reports are in `findings\pass2.txt` in the work folder.
+
+Each claim below names its method and its RVA (the method's address inside `GameAssembly.dll`), so it can be found in the dump. A claim marked **inferred** follows from code that was read but was not itself read line by line. A claim marked **unknown** was not settled.
+
+The game calls star power "Stage Power". Its code also calls the meter "Octane".
+
+## 1. Star power (Stage Power)
+
+**The meter counts in measures, not beats or seconds.** The code calls its unit a "measure tick", and one measure is always 4 × the chart's resolution, whatever the time signature (`TimeSig.GetMeasureResolution`, 0x4C4C550). Every Stage Tour chart has a resolution of 480, so one measure is 1,920 measure ticks. A full bar is 8 measures. It is shown as 100 units, so one unit is 0.08 of a measure (`StarPowerProvider..ctor`, 0x4CAFCD0; `BaseMeter.get_MaxTicks`, 0x4C9DF90).
+
+Because the meter counts measures, odd time signatures change how many beats a bar lasts:
+
+| Time signature | Quarter notes per measure | Full bar (8 measures) | One phrase (2 measures) |
+|---|---|---|---|
+| 4/4 | 4 | 32 quarter notes | 8 quarter notes |
+| 3/4 | 3 | 24 | 6 |
+| 6/8 | 3 | 24 | 6 |
+| 7/8 | 3.5 | 28 | 7 |
+
+The conversion is `TimeSig.GetQuarterTicksPerMeasure` (0x4C4C5F0): (4.0 / 2^denominatorExponent) × numerator × resolution. A time-signature change that lands mid-measure is rounded up to the next whole measure in this counting (`Chart.LoadSyncTrack_Compiled`, 0x4C39530). 19 of the 128 songs change time signature.
+
+**Earning meter.** A phrase is a chart span from a start time to an end time. A note belongs to it when start ≤ note time < end (`CommonTrackOps.IsInPhrase`, 0x17857D0). A phrase pays out only when every one of its notes is hit. One miss switches the phrase off for good (`PowerPhrase.AddHit` 0x4C83910, `Disable` 0x4C83990). A completed phrase adds 2 measures (25 units) to the meter, plus any bonus units from run modifiers (`StarPowerProvider.CompletePhraseHit`, 0x4CAC9D0).
+
+What counts as "every note" differs by instrument:
+- **Guitar and bass** count one per chord or single note (`GuitarTrack.Create`, 0x4CA5E50).
+- **Drums** count one per lane, so a two-lane chord is two hits (`DrumTrack.Create`, 0x4C9F020). Each pad press credits one lane (`BaseHitLogic<DrumNoteGroup>.HitNote`, 0x3F53170).
+- **Gamepad** counting was not read (unknown).
+
+A phrase also dies in two other ways:
+- **Guitar overstrum.** It kills the active phrase of the next note (`BaseSustainHitLogic.Overstrum`, 0x3FD1E80).
+- **Drum overhit.** A pad press that hits nothing kills the active phrase of the next unhit note (`DrumsHitLogic.Overhit`, 0x4CA2440). A press on a lane of an active drum roll is the exception (section 5).
+
+**Whammy.** Whammying the sustain of a note in a still-live phrase fills the meter at 1 measure tick per measure tick held, which is 12.5 units per measure. Whammy counts as active for 250 ms after the bar last moved by at least 0.02 (`WhammyProvider.GetWhammyGain` 0x4C50F20, `IsWhammyActive` 0x4C51450). Whammy on any other sustain gives nothing. Whammy keeps filling the meter while Stage Power is deployed.
+
+**Deploying.** The meter must hold at least half a bar (4 measures, 50 units), and Stage Power must not already be on (`StarPowerProvider.get_CanActivate`, 0x4CB04C0). The trigger depends on the instrument:
+- **Guitar and bass:** the Stage Power button, or a tilt (`GuitarHitLogic.UpdateInputState`, 0x4C826E0). A tilt turns on at 0.8 and off below 0.6. A tilt change less than 750 ms after the last accepted one is ignored (`StarPowerProvider.SetTiltInputHeld`, 0x4CAE730). A press made before the meter reaches half a bar is kept, so holding the button deploys the moment the meter gets there (`StarPowerProvider.UpdateStarPower`, 0x4CAEE30).
+- **Gamepad:** a Stage Power button that works like the guitar button (`GamepadHitLogic.UpdateInputState`, 0x4CA4A00).
+- **Drums:** no button. Hitting the activation note of a fill deploys (section 3).
+- **Vocals:** the chart marks power windows. Inside one, singing for an unbroken 550 ms, or holding the button, makes a request. Stage Power then starts when the window ends (`VocalsHitLogic.UpdateHitLogic`, 0x4C7D530).
+
+By default, pressing the button while Stage Power is on does nothing. Only a run modifier can allow an early stop (`BaseMeter.RunActorCheck`, 0x4C9D220; `Actor.CanStarPowerManuallyDeactivate` returns false).
+
+**Draining.** While Stage Power is on, the meter loses one measure tick per measure tick played, so a full bar lasts 8 measures and half a bar lasts 4 (`StarPowerProvider.UpdateStarPower`, 0x4CAEE30). Completing a phrase while deployed still pays its 2 measures and pushes the end later (`UpdateStarPowerEnds`, 0x4CAE950). Stage Power ends when the meter drops below one tick. The meter is capped at its maximum, 100 units plus bonus units.
+
+**What it does.** While deployed, the score multiplier is 2 × (streak multiplier + bonus tenths ÷ 10) + Stage Power bonus tenths ÷ 10 (`BaseHitLogic.UpdateMultiplier`, 0x3F5B050). With no run modifiers, the 1x to 4x streak multiplier becomes 2x to 8x. Notes hit during Stage Power also give three times as much crowd energy (health) (`HealthBar.GetHealthOnNoteHit`, 0x4C5E8F0).
+
+### Exactly when Stage Power starts and ends on drums
+
+This is what decides squeezes: whether one more note lands inside Stage Power when it is hit early or late inside the 70 ms drum window.
+
+**Every press is judged at its own time.** The engine does not work frame by frame. Each pad press carries a microsecond time stamp, and the engine runs a full update at that exact time (`Engine<DrumNoteGroup>.UpdateInputs`, 0x1C491F0). Note misses and the end of Stage Power also get their own updates at their exact times (`BuildSubFrameUpdates`; `StarPowerProvider.GenerateSubFrameUpdates`, 0x4CAD980). So the frame rate changes nothing. One exception: a press stamped earlier than the engine's current time is moved up to the current time (`ClampInputTime`, 0x1C470C0).
+
+**The order inside one update** is fixed (`Engine<DrumNoteGroup>.RunEngineLoop`, 0x1C483B0):
+1. The meter drains by the measure ticks played since the last update.
+2. If Stage Power is on and the meter is below 1 tick, Stage Power ends (`StarPowerProvider.UpdateStarPower`, 0x4CAEE30).
+3. Only then is the press matched to a note and scored.
+
+So a press at the exact end time is already outside.
+
+**The activation note itself is doubled.** When the press lands on the activation lane and the meter holds half a bar, the engine turns Stage Power on first. The multiplier doubles at once, and only then is that press scored (`DrumsHitLogic.HitNote` 0x4CA1CB0 calls `ActivateStarPower` before `BaseHitLogic.HitNote` 0x3F53170). Clone Hero does the same.
+
+**Stage Power starts at the press, not at the note's charted time.** A late activation press moves the whole Stage Power window later by the same amount, and an early one moves it earlier.
+
+**Chords are split by press order.** A drum chord is several presses, one per lane, each scored at the multiplier of its own moment. On an activation chord, only the lanes hit after the activation lane are doubled. On a chord at the end of Stage Power, lanes hit before the end are doubled and lanes hit after are not.
+
+**The end is a whole measure tick.** The end tick is the activation press's measure tick plus the meter at that moment. A press is inside while its own measure tick is below the end tick. The press time is turned into a measure tick by rounding to the nearest tick, halves to even (`Tempo.MicrosecondsToQuarterTickOffset`, 0x4C4C090). So the cut-off falls half a tick before the end's exact time. That is about 0.43 ms at 146 BPM.
+
+**What is never used is the note's charted time.** A note charted before the end but hit after it is not doubled. A note charted after the end but hit before it is doubled.
+
+**Worked example** (12 Stones, "Golden Child", Expert drums, 410,959 µs per quarter note, about 146 BPM):
+- Two Stage Power phrases come before the fill, so a player who hit them all has 2 × 3,840 = 7,680 ticks, exactly half a bar.
+- The fill's activation note is the chord at 34,520,556 µs, which is measure tick 40,320.
+- Hit on time, Stage Power ends at tick 40,320 + 7,680 = 48,000, which is 41,095,900 µs. That is also the charted time of the next chord.
+- A press on that chord at 41,095,471 µs or earlier (up to 70 ms early) is doubled.
+- A press from 41,095,472 µs on is not doubled, and that includes a press exactly on time.
+- If the activation chord is hit 40 ms late instead, the end moves 40 ms later, and the on-time press is doubled.
+
+The checker recomputed these numbers with the game's rounding.
+
+**Meter gained during Stage Power.** A phrase completes on the press that hits its last lane, at that press's time. Its 2 measures (3,840 ticks) are added at once and the end moves later at once (`StarPowerProvider.CompletePhraseHit` 0x4CAC9D0, `UpdateStarPowerEnds` 0x4CAE950). This happens after that press is scored. So a note never gets the Stage Power its own phrase just paid for. Drums get nothing else: they have no whammy and no sustains (`DrumFactory.CreateStarPowerProvider`, 0x4C9EA10).
+
+**Flams.** A press that matches only a note's flam lane is a flam hit. It neither scores nor activates (`DrumsHitLogic.HitNote`, the flam branch).
+
+**Tempo changes.** The end is fixed in measure ticks. A tempo change during Stage Power moves the end's time, not its tick (**inferred**). Time signatures other than 4/4 can shift the end by a tick or two when it is rounded through quarter ticks (`UpdateStarPowerEnds`). No worked example was done.
+
+**End of song.** No end-of-song code touches Stage Power, and no tour field stores the meter. So the meter does not carry over to the next song, and an active deployment just stops with the song (**inferred**: `EngineConfig.EndSong` 0x4C675E0, `BaseHitLogic.EndSong` 0x3F51AC0).
+
+## 2. Song data, charts and audio
+
+### Where everything is
+
+All 128 songs, including the tutorials and the calibration track, live in one 3 GB file, `StageTour_Data/StreamingAssets/songs.pac`. The `.bank` files beside it hold sound effects, not songs.
+
+The package holds three things:
+- an encrypted manifest (song metadata as JSON);
+- a plain index of every song;
+- two encrypted blobs per song, one for the chart and one for the audio.
+
+The layout comes from `SongManager.LoadRoutine.LoadBuiltInPackageStream` (0x4AB84B0) and its lambda (0x4AE4C90). Every integer is little-endian:
+
+| Offset | Size | Holds |
+|---|---|---|
+| 0 | 4 | magic `STpc` (0x63705453) |
+| 4 | 4 | version 26101901 |
+| 8 | 16 | MD5 of the key asset that decrypts the manifest |
+| 24 | 16 | manifest salt |
+| 40 | 4 | manifest length N |
+| 44 | N | encrypted manifest |
+| 44+N | 4 | song count (128; the game refuses 201 or more) |
+| then | per song | id (7-bit length, then UTF-8), 16-byte key-asset MD5, chart (16-byte salt, int64 position, int32 length), audio (same three fields) |
+
+Every chart and audio blob starts on a 4,096-byte boundary, and every encrypted length is a multiple of 16.
+
+### Decryption
+
+The cipher sits in the native plugin `StageTour_Data/Plugins/x86_64/AssetLoading.dll`. That DLL is protected by Themida, a commercial code protector, so the cipher itself was not recovered. It does not need to be. The DLL's 8 exported functions can be called from outside the game, with the same arguments the game passes (`RebirthClient.Common.Song.AssetLoading`, 0x4AB4AC0 to 0x4AB4F40). This was done on 2026-12-11 for the manifest, all 128 charts, and the start of two songs' audio.
+
+Each blob also needs a key file. The game ships 64 small "text assets" under `Resources/TestFolder`, which are really PNG images with scrambled names. It hashes each one with MD5. Then it picks the asset whose MD5 matches the hash stored for the blob (`SongManager.LoadRoutine.<Begin>d__9.MoveNext`, 0x4ADEDE0).
+
+The assets sit in `StageTour_Data/resources.assets` as name length, name, padding to 4 bytes, data length, data. Their names are listed in `globalgamemanagers` as `testfolder/<name>`. Some names contain a space, a hyphen or a bracket. All 64 extract, and their MD5s cover the manifest and all 128 songs. The 128 songs use 48 distinct assets.
+
+The call for each part:
+
+| Part | Call | Arguments that matter |
+|---|---|---|
+| Manifest | `Decrypt` (in place) | salt at offset 24; iv = MD5(ASCII "songs_manifest26101901"); xor mask = null; the key asset; magic 0x63705453; version 26101901 |
+| Chart | `DecryptFresh` on the handle from `OpenPackageFile(path)` | the chart's position, length and salt; iv = xor mask = MD5(ASCII id + "26101901"); the song's key asset |
+| Audio | `InitReencryptionStream`, then `ReadReencryption` | the audio's position, length and salt; iv = the same id hash; the song's key asset; the song id as the string key |
+
+The game also checks the SHA-256 of `AssetLoading.dll` itself (`FileIntegrityHashes`). A tool should load the user's own unmodified copy and never patch it.
+
+### The chart
+
+A decrypted chart blob is a song file, magic `STSG`, version 26071401 (`SongFile.ReadHeader`, 0x4C48CA0). After the 8-byte header come three (int64 position, int64 length) sections: album art (a PNG), chart data, and lip sync.
+
+The chart data is a compiled chart, magic `STct`, version 26110701 (`Chart.LoadCompiled`, 0x4C385A0). Its header is an int32 resolution (480 in every song) and an int64 song end in microseconds. Then come ten tracks in a fixed order. Each track is magic `STtk`, an int32 byte length, then its bytes. A length of 0 means the track is empty:
+
+1. Sync: tempos and time signatures (must not be empty).
+2. Beat lines.
+3. Sections.
+4. Venue.
+5. Guitar.
+6. Bass/rhythm.
+7. Drums.
+8. Vocals.
+9. Four-lane gamepad.
+10. Five-lane gamepad.
+
+All times in the file are microseconds, stored as differences from the previous event in unsigned LEB128, the common 7-bits-per-byte variable-length integer (`CompiledReader.Read7BitEncodedInt`, 0x4C575E0). Ticks are worked out at load time from the tempo map. Tick to time truncates toward zero (`Tempo.QuarterTickOffsetToMicroseconds`, 0x4C4C190). Time to tick rounds half to even (`Tempo.MicrosecondsToQuarterTickOffset`, 0x4C4C090). This is the reverse of Clone Hero, whose charts store ticks.
+
+Every instrument track stores four difficulties in the order Easy, Medium, Hard, Expert. Beginner plays the Easy notes and Expert+ plays the Expert notes; Expert+ differs only in which kicks are kept (`InstrumentTrack.get_Item`, 0x24B8940).
+
+**Guitar and bass** (`FiveFretTrack.LoadFromDat`, 0x4C3B130) start with four phrase lists: Stage Power phrases, solos, and two face-off lists. Each list is an int32 count, then for each phrase a start (measured from the previous phrase's end) and a length. Two small event lists follow, then the four difficulties.
+
+Each note event is a time difference, one flags byte, and a sustain length. The flags byte packs two fields:
+- **Low 6 bits:** the lanes. Open is 1, then green 2, red 4, yellow 8, blue 16 and orange 32.
+- **Top 2 bits:** the style. 0 is strum, 1 is HOPO, 2 is tap.
+
+So HOPOs and taps are written in the chart, not worked out from note spacing as in Clone Hero. Events at the same time merge into one chord. Each lane with a sustain gets its own sustain.
+
+**Drums** (`FourLaneDrumTrack.LoadFromDat`, 0x4C5AE10) start with eight phrase lists, in order:
+1. Stage Power phrases.
+2. Solos.
+3. Single-lane rolls.
+4. Double-lane rolls.
+5. Activations (fills).
+6. Disco flips.
+7. Face-off, first list.
+8. Face-off, second list.
+
+Three animation lists follow, then four difficulties. Each note is a time difference, a lanes byte and a dynamics byte. The lanes byte holds kick 1, snare 2, the yellow, blue and green pads 4, 8 and 16, and the yellow, blue and green cymbals 32, 64 and 128. The dynamics byte holds an accent bit and a ghost bit per colour. A last list sets flags on Expert notes: kick only on Expert+, kick only off Expert+, and flam.
+
+**Gamepad** tracks (`GamePadTrack.LoadFromDat`, 0x4C5C400) hold two phrase lists, then four difficulties of time difference, lanes byte and sustain length.
+
+The **vocals**, **venue** and **lip sync** layouts were not decoded (unknown).
+
+This layout was checked on real data on 2026-12-11. All 128 decrypted charts parse with it, with no errors and no bytes left over in any track. The parser is `tools\stdecrypt\ChartCheck.cs` in the work folder. Drums are charted in all 128 songs, guitar in 115, bass/rhythm in 116, vocals in 95 and the four-lane gamepad in 98. 96 songs have drum fills and 50 have guitar solos.
+
+### The audio
+
+A song's decrypted audio stream is one FSB5 file, FMOD's sound bank format, with no further encryption. The game hands it to FMOD through its own file callbacks (`BankSongAudio.LoadBankStemCallback`, 0x4A0DCF0). Its header gives format 15, which is Ogg Vorbis. It holds one named stream per stem; the full song checked has bass, count-in, drums, guitar, song and vocals. The game maps those names to stems, including keys, rhythm and crowd where a song has them (`SongStemExtensions.FileNameToStem`, 0x4C63990). Ordinary FSB5 tools such as vgmstream can decode the streams.
+
+### Metadata
+
+The decrypted manifest is JSON (`SongContainer.LoadManifest`, 0x4C40BA0). Its `Songs` object is keyed by song id. Each song has `Song` (name, artist, album, year, length in milliseconds and more), `Chart`, `Difficulty` and `Credits` sections.
+
+### Reading the files: the tools
+
+Two tools in the work folder, `C:\Users\Patrick\Downloads\StageTour-decomp\tools\`, do the whole job:
+- **`extract_keys.ps1`** pulls the 64 key assets out of `resources.assets` and prints each MD5.
+- **`stdecrypt`** (.NET 8, x64) calls `AssetLoading.dll`. Its `list` command reads the index; `manifest` writes the JSON; `chart <id|all>` writes each song file; `audio <id> [bytes]` writes the start of the FSB5 stream; and `parse` checks every chart.
+
+`AssetLoading.dll` must sit beside `stdecrypt.exe`, and it only runs on Windows x64. Decrypted files go to `decrypted\`. They are licensed music and charts: they stay out of the repo and are never shared.
+
+## 3. Activations (drum fills)
+
+**Fills come only from the chart.** The engine never makes them up. Each drum track holds a list of (start, end) times, one per fill (`FourLaneDrumTrack.LoadFromDat`, 0x4C5AE10). Stage Tour has no fill generator, unlike Clone Hero 1.1.
+
+**The activation note.** When a song loads, the engine walks the notes of the chosen difficulty (`DrumTrack.Create`, 0x4C9F020). It looks for notes inside each fill, from the start up to and including the end (`DrumTrack.IsInActivation`, 0x4CA0C20). The last note in the fill that has any non-kick lane becomes the activation note. A kick-only note never carries it. The activation sits on that note's highest lane, in the order green cymbal, blue cymbal, yellow cymbal, green pad, blue pad, yellow pad, snare. In four-lane (non-pro) drums, cymbals are folded onto pads first, so the activation lane is a pad. The fill's end time is then moved to that note's time.
+
+Each difficulty finds its own activation note, so a lower difficulty can land a fill on a different note. If no usable note falls inside a fill, that difficulty has no activation for it.
+
+**What it takes to activate.** Hitting the activation lane deploys Stage Power when the meter holds at least half a bar and Stage Power is not already on. There is no rule about time since the meter filled or since the last activation. The window is the normal drum window, and no run modifier can veto it (`DrumsHitLogic.HitNote`, 0x4CA1CB0). The meter check runs before that same note's own phrase credit. So if the activation note also completes a phrase, that phrase's 25 units do not count toward this activation.
+
+**Skipping a fill.** If the activation note passes unhit while Stage Power could deploy, the engine hits the activation lane for the player without deploying (`DrumsHitLogic.MissNote`, 0x4CA2310). This applies in normal play, not in practice. The free hit happens at the moment the note counts as missed (70 ms + 1 µs after its time), and only while Stage Power is off. The first pass found that free hit is graded Okay, but it scores, adds to the streak and counts toward any phrase exactly like a real hit. When the meter is not ready, the activation note is an ordinary note.
+
+**Other instruments** have no chart fills. Guitar, bass and gamepad deploy by button or tilt, and vocals use their power windows (section 1).
+
+**Run modifiers that change this:**
+- **Instant Gratification** and **Driving Automatic** deploy for the player the moment the meter allows it.
+- **Plan Ahead** allows only three deploy checks on the button, tilt and vocal routes. The drum activation note bypasses it.
+- **Killswitch** allows a button stop of Stage Power three times.
+- **Brain Drain** and **Xtra Xtra** remove the drum Stage Power phrases altogether.
+- **Kaboom** and **Forward Thinking** can empty the meter and end Stage Power (`StarPowerProvider.MarkAsReadyToEmpty` 0x4CADA80, `EmptyMeter` 0x4CAD6C0).
+- Tour modifiers can also end Stage Power through a check run on every engine update (`UpdateStarPower`, the actor check). Which modifiers use it was not read.
+
+## 4. Scoring
+
+**Notes.** Defaults come from `EngineConfig..ctor` (0x4C678F0). Each gem is worth 50 points, and the score of a hit is truncate(points × multiplier). How the points are counted depends on the instrument:
+- **Guitar and bass:** an open note is one gem, and a three-note chord is 150 points (`GuitarHitLogic.GetScoreForNote`, 0x4C7FA60).
+- **Drums:** score per pad press, 50 each (`DrumsHitLogic.GetScoreForNote`, 0x4CA1780).
+- **Gamepad:** pays 50 once per note, however many lanes it has (`GamepadHitLogic.GetScoreForNote`, 0x4CA37E0).
+
+HOPO, tap, cymbal, accent and ghost notes are worth no extra. The timing grade (Perfect to Okay) does not change the points either.
+
+**Streak and multiplier.** The multiplier is 1 + streak ÷ 10 (integer division), capped at 4 (`BaseHitLogic.UpdateMultiplier`, 0x3F5B050). So it is 1x for streaks 0–9, 2x for 10–19, 3x for 20–29 and 4x from 30. The streak rises before the note is scored, so the 10th note already pays 2x. On guitar, bass and gamepad each note or chord adds 1 to the streak. On drums each pad press adds 1, so a two-lane chord adds 2 (`BaseHitLogic.IncreaseStreak`, 0x3F53F60). Bass uses the same numbers as guitar; there is no 6x bass multiplier.
+
+The streak breaks on a miss, a guitar overstrum or a drum overhit. Overstrums and overhits before the first note or after the last are ignored. So is a drum press on a lane of an active drum roll (section 5). In a tour the streak carries over from one song to the next (`TourStats.FinalStreak`).
+
+**Sustains.** A sustain pays 25 points per quarter note held, for each lane. So a three-note chord sustain pays 75 per quarter note at 1x (`BaseSustainHitLogic.StartSustain`, 0x3FD7B30). Each stretch is paid at the multiplier in force while it was held, so turning Stage Power on mid-sustain raises the rate from then on (`RebaseSustains`, 0x3FD4350). The points are banked when the sustain ends or is dropped, and the total is rounded up (`CalculateSustainTotalScore`, 0x3FC98A0).
+
+Three timing rules apply to sustains (`UpdateSustains` 0x3FDC520, `IsPastBurstPoint` 0x3FCFDE0):
+- **Burst.** Once the player holds within a sixteenth note (resolution ÷ 4 ticks) of the end, the rest of the sustain is paid at once and letting go costs nothing.
+- **Drop leniency.** A released sustain gets 20 ms of grace before it counts as dropped.
+- **Early drop.** Dropping early keeps the points held so far.
+
+Whammy does not change sustain points.
+
+**Solos.** Each hit in a solo adds 100 points, paid when the solo ends, with no multiplier (`SoloPhrase.AddHit` 0x4C99510, `BaseHitLogic.FinishSolo` 0x3F82E30). On drums that is 100 per pad press. Solo points are left out of the star count.
+
+**Stars.** The star count is a number from 0 to 6 with fractions (`BaseHitLogic.PostHitLogic`, 0x3F8E7D0). It compares the score minus solo points against six thresholds. Each threshold is the chart's base score × 0.5, 1, 1.75, 2.5, 3.4 or 4.2, rounded up (`SetStarThresholds`, 0x3F99BE0). The base score is worked out the same way for each instrument (`TrackExtensions.CalculateBaseScore`, guitar 0x1265480, drums 0x4C4C930):
+- **Guitar and bass:** 50 per gem, plus each sustain's length in quarter notes × 25, rounded up.
+- **Drums:** 50 per lane, with no sustains.
+- **Gamepad:** 50 per lane. That disagrees with the 50 per note it actually pays for chords.
+
+**Vocals** score sung time instead of notes: 400 points per second sung, times the multiplier at that moment. Each phrase hit adds 1 to the streak, so the vocal multiplier steps up every phrase (`TrackExtensions.CalculatePendingScore` 0x4C4CA40, `VocalsFactory.CreateEngineConfig`).
+
+**Judgement score.** A separate score out of 1,000,000 weights each hit by its grade. It does not change the main score (`BaseHitLogic.GetJudgementsScore`, 0x3F52C80).
+
+**A worked example** (defaults, guitar, no modifiers). Nine single notes at 1x score 450. The 10th note reaches streak 10 and pays 50 × 2 = 100, for 550 in all. A two-note chord at 2x scores 200. If both its lanes are held for one quarter note, the sustain adds 2 lanes × 25 × 2 = 100. Deploy Stage Power at 2x and the multiplier becomes 4, so the next single note pays 200.
+
+**Run modifiers that change scoring**:
+
+| Modifier | What it does |
+|---|---|
+| Charms (red, blue, orange) | +15 points on every gem of one colour |
+| Colour debuff | −5 points per gem of one colour, per stack |
+| Boss: All Your Base Score | 50 points per gem becomes 37 |
+| Glass Cannon | +100 points per note |
+| Self Indulgence | Note points × 1.1 |
+| Enhanced Security | Note points × 0.75 |
+| On the Brink | Note points × 5 while Stage Power is off and health is low |
+| Risky Business | +4 to the minimum and maximum multiplier |
+| Triple Threat | +3 to the minimum and maximum multiplier |
+| Helping Hand | 5 fewer notes per multiplier step |
+| Streak debuff | 2 more notes per multiplier step, per stack |
+| Minimum streak debuff | Notes score nothing until the streak reaches a minimum (+5 per stack) |
+| Double Time | Streak gains 2 per note |
+| Hyperdrive | Streak gains 2 per note while Stage Power is on |
+| Streak Guard | The first streak break is forgiven |
+| Unbreakable | The streak can't break while Stage Power is on |
+
+Most other Inspiration, Boss and Consumable bodies were read by name only. Their effects are unknown.
+
+## 5. The hit window
+
+The window is a fixed number of milliseconds per instrument (`BaseTimingWindow`, 0x4C9E030 to 0x4C9E410). It does not change with difficulty or run modifiers; only song speed scales it (see below). It opens at note time − early size, inclusive, and the note is missed once the time passes note time + late size. Each hit is graded by its distance from the note, early or late alike:
+
+| Instrument | Early | Late | Perfect | Great | Good | Source |
+|---|---|---|---|---|---|---|
+| Guitar and bass | 100 ms | 50–100 ms, see below | ≤ 35 ms | ≤ 50 ms | ≤ 65 ms | `GuitarFactory..cctor` 0x4C7F060 |
+| Drums | 70 ms | 70 ms | ≤ 30 ms | ≤ 45 ms | ≤ 60 ms | `DrumFactory..cctor` 0x4C9EBA0 |
+| Gamepad | 90 ms | 70 ms | ≤ 35 ms | ≤ 45 ms | ≤ 60 ms | `PadFactory..cctor` 0x4CAA250 |
+
+A hit past the Good limit is graded Okay. Vocals use one window size per difficulty, on both sides; which size goes with which difficulty was not settled (unknown).
+
+**The guitar late window shrinks for close notes.** The window is worked out for the next unhit note from the gaps around it (`ShrinkingBackEndTimingWindow.GetBackEndSize` 0x4CABD90, `BaseHitLogic.UpdateTimingWindowSize`):
+- **Notes on both sides:** (gap before + gap after) ÷ 3.
+- **One neighbour:** that gap ÷ 2.
+- **No neighbours:** the full 100 ms.
+
+The result is kept between 50 and 100 ms. Notes later in the window are tested against this same window.
+
+**Guitar matching** (`GuitarHitLogic.UpdateHitLogic` 0x4C81430, `IsNoteHittable` 0x4C81180, `CanNoteBeHit` 0x4C7F460):
+- **Single note.** It needs its fret held and no higher fret, so anchoring lower frets is allowed.
+- **Strum chord.** It needs exactly its frets.
+- **HOPO or tap chord.** It needs all its frets, plus extra frets only below its lowest one.
+- **Extended sustains.** Frets held for a sustain that is still ringing are ignored when matching the next note.
+- **Skipping ahead.** During a streak only the next note can be hit. With no streak, a later note in the window can be hit, and the ones before it are missed.
+- **Strumming.** Strum notes always need a strum. A HOPO needs no strum while a streak is running, or on the chart's first note. A tap never needs one.
+
+There are two leniency windows after a strum or fret change:
+- **HOPO/tap strum (85 ms).** A strum within 85 ms of a strumless HOPO or tap is absorbed and does not count as an overstrum.
+- **Pending overstrum (65 ms).** A strum that hits nothing waits 65 ms for a fret change to land the next note, but only if that note is already inside its window. If no note is that close, the overstrum counts at once.
+
+An overstrum breaks every running sustain and the streak. It also kills the active Stage Power phrase of the next note, and the next hit is graded Okay (`BaseSustainHitLogic.Overstrum`, 0x3FD1E80).
+
+**Drum matching.** Each press carries one lane. It hits the earliest note in the window that still has that lane, so the lanes of a chord can be hit in any order (`DrumsHitLogic.UpdateHitLogic` 0x4CA3080, `CanNoteBeHit` 0x4CA15C0). In pro drums pads and cymbals are separate lanes. In four-lane drums the chart's cymbals are folded onto the pads when the song loads (`DrumTrack.Create`, 0x4C9F020). A press that matches nothing is an overhit: it breaks the streak, kills the active phrase of the next note, costs health, and grades the next hit Okay (`DrumsHitLogic.Overhit`, 0x4CA2440).
+
+**Drum rolls.** A roll is a span of time marked in the chart, single-lane or double-lane. It changes no notes. Every note inside it is an ordinary note: it needs its own hit in the normal window and scores, counts toward the streak, phrases, solos and stars, and breaks them if missed. There is no hit-rate or alternation rule. A roll changes only two things, and only for its own lanes:
+- **Extra presses are free.** A press on a roll lane that matches no note is not an overhit, so it costs nothing (`DrumsHitLogic.Overhit`, 0x4CA2440). The roll counts as active from its start to its end, both included (`TryGetTremoloLaneAtTime`, 0x4CA2DD0).
+- **Hits are graded Perfect.** The engine swaps the press time for the note's time before grading (`DrumsHitLogic.HitNote`, 0x4CA1CB0). Grades do not change points. They do feed the accuracy stats and, in the Judgements mode, health.
+
+The chart does not say which lanes a roll covers. When the song loads, the engine walks the notes inside each roll in time order. A single roll takes the first non-kick lane it meets, and a double roll takes the first two different ones (`DrumTrack.Create` 0x4C9F020, `InitLanePhrases` 0x4CA0890). Kick is never a roll lane. So the lanes can differ by difficulty. In Jeff Buckley's "Grace", the first double roll covers yellow and green on Expert but only green on Easy to Hard.
+
+Rolls are rare. 9 of the 128 songs have one: 8 real songs and a tutorial, with 18 rolls in all. On Expert, 416 of about 110,900 non-kick presses fall inside a roll. No roll overlaps a Stage Power phrase or a solo.
+
+**Song speed.** Both window edges are multiplied by max(1, speed ÷ 100%). So playing faster than 100% widens the window, and slower leaves it unchanged (`Band.SetBandSpeed`, 0x4C541B0). For guitar the two strum leniencies scale the same way (`GuitarHitLogic.SetSpeed`, 0x4C81040).
+
+**Calibration.** A hit is judged at the time stamped on the input. The player's input offset only delays when inputs are processed and when notes count as missed (`Engine.Update`, drums 0x1C49730). The stamp itself is not shifted by the calibration. It is the input system's time, measured from the song's input clock and scaled by song speed (`PlayerController.TranslateTimestamp`, 0x4BF1340). Which clock that input clock is set from was not traced (unknown).
+
+## How Hydra will get the songs
+
+The user decided on 2026-12-11, in session 279f1780: "the way we would implement this is to detect the user's install and use their files". Hydra ships no Stage Tour data, no key assets and no copy of `AssetLoading.dll`. It finds the user's own install and reads from it.
+
+Finding the install takes three steps. Stage Tour's Steam app id is 4452700 (`steamapps/appmanifest_4452700.acf`, install folder `STAGE TOUR`, build id 27266962 on 2026-12-11). A Steam install lists its library folders in `steamapps/libraryfolders.vdf`, and each library's `steamapps` folder holds the app manifests. So Hydra reads the library list, finds the manifest for 4452700, and joins its library path with `steamapps/common/<installdir>`.
+
+From that folder Hydra reads three files: `StageTour_Data/StreamingAssets/songs.pac`, `StageTour_Data/resources.assets` with `globalgamemanagers` for the key assets, and `StageTour_Data/Plugins/x86_64/AssetLoading.dll` for decryption. The package carries its own version (26101901 today) and the game refuses other versions. So Hydra should check the magic and version and stop with a plain message when a game update changes them.
+
+## What Hydra's numbers can be checked against
+
+Hydra checks its Clone Hero numbers against real runs. For Stage Tour, these are the sources, best first:
+
+1. **The results screen after a real run.** The game's result record holds the score, and also the score earned while Stage Power was off, stars, accuracy, full combo, activations, overhits, time in Stage Power and per-colour note counts (`PlayerResultStats`). Whether the screen shows the "score while Stage Power was off" figure was not checked.
+2. **The local high-score file.** After every run the results screen updates `leveling/progression.bin` in the save folder, `AppData/LocalLow/RedOctane Games/Stage Tour/release/save` (`ProgressionTracker.UpdateSongStats`, 0x4B12D80). For each song, instrument, difficulty and modifier set it keeps the best score, its accuracy, the best accuracy, stars and full combo (`BestQuickplayStats`). It keeps only the best run. Its byte layout was not parsed.
+3. **Leaderboards.** Each row holds the score, accuracy, Perfect/Great/Good/Okay/Missed counts, stars and modifiers.
+
+**A run without Stage Power is easy on drums.** Let each fill's activation note pass. The engine then hits it for you without deploying (section 3).
+
+**What does not work:**
+- **Replays.** None are saved on the PC. During a run the game streams the time-stamped inputs to its server, and the server answers with its own score. The game's code never downloads a replay or plays one back.
+- **The bot.** The engine has one, and it hits every note at the first update at or after its charted time (`DrumsHitLogic.UpdateBotState`, 0x4CA2F40). But nothing in the game turns it on. Its profile flag is never saved to the profile file and never set by any code. The only reachable bot is the "Toogle Bot" tour reward, which plays only during Stage Power and changes the score.
+- **Command-line options.** The game reads none. A developer console (Ninjadini, opened with F1) is in the build, but no game commands were found for it, and whether it works in the release build is unknown.
+
+## Differences from Clone Hero that matter for pathing
+
+- **Units of the bar.** The Stage Power bar, phrase reward and drain are measured in measures, so a bar is 32 quarter notes in 4/4 but 24 in 3/4.
+- **Multiplier under Stage Power.** It doubles the streak multiplier, up to 8x, and bass has no 6x.
+- **Drum counting.** Drum chords count per lane for streak, score, phrase completion and solo bonus.
+- **Fills.** They come only from the chart, and the activation note is the last non-kick note of the fill, on its highest lane.
+- **Missed fills.** A missed activation note is scored as a free hit when Stage Power could have deployed.
+- **Chord sustains.** They pay per lane.
+- **Rounding.** Sustain totals and star thresholds round up.
+- **Guitar window.** Its late side shrinks with note spacing.
+- **Overstrums and overhits.** They also kill a live Stage Power phrase, except a drum press on a roll lane.
+- **Squeezes.** Stage Power ends on a whole measure tick, half a tick before the end's exact time. Each lane of a drum chord is its own press, so a chord can be part inside and part outside Stage Power, depending on which pad is hit first.
+- **Run modifiers.** In tour mode they change many of these numbers. A pathing tool should start with no modifiers.
+
+## Still open
+
+- **Gamepad phrases and chords.** How phrase completion counts on gamepad, and how a gamepad chord is matched.
+- **Vocal windows.** Which window size goes with which vocal difficulty.
+- **Input clock.** Which clock the song's input clock is set from (`SongPlayer.SetRelativeInputTime`, 0x48FC610).
+- **The free hit.** The call that grades and scores a skipped activation note was not identified in the second pass, so "graded Okay, scores like a real hit" rests on the first pass alone.
+- **Server score.** Whether the results screen shows the game's own score or the score the server sends back.
+- **High-score file layout.** The byte layout of `progression.bin`.
+- **AutoStagePower.** What the AutoStagePower modifier does on drums.
+- **Unread layouts.** The vocals, venue and lip sync track layouts.
+- **Modifier bodies.** Most run modifiers have been read by name only.
+- **End of song.** What happens to Stage Power at song end is inferred, not read.
+- **Gamepad base score.** Whether the gamepad's base score, which counts lanes, gives the right star thresholds when chords pay per note.
+- **Running the DLL.** Whether `AssetLoading.dll` keeps working outside the game if a later update adds checks; today it does.
