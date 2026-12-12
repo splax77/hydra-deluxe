@@ -73,6 +73,12 @@ std::vector<Fsb5Stream> read_fsb5_streams(const std::vector<uint8_t>& audio) {
                     std::to_string(audio.size()));
 
     const size_t headers_end = kFsb5HeaderSizeV1 + stream_headers_size;
+    // Each stream's entry holds at least its 8-byte mode word, so the count a
+    // header may claim is bounded by the header's own size, never by a number
+    // alone that could ask for billions of entries.
+    if (count > stream_headers_size / 8)
+        fsb5_refuse("it claims " + std::to_string(count) + " streams in a stream header of " +
+                    std::to_string(stream_headers_size) + " bytes");
     std::vector<Fsb5Stream> out;
     out.reserve(count);
     size_t at = kFsb5HeaderSizeV1;
