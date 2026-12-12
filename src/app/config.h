@@ -111,6 +111,11 @@ inline constexpr std::string_view kLegacyFillsFlag = "--legacy-fills";
 // before it opens anything. Empty for a game that takes the flag.
 std::string legacy_fills_flag_error(GameMode game);
 
+// Whether `mode`'s game has no early fill (has_early_fill, core/model.h). Its
+// settings file neither takes nor writes the two fill settings, which only a
+// fill rule reads.
+bool lacks_early_fill(GameMode mode);
+
 // A key a released Hydra stopped reading. A file that still sets one keeps
 // loading, its value is ignored, and the next save leaves it out (D270 call
 // 7). Each file reader keeps its own list:
@@ -119,13 +124,18 @@ std::string legacy_fills_flag_error(GameMode game);
 struct RetiredKey {
     std::string_view name;
     std::string_view retired_in;  // the first release that no longer read it
+    // The games whose file no longer takes it; null for every game.
+    bool (*retired_for)(GameMode) = nullptr;
 };
 
-// Whether `key` is on a reader's retired list.
+// Whether `key` is on a reader's retired list for `game`'s file. A reader
+// whose file belongs to no game names none, and then only a key retired in
+// every game counts.
 template <size_t N>
-constexpr bool is_retired_key(const RetiredKey (&list)[N], std::string_view key) {
+constexpr bool is_retired_key(const RetiredKey (&list)[N], std::string_view key,
+                              std::optional<GameMode> game = std::nullopt) {
     for (const RetiredKey& r : list)
-        if (r.name == key) return true;
+        if (r.name == key && (!r.retired_for || (game && r.retired_for(*game)))) return true;
     return false;
 }
 
@@ -137,6 +147,10 @@ inline constexpr RetiredKey kRetiredSettingsKeys[] = {
     {"check_updates", "2.12.0"},      // every installed start checks (D260)
     {"last_update_check", "2.12.0"},  // every installed start checks (D260)
     {"hit_window_ms", "2.14.0"},      // one fixed timing step, kTimingStepMs (D270 call 8)
+    // Live in a game with an early fill (the key table in config.cpp), so a
+    // game with none drops the lines its earlier saves wrote.
+    {"legacy_fills", "3.5.2", &lacks_early_fill},
+    {"early_fill_window_ms", "3.5.2", &lacks_early_fill},
 };
 
 // Opens the store at `db`. `rules` gates Ready: a row analyzed

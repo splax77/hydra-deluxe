@@ -191,8 +191,12 @@ struct Key {
     // The one game whose settings file holds this key; unset for a key every
     // file holds. The other game's file neither writes nor takes it.
     std::optional<GameMode> only_in;
+    // The games whose file neither writes nor takes this key; null for none.
+    bool (*left_out_of)(GameMode) = nullptr;
 
-    bool belongs_to(GameMode mode) const { return !only_in || *only_in == mode; }
+    bool belongs_to(GameMode mode) const {
+        return (!only_in || *only_in == mode) && !(left_out_of && left_out_of(mode));
+    }
 };
 
 constexpr int kNoCeiling = std::numeric_limits<int>::max();
@@ -227,6 +231,12 @@ Key only_in_file_of(GameMode mode, Key k) {
     k.only_in = mode;
     return k;
 }
+// A key only a fill rule reads. kRetiredSettingsKeys names it for the same
+// games, so their files drop a line an earlier save wrote.
+Key only_with_early_fill(Key k) {
+    k.left_out_of = &lacks_early_fill;
+    return k;
+}
 
 // In the order save_file writes them. Each key's default is its field's
 // initializer in config.h; the boxes and clamp take their ranges from here.
@@ -250,8 +260,9 @@ const std::vector<Key>& keys() {
         // The smallest cap is 1 bar: it can never activate SP, but it stays
         // allowed as a what-if (D51 Q16).
         number("sp_cap", &Settings::sp_cap, 1, kNoCeiling),
-        on_off("legacy_fills", &Settings::legacy_fills),
-        number("early_fill_window_ms", &Settings::early_fill_window_ms, 0, kMaxEarlyFillWindowMs),
+        only_with_early_fill(on_off("legacy_fills", &Settings::legacy_fills)),
+        only_with_early_fill(number("early_fill_window_ms", &Settings::early_fill_window_ms, 0,
+                                    kMaxEarlyFillWindowMs)),
         // The game's own speed limits (TM-34).
         game_number("speed_percent", &Settings::speed_percent, &GameRules::min_speed_percent,
                     &GameRules::max_speed_percent),
@@ -344,7 +355,7 @@ Settings Settings::load_file(const std::string& path, GameMode mode) {
         for (const Key& k : keys())
             if (kv->key == k.name && k.belongs_to(mode)) key = &k;
         // A live key wins, so a name brought back is never skipped.
-        if (!key && is_retired_key(kRetiredSettingsKeys, kv->key)) continue;
+        if (!key && is_retired_key(kRetiredSettingsKeys, kv->key, mode)) continue;
         if (!key) throw SettingsFileError(ini_unknown_key_text(path, kv->key));
         read_value(path, *key, *kv, mode, s);
     }
@@ -548,8 +559,10 @@ const char* game_name(GameMode game) { return game_rules(game).game_name; }
 
 std::string cap_name(GameMode game) { return power_short(game) + " cap"; }
 
+bool lacks_early_fill(GameMode mode) { return !has_early_fill(game_rules(mode)); }
+
 std::string legacy_fills_flag_error(GameMode game) {
-    if (has_early_fill(game_rules(game))) return {};
+    if (!lacks_early_fill(game)) return {};
     return std::string(kLegacyFillsFlag) + " applies to " + game_name(GameMode::CloneHero) + " only: " +
            game_name(game) + " has no fill rule.";
 }

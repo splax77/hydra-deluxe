@@ -1,7 +1,7 @@
 // Stage Tour's settings file: the difficulties it takes and the install
 // folder only it holds. Clone Hero's file keeps taking and writing exactly
 // what it did. Also: Clone Hero's two fill settings leave a Stage Tour
-// analysis alone.
+// analysis alone, and stay out of Stage Tour's file.
 #include "doctest.h"
 
 #include <cctype>
@@ -156,6 +156,67 @@ TEST_CASE("stage tour settings: Clone Hero's file refuses the install folder's l
     CHECK_THROWS_AS(Settings::load_file(ini.path, GameMode::CloneHero), SettingsFileError);
     CHECK(Settings::load_file(ini.path, GameMode::StageTour).stage_tour_folder ==
           s.stage_tour_folder);
+}
+
+namespace {
+
+// The two fill settings' lines as a file holds them, each off its default:
+// the 1.0 fills switch on, and the early fill window at the top of its range.
+std::string fill_lines() {
+    const Settings d;
+    REQUIRE_FALSE(d.legacy_fills);
+    REQUIRE(hydra::kMaxEarlyFillWindowMs != d.early_fill_window_ms);
+    return "legacy_fills=1\nearly_fill_window_ms=" + std::to_string(hydra::kMaxEarlyFillWindowMs) + "\n";
+}
+
+bool holds_key(const std::string& file_text, const char* key) {
+    return file_text.find(std::string(key) + "=") != std::string::npos;
+}
+
+}  // namespace
+
+// Stage Tour has no early fill (has_early_fill), so its file neither takes nor
+// writes the two fill settings. A file an earlier Hydra saved holds both lines;
+// it still loads, reads the defaults, and its next save drops them.
+TEST_CASE("stage tour settings: Stage Tour's file reads the fill settings' lines as defaults and drops them") {
+    const TempIni ini("st_fill_keys");
+    ini.write(fill_lines());
+    const Settings s = Settings::load_file(ini.path, GameMode::StageTour);
+    const Settings d;
+    CHECK(s.legacy_fills == d.legacy_fills);
+    CHECK(s.early_fill_window_ms == d.early_fill_window_ms);
+
+    REQUIRE(s.save_file(ini.path, GameMode::StageTour));
+    const std::string saved = hydra::read_file_text(ini.path);
+    // The premise: the save wrote the file, so a missing line is left out,
+    // not lost.
+    REQUIRE_FALSE(saved.empty());
+    CHECK_FALSE(holds_key(saved, "legacy_fills"));
+    CHECK_FALSE(holds_key(saved, "early_fill_window_ms"));
+
+    // Whatever the two fields hold, a Stage Tour save leaves them out.
+    Settings changed;
+    changed.legacy_fills = true;
+    changed.early_fill_window_ms = hydra::kMaxEarlyFillWindowMs;
+    REQUIRE(changed.save_file(ini.path, GameMode::StageTour));
+    CHECK(hydra::read_file_text(ini.path) == saved);
+}
+
+// Clone Hero's file takes the same two lines and writes them back.
+TEST_CASE("stage tour settings: Clone Hero's file keeps the fill settings' lines") {
+    const TempIni ini("ch_fill_keys");
+    ini.write(fill_lines());
+    const Settings s = Settings::load_file(ini.path, GameMode::CloneHero);
+    CHECK(s.legacy_fills);
+    CHECK(s.early_fill_window_ms == hydra::kMaxEarlyFillWindowMs);
+
+    REQUIRE(s.save_file(ini.path, GameMode::CloneHero));
+    const std::string saved = hydra::read_file_text(ini.path);
+    CHECK(holds_key(saved, "legacy_fills"));
+    CHECK(holds_key(saved, "early_fill_window_ms"));
+    const Settings again = Settings::load_file(ini.path, GameMode::CloneHero);
+    CHECK(again.legacy_fills);
+    CHECK(again.early_fill_window_ms == hydra::kMaxEarlyFillWindowMs);
 }
 
 TEST_CASE("stage tour settings: the install folder is not an analysis setting") {
