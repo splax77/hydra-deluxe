@@ -19,12 +19,14 @@
 #include <utility>
 #include <vector>
 
+#include "chart_text.h"           // testchart, the .chart text writer
 #include "app/config.h"          // Settings
 #include "app/display_format.h"  // kFactSeparator
 #include "app/path_view.h"
 #include "core/game_rules.h"     // kStageTourRules
 #include "core/model.h"          // kNoteBasePoints, group_thousands
 #include "core/note_window.h"    // ChordTimes
+#include "parse/song.h"          // load_songbytes_chart
 #include "parse/stagetour_chart.h"
 #include "search/graph.h"        // fill_rule_for
 #include "search/pather.h"       // analyze_chart
@@ -93,6 +95,18 @@ TEST_CASE("Song::fill_count counts only the fills that hold an activation note")
     // although the chart wrote it.
     CHECK(empty_only.fill_count() == 0);
     CHECK(all.fill_count() == without_empty.fill_count());
+}
+
+TEST_CASE("Song::fill_count counts a Clone Hero chart's written fills") {
+    // Two written fills, each with a chord inside it, so each marks one
+    // activation chord; the chart's other chords end no fill.
+    using testchart::line;
+    const std::string drums = testchart::section(
+        "ExpertDrums", line(48, "S 64 48") + line(72, "N 1 0") + line(384, "N 2 0") +
+                           line(1000, "S 64 48") + line(1024, "N 3 0") + line(1500, "N 1 0"));
+    const Song song = load_songbytes_chart(testchart::chart_bytes(drums),
+                                           ChartReading{Difficulty::Expert});
+    CHECK(song.fill_count() == 2);
 }
 
 TEST_CASE("Stage Tour Activations line: the count, then the chart's fills and Stage Power phrases") {

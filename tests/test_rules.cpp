@@ -141,13 +141,6 @@ std::optional<std::string> tag_after(const std::string& word, const std::string&
     return word.substr(band.size());
 }
 
-int fill_count(const Song& song) {
-    int n = 0;
-    for (const SongTimestamp& ts : song.sequence)
-        if (ts.has_activation()) ++n;
-    return n;
-}
-
 // Is p over the Path limit the record was searched under? The limit is the
 // record's own (HydraRecord::ms_limit) and the judge is Path::within_ms_limit,
 // the rule the search's Path limit asks. No limit means nothing is over.
@@ -710,7 +703,7 @@ TEST_CASE("rules: a file asking for fill_cooldown_measures = 2 still steps four 
     for (size_t i = 0; i < song.sequence.size(); ++i)
         if (song.sequence[i].has_activation()) filled.push_back(i);
     CHECK(filled == std::vector<size_t>{1, 5, 9, 13});
-    CHECK(fill_count(song) == 4);
+    CHECK(song.fill_count() == 4);
 }
 
 // ---- the fingerprint's scope (docs/adr/0014) ------------------------------
