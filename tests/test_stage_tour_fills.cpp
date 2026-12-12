@@ -37,7 +37,7 @@ struct TestChord {
 
 // A song at kRes and 120 BPM under `game`'s rules, holding `chords` in tick
 // order, each with a kick under it, and no fills yet.
-Song song_with(const GameRules& game, const std::vector<TestChord>& chords) {
+Song song_under(const GameRules& game, const std::vector<TestChord>& chords) {
     Song song(kRes);
     song.game_rules = &game;
     song.bpm_changes[0] = 120.0;
@@ -79,7 +79,7 @@ TEST_CASE("Stage Tour: a fill lands on its last padded chord, never on a kick-on
     // end. Outside it: a pad chord before the start and one a tick past the
     // end.
     const int64_t padded_inside = 3 * kRes;
-    Song song = song_with(kStageTourRules, {{kRes, Hands::RedPad},
+    Song song = song_under(kStageTourRules, {{kRes, Hands::RedPad},
                                             {padded_inside, Hands::YellowCymbal},
                                             {kFill.end, Hands::KickOnly},
                                             {kFill.end + 1, Hands::RedPad}});
@@ -93,7 +93,7 @@ TEST_CASE("Stage Tour: a fill lands on its last padded chord, never on a kick-on
 }
 
 TEST_CASE("Stage Tour: a pad chord on the fill's end takes it") {
-    Song song = song_with(kStageTourRules, {{3 * kRes, Hands::RedPad},
+    Song song = song_under(kStageTourRules, {{3 * kRes, Hands::RedPad},
                                             {kFill.end, Hands::RedPad},
                                             {kFill.end + 1, Hands::YellowCymbal}});
     place(song, kFill);
@@ -102,7 +102,7 @@ TEST_CASE("Stage Tour: a pad chord on the fill's end takes it") {
 }
 
 TEST_CASE("Stage Tour: a pad chord on the fill's start takes it when no later one is padded") {
-    Song song = song_with(kStageTourRules, {{kFill.start, Hands::RedPad},
+    Song song = song_under(kStageTourRules, {{kFill.start, Hands::RedPad},
                                             {3 * kRes, Hands::KickOnly},
                                             {kFill.end, Hands::KickOnly}});
     place(song, kFill);
@@ -113,7 +113,7 @@ TEST_CASE("Stage Tour: a pad chord on the fill's start takes it when no later on
 TEST_CASE("Stage Tour: a fill with only kick-only chords inside has no activation") {
     // Pad chords sit a tick before the start and a tick past the end, so only
     // the fill's own bounds keep them out.
-    Song song = song_with(kStageTourRules, {{kFill.start - 1, Hands::RedPad},
+    Song song = song_under(kStageTourRules, {{kFill.start - 1, Hands::RedPad},
                                             {3 * kRes, Hands::KickOnly},
                                             {kFill.end, Hands::KickOnly},
                                             {kFill.end + 1, Hands::RedPad}});
@@ -129,11 +129,11 @@ TEST_CASE("Stage Tour: a song with no fills of its own gets none generated") {
 
     // The same chords under Clone Hero's rules do get generated fills, so the
     // song is one a generator would fill.
-    Song clone_hero = song_with(kCloneHeroRules, chords);
+    Song clone_hero = song_under(kCloneHeroRules, chords);
     clone_hero.check_activations(core::default_rules(), kTestFillRule);
     REQUIRE_FALSE(activation_ticks(clone_hero).empty());
 
-    Song stage_tour = song_with(kStageTourRules, chords);
+    Song stage_tour = song_under(kStageTourRules, chords);
     stage_tour.check_activations(core::default_rules(), kTestFillRule);
 
     CHECK(activation_ticks(stage_tour).empty());
