@@ -31,11 +31,16 @@
 
 namespace hydra::ui {
 
-// Where the Preview reads a Stage Tour song from: the install folder and how
-// its songs are decrypted, stagetour::SongSource's two arguments.
+// A Stage Tour install to read songs from: the install folder and how its
+// songs are decrypted (stagetour::SongSource's two arguments), and the install's
+// Steam build id (stagetour::InstallSearch::build_id), which the library scan
+// keys its rows by. The Preview reads the first two only. The Preview, the
+// app's scan, batch and click, and the Path Builder all name an install this
+// way.
 struct StageTourPlace {
     std::string folder;
     stagetour::SongSource::Decrypt decrypt = stagetour::SongSource::Decrypt::Dll;
+    std::string build_id;
 };
 
 // Finds the install a Stage Tour song is read from. A load calls it on its

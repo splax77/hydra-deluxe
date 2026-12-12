@@ -31,6 +31,9 @@ namespace {
 // set_steam_folder_for_test's folder; empty = the user's own Steam folder.
 std::string g_steam_folder_for_test;
 
+// set_stage_tour_decrypt_for_test's choice; Dll = the install's own DLL.
+stagetour::SongSource::Decrypt g_stage_tour_decrypt = stagetour::SongSource::Decrypt::Dll;
+
 // The Stage Tour install, searched for now in `chosen_folder`, the settings'
 // stage_tour_folder (empty = Steam's own install).
 stagetour::InstallSearch search_stage_tour_install(const std::string& chosen_folder) {
@@ -75,13 +78,15 @@ StartupSettings load_startup_settings() {
 
 void set_steam_folder_for_test(std::string folder) { g_steam_folder_for_test = std::move(folder); }
 
+void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt) { g_stage_tour_decrypt = decrypt; }
+
 AppState::AppState() : AppState(load_startup_settings()) {}
 
 AppState::AppState(StartupSettings start)
     : AppState(std::move(start.settings), nullptr, std::move(start.settings_error)) {
     rules_error = std::move(start.rules_error);
     game_mode_ = start.mode;
-    stage_tour_install_ = std::move(start.install);
+    set_stage_tour_install(std::move(start.install));
     start_store_open();
 }
 
@@ -181,6 +186,8 @@ void AppState::request_rescan_on_open() {
 }
 
 bool AppState::scan_blocked_by_missing_folder(app::ScanAsker asker) {
+    // A Stage Tour scan reads no chart folder.
+    if (stage_tour_mode()) return false;
     const std::optional<std::string> missing =
         app::first_missing_chart_folder(settings.chartfolders);
     if (!missing) return false;
@@ -203,9 +210,26 @@ void AppState::set_render_device(ID3D11Device* device, ID3D11DeviceContext* cont
 }
 
 PreviewController* AppState::preview_controller() {
-    if (!preview && render_device_)
+    if (!preview && render_device_) {
         preview = std::make_unique<PreviewController>(render_device_, render_context_);
+        preview->set_stage_tour_finder(stage_tour_finder());
+    }
     return preview.get();
+}
+
+StageTourFinder AppState::stage_tour_finder() const {
+    if (!stage_tour_install_.found()) return {};
+    const StageTourPlace place = stage_tour_place();
+    return [place] { return place; };
+}
+
+StageTourPlace AppState::stage_tour_place() const {
+    return StageTourPlace{stage_tour_install_.folder, g_stage_tour_decrypt, stage_tour_install_.build_id};
+}
+
+void AppState::set_stage_tour_install(stagetour::InstallSearch search) {
+    stage_tour_install_ = std::move(search);
+    if (preview) preview->set_stage_tour_finder(stage_tour_finder());
 }
 
 bool AppState::read_store(const std::function<void()>& read) {
@@ -458,7 +482,8 @@ void AppState::start_view() {
         view_reanalysis_ = false;
         return;
     }
-    if (!file_exists_utf8(selected->notespath)) {
+    // A Stage Tour song has no chart file: it lives in the game's package.
+    if (!stage_tour_mode() && !file_exists_utf8(selected->notespath)) {
         viewed.state = ViewedSong::State::FileMissing;
         view_reanalysis_ = false;
         return;
@@ -475,6 +500,7 @@ void AppState::launch_view_job() {
     view_job = std::make_unique<ViewJob>(*selected, settings.profile(),
                                          settings.to_analysis_settings(), analysis_blocked(),
                                          view_generation.n, *store);
+    if (stage_tour_mode()) view_job->read_stage_tour(stage_tour_place());
     view_job->start();
 }
 
@@ -597,6 +623,8 @@ ViewOutcome AppState::take_view_outcome(ViewJob& job) {
 
 bool AppState::selected_file_ok(double now) {
     if (!selected) return false;
+    // A Stage Tour song has no chart file to go missing.
+    if (stage_tour_mode()) return true;
     return cached_file_check(details_ui.file_checked_at, details_ui.file_ok, now,
                              [this] { return file_exists_utf8(selected->notespath); });
 }
@@ -618,7 +646,8 @@ bool AppState::can_scan() const {
     // A scan rewrites the saved library, so a refused settings file, which
     // saves nothing, scans nothing either (D276 item 1). A mode switch that
     // waits to finish starts nothing more on the store it lets go of.
-    return settings_error.empty() && !settings.chartfolders.empty() && !scan_job &&
+    // A Stage Tour scan reads the install's package, not chart folders.
+    return settings_error.empty() && (stage_tour_mode() || !settings.chartfolders.empty()) && !scan_job &&
            !batch_running() && !pending_mode_ && !stage_tour_without_install();
 }
 
@@ -680,7 +709,7 @@ void AppState::use_stage_tour_install(stagetour::InstallSearch search) {
                               same_folder(search.folder, stage_tour_install_.folder) &&
                               search.build_id == stage_tour_install_.build_id;
     if (already_open) {
-        stage_tour_install_ = std::move(search);
+        set_stage_tour_install(std::move(search));
         return;
     }
     begin_mode_switch(app::GameMode::StageTour, std::move(search));
@@ -757,8 +786,8 @@ void AppState::finish_mode_switch() {
     settings_error = std::move(start.settings_error);
     rules_error = std::move(start.rules_error);
     if (mode == app::GameMode::StageTour)
-        stage_tour_install_ = pending_install_ ? std::move(*pending_install_)
-                                               : search_stage_tour_install(settings.stage_tour_folder);
+        set_stage_tour_install(pending_install_ ? std::move(*pending_install_)
+                                                : search_stage_tour_install(settings.stage_tour_folder));
     pending_install_.reset();
     start_store_open();
 }
@@ -850,7 +879,10 @@ void AppState::start_scan() {
         scan_started_by_open = false;
         return;
     }
-    scan_job = std::make_unique<ScanJob>(settings.chartfolders, *store);
+    if (stage_tour_mode())
+        scan_job = std::make_unique<ScanJob>(stage_tour_place(), *store);
+    else
+        scan_job = std::make_unique<ScanJob>(settings.chartfolders, *store);
     scan_reloaded_ = false;
     scan_job->start();
 }
@@ -919,6 +951,7 @@ void AppState::start_batch(bool redo) {
     batch_end_sort_due_ = true;
     batch_finish_seen_ = false;
     apply_app_batch_analyzer_for_test(*batch_job);
+    if (stage_tour_mode()) batch_job->read_stage_tour(stage_tour_place());
     batch_job->start();
 }
 

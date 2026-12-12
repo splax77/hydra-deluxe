@@ -40,7 +40,7 @@ namespace st = hydra::stagetour;
 namespace app = hydra::app;
 using hydra::pathbuilder::OpenChart;
 using hydra::pathbuilder::PbState;
-using hydra::pathbuilder::StageTourInstall;
+using hydra::ui::StageTourPlace;
 
 namespace {
 
@@ -77,8 +77,8 @@ std::vector<uint8_t> package_with_songs(const std::vector<uint8_t>& song_file, c
 
 // The test's install, read undecrypted. Its build id only names the scan's
 // results stamp, which the builder does not store.
-StageTourInstall test_install(const std::string& folder) {
-    return StageTourInstall{folder, "1", st::SongSource::Decrypt::PassThrough};
+StageTourPlace test_install(const std::string& folder) {
+    return StageTourPlace{folder, st::SongSource::Decrypt::PassThrough, "1"};
 }
 
 }  // namespace
@@ -155,7 +155,7 @@ TEST_CASE("pb stagetour: a batch run over the install stores the record the Path
     stinstall::write_install(folder, snare_song_file(), package_with_songs);
     const app::Settings settings = scratch_settings();
     const app::BatchRun run = settings.batch_run();
-    const StageTourInstall install = test_install(folder);
+    const StageTourPlace install = test_install(folder);
 
     // The batch's route: the install's scan, a plan over the listed song, and
     // run_batch with app::stage_tour_item_analyzer, as hydra_batch runs it.

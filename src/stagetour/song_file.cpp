@@ -32,6 +32,7 @@ InstallSearch find_install_in_folder(const std::string& folder) {
 
     InstallSearch out;
     out.folder = folder;
+    out.found_by = InstallSource::ChosenFolder;
     out.build_id = steam_build_id_for_folder(folder);
     if (!out.build_id.empty()) return out;
     // Outside a Steam library: the fingerprint, from the folder listing's own
