@@ -113,8 +113,12 @@ std::vector<float> search_tip_meaning_heights(const std::vector<app::SearchTip>&
 std::vector<app::SearchTip> shown_search_tips(app::GameMode game) {
     std::vector<app::SearchTip> out;
     for (const app::SearchTip& tip : app::search_tips()) {
-        const std::string_view key = tip.example;
-        if (game == app::GameMode::StageTour && key.rfind(kFolderSearchKey, 0) == 0) continue;
+        // The query parser, not a spelling of the key, says which tip is the
+        // folder one.
+        bool folder_tip = false;
+        for (const app::QueryTerm& term : app::parse_library_query(tip.example).terms)
+            folder_tip = folder_tip || term.field == app::QueryField::Folder;
+        if (game == app::GameMode::StageTour && folder_tip) continue;
         out.push_back(tip);
     }
     return out;

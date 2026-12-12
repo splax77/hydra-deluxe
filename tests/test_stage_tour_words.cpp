@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "app/config.h"
+#include "app/library_query.h"
 #include "app/path_report_view.h"
 #include "app/path_view.h"
 #include "app/report.h"
@@ -20,6 +21,7 @@
 #include "core/winstr.h"
 #include "stagetour/package.h"
 #include "stagetour_bytes.h"
+#include "ui/library_parts.h"  // shown_search_tips
 
 namespace st = hydra::stagetour;
 namespace app = hydra::app;
@@ -165,6 +167,30 @@ TEST_CASE("stage tour words: the empty page's sentence names Stage Tour's cap an
     CHECK(has(stour, app::power_short(GameMode::StageTour) + " cap"));
     CHECK_FALSE(has(stour, "fills"));
     CHECK(app::power_short(GameMode::StageTour) != app::power_short(GameMode::CloneHero));
+}
+
+TEST_CASE("stage tour words: Clone Hero's path report columns still say Star Power, SP and early fill") {
+    // The Clone Hero words are the contract: a Stage Tour change must not move them.
+    for (const auto& c : app::path_report_view::path_columns(GameMode::CloneHero)) {
+        INFO(c.id << ": " << c.definition);
+        if (c.id == "acts") CHECK(has(c.definition, "Star Power"));
+        if (c.id == "sqin" || c.id == "sqout") CHECK(has(c.definition, "SP phrase notes"));
+        if (c.id == "efill") CHECK(has(c.definition, "early fill"));
+    }
+}
+
+TEST_CASE("stage tour words: Search tips lose only the folder row in Stage Tour") {
+    const auto& all = app::search_tips();
+    const auto ch = hydra::ui::detail::shown_search_tips(GameMode::CloneHero);
+    const auto stour = hydra::ui::detail::shown_search_tips(GameMode::StageTour);
+    // Clone Hero shows every tip, in order.
+    REQUIRE(ch.size() == all.size());
+    for (size_t i = 0; i < all.size(); ++i) CHECK(ch[i].example == all[i].example);
+    // Stage Tour's list is Clone Hero's less the tip the parser reads as the folder field.
+    REQUIRE(stour.size() + 1 == all.size());
+    for (const app::SearchTip& tip : stour)
+        for (const app::QueryTerm& term : app::parse_library_query(tip.example).terms)
+            CHECK(term.field != app::QueryField::Folder);
 }
 
 TEST_CASE("stage tour words: the hover hints keep Clone Hero's text and name Stage Tour's meter") {

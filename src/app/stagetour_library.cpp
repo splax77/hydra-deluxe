@@ -171,7 +171,7 @@ std::string library_listed_line(size_t listed, const std::vector<HiddenSong>& hi
         if (i > 0) left_out += i + 1 == parts.size() ? " and " : ", ";
         left_out += parts[i];
     }
-    return line + "; " + left_out + (hidden.size() == 1 ? " is" : " are") + " left out";
+    return line + "; " + left_out + " " + is_are(static_cast<int64_t>(hidden.size())) + " left out";
 }
 
 StageTourScan scan_stage_tour_package(const ByteSource& package, const stagetour::KeyAssets& keys, stagetour::Decryptor& decryptor,
