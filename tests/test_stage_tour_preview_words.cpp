@@ -21,7 +21,7 @@
 #include "corpus_default_cfg.h"  // default_cfg, song_named
 #include "corpus_util.h"
 #include "pathbuilder/pb_coach.h"  // impossible_window_text
-#include "pathbuilder/pb_state.h"  // nothing_to_build_text, kNothingToBuildText
+#include "pathbuilder/pb_state.h"  // nothing_to_build_text
 #include "pathbuilder/pb_text.h"   // fill_reason
 #include "preview_song_fixtures.h"
 #include "record_fixtures.h"
@@ -142,18 +142,24 @@ TEST_CASE("Preview drain box: one header in both games, whichever game is open o
 }
 
 TEST_CASE("Path Builder timeline labels: Stage Tour's say Stage Power, Clone Hero's read as before") {
-    // Clone Hero's are the constants the timeline always drew.
-    CHECK(ui::timeline_saved_label(GameMode::CloneHero) == ui::kTimelineSavedLabel);
-    CHECK(ui::timeline_phrases_label(GameMode::CloneHero) == ui::kTimelinePhrasesLabel);
+    // Clone Hero's are the words the timeline has always drawn, typed out so
+    // they cannot drift. It fails if either label's Clone Hero text changes
+    // by one character, or if Stage Tour's differs by more than the meter's
+    // name.
+    CHECK(ui::timeline_saved_label(GameMode::CloneHero) == "Star Power saved");
+    CHECK(ui::timeline_phrases_label(GameMode::CloneHero) == "Star Power phrases");
 
-    check_meter_named_by_game(ui::kTimelineSavedLabel, ui::timeline_saved_label(GameMode::StageTour));
-    check_meter_named_by_game(ui::kTimelinePhrasesLabel,
+    check_meter_named_by_game(ui::timeline_saved_label(GameMode::CloneHero),
+                              ui::timeline_saved_label(GameMode::StageTour));
+    check_meter_named_by_game(ui::timeline_phrases_label(GameMode::CloneHero),
                               ui::timeline_phrases_label(GameMode::StageTour));
 }
 
 TEST_CASE("Open in Path Builder hint: Stage Tour's says Stage Power, Clone Hero's reads as before") {
-    CHECK(ui::detail::path_builder_hint(GameMode::CloneHero) == ui::detail::kPathBuilderHint);
-    check_meter_named_by_game(ui::detail::kPathBuilderHint,
+    // Clone Hero's hint, typed out; it fails if one character of it changes.
+    CHECK(ui::detail::path_builder_hint(GameMode::CloneHero) ==
+          "Build your own Star Power path for this song and see what each choice costs");
+    check_meter_named_by_game(ui::detail::path_builder_hint(GameMode::CloneHero),
                               ui::detail::path_builder_hint(GameMode::StageTour));
 }
 
@@ -188,9 +194,11 @@ TEST_CASE("Path Builder impossible window: Stage Tour's message says Stage Power
 }
 
 TEST_CASE("Path Builder chart with no phrases: Stage Tour's message says Stage Power, Clone Hero's reads as before") {
-    // Clone Hero's is the builder's constant, the text it has always shown.
-    CHECK(pathbuilder::nothing_to_build_text(GameMode::CloneHero) == pathbuilder::kNothingToBuildText);
-    check_meter_named_by_game(pathbuilder::kNothingToBuildText,
+    // Clone Hero's is the text the builder has always shown, typed out; it
+    // fails if one character of it changes.
+    CHECK(pathbuilder::nothing_to_build_text(GameMode::CloneHero) ==
+          "This chart has no Star Power phrases, so there is no path to build.");
+    check_meter_named_by_game(pathbuilder::nothing_to_build_text(GameMode::CloneHero),
                               pathbuilder::nothing_to_build_text(GameMode::StageTour));
 }
 

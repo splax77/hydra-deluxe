@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "app/library_query.h"
+#include "core/game_rules.h"  // GameRules
 #include "store/record_store.h"
 
 namespace hydra::ui {
@@ -149,13 +150,13 @@ std::string library_cell_text(const LibraryRow& row, int column);
 // scan read none.
 std::string length_line(const LibraryRow& row);
 
-// The words after "Library" in the pane's heading. Clone Hero counts charts:
-// "97 charts", or "5 of 97 charts" while the search or a chip narrows the
-// table. Stage Tour counts the game's songs: "95 songs from Stage Tour", or
-// "5 of 95 songs from Stage Tour". `shown` is the rows on screen, `total`
-// every row. `songs_from_install` is whether the open game's songs come from
-// its install (GameRules::song_source is LibraryKind::GameInstall).
-std::string library_heading_count(size_t shown, size_t total, bool songs_from_install);
+// The words after "Library" in the pane's heading, in `game`'s words: the
+// rows counted by its song_word and songs_word, then, for a game whose songs
+// come from its install (song_source), " from " and its game_name. Clone
+// Hero's reads "97 charts", Stage Tour's "95 songs from Stage Tour"; while the
+// search or a chip narrows the table, "5 of " goes in front. `shown` is the
+// rows on screen, `total` every row.
+std::string library_heading_count(size_t shown, size_t total, const GameRules& game);
 
 // The search box's hint: what make_searchable folds for each row, less the
 // folder when the songs come from the game's install (`songs_from_install`,

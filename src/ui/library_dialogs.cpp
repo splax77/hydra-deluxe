@@ -415,11 +415,15 @@ void render_batch_confirm(AppState& app) {
     }
     ImGui::TextDisabled("To change these, cancel and edit Analysis settings on the main screen.");
 
+    const GameRules& game = app::game_rules(app.game_mode());
+    // The box's words name songs by the game's word; its id, after ###, is
+    // the same in every game.
+    const std::string redo_label =
+        std::string("Also re-analyze ") + game.songs_word + " that already have a result###redo";
     begin_disabled_checkbox(with == 0);
-    ImGui::Checkbox("Also re-analyze charts that already have a result##redo", &app.batch_redo);
+    ImGui::Checkbox(redo_label.c_str(), &app.batch_redo);
     end_disabled_checkbox(with == 0);
     ImGui::SameLine();
-    const GameRules& game = app::game_rules(app.game_mode());
     ImGui::TextDisabled("(%s)", counted(with, game.song_word, game.songs_word).c_str());
     // The rows in scope whose chart is a stored failure: skipped like a
     // result, and tried again by the box (the user's answer 6, 2026-10-15).
@@ -482,7 +486,7 @@ void render_batch_strip(AppState& app) {
     ImGui::BeginChild("##striptext", ImVec2(text_w, 0.0f), ImGuiChildFlags_AutoResizeY);
     ImGui::PopStyleColor();
     if (s.preparing) {
-        ImGui::TextUnformatted(app::kBatchPreparingText);
+        ImGui::TextUnformatted(app::batch_preparing_text(app::game_rules(app.game_mode())).c_str());
     } else {
         std::string line = batch_strip_progress(stopping, s.paused, s.completed, s.total);
         if (!s.current_title.empty() && !s.paused) {

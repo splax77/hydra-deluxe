@@ -11,9 +11,9 @@
 #include <string>
 #include <vector>
 
+#include "app/config.h"          // game_rules, GameMode
 #include "app/display_format.h"  // format_duration: the length line's owner
 #include "app/stagetour_library.h"
-#include "core/model.h"  // counted, group_thousands
 #include "core/winstr.h"
 #include "stagetour/decryptor.h"
 #include "stagetour/key_assets.h"
@@ -103,15 +103,19 @@ TEST_CASE("stage tour list: the line under a title is the scanned length, and bl
 }
 
 TEST_CASE("stage tour list: the heading counts the game's songs, and Clone Hero's still counts charts") {
-    const std::string whole = hydra::ui::library_heading_count(95, 95, true);
-    CHECK(whole.find(hydra::counted(95, "song", "songs")) == 0);
-    CHECK(whole.find("Stage Tour") != std::string::npos);
-    const std::string narrowed = hydra::ui::library_heading_count(5, 95, true);
-    CHECK(narrowed.find(hydra::group_thousands(5) + " of ") == 0);
-    CHECK(narrowed.find(whole) != std::string::npos);
-    // Clone Hero's heading names no game and counts no songs.
-    CHECK(hydra::ui::library_heading_count(95, 95, false).find("Stage Tour") == std::string::npos);
-    CHECK(hydra::ui::library_heading_count(95, 95, false).find("song") == std::string::npos);
+    const hydra::GameRules& stage_tour = app::game_rules(app::GameMode::StageTour);
+    const hydra::GameRules& clone_hero = app::game_rules(app::GameMode::CloneHero);
+    // Stage Tour's heading, in the words the plan's player-visible list
+    // quotes. It fails if the heading stops reading the game's song words or
+    // its name.
+    CHECK(hydra::ui::library_heading_count(95, 95, stage_tour) == "95 songs from Stage Tour");
+    CHECK(hydra::ui::library_heading_count(5, 95, stage_tour) == "5 of 95 songs from Stage Tour");
+    CHECK(hydra::ui::library_heading_count(1, 1, stage_tour) == "1 song from Stage Tour");
+    // Clone Hero's heading, typed out as it has always read: it names no game
+    // and counts charts. It fails if one character of it changes.
+    CHECK(hydra::ui::library_heading_count(95, 95, clone_hero) == "95 charts");
+    CHECK(hydra::ui::library_heading_count(5, 95, clone_hero) == "5 of 95 charts");
+    CHECK(hydra::ui::library_heading_count(1, 1, clone_hero) == "1 chart");
 }
 
 TEST_CASE("stage tour list: the search hint leaves out the folder Stage Tour songs do not have") {

@@ -103,7 +103,9 @@ TEST_CASE("pb state: a chart with no Star Power phrase opens and says there is n
     // No song.ini, so no name: the title line is the file path.
     CHECK(s.chart()->entry.title.empty());
     CHECK(hydra::pathbuilder::chart_title_line(*s.chart()) == notes);
-    CHECK(std::string(hydra::pathbuilder::kNothingToBuildText) ==
+    // Clone Hero's sentence, typed out; it fails if one character of it
+    // changes.
+    CHECK(hydra::pathbuilder::nothing_to_build_text(hydra::app::GameMode::CloneHero) ==
           "This chart has no Star Power phrases, so there is no path to build.");
 }
 

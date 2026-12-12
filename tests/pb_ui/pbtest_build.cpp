@@ -450,13 +450,16 @@ void test_click_never_blanks_the_screen(ImGuiTestContext* ctx) {
     const std::string dot_clock = clock_text_at(h, fill_dot_ms(h, tick));
     IM_CHECK_RETV(!on_screen(h, dot_clock), );
 
+    // The harness opens the builder in Clone Hero (reset_app), so the saved
+    // row's label is Clone Hero's.
+    const std::string saved_label = hydra::ui::timeline_saved_label(hydra::app::GameMode::CloneHero);
     ctx->ItemClick(fill_ref(tick).c_str());
     bool blank = false;
     bool moved_early = false;
     const bool landed = uitest::wait_until(
         ctx,
         [&] {
-            if (!on_screen(h, hydra::ui::kTimelineSavedLabel)) blank = true;
+            if (!on_screen(h, saved_label)) blank = true;
             const bool moved = on_screen(h, dot_clock);
             const bool drawn = !scene_of(h).activations.empty();
             if (moved && !drawn) moved_early = true;

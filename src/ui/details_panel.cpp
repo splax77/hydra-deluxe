@@ -221,7 +221,7 @@ void render_view_progress(AppState& app) {
     } else {
         double t = ImGui::GetTime();
         int dots = (int)(t * 2) % 4;
-        ImGui::Text("Analyzing chart%.*s", dots, "...");
+        ImGui::Text("Analyzing %s%.*s", app::game_rules(app.game_mode()).song_word, dots, "...");
         // A real bar once the search starts reporting; until the first tick
         // (parse + graph build) there's nothing to show, so leave it off.
         const float f = job ? job->progress() : -1.0f;

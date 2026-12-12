@@ -73,8 +73,8 @@ void clear_search(AppState& app) {
 void render_heading(AppState& app) {
     ImGui::TextUnformatted("Library");
     ImGui::SameLine();
-    const std::string count =
-        library_heading_count(app.library_shown_count(), app.library.rows().size(), songs_from_install(app));
+    const std::string count = library_heading_count(app.library_shown_count(), app.library.rows().size(),
+                                                    app::game_rules(app.game_mode()));
     ImGui::TextColored(kNewSongColor, "%s", count.c_str());
 }
 

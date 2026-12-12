@@ -963,8 +963,10 @@ void check_path_builder_button(ImGuiTestContext* ctx, bool present) {
     IM_CHECK_EQ(builder.RectFull.Min.y, hide.RectFull.Min.y);
 
     ctx->MouseMove(label, ImGuiTestOpFlags_NoCheckHoveredId);
-    const std::string hint =
-        present ? std::string(ui::detail::kPathBuilderHint) : ui::detail::path_builder_missing_hint();
+    // The harness runs in Clone Hero, so the hover is Clone Hero's hint.
+    const std::string hint = present
+                                 ? ui::detail::path_builder_hint(hydra::app::GameMode::CloneHero)
+                                 : ui::detail::path_builder_missing_hint();
     IM_CHECK(wait_until(ctx, [&] { return on_screen(h, hint); }, 5));
     if (!present) return;
 
@@ -1290,16 +1292,20 @@ void test_view_cancel_try_again(ImGuiTestContext* ctx) {
     ViewGate gate;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
+    // The box's line names a song by the open game's word (GameRules::
+    // song_word); it fails if the box draws some other word.
+    const std::string analyzing =
+        std::string("Analyzing ") + hydra::app::game_rules(h.app->game_mode()).song_word;
     IM_CHECK(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
     IM_CHECK(wait_until(ctx, [&] {
-        return visible_text(h).find("Analyzing chart") != std::string::npos;
+        return visible_text(h).find(analyzing) != std::string::npos;
     }, 5));
     ctx->ItemClick("**/Cancel");
     IM_CHECK(wait_until(ctx, [&] {
         return h.app->viewed.state == hydra::ui::ViewedSong::State::Cancelled;
     }, 30));
     IM_CHECK(visible_text(h).find("Analysis cancelled.") != std::string::npos);
-    IM_CHECK(visible_text(h).find("Analyzing chart") == std::string::npos);
+    IM_CHECK(visible_text(h).find(analyzing) == std::string::npos);
     IM_CHECK(ctx->ItemExists("**/Try again"));
     IM_CHECK(h.app->view_row_status(0) == hydra::store::RecordStatus::NotAnalyzed);
     IM_CHECK(h.app->store->record_count() == 0);
@@ -1395,8 +1401,12 @@ void test_view_progress_delay(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     using clock = std::chrono::steady_clock;
     const double delay = hydra::ui::AppState::kViewProgressDelaySeconds;
+    // The box's line, in the open game's word for a song (GameRules::
+    // song_word).
+    const std::string analyzing =
+        std::string("Analyzing ") + hydra::app::game_rules(h.app->game_mode()).song_word;
     auto box_on_screen = [&] {
-        return visible_text(h).find("Analyzing chart") != std::string::npos;
+        return visible_text(h).find(analyzing) != std::string::npos;
     };
     // Request library row `row` the way a row click does, then return the
     // seconds to the first frame that shows the box, or -1 if it never
