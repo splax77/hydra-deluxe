@@ -330,5 +330,14 @@ TEST_CASE("stage tour library: the Album and Charter cells are what the game's s
         REQUIRE_FALSE(listed->charter.empty());
         CHECK(hydra::ui::library_cell_text(row, hydra::ui::kColumnAlbum) == listed->album);
         CHECK(hydra::ui::library_cell_text(row, hydra::ui::kColumnCharter) == listed->charter);
+        // And the song list's own words, not only what the scan returned.
+        if (listed->title == "First Song") {
+            CHECK(listed->album == "Night Tapes");
+            CHECK(listed->charter == "Pat Example");
+        } else {
+            CHECK(listed->album == "Day Tapes");
+            CHECK(listed->charter.find("Sam Example") != std::string::npos);
+            CHECK(listed->charter.find("Lee Example") != std::string::npos);
+        }
     }
 }
