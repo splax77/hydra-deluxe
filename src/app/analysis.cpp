@@ -851,7 +851,9 @@ void run_batch(const BatchPlan& plan, const BatchRun& run, store::RecordStore& s
                 wr.item = item;
                 wr.rows = plan.rows[i];
                 try {
-                    AnalysisResult ar = analyze(item.notespath, settings, check_cancel);
+                    AnalysisResult ar = callbacks.analyze_item
+                                            ? callbacks.analyze_item(item, settings, check_cancel)
+                                            : analyze(item.notespath, settings, check_cancel);
                     wr.row = store::prepare_record(item.md5, profile, ar.record);
                 } catch (const AnalysisCancelled&) {
                     wr.cancelled = true;

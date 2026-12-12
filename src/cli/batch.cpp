@@ -78,7 +78,7 @@ std::string clip_utf8(const std::string& s, size_t max_chars) {
 }
 
 int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun& run,
-                   hydra::store::RecordStore& store, const hydra::app::ChartAnalyzer& analyze);
+                   hydra::store::RecordStore& store, const hydra::app::ItemAnalyzer& analyze);
 
 // The run's database and settings, in the app's names and words for each
 // setting (D114 items 9 and 23).
@@ -145,10 +145,6 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScop
             items.push_back(*it);
         }
     }
-    // run_batch hands its analyzer each chart's path. A Stage Tour song has
-    // none, so for this run each item's path holds its id; the library saved
-    // above keeps the entries as the scan made them.
-    for (hydra::app::ScanItem& item : items) item.notespath = item.md5;
     std::printf("Found %s.\n\n",
                 hydra::counted(static_cast<int64_t>(items.size()), "song", "songs").c_str());
 
@@ -156,13 +152,14 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::cli::BatchScop
         hydra::app::plan_batch(items, hydra::app::charts_with_result(store, run, redo));
     // Every worker reads the package through the one decryptor, so one at a time.
     std::mutex source_lock;
-    const hydra::app::ChartAnalyzer analyze = [&](const std::string& id,
-                                                  const hydra::app::AnalysisSettings& s,
-                                                  const std::function<void(float)>& on_progress) {
+    // A Stage Tour song has no chart file; the entry's md5 is its package id.
+    const hydra::app::ItemAnalyzer analyze = [&](const hydra::app::ScanItem& item,
+                                                 const hydra::app::AnalysisSettings& s,
+                                                 const std::function<void(float)>& on_progress) {
         std::vector<uint8_t> file;
         {
             const std::lock_guard<std::mutex> hold(source_lock);
-            file = source->song_file(id);
+            file = source->song_file(item.md5);
         }
         hydra::Song song =
             st::read_stagetour_chart(file, s.reading(), s.rules, hydra::fill_rule_for(s.legacy_fills)).song;
@@ -303,9 +300,9 @@ int batch_main() {
 }
 
 // Runs `plan` and prints one line per chart and the closing counts. `analyze`
-// is run_batch's analyzer: empty for Clone Hero's chart files.
+// is run_batch's entry analyzer: empty for Clone Hero's chart files.
 int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun& run,
-                   hydra::store::RecordStore& store, const hydra::app::ChartAnalyzer& analyze) {
+                   hydra::store::RecordStore& store, const hydra::app::ItemAnalyzer& analyze) {
     auto started = std::chrono::steady_clock::now();
 
     // Every number printed is run_batch's: the progress for a row arrives
@@ -339,7 +336,7 @@ int run_and_report(const hydra::app::BatchPlan& plan, const hydra::app::BatchRun
                     clip_utf8(label, 52).c_str(), clip_utf8(best, 36).c_str());
         std::fflush(stdout);
     };
-    callbacks.analyze = analyze;
+    callbacks.analyze_item = analyze;
     hydra::app::run_batch(plan, run, store, hydra::app::batch_worker_count(), callbacks);
 
     double elapsed =
