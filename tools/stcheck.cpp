@@ -57,6 +57,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -160,10 +161,10 @@ std::string hex32(uint32_t v) {
     return text;
 }
 
-// Sample `i` of `pcm` (counted across its channels) in 16-bit steps. The
-// Preview's Vorbis reader makes its floats by dividing 16-bit samples by 32768
-// (audio/vorbis_reader.cpp), so both decodes are put on that scale.
-constexpr double kStepsPerUnit = 32768.0;
+// Sample `i` of `pcm` (counted across its channels) in 16-bit steps. A float
+// sample of 1 is the 16-bit range's half, as the Preview's Vorbis reader makes
+// its floats (audio/vorbis_reader.cpp), so both decodes are put on that scale.
+constexpr double kStepsPerUnit = -static_cast<double>(std::numeric_limits<int16_t>::min());
 double fmod_sample_steps(const st::DecodedPcm& pcm, size_t i) {
     if (pcm.format == st::PcmFormat::Int16) {
         int16_t v = 0;
@@ -176,8 +177,8 @@ double fmod_sample_steps(const st::DecodedPcm& pcm, size_t i) {
 }
 
 std::string format_shape(int64_t channels, int64_t rate, int64_t frames) {
-    return std::to_string(channels) + " channels at " + std::to_string(rate) + " Hz, " + std::to_string(frames) +
-           " frames";
+    return hydra::counted(channels, "channel", "channels") + " at " + std::to_string(rate) + " Hz, " +
+           std::to_string(frames) + " frames";
 }
 
 // Seeks `reader` to `frame` and reads one Preview block. Empty when the block
@@ -215,8 +216,8 @@ RebuiltTrack check_rebuilt(const std::vector<uint8_t>& bank, const st::Fsb5Strea
                            const st::DecodedPcm& fmod) {
     RebuiltTrack r;
     r.text = "rebuilt: setup id " + (stream.setup_id ? hex32(*stream.setup_id) : std::string("none stored")) +
-             ", " + std::to_string(stream.layers) + (stream.layers == 1 ? " layer, " : " layers, ") +
-             std::to_string(stream.channels) + " channels";
+             ", " + hydra::counted(stream.layers, "layer", "layers") + ", " +
+             hydra::counted(stream.channels, "channel", "channels");
     try {
         std::vector<uint8_t> ogg = st::fsb5_stream_ogg_vorbis(bank, stream);
         const hydra::audio::DecodedAudio whole = hydra::audio::decode_audio(ogg);
