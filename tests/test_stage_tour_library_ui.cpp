@@ -184,19 +184,14 @@ namespace {
 
 namespace st = hydra::stagetour;
 
-// A manifest listing "song_a" and hiding "song_b" when `hide_b`.
-std::string manifest_text(bool hide_b) {
-    return std::string(R"({"Songs": {"song_a": {"Song": {"Name": "Snare Song", "Artist": "Test Band"}}, )") +
-           R"("song_b": {"Song": {"Name": "Calibration Track", "Artist": "Test Band"}, "Chart": {"Hidden": )" +
-           (hide_b ? "true" : "false") + "}}}}";
-}
-
+// An install whose manifest lists "song_a" and hides "song_b" when `hide_b`.
 void write_test_install(const std::string& folder, bool hide_b) {
-    const std::string manifest = manifest_text(hide_b);
-    stinstall::write_install(folder, stinstall::snare_song_file(),
-                             [&](const std::vector<uint8_t>& song, const stbytes::Bytes16& key) {
-                                 return stinstall::package_with_manifest(manifest, {"song_a", "song_b"}, song, key);
-                             });
+    stinstall::write_install(
+        folder, stinstall::snare_song_file(), [&](const std::vector<uint8_t>& song, const stbytes::Bytes16& key) {
+            const std::string manifest = stinstall::manifest_listing(
+                {{"song_a", "Snare Song", "Test Band"}, {"song_b", "Calibration Track", "Test Band", hide_b}}, song);
+            return stinstall::package_with_manifest(manifest, {"song_a", "song_b"}, song, key);
+        });
 }
 
 // The hidden songs the scan's owner reads from the install in `folder`.

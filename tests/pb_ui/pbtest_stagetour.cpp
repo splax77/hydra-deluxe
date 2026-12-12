@@ -52,11 +52,11 @@ constexpr const char* kSongId = "snare_song";
 // only asks that they are there, and the pass-through decryptor never loads
 // a DLL.
 void write_test_install(const std::string& folder) {
-    const std::string manifest =
-        std::string(R"({"Songs": {")") + kSongId + R"(": {"Song": {"Name": "Snare Song"}}}})";
     stinstall::write_install(folder, stinstall::snare_song_file(),
                              [&](const std::vector<uint8_t>& song, const stbytes::Bytes16& key) {
-                                 return stinstall::package_with_manifest(manifest, {kSongId}, song, key);
+                                 return stinstall::package_with_manifest(
+                                     stinstall::manifest_listing({{kSongId, "Snare Song", ""}}, song), {kSongId},
+                                     song, key);
                              });
     const st::InstallFiles files = st::install_files(folder);
     for (const std::string& file : {files.decryptor_dll, files.fmod_dll, hydra::join_folder(folder, "GameAssembly.dll")})

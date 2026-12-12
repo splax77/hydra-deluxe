@@ -46,16 +46,13 @@ namespace {
 
 using stinstall::snare_song_file;
 
-// The manifest lists "song_a" only; the package also holds "song_b", which the
-// game therefore does not list.
-const char* const kManifest =
-    R"({"Songs": {"song_a": {"Song": {"Name": "Snare Song", "Artist": "Test Band"}}}})";
-
-// A package holding the manifest and the songs "song_a" and "song_b", both with
-// `song_file` as their chart blob, all stored plain for the pass-through
-// decryptor and all naming `key_md5` as their key.
+// A package holding the songs "song_a" and "song_b", both with `song_file` as
+// their chart blob, all stored plain for the pass-through decryptor and all
+// naming `key_md5` as their key. Its manifest lists "song_a" only, so the game
+// does not list "song_b".
 std::vector<uint8_t> package_with_songs(const std::vector<uint8_t>& song_file, const stbytes::Bytes16& key_md5) {
-    return stinstall::package_with_manifest(kManifest, {"song_a", "song_b"}, song_file, key_md5);
+    return stinstall::package_with_manifest(stinstall::manifest_listing({{"song_a", "Snare Song", "Test Band"}}, song_file),
+                                            {"song_a", "song_b"}, song_file, key_md5);
 }
 
 // The test's install, read undecrypted. Its build id only names the scan's
