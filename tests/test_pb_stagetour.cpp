@@ -66,10 +66,6 @@ std::vector<uint8_t> package_with_songs(const std::vector<uint8_t>& song_file, c
     return out;
 }
 
-// An install folder under `folder` holding `song` as "song_a" and "song_b".
-void write_two_song_install(const std::string& folder, const std::vector<uint8_t>& song) {
-    stinstall::write_install(folder, [&](const stbytes::Bytes16& key_md5) { return package_with_songs(song, key_md5); });
-}
 
 // The test's install, read undecrypted. Its build id only names the scan's
 // results stamp, which the builder does not store.
@@ -113,7 +109,7 @@ TEST_CASE("pb stagetour: a line naming no game, or a Stage Tour game with no son
 TEST_CASE("pb stagetour: a song from an install opens under Stage Tour's rules, with the analysis its batch makes") {
     const std::string folder = testtemp::temp_dir("pb_stagetour_install");
     const std::vector<uint8_t> song_file = snare_song_file();
-    write_two_song_install(folder, song_file);
+    stinstall::write_install(folder, song_file, package_with_songs);
     const hydra::app::Settings settings = scratch_settings();
 
     PbState s;
@@ -148,7 +144,7 @@ TEST_CASE("pb stagetour: a song from an install opens under Stage Tour's rules, 
 
 TEST_CASE("pb stagetour: a song the game does not list is refused by its id, and the open chart stays") {
     const std::string folder = testtemp::temp_dir("pb_stagetour_unlisted");
-    write_two_song_install(folder, snare_song_file());
+    stinstall::write_install(folder, snare_song_file(), package_with_songs);
     PbState s;
     s.open_stage_tour_with(test_install(folder), "song_b", scratch_settings());
     testwait::poll_until_idle(s, "the Path Builder's Stage Tour open to finish");

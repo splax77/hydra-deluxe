@@ -69,11 +69,6 @@ std::vector<uint8_t> package_with_song(const std::vector<uint8_t>& song_file, co
     return out;
 }
 
-// An install folder under `folder` whose one song, "song_a", holds `song`,
-// stored plain (read it with the pass-through decryptor).
-void write_song_a_install(const std::string& folder, const std::vector<uint8_t>& song) {
-    stinstall::write_install(folder, [&](const stbytes::Bytes16& key_md5) { return package_with_song(song, key_md5); });
-}
 
 }  // namespace
 
@@ -129,7 +124,7 @@ TEST_CASE("stagetour cli: a song is opened by its id, and an id the package lack
 TEST_CASE("stagetour cli: an install folder's song reads and analyzes as the same file read directly") {
     const std::string folder = testtemp::temp_dir("stagetour_cli_install");
     const std::vector<uint8_t> song = snare_song_file();
-    write_song_a_install(folder, song);
+    stinstall::write_install(folder, song, package_with_song);
 
     st::SongSource source(folder, st::SongSource::Decrypt::PassThrough);
     const std::vector<uint8_t> opened = source.song_file("song_a");
@@ -151,7 +146,7 @@ TEST_CASE("stagetour cli: an install folder's song reads and analyzes as the sam
 TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints the total analyze_chart returns") {
     const std::string folder = testtemp::temp_dir("stagetour_cli_replay_install");
     const std::vector<uint8_t> song_bytes = snare_song_file();
-    write_song_a_install(folder, song_bytes);
+    stinstall::write_install(folder, song_bytes, package_with_song);
 
     // The settings the sandboxed exe reads: the app's defaults.
     const app::Settings settings{};
