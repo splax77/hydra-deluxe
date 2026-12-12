@@ -19,40 +19,16 @@
 #include "core/rules.h"
 #include "load_util.h"
 #include "parse/song.h"
+#include "stage_tour_songs.h"  // song_under, the songs these tests build
 
 using namespace hydra;
 
 namespace {
 
-// The resolution of the songs these tests build.
-constexpr int64_t kRes = 480;
-
-// What a test chord holds.
-enum class Hands { KickOnly, RedPad, YellowCymbal };
-
-struct TestChord {
-    int64_t tick;
-    Hands hands;
-};
-
-// A song at kRes and 120 BPM under `game`'s rules, holding `chords` in tick
-// order, each with a kick under it, and no fills yet.
-Song song_under(const GameRules& game, const std::vector<TestChord>& chords) {
-    Song song(kRes);
-    song.game_rules = &game;
-    song.bpm_changes[0] = 120.0;
-    song.build_timing();
-    for (const TestChord& c : chords) {
-        SongTimestamp ts;
-        ts.timecode = song.timecode(c.tick);
-        ts.chord = Chord(game);
-        ts.chord.add_note(NoteColor::Kick);
-        if (c.hands == Hands::RedPad) ts.chord.add_note(NoteColor::Red);
-        if (c.hands == Hands::YellowCymbal) set_lane_flag(ts.chord.add_note(NoteColor::Yellow));
-        song.sequence.push_back(ts);
-    }
-    return song;
-}
+using test::stage_tour::Hands;
+using test::stage_tour::kRes;
+using test::stage_tour::song_under;
+using test::stage_tour::TestChord;
 
 // Places `fill` on `song` the way both readers do, with the app's own landing
 // slop and no coda.

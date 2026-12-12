@@ -77,7 +77,7 @@ std::optional<int> same_pad_walk(const ChordTimes& chords, const PlacedHit& move
     const double t = moved.judge_ms;
     if (t == chords.ms[own]) return std::nullopt;
     const bool early = t < chords.ms[own];
-    const double widest_side = window_side_ms(std::nullopt, std::nullopt);
+    const double widest_side = chords.widest_side_ms();
 
     auto is_other = [&](size_t p) { return other && static_cast<size_t>(other->chord_place) == p; };
     // Where the chord at `p` may be judged: its own window, or the other

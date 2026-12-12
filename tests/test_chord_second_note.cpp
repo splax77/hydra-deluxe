@@ -15,43 +15,16 @@
 #include "core/model.h"
 #include "core/scoring.h"
 #include "multiplier_combos.h"
+#include "stage_tour_songs.h"  // the chord builders
 
 using namespace hydra;
 
 namespace {
 
-// A yellow cymbal, then a yellow pad, with the markers' route: add_note, the
-// cymbal marker, then add_note again.
-Chord cymbal_then_pad(const GameRules& game) {
-    Chord c(game);
-    c.add_note(NoteColor::Yellow);
-    c.apply_cymbal(NoteColor::Yellow);
-    c.add_note(NoteColor::Yellow);
-    return c;
-}
-
-// A yellow pad, then a yellow cymbal named as one when it is added.
-Chord pad_then_cymbal(const GameRules& game) {
-    Chord c(game);
-    c.add_note(NoteColor::Yellow);
-    c.add_note(NoteColor::Yellow, NoteCymbalType::Cymbal);
-    return c;
-}
-
-// Two ordinary notes of two colours: a red snare and a yellow pad.
-Chord red_and_yellow(const GameRules& game) {
-    Chord c(game);
-    c.add_note(NoteColor::Red);
-    c.add_note(NoteColor::Yellow);
-    return c;
-}
-
-// The yellow pad alone.
-Chord yellow_pad(const GameRules& game) {
-    Chord c(game);
-    c.add_note(NoteColor::Yellow);
-    return c;
-}
+using test::stage_tour::cymbal_then_pad;
+using test::stage_tour::pad_then_cymbal;
+using test::stage_tour::red_and_yellow;
+using test::stage_tour::yellow_pad;
 
 int yellow_pads(const Chord::NoteList& list) {
     int n = 0;

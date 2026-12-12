@@ -19,33 +19,15 @@
 #include "core/stars.h"
 #include "core/timing.h"
 #include "multiplier_combos.h"
+#include "stage_tour_songs.h"  // Mark, marked_yellow, plain_yellow
 
 using namespace hydra;
 
 namespace {
 
-// The marked notes a chart can write on a pad: a cymbal, an accent and a
-// ghost, each on the yellow lane, which can carry all three.
-enum class Mark { Cymbal, Accent, Ghost };
-
-// A one-note chord under `game`: the yellow pad, with `mark` on it.
-Chord marked_yellow(const GameRules& game, Mark mark) {
-    Chord c(game);
-    c.add_note(NoteColor::Yellow);
-    switch (mark) {
-        case Mark::Cymbal: c.apply_cymbal(NoteColor::Yellow); break;
-        case Mark::Accent: c.apply_accent(NoteColor::Yellow); break;
-        case Mark::Ghost: c.apply_ghost(NoteColor::Yellow); break;
-    }
-    return c;
-}
-
-// A one-note chord under `game`: the plain yellow pad.
-Chord plain_yellow(const GameRules& game) {
-    Chord c(game);
-    c.add_note(NoteColor::Yellow);
-    return c;
-}
+using test::stage_tour::Mark;
+using test::stage_tour::marked_yellow;
+using test::stage_tour::plain_yellow;
 
 // The one note of a one-note chord.
 ChordNote only_note(const Chord& c) {
