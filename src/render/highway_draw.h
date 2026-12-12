@@ -68,6 +68,10 @@ struct DrawCommand {
     float alpha = 1.0f;
     LightKind light = LightKind::Global;
     DepthMode depth = DepthMode::Less;
+    // Draw the flam look on the tom model's coloured top. The object shader
+    // (assets/preview/shaders/object.hlsl, gFlam) paints it; draw_flam_mark
+    // decides which gems carry it.
+    bool flam_top = false;
 };
 
 struct HighwayCamera {
@@ -125,21 +129,22 @@ DirectX::XMMATRIX stretch_matrix(const DrawCommand& cmd);
 // which the object shader turns into the material colour unchanged.
 LightConfig light_for(const PreviewConfig& cfg, const DrawCommand& cmd);
 
-// The flam hook: what a flam gem (TrackGem::flam) adds to the frame beside
-// the gem itself. build_highway_draws calls it once for each flam gem it
-// draws, struck or not, right after that gem's own command `gem`, and for no
-// other gem; whatever it appends to `out` follows the gem.
-using FlamMarkHook = void (*)(const TrackGem& g, const DrawCommand& gem,
-                              std::vector<DrawCommand>& out);
+// The flam hook: how a flam gem (TrackGem::flam) changes its own command.
+// build_highway_draws calls it once for each flam gem it draws, and for no
+// other gem, with `struck` true when the gem is drawn as struck (in the flat
+// hit colour, fading at the strike line). It is handed the gem's command
+// `gem` before that command goes into the frame, and adds nothing else.
+using FlamMarkHook = void (*)(const TrackGem& g, bool struck, DrawCommand& gem);
 
-// The Preview's flam mark. The look of a flam is not chosen yet, so it
-// appends nothing and a flam gem draws as any other gem does.
-void draw_flam_mark(const TrackGem& g, const DrawCommand& gem, std::vector<DrawCommand>& out);
+// The Preview's flam mark: an unstruck flam tom gets DrawCommand::flam_top.
+// The look's region is cut to the tom model, so a flam cymbal draws as a
+// plain cymbal, and a struck flam shows the flat hit colour alone.
+void draw_flam_mark(const TrackGem& g, bool struck, DrawCommand& gem);
 
 // One frame's draw list in Onyx's order: floor spans, railings (cut where
 // active SP starts and stops), beat lines, lane strips, strike-line targets
-// and their glows, then gems (far first), each flam gem followed by what
-// `flam_mark` adds for it.
+// and their glows, then gems (far first), each flam gem's command as
+// `flam_mark` leaves it.
 std::vector<DrawCommand> build_highway_draws(const TrackState& state,
                                              const PreviewConfig& cfg,
                                              double now_s, double speed,

@@ -939,28 +939,39 @@ bool same_draw(const DrawCommand& a, const DrawCommand& b) {
            a.material.color.r == b.material.color.r && a.material.color.g == b.material.color.g &&
            a.material.color.b == b.material.color.b && a.material.color.a == b.material.color.a &&
            a.material.texture == b.material.texture && a.material.overlay == b.material.overlay &&
-           a.alpha == b.alpha && a.light == b.light && a.depth == b.depth;
+           a.alpha == b.alpha && a.light == b.light && a.depth == b.depth && a.flam_top == b.flam_top;
 }
 
-// Each gem the flam hook was handed, with the gem command beside it, in call
-// order. A FlamMarkHook is a plain function, so the test's hook writes here.
-std::vector<std::pair<TrackGem, DrawCommand>> g_flam_hook_calls;
+// One call of the flam hook: the gem, whether it was drawn struck, and the
+// gem's command as the hook was handed it.
+struct FlamHookCall {
+    TrackGem gem;
+    bool struck = false;
+    DrawCommand cmd;
+};
 
-void record_flam_hook(const TrackGem& g, const DrawCommand& gem, std::vector<DrawCommand>&) {
-    g_flam_hook_calls.push_back({g, gem});
+// Each call the flam hook received, in call order. A FlamMarkHook is a plain
+// function, so the test's hook writes here. It leaves the command as it is.
+std::vector<FlamHookCall> g_flam_hook_calls;
+
+void record_flam_hook(const TrackGem& g, bool struck, DrawCommand& gem) {
+    g_flam_hook_calls.push_back({g, struck, gem});
 }
 
-}  // namespace
+// A Stage Tour chart read by the real reader with Pro Drums on, Expert: a
+// snare at 0, then at 0.5 s a chord holding `flam_lanes` (stchart lane bits)
+// that the chart marks as a flam. The frame with the flam read in, and the
+// frame the same chart draws with no flam marked.
+struct FlamFrames {
+    TrackState flams;
+    TrackState plain;
+    double flam_s = 0;  // the flam chord's time
+};
 
-// A Stage Tour chart read by the real reader: a snare, then a kick with a
-// flam snare. Drawn with both in view, the flam hook is handed the flam snare
-// alone, right after its own gem command; the snare and the kick never reach
-// it. With the shipped hook, the frame is the one the same chart draws with
-// no flam marked: a flam gem draws as any other.
-TEST_CASE("build_highway_draws: the flam hook is reached for a flam gem and for no other") {
+FlamFrames flam_frames(uint8_t flam_lanes) {
     constexpr size_t kExpertNotes = 3;  // the Expert notes in stchart::Chart::notes
     stchart::Chart c;
-    c.notes[kExpertNotes] = {{0, stchart::kSnare}, {500'000, stchart::kKick | stchart::kSnare}};
+    c.notes[kExpertNotes] = {{0, stchart::kSnare}, {500'000, flam_lanes}};
     c.expert_flags = {{500'000, stchart::kFlam}};
     ChartReading reading;
     reading.difficulty = Difficulty::Expert;
@@ -968,39 +979,120 @@ TEST_CASE("build_highway_draws: the flam hook is reached for a flam gem and for 
     const stagetour::StageTourChart chart = stagetour::read_stagetour_chart(
         stchart::song_file(c), reading, core::default_rules(), kTestFillRule);
     REQUIRE(chart.flam_chords == std::vector<size_t>{1});
-
     const PreviewScene flam_scene = build_preview_base(chart.song, std::nullopt, chart.flam_chords);
-    const TrackState flams = build_track_state(flam_scene, TrackStateOptions{true});
-    const TrackState plain = build_track_state(build_preview_base(chart.song), TrackStateOptions{true});
+    return FlamFrames{build_track_state(flam_scene, TrackStateOptions{true}),
+                      build_track_state(build_preview_base(chart.song), TrackStateOptions{true}),
+                      last_note_ms(flam_scene) / 1000.0};
+}
+
+// A speed that puts the far end of the highway past `last_s` with the
+// playhead at `now` (a free input: any such speed shows every gem).
+double speed_to_show(const PreviewConfig& cfg, double now, double last_s) {
+    return std::max(1.0, 2.0 * (last_s - now) / cfg.track.secs_future);
+}
+
+// The frame `flams` draws with the shipped hook is the frame `plain` draws,
+// command for command, except that the commands flagged flam_top are exactly
+// `marked`, each with the flag set. Returns how many commands carry the flag.
+size_t check_only_marked_differ(const std::vector<DrawCommand>& shipped, const std::vector<DrawCommand>& want,
+                                const std::vector<DrawCommand>& marked) {
+    REQUIRE(shipped.size() == want.size());
+    size_t flagged = 0;
+    for (size_t i = 0; i < want.size(); ++i) {
+        CAPTURE(i);
+        CHECK_FALSE(want[i].flam_top);
+        if (!shipped[i].flam_top) {
+            CHECK(same_draw(shipped[i], want[i]));
+            continue;
+        }
+        ++flagged;
+        DrawCommand unflagged = shipped[i];
+        unflagged.flam_top = false;
+        CHECK(same_draw(unflagged, want[i]));
+        CHECK(std::any_of(marked.begin(), marked.end(), [&](DrawCommand m) {
+            m.flam_top = true;
+            return same_draw(shipped[i], m);
+        }));
+    }
+    return flagged;
+}
+
+}  // namespace
+
+// A snare, then a kick with a flam snare. Drawn with both in view before
+// either is struck, the flam hook is handed the flam snare alone, unstruck,
+// with its own gem command; the snare and the kick never reach it. With the
+// shipped hook, that tom's command carries flam_top and the rest of the frame
+// is the one the same chart draws with no flam marked.
+TEST_CASE("build_highway_draws: an unstruck flam tom carries the flam look and nothing else changes") {
+    const FlamFrames f = flam_frames(static_cast<uint8_t>(stchart::kKick | stchart::kSnare));
     const PreviewConfig cfg = shipped_preview_config();
-    // Free inputs: the playhead 100 ms before the first note, and a speed
-    // that puts the far end past the last one.
-    const double last_s = last_note_ms(flam_scene) / 1000.0;
+    // Free input: the playhead 100 ms before the first note.
     const double now = -0.1;
-    const double speed = std::max(1.0, 2.0 * (last_s - now) / cfg.track.secs_future);
+    const double speed = speed_to_show(cfg, now, f.flam_s);
 
     g_flam_hook_calls.clear();
-    const std::vector<DrawCommand> got = build_highway_draws(flams, cfg, now, speed, record_flam_hook);
+    const std::vector<DrawCommand> got = build_highway_draws(f.flams, cfg, now, speed, record_flam_hook);
     const size_t gems = of_mesh(got, MeshId::Tom).size() + of_mesh(got, MeshId::Cymbal).size() +
                         of_mesh(got, MeshId::Kick).size();
     REQUIRE(gems == 3);
     REQUIRE(g_flam_hook_calls.size() == 1);
-    const TrackGem& g = g_flam_hook_calls[0].first;
-    CHECK(g.flam);
-    CHECK_FALSE(g.kick);
-    CHECK(g.pad == Pad::Red);
+    const FlamHookCall& call = g_flam_hook_calls[0];
+    CHECK(call.gem.flam);
+    CHECK_FALSE(call.gem.kick);
+    CHECK(call.gem.pad == Pad::Red);
+    CHECK_FALSE(call.struck);
+    CHECK(call.cmd.mesh == MeshId::Tom);
     // The command the hook was handed is the flam gem's own, drawn in the frame.
-    CHECK(std::any_of(got.begin(), got.end(), [&](const DrawCommand& d) {
-        return same_draw(d, g_flam_hook_calls[0].second);
-    }));
+    CHECK(std::any_of(got.begin(), got.end(), [&](const DrawCommand& d) { return same_draw(d, call.cmd); }));
 
-    const std::vector<DrawCommand> shipped = build_highway_draws(flams, cfg, now, speed);
-    const std::vector<DrawCommand> want = build_highway_draws(plain, cfg, now, speed);
-    REQUIRE(shipped.size() == want.size());
-    for (size_t i = 0; i < want.size(); ++i) {
-        CAPTURE(i);
-        CHECK(same_draw(shipped[i], want[i]));
-    }
+    const std::vector<DrawCommand> shipped = build_highway_draws(f.flams, cfg, now, speed);
+    const std::vector<DrawCommand> want = build_highway_draws(f.plain, cfg, now, speed);
+    CHECK(check_only_marked_differ(shipped, want, {call.cmd}) == 1);
+}
+
+// The same kick and flam snare with the playhead 10 ms past them: the flam
+// snare is struck, drawn in the flat hit colour at the strike line. The hook
+// is told so, and the shipped hook leaves the frame exactly as the chart
+// draws it with no flam marked.
+TEST_CASE("build_highway_draws: a struck flam gem shows no flam look") {
+    const FlamFrames f = flam_frames(static_cast<uint8_t>(stchart::kKick | stchart::kSnare));
+    const PreviewConfig cfg = shipped_preview_config();
+    // Free input: 10 ms past the flam, inside the struck gem's fade.
+    const double now = f.flam_s + 0.01;
+    REQUIRE(0.01 < cfg.gems.secs_fade);
+    const double speed = speed_to_show(cfg, now, f.flam_s);
+
+    g_flam_hook_calls.clear();
+    (void)build_highway_draws(f.flams, cfg, now, speed, record_flam_hook);
+    REQUIRE(g_flam_hook_calls.size() == 1);
+    CHECK(g_flam_hook_calls[0].struck);
+    CHECK(g_flam_hook_calls[0].cmd.material.kind == MaterialKind::Color);
+
+    const std::vector<DrawCommand> shipped = build_highway_draws(f.flams, cfg, now, speed);
+    const std::vector<DrawCommand> want = build_highway_draws(f.plain, cfg, now, speed);
+    CHECK(check_only_marked_differ(shipped, want, {}) == 0);
+}
+
+// A flam on a lone yellow cymbal, which the reader allows. The hook is
+// handed the cymbal, unstruck; the shipped hook gives it no flam look, so it
+// draws as a plain cymbal and the frame is the one with no flam marked.
+TEST_CASE("build_highway_draws: a flam cymbal draws as a plain cymbal") {
+    const FlamFrames f = flam_frames(stchart::kYellowCymbal);
+    const PreviewConfig cfg = shipped_preview_config();
+    const double now = -0.1;  // free input: before the first note
+    const double speed = speed_to_show(cfg, now, f.flam_s);
+
+    g_flam_hook_calls.clear();
+    (void)build_highway_draws(f.flams, cfg, now, speed, record_flam_hook);
+    REQUIRE(g_flam_hook_calls.size() == 1);
+    CHECK(g_flam_hook_calls[0].gem.cymbal);
+    CHECK_FALSE(g_flam_hook_calls[0].struck);
+    CHECK(g_flam_hook_calls[0].cmd.mesh == MeshId::Cymbal);
+
+    const std::vector<DrawCommand> shipped = build_highway_draws(f.flams, cfg, now, speed);
+    const std::vector<DrawCommand> want = build_highway_draws(f.plain, cfg, now, speed);
+    CHECK(check_only_marked_differ(shipped, want, {}) == 0);
 }
 
 // Snakeskin Boots' drum lane, with the playhead on its start. Each pad the
