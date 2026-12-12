@@ -312,10 +312,11 @@ std::string chart_counts_text(const ChartCounts& counts, GameMode game) {
 // `record` is unused; the parameter stays so the callers keep their shape.
 ActivationsView build_activations(const Path& path, const HydraRecord& /*record*/,
                                   const SongTiming* timing, const ChordTimes& chords,
+                                  GameMode game,
                                   std::optional<double> backend_limit_ms,
                                   const core::Rules& rules,
                                   std::optional<double> song_length_ms,
-                                  bool pro_drums, GameMode game,
+                                  bool pro_drums,
                                   std::optional<ChartCounts> chart) {
     ActivationsView view;
     const GameRules& rules_of_game = game_rules(game);
@@ -735,9 +736,9 @@ void PathsTabUi::click_row(size_t i) {
 
 const PathsTabCache::Details& PathsTabCache::details(
     const Path& path, const HydraRecord& record, int record_generation,
-    const SongTiming* timing, const ChordTimes& chords,
+    const SongTiming* timing, const ChordTimes& chords, GameMode game,
     std::optional<double> backend_limit_ms, const core::Rules& rules,
-    std::optional<double> song_length_ms, bool pro_drums, GameMode game,
+    std::optional<double> song_length_ms, bool pro_drums,
     std::optional<ChartCounts> chart) {
     const bool new_path = record_generation != details_generation_ || &path != details_path_;
     if (new_path || backend_limit_ms != details_backend_limit_ms_ ||
@@ -748,8 +749,9 @@ const PathsTabCache::Details& PathsTabCache::details(
         details_.squeezes = can_have_multiplier_squeeze(game_rules(game))
                                 ? multsqueeze_views(record, pro_drums)
                                 : std::vector<MultSqueezeView>();
-        details_.activations = build_activations(path, record, timing, chords, backend_limit_ms,
-                                                 rules, song_length_ms, pro_drums, game, chart);
+        details_.activations = build_activations(path, record, timing, chords, game,
+                                                 backend_limit_ms, rules, song_length_ms,
+                                                 pro_drums, chart);
         details_.breakdown = build_score_breakdown(path, game);
         details_generation_ = record_generation;
         details_path_ = &path;

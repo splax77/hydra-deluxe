@@ -126,11 +126,11 @@ TEST_CASE("Stage Tour Activations line: the count, then the chart's fills and St
 
     const ChordTimes no_chords;
     const ActivationsView st =
-        build_activations(best, rec, nullptr, no_chords, std::nullopt, settings.rules,
-                          std::nullopt, true, GameMode::StageTour, counts);
+        build_activations(best, rec, nullptr, no_chords, GameMode::StageTour, std::nullopt,
+                          settings.rules, std::nullopt, true, counts);
     const ActivationsView count_only =
-        build_activations(best, rec, nullptr, no_chords, std::nullopt, settings.rules,
-                          std::nullopt, true, GameMode::StageTour);
+        build_activations(best, rec, nullptr, no_chords, GameMode::StageTour, std::nullopt,
+                          settings.rules);
     REQUIRE_FALSE(st.acts.empty());
     // The activation count leads, as it did alone, and the chart's counts
     // follow it in the mockup's words.
@@ -159,10 +159,11 @@ TEST_CASE("Clone Hero's Activations line does not read the chart's counts") {
 
     const ChordTimes no_chords;
     const ActivationsView with_counts =
-        build_activations(best, rec, nullptr, no_chords, std::nullopt, settings.rules,
-                          std::nullopt, true, GameMode::CloneHero, chart_counts(song));
+        build_activations(best, rec, nullptr, no_chords, GameMode::CloneHero, std::nullopt,
+                          settings.rules, std::nullopt, true, chart_counts(song));
     const ActivationsView without =
-        build_activations(best, rec, nullptr, no_chords, std::nullopt, settings.rules);
+        build_activations(best, rec, nullptr, no_chords, GameMode::CloneHero, std::nullopt,
+                          settings.rules);
     REQUIRE_FALSE(without.acts.empty());
     CHECK(with_counts.summary == without.summary);
     CHECK(with_counts.summary.find("fill") == std::string::npos);
