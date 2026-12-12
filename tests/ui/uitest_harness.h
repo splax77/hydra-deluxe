@@ -39,6 +39,10 @@ struct Harness : Engine {
     std::string db_path;
     std::string ini_path;
     std::string rules_path;
+    // Stage Tour's own database and settings, apart from Clone Hero's
+    // (app::database_file_name, app::settings_file_name).
+    std::string stagetour_db_path;
+    std::string stagetour_ini_path;
     // --db: each test starts from a copy of this database instead of an
     // empty one. The file itself is only read, never opened by the app.
     std::string seed_db;
@@ -264,6 +268,7 @@ const std::vector<TestEntry>& library_tests();       // uitest_library.cpp
 const std::vector<TestEntry>& details_tests();       // uitest_details.cpp
 const std::vector<TestEntry>& preview_tests();       // uitest_preview.cpp
 const std::vector<TestEntry>& batch_report_tests();  // uitest_batch_reports.cpp
+const std::vector<TestEntry>& stagetour_tests();     // uitest_stagetour.cpp
 
 // Opens what the Paths tab starts with folded (defined in uitest_paths.cpp),
 // for tests outside that file that check the whole tab.

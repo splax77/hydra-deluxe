@@ -48,6 +48,10 @@ void init_scratch(Harness& h) {
     h.db_path = h.temp_dir + "\\hydra.db";
     h.ini_path = h.temp_dir + "\\hydra_settings.ini";
     h.rules_path = h.temp_dir + "\\hydra_rules.ini";
+    h.stagetour_db_path =
+        hydra::join_folder(h.temp_dir, std::string(hydra::app::database_file_name(hydra::app::GameMode::StageTour)));
+    h.stagetour_ini_path =
+        hydra::join_folder(h.temp_dir, std::string(hydra::app::settings_file_name(hydra::app::GameMode::StageTour)));
 
     // The app's own path lookups now resolve to the scratch files; the real
     // app never sets these.
@@ -55,6 +59,8 @@ void init_scratch(Harness& h) {
     po.db_path = h.db_path;
     po.ini_path = h.ini_path;
     po.rules_path = h.rules_path;
+    po.stagetour_db_path = h.stagetour_db_path;
+    po.stagetour_ini_path = h.stagetour_ini_path;
     po.asset_dir = HYDRA_ASSET_DIR;
     hydra::app::set_path_overrides(po);
 }
@@ -218,6 +224,10 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
 
     std::error_code ec;
     fs::remove(fs::u8path(h.db_path), ec);
+    // Stage Tour's database and settings start absent, as on a first switch
+    // to Stage Tour.
+    for (const char* suffix : {"", "-wal", "-shm"}) fs::remove(fs::u8path(h.stagetour_db_path + suffix), ec);
+    fs::remove(fs::u8path(h.stagetour_ini_path), ec);
     // --db and --ini: start from a copy of the given file (a database with
     // its WAL and SHM, if any), so the app never opens the original. main()
     // already refused a missing seed. A copy that fails (a locked file, say)
@@ -265,6 +275,10 @@ void reset_app(Harness& h, const std::string& rules_text, bool wait_store,
     // dragged it would hand its split to the next test.
     hydra::ui::remember_library_share(hydra::ui::kDefaultLibraryShare);
     hydra::ui::remember_library_hidden(false);
+    // The mode is hydra_ui.ini's too, and AppState opens in it
+    // (saved_game_mode), so a test that switched to Stage Tour would start the
+    // next test there.
+    hydra::ui::remember_game_mode(hydra::app::GameMode::CloneHero);
 
     h.app = std::make_unique<hydra::ui::AppState>();
     h.app->set_render_device(h.device.Get(), h.context.Get());

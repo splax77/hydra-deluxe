@@ -736,6 +736,7 @@ add_library(hydra_uitest_harness STATIC
     tests/ui/uitest_batch_reports.cpp
     tests/ui/uitest_paths.cpp
     tests/ui/uitest_report_windows.cpp
+    tests/ui/uitest_stagetour.cpp
     tests/ui/live_protocol.h
 )
 # update_reply.h edits the release fixture with third_party/json.

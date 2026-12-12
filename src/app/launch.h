@@ -7,6 +7,7 @@
 #ifndef HYDRA_APP_LAUNCH_H
 #define HYDRA_APP_LAUNCH_H
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -30,6 +31,17 @@ std::optional<std::string> sibling_exe_path(const std::string& name);
 // afresh on every call; empty puts Hydra's folder back. Tests set it through
 // ScopedHook.
 void set_sibling_dir_for_test(std::optional<std::string> dir);
+
+// What a sibling launch hands the test seam below: the sibling's file name
+// and the arguments it would start with, each in UTF-8.
+using SiblingLaunchSeam =
+    std::function<void(const std::string& name, const std::vector<std::string>& args)>;
+
+// Test seam: when set, a sibling launch (launch_sibling, launch_path_builder)
+// hands the sibling's name and its arguments to `seam` in place of starting a
+// program. The sibling must still be found (sibling_exe_path) first. Empty
+// starts programs again. Tests set it through ScopedHook.
+void set_sibling_launch_for_test(SiblingLaunchSeam seam);
 
 // Starts the sibling program `name` with `paths` (UTF-8 file paths, each
 // handed over in win32_path's form) as its arguments. Throws like
