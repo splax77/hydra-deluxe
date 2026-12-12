@@ -74,9 +74,10 @@ inline constexpr const char* kTimelineActivateLabelTail = " phrases: needed to a
 inline constexpr const char* kTimelineEnoughLabel = "enough to activate";
 
 // The saved row's label and its hover's phrases line in `game`'s words, as
-// the timeline draws them in the open mode (app::game_mode). Clone Hero's are
-// kTimelineSavedLabel and kTimelinePhrasesLabel; Stage Tour's name the meter
-// by app::power_name.
+// the timeline draws them in the open mode (app::game_mode). Both name the
+// meter by app::power_name in every game. kTimelineSavedLabel and
+// kTimelinePhrasesLabel are no screen's text: only tests outside this file's
+// owners still name them, and they go when those tests call these instead.
 std::string timeline_saved_label(app::GameMode game);
 std::string timeline_phrases_label(app::GameMode game);
 
