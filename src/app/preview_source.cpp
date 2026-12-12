@@ -28,8 +28,9 @@
 #include "parse/srb.h"
 #include "parse/sng.h"
 #include "parse/stagetour_chart.h"
-#include "stagetour/song_audio.h"  // song_tracks
-#include "stagetour/song_file.h"   // SongSource
+#include "stagetour/fsb5_reader.h"  // read_fsb5_streams
+#include "stagetour/fsb5_vorbis.h"  // fsb5_stream_ogg_vorbis
+#include "stagetour/song_file.h"    // SongSource
 
 namespace hydra::app {
 
@@ -382,10 +383,29 @@ PreviewSong resolve_stagetour_preview_song(const std::vector<uint8_t>& song_file
     return out;
 }
 
+std::vector<StageTourTrack> stagetour_preview_tracks(const std::vector<uint8_t>& bank) {
+    const std::vector<stagetour::Fsb5Stream> streams = stagetour::read_fsb5_streams(bank);
+    if (streams.empty()) throw std::runtime_error("The song's sound bank holds no tracks.");
+    std::vector<StageTourTrack> out;
+    out.reserve(streams.size());
+    for (const stagetour::Fsb5Stream& stream : streams) {
+        StageTourTrack track;
+        track.label = stream.name;
+        try {
+            track.ogg = stagetour::fsb5_stream_ogg_vorbis(bank, stream);
+        } catch (const std::runtime_error& e) {
+            // This track is skipped; the rest of the bank still plays.
+            track.error = plain_error_line(e);
+        }
+        out.push_back(std::move(track));
+    }
+    return out;
+}
+
 StageTourPreviewAudio resolve_stagetour_preview_stems(stagetour::SongSource& source, std::string_view song_id) {
     StageTourPreviewAudio out;
     try {
-        out.tracks = stagetour::song_tracks(source.song_audio(song_id));
+        out.tracks = stagetour_preview_tracks(source.song_audio(song_id));
     } catch (const std::runtime_error& e) {
         // The chart still previews; the Preview names this failure.
         out.error = plain_error_line(e);
