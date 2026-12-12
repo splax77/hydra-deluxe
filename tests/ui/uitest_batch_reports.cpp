@@ -14,7 +14,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
-#include "app/user_messages.h"  // kDatabaseReadSentence
+#include "app/user_messages.h"  // database_read_sentence
 #include "core/model.h"
 #include "imgui_internal.h"
 #include "ui/app_state.h"
@@ -557,7 +557,7 @@ void test_analyze_db_fails(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     ctx->ItemClick("Analyze library...");
     ctx->Yield(3);
-    const std::string sentence = hydra::app::kDatabaseReadSentence;
+    const std::string sentence = hydra::app::database_read_sentence();
     IM_CHECK(h.frame_text.text.find(sentence) != std::string::npos);
     IM_CHECK(h.app->status_is_problem);
     IM_CHECK(!h.app->batch_confirm_pending);

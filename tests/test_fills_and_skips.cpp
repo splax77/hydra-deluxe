@@ -125,60 +125,19 @@ TEST_CASE("Skipped fills: the 1.0 rule's offered fill is the one stored") {
     CHECK(act.skipped_fill_ticks == shown);
 }
 
-// ---- the early-fill fixture -----------------------------------------------
-// 125 BPM at 480 ticks a beat makes a tick one millisecond. A note on every
-// beat up to kEfChartEnd. The first phrase (kEfFirstPhrase) banks a bar; a
-// second phrase at `ready` banks the other. Fill A ends at kEfFillA and is
-// kEfFillLength long. With `second_fill`, fill C ends at kEfFillC and three
-// more notes follow it inside that fill's Star Power, so a path that passes A
-// over and activates at C scores more than one that activates at A.
-constexpr int kEfResolution = 480;
-constexpr double kEfBpm = 125.0;
-constexpr int64_t kEfFirstPhrase = 480;
-constexpr int64_t kEfFillA = 9600;
-constexpr int64_t kEfFillC = 19200;
-constexpr int64_t kEfFillLength = 480;
-constexpr int64_t kEfChartEnd = 28800;
-
 // How far from fill A's deadline SP comes ready in the window cases: between
 // the 60 ms default and the 85 ms widest window, so one input splits them.
 constexpr double kBetweenWindowsMs = 70.0;
 static_assert(kDefaultEarlyFillWindowMs < kBetweenWindowsMs && kBetweenWindowsMs < kTimingStepMs,
               "the input must sit between the two windows");
 
-static Song early_fill_song(int64_t ready, bool second_fill = false) {
-    std::vector<test::FixtureNote> notes;
-    for (int64_t t = 0; t <= kEfChartEnd; t += kEfResolution) {
-        test::FixtureNote n{t};
-        n.phrase = t == kEfFirstPhrase;
-        if (t == kEfFillA || (second_fill && t == kEfFillC)) n.fill_length = kEfFillLength;
-        notes.push_back(n);
-    }
-    if (second_fill)
-        for (const int64_t t : {kEfFillC + 240, kEfFillC + 720, kEfFillC + 1200}) notes.push_back({t});
-    notes.push_back({ready, true, 0});
-    std::sort(notes.begin(), notes.end(),
-              [](const test::FixtureNote& a, const test::FixtureNote& b) { return a.tick < b.tick; });
-    Song song = test::build_fixture_song(kEfResolution, kEfBpm, notes);
-    REQUIRE(song.timecode(ready).ms() == static_cast<double>(ready));
-    return song;
-}
-
-// Fill A's 1.1 deadline, from the rule's owner (test_fill_deadline.cpp pins
-// its math). It reads only the tempo map, which every early_fill_song shares.
-static double fill_a_deadline_ms() {
-    const Song timing_only = test::build_fixture_song(kEfResolution, kEfBpm, {});
-    return activation_fill_deadline_ms(timing_only.timing(), kEfFillA, kEfFillLength,
-                                       FillDeadlineRule::Ch11);
-}
-
-// The fixture's tick at `ms`: a tick is one millisecond, and the ms must land
-// on a tick.
-static int64_t ef_tick_at(double ms) {
-    const int64_t tick = static_cast<int64_t>(ms);
-    REQUIRE(static_cast<double>(tick) == ms);
-    return tick;
-}
+// The early-fill fixture is record_fixtures.h's (test::early_fill_song).
+using test::activates_at;
+using test::early_fill_song;
+using test::ef_tick_at;
+using test::fill_a_deadline_ms;
+using test::kEfFillA;
+using test::kEfFillC;
 
 // The 1.1 rule at the exact edge. A fill spawns when SP is ready no later
 // than the early-fill window past its deadline (fill_refuses). Fill C is the
@@ -225,14 +184,6 @@ static void check_window_carried(const HydraRecord& record, double window_ms) {
     CHECK(record.early_fill_window_ms == window_ms);
     for (const Path& p : record.paths) check_window_carried(p, window_ms);
     for (const Path& p : record.allzero_paths) check_window_carried(p, window_ms);
-}
-
-// Does any path of the record, tied variants included, activate at `tick`?
-static bool activates_at(const HydraRecord& record, int64_t tick) {
-    for (const Path* p : record.all_paths())
-        for (const Activation& a : p->walk_activations())
-            if (a.timecode.ticks() == tick) return true;
-    return false;
 }
 
 // An orange early fill (D250): SP comes ready kBetweenWindowsMs after fill A's

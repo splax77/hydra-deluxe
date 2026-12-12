@@ -198,7 +198,8 @@ void StoreOpenJob::run() {
                               row_count(p.rows_total));
             };
             store_ = std::make_unique<store::RecordStore>(db_path_, store::OldFilePolicy::SetAside,
-                                                          rules_, on_step);
+                                                          rules_, on_step,
+                                                          app::results_game());
             if (store_->set_aside_path())
                 startup_notice_ = app::old_library_set_aside_notice(db_path_);
             // Old rows' hardest figure, before the library reads it. A fill

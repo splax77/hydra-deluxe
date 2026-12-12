@@ -72,6 +72,12 @@ inline constexpr std::string_view kSettingsFileName = "hydra_settings.ini";
 std::string_view database_file_name(GameMode mode);
 std::string_view settings_file_name(GameMode mode);
 
+// Whose results a store for the mode holds, so which results stamp it writes
+// and reads (store::ResultsGame). Every store the app opens takes it from
+// here; the form with no mode is the open mode's.
+store::ResultsGame results_game(GameMode mode);
+store::ResultsGame results_game();
+
 // The user's database and settings file, next to the exe
 // (database_file_name / settings_file_name), or the mode's PathOverrides
 // path when one is set. The forms with no mode are the open mode's.

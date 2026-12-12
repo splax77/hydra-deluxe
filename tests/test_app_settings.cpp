@@ -16,7 +16,7 @@
 
 #include "app/analysis.h"
 #include "app/config.h"
-#include "app/user_messages.h"  // kDatabaseReadSentence
+#include "app/user_messages.h"  // database_read_sentence
 #include "app_state_fixtures.h"
 #include "core/model.h"
 #include "db_file_util.h"  // exec_on_file
@@ -29,7 +29,7 @@
 #include "ui/generation.h"
 #include "wait_util.h"
 
-using hydra::app::kDatabaseReadSentence;
+using hydra::app::database_read_sentence;
 using hydra::app::Settings;
 using hydra::store::ChartLibraryEntry;
 using hydra::store::RecordStatus;
@@ -250,7 +250,7 @@ TEST_CASE("a settings change whose reads fail shows no other settings' record") 
     app->settings.sp_cap += 1;
     app->commit_settings();
 
-    CHECK(app->status_message == kDatabaseReadSentence);
+    CHECK(app->status_message == database_read_sentence());
     // The library keeps the rows it showed; the panel shows nothing ready,
     // since its last answer was for the old cap.
     CHECK(app->library_row_at(0).status == RecordStatus::Ready);

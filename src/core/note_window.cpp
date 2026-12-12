@@ -228,8 +228,15 @@ std::optional<WindowEnds> early_fill_window_end(const Activation& act, const Cho
     return out;
 }
 
+bool has_early_fill(const GameRules& game) { return game.fill_deadline == FillDeadline::ByFillRule; }
+
+double early_fill_offset(const GameRules& game, double deadline_ms, double ready_ms,
+                         double window_ms) {
+    return has_early_fill(game) ? fill_e_offset(deadline_ms, ready_ms) : window_ms;
+}
+
 std::optional<WindowEnds> early_fill_row(const Activation& act, const ChordTimes& chords) {
-    if (!act.is_e_critical()) return std::nullopt;
+    if (!has_early_fill(*chords.game) || !act.is_e_critical()) return std::nullopt;
     return early_fill_window_end(act, chords);
 }
 

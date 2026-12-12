@@ -43,6 +43,7 @@
 #include "core/error_kind.h"
 #include "core/model.h"
 #include "store/library_file.h"
+#include "store/stored_versions.h"  // ResultsGame
 #include "core/rules.h"
 #include "core/timing.h"
 
@@ -184,11 +185,11 @@ struct Profile {
     bool operator!=(const Profile& other) const { return !(*this == other); }
 };
 
-// The results version this build stamps on a row and accepts (ADR 0018; not
-// the app version). For
+// The results version this build stamps on a row of `game`'s results (ADR
+// 0018; not the app version). For
 // the store and its own tests only -- production callers must not compare
 // version stamps themselves; ask a lookup for its RecordStatus instead.
-std::string current_record_version();
+std::string current_record_version(ResultsGame game = ResultsGame::CloneHero);
 
 // The rules fingerprint a profile row must carry, as its rules_fp column holds
 // it, to be Ready under `stamp`. For the store, its tests, and hydra_bench's
@@ -673,7 +674,10 @@ public:
     // rules this process runs under. A row stamped with any other fingerprint
     // reads Stale. core::RulesStamp::none() (a bad hydra_rules.ini) makes every
     // row Stale. progress: told what the open is doing (OpenProgressFn); empty
-    // for a caller with nothing to show.
+    // for a caller with nothing to show. results_game: whose results the file
+    // holds (ResultsGame, store/stored_versions.h), so which results stamp
+    // every save writes and every lookup reads as current; a row with the
+    // other game's stamp reads Stale.
     //
     // Throws KindedError: Cancelled when `progress` asked to stop,
     // OldLibraryRefused for a file too old to convert under Refuse,
@@ -681,12 +685,14 @@ public:
     // DatabaseUpgrade when converting a Convertible file failed with the
     // file whole, and DatabaseOpen for any other failed open.
     RecordStore(const std::string& dbpath, OldFilePolicy old_files,
-                core::RulesStamp rules_fingerprint, OpenProgressFn progress = {});
+                core::RulesStamp rules_fingerprint, OpenProgressFn progress = {},
+                ResultsGame results_game = ResultsGame::CloneHero);
     // The tests' open, which never renames a file: Refuse. Shipped code names
     // its policy with the constructor above.
     explicit RecordStore(const std::string& dbpath,
                          core::RulesStamp rules_fingerprint = core::default_stamp(),
-                         OpenProgressFn progress = {});
+                         OpenProgressFn progress = {},
+                         ResultsGame results_game = ResultsGame::CloneHero);
     ~RecordStore();
 
     RecordStore(const RecordStore&) = delete;
@@ -928,6 +934,9 @@ private:
     // with anything but `fixed` reads Stale. Computed once, when the store
     // opens.
     core::RulesStamp rules_fingerprint_;
+    // Whose results this store holds, so which results stamp a save writes
+    // and a lookup reads as current. Set once, when the store opens.
+    ResultsGame results_game_;
     // What set_aside_path returns.
     std::optional<std::string> set_aside_path_;
     // The constructor's progress callback, held only while the constructor
