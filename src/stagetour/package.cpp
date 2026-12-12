@@ -75,6 +75,7 @@ public:
             if (b < 0x80) break;
             shift += 7;
         }
+        if (length == 0) return {};
         const uint8_t* p = take(length, what);
         return std::string(reinterpret_cast<const char*>(p), length);
     }
