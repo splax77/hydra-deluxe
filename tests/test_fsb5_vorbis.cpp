@@ -1,9 +1,8 @@
 // Tests for rebuilding a Stage Tour track as an Ogg Vorbis file
 // (stagetour/fsb5_vorbis.h). No real Stage Tour sound is checked into the
 // repo, so each test builds a sound bank byte by byte, reads it with the real
-// reader and hands the reader's track to the rebuild. The audio packets are
-// one zero byte each: a Vorbis audio packet of mode 0, which is all the
-// rebuild reads of a packet. Whether real sound comes out is checked on the
+// reader and hands the reader's track to the rebuild. The audio packets start
+// as a Vorbis audio packet of mode 0, which is all the rebuild reads of one. Whether real sound comes out is checked on the
 // user's own songs by the plan's B5 run, not here.
 
 #include "doctest.h"
@@ -90,13 +89,19 @@ std::vector<uint8_t> vb_u32(uint32_t v) {
     return out;
 }
 
-// A data section of `count` one-byte audio packets of mode 0, then the size
-// that ends a track, padded to 32 bytes. Packet k's size field sits at byte 3k.
+// Each test audio packet's bytes. The first byte's low seven bits are 0: an
+// audio packet (bit 0) of mode 0 (the next ilog(mode count - 1) bits, at most
+// six, spec 4.3.1). The rest is never read by the rebuild.
+const std::vector<uint8_t> kVbPacket = {0x80, 0x5A};
+
+// A data section of `count` copies of kVbPacket, each after its 16-bit size,
+// then the size that ends a track, padded to 32 bytes. Packet k's size field
+// sits at byte 4k.
 std::vector<uint8_t> vb_packets(size_t count) {
     std::vector<uint8_t> out;
     for (size_t i = 0; i < count; ++i) {
-        testbytes::put_u16(out, 1);
-        out.push_back(0);
+        testbytes::put_u16(out, kVbPacket.size());
+        out.insert(out.end(), kVbPacket.begin(), kVbPacket.end());
     }
     testbytes::put_u16(out, 0);
     out.resize((out.size() + 31) / 32 * 32, 0);
@@ -241,11 +246,8 @@ TEST_CASE("fsb5 vorbis: the rebuilt file holds the three headers, then the track
     CHECK_FALSE(pages[setup_page + 1].continued);
 
     // The track's packets come through unchanged, without their size fields.
-    for (size_t k = 0; k < 2; ++k) {
-        const size_t at = track.data_offset + 3 * k + 2;
-        CHECK(packets[3 + k] == std::vector<uint8_t>(bank.begin() + static_cast<std::ptrdiff_t>(at),
-                                                     bank.begin() + static_cast<std::ptrdiff_t>(at + 1)));
-    }
+    CHECK(packets[3] == kVbPacket);
+    CHECK(packets[4] == kVbPacket);
 
     // Positions never go backwards, and the last page ends the stream with the
     // bank's own length for the track.
