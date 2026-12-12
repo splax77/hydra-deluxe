@@ -42,7 +42,7 @@ const GameRules kCloneHeroRules{
     true,                             // sp_cap_row: the SP cap box is drawn
     true,                             // chart_modifier_rows: 2x Bass, Note Shuffle
     false,                            // speed_range_note: no range note
-    SongSource::UserFolders,          // song_source: the user's chart folders
+    LibraryKind::UserFolders,         // song_source: the user's chart folders
     "chart",                          // song_word
     "charts",                         // songs_word
     false,                            // average_multiplier_counts_solo:
@@ -121,7 +121,7 @@ const GameRules kStageTourRules{
     true,
     // song_source: every song lives in one package, songs.pac (section 2,
     // "Where everything is").
-    SongSource::GameInstall,
+    LibraryKind::GameInstall,
     // song_word and songs_word: the library's heading counts songs.
     "song",
     "songs",
