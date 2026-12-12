@@ -169,12 +169,13 @@ TEST_CASE("replay reproduces the engine's score for every corpus path") {
 // only what the replay reads of a game: each note's price, which
 // chord_score_table works out under the chord's own game. That covers the
 // cymbal bonus, what a ghost or accent pays, and a pad and its cymbal priced
-// as two notes. The hit window reaches the replay only through the notes a
-// squeeze-in after a window's end forces (forced_sp_points, which asks
-// chord_times for the song's window), and the search asks the same owner.
-// Where a fill lands, where fills come from, the fill deadline and the stars
-// have no reader in the replay, so a change to one of those cannot fail this
-// test.
+// as two notes. The hit window has no reader in the replay: the notes a
+// squeeze-in after a window's end forces come from forced_sp_points, whose
+// hit_before reads the chords' ticks and notes and no window side. Where a
+// fill lands, where fills come from, the fill deadline, the stars and the
+// window have no reader in the replay, so a change to one of those cannot
+// fail this test. The window's one same-pad reader, same_pad_walk, is
+// tested in test_stage_tour_window.cpp.
 TEST_CASE("replay reproduces the engine's score for every path of the Stage Tour test songs") {
     namespace st = test::stage_tour;
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();

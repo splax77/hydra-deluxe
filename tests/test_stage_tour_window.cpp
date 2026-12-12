@@ -14,6 +14,7 @@
 #include "core/game_rules.h"
 #include "core/model.h"
 #include "core/note_window.h"
+#include "core/pad_order.h"
 #include "core/song.h"
 #include "stage_tour_songs.h"  // red_chords_at
 
@@ -100,6 +101,29 @@ TEST_CASE("stage tour window: a Stage Tour song's chords all get the game's side
         // chord's window.
         CHECK(chords.sides_ms[i] <= chords.widest_side_ms());
     }
+}
+
+// The same-pad walk stops looking at chords further than the widest side its
+// own list can give. Stage Tour at its fastest speed gives a side wider than
+// the one a song at the chart's own speed under Clone Hero's rules can reach,
+// so a walk bounded by that narrower side would stop short of a chord the
+// moved hit is still inside the window of.
+TEST_CASE("stage tour window: the same-pad walk reaches as far as the song's own widest side") {
+    // Two red chords. The first is hit late, and the second, on the same pad,
+    // is hit early, so far ahead of its time that it lands before the late hit.
+    const Song song = red_chords_at({0, 42}, kStageTourRules.max_speed_percent, kStageTourRules);
+    const ChordTimes chords = chord_times(song);
+    REQUIRE(chords.ms.size() == 2);
+    const double late_ms = chords.ms[0] + 1.0;
+    const double reach_ms = chords.ms[1] - late_ms;
+    // The second chord is past the side Clone Hero's rules give at the chart's
+    // own speed, and still inside this song's widest side and window.
+    REQUIRE(reach_ms > window_side_ms(std::nullopt, std::nullopt));
+    REQUIRE(reach_ms <= chords.widest_side_ms());
+    REQUIRE(late_ms <= last_judge_ms(chords.ms[0], chords.sides_ms[0]));
+    REQUIRE(late_ms >= first_judge_ms(chords.ms[1], chords.sides_ms[1]));
+
+    CHECK(same_pad_walk(chords, PlacedHit{0, late_ms}, PlacedHit{1, late_ms}) == std::optional<int>(1));
 }
 
 TEST_CASE("stage tour window: Clone Hero's window has no speed term") {
