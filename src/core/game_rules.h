@@ -92,7 +92,9 @@ enum class DifficultyList {
 
 // Where the library's songs come from. The library table, its heading and
 // search hint (ui/library_table.cpp, ui/library_model.cpp) and the search
-// tips (app/library_query.cpp) read it.
+// tips (app/library_query.cpp) read it. It names a kind of place; the
+// opened install that Stage Tour songs are read from is the class
+// stagetour::SongSource (stagetour/song_file.h).
 enum class SongSource {
     UserFolders,  // chart folders the user points Hydra at, each its own song
     GameInstall,  // the game's own install, with no song folders
