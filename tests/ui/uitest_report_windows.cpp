@@ -301,10 +301,11 @@ void test_sort(ImGuiTestContext* ctx) {
     f.path_open = true;
     ctx->Yield(3);
     // Optimal paths only starts ticked: only the optimal paths show.
-    IM_CHECK(shows(fixture_path_count(fixture_optimal_rows())));
+    IM_CHECK_NO_RET(shows(fixture_path_count(fixture_optimal_rows())));
+    if (ctx->IsError()) return;
     open_path_all_rows(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(shows(fixture_path_count(rows.size())));
+    IM_CHECK_NO_RET(shows(fixture_path_count(rows.size())));
     // The flip shows only where two paths differ in score.
     const auto [low, high] = std::minmax_element(
         rows.begin(), rows.end(),
@@ -312,14 +313,16 @@ void test_sort(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(low->score < high->score, );
     // The rows are read back through their clicks: a cut cell's text never
     // reaches the frame's text.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/1");
     IM_CHECK_RETV(last_clicked_row() != nullptr, );
-    IM_CHECK_EQ(last_clicked_row()->score, high->score);
+    IM_CHECK_EQ_NO_RET(last_clicked_row()->score, high->score);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Score");
     ctx->Yield(2);
     ctx->ItemClick("**/1");
     IM_CHECK_RETV(last_clicked_row() != nullptr, );
-    IM_CHECK_EQ(last_clicked_row()->score, low->score);
+    IM_CHECK_EQ_NO_RET(last_clicked_row()->score, low->score);
 }
 
 // The search box's hint, then a word no row holds, then Clear filters.
@@ -329,23 +332,25 @@ void test_filters(ImGuiTestContext* ctx) {
     const std::vector<hydra::app::report::ReportRow>& rows = f.path.result->paths;
     open_path_all_rows(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(shows(hydra::app::html::path_report_search_hint()));
+    IM_CHECK_NO_RET(shows(hydra::app::html::path_report_search_hint()));
     // A word none of the rows' search texts holds, so the search keeps none.
     const std::string word = "zzz";
     for (const auto& r : rows)
         IM_CHECK_RETV(hydra::app::path_report_view::path_search_text(r).find(word) ==
                           std::string::npos, );
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("##search", word.c_str());
     ctx->Yield(2);
-    IM_CHECK(shows(fixture_path_count(0)));
-    IM_CHECK(shows(hydra::app::html::kNothingMatches));
-    IM_CHECK(!shows("Nothing matches those filters."));
+    IM_CHECK_NO_RET(shows(fixture_path_count(0)));
+    IM_CHECK_NO_RET(shows(hydra::app::html::kNothingMatches));
+    IM_CHECK_NO_RET(!shows("Nothing matches those filters."));
+    if (ctx->IsError()) return;
     ctx->ItemClick("Clear filters");
     ctx->Yield(2);
     // The search is empty again and Optimal paths only stayed unticked:
     // every row is back.
-    IM_CHECK(shows(fixture_path_count(rows.size())));
-    IM_CHECK(!shows(boxed(word)));
+    IM_CHECK_NO_RET(shows(fixture_path_count(rows.size())));
+    IM_CHECK_NO_RET(!shows(boxed(word)));
 }
 
 // Every state the frame draws, over the real report a batch of the corpus's
@@ -360,74 +365,90 @@ void test_states(ImGuiTestContext* ctx) {
     ctx->Yield(3);
     // The subtitle while it builds (D103 item 21, board 2a), not the old
     // result's. The build only reads the store, so no bar counts anything.
-    IM_CHECK(shows(hydra::app::kPathReportBuilding));
-    IM_CHECK(!shows(subtitle));
-    IM_CHECK(!shows(hydra::app::kPathReportAnalyzing));
+    IM_CHECK_NO_RET(shows(hydra::app::kPathReportBuilding));
+    IM_CHECK_NO_RET(!shows(subtitle));
+    IM_CHECK_NO_RET(!shows(hydra::app::kPathReportAnalyzing));
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ItemClick("Cancel");
-    IM_CHECK_EQ(f.cancels, 1);
+    IM_CHECK_EQ_NO_RET(f.cancels, 1);
 
     f.path.state = ReportBuild::Cancelled;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(shows(hydra::app::kReportCancelled));
+    IM_CHECK_NO_RET(shows(hydra::app::kReportCancelled));
+    if (ctx->IsError()) return;
     ctx->ItemClick("Try again");
-    IM_CHECK_EQ(f.retries, 1);
+    IM_CHECK_EQ_NO_RET(f.retries, 1);
 
     f.path.state = ReportBuild::Failed;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(shows(hydra::app::kPathReportFailed));
+    IM_CHECK_NO_RET(shows(hydra::app::kPathReportFailed));
 
     // Out of date: the strip shows the sentence its owner writes for each
     // reason, and its Refresh asks for a rebuild.
     namespace frame = hydra::ui::report_frame;
     f.path.state = ReportBuild::Ready;
     f.path.out_of_date = ReportOutOfDate::Library;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(shows(frame::out_of_date_text(ReportOutOfDate::Library, std::nullopt)));
-    IM_CHECK(shows("Built "));
+    IM_CHECK_NO_RET(shows(frame::out_of_date_text(ReportOutOfDate::Library, std::nullopt)));
+    IM_CHECK_NO_RET(shows("Built "));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Refresh##outofdate");  // inside the strip's child
-    IM_CHECK_EQ(f.refreshes, 1);
+    IM_CHECK_EQ_NO_RET(f.refreshes, 1);
     // With a batch's finish time, the library line names it (D103 item 21,
     // board 2b).
     f.path.batch_finished = std::chrono::system_clock::now();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(shows(frame::out_of_date_text(ReportOutOfDate::Library, f.path.batch_finished)));
+    IM_CHECK_NO_RET(shows(frame::out_of_date_text(ReportOutOfDate::Library, f.path.batch_finished)));
     // The settings line names no batch, even with a finish time set.
     f.path.out_of_date = ReportOutOfDate::Settings;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(shows(frame::out_of_date_text(ReportOutOfDate::Settings, f.path.batch_finished)));
-    IM_CHECK(!shows(frame::out_of_date_text(ReportOutOfDate::Library, f.path.batch_finished)));
+    IM_CHECK_NO_RET(shows(frame::out_of_date_text(ReportOutOfDate::Settings, f.path.batch_finished)));
+    IM_CHECK_NO_RET(!shows(frame::out_of_date_text(ReportOutOfDate::Library, f.path.batch_finished)));
     f.path.out_of_date = ReportOutOfDate::None;
     f.path.batch_finished.reset();
     f.path_open = false;
 
     // The comparison while its first fetch runs (real_path_fixture leaves
     // it building with no rows), then failed.
+    if (ctx->IsError()) return;
     open_dm(ctx);
-    IM_CHECK(shows(hydra::app::kComparisonBuilding));
-    IM_CHECK(!shows(hydra::app::kPathReportBuilding));
-    IM_CHECK(shows(hydra::app::kLeaderboardWaking));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(shows(hydra::app::kComparisonBuilding));
+    IM_CHECK_NO_RET(!shows(hydra::app::kPathReportBuilding));
+    IM_CHECK_NO_RET(shows(hydra::app::kLeaderboardWaking));
+    if (ctx->IsError()) return;
     ctx->ItemClick("Cancel");
-    IM_CHECK_EQ(f.cancels, 2);
+    IM_CHECK_EQ_NO_RET(f.cancels, 2);
     f.dm.state = ReportBuild::Failed;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(shows(hydra::app::kComparisonFailed));  // D114 item 14
+    IM_CHECK_NO_RET(shows(hydra::app::kComparisonFailed));  // D114 item 14
+    if (ctx->IsError()) return;
     ctx->ItemClick("Compare another player...");
-    IM_CHECK_EQ(f.compares, 1);
+    IM_CHECK_EQ_NO_RET(f.compares, 1);
     f.dm_open = false;
 
     // Analysis off with no report in memory (D103 item 24): the toolbar's
     // sentence and the rules file's error, as AppState hands them over.
     Harness& h = harness(ctx);
+    if (ctx->IsError()) return;
     reset_app(h, "max_tied_paths = 0\n");
     IM_CHECK_RETV(h.app->analysis_blocked(), );
     f.path = hydra::ui::path_report_input(*h.app);
-    IM_CHECK(f.path.state == ReportBuild::None);
+    IM_CHECK_NO_RET(f.path.state == ReportBuild::None);
     f.path_open = true;
+    if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK(shows(hydra::app::kAnalysisOffSentence));
-    IM_CHECK(shows("max_tied_paths"));
+    IM_CHECK_NO_RET(shows(hydra::app::kAnalysisOffSentence));
+    IM_CHECK_NO_RET(shows("max_tied_paths"));
     f.path_open = false;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 }
 
@@ -492,24 +513,27 @@ void check_keys_scroll_just_enough(ImGuiTestContext* ctx) {
     ctx->ItemClick(("**/" + std::to_string(last_shown)).c_str());
     ctx->Yield(3);
     ctx->LogInfo("scroll before the click %.1f, after %.1f", scroll, list->Scroll.y);
-    IM_CHECK_EQ(list->Scroll.y, scroll);
+    IM_CHECK_EQ_NO_RET(list->Scroll.y, scroll);
 
     // Down onto the next row: it comes in at the bottom edge.
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_DownArrow);
     ctx->Yield(3);
     const std::optional<ImRect> next = drawn_row(ctx, last_shown + 1);
     IM_CHECK_RETV(next.has_value(), );
     ctx->LogInfo("row bottom %.1f, list bottom %.1f, spacing %.1f, scroll %.1f", next->Max.y,
                  list->InnerRect.Max.y, style.ItemSpacing.y, list->Scroll.y);
-    IM_CHECK(fully_shown(list, *next));
-    IM_CHECK_GE(next->Max.y, list->InnerRect.Max.y - style.ItemSpacing.y);
+    IM_CHECK_NO_RET(fully_shown(list, *next));
+    IM_CHECK_GE_NO_RET(next->Max.y, list->InnerRect.Max.y - style.ItemSpacing.y);
 
     // Up onto the row above, which is on screen: nothing moves.
     const float after_down = list->Scroll.y;
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_UpArrow);
     ctx->Yield(3);
-    IM_CHECK_EQ(list->Scroll.y, after_down);
+    IM_CHECK_EQ_NO_RET(list->Scroll.y, after_down);
 
+    if (ctx->IsError()) return;
     ctx->WindowResize("", size_before);
     ctx->Yield(2);
 }
@@ -529,31 +553,35 @@ void test_keys(ImGuiTestContext* ctx) {
     // A click on the first shown row reports it, and Down moves to the second.
     ctx->ItemClick("**/1");
     IM_CHECK_RETV(f.path_clicks.size() == size_t{2}, );
-    IM_CHECK(f.path_clicks.back() != second);
+    IM_CHECK_NO_RET(f.path_clicks.back() != second);
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_DownArrow);
     ctx->Yield(2);
-    IM_CHECK_EQ(f.path_clicks.back(), second);
+    IM_CHECK_EQ_NO_RET(f.path_clicks.back(), second);
+    if (ctx->IsError()) return;
     check_keys_scroll_just_enough(ctx);
     if (ctx->IsError()) return;
 
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(2);
-    IM_CHECK(!f.path_open);
-    IM_CHECK(path_window() == nullptr);
-    IM_CHECK_EQ(f.closes, 1);
+    IM_CHECK_NO_RET(!f.path_open);
+    IM_CHECK_NO_RET(path_window() == nullptr);
+    IM_CHECK_EQ_NO_RET(f.closes, 1);
     // Reopening, the window takes the rows up again. They come as AppState
     // hands rows built for an opening (keep_filters), so Optimal paths only
     // stays unticked.
     f.path.keep_filters = true;
     f.path_open = true;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(shows(fixture_path_count(f.path.result->paths.size())));
+    IM_CHECK_NO_RET(shows(fixture_path_count(f.path.result->paths.size())));
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->WindowFocus("");
     ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_W);
     ctx->Yield(2);
-    IM_CHECK(!f.path_open);
-    IM_CHECK_EQ(f.closes, 2);
+    IM_CHECK_NO_RET(!f.path_open);
+    IM_CHECK_EQ_NO_RET(f.closes, 2);
 }
 
 // The header's Close shuts the window as Esc does, in every build state and
@@ -563,49 +591,57 @@ void test_close_button(ImGuiTestContext* ctx) {
     if (!real_path_fixture(ctx)) return;
     Fixture& f = fixture();
     open_path_all_rows(ctx);
+    if (ctx->IsError()) return;
     ctx->ItemClick("Close");
     ctx->Yield(2);
-    IM_CHECK(!f.path_open);
-    IM_CHECK(path_window() == nullptr);
-    IM_CHECK_EQ(f.closes, 1);
+    IM_CHECK_NO_RET(!f.path_open);
+    IM_CHECK_NO_RET(path_window() == nullptr);
+    IM_CHECK_EQ_NO_RET(f.closes, 1);
 
     // Outside Ready the header has no Refresh, but Close is still there.
     for (ReportBuild state : {ReportBuild::None, ReportBuild::Cancelled, ReportBuild::Failed}) {
         f.path.state = state;
         f.path_open = true;
+        if (ctx->IsError()) return;
         ctx->Yield(3);
         IM_CHECK_RETV(path_window() != nullptr, );
         ctx->SetRef(path_window());
-        IM_CHECK(ctx->ItemExists("Close"));
-        IM_CHECK(!ctx->ItemExists("Refresh"));
+        IM_CHECK_NO_RET(ctx->ItemExists("Close"));
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(!ctx->ItemExists("Refresh"));
     }
     // Shut by the fixture, not by the window, so no close callback runs.
     f.path_open = false;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_EQ(f.closes, 1);
+    IM_CHECK_EQ_NO_RET(f.closes, 1);
 
     // Closing while the report builds.
     f.path.state = ReportBuild::Building;
     f.path_open = true;
+    if (ctx->IsError()) return;
     ctx->Yield(3);
     IM_CHECK_RETV(path_window() != nullptr, );
     ctx->SetRef(path_window());
-    IM_CHECK(ctx->ItemExists("Cancel"));  // the building frame's own button
+    IM_CHECK_NO_RET(ctx->ItemExists("Cancel"));  // the building frame's own button
+    if (ctx->IsError()) return;
     ctx->ItemClick("Close");
     ctx->Yield(2);
-    IM_CHECK(!f.path_open);
-    IM_CHECK(path_window() == nullptr);
-    IM_CHECK_EQ(f.closes, 2);
-    IM_CHECK_EQ(f.cancels, 0);  // Close is not the build's Cancel
+    IM_CHECK_NO_RET(!f.path_open);
+    IM_CHECK_NO_RET(path_window() == nullptr);
+    IM_CHECK_EQ_NO_RET(f.closes, 2);
+    IM_CHECK_EQ_NO_RET(f.cancels, 0);  // Close is not the build's Cancel
 
     // The comparison has it too, while its first fetch runs
     // (real_path_fixture leaves it so).
+    if (ctx->IsError()) return;
     open_dm(ctx);
+    if (ctx->IsError()) return;
     ctx->ItemClick("Close");
     ctx->Yield(2);
-    IM_CHECK(!f.dm_open);
-    IM_CHECK(dm_window() == nullptr);
-    IM_CHECK_EQ(f.closes, 3);
+    IM_CHECK_NO_RET(!f.dm_open);
+    IM_CHECK_NO_RET(dm_window() == nullptr);
+    IM_CHECK_EQ_NO_RET(f.closes, 3);
 }
 
 // A new result that lands while the path window is hidden frees the old one
@@ -620,19 +656,21 @@ void test_hidden_new_result(ImGuiTestContext* ctx) {
     f.path.result = std::make_shared<GeneratedReport>(built);
     f.path_open = true;
     ctx->Yield(3);
-    IM_CHECK(path_window() != nullptr);
+    IM_CHECK_NO_RET(path_window() != nullptr);
     f.path_open = false;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 
     std::weak_ptr<const GeneratedReport> old_path = f.path.result;
     f.path.result = std::make_shared<GeneratedReport>(built);
     ctx->Yield(2);
-    IM_CHECK(old_path.expired());
+    IM_CHECK_NO_RET(old_path.expired());
 
     f.path_open = true;
+    if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK(path_window() != nullptr);
-    IM_CHECK(shows(fixture_path_count(fixture_optimal_rows())));
+    IM_CHECK_NO_RET(path_window() != nullptr);
+    IM_CHECK_NO_RET(shows(fixture_path_count(fixture_optimal_rows())));
 }
 
 // Both report windows open at once: the path window on the real report a
@@ -646,10 +684,10 @@ void test_both(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(path_window() != nullptr, );
     f.dm_open = true;
     ctx->Yield(3);
-    IM_CHECK(path_window() != nullptr);
-    IM_CHECK(dm_window() != nullptr);
-    IM_CHECK(shows(fixture_path_count(fixture_optimal_rows())));
-    IM_CHECK(shows(hydra::app::kComparisonBuilding));
+    IM_CHECK_NO_RET(path_window() != nullptr);
+    IM_CHECK_NO_RET(dm_window() != nullptr);
+    IM_CHECK_NO_RET(shows(fixture_path_count(fixture_optimal_rows())));
+    IM_CHECK_NO_RET(shows(hydra::app::kComparisonBuilding));
 }
 
 // ---- Export to Excel ----------------------------------------------------------
@@ -673,28 +711,33 @@ void test_export_button(ImGuiTestContext* ctx) {
     ctx->Yield(3);
     IM_CHECK_RETV(path_window() != nullptr, );
     ctx->SetRef(path_window());
-    IM_CHECK(ctx->ItemExists(frame::kExportButton));
-    IM_CHECK(ctx->ItemExists("Refresh"));
+    IM_CHECK_NO_RET(ctx->ItemExists(frame::kExportButton));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("Refresh"));
     // Three frames after each change: the test engine still answers an item
     // drawn up to two frames ago (ImGuiTestEngine_FindItemInfo), so after two
     // the button the Ready frame drew would still be found.
     for (const ReportBuild state :
          {ReportBuild::Building, ReportBuild::Cancelled, ReportBuild::Failed}) {
         f.path.state = state;
+        if (ctx->IsError()) return;
         ctx->Yield(3);
-        IM_CHECK(!ctx->ItemExists(frame::kExportButton));
+        IM_CHECK_NO_RET(!ctx->ItemExists(frame::kExportButton));
     }
     f.path.state = ReportBuild::Ready;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(ctx->ItemExists(frame::kExportButton));
+    IM_CHECK_NO_RET(ctx->ItemExists(frame::kExportButton));
     // Ready with no rows: the same report with its rows taken out.
     GeneratedReport no_rows = *f.path.result;
     no_rows.paths.clear();
     f.path.result = std::make_shared<GeneratedReport>(std::move(no_rows));
+    if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK(ctx->ItemExists("Refresh"));
-    IM_CHECK(!ctx->ItemExists(frame::kExportButton));
-    IM_CHECK(f.sheets.empty());
+    IM_CHECK_NO_RET(ctx->ItemExists("Refresh"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists(frame::kExportButton));
+    IM_CHECK_NO_RET(f.sheets.empty());
 }
 
 // A click hands over the table as the window shows it: its rows are the
@@ -727,11 +770,12 @@ void test_export_sheet(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(f.sheets.size() == 1, );
     const Sheet plain = f.sheets.back();
     IM_CHECK_RETV(plain.rows.size() == rows.size() + 1, );  // the header, then every row
-    IM_CHECK(plain.name == "Path Index");  // the window's heading
+    IM_CHECK_NO_RET(plain.name == "Path Index");  // the window's heading
 
     // The first two rows as the window drew them, read back through their
     // clicks, which also leaves the second one selected.
     std::vector<ReportRow> drawn;
+    if (ctx->IsError()) return;
     for (const char* label : {"**/1", "**/2"}) {
         const size_t clicks = f.path_clicks.size();
         ctx->ItemClick(label);
@@ -742,58 +786,61 @@ void test_export_sheet(ImGuiTestContext* ctx) {
     }
     for (size_t k = 0; k < drawn.size(); ++k)
         for (size_t c = 0; c < columns.size(); ++c)
-            if (!columns[c].number) IM_CHECK(plain.rows[k + 1][c].text == columns[c].cell(drawn[k]));
+            if (!columns[c].number) IM_CHECK_NO_RET(plain.rows[k + 1][c].text == columns[c].cell(drawn[k]));
 
     // The sheet's surfaces and the header.
-    IM_CHECK(plain.default_style.fill == frame::to_rgb(kWindowBgColor));
-    IM_CHECK(plain.default_style.font == frame::to_rgb(kDefaultTextColor));
+    IM_CHECK_NO_RET(plain.default_style.fill == frame::to_rgb(kWindowBgColor));
+    IM_CHECK_NO_RET(plain.default_style.font == frame::to_rgb(kDefaultTextColor));
     for (const hydra::app::xlsx::Cell& cell : plain.rows[0])
-        IM_CHECK(cell.style.fill == frame::to_rgb(frame::header_fill()));
+        IM_CHECK_NO_RET(cell.style.fill == frame::to_rgb(frame::header_fill()));
     // The stripes, by place: the first row on the background, the second on
     // the window's fill for the second place.
-    IM_CHECK(plain.rows[1][*song].style.fill == frame::to_rgb(kWindowBgColor));
-    IM_CHECK(plain.rows[2][*song].style.fill == frame::row_fill(1));
+    IM_CHECK_NO_RET(plain.rows[1][*song].style.fill == frame::to_rgb(kWindowBgColor));
+    IM_CHECK_NO_RET(plain.rows[2][*song].style.fill == frame::row_fill(1));
     // Song reads plain, Artist dim, neither boxed; Timing is its row's chip.
     for (size_t k = 0; k < drawn.size(); ++k) {
         const std::vector<hydra::app::xlsx::Cell>& cells = plain.rows[k + 1];
-        IM_CHECK(cells[*song].style.font == frame::to_rgb(kDefaultTextColor));
-        IM_CHECK(!cells[*song].style.border.has_value());
-        IM_CHECK(cells[*artist].style.font == frame::to_rgb(kDimTextColor));
+        IM_CHECK_NO_RET(cells[*song].style.font == frame::to_rgb(kDefaultTextColor));
+        IM_CHECK_NO_RET(!cells[*song].style.border.has_value());
+        IM_CHECK_NO_RET(cells[*artist].style.font == frame::to_rgb(kDimTextColor));
         const Rgb chip = frame::to_rgb(chip_color(hydra::app::report::tier_token(drawn[k].tok)));
-        IM_CHECK(cells[*timing].style.font == chip);
-        IM_CHECK(cells[*timing].style.border == std::optional<Rgb>(chip));
+        IM_CHECK_NO_RET(cells[*timing].style.font == chip);
+        IM_CHECK_NO_RET(cells[*timing].style.border == std::optional<Rgb>(chip));
     }
 
     // With a row selected, every cell keeps the style it had with none.
+    if (ctx->IsError()) return;
     ctx->ItemClick(frame::kExportButton);
     IM_CHECK_RETV(f.sheets.size() == 2, );
     const Sheet& selected = f.sheets.back();
     IM_CHECK_RETV(selected.rows.size() == plain.rows.size(), );
     for (size_t r = 0; r < plain.rows.size(); ++r)
         for (size_t c = 0; c < plain.rows[r].size(); ++c)
-            IM_CHECK(selected.rows[r][c].style == plain.rows[r][c].style);
+            IM_CHECK_NO_RET(selected.rows[r][c].style == plain.rows[r][c].style);
 
     // After a search, the sheet holds the rows the search kept, as many as
     // the count line says and first the row drawn first. The window's search
     // takes plain words, not quoted phrases (report_view::search_words), so
     // it gets one row's song as typed.
     const std::string search = rows.front().song;
+    if (ctx->IsError()) return;
     ctx->ItemInputValue("##search", search.c_str());
     ctx->Yield(2);
     ctx->ItemClick(frame::kExportButton);
     IM_CHECK_RETV(f.sheets.size() == 3, );
     const Sheet& searched = f.sheets.back();
     const size_t shown = searched.rows.size() - 1;
-    IM_CHECK_GT(shown, size_t{0});
-    IM_CHECK_LT(shown, rows.size());
-    IM_CHECK(shows(fixture_path_count(shown)));
+    IM_CHECK_GT_NO_RET(shown, size_t{0});
+    IM_CHECK_LT_NO_RET(shown, rows.size());
+    IM_CHECK_NO_RET(shows(fixture_path_count(shown)));
     const size_t clicks = f.path_clicks.size();
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/1");
     IM_CHECK_RETV(f.path_clicks.size() == clicks + 1, );
     const ReportRow* first = last_clicked_row();
     IM_CHECK_RETV(first != nullptr, );
     for (size_t c = 0; c < columns.size(); ++c)
-        if (!columns[c].number) IM_CHECK(searched.rows[1][c].text == columns[c].cell(*first));
+        if (!columns[c].number) IM_CHECK_NO_RET(searched.rows[1][c].text == columns[c].cell(*first));
 }
 
 // The export line under the subtitle shows the input's note as its exact
@@ -805,26 +852,29 @@ void test_export_note(ImGuiTestContext* ctx) {
     f.path_open = true;
     ctx->Yield(3);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK(!shows(hydra::ui::kExportSavedPrefix));
+    IM_CHECK_NO_RET(!shows(hydra::ui::kExportSavedPrefix));
 
     const std::string saved =
         std::string(hydra::ui::kExportSavedPrefix) + "C:\\Exports\\Path report 2026-11-23.xlsx";
     f.path.note = saved;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(shows(saved));
+    IM_CHECK_NO_RET(shows(saved));
 
     const std::string failed =
         hydra::app::plain_error(hydra::KindedError(hydra::ErrorKind::ReportWrite, ""));
     f.path.note = failed;
     f.path.note_problem = true;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(shows(failed));
-    IM_CHECK(!shows(saved));
+    IM_CHECK_NO_RET(shows(failed));
+    IM_CHECK_NO_RET(!shows(saved));
 
     f.path.note.clear();
     f.path.note_problem = false;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(!shows(failed));
+    IM_CHECK_NO_RET(!shows(failed));
 }
 
 // ---- Column widths and the window's size (one column-width rule) ----------
@@ -844,11 +894,11 @@ void test_chip_label(ImGuiTestContext* ctx) {
 
     // Every row's Timing chip.
     for (const auto& r : rows)
-        IM_CHECK(shows(hydra::app::path_report_view::tier_label(r.tier)));
+        IM_CHECK_NO_RET(shows(hydra::app::path_report_view::tier_label(r.tier)));
 
     ImGuiTable* table = path_table(ctx);
     IM_CHECK_RETV(table != nullptr && table->InnerWindow != nullptr, );
-    IM_CHECK(table->InnerWindow->ScrollbarX);
+    IM_CHECK_NO_RET(table->InnerWindow->ScrollbarX);
 
     // Every number column's cells, read at both ends of the sideways scroll
     // (a column scrolled out of view draws nothing).
@@ -856,16 +906,17 @@ void test_chip_label(ImGuiTestContext* ctx) {
     std::vector<bool> read(columns.size(), false);
     for (bool right_end : {false, true}) {
         ImGui::SetScrollX(table->InnerWindow, right_end ? table->InnerWindow->ScrollMax.x : 0.0f);
+        if (ctx->IsError()) return;
         ctx->Yield(3);
         for (size_t c = 0; c < columns.size(); ++c) {
             if (!columns[c].numeric || !table->Columns[static_cast<int>(c) + 1].IsRequestOutput)
                 continue;
             read[c] = true;
-            for (const auto& r : rows) IM_CHECK(shows(columns[c].cell(r)));
+            for (const auto& r : rows) IM_CHECK_NO_RET(shows(columns[c].cell(r)));
         }
     }
     for (size_t c = 0; c < columns.size(); ++c)
-        if (columns[c].numeric) IM_CHECK(read[c]);
+        if (columns[c].numeric) IM_CHECK_NO_RET(read[c]);
 }
 
 // Every chip draws its outline in its token's colour (D308 item 5: the window
@@ -883,8 +934,8 @@ void test_chip_outline(ImGuiTestContext* ctx) {
     for (const ChipDrawn& d : f.chips) {
         ctx->LogInfo("token %d: %d vertices in its colour, from %.1f to %.1f, label %.1f wide",
                      static_cast<int>(d.token), d.vertices, d.left, d.right, d.label_width);
-        IM_CHECK_GT(d.vertices, 0);
-        IM_CHECK_GT(d.right - d.left, d.label_width);
+        IM_CHECK_GT_NO_RET(d.vertices, 0);
+        IM_CHECK_GT_NO_RET(d.right - d.left, d.label_width);
     }
 }
 
@@ -902,14 +953,14 @@ void test_column_widths(ImGuiTestContext* ctx) {
     const std::vector<hydra::app::report::ReportRow>& rows = fixture().path.result->paths;
     ImGuiTable* table = path_table(ctx);
     IM_CHECK_RETV(table != nullptr && table->InnerWindow != nullptr, );
-    IM_CHECK(!table->InnerWindow->ScrollbarX);
+    IM_CHECK_NO_RET(!table->InnerWindow->ScrollbarX);
 
     // A cut cell draws past ImGui's text log, so a number in the frame's text
     // was drawn whole.
     const auto columns = hydra::app::path_report_view::path_columns();
     for (const auto& column : columns)
         if (column.numeric)
-            for (const auto& r : rows) IM_CHECK(shows(column.cell(r)));
+            for (const auto& r : rows) IM_CHECK_NO_RET(shows(column.cell(r)));
 
     // place_columns hands the last open text column the pixels its rounding
     // lost, so all the room is used but a fraction of one pixel. The room
@@ -931,7 +982,7 @@ void test_column_widths(ImGuiTestContext* ctx) {
     const float right = table->Columns[last].WorkMaxX;
     ctx->LogInfo("last column's content ends at %.1f, the table's room at %.1f", right,
                  table->InnerClipRect.Max.x);
-    IM_CHECK_LT(std::fabs(table->InnerClipRect.Max.x - right), 1.0f);
+    IM_CHECK_LT_NO_RET(std::fabs(table->InnerClipRect.Max.x - right), 1.0f);
 }
 
 // The leftmost x of the text glyphs drawn last frame in `color` inside
@@ -981,6 +1032,7 @@ void test_cells_left(ImGuiTestContext* ctx) {
     // shown is read first.
     size_t checked = 0;
     for (size_t n = fixture().path.result->paths.size(); n >= 1; --n) {
+        if (ctx->IsError()) return;
         const std::optional<ImRect> row = drawn_row(ctx, n);
         if (!row || !fully_shown(table->InnerWindow, *row)) continue;
         ++checked;
@@ -989,11 +1041,11 @@ void test_cells_left(ImGuiTestContext* ctx) {
             IM_CHECK_RETV(x.has_value(), );
             ctx->LogInfo("row %zu column %d: text at %.1f, column starts at %.1f", n, c, *x,
                          table->Columns[c].WorkMinX);
-            IM_CHECK_LE(std::fabs(*x - table->Columns[c].WorkMinX), pad);
+            IM_CHECK_LE_NO_RET(std::fabs(*x - table->Columns[c].WorkMinX), pad);
         }
     }
     // Row 1 always fits a window this tall, so at least it was read.
-    IM_CHECK_GT(checked, size_t{0});
+    IM_CHECK_GT_NO_RET(checked, size_t{0});
 }
 
 // A dragged column lets go when Clear filters is clicked (Memory::clear_search
@@ -1060,12 +1112,12 @@ void test_clear_lets_drag_go(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(shows(hydra::app::html::kNothingMatches), );
     ctx->ItemClick("Clear filters");
     ctx->Yield(3);
-    IM_CHECK(shows(fixture_path_count(fixture_optimal_rows())));
+    IM_CHECK_NO_RET(shows(fixture_path_count(fixture_optimal_rows())));
     table = path_table(ctx);
     IM_CHECK_RETV(table != nullptr, );
     const float after = table->Columns[score].WidthGiven;
     ctx->LogInfo("Score %.1f wide after Clear filters", after);
-    IM_CHECK_EQ(after, before);
+    IM_CHECK_EQ_NO_RET(after, before);
 }
 
 // The reason store_first_chart_failure's record keeps: the NoNotesError's own
@@ -1104,6 +1156,7 @@ void test_header_narrow(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     store_first_chart_failure(h);
     open_path_report_declining_batch(ctx);
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(path_report_ready(ctx), );
     IM_CHECK_RETV(h.app->path_report.result != nullptr, );
     IM_CHECK_RETV(h.app->path_report.result->paths.empty(), );
@@ -1121,14 +1174,15 @@ void test_header_narrow(ImGuiTestContext* ctx) {
     const std::string built = drawn.substr(built_at, std::string("Built 00:00").size());
     // Wide: Refresh and Close share the heading's line, Close at its right
     // edge with Refresh just before it.
-    IM_CHECK_LE(std::fabs(wide_close.Max.x - window->WorkRect.Max.x), 1.0f);
-    IM_CHECK_EQ(wide_close.Min.y, wide.Min.y);
-    IM_CHECK_LT(wide.Max.x, wide_close.Min.x);
+    IM_CHECK_LE_NO_RET(std::fabs(wide_close.Max.x - window->WorkRect.Max.x), 1.0f);
+    IM_CHECK_EQ_NO_RET(wide_close.Min.y, wide.Min.y);
+    IM_CHECK_LT_NO_RET(wide.Max.x, wide_close.Min.x);
 
     // Room for "Hydra Path Index  Built HH:MM", but not for Refresh beside it.
     const ImGuiStyle& style = ImGui::GetStyle();
     const float header_w = ImGui::CalcTextSize("Hydra").x + ImGui::CalcTextSize("Path Index").x +
                            ImGui::CalcTextSize(built.c_str()).x + style.ItemSpacing.x * 3.0f;
+    if (ctx->IsError()) return;
     ctx->WindowResize("", ImVec2(header_w + style.WindowPadding.x * 2.0f + style.ScrollbarSize +
                                      wide.GetWidth() * 0.5f,
                                  400.0f));
@@ -1140,11 +1194,12 @@ void test_header_narrow(ImGuiTestContext* ctx) {
                  window->WorkRect.Max.x);
     ctx->LogInfo("Close wide %.1f..%.1f, narrow %.1f..%.1f at y %.1f", wide_close.Min.x,
                  wide_close.Max.x, narrow_close.Min.x, narrow_close.Max.x, narrow_close.Min.y);
-    IM_CHECK_GE(narrow.Min.y, wide.Min.y + ImGui::GetTextLineHeightWithSpacing());
-    IM_CHECK_EQ(narrow_close.Min.y, narrow.Min.y);
-    IM_CHECK_LT(narrow.Max.x, narrow_close.Min.x);
-    IM_CHECK_LE(std::fabs(narrow_close.Max.x - window->WorkRect.Max.x), 1.0f);
+    IM_CHECK_GE_NO_RET(narrow.Min.y, wide.Min.y + ImGui::GetTextLineHeightWithSpacing());
+    IM_CHECK_EQ_NO_RET(narrow_close.Min.y, narrow.Min.y);
+    IM_CHECK_LT_NO_RET(narrow.Max.x, narrow_close.Min.x);
+    IM_CHECK_LE_NO_RET(std::fabs(narrow_close.Max.x - window->WorkRect.Max.x), 1.0f);
     h.app->close_path_report();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 }
 
@@ -1199,13 +1254,14 @@ void test_fits_screen(ImGuiTestContext* ctx) {
     ctx->Yield(3);
     ImGuiWindow* w = path_window();
     IM_CHECK_RETV(w != nullptr, );
-    IM_CHECK_LE(w->SizeFull.x, display.x);
-    IM_CHECK_LE(w->SizeFull.y, display.y);
-    IM_CHECK_GE(w->Pos.x, origin.x);
-    IM_CHECK_GE(w->Pos.y, origin.y);
-    IM_CHECK_LE(w->Pos.x + w->SizeFull.x, origin.x + display.x);
-    IM_CHECK_LE(w->Pos.y + w->SizeFull.y, origin.y + display.y);
+    IM_CHECK_LE_NO_RET(w->SizeFull.x, display.x);
+    IM_CHECK_LE_NO_RET(w->SizeFull.y, display.y);
+    IM_CHECK_GE_NO_RET(w->Pos.x, origin.x);
+    IM_CHECK_GE_NO_RET(w->Pos.y, origin.y);
+    IM_CHECK_LE_NO_RET(w->Pos.x + w->SizeFull.x, origin.x + display.x);
+    IM_CHECK_LE_NO_RET(w->Pos.y + w->SizeFull.y, origin.y + display.y);
     f.path_open = false;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 
     // A small saved size, but the main window is maximized: the work area.
@@ -1220,14 +1276,15 @@ void test_fits_screen(ImGuiTestContext* ctx) {
     f.path_open = true;
     ctx->Yield(3);
     w = path_window();
-    IM_CHECK(w != nullptr);
+    IM_CHECK_NO_RET(w != nullptr);
     if (w) {
-        IM_CHECK_EQ(w->Pos.x, origin.x);
-        IM_CHECK_EQ(w->Pos.y, origin.y);
-        IM_CHECK_EQ(w->SizeFull.x, display.x);
-        IM_CHECK_EQ(w->SizeFull.y, display.y);
+        IM_CHECK_EQ_NO_RET(w->Pos.x, origin.x);
+        IM_CHECK_EQ_NO_RET(w->Pos.y, origin.y);
+        IM_CHECK_EQ_NO_RET(w->SizeFull.x, display.x);
+        IM_CHECK_EQ_NO_RET(w->SizeFull.y, display.y);
     }
     f.path_open = false;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     hydra::ui::remember_window_placement(main_before);
 }
@@ -1284,15 +1341,17 @@ void held_build_then_rows(ImGuiTestContext* ctx, ReportHold& hold) {
                h.app->path_report_build() == hydra::ui::ReportBuild::Building;
     }, 10), );
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, hydra::app::kPathReportBuilding));
-    IM_CHECK(!on_screen(h, hydra::app::kPathReportAnalyzing));
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::kPathReportBuilding));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::app::kPathReportAnalyzing));
     hold.release();
-    IM_CHECK(wait_until(ctx, [&] {
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->report_job == nullptr &&
                h.app->path_report_build() == hydra::ui::ReportBuild::Ready;
     }, 60));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, path_count_tail(h)));
+    IM_CHECK_NO_RET(on_screen(h, path_count_tail(h)));
 }
 
 // The toolbar's "Open path report" (or, with `refresh`, the open window's
@@ -1312,14 +1371,15 @@ void open_path_report_declining_batch(ImGuiTestContext* ctx, bool refresh) {
     }
     ctx->Yield(2);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK(h.app->path_report_awaits_confirm());
-    IM_CHECK(window_named("Analyze library") == nullptr);  // no main-window popup
+    IM_CHECK_NO_RET(h.app->path_report_awaits_confirm());
+    IM_CHECK_NO_RET(window_named("Analyze library") == nullptr);  // no main-window popup
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
-    IM_CHECK(!h.app->path_report_awaits_confirm());
-    IM_CHECK(h.app->path_report_batch() == nullptr);
-    IM_CHECK(h.app->path_report_build() != hydra::ui::ReportBuild::Cancelled);
+    IM_CHECK_NO_RET(!h.app->path_report_awaits_confirm());
+    IM_CHECK_NO_RET(h.app->path_report_batch() == nullptr);
+    IM_CHECK_NO_RET(h.app->path_report_build() != hydra::ui::ReportBuild::Cancelled);
     h.app->report_confirm_above = hydra::ui::AppState::kReportConfirmAbove;
 }
 
@@ -1363,14 +1423,15 @@ void test_open_asks(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     IM_CHECK_RETV(path_window() != nullptr, );
     IM_CHECK_RETV(h.app->path_report_awaits_confirm(), );
-    IM_CHECK(h.app->batch_job == nullptr);
-    IM_CHECK(on_screen(h, h.app->batch_question(false)));
-    IM_CHECK(window_named("Analyze library") == nullptr);
+    IM_CHECK_NO_RET(h.app->batch_job == nullptr);
+    IM_CHECK_NO_RET(on_screen(h, h.app->batch_question(false)));
+    IM_CHECK_NO_RET(window_named("Analyze library") == nullptr);
 
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ItemClick("Analyze");
     IM_CHECK_RETV(h.app->batch_job != nullptr, );
-    IM_CHECK(h.app->path_report_batch() == h.app->batch_job.get());
+    IM_CHECK_NO_RET(h.app->path_report_batch() == h.app->batch_job.get());
     // The window's Cancel stops only a batch still running
     // (AppState::cancel_path_report), and the corpus batch can end within
     // the frames a click takes. So the batch is paused at once, as the batch
@@ -1382,20 +1443,24 @@ void test_open_asks(ImGuiTestContext* ctx) {
         const hydra::ui::BatchJob::Snapshot s = h.app->batch_job->snapshot();
         IM_CHECK_RETV(s.paused && !s.finished, );
     }
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(while_batch_runs(ctx, [&](const hydra::ui::BatchJob::Snapshot& s) {
         return !s.preparing && s.total > 0 && on_screen(h, hydra::app::kPathReportAnalyzing);
     }, 10), );
-    IM_CHECK(window_named("Analyze library") == nullptr);
-    IM_CHECK(!h.app->batch_confirm_pending);
+    IM_CHECK_NO_RET(window_named("Analyze library") == nullptr);
+    IM_CHECK_NO_RET(!h.app->batch_confirm_pending);
 
     // The window's Cancel stops the report's own batch.
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ItemClick("Cancel");
     ctx->Yield(2);
-    IM_CHECK(h.app->batch_job->is_cancelled());
-    IM_CHECK(h.app->path_report_build() == hydra::ui::ReportBuild::Cancelled);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 60));
+    IM_CHECK_NO_RET(h.app->batch_job->is_cancelled());
+    IM_CHECK_NO_RET(h.app->path_report_build() == hydra::ui::ReportBuild::Cancelled);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 60));
     h.app->close_path_report();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 }
 
@@ -1430,18 +1495,21 @@ void test_open_path(ImGuiTestContext* ctx) {
     // Opening with nothing analyzed runs a batch first: test_open_analyzes.
 
     // The finished strip's Open report.
-    IM_CHECK(batch_search(ctx, first));
-    IM_CHECK(path_window() == nullptr);  // auto-open is off
+    IM_CHECK_NO_RET(batch_search(ctx, first));
+    IM_CHECK_NO_RET(path_window() == nullptr);  // auto-open is off
     ImGuiWindow* done = window_named("##batchdone");
     IM_CHECK_RETV(done != nullptr, );
+    if (ctx->IsError()) return;
     ctx->SetRef(done);
     ctx->ItemClick("Open report");
     ctx->Yield(2);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK(on_screen(h, path_count_tail(h)));
+    IM_CHECK_NO_RET(on_screen(h, path_count_tail(h)));
+    if (ctx->IsError()) return;
     press_escape_on(ctx, path_window());
-    IM_CHECK(!h.app->path_report.window_open);
-    IM_CHECK(path_window() == nullptr);
+    IM_CHECK_NO_RET(!h.app->path_report.window_open);
+    IM_CHECK_NO_RET(path_window() == nullptr);
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
 
     // The toolbar's Open path report. The Esc above only hid the window
@@ -1450,30 +1518,36 @@ void test_open_path(ImGuiTestContext* ctx) {
     ctx->ItemClick("**/Open path report");
     ctx->Yield(2);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK(h.app->report_job == nullptr);
-    IM_CHECK(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
-    IM_CHECK(on_screen(h, path_count_tail(h)));
+    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
+    IM_CHECK_NO_RET(on_screen(h, path_count_tail(h)));
     // Its Refresh, the batch declined, so the second chart below still has
     // no result.
+    if (ctx->IsError()) return;
     open_path_report_declining_batch(ctx, /*refresh=*/true);
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(path_report_ready(ctx), );
-    IM_CHECK(on_screen(h, path_count_tail(h)));
+    IM_CHECK_NO_RET(on_screen(h, path_count_tail(h)));
     h.app->close_path_report();  // it covers the toolbar
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 
     // Open automatically: the next batch's report opens its window by itself.
     h.app->settings.auto_open_report = true;
     h.app->commit_settings();
-    IM_CHECK(batch_search(ctx, second));
+    IM_CHECK_NO_RET(batch_search(ctx, second));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(h.app->path_report.window_open);
+    IM_CHECK_NO_RET(h.app->path_report.window_open);
     IM_CHECK_RETV(path_window() != nullptr, );
+    if (ctx->IsError()) return;
 
     // Refresh with every build held before it reads the store: the window
     // shows the building state. Its batch over the charts with no result is
     // declined, so the build alone is held.
     ReportHold hold;
     open_path_report_declining_batch(ctx, /*refresh=*/true);
+    if (ctx->IsError()) return;
     held_build_then_rows(ctx, hold);
 }
 
@@ -1488,23 +1562,27 @@ void test_open_analyzes(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
 
     ctx->SetRef("//Hydra");
-    IM_CHECK(ctx->ItemExists("**/Open path report"));  // offered with nothing analyzed
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Open path report"));  // offered with nothing analyzed
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Open path report");
     IM_CHECK_RETV(h.app->batch_job != nullptr, );
-    IM_CHECK(h.app->path_report_batch() == h.app->batch_job.get());
+    IM_CHECK_NO_RET(h.app->path_report_batch() == h.app->batch_job.get());
     // The window shows the batch's own total over its bar.
-    IM_CHECK(while_batch_runs(ctx, [&](const hydra::ui::BatchJob::Snapshot& s) {
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(while_batch_runs(ctx, [&](const hydra::ui::BatchJob::Snapshot& s) {
         return !s.preparing && s.total > 0 && on_screen(h, hydra::app::kPathReportAnalyzing) &&
                on_screen(h, " of " + hydra::counted(s.total, "chart", "charts"));
     }, 10));
     IM_CHECK_RETV(path_window() != nullptr, );
 
-    IM_CHECK(wait_until(ctx, [&] {
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->report_job == nullptr &&
                h.app->path_report_build() == hydra::ui::ReportBuild::Ready;
     }, 300));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, path_count_tail(h)));
+    IM_CHECK_NO_RET(on_screen(h, path_count_tail(h)));
     // The coverage lines: the batch gave every chart a result, so none is
     // left without one, and any chart it couldn't analyze is named by the
     // report's own line on screen.
@@ -1513,12 +1591,13 @@ void test_open_analyzes(ImGuiTestContext* ctx) {
     // The tiles over the rows, each under the label its owner gives it.
     for (const hydra::app::report::Tile& tile :
          hydra::app::report::path_tiles(page.paths, {}, page.library_charts))
-        IM_CHECK(on_screen(h, tile.label));
-    IM_CHECK_EQ(page.no_result_charts, int64_t{0});
-    IM_CHECK(page.no_result_line.empty());
-    IM_CHECK_EQ(page.songs + page.cant_analyze_charts, page.library_charts);
-    if (!page.cant_analyze_line.empty()) IM_CHECK(on_screen(h, page.cant_analyze_line));
+        IM_CHECK_NO_RET(on_screen(h, tile.label));
+    IM_CHECK_EQ_NO_RET(page.no_result_charts, int64_t{0});
+    IM_CHECK_NO_RET(page.no_result_line.empty());
+    IM_CHECK_EQ_NO_RET(page.songs + page.cant_analyze_charts, page.library_charts);
+    if (!page.cant_analyze_line.empty()) IM_CHECK_NO_RET(on_screen(h, page.cant_analyze_line));
     h.app->close_path_report();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 }
 
@@ -1535,22 +1614,25 @@ void test_cant_analyze_list(ImGuiTestContext* ctx) {
     const std::string title = store_first_chart_failure(h);
 
     open_path_report_declining_batch(ctx);
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(path_report_ready(ctx), );
     IM_CHECK_RETV(h.app->path_report.result != nullptr, );
     const hydra::app::report::GeneratedReport& page = *h.app->path_report.result;
-    IM_CHECK(page.paths.empty());
-    IM_CHECK(on_screen(h, hydra::app::report::kNothingToShow));
-    IM_CHECK(!page.cant_analyze_line.empty());
-    IM_CHECK(on_screen(h, page.cant_analyze_line));
-    IM_CHECK(!on_screen(h, no_notes_reason()));
+    IM_CHECK_NO_RET(page.paths.empty());
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::report::kNothingToShow));
+    IM_CHECK_NO_RET(!page.cant_analyze_line.empty());
+    IM_CHECK_NO_RET(on_screen(h, page.cant_analyze_line));
+    IM_CHECK_NO_RET(!on_screen(h, no_notes_reason()));
 
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ItemClick("**/Show list##cantanalyze");
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, no_notes_reason()));
-    IM_CHECK(on_screen(h, title));
-    IM_CHECK(on_screen(h, "Hide list"));
+    IM_CHECK_NO_RET(on_screen(h, no_notes_reason()));
+    IM_CHECK_NO_RET(on_screen(h, title));
+    IM_CHECK_NO_RET(on_screen(h, "Hide list"));
     h.app->close_path_report();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 }
 
@@ -1567,26 +1649,31 @@ void test_row_click(ImGuiTestContext* ctx) {
 
     // The chart stored under two chart modes; the report lists the second.
     const std::string mode_a = h.app->settings.chartmode_key();
-    IM_CHECK(batch_search(ctx, title));
+    IM_CHECK_NO_RET(batch_search(ctx, title));
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
     h.app->settings.view_prodrums = !h.app->settings.view_prodrums;
     h.app->commit_settings();
     const std::string mode_b = h.app->settings.chartmode_key();
-    IM_CHECK(mode_a != mode_b);
-    IM_CHECK(batch_search(ctx, title));
+    IM_CHECK_NO_RET(mode_a != mode_b);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(batch_search(ctx, title));
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
 
     // Optimal paths only leaves the one row of the current mode.
     h.app->show_path_report();
     ctx->Yield(3);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK(on_screen(h, "1" + path_count_tail(h)));
+    IM_CHECK_NO_RET(on_screen(h, "1" + path_count_tail(h)));
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ItemClick("**/1");
     ctx->Yield(2);
-    IM_CHECK_STR_EQ(selected_md5().c_str(), md5.c_str());
-    IM_CHECK_STR_EQ(h.app->settings.chartmode_key().c_str(), mode_b.c_str());
+    IM_CHECK_STR_EQ_NO_RET(selected_md5().c_str(), md5.c_str());
+    IM_CHECK_STR_EQ_NO_RET(h.app->settings.chartmode_key().c_str(), mode_b.c_str());
     h.app->close_path_report();  // it covers the toolbar
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 }
 
@@ -1628,20 +1715,21 @@ void test_reopen(ImGuiTestContext* ctx) {
     const GeneratedReport* rows = h.app->path_report.result.get();
 
     press_escape_on(ctx, path_window());
-    IM_CHECK(!h.app->path_report.window_open);
-    IM_CHECK(path_window() == nullptr);
-    IM_CHECK(h.app->path_report.result != nullptr);
-    IM_CHECK(h.app->path_report.result.get() == rows);
+    IM_CHECK_NO_RET(!h.app->path_report.window_open);
+    IM_CHECK_NO_RET(path_window() == nullptr);
+    IM_CHECK_NO_RET(h.app->path_report.result != nullptr);
+    IM_CHECK_NO_RET(h.app->path_report.result.get() == rows);
 
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     ctx->ItemClick("**/Open path report");
     ctx->Yield(2);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK(h.app->report_job == nullptr);
-    IM_CHECK(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
-    IM_CHECK(!on_screen(h, hydra::app::kPathReportBuilding));
-    IM_CHECK(h.app->path_report.result.get() == rows);
-    IM_CHECK_STR_EQ(shown_count(h).c_str(), count.c_str());  // the same rows as before
+    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(h.app->path_report_build() == hydra::ui::ReportBuild::Ready);
+    IM_CHECK_NO_RET(!on_screen(h, hydra::app::kPathReportBuilding));
+    IM_CHECK_NO_RET(h.app->path_report.result.get() == rows);
+    IM_CHECK_STR_EQ_NO_RET(shown_count(h).c_str(), count.c_str());  // the same rows as before
 }
 
 // A report that lands while the path window is hidden lets the one it
@@ -1662,13 +1750,14 @@ void test_hidden_lets_go(ImGuiTestContext* ctx) {
     }, 10), );
     press_escape_on(ctx, path_window());
     IM_CHECK_RETV(!h.app->path_report.window_open, );
-    IM_CHECK(!old.expired());  // nothing has replaced it yet
+    IM_CHECK_NO_RET(!old.expired());  // nothing has replaced it yet
 
     hold.release();
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(path_report_ready(ctx), );
-    IM_CHECK(!h.app->path_report.window_open);
-    IM_CHECK(h.app->path_report.result != nullptr);
-    IM_CHECK(old.expired());
+    IM_CHECK_NO_RET(!h.app->path_report.window_open);
+    IM_CHECK_NO_RET(h.app->path_report.result != nullptr);
+    IM_CHECK_NO_RET(old.expired());
 }
 
 // The path table's sort as ImGui holds it: table column index and direction,
@@ -1699,9 +1788,10 @@ void test_reopen_keeps_filters(ImGuiTestContext* ctx) {
     const std::string default_count = shown_count(h);
     const auto default_sort = table_sort(ctx);
     IM_CHECK_RETV(!default_count.empty() && !default_sort.empty(), );
-    IM_CHECK(best_only_ticked(ctx));
+    IM_CHECK_NO_RET(best_only_ticked(ctx));
 
     // Sort by Song, then flip it: Z to A.
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ItemClick("**/Song");
     ctx->Yield(2);
@@ -1709,21 +1799,23 @@ void test_reopen_keeps_filters(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     const auto sort = table_sort(ctx);
     IM_CHECK_RETV(!sort.empty() && sort != default_sort, );
-    IM_CHECK_EQ(sort.front().second, static_cast<int>(ImGuiSortDirection_Descending));
+    IM_CHECK_EQ_NO_RET(sort.front().second, static_cast<int>(ImGuiSortDirection_Descending));
 
     // Every path, then a search that keeps them (the chart's own song).
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ItemClick("Optimal paths only");
     ctx->Yield(2);
-    IM_CHECK(!best_only_ticked(ctx));
+    IM_CHECK_NO_RET(!best_only_ticked(ctx));
     const std::string all_count = shown_count(h);
     const std::string search = report.paths.front().song;
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ItemInputValue("##search", search.c_str());
     ctx->Yield(2);
-    IM_CHECK_STR_EQ(shown_count(h).c_str(), all_count.c_str());
+    IM_CHECK_STR_EQ_NO_RET(shown_count(h).c_str(), all_count.c_str());
     const std::string search_shown = boxed(search);
-    IM_CHECK(on_screen(h, search_shown));
+    IM_CHECK_NO_RET(on_screen(h, search_shown));
 
     // A timing tier a path has, so the table stays up to show its sort.
     const auto choices = hydra::app::path_report_view::timing_choices();
@@ -1732,6 +1824,7 @@ void test_reopen_keeps_filters(ImGuiTestContext* ctx) {
         for (const auto& r : report.paths)
             if (r.tier == *choices[i].tier) label = choices[i].label;
     IM_CHECK_RETV(!label.empty(), );
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ComboClick(("##timing/" + label).c_str());
     ctx->Yield(2);
@@ -1739,31 +1832,37 @@ void test_reopen_keeps_filters(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(!count.empty() && count != default_count, );
     const std::string timing_shown = boxed(label);
     const std::string default_timing = boxed(choices.front().label);
-    IM_CHECK(on_screen(h, timing_shown));
+    IM_CHECK_NO_RET(on_screen(h, timing_shown));
 
     // Esc only hides the window; opening it again shows it as it was left.
+    if (ctx->IsError()) return;
     press_escape_on(ctx, path_window());
-    IM_CHECK(path_window() == nullptr);
+    IM_CHECK_NO_RET(path_window() == nullptr);
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     ctx->ItemClick("**/Open path report");
     ctx->Yield(2);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK_STR_EQ(shown_count(h).c_str(), count.c_str());
-    IM_CHECK(on_screen(h, search_shown));
-    IM_CHECK(on_screen(h, timing_shown));
-    IM_CHECK(!best_only_ticked(ctx));
-    IM_CHECK(table_sort(ctx) == sort);
+    IM_CHECK_STR_EQ_NO_RET(shown_count(h).c_str(), count.c_str());
+    IM_CHECK_NO_RET(on_screen(h, search_shown));
+    IM_CHECK_NO_RET(on_screen(h, timing_shown));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!best_only_ticked(ctx));
+    IM_CHECK_NO_RET(table_sort(ctx) == sort);
 
     // Refresh starts all four over. Its batch is declined too, so the rows
     // stay the same chart's.
+    if (ctx->IsError()) return;
     open_path_report_declining_batch(ctx, /*refresh=*/true);
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(path_report_ready(ctx), );
     ctx->Yield(1);
-    IM_CHECK_STR_EQ(shown_count(h).c_str(), default_count.c_str());
-    IM_CHECK(!on_screen(h, search_shown));
-    IM_CHECK(on_screen(h, default_timing));
-    IM_CHECK(best_only_ticked(ctx));
-    IM_CHECK(table_sort(ctx) == default_sort);
+    IM_CHECK_STR_EQ_NO_RET(shown_count(h).c_str(), default_count.c_str());
+    IM_CHECK_NO_RET(!on_screen(h, search_shown));
+    IM_CHECK_NO_RET(on_screen(h, default_timing));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(best_only_ticked(ctx));
+    IM_CHECK_NO_RET(table_sort(ctx) == default_sort);
 }
 
 // A window's state goes with its AppState (D308 item 3): a new AppState, as
@@ -1794,20 +1893,23 @@ void test_fresh_state(ImGuiTestContext* ctx) {
     // comes. The first one's window states are kept alive here, so the new
     // ones cannot take their addresses.
     reset_app(h);
-    IM_CHECK(h.app->path_window_ui != first_path);
-    IM_CHECK(h.app->dm_window_ui != first_dm);
+    IM_CHECK_NO_RET(h.app->path_window_ui != first_path);
+    IM_CHECK_NO_RET(h.app->dm_window_ui != first_dm);
     // The report the first AppState held, landed as a build lands it.
     h.app->path_report.result = report;
     h.app->path_report.last = ReportBuild::Ready;
     h.app->show_path_report();
+    if (ctx->IsError()) return;
     ctx->Yield(3);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK(h.app->report_job == nullptr);
-    IM_CHECK(on_screen(h, hydra::app::html::path_report_search_hint()));
-    IM_CHECK(!on_screen(h, typed));
-    IM_CHECK(best_only_ticked(ctx));
-    IM_CHECK_STR_EQ(shown_count(h).c_str(), default_count.c_str());
+    IM_CHECK_NO_RET(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::html::path_report_search_hint()));
+    IM_CHECK_NO_RET(!on_screen(h, typed));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(best_only_ticked(ctx));
+    IM_CHECK_STR_EQ_NO_RET(shown_count(h).c_str(), default_count.c_str());
     h.app->close_path_report();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
 }
 
@@ -1819,13 +1921,15 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     reset_app(h);
     scan_library(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(batch_search(ctx, quoted_title(h, 0)));
+    IM_CHECK_NO_RET(batch_search(ctx, quoted_title(h, 0)));
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
-    IM_CHECK(!h.app->path_report.batch_finished.has_value());
+    IM_CHECK_NO_RET(!h.app->path_report.batch_finished.has_value());
 
     // A batch that is stopped builds no report, so the one in memory stays,
     // out of date. The real batch over the corpus is stopped once it reaches
     // its charts, before it can end by itself.
+    if (ctx->IsError()) return;
     ctx->SetRef("//Hydra");
     ctx->ItemInputValue("**/##search", "");
     IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->search.empty(); }, 5), );
@@ -1836,8 +1940,9 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     h.app->batch_job->stop();
     IM_CHECK_RETV(wait_until(ctx, [&] { return h.app->batch_job->snapshot().finished; }, 300), );
     ctx->Yield(3);
-    IM_CHECK(h.app->report_job == nullptr);
+    IM_CHECK_NO_RET(h.app->report_job == nullptr);
     IM_CHECK_RETV(h.app->path_report.batch_finished.has_value(), );
+    if (ctx->IsError()) return;
     dismiss_done(ctx);
 
     // Each strip sentence as its owner writes it for this report.
@@ -1849,39 +1954,44 @@ void test_out_of_date(ImGuiTestContext* ctx) {
     h.app->show_path_report();
     ctx->Yield(3);
     IM_CHECK_RETV(path_window() != nullptr, );
-    IM_CHECK(on_screen(h, library_line));
+    IM_CHECK_NO_RET(on_screen(h, library_line));
 
     // A setting the report reads.
     h.app->settings.sp_cap = 5;
     h.app->commit_settings();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, settings_line));
-    IM_CHECK(!on_screen(h, library_line));
+    IM_CHECK_NO_RET(on_screen(h, settings_line));
+    IM_CHECK_NO_RET(!on_screen(h, library_line));
 
     // Nothing is analyzed at cap 5, so a report built there would fail.
     // Changing the cap back still leaves the rows out of date: the report
     // was built before both changes.
     h.app->settings.sp_cap = hydra::kCloneHeroSpCap;
     h.app->commit_settings();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, settings_line));
+    IM_CHECK_NO_RET(on_screen(h, settings_line));
 
+    if (ctx->IsError()) return;
     ctx->SetRef(path_window());
     ctx->ItemClick("**/Refresh##outofdate");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->report_job == nullptr &&
                h.app->path_report_build() == hydra::ui::ReportBuild::Ready;
     }, 60));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(!on_screen(h, settings_line));
-    IM_CHECK(!on_screen(h, library_line));
+    IM_CHECK_NO_RET(!on_screen(h, settings_line));
+    IM_CHECK_NO_RET(!on_screen(h, library_line));
 
     // The report lists one chart mode, so changing it (here Pro Drums) puts
     // the rows out of date too.
     h.app->settings.view_prodrums = !h.app->settings.view_prodrums;
     h.app->commit_settings();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, settings_line));
+    IM_CHECK_NO_RET(on_screen(h, settings_line));
 }
 
 }  // namespace
