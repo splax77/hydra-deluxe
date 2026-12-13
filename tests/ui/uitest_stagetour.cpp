@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>  // strstr
 #include <iterator>
 #include <optional>
 #include <string>
@@ -592,16 +593,14 @@ void test_stage_tour_album_charter(ImGuiTestContext* ctx) {
     // shows only in the tooltip the cut cell carries. So, as the library
     // test's folder_under_title does for a cut folder, the mouse rests on the
     // row's Charter cell while the frame's text is read, and is put back after.
-    // A charter that fits is in the frame's text either way. The install's
-    // table has two-line rows (render_table in ui/library_table.cpp) and the
-    // cell's text and tooltip sit on the first line only, so the mouse rests
-    // half a line below the row's top, not at its middle, which falls in the
-    // gap between the lines.
+    // A charter that fits is in the frame's text either way. With no song
+    // open and Album shown the row is one line (render_table's title_line and
+    // artist_line, ui/library_table.cpp), so the mouse rests at its middle.
     const ImGuiTestItemInfo charter_header = ctx->ItemInfo("//Hydra/**/Charter");
     const ImGuiTestItemInfo song_row = ctx->ItemInfo(("//Hydra/**/" + escape_ref(row.title)).c_str());
     if (ctx->IsError()) return;
     const ImVec2 back = ImGui::GetIO().MousePos;
-    ctx->MouseMoveToPos(ImVec2(charter_header.RectFull.GetCenter().x, song_row.RectFull.Min.y + ImGui::GetTextLineHeight() * 0.5f));
+    ctx->MouseMoveToPos(ImVec2(charter_header.RectFull.GetCenter().x, song_row.RectFull.GetCenter().y));
     IM_CHECK(wait_until(ctx, [&] { return on_screen(h, charter); }, 5));
     if (ImGui::IsMousePosValid(&back)) ctx->MouseMoveToPos(back);
 
@@ -611,6 +610,75 @@ void test_stage_tour_album_charter(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK(wait_until(ctx, [&] { return !on_screen(h, "Charter"); }, 5));
     IM_CHECK(on_screen(h, album));
+}
+
+// The open game's library table, found by the id render_table gives it
+// (library_table_id) through its scrolling child window.
+ImGuiTable* open_library_table(const Harness& h) {
+    const char* id = hydra::ui::detail::library_table_id(*h.app);
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    for (int i = 0; i < g.Tables.GetMapSize(); ++i)
+        if (ImGuiTable* t = g.Tables.TryGetMapData(i))
+            if (t->InnerWindow && std::strstr(t->InnerWindow->Name, id)) return t;
+    return nullptr;
+}
+
+// Stage Tour's library rows are one line unless a song is open, as Clone
+// Hero's are. With no song open and Album shown, a row is one text line of
+// the table's font and no length is drawn under its title. With a song open,
+// the rows are two lines tall and the length the scan read (length_line)
+// sits under the title. It fails if the install's rows are two lines with
+// no song open.
+void test_stage_tour_row_height(ImGuiTestContext* ctx) {
+    Harness& h = harness(ctx);
+    reset_app(h);
+    const MadeUpSong song{"row_song", "Row Height Song"};
+    const std::string steam = write_steam_with_install(h.stagetour_dir, song_with_fill(), {song});
+    ScopedHook steam_seam(hydra::ui::set_steam_folder_for_test, steam);
+    ScopedHook decrypt_seam(hydra::app::set_stage_tour_decrypt_for_test, st::SongSource::Decrypt::PassThrough);
+    switch_mode(ctx, "Stage Tour", GameMode::StageTour);
+    if (ctx->IsError()) return;
+    scan_library(ctx);
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ(h.app->library.rows().size(), size_t{1});
+    if (ctx->IsError()) return;
+    // Copies: the rows may reload while the song opens.
+    const std::string title = h.app->library.rows().front().title;
+    const std::string artist = h.app->library.rows().front().artist;
+    const std::string length = hydra::ui::length_line(h.app->library.rows().front());
+    IM_CHECK(!title.empty() && !artist.empty() && !length.empty());
+    if (ctx->IsError()) return;
+    // Whether the frame's text holds the length after the row's title and
+    // before its artist: the Title cell's second line. The library is drawn
+    // before the song panel, so the panel's own length comes after the row.
+    const auto length_under_title = [&] {
+        const std::string all = visible_text(h);
+        const size_t title_at = all.find(title);
+        if (title_at == std::string::npos) return false;
+        const size_t artist_at = all.find(artist, title_at + title.size());
+        const size_t length_at = all.find(length, title_at + title.size());
+        return artist_at != std::string::npos && length_at != std::string::npos && length_at < artist_at;
+    };
+
+    // No song open, Album shown: one line, and no length under the title.
+    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, "Album") && on_screen(h, title); }, 5));
+    ctx->Yield(2);
+    IM_CHECK(!h.app->details_open());
+    ImGuiTable* table = open_library_table(h);
+    IM_CHECK_RETV(table != nullptr, );
+    // The line height of the font the table's rows are drawn in.
+    const float line_h = table->InnerWindow->FontRefSize;
+    IM_CHECK_EQ(table->RowMinHeight, line_h);
+    IM_CHECK(!length_under_title());
+    const float closed_h = table->RowMinHeight;
+
+    // A song open: two lines, with the length under the title.
+    open_titled(ctx, title, title);
+    if (ctx->IsError()) return;
+    IM_CHECK(wait_until(ctx, [&] { return table->RowMinHeight > closed_h; }, 5));
+    ctx->Yield(2);
+    IM_CHECK_GE(table->RowMinHeight, line_h * 2.0f);
+    IM_CHECK(wait_until(ctx, length_under_title, 5));
 }
 
 // A Stage Tour settings file Hydra refuses opens Stage Tour on Stage Tour's
@@ -644,6 +712,7 @@ const std::vector<TestEntry>& stagetour_tests() {
         {"stage-tour-main-task", test_stage_tour_main_task},
         {"stage-tour-paths-and-stars", test_stage_tour_paths_and_stars},
         {"stage-tour-album-charter", test_stage_tour_album_charter},
+        {"stage-tour-row-height", test_stage_tour_row_height},
         {"stage-tour-bad-settings-file", test_stage_tour_bad_settings_file},
     };
     return tests;
