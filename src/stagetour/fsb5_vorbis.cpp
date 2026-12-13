@@ -50,8 +50,13 @@
 // Two cross-checks keep this from guessing. When the bank's length is above
 // the running total, the track is refused with both numbers. When the bank
 // stores a seek table, each entry names a packet (by the byte where its size
-// field sits) and a sample; that sample must equal the running total of the
-// packets before that packet, or the track is refused with both numbers. One
+// field sits) and a sample; that sample must equal the running total through
+// that packet, or the track is refused with both numbers. Through, not before:
+// a seek resets the decoder and decodes from the entry's packet
+// (`seek_vorbis_custom` in vgmstream's vorbis_custom_decoder.c), and by (c) a
+// reset decoder's first packet finishes no samples. The next packet then
+// finishes the samples it finishes in a straight decode, which start at the
+// total through the entry's packet. One
 // further refusal keeps the positions in order: the bank's length must not be
 // below the total the packets before the last one finish, or the last page
 // would carry a position lower than the page before it. No number is ever
@@ -398,9 +403,10 @@ std::vector<uint8_t> fsb5_stream_ogg_vorbis(const std::vector<uint8_t>& bank, co
         while (i < packets.size() && packets[i].size_at != entry.offset) ++i;
         if (i == packets.size())
             refuse("its seek table names byte " + std::to_string(entry.offset) + ", where none of its packets starts");
-        if (entry.sample != before[i])
+        if (entry.sample != through[i])
             refuse("its seek table puts sample " + std::to_string(entry.sample) + " at byte " +
-                   std::to_string(entry.offset) + ", and the packets before that one finish " + std::to_string(before[i]));
+                   std::to_string(entry.offset) + ", and the packets through that one finish " +
+                   std::to_string(through[i]));
     }
 
     ogg_stream_state os;

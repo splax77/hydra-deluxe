@@ -92,7 +92,7 @@ std::vector<uint8_t> fsb5_bank_with_data(const std::vector<Fsb5BankStream>& stre
 }
 
 // The body of a Vorbis setup chunk: the setup header id, then a seek table of
-// (sample, offset into the data section) entries.
+// (sample, offset from the start of the stream's own packets) entries.
 std::vector<uint8_t> fsb5_setup_chunk(uint32_t id, const std::vector<std::pair<uint32_t, uint32_t>>& seek) {
     std::vector<uint8_t> out;
     fsb5_put_u32(out, id);
@@ -160,29 +160,35 @@ TEST_CASE("stagetour fsb5: each stream's packets, setup id, layer count and seek
     std::vector<uint8_t> data(128);
     for (size_t k = 0; k < data.size(); ++k) data[k] = static_cast<uint8_t>(k);
     std::vector<Fsb5BankStream> streams;
-    streams.push_back({"drums", 5000, 1, 9, {{0x0B, fsb5_setup_chunk(0x69EF6302, {{0, 32}, {4096, 48}})}}, 32});
-    streams.push_back({"song", 9000, 1, 9, {{0x0B, fsb5_setup_chunk(0x12345678, {})}}, 64});
+    streams.push_back({"drums", 5000, 1, 9, {{0x0B, fsb5_setup_chunk(0x69EF6302, {{0, 0}, {4096, 16}})}}, 32});
+    streams.push_back({"song", 9000, 1, 9, {{0x0B, fsb5_setup_chunk(0x12345678, {{8192, 16}})}}, 64});
+    streams.push_back({"vocals", 9000, 1, 9, {{0x0B, fsb5_setup_chunk(0x12345678, {})}}, 96});
     const std::vector<uint8_t> bank = fsb5_bank_with_data(streams, data);
     const std::vector<st::Fsb5Stream> got = st::read_fsb5_streams(bank);
-    REQUIRE(got.size() == 2);
+    REQUIRE(got.size() == 3);
 
-    // "drums" holds data bytes 32 to 63; "song", the last stream, runs to the
-    // end of the data section, bytes 64 to 127.
+    // "drums" holds data bytes 32 to 63 and "song" bytes 64 to 95; "vocals",
+    // the last stream, runs to the end of the data section, bytes 96 to 127.
     REQUIRE(got[0].data_offset < bank.size());
     REQUIRE(got[1].data_offset < bank.size());
+    REQUIRE(got[2].data_offset < bank.size());
     CHECK(bank[got[0].data_offset] == 32);
     CHECK(got[0].data_size == 32);
     CHECK(bank[got[1].data_offset] == 64);
-    CHECK(got[1].data_size == 64);
-    CHECK(got[1].data_offset + got[1].data_size == bank.size());
+    CHECK(got[1].data_size == 32);
+    CHECK(bank[got[2].data_offset] == 96);
+    CHECK(got[2].data_size == 32);
+    CHECK(got[2].data_offset + got[2].data_size == bank.size());
 
     CHECK(got[0].setup_id == std::optional<uint32_t>{0x69EF6302});
     CHECK(got[1].setup_id == std::optional<uint32_t>{0x12345678});
     CHECK(got[0].layers == 1);
     CHECK(got[1].layers == 1);
 
-    // The seek offsets count from the data section's start, and come back as
-    // places in the whole bank.
+    // Each seek offset counts from the start of its own stream's packets, and
+    // comes back as a place in the whole bank. Neither stream starts the data
+    // section, so a reader that counted from the section's start would land
+    // on data bytes 0, 16 and 16 instead.
     REQUIRE(got[0].seek.size() == 2);
     CHECK(got[0].seek[0].sample == 0);
     REQUIRE(got[0].seek[0].offset < bank.size());
@@ -190,7 +196,11 @@ TEST_CASE("stagetour fsb5: each stream's packets, setup id, layer count and seek
     CHECK(got[0].seek[1].sample == 4096);
     REQUIRE(got[0].seek[1].offset < bank.size());
     CHECK(bank[got[0].seek[1].offset] == 48);
-    CHECK(got[1].seek.empty());
+    REQUIRE(got[1].seek.size() == 1);
+    CHECK(got[1].seek[0].sample == 8192);
+    REQUIRE(got[1].seek[0].offset < bank.size());
+    CHECK(bank[got[1].seek[0].offset] == 80);
+    CHECK(got[2].seek.empty());
 }
 
 TEST_CASE("stagetour fsb5: a stream whose packets do not lie inside the data section is refused") {

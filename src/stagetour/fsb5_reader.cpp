@@ -29,8 +29,13 @@
 // What the Vorbis chunks hold, as parse_header and read_vorbis_seek read them.
 // Chunk 0x0B starts with the stream's setup header id (32 bits), then the size
 // of its seek table in bytes (32 bits, which may be 0), then the table: 8-byte
-// entries of a sample position and an offset into the data section that points
-// at a packet's 16-bit size. Chunk 0x0E holds a layer count, and parse_header
+// entries of a sample position and an offset that points at a packet's 16-bit
+// size. The offset counts from the start of that stream's own packets, so this
+// reader adds the stream's start in the bank. vgmstream's read_vorbis_seek adds
+// the data section's start instead. The two agree only for the first stream,
+// whose packets start the data section; on a Stage Tour bank, the entries of
+// the streams after the first name no packet of their stream when counted from
+// the section's start. Chunk 0x0E holds a layer count, and parse_header
 // multiplies the channel count by it. vgmstream drops seek entries whose sample
 // or offset lies outside the stream; this reader hands back every entry the
 // table holds, and refuses a table whose size says more entries than its chunk
@@ -142,9 +147,10 @@ std::vector<Fsb5Stream> read_fsb5_streams(const std::vector<uint8_t>& audio) {
                 const uint32_t table_size = fsb5_u32(audio, at + 8);
                 if (8 + static_cast<uint64_t>(table_size) > size)
                     fsb5_refuse("stream " + std::to_string(i) + "'s seek table runs past its chunk");
+                const size_t stream_start = data_start + starts.back();
                 for (size_t e = 0; e < table_size / kFsb5SeekEntrySize; ++e) {
                     const size_t entry_at = at + 12 + e * kFsb5SeekEntrySize;
-                    s.seek.push_back({fsb5_u32(audio, entry_at), data_start + fsb5_u32(audio, entry_at + 4)});
+                    s.seek.push_back({fsb5_u32(audio, entry_at), stream_start + fsb5_u32(audio, entry_at + 4)});
                 }
             }
             at += 4 + size;

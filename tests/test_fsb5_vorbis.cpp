@@ -38,27 +38,35 @@ struct VbStream {
     uint64_t channel_code = 0;  // 0..3: 1, 2, 6 or 8 channels
     uint64_t rate_code = 8;     // 0..10: 4000 Hz up to 96000 Hz
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> chunks;
+    uint64_t data_at = 0;  // where its packets start inside the data section; a multiple of 32
 };
 
-// A whole one-stream bank: the 0x3C-byte version-1 header, the stream entry,
-// a name table and `data` as the data section.
-std::vector<uint8_t> vb_bank(const VbStream& s, const std::vector<uint8_t>& data) {
+// A whole bank of `streams`: the 0x3C-byte version-1 header, the stream
+// entries, a name table and `data` as the data section.
+std::vector<uint8_t> vb_bank_streams(const std::vector<VbStream>& streams, const std::vector<uint8_t>& data) {
     std::vector<uint8_t> entry;
-    testbytes::put_u64(entry, (s.frames << 34) | (s.channel_code << 5) | (s.rate_code << 1) | (s.chunks.empty() ? 0u : 1u));
-    for (size_t i = 0; i < s.chunks.size(); ++i) {
-        const auto& [type, body] = s.chunks[i];
-        const uint32_t more = i + 1 < s.chunks.size() ? 1u : 0u;
-        testbytes::put_u32(entry, (type << 25) | (static_cast<uint32_t>(body.size()) << 1) | more);
-        entry.insert(entry.end(), body.begin(), body.end());
+    for (const VbStream& s : streams) {
+        testbytes::put_u64(entry, (s.frames << 34) | ((s.data_at >> 5) << 7) | (s.channel_code << 5) |
+                                      (s.rate_code << 1) | (s.chunks.empty() ? 0u : 1u));
+        for (size_t i = 0; i < s.chunks.size(); ++i) {
+            const auto& [type, body] = s.chunks[i];
+            const uint32_t more = i + 1 < s.chunks.size() ? 1u : 0u;
+            testbytes::put_u32(entry, (type << 25) | (static_cast<uint32_t>(body.size()) << 1) | more);
+            entry.insert(entry.end(), body.begin(), body.end());
+        }
     }
     std::vector<uint8_t> names;
-    testbytes::put_u32(names, 4);
-    for (const char c : std::string("drums")) names.push_back(static_cast<uint8_t>(c));
-    names.push_back(0);
+    std::vector<uint8_t> text;
+    for (size_t i = 0; i < streams.size(); ++i) {
+        testbytes::put_u32(names, static_cast<uint32_t>(4 * streams.size() + text.size()));
+        for (const char c : "track" + std::to_string(i)) text.push_back(static_cast<uint8_t>(c));
+        text.push_back(0);
+    }
+    names.insert(names.end(), text.begin(), text.end());
 
     std::vector<uint8_t> out = {'F', 'S', 'B', '5'};
     testbytes::put_u32(out, st::kFsb5Version);
-    testbytes::put_u32(out, 1);
+    testbytes::put_u32(out, static_cast<uint32_t>(streams.size()));
     testbytes::put_u32(out, static_cast<uint32_t>(entry.size()));
     testbytes::put_u32(out, static_cast<uint32_t>(names.size()));
     testbytes::put_u32(out, static_cast<uint32_t>(data.size()));
@@ -70,8 +78,11 @@ std::vector<uint8_t> vb_bank(const VbStream& s, const std::vector<uint8_t>& data
     return out;
 }
 
+// A whole one-stream bank whose data section is `data`.
+std::vector<uint8_t> vb_bank(const VbStream& s, const std::vector<uint8_t>& data) { return vb_bank_streams({s}, data); }
+
 // The body of a Vorbis setup chunk: the setup header id, then a seek table of
-// (sample, offset into the data section) entries.
+// (sample, offset from the start of the stream's own packets) entries.
 std::vector<uint8_t> vb_setup_chunk(uint32_t id, const std::vector<std::pair<uint32_t, uint32_t>>& seek = {}) {
     std::vector<uint8_t> out;
     testbytes::put_u32(out, id);
@@ -115,15 +126,36 @@ st::Fsb5Stream vb_track(const std::vector<uint8_t>& bank) {
     return streams[0];
 }
 
-// The rebuild's refusal text for the bank's one track, or empty when it gave bytes.
-std::string vb_refusal(const std::vector<uint8_t>& bank) {
-    const st::Fsb5Stream track = vb_track(bank);
+// The rebuild's refusal text for the bank's track number `index`, or empty
+// when it gave bytes.
+std::string vb_refusal_of(const std::vector<uint8_t>& bank, size_t index) {
+    const std::vector<st::Fsb5Stream> streams = st::read_fsb5_streams(bank);
+    REQUIRE(index < streams.size());
     try {
-        st::fsb5_stream_ogg_vorbis(bank, track);
+        st::fsb5_stream_ogg_vorbis(bank, streams[index]);
     } catch (const std::runtime_error& e) {
         return e.what();
     }
     return {};
+}
+
+// The rebuild's refusal text for the bank's one track, or empty when it gave bytes.
+std::string vb_refusal(const std::vector<uint8_t>& bank) {
+    vb_track(bank);
+    return vb_refusal_of(bank, 0);
+}
+
+// How many samples the rebuild says `count` test packets finish in all, read
+// from its own refusal of a track the bank says is longer than that. The test
+// packets are of mode 0, whose block size is the setup header's to say, so the
+// tests take the total from the rebuild rather than work it out again.
+uint64_t vb_packets_finish(size_t count) {
+    const std::string why = vb_refusal(
+        vb_bank({uint64_t{1} << 29, 1, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id)}}}, vb_packets(count)));
+    const std::string mark = "its packets finish ";
+    const size_t at = why.find(mark);
+    REQUIRE(at != std::string::npos);
+    return std::stoull(why.substr(at + mark.size()));
 }
 
 // One Ogg page as libogg reads it back, with the packets that finish on it.
@@ -280,17 +312,55 @@ TEST_CASE("fsb5 vorbis: a bank length above what the packets finish is refused w
     CHECK(why.find("its packets finish") != std::string::npos);
 }
 
-TEST_CASE("fsb5 vorbis: a seek entry must name the samples the packets before it finish") {
-    // Spec 1.3.2: the first audio packet returns no samples, so nothing is
-    // finished before it, and an entry at the first packet names sample 0.
+TEST_CASE("fsb5 vorbis: a seek entry must name the samples the packets through its packet finish") {
+    // Two packets; the second one's size field sits at byte 4 of the track.
+    // Spec 1.3.2: the first audio packet finishes no samples, so the total
+    // through it is 0, and the total through the second is all the two finish.
+    const uint64_t through_second = vb_packets_finish(2);
+    REQUIRE(through_second > 0);
     const auto bank_with_seek = [](uint32_t sample, uint32_t offset) {
         return vb_bank({100, 1, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id, {{sample, offset}})}}},
                        vb_packets(2));
     };
     CHECK(vb_refusal(bank_with_seek(0, 0)).empty());
+    CHECK(vb_refusal(bank_with_seek(static_cast<uint32_t>(through_second), 4)).empty());
+    // Sample 0 at the second packet is what the packets before it finish. A
+    // check against the total before the packet, not through it, would take
+    // this entry and give the first page after a seek the wrong position.
+    const std::string before = vb_refusal(bank_with_seek(0, 4));
+    CHECK(before.find("puts sample 0 at byte") != std::string::npos);
+    CHECK(before.find("the packets through that one finish " + std::to_string(through_second)) != std::string::npos);
     const std::string wrong = vb_refusal(bank_with_seek(1, 0));
     CHECK(wrong.find("puts sample 1") != std::string::npos);
-    CHECK(wrong.find("finish 0") != std::string::npos);
+    CHECK(wrong.find("through that one finish 0") != std::string::npos);
     // Byte 1 is inside the first packet's size field, where no packet starts.
     CHECK(vb_refusal(bank_with_seek(0, 1)).find("none of its packets starts") != std::string::npos);
+}
+
+TEST_CASE("fsb5 vorbis: a seek entry counts its byte from the start of its own stream's packets") {
+    // Two streams of two packets each: the first holds data bytes 0 to 31, the
+    // second 32 to 63. The second stream's entry names byte 4 of its own
+    // packets, where its second packet's size field sits. Counted from the
+    // data section's start, byte 4 is the first stream's second packet, which
+    // is none of the second stream's packets, and the rebuild would refuse it.
+    const uint64_t through_second = vb_packets_finish(2);
+    const std::vector<uint8_t> track = vb_packets(2);
+    REQUIRE(track.size() == 32);
+    std::vector<uint8_t> data = track;
+    data.insert(data.end(), track.begin(), track.end());
+    const auto bank_with_seek = [&](uint32_t sample, uint32_t offset) {
+        const VbStream first{100, 1, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id)}}, 0};
+        const VbStream second{
+            100, 1, 8, {{kVbChunkVorbisSetup, vb_setup_chunk(vcb_69ef6302_id, {{sample, offset}})}}, 32};
+        return vb_bank_streams({first, second}, data);
+    };
+    const std::vector<uint8_t> bank = bank_with_seek(static_cast<uint32_t>(through_second), 4);
+    const std::vector<st::Fsb5Stream> streams = st::read_fsb5_streams(bank);
+    REQUIRE(streams.size() == 2);
+    REQUIRE(streams[1].seek.size() == 1);
+    CHECK(streams[1].seek[0].offset == streams[1].data_offset + 4);
+    CHECK(vb_refusal_of(bank, 1).empty());
+    // A wrong sample at the same byte is still refused, naming the byte in the bank.
+    const std::string wrong = vb_refusal_of(bank_with_seek(0, 4), 1);
+    CHECK(wrong.find("puts sample 0 at byte " + std::to_string(streams[1].data_offset + 4)) != std::string::npos);
 }
