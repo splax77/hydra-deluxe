@@ -8,7 +8,8 @@
 #include "app/report_files.h"   // write_file_replacing, replacing_temp_path
 #include "core/little_endian.h"
 #include "core/md5.h"
-#include "core/winstr.h"        // ByteSource, file_byte_source, os_path
+#include "core/strutil.h"       // ends_with
+#include "core/winstr.h"        // ByteSource, file_byte_source, join_folder, os_path
 #include "parse/sng.h"
 
 namespace hydra::app {
@@ -24,10 +25,6 @@ constexpr std::string_view kStoredChartEnding = ".sng";
 
 // The temporary name's ending, asked of its owner rather than spelled here.
 std::string temp_ending() { return replacing_temp_path(fs::u8path("x")).extension().u8string(); }
-
-bool ends_with(const std::string& text, std::string_view end) {
-    return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
-}
 
 // The fingerprint a file of the store's own carries in `name`, or nothing
 // when the file is not one of the store's own.
@@ -109,21 +106,21 @@ size_t remove_stale_stage_tour_charts(const std::string& folder_utf8, const std:
     const std::string temp_end = temp_ending();
     // The listing is taken whole first, so nothing is removed while the
     // folder is still being walked.
-    std::vector<fs::path> stale;
+    std::vector<std::string> stale;  // UTF-8 paths
     std::error_code ec;
     fs::directory_iterator it(os_path(folder_utf8), ec);
     if (ec) return 0;  // no folder, so no stored chart
     for (; it != fs::directory_iterator(); it.increment(ec)) {
         std::error_code kind_ec;
         if (!it->is_regular_file(kind_ec)) continue;
-        const std::optional<std::string> fingerprint =
-            own_file_fingerprint(it->path().filename().u8string(), temp_end);
-        if (fingerprint && !keep.count(*fingerprint)) stale.push_back(it->path());
+        const std::string name = it->path().filename().u8string();
+        const std::optional<std::string> fingerprint = own_file_fingerprint(name, temp_end);
+        if (fingerprint && !keep.count(*fingerprint)) stale.push_back(join_folder(folder_utf8, name));
     }
     size_t removed = 0;
-    for (const fs::path& path : stale) {
+    for (const std::string& path : stale) {
         std::error_code remove_ec;
-        if (fs::remove(path, remove_ec)) ++removed;
+        if (fs::remove(os_path(path), remove_ec)) ++removed;
     }
     return removed;
 }
