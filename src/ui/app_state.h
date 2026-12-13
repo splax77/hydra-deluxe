@@ -270,16 +270,16 @@ struct ReportSlot {
 using PathReportSlot = ReportSlot<app::report::GeneratedReport>;
 using DmReportSlot = ReportSlot<app::dm_report::GeneratedDmReport>;
 
-// What the app reads before it opens the store: the settings, with
-// hydra_rules.ini already loaded, and each loader's error if its file was
-// bad. A bad settings file leaves `settings` at `mode`'s defaults
-// (Settings::defaults). They are the settings of `mode`; `install` is the Stage Tour install the
-// store opens for when `mode` is Stage Tour (stagetour::InstallSearch).
+// What the app reads before it opens the store, for the open mode
+// (app::game_mode): the settings, with hydra_rules.ini already loaded, and
+// each loader's error if its file was bad. A bad settings file leaves
+// `settings` at the mode's defaults (Settings::defaults); `install` is the
+// Stage Tour install the store opens for when the mode is Stage Tour
+// (stagetour::InstallSearch).
 struct StartupSettings {
     app::Settings settings;
     std::string rules_error;
     std::string settings_error;
-    app::GameMode mode = app::GameMode::CloneHero;
     stagetour::InstallSearch install;
 };
 
@@ -386,10 +386,11 @@ public:
     std::vector<AnalysisOffLine> analysis_off_lines() const;
 
     // ---- the two modes (Clone Hero and Stage Tour) ------------------------
-    // The mode the app is in. `store`, `settings` and `library` are this
-    // mode's, and app::game_mode() says the same. The default constructor
-    // opens in saved_game_mode(); the injecting one in app::game_mode().
-    app::GameMode game_mode() const { return game_mode_; }
+    // The mode the app is in: the process-wide open mode, app::game_mode(),
+    // which AppState keeps no copy of. `store`, `settings` and `library` are
+    // this mode's. The default constructor opens in saved_game_mode(); the
+    // injecting one in the open mode as it finds it.
+    app::GameMode game_mode() const { return app::game_mode(); }
     // The mode a switch asked for is waiting to finish: tick() finishes it
     // once nothing still works on the old mode's store.
     bool mode_switch_pending() const { return pending_mode_.has_value(); }
@@ -966,7 +967,7 @@ private:
     StageTourPlace stage_tour_place() const;
     // Whether the open mode is Stage Tour, whose songs live in the game's
     // package and not in chart files.
-    bool stage_tour_mode() const { return game_mode_ == app::GameMode::StageTour; }
+    bool stage_tour_mode() const { return game_mode() == app::GameMode::StageTour; }
     // Whether any job still holds a reference to `store`: the scan, the
     // batch, the click's job, the path report and the comparison, parked
     // ones included. Finished ones that wait to be collected count as done.
@@ -975,7 +976,6 @@ private:
     // store (stage_tour_without_install): the scan and the analysis start
     // through it.
     bool refuse_for_missing_install();
-    app::GameMode game_mode_ = app::GameMode::CloneHero;
     std::optional<app::GameMode> pending_mode_;
     stagetour::InstallSearch stage_tour_install_;
     std::exception_ptr stage_tour_open_error_;  // what stage_tour_open_error returns

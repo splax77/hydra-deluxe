@@ -48,7 +48,6 @@ stagetour::InstallSearch search_stage_tour_install() {
 StartupSettings load_startup_settings(app::GameMode mode) {
     app::set_game_mode(mode);
     StartupSettings start;
-    start.mode = mode;
     start.settings = Settings::defaults(mode);
     try {
         start.settings = Settings::load();
@@ -83,7 +82,6 @@ AppState::AppState() : AppState(load_startup_settings()) {}
 AppState::AppState(StartupSettings start)
     : AppState(std::move(start.settings), nullptr, std::move(start.settings_error)) {
     rules_error = std::move(start.rules_error);
-    game_mode_ = start.mode;
     set_stage_tour_install(std::move(start.install));
     start_store_open();
 }
@@ -92,7 +90,7 @@ AppState::AppState(StartupSettings start)
 // upgrades. A bad rules file gates the store on RulesStamp::none(), so no row
 // reads Ready under the defaults the settings still hold.
 void AppState::start_store_open() {
-    const bool stage_tour = game_mode_ == app::GameMode::StageTour;
+    const bool stage_tour = game_mode() == app::GameMode::StageTour;
     // Stage Tour's store needs the install's build id (app::store_results), so
     // with no install the mode holds no store (stage_tour_without_install).
     if (stage_tour && !stage_tour_install_.found()) return;
@@ -115,8 +113,7 @@ AppState::AppState(app::Settings initial_settings,
       settings_error(std::move(initial_settings_error)),
       update_public_key(app::kUpdatePublicKey),
       committed_settings_(settings) {
-    // The injecting form's store was opened for the open mode.
-    game_mode_ = app::game_mode();
+    // The injecting form's store was opened for the open mode (game_mode).
     // No store: the default constructor's open job brings it, and the
     // library with it (collect_store_open).
     if (store) reload_library();
@@ -152,7 +149,7 @@ void AppState::collect_store_open() {
         // The mode is saved before its store opens, so a Stage Tour store
         // that closed Hydra would close it on every start. It goes back to
         // Clone Hero instead, which the switch remembers.
-        if (game_mode_ == app::GameMode::StageTour) {
+        if (game_mode() == app::GameMode::StageTour) {
             stage_tour_open_error_ = job->failure();
             begin_mode_switch(app::GameMode::CloneHero);
             return;
@@ -656,7 +653,7 @@ bool AppState::can_switch_mode() const {
 }
 
 bool AppState::stage_tour_without_install() const {
-    return game_mode_ == app::GameMode::StageTour && !store && !store_open_job &&
+    return game_mode() == app::GameMode::StageTour && !store && !store_open_job &&
            !stage_tour_install_.found();
 }
 
@@ -667,7 +664,7 @@ bool AppState::refuse_for_missing_install() {
 }
 
 bool AppState::set_game_mode(app::GameMode mode) {
-    if (mode == game_mode_ && !pending_mode_) return true;
+    if (mode == game_mode() && !pending_mode_) return true;
     if (!can_switch_mode()) {
         if (batch_running()) set_status(kBatchRunningStatus);
         return false;
@@ -739,7 +736,7 @@ void AppState::finish_mode_switch() {
     // The fresh model reads the table header's sort on its first frame.
     library_ui.sort_synced = false;
 
-    game_mode_ = mode;
+    // load_startup_settings makes `mode` the open mode (game_mode).
     remember_game_mode(mode);
     StartupSettings start = load_startup_settings(mode);
     settings = std::move(start.settings);
@@ -1045,7 +1042,7 @@ void AppState::request_dm_report() {
 }
 
 bool AppState::dm_comparison_offered() const {
-    return game_mode_ == app::GameMode::CloneHero && !pending_mode_;
+    return game_mode() == app::GameMode::CloneHero && !pending_mode_;
 }
 
 void AppState::launch_dm_report() {
