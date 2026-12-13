@@ -680,7 +680,7 @@
 - 2026-12-12 f41912df Stage tour interface and analysis (2026-12-12) | planning, preview, fill-rule, agents | Ended with a handoff for the build, written and committed on branch handoff/stage-tour-build (commit 33bff7e33043233744c4d6ebcefdf2ee7954a446). The build has not started.
 - 2026-12-12 14c20574 Stage tour build handoff (2026-12-12) | agents, review, preview, library, disco-flip, tests | Ended with the Stage Tour work merged into main at eb6bfaf47, not pushed, and the main checkout's release folder rebuilt; a follow-up session was still waiting on the user's answer for a live check when this session stopped.
 - 2026-12-13 bf2591c0 Helper: report failed steps as errors, open duplicates (2026-12-13) | library-row, library-search, agents, tests | Merged into main as 8dd2334d3 after a window check opened the YYZ row on a copy of the user's library; nothing was pushed.
-- 2026-12-13 b1bd4715 Stage tour song analysis questions (2026-12-13) | clone-hero, performance, analysis-settings, tests, planning | The Stage Tour fixes were merged to main as 156e61167, and the session ended at the user's stop with a handoff for the chart cache plan (commit a09a3da9d720c36fd502221faeade5ed6f2c48f7).
+- 2026-12-13 b1bd4715 Stage tour song analysis questions (2026-12-13) | clone-hero, performance, analysis-settings, tests, planning | The Stage Tour fixes were merged to main as 156e61167, and the session ended at the user's stop with a handoff for the chart cache plan.
 
 ## Proposed tags
 
