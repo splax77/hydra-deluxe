@@ -1,6 +1,6 @@
 # The user's words at the source
 
-Plan written 2026-12-13 by the planner of task `plan-users-words`, session ba89accf-659e-45ca-8086-f323c2b2955b.
+Plan written 2026-12-13 by the planner of task `plan-users-words`, session ba89accf-659e-45ca-8086-f323c2b2955b. Revised the same day by the planner of task `plan-users-words-r2`, after the user's words quoted under "The revision of 2026-12-13".
 
 ## What the user asked for
 
@@ -37,6 +37,42 @@ The main session wrote the proposal below. The user answered it with: "that soun
 
 The user's earlier words in the same session set the aim. They are: "the user's words and the code are the sources of truth, not the plan", "the reviewers should be aiming to find any holes, gaps, incorrect assumptions, or scope limitations i didn't ask for", "reviews are good and they do work, they just need to go further", and "the biggest weak spot is specifically the briefs that the main session gives to the agents it spawns".
 
+### The revision of 2026-12-13
+
+The first version of this plan put two questions to the user. Question 1 asked the user to accept a quote check limited to quotes marked with a session id. Question 2 asked the user to accept leaving the main session's chat text to an optional claim-checker. The user's words after that, in the same session, in order:
+
+- After the main session asked "Accept that the quote hook judges only quotes marked with a session id?", and asked in chat whether leaving its chat text to an optional claim-checker was acceptable: "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b).
+- Quoting the main session's line "The claim-checker didn't catch it either. It checked that my questions were accurate, not whether they asked you to give something up.": "so will our plan fix this?" (session ba89accf-659e-45ca-8086-f323c2b2955b).
+- "so how did we end up with a disconnect between what i asked for and what the planner wrote down? why is the planner trying to narrow the scope of what i asked for?" (session ba89accf-659e-45ca-8086-f323c2b2955b).
+- Asked whether to fold the fixes below into this plan, the user chose "Yes, fold them in" to "Fold these root fixes into the plan revision?" (session ba89accf-659e-45ca-8086-f323c2b2955b).
+
+The text the user said yes to is the main session's, not the user's words. It is copied whole, as a quote block.
+
+> ## A. The two narrowings the plan put to the user are withdrawn
+>
+> The plan's question 1 asked the user to accept a quote check limited to quotes marked with a session id. The plan's question 2 asked the user to accept leaving the main session's chat text to an optional claim-checker. The user's answer: "so you're using a question box to try and narrow the scope of what I asked for". Both are withdrawn as questions.
+>
+> - The quote check is fully in scope: the approved proposal says a hook "refuses any brief, plan or question box that labels text as your words when that text isn't in the file". The plan must deliver that, by design where a hook cannot read prose. Example of a design route the main session named, unchecked: once briefs are built by script, the user's words can only appear in their own section, copied from the transcript, so an unmarked "the user said" in a brief becomes structurally impossible. The plan must cover plans and question boxes too.
+> - The main session's chat text is in scope. The plan's first step for it settles whether a hook can see what the main session types (the main session has not checked; do not assume either answer). If it truly cannot be delivered, the plan reports a blocker with the code or harness fact that blocks it and what it would take to remove it, never an "accept?" question.
+>
+> ## B. A question to the user is not a route for narrowing
+>
+> The main session's finding, from the plan text: W4 lets a NARROWS line pass with `question N`, and W5 lets an Out of scope row pass with `question N`. So a plan can narrow anything by turning it into a question.
+>
+> - A narrowing or exclusion line passes only with the user's words, or with a cited blocker: a code or harness line in the `path:line` plus quote form the hooks already check, and what would remove it. Then the question is "here's what blocks it; how do you want to remove it?", with the full scope as the default. `question N` stays for real choices between options the user would want either way.
+> - The claim-checker's report on a question box holds one line per option: "gives up nothing", or the words of the user's that option gives up. A hook checks the lines exist, in the form reviewers' lines already use.
+> - The question gate ties the box to that report by fingerprint, the way the brief gate ties briefs. The box is refused until every option has a line, and an option that gives something up shows the user which of the user's words it gives up.
+>
+> ## C. The root rules that produced the narrowing
+>
+> - `C:\Users\Patrick\.claude\agents\planner.md` line 11 says a promise with no task goes "to an 'Out of scope' list for the user to approve" (added in hooks commit 4fd4daa, 2026-10-18, session 4a364288; no record the user approved it). Change: a promise the planner cannot give a task first gets a search for a design that delivers it; if there truly is none, the planner reports a blocker, with the line that blocks it quoted and what would remove it.
+> - `docs/agents/premise-map.md` line 81 lets a Promise map "Chosen by" cell hold `question N` (added in Hydra commit ca42cddb6, 2026-11-29, from session 75f70577's plan; no record the user approved that form). Change: `question N` no longer passes a line that removes or narrows something the user asked for.
+> - The main session's own proposals mark a property they have not checked (such as "no judgement involved") as unchecked until it is read.
+
+While this revision was being written, the main session added a third root rule of the same kind for section C, found by the second blind scout. Hydra's `docs/agents/doc-review.md` line 65 makes "a question in the plan" the standard fix for a plan that narrows the user's request (P49). It is changed with the other two: the fix for a narrowing is to restore the scope, or a cited blocker, never a question that asks the user to accept less.
+
+**The rule this revision follows.** The plan delivers everything the user approved. Where a piece cannot be built, the plan names a blocker: the code or harness line that blocks it, quoted, and what would remove it. The full scope stays the default. Nothing the user approved is moved to Out of scope, and no question asks the user to accept less.
+
 ## The problem in plain words
 
 The user's words reach agents through the main session's retelling. A brief can add a rule, drop a request or turn the main session's own offer into "the user said". Nothing today compares a brief with what the user typed. Reviews compare the work with the plan, so a plan that narrowed the request passes.
@@ -51,9 +87,19 @@ The proposal listed three facts to read first. Here is what the code says, and w
 
 **The check reads the transcript, so the file is only a reading copy.** The proposal says the hook refuses text that "isn't in the file". The existing test reads the transcript every time, and a file would be a second copy that can drift or be edited. So the checks in this plan read the transcript through the existing test. The words file exists for agents and the main session to read. A transcript keeps the user's earlier messages after a compaction (P6), so the script can rebuild the file at any time.
 
-**The check can only judge a quote that is marked.** The existing test needs a session id, and it knows one written form: the words in quote marks followed by `(session <id>)`, or a clicked label in the `chose` form (P7). A hook cannot tell that a sentence such as `the user said "X"` claims to be the user's words without guessing at prose. So the hook judges marked quotes, and readers judge the rest. Question 1 puts this to the user, because the proposal promised a check "with no judgement involved".
+**A hook judges a marked quote; an unmarked one is refused by design.** The existing test needs a session id, and it knows one written form: the words in quote marks followed by `(session <id>)`, or a clicked label in the `chose` form (P7). A hook cannot tell that a sentence such as `the user said "X"` claims to be the user's words without guessing at prose. The proposal still promised that text labelled as the user's words is refused when the user never typed it, in a brief, a plan and a question box. So the plan delivers the unmarked case in two ways that need no prose-reading hook.
 
-**The proposal's example would not have been refused by that hook alone.** "Time the setup step first" was the main session's own offer. The planner's brief quoted it, and the planner's hand-back then wrote that "the user said" it, in plain prose with no session id (P30). The words were never marked as the user's, so a marked-quote check has nothing to refuse there. What would have stopped it is change 2: the built brief puts the offer under a heading that says it is the main session's text, and puts the user's real reply beside it.
+The first way is structure. In a built brief the user's words sit only in the part the script copies from the transcript, and the script opens the main session's part with a fixed sentence saying nothing under it is the user's words unless it is in the marked form (W3). The main session's route in section A, that an unmarked "the user said" becomes structurally impossible, was opened and does not hold as written: the main session's part of a brief is free text, so the sentence can still be typed there. What the structure does is take away its label. The brief itself tells the agent that such a sentence is the main session's claim.
+
+The second way is a required line. Every brief, every question box and every plan is read by a checker before it is used: a claim-checker for a brief (W6) and a box (W2), the plan's reviewer for a plan (W4). That reader owes one SAID line for each place the text credits the user with words or a wish outside the marked form. The line holds the user's real words as a marked quote, which the hook checks against the transcript, or it says the words are not the user's. A text with a line of the second kind is not cleared: the brief is not launched, the box is not sent, the plan is not stamped. The hook checks that the lines exist and that every quote in them is real. It cannot check that the reader found every place, which is the limit every hand-back line has today (P51).
+
+**"No judgement involved" was never checked.** The proposal said the quote check involves no judgement. That was the main session's own description, and nobody had read the code to see whether it holds. It holds for marked quotes and not for unmarked ones, as above. Section C makes this a rule for the main session's proposals, and W8 and W11 carry it.
+
+**The proposal's example would not have been refused by the marked-quote hook alone.** "Time the setup step first" was the main session's own offer. The planner's brief quoted it, and the planner's hand-back then wrote that "the user said" it, in plain prose with no session id (P30). The words were never marked as the user's, so a marked-quote check has nothing to refuse there. Two things in this plan would have stopped it. The built brief puts the offer under a heading that says it is the main session's text, and puts the user's real reply beside it. And the checker's SAID line for that sentence could not hold a real quote, so the text would not have been cleared.
+
+**A hook can see what the main session types in chat, but this machine has not tried it.** Three things were read. First, the gates already run a hook at the end of every turn of the main session: `wake.py`, the one Stop hook (P39). A Stop hook that exits with code 2 hands its text to the main session and starts a new turn; that was seen in the desktop app (P40). Second, the Stop hook's input names the session's transcript, but Claude Code writes the transcript in batches, so the turn's last text may not be on disk when the hook runs (P41). Claude Code's hooks page says the Stop input also carries the text itself, in a field called `last_assistant_message`; the gates' own notes say the desktop app sends no such field to the hook that runs when an agent stops (P42), and nobody has looked at the main session's Stop input there (P43). Third, the hooks page describes an event called MessageDisplay that runs while the main session's text is drawn on screen. It hands the hook the text, and the hook may return other text to draw in its place. It cannot block the message, and it changes only the screen, never the transcript. No gate registers it and it has never run on this machine (P44, P45).
+
+So the answer to "can a hook see the main session's chat text" is yes at the end of the turn, and possibly yes while the text is drawn. Three live steps settle which (LS1 to LS3), and W10 and W11 are built on what they find. The chat check is in scope either way.
 
 **The hand-back line format.** Each line starts with a fixed label. A citation is an absolute path with a line or range in backticks, and a quote in backticks follows it (P11). An executor owes PREMISE, UNSOURCED and OWNER lines (P13). A reviewer owes OWNER, ROW and BLIND lines, and which ones depends on the range its stamp signs (P12). A blind-list item can be dismissed today with `not needed` and any reason at all (P14).
 
@@ -73,19 +119,21 @@ The cases come from `reports/Critical agents T6 rescan (Nov 29-Dec 12).md`. That
 
 **Change 3, the brief check.** Case 8 again: the checker compares the brief with the user's words and reports the exclusion as added. Cases 4 and 34 are of the same kind by the report's wording (a brief that told an executor to accept new refusals, and a brief that asked for a value that should not exist); both are unopened (P32).
 
-**Change 4, scope in both directions.** Case 15 (3719eddf): the user's "account for overlap" became an equal split, and the user said "so when i asked you to account for overlap, thats not what you built" (P29). The code reviewer would have owed a line quoting those words and citing where they were delivered. Case 10 of the first window (97245ab7): "i never approved that scope limitation" (P31). The plan's exclusion would have needed the user's words or a numbered question, and had neither. Case 5 (e9b29b09): the blind scout flagged a stop and the plan kept it; a dismissal would have needed a quote or a code line (P32, unopened).
+**Change 4, scope in both directions.** Case 15 (3719eddf): the user's "account for overlap" became an equal split, and the user said "so when i asked you to account for overlap, thats not what you built" (P29). The code reviewer would have owed a line quoting those words and citing where they were delivered. Case 10 of the first window (97245ab7): "i never approved that scope limitation" (P31). The plan's exclusion would have needed the user's words or a cited blocker, and had neither. Case 5 (e9b29b09): the blind scout flagged a stop and the plan kept it; a dismissal would have needed a quote or a code line (P32, unopened).
 
 ## Global constraints
 
 Every hook change is in the hooks repo, `C:\Users\Patrick\.claude`, in a worktree under its `worktrees` folder, and gets one fresh reviewer before it reaches `main` (`C:\Users\Patrick\.claude\gates\README.md:170`). The hooks repo stays Python, and only the main session runs its tests (`C:\Users\Patrick\.claude\gates\README.md:23`). A new per-call rule is a module `percall.py` calls, never a new registration (`C:\Users\Patrick\.claude\gates\README.md:148`). A hook that can refuse denies on a crash (`C:\Users\Patrick\.claude\gates\README.md:129`); the question gate is the standing exception and lets the box through (`C:\Users\Patrick\.claude\gates\README.md:21`). These are standing rules, so they have no Promise row.
 
-No task changes Hydra code. The Hydra side is pages under `docs/agents/` and one report. The plan has no live step.
+No task changes Hydra code. The Hydra side is pages under `docs/agents/` and one report. The plan has four live steps, LS1 to LS4, which only watch what Claude Code hands a hook; none touches the game.
+
+**The cited blocker.** Several tasks below use one new written form, so it is defined once here and owned by one file. A cited blocker is the word `blocked`, then a citation with a quote in the form the hooks already check (an absolute path with a line or range in backticks, and a backticked quote after it, P11), then `removed by` and what would remove the block. `handback_lines.py` owns the form (W4), and the plan check calls that owner (W5). A cited blocker says why something cannot be built yet. It never says the user agreed to go without it.
 
 Every test below is built from a real case: a transcript record or a card line saved as a fixture, never a made-up one (`docs/agents/brief-preamble.md:127`).
 
 ## The tasks
 
-W1 goes first. W2, W3, W4 and W5 then run at the same time. W6 waits for W3 and W4, because it reads what they write. W7 runs beside them. W8 waits for all of W2 to W6. W9 is a later job.
+W1 goes first, and the four live steps can run beside it. W3 and W4 then run at the same time. W5 waits for W4, because it calls the cited blocker's owner. W2 waits for W4 and LS4. W6 waits for W2, W3 and W4. W7 waits for W4 and W5, because its reviewer reads the pages against their code. W10 waits for W1 and LS1 to LS3, and W11 waits for W4, W6 and W10. W8 waits for all of W2 to W6, W10 and W11. W9 is a later job.
 
 ### W1: The words source
 
@@ -113,23 +161,39 @@ It also runs by hand: one command writes the file and prints its path, and one c
 
 ### W2: The question box
 
-**Repo:** hooks. **Owns:** `gates/question_gate.py`, `gates/tests/test_question_gate.py`.
+**Repo:** hooks. **Owns:** `gates/question_gate.py`, `gates/percall.py`, `gates/tests/test_question_gate.py`.
 
-`question_gate.check` already sees every question box the main session sends (P10). It gains one step: every string in the box goes to W1's check, whether or not the planner-and-reviewer rule has the gate closed. A refused quote denies the box and names the quote and the test's reason.
+**Waits for:** W1, W4 and LS4.
+
+`question_gate.check` already sees every question box the main session sends (P10). Today it lets a box through unless a planner or reviewer handed back and no claim-checker has since (P8), and it cannot tell that the claim-checker read this box (P9). It changes in four ways.
+
+First, every string in the box goes to W1's check. A refused quote denies the box and names the quote and the test's reason.
+
+Second, the box is tied to a claim-checker's report by its fingerprint, the way W6 ties a brief. The main session writes its draft box to a file and runs one command of `question_gate.py`, which prints the draft's fingerprint. One function makes that fingerprint, from each question's text and each option's label and description, and the gate uses the same function on the real box. A claim-checker reads the draft and hands back the lines W4 defines: one OPTION line for every option of every question, and the box's SAID lines. `percall.py` records them under the fingerprint when the checker hands back. The box goes through only when its fingerprint has an OPTION line for every option it holds and no SAID line that says words are not the user's. A box changed by one character after the check has a new fingerprint and is refused. This replaces the hand-back-time rule, because the fingerprint covers every box, whoever handed back before it.
+
+Third, an option that gives something up must say so to the user. An OPTION line either says the option gives up nothing, or holds the user's words the option gives up, as a marked quote. When the line holds a quote, the gate looks for that same marked quote in the option's own text in the box. If it is not there, the box is refused, and the refusal gives the sentence to add. So the user reads, inside the option, which of their words it would give up.
+
+Fourth, the next-step box gets the same gate. The narrowing question the user objected to was not sent through the question box. It was sent through the next-step box, the tool the transcript names `mcp__ccd_turn__wrap_up`, which holds a recap, a question and a list of buttons. The gate judges only the tool named `AskUserQuestion` today (P52), so that box met no check at all. `percall.py` hands both tools to `question_gate.check`, and a button is an option. A next-step box that asks nothing, with no buttons, owes no OPTION line; its recap is chat text and W10 and W11 read it. Whether a hook is handed that tool's calls is unchecked (P53), and LS4 settles it before this task starts.
+
+A box whose every question files a ruling still goes through with no report, as today (P50), because the ruling check already tests that text. The question gate lets a box through when its own code fails (`C:\Users\Patrick\.claude\gates\README.md:21`), and that stays.
 
 **Acceptance criteria.**
 
-1. A box holding the b1bd4715 offer marked as the user's words is denied, and the denial names the quote. A box holding the user's real reply, marked, goes through.
-2. A box with no marked quote is judged exactly as today.
-3. With `users_words.py` missing or raising, the box goes through and the note names the error. This is the row "The merge that removes the gate itself".
-4. A box that only files a ruling still goes through.
-5. The main session times this check once on the largest transcript on disk and reports the time beside the timeout `percall.py` is registered with. If the check is slower than that timeout, stop and report; do not merge. This settles P33.
+1. A box holding the b1bd4715 offer marked as the user's words is denied, and the denial names the quote. A box holding the user's real reply, marked, with a full report, goes through.
+2. The case this was built for: a fixture cut from this session's real record of the next-step box that asked the user to accept a quote check limited to marked quotes. With no report it is denied. With a report whose line for the accepting button holds the user's words it gives up, and a box that does not show those words in that button's text, it is denied. With the words shown in the button's text, it goes through. This fails if a question can ask the user to give something up without saying so.
+3. A box with a report that lacks a line for one option is denied, and the denial names the option. A box changed by one character after its report is denied.
+4. An OPTION line whose marked quote the user never typed is refused when the checker hands back, and records nothing.
+5. With `users_words.py` or the report reader missing or raising, the box goes through and the note names the error. This is the row "The merge that removes the gate itself".
+6. A box that only files a ruling still goes through with no report.
+7. A report made in another session passes a box with the same text. This is the row "Work reviewed in another session, branch or worktree".
+8. The draft command gives the same fingerprint when it is run from a worktree folder. This is the row "A check run from a worktree, not the main checkout".
+9. The main session times this check once on the largest transcript on disk and reports the time beside the timeout `percall.py` is registered with. If the check is slower than that timeout, stop and report; do not merge. This settles P33.
 
 ### W3: The brief builder
 
 **Repo:** hooks. **Owns:** a new `gates/brief_build.py`, `gates/tests/test_brief_build.py`.
 
-The main session stops writing briefs by hand. It runs this script, which writes the brief file. The file has fixed parts in a fixed order. First come the preamble pointer, the task id, the session id and the agent type. Then `## The user's words` holds the session's words file, whole. Then `## What the user asked for` and `## The plan task` hold those two sections of the plan, copied from the plan at a commit the caller names. Between those, `## Where the work is` holds the job's mechanical facts, passed as fields the script checks before it writes: the worktree folder (must exist), the branch (must exist there), the commit to build on or review (must be a commit there), the scratch folder and the tests the agent may run. Without this part the launch sentence of W6 leaves a reviewer or executor no place to be told its folder and commit, and the only home left would be the heading that says "verify before acting". Last, `## Main session's reading: verify before acting` holds whatever the main session passes in a file of its own.
+The main session stops writing briefs by hand. It runs this script, which writes the brief file. The file has fixed parts in a fixed order. First come the preamble pointer, the task id, the session id and the agent type. Then `## The user's words` holds the session's words file, whole. Then `## What the user asked for` and `## The plan task` hold those two sections of the plan, copied from the plan at a commit the caller names. Between those, `## Where the work is` holds the job's mechanical facts, passed as fields the script checks before it writes: the worktree folder (must exist), the branch (must exist there), the commit to build on or review (must be a commit there), the scratch folder and the tests the agent may run. Without this part the launch sentence of W6 leaves a reviewer or executor no place to be told its folder and commit, and the only home left would be the heading that says "verify before acting". Last, `## Main session's reading: verify before acting` holds whatever the main session passes in a file of its own. The script writes one fixed sentence at the top of that part, before the main session's text: nothing under this heading is the user's words unless it is written in the marked form, and the user's words are the part headed `## The user's words`. So a sentence there that says the user said something is labelled, by the brief itself, as the main session's claim.
 
 A job with no plan, such as a scout or a small direct request, is built with no plan parts. Its brief holds the user's words and the main session's reading.
 
@@ -147,16 +211,23 @@ The script records each brief it builds by its fingerprint, in the session's sta
 6. A built brief changed by one character no longer matches any recorded fingerprint.
 7. A task of a plan that holds an `## Owner map` is built with no reading part, and a non-empty reading file is refused with a sentence. The user's rule for such briefs is "gives the user's requirement in the user's own words and names the engine values it points at. It never adds the main session's own sentence about how to apply them" (`docs/agents/agent-rules.md:25`), and the reading part would break it.
 8. A card-writer brief builds with only the batch under `## Where the work is`, is recorded, and passes W6. This fails if the builder demands a words file for it.
+9. Every built brief that has a reading part holds the fixed sentence as that part's first line, and the test reads the sentence from the script's own constant. A brief built from the real b1bd4715 planner brief's text, passed as the reading, holds "Time the setup step first" only under that sentence. This fails if the main session's text can sit in a brief with no label saying whose it is.
 
 ### W4: The hand-back lines
 
 **Repo:** hooks. **Owns:** `gates/handback_lines.py`, `gates/agent_stop.py`, `gates/tests/test_handback_lines.py`, `gates/tests/test_agent_stop.py`.
 
-`handback_lines.py` stays the one home of every line form (P11). It gains four things.
+`handback_lines.py` stays the one home of every line form (P11), the cited blocker's among them ("The cited blocker" under Global constraints). It gains seven things.
 
 A code reviewer owes ASKED lines when its range changes a gated code file. Each line holds the user's words as a marked quote, then either a citation with a quote and the word `delivered`, or the words `not delivered` and what is missing. A range that delivers nothing the user worded, such as a version bump, takes one `ASKED: none` line with a reason. The marked quote goes to W1's check and the citation to the existing citation test.
 
-A plan reviewer owes NARROWS lines when its range changes a plan. Each line names a place where the plan does less than the proposal it quotes, and carries a marked quote or `question N`. A plan that narrows nothing takes one `NARROWS: none` line saying what was read.
+A plan reviewer owes NARROWS lines when its range changes a plan. Each line names a place where the plan does less than the proposal it quotes. It carries one of two things: the user's words for that narrowing, as a marked quote, or a cited blocker. A numbered question is not one of them. The first version of this plan let `question N` pass here, and that is how a plan could narrow anything by asking about it. A plan that narrows nothing takes one `NARROWS: none` line saying what was read.
+
+A reader owes SAID lines for the text it read. The reader is a claim-checker for a brief, a question box or a chat message, and the plan's reviewer for a plan. Each line names the text by its fingerprint, or the plan by its path, and one place in it that credits the user with words or a wish outside the marked form. The line then holds the user's real words as a marked quote, which goes to W1's check, or the fixed words that say they are not the user's. A text with no such place takes one line saying so and what was read. A line of the not-the-user's kind makes the text not clean: a plan's stamp line is refused until the reviewer has fixed the place, and a brief, box or chat message is recorded as faulted.
+
+A claim-checker owes OPTION lines for a question box. There is one line for every option of every question, naming the box's fingerprint, the question and the option's label. It ends with the fixed words for "gives up nothing", or with the user's words the option gives up, as a marked quote that goes to W1's check. The check returns, for each fingerprint, which options have lines and which quotes they hold, so W2 can record them.
+
+A claim-checker owes one CHAT line for each chat message it read, naming the message's fingerprint and ending `clean` or `findings`, the way a BRIEF line does. W11 records the clean ones.
 
 A blind-list item can no longer be dismissed with a reason alone (P14). `not needed` must carry a citation with a quote, or a marked quote that passes W1's check.
 
@@ -170,25 +241,31 @@ Every `not delivered` line and every NARROWS line that names a place must reach 
 2. An ASKED line built from the 3719eddf card's words (P29) with `not delivered` passes the check, and `user_notice` returns that line, so the user's `systemMessage` holds it. The same holds for a NARROWS line that names a place. A notice holding only STOPPED lines and unsourced rules is unchanged. This fails if a scope finding is swallowed.
 3. `ASKED: none` with a reason passes for a range whose only change is a version bump. This is the row "A release whose only change is the version bump".
 4. `BLIND B1: not needed | <reason only>` refuses the stamp line. The same line with a citation and quote passes, and so does one with a real marked quote.
-5. A plan range with no NARROWS line refuses the stamp line. `NARROWS: none` with what was read passes. A NARROWS line citing `question 3` in a plan with no item 3 is refused.
+5. A plan range with no NARROWS line refuses the stamp line. `NARROWS: none` with what was read passes. A NARROWS line with a real marked quote passes. One with a cited blocker whose quote is on disk at the cited line passes. One that cites `question 3` is refused, whether or not the plan holds an item 3. One whose cited blocker lacks the `removed by` part, or whose quote is not at the cited line, is refused. The case this was built for: the first version of this plan, at Hydra commit daf453024, narrowed the quote check to marked quotes and cited `question 1`; a NARROWS line for that place with `question 1` is refused.
 6. A range of documents only, with no plan and no gated code, owes none of the new lines. An HTML page in the range changes nothing. This is the row "A reviewed HTML page, not a `.md` file".
 7. A BRIEF line whose fingerprint no builder recorded is refused. A `findings` line records nothing as clean.
 8. Lines are owed by what the range changed, never by who committed it. The same range committed under another author owes the same lines. This is the row "A plan a planner wrote and the main session committed under its own name".
+9. A plan range with no SAID line refuses the stamp line. A SAID line whose marked quote the user never typed refuses it, using the W1 fixture. A SAID line of the not-the-user's kind refuses it. The case this was built for: the b1bd4715 planner hand-back's sentence that the user said "Time the setup step first" (P30), put on a plan line; no SAID line for it can hold a real quote, so the plan cannot be stamped while the sentence stands.
+10. A claim-checker hand-back with OPTION lines for every option of a real box returns each option with its quote or its gives-up-nothing answer. A hand-back that skips one option returns that option as missing. An OPTION line whose marked quote the user never typed is refused.
+11. A CHAT line whose fingerprint no chat check recorded is refused. A `findings` line records nothing as clean.
+12. A reviewer's edit that only rewrites a path on a plan line owes no SAID line for the lines it did not change. This is the row "A reviewer's edit that only rewrites paths in rows someone else wrote".
 
 ### W5: The plan checks
 
-**Repo:** hooks. **Owns:** `gates/premise_evidence.py`, `gates/tests/test_premise_evidence.py`.
+**Repo:** hooks. **Owns:** `gates/premise_evidence.py`, `gates/tests/test_premise_evidence.py`. **Waits for:** W1 and W4.
 
 The plan check already judges the rows a reviewed range added or changed (P2, P20). It gains two things.
 
 Every marked quote on a plan line the range added or changed goes to W1's check. A refused quote refuses the stamp, in the same refusal that names failing rows today.
 
-A plan's exclusions sit in one table under a heading that is exactly `## Out of scope`, and the table has a "Chosen by" column. The proposal named three kinds of line that must quote the user: "out of scope", "deferred" and "approved as drawn". All three kinds are rows of this one table, the kind written in the Item cell. A hook cannot find such a line written elsewhere in prose, so the plan reviewer does, and it is a finding (W7 puts that in the page). Each row the range added or changed is judged by the test Promise rows already get: the user's words, or `question N` (P2). A table with no such column fails every judged row.
+A plan's exclusions sit in one table under a heading that is exactly `## Out of scope`, and the table has a "Chosen by" column. The proposal named three kinds of line that must quote the user: "out of scope", "deferred" and "approved as drawn". All three kinds are rows of this one table, the kind written in the Item cell. A hook cannot find such a line written elsewhere in prose, so the plan reviewer does, and it is a finding (W7 puts that in the page). Each row the range added or changed is judged. Its Chosen by cell passes with the user's words, through the test Promise rows already get (P2), or with a cited blocker, through the form's owner in `handback_lines.py` (W4). It never passes with `question N`: a numbered question passes a Promise row today (P48), and on an exclusion it would let a plan drop anything by asking about it. A table with no such column fails every judged row.
+
+A Promise row keeps `question N` for a real choice between options the user would want either way. The hook cannot tell from a Promise row whether it narrows the request, so that is the reviewer's NARROWS line (W4) and the page change in W7.
 
 **Acceptance criteria.**
 
 1. A plan line that marks the b1bd4715 offer as the user's words refuses the stamp. The user's real reply, marked, passes.
-2. An Out of scope row whose Chosen by cell is empty, a reading, or the plan's own text refuses the stamp. A row with a real marked quote passes. A row citing a question the plan holds passes.
+2. An Out of scope row whose Chosen by cell is empty, a reading, or the plan's own text refuses the stamp. A row with a real marked quote passes. A row with a cited blocker whose quote is on disk at the cited line passes. A row citing a question refuses the stamp, even when the plan holds that question. A cited blocker with no `removed by` part, or with a quote that is not at the cited line, refuses the stamp.
 3. A fixture plan with the 97245ab7 exclusion and no words of the user's for it (P31) is refused. This is the case the check was built for.
 4. A line the range did not add or change is not judged, whatever it holds. A reviewer's edit that only rewrites a path on a line with a real quote passes. This is the row "A reviewer's edit that only rewrites paths in rows someone else wrote".
 5. A plan with no Out of scope heading is not refused for lacking one.
@@ -200,7 +277,7 @@ A plan's exclusions sit in one table under a heading that is exactly `## Out of 
 
 This gate makes sure an agent starts only on a built brief that a claim-checker read and found clean.
 
-When a claim-checker hands back, `percall.py` runs W4's check on its BRIEF lines and records each clean fingerprint. The record is keyed by fingerprint alone, so a brief cleared in one session counts in another when its text is the same, character for character.
+When a claim-checker hands back, `percall.py` runs W4's check on its BRIEF and SAID lines and records each clean fingerprint. A brief is clean only when its BRIEF line ends `clean`, it has its SAID lines, and none of them says words are not the user's. The record is keyed by fingerprint alone, so a brief cleared in one session counts in another when its text is the same, character for character.
 
 When the main session launches an agent with the Agent tool, the prompt must be exactly the sentence the builder printed. The brief it names must be a built brief, must be cleared, and must pass W1's check on its marked quotes. Otherwise the launch is denied, and the denial says which of the three failed and what to do.
 
@@ -219,6 +296,7 @@ A claim-checker's own launch is never held, or nothing could start. Every other 
 7. A Workflow agent whose given text names one built, cleared brief passes its first call. One whose text names none, or two, has its calls refused and can still hand back. The fixture is a real Workflow agent transcript. The executor's first step reads where the script's task text sits in that transcript and reports it; this settles P34.
 8. With `brief_gate.py` removed in the same change as its call in `percall.py`, a session holding built but unlaunched briefs can launch. This is the row "The merge that removes the gate itself, while another session has work open under it".
 9. A claim-checker hand-back with a `findings` line records nothing, and the launch of that brief stays denied.
+10. A brief whose reading part holds the b1bd4715 sentence that the user said "Time the setup step first", unmarked, is not launched: a hand-back with a `clean` BRIEF line and no SAID line for the brief records nothing, and so does one whose SAID line says the words are not the user's. The same brief with the sentence removed, rebuilt and read again, launches. This fails if an unmarked false credit can ride a cleared brief.
 
 ### W7: The Hydra pages
 
@@ -228,10 +306,17 @@ Each page says what changed for its reader and points at the owner file. No page
 
 The preamble says a brief has built parts, which part is whose, and that anything under the main session's heading is a claim to verify. It also says the user's words are written only in the marked form. Step 9 of the code review page gains its mirror: list what the user's words asked for and show where each is delivered. The doc review page's "Plans" paragraph says every "out of scope", "deferred" or "approved as drawn" line sits in the Out of scope table, that one found anywhere else is a finding, and that a blind-list item is dismissed only with a quote or a code line. The premise map page gives the Out of scope table's shape and updates "The blind list".
 
+Two of these pages hold a root rule that made narrowing by question the normal route, and section C changes both.
+
+The doc review page tells a plan's reviewer that when a plan narrows, swaps or drops part of the proposal, "the fix is a question in the plan" (P49). The new text says the fix is to restore the scope. Where the reviewer finds the piece truly cannot be built, the fix is a cited blocker, and the finding goes to the user as what blocks it and what would remove it. A question that asks the user to accept less is never the fix. The same paragraph's second check, on a Chosen by cell that does not ask about its choice, says "fixed the same way", so it changes with it. The page also tells the reviewer to write the SAID and NARROWS lines, pointing at their owner.
+
+The premise map page lets a Chosen by cell hold `question N` with no limit on what the question may do (P48). The new text keeps `question N` for a real choice between options the user would want either way, and says it never passes a line that removes or narrows something the user asked for: an Out of scope row, a NARROWS line, or a Promise row that does less than the proposal. It names the cited blocker as the other thing an Out of scope cell may hold and points at the form's owner. It also says a plan's `## Questions` item that would narrow the request states the blocker and asks how to remove it, with the full scope as the default.
+
 **Acceptance criteria.**
 
 1. `hydra_pointers.exe --rev <branch> --since main` prints nothing for the branch.
 2. The reviewer opens each owner file a page names and confirms the page says nothing the owner does not.
+3. After the change, no sentence on `docs/agents/doc-review.md` or `docs/agents/premise-map.md` names a question as the fix for, or as what may pass, a narrowed, swapped, dropped or excluded part of what the user asked for. The reviewer reads both pages whole for this and quotes each sentence it checked against W4's and W5's code, because the hook refuses `question N` there and a page that still allows it would send a planner into a refusal.
 
 ### W8: The hooks pages
 
@@ -239,12 +324,18 @@ The preamble says a brief has built parts, which part is whose, and that anythin
 
 The README gains a paragraph for each new file. The posture page tells the main session to build briefs with the script, to send the claim-checker before a wave, and to rebuild and read the words file after a compaction. It drops the sentence that no hook reads a brief (P19).
 
-The claim-checker's page changes most. Today it says it never reads a plan (P22). Now it reads the plan task a brief names and the user's words, and reports what each brief adds, drops, narrows or states without a source. It does the same for a draft question box. It still fixes nothing.
+The claim-checker's page changes most. Today it says it never reads a plan (P22). Now it reads the plan task a brief names and the user's words, and reports what each brief adds, drops, narrows or states without a source. It does the same for a draft question box. It still fixes nothing. For a box it writes the OPTION lines: for each option, whether choosing it gives up anything the user asked for, and which of the user's words. For every text it reads it writes the SAID lines. It also reports each property a text states about a design or a check that names no source, such as "no judgement involved", as stated without a source.
+
+The planner's page holds the root rule section C names: a promise with no task is either given a task or moved "to an 'Out of scope' list for the user to approve" (P35). That sentence made dropping a promise one of two equal routes. The new text says a promise the planner cannot give a task first gets a search for a design that delivers it. If there truly is none, the planner reports a cited blocker: the line that blocks it, quoted, and what would remove it, with the full scope as the default. The planner never moves something the user asked for to Out of scope, and never asks the user to accept less. An Out of scope row is for something the user's own words left out.
+
+The posture page gains the third rule of section C for the main session's own proposals: a property the main session has not checked by reading, such as "no judgement involved" or "one script and one hook", is written as unchecked until it is read. A sentence on a page forces nothing by itself, so the hook behind it is W11: every chat message is read by a claim-checker, and its page above tells it to report such a property. The posture page also tells the main session to send a draft box through the draft command before asking, and what to do when the chat check wakes it.
 
 **Acceptance criteria.**
 
 1. Every file, function and constant the pages name exists on the join branch. The reviewer opens each one.
 2. The reviewer reads each changed agent page against the hook that enforces it and says where they differ.
+3. After the change, `agents/planner.md` holds no sentence that offers Out of scope, or a question to the user, as a home for a promise the planner could not give a task. The reviewer reads the page whole and quotes the sentence that replaced line 11's.
+4. The case the claim-checker's new duty was built for: the reviewer reads the changed claim-checker page against W2's and W4's code. It confirms that a checker following the page owes an OPTION line for each button of the W2 fixture box, and that W2 refuses that box without one.
 
 ### W9: The rescan
 
@@ -257,10 +348,94 @@ It repeats task T6 of the critical-agents plan with the same method, case defini
 1. The report meets the four acceptance criteria of that plan's T6.
 2. Every new case that passed through a brief, a plan review or a code review says which check it met and what the check did.
 3. The report does not call the change a success or a failure from the totals alone.
+4. The report counts, from the hooks' own records for the window, how many chat messages a claim-checker read, how many it faulted and how many the watch found unread, so the cost question 1 describes is a measured number.
+
+### W10: The chat check for marked quotes
+
+**Repo:** hooks. **Owns:** a new `gates/chat_check.py`, `gates/wake.py`, `gates/prompt.py`, `gates/settings.fragment.json`, `gates/tests/test_chat_check.py`, `gates/tests/test_wake.py`. **Waits for:** W1, LS1, LS2 and LS3.
+
+This task puts W1's check on what the main session types to the user. The main session's text is not a tool call, so no hook can refuse it the way the question gate refuses a box. What a hook can do was read, and is under "What the reading found": act when the turn ends, and perhaps act while the text is drawn.
+
+`chat_check.py` holds one function: given a piece of the main session's text, it returns the marked quotes W1's check refuses. Two passes call it.
+
+The end-of-turn pass runs in `wake.py`, the Stop hook the gates already have (P39). At the start of each watch it takes the turn's last message. LS1 says where that text is: in the Stop input's own field if the desktop app sends one, and otherwise in the transcript, which the watch reads again on each of its passes until the turn's last record is there, for at most `stall.STALL_SECONDS`, the wait the watch already has. When a marked quote is refused, the watch wakes the main session with the quote, the test's reason and the instruction to correct it in its next message. A Stop hook waking the session this way was seen in the desktop app (P40). The watch also writes the refusal to the session's state, and `prompt.py` shows it to the user as a notice on the user's next message, because that hook never refuses a prompt and says such things in a notice (P46). Each message is judged once.
+
+The display pass is built only if LS2 and LS3 pass. It registers `chat_check.py` on the MessageDisplay event (P44). For each batch of lines Claude Code is about to draw, it runs the same function. A line that holds a refused marked quote is drawn with the quote replaced by a fixed notice saying the user never typed those words (P45). The transcript keeps the original text, so the end-of-turn pass still wakes the main session to correct it. With this pass the user never reads the false quote as their own words. Without it, the user reads the message first and the correction after; "Blockers" below says so.
+
+**Acceptance criteria.**
+
+1. A turn whose last message holds the b1bd4715 offer marked as the user's words makes the watch wake the session, and the text names the quote. The user's real reply, marked, wakes nothing. The fixture's Stop input is the one LS1 captured, never a hand-built one.
+2. A message with no marked quote opens no transcript for the words test, and every existing test in `test_wake.py` still passes unchanged.
+3. A second watch for the same turn hands the same refusal over no second time. The refusal is in the notice `prompt.py` gives on the next prompt, once.
+4. If LS1 found the text only in the transcript: with a transcript that gains the turn's last record on the watch's second pass, the refusal still comes. With one that never gains it inside `stall.STALL_SECONDS`, the watch wakes the session once with a sentence saying the chat check could not read the turn, and never passes silently.
+5. A marked quote that names another session passes when that session's transcript holds it. This is the row "Work reviewed in another session, branch or worktree".
+6. With `chat_check.py` removed in the same change as its calls, the watch behaves as it does today. This is the row "The merge that removes the gate itself, while another session has work open under it".
+7. When `chat_check.py` raises, the watch's existing crash path reports it once, and the status relay still runs.
+8. Display pass, if built: a batch from LS2's captured input holding the refused quote returns replacement text that holds the notice and not the quote. A clean batch returns no replacement. A quote split across two batches is not replaced, and criterion 1 still catches it at the end of the turn.
+9. Display pass, if built: the main session times it once on the largest transcript on disk and reports the time beside the timeout the event is registered with. If it is slower, stop and report; do not merge. This settles P55.
+
+### W11: Every chat message is read by a claim-checker
+
+**Repo:** hooks. **Owns:** `gates/chat_check.py`, `gates/wake.py`, `gates/percall.py`, `gates/tests/test_chat_check.py`, `gates/tests/test_wake.py`, after W10 and W6 have finished with those files. **Waits for:** W4, W6, W10 and LS1.
+
+W10 catches a marked quote. It cannot catch a plain sentence that credits the user with something, a question typed in chat that asks the user to give something up, or a property stated with no source. This session held all three in chat: the main session asked in chat whether leaving its chat text to an optional claim-checker was acceptable, and its proposal said "no judgement involved". A hook cannot judge those, so a claim-checker reads every message, and a hook makes sure it did.
+
+The main session drafts its message to a file and runs one command of `chat_check.py`, which prints the draft's fingerprint. A claim-checker reads the draft against the user's words and hands back a CHAT line, the SAID lines, and for a message that asks the user to choose, OPTION lines for the choices it offers (W4). `percall.py` records a clean fingerprint when the checker hands back, keyed by fingerprint alone. Then the main session sends the message. A message read this way was checked before the user saw it.
+
+The end-of-turn pass of W10 gains one test: the turn's last message must have a clean fingerprint. If it has none, the watch wakes the main session with the fingerprint and the instruction to send the message to a claim-checker and post what it found. That follow-up would need its own check, and so on without end, so the command has a second form: given a checked fingerprint, it prints the exact text to post, made only of the checker's lines and one fixed sentence, and records that text's fingerprint as clean. A message that was faulted or never read is also in the notice `prompt.py` gives the user on their next message, so the user knows which message nobody checked.
+
+A turn that ends with no text owes nothing. Every other turn of the main session owes a read, with no exception by kind, because any rule that picked which messages matter would be a hook guessing at prose. This costs one claim-checker for each message the main session sends the user. Question 1 is about that cost.
+
+**Acceptance criteria.**
+
+1. The case this was built for: this session's real chat message that asked whether leaving chat text to an optional claim-checker was acceptable, as the turn's last message with no CHAT line, makes the watch wake the session. With a `findings` line it stays uncleared and the user's next prompt carries the notice. This fails if a chat question can ask the user to give something up unread.
+2. A message with a clean CHAT line and its SAID lines wakes nothing. The same message changed by one character wakes the session.
+3. A turn whose text equals the text the command printed for a checked fingerprint wakes nothing. A turn with no text wakes nothing.
+4. A message cleared in another session passes when the text is identical. This is the row "Work reviewed in another session, branch or worktree".
+5. The draft command gives the same fingerprint from a worktree folder. This is the row "A check run from a worktree, not the main checkout".
+6. With the test removed in the same change as its record, the watch behaves as W10 left it. This is the row "The merge that removes the gate itself, while another session has work open under it".
+7. A subagent's stop starts no chat check, as `wake.py` does nothing for one today (P39).
+8. A message that states "no judgement involved" with no source cannot be cleared by a checker that follows its page: the reviewer reads `agents/claim-checker.md` as W8 leaves it and confirms the page makes that a finding. This is the hook behind section C's third rule.
+
+## The live steps
+
+Each step is run once by the main session in the desktop app, on the user's go for that step. Each adds one capture hook to a temporary project settings file, the way the agent-supervisor plan's LS-P1 did (P40), and removes it as soon as the step ends. The cap for every step is one run, because every step needs a stop condition (`docs/agents/brief-preamble.md:83`). When the run's turn ends, the main session reports what the capture file holds, even if it is empty, and does not run the step again. Each step's result folder is under `C:\Users\Patrick\Downloads\Hydra\hydra-data\ch-mcp-runs\2026-12-13-chat-hooks\`, named for the step.
+
+### LS1: what the main session's Stop hook is handed
+
+The main session ends one turn with a known sentence. The capture hook writes its whole input, and whether the transcript it names already holds that sentence. It settles P43: whether the desktop app's Stop input holds the turn's last message, and whether the transcript does at that moment.
+
+Calls: `Write` of the temporary project settings with a Stop hook (seen: LS-P1 of the agent-supervisor plan), `capture script on Stop` (never tried), `Read` of the capture file (seen: LS-P1 of the agent-supervisor plan)
+
+### LS2: whether the display event runs here
+
+The same capture script is registered on MessageDisplay, and the main session writes one message of three lines. It settles P44: whether the installed Claude Code runs that event in the desktop app, and what text it hands over.
+
+Calls: `Write` of the temporary project settings (seen: LS1's passing run), `capture script on MessageDisplay` (never tried), `Read` of the capture file (seen: LS1's passing run)
+
+### LS3: whether replaced text is what the user sees
+
+The hook returns a fixed replacement for one known line, and the user says what the screen shows. It settles P45. It runs only if LS2 passed.
+
+Calls: `Write` of the temporary project settings (seen: LS1's passing run), `capture script on MessageDisplay` (seen: LS2's passing run), `replacement text returned by the hook` (never tried), `Read` of the capture file (seen: LS1's passing run)
+
+### LS4: whether a hook is handed the next-step box
+
+The capture script is registered on PreToolUse for every tool, and the main session ends one turn with a next-step box. It settles P53: whether the hook is handed that call, under which tool name, and with which fields.
+
+Calls: `Write` of the temporary project settings (seen: LS1's passing run), `capture script on PreToolUse` (never tried), `mcp__ccd_turn__wrap_up` (seen: record 1226 of this session's transcript), `Read` of the capture file (seen: LS1's passing run)
+
+## Blockers
+
+Nothing the user approved is out of this plan. Two pieces depend on something Claude Code may not do on this machine. Each is built in full if the live step passes, and each has a named fallback that still delivers the check.
+
+**Stopping a false quote before the user reads it, in chat.** What blocks it: the main session's chat text is not a tool call, and the only hook that runs before text is drawn is the MessageDisplay event, which no gate registers and which has never run here (P44, P45). What would remove it: LS2 and LS3 passing. If they pass, W10's display pass is built and the block is gone. If they fail, the main session reports the step's capture file as the fact that blocks it, and two things still hold: a message the main session sent through the claim-checker first was checked before the user saw it (W11), and a message it did not is corrected at the end of the turn and named to the user (W10, W11). What would then remove the block is a Claude Code version whose display event runs in the desktop app.
+
+**Gating the next-step box.** What blocks it: `C:\Users\Patrick\.claude\gates\percall.py:579` `QUESTION_TOOL = "AskUserQuestion"` is the only tool the question gate judges, and whether a hook is handed the next-step tool's calls at all is unchecked (P53). What would remove it: LS4 passing, after which W2 adds the tool. If LS4 fails, the main session reports the capture file. W11's draft then holds the box's text beside the message, so a claim-checker still reads it before it is sent, but no hook could refuse a box nobody read. What would then remove the block is asking every choice through the question box, which a hook does see (P10).
 
 ## Builds and tests, in one place
 
-No task asks for a Hydra build. The main session runs each hooks task's own test file on its branch, then the whole hook suite once on the join, because W6 changes `percall.py`, which every call runs through. W7 needs only the pointer check.
+No task asks for a Hydra build. The main session runs each hooks task's own test file on its branch, then the whole hook suite once on the join, because W2, W6 and W11 change `percall.py`, which every call runs through. Those three edit that file one after another, W2 first, then W6, then W11, each on the tip the one before left. W10 and W11 share `chat_check.py` and `wake.py` the same way. W7 needs only the pointer check.
 
 ## Out of scope
 
@@ -274,13 +449,17 @@ The user approved a proposal that put these five under "Later, or only if those 
 | A firmer cap on session length | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) |
 | A written hard stop for executors | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) |
 
-One more thing is outside what any hook here can see: what the main session types to the user in chat. No hook reads it (P21), and the proposal did not name it. The user has not chosen to leave it out, so question 2 asks.
+The first version of this plan ended this section by leaving the main session's chat text outside the plan and asking the user about it. That is withdrawn. Chat text is in the plan: W10 and W11.
 
 ## Questions
 
-1. **Marked quotes only.** The hook judges a quote written with its session id, in the form the rulings already use. It refuses a marked quote you never typed, in a question box, a plan or a brief. It cannot see a plain sentence that says you said something, with no session id. Those are left to the claim-checker before a wave and to the reviewer, who may notice and report them; no required line forces that, and a claim-checker's report goes to the main session, not to you. What you would see: an invented marked quote is refused on the spot and never reaches you; an unmarked one is caught only if a checker or reviewer notices it. The proposal said "no judgement involved", and this is less than that. Is that acceptable, or should the plan stop here?
+The first version's two questions are withdrawn. Each asked the user to accept less than the approved proposal: a quote check for marked quotes only, and chat text left to an optional check. Both are now built in full (W2 to W6 for unmarked credits, W10 and W11 for chat).
 
-2. **The main session's chat.** What the main session types to you in chat, such as a go question or a summary of what you said, is read by no hook (P21), and the proposal did not name it. You called the main session "a significant weak spot". As planned, the claim-checker already reads a go question when the main session sends it a draft (P22), but nothing makes the main session send one. What you would see: a chat sentence that misquotes you is caught only if the main session sends it to the checker first. Is that acceptable, or do you want a plan for chat text as well? No hook reads chat today, and whether the harness lets a hook see the main session's chat at all is unchecked; a plan for it would settle that first.
+One question is left, and it is a choice of cost, not of scope. The plan builds option A unless the user picks B.
+
+1. **How much of the main session's chat does a claim-checker read?** The code fact behind it: a hook cannot tell which chat messages matter without guessing at prose, so a rule can only be "every message" or "none".
+   - **A, every message (what the plan builds).** What you would see: each message the main session sends you has been read by a claim-checker first, so every reply costs one more agent run and arrives later by the time that run takes. A message nobody read is followed by a correction, and your next message shows a notice naming it. This gives up nothing you asked for.
+   - **B, marked quotes only.** W10 is built and W11 is not. What you would see: replies arrive as fast as today. A quote marked as yours that you never typed is still caught. A plain chat sentence that credits you with something, or a question typed in chat that asks you to give something up, is caught by nothing. This gives up part of "the main session is a significant weak spot" (session ba89accf-659e-45ca-8086-f323c2b2955b), which you asked the plan to address, and it leaves open the route this session's narrowing took in chat.
 
 (Which agents wait for the brief check is not a question. The approved proposal says "Before a wave of agents starts, one claim-checker reads all its briefs", with no exception by type, so every type but the claim-checker waits, card writers included; W3 gives a card writer its own built form. A brief the checker faults is not a question either. The proposal says "A hook makes sure it ran", so a rebuilt brief is a new brief and needs its own check. W6 says so.)
 
@@ -292,7 +471,19 @@ One more thing is outside what any hook here can see: what the main session type
 | A marked quote the user never typed refuses a plan's stamp | W5, criterion 1 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W5 | `test_premise_evidence.py`: the same fixture on a plan line |
 | A marked quote the user never typed stops an agent's launch | W6, criterion 2 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W6 | `test_brief_gate.py`: a cleared brief holding it is denied |
 | Every quote check reads the transcript, never the words file | W1, criterion 7 and "What the reading found" | "the user's words and the code are the sources of truth, not the plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W1 | `test_users_words.py`: with the words file edited to hold the offer, the offer is still refused |
-| Only marked quotes are judged by a hook | "What the reading found", third finding | question 1 | W1 | `test_users_words.py`, criterion 6: unmarked text yields no problem |
+| A plan line that credits the user with words outside the marked form cannot be stamped while it stands | W4, criterion 9 | "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_handback_lines.py`: the b1bd4715 sentence on a plan line; no SAID line, a false quote and a not-the-user's line each refuse the stamp |
+| A brief that credits the user with words outside the marked form is not launched | W6, criterion 10 | "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W6 | `test_brief_gate.py`: the brief with the b1bd4715 sentence is not launched with a `clean` line alone, nor with a not-the-user's SAID line |
+| The main session's part of a built brief opens with the sentence that says nothing under it is the user's words | W3, criterion 9 | chose "Yes, fold them in" to "Fold these root fixes into the plan revision?" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W3 | `test_brief_build.py`: the sentence, read from the script's constant, is the reading part's first line |
+| A question box or next-step box is refused until a claim-checker's report, tied to it by fingerprint, has a line for every option | W2, criteria 2 and 3 | chose "Yes, fold them in" to "Fold these root fixes into the plan revision?" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W2 | `test_question_gate.py`: this session's real box with no report is denied; a report missing one option is denied; one changed character is denied |
+| An option that gives something up shows the user, in its own text, which of the user's words it gives up | W2, criterion 2 | "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W2 | `test_question_gate.py`: the box is denied until the accepting button's text holds the quoted words |
+| A numbered question never passes a NARROWS line | W4, criterion 5 | "why is the planner trying to narrow the scope of what i asked for?" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_handback_lines.py`: the NARROWS line for this plan's first version, citing `question 1`, is refused |
+| A marked quote the user never typed, in the main session's chat, wakes the main session to correct it and is named to the user | W10, criteria 1 and 3 | "the main session is a significant weak spot" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W10 | `test_wake.py` and `test_chat_check.py`: the b1bd4715 offer in a turn's last message wakes the session; the notice is on the next prompt |
+| The chat check never passes silently when it could not read the turn | W10, criterion 4 | "the main session is a significant weak spot" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W10 | `test_wake.py`: a transcript that never gains the turn's last record wakes the session with the could-not-read sentence |
+| If the display event works here, a false marked quote is replaced on screen before the user reads it | W10, criterion 8 | "the main session is a significant weak spot" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W10 | `test_chat_check.py`: a captured batch holding the quote returns text with the notice and without the quote |
+| Every message the main session sends the user is read by a claim-checker, with no exception by kind of message | W11, criteria 1, 2 and 3 | "the main session is a significant weak spot" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W11 | `test_wake.py`: this session's real chat question with no CHAT line wakes the session; only a cleared text, the command's printed text or an empty turn wakes nothing |
+| The planner's page no longer offers Out of scope, or a question, as a home for a promise with no task | W8, criterion 3 | "why is the planner trying to narrow the scope of what i asked for?" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W8 | The reviewer reads `agents/planner.md` whole and quotes the replacing sentence |
+| The premise map page and the doc review page no longer let a question pass, or fix, a narrowing | W7, criterion 3 | "why is the planner trying to narrow the scope of what i asked for?" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W7 | The reviewer reads both pages whole against W4's and W5's code |
+| A property the main session states without having read it is a finding before the message is cleared | W11, criterion 8 | chose "Yes, fold them in" to "Fold these root fixes into the plan revision?" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W11 | The reviewer reads the claim-checker page as W8 leaves it; W11's test shows an uncleared message wakes the session |
 | A built brief's copied parts equal their sources character for character | W3, criterion 1 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W3 | `test_brief_build.py`: compare with the words file and `git show` |
 | The main session's additions sit only under their own heading | W3, criterion 2 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W3 | `test_brief_build.py`: the reading text appears in no other part |
 | A brief edited after it was built or checked is not launched | W6, criterion 1 | "the biggest weak spot is specifically the briefs that the main session gives to the agents it spawns" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W6 | `test_brief_gate.py`: one changed character denies the launch |
@@ -302,7 +493,7 @@ One more thing is outside what any hook here can see: what the main session type
 | The claim-checker flags scope narrowing, in briefs and in question boxes | W8, "The claim-checker's page" | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W8 | The reviewer reads the page against the hook, W8 criterion 2 |
 | Step 9 of the code review gains its mirror, and the plan review page says an exclusion needs the user's words | W7 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W7 | The reviewer reads each page against its owner, W7 criterion 2 |
 | A code reviewer shows where each thing the user asked for was delivered | W4, criterion 1 | "the reviewers should be aiming to find any holes, gaps, incorrect assumptions, or scope limitations i didn't ask for" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_handback_lines.py`: no ASKED line refuses the stamp |
-| Every exclusion in a plan carries the user's words or a numbered question | W5, criteria 2 and 3 | "the reviewers should be aiming to find any holes, gaps, incorrect assumptions, or scope limitations i didn't ask for" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W5 | `test_premise_evidence.py`: the 97245ab7 fixture is refused |
+| Every exclusion in a plan carries the user's words or a cited blocker, and never a numbered question | W5, criteria 2 and 3 | "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W5 | `test_premise_evidence.py`: the 97245ab7 fixture is refused, and a row citing a question the plan holds is refused |
 | A plan reviewer states each place the plan narrows the proposal | W4, criterion 5 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_handback_lines.py`: no NARROWS line refuses the stamp |
 | A blind-list item is never dismissed with a reason alone | W4, criterion 4 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_handback_lines.py`: reason-only `not needed` refuses the stamp |
 | A scope finding reaches the user's screen and the reviewer does not fix it | W4, criterion 2 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_agent_stop.py` and `test_handback_lines.py`: `user_notice` returns the `not delivered` line (P37) |
@@ -350,6 +541,24 @@ One more thing is outside what any hook here can see: what the main session type
 | P36: The hooks repo gates `gates/`, `agents/` and the session-card tools, so each hooks task needs one fresh reviewer. | code | `C:\Users\Patrick\.claude\gates\README.md:170` `So a change to any of them needs one fresh reviewer before it reaches` | checked 2026-12-13 |
 | P37: The user's screen gets only a notice's `STOPPED:` lines and the lines missing at the cap; `user_notice` owns that split. | code | `C:\Users\Patrick\.claude\gates\handback_lines.py:129-131` `The part of a notice text (RECORD_FIELD) that the user's screen gets: its STOPPED lines and the lines` | checked 2026-12-13 |
 | P38: The stamp and hand-back checks run at the `SubagentHandback` call, inside `percall.py`. | code | `C:\Users\Patrick\.claude\gates\percall.py:357` `if data.get("tool_name") != "SubagentHandback":` | checked 2026-12-13 |
+| P39: The gates already run one Stop hook, `wake.py`, after each turn of the main session, and it does nothing for a subagent's stop. | code | `C:\Users\Patrick\.claude\gates\README.md:41` `It is the one Stop hook, and it runs in the background after each of the main session's turns; a subagent's stop does nothing.` | checked 2026-12-13 |
+| P40: In the desktop app, a Stop hook in a temporary project settings file that exits 2 started a new turn of the main session holding the hook's text. | code | `C:\Users\Patrick\.claude\gates\tests\probe_results.md:244` `A new turn started by itself about 20 s later` | checked 2026-12-13 |
+| P41: Claude Code writes the transcript in batches, so a record can reach the file after a stop hook has read it. | code | `C:\Users\Patrick\.claude\gates\README.md:242` `Claude Code writes the transcript in batches` | checked 2026-12-13 |
+| P42: The desktop app sends no `last_assistant_message` to the hook that runs when an agent stops. | code | `C:\Users\Patrick\.claude\gates\README.md:242` `The desktop host sends no` | checked 2026-12-13 |
+| P43: The main session's Stop input in the desktop app holds the turn's last message, or the transcript it names does by then. Neither was seen. Claude Code's hooks page, read on the web on 2026-12-13, says the Stop input carries the field and that the transcript may lag; the probe notes were searched for a capture of the main session's Stop input and hold none with that field. | unchecked | `C:\Users\Patrick\.claude\gates\tests\probe_results.md` | LS1, blocks W10, W11 |
+| P44: The installed Claude Code runs a MessageDisplay hook in the desktop app and hands it the main session's text as it is drawn. Only the hooks page says so, read on the web on 2026-12-13; the gates' registrations were read whole and hold no such event. | unchecked | `C:\Users\Patrick\.claude\gates\settings.fragment.json` | LS2, blocks W10 |
+| P45: Text a MessageDisplay hook returns is drawn in place of the original in the desktop app, and the transcript keeps the original. Only the hooks page says so. | unchecked | `C:\Users\Patrick\.claude\gates\settings.fragment.json` | LS3, blocks W10 |
+| P46: The prompt hook never refuses a prompt and says a refusal in a notice to the user instead. | code | `C:\Users\Patrick\.claude\gates\README.md:43` `A prompt is never refused here, so a part's deny or ask is said in the` | checked 2026-12-13 |
+| P47: The question that asked the user to accept a marked-quotes-only check was sent through the next-step box, the tool `mcp__ccd_turn__wrap_up`, in record 1226 of this session's transcript. | code | `C:\Users\Patrick\.claude\projects\C--Users-Patrick-Downloads-Hydra-hydra-test\ba89accf-659e-45ca-8086-f323c2b2955b.jsonl:1226` `"ask":"Accept that the quote hook judges only quotes marked with a session id?"` | checked 2026-12-13, read with grep |
+| P48: The premise map page lets a Chosen by cell hold a numbered question, with no limit on what the question may do. | code | `docs/agents/premise-map.md:81` `where N is a numbered item under the plan's own heading that starts` | checked 2026-12-13 |
+| P49: The doc review page makes a question in the plan the fix for a plan that narrows, swaps or drops part of the proposal. | code | `docs/agents/doc-review.md:65` `and the fix is a question in the plan, never a sentence explaining the change` | checked 2026-12-13 |
+| P50: The question gate lets a box through when every question in it files a ruling. | code | `C:\Users\Patrick\.claude\gates\question_gate.py:77` `if closing is None or ruling_only(data.get("tool_input")):` | checked 2026-12-13 |
+| P51: The hand-back check confirms a line exists and its quote is real, not that the quote bears on the fact. | code | `C:\Users\Patrick\.claude\gates\README.md:71` `The check cannot tell whether a real quote bears on the fact, and the none forms carry nothing it can test` | checked 2026-12-13 |
+| P52: The question gate judges only the tool named `AskUserQuestion`. | code | `C:\Users\Patrick\.claude\gates\percall.py:579` `QUESTION_TOOL = "AskUserQuestion"` | checked 2026-12-13 |
+| P53: A PreToolUse hook is handed the main session's `mcp__ccd_turn__wrap_up` calls, with the recap, the question and the buttons. The gates folder was searched for that tool name and holds no mention and no record of it. | unchecked | `C:\Users\Patrick\.claude\gates\percall.py` | LS4, blocks W2 |
+| P54: This session's transcript holds the chat message in which the main session asked whether leaving its chat text to an optional claim-checker was acceptable. Only the main session's note of the user's words says so; the message was not opened. W11's executor cuts the fixture from it, and stops and reports if it is not there. | unchecked | `C:\Users\Patrick\.claude\projects\C--Users-Patrick-Downloads-Hydra-hydra-test\ba89accf-659e-45ca-8086-f323c2b2955b.jsonl` | W11 |
+| P55: The display pass on the largest live transcript finishes inside the timeout its event is registered with. Nothing was timed. | unchecked | `C:\Users\Patrick\.claude\gates\settings.fragment.json` | W10 |
+| P56: The watch already has a longest wait, `stall.STALL_SECONDS`, which W10 uses as its cap for reading the transcript. | code | `C:\Users\Patrick\.claude\gates\wake.py:63` `if waited >= stall.STALL_SECONDS:` | checked 2026-12-13 |
 
 ## Blind list
 
