@@ -597,10 +597,11 @@ TEST_CASE("build_preview_scene: each overlay activation carries its record's val
                 CHECK(pa.ms == doctest::Approx(a.timecode.ms()));
                 CHECK(pa.skipped_fill_ticks == a.skipped_fill_ticks);
                 CHECK(pa.sp_end_changes.size() == a.sp_end_steps.size());
-                if (pa.sp_end_changes.size() != a.sp_end_steps.size()) continue;
-                for (size_t k = 0; k < a.sp_end_steps.size(); ++k) {
-                    CHECK(pa.sp_end_changes[k].at_tick == a.sp_end_steps[k].tick);
-                    CHECK(pa.sp_end_changes[k].end_tick == a.sp_end_steps[k].end_tick);
+                if (pa.sp_end_changes.size() == a.sp_end_steps.size()) {
+                    for (size_t k = 0; k < a.sp_end_steps.size(); ++k) {
+                        CHECK(pa.sp_end_changes[k].at_tick == a.sp_end_steps[k].tick);
+                        CHECK(pa.sp_end_changes[k].end_tick == a.sp_end_steps[k].end_tick);
+                    }
                 }
                 // The engine stamps an end on every activation it produces,
                 // so a fresh record always has one.
@@ -1056,8 +1057,7 @@ TEST_CASE("preview scene: each activation's bar arrivals are the record's stored
             const PreviewScene scene = build_preview_scene(song, p, cfg.sp_cap, cfg.rules);
             const ActivationWalk acts = p->walk_activations();
             CHECK(scene.activations.size() == acts.size());
-            if (scene.activations.size() != acts.size()) continue;
-            for (size_t i = 0; i < acts.size(); ++i) {
+            for (size_t i = 0; i < acts.size() && scene.activations.size() == acts.size(); ++i) {
                 INFO(chart << " | path " << p->pathstring() << " | activation " << i);
                 CHECK(scene.activations[i].bank_rise_ticks == acts[i].bank_rise_ticks);
                 ++lists_checked;
