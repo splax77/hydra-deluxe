@@ -195,12 +195,14 @@ TEST_CASE("note value: one owner for base, cymbal and dynamic points") {
         const Song& song = corpus::song(r.chart, cfg.reading(), cfg.rules);
         const ChordScoreTable table =
             chord_score_table(song, cfg.rules.sqout_rule, ChordScoreDetail::WithNotes);
-        REQUIRE(table.rows.size() == song.sequence.size());
+        CHECK(table.rows.size() == song.sequence.size());
+        if (table.rows.size() != song.sequence.size()) continue;
         for (size_t i = 0; i < table.rows.size(); ++i) {
             const ChordScoreRow& row = table.rows[i];
             const std::vector<ChordNote> notes = song.sequence[i].chord.notes(true);
             CAPTURE(song.sequence[i].timecode.ticks());
-            REQUIRE(static_cast<size_t>(row.note_end - row.note_begin) == notes.size());
+            CHECK(static_cast<size_t>(row.note_end - row.note_begin) == notes.size());
+            if (static_cast<size_t>(row.note_end - row.note_begin) != notes.size()) continue;
             for (size_t k = 0; k < notes.size(); ++k) {
                 CAPTURE(k);
                 const CategoryScores& n = table.notes[row.note_begin + k];
@@ -236,7 +238,8 @@ TEST_CASE("category_scores: the squeeze-out cut is basescore at each note's mult
                 CAPTURE(core::sqout_rule_name(rule));
                 std::vector<CategoryScores> per_note;
                 const CategoryScores cs = category_scores(c, ms.combo(), &per_note, rule);
-                REQUIRE(per_note.size() == notes.size());
+                CHECK(per_note.size() == notes.size());
+                if (per_note.size() != notes.size()) continue;
                 int total = 0;
                 for (size_t k = 0; k < notes.size(); ++k) {
                     CAPTURE(k);
@@ -306,7 +309,7 @@ TEST_CASE("squeeze symbols and names: one per kind, and each name reads back as 
         std::string syms;
         for (const SPSqueeze& sq : a.sqinouts) syms += sq.symbol();
         const std::string n = a.notationstr();
-        REQUIRE(n.size() > syms.size());
+        CHECK(n.size() > syms.size());
         CHECK(ends_with(n, syms));
         CHECK(ends_with(n.substr(0, n.size() - syms.size()), std::to_string(a.skips())));
     }
@@ -558,7 +561,7 @@ TEST_CASE("past_difficult_floor: kDifficultMs itself is not past it") {
         // The offset whose difficulty is the floor, and the one just past it.
         const SPSqueeze on{kind, is_sqin ? kDifficultMs : -kDifficultMs};
         const SPSqueeze past{kind, is_sqin ? above : -above};
-        REQUIRE(on.difficulty() == kDifficultMs);
+        CHECK(on.difficulty() == kDifficultMs);
         CHECK_FALSE(on.is_difficult());
         CHECK(past.is_difficult());
     }
@@ -579,7 +582,8 @@ TEST_CASE("HydraRecord::is_optimal: every corpus path tied at the top score") {
     for (const CorpusRecord& r : default_records()) {
         CAPTURE(r.chart);
         const std::optional<int64_t> top = top_total(*r.rec);
-        REQUIRE(top.has_value());
+        CHECK(top.has_value());
+        if (!top.has_value()) continue;
         const Path& best = r.rec->paths.at(0);
         for (const Path* p : r.rec->all_paths()) {
             CAPTURE(p->pathstring());
@@ -784,7 +788,8 @@ TEST_CASE("Activation::badge_timings: every corpus activation's timings in notat
         CAPTURE(a.timecode.ticks());
         const std::vector<ActivationTiming> t = a.badge_timings();
         const size_t fill = a.is_e_critical() ? 1 : 0;
-        REQUIRE(t.size() == fill + a.sqinouts.size());
+        CHECK(t.size() == fill + a.sqinouts.size());
+        if (t.size() != fill + a.sqinouts.size()) continue;
         if (fill) {
             ++with_fill;
             CHECK(t[0].part == P::EarlyFill);
@@ -869,7 +874,8 @@ TEST_CASE("Activation: each end's anchor and each squeeze's end, from the corpus
         CAPTURE(ca.chart);
         CAPTURE(a.timecode.ticks());
         const std::vector<SpEndStep>& steps = a.sp_end_steps;
-        REQUIRE_FALSE(steps.empty());
+        CHECK_FALSE(steps.empty());
+        if (steps.empty()) continue;
 
         // Each step's anchor, walked forward: the latest clamp so far.
         std::vector<int64_t> anchor(steps.size());
@@ -900,7 +906,8 @@ TEST_CASE("Activation: each end's anchor and each squeeze's end, from the corpus
                 continue;
             }
             ++sqins;
-            REQUIRE(rank < sqin_steps.size());
+            CHECK(rank < sqin_steps.size());
+            if (rank >= sqin_steps.size()) continue;
             const size_t s = sqin_steps[rank++];
             CHECK(a.squeeze_end_tick(k) == std::optional<int64_t>(steps[s - 1].end_tick));
             CHECK(a.squeeze_anchor_tick(k) == std::optional<int64_t>(anchor[s - 1]));
@@ -941,7 +948,7 @@ TEST_CASE("Activation notationstr: E prefix, skips, symbols") {
                 for (const SPSqueeze& sq : a.sqinouts) tail += sq.symbol();
                 const std::string n = a.notationstr();
                 CAPTURE(n);
-                REQUIRE(ends_with(n, tail));
+                CHECK(ends_with(n, tail));
                 const std::string prefix = n.substr(0, n.size() - tail.size());
                 if (a.is_e_critical()) {
                     ++critical;
@@ -1009,7 +1016,8 @@ TEST_CASE("Path pathstring and pathstring_verbose: every corpus path's sections"
         const std::vector<std::string> sections =
             split_on(p.pathstring_verbose(mults), kPathSectionSeparator);
         CAPTURE(p.pathstring_verbose(mults));
-        REQUIRE(sections.size() == 3);
+        CHECK(sections.size() == 3);
+        if (sections.size() != 3) continue;
         if (mults.empty()) {
             ++without_mult;
             CHECK(sections[0] == empty_sections[0]);
@@ -1042,7 +1050,8 @@ TEST_CASE("Path::walk_activations: own activations then the variant tail, in pla
         if (own > 0 && tail > 0) ++both_sides;
 
         const ActivationWalk walk = p.walk_activations();
-        REQUIRE(walk.size() == own + tail);
+        CHECK(walk.size() == own + tail);
+        if (walk.size() != own + tail) continue;
         CHECK(walk.empty() == (own + tail == 0));
         CHECK(p.has_activations() == !walk.empty());
         // In place: each element is the very object in the path, not a copy.
@@ -1061,7 +1070,8 @@ TEST_CASE("Path::walk_activations: own activations then the variant tail, in pla
 
         // The same sequence the copying all_activations() hands out.
         const std::vector<Activation> copied = p.all_activations();
-        REQUIRE(copied.size() == walk.size());
+        CHECK(copied.size() == walk.size());
+        if (copied.size() != walk.size()) continue;
         for (size_t i = 0; i < copied.size(); ++i) {
             CHECK(copied[i].timecode.ticks() == walk[i].timecode.ticks());
             CHECK(copied[i].skipped_fill_ticks == walk[i].skipped_fill_ticks);
@@ -1137,8 +1147,8 @@ TEST_CASE("Chord rowstr / notationstr / disco flip") {
         const std::string row = c.rowstr(pro);
         const size_t red_at = row.find(ChordNote{NoteColor::Red}.str(pro));
         const size_t green_at = row.find(ChordNote{NoteColor::Green}.str(pro));
-        REQUIRE(red_at != std::string::npos);
-        REQUIRE(green_at != std::string::npos);
+        CHECK(red_at != std::string::npos);
+        CHECK(green_at != std::string::npos);
         CHECK(red_at < green_at);
     }
     CHECK(c.rowstr(true) != c.rowstr(false));
@@ -1252,7 +1262,7 @@ TEST_CASE("ChordNote::str shows the kick's dynamic and its 2x flag") {
                 CHECK(shown == name);
                 continue;
             }
-            REQUIRE_FALSE(word.empty());
+            CHECK_FALSE(word.empty());
             CHECK(starts_with(shown, name));
             CHECK(shown.size() > name.size() + word.size());
             CHECK(shown.find(word, name.size()) != std::string::npos);
@@ -1573,9 +1583,11 @@ TEST_CASE("no_notes_part reads the missing part back out of no_notes_message's s
             const std::string msg = no_notes_message(d, pro);
             CAPTURE(msg);
             const std::optional<std::string> part = no_notes_part(msg);
-            REQUIRE(part.has_value());
+            CHECK(part.has_value());
+            if (!part.has_value()) continue;
             const size_t at = msg.find(*part);
-            REQUIRE(at != std::string::npos);
+            CHECK(at != std::string::npos);
+            if (at == std::string::npos) continue;
             CHECK(part->find(difficulty_name(d)) != std::string::npos);
             CHECK(parts.insert(*part).second);
             // The same sentence with nothing between its two ends.
@@ -1902,7 +1914,8 @@ TEST_CASE("Bank arrivals and window_end_tick: a squeezed-out chord ends the wind
             if (i < acts.size()) {
                 const Activation& a = acts[i];
                 const std::optional<int64_t> end = a.deact_tick();
-                REQUIRE(end.has_value());
+                CHECK(end.has_value());
+                if (!end.has_value()) continue;
                 if (a.sqout_tick && !core::after_sp_end(*a.sqout_tick, *end)) {
                     ++squeezed_out;
                     CHECK(a.window_end_tick() == a.sqout_tick);
@@ -1914,7 +1927,8 @@ TEST_CASE("Bank arrivals and window_end_tick: a squeezed-out chord ends the wind
             const std::vector<int64_t>& stored =
                 i == acts.size() ? p.trailing_bank_ticks : acts[i].bank_rise_ticks;
             const std::vector<int64_t> arrivals = p.bank_arrivals(i);
-            REQUIRE(arrivals.size() == stored.size());
+            CHECK(arrivals.size() == stored.size());
+            if (arrivals.size() != stored.size()) continue;
             if (stored.empty()) continue;
             for (size_t j = 1; j < stored.size(); ++j) CHECK(arrivals[j] == stored[j]);
             if (i > 0 && acts[i - 1].sqout_tick) {
@@ -1960,8 +1974,10 @@ TEST_CASE("Activation::meter_bars_at: the level the record gives inside each win
             CAPTURE(act);
             const std::optional<int64_t> deact = a.deact_tick();
             const std::optional<int64_t> end = a.window_end_tick();
-            REQUIRE(deact.has_value());
-            REQUIRE(end.has_value());
+            CHECK(deact.has_value());
+            if (!deact.has_value()) continue;
+            CHECK(end.has_value());
+            if (!end.has_value()) continue;
             ++windows;
             CHECK(*a.meter_bars_at(act, timing) <= a.sp_meter() + 1e-9);
             for (size_t k = 1; k < a.sp_end_steps.size(); ++k) {
@@ -2023,7 +2039,8 @@ TEST_CASE("BackendSqueeze::offset: the stored offset, or a loud failure") {
         ++sqouts;
         if (!first) first = &a;
         const BackendSqueeze* row = a.sqout_row();
-        REQUIRE(row != nullptr);
+        CHECK(row != nullptr);
+        if (row == nullptr) continue;
         int found = 0;
         for (const SPSqueeze& sq : a.sqinouts) {
             if (sq.kind != SqueezeKind::SqOut) continue;
@@ -2102,7 +2119,8 @@ TEST_CASE("dynamic_label: the display word for each dynamic") {
         const std::string word = dynamic_str(dyn);
         CAPTURE(word);
         CAPTURE(label);
-        REQUIRE_FALSE(label.empty());
+        CHECK_FALSE(label.empty());
+        if (label.empty()) continue;
         CHECK(to_lower_ascii(label) == word);
         CHECK(label.substr(1) == word.substr(1));
         CHECK(label[0] != lower_ascii(label[0]));
@@ -2120,10 +2138,10 @@ TEST_CASE("squeeze_kind_from_name: type_name's two words and nothing else") {
     for (SqueezeKind kind : {SqueezeKind::SqIn, SqueezeKind::SqOut}) {
         const std::string name = SPSqueeze{kind, 0.0}.type_name();
         CAPTURE(name);
-        REQUIRE(name.size() > 1);
+        CHECK(name.size() > 1);
         CHECK(squeeze_kind_from_name(name) == std::optional<SqueezeKind>(kind));
         const std::string lower = to_lower_ascii(name);
-        REQUIRE(lower != name);
+        CHECK(lower != name);
         CHECK_FALSE(squeeze_kind_from_name(lower).has_value());
         CHECK_FALSE(squeeze_kind_from_name(name.substr(0, name.size() - 1)).has_value());
         CHECK_FALSE(squeeze_kind_from_name(name + name).has_value());
