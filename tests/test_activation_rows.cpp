@@ -2470,6 +2470,7 @@ TEST_CASE("dynamic hit window: the checks never move a squeeze row's figure, at 
         const std::string chart = corpus::chart_named(name);
         CAPTURE(name);
         CHECK_FALSE(chart.empty());
+        if (chart.empty()) continue;
         charts.push_back(chart);
     }
     charts.push_back(corpus::root() + "/test_fast_tempo/late_sqin_twice.chart");
