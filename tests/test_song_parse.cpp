@@ -194,6 +194,7 @@ TEST_CASE("song parse holds its invariants at Hard too") {
     // note-on at a Hard pitch in the .mid's drum track.
     for (const std::string& path : corpus_sweep()) {
         const Song& song = corpus::song(path, ChartReading{Difficulty::Hard});
+        check_invariants(song, path + " [Hard]");
         const ChartFormat format = chart_format_of(path);
         CHECK_MESSAGE((format == ChartFormat::Mid || format == ChartFormat::Chart),
                       path << ": a corpus chart in a format this test cannot read by itself");
@@ -206,7 +207,6 @@ TEST_CASE("song parse holds its invariants at Hard too") {
                       path << ": the file " << (file_has_hard ? "has" : "has no")
                            << " Hard notes, but the parsed song "
                            << (song.is_empty() ? "is empty" : "has notes"));
-        check_invariants(song, path + " [Hard]");
     }
 }
 

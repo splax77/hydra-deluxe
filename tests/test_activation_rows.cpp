@@ -2591,7 +2591,6 @@ TEST_CASE("build_activations: a scale line names a side exactly when the owner s
         CAPTURE(av.sqin_scale_warning);
         // A fresh record always stores its scales (D4).
         CHECK(stored_transfer_scales(act).has_value());
-        if (!stored_transfer_scales(act).has_value()) return;
         SidesRead post;
         SidesRead sqins;
         const auto mark = [](SidesRead& read, const std::optional<PricedScale>& priced) {

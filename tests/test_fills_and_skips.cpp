@@ -151,9 +151,11 @@ TEST_CASE("Skipped fills: under the 1.1 rule a fill exactly at the reach edge is
         EngineOptions opts;
         opts.target_act_ticks = std::vector<int64_t>{kEfFillC};
         const std::vector<Path> paths = run_search(graph, opts);
-        REQUIRE(!paths.empty());
-        REQUIRE(paths.front().activations.size() == 1);
-        REQUIRE(paths.front().activations.front().timecode.ticks() == kEfFillC);
+        CHECK(!paths.empty());
+        if (paths.empty()) return std::vector<int64_t>{};
+        CHECK(paths.front().activations.size() == 1);
+        if (paths.front().activations.size() != 1) return std::vector<int64_t>{};
+        CHECK(paths.front().activations.front().timecode.ticks() == kEfFillC);
         return paths.front().activations.front().skipped_fill_ticks;
     };
     const double deadline = fill_a_deadline_ms();
