@@ -70,7 +70,7 @@ TEST_CASE("pb files: a saved path file opens back as the same path, as the playe
     // A path that is not one of Hydra's.
     const hydra::pathbuilder::ClickResult one = one_window_path(c);
     const Path& mine = *one.path;
-    for (const Path& p : c.record.paths) REQUIRE(path_identity(p) != path_identity(mine));
+    for (const Path& p : c.record.paths) CHECK(path_identity(p) != path_identity(mine));
     const std::string file = testtemp::temp_dir("pb_files_save") + "\\path.json";
     hydra::pathbuilder::save_path_file(file, mine, c.song);
 
@@ -207,15 +207,17 @@ TEST_CASE("pb files: a copied path pastes back as the same path, long or short")
     for (const Path& p : c.record.paths) {
         CAPTURE(p.pathstring());
         // The long text Copy writes.
-        REQUIRE_FALSE(
+        CHECK_FALSE(
             hydra::pathbuilder::paste_path(h, c, hydra::pathbuilder::copy_text(c.record, p))
                 .has_value());
-        REQUIRE(h.current().path.has_value());
+        CHECK(h.current().path.has_value());
+        if (!h.current().path.has_value()) continue;
         check_same_path(*h.current().path, p);
         // The short text Path::pathstring writes gives the same path.
-        REQUIRE(h.undo());
-        REQUIRE_FALSE(hydra::pathbuilder::paste_path(h, c, p.pathstring()).has_value());
-        REQUIRE(h.current().path.has_value());
+        CHECK(h.undo());
+        CHECK_FALSE(hydra::pathbuilder::paste_path(h, c, p.pathstring()).has_value());
+        CHECK(h.current().path.has_value());
+        if (!h.current().path.has_value()) continue;
         check_same_path(*h.current().path, p);
     }
 }

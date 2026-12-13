@@ -133,7 +133,8 @@ DecodedAudio old_decode_ogg_opus(const uint8_t* data, std::size_t size) {
             } else if (packet_index > 1) {
                 int n = opus_decode_float(dec, op.packet, static_cast<opus_int32>(op.bytes),
                                           pcm.data(), kMaxFrame, 0);
-                REQUIRE(n >= 0);
+                CHECK(n >= 0);
+                if (n < 0) continue;
                 int start = 0;
                 if (skip_remaining > 0) {
                     int drop = static_cast<int>(std::min<long>(skip_remaining, n));
@@ -312,7 +313,7 @@ std::vector<PacketSpan> opus_mid_page_packets(const std::vector<uint8_t>& b) {
     int64_t g = 0;  // link samples before packet i
     for (std::size_t i = 2; i < pk.size(); ++i) {
         const int64_t n = opus_samples(pk[i].bytes);
-        REQUIRE(n > 0);
+        CHECK(n > 0);
         if (pk[i].page == pk[i - 1].page && g >= preskip) {
             PacketSpan s;
             s.start = g - preskip;
@@ -564,7 +565,7 @@ int64_t mp3_frame_count(const std::vector<uint8_t>& b) {
     std::size_t pos = 0;
     while (pos < b.size()) {
         REQUIRE(pos + 4 <= b.size());
-        REQUIRE(b[pos] == 0xFF);
+        CHECK(b[pos] == 0xFF);
         const std::size_t size = mp3_l3_frame_size(&b[pos]);
         REQUIRE(size > 0);
         pos += size;
