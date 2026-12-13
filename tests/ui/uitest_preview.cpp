@@ -1485,10 +1485,10 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_preview(ctx)) return;  // chart 0 of testdata/input, at the default speed
     auto& pc = *h.app->preview;
-    IM_CHECK(wait_until(ctx, [&] { return !pc.busy(); }, 120));
-    IM_CHECK_EQ(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
-    IM_CHECK_GT(pc.playback_end_ms(), kParkMs);
-    IM_CHECK(pc.scene().timing.has_value());
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
+    IM_CHECK_EQ_NO_RET(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
+    IM_CHECK_GT_NO_RET(pc.playback_end_ms(), kParkMs);
+    IM_CHECK_NO_RET(pc.scene().timing.has_value());
     if (ctx->IsError()) return;
 
     // Commits `percent` and waits until the reload at it has landed: the
@@ -1500,14 +1500,15 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
         h.app->settings.speed_percent = percent;
         h.app->commit_settings();
         ctx->Yield(2);
-        IM_CHECK(!pc.loading());
-        IM_CHECK(wait_until(ctx, [&] {
+        IM_CHECK_NO_RET(!pc.loading());
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(wait_until(ctx, [&] {
             return !pc.busy() && pc.scene().timing &&
                    pc.scene().timing->speed_ratio() != from;
         }, 120));
-        IM_CHECK_STR_EQ(pc.error().c_str(), "");
-        IM_CHECK_EQ(pc.full_load_count(), loads);
-        IM_CHECK_EQ(pc.has_audio(), had_audio);
+        IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
+        IM_CHECK_EQ_NO_RET(pc.full_load_count(), loads);
+        IM_CHECK_EQ_NO_RET(pc.has_audio(), had_audio);
     };
 
     // Paused at kParkMs, then twice as fast.
@@ -1519,27 +1520,30 @@ void test_preview_speed_keeps_place(ImGuiTestContext* ctx) {
     const double fast_ratio = pc.scene().timing->speed_ratio();
     const double fast_ms = hydra::app::chart_ms_of_audio_ms(place, pc.audio_offset_ms(), fast_ratio);
     // The clock time moved with the speed: it is not the old clock time.
-    IM_CHECK_LT(fast_ms, kParkMs);
+    IM_CHECK_LT_NO_RET(fast_ms, kParkMs);
     // A paused clock does not move, so the kept spot is checked as
     // preview-mode-reload checks its spot.
-    IM_CHECK(!pc.playing());
-    IM_CHECK_LT(std::abs(pc.position_ms() - fast_ms), 1.0);
-    IM_CHECK_LT(std::abs(pc.file_position_ms() - place), 1.0);
+    IM_CHECK_NO_RET(!pc.playing());
+    IM_CHECK_LT_NO_RET(std::abs(pc.position_ms() - fast_ms), 1.0);
+    IM_CHECK_LT_NO_RET(std::abs(pc.file_position_ms() - place), 1.0);
 
     // Playing, then back to normal speed, as the other tests expect: it plays
     // on, and the clock runs only forward from the place it left.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
-    IM_CHECK(pc.playing());
+    IM_CHECK_NO_RET(pc.playing());
     const double left = pc.file_position_ms();
+    if (ctx->IsError()) return;
     change_speed(hydra::kNormalSpeedPercent, fast_ratio);
     if (ctx->IsError()) return;
     const double normal_ms = hydra::app::chart_ms_of_audio_ms(
         left, pc.audio_offset_ms(), pc.scene().timing->speed_ratio());
-    IM_CHECK(pc.playing());
-    IM_CHECK_GE(pc.position_ms(), normal_ms);
+    IM_CHECK_NO_RET(pc.playing());
+    IM_CHECK_GE_NO_RET(pc.position_ms(), normal_ms);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Pause");
-    IM_CHECK(!pc.playing());
-    IM_CHECK_EQ(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
+    IM_CHECK_NO_RET(!pc.playing());
+    IM_CHECK_EQ_NO_RET(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
 }
 
 // A scratch copy of one corpus chart folder, scanned as the library's one song, with the test sine as its song.ogg (the way the unit
@@ -1613,34 +1617,37 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
         });
 
     ctx->ItemClick("##DetailsTabs/Preview");
-    IM_CHECK(wait_until(ctx, [&] { return pc.active() && !pc.busy(); }, 120));
-    IM_CHECK_STR_EQ(pc.error().c_str(), "");
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.active() && !pc.busy(); }, 120));
+    IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
     // The copied song.ogg is the Preview's audio, opened once by the first load.
-    IM_CHECK(pc.has_audio());
-    IM_CHECK_EQ(devices->built, 1);
-    IM_CHECK(pc.has_audio_device());
-    IM_CHECK(!pc.has_audio_warning());
+    IM_CHECK_NO_RET(pc.has_audio());
+    IM_CHECK_EQ_NO_RET(devices->built, 1);
+    IM_CHECK_NO_RET(pc.has_audio_device());
+    IM_CHECK_NO_RET(!pc.has_audio_warning());
 
     // The panel's muted line, read by name from preview_panel.h: the same
     // constant draw_preview_panel draws when has_audio_warning() is true.
     const std::string muted_line = hydra::ui::kAudioMutedLine;
 
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
-    IM_CHECK(pc.playing());
-    IM_CHECK(devices->newest->running());
+    IM_CHECK_NO_RET(pc.playing());
+    IM_CHECK_NO_RET(devices->newest->running());
 
     // The device stops by itself while the song plays. The next frame's poll
     // sees it and opens a fresh device; the frame after shows the result.
     devices->newest->stop_for_test();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_EQ(devices->built, 2);
-    IM_CHECK(pc.has_audio_device());
+    IM_CHECK_EQ_NO_RET(devices->built, 2);
+    IM_CHECK_NO_RET(pc.has_audio_device());
     if (!pc.has_audio_device()) return;
-    IM_CHECK(devices->newest->running());
-    IM_CHECK(!pc.has_audio_warning());
-    IM_CHECK(!on_screen(h, muted_line));
-    IM_CHECK(pc.playing());
-    IM_CHECK(ctx->ItemExists("**/Pause"));
+    IM_CHECK_NO_RET(devices->newest->running());
+    IM_CHECK_NO_RET(!pc.has_audio_warning());
+    IM_CHECK_NO_RET(!on_screen(h, muted_line));
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Pause"));
 
     // Now the fresh device will not start. The stop comes again, the reopen's
     // start() throws, and the muted line shows over the highway, which still
@@ -1652,36 +1659,42 @@ void test_preview_audio_loss(ImGuiTestContext* ctx) {
         ~StartFailsRestore() { hydra::audio::set_start_fails(old); }
     } restore{hydra::audio::set_start_fails(true)};
     devices->newest->stop_for_test();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_GE(devices->built, 3);
-    IM_CHECK(!pc.has_audio_device());
-    IM_CHECK(pc.has_audio_warning());
-    IM_CHECK(on_screen(h, muted_line));
-    IM_CHECK(ctx->ItemExists("**/##highway_image"));
-    IM_CHECK(pc.playing());
+    IM_CHECK_GE_NO_RET(devices->built, 3);
+    IM_CHECK_NO_RET(!pc.has_audio_device());
+    IM_CHECK_NO_RET(pc.has_audio_warning());
+    IM_CHECK_NO_RET(on_screen(h, muted_line));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/##highway_image"));
+    IM_CHECK_NO_RET(pc.playing());
 
     // The next frames keep trying while start() keeps failing, and the line
     // stays.
     const int built_while_failing = devices->built;
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_GT(devices->built, built_while_failing);
-    IM_CHECK(!pc.has_audio_device());
-    IM_CHECK(on_screen(h, muted_line));
+    IM_CHECK_GT_NO_RET(devices->built, built_while_failing);
+    IM_CHECK_NO_RET(!pc.has_audio_device());
+    IM_CHECK_NO_RET(on_screen(h, muted_line));
 
     // The device starts again, as when the Windows audio service is back: the
     // next try holds a running device, the line leaves the screen, and the
     // song still plays.
     hydra::audio::set_start_fails(false);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(pc.has_audio_device());
+    IM_CHECK_NO_RET(pc.has_audio_device());
     if (!pc.has_audio_device()) return;
-    IM_CHECK(devices->newest->running());
-    IM_CHECK(!pc.has_audio_warning());
-    IM_CHECK(!on_screen(h, muted_line));
-    IM_CHECK(pc.playing());
-    IM_CHECK(ctx->ItemExists("**/Pause"));
+    IM_CHECK_NO_RET(devices->newest->running());
+    IM_CHECK_NO_RET(!pc.has_audio_warning());
+    IM_CHECK_NO_RET(!on_screen(h, muted_line));
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Pause"));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Pause");
-    IM_CHECK(!pc.playing());
+    IM_CHECK_NO_RET(!pc.playing());
 }
 
 // The devices the headless-mute test's factory built, and how many times any
@@ -1711,11 +1724,12 @@ void test_preview_headless_mute(ImGuiTestContext* ctx) {
     // free to open.
     const bool muted = hydra::audio::set_headless(true);
     hydra::audio::set_headless(muted);
-    IM_CHECK_EQ(muted, !h.attached);
+    IM_CHECK_EQ_NO_RET(muted, !h.attached);
     // The rest needs a muted run: in the real window a device really plays.
     if (h.attached) return;
 
     // The test sine is the song's audio, so the Preview has audio.
+    if (ctx->IsError()) return;
     hydra::ui::PreviewController* made = open_sine_chart_details(ctx, "headless_mute", "", {});
     if (made == nullptr) return;
     hydra::ui::PreviewController& pc = *made;
@@ -1738,30 +1752,33 @@ void test_preview_headless_mute(ImGuiTestContext* ctx) {
         });
 
     ctx->ItemClick("##DetailsTabs/Preview");
-    IM_CHECK(wait_until(ctx, [&] { return pc.active() && !pc.busy(); }, 120));
-    IM_CHECK_STR_EQ(pc.error().c_str(), "");
-    IM_CHECK(pc.has_audio());
-    IM_CHECK_EQ(seen->built, 1);
-    IM_CHECK(pc.has_audio_device());
-    IM_CHECK(!pc.has_audio_warning());
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.active() && !pc.busy(); }, 120));
+    IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
+    IM_CHECK_NO_RET(pc.has_audio());
+    IM_CHECK_EQ_NO_RET(seen->built, 1);
+    IM_CHECK_NO_RET(pc.has_audio_device());
+    IM_CHECK_NO_RET(!pc.has_audio_warning());
 
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
-    IM_CHECK(pc.playing());
-    IM_CHECK(seen->newest->running());
+    IM_CHECK_NO_RET(pc.playing());
+    IM_CHECK_NO_RET(seen->newest->running());
     // The next frame's poll drops a held device that stopped and opens
     // another; the frame after shows the result. The one device is still
     // held, still running, and no warning shows.
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK_EQ(seen->built, 1);
-    IM_CHECK(pc.has_audio_device());
+    IM_CHECK_EQ_NO_RET(seen->built, 1);
+    IM_CHECK_NO_RET(pc.has_audio_device());
     if (!pc.has_audio_device()) return;
-    IM_CHECK(seen->newest->running());
-    IM_CHECK(!pc.has_audio_warning());
-    IM_CHECK(pc.playing());
+    IM_CHECK_NO_RET(seen->newest->running());
+    IM_CHECK_NO_RET(!pc.has_audio_warning());
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Pause");
-    IM_CHECK(!pc.playing());
+    IM_CHECK_NO_RET(!pc.playing());
     // No audio thread ever pulled the song, so no sound card played it.
-    IM_CHECK_EQ(seen->pulls.load(), (int64_t)0);
+    IM_CHECK_EQ_NO_RET(seen->pulls.load(), (int64_t)0);
 }
 
 // The source the Preview handed its newest device, kept so a test can pull
@@ -1808,9 +1825,9 @@ hydra::ui::PreviewController* open_preview_with_stem(ImGuiTestContext* ctx, cons
 // off the highway's and the key bar after them is not pushed out of view.
 void check_key_bar_fits(ImGuiTestContext* ctx) {
     const ImGuiTestItemInfo image = ctx->ItemInfo("**/##highway_image");
-    IM_CHECK(image.Window != nullptr);
+    IM_CHECK_NO_RET(image.Window != nullptr);
     if (image.Window == nullptr) return;
-    IM_CHECK_LE(image.Window->ScrollMax.y, 0.0f);
+    IM_CHECK_LE_NO_RET(image.Window->ScrollMax.y, 0.0f);
 }
 
 // A stem of junk bytes is skipped: the panel names it under the highway, with
@@ -1823,11 +1840,13 @@ void test_preview_skipped_track(ImGuiTestContext* ctx) {
     hydra::ui::PreviewController* pc = open_preview_with_stem(ctx, "skipped_track", "drums.ogg", junk, log);
     if (pc == nullptr) return;
     ctx->Yield(2);
-    IM_CHECK(pc->has_audio());
-    IM_CHECK(on_screen(h, hydra::ui::track_line(hydra::ui::kTrackSkippedLine, "drums")));
-    IM_CHECK(!on_screen(h, hydra::ui::kAudioMutedLine));
-    IM_CHECK(!on_screen(h, hydra::ui::kSongAudioUnreadLine));
-    IM_CHECK(ctx->ItemExists("**/##highway_image"));
+    IM_CHECK_NO_RET(pc->has_audio());
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::track_line(hydra::ui::kTrackSkippedLine, "drums")));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::kAudioMutedLine));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::kSongAudioUnreadLine));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/##highway_image"));
+    if (ctx->IsError()) return;
     check_key_bar_fits(ctx);
 }
 
@@ -1851,14 +1870,15 @@ void test_preview_stopped_track(ImGuiTestContext* ctx) {
     if (pc == nullptr) return;
     const std::string stopped_line = hydra::ui::track_line(hydra::ui::kTrackStoppedLine, "drums");
     ctx->Yield(2);
-    IM_CHECK(pc->has_audio());
-    IM_CHECK(!on_screen(h, stopped_line));
-    IM_CHECK(static_cast<bool>(log->source));
+    IM_CHECK_NO_RET(pc->has_audio());
+    IM_CHECK_NO_RET(!on_screen(h, stopped_line));
+    IM_CHECK_NO_RET(static_cast<bool>(log->source));
     if (!log->source) return;
 
     // Play, and pull the whole song through the device's source, a second's
     // worth at a time, until it gives no more (the playhead pauses itself at
     // its end).
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
     std::vector<float> buffer(static_cast<size_t>(log->sample_rate) * log->channels);
     int64_t pulled = 0;
@@ -1866,12 +1886,14 @@ void test_preview_stopped_track(ImGuiTestContext* ctx) {
         got = log->source(buffer.data(), log->sample_rate);
         pulled += std::max<int64_t>(got, 0);
     }
-    IM_CHECK_GT(pulled, (int64_t)0);
+    IM_CHECK_GT_NO_RET(pulled, (int64_t)0);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, stopped_line));
-    IM_CHECK(!on_screen(h, hydra::ui::track_line(hydra::ui::kTrackSkippedLine, "drums")));
-    IM_CHECK(!on_screen(h, hydra::ui::kAudioMutedLine));
-    IM_CHECK_STR_EQ(pc->error().c_str(), "");
+    IM_CHECK_NO_RET(on_screen(h, stopped_line));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::track_line(hydra::ui::kTrackSkippedLine, "drums")));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::kAudioMutedLine));
+    IM_CHECK_STR_EQ_NO_RET(pc->error().c_str(), "");
+    if (ctx->IsError()) return;
     check_key_bar_fits(ctx);
 }
 
@@ -1883,13 +1905,14 @@ void test_preview_healthy_sound(ImGuiTestContext* ctx) {
     hydra::ui::PreviewController* pc = open_preview_with_stem(ctx, "healthy_sound", "", {}, log);
     if (pc == nullptr) return;
     ctx->Yield(2);
-    IM_CHECK(pc->has_audio());
-    IM_CHECK(pc->skipped_stems().empty());
-    IM_CHECK(pc->stopped_stem_labels().empty());
-    IM_CHECK(pc->song_audio_error().empty());
-    IM_CHECK(!on_screen(h, hydra::ui::track_line(hydra::ui::kTrackSkippedLine, "song")));
-    IM_CHECK(!on_screen(h, hydra::ui::track_line(hydra::ui::kTrackStoppedLine, "song")));
-    IM_CHECK(!on_screen(h, hydra::ui::kSongAudioUnreadLine));
+    IM_CHECK_NO_RET(pc->has_audio());
+    IM_CHECK_NO_RET(pc->skipped_stems().empty());
+    IM_CHECK_NO_RET(pc->stopped_stem_labels().empty());
+    IM_CHECK_NO_RET(pc->song_audio_error().empty());
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::track_line(hydra::ui::kTrackSkippedLine, "song")));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::track_line(hydra::ui::kTrackStoppedLine, "song")));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::kSongAudioUnreadLine));
+    if (ctx->IsError()) return;
     check_key_bar_fits(ctx);
 }
 
