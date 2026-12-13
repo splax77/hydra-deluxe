@@ -100,7 +100,7 @@ void test_open_starts_empty(ImGuiTestContext* ctx) {
     // does. The wait ends as soon as that fill's cost has landed, since its
     // pending row can no longer show.
     bool pending_shown = false;
-    IM_CHECK(uitest::wait_until(
+    IM_CHECK_NO_RET(uitest::wait_until(
         ctx,
         [&] {
             hydra::ui::PreviewController* pc = h.app->preview();
@@ -116,40 +116,42 @@ void test_open_starts_empty(ImGuiTestContext* ctx) {
             return pending_shown || landed;
         },
         60.0));
-    IM_CHECK(pending_shown);
+    IM_CHECK_NO_RET(pending_shown);
+    if (ctx->IsError()) return;
     IM_CHECK(wait_idle(ctx));
     ctx->Yield(2);
-    IM_CHECK(!on_screen(h, hydra::pathbuilder::kPendingText));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::pathbuilder::kPendingText));
     IM_CHECK_RETV(h.app->state.chart() != nullptr, );
-    IM_CHECK(!h.app->state.history().current().path.has_value());
-    IM_CHECK(h.app->shown_path() == &*h.app->state.chart()->empty_path);
+    IM_CHECK_NO_RET(!h.app->state.history().current().path.has_value());
+    IM_CHECK_NO_RET(h.app->shown_path() == &*h.app->state.chart()->empty_path);
     // The title line is the song.ini's name and artist, not the file path.
     const std::string title = hydra::pathbuilder::chart_title_line(*h.app->state.chart());
-    IM_CHECK(title != h.chart_arg);
-    IM_CHECK(on_screen(h, title));
-    IM_CHECK(!on_screen(h, h.chart_arg));
-    IM_CHECK(!on_screen(h, "Build your own"));
+    IM_CHECK_NO_RET(title != h.chart_arg);
+    IM_CHECK_NO_RET(on_screen(h, title));
+    IM_CHECK_NO_RET(!on_screen(h, h.chart_arg));
+    IM_CHECK_NO_RET(!on_screen(h, "Build your own"));
     hydra::ui::PreviewController& pc = *h.app->preview();
     const hydra::app::PreviewScene& scene = pc.scene();
     const double len = pc.playback_end_ms();
     // The Preview panel's clock at the song's start.
-    IM_CHECK(on_screen(h, hydra::app::build_time_box(scene, 0.0, len).timestamp));
-    IM_CHECK(!on_screen(h, "Step 1."));
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::build_time_box(scene, 0.0, len).timestamp));
+    IM_CHECK_NO_RET(!on_screen(h, "Step 1."));
     // Burnout is shorter than the window, so the window is the whole song
     // (plan 3's Q1), as the scrollbar's readout says. The scrollbar's name is
     // on screen.
-    IM_CHECK(len < hydra::ui::kTimelineWindowMs);
-    IM_CHECK(on_screen(h, hydra::ui::readout(hydra::ui::whole_song_view(len), len)));
-    IM_CHECK(on_screen(h, hydra::ui::kTimelineScrollLabel));
+    IM_CHECK_NO_RET(len < hydra::ui::kTimelineWindowMs);
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::readout(hydra::ui::whole_song_view(len), len)));
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::kTimelineScrollLabel));
     // The list; no cost line under the fills, and no highway of the
     // builder's own.
-    IM_CHECK(on_screen(h, hydra::pathbuilder::kChoicesHeading));
-    IM_CHECK(!on_screen(h, "and their cost"));
-    IM_CHECK(!on_screen(h, "Highway"));
+    IM_CHECK_NO_RET(on_screen(h, hydra::pathbuilder::kChoicesHeading));
+    IM_CHECK_NO_RET(!on_screen(h, "and their cost"));
+    IM_CHECK_NO_RET(!on_screen(h, "Highway"));
     ctx->SetRef(h.home_ref.c_str());
 
     // "Show Hydra's best path" sits on the head row, beside the buttons.
-    IM_CHECK(on_screen(h, hydra::pathbuilder::kShowBestPathLabel));
+    IM_CHECK_NO_RET(on_screen(h, hydra::pathbuilder::kShowBestPathLabel));
+    if (ctx->IsError()) return;
     const float best_box_y =
         ctx->ItemInfo(any_ref(hydra::pathbuilder::kShowBestPathLabel).c_str()).RectFull.Min.y;
     const float finish_y =
@@ -178,33 +180,37 @@ void test_open_starts_empty(ImGuiTestContext* ctx) {
         return std::none_of(words.begin(), words.end(), [&](const char* w) { return on_screen(h, w); });
     };
     move_off_timeline(ctx);
-    IM_CHECK(none_on_screen(fill_keys));
-    IM_CHECK(none_on_screen(saved_words));
-    IM_CHECK(!on_screen(h, hydra::ui::kTimelineActivateLabelTail));
+    IM_CHECK_NO_RET(none_on_screen(fill_keys));
+    IM_CHECK_NO_RET(none_on_screen(saved_words));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::kTimelineActivateLabelTail));
 
+    if (ctx->IsError()) return;
     ctx->MouseMove(any_ref("##label_activations").c_str());
-    IM_CHECK(uitest::wait_until(ctx, [&] { return all_on_screen(fill_keys); }, 5.0));
-    IM_CHECK(none_on_screen(saved_words));
+    IM_CHECK_NO_RET(uitest::wait_until(ctx, [&] { return all_on_screen(fill_keys); }, 5.0));
+    IM_CHECK_NO_RET(none_on_screen(saved_words));
 
+    if (ctx->IsError()) return;
     ctx->MouseMove(any_ref("##label_saved").c_str());
-    IM_CHECK(uitest::wait_until(ctx, [&] { return all_on_screen(saved_words); }, 5.0));
-    IM_CHECK(none_on_screen(fill_keys));
+    IM_CHECK_NO_RET(uitest::wait_until(ctx, [&] { return all_on_screen(saved_words); }, 5.0));
+    IM_CHECK_NO_RET(none_on_screen(fill_keys));
 
+    if (ctx->IsError()) return;
     move_off_timeline(ctx);
-    IM_CHECK(none_on_screen(saved_words));
-    IM_CHECK(!on_screen(h, hydra::ui::kTimelineActivateLabelTail));
+    IM_CHECK_NO_RET(none_on_screen(saved_words));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::ui::kTimelineActivateLabelTail));
 
     // The Preview's "< Act" is on screen and greyed: the empty path has no
     // activation to jump to.
+    if (ctx->IsError()) return;
     const ImGuiTestItemInfo prev_act = ctx->ItemInfo("**/< Act##prevact", ImGuiTestOpFlags_NoError);
-    IM_CHECK(prev_act.ID != 0);
-    IM_CHECK((prev_act.ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    IM_CHECK_NO_RET(prev_act.ID != 0);
+    IM_CHECK_NO_RET((prev_act.ItemFlags & ImGuiItemFlags_Disabled) != 0);
     for (const char* label : {hydra::pathbuilder::kYourScoreLabel,
                               hydra::pathbuilder::kBestPossibleLabel,
                               hydra::pathbuilder::kBestReachLabel})
-        IM_CHECK(on_screen(h, label));
-    IM_CHECK(!on_screen(h, "Your decisions"));
-    IM_CHECK(on_screen(h, hydra::pathbuilder::kNoStepsText));
+        IM_CHECK_NO_RET(on_screen(h, label));
+    IM_CHECK_NO_RET(!on_screen(h, "Your decisions"));
+    IM_CHECK_NO_RET(on_screen(h, hydra::pathbuilder::kNoStepsText));
 
     // A fill that comes with fewer than kSpActivationBars phrases saved does
     // not glow, and its hover sentence names the phrases saved there and the
@@ -215,12 +221,12 @@ void test_open_starts_empty(ImGuiTestContext* ctx) {
             under_bars = i;
     IM_CHECK_RETV(under_bars.has_value(), );
     const hydra::app::PreviewFill& under = scene.fills[*under_bars];
-    IM_CHECK(under.state != hydra::app::PreviewFillState::Offered);
+    IM_CHECK_NO_RET(under.state != hydra::app::PreviewFillState::Offered);
     const int saved_there = hydra::pathbuilder::bars_saved_at(scene, under);
-    IM_CHECK_LT(saved_there, hydra::kSpActivationBars);
+    IM_CHECK_LT_NO_RET(saved_there, hydra::kSpActivationBars);
     const std::string reason = hydra::pathbuilder::fill_reason(scene, *under_bars);
-    IM_CHECK(reason.find(std::to_string(saved_there)) != std::string::npos);
-    IM_CHECK(reason.find(std::to_string(hydra::kSpActivationBars)) != std::string::npos);
+    IM_CHECK_NO_RET(reason.find(std::to_string(saved_there)) != std::string::npos);
+    IM_CHECK_NO_RET(reason.find(std::to_string(hydra::kSpActivationBars)) != std::string::npos);
 
     // A click on the highway at the earliest fill the player can take (the
     // first the scene draws Offered) activates there, as a click on it in the
@@ -235,6 +241,7 @@ void test_open_starts_empty(ImGuiTestContext* ctx) {
     const int64_t earliest_tick = earliest->chord_tick;
     const double earliest_dot_ms = hydra::ui::timeline_fill_ms(*earliest);
     pc.seek_ms(earliest->span.start_ms);
+    if (ctx->IsError()) return;
     ctx->Yield(2);
     ctx->SetRef(h.home_ref.c_str());
     const ImRect img = ctx->ItemInfo("**/##highway_image").RectFull;
@@ -255,7 +262,7 @@ void test_open_starts_empty(ImGuiTestContext* ctx) {
     // screen: the line holding the step's span holds the phrases it spends.
     const std::vector<hydra::PinnedWindow>& windows = h.app->state.history().current().windows;
     IM_CHECK_RETV(windows.size() == 1, );
-    IM_CHECK_EQ(windows.front().act_tick, earliest_tick);
+    IM_CHECK_EQ_NO_RET(windows.front().act_tick, earliest_tick);
     const auto& mine = h.app->state.history().current().path;
     IM_CHECK_RETV(mine.has_value(), );
     const hydra::ActivationWalk acts = mine->walk_activations();
@@ -263,9 +270,9 @@ void test_open_starts_empty(ImGuiTestContext* ctx) {
     const hydra::pathbuilder::StepShort brief =
         hydra::pathbuilder::step_short(h.app->state.chart()->song.timing(), acts[0]);
     const std::string step_line = uitest::lines_holding(uitest::visible_text(h), brief.span);
-    IM_CHECK(step_line.find(brief.saved) != std::string::npos);
+    IM_CHECK_NO_RET(step_line.find(brief.saved) != std::string::npos);
     // The clock stays on the fill's dot, where every click on a fill leaves it.
-    IM_CHECK(on_screen(h, hydra::app::build_time_box(pc.scene(), earliest_dot_ms, len).timestamp));
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::build_time_box(pc.scene(), earliest_dot_ms, len).timestamp));
 }
 
 // The line of visible text that holds the scrollbar's readout for a song
@@ -431,8 +438,8 @@ void test_scroll_the_timeline(ImGuiTestContext* ctx) {
                           expected.c_str());
         return shown;
     };
-    IM_CHECK(reads(opening_text));
-    IM_CHECK(on_screen(h, hydra::ui::kTimelineScrollLabel));
+    IM_CHECK_NO_RET(reads(opening_text));
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::kTimelineScrollLabel));
 
     const std::string forward = any_ref(hydra::ui::kScrollForwardLabel);
     const std::string back = any_ref(hydra::ui::kScrollBackLabel);
@@ -441,7 +448,8 @@ void test_scroll_the_timeline(ImGuiTestContext* ctx) {
 
     // The buttons: one window forward stops at the song's end, then one back.
     const hydra::ui::TimelineView paged = hydra::ui::page(opening, 1, len);
-    IM_CHECK_LE(paged.start_ms + paged.span_ms, len);
+    IM_CHECK_LE_NO_RET(paged.start_ms + paged.span_ms, len);
+    if (ctx->IsError()) return;
     ctx->ItemClick(forward.c_str());
     IM_CHECK(reads(hydra::ui::readout(paged, len)));
     ctx->ItemClick(back.c_str());
@@ -479,7 +487,7 @@ void test_scroll_the_timeline(ImGuiTestContext* ctx) {
     if (!drag_shown)
         ctx->LogError("readout line: [%s], expected [%s] or [%s]", readout_line(h, length).c_str(),
                       least.c_str(), most.c_str());
-    IM_CHECK(drag_shown);
+    IM_CHECK_NO_RET(drag_shown);
 
     // The first fill the engine lists for the empty path whose own time is
     // past the window: hovering its list row moves the window nowhere. A
@@ -498,6 +506,7 @@ void test_scroll_the_timeline(ImGuiTestContext* ctx) {
     const int64_t late_tick = scene.fills[*late].chord_tick;
     const std::string centred = hydra::ui::readout(
         hydra::ui::centre_on(opening, hydra::ui::timeline_fill_ms(scene.fills[*late]), len), len);
+    if (ctx->IsError()) return;
     ctx->ItemClick(back.c_str());
     IM_CHECK(reads(opening_text));
     IM_CHECK(ctx->ItemInfo(fill_ref(late_tick).c_str(), ImGuiTestOpFlags_NoError).ID == 0);
@@ -556,10 +565,11 @@ void test_drag_stays_in_the_window(ImGuiTestContext* ctx) {
     ctx->MouseMoveToPos(ImVec2(past_right, saved_y));
     ctx->Yield(2);
     // Past the right edge the clock is the window's end.
-    IM_CHECK(hydra::ui::timeline_ms_at(layout, past_right - rows.Min.x) ==
+    IM_CHECK_NO_RET(hydra::ui::timeline_ms_at(layout, past_right - rows.Min.x) ==
              layout.view.start_ms + layout.view.span_ms);
-    IM_CHECK(on_screen(h, clock_at(past_right)));
-    IM_CHECK(on_screen(h, window));
+    IM_CHECK_NO_RET(on_screen(h, clock_at(past_right)));
+    IM_CHECK_NO_RET(on_screen(h, window));
+    if (ctx->IsError()) return;
     ctx->MouseWheelY(-1.0f);
     ctx->Yield(2);
     IM_CHECK(on_screen(h, window));
@@ -567,16 +577,18 @@ void test_drag_stays_in_the_window(ImGuiTestContext* ctx) {
     ctx->MouseMoveToPos(ImVec2(past_left, rows.Max.y + 40.0f));
     ctx->Yield(2);
     // Past the left edge it is the window's start.
-    IM_CHECK(hydra::ui::timeline_ms_at(layout, past_left - rows.Min.x) == layout.view.start_ms);
-    IM_CHECK(on_screen(h, clock_at(past_left)));
-    IM_CHECK(on_screen(h, window));
+    IM_CHECK_NO_RET(hydra::ui::timeline_ms_at(layout, past_left - rows.Min.x) == layout.view.start_ms);
+    IM_CHECK_NO_RET(on_screen(h, clock_at(past_left)));
+    IM_CHECK_NO_RET(on_screen(h, window));
     const float middle = rows.GetCenter().x;
+    if (ctx->IsError()) return;
     ctx->MouseMoveToPos(ImVec2(middle, saved_y));
     ctx->Yield(2);
     ctx->MouseUp(ImGuiMouseButton_Left);
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, clock_at(middle)));
-    IM_CHECK(on_screen(h, window));
+    IM_CHECK_NO_RET(on_screen(h, clock_at(middle)));
+    IM_CHECK_NO_RET(on_screen(h, window));
+    if (ctx->IsError()) return;
     move_off_timeline(ctx);
 }
 
@@ -593,13 +605,13 @@ void test_no_star_power(ImGuiTestContext* ctx) {
     reset_app(h);
     IM_CHECK(wait_idle(ctx));
     ctx->Yield(2);
-    IM_CHECK(h.app->state.chart() != nullptr);
+    IM_CHECK_NO_RET(h.app->state.chart() != nullptr);
     // The harness opens the builder in Clone Hero (reset_app). It fails if
     // the window does not show Clone Hero's sentence for a chart with no
     // phrase.
-    IM_CHECK(on_screen(h, hydra::pathbuilder::nothing_to_build_text(hydra::app::GameMode::CloneHero)));
+    IM_CHECK_NO_RET(on_screen(h, hydra::pathbuilder::nothing_to_build_text(hydra::app::GameMode::CloneHero)));
     // No song.ini, so no name: the title line is the file path.
-    IM_CHECK(on_screen(h, notes));
+    IM_CHECK_NO_RET(on_screen(h, notes));
 }
 
 // A chart that cannot be read shows the plain sentence for it and its details
@@ -611,16 +623,16 @@ void test_file_open_error(ImGuiTestContext* ctx) {
     reset_app(h);
     IM_CHECK(wait_idle(ctx));
     ctx->Yield(2);
-    IM_CHECK(h.app->state.chart() == nullptr);
+    IM_CHECK_NO_RET(h.app->state.chart() == nullptr);
     // The words are the owners': the sentence a missing song file reads as in
     // the builder (plain_error, the runner being the Path Builder), and the
     // details line naming the path that was asked for.
     const hydra::KindedError missing(hydra::ErrorKind::SongFileMissing,
                                      hydra::cannot_open_file_text(h.chart_arg));
-    IM_CHECK(h.app->state.error() == hydra::app::plain_error(missing));
-    IM_CHECK(h.app->state.error_detail() == hydra::cannot_open_file_text(h.chart_arg));
-    IM_CHECK(on_screen(h, h.app->state.error()));
-    IM_CHECK(on_screen(h, h.app->state.error_detail()));
+    IM_CHECK_NO_RET(h.app->state.error() == hydra::app::plain_error(missing));
+    IM_CHECK_NO_RET(h.app->state.error_detail() == hydra::cannot_open_file_text(h.chart_arg));
+    IM_CHECK_NO_RET(on_screen(h, h.app->state.error()));
+    IM_CHECK_NO_RET(on_screen(h, h.app->state.error_detail()));
 }
 
 // With Burnout open, puts a window on the player's path, writes `bad_text` to
@@ -646,13 +658,13 @@ void check_open_song_stays(ImGuiTestContext* ctx, Harness& h, const std::string&
     h.app->open(long_song_notes());
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
-    IM_CHECK(h.app->state.chart() == open_song);
-    IM_CHECK(h.app->state.history().generation() == generation);
-    IM_CHECK(h.app->state.history().current().windows.size() == 1);
-    IM_CHECK(h.app->state.requested_path() != long_song_notes());
-    IM_CHECK(on_screen(h, "Burnout — Green Day"));
-    IM_CHECK(on_screen(h, sentence));
-    IM_CHECK(on_screen(h, detail));
+    IM_CHECK_NO_RET(h.app->state.chart() == open_song);
+    IM_CHECK_NO_RET(h.app->state.history().generation() == generation);
+    IM_CHECK_NO_RET(h.app->state.history().current().windows.size() == 1);
+    IM_CHECK_NO_RET(h.app->state.requested_path() != long_song_notes());
+    IM_CHECK_NO_RET(on_screen(h, "Burnout — Green Day"));
+    IM_CHECK_NO_RET(on_screen(h, sentence));
+    IM_CHECK_NO_RET(on_screen(h, detail));
 }
 
 // A bad settings file refuses the song on the top line (D304 item 8). With no
@@ -677,21 +689,23 @@ void test_bad_settings_refused(ImGuiTestContext* ctx) {
     h.app->open(corpus::burnout_notes());
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
-    IM_CHECK(h.app->state.chart() == nullptr);
-    IM_CHECK(!h.app->state.opening());
-    IM_CHECK(!h.app->state.preview_volume().has_value());
-    IM_CHECK(on_screen(h, hydra::app::settings_refused_sentence()));
-    IM_CHECK(on_screen(h, detail));
+    IM_CHECK_NO_RET(h.app->state.chart() == nullptr);
+    IM_CHECK_NO_RET(!h.app->state.opening());
+    IM_CHECK_NO_RET(!h.app->state.preview_volume().has_value());
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::settings_refused_sentence()));
+    IM_CHECK_NO_RET(on_screen(h, detail));
 
     IM_CHECK_RETV(write_file(h.ini_path, good_settings), );
     h.app->open(corpus::burnout_notes());
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     IM_CHECK_RETV(h.app->state.chart() != nullptr, );
-    IM_CHECK(!on_screen(h, hydra::app::settings_refused_sentence()));
-    IM_CHECK(!on_screen(h, detail));
-    IM_CHECK(h.app->refusal().empty());
+    IM_CHECK_NO_RET(!on_screen(h, hydra::app::settings_refused_sentence()));
+    IM_CHECK_NO_RET(!on_screen(h, detail));
+    IM_CHECK_NO_RET(h.app->refusal().empty());
 
+    if (ctx->IsError()) return;
     check_open_song_stays(ctx, h, h.ini_path, bad_settings,
                           hydra::app::settings_refused_sentence(), detail);
 }
@@ -716,33 +730,36 @@ void test_bad_rules_refused(ImGuiTestContext* ctx) {
     h.app->open(corpus::burnout_notes());
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
-    IM_CHECK(h.app->state.chart() == nullptr);
-    IM_CHECK(!h.app->state.opening());
-    IM_CHECK(!h.app->state.preview_volume().has_value());
-    IM_CHECK(on_screen(h, hydra::app::kRulesRefusedSentence));
-    IM_CHECK(on_screen(h, detail));
-    IM_CHECK(!on_screen(h, hydra::app::kAnalysisOffSentence));
+    IM_CHECK_NO_RET(h.app->state.chart() == nullptr);
+    IM_CHECK_NO_RET(!h.app->state.opening());
+    IM_CHECK_NO_RET(!h.app->state.preview_volume().has_value());
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::kRulesRefusedSentence));
+    IM_CHECK_NO_RET(on_screen(h, detail));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::app::kAnalysisOffSentence));
 
     IM_CHECK_RETV(rules.write("max_tied_paths = 4\n"), );
     h.app->open(corpus::burnout_notes());
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     IM_CHECK_RETV(h.app->state.chart() != nullptr, );
-    IM_CHECK(!on_screen(h, hydra::app::kRulesRefusedSentence));
-    IM_CHECK(!on_screen(h, detail));
-    IM_CHECK(h.app->refusal().empty());
+    IM_CHECK_NO_RET(!on_screen(h, hydra::app::kRulesRefusedSentence));
+    IM_CHECK_NO_RET(!on_screen(h, detail));
+    IM_CHECK_NO_RET(h.app->refusal().empty());
 
+    if (ctx->IsError()) return;
     check_open_song_stays(ctx, h, rules.path, bad_rules, hydra::app::kRulesRefusedSentence,
                           detail);
 
     // Both files bad. reset_app writes the settings file back for the next test.
     IM_CHECK_RETV(write_file(h.ini_path, "sp_cap=banana\n"), );
     h.app->open(long_song_notes());
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
-    IM_CHECK(on_screen(h, hydra::app::settings_refused_sentence()));
-    IM_CHECK(!on_screen(h, hydra::app::kRulesRefusedSentence));
-    IM_CHECK(!on_screen(h, detail));
+    IM_CHECK_NO_RET(on_screen(h, hydra::app::settings_refused_sentence()));
+    IM_CHECK_NO_RET(!on_screen(h, hydra::app::kRulesRefusedSentence));
+    IM_CHECK_NO_RET(!on_screen(h, detail));
 }
 
 // The open chart's best path total under the rules it was opened with (the
@@ -767,31 +784,33 @@ void test_rules_reach_the_builder(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     IM_CHECK_RETV(h.app->state.chart() != nullptr, );
     const std::string default_best = best_possible_figure(h);
-    IM_CHECK(on_screen(h, default_best));
+    IM_CHECK_NO_RET(on_screen(h, default_best));
 
     IM_CHECK_RETV(rules.write("backend_leeway_ms = 500\n"), );
     h.app->open(corpus::burnout_notes());
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     IM_CHECK_RETV(h.app->state.chart() != nullptr, );
-    IM_CHECK(h.app->state.chart()->settings.rules.backend_leeway_ms == 500.0);
+    IM_CHECK_NO_RET(h.app->state.chart()->settings.rules.backend_leeway_ms == 500.0);
     // The wider leeway changes Burnout's best path, so the search ran under
     // the file's rules, and the screen shows that total, not the default's.
     const std::string wide_best = best_possible_figure(h);
     IM_CHECK_RETV(wide_best != default_best, );
-    IM_CHECK(on_screen(h, wide_best));
-    IM_CHECK(!on_screen(h, default_best));
+    IM_CHECK_NO_RET(on_screen(h, wide_best));
+    IM_CHECK_NO_RET(!on_screen(h, default_best));
 
     rules.remove();
     h.app->open(corpus::burnout_notes());
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     IM_CHECK_RETV(h.app->state.chart() != nullptr, );
-    IM_CHECK(h.app->state.chart()->settings.rules.backend_leeway_ms ==
+    IM_CHECK_NO_RET(h.app->state.chart()->settings.rules.backend_leeway_ms ==
              hydra::core::default_rules().backend_leeway_ms);
-    IM_CHECK(best_possible_figure(h) == default_best);
-    IM_CHECK(on_screen(h, default_best));
-    IM_CHECK(!on_screen(h, wide_best));
+    IM_CHECK_NO_RET(best_possible_figure(h) == default_best);
+    IM_CHECK_NO_RET(on_screen(h, default_best));
+    IM_CHECK_NO_RET(!on_screen(h, wide_best));
 }
 
 }  // namespace
