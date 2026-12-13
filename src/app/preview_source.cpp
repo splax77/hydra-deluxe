@@ -30,6 +30,7 @@
 #include "parse/stagetour_chart.h"
 #include "stagetour/fsb5_reader.h"  // read_fsb5_streams
 #include "stagetour/fsb5_vorbis.h"  // fsb5_stream_ogg_vorbis
+#include "app/stagetour_song.h"     // StageTourSongs
 #include "stagetour/song_file.h"    // SongSource
 
 namespace hydra::app {
@@ -402,15 +403,29 @@ std::vector<StageTourTrack> stagetour_preview_tracks(const std::vector<uint8_t>&
     return out;
 }
 
-StageTourPreviewAudio resolve_stagetour_preview_stems(stagetour::SongSource& source, std::string_view song_id) {
+namespace {
+
+// The tracks of the sound bank `read_bank` decrypts, or its failure's line.
+template <typename ReadBank>
+StageTourPreviewAudio stagetour_preview_audio(const ReadBank& read_bank) {
     StageTourPreviewAudio out;
     try {
-        out.tracks = stagetour_preview_tracks(source.song_audio(song_id));
+        out.tracks = stagetour_preview_tracks(read_bank());
     } catch (const std::runtime_error& e) {
         // The chart still previews; the Preview names this failure.
         out.error = plain_error_line(e);
     }
     return out;
+}
+
+}  // namespace
+
+StageTourPreviewAudio resolve_stagetour_preview_stems(const stagetour::SongSource& source, std::string_view song_id) {
+    return stagetour_preview_audio([&] { return source.song_audio(song_id); });
+}
+
+StageTourPreviewAudio resolve_stagetour_preview_stems(const StageTourSongs& install, std::string_view song_id) {
+    return stagetour_preview_audio([&] { return install.song_audio(song_id); });
 }
 
 std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath,

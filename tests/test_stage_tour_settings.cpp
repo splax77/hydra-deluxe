@@ -121,6 +121,33 @@ TEST_CASE("stage tour settings: a Stage Tour difficulty name reads as Expert und
     CHECK(s.difficulty() == Difficulty::ExpertPlus);
 }
 
+// Stage Tour starts on its own default difficulty only when its file names
+// none. A file that stores Expert, whoever wrote it, still loads as Expert,
+// and its next save writes the same line back.
+TEST_CASE("stage tour settings: a stored Expert line is kept, not moved to the default") {
+    const ScopedGameMode st(GameMode::StageTour);
+    const std::string expert = difficulty_name(Difficulty::Expert);
+    // The premise: Expert is not Stage Tour's default, so a line moved to the
+    // default would show.
+    REQUIRE(hydra::app::default_difficulty(GameMode::StageTour) != Difficulty::Expert);
+    const std::string line = "view_difficulty=" + expert;
+    const TempIni ini("st_stored_expert");
+    ini.write(line + "\n");
+
+    const Settings s = Settings::load_file(ini.path, GameMode::StageTour);
+    CHECK(s.view_difficulty == expert);
+    CHECK(s.difficulty() == Difficulty::Expert);
+
+    REQUIRE(s.save_file(ini.path, GameMode::StageTour));
+    std::vector<std::string> difficulty_lines;
+    std::ifstream f(ini.path);
+    for (std::string saved; std::getline(f, saved);) {
+        if (!saved.empty() && saved.back() == '\r') saved.pop_back();
+        if (saved.rfind("view_difficulty=", 0) == 0) difficulty_lines.push_back(saved);
+    }
+    CHECK(difficulty_lines == std::vector<std::string>{line});
+}
+
 // A Stage Tour file an earlier build saved may still hold a stage_tour_folder
 // line. It loads, the line changes nothing, and the next save leaves it out.
 // Clone Hero's file never took the line and still refuses it.
@@ -136,7 +163,7 @@ TEST_CASE("stage tour settings: an old install folder line is skipped in Stage T
     const std::string saved = hydra::read_file_text(ini.path);
     REQUIRE_FALSE(saved.empty());
     CHECK(saved.find(key + "=") == std::string::npos);
-    REQUIRE(Settings{}.save_file(ini.path, GameMode::StageTour));
+    REQUIRE(Settings::defaults(GameMode::StageTour).save_file(ini.path, GameMode::StageTour));
     CHECK(hydra::read_file_text(ini.path) == saved);
 
     ini.write(key + "=D:\\Stage Tour\n");

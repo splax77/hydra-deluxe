@@ -38,6 +38,7 @@ const GameRules kCloneHeroRules{
     "Star Power",                     // power_name: app::power_name
     "SP",                             // power_short: app::power_short
     DifficultyList::Four,             // difficulty_list: offered_difficulties
+    DefaultDifficulty::Expert,        // default_difficulty: app::default_difficulty
     "Combo",                          // streak_word: build_score_breakdown
     true,                             // sp_cap_row: the SP cap box is drawn
     true,                             // chart_modifier_rows: 2x Bass, Note Shuffle
@@ -110,6 +111,9 @@ const GameRules kStageTourRules{
     "Stage Power",
     // difficulty_list: Beginner to Expert+ (section 2, "The chart").
     DifficultyList::Six,
+    // default_difficulty: the user's choice of Expert+, not a game fact (the
+    // field's Rests on line in game_rules.h).
+    DefaultDifficulty::ExpertPlus,
     // streak_word: the game's streak multiplier (section 1, "What it does").
     "Streak",
     // sp_cap_row: StarPowerProvider.AddTicks (0x4CAC5E0) cuts the meter back

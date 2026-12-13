@@ -26,6 +26,7 @@
 #include "parse/chart_reading.h"
 #include "parse/stagetour_chart.h"
 #include "replay_json.h"      // paths_json
+#include "scoped_game_mode.h"
 #include "search/pather.h"    // analyze_chart
 #include "stagetour/decryptor.h"
 #include "stagetour/key_assets.h"
@@ -128,8 +129,11 @@ TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints th
     const std::vector<uint8_t> song_bytes = snare_song_file();
     stinstall::write_install(folder, song_bytes, package_with_song);
 
-    // The settings the sandboxed exe reads: the app's defaults.
-    const app::Settings settings{};
+    // The settings the sandboxed exe reads: Stage Tour's defaults, with no
+    // --difficulty given. The open mode is Stage Tour, so the reading and the
+    // key below are Stage Tour's.
+    const ScopedGameMode stage_tour(app::GameMode::StageTour);
+    const app::Settings settings = app::Settings::defaults(app::GameMode::StageTour);
     const hydra::Song song = st::read_stagetour_chart(song_bytes, settings.reading(), settings.rules,
                                                       hydra::fill_rule_for(settings.legacy_fills))
                                  .song;
@@ -165,6 +169,9 @@ TEST_CASE("stagetour cli: hydra_replay score on a test-written install prints th
     }();
 
     CHECK(printed["game"].get<std::string>() == app::kStageTourGameWord);
+    // A run with no --difficulty is filed under Stage Tour's own default
+    // difficulty, not Clone Hero's.
+    CHECK(printed["chartmode"].get<std::string>() == settings.chartmode_key());
     CHECK(printed["final"]["total"].get<int64_t>() == best.totalscore());
     const hydra::StarCutoffs cutoffs = hydra::star_cutoffs(best, hydra::kStageTourRules);
     CHECK(printed["stars"]["chart_base_score"].get<int64_t>() == best.chart_base_score());

@@ -209,6 +209,43 @@ TEST_CASE("app stage tour: a click on a Stage Tour row opens its details, and th
     CHECK_FALSE(t.app.preview->scene().notes.empty());
 }
 
+TEST_CASE("app stage tour: an install is opened once, and another build id opens anew") {
+    using Decrypt = st::SongSource::Decrypt;
+    hydra::app::release_stage_tour_songs();  // whatever an earlier test left held
+    const std::string first = testtemp::temp_dir("st_songs_once");
+    const std::vector<uint8_t> first_song = stinstall::snare_song_file();
+    stinstall::write_install(first, first_song, package_listing_song_a);
+
+    const std::shared_ptr<hydra::app::StageTourSongs> opened =
+        hydra::app::open_stage_tour_songs(first, Decrypt::PassThrough, "1");
+    // The key-asset file an open reads whole is gone, so only an install
+    // already held can still read a song.
+    REQUIRE(std::filesystem::remove(
+        hydra::os_path(hydra::join_folder(st::install_files(first).data_folder, "resources.assets"))));
+    const std::shared_ptr<hydra::app::StageTourSongs> again =
+        hydra::app::open_stage_tour_songs(first, Decrypt::PassThrough, "1");
+    CHECK(again == opened);
+    CHECK(again->song_file("song_a") == first_song);
+    // Between reads the handle holds no game file open, so the package can go.
+    CHECK(std::filesystem::remove(hydra::os_path(st::install_files(first).package)));
+
+    // A second install, under another build id, with another song file.
+    const std::string second = testtemp::temp_dir("st_songs_second");
+    stchart::Chart one_note;
+    one_note.notes[3].push_back({0, stchart::kSnare});
+    const std::vector<uint8_t> second_song = stchart::song_file(one_note);
+    REQUIRE(second_song != first_song);
+    stinstall::write_install(second, second_song, package_listing_song_a);
+    const std::shared_ptr<hydra::app::StageTourSongs> other =
+        hydra::app::open_stage_tour_songs(second, Decrypt::PassThrough, "2");
+    CHECK(other != opened);
+    CHECK(other->song_file("song_a") == second_song);
+
+    hydra::app::release_stage_tour_songs();
+    testtemp::remove_dir(first);
+    testtemp::remove_dir(second);
+}
+
 TEST_CASE("app stage tour: the Path Builder hands its Preview the install it opened the song from") {
     const std::string folder = testtemp::temp_dir("pb_st_finder");
     stinstall::write_install(folder, stinstall::snare_song_file(), package_listing_song_a);

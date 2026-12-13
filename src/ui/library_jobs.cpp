@@ -131,10 +131,10 @@ void read_library_summaries(store::StoreReads& store, const app::Settings& setti
 
 namespace {
 
-// Scans the package of `place`'s install (app::scan_stage_tour_package).
+// Scans the package of `place`'s install (StageTourSongs::scan), on the
+// install the process holds open (app::open_stage_tour_songs).
 app::StageTourScan scan_stage_tour_place(const StageTourPlace& place) {
-    stagetour::SongSource source(place.folder, place.decrypt);
-    return app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), place.build_id);
+    return app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id)->scan();
 }
 
 }  // namespace
@@ -634,17 +634,17 @@ void BatchJob::run() {
     };
     // A Stage Tour run reads each song from its install, through the batch
     // owner's analyzer, behind the same pause gate and "now analyzing" line.
-    // The source and its lock live until run_batch has returned.
-    std::unique_ptr<stagetour::SongSource> source;
-    std::mutex source_lock;
+    // The install is the one the process holds open (app::open_stage_tour_songs);
+    // the analyzer keeps it alive until run_batch has returned.
     if (stage_tour_) {
+        std::shared_ptr<app::StageTourSongs> install;
         try {
-            source = std::make_unique<stagetour::SongSource>(stage_tour_->folder, stage_tour_->decrypt);
+            install = app::open_stage_tour_songs(stage_tour_->folder, stage_tour_->decrypt, stage_tour_->build_id);
         } catch (const std::exception& e) {
             finish_failed(e, app::plain_error_detail(e));
             return;
         }
-        const app::ItemAnalyzer songs = app::stage_tour_item_analyzer(*source, source_lock);
+        const app::ItemAnalyzer songs = app::stage_tour_item_analyzer(std::move(install));
         callbacks.analyze_item = [this, songs](const app::ScanItem& item, const app::AnalysisSettings& settings,
                                                const std::function<void(float)>& on_progress) {
             wait_while_paused();
@@ -772,10 +772,9 @@ void ViewJob::run() {
                         progress_.store(f, std::memory_order_relaxed);
                     };
                     if (stage_tour_) {
-                        stagetour::SongSource source(stage_tour_->folder, stage_tour_->decrypt);
-                        std::mutex source_lock;
-                        out_.analysis = app::stage_tour_item_analyzer(source, source_lock)(song_, settings_,
-                                                                                         on_progress);
+                        out_.analysis = app::stage_tour_item_analyzer(app::open_stage_tour_songs(
+                            stage_tour_->folder, stage_tour_->decrypt, stage_tour_->build_id))(song_, settings_,
+                                                                                               on_progress);
                     } else {
                         out_.analysis = analyze_(path, settings_, on_progress);
                     }

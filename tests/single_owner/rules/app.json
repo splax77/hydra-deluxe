@@ -1,6 +1,49 @@
 {
   "rules": [
     {
+      "question": "Which code opens a Stage Tour install's files (package index, key assets, decryptor) and uses its shared decryptor?",
+      "owner": "open_stage_tour_songs (src/app/stagetour_song.cpp), which keeps one StageTourSongs per install for the whole process, holding its index and keys only, and opens the package and decryptor for each read alone (stagetour::with_package_open)",
+      "owner_file": "src/app/stagetour_song.cpp",
+      "owner_symbol": "open_stage_tour_songs",
+      "date": "2026-12-12",
+      "decision": "plan docs/plans/2026-12-12-stage-tour-fixes.md, T2 acceptance 1 and 4; the user: \"this is insanely inefficient, what the hell? 64 times?\"",
+      "added_by": "ST-FIX-T2",
+      "pattern": "SongSource\\s+\\w+\\s*[({]|SongSource>\\s*\\(|DllDecryptor\\s+\\w+\\s*[({]|DllDecryptor>\\s*\\(|read_key_assets_files\\s*\\(|read_package_index_file\\s*\\(|(\\.|->)decryptor\\(\\)",
+      "owner_files": [
+        "src/app/stagetour_song.cpp",
+        "src/app/stagetour_song.h",
+        "src/stagetour/song_file.cpp",
+        "src/stagetour/song_file.h",
+        "src/stagetour/decryptor.cpp",
+        "src/stagetour/decryptor.h",
+        "src/stagetour/key_assets.cpp",
+        "src/stagetour/key_assets.h",
+        "src/stagetour/package.cpp",
+        "src/stagetour/package.h"
+      ],
+      "exempt": [
+        {
+          "file": "tools/bench.cpp",
+          "why": "--stagetour-click's phase pass times, one at a time, each call the SongSource constructor makes, so it makes them itself; its whole-click line goes through open_stage_tour_songs"
+        }
+      ],
+      "must_match": [
+        "stagetour::SongSource source(stage_tour_->folder, stage_tour_->decrypt);",
+        "source = std::make_unique<st::SongSource>(install.folder, st::SongSource::Decrypt::Dll);",
+        "const st::KeyAssets assets = st::read_key_assets_files(data);",
+        "const st::PackageIndex index = st::read_package_index_file(package);",
+        "st::DllDecryptor decryptor(dll, package);",
+        "return app::scan_stage_tour_package(source.package(), source.keys(), source.decryptor(), place.build_id);"
+      ],
+      "must_not_match": [
+        "return app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id)->scan();",
+        "const stagetour::SongSource::Decrypt decrypt = app::stage_tour_decrypt();",
+        "Decryptor& decryptor() { return *decryptor_; }",
+        "StageTourPreviewAudio resolve_stagetour_preview_stems(const stagetour::SongSource& source, std::string_view song_id);"
+      ],
+      "note": "Every reader in the app and the tools asks open_stage_tour_songs for the install, so its index and key files are read once while the process runs, and the package and DLL are open only during a read. Tests build their own SongSource and are outside the scan."
+    },
+    {
       "question": "Which code launches the Windows shell?",
       "owner": "open_in_browser (src/app/report_files.cpp)",
       "owner_file": "src/app/report_files.cpp",
@@ -1158,13 +1201,14 @@
       "date": "2026-10-09",
       "decision": "derive-once review of RW-T4 (key 4979976), finding 1",
       "added_by": "ns-t2c",
-      "pattern": "\\bview_difficulty\\s*=\\s*difficulty_name\\(\\s*[\\w.]+\\s*\\)|\\bchartmode_key\\(\\s*[\\w.]*\\s*\\)\\s*(==|!=)\\s*[A-Za-z_]\\w*\\s*\\)",
+      "pattern": "\\bview_difficulty\\s*=\\s*difficulty_name\\(\\s*[\\w.]+\\s*\\)|\\bchartmode_key\\(\\s*[\\w.]*(\\s*,\\s*[\\w.:()]+)?\\s*\\)\\s*(==|!=)\\s*[A-Za-z_]\\w*\\s*\\)",
       "must_match": [
         "mode.view_difficulty = difficulty_name(difficulty);",
         "out.view_difficulty = difficulty_name(r.difficulty);",
         "if (mode.chartmode_key() != chartmode) continue;",
         "if (settings.chartmode_key() == wanted) return true;",
-        "if (app::chartmode_key(r) == chartmode) return with_reading(r);"
+        "if (app::chartmode_key(r) == chartmode) return with_reading(r);",
+        "if (app::chartmode_key(r, clone_hero) == chartmode) return with_reading(r);"
       ],
       "must_not_match": [
         "s.view_difficulty = difficulty_name(s.difficulty());",
@@ -1180,7 +1224,7 @@
         },
         {
           "file": "src/app/config.cpp",
-          "line_text": "if (app::chartmode_key(r) == chartmode) return with_reading(r);",
+          "line_text": "if (app::chartmode_key(r, clone_hero) == chartmode) return with_reading(r);",
           "why": "Settings::with_chartmode, the owner"
         }
       ],

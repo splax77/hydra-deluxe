@@ -105,20 +105,44 @@ TEST_CASE("stage tour library: the batch confirm lists fill lines only in a game
     }
 }
 
+TEST_CASE("stage tour library: the batch confirm names 2x Bass and Note Shuffle only in a game that offers them") {
+    app::Settings s;
+    s.view_prodrums = true;
+    s.view_bass2x = true;
+    s.view_noteshuffle = true;
+    for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour}) {
+        ScopedGameMode mode(game);
+        const bool offered = app::game_rules(game).chart_modifier_rows;
+        const std::string difficulty = detail::batch_settings_summary(s).difficulty;
+        INFO(difficulty);
+        CHECK(mentions(difficulty, detail::kBass2xName) == offered);
+        CHECK(mentions(difficulty, detail::kNoteShuffleName) == offered);
+        // A switch every game has is still named.
+        CHECK(mentions(difficulty, detail::kProDrumsName));
+    }
+}
+
 TEST_CASE("stage tour library: the settings summary names a changed fill setting only in a game with early fills") {
     app::Settings s;
     s.legacy_fills = !app::Settings{}.legacy_fills;
     s.early_fill_window_ms = app::Settings{}.early_fill_window_ms + 1;
+    s.view_prodrums = !app::Settings{}.view_prodrums;
+    s.view_bass2x = !app::Settings{}.view_bass2x;
     s.view_noteshuffle = !app::Settings{}.view_noteshuffle;
     for (const GameMode game : {GameMode::CloneHero, GameMode::StageTour}) {
         ScopedGameMode mode(game);
         const bool early_fills = hydra::has_early_fill(app::game_rules(game));
+        // 2x Bass and Note Shuffle are named only in a game that offers
+        // them, as the batch confirm names them.
+        const bool chart_modifiers = app::game_rules(game).chart_modifier_rows;
         const std::string summary = detail::settings_changes_summary(s);
         INFO(summary);
         CHECK(mentions(summary, "fills") == early_fills);
         CHECK(mentions(summary, detail::kEarlyFillWindowName) == early_fills);
+        CHECK(mentions(summary, detail::kBass2xName) == chart_modifiers);
+        CHECK(mentions(summary, detail::kNoteShuffleName) == chart_modifiers);
         // A setting every game has is still named.
-        CHECK(mentions(summary, detail::kNoteShuffleName));
+        CHECK(mentions(summary, detail::kProDrumsName));
     }
 }
 

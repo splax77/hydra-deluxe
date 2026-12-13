@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <future>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -13,6 +14,7 @@
 #include "app/preview_source.h"
 #include "app/preview_view.h"
 #include "app/song_length.h"   // song_length_ms
+#include "app/stagetour_song.h"  // open_stage_tour_songs
 #include "audio/song_audio.h"  // map_labelled_stems, open_labelled_stems, mix_labelled_stems
 #include "core/model.h"
 #include "core/winstr.h"
@@ -198,18 +200,19 @@ void PreviewLoadJob::run() {
 void PreviewLoadJob::run_stage_tour() {
     throw_if_cancelled();
     const StageTourPlace place = in_.stage_tour();
-    stagetour::SongSource source(place.folder, place.decrypt);
+    // The install the process holds open (app::open_stage_tour_songs): the
+    // song file is read under its lock, and the audio on a decryptor opened
+    // for that one read (StageTourSongs::song_audio).
+    const std::shared_ptr<app::StageTourSongs> install =
+        app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id);
     throw_if_cancelled();
-    // One decryptor, used on this thread alone: the song file, then the
-    // notes, then the audio. The batch holds a lock around its one source for
-    // the same reason (src/cli/batch.cpp).
-    PreviewNotes notes = read_stagetour_preview_notes(in_.entry, source.song_file(in_.entry.md5), in_.reading,
+    PreviewNotes notes = read_stagetour_preview_notes(in_.entry, install->song_file(in_.entry.md5), in_.reading,
                                                       in_.fills, in_.rules);
     reading_done_.store(true);
     throw_if_cancelled();
     // A sound bank that cannot be read leaves no tracks and its reason; the
     // chart still previews, and the Preview names the failure.
-    app::StageTourPreviewAudio sound = app::resolve_stagetour_preview_stems(source, in_.entry.md5);
+    app::StageTourPreviewAudio sound = app::resolve_stagetour_preview_stems(*install, in_.entry.md5);
     const app::KeepGoing keep_going = [this] { return !is_cancelled(); };
     if (!keep_going()) throw JobCancelled{};
     audio::OpenedStems opened = open_stems(mapped_tracks(std::move(sound.tracks)), keep_going);
@@ -369,11 +372,13 @@ void PreviewNotesJob::start() { spawn([this] { run(); }); }
 
 PreviewNotes PreviewNotesJob::read_notes() {
     if (in_.stage_tour) {
-        // PreviewLoadJob's Stage Tour read, on this job's own SongSource.
+        // PreviewLoadJob's Stage Tour read, on the install the process holds
+        // open (app::open_stage_tour_songs).
         const StageTourPlace place = in_.stage_tour();
-        stagetour::SongSource source(place.folder, place.decrypt);
+        const std::shared_ptr<app::StageTourSongs> install =
+            app::open_stage_tour_songs(place.folder, place.decrypt, place.build_id);
         throw_if_cancelled();
-        return read_stagetour_preview_notes(in_.entry, source.song_file(in_.entry.md5), in_.reading, in_.fills,
+        return read_stagetour_preview_notes(in_.entry, install->song_file(in_.entry.md5), in_.reading, in_.fills,
                                             in_.rules);
     }
     // A .sng or .srb is read whole: its notes live inside it. Its audio is

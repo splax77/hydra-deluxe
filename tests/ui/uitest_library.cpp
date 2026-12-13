@@ -162,15 +162,15 @@ void test_library_twin_rows(ImGuiTestContext* ctx) {
     h.app->library.set_sort(hydra::ui::LibrarySort::Title, true);
 }
 
-// The chart mode a reading with Pro Drums on is filed under, as its owner
-// app::chartmode_key spells it.
+// The chart mode a reading with Pro Drums on is filed under in Clone Hero,
+// the game these tests open, as its owner app::chartmode_key spells it.
 std::string drums_key(hydra::Difficulty difficulty, bool bass2x, bool noteshuffle = false) {
     hydra::ChartReading reading;
     reading.difficulty = difficulty;
     reading.prodrums = true;
     reading.bass2x = bass2x;
     reading.noteshuffle = noteshuffle;
-    return hydra::app::chartmode_key(reading);
+    return hydra::app::chartmode_key(reading, hydra::kCloneHeroRules);
 }
 
 // The settings panel's difficulty dropdown: it drives the chartmode
@@ -697,7 +697,8 @@ void test_view_settings(ImGuiTestContext* ctx) {
     plain_drums.prodrums = false;
     plain_drums.bass2x = true;
     plain_drums.noteshuffle = false;
-    IM_CHECK_EQ(h.app->settings.chartmode_key(), hydra::app::chartmode_key(plain_drums));
+    IM_CHECK_EQ(h.app->settings.chartmode_key(),
+                hydra::app::chartmode_key(plain_drums, hydra::kCloneHeroRules));
     IM_CHECK(h.app->settings.chartmode_key() != drums_key(hydra::Difficulty::Expert, true));
     ctx->ItemClick("**/##prodrums");
     IM_CHECK(h.app->settings.view_prodrums);

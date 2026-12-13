@@ -66,6 +66,7 @@
 
 #include "app/game_flag.h"  // kSongFlag
 #include "app/stagetour_library.h"
+#include "app/stagetour_song.h"  // open_stage_tour_songs, release_stage_tour_songs
 #include "audio/decode.h"
 #include "audio/stem_reader.h"
 #include "audio/stream_mix.h"  // StreamMix::kBlockFrames, the Preview's read block
@@ -294,33 +295,11 @@ int run(const std::vector<std::string>& args) {
         return 2;
     }
     const st::InstallFiles files = st::install_files(install.folder);
-    const std::string& data = files.data_folder;
-    const std::string& package = files.package;
-    const std::string& dll = files.decryptor_dll;
     say("install: " + install.folder);
 
-    const st::PackageIndex index = st::read_package_index_file(package);
-    const st::KeyAssets assets = st::read_key_assets_files(data);
-    for (const std::string& problem : assets.problems) say("key asset not read: " + problem);
-    const std::vector<const st::KeyAsset*> keys = st::song_key_assets(index, assets);
-    say("songs: " + std::to_string(index.songs.size()) + "; key assets read: " + std::to_string(assets.assets.size()));
-    // The songs this run checks: every song, or the ones --song names. A name
-    // the package index lacks stops the run before anything is decrypted.
-    std::vector<size_t> checked;
-    for (size_t i = 0; i < index.songs.size(); ++i)
-        if (wanted.empty() || wanted.count(index.songs[i].id)) checked.push_back(i);
-    for (const std::string& id : wanted) {
-        const bool known = std::any_of(checked.begin(), checked.end(),
-                                       [&](size_t i) { return index.songs[i].id == id; });
-        if (!known) {
-            say("The package index holds no song with the id " + id + ".");
-            return 2;
-        }
-    }
-    if (!wanted.empty()) say("songs checked: " + std::to_string(checked.size()));
-
     // Anything the DLL writes to the current folder or the temp folder lands
-    // in the scratch folder.
+    // in the scratch folder. The install's open below loads the DLL, so this
+    // comes first.
     const std::wstring scratch_w = hydra::win32_path(scratch);
     if (!SetCurrentDirectoryW(scratch_w.c_str()) || !SetEnvironmentVariableW(L"TEMP", scratch_w.c_str()) ||
         !SetEnvironmentVariableW(L"TMP", scratch_w.c_str())) {
@@ -329,28 +308,43 @@ int run(const std::vector<std::string>& args) {
         return 2;
     }
 
+    // The songs this run checks: every song, or the ones --song names.
+    std::vector<size_t> checked;
     size_t charts_ok = 0, charts_parsed = 0, audio_ok = 0;
     size_t songs_decoded = 0, streams_total = 0, streams_match = 0;
     size_t songs_rebuilt = 0, tracks_total = 0, tracks_rebuilt = 0;
     double chart_seconds = 0, audio_seconds = 0, decode_seconds = 0, rebuild_seconds = 0;
     {
-        st::DllDecryptor decryptor(dll, package);
-        std::unique_ptr<st::FmodDecoder> fmod;
-        if (decode) fmod = std::make_unique<st::FmodDecoder>(files.fmod_dll);
-        // The ids of the songs the game lists: each library entry's id is its
-        // song's package id (ChartLibraryEntry::md5).
-        std::unordered_set<std::string> listed_ids;
-        if (flams) {
-            const st::KeyAsset* manifest_key = st::find_key_asset(assets, index.manifest_key_asset_md5);
-            if (manifest_key == nullptr) {
-                say("None of the game's key assets decrypts the song package's manifest, so the flam counts "
-                    "cannot be split into listed songs and the rest.");
+        // The install as the app opens it (app::open_stage_tour_songs): its
+        // package index, its key assets and the game's decryptor.
+        const std::shared_ptr<hydra::app::StageTourSongs> songs =
+            hydra::app::open_stage_tour_songs(install.folder, st::SongSource::Decrypt::Dll, install.build_id);
+        const st::PackageIndex& index = songs->index();
+        const st::KeyAssets& assets = songs->keys();
+        for (const std::string& problem : assets.problems) say("key asset not read: " + problem);
+        say("songs: " + std::to_string(index.songs.size()) +
+            "; key assets read: " + std::to_string(assets.assets.size()));
+        // A name the package index lacks stops the run before anything is
+        // decrypted.
+        for (size_t i = 0; i < index.songs.size(); ++i)
+            if (wanted.empty() || wanted.count(index.songs[i].id)) checked.push_back(i);
+        for (const std::string& id : wanted) {
+            const bool known = std::any_of(checked.begin(), checked.end(),
+                                           [&](size_t i) { return index.songs[i].id == id; });
+            if (!known) {
+                say("The package index holds no song with the id " + id + ".");
                 return 2;
             }
-            for (const hydra::store::ChartLibraryEntry& e :
-                 hydra::app::stage_tour_library_entries(decryptor.manifest(index, *manifest_key), index))
-                listed_ids.insert(e.md5);
         }
+        if (!wanted.empty()) say("songs checked: " + std::to_string(checked.size()));
+
+        std::unique_ptr<st::FmodDecoder> fmod;
+        if (decode) fmod = std::make_unique<st::FmodDecoder>(files.fmod_dll);
+        // The ids of the songs the game lists: the library listing's entries,
+        // each named by its song's package id (ChartLibraryEntry::md5).
+        std::unordered_set<std::string> listed_ids;
+        if (flams)
+            for (const hydra::store::ChartLibraryEntry& e : songs->scan().entries) listed_ids.insert(e.md5);
         for (const size_t i : checked) {
             const st::PackageSong& song = index.songs[i];
             FlamTally& tally = listed_ids.count(song.id) ? flams_listed : flams_unlisted;
@@ -358,7 +352,7 @@ int run(const std::vector<std::string>& args) {
             std::string line = song.id;
             try {
                 const auto t0 = std::chrono::steady_clock::now();
-                const std::vector<uint8_t> chart = decryptor.chart(song, *keys[i]);
+                const std::vector<uint8_t> chart = songs->song_file(song.id);
                 chart_seconds += seconds_since(t0);
                 line += "\tchart " + std::to_string(chart.size()) + " bytes" + (chart.empty() ? ": empty" : "");
                 if (!chart.empty()) ++charts_ok;
@@ -392,7 +386,7 @@ int run(const std::vector<std::string>& args) {
             }
             try {
                 const auto t0 = std::chrono::steady_clock::now();
-                const std::vector<uint8_t> audio = decryptor.audio(song, *keys[i]);
+                const std::vector<uint8_t> audio = songs->song_audio(song.id);
                 audio_seconds += seconds_since(t0);
                 const bool fsb5 = st::starts_fsb5(audio);
                 line += "\taudio " + std::to_string(audio.size()) + " of " +
@@ -448,7 +442,11 @@ int run(const std::vector<std::string>& args) {
             }
             say(line);
         }
-    }  // the DLL is unloaded here, before the scratch folder is checked
+    }
+    // Each read loaded and freed the decryptor DLL itself, and the FMOD DLL
+    // went with the block; the process also lets go of the install's cached
+    // index and keys before the scratch folder is checked.
+    hydra::app::release_stage_tour_songs();
 
     const std::vector<hydra::DirEntry> left = hydra::list_dir(scratch);
     for (const hydra::DirEntry& e : left) say("left in the scratch folder: " + e.name);
