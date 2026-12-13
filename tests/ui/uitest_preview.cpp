@@ -1425,10 +1425,10 @@ void test_preview_song_speed(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_preview(ctx)) return;  // chart 0 of testdata/input, at the default speed
     auto& pc = *h.app->preview;
-    IM_CHECK(wait_until(ctx, [&] { return !pc.busy(); }, 120));
-    IM_CHECK_EQ(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !pc.busy(); }, 120));
+    IM_CHECK_EQ_NO_RET(h.app->settings.speed_percent, hydra::kNormalSpeedPercent);
     const double normal_end = pc.playback_end_ms();
-    IM_CHECK_GT(normal_end, 0.0);
+    IM_CHECK_GT_NO_RET(normal_end, 0.0);
     if (ctx->IsError()) return;
 
     // Twice as fast: the scene's timing runs at a ratio of 2 once the reload
@@ -1436,11 +1436,11 @@ void test_preview_song_speed(ImGuiTestContext* ctx) {
     h.app->settings.speed_percent = 2 * hydra::kNormalSpeedPercent;
     h.app->commit_settings();
     ctx->Yield(2);
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return !pc.loading() && !pc.busy() && pc.scene().timing &&
                pc.scene().timing->speed_ratio() == 2.0;
     }, 120));
-    IM_CHECK_STR_EQ(pc.error().c_str(), "");
+    IM_CHECK_STR_EQ_NO_RET(pc.error().c_str(), "");
     if (ctx->IsError()) return;
 
     const double fast_end = pc.playback_end_ms();
@@ -1451,20 +1451,23 @@ void test_preview_song_speed(ImGuiTestContext* ctx) {
     pc.seek_ms(fast_end);
     const std::string end_text = hydra::app::clock_str(fast_end);
     const std::string box = pc.time_box().timestamp;
-    IM_CHECK_STR_EQ(box.c_str(), (end_text + " / " + end_text).c_str());
+    IM_CHECK_STR_EQ_NO_RET(box.c_str(), (end_text + " / " + end_text).c_str());
 
     // It plays at the new speed.
     pc.seek_ms(0.0);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
-    IM_CHECK(pc.playing());
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Pause");
-    IM_CHECK(!pc.playing());
+    IM_CHECK_NO_RET(!pc.playing());
 
     // Back to normal speed, as the other tests expect.
     h.app->settings.speed_percent = hydra::kNormalSpeedPercent;
     h.app->commit_settings();
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return !pc.loading() && !pc.busy() && pc.scene().timing &&
                pc.scene().timing->speed_ratio() == 1.0;
     }, 120));
