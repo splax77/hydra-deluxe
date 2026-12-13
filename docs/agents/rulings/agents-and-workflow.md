@@ -32,6 +32,7 @@ Under Confirmed are the user's exact words, filed with the user's approval or th
 - **2026-09-05** "the current session should only reference itself unless explicitly told otherwise" (session e81b56eb)
 - **2026-09-03** "implement all three changes and make workflows the default" (session ed2ef2f0)
 - **2026-09-03** "diagnose your scope failure and learn from it for future sessions" (session 38e11f97)
+- **2026-12-13** chose "Always" to "When task B builds on task A's code, may B's executor start once A's executor has committed, before A's review signs? The session-start text (model-postures.md:7) allows it only when the plan lists A in B's earlyStart. The memory note lean-agent-fanout.md says always. Your filed words: "and why are you waiting for j4? start it now" (session 9ce5e1bb; agents-and-workflow.md:21)." (session 0c531333-c9c0-432a-bc4c-c52578e64dde)
 
 
 ## Unconfirmed

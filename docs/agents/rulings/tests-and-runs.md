@@ -26,6 +26,7 @@ Under Confirmed are the user's exact words, filed with the user's approval or th
 - **2026-10-03** "how about you run the giants locally with the copying fixes, then estimate how long they would take under the untouched public code?" (session a06ceb6d)
 - **2026-09-29** "instead of waiting an hour, do 20 parallel runs on sequential sections of the library and combine the final times." (session 717bbff8)
 - **2026-09-29** "alright thats enough. stop the analysis" (session 717bbff8)
+- **2026-12-13** chose "10 minutes each (Recommended)" to "test_round.ps1 waits forever for each test program, so one that hangs stalls the session, and no file states how long a run may take. This session's runs took: whole hydra_tests suite 251-283 s, the test_precheck slice 100-106 s, hydra_uitest --all 45-48 s, hydra_pathbuilder_uitest --all 7 s. CI gives all its unit-test slices together 10 minutes and its hydra_uitest step 8 (ci.yml:294, :301); it has no cap for Path Builder. What limit should each run get before the round kills it and records it as failed?" (session 0c531333-c9c0-432a-bc4c-c52578e64dde)
 
 
 ## Unconfirmed
