@@ -104,7 +104,7 @@ std::vector<app::ScanItem> scan_entries(const StageTourPlace& install) {
 }
 
 // Saves `rows` as the library in `store` (app::save_scan_as_library).
-void save_library(hydra::store::RecordStore& store, const std::vector<app::ScanItem>& rows) {
+void save_rows_as_library(hydra::store::RecordStore& store, const std::vector<app::ScanItem>& rows) {
     const std::optional<std::string> problem = app::save_scan_as_library(store, rows);
     INFO(problem.value_or(""));
     REQUIRE_FALSE(problem.has_value());
@@ -114,7 +114,7 @@ void save_library(hydra::store::RecordStore& store, const std::vector<app::ScanI
 // closes it.
 void save_scanned_library(const std::string& db, const app::Settings& settings, const StageTourPlace& install) {
     const std::unique_ptr<hydra::store::RecordStore> store = open_stage_tour_db(db, settings, install);
-    save_library(*store, scan_entries(install));
+    save_rows_as_library(*store, scan_entries(install));
 }
 
 // Checks every field of the open's entry against the row the store holds.
@@ -272,7 +272,7 @@ TEST_CASE("pb stagetour: the open's entry is the song's saved library row") {
     std::vector<app::ScanItem> saved;
     {
         const std::unique_ptr<hydra::store::RecordStore> store = open_stage_tour_db(db.path, settings, install);
-        save_library(*store, rows);
+        save_rows_as_library(*store, rows);
         saved = store->list_chart_library_copies("song_a");
     }
     REQUIRE(saved.size() == 1);
@@ -348,7 +348,7 @@ TEST_CASE("pb stagetour: a song with no saved row is refused by its id, while Hy
     // Hydra keeps its store open while the Path Builder runs; this one stays
     // open on the same file through both opens below.
     const std::unique_ptr<hydra::store::RecordStore> held = open_stage_tour_db(db.path, settings, install);
-    save_library(*held, scan_entries(install));
+    save_rows_as_library(*held, scan_entries(install));
     // "song_b" is in the package, but the manifest does not list it, so the
     // saved library has no row for it.
     REQUIRE(held->list_chart_library_copies("song_b").empty());
