@@ -62,7 +62,8 @@ TEST_CASE("best finish: with nothing pinned it is Hydra's best path on every cor
     const app::AnalysisSettings cfg = app::Settings().to_analysis_settings();
     on_every_corpus_chart(cfg, [&](const Song& song, const HydraRecord& rec) {
         const TargetResult got = best_finish(song, cfg, {});
-        REQUIRE_FALSE(got.paths.empty());
+        CHECK_FALSE(got.paths.empty());
+        if (got.paths.empty()) return;
         CHECK(got.paths.front().pathstring() == rec.best_path().pathstring());
         CHECK(got.paths.front().totalscore() == rec.best_path().totalscore());
         CHECK(got.realized_prefix == 0);
@@ -84,9 +85,10 @@ TEST_CASE("best finish: every window of a corpus best path pinned in full, with 
         const std::vector<PinnedWindow> pins = pinned_windows(rec.best_path());
 
         const TargetResult target = search_target(song, cfg, pins);
-        REQUIRE_FALSE(target.paths.empty());
+        CHECK_FALSE(target.paths.empty());
+        if (target.paths.empty()) return;
         const TargetResult got = best_finish(song, cfg, pins);
-        REQUIRE_FALSE(got.paths.empty());
+        CHECK_FALSE(got.paths.empty());
         CHECK(got.realized_prefix == pins.size());
         const Path* own = nullptr;
         for (const Path* p : test::roots_and_tied(got.paths))
@@ -94,7 +96,8 @@ TEST_CASE("best finish: every window of a corpus best path pinned in full, with 
                 own = p;
                 break;
             }
-        REQUIRE(own != nullptr);
+        CHECK(own != nullptr);
+        if (own == nullptr) return;
         CHECK(own->totalscore() == target.paths.front().totalscore());
         CHECK(replay_stored_path(song, *own, cfg.rules, {}, fill_rule_for(cfg.legacy_fills))
                   .result.final.total() == own->totalscore());

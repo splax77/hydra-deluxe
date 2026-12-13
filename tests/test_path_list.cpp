@@ -150,7 +150,7 @@ TEST_CASE("build_path_buttons: a cap too small to activate says why there are no
     for_each_corpus_record(
         [&](const HydraRecord& rec) {
             const PathButtonsView v = buttons_of(rec);
-            REQUIRE_FALSE(v.buttons.empty());
+            CHECK_FALSE(v.buttons.empty());
             for (const PathButtonView& b : v.buttons) {
                 CHECK(b.path->walk_activations().empty());
                 CHECK(b.detail.find(std::to_string(low_cap) + "-bar cap") != std::string::npos);
@@ -173,7 +173,7 @@ TEST_CASE("build_path_buttons: a cap too small to activate says why there are no
 TEST_CASE("build_path_list: one group per run of equal scores, each path in exactly one") {
     for_each_corpus_record([](const HydraRecord& rec) {
         const PathListView list = build_path_list(rec);
-        REQUIRE_FALSE(list.groups.empty());
+        CHECK_FALSE(list.groups.empty());
         // Reading the groups in order gives back the traversal, path for path.
         std::vector<const Path*> regrouped;
         for (const PathGroupView& g : list.groups) {
@@ -215,7 +215,8 @@ TEST_CASE("build_path_list: an all-0 path shows exactly when no listed path has 
         // Each shown all-0 path gets a button. One below the optimal score
         // names its shortfall; one that ties it has no detail line.
         const std::optional<int64_t> optimal = rec.optimal_score();
-        REQUIRE(optimal.has_value());
+        CHECK(optimal.has_value());
+        if (!optimal.has_value()) return;
         std::vector<const Path*> allzero_buttons;
         const PathButtonsView v = buttons_of(rec);
         for (const PathButtonView& b : v.buttons) {
@@ -364,7 +365,8 @@ TEST_CASE("build_multsqueezes: one entry per squeeze, each read from that squeez
     size_t squeezes = 0;
     for_each_corpus_record([&](const HydraRecord& rec) {
         const std::vector<MultSqueezeView> v = build_multsqueezes(rec);
-        REQUIRE(v.size() == rec.multsqueezes.size());
+        CHECK(v.size() == rec.multsqueezes.size());
+        if (v.size() != rec.multsqueezes.size()) return;
         squeezes += v.size();
         for (size_t i = 0; i < v.size(); ++i) check_squeeze_row(v[i], rec.multsqueezes[i], true);
     });
@@ -433,10 +435,13 @@ TEST_CASE("path buttons: the listed paths in their score folds, then the all-0 p
         const PathButtonsView v = buttons_of(rec);
         const std::vector<const Path*> listed = rec.all_paths();
         const PathListView list = build_path_list(rec);
-        REQUIRE_FALSE(listed.empty());
-        REQUIRE(v.buttons.size() == listed.size() + list.allzero.size());
+        CHECK_FALSE(listed.empty());
+        if (listed.empty()) return;
+        CHECK(v.buttons.size() == listed.size() + list.allzero.size());
+        if (v.buttons.size() != listed.size() + list.allzero.size()) return;
         const std::optional<int64_t> optimal = rec.optimal_score();
-        REQUIRE(optimal.has_value());
+        CHECK(optimal.has_value());
+        if (!optimal.has_value()) return;
         CHECK(v.buttons.front().path == &rec.best_path());
 
         for (size_t i = 0; i < v.buttons.size(); ++i) {

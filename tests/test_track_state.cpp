@@ -1007,7 +1007,8 @@ void check_rebuild(const PreviewScene& from, const PreviewScene& to, const std::
         const std::vector<TrackInstant>& g = got.instants();
         const std::vector<TrackInstant>& w = want.instants();
         INFO(what << ", " << step);
-        REQUIRE(g.size() == w.size());
+        CHECK(g.size() == w.size());
+        if (g.size() != w.size()) return;
         size_t mismatches = 0, first = 0;
         for (size_t i = 0; i < w.size(); ++i)
             if (!same_instant(g[i], w[i]) && mismatches++ == 0) first = i;

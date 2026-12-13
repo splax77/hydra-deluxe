@@ -162,18 +162,19 @@ TEST_CASE("Score breakdown: the bonus row's label is the same in both games, and
 
 TEST_CASE("Stage Tour's average multiplier divides the whole score, solo points included, by the base score") {
     for_each_stage_tour_record([](const HydraRecord& rec) {
-        REQUIRE(rec.game_rules == &kStageTourRules);
+        CHECK(rec.game_rules == &kStageTourRules);
+        if (rec.game_rules != &kStageTourRules) return;
         const Path& best = rec.best_path();
         CAPTURE(best.pathstring());
         // The test songs' solo is paid on the best path, so the two scores
         // differ and the case can tell which one is divided.
-        REQUIRE(best.score_solo > 0);
+        CHECK(best.score_solo > 0);
         const int64_t base = best.chart_base_score();
-        REQUIRE(base > 0);
+        CHECK(base > 0);
         const double whole = static_cast<double>(best.totalscore()) / static_cast<double>(base);
         const double without_solo =
             static_cast<double>(score_without_solo(best)) / static_cast<double>(base);
-        REQUIRE(whole != without_solo);
+        CHECK(whole != without_solo);
 
         CHECK(best.avg_mult(*rec.game_rules) == whole);
         // Clone Hero's divides the score without solo points.
@@ -182,12 +183,15 @@ TEST_CASE("Stage Tour's average multiplier divides the whole score, solo points 
         // Every reader gets the one figure: the Score breakdown's row and the
         // stored record's (store::record_of; rank 1 is best_path()).
         const std::vector<std::string> lines = build_score_breakdown(best, GameMode::StageTour);
-        REQUIRE_FALSE(lines.empty());
+        CHECK_FALSE(lines.empty());
+        if (lines.empty()) return;
         const std::string shown = format_avg_mult(whole) + "x";
-        REQUIRE(lines.front().size() >= shown.size());
+        CHECK(lines.front().size() >= shown.size());
+        if (lines.front().size() < shown.size()) return;
         CHECK(lines.front().substr(lines.front().size() - shown.size()) == shown);
         const store::RecordRow row = store::record_of("stage tour test song", rec);
-        REQUIRE_FALSE(row.paths.empty());
+        CHECK_FALSE(row.paths.empty());
+        if (row.paths.empty()) return;
         CHECK(row.paths.front().avgmult == whole);
     });
 }
@@ -226,13 +230,15 @@ TEST_CASE("Stage Tour activation rows: the length in bars, and the summary is Cl
         // them the same way).
         std::vector<Activation> acts;
         for (const Activation& act : best.walk_activations()) acts.push_back(act);
-        REQUIRE_FALSE(acts.empty());
+        CHECK_FALSE(acts.empty());
 
         const ActivationsView st =
             build_activations(best, rec, nullptr, no_chords, GameMode::StageTour);
         const ActivationsView ch = build_activations(best, rec, nullptr, no_chords, GameMode::CloneHero);
-        REQUIRE(st.acts.size() == acts.size());
-        REQUIRE(ch.acts.size() == acts.size());
+        CHECK(st.acts.size() == acts.size());
+        if (st.acts.size() != acts.size()) return;
+        CHECK(ch.acts.size() == acts.size());
+        if (ch.acts.size() != acts.size()) return;
         for (size_t i = 0; i < acts.size(); ++i) {
             CAPTURE(i);
             CHECK(st.acts[i].sp_bars == acts[i].sp_meter());

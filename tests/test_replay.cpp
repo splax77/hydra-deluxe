@@ -1783,7 +1783,8 @@ TEST_CASE("the squeeze-out warning quotes the whole drop under sqout_rule") {
     const auto quotes = [&](const ReplayWindow& win, const core::Rules& rules, int64_t cost) {
         const std::vector<std::string> warned =
             ambiguous_window_warnings(two, replay_path(two, {win}, rules), {win}, rules);
-        REQUIRE(warned.size() == 1);
+        CHECK(warned.size() == 1);
+        if (warned.size() != 1) return;
         CHECK(names_tick(warned[0], phrase));
         CHECK(warned[0].find(" " + std::to_string(cost) + " ") != std::string::npos);
     };
