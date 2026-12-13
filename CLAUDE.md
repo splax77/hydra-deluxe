@@ -4,7 +4,7 @@ Ask questions if something is unclear. How to explain things lives in the user's
 
 ### Clone Hero reference
 
-Read `docs/clone-hero/README.md` before any Clone Hero question, and before any plan, test or probe that touches the game. A session or agent that learns a Clone Hero fact updates its page in the same commit as the work that found it, never in a memory note.
+Read `docs/clone-hero/README.md` before any Clone Hero question, and before any plan, test or probe that touches the game. A Clone Hero fact goes on its page, never in a memory note. A session, or an agent whose brief owns the page, updates it in the same commit as the work that found it; any other agent puts the fact in its report, and the main session adds it.
 
 ### Issue tracker
 
