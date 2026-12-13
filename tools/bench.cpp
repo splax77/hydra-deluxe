@@ -21,6 +21,9 @@
 //
 // --open times opening a library the way the app opens it, part by part, beside
 // prototypes of faster reads checked against today's rows (open_mode below).
+//
+// --stagetour-click times a Stage Tour song click on the user's own install,
+// whole and phase by phase (stagetour_click_mode below).
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -36,9 +39,11 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -57,6 +62,7 @@
 #include "app/dynamics_breakdown.h"
 #include "app/library_query.h"
 #include "app/rules_file.h"
+#include "app/stagetour_song.h"
 #include "app/user_messages.h"
 #include "core/model.h"
 #include "core/replay.h"
@@ -69,6 +75,10 @@
 #include "search/graph.h"
 #include "search/pather.h"
 #include "song_digest.h"
+#include "stagetour/decryptor.h"
+#include "stagetour/key_assets.h"
+#include "stagetour/package.h"
+#include "stagetour/song_file.h"
 #include "store/record_store.h"
 #include "store/upgrade_files.h"
 #include "ui/library_jobs.h"
@@ -1742,6 +1752,129 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
     return 0;
 }
 
+// Stage Tour click mode:
+//   hydra_bench --stagetour-click
+//   hydra_bench --stagetour-click --song <id> --clicks <n>
+// Times a Stage Tour song click on the user's own install
+// (app::require_stage_tour_install), under the app's own Stage Tour settings
+// (Settings::load with Stage Tour as the open mode) and this run's rules.
+//
+// With no --song it prints the id of every song in the package index and
+// stops. Reading the index decrypts nothing (stagetour/package.h).
+//
+// With a song, each of the n clicks is timed twice. The whole-click line is
+// one call of what ui::ViewJob::run does for a Stage Tour song: a
+// stagetour::SongSource, app::stage_tour_item_analyzer on it, then the source
+// closing. The phase lines come from a second pass that makes the calls those
+// two make, one at a time, each timed on its own: the SongSource constructor's
+// (stagetour/song_file.cpp), then read_song_file, read_stage_tour_song and
+// analyze_chart. So the phases' sum is near the whole click's time but not
+// equal to it; both are printed, and so is any difference in what the two
+// passes read.
+static int stagetour_click_mode(const std::optional<std::string>& song_id, int clicks) {
+    app::set_game_mode(app::GameMode::StageTour);
+    const stagetour::InstallSearch install = app::require_stage_tour_install();
+    const stagetour::InstallFiles files = stagetour::install_files(install.folder);
+    std::printf("Stage Tour install: %s (build %s)\n", install.folder.c_str(), install.build_id.c_str());
+
+    if (!song_id) {
+        const stagetour::PackageIndex index = stagetour::read_package_index_file(files.package);
+        std::printf("%zu song id(s) in the package index:\n", index.songs.size());
+        for (const stagetour::PackageSong& song : index.songs) std::printf("%s\n", song.id.c_str());
+        return 0;
+    }
+
+    app::Settings st;
+    if (const int code = app::load_tool_settings(st, std::nullopt)) return code;
+    st.rules = g_rules;
+    const app::AnalysisSettings settings = st.to_analysis_settings();
+    std::printf("Song: %s | settings: %s\n", song_id->c_str(), st.chartmode_key().c_str());
+
+    // The clicked row, holding only the song's id; app::stage_tour_item_analyzer
+    // says which of an entry's fields it reads.
+    app::ScanItem item;
+    item.md5 = *song_id;
+    const std::function<void(float)> no_progress;
+
+    for (int run = 1; run <= clicks; ++run) {
+        std::printf("\nClick %d of %d\n", run, clicks);
+
+        size_t whole_keys = 0;
+        size_t whole_paths = 0;
+        auto t = clk::now();
+        {
+            stagetour::SongSource source(install.folder, app::stage_tour_decrypt());
+            std::mutex source_lock;
+            const app::AnalysisResult result =
+                app::stage_tour_item_analyzer(source, source_lock)(item, settings, no_progress);
+            whole_keys = source.keys().assets.size();
+            whole_paths = result.record.all_paths().size();
+        }
+        const double whole_s = secs_since(t);
+        std::printf("  whole click (SongSource, stage_tour_item_analyzer, close)  %8.3f s\n", whole_s);
+
+        // The second pass. The two file names are the ones
+        // stagetour::read_key_assets_files reads; the key count check below
+        // says so if they ever part.
+        std::printf("  phases, a second pass over the same calls:\n");
+        t = clk::now();
+        [[maybe_unused]] const ByteSource package = file_byte_source(files.package);
+        const stagetour::PackageIndex index = stagetour::read_package_index_file(files.package);
+        const double index_s = secs_since(t);
+
+        t = clk::now();
+        const std::vector<uint8_t> manager_bytes =
+            read_file_bytes(join_folder(files.data_folder, "globalgamemanagers"));
+        const std::vector<uint8_t> resources_bytes =
+            read_file_bytes(join_folder(files.data_folder, "resources.assets"));
+        const double files_s = secs_since(t);
+
+        t = clk::now();
+        const stagetour::KeyAssets keys = stagetour::read_key_assets(manager_bytes, resources_bytes);
+        const double search_s = secs_since(t);
+
+        t = clk::now();
+        auto decryptor = std::make_unique<stagetour::DllDecryptor>(files.decryptor_dll, files.package);
+        const double dll_s = secs_since(t);
+
+        t = clk::now();
+        const std::vector<uint8_t> song_file = stagetour::read_song_file(index, keys, *decryptor, *song_id);
+        const double decrypt_s = secs_since(t);
+
+        t = clk::now();
+        const Song song = app::read_stage_tour_song(song_file, settings);
+        const double read_s = secs_since(t);
+
+        t = clk::now();
+        const HydraRecord record = analyze_chart(song, settings);
+        const double analyze_s = secs_since(t);
+
+        t = clk::now();
+        decryptor.reset();
+        const double close_s = secs_since(t);
+
+        std::printf("    read the package index                %8.3f s\n", index_s);
+        std::printf("    read the two key-asset files          %8.3f s  (resources.assets: %zu bytes)\n",
+                    files_s, resources_bytes.size());
+        std::printf("    search them for the keys              %8.3f s  (%zu key assets read, %zu not read)\n",
+                    search_s, keys.assets.size(), keys.problems.size());
+        std::printf("    load the DLL and open the package     %8.3f s\n", dll_s);
+        std::printf("    decrypt the song file                 %8.3f s\n", decrypt_s);
+        std::printf("    read the chart                        %8.3f s\n", read_s);
+        std::printf("    analyze it                            %8.3f s\n", analyze_s);
+        std::printf("    close the package and free the DLL    %8.3f s\n", close_s);
+        const double sum_s = index_s + files_s + search_s + dll_s + decrypt_s + read_s + analyze_s + close_s;
+        std::printf("    sum of the phases                     %8.3f s  (whole click minus this: %.3f s)\n",
+                    sum_s, whole_s - sum_s);
+        if (keys.assets.size() != whole_keys || record.all_paths().size() != whole_paths)
+            std::printf("  The two passes differ: the whole click read %zu key assets and found %zu "
+                        "path(s); the phases read %zu and found %zu.\n",
+                        whole_keys, whole_paths, keys.assets.size(), record.all_paths().size());
+        std::fflush(stdout);
+    }
+    return 0;
+}
+
 static int bench_main() {
     // --rules <path> and the legacy fills flag may sit anywhere; take them out
     // so the positional mode checks below see the same argv they always did.
@@ -1795,6 +1928,28 @@ static int bench_main() {
             }
         }
         return open_mode(argv[2], runs, ini, as_ready, cold, threads);
+    }
+    if (argc > 1 && argv[1] == "--stagetour-click") {
+        std::optional<std::string> song;
+        std::optional<int> clicks;
+        for (int i = 2; i < argc; ++i) {
+            if (argv[i] == "--song" && i + 1 < argc) song = argv[++i];
+            else if (argv[i] == "--clicks" && i + 1 < argc) clicks = std::stoi(argv[++i]);
+            else {
+                std::fprintf(stderr, "hydra_bench --stagetour-click: %s\n",
+                             hydra::unknown_option_line(argv[i]).c_str());
+                return 2;
+            }
+        }
+        if (song.has_value() != clicks.has_value()) {
+            std::fprintf(stderr, "hydra_bench --stagetour-click: --song <id> and --clicks <n> go together\n");
+            return 2;
+        }
+        if (clicks && *clicks < 1) {
+            std::fprintf(stderr, "hydra_bench --stagetour-click: --clicks needs 1 or more\n");
+            return 2;
+        }
+        return stagetour_click_mode(song, clicks.value_or(0));
     }
     if (argc > 3 && argv[1] == "--dump-db") {
         std::string dumprel;
