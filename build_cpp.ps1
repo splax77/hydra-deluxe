@@ -9,6 +9,10 @@
 #   .\build_cpp.ps1 -Preset asan -Target hydra_tests  # AddressSanitizer, in build-asan\
 #   .\build_cpp.ps1 -Package     # build, then zip a release (CPack)
 #
+# Every named target is tried, even after one fails, and each one's output is
+# kept in the build folder's build_log folder; tools/build_targets.ps1 owns
+# the loop and the file names. The last line printed names that folder.
+#
 # CMake and MSVC ship with Visual Studio, so cmake need not be on PATH.
 # tools/find_cmake.ps1 owns where this looks for it.
 #
@@ -41,6 +45,7 @@ $root = $PSScriptRoot
 . (Join-Path $root "tools\find_cmake.ps1")
 . (Join-Path $root "tools\cmake_presets.ps1")
 . (Join-Path $root "tools\stale_toolchain.ps1")
+. (Join-Path $root "tools\build_targets.ps1")
 $cmake = Find-CMake
 Write-Host "Using cmake: $cmake"
 
@@ -110,19 +115,21 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "ZERO_CHECK (the regeneration check) failed" }
     }
 
+    # One cmake call per target, carried on past a failed one, each target's
+    # output kept in build_log, and a compile-only pass after a failure.
+    # tools/build_targets.ps1 owns the loop and says why.
     # --parallel with no count lets MSBuild build independent projects at
     # once, uncapped (decision D86.5).
-    $buildArgs = @("--build", "--preset", $Preset, "--config", $Config, "--parallel")
-    if ($targets.Count -gt 0) {
-        foreach ($t in $targets) { $buildArgs += @("--target", $t) }
-    } else {
-        $buildArgs += @("--target") + $defaultTargets
-    }
-    # Several full-width builds can run at once under the gate, and low
-    # priority keeps the machine answering. Only MSBuild has the switch.
-    if ($pass.Gated -and -not $ninja) { $buildArgs += @("--", "-lowPriority") }
-    & $cmake @buildArgs
-    if ($LASTEXITCODE -ne 0) { throw "build failed" }
+    $baseArgs = @("--build", "--preset", $Preset, "--config", $Config, "--parallel")
+    $buildTargets = if ($targets.Count -gt 0) { $targets } else { $defaultTargets }
+    $buildOne = { param($name, $nativeArgs) & $cmake @baseArgs --target $name @nativeArgs }
+    # The preset's folder keeps the forward slash of its binaryDir; GetFullPath
+    # gives one plain Windows path for MSBuild and for the last line below.
+    $logDir = [IO.Path]::GetFullPath((Join-Path $buildDir "build_log"))
+    # Only MSBuild has the low-priority switch.
+    $result = Invoke-BuildTargets -Targets $buildTargets -BuildDir $buildDir -LogDir $logDir `
+        -Ninja:$ninja -LowPriority:($pass.Gated -and -not $ninja) -BuildOne $buildOne -CompileOne $buildOne
+    if (-not $result.Ok) { throw "build failed" }
 
     Write-Host "Build succeeded. Artifacts in $buildDir\$Config\"
 
@@ -141,4 +148,6 @@ try {
 } finally {
     Pop-Location
     if ($pass.Lock) { & (Join-Path $root "tools\build_slot.ps1") -Release $pass.Lock }
+    # Last, pass or fail, so whoever reads the build finds its logs.
+    if ($logDir) { Write-Host "Build logs: $logDir" }
 }
