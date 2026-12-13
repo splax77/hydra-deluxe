@@ -411,19 +411,19 @@ Calls: `Write` of the temporary project settings with a Stop hook (seen: LS-P1 o
 
 The same capture script is registered on MessageDisplay, and the main session writes one message of three lines. It settles P44: whether the installed Claude Code runs that event in the desktop app, and what text it hands over.
 
-Calls: `Write` of the temporary project settings (seen: LS1's passing run), `capture script on MessageDisplay` (never tried), `Read` of the capture file (seen: LS1's passing run)
+Calls: `Write` of the temporary project settings (seen: LS-P1 of the agent-supervisor plan), `capture script on MessageDisplay` (never tried), `Read` of the capture file (seen: LS-P1 of the agent-supervisor plan)
 
 ### LS3: whether replaced text is what the user sees
 
 The hook returns a fixed replacement for one known line, and the user says what the screen shows. It settles P45. It runs only if LS2 passed.
 
-Calls: `Write` of the temporary project settings (seen: LS1's passing run), `capture script on MessageDisplay` (seen: LS2's passing run), `replacement text returned by the hook` (never tried), `Read` of the capture file (seen: LS1's passing run)
+Calls: `Write` of the temporary project settings (seen: LS-P1 of the agent-supervisor plan), `capture script on MessageDisplay` (seen: LS2's passing run), `replacement text returned by the hook` (never tried), `Read` of the capture file (seen: LS-P1 of the agent-supervisor plan)
 
 ### LS4: whether a hook is handed the next-step box
 
 The capture script is registered on PreToolUse for every tool, and the main session ends one turn with a next-step box. It settles P53: whether the hook is handed that call, under which tool name, and with which fields.
 
-Calls: `Write` of the temporary project settings (seen: LS1's passing run), `capture script on PreToolUse` (never tried), `mcp__ccd_turn__wrap_up` (seen: record 1226 of this session's transcript), `Read` of the capture file (seen: LS1's passing run)
+Calls: `Write` of the temporary project settings (seen: LS-P1 of the agent-supervisor plan), `capture script on PreToolUse` (never tried), `mcp__ccd_turn__wrap_up` (seen: record 1226 of this session's transcript), `Read` of the capture file (seen: LS-P1 of the agent-supervisor plan)
 
 ## Blockers
 
