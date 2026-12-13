@@ -2350,7 +2350,8 @@ void test_version_bar(ImGuiTestContext* ctx) {
     // B4: a copy the installer didn't put in place never checks, and says so.
     // A test build is not that copy, so with no switch set the registry check
     // itself says so.
-    IM_CHECK(!hydra::app::installed_by_setup());
+    IM_CHECK_NO_RET(!hydra::app::installed_by_setup());
+    if (ctx->IsError()) return;
     restart_app(seams, {});
     if (ctx->IsError()) return;
     bool ever_running = false;
@@ -2358,38 +2359,42 @@ void test_version_bar(ImGuiTestContext* ctx) {
         ever_running = ever_running || h.app->update_check_running();
         ctx->Yield();
     }
-    IM_CHECK(!ever_running);
+    IM_CHECK_NO_RET(!ever_running);
     const std::string not_installed = hydra::ui::kOnlyInstalledChecksText;
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, not_installed); }, 5));
-    IM_CHECK(dot_is(Dot::Neutral));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, not_installed); }, 5));
+    IM_CHECK_NO_RET(dot_is(Dot::Neutral));
 
     // B1: the bar is the window's first row, at the window padding and above
     // the toolbar, and its name is plain text: a click on it changes nothing.
+    if (ctx->IsError()) return;
     ImGuiWindow* const bar = ctx->WindowInfo("//Hydra/##versionbar").Window;
     ImGuiWindow* const main = ctx->GetWindowByRef("//Hydra");
     IM_CHECK_NO_RET(bar != nullptr);
     IM_CHECK_NO_RET(main != nullptr);
     if (ctx->IsError()) return;
-    IM_CHECK(on_screen(h, name));
+    IM_CHECK_NO_RET(on_screen(h, name));
     const std::string manage =
         "//Hydra/Manage folders... (" + std::to_string(h.app->settings.chartfolders.size()) + ")";
+    if (ctx->IsError()) return;
     const ImRect manage_rect = ctx->ItemInfo(manage.c_str()).RectFull;
-    IM_CHECK(bar->Pos.x == main->Pos.x + main->WindowPadding.x);
-    IM_CHECK(bar->Pos.y < manage_rect.Min.y);
+    IM_CHECK_NO_RET(bar->Pos.x == main->Pos.x + main->WindowPadding.x);
+    IM_CHECK_NO_RET(bar->Pos.y < manage_rect.Min.y);
     {
         const std::string text = visible_text(h);
-        IM_CHECK(text.find(name) < text.find("Manage folders..."));
+        IM_CHECK_NO_RET(text.find(name) < text.find("Manage folders..."));
     }
     const Phase phase_before = h.app->update.phase;
     const hydra::ui::VersionBarStatus before = h.app->version_bar_status();
+    if (ctx->IsError()) return;
     ctx->MouseMoveToPos(ImVec2(bar->Pos.x + bar->WindowPadding.x + hydra::ui::px(10),
                                bar->Pos.y + bar->Size.y * 0.5f));
     ctx->MouseClick(0);
     ctx->Yield(2);
-    IM_CHECK(h.app->update.phase == phase_before);
-    IM_CHECK(h.app->version_bar_status().text == before.text);
-    IM_CHECK(h.app->version_bar_status().dimmed == before.dimmed);
-    IM_CHECK(ctx->UiContext->OpenPopupStack.Size == 0);
+    IM_CHECK_NO_RET(h.app->update.phase == phase_before);
+    IM_CHECK_NO_RET(h.app->version_bar_status().text == before.text);
+    IM_CHECK_NO_RET(h.app->version_bar_status().dimmed == before.dimmed);
+    IM_CHECK_NO_RET(ctx->UiContext->OpenPopupStack.Size == 0);
     // The installed exe: AppState checks only for it.
     seams.installed.emplace(hydra::app::set_installed_for_test, std::optional<bool>(true));
 
@@ -2398,19 +2403,25 @@ void test_version_bar(ImGuiTestContext* ctx) {
     // about updates shows anywhere else.
     seams.serve(update_fixtures::real_reply_at("v" + running));
     seams.hold_check();
+    if (ctx->IsError()) return;
     restart_app(seams, {});
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->update_check_running());
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kCheckingForUpdatesText); }, 5));
-    IM_CHECK(dot_is(Dot::Neutral));
+    IM_CHECK_NO_RET(h.app->update_check_running());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kCheckingForUpdatesText); }, 5));
+    IM_CHECK_NO_RET(dot_is(Dot::Neutral));
     seams.release_check();
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kUpToDateText); }, 10));
-    IM_CHECK(dot_is(Dot::UpToDate));
-    IM_CHECK(phase_is(Phase::None));
-    IM_CHECK(!on_screen(h, named_running + " is the latest version."));
-    IM_CHECK(!ctx->ItemExists("**/OK##update"));
-    IM_CHECK(!ctx->ItemExists("**/Update##update"));
-    IM_CHECK(screenshot(ctx, "versionbar-uptodate.png"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kUpToDateText); }, 10));
+    IM_CHECK_NO_RET(dot_is(Dot::UpToDate));
+    IM_CHECK_NO_RET(phase_is(Phase::None));
+    IM_CHECK_NO_RET(!on_screen(h, named_running + " is the latest version."));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/OK##update"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Update##update"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(screenshot(ctx, "versionbar-uptodate.png"));
 
     // B3: the offer, its three buttons, and the notes on hover of the
     // sentence, which ends just left of the Update button. The notes are the
@@ -2440,33 +2451,45 @@ void test_version_bar(ImGuiTestContext* ctx) {
         };
         const ImRect update_rect = ctx->ItemInfo("**/Update##update").RectFull;
         IM_CHECK_NO_RET(none_shown());
+        if (ctx->IsError()) return;
         ctx->MouseMoveToPos(ImVec2(update_rect.Min.x - ImGui::GetStyle().ItemSpacing.x - hydra::ui::px(10),
                                    update_rect.GetCenter().y));
         IM_CHECK_NO_RET(wait_until(ctx, all_shown, 5));
+        if (ctx->IsError()) return;
         ctx->MouseMoveToPos(ImVec2(update_rect.Max.x + hydra::ui::px(40), update_rect.GetCenter().y));
         IM_CHECK_NO_RET(wait_until(ctx, none_shown, 5));
     };
     seams.serve(update_fixtures::real_reply_at("v" + newer));
+    if (ctx->IsError()) return;
     restart_app(seams, {});
     if (ctx->IsError()) return;
     const std::string offer = named_release + " is available.";
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, offer); }, 10));
-    IM_CHECK(phase_is(Phase::Offered));
-    IM_CHECK(dot_is(Dot::Available));
-    IM_CHECK(ctx->ItemExists("**/Update##update"));
-    IM_CHECK(ctx->ItemExists("**/Skip this version"));
-    IM_CHECK(ctx->ItemExists("**/Later"));
-    IM_CHECK(screenshot(ctx, "versionbar-offer.png"));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, offer); }, 10));
+    IM_CHECK_NO_RET(phase_is(Phase::Offered));
+    IM_CHECK_NO_RET(dot_is(Dot::Available));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Update##update"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Skip this version"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Later"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(screenshot(ctx, "versionbar-offer.png"));
+    if (ctx->IsError()) return;
     notes_show_on_hover();
 
     // B3: after Later the bar keeps the sentence, its notes and its Update
     // button; Skip this version and Later are gone.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Later");
-    IM_CHECK(wait_until(ctx, [&] { return phase_is(Phase::None) && !ctx->ItemExists("**/Later"); }, 5));
-    IM_CHECK(!ctx->ItemExists("**/Skip this version"));
-    IM_CHECK(ctx->ItemExists("**/Update##update"));
-    IM_CHECK(on_screen(h, offer));
-    IM_CHECK(dot_is(Dot::Available));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return phase_is(Phase::None) && !ctx->ItemExists("**/Later"); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Skip this version"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Update##update"));
+    IM_CHECK_NO_RET(on_screen(h, offer));
+    IM_CHECK_NO_RET(dot_is(Dot::Available));
+    if (ctx->IsError()) return;
     notes_show_on_hover();
 
     // B7: the resting bar's Update downloads with a Cancel button, and Skip
@@ -2474,45 +2497,59 @@ void test_version_bar(ImGuiTestContext* ctx) {
     // never ends; Cancel brings the offer and its three buttons back, and
     // leaves no file.
     seams.hold_download();
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Update##update");
     const std::string downloading = "Downloading " + named_release + "...";
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, downloading); }, 5));
-    IM_CHECK(ctx->ItemExists("**/Cancel##update"));
-    IM_CHECK(!ctx->ItemExists("**/Skip this version"));
-    IM_CHECK(wait_until(ctx, [&] { return seams.download_held(); }, 10));
-    IM_CHECK(phase_is(Phase::Downloading));
-    IM_CHECK(on_screen(h, downloading));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, downloading); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Cancel##update"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Skip this version"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return seams.download_held(); }, 10));
+    IM_CHECK_NO_RET(phase_is(Phase::Downloading));
+    IM_CHECK_NO_RET(on_screen(h, downloading));
     IM_CHECK_NO_RET(h.app->update.release.has_value());
     if (ctx->IsError()) return;
     const std::string installer = hydra::join_folder(
         hydra::ui::update_folder(), hydra::ui::update_installer_name(*h.app->update.release));
     ctx->ItemClick("**/Cancel##update");
-    IM_CHECK(wait_until(ctx, [&] { return phase_is(Phase::Offered) && on_screen(h, offer); }, 10));
-    IM_CHECK(ctx->ItemExists("**/Update##update"));
-    IM_CHECK(ctx->ItemExists("**/Skip this version"));
-    IM_CHECK(ctx->ItemExists("**/Later"));
-    IM_CHECK(!ctx->ItemExists("**/Cancel##update"));
-    IM_CHECK(!on_screen(h, downloading));
-    IM_CHECK(!hydra::file_exists_utf8(installer + ".part"));
-    IM_CHECK(!hydra::file_exists_utf8(installer));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return phase_is(Phase::Offered) && on_screen(h, offer); }, 10));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Update##update"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Skip this version"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Later"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Cancel##update"));
+    IM_CHECK_NO_RET(!on_screen(h, downloading));
+    IM_CHECK_NO_RET(!hydra::file_exists_utf8(installer + ".part"));
+    IM_CHECK_NO_RET(!hydra::file_exists_utf8(installer));
 
     // B3: Skip this version, from that offer, and the next start names the
     // release, marked Skipped., with no buttons.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Skip this version");
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return phase_is(Phase::None) && !ctx->ItemExists("**/Skip this version");
     }, 5));
-    IM_CHECK(Settings::load_file(h.ini_path).skipped_update_version == newer);
+    IM_CHECK_NO_RET(Settings::load_file(h.ini_path).skipped_update_version == newer);
+    if (ctx->IsError()) return;
     restart_app(seams, {});
     if (ctx->IsError()) return;
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->update_check_running() && on_screen(h, offer); }, 10));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->update_check_running() && on_screen(h, offer); }, 10));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(phase_is(Phase::None));
-    IM_CHECK(on_screen(h, hydra::ui::kSkippedText));
-    IM_CHECK(dot_is(Dot::Available));
-    IM_CHECK(!ctx->ItemExists("**/Update##update"));
-    IM_CHECK(!ctx->ItemExists("**/Skip this version"));
-    IM_CHECK(!ctx->ItemExists("**/Later"));
+    IM_CHECK_NO_RET(phase_is(Phase::None));
+    IM_CHECK_NO_RET(on_screen(h, hydra::ui::kSkippedText));
+    IM_CHECK_NO_RET(dot_is(Dot::Available));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Update##update"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Skip this version"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Later"));
 
     // B5: a start-up check that fails says so, with the job's plain_error
     // sentence dimmed after it, and no buttons. The failure is real: the
@@ -2526,28 +2563,36 @@ void test_version_bar(ImGuiTestContext* ctx) {
     } catch (const std::exception& e) {
         reason = hydra::app::plain_error(e);
     }
-    IM_CHECK(!reason.empty());
+    IM_CHECK_NO_RET(!reason.empty());
+    if (ctx->IsError()) return;
     restart_app(seams, {});
     if (ctx->IsError()) return;
     const std::string could_not = hydra::ui::kCouldNotCheckText;
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, could_not); }, 10));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, could_not); }, 10));
+    if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(h.app->update.check_error == reason);
-    IM_CHECK(on_screen(h, reason));
-    IM_CHECK(dot_is(Dot::Neutral));
-    IM_CHECK(!ctx->ItemExists("**/Later"));
-    IM_CHECK(!ctx->ItemExists("**/Update##update"));
+    IM_CHECK_NO_RET(h.app->update.check_error == reason);
+    IM_CHECK_NO_RET(on_screen(h, reason));
+    IM_CHECK_NO_RET(dot_is(Dot::Neutral));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Later"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Update##update"));
 
     // B6: the Analysis settings panel is back to its three groups and Reset to
     // defaults; nothing in it is about updates.
+    if (ctx->IsError()) return;
     open_settings_panel(ctx);
     if (ctx->IsError()) return;
     ctx->Yield(2);
-    IM_CHECK(!on_screen(h, "Check for updates"));
-    IM_CHECK(!ctx->ItemExists("**/Check now"));
-    IM_CHECK(on_screen(h, "Clone Hero rules"));
-    IM_CHECK(on_screen(h, "Paths kept"));
-    IM_CHECK(ctx->ItemExists("**/Reset to defaults"));
+    IM_CHECK_NO_RET(!on_screen(h, "Check for updates"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!ctx->ItemExists("**/Check now"));
+    IM_CHECK_NO_RET(on_screen(h, "Clone Hero rules"));
+    IM_CHECK_NO_RET(on_screen(h, "Paths kept"));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Reset to defaults"));
+    if (ctx->IsError()) return;
     close_settings_panel(ctx);
 
     // B6: with a batch holding the settings, the lock line still shows.
@@ -2556,20 +2601,25 @@ void test_version_bar(ImGuiTestContext* ctx) {
     {
         BatchGate gate;
         h.app->start_batch(false);
-        IM_CHECK(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+        if (ctx->IsError()) return;
         open_settings_panel(ctx);
         if (ctx->IsError()) return;
-        IM_CHECK(wait_until(ctx, [&] { return on_screen(h, hydra::ui::detail::kSettingsLockedText); }, 5));
-        IM_CHECK(item_disabled(ctx, "**/##prodrums"));
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, hydra::ui::detail::kSettingsLockedText); }, 5));
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(item_disabled(ctx, "**/##prodrums"));
+        if (ctx->IsError()) return;
         close_settings_panel(ctx);
         h.app->batch_job->stop();
-        IM_CHECK(wait_until(ctx, [&] { return !h.app->batch_running(); }, 300));
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->batch_running(); }, 300));
     }
-    IM_CHECK(wait_until(ctx, [&] { return !jobs_busy(h); }, 120));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !jobs_busy(h); }, 120));
 
     // B7: the first start after a version change says so in
     // the bar, and OK gives way to the offer the start-up check found. The
     // server B5 stopped gives way to a new one.
+    if (ctx->IsError()) return;
     seams.serve_fresh(update_fixtures::real_reply_at("v" + newer));
     restart_app(seams, [](Settings& s) {
         s.last_run_version = "0.0.1";
@@ -2577,29 +2627,36 @@ void test_version_bar(ImGuiTestContext* ctx) {
     });
     if (ctx->IsError()) return;
     const std::string updated = "Updated to " + named_running + ".";
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, updated); }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->update_check_running(); }, 10));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, updated); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->update_check_running(); }, 10));
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/OK##update");
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, offer) && !on_screen(h, updated); }, 5));
-    IM_CHECK(phase_is(Phase::Offered));
-    IM_CHECK(ctx->ItemExists("**/Update##update"));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, offer) && !on_screen(h, updated); }, 5));
+    IM_CHECK_NO_RET(phase_is(Phase::Offered));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(ctx->ItemExists("**/Update##update"));
 
     // B7: with nothing newer, OK gives the bar back to Up to date, and
     // the next start shows no note.
     seams.serve(update_fixtures::real_reply_at("v" + running));
+    if (ctx->IsError()) return;
     restart_app(seams, [](Settings& s) { s.last_run_version = "0.0.1"; });
     if (ctx->IsError()) return;
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, updated); }, 5));
-    IM_CHECK(Settings::load_file(h.ini_path).last_run_version == running);
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, updated); }, 5));
+    IM_CHECK_NO_RET(Settings::load_file(h.ini_path).last_run_version == running);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/OK##update");
-    IM_CHECK(wait_until(ctx, [&] { return phase_is(Phase::None) && !on_screen(h, updated); }, 5));
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kUpToDateText); }, 10));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return phase_is(Phase::None) && !on_screen(h, updated); }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, hydra::ui::kUpToDateText); }, 10));
+    if (ctx->IsError()) return;
     restart_app(seams, {});
     if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK(phase_is(Phase::None));
-    IM_CHECK(!on_screen(h, updated));
-    IM_CHECK(seams.launcher_calls.load() == 0);
+    IM_CHECK_NO_RET(phase_is(Phase::None));
+    IM_CHECK_NO_RET(!on_screen(h, updated));
+    IM_CHECK_NO_RET(seams.launcher_calls.load() == 0);
 }
 
 // Decision 10 of docs/superpowers/plans/2026-10-24-album-search.md (removed; git show 444631e6:docs/superpowers/plans/2026-10-24-album-search.md):
