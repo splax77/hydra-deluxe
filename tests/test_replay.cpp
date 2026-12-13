@@ -1355,8 +1355,9 @@ TEST_CASE("paths_json prints the stored passed-over fills, not a guess") {
     REQUIRE(dumped.size() == all.size());
     for (size_t k = 0; k < all.size(); ++k) {
         const ActivationWalk acts = all[k]->walk_activations();
-        CHECK(dumped[k]["activations"].size() == acts.size());
-        if (dumped[k]["activations"].size() != acts.size()) continue;
+        // Kept as a REQUIRE: the read of dumped[0]["activations"][0] after this
+        // loop is out of range when the first path's count is wrong.
+        REQUIRE(dumped[k]["activations"].size() == acts.size());
         for (size_t i = 0; i < acts.size(); ++i) {
             const json& a = dumped[k]["activations"][i];
             CHECK(a["skipped_fill_ticks"].get<std::vector<int64_t>>() ==

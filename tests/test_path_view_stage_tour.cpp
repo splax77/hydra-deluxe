@@ -46,6 +46,7 @@ void for_each_stage_tour_record(Visit&& visit) {
         const Song song = test::stage_tour::stage_tour_song(named.plan);
         const HydraRecord rec = analyze_chart(song, SearchSettings{});
         CHECK_FALSE(rec.paths.empty());
+        if (rec.paths.empty()) continue;
         visit(rec);
     }
 }
