@@ -118,7 +118,8 @@ TEST_CASE("SP past the last note: backends measured from the tracked SP end") {
 
     // Every trailing note is before the SP end, so every offset is negative.
     for (const BackendSqueeze& b : act.backends) {
-        REQUIRE(b.offset_ms.has_value());
+        CHECK(b.offset_ms.has_value());
+        if (!b.offset_ms.has_value()) continue;
         CHECK(*b.offset_ms < 0.0);
     }
 
@@ -155,7 +156,8 @@ TEST_CASE("SP past the last note: a mid-activation phrase extends the end") {
 
     REQUIRE(!act.backends.empty());
     for (const BackendSqueeze& b : act.backends) {
-        REQUIRE(b.offset_ms.has_value());
+        CHECK(b.offset_ms.has_value());
+        if (!b.offset_ms.has_value()) continue;
         CHECK(*b.offset_ms < 0.0);
     }
 
@@ -212,7 +214,8 @@ TEST_CASE("graph: every deactivation edge lists the chords squeeze_window_phrase
             const Timecode& end = e->dest->timecode;
             const std::vector<const SongTimestamp*> window =
                 core::squeeze_window_phrases(song, end);
-            REQUIRE(e->squeeze_choices.size() == window.size());
+            CHECK(e->squeeze_choices.size() == window.size());
+            if (e->squeeze_choices.size() != window.size()) continue;
             if (window.empty()) continue;
             ++claimed;
             for (size_t k = 0; k < window.size(); ++k)
@@ -414,7 +417,7 @@ TEST_CASE("SP cap overfill: where the end lands and which note clamped it") {
             // The row is the shape its name says.
             std::vector<SpEndKind> want_kinds;
             for (size_t i = 1; i < want.size(); ++i) want_kinds.push_back(want[i].kind);
-            REQUIRE(want_kinds == c.kinds);
+            CHECK(want_kinds == c.kinds);
 
             ScoreGraph graph(song, kOverfillCap);
             const std::vector<Path> paths = run_search(graph, EngineOptions{});
@@ -590,7 +593,8 @@ TEST_CASE("SP end history: a squeeze-out measures from the deact node") {
         if (act->sqinouts[i].kind != SqueezeKind::SqOut) continue;
         ++sqouts;
         CHECK(act->squeeze_end_tick(i) == std::optional<int64_t>(act_end));
-        REQUIRE(act->squeeze_end_step(i).has_value());
+        CHECK(act->squeeze_end_step(i).has_value());
+        if (!act->squeeze_end_step(i).has_value()) continue;
         CHECK(act->end_anchor_tick(*act->squeeze_end_step(i)) == act_tick);
     }
     CHECK(sqouts == 1);
@@ -740,13 +744,16 @@ TEST_CASE("squeeze-out: one SqOut, last, and its offset is the search's and D's,
                 const BackendSqueeze* row = nullptr;
                 for (const BackendSqueeze& b : act.backends)
                     if (b.timecode.ticks() == *act.sqout_tick) row = &b;
-                REQUIRE(row != nullptr);
-                REQUIRE(row->offset_ms.has_value());
+                CHECK(row != nullptr);
+                if (row == nullptr) continue;
+                CHECK(row->offset_ms.has_value());
+                if (!row->offset_ms.has_value()) continue;
                 // The row's offset, measured again from D (the SP end every
                 // row is measured against), not read back off the row. Both
                 // sides are the same subtraction, so they match exactly.
                 const std::optional<int64_t> d = act.deact_tick();
-                REQUIRE(d.has_value());
+                CHECK(d.has_value());
+                if (!d.has_value()) continue;
                 const double from_d = offset_from_sp_end(
                     row->timecode.ms(), song.timing().timecode(*d).ms());
                 CHECK(*row->offset_ms == from_d);
@@ -799,7 +806,8 @@ TEST_CASE("SP end history: a variant never takes a squeeze on a phrase it banked
         std::string windows;
         for (const Activation& act : p->walk_activations()) {
             CAPTURE(p->pathstring());
-            REQUIRE_FALSE(act.sp_end_steps.empty());
+            CHECK_FALSE(act.sp_end_steps.empty());
+            if (act.sp_end_steps.empty()) continue;
             if (act.sqout_tick) CHECK(*act.sqout_tick > act.timecode.ticks());
             windows += std::to_string(act.timecode.ticks()) + ":" +
                        std::to_string(*act.deact_tick());
@@ -837,7 +845,8 @@ TEST_CASE("SP end history: every corpus activation is consistent") {
                 CAPTURE(act.timecode.ticks());
                 ++acts;
                 // No fresh record leaves the history out.
-                REQUIRE_FALSE(act.sp_end_steps.empty());
+                CHECK_FALSE(act.sp_end_steps.empty());
+                if (act.sp_end_steps.empty()) continue;
                 CHECK(act.sp_end_steps.front().kind == SpEndKind::Activation);
                 CHECK(act.sp_end_steps.front().tick == act.timecode.ticks());
                 // A phrase at or before the activation chord was banked
@@ -917,14 +926,16 @@ TEST_CASE("Bank: after every corpus squeeze-out the next bar is stored on the sq
                 const Activation& prev = acts[i - 1];
                 CAPTURE(prev.timecode.ticks());
                 const std::optional<int64_t> d = prev.deact_tick();
-                REQUIRE(d.has_value());
+                CHECK(d.has_value());
+                if (!d.has_value()) continue;
                 const int64_t chord = *prev.sqout_tick;
                 CAPTURE(chord);
                 CAPTURE(*d);
                 if (core::after_sp_end(chord, *d)) ++late;
                 else if (chord < *d) ++early;
                 else ++on_node;
-                REQUIRE_FALSE(stored.empty());
+                CHECK_FALSE(stored.empty());
+                if (stored.empty()) continue;
                 CHECK(stored.front() == chord);
             }
         }
@@ -978,7 +989,8 @@ TEST_CASE("graph: a deactivation edge's rows are a range of the graph's rows") {
             CHECK(e->backend_end <= static_cast<int32_t>(all));
             for (const BackendSqueeze& row : graph.edge_backends(*e)) {
                 CAPTURE(row.timecode.ticks());
-                REQUIRE(row.offset_ms.has_value());
+                CHECK(row.offset_ms.has_value());
+                if (!row.offset_ms.has_value()) continue;
                 CHECK(within_squeeze_window(*row.offset_ms));
             }
         }
