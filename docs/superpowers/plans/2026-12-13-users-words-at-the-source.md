@@ -348,7 +348,7 @@ It repeats task T6 of the critical-agents plan with the same method, case defini
 1. The report meets the four acceptance criteria of that plan's T6.
 2. Every new case that passed through a brief, a plan review or a code review says which check it met and what the check did.
 3. The report does not call the change a success or a failure from the totals alone.
-4. The report counts, from the hooks' own records for the window, how many chat messages a claim-checker read, how many it faulted and how many the watch found unread, so the cost question 1 describes is a measured number.
+4. The report counts, from the hooks' own records for the window, how many chat messages a claim-checker read, how many it faulted and how many the watch found unread, so the cost "What you will see" under Questions describes is a measured number.
 
 ### W10: The chat check for marked quotes
 
@@ -384,7 +384,7 @@ The main session drafts its message to a file and runs one command of `chat_chec
 
 The end-of-turn pass of W10 gains one test: the turn's last message must have a clean fingerprint. If it has none, the watch wakes the main session with the fingerprint and the instruction to send the message to a claim-checker and post what it found. That follow-up would need its own check, and so on without end, so the command has a second form: given a checked fingerprint, it prints the exact text to post, made only of the checker's lines and one fixed sentence, and records that text's fingerprint as clean. A message that was faulted or never read is also in the notice `prompt.py` gives the user on their next message, so the user knows which message nobody checked.
 
-A turn that ends with no text owes nothing. Every other turn of the main session owes a read, with no exception by kind, because any rule that picked which messages matter would be a hook guessing at prose. This costs one claim-checker for each message the main session sends the user. Question 1 is about that cost.
+A turn that ends with no text owes nothing. Every other turn of the main session owes a read, with no exception by kind, because any rule that picked which messages matter would be a hook guessing at prose. This costs one claim-checker for each message the main session sends the user; "Questions" says so to the user, and W9 measures it.
 
 **Acceptance criteria.**
 
@@ -453,13 +453,16 @@ The first version of this plan ended this section by leaving the main session's 
 
 ## Questions
 
-The first version's two questions are withdrawn. Each asked the user to accept less than the approved proposal: a quote check for marked quotes only, and chat text left to an optional check. Both are now built in full (W2 to W6 for unmarked credits, W10 and W11 for chat).
+None. The first version's two questions are withdrawn, and the one the revision left is withdrawn too. Each asked the user to accept less than the approved proposal and the revision: a quote check for marked quotes only, chat text left to an optional check, and a later "option B" that built only the marked-quote chat check. The user's words on the first two are "so you're using a question box to try and narrow the scope of what I asked for" (session ba89accf-659e-45ca-8086-f323c2b2955b), and this plan's own rule, stated above, is that no question asks the user to accept less. An option that gives up part of the user's words, with no code or harness line that blocks the full scope, is not a choice the user would want either way, so it is not asked. Cost is not a blocker. The plan builds the full scope: W10 and W11.
 
-One question is left, and it is a choice of cost, not of scope. The plan builds option A unless the user picks B.
+**What you will see once this is built (a statement, not a question).**
 
-1. **How much of the main session's chat does a claim-checker read?** The code fact behind it: a hook cannot tell which chat messages matter without guessing at prose, so a rule can only be "every message" or "none".
-   - **A, every message (what the plan builds).** What you would see: each message the main session sends you has been read by a claim-checker first, so every reply costs one more agent run and arrives later by the time that run takes. A message nobody read is followed by a correction, and your next message shows a notice naming it. This gives up nothing you asked for.
-   - **B, marked quotes only.** W10 is built and W11 is not. What you would see: replies arrive as fast as today. A quote marked as yours that you never typed is still caught. A plain chat sentence that credits you with something, or a question typed in chat that asks you to give something up, is caught by nothing. This gives up part of "the main session is a significant weak spot" (session ba89accf-659e-45ca-8086-f323c2b2955b), which you asked the plan to address, and it leaves open the route this session's narrowing took in chat.
+- Every message the main session sends you has been read by a claim-checker first, so each reply arrives later by the time that run takes, and costs one more agent run. A message nobody read is followed by a correction, and your next message shows a notice naming it.
+- Every agent launch waits for a claim-checker to clear its brief, so a launch costs one more agent run too.
+- A scope finding in a reviewer's hand-back reaches your screen.
+- If the display event works here (LS2, LS3), a quote marked as yours that you never typed is replaced on screen by a notice.
+
+W9 counts how many messages and briefs were read, so the cost is a measured number. If the delay is more than you want, say so; the plan does not offer to build less.
 
 (Which agents wait for the brief check is not a question. The approved proposal says "Before a wave of agents starts, one claim-checker reads all its briefs", with no exception by type, so every type but the claim-checker waits, card writers included; W3 gives a card writer its own built form. A brief the checker faults is not a question either. The proposal says "A hook makes sure it ran", so a rebuilt brief is a new brief and needs its own check. W6 says so.)
 
