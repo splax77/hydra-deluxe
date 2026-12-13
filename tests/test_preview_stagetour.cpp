@@ -118,7 +118,7 @@ TEST_CASE("preview stagetour: audio that is not a sound bank comes back as a who
     write_install(folder, stchart::song_file(snare_chart(16)));
     // The install as the Preview opens it (app::open_stage_tour_songs).
     const std::shared_ptr<app::StageTourSongs> install =
-        app::open_stage_tour_songs(folder, st::SongSource::Decrypt::PassThrough, "");
+        app::open_stage_tour_songs(folder, st::Decrypt::PassThrough, "");
     // The song's audio blob holds a song file, which is no sound bank. The
     // reader's own refusal of those bytes, as its one plain line:
     std::string refusal;
@@ -161,7 +161,7 @@ TEST_CASE("preview stagetour: the Preview loads a Stage Tour song from its insta
     const ScopedGameMode mode(app::GameMode::StageTour);
     hydra::ui::PreviewController pc(nullptr, nullptr);
     pc.set_stage_tour_finder(
-        [folder] { return hydra::ui::StageTourPlace{folder, st::SongSource::Decrypt::PassThrough}; });
+        [folder] { return hydra::ui::StageTourPlace{folder, st::Decrypt::PassThrough}; });
     // The library scan's entry: the song id as its md5, and no chart file.
     hydra::store::ChartLibraryEntry entry;
     entry.md5 = "song_a";

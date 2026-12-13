@@ -125,7 +125,7 @@ int stage_tour_batch(const hydra::app::Settings& settings, hydra::app::GameMode 
     hydra::app::StageTourScan scan;
     std::unique_ptr<hydra::store::RecordStore> store_ptr;
     try {
-        songs = hydra::app::open_stage_tour_songs(install.folder, st::SongSource::Decrypt::Dll, install.build_id);
+        songs = hydra::app::open_stage_tour_songs(install.folder, st::Decrypt::Dll, install.build_id);
         scan = songs->scan();
         store_ptr = hydra::app::open_store(db, hydra::core::RulesStamp::of(settings.rules), install.build_id);
     } catch (const std::exception& e) {

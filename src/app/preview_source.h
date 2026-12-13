@@ -34,10 +34,6 @@
 #include "parse/chart_reading.h"
 #include "parse/song.h"
 
-namespace hydra::stagetour {
-class SongSource;
-}  // namespace hydra::stagetour
-
 namespace hydra::app {
 
 class StageTourSongs;  // app/stagetour_song.h
@@ -212,9 +208,6 @@ struct StageTourPreviewAudio {
 // (stagetour_preview_tracks). It throws nothing for a failure of the sound
 // itself: that comes back in the result, and the chart still previews.
 StageTourPreviewAudio resolve_stagetour_preview_stems(const StageTourSongs& install, std::string_view song_id);
-
-// The same, for an install a test opened itself (stagetour::SongSource).
-StageTourPreviewAudio resolve_stagetour_preview_stems(const stagetour::SongSource& source, std::string_view song_id);
 
 // ---- pieces, exposed for testing and reuse -------------------------------
 

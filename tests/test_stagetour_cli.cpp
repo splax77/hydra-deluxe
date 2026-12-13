@@ -111,7 +111,7 @@ TEST_CASE("stagetour cli: an install folder's song reads and analyzes as the sam
 
     // Opened as both tools open an install (app::open_stage_tour_songs).
     const std::vector<uint8_t> opened =
-        app::open_stage_tour_songs(folder, st::SongSource::Decrypt::PassThrough, "1")->song_file("song_a");
+        app::open_stage_tour_songs(folder, st::Decrypt::PassThrough, "1")->song_file("song_a");
     CHECK(opened == song);
 
     // The chart reader then reads it as the Stage Tour song both tools analyze.

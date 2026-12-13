@@ -33,7 +33,7 @@
 #include "pathbuilder/pb_state.h"   // OpenChart
 #include "stagetour/install.h"      // InstallSearch
 #include "stagetour/package.h"      // kPackageMagic, kPackageVersion
-#include "stagetour/song_file.h"    // install_files, SongSource::Decrypt
+#include "stagetour/song_file.h"    // install_files, Decrypt
 
 namespace pbtest {
 
@@ -71,7 +71,7 @@ void write_test_install(const std::string& folder) {
 std::optional<int64_t> main_app_best_total(const app::Settings& settings) {
     const st::InstallSearch found = app::require_stage_tour_install();
     const std::shared_ptr<app::StageTourSongs> songs =
-        app::open_stage_tour_songs(found.folder, st::SongSource::Decrypt::PassThrough, found.build_id);
+        app::open_stage_tour_songs(found.folder, st::Decrypt::PassThrough, found.build_id);
     const app::StageTourScan scan = songs->scan();
     const auto* listed = app::find_listed_song(scan.entries, kSongId);
     if (!listed) return std::nullopt;
@@ -119,7 +119,7 @@ void test_stage_tour_command_line(ImGuiTestContext* ctx) {
     }
     IM_CHECK_RETV(expected.has_value(), );
 
-    hydra::app::set_stage_tour_decrypt_for_test(st::SongSource::Decrypt::PassThrough);
+    hydra::app::set_stage_tour_decrypt_for_test(st::Decrypt::PassThrough);
     const std::vector<std::string> line = app::path_builder_args({app::GameMode::StageTour, kSongId});
     h.app->open_command_line(app::read_path_builder_args(line));
     IM_CHECK_RETV(wait_idle(ctx), );

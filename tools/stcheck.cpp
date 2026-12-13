@@ -318,7 +318,7 @@ int run(const std::vector<std::string>& args) {
         // The install as the app opens it (app::open_stage_tour_songs): its
         // package index, its key assets and the game's decryptor.
         const std::shared_ptr<hydra::app::StageTourSongs> songs =
-            hydra::app::open_stage_tour_songs(install.folder, st::SongSource::Decrypt::Dll, install.build_id);
+            hydra::app::open_stage_tour_songs(install.folder, st::Decrypt::Dll, install.build_id);
         const st::PackageIndex& index = songs->index();
         const st::KeyAssets& assets = songs->keys();
         for (const std::string& problem : assets.problems) say("key asset not read: " + problem);

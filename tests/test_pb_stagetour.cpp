@@ -59,7 +59,7 @@ std::vector<uint8_t> package_with_songs(const std::vector<uint8_t>& song_file, c
 // The test's install, read undecrypted. Its build id only names the scan's
 // results stamp, which the builder does not store.
 StageTourPlace test_install(const std::string& folder) {
-    return StageTourPlace{folder, st::SongSource::Decrypt::PassThrough, "1"};
+    return StageTourPlace{folder, st::Decrypt::PassThrough, "1"};
 }
 
 }  // namespace

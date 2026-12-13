@@ -21,7 +21,7 @@
 #include "core/error_kind.h"     // KindedError
 #include "parse/song.h"          // Song
 #include "stagetour/install.h"   // InstallSearch
-#include "stagetour/song_file.h" // SongSource::Decrypt, InstallIndex
+#include "stagetour/song_file.h" // Decrypt, InstallIndex
 
 namespace hydra::app {
 
@@ -41,11 +41,11 @@ stagetour::InstallSearch require_stage_tour_install();
 // the install open_stage_tour_songs holds (release_stage_tour_songs): a GUI
 // test run writes a new install into the same folder, under the same build id,
 // before it sets this.
-void set_stage_tour_decrypt_for_test(stagetour::SongSource::Decrypt decrypt);
+void set_stage_tour_decrypt_for_test(stagetour::Decrypt decrypt);
 
 // The choice set_stage_tour_decrypt_for_test made. A caller reads it on its
 // own thread, then hands the value to any worker.
-stagetour::SongSource::Decrypt stage_tour_decrypt();
+stagetour::Decrypt stage_tour_decrypt();
 
 // The sentence that refuses a song id the game does not list.
 std::string unlisted_song_sentence(std::string_view song_id);
@@ -75,7 +75,7 @@ Song read_stage_tour_song(const std::vector<uint8_t>& file, const AnalysisSettin
 // the one place it is made.
 class StageTourSongs {
 public:
-    StageTourSongs(const std::string& folder, stagetour::SongSource::Decrypt decrypt, std::string build_id);
+    StageTourSongs(const std::string& folder, stagetour::Decrypt decrypt, std::string build_id);
     StageTourSongs(const StageTourSongs&) = delete;
     StageTourSongs& operator=(const StageTourSongs&) = delete;
 
@@ -97,7 +97,7 @@ public:
 
 private:
     std::string build_id_;
-    stagetour::SongSource::Decrypt decrypt_;
+    stagetour::Decrypt decrypt_;
     stagetour::InstallIndex install_;
     std::mutex lock_;  // one decrypting read at a time through this handle
 };
@@ -110,7 +110,7 @@ private:
 // once its last holder drops it. Throws what stagetour::read_install_index
 // throws; a failed open is not kept, so the next call tries again.
 std::shared_ptr<StageTourSongs> open_stage_tour_songs(const std::string& folder,
-                                                      stagetour::SongSource::Decrypt decrypt,
+                                                      stagetour::Decrypt decrypt,
                                                       const std::string& build_id);
 
 // Lets go of the install open_stage_tour_songs holds; a holder keeps its own

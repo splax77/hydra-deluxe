@@ -108,7 +108,7 @@ void reset_app(Harness& h) {
     // A Stage Tour test leaves its game open and its decryptor set; the next
     // test starts in Clone Hero, whose texts read the open game.
     hydra::app::set_game_mode(hydra::app::GameMode::CloneHero);
-    hydra::app::set_stage_tour_decrypt_for_test(hydra::stagetour::SongSource::Decrypt::Dll);
+    hydra::app::set_stage_tour_decrypt_for_test(hydra::stagetour::Decrypt::Dll);
     // Clone Hero's file, whichever game an earlier test's open left open.
     if (!scratch_settings().save_file(h.ini_path, hydra::app::GameMode::CloneHero)) {
         std::fprintf(stderr, "hydra_pathbuilder_uitest: could not write \"%s\"\n",

@@ -27,20 +27,20 @@
 #include "parse/chart_reading.h"
 #include "parse/song.h"
 #include "render/track_state.h"
-#include "stagetour/song_file.h"  // SongSource::Decrypt
+#include "stagetour/song_file.h"  // Decrypt
 #include "store/record_store.h"
 
 namespace hydra::ui {
 
-// A Stage Tour install to read songs from: the install folder and how its
-// songs are decrypted (stagetour::SongSource's two arguments), and the install's
-// Steam build id (stagetour::InstallSearch::build_id), which the library scan
-// keys its rows by. The Preview reads the first two only. The Preview, the
+// A Stage Tour install to read songs from: the install folder, how its songs
+// are decrypted (stagetour::Decrypt), and the install's Steam build id
+// (stagetour::InstallSearch::build_id), which the library scan keys its rows
+// by. All three are what app::open_stage_tour_songs takes. The Preview, the
 // app's scan, batch and click, and the Path Builder all name an install this
 // way.
 struct StageTourPlace {
     std::string folder;
-    stagetour::SongSource::Decrypt decrypt = stagetour::SongSource::Decrypt::Dll;
+    stagetour::Decrypt decrypt = stagetour::Decrypt::Dll;
     std::string build_id;
 };
 

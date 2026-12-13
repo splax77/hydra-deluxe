@@ -20,7 +20,7 @@
 #include "pathbuilder/pb_coach.h"
 #include "search/graph.h"
 #include "search/pather.h"  // PinnedWindow
-#include "stagetour/song_file.h"  // SongSource::Decrypt
+#include "stagetour/song_file.h"  // Decrypt
 #include "store/record_store.h"  // ChartLibraryEntry
 #include "ui/preview_load_job.h"  // StageTourFinder
 
