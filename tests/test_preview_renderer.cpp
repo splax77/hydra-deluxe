@@ -78,7 +78,7 @@ PixelAt gem_pixel(const PreviewConfig& cfg, const PreviewScene& scene, double no
     const DrawCommand* gem = nullptr;
     for (const DrawCommand& c : draws)
         if (c.light == LightKind::GemOffset && c.material.texture == tex) {
-            REQUIRE(gem == nullptr);
+            CHECK(gem == nullptr);
             gem = &c;
         }
     REQUIRE(gem != nullptr);
@@ -151,7 +151,7 @@ TEST_CASE("PreviewRenderer: bare highway — background outside, lit floor, hori
     std::vector<uint8_t> img = warp::read_pixels(dev.Get(), ctx.Get(), r.texture_srv(), W, H);
 
     // Every pixel is opaque (ImGui composites by alpha).
-    for (size_t i = 3; i < img.size(); i += 4) REQUIRE(img[i] == 255);
+    for (size_t i = 3; i < img.size(); i += 4) CHECK(img[i] == 255);
 
     // Past the horizon fade's end, every pixel is background.
     check_past_fade_is_background(r.config(), img, W, H);
@@ -288,7 +288,7 @@ TEST_CASE("PreviewRenderer: a prebuilt track state draws the same pixels (WARP)"
         std::vector<uint8_t> b =
             warp::read_pixels(dev.Get(), ctx.Get(), prebuilt.texture_srv(), W, H);
 
-        REQUIRE(a.size() == b.size());
+        CHECK(a.size() == b.size());
         CHECK(a == b);
     }
 }

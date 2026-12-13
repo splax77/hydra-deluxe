@@ -226,7 +226,7 @@ TEST_CASE("the shipped drum models load whole with unit normals") {
         INFO(name);
         const std::string text = hydra::read_file_text(dir + name);
         const ObjMesh mesh = load_obj(text);
-        REQUIRE(mesh.triangle_count() > 0);
+        CHECK(mesh.triangle_count() > 0);
         CHECK(mesh.vertices.size() == mesh.triangle_count() * 3);
         // load_obj keeps each normal as the file writes it (object.hlsl
         // normalizes it again per pixel), so a normal is as unit as the
@@ -238,7 +238,7 @@ TEST_CASE("the shipped drum models load whole with unit normals") {
         // length is within that of 1. The tom and cymbal write 4 decimals:
         // 1.73e-4. The kick writes 1 ("1.0", "0.0"): 0.173.
         const int decimals = coarsest_normal_decimals(text);
-        REQUIRE(decimals >= 0);
+        CHECK(decimals >= 0);
         const double tolerance = std::sqrt(3.0) * std::pow(10.0, -decimals);
         for (const ObjVertex& v : mesh.vertices) {
             const double x = v.normal[0], y = v.normal[1], z = v.normal[2];

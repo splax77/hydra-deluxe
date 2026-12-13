@@ -64,7 +64,7 @@ std::vector<SongTimestamp> sequence_of(const NoteRows& rows) {
         SongTimestamp ts;
         ts.timecode = Timecode::raw(r.tick);
         ts.chord = chord_of(r.code);
-        REQUIRE(ts.chord.code() == r.code);
+        CHECK(ts.chord.code() == r.code);
         seq.push_back(ts);
     }
     return seq;

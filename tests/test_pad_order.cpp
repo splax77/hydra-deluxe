@@ -319,8 +319,8 @@ TEST_CASE("same_pad_walk: a hit on its own chord's time passes whatever surround
         const size_t p = static_cast<size_t>(place);
         // Each neighbour's window reaches this chord's time, so a moved hit
         // here would have to be walked.
-        if (place > 0) REQUIRE(closes_ms(kicks, place - 1) >= kicks.ms[p]);
-        if (place < 4) REQUIRE(opens_ms(kicks, place + 1) <= kicks.ms[p]);
+        if (place > 0) CHECK(closes_ms(kicks, place - 1) >= kicks.ms[p]);
+        if (place < 4) CHECK(opens_ms(kicks, place + 1) <= kicks.ms[p]);
         // The other hit sits on a neighbour at this chord's time, the order a
         // walk would refuse; the hit is not moved, so it is not walked.
         const int neighbour = place < 4 ? place + 1 : place - 1;
@@ -388,7 +388,8 @@ size_t for_each_walk_span(const CorpusChart& c, HitMs&& hit_ms, Visit&& visit) {
             CHECK_FALSE(e.is_other);
             visit(e, p, t, spans, i);
             CHECK(chords_share_pad(c.chords, place, static_cast<size_t>(e.chord_place)));
-            REQUIRE(e.pad_note < own.size());
+            CHECK(e.pad_note < own.size());
+            if (e.pad_note >= own.size()) continue;
             CHECK_FALSE(notes_on_pad(c.chords, static_cast<size_t>(e.chord_place), own[e.pad_note]).empty());
         }
     }

@@ -45,7 +45,8 @@ void on_every_corpus_chart(const app::AnalysisSettings& cfg, Visit&& visit) {
         }
         ++visited;
         const HydraRecord& rec = corpus::analyzed(chart, cfg);
-        REQUIRE_FALSE(rec.paths.empty());
+        CHECK_FALSE(rec.paths.empty());
+        if (rec.paths.empty()) continue;
         visit(song, rec);
     }
     CHECK(visited + refused == all.size());

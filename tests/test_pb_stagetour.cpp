@@ -146,7 +146,8 @@ TEST_CASE("pb stagetour: the launch's command line reads back as the song it was
     for (const app::PathBuilderSong& song : {ch, stage}) {
         const app::PathBuilderArgs read = app::read_path_builder_args(app::path_builder_args(song));
         CHECK(read.error.empty());
-        REQUIRE(read.song.has_value());
+        CHECK(read.song.has_value());
+        if (!read.song.has_value()) continue;
         CHECK(*read.song == song);
     }
     // No arguments open nothing, and say nothing.

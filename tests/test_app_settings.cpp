@@ -151,7 +151,8 @@ TEST_CASE("a burst of setting changes ends with one analysis of the final settin
         app->settings.sp_cap = cap;
         app->edit_settings();
         // The one slot still holds the first job; the latest request waits.
-        REQUIRE(app->view_job != nullptr);
+        CHECK(app->view_job != nullptr);
+        if (app->view_job == nullptr) continue;
         CHECK(app->view_job->generation() == first_generation);
         CHECK(app->view_pending);
         app->tick(0.0);  // a frame: the held job hasn't ended, so nothing starts

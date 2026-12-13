@@ -182,7 +182,8 @@ TEST_CASE("the ref names are the repo's branches and its remote's owner/name") {
         CHECK(refs.count(b) == 1);
     for (const std::string& line : precheck::run_git(shown_repo_root(), {"remote"})) {
         const std::vector<std::string> url = precheck::run_git(shown_repo_root(), {"remote", "get-url", line});
-        REQUIRE(url.size() == 1);
+        CHECK(url.size() == 1);
+        if (url.size() != 1) continue;
         bool found = false;
         for (const std::string& r : refs)
             if (r.find('/') != std::string::npos &&
@@ -203,7 +204,7 @@ TEST_CASE("a check finds the memory note's broken pointer and its handoff cite, 
     // broken; line 5 is a handoff cite as well.
     for (const std::string& gone : {std::string("handoff.md.gone"), std::string("docs/handoffs/")})
         for (const std::string& t : precheck::run_git(shown_repo_root(), {"ls-files"}))
-            REQUIRE(t.find(gone) == std::string::npos);
+            CHECK(t.find(gone) == std::string::npos);
     const std::vector<std::string> broken = note_lines(found.broken);
     REQUIRE(broken.size() == 2);
     CHECK(broken[0] == "memory\\note.md:2: docs/agents/handoff.md.gone (missing)");
@@ -301,7 +302,8 @@ TEST_CASE("at session start a check that cannot run says so as a systemMessage, 
         CHECK(o.err.empty());
         CHECK(all_ascii(o.out));
         const nlohmann::json j = nlohmann::json::parse(o.out);
-        REQUIRE(j.size() == 1);
+        CHECK(j.size() == 1);
+        if (j.size() != 1) continue;
         const std::string msg = j.at("systemMessage").get<std::string>();
         CHECK(starts_with(msg, "hydra_pointers could not check the doc pointers, so nothing was checked: "));
     }

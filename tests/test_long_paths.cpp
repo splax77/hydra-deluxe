@@ -234,13 +234,15 @@ TEST_CASE("ImGui's own file calls write and load the app's resource files past 2
         const std::vector<uint8_t> bytes = hydra::read_file_bytes(resources + "/" + e.name);
         const std::string deep = dir.deep + "\\" + e.name;
         ImFileHandle f = ImFileOpen(deep.c_str(), "wb");
-        REQUIRE(f != nullptr);
+        CHECK(f != nullptr);
+        if (f == nullptr) continue;
         CHECK(ImFileWrite(bytes.data(), 1, bytes.size(), f) == bytes.size());
         CHECK(ImFileClose(f));
 
         size_t size = 0;
         void* data = ImFileLoadToMemory(deep.c_str(), "rb", &size);
-        REQUIRE(data != nullptr);
+        CHECK(data != nullptr);
+        if (data == nullptr) continue;
         const uint8_t* loaded = static_cast<const uint8_t*>(data);
         CHECK(std::vector<uint8_t>(loaded, loaded + size) == bytes);
         IM_FREE(data);

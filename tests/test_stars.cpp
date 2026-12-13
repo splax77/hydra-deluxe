@@ -123,7 +123,8 @@ TEST_CASE("scoring: one note's value at every combo band, by category") {
             const int paid = price * multiplier;
             std::vector<CategoryScores> per_note;
             const CategoryScores total = category_scores(chord, combo, &per_note);
-            REQUIRE(per_note.size() == 1);
+            CHECK(per_note.size() == 1);
+            if (per_note.size() != 1) continue;
             const CategoryScores& n = per_note[0];
             CHECK(n.multiplier == multiplier);
             // A ghost or accent's own category holds the pad's base points;
@@ -190,7 +191,8 @@ TEST_CASE("scoring: squeezing out any chord always costs points") {
                 CHECK(sg.sqout_reduction == lost);
                 // Never 0: the first note is paid outside Star Power under
                 // either rule, and every note is worth points.
-                REQUIRE(!per_note.empty());
+                CHECK(!per_note.empty());
+                if (per_note.empty()) continue;
                 CHECK(sqout_pays_outside(0, rule));
                 CHECK(per_note[0].sp > 0);
                 CHECK(sg.sqout_reduction > 0);
@@ -293,7 +295,7 @@ TEST_CASE("stars: whole-number products come out exact") {
     const int64_t base = 2000 * static_cast<int64_t>(ChordNote{NoteColor::Red}.basescore());
     for (int stars = 1; stars <= kMaxStars; ++stars) {
         CAPTURE(stars);
-        REQUIRE(exact_product_in_tenths(base, stars) % 10 == 0);
+        CHECK(exact_product_in_tenths(base, stars) % 10 == 0);
     }
     check_cutoffs_round_the_exact_product_up(base);
 }

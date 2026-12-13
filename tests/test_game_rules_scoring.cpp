@@ -138,7 +138,8 @@ TEST_CASE("game rules scoring: under Stage Tour a cymbal, accent or ghost pays a
                 CHECK(m.sp == p.sp);
                 CHECK(m.accent == 0);
                 CHECK(m.ghost == 0);
-                REQUIRE(per_note.size() == 1);
+                CHECK(per_note.size() == 1);
+                if (per_note.size() != 1) continue;
                 CHECK(per_note[0].dynamics_bonus == 0);
                 CHECK(per_note[0].dynamics_shares == LineShares{});
             }

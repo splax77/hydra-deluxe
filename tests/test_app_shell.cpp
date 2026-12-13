@@ -672,7 +672,7 @@ TEST_CASE("app_shell: the atlas reads every UI font from a file map it does not 
         CAPTURE(i);
         CHECK_FALSE(source.FontDataOwnedByAtlas);
         MEMORY_BASIC_INFORMATION info{};
-        REQUIRE(VirtualQuery(source.FontData, &info, sizeof(info)) == sizeof(info));
+        CHECK(VirtualQuery(source.FontData, &info, sizeof(info)) == sizeof(info));
         CHECK(info.Type == MEM_MAPPED);
     }
 }

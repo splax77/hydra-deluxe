@@ -50,7 +50,7 @@ std::string line_of(const std::string& page, int n) {
     size_t start = 0;
     for (int i = 1; i < n; ++i) {
         start = page.find('\n', start);
-        REQUIRE(start != std::string::npos);
+        CHECK(start != std::string::npos);
         ++start;
     }
     size_t stop = page.find('\n', start);

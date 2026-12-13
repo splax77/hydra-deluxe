@@ -530,7 +530,8 @@ TEST_CASE("jobs: a running batch's time left neither collapses after a group nor
     for (const Reading& r : readings) {
         if (r.row == 1 || kCharts - r.row < 2 * kGroup || &r == &gap_end) continue;
         INFO("held after chart " << r.row);
-        REQUIRE(r.eta.has_value());
+        CHECK(r.eta.has_value());
+        if (!r.eta.has_value()) continue;
         CHECK(*r.eta >= gap_s);
     }
 
@@ -1531,7 +1532,7 @@ TEST_CASE("jobs: results read in slices match one read") {
     std::vector<size_t> saved_at;
     for (size_t i = 0; i < scanned.size(); ++i) {
         if (i == late_at) continue;
-        REQUIRE(scanned[i].md5 < scanned[late_at].md5);
+        CHECK(scanned[i].md5 < scanned[late_at].md5);
         saved_at.push_back(i);
     }
     // The late chart's row has an empty title. The library reads back by

@@ -176,7 +176,8 @@ TEST_CASE("pathstring read: a long-text window no fill can place is refused with
         std::string text = best.pathstring_verbose(rec.multsqueezes);
         const std::string second = best.walk_activations()[1].notationstr_verbose();
         const size_t at = text.rfind(second + std::string(kPathSectionSeparator));
-        REQUIRE(at != std::string::npos);
+        CHECK(at != std::string::npos);
+        if (at == std::string::npos) continue;
         text.replace(at, second.size(), "99");
         CAPTURE(text);
         check_refused_naming([&] { return paths_from_pathstring(song, cfg, text); },

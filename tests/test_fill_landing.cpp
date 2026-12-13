@@ -143,7 +143,7 @@ void check_landings(const Song& song, const std::vector<int64_t>& chords,
     REQUIRE(song.sequence.size() == chords.size());
     for (size_t i = 0; i < chords.size(); ++i) {
         const SongTimestamp& ts = song.sequence[i];
-        REQUIRE(ts.timecode.ticks() == chords[i]);
+        CHECK(ts.timecode.ticks() == chords[i]);
         const std::string msg = "chord at tick " + std::to_string(chords[i]);
         INFO(msg);
         const ExpectedLanding* want = nullptr;
@@ -153,7 +153,8 @@ void check_landings(const Song& song, const std::vector<int64_t>& chords,
             CHECK_FALSE(ts.has_activation());
             continue;
         }
-        REQUIRE(ts.has_activation());
+        CHECK(ts.has_activation());
+        if (!ts.has_activation()) continue;
         CHECK(*ts.activation_length == want->chord - want->fill_start);
     }
 }

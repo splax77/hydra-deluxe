@@ -303,7 +303,8 @@ TEST_CASE("timeline view: ms_at runs fraction backwards") {
         CHECK(whole.span_ms == length);
         for (const double share : {0.0, 0.25, 0.5, 1.0}) {
             const std::optional<double> back = app::song_fraction(ui::ms_at(whole, share), length);
-            REQUIRE(back.has_value());
+            CHECK(back.has_value());
+            if (!back.has_value()) continue;
             CHECK(*back == doctest::Approx(share).epsilon(kShareGap));
         }
     }
@@ -337,8 +338,9 @@ TEST_CASE("timeline view: the thumb's shares") {
             const std::optional<double> left = app::song_fraction(view.start_ms, length);
             const std::optional<double> right =
                 app::song_fraction(view.start_ms + view.span_ms, length);
-            REQUIRE(left.has_value());
-            REQUIRE(right.has_value());
+            CHECK(left.has_value());
+            CHECK(right.has_value());
+            if (!left.has_value() || !right.has_value()) continue;
             CHECK(t.left == doctest::Approx(*left).epsilon(kShareGap));
             CHECK(t.left + t.width == doctest::Approx(*right).epsilon(kShareGap));
 

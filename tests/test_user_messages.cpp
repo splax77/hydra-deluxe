@@ -197,7 +197,7 @@ TEST_CASE("user_messages: the set-aside notice names the file the store set asid
         const std::string name = std::filesystem::u8path(set_aside).filename().u8string();
         const std::string notice = hydra::app::old_library_set_aside_notice(db);
         INFO("db " << db << " -> notice: " << notice);
-        REQUIRE_FALSE(name.empty());
+        CHECK_FALSE(name.empty());
         // The notice names the set-aside file by its name alone, not its folder.
         const std::string named = " as " + name + " ";
         CHECK(notice.find(named) != std::string::npos);
@@ -399,7 +399,7 @@ TEST_CASE("the transport's raw failure text names the server it was asked for") 
     hydra::net::set_fetcher({});  // the real WinHTTP transport
     for (const hydra::NetServiceName& s : hydra::kNetServices) {
         const std::string name = hydra::net_service_host_name(s.service);
-        REQUIRE_FALSE(name.empty());
+        CHECK_FALSE(name.empty());
         std::string what;
         try {
             (void)hydra::net::http_get("not a url", nullptr, s.service);

@@ -119,8 +119,8 @@ TEST_CASE("Preview drain box: one header in both games, whichever game is open o
         CAPTURE(c.name);
         const PreviewDrainBox ch = drain_in(*c.scene, c.now_ms, GameMode::CloneHero);
         const PreviewDrainBox st = drain_in(*c.scene, c.now_ms, GameMode::StageTour);
-        REQUIRE(ch.shown);
-        REQUIRE(ch.active == c.active);
+        CHECK(ch.shown);
+        CHECK(ch.active == c.active);
         // Clone Hero's text is unchanged, and the box reads no game: the open
         // mode changes nothing on it.
         CHECK(ch.header == c.header);
