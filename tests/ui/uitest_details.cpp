@@ -129,7 +129,8 @@ void test_analyze(ImGuiTestContext* ctx) {
     reset_app(h);
     scan_library(ctx);
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->library_row_at(0).status == hydra::store::RecordStatus::NotAnalyzed);
+    IM_CHECK_NO_RET(h.app->library_row_at(0).status == hydra::store::RecordStatus::NotAnalyzed);
+    if (ctx->IsError()) return;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
@@ -145,24 +146,30 @@ void test_analyze(ImGuiTestContext* ctx) {
     // open song under the new cap and saves that cap's row (D90 item 1);
     // switching back shows the 4-bar best path again. The INI follows every
     // change. The SP cap box is in the settings panel.
-    IM_CHECK(row0_status_at_cap(h, 8) == hydra::store::RecordStatus::NotAnalyzed);
+    IM_CHECK_NO_RET(row0_status_at_cap(h, 8) == hydra::store::RecordStatus::NotAnalyzed);
+    if (ctx->IsError()) return;
     set_sp_cap(ctx, 8);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.sp_cap == 8; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == 8; }, 5));
+    if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->viewed.record->sp_cap == 8);
-    IM_CHECK(h.app->library_row_at(0).status == hydra::store::RecordStatus::Ready);
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(h.app->library_row_at(0).status == hydra::store::RecordStatus::Ready);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return hydra::app::Settings::load_file(h.ini_path).sp_cap == 8;
     }, 5));
+    if (ctx->IsError()) return;
     set_sp_cap(ctx, 4);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.sp_cap == 4; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == 4; }, 5));
+    if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->viewed.record->sp_cap == 4);
-    IM_CHECK(h.app->library_row_at(0).status == hydra::store::RecordStatus::Ready);
+    IM_CHECK_NO_RET(h.app->library_row_at(0).status == hydra::store::RecordStatus::Ready);
+    if (ctx->IsError()) return;
     // The headline shows the 4-bar record's best path again.
-    IM_CHECK(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
 }
 
 // Switching the SP cap swaps the viewed record mid-frame, after the panel
@@ -180,7 +187,8 @@ void test_cap_switch(ImGuiTestContext* ctx) {
     IM_CHECK(analyzed_with_paths(ctx));
     std::string best4 = h.app->viewed.record->best_path().pathstring();
     set_sp_cap(ctx, 6);
-    IM_CHECK(wait_until(ctx, [&] { return h.app->settings.sp_cap == 6; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == 6; }, 5));
+    if (ctx->IsError()) return;
     IM_CHECK(analyzed_with_paths(ctx));
     std::string best6 = h.app->viewed.record->best_path().pathstring();
 
@@ -188,11 +196,14 @@ void test_cap_switch(ImGuiTestContext* ctx) {
     // best path, never on whatever the previous record's memory now holds.
     for (int cap : {4, 6, 4, 6, 4}) {
         set_sp_cap(ctx, cap);
-        IM_CHECK(wait_until(ctx, [&] { return h.app->settings.sp_cap == cap; }, 5));
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == cap; }, 5));
+        if (ctx->IsError()) return;
         IM_CHECK(analyzed_with_paths(ctx));
-        IM_CHECK(h.app->viewed.record->sp_cap == cap);
+        IM_CHECK_NO_RET(h.app->viewed.record->sp_cap == cap);
         const std::string& best = cap == 4 ? best4 : best6;
-        IM_CHECK(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
+        if (ctx->IsError()) return;
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best) != std::string::npos; }, 5));
+        if (ctx->IsError()) return;
     }
 
     // While a cap's analysis is still running, the Preview's SP gauge pins at
@@ -200,13 +211,14 @@ void test_cap_switch(ImGuiTestContext* ctx) {
     ViewGate gate;
     set_sp_cap(ctx, 5);
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.sp_cap == 5; }, 5));
-    IM_CHECK(!h.app->viewed.record.has_value());
+    IM_CHECK_NO_RET(!h.app->viewed.record.has_value());
+    if (ctx->IsError()) return;
     set_panel_ref(ctx);
     ctx->ItemClick("**/##DetailsTabs/Preview");
     IM_CHECK(wait_until(ctx, [&] {
         return h.app->preview && h.app->preview->active() && !h.app->preview->loading();
     }, 120));
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         const std::string readout = h.app->preview->sp_meter_readout();
         return readout.size() >= 2 && readout.substr(readout.size() - 2) == "/5";
     }, 60));
@@ -228,30 +240,38 @@ void test_legacy_fills(ImGuiTestContext* ctx) {
                 ImGuiItemFlags_Disabled) != 0;
     };
     IM_CHECK(analyzed_with_paths(ctx));
-    IM_CHECK(!h.app->viewed.record->legacy_fills);
+    IM_CHECK_NO_RET(!h.app->viewed.record->legacy_fills);
     const std::string best11 = h.app->viewed.record->best_path().pathstring();
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(!compare_disabled());
-    IM_CHECK(h.app->store->record_count() == 1);
+    IM_CHECK_NO_RET(h.app->store->record_count() == 1);
+    if (ctx->IsError()) return;
 
     set_legacy_fills(ctx, true);
     IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->settings.legacy_fills; }, 5));
-    IM_CHECK(hydra::app::Settings::load_file(h.ini_path).legacy_fills);
-    IM_CHECK(compare_disabled());
+    IM_CHECK_NO_RET(hydra::app::Settings::load_file(h.ini_path).legacy_fills);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(compare_disabled());
+    if (ctx->IsError()) return;
 
     IM_CHECK(analyzed_with_paths(ctx));
     IM_CHECK_NO_RET(h.app->viewed.record->legacy_fills);
     IM_CHECK_NO_RET(h.app->library_row_at(0).status == hydra::store::RecordStatus::Ready);
-    IM_CHECK(h.app->store->record_count() == 2);
+    IM_CHECK_NO_RET(h.app->store->record_count() == 2);
+    if (ctx->IsError()) return;
 
     set_legacy_fills(ctx, false);
-    IM_CHECK(wait_until(ctx, [&] { return !h.app->settings.legacy_fills; }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return !h.app->settings.legacy_fills; }, 5));
+    if (ctx->IsError()) return;
     IM_CHECK(analyzed_with_paths(ctx));
     IM_CHECK_NO_RET(h.app->library_row_at(0).status == hydra::store::RecordStatus::Ready);
     IM_CHECK_NO_RET(!h.app->viewed.record->legacy_fills);
-    IM_CHECK(h.app->store->record_count() == 2);  // the 1.1 row was already there
-    IM_CHECK(wait_until(ctx, [&] { return visible_text(h).find(best11) != std::string::npos; },
+    IM_CHECK_NO_RET(h.app->store->record_count() == 2);  // the 1.1 row was already there
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return visible_text(h).find(best11) != std::string::npos; },
                         5));
-    IM_CHECK(!compare_disabled());
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(!compare_disabled());
 }
 
 // How many vertices last frame drew in `color` in the window whose name holds
@@ -276,11 +296,13 @@ void test_dynamics(ImGuiTestContext* ctx) {
     // Search for the chart that the doctest pins dynamics on.
     ctx->SetRef("//Hydra");
     ctx->ItemInputValue("**/##search", "Acid Romance");
-    IM_CHECK(wait_until(ctx, [&] { return h.app->search == "Acid Romance"; }, 5));
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->search == "Acid Romance"; }, 5));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->library_shown_count() > 0 &&
                h.app->library_row_at(0).title == "Acid Romance";
     }, 5));
+    if (ctx->IsError()) return;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
 
@@ -330,8 +352,9 @@ void test_dynamics(ImGuiTestContext* ctx) {
         ImGuiTable* kicks = drawn_kick_table();
         IM_CHECK(kicks != nullptr);
         if (ctx->IsError()) return;
-        IM_CHECK(column_fits(kicks, 4, "All", all_cells(on, true)));
+        IM_CHECK_NO_RET(column_fits(kicks, 4, "All", all_cells(on, true)));
     }
+    if (ctx->IsError()) return;
 
     // Toggle 2x Bass off via app state: the song is analyzed again under it
     // (D90 item 1), and the Dynamics tab shows the 2x kicks as not counted.
@@ -361,7 +384,7 @@ void test_dynamics(ImGuiTestContext* ctx) {
         ImGuiTable* kicks = drawn_kick_table();
         IM_CHECK(kicks != nullptr);
         if (ctx->IsError()) return;
-        IM_CHECK(column_fits(kicks, 4, "All", all_cells(off, false)));
+        IM_CHECK_NO_RET(column_fits(kicks, 4, "All", all_cells(off, false)));
     }
 
     // Restore.
@@ -423,7 +446,8 @@ void test_dynamics_reopen(ImGuiTestContext* ctx) {
     // count is the same as the first.
     const std::optional<hydra::app::DynamicsBreakdown> again = open_and_count();
     if (ctx->IsError() || !again) return;
-    IM_CHECK(*again == *first);
+    IM_CHECK_NO_RET(*again == *first);
+    if (ctx->IsError()) return;
 
     // ---- Scenario 2: the click's analysis and its count land together ----
     reset_app(h);
@@ -434,7 +458,8 @@ void test_dynamics_reopen(ImGuiTestContext* ctx) {
     // default).
     open_details(ctx, 0);
     if (ctx->IsError()) return;
-    IM_CHECK(h.app->settings.effective_bass2x());
+    IM_CHECK_NO_RET(h.app->settings.effective_bass2x());
+    if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
 
@@ -446,7 +471,7 @@ void test_dynamics_reopen(ImGuiTestContext* ctx) {
     IM_CHECK(!h.app->view_job);
     // The tab shows that count.
     if (ctx->IsError()) return;
-    IM_CHECK(visible_text(h).find(ghosts_line(*h.app->viewed.dynamics, true)) !=
+    IM_CHECK_NO_RET(visible_text(h).find(ghosts_line(*h.app->viewed.dynamics, true)) !=
              std::string::npos);
 }
 
@@ -462,7 +487,8 @@ void test_dynamics_hard(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     h.app->settings.view_difficulty = "Hard";
     h.app->commit_settings();
-    IM_CHECK(h.app->settings.effective_bass2x());  // the default, now at Hard too
+    IM_CHECK_NO_RET(h.app->settings.effective_bass2x());  // the default, now at Hard too
+    if (ctx->IsError()) return;
     open_titled(ctx, "Sunrise Breaks", "When The Sunrise Breaks The Darkness");
     if (ctx->IsError()) return;
 
@@ -488,7 +514,8 @@ void test_dynamics_hard(ImGuiTestContext* ctx) {
 
     std::string text = visible_text(h);
     IM_CHECK_NO_RET(text.find(hydra::app::dynamics_kick2x_line(hard)) != std::string::npos);
-    IM_CHECK(text.find(hydra::app::dynamics_kick2x_fact(at_expert)) == std::string::npos);
+    IM_CHECK_NO_RET(text.find(hydra::app::dynamics_kick2x_fact(at_expert)) == std::string::npos);
+    if (ctx->IsError()) return;
 
     // 2x Bass off: Totals is unchanged, because Hard has no 2x kicks to drop.
     h.app->settings.view_bass2x = false;
@@ -510,7 +537,7 @@ void test_dynamics_hard(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(text.find(hydra::app::dynamics_kick2x_row_label(h.app->settings.view_prodrums,
                                                              false).whole()) !=
              std::string::npos);
-    IM_CHECK(text.find(hydra::app::dynamics_kick2x_fact(at_expert)) == std::string::npos);
+    IM_CHECK_NO_RET(text.find(hydra::app::dynamics_kick2x_fact(at_expert)) == std::string::npos);
 
     // Restore the defaults the next test relies on.
     h.app->settings.view_bass2x = true;
@@ -534,11 +561,13 @@ void test_stars(ImGuiTestContext* ctx) {
         open_titled(ctx, "Polyphia", "87");
         if (ctx->IsError()) return;
         ctx->ItemClick("##DetailsTabs/Stars");
-        IM_CHECK(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+        IM_CHECK_NO_RET(wait_until(ctx, [&] { return gate.started() >= 1; }, 30));
+        if (ctx->IsError()) return;
         ctx->Yield(2);
         IM_CHECK_NO_RET(h.app->viewed.state == hydra::ui::ViewedSong::State::Analyzing);
-        IM_CHECK(visible_text(h).find("Base score") == std::string::npos);
+        IM_CHECK_NO_RET(visible_text(h).find("Base score") == std::string::npos);
     }
+    if (ctx->IsError()) return;
 
     wait_song_analyzed(ctx);
     if (ctx->IsError()) return;
@@ -584,8 +613,9 @@ void test_stars(ImGuiTestContext* ctx) {
         const std::vector<ImGuiTable*> tables = drawn_tables(2, "Cutoff");
         IM_CHECK_EQ(tables.size(), size_t{1});
         if (ctx->IsError()) return;
-        IM_CHECK(column_fits(tables[0], 2, "Cutoff", cutoffs));
+        IM_CHECK_NO_RET(column_fits(tables[0], 2, "Cutoff", cutoffs));
     }
+    if (ctx->IsError()) return;
 
     // ---- A song with no drum solo ----
     h.app->show_details = false;
@@ -605,7 +635,7 @@ void test_stars(ImGuiTestContext* ctx) {
     IM_CHECK_NO_RET(text.find(hydra::group_thousands(sc.cutoffs[hydra::kMaxStars - 1])) !=
              std::string::npos);
     IM_CHECK_NO_RET(text.find("Solo bonus") == std::string::npos);
-    IM_CHECK(text.find("With full solo bonus") == std::string::npos);
+    IM_CHECK_NO_RET(text.find("With full solo bonus") == std::string::npos);
 }
 
 }  // namespace
@@ -642,7 +672,8 @@ void test_details_close_teardown(ImGuiTestContext* ctx) {
     reset_app(h);
     const fs::path chart = scan_scratch_overrated(ctx, "close_teardown");
     if (ctx->IsError()) return;
-    IM_CHECK_EQ(h.app->library_shown_count(), (size_t)1);
+    IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), (size_t)1);
+    if (ctx->IsError()) return;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
     ctx->ItemClick("**/Preview");
@@ -650,7 +681,8 @@ void test_details_close_teardown(ImGuiTestContext* ctx) {
         return h.app->preview && h.app->preview->active() && !h.app->preview->loading();
     }, 120));
     if (ctx->IsError()) return;
-    IM_CHECK_STR_EQ(h.app->preview->error().c_str(), "");
+    IM_CHECK_STR_EQ_NO_RET(h.app->preview->error().c_str(), "");
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Play");
     IM_CHECK(h.app->preview->playing());
     if (ctx->IsError()) return;
@@ -671,12 +703,14 @@ void test_details_close_teardown(ImGuiTestContext* ctx) {
     ctx->Yield(3);
     IM_CHECK_NO_RET(!h.app->details_open());
     IM_CHECK_NO_RET(!h.app->preview->active());
-    IM_CHECK(!h.app->preview->playing());
+    IM_CHECK_NO_RET(!h.app->preview->playing());
+    if (ctx->IsError()) return;
 
     // The rescan the button asked for runs; finish it so the app is idle.
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return h.app->scan_job && h.app->scan_job->snapshot().finished;
     }, 60));
+    if (ctx->IsError()) return;
     ctx->SetRef("//Scanning charts");
     ctx->ItemClick("Continue");
     ctx->Yield(2);
@@ -692,7 +726,8 @@ void test_panel_follows_rescan(ImGuiTestContext* ctx) {
     reset_app(h);
     const fs::path chart = scan_scratch_overrated(ctx, "follow_rescan");
     if (ctx->IsError()) return;
-    IM_CHECK_EQ(h.app->library_shown_count(), (size_t)1);
+    IM_CHECK_EQ_NO_RET(h.app->library_shown_count(), (size_t)1);
+    if (ctx->IsError()) return;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
     wait_song_analyzed(ctx);
@@ -718,11 +753,12 @@ void test_panel_follows_rescan(ImGuiTestContext* ctx) {
     if (ctx->IsError()) return;
     IM_CHECK_NO_RET(h.app->details_open());
     IM_CHECK_EQ_NO_RET(h.app->library_row_at(0).title, std::string("Renamed By Rescan"));
-    IM_CHECK_EQ(h.app->selected->title, h.app->library_row_at(0).title);
+    IM_CHECK_EQ_NO_RET(h.app->selected->title, h.app->library_row_at(0).title);
+    if (ctx->IsError()) return;
     // What the user reads: the old name is gone from the panel header too.
     ctx->Yield(2);
     IM_CHECK_NO_RET(!on_screen(h, "Overrated"));
-    IM_CHECK(on_screen(h, "Renamed By Rescan"));
+    IM_CHECK_NO_RET(on_screen(h, "Renamed By Rescan"));
 }
 
 // The Preview's loading bar while a real load runs: every frame's label
@@ -748,7 +784,7 @@ void test_preview_load_bar(ImGuiTestContext* ctx) {
     int backwards = 0;
     float prev = 0.0f;
     std::string first_bad;
-    IM_CHECK(wait_until(ctx, [&] {
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         if (!h.app->preview->loading()) return true;
         const hydra::ui::PreviewController::LoadProgress lp = h.app->preview->load_progress();
         ++polls;
@@ -763,10 +799,10 @@ void test_preview_load_bar(ImGuiTestContext* ctx) {
         return false;
     }, 120));
     ctx->LogInfo("load bar polled %d times; first bad label '%s'", polls, first_bad.c_str());
-    IM_CHECK(polls > 0);
-    IM_CHECK_EQ(bad_labels, 0);
-    IM_CHECK_EQ(backwards, 0);
-    IM_CHECK_STR_EQ(h.app->preview->error().c_str(), "");
+    IM_CHECK_NO_RET(polls > 0);
+    IM_CHECK_EQ_NO_RET(bad_labels, 0);
+    IM_CHECK_EQ_NO_RET(backwards, 0);
+    IM_CHECK_STR_EQ_NO_RET(h.app->preview->error().c_str(), "");
 }
 
 // The panel docks beside the library: opening it narrows the library, and
@@ -791,21 +827,25 @@ void test_panel_open_close(ImGuiTestContext* ctx) {
     const float room = library_w() + panel->Size.x;
     IM_CHECK_FLOAT_NEAR_EQ(library_w(),
                            hydra::ui::library_split_width(room, hydra::ui::library_share()), 1.0f);
-    IM_CHECK(library_w() < closed_w);
-    IM_CHECK(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));  // the panel is not a modal
+    IM_CHECK_NO_RET(library_w() < closed_w);
+    IM_CHECK_NO_RET(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));  // the panel is not a modal
+    if (ctx->IsError()) return;
 
     // The X closes it and the library gets back the width it had closed.
     ctx->ItemClick("X##closepanel");
     ctx->Yield(3);
-    IM_CHECK(!h.app->details_open());
-    IM_CHECK_EQ(library_w(), closed_w);
+    IM_CHECK_NO_RET(!h.app->details_open());
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ_NO_RET(library_w(), closed_w);
+    if (ctx->IsError()) return;
 
     open_details(ctx, 0);
     if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Escape);
     ctx->Yield(3);
-    IM_CHECK(!h.app->details_open());
-    IM_CHECK_EQ(library_w(), closed_w);
+    IM_CHECK_NO_RET(!h.app->details_open());
+    if (ctx->IsError()) return;
+    IM_CHECK_EQ_NO_RET(library_w(), closed_w);
 }
 
 // The split beside the panel. A drag of the library's edge is the only thing
@@ -837,7 +877,8 @@ void test_panel_split(ImGuiTestContext* ctx) {
     const float min_panel = hydra::ui::px(hydra::ui::kMinSongPanelW);
     const float opened = hydra::ui::library_split_width(room, hydra::ui::kDefaultLibraryShare);
     IM_CHECK_FLOAT_NEAR_EQ(library()->Size.x, opened, 1.0f);
-    IM_CHECK_GE(panel()->Size.x, min_panel - 1.0f);
+    IM_CHECK_GE_NO_RET(panel()->Size.x, min_panel - 1.0f);
+    if (ctx->IsError()) return;
 
     // Drag the library's right edge 80 px left.
     ImGuiWindow* lib = library();
@@ -854,7 +895,8 @@ void test_panel_split(ImGuiTestContext* ctx) {
     // Closing gives the library the full width; reopening puts the drag back.
     close();
     if (ctx->IsError()) return;  // WindowInfo answers null once a test has failed
-    IM_CHECK(library()->Size.x > room * 0.9f);
+    IM_CHECK_NO_RET(library()->Size.x > room * 0.9f);
+    if (ctx->IsError()) return;
     open();
     if (ctx->IsError()) return;
     IM_CHECK_FLOAT_NEAR_EQ(library()->Size.x, dragged, 1.0f);
@@ -889,31 +931,36 @@ void test_panel_hide_library(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     const float room = library()->Size.x + panel()->Size.x;
     const float shared = library()->Size.x;
-    IM_CHECK(on_screen(h, "Hide library"));
-    IM_CHECK(!hydra::ui::library_hidden());
+    IM_CHECK_NO_RET(on_screen(h, "Hide library"));
+    IM_CHECK_NO_RET(!hydra::ui::library_hidden());
+    if (ctx->IsError()) return;
 
     ctx->SetRef("//Hydra");
     ctx->ItemClick("**/Hide library");
     ctx->Yield(3);
-    IM_CHECK(hydra::ui::library_hidden());
-    IM_CHECK(on_screen(h, "Show library"));
-    IM_CHECK(!on_screen(h, "Hide library"));
+    IM_CHECK_NO_RET(hydra::ui::library_hidden());
+    IM_CHECK_NO_RET(on_screen(h, "Show library"));
+    IM_CHECK_NO_RET(!on_screen(h, "Hide library"));
+    if (ctx->IsError()) return;
     IM_CHECK_FLOAT_NEAR_EQ(panel()->Size.x, room, 1.0f);
-    IM_CHECK(!on_screen(h, "Library"));  // the pane's heading is gone
+    IM_CHECK_NO_RET(!on_screen(h, "Library"));  // the pane's heading is gone
+    if (ctx->IsError()) return;
 
     // Next song still works with the library hidden.
     const std::string first = h.app->selected->notespath;
     ctx->ItemClick("**/>##nextsong");
     ctx->Yield(2);
-    IM_CHECK(h.app->selected->notespath != first);
+    IM_CHECK_NO_RET(h.app->selected->notespath != first);
+    if (ctx->IsError()) return;
     IM_CHECK_FLOAT_NEAR_EQ(panel()->Size.x, room, 1.0f);
 
     // Closing shows the library full width; the next song opens hidden again.
     ctx->ItemClick("**/X##closepanel");
     ctx->Yield(3);
     if (ctx->IsError()) return;
-    IM_CHECK(library()->Size.x > room * 0.9f);
-    IM_CHECK(hydra::ui::library_hidden());
+    IM_CHECK_NO_RET(library()->Size.x > room * 0.9f);
+    IM_CHECK_NO_RET(hydra::ui::library_hidden());
+    if (ctx->IsError()) return;
     open_details(ctx, 0);
     if (ctx->IsError()) return;
     ctx->Yield(2);
@@ -923,8 +970,9 @@ void test_panel_hide_library(ImGuiTestContext* ctx) {
     ctx->SetRef("//Hydra");
     ctx->ItemClick("**/Show library");
     ctx->Yield(3);
-    IM_CHECK(!hydra::ui::library_hidden());
-    IM_CHECK(on_screen(h, "Hide library"));
+    IM_CHECK_NO_RET(!hydra::ui::library_hidden());
+    IM_CHECK_NO_RET(on_screen(h, "Hide library"));
+    if (ctx->IsError()) return;
     IM_CHECK_FLOAT_NEAR_EQ(library()->Size.x, shared, 1.0f);
     IM_CHECK_FLOAT_NEAR_EQ(library()->Size.x + panel()->Size.x, room, 1.0f);
 }
@@ -953,28 +1001,31 @@ void check_path_builder_button(ImGuiTestContext* ctx, bool present) {
 
     const char* label = ui::detail::kOpenInPathBuilderLabel;
     const std::string dump = widget_dump(ctx, "##songpanel", label);
-    IM_CHECK(dump.find(std::string("\"") + label + "\"") != std::string::npos);
-    IM_CHECK_EQ(dump.find(" disabled") != std::string::npos, !present);
+    IM_CHECK_NO_RET(dump.find(std::string("\"") + label + "\"") != std::string::npos);
+    IM_CHECK_EQ_NO_RET(dump.find(" disabled") != std::string::npos, !present);
+    if (ctx->IsError()) return;
 
     const ImGuiTestItemInfo builder = ctx->ItemInfo(label);
     const ImGuiTestItemInfo hide = ctx->ItemInfo("Hide library");
     if (ctx->IsError()) return;
-    IM_CHECK_LE(builder.RectFull.Max.x, hide.RectFull.Min.x);
-    IM_CHECK_EQ(builder.RectFull.Min.y, hide.RectFull.Min.y);
+    IM_CHECK_LE_NO_RET(builder.RectFull.Max.x, hide.RectFull.Min.x);
+    IM_CHECK_EQ_NO_RET(builder.RectFull.Min.y, hide.RectFull.Min.y);
+    if (ctx->IsError()) return;
 
     ctx->MouseMove(label, ImGuiTestOpFlags_NoCheckHoveredId);
     // The harness runs in Clone Hero, so the hover is Clone Hero's hint.
     const std::string hint = present
                                  ? ui::detail::path_builder_hint(hydra::app::GameMode::CloneHero)
                                  : ui::detail::path_builder_missing_hint();
-    IM_CHECK(wait_until(ctx, [&] { return on_screen(h, hint); }, 5));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return on_screen(h, hint); }, 5));
+    if (ctx->IsError()) return;
     if (!present) return;
 
     ctx->ItemClick(label);
     ctx->Yield(2);
-    IM_CHECK(h.app->status_is_problem);
+    IM_CHECK_NO_RET(h.app->status_is_problem);
     std::fprintf(stderr, "status: %s\n", h.app->status_message.c_str());
-    IM_CHECK(h.app->status_message.find("Path Builder") != std::string::npos);
+    IM_CHECK_NO_RET(h.app->status_message.find("Path Builder") != std::string::npos);
 }
 
 void test_open_in_path_builder_greyed(ImGuiTestContext* ctx) {
