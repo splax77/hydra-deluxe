@@ -728,24 +728,28 @@ void test_preview_overlay_fit(ImGuiTestContext* ctx) {
 
     ctx->Yield(3);
     const float split_scale = pc.overlay_scale();
-    IM_CHECK(split_scale <= 1.0f);
-    IM_CHECK(split_scale >= hydra::render::kOverlayMinScale);
+    IM_CHECK_NO_RET(split_scale <= 1.0f);
+    IM_CHECK_NO_RET(split_scale >= hydra::render::kOverlayMinScale);
 
     // The library at its narrowest (what dragging its edge left does): the
     // split sets its width from the share the next time the panel opens.
     hydra::ui::remember_library_share(0.01f);
     h.app->library_ui.panel_was_open = false;
+    if (ctx->IsError()) return;
     ctx->Yield(5);
-    IM_CHECK_EQ(pc.overlay_scale(), 1.0f);  // a wide panel: full size
+    IM_CHECK_EQ_NO_RET(pc.overlay_scale(), 1.0f);  // a wide panel: full size
+    if (ctx->IsError()) return;
     check_overlay_boxes(ctx);
-    IM_CHECK(screenshot(ctx, "overlay-fit-wide.png"));
+    IM_CHECK_NO_RET(screenshot(ctx, "overlay-fit-wide.png"));
 
     DisplayWidth narrow(h, 640);
+    if (ctx->IsError()) return;
     ctx->Yield(5);
-    IM_CHECK(pc.overlay_scale() < 1.0f);
-    IM_CHECK(pc.overlay_scale() >= hydra::render::kOverlayMinScale);
+    IM_CHECK_NO_RET(pc.overlay_scale() < 1.0f);
+    IM_CHECK_NO_RET(pc.overlay_scale() >= hydra::render::kOverlayMinScale);
+    if (ctx->IsError()) return;
     check_overlay_boxes(ctx);
-    IM_CHECK(screenshot(ctx, "overlay-fit-narrow.png"));
+    IM_CHECK_NO_RET(screenshot(ctx, "overlay-fit-narrow.png"));
 }
 
 // The Preview's transport buttons and keys: the jump buttons and Left / Right
@@ -757,12 +761,13 @@ void test_preview_buttons_keys(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_preview(ctx)) return;
     auto& pc = *h.app->preview;
-    IM_CHECK(!pc.playing());
-    IM_CHECK(pc.playback_end_ms() > kChart0MinMs);
+    IM_CHECK_NO_RET(!pc.playing());
+    IM_CHECK_NO_RET(pc.playback_end_ms() > kChart0MinMs);
 
     // The jump buttons by the labels the panel gives them (jump_forward_label,
     // jump_back_label), each moving one jump (kJumpMs).
     pc.seek_ms(kParkMs);
+    if (ctx->IsError()) return;
     ctx->ItemClick(("**/" + escape_ref(hydra::ui::jump_forward_label())).c_str());
     IM_CHECK_FLOAT_NEAR_EQ(pc.position_ms(), kParkMs + kJumpMs, 0.5);
     ctx->ItemClick(("**/" + escape_ref(hydra::ui::jump_back_label())).c_str());
@@ -778,12 +783,14 @@ void test_preview_buttons_keys(ImGuiTestContext* ctx) {
 
     // A step pauses.
     ctx->ItemClick("**/Play");
-    IM_CHECK(pc.playing());
+    IM_CHECK_NO_RET(pc.playing());
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/10 ms >");
-    IM_CHECK(!pc.playing());
+    IM_CHECK_NO_RET(!pc.playing());
 
     // The buttons and the keys each step exactly one step (kPanelStepMs).
     pc.seek_ms(kParkMs);
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/10 ms >");
     IM_CHECK_FLOAT_NEAR_EQ(pc.position_ms(), kParkMs + kPanelStepMs, 0.001);
     ctx->ItemClick(("**/" + escape_ref("< 10 ms")).c_str());
@@ -798,13 +805,15 @@ void test_preview_buttons_keys(ImGuiTestContext* ctx) {
     // pressed that button too, which undoes the toggle or steps the playhead.
     ctx->ItemClick(("**/" + escape_ref("< 10 ms")).c_str());
     ctx->KeyPress(ImGuiKey_Tab);
-    IM_CHECK(!pc.playing());
+    IM_CHECK_NO_RET(!pc.playing());
     const double t1 = pc.position_ms();
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Space);
-    IM_CHECK(pc.playing());
-    IM_CHECK(pc.position_ms() >= t1);
+    IM_CHECK_NO_RET(pc.playing());
+    IM_CHECK_NO_RET(pc.position_ms() >= t1);
+    if (ctx->IsError()) return;
     ctx->KeyPress(ImGuiKey_Space);
-    IM_CHECK(!pc.playing());
+    IM_CHECK_NO_RET(!pc.playing());
 }
 
 // Click-and-hold on the time bar while playing pauses playback for the hold,
@@ -815,25 +824,28 @@ void test_scrub_hold(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     if (!open_preview(ctx)) return;
     ctx->ItemClick("**/Play");
-    IM_CHECK(h.app->preview->playing());
+    IM_CHECK_NO_RET(h.app->preview->playing());
+    if (ctx->IsError()) return;
     ctx->MouseMove("**/##scrub");
     ctx->MouseDown(0);
     ctx->Yield(5);
-    IM_CHECK(!h.app->preview->playing());
+    IM_CHECK_NO_RET(!h.app->preview->playing());
     double held = h.app->preview->position_ms();
+    if (ctx->IsError()) return;
     ctx->Yield(30);
     IM_CHECK_FLOAT_NEAR_EQ(h.app->preview->position_ms(), held, 0.5);
     ctx->MouseUp(0);
     ctx->Yield(2);
-    IM_CHECK(h.app->preview->playing());
+    IM_CHECK_NO_RET(h.app->preview->playing());
     // The same hold while paused stays paused afterwards.
+    if (ctx->IsError()) return;
     ctx->ItemClick("**/Pause");
     ctx->MouseMove("**/##scrub");
     ctx->MouseDown(0);
     ctx->Yield(5);
     ctx->MouseUp(0);
     ctx->Yield(2);
-    IM_CHECK(!h.app->preview->playing());
+    IM_CHECK_NO_RET(!h.app->preview->playing());
 }
 
 // A widget must not move under the mouse because a number next to it changed
@@ -848,7 +860,8 @@ void test_layout_drift(ImGuiTestContext* ctx) {
     float scrubw0 = ctx->ItemInfo("**/##scrub").RectFull.GetWidth();
     double t0 = h.app->preview->position_ms();
     // Let the readout pass through several different digit strings.
-    IM_CHECK(wait_until(ctx, [&] { return h.app->preview->position_ms() > t0 + 1500.0; }, 10));
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return h.app->preview->position_ms() > t0 + 1500.0; }, 10));
+    if (ctx->IsError()) return;
     for (int i = 0; i < 20; ++i) {
         ctx->Yield(3);
         IM_CHECK_FLOAT_NEAR_EQ(ctx->ItemInfo("**/##volume").RectFull.Min.x, vol0.x, 0.01f);
@@ -930,22 +943,23 @@ void test_preview_path_picker(ImGuiTestContext* ctx) {
     const std::string allzero_label = hydra::app::preview_path_label(list.buttons[allzero_index]);
 
     ctx->Yield(2);
-    IM_CHECK(visible_text(h).find("Showing") != std::string::npos);
-    IM_CHECK(on_screen(h, best_label));
+    IM_CHECK_NO_RET(visible_text(h).find("Showing") != std::string::npos);
+    IM_CHECK_NO_RET(on_screen(h, best_label));
 
     // The list sits on its own line above the buttons, wide enough for its
     // longest path, so no path is cut off under the arrow: each label, its
     // frame padding each side and the arrow square fit in the box.
     {
+        if (ctx->IsError()) return;
         const ImRect combo = ctx->ItemInfo(preview_path_combo(ctx)).RectFull;
         const ImRect act = ctx->ItemInfo("**/< Act##prevact").RectFull;
-        IM_CHECK_GE(act.Min.y, combo.Max.y);
+        IM_CHECK_GE_NO_RET(act.Min.y, combo.Max.y);
         const ImGuiStyle& s = ImGui::GetStyle();
         const hydra::ui::WidthOf notation_w = hydra::ui::measure_in_role(hydra::ui::TextRole::Notation);
         for (const hydra::app::PathButtonView& b : list.buttons) {
             const float need =
                 notation_w(hydra::app::preview_path_label(b)) + s.FramePadding.x * 2.0f + combo.GetHeight();
-            IM_CHECK_LE(need, combo.GetWidth() + 1.0f);
+            IM_CHECK_LE_NO_RET(need, combo.GetWidth() + 1.0f);
         }
     }
 
@@ -955,6 +969,7 @@ void test_preview_path_picker(ImGuiTestContext* ctx) {
     {
         hydra::ui::remember_library_share(0.99f);
         h.app->library_ui.panel_was_open = false;
+        if (ctx->IsError()) return;
         ctx->Yield(3);
         const ImGuiTestItemInfo combo = ctx->ItemInfo(preview_path_combo(ctx));
         ImGuiWindow* win = combo.Window;
@@ -968,39 +983,45 @@ void test_preview_path_picker(ImGuiTestContext* ctx) {
         std::string long_label;
         for (int i = 0; i < 40; ++i) long_label += (i % 3 == 0 ? "2- " : "1 ");
         long_label += " (optimal)";
-        IM_CHECK(width_of(long_label) > line - chrome);  // too long for the line
+        IM_CHECK_NO_RET(width_of(long_label) > line - chrome);  // too long for the line
         const std::string shown = hydra::render::ellipsize(long_label, line - chrome, width_of);
-        IM_CHECK(shown != long_label);
-        IM_CHECK(width_of(shown) <= line - chrome);
-        IM_CHECK(shown.size() > 3 && shown.substr(shown.size() - 3) == "\xE2\x80\xA6");
+        IM_CHECK_NO_RET(shown != long_label);
+        IM_CHECK_NO_RET(width_of(shown) <= line - chrome);
+        IM_CHECK_NO_RET(shown.size() > 3 && shown.substr(shown.size() - 3) == "\xE2\x80\xA6");
         ImFont* const notation_font = hydra::ui::font_for(hydra::ui::TextRole::Notation).font;
-        IM_CHECK(notation_font->IsGlyphInFont(0x2026));  // drawn, not a "?"
+        IM_CHECK_NO_RET(notation_font->IsGlyphInFont(0x2026));  // drawn, not a "?"
         hydra::ui::remember_library_share(0.5f);
         h.app->library_ui.panel_was_open = false;
+        if (ctx->IsError()) return;
         ctx->Yield(3);
     }
 
     ctx->ItemClick(preview_path_combo(ctx));
     ctx->Yield(1);
-    IM_CHECK(on_screen(h, allzero_label));
+    IM_CHECK_NO_RET(on_screen(h, allzero_label));
     // Close the list on the path already shown. (PopupCloseAll would also
     // close the Song Details modal the tab sits in.)
+    if (ctx->IsError()) return;
     ctx->ItemClick(("//$FOCUSED/" + hydra::app::path_item_id(best_label, best_index)).c_str());
     ctx->Yield(1);
-    IM_CHECK(h.app->details_ui.selected_path == &best);
+    IM_CHECK_NO_RET(h.app->details_ui.selected_path == &best);
 
     // A pick of the record's second path selects that path, here and on the
     // Paths tab.
     IM_CHECK(record.all_paths().size() >= 2);
     if (record.all_paths().size() < 2) return;
     const hydra::Path* second = record.all_paths()[1];
+    if (ctx->IsError()) return;
     pick_preview_path(ctx, second);
-    IM_CHECK(h.app->details_ui.selected_path == second);
+    IM_CHECK_NO_RET(h.app->details_ui.selected_path == second);
     const std::string key = hydra::app::path_overlay_key(second);
-    IM_CHECK(wait_until(ctx, [&] { return pc.shows_path(key); }, 30));
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.shows_path(key); }, 30));
+    if (ctx->IsError()) return;
     ctx->ItemClick("##DetailsTabs/Paths");
     ctx->Yield(2);
-    IM_CHECK(h.app->details_ui.selected_path == second);
+    IM_CHECK_NO_RET(h.app->details_ui.selected_path == second);
+    if (ctx->IsError()) return;
     ctx->ItemClick("##DetailsTabs/Preview");
     ctx->Yield(2);
 
@@ -1008,17 +1029,19 @@ void test_preview_path_picker(ImGuiTestContext* ctx) {
     // the playhead lands on the record's first activation, and the box names
     // it.
     pick_preview_path(ctx, record.all_paths().front());
-    IM_CHECK(h.app->details_ui.selected_path == &best);
-    IM_CHECK(wait_until(ctx, [&] { return pc.shows_path(hydra::app::path_overlay_key(&best)); }, 30));
+    IM_CHECK_NO_RET(h.app->details_ui.selected_path == &best);
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] { return pc.shows_path(hydra::app::path_overlay_key(&best)); }, 30));
     pc.seek_ms(0.0);
     h.app->details_ui.paths_tab.ui().preview_jump = 0;
-    IM_CHECK(wait_until(ctx, [&] {
+    if (ctx->IsError()) return;
+    IM_CHECK_NO_RET(wait_until(ctx, [&] {
         return !h.app->details_ui.paths_tab.ui().preview_jump.has_value();
     }, 30));
     const hydra::app::PreviewActivation& first = checked_activation(ctx, best, 0);
     IM_CHECK_FLOAT_NEAR_EQ(pc.position_ms(), first.ms, 0.5);
-    IM_CHECK(pc.next_act_box().shown);
-    IM_CHECK_STR_EQ(pc.next_act_box().notation.c_str(), first.notation.c_str());
+    IM_CHECK_NO_RET(pc.next_act_box().shown);
+    IM_CHECK_STR_EQ_NO_RET(pc.next_act_box().notation.c_str(), first.notation.c_str());
 }
 
 // "Preview failed: …" wraps inside the panel. On one line, a long error would
