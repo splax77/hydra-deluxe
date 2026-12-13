@@ -73,7 +73,7 @@ Song read_stage_tour_song(const std::vector<uint8_t>& file, const AnalysisSettin
 namespace {
 
 // An entry's analysis from its decrypted song file: read_stage_tour_song, then
-// analyze_chart. Both analyzers below end here.
+// analyze_chart.
 AnalysisResult analyze_song_file(const std::vector<uint8_t>& file, const AnalysisSettings& settings,
                                  const std::function<void(float)>& on_progress) {
     Song song = read_stage_tour_song(file, settings);
@@ -82,18 +82,6 @@ AnalysisResult analyze_song_file(const std::vector<uint8_t>& file, const Analysi
 }
 
 }  // namespace
-
-ItemAnalyzer stage_tour_item_analyzer(stagetour::SongSource& source, std::mutex& source_lock) {
-    return [&source, &source_lock](const ScanItem& item, const AnalysisSettings& settings,
-                                   const std::function<void(float)>& on_progress) {
-        std::vector<uint8_t> file;
-        {
-            const std::lock_guard<std::mutex> hold(source_lock);
-            file = source.song_file(item.md5);
-        }
-        return analyze_song_file(file, settings, on_progress);
-    };
-}
 
 StageTourSongs::StageTourSongs(const std::string& folder, stagetour::SongSource::Decrypt decrypt,
                                std::string build_id)

@@ -161,10 +161,8 @@ std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath
 // ---- a Stage Tour song ---------------------------------------------------
 //
 // A Stage Tour song has no file of its own. It is opened by its text id (the
-// library entry's md5, app/stagetour_library.h) through stagetour::SongSource,
-// which decrypts through one decryptor. Whether that decryptor may be used by
-// two threads at once is not known, so a load reads the song file first and
-// only then hands the source to the audio half.
+// library entry's md5, app/stagetour_library.h) through the install the
+// process holds open (app::open_stage_tour_songs, app/stagetour_song.h).
 
 // Where chart time 0 sits in a Stage Tour song's audio. The game plays every
 // stem from the song's start with no per-song delay beyond the player's own
@@ -172,7 +170,7 @@ std::vector<PreviewAudioStem> resolve_preview_stems(const std::string& notespath
 inline constexpr double kStageTourAudioOffsetMs = 0.0;
 
 // The notes half for a Stage Tour song: `song_file` is the decrypted song
-// file (stagetour::SongSource::song_file), read with
+// file (StageTourSongs::song_file), read with
 // stagetour::read_stagetour_chart under `reading`, `rules` and `fills`. The
 // flam chords come along; the audio offset is kStageTourAudioOffsetMs.
 PreviewSong resolve_stagetour_preview_song(const std::vector<uint8_t>& song_file, const ChartReading& reading,
@@ -188,7 +186,7 @@ struct StageTourTrack {
     std::string error;
 };
 
-// Each track of the sound bank `bank` (stagetour::SongSource::song_audio's
+// Each track of the sound bank `bank` (StageTourSongs::song_audio's
 // bytes), in the bank's order, each rebuilt by
 // stagetour::fsb5_stream_ogg_vorbis. A track that cannot be rebuilt does not
 // stop the others: it comes back with its reason and no bytes. Throws
@@ -208,16 +206,15 @@ struct StageTourPreviewAudio {
     std::string error;
 };
 
-// The audio half for a Stage Tour song: the song `song_id`'s sound bank,
-// decrypted by `source`'s song_audio, on a decryptor opened for that one read,
-// and its tracks (stagetour_preview_tracks). It throws nothing for a failure of
-// the sound itself: that comes back in the result, and the chart still
-// previews.
-StageTourPreviewAudio resolve_stagetour_preview_stems(const stagetour::SongSource& source, std::string_view song_id);
-
-// The same, for the install the process holds open (open_stage_tour_songs,
-// app/stagetour_song.h), through StageTourSongs::song_audio.
+// The audio half for a Stage Tour song: the song `song_id`'s sound bank, from
+// the install the process holds open (open_stage_tour_songs,
+// app/stagetour_song.h) through StageTourSongs::song_audio, and its tracks
+// (stagetour_preview_tracks). It throws nothing for a failure of the sound
+// itself: that comes back in the result, and the chart still previews.
 StageTourPreviewAudio resolve_stagetour_preview_stems(const StageTourSongs& install, std::string_view song_id);
+
+// The same, for an install a test opened itself (stagetour::SongSource).
+StageTourPreviewAudio resolve_stagetour_preview_stems(const stagetour::SongSource& source, std::string_view song_id);
 
 // ---- pieces, exposed for testing and reuse -------------------------------
 

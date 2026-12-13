@@ -1768,7 +1768,7 @@ static int open_runs(const std::string& dbpath, int runs, const std::optional<st
 // first click opens the install and the later ones reuse it, as the app's
 // clicks do, and the line says which. The phase lines come from a second pass
 // that makes the calls a first open makes, one at a time, each timed on its
-// own: the SongSource constructor's (stagetour/song_file.cpp), then
+// own: the install open's (stagetour::read_install_index), then
 // read_song_file, read_stage_tour_song and analyze_chart. So the phases' sum is near the whole click's time but not
 // equal to it; both are printed, and so is any difference in what the two
 // passes read.

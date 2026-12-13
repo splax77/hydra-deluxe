@@ -21,7 +21,7 @@
 #include "core/error_kind.h"     // KindedError
 #include "parse/song.h"          // Song
 #include "stagetour/install.h"   // InstallSearch
-#include "stagetour/song_file.h" // SongSource
+#include "stagetour/song_file.h" // SongSource::Decrypt, InstallIndex
 
 namespace hydra::app {
 
@@ -63,17 +63,9 @@ KindedError unlisted_song_error(std::string_view song_id);
 const ScanItem* find_listed_song(const std::vector<ScanItem>& entries, std::string_view song_id);
 
 // The Stage Tour song in `file`, a decrypted song file
-// (stagetour::SongSource::song_file), read under `settings`:
+// (StageTourSongs::song_file), read under `settings`:
 // read_stagetour_chart with the settings' reading, rules and fill rule.
 Song read_stage_tour_song(const std::vector<uint8_t>& file, const AnalysisSettings& settings);
-
-// What analyzes one entry of a Stage Tour run over `source`
-// (BatchCallbacks::analyze_item). The entry's id (ScanItem::md5) names its song
-// in the package. The song file is taken under `source_lock`, because every
-// worker reads the package through the source's one decryptor; it is then read
-// by read_stage_tour_song and analyzed by analyze_chart. `source` and
-// `source_lock` must outlive the analyzer.
-ItemAnalyzer stage_tour_item_analyzer(stagetour::SongSource& source, std::mutex& source_lock);
 
 // A Stage Tour install read for songs, shared by every reader in the process.
 // It keeps what was read once, the package index and the key assets
@@ -125,9 +117,11 @@ std::shared_ptr<StageTourSongs> open_stage_tour_songs(const std::string& folder,
 // handle until it drops it.
 void release_stage_tour_songs();
 
-// What analyzes one entry of a Stage Tour run over `songs`, as the analyzer
-// above does, with the song file read by StageTourSongs::song_file. It keeps
-// `songs` alive.
+// What analyzes one entry of a Stage Tour run over `songs`
+// (BatchCallbacks::analyze_item). The entry's id (ScanItem::md5) names its song
+// in the package; its song file is read by StageTourSongs::song_file, then read
+// by read_stage_tour_song and analyzed by analyze_chart. It keeps `songs`
+// alive.
 ItemAnalyzer stage_tour_item_analyzer(std::shared_ptr<StageTourSongs> songs);
 
 }  // namespace hydra::app
