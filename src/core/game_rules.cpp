@@ -42,7 +42,6 @@ const GameRules kCloneHeroRules{
     "Combo",                          // streak_word: build_score_breakdown
     true,                             // sp_cap_row: the SP cap box is drawn
     true,                             // chart_modifier_rows: 2x Bass, Note Shuffle
-    false,                            // speed_range_note: no range note
     LibraryKind::UserFolders,         // song_source: the user's chart folders
     "chart",                          // song_word
     "charts",                         // songs_word
@@ -123,8 +122,6 @@ const GameRules kStageTourRules{
     // Kicks (section 6, "No Kicks"), and 2x kicks are Expert+'s own chart
     // (section 2, "Kicks").
     false,
-    // speed_range_note: the rules group prints the speed range.
-    true,
     // song_source: every song lives in one package, songs.pac (section 2,
     // "Where everything is").
     LibraryKind::GameInstall,

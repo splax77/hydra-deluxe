@@ -4,7 +4,6 @@
 // SP cap mid-run would hide the result it had just made.
 
 #include "app/config.h"     // Settings::clamp, the one range each box asks
-#include "app/path_view.h"  // power_name
 #include "app/report.h"     // timing_step_text
 #include "core/game_rules.h"
 #include "core/model.h"     // has_early_fill
@@ -42,6 +41,30 @@ std::string early_fill_window_help_text() {
            "many ms before the deadline, the activation is marked E. At 0 no activation is an "
            "early fill. " +
            app::report::timing_step_text() + " ms is the most it allows.";
+}
+
+std::string difficulty_help_text(app::GameMode mode) {
+    const std::string help = "Analyze and preview the chart at this difficulty.";
+    if (app::game_rules(mode).difficulty_list != DifficultyList::Six) return help;
+    const std::vector<Difficulty>& offered = app::offered_difficulties(mode);
+    const std::string beginner = difficulty_name(Difficulty::Beginner);
+    const std::string expert_plus = difficulty_name(Difficulty::ExpertPlus);
+    return help + " Difficulty offers " + difficulty_name(offered.back()) + " to " +
+           difficulty_name(offered.front()) + ". " + beginner + " plays the " +
+           difficulty_name(Difficulty::Easy) + " notes. " + expert_plus + " plays the " +
+           difficulty_name(Difficulty::Expert) + " notes and keeps a different set of kicks.";
+}
+
+std::string song_speed_help_text(app::GameMode mode) {
+    const GameRules& rules = app::game_rules(mode);
+    return std::string("Analyze the chart as ") + app::game_name(mode) +
+           " plays it at this song speed. " + std::to_string(kNormalSpeedPercent) +
+           "% is the chart's own speed. The box takes " + std::to_string(rules.min_speed_percent) +
+           "% to " + std::to_string(rules.max_speed_percent) + "%.";
+}
+
+std::string default_settings_button_label() {
+    return settings_button_label(app::Settings::defaults(app::game_mode()), false);
 }
 
 namespace {
@@ -91,19 +114,10 @@ bool setting_checkbox(const char* id, bool* value, bool locked) {
     return changed;
 }
 
-// A dimmed note under a group, wrapped to the panel's width.
-void note_line(const std::string& text) {
-    ImGui::PushStyleColor(ImGuiCol_Text, kSubtleTextColor);
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(text.c_str());
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
-}
-
 // The Difficulty and Pro Drums rows, the two every mode's Chart group starts
 // with. The list is the open mode's offered_difficulties.
 void render_difficulty_rows(AppState& app, bool locked) {
-    begin_row("Difficulty", "Analyze and preview the chart at this difficulty.");
+    begin_row("Difficulty", difficulty_help_text(app.game_mode()).c_str());
     ImGui::SetNextItemWidth(px(90));
     const std::vector<Difficulty>& offered = app::offered_difficulties(app.game_mode());
     std::vector<const char*> names;
@@ -145,43 +159,19 @@ void render_chart_modifier_rows(AppState& app, bool locked) {
         app.commit_settings();
 }
 
-// The note under the Chart group on the two difficulties the six-difficulty
-// list adds (GameRules::difficulty_list).
-void render_difficulty_note(const AppState& app) {
-    const std::vector<Difficulty>& offered = app::offered_difficulties(app.game_mode());
-    const std::string beginner = difficulty_name(Difficulty::Beginner);
-    const std::string expert_plus = difficulty_name(Difficulty::ExpertPlus);
-    note_line("Difficulty offers " + std::string(difficulty_name(offered.back())) + " to " +
-              difficulty_name(offered.front()) + ". " + beginner + " plays the " +
-              difficulty_name(Difficulty::Easy) + " notes. " + expert_plus + " plays the " +
-              difficulty_name(Difficulty::Expert) + " notes and keeps a different set of kicks.");
-}
-
-// The Chart group: Difficulty and Pro Drums, then the rows and note the open
-// game's table asks for.
+// The Chart group: Difficulty and Pro Drums, then the rows the open game's
+// table asks for.
 void render_chart_group(AppState& app, bool locked) {
     if (!begin_group("Chart")) return;
     const GameRules& rules = app::game_rules(app.game_mode());
     render_difficulty_rows(app, locked);
     if (rules.chart_modifier_rows) render_chart_modifier_rows(app, locked);
     ImGui::EndTable();
-    if (rules.difficulty_list == DifficultyList::Six) render_difficulty_note(app);
-}
-
-// The help text beside the "Song speed" box. The normal speed is
-// core/model.h's; the box's two ends are the open mode's GameRules, the ones
-// the key table clamps to.
-std::string song_speed_help_text(const AppState& app) {
-    const GameRules& rules = app::game_rules(app.game_mode());
-    return std::string("Analyze the chart as ") + app::game_name(app.game_mode()) +
-           " plays it at this song speed. " + std::to_string(kNormalSpeedPercent) +
-           "% is the chart's own speed. The box takes " + std::to_string(rules.min_speed_percent) +
-           "% to " + std::to_string(rules.max_speed_percent) + "%.";
 }
 
 // The "Song speed" row, the last row of every mode's rules group.
 void render_song_speed_row(AppState& app, bool locked) {
-    begin_row(kSongSpeedName, song_speed_help_text(app).c_str());
+    begin_row(kSongSpeedName, song_speed_help_text(app.game_mode()).c_str());
     ImGui::SetNextItemWidth(px(100));
     begin_disabled_input(locked);
     int speed = app.settings.speed_percent;
@@ -237,7 +227,7 @@ void render_fill_rows(AppState& app, bool locked) {
 }
 
 // The rules a result is keyed by, under the open game's name: the rows its
-// table asks for, then the song speed, then the notes its table asks for.
+// table asks for, then the song speed.
 void render_rules_group(AppState& app, bool locked) {
     const GameRules& rules = app::game_rules(app.game_mode());
     if (!begin_group((std::string(app::game_name(app.game_mode())) + " rules").c_str())) return;
@@ -245,15 +235,6 @@ void render_rules_group(AppState& app, bool locked) {
     if (has_early_fill(rules)) render_fill_rows(app, locked);
     render_song_speed_row(app, locked);
     ImGui::EndTable();
-    if (rules.speed_range_note)
-        note_line(std::to_string(rules.min_speed_percent) + "% to " +
-                  std::to_string(rules.max_speed_percent) + "%, as the game's menu allows.");
-    if (!has_early_fill(rules)) {
-        const std::string power = app::power_name(app.game_mode());
-        note_line("Fills have no deadline here. Hitting a fill's activation note starts " + power +
-                  " if the meter holds at least half a bar and " + power +
-                  " is not already on, so there is no fill rule or early fill window to set.");
-    }
 }
 
 // The help beside "Path limit". A game with no early fills (has_early_fill)
@@ -395,8 +376,7 @@ void render_settings_button(AppState& app, float room_after) {
     // The button stays on the action row while the default label still fits
     // there; a longer label is cut to the room left. Below that it starts a
     // line of its own.
-    static const std::string kDefaultLabel = settings_button_label(app::Settings{}, false);
-    const float least = ImGui::CalcTextSize(kDefaultLabel.c_str()).x + chrome;
+    const float least = ImGui::CalcTextSize(default_settings_button_label().c_str()).x + chrome;
     if (fits_on_line(lead + least + room_after, style.ItemSpacing.x)) {
         const float top = ImGui::GetItemRectMin().y, bottom = ImGui::GetItemRectMax().y;
         draw_divider(ImGui::GetItemRectMax().x + separator_gap(), top, bottom);

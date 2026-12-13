@@ -21,6 +21,7 @@
 #include "song_digest.h"           // record_hash
 #include "stagetour_chart_bytes.h"  // stchart, the Stage Tour song file builder
 #include "temp_util.h"
+#include "ui/library_parts.h"  // the settings panel's help texts and button label
 
 using hydra::Difficulty;
 using hydra::difficulty_name;
@@ -305,4 +306,64 @@ TEST_CASE("stage tour settings: the fill switch and early fill window leave a St
             CHECK(hydra::digest::record_hash(record) == hydra::digest::record_hash(base));
         }
     }
+}
+
+// Stage Tour's panel shows its rows only, as Clone Hero's does. What the
+// panel used to print under the Chart group about Stage Tour's two extra
+// difficulties now sits in the Difficulty row's (?), after the sentence
+// Clone Hero's row has always shown, and Clone Hero's (?) keeps only that
+// sentence.
+TEST_CASE("stage tour settings: the Difficulty help holds the extra difficulties in Stage Tour only") {
+    using hydra::ui::detail::difficulty_help_text;
+    const std::string clone_hero = difficulty_help_text(GameMode::CloneHero);
+    CHECK(clone_hero == "Analyze and preview the chart at this difficulty.");
+
+    // The premise: the two names are Stage Tour's own, so Clone Hero's help
+    // has no reason to hold them.
+    for (Difficulty d : {Difficulty::Beginner, Difficulty::ExpertPlus}) {
+        CAPTURE(difficulty_name(d));
+        REQUIRE(offered(GameMode::StageTour, d));
+        REQUIRE(!offered(GameMode::CloneHero, d));
+        CHECK(clone_hero.find(difficulty_name(d)) == std::string::npos);
+    }
+
+    const std::string stage_tour = difficulty_help_text(GameMode::StageTour);
+    CHECK(stage_tour.rfind(clone_hero, 0) == 0);
+    CHECK(stage_tour.size() > clone_hero.size());
+    CHECK(stage_tour.find(difficulty_name(Difficulty::Beginner)) != std::string::npos);
+    CHECK(stage_tour.find(difficulty_name(Difficulty::ExpertPlus)) != std::string::npos);
+}
+
+// The panel's speed-range line is gone because the Song speed row's (?)
+// already names both ends of Stage Tour's range.
+TEST_CASE("stage tour settings: the Song speed help names both ends of Stage Tour's range") {
+    const hydra::GameRules& rules = hydra::app::game_rules(GameMode::StageTour);
+    const std::string help = hydra::ui::detail::song_speed_help_text(GameMode::StageTour);
+    CHECK(help.find(std::to_string(rules.min_speed_percent) + "%") != std::string::npos);
+    CHECK(help.find(std::to_string(rules.max_speed_percent) + "%") != std::string::npos);
+}
+
+// The settings button keeps its place on the action row while its label at
+// the defaults fits there. That label is the open mode's: in Stage Tour a
+// default-built Settings is not the defaults (its difficulty is Clone
+// Hero's), so a label built from one would name a setting. Stage Tour runs
+// first, so a label kept from the first mode it was asked in fails in Clone
+// Hero.
+TEST_CASE("stage tour settings: the settings button's default label is the open mode's") {
+    using hydra::ui::detail::default_settings_button_label;
+    using hydra::ui::detail::settings_at_defaults;
+    using hydra::ui::detail::settings_button_label;
+    for (GameMode mode : {GameMode::StageTour, GameMode::CloneHero}) {
+        CAPTURE(static_cast<int>(mode));
+        const ScopedGameMode open(mode);
+        // What "Reset to defaults" leaves behind, the panel's own defaults.
+        const Settings reset = Settings{}.with_analysis_defaults();
+        REQUIRE(settings_at_defaults(reset));
+        CHECK(default_settings_button_label() == settings_button_label(reset, false));
+    }
+    // The premise of the Stage Tour pass: a default-built Settings is not
+    // Stage Tour's defaults, so the check above can tell the two apart.
+    const ScopedGameMode st(GameMode::StageTour);
+    CHECK(!settings_at_defaults(Settings{}));
+    CHECK(settings_button_label(Settings{}, false) != default_settings_button_label());
 }

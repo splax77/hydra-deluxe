@@ -30,6 +30,7 @@
 #include "core/strutil.h"           // replace_all
 #include "core/timing.h"            // kSpActivationBars, sp_bars_to_measures
 #include "core/winstr.h"            // join_folder, file_exists_utf8, read_file_bytes
+#include "parse/song.h"             // difficulty_name
 #include "stagetour/install.h"      // kStageTourAppId
 #include "stagetour/package.h"
 #include "stagetour/song_file.h"    // install_files, SongSource
@@ -195,6 +196,28 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
     IM_CHECK(!ctx->ItemExists("**/##spcap"));
     IM_CHECK(!ctx->ItemExists("**/##legacyfills"));
     IM_CHECK(!ctx->ItemExists("**/##earlyfillwindow"));
+    // The panel shows its rows only, as Clone Hero's does: no note is drawn
+    // under them. Each of the three notes Stage Tour's panel used to print is
+    // named by a phrase built from the owners its words came from. The note on
+    // the extra difficulties now sits in the Difficulty row's (?), which shows
+    // only on hover (difficulty_help_text); the speed range is in the Song
+    // speed row's (?) (song_speed_help_text), which never says "as the game's
+    // menu allows". The check fails if any of the three is drawn again.
+    {
+        const std::vector<hydra::Difficulty>& offered = hydra::app::offered_difficulties(GameMode::StageTour);
+        IM_CHECK(!offered.empty());
+        if (ctx->IsError()) return;
+        const hydra::GameRules& rules = hydra::app::game_rules(GameMode::StageTour);
+        const std::string difficulty_note = std::string("offers ") + hydra::difficulty_name(offered.back()) +
+                                            " to " + hydra::difficulty_name(offered.front());
+        const std::string speed_note = std::to_string(rules.min_speed_percent) + "% to " +
+                                       std::to_string(rules.max_speed_percent) + "%, as the game's menu allows";
+        const std::string fills_note =
+            "Hitting a fill's activation note starts " + hydra::app::power_name(GameMode::StageTour);
+        IM_CHECK(!on_screen(h, difficulty_note));
+        IM_CHECK(!on_screen(h, speed_note));
+        IM_CHECK(!on_screen(h, fills_note));
+    }
     // A change to Stage Tour's Safe paths, which Clone Hero's must not see.
     const bool stage_tour_safe_paths = h.app->settings.safe_paths;
     ctx->ItemClick("**/##safepaths");

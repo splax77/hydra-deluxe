@@ -207,10 +207,6 @@ struct GameRules {
     // Rests on: game fact, section 6, "No Kicks" (the only drum modifier), and
     // section 2, "Kicks" (2x kicks are Expert+'s own chart).
     bool chart_modifier_rows;
-    // Whether the rules group prints the speed box's range under it. The
-    // rules group in ui/settings_bar.cpp is the owner.
-    // Rests on: today's screen; nothing is taken away.
-    bool speed_range_note;
     // Where the library's songs come from (LibraryKind).
     // Rests on: game fact, section 2, "Where everything is": every song lives
     // in one package, with no song folders.
