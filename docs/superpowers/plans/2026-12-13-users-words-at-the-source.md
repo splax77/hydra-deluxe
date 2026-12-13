@@ -158,12 +158,12 @@ A blind-list item can no longer be dismissed with a reason alone (P14). `not nee
 
 A claim-checker owes one BRIEF line per brief it read, naming the brief's fingerprint and ending `clean` or `findings`. The check confirms each fingerprint is a built brief of some session and returns the clean ones, so W6 can record them.
 
-Every `not delivered` line and every NARROWS line that names a place reaches the user's screen through the notice the stop hook already writes. The reviewer fixes none of them, as its page already says for a finding that needs the user (`docs/agents/doc-review.md:102`).
+Every `not delivered` line and every NARROWS line that names a place must reach the user's screen. Today it would not: the notice a passing hand-back leaves holds only its `STOPPED:` lines, the rules it listed as unsourced and the lines missing at the cap, and the user's screen gets only the first and last (P37). So this task also changes the record writer in `agent_stop.py` and `handback_lines.user_notice`, the owner of that split, so these two kinds of line are written into the notice of a passing reviewer hand-back and are part of what the user's screen gets. The reviewer fixes none of them, as its page already says for a finding that needs the user (`docs/agents/doc-review.md:102`). The proposal promised "Scope findings go to you", and this is the code that does it.
 
 **Acceptance criteria.**
 
 1. A code review hand-back for a gated code range with no ASKED line refuses the stamp line. One with a real marked quote and a citation whose quote is on disk passes. One whose marked quote the user never typed is refused, using the W1 fixture.
-2. An ASKED line built from the 3719eddf card's words (P29) with `not delivered` passes the check, and the notice the user's screen gets holds that line. This fails if a scope finding is swallowed.
+2. An ASKED line built from the 3719eddf card's words (P29) with `not delivered` passes the check, and `user_notice` returns that line, so the user's `systemMessage` holds it. The same holds for a NARROWS line that names a place. A notice holding only STOPPED lines and unsourced rules is unchanged. This fails if a scope finding is swallowed.
 3. `ASKED: none` with a reason passes for a range whose only change is a version bump. This is the row "A release whose only change is the version bump".
 4. `BLIND B1: not needed | <reason only>` refuses the stamp line. The same line with a citation and quote passes, and so does one with a real marked quote.
 5. A plan range with no NARROWS line refuses the stamp line. `NARROWS: none` with what was read passes. A NARROWS line citing `question 3` in a plan with no item 3 is refused.
@@ -298,7 +298,7 @@ One more thing is outside what any hook here can see: what the main session type
 | Every exclusion in a plan carries the user's words or a numbered question | W5, criteria 2 and 3 | "the reviewers should be aiming to find any holes, gaps, incorrect assumptions, or scope limitations i didn't ask for" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W5 | `test_premise_evidence.py`: the 97245ab7 fixture is refused |
 | A plan reviewer states each place the plan narrows the proposal | W4, criterion 5 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_handback_lines.py`: no NARROWS line refuses the stamp |
 | A blind-list item is never dismissed with a reason alone | W4, criterion 4 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_handback_lines.py`: reason-only `not needed` refuses the stamp |
-| A scope finding reaches the user's screen and the reviewer does not fix it | W4, criterion 2 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_agent_stop.py`: the user's notice holds the `not delivered` line |
+| A scope finding reaches the user's screen and the reviewer does not fix it | W4, criterion 2 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W4 | `test_agent_stop.py` and `test_handback_lines.py`: `user_notice` returns the `not delivered` line (P37) |
 | The rescan runs 14 days after go-live, with five scouts in one round, on the user's go | W9 | "that sounds good. start he plan" (session ba89accf-659e-45ca-8086-f323c2b2955b) | W9 | The report's own table and its count of scouts, read by its reviewer |
 
 ## Premise map
@@ -341,6 +341,8 @@ One more thing is outside what any hook here can see: what the main session type
 | P34: A Workflow agent's transcript holds the script's task text before its first tool call. One real transcript was opened (session 279f1780): its first record is the harness's relay of the user's request and says the computed task text follows in the next turn. That next record was not read. | unchecked | `C:\Users\Patrick\.claude\gates\README.md:244` | W6 |
 | P35: The planner's page already tells a planner to move an unhomed promise to an "Out of scope" list for the user to approve. | code | `C:\Users\Patrick\.claude\agents\planner.md:11` `move it to an "Out of scope" list for the user to approve` | checked 2026-12-13 |
 | P36: The hooks repo gates `gates/`, `agents/` and the session-card tools, so each hooks task needs one fresh reviewer. | code | `C:\Users\Patrick\.claude\gates\README.md:170` `So a change to any of them needs one fresh reviewer before it reaches` | checked 2026-12-13 |
+| P37: The user's screen gets only a notice's `STOPPED:` lines and the lines missing at the cap; `user_notice` owns that split. | code | `C:\Users\Patrick\.claude\gates\handback_lines.py:129-131` `The part of a notice text (RECORD_FIELD) that the user's screen gets: its STOPPED lines and the lines` | checked 2026-12-13 |
+| P38: The stamp and hand-back checks run at the `SubagentHandback` call, inside `percall.py`. | code | `C:\Users\Patrick\.claude\gates\README.md:69` `The stamp check also runs at the reviewer's `SubagentHandback` call` | checked 2026-12-13 |
 
 ## Blind list
 
