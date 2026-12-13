@@ -418,6 +418,7 @@ void test_states(ImGuiTestContext* ctx) {
     // it building with no rows), then failed.
     if (ctx->IsError()) return;
     open_dm(ctx);
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(shows(hydra::app::kComparisonBuilding));
     IM_CHECK_NO_RET(!shows(hydra::app::kPathReportBuilding));
     IM_CHECK_NO_RET(shows(hydra::app::kLeaderboardWaking));
@@ -590,6 +591,7 @@ void test_close_button(ImGuiTestContext* ctx) {
     if (!real_path_fixture(ctx)) return;
     Fixture& f = fixture();
     open_path_all_rows(ctx);
+    if (ctx->IsError()) return;
     ctx->ItemClick("Close");
     ctx->Yield(2);
     IM_CHECK_NO_RET(!f.path_open);
@@ -604,7 +606,8 @@ void test_close_button(ImGuiTestContext* ctx) {
         ctx->Yield(3);
         IM_CHECK_RETV(path_window() != nullptr, );
         ctx->SetRef(path_window());
-        IM_CHECK(ctx->ItemExists("Close"));
+        IM_CHECK_NO_RET(ctx->ItemExists("Close"));
+        if (ctx->IsError()) return;
         IM_CHECK_NO_RET(!ctx->ItemExists("Refresh"));
     }
     // Shut by the fixture, not by the window, so no close callback runs.
@@ -633,6 +636,7 @@ void test_close_button(ImGuiTestContext* ctx) {
     // (real_path_fixture leaves it so).
     if (ctx->IsError()) return;
     open_dm(ctx);
+    if (ctx->IsError()) return;
     ctx->ItemClick("Close");
     ctx->Yield(2);
     IM_CHECK_NO_RET(!f.dm_open);
@@ -707,7 +711,8 @@ void test_export_button(ImGuiTestContext* ctx) {
     ctx->Yield(3);
     IM_CHECK_RETV(path_window() != nullptr, );
     ctx->SetRef(path_window());
-    IM_CHECK(ctx->ItemExists(frame::kExportButton));
+    IM_CHECK_NO_RET(ctx->ItemExists(frame::kExportButton));
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(ctx->ItemExists("Refresh"));
     // Three frames after each change: the test engine still answers an item
     // drawn up to two frames ago (ImGuiTestEngine_FindItemInfo), so after two
@@ -729,7 +734,8 @@ void test_export_button(ImGuiTestContext* ctx) {
     f.path.result = std::make_shared<GeneratedReport>(std::move(no_rows));
     if (ctx->IsError()) return;
     ctx->Yield(3);
-    IM_CHECK(ctx->ItemExists("Refresh"));
+    IM_CHECK_NO_RET(ctx->ItemExists("Refresh"));
+    if (ctx->IsError()) return;
     IM_CHECK_NO_RET(!ctx->ItemExists(frame::kExportButton));
     IM_CHECK_NO_RET(f.sheets.empty());
 }
@@ -1534,6 +1540,7 @@ void test_open_path(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     IM_CHECK_NO_RET(h.app->path_report.window_open);
     IM_CHECK_RETV(path_window() != nullptr, );
+    if (ctx->IsError()) return;
 
     // Refresh with every build held before it reads the store: the window
     // shows the building state. Its batch over the charts with no result is
