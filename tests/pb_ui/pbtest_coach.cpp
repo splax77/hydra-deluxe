@@ -205,7 +205,7 @@ void test_finish_for_me(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(click_fill(ctx, clicked), );
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
-    IM_CHECK(s.decisions().message().empty());
+    IM_CHECK_NO_RET(s.decisions().message().empty());
     int64_t one_window_total = 0;
     {
         const hydra::pathbuilder::PlayerPath& mine = s.history().current();
@@ -214,11 +214,11 @@ void test_finish_for_me(ImGuiTestContext* ctx) {
         // The click's window alone: one activation, on the clicked fill.
         const hydra::ActivationWalk acts = mine.path->walk_activations();
         IM_CHECK_RETV(acts.size() == 1, );
-        IM_CHECK_EQ(acts[0].timecode.ticks(), clicked);
+        IM_CHECK_EQ_NO_RET(acts[0].timecode.ticks(), clicked);
         one_window_total = mine.path->totalscore();
     }
-    IM_CHECK(shows_player_total(h));
-    IM_CHECK(shows_step_rows(h));
+    IM_CHECK_NO_RET(shows_player_total(h));
+    IM_CHECK_NO_RET(shows_step_rows(h));
 
     // What Finish should make: the ladder's path for BF(1).
     const hydra::app::LadderRun* run = s.decisions().run();
@@ -228,6 +228,7 @@ void test_finish_for_me(ImGuiTestContext* ctx) {
     const hydra::Path expected = *finish;
 
     ctx->SetRef(h.home_ref.c_str());
+    if (ctx->IsError()) return;
     ctx->ItemClick(("**/" + std::string(hydra::pathbuilder::kFinishForMeLabel)).c_str());
     IM_CHECK_RETV(wait_for_edit(ctx), );
     IM_CHECK_RETV(wait_idle(ctx), );
@@ -235,14 +236,14 @@ void test_finish_for_me(ImGuiTestContext* ctx) {
     const hydra::pathbuilder::PlayerPath& done = s.history().current();
     IM_CHECK_RETV(done.path.has_value(), );
     IM_CHECK_STR_EQ(done.path->pathstring().c_str(), expected.pathstring().c_str());
-    IM_CHECK_EQ(done.path->totalscore(), expected.totalscore());
-    IM_CHECK_EQ(done.windows.size(), expected.walk_activations().size());
+    IM_CHECK_EQ_NO_RET(done.path->totalscore(), expected.totalscore());
+    IM_CHECK_EQ_NO_RET(done.windows.size(), expected.walk_activations().size());
     // The one window stays where the click put it, and the best finish with
     // it kept scores at least what that window alone did.
-    IM_CHECK_EQ(done.path->walk_activations()[0].timecode.ticks(), clicked);
-    IM_CHECK_GE(done.path->totalscore(), one_window_total);
-    IM_CHECK(s.history().can_undo());
-    IM_CHECK(shows_step_rows(h));
+    IM_CHECK_EQ_NO_RET(done.path->walk_activations()[0].timecode.ticks(), clicked);
+    IM_CHECK_GE_NO_RET(done.path->totalscore(), one_window_total);
+    IM_CHECK_NO_RET(s.history().can_undo());
+    IM_CHECK_NO_RET(shows_step_rows(h));
 }
 
 // True once the hover card on the fill at `tick` shows `sentence`. A click on
@@ -289,9 +290,10 @@ void refused_click_changes_nothing(ImGuiTestContext* ctx, FillRefusal kind) {
     ctx->SetRef(h.home_ref.c_str());
     ctx->ItemClick(fill_ref(tick).c_str());
     ctx->Yield(2);
-    IM_CHECK_EQ(s.history().generation(), generation);
-    IM_CHECK_EQ(s.history().current().windows.size(), windows);
-    IM_CHECK_EQ(s.history().can_undo(), could_undo);
+    IM_CHECK_EQ_NO_RET(s.history().generation(), generation);
+    IM_CHECK_EQ_NO_RET(s.history().current().windows.size(), windows);
+    IM_CHECK_EQ_NO_RET(s.history().can_undo(), could_undo);
+    if (ctx->IsError()) return;
     IM_CHECK(card_says(ctx, tick, reason));
     move_off_timeline(ctx);
 }
@@ -302,8 +304,8 @@ void test_cant_activate_reason(ImGuiTestContext* ctx) {
     Harness& h = harness(ctx);
     IM_CHECK_RETV(open_chart(ctx, corpus::burnout_notes()), );
     refused_click_changes_nothing(ctx, FillRefusal::UnderBars);
-    IM_CHECK(!h.app->state.history().current().path.has_value());
-    IM_CHECK(!on_screen(h, "Can't activate at"));
+    IM_CHECK_NO_RET(!h.app->state.history().current().path.has_value());
+    IM_CHECK_NO_RET(!on_screen(h, "Can't activate at"));
 }
 
 // One activation on Burnout, then a click on a fill before it: the path stays
@@ -345,15 +347,15 @@ void test_tight_window_note(ImGuiTestContext* ctx) {
     const std::string note = hydra::pathbuilder::tight_window_note(acts[*tight], limit);
 
     IM_CHECK_RETV(open_step(ctx, *tight), );
-    IM_CHECK(shows_end_lines(h, *tight));
+    IM_CHECK_NO_RET(shows_end_lines(h, *tight));
     const std::optional<EndChoice> kept = kept_end(s, *tight);
     IM_CHECK_RETV(kept.has_value(), );
     const std::string kept_words = end_words(s, *kept);
     const std::string text = visible_text(h);
-    IM_CHECK(text.find(kept_words) != std::string::npos);
-    IM_CHECK(text.find(note) != std::string::npos);
-    IM_CHECK(text.find(kept_words) < text.find(note));
-    IM_CHECK(!on_screen(h, "Activate at"));
+    IM_CHECK_NO_RET(text.find(kept_words) != std::string::npos);
+    IM_CHECK_NO_RET(text.find(note) != std::string::npos);
+    IM_CHECK_NO_RET(text.find(kept_words) < text.find(note));
+    IM_CHECK_NO_RET(!on_screen(h, "Activate at"));
 
     // The note is the only text the panel draws in the violet chip's colour,
     // and it is one line.
@@ -361,7 +363,7 @@ void test_tight_window_note(ImGuiTestContext* ctx) {
         ImGui::GetColorU32(hydra::ui::chip_color(hydra::app::report::ChipToken::t5));
     const std::optional<std::pair<float, float>> span = glyph_span(violet);
     IM_CHECK_RETV(span.has_value(), );
-    IM_CHECK_LE(span->second - span->first, ImGui::GetTextLineHeightWithSpacing());
+    IM_CHECK_LE_NO_RET(span->second - span->first, ImGui::GetTextLineHeightWithSpacing());
 }
 
 // How many glyph vertices the steps panel drew last frame inside `rect`:
@@ -390,13 +392,13 @@ void ending_moved_to(ImGuiTestContext* ctx, const EndChoice& chosen, int64_t old
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
     IM_CHECK_RETV(s.history().current().windows.size() == 2, );
-    IM_CHECK(hydra::pathbuilder::is_kept_end(s.history().current().windows[1], chosen));
-    IM_CHECK(shows_end_lines(h, 1));
-    IM_CHECK(shows_step_rows(h));
-    IM_CHECK(shows_player_total(h));
+    IM_CHECK_NO_RET(hydra::pathbuilder::is_kept_end(s.history().current().windows[1], chosen));
+    IM_CHECK_NO_RET(shows_end_lines(h, 1));
+    IM_CHECK_NO_RET(shows_step_rows(h));
+    IM_CHECK_NO_RET(shows_player_total(h));
     const std::optional<int64_t> total = player_total(s);
     IM_CHECK_RETV(total.has_value(), );
-    if (*total != old_total) IM_CHECK(!on_screen(h, hydra::group_thousands(old_total)));
+    if (*total != old_total) IM_CHECK_NO_RET(!on_screen(h, hydra::group_thousands(old_total)));
 }
 
 // Smash Mouth's I'm A Believer: its best path's second activation can end in
@@ -414,10 +416,10 @@ void test_choose_an_ending(ImGuiTestContext* ctx) {
     IM_CHECK_RETV(click_fill(ctx, best[0].timecode.ticks()), );
     IM_CHECK_RETV(click_fill(ctx, best[1].timecode.ticks()), );
     IM_CHECK_RETV(open_step(ctx, 1), );
-    IM_CHECK(shows_step_rows(h));
-    IM_CHECK(on_screen(h, hydra::pathbuilder::kEndItAtLabel));
-    IM_CHECK(shows_end_lines(h, 1));
-    IM_CHECK(shows_player_total(h));
+    IM_CHECK_NO_RET(shows_step_rows(h));
+    IM_CHECK_NO_RET(on_screen(h, hydra::pathbuilder::kEndItAtLabel));
+    IM_CHECK_NO_RET(shows_end_lines(h, 1));
+    IM_CHECK_NO_RET(shows_player_total(h));
     // Copies: the endings are worked out again at each edit.
     const std::optional<EndPair> ends = end_pair(s, 1);
     IM_CHECK_RETV(ends.has_value(), );
@@ -426,6 +428,7 @@ void test_choose_an_ending(ImGuiTestContext* ctx) {
     const std::optional<int64_t> kept_total = player_total(s);
     IM_CHECK_RETV(kept_total.has_value(), );
     ctx->SetRef(h.home_ref.c_str());
+    if (ctx->IsError()) return;
     IM_CHECK((ctx->ItemInfo(other_ref.c_str()).ItemFlags & ImGuiItemFlags_Disabled) == 0);
 
     // The other ending: the mark moves, the row and the score follow.
@@ -436,41 +439,45 @@ void test_choose_an_ending(ImGuiTestContext* ctx) {
 
     // And back.
     ctx->SetRef(h.home_ref.c_str());
+    if (ctx->IsError()) return;
     ctx->ItemClick(kept_ref.c_str());
     ending_moved_to(ctx, ends->kept, *other_total);
 
     // A third activation, then step 2 again: its lines are fixed now.
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(click_fill(ctx, best[2].timecode.ticks()), );
     IM_CHECK_RETV(s.history().current().windows.size() == 3, );
     IM_CHECK_RETV(open_step(ctx, 1), );
-    IM_CHECK(shows_end_lines(h, 1));
-    IM_CHECK(hydra::pathbuilder::is_kept_end(s.history().current().windows[1], ends->kept));
+    IM_CHECK_NO_RET(shows_end_lines(h, 1));
+    IM_CHECK_NO_RET(hydra::pathbuilder::is_kept_end(s.history().current().windows[1], ends->kept));
     ctx->SetRef(h.home_ref.c_str());
+    if (ctx->IsError()) return;
     const ImGuiTestItemInfo kept = ctx->ItemInfo(kept_ref.c_str());
     const ImGuiTestItemInfo other = ctx->ItemInfo(other_ref.c_str());
     IM_CHECK_RETV(kept.ID != 0 && other.ID != 0, );
-    IM_CHECK((kept.ItemFlags & ImGuiItemFlags_Disabled) != 0);
-    IM_CHECK((other.ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    IM_CHECK_NO_RET((kept.ItemFlags & ImGuiItemFlags_Disabled) != 0);
+    IM_CHECK_NO_RET((other.ItemFlags & ImGuiItemFlags_Disabled) != 0);
     // The kept line's words are in the text colour; the other line's are
     // drawn, but never in it.
     const ImU32 text = ImGui::GetColorU32(ImGuiCol_Text);
-    IM_CHECK(glyphs_in(kept.RectFull, text) > 0);
-    IM_CHECK(glyphs_in(other.RectFull, 0) > 0);
-    IM_CHECK_EQ(glyphs_in(other.RectFull, text), size_t{0});
+    IM_CHECK_NO_RET(glyphs_in(kept.RectFull, text) > 0);
+    IM_CHECK_NO_RET(glyphs_in(other.RectFull, 0) > 0);
+    IM_CHECK_EQ_NO_RET(glyphs_in(other.RectFull, text), size_t{0});
     // A click on the greyed line changes nothing.
     const uint64_t generation = s.history().generation();
+    if (ctx->IsError()) return;
     ctx->ItemClick(other_ref.c_str());
     IM_CHECK_RETV(wait_idle(ctx), );
     ctx->Yield(2);
-    IM_CHECK_EQ(s.history().generation(), generation);
-    IM_CHECK_EQ(s.history().current().windows.size(), size_t{3});
-    IM_CHECK(shows_end_lines(h, 1));
+    IM_CHECK_EQ_NO_RET(s.history().generation(), generation);
+    IM_CHECK_EQ_NO_RET(s.history().current().windows.size(), size_t{3});
+    IM_CHECK_NO_RET(shows_end_lines(h, 1));
 
     // The opened step's old paragraphs and the panel's old lines are gone.
     for (const char* gone : {"Activate at", "This choice costs", "You still have Star Power",
                              "no timing needed", "Cost: how many points", "Before it, the best",
                              "Nothing left on the table"})
-        IM_CHECK(!on_screen(h, gone));
+        IM_CHECK_NO_RET(!on_screen(h, gone));
 }
 
 // The Preview's clock as the screen drew it last frame, "0:25.123 / 2:10.088",
@@ -562,23 +569,27 @@ void test_hover_moves_nothing(ImGuiTestContext* ctx) {
     const std::string heading = hydra::pathbuilder::fill_hover_card(scene, *index, std::nullopt).heading;
 
     ctx->MouseMove(fill_ref(*fill).c_str());
-    IM_CHECK(uitest::wait_until(ctx, [&] { return on_screen(h, heading); }, 5.0));
-    IM_CHECK_STR_EQ(burnout_clock(h).c_str(), parked.c_str());
-    IM_CHECK(reads_paused(h));
+    IM_CHECK_NO_RET(uitest::wait_until(ctx, [&] { return on_screen(h, heading); }, 5.0));
+    IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), parked.c_str());
+    IM_CHECK_NO_RET(reads_paused(h));
+    if (ctx->IsError()) return;
     move_off_timeline(ctx);
-    IM_CHECK(!on_screen(h, heading));
-    IM_CHECK_STR_EQ(burnout_clock(h).c_str(), parked.c_str());
-    IM_CHECK(reads_paused(h));
+    IM_CHECK_NO_RET(!on_screen(h, heading));
+    IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), parked.c_str());
+    IM_CHECK_NO_RET(reads_paused(h));
 
+    if (ctx->IsError()) return;
     IM_CHECK_RETV(scroll_side_to(ctx, choice_ref(*fill)), );
     ctx->MouseMove(choice_ref(*fill).c_str());
     ctx->Yield(2);
-    IM_CHECK_STR_EQ(burnout_clock(h).c_str(), parked.c_str());
-    IM_CHECK(reads_paused(h));
+    IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), parked.c_str());
+    IM_CHECK_NO_RET(reads_paused(h));
+    if (ctx->IsError()) return;
     move_off_timeline(ctx);
-    IM_CHECK_STR_EQ(burnout_clock(h).c_str(), parked.c_str());
-    IM_CHECK(reads_paused(h));
+    IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), parked.c_str());
+    IM_CHECK_NO_RET(reads_paused(h));
 
+    if (ctx->IsError()) return;
     ctx->ItemClick(any_ref("Play").c_str());
     ctx->Yield(2);
     IM_CHECK_RETV(reads_playing(h), );
@@ -618,38 +629,43 @@ void test_drag_moves_the_clock(ImGuiTestContext* ctx) {
     ctx->MouseDown(ImGuiMouseButton_Left);
     ctx->Yield(2);
     const std::string at_quarter = burnout_clock(h);
-    IM_CHECK_STR_EQ(at_quarter.c_str(), clock_under_pointer(ctx).c_str());
-    IM_CHECK(at_quarter != clock_text_at(h, kParkedMs));
+    IM_CHECK_STR_EQ_NO_RET(at_quarter.c_str(), clock_under_pointer(ctx).c_str());
+    IM_CHECK_NO_RET(at_quarter != clock_text_at(h, kParkedMs));
+    if (ctx->IsError()) return;
     ctx->MouseMoveToPos(saved_row_point(ctx, 0.5f));
     ctx->Yield(2);
-    IM_CHECK_STR_EQ(burnout_clock(h).c_str(), clock_under_pointer(ctx).c_str());
-    IM_CHECK(burnout_clock(h) != at_quarter);
-    IM_CHECK(reads_paused(h));
+    IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), clock_under_pointer(ctx).c_str());
+    IM_CHECK_NO_RET(burnout_clock(h) != at_quarter);
+    IM_CHECK_NO_RET(reads_paused(h));
 
     // Down onto the Fills row, on a fill's hit box.
+    if (ctx->IsError()) return;
     const ImRect fill = ctx->ItemInfo(fill_ref(*fill_tick).c_str()).RectFull;
     ctx->MouseMoveToPos(fill.GetCenter());
     ctx->Yield(2);
     const std::string on_fills_row = burnout_clock(h);
-    IM_CHECK_STR_EQ(on_fills_row.c_str(), clock_under_pointer(ctx).c_str());
-    IM_CHECK(!on_screen(h, hydra::pathbuilder::kPhrasesSavedLabel));
+    IM_CHECK_STR_EQ_NO_RET(on_fills_row.c_str(), clock_under_pointer(ctx).c_str());
+    IM_CHECK_NO_RET(!on_screen(h, hydra::pathbuilder::kPhrasesSavedLabel));
+    if (ctx->IsError()) return;
     ctx->MouseUp(ImGuiMouseButton_Left);
     ctx->Yield(2);
-    IM_CHECK_STR_EQ(burnout_clock(h).c_str(), on_fills_row.c_str());
-    IM_CHECK(reads_paused(h));
-    IM_CHECK_EQ(s.history().generation(), generation);
+    IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), on_fills_row.c_str());
+    IM_CHECK_NO_RET(reads_paused(h));
+    IM_CHECK_EQ_NO_RET(s.history().generation(), generation);
 
     // A release back on the row leaves the clock under the pointer too.
+    if (ctx->IsError()) return;
     ctx->MouseMoveToPos(saved_row_point(ctx, 0.25f));
     ctx->MouseDown(ImGuiMouseButton_Left);
     ctx->MouseMoveToPos(saved_row_point(ctx, 0.5f));
     ctx->MouseUp(ImGuiMouseButton_Left);
     ctx->Yield(2);
-    IM_CHECK_STR_EQ(burnout_clock(h).c_str(), clock_under_pointer(ctx).c_str());
-    IM_CHECK(reads_paused(h));
+    IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), clock_under_pointer(ctx).c_str());
+    IM_CHECK_NO_RET(reads_paused(h));
 
     // Playing: held, the song stands still, and the panel's own scrubber call
     // each frame does not start it again.
+    if (ctx->IsError()) return;
     ctx->ItemClick(any_ref("Play").c_str());
     ctx->Yield(2);
     IM_CHECK_RETV(reads_playing(h), );
@@ -685,8 +701,9 @@ void test_activations_row_never_drags(ImGuiTestContext* ctx) {
     IM_CHECK_STR_EQ(burnout_clock(h).c_str(), parked.c_str());
     ctx->MouseUp(ImGuiMouseButton_Left);
     ctx->Yield(2);
-    IM_CHECK_STR_EQ(burnout_clock(h).c_str(), parked.c_str());
-    IM_CHECK_EQ(h.app->state.history().generation(), generation);
+    IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), parked.c_str());
+    IM_CHECK_EQ_NO_RET(h.app->state.history().generation(), generation);
+    if (ctx->IsError()) return;
     move_off_timeline(ctx);
 }
 
@@ -717,20 +734,21 @@ void test_fill_click_moves_clock(ImGuiTestContext* ctx) {
     ctx->Yield(2);
     IM_CHECK_STR_EQ(burnout_clock(h).c_str(), first_dot.c_str());
     move_off_timeline(ctx);
-    IM_CHECK_STR_EQ(burnout_clock(h).c_str(), first_dot.c_str());
+    IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), first_dot.c_str());
 
     const std::optional<int64_t> second = first_open_fill_tick(h);
     IM_CHECK_RETV(second.has_value() && *second != *first, );
     const std::string second_dot = clock_on_fill(h, *second);
     IM_CHECK_RETV(!second_dot.empty() && second_dot != first_dot, );
+    if (ctx->IsError()) return;
     ctx->ItemClick(any_ref("Play").c_str());
     ctx->Yield(2);
     IM_CHECK_RETV(reads_playing(h), );
     ctx->ItemClick(fill_ref(*second).c_str());
     IM_CHECK_RETV(wait_for_edit(ctx), );
     move_off_timeline(ctx);
-    IM_CHECK_STR_EQ(burnout_clock(h).c_str(), second_dot.c_str());
-    IM_CHECK(reads_paused(h));
+    IM_CHECK_STR_EQ_NO_RET(burnout_clock(h).c_str(), second_dot.c_str());
+    IM_CHECK_NO_RET(reads_paused(h));
 }
 
 // The numbers the fill card gives the fill at chord tick `tick` once its
@@ -783,18 +801,20 @@ void test_fill_card(ImGuiTestContext* ctx) {
     const std::optional<hydra::pathbuilder::FillHoverNumbers> numbers =
         card_numbers(h.app->state, scene, *tick);
     IM_CHECK_RETV(numbers.has_value(), );
-    IM_CHECK_GE(numbers->best_now, numbers->best_finish);
+    IM_CHECK_GE_NO_RET(numbers->best_now, numbers->best_finish);
     const hydra::pathbuilder::FillHoverCard card = hydra::pathbuilder::fill_hover_card(scene, *index, numbers);
     IM_CHECK_RETV(!card.rows.empty() && !card.grey.empty(), );
 
+    if (ctx->IsError()) return;
     ctx->MouseMove(fill_ref(*tick).c_str());
     IM_CHECK_RETV(uitest::wait_until(ctx, [&] { return on_screen(h, card.heading); }, 5.0), );
     // ImGui's text log writes a table row's cells on one line, each after a
     // "|".
     for (const hydra::pathbuilder::CardRow& row : card.rows)
-        IM_CHECK(on_screen(h, row.label + " | " + row.value));
-    for (const std::string& line : card.grey) IM_CHECK(on_screen(h, line));
-    IM_CHECK(!on_screen(h, "If you activate here"));
+        IM_CHECK_NO_RET(on_screen(h, row.label + " | " + row.value));
+    for (const std::string& line : card.grey) IM_CHECK_NO_RET(on_screen(h, line));
+    IM_CHECK_NO_RET(!on_screen(h, "If you activate here"));
+    if (ctx->IsError()) return;
     move_off_timeline(ctx);
     IM_CHECK(!on_screen(h, card.grey.front()));
 }
