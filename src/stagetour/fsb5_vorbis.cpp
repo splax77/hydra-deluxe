@@ -56,11 +56,10 @@
 // (`seek_vorbis_custom` in vgmstream's vorbis_custom_decoder.c), and by (c) a
 // reset decoder's first packet finishes no samples. The next packet then
 // finishes the samples it finishes in a straight decode, which start at the
-// total through the entry's packet. One
-// further refusal keeps the positions in order: the bank's length must not be
-// below the total the packets before the last one finish, or the last page
-// would carry a position lower than the page before it. No number is ever
-// moved to make a check pass.
+// total through the entry's packet. One further refusal keeps the positions
+// in order: the bank's length must not be below the total the packets before
+// the last one finish, or the last page would carry a position lower than the
+// page before it. No number is ever moved to make a check pass.
 
 #include "stagetour/fsb5_vorbis.h"
 

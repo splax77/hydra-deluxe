@@ -155,7 +155,16 @@ uint64_t vb_packets_finish(size_t count) {
     const std::string mark = "its packets finish ";
     const size_t at = why.find(mark);
     REQUIRE(at != std::string::npos);
-    return std::stoull(why.substr(at + mark.size()));
+    const uint64_t finished = std::stoull(why.substr(at + mark.size()));
+    // The number is the rebuild's own, so check it against what the spec
+    // fixes: the first packet finishes none, and each later one finishes
+    // previous block size / 4 + current block size / 4, which for same-mode
+    // packets is 128 (blocksize 256) or 1024 (blocksize 2048) apiece.
+    REQUIRE(count >= 1);
+    const uint64_t per_packet = count > 1 ? finished / (count - 1) : 0;
+    REQUIRE(finished == per_packet * (count > 1 ? count - 1 : 0));
+    REQUIRE((count == 1 || per_packet == 128 || per_packet == 1024));
+    return finished;
 }
 
 // One Ogg page as libogg reads it back, with the packets that finish on it.
