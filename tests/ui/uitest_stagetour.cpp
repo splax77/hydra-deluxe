@@ -28,6 +28,7 @@
 #include "core/model.h"             // group_thousands, counted
 #include "core/stars.h"             // star_cutoffs, path_stars
 #include "core/strutil.h"           // replace_all
+#include "core/timing.h"            // kSpActivationBars, sp_bars_to_measures
 #include "core/winstr.h"            // join_folder, file_exists_utf8, read_file_bytes
 #include "stagetour/install.h"      // kStageTourAppId
 #include "stagetour/package.h"
@@ -382,6 +383,29 @@ void test_stage_tour_main_task(ImGuiTestContext* ctx) {
 // the all-0 path, scores lowest, below six paths that each pass fills over,
 // so the default score range (kDefaultDepthValue) leaves it out of the list
 // and the "Best all-0 path" section draws it (build_path_list).
+//
+// A third phrase, on the beat where the last fill's Stage Power ends, gives
+// the best path a timing to show. A path shows a timing only when one of its
+// activations holds a squeeze that needs hitting (Path::difficulty and
+// Activation::hardest in core/model.cpp). The search adds a squeeze only where
+// core::offered_phrase (core/sqout_chord.h) offers a phrase chord inside the
+// squeeze window around an SP end (Engine::deactivation_type in
+// search/engine.cpp). Where that end falls:
+//  - The activation note is the last fill's last padded chord, the one on the
+//    fill's end (GameRules::fill_landing, LastPaddedChordInside).
+//  - Two phrases run Stage Power two SP bars from that note
+//    (kSpActivationBars), counted in measures (sp_bars_to_measures in
+//    core/timing.h, ScoreGraph::add_act_edge). Stage Tour drains by no other
+//    rule in Hydra: GameRules holds no drain field.
+// The third phrase holds only the chord on that end's beat. The graph collects
+// it inside Stage Power and keeps the end as one the phrase can be squeezed
+// out at (ScoreGraph::build in search/graph.cpp), so the activation squeezes
+// it in or out at 0 ms: a timing that still needs hitting
+// (timing_needs_hitting) and fits the default Path limit. Every earlier
+// activation's Stage Power ends a fill gap or more before that chord, so the
+// phrase is in no other end's window, and it comes after every fill, so it
+// pays for no extra activation. The chart runs one more SP bar past it, so
+// squeezing it in scores more than squeezing it out.
 std::vector<uint8_t> song_with_late_rich_fills() {
     const int64_t beat = stchart::kUsPerQuarter;
     constexpr int64_t kFills = 7;
@@ -390,10 +414,16 @@ std::vector<uint8_t> song_with_late_rich_fills() {
     constexpr int64_t kChordsPerFill = 2;  // the fill numbered i is followed by i * this many chords
     const uint8_t chord = stchart::kKick | stchart::kSnare | stchart::kYellowPad | stchart::kBluePad |
                           stchart::kGreenPad;
-    const int64_t beats = kFirstFillEnd + (kFills - 1) * kFillGap + 16;
-    std::vector<uint8_t> lanes(static_cast<size_t>(beats), stchart::kSnare);
     stchart::Chart chart;
-    chart.sp = {{4 * beat, 8 * beat}, {12 * beat, 16 * beat}};
+    // The chart's one time signature has quarter-note beats, so a measure is
+    // its numerator in beats.
+    const int64_t beats_per_measure = chart.sigs.front().numerator;
+    const int64_t sp_beats = hydra::sp_bars_to_measures(hydra::kSpActivationBars) * beats_per_measure;
+    const int64_t last_fill_end = kFirstFillEnd + (kFills - 1) * kFillGap;
+    const int64_t squeeze_beat = last_fill_end + sp_beats;
+    const int64_t beats = squeeze_beat + hydra::sp_bars_to_measures(1) * beats_per_measure;
+    std::vector<uint8_t> lanes(static_cast<size_t>(beats), stchart::kSnare);
+    chart.sp = {{4 * beat, 8 * beat}, {12 * beat, 16 * beat}, {squeeze_beat * beat, (squeeze_beat + 1) * beat}};
     for (int64_t i = 0; i < kFills; ++i) {
         const int64_t end = kFirstFillEnd + i * kFillGap;
         chart.fills.push_back({(end - 4) * beat, end * beat});
@@ -461,9 +491,9 @@ void test_stage_tour_paths_and_stars(ImGuiTestContext* ctx) {
         if (b.group == Group::AllZero) has_allzero = true;
     }
     // The song is built so the list holds an all-0 path of its own, and so
-    // each path's Stage Power (two phrases, 16 beats) ends dead on a snare, a
-    // squeeze of 0 ms that still needs hitting (timing_needs_hitting) and so
-    // gives the path a timing; without them this case would check nothing.
+    // the best path's Stage Power ends dead on a phrase chord, which it
+    // squeezes in or out at 0 ms (song_with_late_rich_fills says how) and so
+    // shows a timing; without them this case would check nothing.
     IM_CHECK(has_allzero);
     IM_CHECK(has_timing);
     IM_CHECK(on_screen(h, hydra::app::kBestAllZeroLabel));
